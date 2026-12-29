@@ -129,7 +129,7 @@ export async function writeStoreFile(
   // No description / extractedText / extractionStatus: the sync has no opinion
   // about the caption it is writing bytes underneath, and since bug 155 an
   // omitted field on the update branch keeps what the store already holds.
-  const { link, blobId } = await repos.docMountFileLinks.linkBlobContent({
+  const { link, blobId, retiredSiblings } = await repos.docMountFileLinks.linkBlobContent({
     mountPointId,
     relativePath,
     fileName,
@@ -152,8 +152,9 @@ export async function writeStoreFile(
   // greps and searches. New bytes retired whatever was extracted from the old
   // ones, so it is extracted again here and chunked like a document; left to
   // the start-up backfill, the file was unsearchable until the next restart.
-  if (isExtractableBlobPath(relativePath)) {
-    const hasText = await extractBlobText({ blobId, linkId: link.id, relativePath, data: bytes, mountPointId });
+  // So were its hard links, whose text went with it.
+  if (isExtractableBlobPath(relativePath) || retiredSiblings.length > 0) {
+    const hasText = await extractBlobText({ blobId, linkId: link.id, relativePath, data: bytes, mountPointId, hardLinks: retiredSiblings });
     logger.debug('Sync wrote an extractable blob', { mountPointId, relativePath, hasText });
     if (hasText) {
       await reindexAfterDatabaseWrite(mountPointId, relativePath);

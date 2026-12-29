@@ -34,7 +34,7 @@ describe('apply-store', () => {
       findByMountPointAndPath: jest.fn().mockResolvedValue(null),
       findById: jest.fn(),
       linkDocumentContent: jest.fn().mockResolvedValue(undefined),
-      linkBlobContent: jest.fn().mockResolvedValue({ link: { id: 'link-1' }, blobId: 'blob-1' }),
+      linkBlobContent: jest.fn().mockResolvedValue({ link: { id: 'link-1' }, blobId: 'blob-1', retiredSiblings: [] }),
       setLinkTimestamps: jest.fn().mockResolvedValue(undefined),
       deleteWithGC: jest.fn().mockResolvedValue({ fileId: 'f1', fileGC: true }),
     };
@@ -139,7 +139,7 @@ describe('apply-store', () => {
       // New bytes retire the text extracted from the old ones; nothing else
       // extracts it again before the next restart.
       expect(extractBlobText).toHaveBeenCalledWith({
-        blobId: 'blob-1', linkId: 'link-1', relativePath: file, data: bytes, mountPointId: MP,
+        blobId: 'blob-1', linkId: 'link-1', relativePath: file, data: bytes, mountPointId: MP, hardLinks: [],
       });
       expect(reindex).toHaveBeenCalledWith(MP, file);
     });

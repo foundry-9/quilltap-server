@@ -39,15 +39,60 @@ function spellingIn(child: string, folder: string): string | null {
  */
 export const pathWithin = (child: string, folder: string): string => child.split('/').slice(depthOf(folder)).join('/');
 
-/** What is at a path of the store on disk, a link not followed. Null only when nothing is: a disk that cannot say throws. */
-async function entryAt(store: Store, relativePath: string): Promise<BigIntStats | null> {
-  try {
-    return await fs.lstat(path.join(store.basePath, relativePath), { bigint: true });
-  } catch (err) {
-    const { code } = err as NodeJS.ErrnoException;
-    if (code === 'ENOENT' || code === 'ENOTDIR') return null;
+/** `absent` when the disk says that nothing is there. Any other failure to look is thrown: it is not an answer. */
+function orWhenAbsent<T>(look: Promise<T>, absent: T): Promise<T> {
+  return look.catch((err: NodeJS.ErrnoException) => {
+    if (err.code === 'ENOENT' || err.code === 'ENOTDIR') return absent;
     throw err;
-  }
+  });
+}
+
+/** What is at a path of the store on disk, a link not followed. Null only when nothing is: a disk that cannot say throws. */
+const entryAt = (store: Store, relativePath: string): Promise<BigIntStats | null> =>
+  orWhenAbsent<BigIntStats | null>(fs.lstat(path.join(store.basePath, relativePath), { bigint: true }), null);
+
+/**
+ * Whether a folder of the store is a directory on disk. A link to one is not.
+ *
+ * @throws when the disk cannot be asked
+ */
+export const isDirectoryAt = async (store: Store, folder: string): Promise<boolean> =>
+  (await entryAt(store, folder))?.isDirectory() ?? false;
+
+/**
+ * Answers which directories on disk the index has the one row of a folder for,
+ * each as the disk spells it: `Lore/Empty` and `lore/Empty`, or only the second
+ * when `Lore` has no such subfolder. Links are not followed. What a directory
+ * holds is read once and kept, so make a new one for each request, and after a
+ * change on disk.
+ *
+ * @throws (the answer) when the disk cannot be asked
+ */
+export function directoriesOfRow(store: Store): (folder: string) => Promise<string[]> {
+  const listings = new Map<string, Promise<string[]>>();
+  const subfoldersOf = (folder: string): Promise<string[]> => {
+    let listing = listings.get(folder);
+    if (!listing) {
+      listing = orWhenAbsent(fs.readdir(path.join(store.basePath, folder), { withFileTypes: true }), [])
+        .then((entries) => entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name));
+      listings.set(folder, listing);
+    }
+    return listing;
+  };
+  return async (folder) => {
+    let found = [''];
+    for (const name of folder.split('/')) {
+      const below: string[] = [];
+      for (const above of found) {
+        for (const subfolder of await subfoldersOf(above)) {
+          if (sameStorePath(subfolder, name)) below.push(path.posix.join(above, subfolder));
+        }
+      }
+      found = below;
+    }
+    logger.debug('Asked the disk which directories a folder row stands for', { mountPointId: store.id, folder, found });
+    return found;
+  };
 }
 
 const isOneEntry = (a: BigIntStats, b: BigIntStats): boolean => a.dev === b.dev && a.ino === b.ino;

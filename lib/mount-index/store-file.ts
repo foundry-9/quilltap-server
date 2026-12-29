@@ -33,7 +33,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { getRepositories } from '@/lib/repositories/factory';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
-import type { MtimeConflict, PathGone, PathTaken } from '@/lib/database/repositories/doc-mount-file-links.repository';
+import type { GroupSibling, MtimeConflict, PathGone, PathTaken } from '@/lib/database/repositories/doc-mount-file-links.repository';
 import type { RefiledAs } from '@/lib/database/repositories/doc-mount-link-meta.repository';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import type { DocMountFile, DocMountFileLinkWithContent, DocMountPoint } from '@/lib/schemas/mount-index.types';
@@ -57,6 +57,7 @@ import { reindexSingleFile } from '@/lib/doc-edit/reindex-file';
 import { enqueueEmbeddingJobsForMountPoint } from './embedding-scheduler';
 import { reserveUniquePath, writeAtFreePath, type PathReservation } from './unique-path-reservation';
 import { guardStoreWrite } from './store-write-guard';
+import { reindexLinkGroupSiblings } from './link-groups';
 import { isJobChild } from '@/lib/process/runtime';
 import { getErrorMessage } from '@/lib/error-utils';
 import { runDetached } from '@/lib/process/stoppable-runs';
@@ -193,6 +194,19 @@ function isFilesystemMount(mp: DocMountPoint): boolean {
   return mp.mountType === 'filesystem' || mp.mountType === 'obsidian';
 }
 
+/** The text of a blob, or why there is none. Never throws. */
+async function textOfBlob(data: Buffer, blobType: ReturnType<typeof detectBlobFileType>, where: Record<string, unknown>): Promise<{ text: string } | { error: string }> {
+  try {
+    const text = blobType === 'pdf' || blobType === 'docx'
+      ? await convertBufferToPlainText(data, blobType)
+      : data.toString('utf-8');
+    return text && text.trim().length > 0 ? { text } : { error: 'Converter produced no text' };
+  } catch (err) {
+    logger.warn('extractBlobText: text extraction failed', { ...where, blobType, error: getErrorMessage(err) });
+    return { error: publicErrorMessage(err) };
+  }
+}
+
 /**
  * Derive a blob's plain text and record it on its link (`extractedText`,
  * `extractionStatus`, `conversionStatus`). The one place blob text extraction
@@ -203,7 +217,12 @@ function isFilesystemMount(mp: DocMountPoint): boolean {
  * Nothing is recorded, of text or of failure, when the link holds other bytes by
  * the time the conversion ends.
  *
- * Returns true when usable text was stored.
+ * A writer of new bytes passes the file's other names as `hardLinks`
+ * (`linkBlobContent`'s `retiredSiblings`): the write took their text away too.
+ * The bytes are converted once for all of them. The caller then runs
+ * `reindexLinkGroupSiblings` as well.
+ *
+ * Returns true when usable text was stored, on the link or on one of the others.
  */
 export async function extractBlobText(args: {
   blobId: string;
@@ -211,46 +230,36 @@ export async function extractBlobText(args: {
   relativePath: string;
   data: Buffer;
   mountPointId: string;
+  hardLinks?: readonly GroupSibling[];
 }): Promise<boolean> {
-  const { blobId, linkId, relativePath, data, mountPointId } = args;
-  if (!isExtractableBlobPath(relativePath)) return false;
-
+  const { blobId, linkId, relativePath, data, mountPointId, hardLinks = [] } = args;
   const { docMountBlobs } = getRepositories();
-  const blobType = detectBlobFileType(relativePath);
-  // Text and conversion status in one write, made only while the link still
-  // holds this blob: the file can be replaced under its id during a conversion,
-  // and the writer of the new bytes then derives their text.
-  const record = async (text: string | null, error: string | null): Promise<boolean> => {
+  const byType = new Map<string, Awaited<ReturnType<typeof textOfBlob>>>();
+  let stored = false;
+  for (const name of [{ id: linkId, mountPointId, relativePath }, ...hardLinks]) {
+    if (!isExtractableBlobPath(name.relativePath)) continue;
+    const blobType = detectBlobFileType(name.relativePath);
+    const where = { mountPointId: name.mountPointId, linkId: name.id, relativePath: name.relativePath };
+    const outcome = byType.get(blobType) ?? await textOfBlob(data, blobType, where);
+    byType.set(blobType, outcome);
+    const text = 'text' in outcome ? outcome.text : null;
+    const error = 'error' in outcome ? outcome.error : null;
+    // Text and conversion status in one write, made only while the link still
+    // holds this blob: the file can be replaced under its id during a conversion,
+    // and the writer of the new bytes then derives their text.
     const written = await docMountBlobs.updateExtractedText(blobId, {
       extractedText: text,
       extractedTextSha256: text === null ? null : createHash('sha256').update(text, 'utf-8').digest('hex'),
       extractionStatus: text === null ? 'failed' : 'converted',
       extractionError: error,
       conversion: { status: text === null ? 'skipped' : 'converted', error, plainTextLength: text?.length ?? null },
-    }, linkId);
+    }, name.id);
     logger.debug(written ? 'extractBlobText: recorded the outcome' : 'extractBlobText: outcome not recorded; the link no longer holds these bytes, or the write failed', {
-      mountPointId, linkId, relativePath, blobType, textLength: text?.length ?? null,
+      ...where, blobType, textLength: text?.length ?? null, hardLink: name.id !== linkId,
     });
-    return written !== null;
-  };
-  let text: string;
-  try {
-    text = blobType === 'pdf' || blobType === 'docx'
-      ? await convertBufferToPlainText(data, blobType)
-      : data.toString('utf-8');
-  } catch (err) {
-    logger.warn('extractBlobText: text extraction failed', {
-      mountPointId,
-      relativePath,
-      blobType,
-      error: getErrorMessage(err),
-    });
-    await record(null, publicErrorMessage(err));
-    return false;
+    stored ||= written !== null && text !== null;
   }
-  if (text && text.trim().length > 0) return record(text, null);
-  await record(null, 'Converter produced no text');
-  return false;
+  return stored;
 }
 
 /**
@@ -734,13 +743,14 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
     });
     throw changedSinceRead();
   }
-  const { link, file, blobId } = linked;
+  const { link, file, blobId, retiredSiblings } = linked;
 
   // Text the doc tools can read, grep and search: PDF/DOCX are converted from
   // the ORIGINAL bytes (transcode only touches bitmaps, so for these types
-  // transcoded.data === input.data); native text is the bytes themselves.
+  // transcoded.data === input.data); native text is the bytes themselves. The
+  // file's other names lost the text of the old bytes with it, and get the new.
   const hasExtractedText = extractText
-    ? await extractBlobText({ blobId, linkId: link.id, relativePath: finalPath, data: input.data, mountPointId: mp.id })
+    ? await extractBlobText({ blobId, linkId: link.id, relativePath: finalPath, data: input.data, mountPointId: mp.id, hardLinks: retiredSiblings })
     : false;
 
   if (replaced && finalPath !== replaced.relativePath) {
@@ -758,6 +768,8 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
 
   if (enqueueEmbedding && hasExtractedText) {
     runDetached('document-reindex', () => reindexSingleFile(mp.id, finalPath, '')
+      // It queues the embeddings of every store it chunks a name in.
+      .then(() => (retiredSiblings.length > 0 ? reindexLinkGroupSiblings(mp.id, finalPath) : 0))
       .then(() => Promise.all([
         enqueueEmbeddingJobsForMountPoint(mp.id),
         repos.docMountPoints.refreshStats(mp.id),

@@ -1,6 +1,6 @@
 /**
  * Two folders whose names differ only in letter case, and only one of them asked
- * for (S8.P1). A database store tells `Café` from `CAFÉ`, and a disk that keeps
+ * for (S8.P1, and S8.P34 for the rows of their subfolders). A database store tells `Café` from `CAFÉ`, and a disk that keeps
  * case tells `Lore` from `lore`; a recursive delete, a copy and a move took the
  * files of both.
  *
@@ -22,7 +22,7 @@ import path from 'path';
 
 import { startRealInstance, type RealInstance } from '../../../helpers/real-instance';
 import { getRepositories } from '@/lib/repositories/factory';
-import { copyFile } from '@/lib/mount-index/file-ops';
+import { copyFile, deleteFile } from '@/lib/mount-index/file-ops';
 import { copyFolder, createFolder, deleteFolder, moveFolder } from '@/lib/mount-index/folder-ops';
 import { scanMountPoint } from '@/lib/mount-index/scanner';
 import { storeMountFile } from '@/lib/mount-index/store-file';
@@ -193,15 +193,32 @@ describe('L160: a folder store with Lore and lore on disk', () => {
   });
 
   const TWIN_FILES = ['lore/Deep/d.md', 'lore/Only/e.md', 'lore/b.md'];
-  const makeTwins = async () => {
+  /** The two folders, beside whatever else the test has put on disk. */
+  const makeStoreOfTwins = async () => {
     await write('Lore/a.md', 'upper');
     await write('Lore/Deep/c.md', 'below upper');
     await write('lore/b.md', 'lower');
     await write('lore/Deep/d.md', 'below lower');
     await write('lore/Only/e.md', 'only in lower');
     await scan(shelf);
+  };
+  const makeTwins = async () => {
+    await makeStoreOfTwins();
     expect(await filesOf(shelf)).toEqual(['Lore/Deep/c.md', 'Lore/a.md', ...TWIN_FILES]);
   };
+  /** A folder with no directory, as one is left when its last upload goes. */
+  const createRow = async (folder: string) => {
+    const { docMountFolders } = getRepositories();
+    const parent = await docMountFolders.findByMountPointAndPath(shelf, path.posix.dirname(folder));
+    await docMountFolders.create({ mountPointId: shelf, parentId: parent!.id, name: path.posix.basename(folder), path: folder });
+  };
+  const caption = async (file: string, description: string) => {
+    const link = (await getRepositories().docMountFileLinks.findByMountPointAndPath(shelf, file))!;
+    await getRepositories().docMountFileLinks.update(link.id, { description } as never);
+    return link;
+  };
+  const captionOf = async (file: string) =>
+    (await getRepositories().docMountFileLinks.findByMountPointAndPath(shelf, file))?.description;
   const expectTwinUntouched = async () => {
     expect(await read('lore/b.md')).toBe('lower');
     expect(await read('lore/Deep/d.md')).toBe('below lower');
@@ -213,6 +230,15 @@ describe('L160: a folder store with Lore and lore on disk', () => {
     for (const [file, folder] of [['lore/b.md', 'lore'], ['lore/Deep/d.md', 'lore/Deep'], ['lore/Only/e.md', 'lore/Only']]) {
       const link = await docMountFileLinks.findByMountPointAndPath(shelf, file);
       expect((await docMountFolders.findById(link!.folderId!))?.path).toBe(folder);
+    }
+  };
+
+  /** Every folder row hangs from the row of the folder it is in. */
+  const expectRowsHang = async () => {
+    const rows = await getRepositories().docMountFolders.findByMountPointId(shelf);
+    for (const row of rows) {
+      const parent = path.posix.dirname(row.path);
+      expect([row.path, row.name, rows.find((other) => other.id === row.parentId)?.path ?? '.']).toEqual([row.path, path.posix.basename(row.path), parent]);
     }
   };
 
@@ -262,6 +288,9 @@ describe('L160: a folder store with Lore and lore on disk', () => {
     await expectTwinUntouched();
     expect(await filesOf(shelf)).toEqual(['Legends/Deep/c.md', 'Legends/a.md', ...TWIN_FILES]);
     await expectTwinFiled();
+    // L341: `Lore/Only` was the row of `lore/Only`. Nothing on disk is called `Legends/Only`.
+    expect(await foldersOf(shelf)).toEqual(['Legends', 'Legends/Deep', 'lore', 'lore/Deep', 'lore/Only']);
+    await expectRowsHang();
   });
 
   itOnTwinDisk('so does a rename onto a folder the index already has a row for', async () => {
@@ -287,6 +316,178 @@ describe('L160: a folder store with Lore and lore on disk', () => {
     const rows = await getRepositories().docMountFolders.findByMountPointId(shelf);
     const inner = rows.find((row) => row.path === 'lore/Inner')!;
     expect(rows.find((row) => row.id === inner.parentId)?.path).toBe('lore');
+  });
+
+  describe('L341: after a move each folder row is where its folder is on disk', () => {
+    itOnTwinDisk('a subfolder only the moved one has goes with it into the other', async () => {
+      await write('Lore/Solo/s.md', 'only in upper');
+      await write('Lore/Solo/Under/u.md', 'below it');
+      await makeStoreOfTwins();
+      await moveFolder({ mountPointId: shelf, fromPath: 'Lore', toPath: 'lore/Inner' });
+
+      expect(await foldersOf(shelf)).toEqual([
+        'lore', 'lore/Deep', 'lore/Inner', 'lore/Inner/Deep', 'lore/Inner/Solo', 'lore/Inner/Solo/Under', 'lore/Only',
+      ]);
+      await expectTwinFiled();
+      await expectRowsHang();
+    });
+
+    itOnTwinDisk('also when the rows have the spelling of the one that stays', async () => {
+      await write('Lore/Solo/s.md', 'only in upper');
+      await write('lore/b.md', 'lower');
+      await write('lore/Only/e.md', 'only in lower');
+      // Indexed first, so the one row of each folder is spelled `lore`.
+      await fs.rename(onDisk('Lore'), onDisk('away'));
+      await scan(shelf);
+      await fs.rename(onDisk('away'), onDisk('Lore'));
+      await scan(shelf);
+      expect(await foldersOf(shelf)).toEqual(expect.arrayContaining(['lore', 'lore/Only', 'lore/Solo']));
+
+      await moveFolder({ mountPointId: shelf, fromPath: 'Lore', toPath: 'Legends' });
+
+      expect(await foldersOf(shelf)).toEqual(['Legends', 'Legends/Solo', 'lore', 'lore/Only']);
+      await expectRowsHang();
+    });
+
+    itOnTwinDisk('an upload kept in the database, and a folder that is only a row, go along', async () => {
+      await makeTwins();
+      await putUpload(shelf, 'Lore/Only/map.webp');
+      await createRow('Lore/Bare');
+      await moveFolder({ mountPointId: shelf, fromPath: 'Lore', toPath: 'Legends' });
+
+      expect(await foldersOf(shelf)).toEqual(['Legends', 'Legends/Bare', 'Legends/Deep', 'Legends/Only', 'lore', 'lore/Deep', 'lore/Only']);
+      expect(await filesOf(shelf)).toContain('Legends/Only/map.webp');
+      await expectTwinFiled();
+      await expectRowsHang();
+    });
+  });
+
+  describe('L338: an empty subfolder that only the other one has', () => {
+    /** `lore/Empty` is on disk with nothing in it, and its row says `Lore/Empty`. */
+    const makeEmptyTwin = async () => {
+      await write('lore/Empty/x.md', 'the last one');
+      await makeStoreOfTwins();
+      expect(await foldersOf(shelf)).toContain('Lore/Empty');
+      // No scan after this: one would drop the row.
+      await deleteFile({ mountPointId: shelf, relativePath: 'lore/Empty/x.md' });
+      expect(await fs.readdir(onDisk('lore/Empty'))).toEqual([]);
+      expect(await foldersOf(shelf)).toContain('Lore/Empty');
+    };
+
+    itOnTwinDisk('is not made by a copy', async () => {
+      await makeEmptyTwin();
+      const { folders } = await copyFolder({ mountPointId: shelf, fromPath: 'Lore', destMountPointId: archive, toPath: 'Kept' });
+      expect(await foldersOf(archive)).toEqual(['Kept', 'Kept/Deep']);
+      expect(folders).toBe(2);
+    });
+
+    itOnTwinDisk('is not made by a move to another store, and its row stays for it', async () => {
+      await makeEmptyTwin();
+      await moveFolder({ mountPointId: shelf, fromPath: 'Lore', destMountPointId: archive, toPath: 'Kept' });
+      expect(await foldersOf(archive)).toEqual(['Kept', 'Kept/Deep']);
+      expect(await foldersOf(shelf)).toEqual(['lore', 'lore/Deep', 'lore/Empty', 'lore/Only']);
+      await expectRowsHang();
+    });
+
+    itOnTwinDisk('is carried when it is a row of its own: for an upload, or for nothing any more', async () => {
+      await makeEmptyTwin();
+      await putUpload(shelf, 'Lore/Pictures/map.webp');
+      await createRow('Lore/Bare');
+      await copyFolder({ mountPointId: shelf, fromPath: 'Lore', destMountPointId: archive, toPath: 'Kept' });
+      expect(await foldersOf(archive)).toEqual(['Kept', 'Kept/Bare', 'Kept/Deep', 'Kept/Pictures']);
+    });
+
+    itOnTwinDisk('keeps its row when the other folder is deleted and it has no file left', async () => {
+      await write('Lore/a.md', 'upper');
+      await write('lore/Empty/x.md', 'the last one');
+      await scan(shelf);
+      await deleteFile({ mountPointId: shelf, relativePath: 'lore/Empty/x.md' });
+      await deleteFolder({ mountPointId: shelf, relativePath: 'Lore', recursive: true });
+
+      expect(await foldersOf(shelf)).toEqual(['lore', 'lore/Empty']);
+      await expectRowsHang();
+    });
+  });
+
+  describe('L339: a folder is not moved onto the name of another in the same store', () => {
+    itOnTwinDisk('when files of the other one would lose their entries', async () => {
+      await write('Lore/a.md', 'upper');
+      await write('Other/a.md', 'the other');
+      await scan(shelf);
+      const { id } = await caption('Lore/a.md', 'The first survey');
+
+      await expect(moveFolder({ mountPointId: shelf, fromPath: 'Other', toPath: 'lore' })).rejects.toMatchObject({ code: 'DEST_EXISTS' });
+
+      expect([await read('Lore/a.md'), await read('Other/a.md')]).toEqual(['upper', 'the other']);
+      expect((await fs.readdir(root)).sort()).toEqual(['Lore', 'Other']);
+      expect(await getRepositories().docMountFileLinks.findByMountPointAndPath(shelf, 'Lore/a.md'))
+        .toMatchObject({ id, relativePath: 'Lore/a.md', description: 'The first survey' });
+      expect(await filesOf(shelf)).toEqual(['Lore/a.md', 'Other/a.md']);
+    });
+
+    itOnTwinDisk('and a file of its own is not taken for another, when it moves into the other one', async () => {
+      await write('lore/b.md', 'lower');
+      await write('Lore/a.md', 'outer');
+      await scan(shelf);
+      await write('Lore/Inner/a.md', 'inner');
+      await scan(shelf);
+      await caption('Lore/a.md', 'The outer one');
+      await caption('Lore/Inner/a.md', 'The inner one');
+
+      // `Lore/a.md` goes to the path that `Lore/Inner/a.md` has in the index.
+      await moveFolder({ mountPointId: shelf, fromPath: 'Lore', toPath: 'lore/Inner' });
+
+      expect(await filesOf(shelf)).toEqual(['lore/Inner/Inner/a.md', 'lore/Inner/a.md', 'lore/b.md']);
+      expect([await captionOf('lore/Inner/a.md'), await captionOf('lore/Inner/Inner/a.md')]).toEqual(['The outer one', 'The inner one']);
+      expect(await foldersOf(shelf)).toEqual(['lore', 'lore/Inner', 'lore/Inner/Inner']);
+      await expectRowsHang();
+    });
+
+    itOnTwinDisk('nor when it moves out of the other one, to the same name', async () => {
+      await write('lore/Inner/a.md', 'outer');
+      await write('lore/Inner/Inner/a.md', 'inner');
+      await write('lore/Inner/Inner/Inner/a.md', 'innermost');
+      await scan(shelf);
+      await caption('lore/Inner/a.md', 'The outer one');
+      await caption('lore/Inner/Inner/a.md', 'The inner one');
+      await caption('lore/Inner/Inner/Inner/a.md', 'The innermost one');
+
+      // `lore/Inner/Inner/a.md` goes to the path that `lore/Inner/a.md` has in the index.
+      await moveFolder({ mountPointId: shelf, fromPath: 'lore/Inner', toPath: 'Lore' });
+
+      expect(await read('Lore/Inner/a.md')).toBe('inner');
+      expect(await filesOf(shelf)).toEqual(['Lore/Inner/Inner/a.md', 'Lore/Inner/a.md', 'Lore/a.md']);
+      expect([await captionOf('Lore/a.md'), await captionOf('Lore/Inner/a.md'), await captionOf('Lore/Inner/Inner/a.md')])
+        .toEqual(['The outer one', 'The inner one', 'The innermost one']);
+      expect((await foldersOf(shelf)).map((folder) => folder.toLowerCase())).toEqual(['lore', 'lore/inner', 'lore/inner/inner']);
+    });
+
+    it('nor when the index cannot be read, which does not say that nothing is there', async () => {
+      await write('Other/a.md', 'the other');
+      await scan(shelf);
+      // As the repository fails: empty to an ordinary caller, an error to a strict one.
+      const { strictRepositoryFailuresActive } = jest.requireActual('@/lib/database/repositories/strict-failures');
+      const broken = jest.spyOn(getRepositories().docMountFileLinks, 'findByMountPointId').mockImplementation(async () => {
+        if (strictRepositoryFailuresActive()) throw new Error('disk I/O error');
+        return [];
+      });
+      try {
+        await expect(moveFolder({ mountPointId: shelf, fromPath: 'Other', toPath: 'Elsewhere' })).rejects.toThrow('disk I/O error');
+      } finally {
+        broken.mockRestore();
+      }
+      expect(await read('Other/a.md')).toBe('the other');
+      expect(await filesOf(shelf)).toEqual(['Other/a.md']);
+    });
+
+    itOnTwinDisk('but one can still change only its own letter case beside the other', async () => {
+      await makeTwins();
+      await moveFolder({ mountPointId: shelf, fromPath: 'Lore', toPath: 'LORE' });
+
+      expect(await read('LORE/a.md')).toBe('upper');
+      await expectTwinUntouched();
+      expect(await filesOf(shelf)).toEqual(['LORE/Deep/c.md', 'LORE/a.md', ...TWIN_FILES]);
+    });
   });
 
   itOnTwinDisk('a folder that is not there does not stand for its twin', async () => {

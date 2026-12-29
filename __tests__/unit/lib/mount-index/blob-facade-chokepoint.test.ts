@@ -13,6 +13,7 @@
 
 import fs from 'fs'
 import path from 'path'
+import { defineFence } from '../../../helpers/fence'
 import { readSourceFiles, stripComments as code } from '../../../helpers/source-tree'
 
 const ROOT = process.cwd()
@@ -69,4 +70,32 @@ describe('the legacy blob facade (docMountBlobs.create)', () => {
     expect(bridge).toMatch(/indexText:\s*true/)
     expect(bridge).toMatch(/callHost<[^>]*>\('writeDocToolBlob'/)
   })
+})
+
+/**
+ * A write over a hard-linked upload takes the text of the old bytes from its
+ * other names too (`retiredSiblings`), and nobody else gives them the new (L337).
+ */
+const callsWriter = /\.linkBlobContent\(/g
+defineFence({
+  name: 'a writer of blob bytes reads the text of the file\'s hard links again',
+  door: 'storeMountFile; or pass `retiredSiblings` on as the `hardLinks` of extractBlobText and run reindexLinkGroupSiblings',
+  roots: ['lib', 'server'],
+  sees: ['lib/mount-index/store-file.ts', 'lib/mount-index/sync/apply-store.ts'],
+  find: (file) => (/\bhardLinks: retiredSiblings\b/.test(file.code) ? []
+    : [...file.code.matchAll(callsWriter)].map((match) => ({ line: file.code.slice(0, match.index).split('\n').length, text: match[0] }))),
+  allowed: {
+    'lib/database/repositories/doc-mount-blobs.repository.ts': 'the importer\'s facade; it writes into a new store or one it has just emptied',
+    'lib/database/repositories/doc-mount-file-links.repository.ts': 'text written into a picture with an album record, from which no text is extracted',
+    'lib/file-storage/character-vault-bridge.ts': 'the portrait: a picture, whose earlier link is removed first',
+    'lib/mount-index/conversion.ts': 'the bytes do not change, so no text is retired',
+    'lib/photos/save-image-to-album.ts': 'create-only: it never writes over a file',
+    'lib/photos/character-gallery-service.ts': 'create-only: it never writes over a file',
+    'lib/photos/user-gallery-service.ts': 'create-only: it never writes over a file',
+  },
+  catches: ['const { link } = await repos.docMountFileLinks.linkBlobContent({ data })'],
+  passes: [
+    'const { retiredSiblings } = await links.linkBlobContent({ data }); await extractBlobText({ data, hardLinks: retiredSiblings })',
+    'const text = await extractBlobText({ data })',
+  ],
 })

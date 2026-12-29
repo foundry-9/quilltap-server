@@ -1010,6 +1010,12 @@ interface LinkedBlob {
   blobId: string;
   /** Hard-link group members repointed by this write. */
   groupSiblings: GroupSibling[];
+  /**
+   * Those of them whose text, taken from the old bytes, went with this write. The
+   * writer takes it from the new ones (`extractBlobText`'s `hardLinks`), or they
+   * have none until the next start (L337).
+   */
+  retiredSiblings: GroupSibling[];
 }
 
 interface LinkDocumentInput {
@@ -2451,7 +2457,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
     if (!link) {
       throw new Error(`Link disappeared immediately after upsert: ${linkId}`);
     }
-    return { link, file: finalFile, blobId, groupSiblings };
+    return { link, file: finalFile, blobId, groupSiblings, retiredSiblings };
   }
 
   /**

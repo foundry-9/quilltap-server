@@ -54,6 +54,7 @@ import path from 'path';
 import { promises as fs } from 'fs';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import type { DocMountFileLinkWithContent, DocMountPoint } from '@/lib/schemas/mount-index.types';
 import type { OpenBeforeMove, SweepLookups } from '@/lib/documents/core';
 import type { WatchRemoval } from '@/lib/files/delete-stored-file';
@@ -65,7 +66,7 @@ import { assertStoreFolderReachable, resolveFsEntry } from './resolve-fs-absolut
 import { isPathHeld, moveFolderOnDisk } from './move-file-on-disk';
 import { createDatabaseFolder, deleteDatabaseFolder, moveDatabaseFolder } from './database-store';
 import { folderHasContents } from './folder-paths';
-import { isSpellingOf, membersOf, otherSpellingsOf, pathWithin } from './folder-members';
+import { directoriesOfRow, isSpellingOf, membersOf, otherSpellingsOf, pathWithin } from './folder-members';
 import { changeFolderStoreIndex } from './folder-store-index';
 import { createFilesystemFolder, listFilesystemFolders } from './scanner';
 import { publishMountChange } from './realtime';
@@ -150,6 +151,25 @@ async function uploadsHeldAgainst(mp: DocMountPoint, ...folderPaths: string[]): 
     .filter((l) => l.source === 'database')
     .map((l) => l.relativePath)
     .filter((p) => asked.some((folder) => foldDiskPath(p) === folder || foldDiskPath(p).startsWith(`${folder}/`)));
+}
+
+/**
+ * Whether the index has a file in the folder that `at` would be, by its own
+ * rule. A new `lore` cannot stand beside a `Lore` that has files: the index has
+ * one entry for `lore/a.md` and `Lore/a.md`, and what arrived would take over
+ * the other's, caption and all (L339). `isLeaving` names the files that are not
+ * in the way because they are what is being moved.
+ *
+ * @throws when the index cannot be read: that is not an empty folder
+ */
+async function indexHasFilesIn(mp: DocMountPoint, at: string, isLeaving?: (child: string) => Promise<boolean>): Promise<boolean> {
+  const links = await withStrictRepositoryFailures(() => getRepositories().docMountFileLinks.findByMountPointId(mp.id));
+  for (const { relativePath } of links) {
+    if (!isInsideStoreFolder(relativePath, at) || await isLeaving?.(relativePath)) continue;
+    logger.debug('The index has a file in the folder that a destination would be', { mountPointId: mp.id, at, file: relativePath });
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -366,6 +386,8 @@ async function moveFolderWithinMount(input: {
   for (const upload of await uploadsHeldAgainst(mp, toRel, toAt)) {
     if (!(await isMoving(upload))) throw destTaken();
   }
+  // Not asked of a rename that changes only the letter case: the folder's files keep the entries they have.
+  if (!sameStorePath(fromAt, toAt) && await indexHasFilesIn(mp, toAt, isMoving)) throw destTaken();
   await assertNoUploadAlong(mp, path.posix.dirname(toRel), path.posix.dirname(toAt));
 
   // Asked while a link to the folder, or to one in it, still leads there (#1141).
@@ -502,11 +524,20 @@ async function readFolderTree(mp: DocMountPoint, rel: string): Promise<FolderTre
       folders.push(folder);
       known.set(foldDiskPath(folder), [...(known.get(foldDiskPath(folder)) ?? []), folder]);
     }
+    // A row with no directory here can also be that of a subfolder of `lore` that
+    // has no file left. The disk says so. One that an upload is filed in is this folder's.
+    const directoriesOf = directoriesOfRow(mp);
+    const isOfTwin = async (row: string): Promise<boolean> => {
+      if (links.some((link) => link.source === 'database' && isInsideStoreFolder(link.relativePath, row))) return false;
+      const standing = await directoriesOf(row);
+      for (const directory of standing) if (await isIn(directory)) return false;
+      return standing.length > 0;
+    };
     for (const { path: row } of await repos.docMountFolders.findByMountPointId(mp.id)) {
       if (typeof row !== 'string' || !(await isMember(row, true))) continue;
       let listed = twinFolders.has(foldStorePath(row));
       for (const folder of known.get(foldDiskPath(row)) ?? []) listed ||= await isSpellingOf(mp, row, folder);
-      if (!listed) folders.push(row);
+      if (!listed && !(await isOfTwin(row))) folders.push(row);
     }
     folderItself = (await fs.stat(resolveFsAbsolute(mp, rel)).then((st) => st.isDirectory(), () => false))
       || (await folderIsOnlyRows(mp, rel, at));
@@ -746,8 +777,7 @@ async function planFolderTransfer(input: FolderTransferInput, kind: 'copy' | 'mo
   const held = isFilesystemMount(dest) && (await isPathHeld(await resolveFsEntry(dest, toRel)));
   // A row with no directory does not: what arrives joins it, as in a move within a store.
   const taken = async () => ((await readFolderTree(dest, toRel)).exists && !(await folderIsOnlyRows(dest, toRel, toAt)))
-    // Nor may a new `lore` stand beside `Lore`: the index has one entry for `lore/a.md` and `Lore/a.md`.
-    || (await getRepositories().docMountFileLinks.findByMountPointId(dest.id)).some((l) => isInsideStoreFolder(l.relativePath, toAt));
+    || indexHasFilesIn(dest, toAt);
   if (held || (await uploadsHeldAgainst(dest, toRel, toAt)).length > 0 || (await taken())) {
     throw new FileOpError(`Destination already exists: ${toRel}`, 'DEST_EXISTS');
   }

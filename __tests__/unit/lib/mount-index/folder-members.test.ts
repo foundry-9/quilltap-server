@@ -11,7 +11,7 @@ jest.mock('@/lib/logging/create-logger', () => ({
 import { promises as fs } from 'fs';
 import path from 'path';
 
-import { isSpellingOf, membersOf, membersOfMoved, otherSpellingsOf, pathWithin } from '@/lib/mount-index/folder-members';
+import { directoriesOfRow, isSpellingOf, membersOf, membersOfMoved, otherSpellingsOf, pathWithin } from '@/lib/mount-index/folder-members';
 import { defineFence } from '../../../helpers/fence';
 
 const BASE = path.resolve('/store');
@@ -81,6 +81,35 @@ describe('membersOf', () => {
   it('throws when the disk cannot be asked, and never answers "not there"', async () => {
     useDisk(['Lore', 'lore'], { fails: 'lore' });
     await expect(membersOf(FOLDER, 'Lore')('lore/b.md')).rejects.toThrow('EIO');
+  });
+});
+
+describe('directoriesOfRow', () => {
+  /** What each directory of the store holds: its subdirectories, and files with a `!`. */
+  const useListings = (listings: Record<string, string[]>) =>
+    jest.spyOn(fs, 'readdir').mockImplementation((async (absolute: string) => {
+      const held = listings[path.relative(BASE, String(absolute)).split(path.sep).join('/')];
+      if (!held) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+      return held.map((name) => ({ name: name.replace('!', ''), isDirectory: () => !name.endsWith('!') }));
+    }) as never);
+
+  it('answers each directory that has the row, as the disk spells it, and no file or accented twin', async () => {
+    useListings({ '': ['Lore', 'lore', 'Café', 'CAFÉ', 'LORE!'], Lore: ['Deep'], lore: ['Deep', 'EMPTY'] });
+    const directoriesOf = directoriesOfRow(FOLDER);
+    expect(await directoriesOf('Lore')).toEqual(['Lore', 'lore']);
+    expect(await directoriesOf('Lore/Deep')).toEqual(['Lore/Deep', 'lore/Deep']);
+    expect(await directoriesOf('Lore/Empty')).toEqual(['lore/EMPTY']);
+    expect(await directoriesOf('Lore/Bare')).toEqual([]);
+    expect(await directoriesOf('Café')).toEqual(['Café']);
+  });
+
+  it('reads a directory once, however many rows are below it, and throws when it cannot be read', async () => {
+    const readdir = useListings({ '': ['Lore'], Lore: ['Deep'] });
+    const directoriesOf = directoriesOfRow(FOLDER);
+    for (let i = 0; i < 1000; i += 1) await directoriesOf(`Lore/${i}`);
+    expect(readdir).toHaveBeenCalledTimes(2);
+    readdir.mockRejectedValue(Object.assign(new Error('EIO: i/o error'), { code: 'EIO' }));
+    await expect(directoriesOfRow(FOLDER)('Lore')).rejects.toThrow('EIO');
   });
 });
 

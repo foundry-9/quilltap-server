@@ -1,6 +1,6 @@
 # Refactor 5.1 — Document stores: one interface, one path type (S8)
 
-**Status:** In progress. Proposed 2026-12-28, written against `HEAD` abc30168f (5.1.0-dev.0). S8.P1, S8.P2, S8.P3, S8.P4 and S8.P33 have landed (§9). Part of the [5.1 refactor set](refactor-5-1.md); the order of the work is in the [runbook](refactor-5-1-runbook.md). Gives a store path a type, asks "what is at this path" in one place, and puts the two kinds of store behind one interface with required preconditions and one set of outcomes. Fixes fifteen traced faults.
+**Status:** In progress. Proposed 2026-12-28, written against `HEAD` abc30168f (5.1.0-dev.0). S8.P1, S8.P2, S8.P3, S8.P4, S8.P33 and S8.P34 have landed (§9). Part of the [5.1 refactor set](refactor-5-1.md); the order of the work is in the [runbook](refactor-5-1-runbook.md). Gives a store path a type, asks "what is at this path" in one place, and puts the two kinds of store behind one interface with required preconditions and one set of outcomes. Fixes fifteen traced faults.
 
 Line numbers drift. Find each site by file and symbol before editing.
 
@@ -102,6 +102,11 @@ Counts are matching lines from `rg` over the `.ts` files in `lib/` and `server/`
 | L172 | low | A hard link can be reported when only an independent copy was made | `database-store.ts` `copyDatabaseFile`; `file-ops.ts` `linkFileUnpublished` | traced | S8.P10 |
 | L309 (#1242) | medium | Filing or discarding stray files deletes one that was saved again in the meantime | `lib/files/stray-files.ts` `fileIntoUploads`, `discardFile` | traced | S8.P33 |
 | L310 (#1243) | medium | A directory sync deletes or overwrites a file that was edited while it was running | `lib/mount-index/sync/apply-disk.ts`; `apply-store.ts` `applyStoreAction` | traced | S8.P33 |
+| L337 (#1267) | low | After a hard-linked PDF, Word or text upload is replaced, its other names have no text until a restart | `lib/mount-index/store-file.ts` `storeMountFile`; `sync/apply-store.ts` `writeStoreFile` | traced | S8.P34 |
+| L338 (#1268) | low | Copying `Lore` also makes an empty subfolder that only `lore` has | `lib/mount-index/folder-ops.ts` `readFolderTree` | traced | S8.P34 |
+| L339 (#1269) | medium | Moving a folder to `lore` in the store of a `Lore` that has files deletes their index entries | `folder-ops.ts` `moveFolderWithinMount`; `folder-store-index.ts` `moveFolderRows` | traced | S8.P34 |
+| L340 (#1270) | low | A disk error while `Lore` is deleted removes the folder row that `lore` still needs | `folder-store-index.ts` `leaveRowToTwin` | traced | S8.P34 |
+| L341 (#1271) | low | Renaming `Lore` lists an empty subfolder that only `lore` has | `folder-store-index.ts` `moveFolderRows` | traced | S8.P34 |
 
 ### Further candidates, unverified
 
@@ -848,8 +853,7 @@ What the guards do to an ordinary request: a folder typed in another case is sti
 
 Left as they are:
 
-- A copy or a move to another store is still refused onto `lore` where `Lore` has files, because the index has one entry for `lore/a.md` and `Lore/a.md`. A move within one store does not ask this, as before.
-- An empty subfolder that only the twin has is made at the destination of a copy too, because its row says `Lore/…`.
+- A copy or a move to another store is still refused onto `lore` where `Lore` has files, because the index has one entry for `lore/a.md` and `Lore/a.md`. A move within one store asks the same since S8.P34.
 - `samePathIgnoringCase` still folds with `toLowerCase()` for a move, where the disk is asked right after. S8.P14 takes it.
 - The `pathPrefix` of a document search (`searchDocumentChunks`) is compared with `toLowerCase()` on both sides, so a search limited to `Café/` also answers from `CAFÉ/`. It reads only, and every caller but the search route passes a fixed ASCII folder. S8.P14 takes it.
 
@@ -929,3 +933,28 @@ What the guard does to an ordinary request: a save of the same text does not ref
 In the job child the expectation goes with the buffered delete, and the dispatcher leaves a refused one out. A document that the job itself wrote and then moved between kinds would be refused as well, because its content id is new; both files stay. No tool makes such a move today, and S4.P18 ends the case.
 
 Left as they are: a save that changes neither size nor time, and one between the check and the unlink. An item moved between tiers (`createItemTransfer`, `lib/mount-index/item-transfer.ts`) is also written at the destination from an earlier read and then deleted by id; S11.P9 owns it. Filing a stray file (`fileIntoUploads`, `lib/files/stray-files.ts`) removes the loose file by its path after the copy; S8.P33 reproduced and fixed that (L309).
+
+### S8.P34 — 2026-12-28
+
+L337, L338, L339, L340 and L341 were reproduced and are fixed. Nothing was struck. The cases on disk were run on a case-sensitive APFS volume before and after the fix; on macOS's usual disk they are skipped. L340 has a unit test with a disk that fails, which runs anywhere.
+
+- **L337.** `linkBlobContent` answers `retiredSiblings`, the names whose text went with the old bytes. `extractBlobText` takes them as `hardLinks`, converts the bytes once and records the text (or that there is none) on each, only while it still holds those bytes. `reindexLinkGroupSiblings` then chunks them and queues the embeddings of each store.
+- **L338.** `readFolderTree` asks the disk which directories a row without one of its own stands for, and leaves out a row that is only the other folder's.
+- **L339.** `indexHasFilesIn` is the one question for a copy, a move to another store and a move within one. It is asked before the disk is changed.
+- **L340.** `leaveRowToTwin` takes only "not there" for absent. Any other error keeps the row, with a warning. It keeps the spelling of the folder that was deleted, so `Lore` can stay in the list of folders while `lore` has files: a scan removes a row whose directory has gone only when nothing is filed under it, and does not respell one.
+- **L341.** `sortFolderRows` asks the disk about each row of a moved folder.
+- **The probe in `folder-store-paths.integration.test.ts`** uses the accented letter as it was typed. The case failed on the case-sensitive volume before and passes now; the suite passes on the usual disk too.
+
+Departures and additions:
+
+- **The sync had L337's fault too** (`writeStoreFile`, `sync/apply-store.ts`), and is fixed in the same way. A fence in `blob-facade-chokepoint.test.ts` names the writers of blob bytes that need not do this, each with its reason.
+- **`leaveRowToTwin` looks for the other folder on disk** (`directoriesOfRow`), and no longer in the spelling of indexed files. Otherwise a `lore` with no file left lost its row, and a subfolder that L338 now leaves out would have kept a row with no parent.
+- **No row is dropped in a move.** The plan drops a row that neither folder has on disk. Such a row cannot be told from an empty folder that is only a row, which a move carries (#1146). It goes along as before, and the next scan removes it if nothing is in it.
+- **A row can also have the spelling of the folder that stays**, when that one was indexed first. Renaming `Lore` then left a row `lore/Solo` for a folder that is now at `Legends/Solo`. It goes along too.
+- **A second way to lose an entry, found with L339:** `Lore`, moved into `lore/Inner` when it has an `Inner` of its own, with an `a.md` in both. `Lore/a.md` took the path that `Lore/Inner/a.md` still had in the index, and that entry was deleted. The opposite move lost one too: `lore/Inner`, with an `Inner` of its own, moved out to `Lore`. The files now move deepest first on the way in and shallowest first on the way out, and the folder rows are made again, because none can be respelled in place.
+- **The read behind `indexHasFilesIn` is strict.** A failed read refuses the copy or move; before, it counted as "no files there".
+- A folder row that is already at the new path takes the place of its own old row only. Before, all the old rows went, and an empty subfolder went out of the listing.
+
+What the guards do to an ordinary request: a rename that changes only the letter case is not asked the question of L339, also when the other folder stands beside it. The files of the folder being moved are not in its way: `lore/Inner` can become `Lore` when `lore` holds nothing else. A destination that has gone from the disk, but whose files are still in the index, now refuses a move until the next scan, as it already refused a copy.
+
+Left as they are: `isEntryOnDisk` and `isLinkToFolder` in `folder-ops.ts` take any disk error for "nothing there". That was not tested, and belongs to S8.P27. So does a scan that respells the row L340 keeps.

@@ -370,8 +370,9 @@ afterAll(async () => {
     ];
     const diskTakesBothForOne = async (typed: string) => {
       await fs.writeFile(inStore('maps/\u00e9'), '');
-      const other = typed.includes('\u00c9') ? 'maps/\u00c9' : 'maps/e\u0301';
-      const one = await isThere(other);
+      // The accented letter as it is typed: a disk can fold the form and not the case.
+      const [letter] = typed.match(/\u00c9|[eE]\u0301/)!;
+      const one = await isThere(`maps/${letter}`);
       await fs.unlink(inStore('maps/\u00e9'));
       return one;
     };

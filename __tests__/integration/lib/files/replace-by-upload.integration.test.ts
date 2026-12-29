@@ -44,9 +44,11 @@ import { getServerSession } from '@/lib/auth/session';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { startupState } from '@/lib/startup/startup-state';
 import { getUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge';
+import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
 import { storeMountFile } from '@/lib/mount-index/store-file';
 import { convertBufferToPlainText } from '@/lib/mount-index/converters';
 import { linkFile, moveFile } from '@/lib/mount-index/file-ops';
+import { writeStoreFile } from '@/lib/mount-index/sync/apply-store';
 import { deconvertStoreToFilesystem } from '@/lib/mount-index/store-admin';
 import { readStoredFileBytes } from '@/lib/files/stored-file-ref';
 import { findStoredFilesByLinkIds } from '@/lib/files/stored-file-records';
@@ -513,6 +515,108 @@ describe('text still being taken from the old bytes when they are replaced', () 
       release();
       jest.mocked(convertBufferToPlainText).mockImplementation(real);
     }
+  });
+});
+
+describe('L337: the other names of a hard-linked upload are read again with it, without a restart', () => {
+  const PDF = '%PDF-1.4 ';
+  let shelf: string;
+  let real: typeof convertBufferToPlainText;
+
+  beforeEach(async () => {
+    shelf = await makeStore(`Reading room ${counter}`, '');
+    real = jest.mocked(convertBufferToPlainText).getMockImplementation()!;
+    jest.mocked(convertBufferToPlainText).mockImplementation(async (bytes) => bytes.toString('latin1').replace(PDF, ''));
+  });
+
+  afterEach(() => {
+    jest.mocked(convertBufferToPlainText).mockImplementation(real);
+  });
+
+  /** An upload in the project's store, and hard links of it in a second store. */
+  const linkedUpload = async (name: string, bytes: string, type: string, names = [`other-${name}`]) => {
+    const id = (await uploadToChat(firstChat, fileOf(name, bytes, type))).body.file.id as string;
+    const others: string[] = [];
+    for (const destPath of names) {
+      await linkFile({ sourceMountPointId: projectStore, sourcePath: name, destMountPointId: shelf, destPath });
+      others.push((await links().findByMountPointAndPath(shelf, destPath))!.id);
+    }
+    return { id, others };
+  };
+  const chunksOf = async (id: string) => (await repos().docMountChunks.findByLinkId(id)).map((chunk) => chunk.content).join('\n');
+  /** The follow-up of an upload is not waited for by the request. */
+  const chunksOnceSettled = async (id: string, text: string) => {
+    for (let i = 0; i < 100 && !(await chunksOf(id)).includes(text); i += 1) await new Promise((done) => { setTimeout(done, 20); });
+    return chunksOf(id);
+  };
+  const expectRead = async (ids: string[], text: string, stored = text) => {
+    for (const id of ids) {
+      expect(await bytesOf(id)).toBe(stored);
+      expect(await linkOf(id)).toMatchObject({ extractedText: text, extractionStatus: 'converted', conversionStatus: 'converted' });
+      expect(await chunksOnceSettled(id, text)).toBe(text);
+    }
+  };
+
+  it.each([
+    ['a text file', 'quay.txt', 'text/plain', ''],
+    ['a PDF', 'quay.pdf', 'application/pdf', PDF],
+  ])('%s that is replaced', async (_what, name, type, prefix) => {
+    const { id, others } = await linkedUpload(name, `${prefix}the first survey ${counter}`, type);
+    expect((await replaceInChat(secondChat, fileOf(name, `${prefix}the second survey ${counter}`, type), id)).status).toBe(200);
+    await expectRead([id, ...others], `the second survey ${counter}`, `${prefix}the second survey ${counter}`);
+  });
+
+  it.each([
+    ['a text file', 'quay.txt', 'text/plain', ''],
+    ['a PDF', 'quay.pdf', 'application/pdf', PDF],
+  ])('%s that is written over at its path', async (_what, name, type, prefix) => {
+    const { id, others } = await linkedUpload(name, `${prefix}the first survey ${counter}`, type);
+    await storeMountFile({
+      mountPointId: projectStore, relativePath: name, data: Buffer.from(`${prefix}the second survey ${counter}`),
+      originalMimeType: type, treatNativeTextAsDocument: false, force: true,
+    });
+    await expectRead([id, ...others], `the second survey ${counter}`, `${prefix}the second survey ${counter}`);
+  });
+
+  it('a PDF that a directory sync writes', async () => {
+    const { id, others } = await linkedUpload('quay.pdf', `${PDF}the first survey ${counter}`, 'application/pdf');
+    await writeStoreFile(projectStore, 'quay.pdf', Buffer.from(`${PDF}the second survey ${counter}`), {});
+    await expectRead([id, ...others], `the second survey ${counter}`, `${PDF}the second survey ${counter}`);
+  });
+
+  it('converts the bytes once, however many names they have', async () => {
+    const { id, others } = await linkedUpload('quay.pdf', `${PDF}the first survey ${counter}`, 'application/pdf', ['one.pdf', 'two.pdf', 'three.pdf']);
+    jest.mocked(convertBufferToPlainText).mockClear();
+    jest.mocked(enqueueEmbeddingJobsForMountPoint).mockClear();
+    await replaceInChat(secondChat, fileOf('quay.pdf', `${PDF}the second survey ${counter}`, 'application/pdf'), id);
+    await expectRead([id, ...others], `the second survey ${counter}`, `${PDF}the second survey ${counter}`);
+    expect(convertBufferToPlainText).toHaveBeenCalledTimes(1);
+    expect(enqueueEmbeddingJobsForMountPoint).toHaveBeenCalledWith(shelf);
+  });
+
+  it('says on every name that the new bytes cannot be read, and keeps no text of the old ones', async () => {
+    const { id, others } = await linkedUpload('quay.pdf', `${PDF}the first survey ${counter}`, 'application/pdf');
+    jest.mocked(convertBufferToPlainText).mockRejectedValue(new Error('bad XRef entry'));
+    expect((await replaceInChat(secondChat, fileOf('quay.pdf', `${PDF}broken ${counter}`, 'application/pdf'), id)).status).toBe(200);
+    for (const link of [id, ...others]) {
+      expect(await linkOf(link)).toMatchObject({ extractedText: null, extractionStatus: 'failed' });
+      expect(await chunksOf(link)).toBe('');
+    }
+  });
+
+  it('a name whose text cannot be stored does not fail the upload, or the names after it', async () => {
+    const { id, others } = await linkedUpload('quay.txt', `the first survey ${counter}`, 'text/plain', ['one.txt', 'two.txt']);
+    const { getRawMountIndexDatabase } = jest.requireActual('@/lib/database/backends/sqlite/mount-index-client');
+    const db = getRawMountIndexDatabase();
+    db.exec(`CREATE TRIGGER no_text BEFORE UPDATE OF extractedText ON doc_mount_file_links
+      WHEN NEW.id = '${others[0]}' AND NEW.extractedText IS NOT NULL BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END`);
+    try {
+      expect((await replaceInChat(secondChat, fileOf('quay.txt', `the second survey ${counter}`, 'text/plain'), id)).status).toBe(200);
+      await expectRead([id, others[1]], `the second survey ${counter}`);
+    } finally {
+      db.exec('DROP TRIGGER no_text');
+    }
+    expect(await linkOf(others[0])).toMatchObject({ extractedText: null, extractionStatus: 'none' });
   });
 });
 

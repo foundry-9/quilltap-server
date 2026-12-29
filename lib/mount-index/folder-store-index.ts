@@ -29,10 +29,9 @@
  */
 
 import path from 'path';
-import { promises as fs } from 'fs';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
-import type { DocMountFileLinkWithContent, DocMountPoint } from '@/lib/schemas/mount-index.types';
+import type { DocMountFileLinkWithContent, DocMountFolder, DocMountPoint } from '@/lib/schemas/mount-index.types';
 import type { ReadOfLink } from '@/lib/database/repositories/doc-mount-file-links.repository';
 import { strictestPolicy, type DocumentPolicy } from '@/lib/doc-edit/document-policy';
 import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
@@ -41,7 +40,7 @@ import { isJobChild } from '@/lib/process/runtime';
 import { getErrorMessage } from '@/lib/error-utils';
 import { FileOpError } from './file-op-error';
 import { emitDocumentMoved } from './db-store-events';
-import { membersOfMoved, pathWithin } from './folder-members';
+import { directoriesOfRow, isDirectoryAt, membersOfMoved, pathWithin } from './folder-members';
 import { ensureFolderPath } from './folder-paths';
 import { withIndexPathLock } from './index-path-lock';
 import { reindexLinkGroupSiblings } from './link-groups';
@@ -591,23 +590,28 @@ async function fileUnderOwnFolder({ id, mountPointId, relativePath, fileName }: 
 
 /**
  * Leave the row of a folder that has gone to the other folder it stood for, if
- * there is one ({@link fileUnderOwnFolder}): the row and the ones below it take
- * that folder's spelling, and its files stay filed. Answers whether it did.
+ * the disk has one: the row and the ones below it take that folder's spelling,
+ * and its files stay filed. A disk that cannot say is not a "no": the row stays
+ * as it is, and nothing is thrown, since the folder has gone already. A scan
+ * removes such a row only when nothing is filed under it. Answers whether the
+ * row stays.
  */
 async function leaveRowToTwin(mountPointId: string, row: { id: string; path: string }): Promise<boolean> {
-  const { docMountFileLinks, docMountPoints } = getRepositories();
-  const spelling = (await docMountFileLinks.findByMountPointId(mountPointId))
-    .filter((link) => isInsideStoreFolder(link.relativePath, row.path))
-    .map((link) => link.relativePath.slice(0, row.path.length));
-  const others = [...new Set(spelling)].filter((folder) => folder !== row.path);
-  const store = others.length > 0 ? await docMountPoints.findById(mountPointId) : null;
+  const store = await getRepositories().docMountPoints.findById(mountPointId);
   if (!store?.basePath) return false;
-  for (const twin of others) {
-    if (!(await fs.stat(path.join(store.basePath, twin)).then((st) => st.isDirectory(), () => false))) continue;
-    await giveRowsToTwin(mountPointId, row, twin);
+  let standing: string[];
+  try {
+    standing = await directoriesOfRow(store)(row.path);
+  } catch (err) {
+    logger.warn('Could not ask the disk whether a removed folder\'s row is another folder\'s too; the row stays', {
+      mountPointId, path: row.path, error: getErrorMessage(err),
+    });
     return true;
   }
-  return false;
+  const twin = standing.find((folder) => folder !== row.path);
+  if (twin === undefined) return false;
+  await giveRowsToTwin(mountPointId, row, twin);
+  return true;
 }
 
 /** Spell a folder's row, and the rows below it, as the other folder they stand for. */
@@ -617,6 +621,66 @@ async function giveRowsToTwin(mountPointId: string, row: { id: string; path: str
   await docMountFolders.update(row.id, { name: path.posix.basename(twin), path: twin });
   for (const other of below) await docMountFolders.update(other.id, { path: `${twin}${other.path.slice(row.path.length)}` });
   logger.debug('A folder row stays for the folder whose name differs only in letter case', { mountPointId, path: row.path, twin });
+}
+
+const depthOf = (relativePath: string): number => relativePath.split('/').length;
+
+/**
+ * Which rows of a moved folder go along with it, and which stay, spelled as the
+ * folder they are now the row of (`left`). The index has one row for `Lore/Only`
+ * and `lore/Only`, so the spelling does not say whose it is; the disk does. A row
+ * goes along when its directory is at the new path. One without a directory there
+ * is left to the other folder where that has one, unless an upload kept in the
+ * database moves with it; where neither has one, it is a folder that is only a
+ * row, and goes along. Where the disk cannot be asked, the spelling decides, and
+ * the next scan settles it.
+ */
+async function sortFolderRows(
+  store: DocMountPoint,
+  { rows, links, fromRel, toRel, wentAlong, rebase }: {
+    rows: readonly DocMountFolder[];
+    links: readonly DocMountFileLinkWithContent[];
+    fromRel: string;
+    toRel: string;
+    wentAlong: (child: string) => Promise<boolean>;
+    rebase: (p: string) => string;
+  },
+): Promise<{ carried: DocMountFolder[]; left: Array<{ row: DocMountFolder; path: string }> }> {
+  const carried: DocMountFolder[] = [];
+  const left: Array<{ row: DocMountFolder; path: string }> = [];
+  const holdUploads = new Set<string>();
+  for (const { source, relativePath } of links) {
+    if (source !== 'database' || !isInsideStoreFolder(relativePath, fromRel) || !(await wentAlong(relativePath))) continue;
+    for (let dir = path.posix.dirname(foldStorePath(relativePath)); dir !== '.'; dir = path.posix.dirname(dir)) holdUploads.add(dir);
+  }
+  const directoriesOf = directoriesOfRow(store);
+  for (const row of rows) {
+    if (sameStorePath(row.path, fromRel)) {
+      if (!(await wentAlong(row.path))) continue;
+      // `Lore` moved into `lore`: the one row is that of the folder it is now in,
+      // and cannot also be its own child.
+      if (isInsideStoreFolder(toRel, fromRel)) left.push({ row, path: toRel.slice(0, fromRel.length) });
+      else carried.push(row);
+      continue;
+    }
+    if (!isInsideStoreFolder(row.path, fromRel)) continue;
+    const spelledAsMoved = await wentAlong(row.path);
+    try {
+      if (await isDirectoryAt(store, rebase(row.path))) {
+        if (spelledAsMoved || (await directoriesOf(row.path)).length === 0) carried.push(row);
+      } else if (spelledAsMoved) {
+        const [standing] = holdUploads.has(foldStorePath(row.path)) ? [] : await directoriesOf(row.path);
+        if (standing === undefined) carried.push(row);
+        else left.push({ row, path: standing });
+      }
+    } catch (err) {
+      logger.warn('Could not ask the disk about a subfolder of a moved folder; its row goes by its spelling', {
+        mountPointId: store.id, path: row.path, fromPath: fromRel, toPath: toRel, goesAlong: spelledAsMoved, error: getErrorMessage(err),
+      });
+      if (spelledAsMoved) carried.push(row);
+    }
+  }
+  return { carried, left };
 }
 
 /** Carry a moved folder's rows, its subfolders' and the links of every file in it to the new path. */
@@ -631,46 +695,63 @@ async function moveFolderRows(mountPointId: string, fromRel: string, toRel: stri
   // and files stay (S8.P1).
   const wentAlong = membersOfMoved(store, fromRel, toRel);
   const rebase = (p: string): string => path.posix.join(toRel, pathWithin(p, fromRel));
+  const parentOf = async (folder: string): Promise<string | null> => {
+    const dir = path.posix.dirname(folder);
+    return dir === '.' ? null : ensureFolderPath(mountPointId, dir);
+  };
 
   // The scanner records a filesystem store's folders as rows too. Carry them
   // along in place (ids kept, so the moved links' folderId stays right), or
   // the old path lingers in the listing beside the new one.
   const allRows = (await docMountFolders.findByMountPointId(mountPointId)).filter(row => typeof row.path === 'string');
-  const moving: typeof allRows = [];
-  for (const row of allRows) if (await wentAlong(row.path)) moving.push(row);
-  const sourceRow = moving.find(row => sameStorePath(row.path, fromRel));
-  // `Lore` moved into `lore`: the one row is that of the folder it is now in, and
-  // cannot also be its own child. It stays for `lore`, and the moved files get
-  // rows of their own from `moveLink`.
-  if (sourceRow && isInsideStoreFolder(toRel, fromRel)) {
-    await giveRowsToTwin(mountPointId, sourceRow, toRel.slice(0, fromRel.length));
-    moving.length = 0;
+  const links = await docMountFileLinks.findByMountPointId(mountPointId);
+  const { carried, left } = await sortFolderRows(store, { rows: allRows, links, fromRel, toRel, wentAlong, rebase });
+  for (const { row, path: standing } of left) {
+    await docMountFolders.update(row.id, { name: path.posix.basename(standing), path: standing });
   }
+  // `Lore` moved into `lore`, or `lore/Inner` out to `Lore`: `Lore/Inner` can be
+  // the old path of one folder and the new one of another, so no row can be
+  // respelled in place, and the rows are made again. Anywhere else the ids are kept.
+  const intoTwin = isInsideStoreFolder(toRel, fromRel);
+  const overlaps = intoTwin || isInsideStoreFolder(fromRel, toRel);
+  const shallowFirst = [...carried].sort((a, b) => depthOf(a.path) - depthOf(b.path));
   // The watcher may have indexed the folder at its new path already, or a row
   // been left there by a directory long gone. The files then join that row
-  // (`moveLink` files each by its path) and the old rows go.
-  const newPaths = new Set(moving.map(row => foldStorePath(rebase(row.path))));
-  const joins = allRows.some(row => !moving.includes(row) && newPaths.has(foldStorePath(row.path)));
-  if (sourceRow && moving.length > 0 && !joins) {
-    const destDir = path.posix.dirname(toRel);
-    const parentId = destDir === '.' ? null : await ensureFolderPath(mountPointId, destDir);
-    await docMountFolders.update(sourceRow.id, { parentId, name: path.posix.basename(toRel), path: toRel });
-    for (const row of moving) {
-      if (row !== sourceRow) await docMountFolders.update(row.id, { path: rebase(row.path) });
+  // (`moveLink` files each by its path) and the old one goes.
+  const held = new Set(allRows.filter(row => !carried.includes(row)).map(row => foldStorePath(row.path)));
+  const joining = overlaps ? [] : shallowFirst.filter(row => held.has(foldStorePath(rebase(row.path))));
+  if (overlaps) {
+    for (const row of [...shallowFirst].reverse()) await docMountFolders.delete(row.id);
+    for (const row of shallowFirst) await ensureFolderPath(mountPointId, rebase(row.path));
+  } else {
+    const going = shallowFirst.filter(row => !joining.includes(row));
+    const goingPaths = new Set(going.map(row => foldStorePath(row.path)));
+    for (const row of going) {
+      const newPath = rebase(row.path);
+      // A subfolder hangs from the row it hung from, when that one goes along too.
+      const place = goingPaths.has(foldStorePath(path.posix.dirname(row.path)))
+        ? {} : { parentId: await parentOf(newPath), name: path.posix.basename(newPath) };
+      await docMountFolders.update(row.id, { ...place, path: newPath });
     }
-    logger.debug('Moved filesystem folder rows with the folder', {
-      mountPointId, fromPath: fromRel, toPath: toRel, rows: moving.length,
-    });
   }
+  logger.debug('Moved filesystem folder rows with the folder', {
+    mountPointId, fromPath: fromRel, toPath: toRel, rows: carried.length, joining: joining.length, left: left.length, remade: overlaps,
+  });
 
   // Each link moves through `moveLink`, the one way a link moves: it
   // re-derives the link's policy from the new path (into `Disguises/` closes
   // the file to characters).
-  const movingIds = new Set(moving.map(row => row.id));
+  const carriedIds = new Set(carried.map(row => row.id));
   const staying: DocMountFileLinkWithContent[] = [];
-  for (const link of await docMountFileLinks.findByMountPointId(mountPointId)) {
+  // Deepest first when moved into the twin, for the same reason: `Lore/a.md` is
+  // to take the path that `Lore/Inner/a.md` still has, and what is found at the
+  // new path is taken for the watcher's copy of the file and dropped. The other
+  // way round when moved out of it.
+  const deeper = intoTwin ? -1 : 1;
+  const inOrder = overlaps ? [...links].sort((a, b) => deeper * (depthOf(a.relativePath) - depthOf(b.relativePath))) : links;
+  for (const link of inOrder) {
     if (sameStorePath(link.relativePath, fromRel) || !(await wentAlong(link.relativePath))) {
-      if (link.folderId && movingIds.has(link.folderId)) staying.push(link);
+      if (link.folderId && carriedIds.has(link.folderId)) staying.push(link);
       continue;
     }
     const newPath = rebase(link.relativePath);
@@ -683,13 +764,11 @@ async function moveFolderRows(mountPointId: string, fromRel: string, toRel: stri
     emitDocumentMoved({ mountPointId, fromRelativePath: link.relativePath, toRelativePath: newPath });
   }
 
-  if (joins) {
-    const deepestFirst = [...moving].sort((a, b) => b.path.split('/').length - a.path.split('/').length);
-    for (const row of deepestFirst) await docMountFolders.delete(row.id);
-    logger.debug('A moved folder joined the rows already at its new path', {
-      mountPointId, fromPath: fromRel, toPath: toRel, rowsRemoved: moving.length,
-    });
-  }
+  for (const row of joining.reverse()) await docMountFolders.delete(row.id);
   // Only once the old rows have moved or gone: until then `lore` finds the row `Lore`.
+  left.sort((a, b) => depthOf(a.path) - depthOf(b.path));
+  for (const { row, path: standing } of left) {
+    await docMountFolders.update(row.id, { parentId: await parentOf(standing) });
+  }
   for (const link of staying) await fileUnderOwnFolder(link);
 }
