@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 134 of 543 rows have landed; the last is S3.P4 (2026-12-29). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 135 of 543 rows have landed; the last is S1.P22 (2026-12-29). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -379,7 +379,7 @@ The sweeps by directory, then the switch by repository group, then the fallbacks
 | S1.P19 | Sweep: mount index, documents, files and photos | S1.P9, S1.P17 | n |  |  | |
 | S1.P20 | Sweep: chat, services, characters and the turn | S1.P9 | n |  |  | |
 | S1.P21 | Sweep: tools, consoles, research and search | S1.P9 | n |  |  | |
-| S1.P22 | Sweep: background jobs, memory, embedding, history and start-up | S1.P9 | n |  |  | |
+| S1.P22 | Sweep: background jobs, memory, embedding, history and start-up | S1.P9 | n |  | #1387 (S1.P22-history-left-behind), #1388 (S1.P22-room-start-reported-failed), #1389 (S1.P22-clothes-not-announced), #1390 (S1.P22-backdrop-paid-and-dropped), #1391 (S1.P22-history-hidden-by-store) | 2026-12-29 |
 | S1.P23 | Sweep: import, export, backup, item families, profiles and the rest | S1.P9 | n |  |  | |
 | S1.P24 | Mount-index repositories | S1.P17, S1.P18, S1.P19, S1.P20, S1.P21, S1.P22, S1.P23 | B |  |  | |
 | S1.P25 | Chats, messages and what hangs on a chat | S1.P20, S1.P21, S1.P22, S1.P23 | B ! | deferrable |  | |
