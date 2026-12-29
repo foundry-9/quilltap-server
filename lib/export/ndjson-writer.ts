@@ -1034,7 +1034,7 @@ async function* streamHeldMail(
   if (disguiseIds.size === 0) return;
   let rows: HeldMailRow[] = [];
   try {
-    rows = (await getRepositories().heldMail.findAll()).filter((row) => disguiseIds.has(row.disguiseId));
+    rows = (await getRepositories().heldMail.readEvery()).rows.filter((row) => disguiseIds.has(row.disguiseId));
   } catch (error) {
     logger.warn('Failed to load held mail for export', {
       disguiseCount: disguiseIds.size,

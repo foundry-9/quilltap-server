@@ -120,7 +120,7 @@ All are traced.
 | L027 | low | A history sweep that cannot read its rubric files entries without it and moves on | `lib/history/store.ts` `readHistoryDocument` | S1.P6 |
 | L028 | low | A failed read of the help index is taken as empty, so the sync finishes without its retry | `lib/help/help-doc-sync.ts` `syncHelpDocs` | S1.P6 |
 | L029 (#1173) | low | The keystone limit is passed when its count cannot be read | `memories.repository.ts` `countKeystones` | S1.P3 |
-| L030 | low | One failed read of characters renames every character vault to its retired name | `lib/mount-index/reconcile-store-names.ts` `reconcileStoreNames` | S1.P4 |
+| L030 (#1410) | low | One failed read of characters renames every character vault to its retired name | `lib/mount-index/reconcile-store-names.ts` `reconcileStoreNames` | S1.P4; fixed by S1.P10 |
 | L031 (#1227) | low | When the General store's id cannot be read, general state and the default aesthetic are shown as empty | `lib/mount-index/general-state.ts`; `server/routes/v1/system/image-aesthetics/route.ts` | S1.P5 |
 | L032 | low | The one-time repair of projects' roleplay template links is marked done though some projects were not looked at | `lib/startup/rekey-project-roleplay-template-pointers.ts` | S1.P4 |
 
@@ -1280,3 +1280,40 @@ Left for later rows:
 - A move of an outfit with copies of its pieces keeps the copies when the move itself fails after they landed (`fileItemsToFolder`): the outfit may name them by then. No row has this yet.
 - A group member or a store link that could not be added by an import is only in the log (`execute.ts`). No row has this yet.
 - `previous_chat` (`apply-outfit-selections.ts`) dresses a character in the default outfit when the earlier chat's outfit cannot be read. It stays by its documented rule, that nobody arrives undressed.
+
+### S1.P10 — 2026-12-29
+
+The row closes no ledger item of its own. L030 is fixed here all the same, because `reconcileStoreNames` is one of the callers that §6.2 moves: its test failed before the change. S1.P4 finds that part done. Nothing was struck.
+
+Landed as planned: `every-row.ts` with `SkippedRow` and `EveryRow`; `readEvery`, `readEveryRaw`, `readEveryEvent`, `readEveryOfCharacter` and `readEveryApiKey`; `readEvery` of the disguise ledger and the held mail, in place of `findAll({ onSkipped })`, with the backup, the export and the import on it; and the six callers. A list now logs one warning for each read, with the count and up to 20 ids (§5.3): `keepSound` in `stored-row.ts`, which every list of the base classes uses.
+
+The rule behind the callers: **a row that was left out of a list is there, and must not be treated as one that is gone.** Reproduced before the change, in `every-row-accounted-for.integration.test.ts` and in `settle-legacy-file-references.test.ts`:
+
+- the vault of a character whose row is damaged was retired by name, and a namesake could take its name; so was every vault when the characters could not be read (L030, #1410);
+- the vocabulary was fitted on what could be read of the memories and the help pages (#1411);
+- a full re-embedding passed over the conversation chunks of a damaged chat, and completed without the memories, or without anything said, when a read failed (#1412);
+- the embedding status of a damaged profile was deleted as that of a deleted one (#1413);
+- a loose file of a project whose row is damaged was filed into Quilltap Uploads, and the step was marked done with a project or a store not looked at (#1414).
+
+How each choice of the spec was read:
+
+- **"A corpus that could not be read whole is not fitted" means a read that failed.** One damaged memory or help page is left out, and the fit goes on. Nothing can embed such a row, and it stays damaged until somebody mends it, so refusing for it would keep the vocabulary old for good.
+- **The re-embedding says what it left out in the log**, as the last line of the job. It does not fail for the help pages, a chat's chunks or a store's chunks (S1.P22's note), because in the job child a job that throws loses all it has queued. Each chat and each store is read on its own, so one failure does not cost the ones after it.
+
+Departures:
+
+- `conversationChunks.readEveryOfChat` and `docMountChunks.readEveryOfMountPoint` are not in the table of §5.5. The re-embedding reads by chat and by store, and those finders still answer empty for a failed read.
+- `memories.findDistinctCharacterIds` throws now, ahead of S1.P26. Its three callers (the refit, the re-embedding, the scheduled maintenance) walk the memories by it.
+- A damaged character has no pointer that can be read from `readEveryRaw`, so the store names ask the pointer column (`findStorePointersOrThrow`, now `findStorePointers`: it always threw). If a damaged character has no vault that can be found there, nothing is retired in that pass.
+- `reconcileStoreNames` throws on a failed read, where S1.P4 says that it skips the pass. All its callers catch. The one at start-up did not, and does now (`lib/startup/phases/server.ts`), so the steps after it still run.
+- `validateSafe` and `ValidationResult` are gone: nothing used them any more. A list no longer takes an error that is not about the row for a damaged row.
+- What is said of a row whose store cannot be used is the error's code and not its message, which can quote the file. The log has the reason.
+
+What the guards do to an ordinary request: nothing, while every row can be read. With one damaged character, project or store, the pass goes on for the others; the step that settles old files stays open and runs again at each start until the row is mended.
+
+Left for later rows:
+
+- `findAllOrThrow` leaves out a damaged store in two places that decide by it: `storeFoldersUnderFiles` (`lib/files/stray-files.ts`) then does not protect the folder of that store from the clean-up of loose files, and `readAllInventoryRecords` (`lib/inventory/dependents.ts`) does not find the objects in it that depend on an archetype about to be deleted. Both need `readEvery()`, and a decision on what a damaged store should stop: S1.P24, which folds `findAllOrThrow`.
+- `getMessages` still logs a line for each message it leaves out: S1.P25. So does `hydrateRawRows` of the memories: S1.P26.
+- What a re-embedding left out is not queued again by itself, and only the log says so. No row has this.
+- Nothing refuses a new caller that decides by `findAll`. S13.P28 makes `readEvery()` the only way on the large tables.

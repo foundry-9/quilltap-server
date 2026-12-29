@@ -796,10 +796,17 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
           // "<Name> Version <timestamp> Store". After the backfill, so a
           // vault awaiting adoption is adopted before it could be retired.
           // A no-op when the instance already conforms.
-          const { reconcileStoreNames } = await import(
-            '@/lib/mount-index/reconcile-store-names'
-          );
-          await reconcileStoreNames('boot');
+          // One that cannot read the characters or the stores renames nothing.
+          try {
+            const { reconcileStoreNames } = await import(
+              '@/lib/mount-index/reconcile-store-names'
+            );
+            await reconcileStoreNames('boot');
+          } catch (error) {
+            logger.warn('Store-name reconcile failed at boot; the stores keep their names', {
+              error: getErrorMessage(error),
+            });
+          }
 
           // Open-document rows name their store by id. Rows written before
           // that (by name) are pointed at the id here, once, so renaming a

@@ -434,8 +434,9 @@ async function collectUserData(
   // The disguise ledger: every seat's wearings in every chat.
   // A row that no longer validates cannot be carried; the manifest says so,
   // since a replace-mode restore clears the table and the row is gone for good.
-  let ledgerSkipped = 0;
-  const disguiseTimeline = await globalRepos.disguiseTimeline.findAll({ onSkipped: (n) => { ledgerSkipped = n; } });
+  const everyDisguiseRow = await globalRepos.disguiseTimeline.readEvery();
+  const disguiseTimeline = everyDisguiseRow.rows;
+  const ledgerSkipped = everyDisguiseRow.skipped.length;
   moduleLogger.debug('Collected disguise ledger for backup', { rowCount: disguiseTimeline.length, skipped: ledgerSkipped });
   gaps.unreadPart(unreadableRowsWarning('disguise ledger row', ledgerSkipped), {
     kind: 'rows',
@@ -445,8 +446,9 @@ async function collectUserData(
   });
 
   // Held mail: instance-wide letters waiting for a disguise to be worn.
-  let heldMailSkipped = 0;
-  const heldMail = await globalRepos.heldMail.findAll({ onSkipped: (n) => { heldMailSkipped = n; } });
+  const everyLetter = await globalRepos.heldMail.readEvery();
+  const heldMail = everyLetter.rows;
+  const heldMailSkipped = everyLetter.skipped.length;
   moduleLogger.debug('Collected held mail for backup', { rowCount: heldMail.length, skipped: heldMailSkipped });
   gaps.unreadPart(unreadableRowsWarning('held letter', heldMailSkipped), {
     kind: 'rows',

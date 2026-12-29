@@ -8,6 +8,7 @@
 
 import { CharacterPluginData } from '@/lib/schemas/character-plugin-data.types';
 import { AbstractBaseRepository } from './base.repository';
+import type { EveryRow } from './every-row';
 import { TypedQueryFilter, QueryOptions } from '../interfaces';
 import { decodePluginData, encodePluginData } from './character-plugin-data-codec';
 import { logger } from '@/lib/logger';
@@ -66,6 +67,11 @@ export class CharacterPluginDataRepository extends AbstractBaseRepository<Charac
     options?: QueryOptions
   ): Promise<CharacterPluginData[]> {
     return (await super.findByFilterOrThrow(filter, options)).map((entry) => this.decoded(entry));
+  }
+
+  protected override async readEveryWhere(filter: TypedQueryFilter<CharacterPluginData>, options?: QueryOptions): Promise<EveryRow<CharacterPluginData>> {
+    const { rows, skipped } = await super.readEveryWhere(filter, options);
+    return { rows: rows.map((row) => this.decoded(row)), skipped };
   }
 
   protected override async findOneByFilterOrThrow(

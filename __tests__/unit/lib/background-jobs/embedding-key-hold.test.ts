@@ -134,6 +134,7 @@ beforeEach(() => {
       return actual === value
     })
 
+  const every = (rows: unknown[]) => ({ rows, skipped: [] })
   const repos = {
     embeddingProfiles: {
       findById: jest.fn(async (id: string) => profiles.get(id) ?? null),
@@ -152,15 +153,15 @@ beforeEach(() => {
         if (chunk) chunk.embedding = embedding
         return !!chunk
       }),
-      findByMountPointId: jest.fn(async (mountPointId: string) =>
-        [...chunks.values()].filter((chunk) => chunk.mountPointId === mountPointId)),
+      readEveryOfMountPoint: jest.fn(async (mountPointId: string) =>
+        every([...chunks.values()].filter((chunk) => chunk.mountPointId === mountPointId))),
     },
-    docMountPoints: { findEnabled: jest.fn(async () => [{ id: 'mount-1' }]) },
-    helpDocs: { findAll: jest.fn(async () => []), clearEmbeddings: jest.fn() },
+    docMountPoints: { readEvery: jest.fn(async () => every([{ id: 'mount-1', enabled: true }])) },
+    helpDocs: { readEvery: jest.fn(async () => every([])), clearEmbeddings: jest.fn() },
     helpDocChunks: { clearEmbeddingsForDocs: jest.fn() },
-    memories: { findDistinctCharacterIds: jest.fn(async () => []), findByCharacterId: jest.fn(async () => []) },
-    chats: { findAll: jest.fn(async () => []) },
-    conversationChunks: { findByChatId: jest.fn(async () => []) },
+    memories: { findDistinctCharacterIds: jest.fn(async () => []), readEveryOfCharacter: jest.fn(async () => every([])) },
+    chats: { readEvery: jest.fn(async () => every([])) },
+    conversationChunks: { readEveryOfChat: jest.fn(async () => every([])) },
     embeddingStatus: {
       markAsEmbedded: jest.fn(async () => undefined),
       markAsFailed: jest.fn(async () => undefined),

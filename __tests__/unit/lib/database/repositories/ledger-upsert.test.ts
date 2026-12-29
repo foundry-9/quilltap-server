@@ -154,6 +154,6 @@ describe('upsertLedgerRows', () => {
     const restored = { ...letter, disguiseName: 'The Countess', fromName: 'Aunt Dahlia', body: 'second', inReplyTo: 'x' };
     expect(await repo.upsertRows([restored])).toBe(1);
 
-    expect(await repo.findAll()).toEqual([restored]);
+    expect(await repo.readEvery()).toEqual({ rows: [restored], skipped: [] });
   });
 });

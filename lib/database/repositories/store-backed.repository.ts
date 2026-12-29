@@ -30,6 +30,8 @@
 
 import { BaseEntity, TypedQueryFilter, UpdateSpec } from '../interfaces';
 import { AbstractBaseRepository, CreateOptions } from './base.repository';
+import type { EveryRow, SkippedRow } from './every-row';
+import type { UnreadableError } from '../repository-errors';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { rawQuery } from '../manager';
@@ -39,6 +41,9 @@ export type StoreBackedEntity = BaseEntity & { name: string };
 
 /** The column holding the entity's official-store pointer. */
 export type StorePointerField = 'officialMountPointId' | 'characterDocumentMountPointId';
+
+/** Told of each row a list leaves out because its store cannot be used. */
+export type OnRowDropped = (id: string, error: UnreadableError) => void;
 
 /**
  * The store-overlay wiring a concrete store-backed repository provides: the
@@ -52,7 +57,8 @@ export interface StoreOverlayBinding<TRow, TEntity = TRow> {
   readonly entityLabel: string;
   /** Log-field key for the entity id, e.g. `'projectId'`. */
   readonly idLogKey: string;
-  applyOverlay(rows: TRow[]): Promise<TEntity[]>;
+  /** Hydrate a list. A row whose store cannot be used is left out, logged, and handed to `onDropped`. */
+  applyOverlay(rows: TRow[], onDropped?: OnRowDropped): Promise<TEntity[]>;
   applyOverlayOne(row: TRow | null): Promise<TEntity | null>;
   /** Route the store fields to the store; return what the row should receive. */
   applyWriteOverlay(id: string, patch: Partial<TEntity>, existing?: TRow | null): Promise<Partial<TRow>>;
@@ -144,6 +150,35 @@ export abstract class AbstractStoreBackedRepository<
   }
 
   /**
+   * Every slim row, **without the store**, and the ones that do not validate.
+   *
+   * @throws RepositoryReadError
+   */
+  async readEveryRaw(): Promise<EveryRow<TRow>> {
+    return this.readEveryWhere({} as TypedQueryFilter<TRow>);
+  }
+
+  /**
+   * Every row, hydrated from its document store. A row that does not validate
+   * and one whose store cannot be used are both in `skipped`, each with its
+   * reason.
+   *
+   * @throws RepositoryReadError
+   */
+  override async readEvery(): Promise<EveryRow<TEntity>> {
+    const raw = await this.readEveryRaw();
+    const dropped: SkippedRow[] = [];
+    const rows = await this.store.applyOverlay(raw.rows, (id, error) => {
+      // The code and not the message, which may quote what is in the file. The log has the reason.
+      dropped.push({ id, reason: 'store-unreadable', issues: [error.code] });
+    });
+    logger.debug('Read every row with its store', {
+      collection: this.collectionName, rows: rows.length, invalid: raw.skipped.length, storeUnreadable: dropped.length,
+    });
+    return { rows, skipped: [...raw.skipped, ...dropped] };
+  }
+
+  /**
    * {@link findAllRaw} without the fallback: a failed read throws instead of
    * answering `[]`, so an enumeration that must not miss a row (Search &
    * Replace over projects and groups) cannot mistake it for an empty table.
@@ -176,15 +211,17 @@ export abstract class AbstractStoreBackedRepository<
    * The id of every official store there is, read from the pointer column
    * alone: for a caller that has a list of stores and asks which are owned.
    *
-   * @throws whatever the underlying query threw
+   * @throws RepositoryReadError
    */
-  async findStorePointersOrThrow(): Promise<string[]> {
-    await this.getCollection();
-    const rows = await rawQuery<Array<{ mountPointId: string }>>(
-      `SELECT "${this.pointerField}" AS mountPointId FROM "${this.collectionName}" WHERE "${this.pointerField}" IS NOT NULL`,
-    );
-    logger.debug('Read the official store pointers', { table: this.collectionName, stores: rows.length });
-    return rows.map((row) => row.mountPointId);
+  async findStorePointers(): Promise<string[]> {
+    return this.safeQuery(async () => {
+      await this.getCollection();
+      const rows = await rawQuery<Array<{ mountPointId: string }>>(
+        `SELECT "${this.pointerField}" AS mountPointId FROM "${this.collectionName}" WHERE "${this.pointerField}" IS NOT NULL`,
+      );
+      logger.debug('Read the official store pointers', { table: this.collectionName, stores: rows.length });
+      return rows.map((row) => row.mountPointId);
+    }, 'Error reading the official store pointers');
   }
 
   /** Find by IDs, each hydrated from its document store. */

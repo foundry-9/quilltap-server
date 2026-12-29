@@ -15,7 +15,10 @@ import { rawQuery } from '../manager';
 import { HELD_MAIL_COLUMNS, HELD_MAIL_INSERT_SQL, HELD_MAIL_TABLE } from '../backends/sqlite/held-mail-ddl';
 import { sqlInList } from '../backends/sqlite/in-list';
 import { upsertLedgerRows } from './ledger-upsert';
-import { keepValidRows, ledgerLog, readEveryLedgerRow } from './ledger-rows';
+import { ledgerLog } from './ledger-rows';
+import { safeQuery } from './safe-query';
+import { keepSound } from './stored-row';
+import type { EveryRow } from './every-row';
 import { HeldMailRowSchema, type HeldMailRow } from '@/lib/schemas/held-mail.types';
 
 const log = ledgerLog('held-mail');
@@ -24,13 +27,9 @@ function insertParams(row: HeldMailRow): unknown[] {
   return [row.id, row.disguiseId, row.disguiseName, row.fromName, row.fromPostalId, row.sentAt, row.body, row.inReplyTo, row.createdAt];
 }
 
-/** A stored letter, or null when it no longer validates (logged; reads skip it). */
-function normalizeRow(raw: unknown): HeldMailRow | null {
-  const parsed = HeldMailRowSchema.safeParse(raw);
-  if (parsed.success) return parsed.data;
-  log.warn('Skipped a held letter that does not validate', { id: (raw as { id?: unknown })?.id });
-  return null;
-}
+/** The letters that validate, and the ones left out. */
+const lettersOf = (raw: readonly unknown[]): EveryRow<HeldMailRow> =>
+  keepSound(HELD_MAIL_TABLE, raw, (row) => HeldMailRowSchema.parse(row));
 
 export class HeldMailRepository {
   /** The job applier's write partition: these rows live in the main database. */
@@ -49,7 +48,7 @@ export class HeldMailRepository {
       `SELECT * FROM "${HELD_MAIL_TABLE}" WHERE "disguiseId" = ? ORDER BY "sentAt" ASC, "createdAt" ASC`,
       [disguiseId],
     );
-    return keepValidRows(rows, normalizeRow);
+    return lettersOf(rows).rows;
   }
 
   /** Remove delivered or discarded letters. */
@@ -66,10 +65,17 @@ export class HeldMailRepository {
     log.debug('Removed the letters held for a deleted disguise', { disguiseId });
   }
 
-  /** Every held letter (backup, export). */
-  async findAll(opts: { onSkipped?: (skipped: number) => void } = {}): Promise<HeldMailRow[]> {
-    const raw = await rawQuery<unknown[]>(`SELECT * FROM "${HELD_MAIL_TABLE}" ORDER BY "disguiseId", "sentAt" ASC`);
-    return readEveryLedgerRow(raw, normalizeRow, log, 'Read every held letter', opts);
+  /**
+   * Every held letter, and the ones that had to be left out (backup, export).
+   *
+   * @throws RepositoryReadError
+   */
+  async readEvery(): Promise<EveryRow<HeldMailRow>> {
+    return safeQuery(async () => {
+      const every = lettersOf(await rawQuery<unknown[]>(`SELECT * FROM "${HELD_MAIL_TABLE}" ORDER BY "disguiseId", "sentAt" ASC`));
+      log.debug('Read every held letter', { rows: every.rows.length, skipped: every.skipped.length });
+      return every;
+    }, 'Error reading every held letter', { collection: HELD_MAIL_TABLE });
   }
 
   /** Restore and import: rows as given, ids preserved. A failing row is logged and skipped. */

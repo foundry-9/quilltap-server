@@ -52,7 +52,8 @@
  * **What holds the step open.** Only a failure a retry could cure: a write
  * that throws (a store being converted, Uploads not provisioned), a read that
  * failed, an item that changed after it was read, a project whose store could
- * not be read. A row whose bytes are gone, a malformed alias, a refused
+ * not be read, a project or a store whose row is damaged (a file of such a
+ * project waits, and is not filed into Uploads). A row whose bytes are gone, a malformed alias, a refused
  * project store or folder are settled as they are. When a full pass ends with
  * no such failure it records `fileReferenceRetarget: "done"` in
  * `instance_settings`, and with it `fileReferenceSweepArchive: "done"`, the
@@ -82,6 +83,7 @@ import {
   markFileReferenceRetargetDone,
   markFileReferenceSweepArchiveDone,
 } from '@/lib/instance-settings';
+import { skippedIds } from '@/lib/database/repositories/every-row';
 import { requireMainDb } from '@/lib/database/repositories/main-db';
 import { stepsInUnitsOn } from '@/lib/database/unit-of-work';
 import { likelyLinkOf } from '@/lib/file-storage/legacy-row-link';
@@ -326,19 +328,21 @@ async function itemFamilies(): Promise<ItemFamilyPictures[]> {
  * vault as `character`, an official project, group or General store as its
  * owner's scope, any other store as a shared (`project`) tier. An archived
  * character's vault (a tombstone) and a folder-backed store are left out and
- * counted. A store list that comes back empty while Quilltap General is
- * provisioned is a failed read, not "no stores".
+ * counted. A list that cannot be read throws, and a store whose row is damaged
+ * counts as a failure: its items were not looked at.
  */
 async function itemFolderMounts(
   repos: RepositoryContainer,
   result: SettleLegacyFileReferencesResult,
   only?: ReadonlySet<string>,
 ): Promise<VaultFolderMount[]> {
-  const all = await repos.docMountPoints.findAll();
-  const stores = only ? all.filter(store => only.has(store.id)) : all;
-  if (all.length === 0) {
-    const { getGeneralMountPointId } = await import('@/lib/instance-settings');
-    if (await getGeneralMountPointId()) throw new Error('the document stores could not be listed');
+  const every = await repos.docMountPoints.readEvery();
+  const wanted = (id: string | null) => !only || (id !== null && only.has(id));
+  const stores = every.rows.filter(store => wanted(store.id));
+  const damaged = every.skipped.filter(store => wanted(store.id));
+  if (damaged.length > 0) {
+    result.errors++;
+    logger.warn('Some document stores could not be read; their item pictures wait for the next boot', { stores: skippedIds(damaged) });
   }
   const mounts: VaultFolderMount[] = [];
   for (const store of stores) {
@@ -598,7 +602,8 @@ async function storedReferencesAmong(
   mounts: readonly VaultFolderMount[],
 ): Promise<Set<string>> {
   const named = collectReferencedIds(requireMainDb('Settling legacy file references'), ids);
-  for (const project of await repos.projects.findAll()) {
+  // A project left out here is counted by the step that rewrites its backgrounds.
+  for (const project of (await repos.projects.readEvery()).rows) {
     for (const id of [project.storyBackgroundImageId, project.staticBackgroundImageId]) {
       if (id && ids.has(id)) named.add(id);
     }
@@ -636,7 +641,9 @@ async function fileDiskKeyedRows(
   const aliases = await repos.docMountLinkAliases.findAllWithLiveLink();
   const aliasOf = new Map(aliases.map(a => [a.legacyFileId, a.linkId]));
   const claimed = new Set(aliases.map(a => a.linkId));
-  const projectIds = new Set((await repos.projects.findAllRawOrThrow()).map(p => p.id));
+  const everyProject = await repos.projects.readEveryRaw();
+  const projectIds = new Set(everyProject.rows.map(p => p.id));
+  const damagedProjectIds = new Set(skippedIds(everyProject.skipped));
   const archivedKeys = sweepArchivedKeysOf(diskKeyed.filter(row => !aliasOf.has(row.id)));
   let rows: LegacyFileRow[];
   if (archivesOnly) {
@@ -660,6 +667,10 @@ async function fileDiskKeyedRows(
   for (const row of rows) {
     try {
       const aliasedTo = aliasOf.get(row.id);
+      // Taken for a project that is gone, the file would go to Uploads and lose it.
+      if (row.projectId && damagedProjectIds.has(row.projectId) && !(aliasedTo && row.factsMovedAt)) {
+        throw new Error(`The row of its project ${row.projectId} is damaged`);
+      }
       if (aliasedTo) {
         const link = await repos.docMountFileLinks.findByIdWithContent(aliasedTo);
         if (link) {
@@ -700,15 +711,14 @@ async function rewriteProjectBackgrounds(
   retargeter: ReferenceRetargeter,
   result: SettleLegacyFileReferencesResult,
 ): Promise<void> {
-  const rows = await repos.projects.findAllRawOrThrow();
-  const projects = await repos.projects.findAll();
-  if (projects.length < rows.length) {
-    // A project whose store cannot be read is dropped from the hydrated list;
-    // its pointers cannot be checked, so the step is not finished.
+  const { rows: projects, skipped } = await repos.projects.readEvery();
+  if (skipped.length > 0) {
+    // The pointers of a project whose row or store cannot be used cannot be
+    // checked, so the step is not finished.
     result.errors++;
-    logger.warn('Some projects\' stores could not be read; their backgrounds wait for the next boot', {
-      projects: rows.length,
+    logger.warn('Some projects could not be read; their backgrounds wait for the next boot', {
       readable: projects.length,
+      projects: skippedIds(skipped),
     });
   }
   for (const project of projects) {

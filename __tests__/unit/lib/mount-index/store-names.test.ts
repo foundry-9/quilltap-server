@@ -150,3 +150,22 @@ describe('planStoreNames', () => {
     expect(new Set(lowered).size).toBe(lowered.length)
   })
 })
+
+describe('planStoreNames, when the row of a character could not be used (S1.P10)', () => {
+  const stores = [
+    store('damaged-vault', 'Riya Character Vault', '2026-01-01T00:00:00.000Z'),
+    store('live-vault', 'Riya Character Vault (2)', '2026-01-02T00:00:00.000Z'),
+    store('left-behind', 'Tomas Character Vault', '2026-01-03T00:00:00.000Z'),
+  ]
+  const listed = [character('riya', 'Riya', 'live-vault')]
+  const renamed = (unread: { linkedStoreIds: Set<string>; count: number }) =>
+    planStoreNames(stores, listed, unread).map((rename) => [rename.id, rename.reason])
+
+  it('keeps the name of its vault, also from a namesake, and retires the others', () => {
+    expect(renamed({ linkedStoreIds: new Set(['damaged-vault', 'live-vault']), count: 1 })).toEqual([['left-behind', 'retired-vault']])
+  })
+
+  it('retires nothing when its vault is not to be found', () => {
+    expect(renamed({ linkedStoreIds: new Set(['live-vault']), count: 1 }).map(([, reason]) => reason)).not.toContain('retired-vault')
+  })
+})

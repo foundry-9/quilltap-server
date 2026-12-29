@@ -14,6 +14,7 @@ import {
   ConversationChunkInput,
 } from '@/lib/schemas/types';
 import { AbstractBaseRepository } from './base.repository';
+import type { EveryRow } from './every-row';
 import { TypedQueryFilter } from '../interfaces';
 import { rawQuery } from '../manager';
 import { embeddedTextHash } from '@/lib/database/embedded-text-hash';
@@ -101,6 +102,15 @@ export class ConversationChunksRepository extends AbstractBaseRepository<Convers
       { chatId },
       []
     );
+  }
+
+  /**
+   * Every chunk of a chat, and the ones that had to be left out.
+   *
+   * @throws RepositoryReadError
+   */
+  async readEveryOfChat(chatId: string): Promise<EveryRow<ConversationChunk>> {
+    return this.readEveryWhere({ chatId } as TypedQueryFilter<ConversationChunk>, { sort: { interchangeIndex: 1 } });
   }
 
   /**

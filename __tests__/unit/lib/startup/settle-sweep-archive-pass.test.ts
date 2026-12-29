@@ -207,8 +207,8 @@ beforeEach(() => {
     docMountBlobs: {
       findByFileId: jest.fn(async (fileId: string) => mountDb.prepare('SELECT * FROM doc_mount_blobs WHERE fileId = ?').get(fileId) ?? null),
     },
-    projects: { findAllRawOrThrow: jest.fn(async () => []), findAll: jest.fn(async () => []) },
-    docMountPoints: { findAll: jest.fn(async () => []) },
+    projects: { readEveryRaw: jest.fn(async () => ({ rows: [], skipped: [] })), readEvery: jest.fn(async () => ({ rows: [], skipped: [] })) },
+    docMountPoints: { readEvery: jest.fn(async () => ({ rows: [], skipped: [] })) },
   } as never);
 
   // Bytes are read from the test's files/ directory; an empty key reads as absent.

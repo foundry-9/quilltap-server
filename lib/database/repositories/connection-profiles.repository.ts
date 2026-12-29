@@ -13,10 +13,11 @@ import {
   ApiKeySchema,
 } from '@/lib/schemas/types';
 import { CreateOptions } from './base.repository';
+import type { EveryRow } from './every-row';
 import { DefaultableProfileRepository } from './defaultable-profile.repository';
 import { TypedQueryFilter, UpdateSpec } from '../interfaces';
 import { getCollection, ensureCollection } from '../manager';
-import { namedColumns, parseMerged, parseStored } from './stored-row';
+import { keepSound, namedColumns, parseMerged, parseStored } from './stored-row';
 import { acceptsSamplingParameters } from '@/lib/plugins/provider-validation';
 import { withoutSamplingParameters } from '@/lib/llm/sampling-params';
 import {
@@ -239,23 +240,10 @@ export class ConnectionProfilesRepository extends DefaultableProfileRepository<C
     return getCollection<ApiKey>(apiKeys.name);
   }
 
-  /** Every stored API key that validates; a row that does not is logged and left out. */
-  private async readApiKeys(): Promise<ApiKey[]> {
+  /** Every stored API key that validates, and the ones that had to be left out. */
+  private async readApiKeys(): Promise<EveryRow<ApiKey>> {
     const collection = await this.getApiKeysCollection();
-    const docs = await collection.find({});
-    return docs
-      .map((doc) => {
-        const result = ApiKeySchema.safeParse(doc);
-        if (!result.success) {
-          logger.warn('API key validation failed', {
-            keyId: (doc as any).id,
-            error: result.error.message,
-          });
-          return null;
-        }
-        return result.data;
-      })
-      .filter((key) => key !== null) as ApiKey[];
+    return keepSound(apiKeys.name, await collection.find({}), (row) => ApiKeySchema.parse(row));
   }
 
   /**
@@ -263,11 +251,24 @@ export class ConnectionProfilesRepository extends DefaultableProfileRepository<C
    */
   async getApiKeys(): Promise<ApiKey[]> {
     return this.safeQuery(
-      () => this.readApiKeys(),
+      async () => (await this.readApiKeys()).rows,
       'Error finding API keys',
       {},
       []
     );
+  }
+
+  /**
+   * Every stored API key, and the ones that had to be left out, by id.
+   *
+   * @throws RepositoryReadError
+   */
+  async readEveryApiKey(): Promise<EveryRow<ApiKey>> {
+    return this.safeQuery(async () => {
+      const every = await this.readApiKeys();
+      logger.debug('Read every API key', { rows: every.rows.length, skipped: every.skipped.length });
+      return every;
+    }, 'Error reading every API key', { collection: apiKeys.name });
   }
 
   /**
@@ -277,7 +278,7 @@ export class ConnectionProfilesRepository extends DefaultableProfileRepository<C
    */
   async getApiKeysOrThrow(): Promise<ApiKey[]> {
     return this.safeQuery(
-      () => this.readApiKeys(),
+      async () => (await this.readApiKeys()).rows,
       'Error finding API keys',
       {}
     );

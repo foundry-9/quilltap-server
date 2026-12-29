@@ -7,6 +7,11 @@
  * - Memories are added/updated/deleted (debounced)
  * - User manually triggers a refit
  *
+ * A corpus that could not be read whole is not fitted: the job fails and is
+ * tried again, and the vocabulary from before stays. A single memory or help page
+ * that is damaged is left out and named in the log. Nothing can embed it, so
+ * waiting for it would keep the vocabulary old for good.
+ *
  * After refit, triggers EMBEDDING_REINDEX_ALL to re-embed all memories, if the
  * profile is still the default one by then.
  */
@@ -72,15 +77,18 @@ export async function handleEmbeddingRefit(job: BackgroundJob): Promise<void> {
   // refit the policy keeps asking for would never clear its reason.
   const characterIds = await repos.memories.findDistinctCharacterIds();
   const allMemories: import('@/lib/schemas/types').Memory[] = [];
+  let damagedMemories = 0;
   for (const characterId of characterIds) {
-    const characterMemories = await repos.memories.findByCharacterId(characterId);
-    allMemories.push(...characterMemories);
+    const every = await repos.memories.readEveryOfCharacter(characterId);
+    for (const memory of every.rows) allMemories.push(memory);
+    damagedMemories += every.skipped.length;
   }
   logger.debug('[EmbeddingRefit] Corpus gathered', {
     context: 'handleEmbeddingRefit',
     jobId: job.id,
     characters: characterIds.length,
     memories: allMemories.length,
+    damagedMemories,
   });
 
   if (allMemories.length === 0) {
@@ -100,17 +108,16 @@ export async function handleEmbeddingRefit(job: BackgroundJob): Promise<void> {
   const documents = allMemories.map(m => lexicalEmbeddingTextFor(m));
 
   // Include help docs in the corpus for better vocabulary coverage
-  try {
-    const helpDocs = await repos.helpDocs.findAll();
-    for (const doc of helpDocs) {
-      documents.push(`${doc.title}\n\n${doc.content}`);
-    }
-  } catch (error) {
-    logger.warn('[EmbeddingRefit] Failed to load help docs for corpus, continuing without them', {
-      context: 'handleEmbeddingRefit',
-      error: getErrorMessage(error),
-    });
+  const helpDocs = await repos.helpDocs.readEvery();
+  for (const doc of helpDocs.rows) {
+    documents.push(`${doc.title}\n\n${doc.content}`);
   }
+  logger.debug('[EmbeddingRefit] Help pages added to the corpus', {
+    context: 'handleEmbeddingRefit',
+    jobId: job.id,
+    helpPages: helpDocs.rows.length,
+    damagedHelpPages: helpDocs.skipped.length,
+  });
 
   // Get TF-IDF vectorizer
   const TfIdfVectorizer = await getTfIdfVectorizer();

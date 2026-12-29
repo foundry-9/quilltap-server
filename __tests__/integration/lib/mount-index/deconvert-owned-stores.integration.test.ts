@@ -123,7 +123,7 @@ it('says of every store what the refusal will say, in the list and on its own', 
 });
 
 it('lists the stores without the answer when the owners cannot be read', async () => {
-  jest.spyOn(repos().projects, 'findStorePointersOrThrow').mockRejectedValue(new Error('disk I/O error'));
+  jest.spyOn(repos().projects, 'findStorePointers').mockRejectedValue(new Error('disk I/O error'));
 
   const list = await listed();
 

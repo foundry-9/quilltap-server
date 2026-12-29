@@ -120,9 +120,9 @@ describe('bug 204 — background memory embeds carry the anchor line', () => {
       characters: { findAll: jest.fn().mockResolvedValue([]) },
       memories: {
         findDistinctCharacterIds: jest.fn().mockResolvedValue(['char-1']),
-        findByCharacterId: jest.fn().mockResolvedValue([anchoredMemory]),
+        readEveryOfCharacter: jest.fn().mockResolvedValue({ rows: [anchoredMemory], skipped: [] }),
       },
-      helpDocs: { findAll: jest.fn().mockResolvedValue([]) },
+      helpDocs: { readEvery: jest.fn().mockResolvedValue({ rows: [], skipped: [] }) },
       tfidfVocabularies: { upsertByProfileId },
     } as never)
 

@@ -217,7 +217,7 @@ function methodStub(overrides: Record<string, unknown> = {}) {
   return new Proxy(overrides, {
     get(target, prop: string) {
       if (prop in target) return (target as Record<string, unknown>)[prop];
-      if (!cache.has(prop)) cache.set(prop, jest.fn().mockResolvedValue([]));
+      if (!cache.has(prop)) cache.set(prop, jest.fn().mockResolvedValue(prop === 'readEvery' ? { rows: [], skipped: [] } : []));
       return cache.get(prop);
     },
   });
@@ -251,8 +251,8 @@ describe('createBackup — disguise ledger and held mail', () => {
       llmLogs: methodStub({ readEveryInBatches: async function* () {} }),
     });
     const globalRepos = repoStub({
-      disguiseTimeline: methodStub({ findAll: jest.fn().mockResolvedValue([ON_ROW, REVEAL_ROW]) }),
-      heldMail: methodStub({ findAll: jest.fn().mockResolvedValue([LETTER_FROM_CHARACTER]) }),
+      disguiseTimeline: methodStub({ readEvery: jest.fn().mockResolvedValue({ rows: [ON_ROW, REVEAL_ROW], skipped: [] }) }),
+      heldMail: methodStub({ readEvery: jest.fn().mockResolvedValue({ rows: [LETTER_FROM_CHARACTER], skipped: [] }) }),
       textReplacementRules: methodStub({ list: jest.fn().mockResolvedValue([]) }),
     });
 
@@ -275,14 +275,9 @@ describe('createBackup — disguise ledger and held mail', () => {
 
   it('names the rows it could not carry in the manifest\'s warnings (#445)', async () => {
     const globalRepos = (getRepositories as jest.Mock)();
-    globalRepos.disguiseTimeline.findAll.mockImplementation(async (opts?: { onSkipped?: (n: number) => void }) => {
-      opts?.onSkipped?.(2);
-      return [ON_ROW];
-    });
-    globalRepos.heldMail.findAll.mockImplementation(async (opts?: { onSkipped?: (n: number) => void }) => {
-      opts?.onSkipped?.(1);
-      return [];
-    });
+    const skipped = (id: string) => ({ id, reason: 'invalid', issues: ['kind: Invalid option'] });
+    globalRepos.disguiseTimeline.readEvery.mockResolvedValue({ rows: [ON_ROW], skipped: [skipped('row-1'), skipped('row-2')] });
+    globalRepos.heldMail.readEvery.mockResolvedValue({ rows: [], skipped: [skipped('letter-1')] });
 
     const { zipPath, manifest } = await createBackup(testUserId);
     await fs.promises.rm(path.dirname(zipPath), { recursive: true, force: true });

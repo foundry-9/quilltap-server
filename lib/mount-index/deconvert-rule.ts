@@ -74,9 +74,9 @@ export async function storesThatMayDeconvert(stores: ReadonlyArray<StoreKind>): 
     const { characters, projects, groups } = getRepositories();
     const mustStay = new Set([
       ...(await builtInStoreNames()).keys(),
-      ...(await characters.findStorePointersOrThrow()),
-      ...(await projects.findStorePointersOrThrow()),
-      ...(await groups.findStorePointersOrThrow()),
+      ...(await characters.findStorePointers()),
+      ...(await projects.findStorePointers()),
+      ...(await groups.findStorePointers()),
     ]);
     const may = new Set(stores.filter((s) => s.mountType === 'database' && !mustStay.has(s.id)).map((s) => s.id));
     logger.debug('Worked out which stores may leave the database', { stores: stores.length, may: may.size });

@@ -30,7 +30,10 @@ import {
 } from '../backends/sqlite/chat-disguise-timeline-ddl';
 import { sqlInList } from '../backends/sqlite/in-list';
 import { upsertLedgerRows, type LedgerUpsertOptions } from './ledger-upsert';
-import { keepValidRows, ledgerLog, readEveryLedgerRow } from './ledger-rows';
+import { ledgerLog } from './ledger-rows';
+import { safeQuery } from './safe-query';
+import { keepSound } from './stored-row';
+import type { EveryRow } from './every-row';
 import {
   ChatDisguiseTimelineRowSchema,
   type ChatDisguiseTimelineRow,
@@ -52,8 +55,8 @@ function parseJson(text: unknown): unknown {
   }
 }
 
-/** A stored row, or null when it no longer validates (logged; the ledger reads past it). */
-function normalizeRow(row: RawRow): ChatDisguiseTimelineRow | null {
+/** A stored row, or the schema's `ZodError` when it no longer validates. */
+function parseRow(row: RawRow): ChatDisguiseTimelineRow {
   const snapshotRaw = parseJson(row.snapshot);
   const snapshot = snapshotRaw ? StoredDisguiseSnapshotSchema.safeParse(snapshotRaw) : null;
   if (snapshot && !snapshot.success) {
@@ -63,7 +66,7 @@ function normalizeRow(row: RawRow): ChatDisguiseTimelineRow | null {
       issues: snapshot.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '),
     });
   }
-  const candidate = {
+  return ChatDisguiseTimelineRowSchema.parse({
     ...row,
     entryIndex: Number(row.entryIndex),
     outfitEntryBefore: row.outfitEntryBefore === null || row.outfitEntryBefore === undefined ? null : Number(row.outfitEntryBefore),
@@ -71,18 +74,12 @@ function normalizeRow(row: RawRow): ChatDisguiseTimelineRow | null {
     // Every write stores JSON here, so a value that does not parse is damage:
     // read it as nobody in on the secret, never as everybody.
     knownTo: parseJson(row.knownTo) ?? [],
-  };
-  const parsed = ChatDisguiseTimelineRowSchema.safeParse(candidate);
-  if (!parsed.success) {
-    log.warn('Skipped a disguise ledger row that does not validate', {
-      id: row.id,
-      chatId: row.chatId,
-      issues: parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '),
-    });
-    return null;
-  }
-  return parsed.data;
+  });
 }
+
+/** The rows that validate, and the ones left out: the ledger reads past them. */
+const rowsOf = (raw: readonly RawRow[]): EveryRow<ChatDisguiseTimelineRow> =>
+  keepSound(CHAT_DISGUISE_TIMELINE_TABLE, raw, (row) => parseRow(row as RawRow));
 
 function insertParams(row: ChatDisguiseTimelineRow): unknown[] {
   return [
@@ -174,7 +171,7 @@ export class ChatDisguiseTimelineRepository {
       `SELECT * FROM "${CHAT_DISGUISE_TIMELINE_TABLE}" WHERE "chatId" = ? ${ORDER}`,
       [chatId],
     );
-    return keepValidRows(rows, normalizeRow);
+    return rowsOf(rows).rows;
   }
 
   /** Every row that names a disguise (the post: who has worn it, and where). */
@@ -183,7 +180,7 @@ export class ChatDisguiseTimelineRepository {
       `SELECT * FROM "${CHAT_DISGUISE_TIMELINE_TABLE}" WHERE "disguiseId" = ? ORDER BY "effectiveAt" ASC, "createdAt" ASC`,
       [disguiseId],
     );
-    return keepValidRows(rows, normalizeRow);
+    return rowsOf(rows).rows;
   }
 
   /** Every row in chats where these seats sit (the post: disguises a sender has met). */
@@ -195,7 +192,7 @@ export class ChatDisguiseTimelineRepository {
         ORDER BY "effectiveAt" ASC, "createdAt" ASC`,
       list.params,
     );
-    return keepValidRows(rows, normalizeRow);
+    return rowsOf(rows).rows;
   }
 
   /** The disguises a character has worn anywhere (the avatar rolls leave their pictures out). */
@@ -226,11 +223,18 @@ export class ChatDisguiseTimelineRepository {
     return Array.from(ids);
   }
 
-  /** Every row (backup). */
-  async findAll(opts: { onSkipped?: (skipped: number) => void } = {}): Promise<ChatDisguiseTimelineRow[]> {
-    const raw = await rawQuery<RawRow[]>(
-      `SELECT * FROM "${CHAT_DISGUISE_TIMELINE_TABLE}" ORDER BY "chatId", "participantId", "entryIndex" ASC`,
-    );
-    return readEveryLedgerRow(raw, normalizeRow, log, 'Read every disguise ledger row', opts);
+  /**
+   * Every row, and the ones that had to be left out (backup).
+   *
+   * @throws RepositoryReadError
+   */
+  async readEvery(): Promise<EveryRow<ChatDisguiseTimelineRow>> {
+    return safeQuery(async () => {
+      const every = rowsOf(await rawQuery<RawRow[]>(
+        `SELECT * FROM "${CHAT_DISGUISE_TIMELINE_TABLE}" ORDER BY "chatId", "participantId", "entryIndex" ASC`,
+      ));
+      log.debug('Read every disguise ledger row', { rows: every.rows.length, skipped: every.skipped.length });
+      return every;
+    }, 'Error reading every disguise ledger row', { collection: CHAT_DISGUISE_TIMELINE_TABLE });
   }
 }

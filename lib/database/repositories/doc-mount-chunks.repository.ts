@@ -19,6 +19,7 @@ import {
   EDITABLE_TEXT_FILE_TYPES,
 } from '@/lib/schemas/mount-index.types';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
+import type { EveryRow } from './every-row';
 import { TypedQueryFilter } from '../interfaces';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
 import { resetLinkChunksTx } from './doc-mount-file-links.repository';
@@ -121,6 +122,15 @@ export class DocMountChunksRepository extends AbstractDedicatedDbRepository<DocM
       { mountPointId },
       []
     );
+  }
+
+  /**
+   * Every chunk of a store, and the ones that had to be left out.
+   *
+   * @throws RepositoryReadError
+   */
+  async readEveryOfMountPoint(mountPointId: string): Promise<EveryRow<DocMountChunk>> {
+    return this.readEveryWhere({ mountPointId } as TypedQueryFilter<DocMountChunk>);
   }
 
   /**

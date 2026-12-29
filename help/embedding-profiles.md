@@ -121,6 +121,7 @@ Quilltap keeps all stored embeddings matched to the default profile automaticall
 - **Only the default profile's work counts.** If you change the default again while a re-embed for the earlier profile is still waiting, that task ends without changing anything when its turn comes, and the new default's re-embed goes ahead.
 - **Every startup checks the stored embeddings.** Any embedding that does not match the default profile is queued for re-embedding. Embeddings that already match are left alone, so a healthy instance pays nothing.
 - **Memory is not lost mid-change.** While a re-embed is running, old and new vectors cannot be compared. Quilltap still checks each new memory against the old ones by their words, so a character does not pick up duplicate memories in the meantime.
+- **One unreadable part does not stop the rest.** If Quilltap cannot read the help pages, one conversation or one document store during a re-embed, it goes on with everything else and writes a warning in its log that names what it left out. Click **Re-embed Everything** again once the problem is solved. If your memories cannot be read, the re-embed fails and is tried again.
 - **Help pages index themselves.** At startup Quilltap re-indexes any help page that is new or has changed since the last upgrade. This never touches your memories or document stores, and you do not need **Re-embed Everything** for it.
 
 Re-embedding with a paid provider makes one call per piece of text, so a large collection costs real money the first time. Check the **Emb** badge for progress.
@@ -159,6 +160,7 @@ The Built-in profile needs no key, no network and no model. It builds a vocabula
 - It ignores each memory's date-and-place line when comparing, because those words would drown out the memory itself.
 - It uses its own, lower similarity cut-offs when deciding whether a new memory repeats an existing one, so a restatement reinforces the original instead of creating a near-duplicate. The memory consolidation setting **Cluster threshold (Built-in)** is covered in [Memory Maintenance](memory-maintenance.md).
 - It refits its vocabulary only when needed: when at least 25 memories (or a tenth of the collection, whichever is larger) have arrived since the last fit, after a large import, or when you click **Refit Vocabulary**.
+- If your memories or the help pages cannot be read during a refit, the refit fails and is tried again. The vocabulary you had stays in use until one succeeds.
 
 A new Built-in profile shows "Vocabulary not yet fitted. Add some memories to get started." until the first fit. Its card shows the vocabulary size and the time of the last fit.
 

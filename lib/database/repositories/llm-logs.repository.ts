@@ -254,18 +254,9 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
       if (stored.length === 0) return;
       last = stored[stored.length - 1];
 
-      const rows: LLMLog[] = [];
-      const skippedIds: string[] = [];
-      for (const row of stored) {
-        const validation = this.validateSafe(row);
-        if (validation.success && validation.data) rows.push(validation.data);
-        else skippedIds.push(row.id);
-      }
-      if (skippedIds.length > 0) {
-        logger.warn('LLM logs that do not validate were left out', { skipped: skippedIds.length, ids: skippedIds.slice(0, 20) });
-      }
+      const { rows, skipped } = this.keepSound(stored);
       logger.debug('Read a batch of LLM logs', { stored: stored.length, valid: rows.length });
-      yield { rows, skipped: skippedIds.length };
+      yield { rows, skipped: skipped.length };
       if (stored.length < batchSize) return;
     }
   }

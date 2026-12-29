@@ -10,6 +10,7 @@
 
 import { Memory, MemorySchema, MemoryTier } from '@/lib/schemas/types';
 import { AbstractBaseRepository, CreateOptions } from './base.repository';
+import type { EveryRow } from './every-row';
 import { logger } from '@/lib/logger';
 import { TypedQueryFilter, SortSpec } from '../interfaces';
 import { rawQuery } from '../manager';
@@ -326,18 +327,7 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
       if (raw.length === 0) return;
       lastId = String((raw[raw.length - 1] as { id: unknown }).id);
 
-      const batch: Memory[] = [];
-      for (const row of raw) {
-        const validation = this.validateSafe(row);
-        if (validation.success && validation.data) {
-          batch.push(validation.data);
-        } else {
-          logger.warn('Skipping memory that fails validation during batch walk', {
-            characterId,
-            memoryId: (row as { id?: unknown }).id,
-          });
-        }
-      }
+      const batch = this.keepSound(raw).rows;
       logger.debug('Loaded memory batch', { characterId, raw: raw.length, valid: batch.length });
       if (batch.length > 0) yield batch;
       if (raw.length < batchSize) return;
@@ -2364,7 +2354,18 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
   }
 
   /**
-   * Find every distinct characterId that owns at least one memory.
+   * Every memory of a character, and the ones that had to be left out.
+   *
+   * @throws RepositoryReadError
+   */
+  async readEveryOfCharacter(characterId: string): Promise<EveryRow<Memory>> {
+    return this.readEveryWhere({ characterId } as TypedQueryFilter<Memory>);
+  }
+
+  /**
+   * Find every distinct characterId that owns at least one memory. A read that
+   * fails throws: every caller walks the memories by this list, and would take
+   * an empty one for an instance without any.
    *
    * Used by the reindex-all fan-out instead of the characters repository:
    * `characters.findAll` silently DROPS characters whose vault
@@ -2383,8 +2384,6 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
           .filter((id): id is string => typeof id === 'string' && id.length > 0);
       },
       'Error listing distinct memory characterIds',
-      {},
-      []
     );
   }
 

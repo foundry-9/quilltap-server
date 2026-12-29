@@ -66,6 +66,17 @@ export interface StoreNameRow {
   createdAt: string;
 }
 
+/**
+ * What is known of characters that are there and whose rows could not be used,
+ * so that none of their vaults is taken for one that nobody has.
+ */
+export interface UnreadVaultOwners {
+  /** Stores that a character points at. One whose owner is not listed keeps its name. */
+  linkedStoreIds: ReadonlySet<string>;
+  /** Characters left out of the list. */
+  count: number;
+}
+
 /** Just enough of a character row to name its vault. */
 export interface VaultOwnerRow {
   id: string;
@@ -191,10 +202,17 @@ const byAge =<T extends { createdAt: string; id: string }>(a: T, b: T): number =
  *     An unlinked vault with a vault-shaped name is retired first — unless a
  *     character with no vault bears that name, since `ensureCharacterVault`
  *     may yet adopt it.
+ *
+ * `unread` tells of characters that `characters` had to leave out. The vault of
+ * one keeps its name, ahead of every claim, because the name it ought to have
+ * is not known. When one of them has no vault that can be found, nothing is
+ * retired: its name is not known either, and any unlinked vault may be the one
+ * it is to adopt.
  */
 export function planStoreNames(
   stores: ReadonlyArray<StoreNameRow>,
   characters: ReadonlyArray<VaultOwnerRow>,
+  unread: UnreadVaultOwners = { linkedStoreIds: new Set(), count: 0 },
 ): StoreRename[] {
   const storeIds = new Set(stores.map((s) => s.id));
 
@@ -214,10 +232,16 @@ export function planStoreNames(
 
   const taken = new Set<string>();
   const finalName = new Map<string, { name: string; reason: StoreRename['reason'] }>();
+  const held = unread.count === 0 ? [] : stores.filter((s) => unread.linkedStoreIds.has(s.id) && !ownerByStore.has(s.id));
+  const heldIds = new Set(held.map((s) => s.id));
+  const mayRetire = held.length >= unread.count;
   const claim = (store: StoreNameRow, name: string, reason: StoreRename['reason']): void => {
     taken.add(lower(name));
     finalName.set(store.id, { name, reason });
   };
+
+  // 0. The vaults of characters that could not be read.
+  for (const store of held) claim(store, store.name, 'collision');
 
   // 1. Live vaults.
   const liveVaults = stores.filter((s) => ownerByStore.has(s.id));
@@ -234,8 +258,8 @@ export function planStoreNames(
   }
 
   // 2. Everything else, oldest first.
-  for (const store of stores.filter((s) => !ownerByStore.has(s.id)).sort(byAge)) {
-    const base = store.storeType === 'character' ? vaultBaseName(store.name) : null;
+  for (const store of stores.filter((s) => !ownerByStore.has(s.id) && !heldIds.has(s.id)).sort(byAge)) {
+    const base = mayRetire && store.storeType === 'character' ? vaultBaseName(store.name) : null;
     if (base !== null && !adoptableNames.has(lower(characterVaultName(base)))) {
       claim(store, nextUniqueMountPointName(taken, retiredVaultName(base, store.createdAt)), 'retired-vault');
       continue;

@@ -13,7 +13,8 @@ import { logger } from '@/lib/logger';
 import { safeQuery as standaloneSafeQuery, safeWrite as standaloneSafeWrite } from './safe-query';
 import { getErrorMessage } from '@/lib/error-utils';
 import { isUniqueConstraintError } from '../sqlite-errors';
-import { namedColumns, parseMerged, parseStored } from './stored-row';
+import { keepSound, namedColumns, parseMerged, parseStored } from './stored-row';
+import type { EveryRow } from './every-row';
 import type { TableDefinition } from '../tables/define-table';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
 
@@ -32,15 +33,6 @@ export interface CreateOptions {
   createdAt?: string;
   /** Preserve original updatedAt timestamp (for batch extraction when updatedAt should match createdAt) */
   updatedAt?: string;
-}
-
-/**
- * Validation result
- */
-export interface ValidationResult<T> {
-  success: boolean;
-  data?: T;
-  error?: string;
 }
 
 /**
@@ -269,19 +261,11 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
   }
 
   /**
-   * Safely validate without throwing
+   * The rows of a list as they were read: those that validate, and the ones
+   * left out, told of in one warning (`./stored-row`).
    */
-  protected validateSafe(data: unknown): ValidationResult<T> {
-    try {
-      const validated = this.validate(data);
-      return { success: true, data: validated };
-    } catch (error: any) {
-      logger.warn('Safe validation failed', {
-        collection: this.collectionName,
-        error: error.message,
-      });
-      return { success: false, error: error.message };
-    }
+  protected keepSound(stored: readonly unknown[]): EveryRow<T> {
+    return keepSound(this.collectionName, stored, (row) => this.parseEntity(row));
   }
 
   /**
@@ -334,6 +318,17 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
    */
   async findAll(): Promise<T[]> {
     return this._findAll();
+  }
+
+  /**
+   * Every row of the table, and the ones that had to be left out, by id
+   * (`./every-row`). For a caller that acts on what the table does not hold: a
+   * list leaves a damaged row out, and that looks like a row that is gone.
+   *
+   * @throws RepositoryReadError
+   */
+  async readEvery(): Promise<EveryRow<T>> {
+    return this.readEveryWhere({} as TypedQueryFilter<T>);
   }
 
   /**
@@ -441,15 +436,7 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
       const collection = await this.getCollection();
       const results = await collection.find({});
 
-      return results
-        .map((doc) => {
-          const validation = this.validateSafe(doc);
-          if (validation.success && validation.data) {
-            return validation.data;
-          }
-          return null;
-        })
-        .filter((item): item is T => item !== null);
+      return this.keepSound(results).rows;
     }, 'Error finding all entities', {}, []);
   }
 
@@ -461,15 +448,7 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
       const collection = await this.getCollection();
       const results = await collection.find(filter, options);
 
-      return results
-        .map((doc) => {
-          const validation = this.validateSafe(doc);
-          if (validation.success && validation.data) {
-            return validation.data;
-          }
-          return null;
-        })
-        .filter((item): item is T => item !== null);
+      return this.keepSound(results).rows;
     }, 'Error finding entities by filter', {}, []);
   }
 
@@ -502,15 +481,25 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
     return this.safeQuery(async () => {
       const collection = await this.getCollection();
       const results = await collection.find(filter, options);
-      const valid = results
-        .map((doc) => {
-          const validation = this.validateSafe(doc);
-          return validation.success && validation.data ? validation.data : null;
-        })
-        .filter((item): item is T => item !== null);
+      const valid = this.keepSound(results).rows;
       logger.debug('Strict filter read', { collection: this.collectionName, found: valid.length, read: results.length });
       return valid;
     }, 'Error finding entities by filter (strict)');
+  }
+
+  /**
+   * {@link readEvery} for a part of the table. A repository that decodes a
+   * column in its finders decodes it here too.
+   *
+   * @throws RepositoryReadError
+   */
+  protected async readEveryWhere(filter: TypedQueryFilter<T>, options?: QueryOptions): Promise<EveryRow<T>> {
+    return this.safeQuery(async () => {
+      const collection = await this.getCollection();
+      const every = this.keepSound(await collection.find(filter, options));
+      logger.debug('Read every row', { collection: this.collectionName, rows: every.rows.length, skipped: every.skipped.length });
+      return every;
+    }, 'Error reading every row');
   }
 
   /**

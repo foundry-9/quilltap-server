@@ -7,11 +7,15 @@
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { loggedUnreadable } from '../log-unreadable';
-import { InvalidRowError } from '../repository-errors';
+import { InvalidRowError, isInvalidRowError } from '../repository-errors';
+import type { EveryRow, SkippedRow } from './every-row';
 import { getErrorMessage } from '@/lib/error-utils';
 
 /** How many of a row's faults are named; one bad list can have thousands. */
 const ISSUES_NAMED = 20;
+
+/** How many of the rows a list leaves out are named in its warning. */
+const IDS_LOGGED = 20;
 
 /**
  * Run `parse` over a row as it was read. When its schema refuses the row, that
@@ -23,18 +27,61 @@ export function parseStored<T>(collection: string, row: unknown, parse: (row: un
   try {
     return parse(row);
   } catch (error) {
-    if (!(error instanceof z.ZodError)) throw error;
-    throw invalidRow(collection, row, error);
+    const issues = issuesOf(error);
+    if (!issues) throw error;
+    throw invalidRow(collection, row, issues);
   }
 }
 
-/** The error for a stored row its schema refuses, logged. */
-function invalidRow(collection: string, row: unknown, error: z.ZodError): InvalidRowError {
+function idOf(row: unknown): string | null {
   const id = (row as { id?: unknown } | null | undefined)?.id;
-  const issues = error.issues
+  return typeof id === 'string' ? id : null;
+}
+
+/**
+ * What the schema has against a row: the fields and the faults, without the
+ * values. Null for an error that is no schema's.
+ */
+function issuesOf(error: unknown): string[] | null {
+  if (!(error instanceof z.ZodError)) return null;
+  return error.issues
     .slice(0, ISSUES_NAMED)
     .map((issue) => `${issue.path.map(String).join('.') || '(row)'}: ${issue.message}`);
-  const rowId = typeof id === 'string' ? id : null;
+}
+
+/**
+ * Run `parse` over the rows of a list as they were read. A row its schema
+ * refuses is left out and named in `skipped`, and one warning tells of them
+ * all, so a list does not log a line for each. An error that is not about the
+ * row is thrown.
+ */
+export function keepSound<T>(collection: string, stored: readonly unknown[], parse: (row: unknown) => T): EveryRow<T> {
+  const rows: T[] = [];
+  const skipped: SkippedRow[] = [];
+  for (const row of stored) {
+    try {
+      rows.push(parse(row));
+    } catch (error) {
+      const issues = isInvalidRowError(error) ? error.issues : issuesOf(error);
+      if (!issues) throw error;
+      skipped.push({ id: idOf(row), reason: 'invalid', issues });
+    }
+  }
+  if (skipped.length > 0) {
+    logger.warn('Stored rows that do not fit their schema were left out of a list', {
+      collection,
+      read: stored.length,
+      skipped: skipped.length,
+      ids: skipped.slice(0, IDS_LOGGED).map(({ id }) => id),
+      firstIssues: skipped[0].issues,
+    });
+  }
+  return { rows, skipped };
+}
+
+/** The error for a stored row its schema refuses, logged. */
+function invalidRow(collection: string, row: unknown, issues: string[]): InvalidRowError {
+  const rowId = idOf(row);
   return loggedUnreadable(new InvalidRowError(collection, rowId, issues), 'A stored row does not fit its schema', { collection, id: rowId, issues });
 }
 
@@ -63,7 +110,7 @@ export function parseMerged<T>(collection: string, { stored, patch, merged }: Ro
     const ofPatch = error.issues.filter((issue) => named.has(String(issue.path[0])));
     // With no named field at fault, a sound stored row was made unsound by the
     // patch all the same (a rule over several fields).
-    if (ofPatch.length === 0 && !isSound(stored, parse)) throw invalidRow(collection, stored, error);
+    if (ofPatch.length === 0 && !isSound(stored, parse)) throw invalidRow(collection, stored, issuesOf(error) ?? []);
     const refusal = ofPatch.length > 0 && ofPatch.length < error.issues.length ? new z.ZodError(ofPatch) : error;
     logger.error('Data validation failed', { collection, error: getErrorMessage(refusal) });
     throw refusal;

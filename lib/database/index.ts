@@ -118,7 +118,6 @@ export {
 // Base repositories - types
 export type {
   CreateOptions,
-  ValidationResult,
 } from './repositories/base.repository';
 
 // Base repositories - classes

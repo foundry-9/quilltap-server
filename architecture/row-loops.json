@@ -13,7 +13,7 @@
     "lib/background-jobs/handlers/context-summary.ts": 1,
     "lib/background-jobs/handlers/conversation-render.ts": 1,
     "lib/background-jobs/handlers/embedding-refit.ts": 1,
-    "lib/background-jobs/handlers/embedding-reindex.ts": 4,
+    "lib/background-jobs/handlers/embedding-reindex.ts": 2,
     "lib/background-jobs/handlers/scene-state-tracking.ts": 2,
     "lib/background-jobs/host/job-dispatcher.ts": 11,
     "lib/background-jobs/maintenance/fold-catchup.ts": 1,

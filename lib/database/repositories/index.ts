@@ -10,7 +10,8 @@ import { logger } from '@/lib/logger';
 
 // Export base repository and types
 export { AbstractBaseRepository, TaggableBaseRepository } from './base.repository';
-export type { CreateOptions, ValidationResult } from './base.repository';
+export type { CreateOptions } from './base.repository';
+export type { EveryRow, SkippedRow } from './every-row';
 
 // Export all repository classes
 export { BackgroundJobsRepository, type QueueStats } from './background-jobs.repository';

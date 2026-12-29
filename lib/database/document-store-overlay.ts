@@ -94,7 +94,8 @@ export interface DocumentStoreOverlayConfig<T extends StoreBackedRow, P> {
 
 /** The five overlay operations a store-backed repository drives. */
 export interface DocumentStoreOverlay<T extends StoreBackedRow, P> {
-  applyOverlay(rows: T[]): Promise<T[]>;
+  /** `onDropped` is told of each row left out because its store cannot be used. */
+  applyOverlay(rows: T[], onDropped?: (id: string, error: UnreadableError) => void): Promise<T[]>;
   applyOverlayOne(row: T | null): Promise<T | null>;
   /**
    * `null` means `properties.json` is genuinely absent. A store that exists but
@@ -226,7 +227,7 @@ export function createDocumentStoreOverlay<T extends StoreBackedRow, P>(
     } as T;
   }
 
-  async function applyOverlay(rows: T[]): Promise<T[]> {
+  async function applyOverlay(rows: T[], onDropped?: (id: string, error: UnreadableError) => void): Promise<T[]> {
     if (rows.length === 0) {
       return rows;
     }
@@ -243,6 +244,7 @@ export function createDocumentStoreOverlay<T extends StoreBackedRow, P>(
       } catch (err) {
         if (config.isUnavailableError(err)) {
           dropped++;
+          onDropped?.(row.id, err as UnreadableError);
           continue;
         }
         throw err;

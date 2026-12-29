@@ -7,7 +7,11 @@
  * Runs at boot (after the character-vault backfill, so a vault awaiting
  * adoption is adopted first), at the end of a backup restore and a `.qtap`
  * import, and whenever a character is renamed or deleted. A no-op when the
- * instance already conforms: two reads and a pure plan.
+ * instance already conforms: a few reads and a pure plan.
+ *
+ * A character or a store that cannot be read throws, and nothing is renamed: an
+ * empty list of characters would retire every vault. A character whose row is
+ * damaged is there, so its vault keeps its name until the row can be used.
  *
  * Parent-process only. The renames go through the repository's one rename
  * door, `DocMountPointsRepository.renameStores`: one transaction on the
@@ -46,16 +50,20 @@ export async function reconcileStoreNames(trigger: string): Promise<StoreNameRec
   }
 
   const repos = getRepositories();
-  const [stores, characters] = await Promise.all([
-    repos.docMountPoints.findAll(),
-    repos.characters.findAllRaw(),
+  const [stores, everyCharacter] = await Promise.all([
+    repos.docMountPoints.readEvery().then((every) => every.rows),
+    repos.characters.readEveryRaw(),
   ]);
-  const renames = planStoreNames(stores, characters);
+  const characters = everyCharacter.rows;
+  // Asked of the pointer column alone, and only when a row could not be used.
+  const linkedStoreIds = new Set(everyCharacter.skipped.length > 0 ? await repos.characters.findStorePointers() : []);
+  const renames = planStoreNames(stores, characters, { linkedStoreIds, count: everyCharacter.skipped.length });
   const formerNameChanges = planFormerNames(stores, renames.map((r) => ({ id: r.id, to: r.to }))).size;
   log.debug('Store-name reconcile planned', {
     trigger,
     storeCount: stores.length,
     characterCount: characters.length,
+    damagedCharacters: everyCharacter.skipped.length,
     renameCount: renames.length,
     formerNameChanges,
   });

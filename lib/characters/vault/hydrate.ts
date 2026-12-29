@@ -19,6 +19,7 @@
 
 import { logger } from '@/lib/logger';
 import { loggedUnreadable } from '@/lib/database/log-unreadable';
+import type { OnRowDropped } from '@/lib/database/repositories/store-backed.repository';
 import { getRepositories } from '@/lib/repositories/locator';
 import type { Character, CharacterRow } from '@/lib/schemas/character.types';
 import { characterManagedDefaults } from '@/lib/schemas/character.types';
@@ -163,9 +164,10 @@ function hydrateOne(row: CharacterRow, maps: VaultFileMaps, opts: { strictAnchor
 
 /**
  * Hydrate a list of rows. A row whose vault is unavailable is logged at
- * `error` and DROPPED so one corrupt vault can't take down the whole roster.
+ * `error` and DROPPED so one corrupt vault can't take down the whole roster;
+ * `onDropped` is told which.
  */
-export async function applyDocumentStoreOverlay(rows: CharacterRow[]): Promise<Character[]> {
+export async function applyDocumentStoreOverlay(rows: CharacterRow[], onDropped?: OnRowDropped): Promise<Character[]> {
   if (rows.length === 0) {
     return [];
   }
@@ -190,6 +192,7 @@ export async function applyDocumentStoreOverlay(rows: CharacterRow[]): Promise<C
     } catch (err) {
       if (err instanceof CharacterVaultUnavailableError) {
         dropped++;
+        onDropped?.(row.id, err);
         continue;
       }
       throw err;

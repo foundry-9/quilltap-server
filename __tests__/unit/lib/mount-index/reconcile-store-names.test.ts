@@ -48,7 +48,7 @@ beforeEach(() => {
   characters = []
   getRepositories.mockReturnValue({
     docMountPoints: repo,
-    characters: { findAllRaw: async () => characters },
+    characters: { readEveryRaw: async () => ({ rows: characters, skipped: [] }) },
   })
 })
 afterEach(() => db.close())

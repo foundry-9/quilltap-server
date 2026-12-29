@@ -23,6 +23,12 @@
  * while the job waited ends with nothing changed. When it is replaced while the
  * job runs, the commit fails with nothing changed, and the next attempt ends so.
  *
+ * A failed read of the memories fails the job, with nothing changed. One of the
+ * help pages, of a chat's chunks or of a store's chunks costs those alone,
+ * because a store database that is away must not cost the memories their
+ * vectors. What was left out is not queued again by this job, so its last line
+ * is then a warning that names it.
+ *
  * In `mismatched-dim` scope, entities already marked FAILED for this profile
  * are skipped too — those are deterministic failures (oversize, over-context,
  * NaN inputs), and re-enqueueing them on every reconcile would re-pay for the
@@ -38,6 +44,8 @@ import { clearHelpDocVectors, clearSupersededEmbeddings, takeOverEmbeddingJobs }
 import { syncHelpDocs } from '@/lib/help/help-doc-sync';
 import { memoryIndex } from '@/lib/memory/index-store';
 import { getErrorMessage } from '@/lib/error-utils';
+import { skippedIds } from '@/lib/database/repositories/every-row';
+import { isReadFailure } from '@/lib/database/repository-errors';
 import { isDefaultEmbeddingProfile } from '@/lib/embedding/default-profile';
 import { embeddingProfileLacksKey } from '@/lib/embedding/profile-key';
 
@@ -71,6 +79,9 @@ function buildJobRecord(
 ): Omit<BackgroundJob, 'id' | 'createdAt' | 'updatedAt'> {
   return newJobRow('EMBEDDING_GENERATE', payload, { lane: 'backfill', ...(held ? { held: true } : {}) });
 }
+
+/** Of the chats or stores that were left out, this many are named. */
+const LEFT_OUT_IDS_LOGGED = 20;
 
 /**
  * Handle an embedding reindex all job — full system-wide re-embedding
@@ -149,6 +160,8 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
   let chunksSkipped = 0;
   let mountChunksSkipped = 0;
   let failedSkipped = 0;
+  /** What could not be read, so that nothing was queued for it. */
+  const leftOut: Array<{ part: string; count?: number; ids?: string[] }> = [];
 
   // In mismatched-dim scope, entities that can never be embedded are excluded
   // per entity type; one that failed for a passing reason is tried again. Loaded lazily so 'all' scope pays nothing.
@@ -158,6 +171,23 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
     scope === 'mismatched-dim'
       ? repos.embeddingStatus.listUnembeddableEntityIds(entityType, payload.profileId)
       : new Set<string>();
+
+  /**
+   * Take each chat or store in turn. One whose chunks cannot be read is noted
+   * and the next is taken; an error that is not about a read is thrown.
+   */
+  const forEachOwner = async (part: string, ownerIds: readonly string[], work: (id: string) => Promise<void>): Promise<void> => {
+    const unread: string[] = [];
+    for (const id of ownerIds) {
+      try {
+        await work(id);
+      } catch (error) {
+        if (!isReadFailure(error)) throw error;
+        unread.push(id);
+      }
+    }
+    if (unread.length > 0) leftOut.push({ part, count: unread.length, ids: unread.slice(0, LEFT_OUT_IDS_LOGGED) });
+  };
 
   /**
    * Queue one EMBEDDING_GENERATE job per row, skipping rows whose vector
@@ -210,7 +240,7 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
     });
 
     // Get all help docs and enqueue embeddings
-    const allHelpDocs = await repos.helpDocs.findAll();
+    const { rows: allHelpDocs } = await repos.helpDocs.readEvery();
 
     // For full scope, clear the embeddings of these help docs up front so the
     // re-embedding pass writes into a known-empty column. Partial scope
@@ -228,6 +258,7 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
       error: getErrorMessage(error),
     });
     // Continue with memories and chunks even if help docs fail
+    leftOut.push({ part: 'help pages' });
   }
 
   // ============================================================================
@@ -246,7 +277,7 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
 
   const failedMemoryIds = await failedIdsFor('MEMORY');
   for (const characterId of memoryCharacterIds) {
-    const characterMemories = await repos.memories.findByCharacterId(characterId);
+    const { rows: characterMemories } = await repos.memories.readEveryOfCharacter(characterId);
     const memories = enqueue('MEMORY', characterMemories, failedMemoryIds, (memory) => ({
       characterId: memory.characterId,
     }));
@@ -258,22 +289,22 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
   // Phase 3: Conversation chunks (Scriptorium)
   // ============================================================================
   try {
-    const chats = await repos.chats.findAll();
+    // A chat whose own row is damaged still has its chunks.
+    const chats = await repos.chats.readEvery();
     const failedChunkIds = await failedIdsFor('CONVERSATION_CHUNK');
 
-    for (const chat of chats) {
-      const chunks = await repos.conversationChunks.findByChatId(chat.id);
-      const conversationChunks = enqueue('CONVERSATION_CHUNK', chunks, failedChunkIds, () => ({
-        chatId: chat.id,
-      }));
+    await forEachOwner('conversation chunks', [...chats.rows.map((chat) => chat.id), ...skippedIds(chats.skipped)], async (chatId) => {
+      const { rows: chunks } = await repos.conversationChunks.readEveryOfChat(chatId);
+      const conversationChunks = enqueue('CONVERSATION_CHUNK', chunks, failedChunkIds, () => ({ chatId }));
       chunkCount += conversationChunks.enqueued;
       chunksSkipped += conversationChunks.skippedDim;
-    }
+    });
   } catch (error) {
     logger.error('[EmbeddingReindexAll] Failed to process conversation chunks', {
       context: 'handleEmbeddingReindexAll',
       error: getErrorMessage(error),
     });
+    leftOut.push({ part: 'conversation chunks' });
   }
 
   // ============================================================================
@@ -282,20 +313,25 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
   // Only enabled mount points: a disabled mount is not searchable, and its
   // scan pipeline re-embeds when it is re-enabled.
   try {
-    const mountPoints = await repos.docMountPoints.findEnabled();
+    const stores = await repos.docMountPoints.readEvery();
     const failedMountChunkIds = await failedIdsFor('MOUNT_CHUNK');
+    // Whether a damaged store is enabled is not known, and no search can use it.
+    if (stores.skipped.length > 0) {
+      leftOut.push({ part: 'damaged document stores', count: stores.skipped.length, ids: skippedIds(stores.skipped).slice(0, LEFT_OUT_IDS_LOGGED) });
+    }
 
-    for (const mountPoint of mountPoints) {
-      const chunks = await repos.docMountChunks.findByMountPointId(mountPoint.id);
+    await forEachOwner('document store chunks', stores.rows.filter((store) => store.enabled).map((store) => store.id), async (mountPointId) => {
+      const { rows: chunks } = await repos.docMountChunks.readEveryOfMountPoint(mountPointId);
       const mountChunks = enqueue('MOUNT_CHUNK', chunks, failedMountChunkIds);
       mountChunkCount += mountChunks.enqueued;
       mountChunksSkipped += mountChunks.skippedDim;
-    }
+    });
   } catch (error) {
     logger.error('[EmbeddingReindexAll] Failed to process document mount chunks', {
       context: 'handleEmbeddingReindexAll',
       error: getErrorMessage(error),
     });
+    leftOut.push({ part: 'document store chunks' });
   }
 
   // ============================================================================
@@ -342,4 +378,14 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
     failedSkipped,
     totalEnqueued: totalJobs,
   });
+
+  if (leftOut.length > 0) {
+    logger.warn('[EmbeddingReindexAll] The re-embedding could not read everything; nothing was queued for what is named here', {
+      context: 'handleEmbeddingReindexAll',
+      jobId: job.id,
+      profileId: payload.profileId,
+      scope,
+      leftOut,
+    });
+  }
 }

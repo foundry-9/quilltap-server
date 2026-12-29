@@ -19,6 +19,7 @@ import {
   decodeNarrationDelimiters,
 } from './roleplay-template-narration-codec';
 import { AbstractBaseRepository } from './base.repository';
+import type { EveryRow } from './every-row';
 import { TypedQueryFilter, QueryOptions } from '../interfaces';
 import { roleplayTemplates } from '../tables/settings';
 
@@ -185,6 +186,11 @@ export class RoleplayTemplatesRepository extends AbstractBaseRepository<Roleplay
     options?: QueryOptions,
   ): Promise<RoleplayTemplate[]> {
     return (await super.findByFilter(filter, options)).map((t) => this.decoded(t));
+  }
+
+  protected async readEveryWhere(filter: TypedQueryFilter<RoleplayTemplate>, options?: QueryOptions): Promise<EveryRow<RoleplayTemplate>> {
+    const { rows, skipped } = await super.readEveryWhere(filter, options);
+    return { rows: rows.map((row) => this.decoded(row)), skipped };
   }
 
   protected async findOneByFilter(filter: TypedQueryFilter<RoleplayTemplate>): Promise<RoleplayTemplate | null> {

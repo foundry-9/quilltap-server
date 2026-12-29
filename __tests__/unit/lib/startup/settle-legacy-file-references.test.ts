@@ -100,13 +100,21 @@ import { findSweepArchivedKey } from '@/migrations/lib/sweep-archives';
 import { startupState } from '@/lib/startup/startup-state';
 import { resolveProjectUploadTarget } from '@/lib/file-storage/project-store-bridge';
 import { createHash } from 'crypto';
+import type { SkippedRow } from '@/lib/database/repositories/every-row';
 import { RETARGET_MIGRATION_ID } from '@/lib/startup/settle-legacy-file-references';
 import { retargetFileReferencesToLinksMigration } from '@/migrations/scripts/retarget-file-references-to-links-v1';
+import { fakeRepositories } from '../../../helpers/fake-repositories';
 
 const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'));
 
 const STORE = 'mp-project-store';
 const VAULT_ARCHIVED = 'mp-archived-vault';
+
+const STORES = [
+  { id: STORE, mountType: 'database' },
+  { id: VAULT_ARCHIVED, mountType: 'database' },
+  { id: 'mp-folder', mountType: 'filesystem' },
+];
 
 interface Item { id: string; imageFileId: string | null }
 
@@ -114,6 +122,9 @@ let mainDb: any;
 let aliasStore: Map<string, string>;
 let liveLinks: Set<string>;
 let projects: Array<{ id: string; storyBackgroundImageId: string | null; staticBackgroundImageId: string | null }>;
+/** What the lists of projects and stores leave out, as `readEvery` names it. */
+let skippedProjects: SkippedRow[];
+let skippedStores: SkippedRow[];
 let inventory: Map<string, Item[]>;
 let fileRows: Array<Record<string, unknown>>;
 /** The rows as they were before the pass: the step never writes one. */
@@ -165,8 +176,8 @@ function makeRepos() {
       }),
     },
     projects: {
-      findAllRawOrThrow: jest.fn(async () => projects.map(p => ({ id: p.id }))),
-      findAll: jest.fn(async () => projects.map(p => ({ ...p }))),
+      readEveryRaw: jest.fn(async () => ({ rows: projects.map(p => ({ id: p.id })), skipped: skippedProjects.filter(s => s.reason === 'invalid') })),
+      readEvery: jest.fn(async () => ({ rows: projects.map(p => ({ ...p })), skipped: skippedProjects })),
       update: jest.fn(async (id: string, patch: Record<string, string>) => {
         const project = projects.find(p => p.id === id)!;
         Object.assign(project, patch);
@@ -174,11 +185,7 @@ function makeRepos() {
       }),
     },
     docMountPoints: {
-      findAll: jest.fn(async () => [
-        { id: STORE, mountType: 'database' },
-        { id: VAULT_ARCHIVED, mountType: 'database' },
-        { id: 'mp-folder', mountType: 'filesystem' },
-      ]),
+      readEvery: jest.fn(async () => ({ rows: STORES, skipped: skippedStores })),
     },
   };
 }
@@ -191,6 +198,8 @@ beforeEach(() => {
   aliasStore = new Map([['file-old', 'link-old']]);
   liveLinks = new Set(['link-old', 'link-x']);
   projects = [{ id: 'project-1', storyBackgroundImageId: 'file-old', staticBackgroundImageId: 'link-x' }];
+  skippedProjects = [];
+  skippedStores = [];
   inventory = new Map([[STORE, [{ id: 'item-1', imageFileId: 'file-old' }, { id: 'item-2', imageFileId: 'link-x' }, { id: 'item-3', imageFileId: null }]]]);
 
   storeHashes = [];
@@ -640,15 +649,46 @@ describe('settleLegacyFileReferences', () => {
     expect(result.folderStoresSkipped).toBe(1);
   });
 
-  it('a store list that comes back empty while Quilltap General exists is a failed read', async () => {
-    repos.docMountPoints.findAll.mockResolvedValue([]);
+  it('a store list that cannot be read leaves the step unfinished', async () => {
+    const failing = fakeRepositories();
+    failing.failReads('docMountPoints', 'readEvery');
+    repos.docMountPoints = failing.container.docMountPoints;
     const result = await settleLegacyFileReferences();
     expect(result).toMatchObject({ done: false });
     expect(result.errors).toBeGreaterThan(0);
   });
 
   it('a project whose store cannot be read leaves the step unfinished', async () => {
-    repos.projects.findAllRawOrThrow.mockResolvedValue([{ id: 'project-1' }, { id: 'project-broken' }]);
+    skippedProjects = [{ id: 'project-broken', reason: 'store-unreadable', issues: ['PROJECT_STORE_UNAVAILABLE'] }];
+
+    const result = await settleLegacyFileReferences();
+
+    expect(result).toMatchObject({ errors: 1, done: false });
+  });
+
+  it('a project whose row is damaged leaves the step unfinished (S1.P10)', async () => {
+    skippedProjects = [{ id: 'project-damaged', reason: 'invalid', issues: ['name: Too small'] }];
+
+    const result = await settleLegacyFileReferences();
+
+    expect(result).toMatchObject({ errors: 1, done: false });
+    expect(markFileReferenceRetargetDone).not.toHaveBeenCalled();
+  });
+
+  it('a file of a project whose row is damaged waits, and is not filed into Uploads (S1.P10)', async () => {
+    withoutStrays();
+    Object.assign(fileRows[0], { projectId: 'project-damaged', folderPath: '/scans' });
+    skippedProjects = [{ id: 'project-damaged', reason: 'invalid', issues: ['name: Too small'] }];
+
+    const result = await settleLegacyFileReferences();
+
+    expect(writeLibraryFileBytes).not.toHaveBeenCalled();
+    expect(aliasStore.has('file-disk')).toBe(false);
+    expect(result.done).toBe(false);
+  });
+
+  it('a store whose row is damaged leaves the step unfinished (S1.P10)', async () => {
+    skippedStores = [{ id: 'mp-damaged', reason: 'invalid', issues: ['storeType: Invalid option'] }];
 
     const result = await settleLegacyFileReferences();
 

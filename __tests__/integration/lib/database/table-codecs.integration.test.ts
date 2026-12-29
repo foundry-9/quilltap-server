@@ -186,7 +186,7 @@ describe('the codecs of a table that only raw SQL uses', () => {
       fromPostalId: characterId, sentAt: AT, body: '["not", "a list"]', inReplyTo: null, createdAt: AT,
     };
     await repos().heldMail.addHeld(letter);
-    expect(await repos().heldMail.findAll()).toEqual([letter]);
+    expect(await repos().heldMail.readEvery()).toEqual({ rows: [letter], skipped: [] });
     expect(await decoded('held_mail', letter.id)).toEqual(asRead('held_mail', letter));
   });
 

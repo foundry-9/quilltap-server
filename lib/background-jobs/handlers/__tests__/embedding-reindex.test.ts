@@ -77,6 +77,8 @@ interface RepoOverrides {
   failedIds?: Partial<Record<string, Set<string>>>;
 }
 
+const every = <T,>(rows: T[]) => ({ rows, skipped: [] });
+
 function makeRepos(overrides: RepoOverrides = {}) {
   const createBatch = jest.fn(async () => undefined);
 
@@ -111,10 +113,10 @@ function makeRepos(overrides: RepoOverrides = {}) {
       ),
     },
     helpDocs: {
-      findAll: jest.fn(async () => [
+      readEvery: jest.fn(async () => every([
         { id: 'doc-old', embedding: oldEmbedding },
         { id: 'doc-good', embedding: goodEmbedding },
-      ]),
+      ])),
       clearEmbeddings: jest.fn(async () => undefined),
     },
     helpDocChunks: { clearEmbeddingsForDocs: jest.fn(async () => undefined) },
@@ -122,39 +124,39 @@ function makeRepos(overrides: RepoOverrides = {}) {
       // 'char-vaultless' would be DROPPED by characters.findAll — the
       // handler must reach its memories anyway.
       findDistinctCharacterIds: jest.fn(async () => ['char-ok', 'char-vaultless']),
-      findByCharacterId: jest.fn(async (characterId: string) =>
+      readEveryOfCharacter: jest.fn(async (characterId: string) => every(
         characterId === 'char-ok'
           ? [
               { id: 'mem-old', characterId, embedding: oldEmbedding },
               { id: 'mem-good', characterId, embedding: goodEmbedding },
             ]
           : [{ id: 'mem-vaultless', characterId, embedding: oldEmbedding }]
-      ),
+      )),
     },
     chats: {
-      findAll: jest.fn(async () => [
+      readEvery: jest.fn(async () => every([
         { id: 'live-chat', updatedAt: '2026-07-01T00:00:00.000Z' },
         { id: 'stale-chat', updatedAt: '2025-01-01T00:00:00.000Z' },
-      ]),
+      ])),
     },
     conversationChunks: {
-      findByChatId: jest.fn(async (chatId: string) =>
+      readEveryOfChat: jest.fn(async (chatId: string) => every(
         chatId === 'live-chat'
           ? [
               { id: 'cc-old', chatId, embedding: oldEmbedding },
               { id: 'cc-good', chatId, embedding: goodEmbedding },
             ]
           : [{ id: 'cc-stale-old', chatId, embedding: oldEmbedding }]
-      ),
+      )),
     },
     docMountPoints: {
-      findEnabled: jest.fn(async () => [{ id: 'mp-1' }]),
+      readEvery: jest.fn(async () => every([{ id: 'mp-1', enabled: true }, { id: 'mp-off', enabled: false }])),
     },
     docMountChunks: {
-      findByMountPointId: jest.fn(async () => [
+      readEveryOfMountPoint: jest.fn(async () => every([
         { id: 'mc-old', mountPointId: 'mp-1', embedding: oldEmbedding },
         { id: 'mc-good', mountPointId: 'mp-1', embedding: goodEmbedding },
-      ]),
+      ])),
     },
   };
   getRepositories.mockReturnValue(repos);
@@ -231,8 +233,8 @@ describe('handleEmbeddingReindexAll', () => {
     await handleEmbeddingReindexAll(makeJob('all'));
 
     expect(memoryIndex.reloadAll).not.toHaveBeenCalled();
-    expect(repos.memories.findByCharacterId).toHaveBeenCalledWith('char-ok');
-    expect(repos.memories.findByCharacterId).toHaveBeenCalledWith('char-vaultless');
+    expect(repos.memories.readEveryOfCharacter).toHaveBeenCalledWith('char-ok');
+    expect(repos.memories.readEveryOfCharacter).toHaveBeenCalledWith('char-vaultless');
     expect(repos.embeddingStatus.markAllPendingByProfileId).toHaveBeenCalledWith(PROFILE_ID, { olderThan: makeJob('all').createdAt });
     // 'all' scope re-embeds conforming rows too, stale chats included.
     const ids = enqueuedEntities(createBatch).map((e) => e.id);
@@ -240,6 +242,8 @@ describe('handleEmbeddingReindexAll', () => {
     expect(ids).toContain('cc-good');
     expect(ids).toContain('mc-good');
     expect(ids).toContain('cc-stale-old');
+    // A store that is switched off is not read.
+    expect(repos.docMountChunks.readEveryOfMountPoint.mock.calls).toEqual([['mp-1']]);
     // FAILED lookups are a mismatched-dim concern only.
     expect(repos.embeddingStatus.listUnembeddableEntityIds).not.toHaveBeenCalled();
   });

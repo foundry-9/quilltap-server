@@ -18,7 +18,8 @@ import type { ChatOpsContext } from './chats-ops-context';
 import { rawQuery } from '../manager';
 import { sqlInList } from '../backends/sqlite/in-list';
 import { safeQuery, safeWrite } from './safe-query';
-import { namedColumns, parseStored } from './stored-row';
+import type { EveryRow } from './every-row';
+import { keepSound, namedColumns, parseStored } from './stored-row';
 import { withStrictRepositoryFailures } from './strict-failures';
 import { unitOfWork } from '../unit-of-work';
 import { moveCursorsOffDoomedMessages, noteTurnsJoinedByDeletion } from './memory-extraction-cursors.repository';
@@ -196,6 +197,20 @@ export class ChatMessagesOps {
 
       return validMessages;
     }, 'Failed to get messages for chat', { chatId }, []);
+  }
+
+  /**
+   * The transcript as {@link getMessages} orders it, with the rows that had to
+   * be left out. A read that fails throws.
+   */
+  async readEveryEvent(chatId: string): Promise<EveryRow<ChatEvent>> {
+    return safeQuery(async () => {
+      const messagesCollection = await this.ctx.getMessagesCollection();
+      const stored = await messagesCollection.find({ chatId } as QueryFilter, { sort: { createdAt: 1 } as SortSpec });
+      const every = keepSound('chat_messages', stored, (row) => ChatEventSchema.parse(row));
+      logger.debug('Read every event of a chat', { chatId, rows: every.rows.length, skipped: every.skipped.length });
+      return every;
+    }, 'Failed to read every event of a chat', { collection: 'chat_messages', chatId });
   }
 
   /**

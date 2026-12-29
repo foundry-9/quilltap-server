@@ -8,6 +8,7 @@
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
 
 import { pruneEmbeddingStatus, totalPrunedRows } from '@/lib/embedding/prune-embedding-status'
+import { readError } from '../../../helpers/sqlite-fault'
 
 type Owner = { findExistingIds: jest.Mock }
 
@@ -34,10 +35,8 @@ function makeRepos(opts: {
     memories: owner(existing.MEMORY === undefined ? new Set() : existing.MEMORY),
     conversationChunks: owner(existing.CONVERSATION_CHUNK === undefined ? new Set() : existing.CONVERSATION_CHUNK),
     helpDocs: owner(existing.HELP_DOC === undefined ? new Set() : existing.HELP_DOC),
-    // A failed non-strict read answers [] — never consulted by the prune.
     embeddingProfiles: {
-      findAll: jest.fn().mockResolvedValue([]),
-      findAllOrThrow: jest.fn().mockResolvedValue((opts.liveProfiles ?? []).map(id => ({ id }))),
+      readEvery: jest.fn().mockResolvedValue({ rows: (opts.liveProfiles ?? []).map(id => ({ id })), skipped: [] }),
     },
   }
 }
@@ -121,7 +120,7 @@ describe('pruneEmbeddingStatus', () => {
 
   it('deletes no profile rows when the profiles cannot be read (a failed read is not "all deleted")', async () => {
     const repos = makeRepos({ statusProfiles: ['p1', 'p2'], liveProfiles: ['p1', 'p2'] })
-    repos.embeddingProfiles.findAllOrThrow.mockRejectedValue(new Error('database is locked'))
+    repos.embeddingProfiles.readEvery.mockRejectedValue(readError('embedding_profiles'))
     const result = await pruneEmbeddingStatus(repos as unknown as Repos)
     expect(repos.embeddingStatus.deleteByProfileId).not.toHaveBeenCalled()
     expect(result.deadProfileRows).toBe(0)

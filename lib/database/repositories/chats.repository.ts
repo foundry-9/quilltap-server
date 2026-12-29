@@ -26,6 +26,7 @@ import type { Database as DatabaseType } from 'better-sqlite3';
 import type { ChatTurnMode } from '@/lib/schemas/storyteller.types';
 import type { ChatType } from '@/lib/schemas/chat.types';
 import { TaggableBaseRepository, CreateOptions } from './base.repository';
+import type { EveryRow } from './every-row';
 import { deleteWaitingJobsOfChat } from './background-jobs.repository';
 import { unitOfWork } from '../unit-of-work';
 import {
@@ -308,10 +309,7 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
     return this.safeQuery(async () => {
       const collection = await this.getCollection();
       const rows = await collection.find({ chatType: { $in: [...types] } } as TypedQueryFilter<ChatMetadata>);
-      const chats = rows.flatMap((row) => this.validateSafe(row).data ?? []);
-      if (chats.length < rows.length) {
-        logger.warn('Left chats that do not validate out of a list', { types, skipped: rows.length - chats.length });
-      }
+      const chats = this.keepSound(rows).rows;
       logger.debug('Chats found by type', { types, count: chats.length });
       return chats;
     }, 'Failed to find chats by type', { types });
@@ -634,6 +632,16 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
 
   async getMessages(chatId: string): Promise<ChatEvent[]> {
     return this.messagesOps.getMessages(chatId);
+  }
+
+  /**
+   * Every line and event of a chat's transcript in its order, and the ones that
+   * had to be left out.
+   *
+   * @throws RepositoryReadError
+   */
+  async readEveryEvent(chatId: string): Promise<EveryRow<ChatEvent>> {
+    return this.messagesOps.readEveryEvent(chatId);
   }
 
   async addMessage(chatId: string, message: ChatEvent): Promise<ChatEvent> {

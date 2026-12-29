@@ -118,7 +118,7 @@ beforeEach(() => {
   wireFamily('disguises', readMountDisguises as jest.Mock, updateDisguisesManyInMount as jest.Mock);
   (getRepositories as jest.Mock).mockReturnValue({
     docMountPoints: {
-      findAll: jest.fn(async () => [IMPORTED_VAULT, IMPORTED_STORE, OWN_STORE].map((id) => ({ id, mountType: 'database' }))),
+      readEvery: jest.fn(async () => ({ rows: [IMPORTED_VAULT, IMPORTED_STORE, OWN_STORE].map((id) => ({ id, mountType: 'database' })), skipped: [] })),
     },
   });
   (classifyMount as jest.Mock).mockImplementation(async (id: string) =>

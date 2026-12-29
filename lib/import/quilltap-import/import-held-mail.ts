@@ -78,7 +78,7 @@ export async function importHeldMail(
     warnings.push(`Dropped ${droppedInvalid} malformed held letter(s).`);
   }
 
-  const held = new Set((await repos.heldMail.findAll()).map(letterKey));
+  const held = new Set((await repos.heldMail.readEvery()).rows.map(letterKey));
   const toWrite: HeldMailRow[] = [];
   let alreadyHeld = 0;
   for (const row of rows) {

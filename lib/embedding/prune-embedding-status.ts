@@ -25,13 +25,15 @@
  * When an owning table cannot be read, that type's rows are left as they are:
  * an unreadable table must never look like an empty one. Likewise the profile
  * half reads the profiles strictly: an unreadable profile table deletes no
- * profile's rows. With `dryRun` it only counts.
+ * profile's rows, and one whose own row is damaged is there and keeps its rows.
+ * With `dryRun` it only counts.
  *
  * @module embedding/prune-embedding-status
  */
 
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { getRepositories } from '@/lib/repositories/factory'
+import { skippedIds } from '@/lib/database/repositories/every-row'
 import { createKeyedCoalescer } from '@/lib/utils/coalesce-by-key'
 import { processSingleton } from '@/lib/utils/process-singleton'
 import { getErrorMessage } from '@/lib/error-utils'
@@ -113,11 +115,14 @@ export async function pruneEmbeddingStatus(
   try {
     const statusProfileIds = await repos.embeddingStatus.listProfileIds()
     if (statusProfileIds.length > 0) {
-      // Strict read: `findAll` answers a failed read with [], which would
-      // read as "every profile deleted" and drop every profile's rows. A
-      // throw here lands in the catch below and removes nothing more.
-      const live = new Set((await repos.embeddingProfiles.findAllOrThrow()).map(p => p.id))
-      logger.debug('Live embedding profiles read for the prune', { live: live.size, statusProfiles: statusProfileIds.length })
+      // A list leaves out a damaged profile and answers a failed read with [],
+      // and either would read as "deleted". A throw here lands in the catch
+      // below and removes nothing more.
+      const { rows, skipped } = await repos.embeddingProfiles.readEvery()
+      const live = new Set([...rows.map(p => p.id), ...skippedIds(skipped)])
+      logger.debug('Live embedding profiles read for the prune', {
+        live: live.size, damaged: skipped.length, statusProfiles: statusProfileIds.length,
+      })
       for (const profileId of statusProfileIds) {
         if (live.has(profileId)) continue
         if (!dryRun) await repos.embeddingStatus.deleteByProfileId(profileId)
