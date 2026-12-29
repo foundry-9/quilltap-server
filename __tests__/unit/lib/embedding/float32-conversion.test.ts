@@ -14,6 +14,7 @@ import {
   float32ToBlobRaw,
   float32ToQuantized,
   quantizedToFloat32,
+  hasQuantizedEmbeddingHeader,
   isQuantizedEmbeddingBlob,
   blobToEmbedding,
   embeddingToBlob,
@@ -87,6 +88,20 @@ describe('format detection', () => {
   it('rejects short and empty buffers', () => {
     expect(isQuantizedEmbeddingBlob(Buffer.alloc(0))).toBe(false)
     expect(isQuantizedEmbeddingBlob(Buffer.from([0xeb, 0x01]))).toBe(false)
+  })
+
+  it('knows the header of a quantized blob whose length is wrong', () => {
+    const v = randomUnitVector(64, mulberry32(3))
+    for (const dtype of [EMBEDDING_DTYPE_INT8, EMBEDDING_DTYPE_F16] as const) {
+      const blob = float32ToQuantized(v, dtype)
+      for (const bytes of [blob, blob.subarray(0, -3), blob.subarray(0, 3), Buffer.concat([blob, Buffer.alloc(1)])]) {
+        expect(hasQuantizedEmbeddingHeader(bytes)).toBe(true)
+      }
+    }
+    // Raw floats, an unknown dtype, and too few bytes to tell.
+    for (const bytes of [float32ToBlobRaw(v), Buffer.from([0xeb, 0x01, 0x03, 0]), Buffer.from([0xeb, 0x01]), Buffer.alloc(0)]) {
+      expect(hasQuantizedEmbeddingHeader(bytes)).toBe(false)
+    }
   })
 })
 

@@ -140,7 +140,7 @@ defineFence({
 
 /** Every class of the family (`UnreadableError`) that has a constructor call somewhere. The fence after this one keeps the list whole. */
 const UNREADABLE_CLASSES = [
-  'RepositoryReadError', 'InvalidRowError', 'CharacterVaultUnavailableError', 'ProjectStoreUnavailableError', 'GroupStoreUnavailableError',
+  'RepositoryReadError', 'InvalidRowError', 'UnreadableColumnError', 'CharacterVaultUnavailableError', 'ProjectStoreUnavailableError', 'GroupStoreUnavailableError',
 ]
 
 const makesUnreadable = (node: ts.Node): boolean =>
@@ -160,6 +160,7 @@ defineFence({
     .map((node) => hit(file, node)),
   allowed: {
     'lib/database/repositories/safe-query.ts': { matches: 1, reason: 'logged by `logFailure` just above, which also covers a failure that becomes a fallback' },
+    'lib/database/table.ts': { matches: 1, reason: 'handed to the caller that asked for it (`onUnreadable`, `getStored`), which names the row; one that is thrown is logged' },
     'lib/projects/project-store/overlay.ts': { matches: 1, reason: 'made for the overlay engine, which logs it' },
     'lib/groups/group-store/overlay.ts': { matches: 1, reason: 'made for the overlay engine, which logs it' },
   },

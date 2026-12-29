@@ -221,10 +221,10 @@ export function jsonArrayObjectMatchAny(
 // Implementations live in lib/embedding/float32-conversion.ts and are
 // re-exported here so existing SQLite-backend imports keep working.
 
-import { embeddingToBlob, blobToEmbedding, parseLegacyEmbeddingText } from '@/lib/embedding/float32-conversion';
+import { embeddingToBlob, blobToEmbedding, hasQuantizedEmbeddingHeader, isQuantizedEmbeddingBlob, parseLegacyEmbeddingText } from '@/lib/embedding/float32-conversion';
 import { textToBlob } from '@/lib/database/text-compression';
 import { getErrorMessage } from '@/lib/error-utils';
-export { embeddingToBlob, blobToEmbedding, parseLegacyEmbeddingText };
+export { embeddingToBlob, blobToEmbedding, hasQuantizedEmbeddingHeader, isQuantizedEmbeddingBlob, parseLegacyEmbeddingText };
 
 // ============================================================================
 // Type Conversion Helpers

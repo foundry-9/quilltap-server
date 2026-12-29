@@ -8,6 +8,7 @@ import { randomBytes } from 'crypto';
 import {
   textToBlob,
   blobToText,
+  blobToTextStrict,
   isCompressedTextBlob,
   TEXT_COMPRESSION_MIN_BYTES,
   TEXT_BLOB_MAGIC,
@@ -117,5 +118,21 @@ describe('blobToText tolerates every legacy shape', () => {
   it('rejects a buffer too short to carry a header', () => {
     expect(isCompressedTextBlob(Buffer.from([TEXT_BLOB_MAGIC, TEXT_BLOB_VERSION]))).toBe(false);
     expect(isCompressedTextBlob(Buffer.alloc(0))).toBe(false);
+  });
+});
+
+describe('blobToTextStrict', () => {
+  it('reads what blobToText reads', () => {
+    const text = `\uFEFF${long('some compressible text ')}`;
+    for (const stored of [textToBlob(text), text, Buffer.from(text, 'utf-8'), '', Buffer.alloc(0)]) {
+      expect(blobToTextStrict(stored)).toBe(blobToText(stored));
+    }
+  });
+
+  it('throws where blobToText answers the damaged bytes', () => {
+    const cutOff = (textToBlob(long('some compressible text ')) as Buffer).subarray(0, 8);
+    expect(typeof blobToText(cutOff)).toBe('string');
+    expect(() => blobToTextStrict(cutOff)).toThrow();
+    expect(() => blobToTextStrict(Buffer.from([0x51, 0x02, 0xff, 0xfe]))).toThrow();
   });
 });

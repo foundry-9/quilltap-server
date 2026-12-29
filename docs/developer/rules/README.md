@@ -140,6 +140,7 @@ Read before changing a schema, writing a migration, adding or changing a backgro
 
 - Background jobs
 - Repositories
+- Transactions: `unitOfWork`, and the tables of a unit of work
 - The databases and the instance lock
 - Realtime hints
 - Data and schema changes

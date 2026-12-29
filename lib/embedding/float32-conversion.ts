@@ -73,6 +73,21 @@ const INT8_HEADER_BYTES = 11; // magic + version + dtype + dim(4) + scale(4)
 const F16_HEADER_BYTES = 7; // magic + version + dtype + dim(4)
 
 /**
+ * True iff the blob starts as a quantized one does: magic, version and a known
+ * dtype, the three bytes that {@link EMBEDDING_DIM_SQL} goes by. One that does,
+ * and is not {@link isQuantizedEmbeddingBlob}, is a quantized blob that was cut
+ * off or has bytes after its end. {@link blobToFloat32} reads that as raw
+ * floats, so a reader that must not take damage for a vector asks this first.
+ */
+export function hasQuantizedEmbeddingHeader(blob: Buffer): boolean {
+  return (
+    blob[0] === EMBEDDING_BLOB_MAGIC &&
+    blob[1] === EMBEDDING_BLOB_VERSION &&
+    (blob[2] === EMBEDDING_DTYPE_INT8 || blob[2] === EMBEDDING_DTYPE_F16)
+  );
+}
+
+/**
  * True iff the blob carries the self-describing quantized format: magic and
  * version match AND the declared dim is self-consistent with the byte
  * length. Anything else must be decoded as legacy raw Float32.

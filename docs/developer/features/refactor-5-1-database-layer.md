@@ -1,6 +1,6 @@
 # Refactor 5.1 — The database layer: one transaction door
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S3.P1, S3.P3, S3.P5, S3.P6, S3.P7, S3.P24 and S3.P25 have landed (§9). Spec S3 of the [5.1 backend refactor](refactor-5-1.md); its phases are queued in the [runbook](refactor-5-1-runbook.md). It gives the repositories a synchronous typed table layer and one unit of work, moves both async transactions onto it, replaces the two definitions of each table with one registry, and makes the filter language refuse what it cannot answer before shrinking it.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S3.P1, S3.P3, S3.P5, S3.P6, S3.P7, S3.P10, S3.P24 and S3.P25 have landed (§9). Spec S3 of the [5.1 backend refactor](refactor-5-1.md); its phases are queued in the [runbook](refactor-5-1-runbook.md). It gives the repositories a synchronous typed table layer and one unit of work, moves both async transactions onto it, replaces the two definitions of each table with one registry, and makes the filter language refuse what it cannot answer before shrinking it.
 
 Line numbers drift, so sites are named by file and symbol. The other specs are named S1 to S17; what each owns is in §3.
 
@@ -793,3 +793,33 @@ Departures:
 - The comparison of S3.P5 went with the lists it compared (`table-registry-codecs.integration.test.ts`). The four tables that only raw SQL uses were read again: `slots`, `snapshot` and `knownTo` are JSON, `isCurrent` is a boolean, and `held_mail` and `chat_avatar_timeline` have no codec. A row that each repository wrote is now decoded with the registry's codecs and compared with what the repository reads back.
 
 Left as it is: `documentToRow` still stores a list or an object as JSON because of its value, whatever the definition says. Both gates on undecoded columns hold what that can hide. S3.P11 replaces it with the table layer's codecs.
+
+### S3.P10 — 2026-12-28
+
+`unit-of-work.ts`, `table.ts`, `table-sql.ts` and `table-codec.ts` are in `lib/database/`, as §5.1 and §5.2 describe them. Nothing calls them yet. The phase closes no item, and nothing was struck. It landed before S3.P4 and after S3.P7.
+
+Added to the design, or settled where it left a choice:
+
+- **`UnitOfWork` and `unitOfWork` carry the database in their type.** Without that, a table of another database would compile. The bare `UnitOfWork` of §5.5 stands for any of the three, so the check is made at run time as well.
+- **`UnreadableColumnError` extends `InvalidRowError`**, which is an `UnreadableError`. Its code is `INVALID_ROW`, and `isInvalidRowError` goes by the code and promises the row's fields. It has no `cause`, because the message of a JSON parser quotes the text.
+- **Reads outside a unit go through `readTable(definition, db)`**, which has no writes. `openTable`, which has them, is for `unit-of-work.ts`: a write beside a unit would pass the refusal in the job child and in a dry scope.
+- **`whereSql` goes under the key `$sql`**, alone or in a list.
+- **A filter that looks inside a damaged JSON list** does not fail a select, which would lose the whole list for one row. The row is a candidate and is then reported like any unreadable row. In a count or a write by filter SQLite's "malformed JSON" fails the statement.
+- **When SQLite ends the transaction itself** (a full disk), every open handle on it is dead, and a new unit inside it is refused. A body that caught the first error could otherwise go on writing, each write saved on its own.
+- **`holdAfterCommit(target, who)`** holds the callbacks of the units inside a transaction that is opened by hand. S3.P4's `withAsyncTransaction` calls it after `BEGIN`. Without it, the callbacks run when the unit ends, with a warning: nobody can say when such a transaction commits.
+- **NULL reads as null in a column whose schema refuses `undefined`** (13 columns, such as `held_mail.inReplyTo`), and as `undefined` elsewhere, as the collection reads it. The collection's `undefined` does not fit those 13.
+- **A select reads the schema's columns, not `extraColumns`.** Those can be named in a filter, and read through `tx.db`.
+- **A key that is `undefined` in an insert leaves the column to its default.** The collection stores NULL.
+
+Refused beyond the list in §5.2:
+
+- By the coordinator's notes from S3.P3: a value, `$ne`, `$in` and `$nin` against a JSON column; `null` in `$hasAny` and `$hasMatch`; `null` with a range operator; a limit or offset that is not a whole number of zero or more. A limit of 0 is no row, and an offset needs no limit. `$ne: null` against a JSON column is allowed: it is the null test turned round.
+- A comparison with a compressed or vector column, whose stored form is not its value.
+- A write whose filter every row meets though it is not empty: `$nin` of an empty list, or an empty branch of `$or`.
+- An id that is not text, since an object there would be read as a test and match other rows.
+- A value that the column could not give back: a list or an object in a column with no codec, `NaN`, text in a boolean column.
+- `undefined` as the amount of an increment.
+
+The raw form of a vector holds four bytes for each number. The embedding codec drops what is left over without an error, so the table layer checks the length itself. The codec also reads a current-format vector that was cut off, or has bytes after its end, as raw floats, and a wrong length that divides by four passed that check. The table layer therefore refuses bytes that start with the current format's header (`hasQuantizedEmbeddingHeader`, beside the codec) and are not as long as the header says. Real raw floats start with those three bytes about once in eight million vectors, and `EMBEDDING_DIM_SQL` already goes by them. The collection still reads such bytes as floats, and keeps its lenient decode in S3.P11. A repository stops when it converts to `Table` (S3.P19 to S3.P22).
+
+For the rows that follow: S3.P4 calls `holdAfterCommit`. S3.P11 needs a lenient decode beside `decodeRow`, and has the insert's `undefined` and the NULL of the 13 columns to settle.

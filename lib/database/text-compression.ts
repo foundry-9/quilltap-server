@@ -152,3 +152,16 @@ export function blobToText(value: unknown): string | null {
     return payload.toString('utf-8');
   }
 }
+
+/**
+ * {@link blobToText} for a reader that must not take damaged bytes for text:
+ * throws when a compressed payload does not decompress, or when the bytes are
+ * not UTF-8. What `blobToText` reads as plain text (a string, an uncompressed
+ * Buffer), this reads as well.
+ */
+export function blobToTextStrict(value: Buffer | string): string {
+  if (typeof value === 'string') return value;
+  const bytes = isCompressedTextBlob(value) ? brotliDecompressSync(value.subarray(TEXT_BLOB_HEADER_BYTES)) : value;
+  // `ignoreBOM` keeps a byte order mark, as `toString` does.
+  return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+}

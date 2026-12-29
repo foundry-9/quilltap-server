@@ -49,7 +49,32 @@ A job that must not be queued twice is enqueued with `enqueueDeduped` (`lib/back
 - **Profiles come in and get keys through one loop each**, in `lib/profiles/transfer.ts`, run once per kind over `PROFILE_KINDS`: `.qtap` import (`importProfilesOfKind`, through the import's `insertUnderPolicy`), backup restore (`restoreProfilesOfKind`) and API key auto-association (`associateKeysOfKind`, which asks `storedProfileNeedsKey`, so a Courier connection profile is never given a key). What a loop needs to know about a kind (its repository, bundle key, keyless rule and legacy-field seeding) is stated once in `lib/profiles/kind-descriptors.ts` (domain layer), which the route descriptors build on; the loops never ask which kind they serve. The insert policy and its tally live in `lib/backup/` (orchestration), so the import and the restore pass them in as the loops' context. Never write a profile row in `lib/import/`, `lib/backup/` or `lib/api-keys/` beside the loops (the import reconcile, which remaps references in rows already written, is the one listed exception); `profile-kernel-chokepoints.test.ts` holds it.
 - **The filter layer refuses what it would answer wrongly**, with a `QueryTranslationError` that `safeQuery` always rethrows, so no fallback turns it into "no rows". Refused: `undefined` as a filter value at any depth (pass `null` for a null test, `{}` for every row), an empty list as a value (`{ tags: [] }`, a field of an object list included), a list, an object or a `Date` where one value belongs (`{ name: { $eq: [] } }`), `$in` or `$nin` without a list, `$nin` on a JSON column, a list against a column that holds no list, an `$expr` without exactly one comparison, a field that is not a live column of the table (in a filter, a sort or an update), `null` against a field of an object list (`participants.characterId`), an unknown operator, and an `updateOne` whose filter matches two rows. `{ $or: [] }` and `{ $in: [] }` match no row. A new shape that could be read two ways is refused in `query-translator.ts`, with a case in `queue-and-translator-real-sqlite.test.ts`. The collection's own read-then-write methods never await between their statements.
 - **Two questions about a constraint failure, two predicates** (`lib/database/sqlite-errors.ts`). `isUniqueConstraintError` means "another writer's row is already there" and is the only one a find-or-create may recover from. `isConstraintError` means "this row is at fault, not the write", for a loop that reports the row and goes on. A NOT NULL, CHECK, foreign-key or trigger failure answers only the second.
-- **A raw transaction on the main database goes through `runAtomicallyOnMainDb` / `requireMainDb`** (`lib/database/repositories/main-db.ts`). A long `IN (...)` list is `sqlInList` (`lib/database/backends/sqlite/in-list.ts`), not hand-built placeholders or a chunk loop.
+- **A new transaction is a unit of work** ([Transactions](#transactions)); `runAtomicallyOnMainDb` (`lib/database/repositories/main-db.ts`) has the callers that have not moved yet. A raw read of the main database takes its connection from `requireMainDb`, in the same file. A long `IN (...)` list is `sqlInList` (`lib/database/backends/sqlite/in-list.ts`), not hand-built placeholders or a chunk loop.
+
+## Transactions
+
+**A transaction is `unitOfWork(target, who, (tx) => …)`** (`lib/database/unit-of-work.ts`), on `'main'`, `'mountIndex'` or `'llmLogs'`. The older ways, `runAtomicallyOnMainDb` and the hand-made transactions, go in later phases of the 5.1 refactor; do not add a caller to them.
+
+- **The body is synchronous.** One that returns a promise, or may, does not compile, and a cast is caught at run time. Nothing else runs while it is open, so a decision that depends on a read does the read inside, through `tx`.
+- **No file, network or model call inside.** An `await` is refused, but nothing can catch a synchronous disk call. Read files before the unit opens and write them after it has committed.
+- **It always throws when it fails**, and everything it wrote is rolled back. Inside another unit on the same database it is a savepoint: a failure the outer body catches undoes the inner part only.
+- **Units on two databases do not share a commit.** The inner one stands when the outer one fails after it. Write that only for work that can be repeated.
+- **What announces a write goes in `tx.afterCommit(fn)`**: a realtime hint, a cache drop. It runs after the outermost commit and is dropped with a rollback. One that throws is logged, because the data is saved.
+- **`tx` and its tables die with the call.** Used later, they throw `UnitOfWorkClosedError`. Never keep `tx.db`, which cannot be made to.
+- **It refuses in the job child and in a dry scope** (`UnitOfWorkRefusedError`), before anything begins. The LLM logs may be written in a dry scope.
+- **A door that opens a transaction by hand around awaited calls takes `holdAfterCommit`**, so that the units inside it announce nothing before its commit. Without it their callbacks run early, with a warning in the log.
+- A unit that holds the thread for more than 250 ms is logged as a warning with its `who`.
+
+**Inside one, a table is `tx.table(definition)`; for a read outside, `readTable(definition, db)`** (`lib/database/table.ts`). The definition is the one in `lib/database/tables/`. Its methods are synchronous, throw, and do not validate. Its filter is a `Where`:
+
+- `null` is a null test, and `undefined` is refused. So are `null` in `$hasAny` and `$hasMatch`, and with `$lt`, `$lte`, `$gt` and `$gte`: it would match nothing.
+- A list column is asked with `$hasAny` (a list of values) or `$hasMatch` (a list of objects, all fields on one item), never with a value, `$ne`, `$in` or `$nin`. A compressed or vector column can only be tested for null.
+- What the operators cannot say (two columns compared, a path into a JSON column, a `LIKE` pattern) is `$sql: whereSql(text, params)`.
+- A write whose filter every row meets is refused; one that means every row passes `ALL_ROWS`.
+- `limit: 0` is no row. An `undefined` in a set leaves the column alone, and `null` clears it.
+- A stored column that does not decode is an `UnreadableColumnError`, a kind of `InvalidRowError`. `get` and `select` throw it. A list passes `onUnreadable` to leave the row out and report it. `getStored` answers the rest of the row, for a patch that replaces the column.
+
+A new shape that could be read two ways is refused in `table-sql.ts`, with a case in `table-real-sqlite.test.ts`. How a column is stored is decided in `table-codec.ts` alone.
 
 ## The databases and the instance lock
 

@@ -49,6 +49,10 @@ lib/database/
 ├── manager.ts              # Backend orchestration
 ├── schema-translator.ts    # Zod to SQL conversion
 ├── tables/                 # The table registry: every table, its columns and their codecs
+├── unit-of-work.ts         # unitOfWork: one synchronous transaction on any of the three databases
+├── table.ts                # Table: typed synchronous reads and writes of one registered table
+├── table-sql.ts            # What a filter means, and the SQL of a Table
+├── table-codec.ts          # How a column is stored and strictly read back
 ├── backends/
 │   └── sqlite/
 │       ├── index.ts
@@ -126,6 +130,42 @@ What a filter or an update may hold is checked before any SQL runs. A `QueryTran
 | `null` against a field of an object list (`participants.characterId`) | refused |
 | `updateOne` whose filter matches two rows | refused before anything is written |
 | `insertMany` rows with different keys | one statement for each set of keys, in one transaction |
+
+#### UnitOfWork and Table
+
+The synchronous layer that replaces the collection. No repository uses it yet; they move over in the 5.1 refactor ([spec](features/refactor-5-1-database-layer.md)).
+
+```typescript
+import { unitOfWork } from '@/lib/database/unit-of-work';
+import { chats, chatMessages } from '@/lib/database/tables/chats';
+
+const removed = unitOfWork('main', 'Harbor clean-up', (tx) => {
+  const lines = tx.table(chatMessages).deleteWhere({ chatId, isSilentMessage: true });
+  tx.table(chats).updateById(chatId, { updatedAt: now });
+  tx.afterCommit(() => announce(chatId));
+  return lines;
+});
+```
+
+| Method of a `Table` | Answer |
+|---|---|
+| `get(id)` | the row or null |
+| `getStored(id)` | the row without its damaged columns, and those columns |
+| `select(where, { columns, orderBy, limit, offset, onUnreadable })` | the rows, with the named columns only |
+| `count(where)` | a number |
+| `insert(row)`, `insertAll(rows)` | nothing; the number inserted |
+| `updateById(id, set)`, `increment(id, by, set)`, `deleteById(id)` | whether the row was there |
+| `updateWhere(where, set)`, `deleteWhere(where)` | the number of matching rows |
+
+| Test in a `Where` | On |
+|---|---|
+| a value, `$in`, `$nin`, `$ne`, `$lt`, `$lte`, `$gt`, `$gte`, `$contains` | a column that holds one value |
+| `$hasAny`, `$contains` | a JSON list of values |
+| `$hasMatch` | a JSON list of objects |
+| `null`, `$ne: null`, `$exists` | any column |
+| `$or`, `$sql` | the whole filter |
+
+`tables/` says which codec a column has. Reading is strict: damaged JSON, compressed text or vector bytes are an `UnreadableColumnError`, which names the table, the column and the row and never the value. A filter that would be answered wrongly is a `QueryTranslationError`, as in the collection. The rules are in [data-and-jobs.md](rules/data-and-jobs.md#transactions).
 
 ### SQLite Capabilities
 

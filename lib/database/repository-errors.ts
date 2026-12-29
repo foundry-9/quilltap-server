@@ -56,6 +56,24 @@ export class InvalidRowError extends UnreadableError {
 }
 
 /**
+ * One stored column of a row cannot be decoded: JSON that does not parse,
+ * compressed text or a vector whose bytes are damaged. The row does not fit, so
+ * it is an {@link InvalidRowError} in every way, with the column's name beside it.
+ */
+export class UnreadableColumnError extends InvalidRowError {
+  constructor(
+    table: string,
+    readonly column: string,
+    id: string | null,
+    /** What is wrong with the stored form. Never the value, and never a parser's message, which quotes it. */
+    why: string,
+  ) {
+    super(table, id, [`${column}: ${why}`]);
+    this.name = 'UnreadableColumnError';
+  }
+}
+
+/**
  * A database that is degraded or was never opened. It is thrown by whatever
  * hands out the connection, for a read and a write alike; a read that meets it
  * throws a {@link RepositoryReadError} with this as its cause.

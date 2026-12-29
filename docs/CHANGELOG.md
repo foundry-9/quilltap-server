@@ -208,6 +208,7 @@
 
 #### Internal
 
+- `lib/database/unit-of-work.ts` opens one synchronous transaction on any of the three databases, and `lib/database/table.ts` gives typed, synchronous reads and writes of a table in the registry. An asynchronous body or a table of another database does not compile. A filter that would be answered wrongly is refused, and a stored column that cannot be decoded is an `UnreadableColumnError`. No repository uses either yet.
 - Two tests now fail when the reports of a held event loop are no longer started: `phase-table.test.ts` for the server, where they must also start first and stop at shutdown, and `job-child-entry.test.ts` for the job process.
 - The job dispatcher no longer has a path for files that a background job staged on disk (`__finalizeFile` and its clean-up). Nothing used it. The dispatcher no longer imports `fs`.
 - How each column is stored (JSON, boolean, embedding or compressed) now comes from the table registry, `lib/database/tables/`, and from nowhere else. Before, the database layer learned the JSON and boolean columns when a repository first used its table, took the others from a list kept by hand, and guessed a boolean by its name and an embedding by its bytes. A repository passes its table's definition to its base class, and `getCollection` refuses a table that the registry does not have. `registerBlobColumns` and `registerCompressedColumns` are gone. `table-registry.test.ts` also fails on a column that can hold a boolean and is not decoded as one.
