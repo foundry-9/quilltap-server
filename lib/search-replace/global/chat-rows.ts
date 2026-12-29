@@ -9,6 +9,7 @@
  * @module search-replace/global/chat-rows
  */
 
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { getRepositories } from '@/lib/repositories/factory';
 import { rewriteContextSummary } from '@/lib/chat/context-summary';
 import { isScenarioSeededSummary } from '@/lib/chat/scenario-seeded-summary';
@@ -78,7 +79,8 @@ export const chatRowsHandler: ReplaceTargetHandler<ChatRowTargetId> = {
       if (wanted.has('chat-titles') && run.matcher.count(chat.title ?? '') > 0) {
         try {
           // Read again: the chat may have been renamed since the list was read.
-          const current = await repos.chats.findById(chat.id);
+          // One that cannot be read has not gone.
+          const current = await withStrictRepositoryFailures(() => repos.chats.findById(chat.id));
           const title = run.matcher.replace(current?.title ?? '');
           // Null says that the chat has gone since.
           if (title.count > 0 && (await repos.chats.update(chat.id, { title: title.text })) !== null) {

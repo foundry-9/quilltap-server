@@ -24,6 +24,7 @@ import {
 } from '@/lib/progress/operation-progress';
 import type { GlobalReplaceRequest, TargetOutcome, TargetPreview } from '@/lib/search-replace/types';
 import type { ReplaceTargetId } from '@/lib/search-replace/targets';
+import { failedRead } from '../../../helpers/failed-read';
 
 jest.mock('@/lib/logger', () => {
   const make = (): Record<string, unknown> => ({
@@ -80,6 +81,16 @@ describe('previewGlobalReplace', () => {
     expect(result.targets.map((t) => t.id)).toEqual(['messages', 'documents', 'atlas']);
     expect(result.totalRecords).toBe(9);
     expect(result.totalOccurrences).toBe(14);
+  });
+
+  it('names a class in which a read failed, though the handler took it for nothing', async () => {
+    messages.scan.mockImplementation(async () => { await failedRead([]); return [preview('messages', 0, 0)]; });
+    memories.scan.mockResolvedValue([preview('memories')]);
+    const { targets } = await previewGlobalReplace(request(['messages', 'memories']), 'user-1');
+    expect(targets.map((t) => [t.id, t.notes.join()])).toEqual([
+      ['messages', expect.stringContaining('could not be searched')],
+      ['memories', ''],
+    ]);
   });
 
   it('builds the matcher from the request', async () => {

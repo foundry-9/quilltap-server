@@ -18,9 +18,10 @@ import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { writeLogEntry } from '@/lib/log-entries/write';
 import { compileSqlRegexp } from '@/lib/database/backends/sqlite/regexp-function';
-import { resolveCharacterByNameOrId } from '@/lib/services/character-resolver';
+import { resolveCharacterIdByNameOrId } from '@/lib/services/character-resolver';
 import type { LogEntry } from '@/lib/schemas/log-entry.types';
 
 const logger = createServiceLogger('LogToolHandler');
@@ -99,7 +100,11 @@ export async function executeLogCreateEntryTool(
 /**
  * Execute `log_grep`.
  */
-export async function executeLogGrepTool(input: unknown, context: LogToolContext): Promise<LogQueryToolOutput> {
+export function executeLogGrepTool(input: unknown, context: LogToolContext): Promise<LogQueryToolOutput> {
+  return withStrictRepositoryFailures(() => grepLog(input, context));
+}
+
+async function grepLog(input: unknown, context: LogToolContext): Promise<LogQueryToolOutput> {
   const parsed = validateLogGrepInput(input);
   if (!parsed) {
     logger.debug('log_grep validation failed', { chatId: context.chatId, input });
@@ -126,7 +131,11 @@ export async function executeLogGrepTool(input: unknown, context: LogToolContext
 /**
  * Execute `log_read`.
  */
-export async function executeLogReadTool(input: unknown, context: LogToolContext): Promise<LogQueryToolOutput> {
+export function executeLogReadTool(input: unknown, context: LogToolContext): Promise<LogQueryToolOutput> {
+  return withStrictRepositoryFailures(() => readLog(input, context));
+}
+
+async function readLog(input: unknown, context: LogToolContext): Promise<LogQueryToolOutput> {
   const parsed = validateLogReadInput(input);
   if (!parsed) {
     logger.debug('log_read validation failed', { chatId: context.chatId, input });
@@ -136,18 +145,18 @@ export async function executeLogReadTool(input: unknown, context: LogToolContext
     };
   }
 
-  let characterId: string | undefined;
-  if (parsed.character) {
-    const character = await resolveCharacterByNameOrId(parsed.character);
-    if (!character) {
-      return { success: false, error: `No character named "${parsed.character}" was found.` };
-    }
-    characterId = character.id;
-  }
-
   const chatId = parsed.conversationId === 'current' ? context.chatId : parsed.conversationId;
   const limit = parsed.limit ?? DEFAULT_LOG_RESULT_LIMIT;
   try {
+    let characterId: string | undefined;
+    if (parsed.character) {
+      const found = await resolveCharacterIdByNameOrId(parsed.character);
+      if (!found) {
+        return { success: false, error: `No character named "${parsed.character}" was found.` };
+      }
+      characterId = found;
+    }
+
     // Normalised to the stored form so the bounds compare as the column does;
     // a bare-date `to` covers its whole day.
     const entries = await getRepositories().logEntries.findEntries({

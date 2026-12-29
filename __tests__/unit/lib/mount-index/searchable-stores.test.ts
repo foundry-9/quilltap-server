@@ -11,6 +11,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { getArchivedCharacterVaultMountPointIds } from '@/lib/mount-index/character-vault';
 import { searchDocumentChunks } from '@/lib/mount-index/document-search';
 import { getChunksForMountPoints } from '@/lib/mount-index/mount-chunk-cache';
+import { enabledStores } from '../../../helpers/enabled-stores';
 
 jest.mock('@/lib/logging/create-logger', () => {
   const quiet = () => ({ debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() });
@@ -38,7 +39,7 @@ const ids = (found: { stores: Array<{ id: string }> }) => found.stores.map(s => 
 beforeEach(() => {
   jest.clearAllMocks();
   jest.mocked(getRepositories).mockReturnValue({
-    docMountPoints: { findEnabled: jest.fn(async () => STORES) },
+    docMountPoints: { ...enabledStores(jest.fn(async () => STORES)) },
   } as never);
   jest.mocked(getArchivedCharacterVaultMountPointIds).mockResolvedValue(['vault-archived']);
 });
@@ -54,7 +55,9 @@ describe('resolveSearchableStores', () => {
   it('searches no character vault at all when the archived ones cannot be told apart', async () => {
     jest.mocked(getArchivedCharacterVaultMountPointIds).mockRejectedValue(new Error('characters unreadable'));
 
-    expect(ids(await resolveSearchableStores())).toEqual(['lore']);
+    const covered = await resolveSearchableStores();
+    expect(ids(covered)).toEqual(['lore']);
+    expect(covered.vaultsUnread).toBe(true);
   });
 
   it('narrows to the stores asked for, still less the archived vaults', async () => {

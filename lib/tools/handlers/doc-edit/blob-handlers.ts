@@ -22,6 +22,7 @@ import { guardStoreWriteById } from '@/lib/mount-index/store-write-guard';
 import { ownVaultCoreRefusal } from '@/lib/characters/vault/core-guard';
 import { getRepositories } from '@/lib/repositories/factory';
 import { findStoreByRef } from '@/lib/mount-index/store-ref';
+import { unreadStoresNote } from '@/lib/mount-index/unread-stores';
 import {
   contentHiddenFromCharacters,
   documentHiddenFromCharacters,
@@ -97,9 +98,14 @@ function resolveBlobTarget(
   return { mountPoint, path: canonicalPath };
 }
 
+/** What a blob tool says of a store it did not find: one that could not be read may be the one meant. */
+const noSuchStore = (ref: string, unread: readonly string[]): string =>
+  `Mount point not found or not linked to this project: ${ref}${unread.length > 0 ? ` ${unreadStoresNote(unread)}` : ''}`;
+
 async function resolveBlobMountPointForRead(
   mountPointRef: string,
-  context: DocEditToolContext
+  context: DocEditToolContext,
+  unread: string[]
 ): Promise<{ id: string; name: string; ownVaultGuarded?: boolean } | null> {
   if (!context.projectId && !context.characterId && !context.mountPool && context.operatorOverride !== true) return null;
   // Translate the reserved self-token to the acting character's own vault ID so
@@ -117,14 +123,15 @@ async function resolveBlobMountPointForRead(
     guardOwnVault,
     mountPool: context.mountPool,
     operatorOverride: context.operatorOverride,
-  });
+  }, unread);
   const found = findStoreByRef(effectiveRef, mountPoints);
   return found ? { id: found.id, name: found.name, ownVaultGuarded: found.ownVaultGuarded } : null;
 }
 
 async function resolveBlobMountPointForWrite(
   mountPointRef: string,
-  context: DocEditToolContext
+  context: DocEditToolContext,
+  unread: string[]
 ): Promise<{ id: string; name: string; ownVaultGuarded?: boolean } | null> {
   if (!context.projectId && !context.characterId && !context.mountPool && context.operatorOverride !== true) return null;
   // Translate the reserved self-token before matching. "self" is always the
@@ -143,7 +150,7 @@ async function resolveBlobMountPointForWrite(
     guardOwnVault,
     mountPool: context.mountPool,
     operatorOverride: context.operatorOverride,
-  });
+  }, unread);
   const found = findStoreByRef(effectiveRef, mountPoints);
   return found ? { id: found.id, name: found.name, ownVaultGuarded: found.ownVaultGuarded } : null;
 }
@@ -337,9 +344,10 @@ export async function handleWriteBlob(
   if (!target.mountPoint || typeof target.path !== 'string') {
     return { success: false, error: 'A `mount_point` + `path` (or a `uri`) is required.' };
   }
-  const mp = await resolveBlobMountPointForWrite(target.mountPoint, context);
+  const unread: string[] = [];
+  const mp = await resolveBlobMountPointForWrite(target.mountPoint, context, unread);
   if (!mp) {
-    return { success: false, error: `Mount point not found or not linked to this project: ${target.mountPoint}` };
+    return { success: false, error: noSuchStore(target.mountPoint, unread) };
   }
   // A store that is being converted (or is disabled) takes no blob. Asked
   // here, where the store row can be read in either process, so the refusal
@@ -502,9 +510,10 @@ export async function handleReadBlob(
   if (!target.mountPoint || typeof target.path !== 'string') {
     return { success: false, error: 'A `mount_point` + `path` (or a `uri`) is required.' };
   }
-  const mp = await resolveBlobMountPointForRead(target.mountPoint, context);
+  const unread: string[] = [];
+  const mp = await resolveBlobMountPointForRead(target.mountPoint, context, unread);
   if (!mp) {
-    return { success: false, error: `Mount point not found or not linked to this project: ${target.mountPoint}` };
+    return { success: false, error: noSuchStore(target.mountPoint, unread) };
   }
   const gates = await blobGates(mp, target.path, context, 'read');
   if (gates.refusal) return gates.refusal;
@@ -571,9 +580,10 @@ export async function handleListBlobs(
   if (!mountPointRef) {
     return { success: false, error: 'A `mount_point` or a `uri` is required.' };
   }
-  const mp = await resolveBlobMountPointForRead(mountPointRef, context);
+  const unread: string[] = [];
+  const mp = await resolveBlobMountPointForRead(mountPointRef, context, unread);
   if (!mp) {
-    return { success: false, error: `Mount point not found or not linked to this project: ${mountPointRef}` };
+    return { success: false, error: noSuchStore(mountPointRef, unread) };
   }
   // The core of an opaque character's own vault is left out of the listing,
   // and listing a core folder lists nothing.
@@ -622,9 +632,10 @@ export async function handleDeleteBlob(
   if (!target.mountPoint || typeof target.path !== 'string') {
     return { success: false, error: 'A `mount_point` + `path` (or a `uri`) is required.' };
   }
-  const mp = await resolveBlobMountPointForWrite(target.mountPoint, context);
+  const unread: string[] = [];
+  const mp = await resolveBlobMountPointForWrite(target.mountPoint, context, unread);
   if (!mp) {
-    return { success: false, error: `Mount point not found or not linked to this project: ${target.mountPoint}` };
+    return { success: false, error: noSuchStore(target.mountPoint, unread) };
   }
   // The gates every other doc write passes, before anything is said about what
   // holds the path: a refusal that names the occupant ("is a document") would

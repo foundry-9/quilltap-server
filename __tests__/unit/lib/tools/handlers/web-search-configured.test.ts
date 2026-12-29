@@ -23,6 +23,8 @@ jest.mock('@/lib/instance-settings', () => ({
 
 import { searchProviderRegistry } from '@/lib/plugins/search-provider-registry'
 import { getRepositories } from '@/lib/repositories/factory'
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
+import { failedRead } from '../../../../helpers/failed-read'
 import { plainRepositoryMocks } from '../../../../helpers/plain-repository-mocks'
 import { getWebSearchSettings } from '@/lib/instance-settings'
 
@@ -199,6 +201,20 @@ const withScope = (opts: {
 
 const globalChoice = (providerName: string | null) =>
   jest.mocked(getWebSearchSettings).mockResolvedValue({ providerName })
+
+it('does not ask for an API key when the stored ones could not be read', async () => {
+  registered(provider(true))
+  withKeys([])
+  const search = () => executeWebSearchTool({ query: 'quills' }, { userId: 'user-1' })
+  expect((await search()).error).toContain('No API key configured')
+
+  getApiKeys.mockImplementation(() => failedRead([]))
+  // As the finder behaves once it throws (S1.P27).
+  const { success, error } = await withStrictRepositoryFailures(search)
+  expect(success).toBe(false)
+  expect(error).toContain('could not be read')
+  expect(error).not.toContain('No API key configured')
+})
 
 describe('executeWebSearchTool provider selection', () => {
   it('uses the global choice over the first registered provider', async () => {

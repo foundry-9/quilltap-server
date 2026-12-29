@@ -383,7 +383,13 @@ export async function resolveTieredMountPool(
   //    `roster: 'gated'` a character off the project's roster gets none.
   let projectId = ctx.projectId ?? null;
   if (projectId && opts.roster === 'gated') {
-    projectId = (await rosterGatedProjectId(projectId, ctx.characterId ?? null)) ?? null;
+    try {
+      projectId = (await rosterGatedProjectId(projectId, ctx.characterId ?? null)) ?? null;
+    } catch (error) {
+      // Not admitted while the roster is unknown; the other tiers stand.
+      logger.warn('Project roster lookup failed; the project tier is left out', { projectId, error: errMsg(error) });
+      projectId = null;
+    }
     if (!projectId) {
       logger.debug('Character off project roster — project tier withheld', {
         projectId: ctx.projectId,

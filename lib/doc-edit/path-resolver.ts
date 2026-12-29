@@ -17,6 +17,7 @@ import fs from 'fs/promises';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { locateEntry, PathOutsideBaseError, resolveInsideDetailed } from '@/lib/paths/resolve-inside';
 import { getFilesDir } from '@/lib/paths';
+import { readEach } from '@/lib/database/repositories/read-each';
 import { getRepositories } from '@/lib/repositories/factory';
 import { getGeneralMountPointId } from '@/lib/instance-settings';
 import { projectRosterAdmits, PROJECT_ROSTER_REFUSAL } from '@/lib/projects/roster-access';
@@ -39,6 +40,8 @@ import {
 } from '@/lib/mount-index/tiered-mount-pool';
 import { projectStoreRefusal, resolveProjectStore } from '@/lib/mount-index/reach';
 import { matchStoreRef } from '@/lib/mount-index/store-ref';
+import { unreadStoresNote } from '@/lib/mount-index/unread-stores';
+import { isUuidShaped } from '@/lib/utils/stable-uuid';
 import { isValidUtf8, normaliseRelativePath } from '@/lib/mount-index/path-utils';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { assertBasePathAvailable, BasePathUnavailableError } from '@/lib/mount-index/base-path-availability';
@@ -243,7 +246,9 @@ export interface ResolvedPath {
 export class PathResolutionError extends Error {
   constructor(
     message: string,
-    public code: 'INVALID_PATH' | 'ACCESS_DENIED' | 'NOT_FOUND' | 'MISSING_CONTEXT' | 'TRAVERSAL_ATTEMPT' | 'STORE_UNAVAILABLE' | 'PATH_TAKEN'
+    public code: 'INVALID_PATH' | 'ACCESS_DENIED' | 'NOT_FOUND' | 'MISSING_CONTEXT' | 'TRAVERSAL_ATTEMPT' | 'STORE_UNAVAILABLE' | 'PATH_TAKEN',
+    /** Set when the store named may be one whose row could not be read: it is not known to be gone. */
+    readonly storeUnread = false,
   ) {
     super(message);
     this.name = 'PathResolutionError';
@@ -584,13 +589,14 @@ async function collectAccessibleMountPointIds(
   // Restricted to human-operator UI document actions (see PathResolutionContext).
   if (context.operatorOverride) {
     const repos = getRepositories();
-    const ids = new Set<string>();
-    const enabled = await repos.docMountPoints.findEnabled();
-    for (const mp of enabled) ids.add(mp.id);
+    // A damaged row counts: the reader of the ids meets it, and names it.
+    const { stores, unread } = await repos.docMountPoints.findEnabledWithUnread();
+    const ids = [...new Set([...stores.map((mp) => mp.id), ...unread])];
     logger.debug('Path resolver: operator override — all enabled stores accessible', {
-      count: ids.size,
+      count: ids.length,
+      unread: unread.length,
     });
-    return Array.from(ids);
+    return ids;
   }
 
   // A pre-built pool (Scenario Builder) is the accessible set, verbatim. The
@@ -724,11 +730,13 @@ async function resolveDocumentStorePath(
   // it used to carry — is `matchStoreRef`'s to decide. Only the stores this
   // context may reach are offered, so a former name opens nothing a current
   // one would not.
+  // A store that cannot be read costs itself, whoever asks: the path may lie in
+  // another.
+  let unread: string[] = [];
   if (!mountPoint) {
-    const reachable = (
-      await Promise.all(accessibleIds.map((id) => repos.docMountPoints.findById(id)))
-    ).filter((mp): mp is NonNullable<typeof mp> => mp !== null);
-    const hit = matchStoreRef(context.mountPoint, reachable);
+    const read = await readEach(accessibleIds, (id) => repos.docMountPoints.findById(id));
+    unread = read.unread.map(({ key }) => key);
+    const hit = matchStoreRef(context.mountPoint, [...read.rows.values()]);
     if (hit) {
       mountPoint = hit.store;
       if (hit.via === 'former-name') {
@@ -763,8 +771,10 @@ async function resolveDocumentStorePath(
       `Mount point not found or not accessible: ${context.mountPoint} (project: ${context.projectId ?? 'none'}, characters: ${describeCharacters(context)}, ownVaultGuarded: ${context.guardOwnVault === true})`
     );
     throw new PathResolutionError(
-      `No document store "${context.mountPoint}" is reachable in this context — nothing was read`,
-      'NOT_FOUND'
+      `No document store "${context.mountPoint}" is reachable in this context — nothing was read${unread.length > 0 ? `. ${unreadStoresNote(unread)}` : ''}`,
+      'NOT_FOUND',
+      // A reference by id is one of them or it is not; a name is in the row.
+      unread.includes(context.mountPoint) || (unread.length > 0 && !isUuidShaped(context.mountPoint)),
     );
   }
 
@@ -1323,9 +1333,16 @@ export interface AccessibleMountPointsQuery {
  *
  * Shares `collectAccessibleMountPointIds` with `resolveDocumentStorePath`, so
  * whatever this lists is exactly what an open will accept.
+ *
+ * A store whose row cannot be read costs itself: its id is added to `unread`,
+ * which the caller says in its answer (`unreadStoresNote`).
+ *
+ * @throws when the reach cannot be read, or none of the stores in it, and for
+ *   any store that cannot be read when the caller passes no `unread`
  */
 export async function getAccessibleMountPoints(
   query: AccessibleMountPointsQuery,
+  unread?: string[],
 ): Promise<AccessibleMountPoint[]> {
   try {
     const repos = getRepositories();
@@ -1345,9 +1362,11 @@ export async function getAccessibleMountPoints(
 
     const guardedVaultId = guardOwnVault ? await resolveSelfVaultMountPointId(characterId) : null;
     const mountPoints: AccessibleMountPoint[] = [];
-    for (const id of ids) {
-      const mountPoint = await repos.docMountPoints.findById(id);
-      if (mountPoint && mountPoint.enabled) {
+    const read = await readEach(ids, (id) => repos.docMountPoints.findById(id));
+    if (read.unread.length > 0 && (!unread || read.rows.size === 0)) throw read.unread[0].error;
+    unread?.push(...read.unread.map(({ key }) => key));
+    for (const mountPoint of read.rows.values()) {
+      if (mountPoint.enabled) {
         mountPoints.push({
           id: mountPoint.id,
           name: mountPoint.name,

@@ -14,6 +14,7 @@ import { PartialMessageReplaceError } from '@/lib/search-replace/message-plan';
 import { replaceInChatMessages } from '@/lib/search-replace/replace-chat-messages';
 import { createTextMatcher } from '@/lib/search-replace/text-matcher';
 import { slowRowsInEachTest } from '../../../helpers/slow-rows';
+import { useFakeRepositories } from '../../../helpers/fake-repositories';
 
 jest.mock('@/lib/logger', () => {
   const logger: Record<string, jest.Mock> = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() };
@@ -126,6 +127,19 @@ describe('executeSearchReplace — memories (bug 233)', () => {
     expect(result.memoriesUpdated).toBe(1);
     expect(result.errors).toHaveLength(1);
     expect(result.errors[0]).toContain('mem-1');
+  });
+});
+
+describe('messages that cannot be read are not messages without the text', () => {
+  const overMessages = { ...(request as object), includeMessages: true, includeMemories: false } as never;
+
+  it.each(['the chats', 'the messages'])('the counts and the replace: %s', async (what) => {
+    const repos = useFakeRepositories({ chats: { findByCharacterId: async () => [{ id: 'chat-1' } as never] } });
+    if (what === 'the chats') repos.failReads('chats', 'findByCharacterId');
+    else repos.failReads('chats', 'countMessagesWithText');
+    await expect(getSearchReplacePreview(overMessages)).rejects.toThrow('disk I/O error');
+    // The message door reads strictly by itself; the list of chats is this service's.
+    if (what === 'the chats') await expect(executeSearchReplace(overMessages, 'u1')).rejects.toThrow('disk I/O error');
   });
 });
 

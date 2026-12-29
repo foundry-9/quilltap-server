@@ -21,6 +21,8 @@ import {
 // Import the pure codec directly (not the barrel) so this module — and the
 // handler tests that mock the barrel — never drag in native conversion deps.
 import { parseQtapUri } from '@/lib/doc-edit/qtap-uri';
+import { readEach } from '@/lib/database/repositories/read-each';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { getRepositories } from '@/lib/repositories/factory';
 import { nameOfSeatNow, seatIdForCharacter } from '@/lib/chat/speaker-names';
 import { getGeneralMountPointId } from '@/lib/instance-settings';
@@ -309,10 +311,16 @@ export async function assertWriteDoesNotTargetPeerVault(
   // Each peer's vault, as a store reference can name it: its id, its name, or
   // a name it used to carry (`matchStoreRef`).
   const peerVaults: Array<{ id: string; name: string; formerNames: string[]; peerId: string; peerName: string }> = [];
-  for (const peerId of peerCharacterIds) {
-    const peer = await repos.characters.findById(peerId);
-    if (!peer?.characterDocumentMountPointId) continue;
-    const mp = await repos.docMountPoints.findById(peer.characterDocumentMountPointId);
+  // The raw rows: a peer whose vault cannot be read must not stop a write to
+  // another store, and the pointer and the name are columns. A row that cannot
+  // be read costs only the wording of the refusal: the resolver, which the write
+  // goes through next, does not reach a peer's vault for a write.
+  const { rows: peers } = await readEach(peerCharacterIds, (id) => repos.characters.findByIdRaw(id));
+  const vaultIds = [...peers.values()].flatMap((peer) => peer.characterDocumentMountPointId ?? []);
+  const vaults = await readEach(vaultIds, (id) => repos.docMountPoints.findById(id));
+  for (const [peerId, peer] of peers) {
+    if (!peer.characterDocumentMountPointId) continue;
+    const mp = vaults.rows.get(peer.characterDocumentMountPointId);
     peerVaults.push({
       id: peer.characterDocumentMountPointId,
       name: mp?.name ?? '',
@@ -1008,25 +1016,34 @@ export async function rowsOpenToCharacter<T extends { relativePath: string }>(
 }
 
 /**
- * Whether a document that is open in a chat may be named to the calling
- * character. The operator can open any file there, so the row is resolved as the
- * operator resolves it. One whose store cannot be found or read is not named:
- * nothing says that it is open to characters.
+ * What the calling character may be told of a document that is open in a chat.
+ * Only `open` lets it be named. `unchecked` is a document whose store or policy
+ * could not be read: the caller says that one could not be checked, without
+ * naming it, and never that nothing is open. The operator can open any file
+ * there, so the row is resolved as the operator resolves it. One whose store is
+ * gone or disabled is `closed`: nothing says that it is open to characters.
  */
-export async function mayNameOpenDocument(
+export async function openDocumentStanding(
   document: { scope: DocEditScope; mountPoint?: string | null; filePath: string },
   context: Pick<DocEditToolContext, 'projectId' | 'characterId'>,
-): Promise<boolean> {
+): Promise<'open' | 'closed' | 'unchecked'> {
   try {
-    const resolved = await resolveDocEditPath(document.scope, document.filePath, {
-      mountPoint: document.mountPoint ?? undefined, projectId: context.projectId, operatorOverride: true,
+    // Strict whoever asks: outside the scope, a policy row that could not be read
+    // is no row, and the document would count as open.
+    return await withStrictRepositoryFailures(async () => {
+      const resolved = await resolveDocEditPath(document.scope, document.filePath, {
+        mountPoint: document.mountPoint ?? undefined, projectId: context.projectId, operatorOverride: true,
+      });
+      return leadsIntoDisguises(resolved) || await isFileClosedToCharacter(resolved, { characterId: context.characterId })
+        ? 'closed' : 'open';
     });
-    return !leadsIntoDisguises(resolved) && !(await isFileClosedToCharacter(resolved, { characterId: context.characterId }));
   } catch (error) {
-    logger.warn('An open document could not be checked for its policy; it is not named to the character', {
-      scope: document.scope, characterId: context.characterId, error: getErrorMessage(error),
+    // The resolver's refusal is an answer; anything else is a check that was not made.
+    const standing = error instanceof PathResolutionError && !error.storeUnread ? 'closed' : 'unchecked';
+    logger.warn('An open document is not named to the character: its store or policy did not say that it may be', {
+      scope: document.scope, characterId: context.characterId, standing, error: getErrorMessage(error),
     });
-    return false;
+    return standing;
   }
 }
 
@@ -1193,27 +1210,22 @@ export interface OfficialProjectMount {
  * listing needs it. Null when the instance has none recorded, or it is
  * missing or disabled; unlike the project scope there is no directory on disk
  * to fall back to.
+ *
+ * @throws when it cannot be read: that is not an instance without the store
  */
 export async function resolveGeneralStoreMount(): Promise<OfficialProjectMount | null> {
-  try {
-    const generalMountPointId = await getGeneralMountPointId();
-    if (!generalMountPointId) {
-      logger.debug('No Quilltap General store is recorded; the general scope lists nothing');
-      return null;
-    }
-    const mp = await getRepositories().docMountPoints.findById(generalMountPointId);
-    if (!mp || !mp.enabled) {
-      logger.debug('The Quilltap General store is missing or disabled; the general scope lists nothing', {
-        generalMountPointId,
-        found: !!mp,
-      });
-      return null;
-    }
-    return { id: mp.id, name: mp.name, basePath: mp.basePath, mountType: mp.mountType };
-  } catch (err) {
-    logger.warn('Failed to resolve the Quilltap General store', {
-      error: getErrorMessage(err),
+  const generalMountPointId = await getGeneralMountPointId();
+  if (!generalMountPointId) {
+    logger.debug('No Quilltap General store is recorded; the general scope lists nothing');
+    return null;
+  }
+  const mp = await getRepositories().docMountPoints.findById(generalMountPointId);
+  if (!mp || !mp.enabled) {
+    logger.debug('The Quilltap General store is missing or disabled; the general scope lists nothing', {
+      generalMountPointId,
+      found: !!mp,
     });
     return null;
   }
+  return { id: mp.id, name: mp.name, basePath: mp.basePath, mountType: mp.mountType };
 }

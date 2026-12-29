@@ -77,11 +77,12 @@ import {
   HIGH_IMPORTANCE_THRESHOLD,
   type SelfInventoryToolContext,
 } from './helpers';
+import { readEach } from '@/lib/database/repositories/read-each';
 import { chatActivityAt } from '@/lib/chat/chat-activity';
 import { CHARACTER_VAULT_FILE_PATHS } from '@/lib/characters/vault/layout';
 import { CORE_VAULT_FILE_SUMMARIES } from '@/lib/services/character-field-semantics';
 import { composeOutwardIdentity } from '@/lib/characters/public-identity';
-import { mayNameOpenDocument, rowsOpenToCharacter } from '@/lib/tools/handlers/doc-edit/shared';
+import { openDocumentStanding, rowsOpenToCharacter } from '@/lib/tools/handlers/doc-edit/shared';
 import { loadOutwardCast, ROOM_VIEWER, seatViewer } from '@/lib/characters/outward';
 
 /**
@@ -255,9 +256,10 @@ async function buildVaultGroupsSection(
   }
 
   const out: SelfInventoryVaultGroup[] = [];
+  const stores = await readEach(groups.flatMap((group) => group.mountPointIds), (id) => repos.docMountPoints.findById(id));
   for (const group of groups) {
     for (const mountPointId of group.mountPointIds) {
-      const mountPoint = await repos.docMountPoints.findById(mountPointId);
+      const mountPoint = stores.rows.get(mountPointId);
       if (!mountPoint) continue;
       const rows = await vaultRowsFor(mountPointId, characterId, context);
       // A group store, not the acting character's own vault → address by name.
@@ -275,7 +277,8 @@ async function buildVaultGroupsSection(
     }
   }
 
-  return { available: true, groups: out };
+  const unreadStores = stores.unread.map(({ key }) => key);
+  return { available: true, groups: out, ...(unreadStores.length > 0 ? { unreadStores } : {}) };
 }
 
 async function buildVaultAccessGroupsSection(
@@ -294,6 +297,8 @@ async function buildVaultAccessGroupsSection(
   const out: SelfInventoryGroupVaultAccess[] = [];
   for (const group of groups) {
     const members = await repos.groupCharacterMembers.findByGroupId(group.groupId);
+    // A name is a column: a member whose vault cannot be read keeps it.
+    const names = await repos.characters.findNamesByIds(members.map((m) => m.characterId));
     const memberInfos: SelfInventoryGroupVaultMember[] = [];
     const seen = new Set<string>();
 
@@ -301,17 +306,9 @@ async function buildVaultAccessGroupsSection(
       if (seen.has(member.characterId)) continue;
       seen.add(member.characterId);
 
-      let characterName = 'Unknown';
-      try {
-        const c = await repos.characters.findById(member.characterId);
-        if (c) characterName = c.name;
-      } catch {
-        // Member's vault is broken — still list them by id, name unknown.
-      }
-
       memberInfos.push({
         characterId: member.characterId,
-        characterName,
+        characterName: names.get(member.characterId) ?? 'Unknown',
         isSelf: member.characterId === characterId,
         access: 'read_write',
       });
@@ -360,6 +357,9 @@ async function buildVaultAccessCharacterSection(
     };
   }
 
+  const names = await repos.characters.findNamesByIds(
+    chat.participants.map((p) => p.characterId).filter((id): id is string => !!id)
+  );
   const participants: SelfInventoryVaultAccessParticipant[] = [];
   const seenCharacterIds = new Set<string>();
 
@@ -384,14 +384,10 @@ async function buildVaultAccessCharacterSection(
     }
     if (!access) continue;
 
-    let characterName = 'Unknown';
-    const c = await repos.characters.findById(p.characterId);
-    if (c) characterName = c.name;
-
     participants.push({
       participantId: p.id,
       characterId: p.characterId,
-      characterName,
+      characterName: names.get(p.characterId) ?? 'Unknown',
       controlledBy: p.controlledBy,
       status: p.status,
       isSelf,
@@ -1062,12 +1058,11 @@ async function resolveMountNames(
   mountPointIds: string[]
 ): Promise<SelfInventoryContextMount[]> {
   const repos = getRepositories();
-  const mounts: SelfInventoryContextMount[] = [];
-  for (const id of mountPointIds) {
-    const mp = await repos.docMountPoints.findById(id);
-    if (mp) mounts.push({ mountPointId: mp.id, name: mp.name });
-  }
-  return mounts;
+  const { rows, unread } = await readEach(mountPointIds, (id) => repos.docMountPoints.findById(id));
+  return [
+    ...[...rows.values()].map((mp) => ({ mountPointId: mp.id, name: mp.name })),
+    ...unread.map(({ key }) => ({ mountPointId: key, name: null })),
+  ];
 }
 
 async function buildContextProject(
@@ -1190,11 +1185,14 @@ async function buildContextFiles(
   const repos = getRepositories();
   const rows = await repos.chatDocuments.findByChatId(context.chatId);
   const docs: typeof rows = [];
+  let unchecked = 0;
   for (const row of rows) {
-    if (await mayNameOpenDocument(row, { projectId: projectId ?? undefined, characterId })) docs.push(row);
+    const standing = await openDocumentStanding(row, { projectId: projectId ?? undefined, characterId });
+    if (standing === 'open') docs.push(row);
+    if (standing === 'unchecked') unchecked++;
   }
   logger.debug('self_inventory: documents open in the chat', {
-    context: 'self-inventory-handler', chatId: context.chatId, open: rows.length, named: docs.length,
+    context: 'self-inventory-handler', chatId: context.chatId, open: rows.length, named: docs.length, unchecked,
   });
   const files: SelfInventoryContextFile[] = docs
     .map((d) => {
@@ -1210,7 +1208,7 @@ async function buildContextFiles(
     })
     .sort((a, b) => a.filePath.localeCompare(b.filePath));
 
-  return { available: true, files };
+  return { available: true, files, ...(unchecked > 0 ? { unchecked } : {}) };
 }
 
 export async function buildContextSection(

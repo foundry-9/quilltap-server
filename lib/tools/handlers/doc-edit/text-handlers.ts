@@ -39,8 +39,10 @@ import type { DocInsertTextInput, DocInsertTextOutput } from '../../doc-insert-t
 import type { DocGrepInput, DocGrepOutput, DocGrepMatch } from '../../doc-grep-tool';
 import type { DocListFilesInput, DocListFilesOutput, DocFileInfo } from '../../doc-list-files-tool';
 import { isAutomaticImagePath, isOsCruftName } from '@/lib/files/folder-utils';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { getRepositories } from '@/lib/repositories/factory';
 import { findStoreByRef } from '@/lib/mount-index/store-ref';
+import { unreadStoresNote } from '@/lib/mount-index/unread-stores';
 import { projectStoreRefusal, resolveProjectStore } from '@/lib/mount-index/reach';
 import { listDatabaseFiles, listDatabaseBlobTexts } from '@/lib/mount-index/database-store';
 import { createDocument, pathTaken, pictureWithoutText, readDocument, readDocumentForEdit, statDocument, takenByOtherSpelling, uploadedFileAt, writeDocument, type DocumentRead } from '@/lib/documents/core';
@@ -84,6 +86,7 @@ import {
 import { truncateText } from '@/lib/utils/truncate-text';
 import { insertAtEdge } from '@/lib/doc-edit/markdown-parser';
 import { getErrorMessage } from '@/lib/error-utils';
+import { isUnreadableError } from '@/lib/database/repository-errors';
 import { toolFailureText } from '@/lib/tool-failure';
 import { glyphHiddenUnifiedDiff, hideGlyphSvg, restoreHiddenGlyphSvg } from '@/lib/doc-edit/glyph-redaction';
 
@@ -871,7 +874,24 @@ export async function handleInsertText(
 
 // --- doc_grep ---
 
-export async function handleGrep(
+/** What a listing or a search says at its end of the stores it could not read; empty when it read them all. */
+function unreadNoteOf(unreadStores: readonly string[], projectStoreUnread: boolean): string {
+  const lines = [
+    unreadStoresNote(unreadStores),
+    // Named by its id already when it is among the stores in reach.
+    projectStoreUnread && unreadStores.length === 0 ? '(The project\'s own document store could not be looked up, so what it holds may be missing here.)' : '',
+  ].filter(Boolean);
+  return lines.length > 0 ? `\n${lines.join('\n')}` : '';
+}
+
+export function handleGrep(
+  rawInput: DocGrepInput,
+  context: DocEditToolContext
+): Promise<{ success: boolean; result?: DocGrepOutput; error?: string; formattedText?: string }> {
+  return withStrictRepositoryFailures(() => grepDocuments(rawInput, context));
+}
+
+async function grepDocuments(
   rawInput: DocGrepInput,
   context: DocEditToolContext
 ): Promise<{ success: boolean; result?: DocGrepOutput; error?: string; formattedText?: string }> {
@@ -887,6 +907,7 @@ export async function handleGrep(
   const maxResults = Math.min(input.max_results || 100, 500);
   const contextLines = input.context_lines || 0;
   const matches: DocGrepMatch[] = [];
+  let unreadStores: string[] = [];
 
   // Build search pattern
   let searchPattern: RegExp;
@@ -1124,6 +1145,7 @@ export async function handleGrep(
     // character must not SEE the vaults or core files she would then be
     // refused (bug 153). Derived from the one helper the context builders use.
     const guardOwnVault = await actingCharacterIsOpaqueToVaults(context);
+    const unread: string[] = [];
     const mountPoints = await getAccessibleMountPoints({
       projectId: context.projectId,
       characterId: context.characterId,
@@ -1131,11 +1153,13 @@ export async function handleGrep(
       guardOwnVault,
       mountPool: context.mountPool,
       operatorOverride: context.operatorOverride,
-    });
+    }, unread);
 
     // The one store the filter means, if any (`matchStoreRef`: its name, its
     // id, or a name it used to carry). A filter that names none lists nothing.
     const filteredStore = mountPointFilter ? findStoreByRef(mountPointFilter, mountPoints) : null;
+    // One that could not be read may be the store the filter means, unless that was found.
+    if (!filteredStore) unreadStores = unread;
     for (const mp of mountPoints) {
       if (mountPointFilter && mp.id !== filteredStore?.id) {
         continue;
@@ -1197,15 +1221,24 @@ export async function handleGrep(
   // directory would either duplicate matches or, post-migration, search a
   // stale snapshot. We only walk the legacy fs for projects that haven't
   // been migrated to a database-backed official store yet.
-  if (
-    !input.mount_point &&
-    context.projectId &&
-    (await projectRosterAdmits(context.projectId, context.characterId))
-  ) {
+  let projectStoreUnread = false;
+  if (!input.mount_point && context.projectId) {
     // Only a project that names no official store has a legacy directory to
     // search; one whose store is disabled or missing has nothing here (#425).
-    const projectStore = await resolveProjectStore(context.projectId, { requireEnabled: true, context: 'doc_grep' });
-    if (projectStore.status === 'unset') {
+    let hasLegacyDirectory = false;
+    try {
+      hasLegacyDirectory =
+        (await projectRosterAdmits(context.projectId, context.characterId)) &&
+        (await resolveProjectStore(context.projectId, { requireEnabled: true, context: 'doc_grep' })).status === 'unset';
+    } catch (error) {
+      // The other stores have been searched; the answer says what is missing.
+      if (!isUnreadableError(error)) throw error;
+      projectStoreUnread = true;
+      logger.warn('doc_grep: the project\'s store could not be looked up; answering with the others', {
+        projectId: context.projectId, error: getErrorMessage(error),
+      });
+    }
+    if (hasLegacyDirectory) {
       logger.debug('doc_grep: searching the legacy project directory (the project names no official store)', {
         projectId: context.projectId,
       });
@@ -1234,11 +1267,12 @@ export async function handleGrep(
   };
 
   // Format for LLM
+  const unreadNote = unreadNoteOf(unreadStores, projectStoreUnread);
   if (matches.length === 0) {
     return {
       success: true,
       result,
-      formattedText: `No matches found for "${input.query}"`,
+      formattedText: `No matches found for "${input.query}"${unreadNote}`,
     };
   }
 
@@ -1257,13 +1291,20 @@ export async function handleGrep(
   return {
     success: true,
     result,
-    formattedText: `Found ${matches.length} matches for "${input.query}":\n\n${formatted}`,
+    formattedText: `Found ${matches.length} matches for "${input.query}":\n\n${formatted}${unreadNote}`,
   };
 }
 
 // --- doc_list_files ---
 
-export async function handleListFiles(
+export function handleListFiles(
+  rawInput: DocListFilesInput,
+  context: DocEditToolContext
+): Promise<{ success: boolean; result?: DocListFilesOutput; error?: string; formattedText?: string }> {
+  return withStrictRepositoryFailures(() => listFiles(rawInput, context));
+}
+
+async function listFiles(
   rawInput: DocListFilesInput,
   context: DocEditToolContext
 ): Promise<{ success: boolean; result?: DocListFilesOutput; error?: string; formattedText?: string }> {
@@ -1299,6 +1340,7 @@ export async function handleListFiles(
   const uriResolver = await buildDocStoreUriResolver();
 
   const files: DocFileInfo[] = [];
+  let unreadStores: string[] = [];
   const recursive = input.recursive !== false;
 
   // `pattern` is a real glob over the store-relative path (bug 261): a bare
@@ -1495,6 +1537,7 @@ export async function handleListFiles(
     // See doc_grep: the listing must not advertise what resolution will refuse
     // (bug 153).
     const guardOwnVault = await actingCharacterIsOpaqueToVaults(context);
+    const unread: string[] = [];
     const mountPoints = await getAccessibleMountPoints({
       projectId: context.projectId,
       characterId: context.characterId,
@@ -1502,10 +1545,12 @@ export async function handleListFiles(
       guardOwnVault,
       mountPool: context.mountPool,
       operatorOverride: context.operatorOverride,
-    });
+    }, unread);
     // The one store the filter means, if any (`matchStoreRef`: its name, its
     // id, or a name it used to carry). A filter that names none lists nothing.
     const filteredStore = mountPointFilter ? findStoreByRef(mountPointFilter, mountPoints) : null;
+    // One that could not be read may be the store the filter means, unless that was found.
+    if (!filteredStore) unreadStores = unread;
     for (const mp of mountPoints) {
       if (mountPointFilter && mp.id !== filteredStore?.id) {
         continue;
@@ -1590,15 +1635,25 @@ export async function handleListFiles(
   // entries the document-store branch already emitted — we route through
   // the official mount when one exists.
   // Roster-gated: a character off the project roster lists no project files.
-  if (
-    shouldIncludeProject &&
-    context.projectId &&
-    (await projectRosterAdmits(context.projectId, context.characterId))
-  ) {
-    const projectStore = await resolveProjectStore(context.projectId, { requireEnabled: true, context: 'doc_list_files' });
-    if (projectStore.store) {
+  let projectStoreUnread = false;
+  if (shouldIncludeProject && context.projectId) {
+    let projectStore: Awaited<ReturnType<typeof resolveProjectStore>> | null = null;
+    try {
+      if (await projectRosterAdmits(context.projectId, context.characterId)) {
+        projectStore = await resolveProjectStore(context.projectId, { requireEnabled: true, context: 'doc_list_files' });
+      }
+    } catch (error) {
+      // Asked for by its scope, it is the answer. Otherwise the other stores
+      // have been listed, and one named by `mount_point` needs nothing of it.
+      if (input.scope === 'project' || !isUnreadableError(error)) throw error;
+      projectStoreUnread = !input.mount_point;
+      logger.warn('doc_list_files: the project\'s store could not be looked up; listing the others', {
+        projectId: context.projectId, mountPoint: input.mount_point, error: getErrorMessage(error),
+      });
+    }
+    if (projectStore?.store) {
       if (input.scope === 'project') await listScopeStore(projectStore.store, 'project');
-    } else if (projectStoreRefusal(projectStore)) {
+    } else if (projectStore && projectStoreRefusal(projectStore)) {
       // The project's store is disabled or missing. Asked for by name, say so;
       // in an all-scopes listing the other stores are still listed.
       logger.warn('doc_list_files: the project official store cannot be used', {
@@ -1612,7 +1667,7 @@ export async function handleListFiles(
           projectStore.status === 'disabled' ? 'ACCESS_DENIED' : 'NOT_FOUND'
         );
       }
-    } else if (projectStore.status === 'unset') {
+    } else if (projectStore?.status === 'unset') {
       // Only a project that names no official store has a legacy directory.
       logger.debug('doc_list_files: listing the legacy project directory (the project names no official store)', {
         projectId: context.projectId,
@@ -1649,9 +1704,11 @@ export async function handleListFiles(
     return true;
   });
 
+  const unreadNote = unreadNoteOf(unreadStores, projectStoreUnread);
   const result: DocListFilesOutput = {
     files: filteredFiles,
     total: filteredFiles.length,
+    ...(unreadNote ? { incomplete: true as const } : {}),
   };
 
   // Format for LLM
@@ -1659,7 +1716,7 @@ export async function handleListFiles(
     return {
       success: true,
       result,
-      formattedText: 'No files found.',
+      formattedText: `No files found.${unreadNote}`,
     };
   }
 
@@ -1675,6 +1732,6 @@ export async function handleListFiles(
   return {
     success: true,
     result,
-    formattedText: `${filteredFiles.length} files:\n\n${formatted}`,
+    formattedText: `${filteredFiles.length} files:\n\n${formatted}${unreadNote}`,
   };
 }

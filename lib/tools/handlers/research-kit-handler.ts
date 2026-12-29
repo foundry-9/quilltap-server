@@ -14,6 +14,7 @@
  * scope check here.
  */
 
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import type { TieredMountPool } from '@/lib/mount-index/tiered-mount-pool'
 import { resolveResearchScope } from '@/lib/research/scope'
@@ -55,8 +56,12 @@ function invalid(tool: string, issues: ReadonlyArray<{ path: PropertyKey[]; mess
   }
 }
 
-/** Run one kit call: scope, the research function, failures as data. */
-async function run(
+/**
+ * Run one kit call: scope, the research function, failures as data. Its reads
+ * are strict, so what could not be read is a failure and never "no match",
+ * unless a `catch` in the research function answers for it.
+ */
+async function runResearchTool(
   tool: string,
   ctx: ResearchKitToolContext,
   needsEverything: boolean,
@@ -70,7 +75,7 @@ async function run(
     return { success: false, error: `${tool} is only available on the operator's surfaces.` }
   }
   try {
-    const outcome = await body(resolved.scope)
+    const outcome = await withStrictRepositoryFailures(() => body(resolved.scope))
     logger.debug('Research kit call finished', {
       tool,
       scope: resolved.scope.kind,
@@ -88,55 +93,55 @@ async function run(
 const findDocumentsHandler: Handler = async (input, ctx) => {
   const parsed = findDocumentsToolInputSchema.safeParse(input)
   if (!parsed.success) return invalid('find_documents', parsed.error.issues)
-  return run('find_documents', ctx, false, (scope) => findDocuments(scope, parsed.data, ctx))
+  return runResearchTool('find_documents', ctx, false, (scope) => findDocuments(scope, parsed.data, ctx))
 }
 
 const listDocumentsHandler: Handler = async (input, ctx) => {
   const parsed = listDocumentsToolInputSchema.safeParse(input ?? {})
   if (!parsed.success) return invalid('list_documents', parsed.error.issues)
-  return run('list_documents', ctx, false, (scope) => listDocuments(scope, parsed.data, ctx))
+  return runResearchTool('list_documents', ctx, false, (scope) => listDocuments(scope, parsed.data, ctx))
 }
 
 const lookupConversationsHandler: Handler = async (input, ctx) => {
   const parsed = lookupConversationsToolInputSchema.safeParse(input ?? {})
   if (!parsed.success) return invalid('lookup_conversations', parsed.error.issues)
-  return run('lookup_conversations', ctx, true, () => lookupConversations(parsed.data))
+  return runResearchTool('lookup_conversations', ctx, true, () => lookupConversations(parsed.data))
 }
 
 const lookupGroupHandler: Handler = async (input, ctx) => {
   const parsed = lookupGroupToolInputSchema.safeParse(input)
   if (!parsed.success) return invalid('lookup_group', parsed.error.issues)
-  return run('lookup_group', ctx, true, () => lookupGroup(parsed.data.group))
+  return runResearchTool('lookup_group', ctx, true, () => lookupGroup(parsed.data.group))
 }
 
 const lookupProjectHandler: Handler = async (input, ctx) => {
   const parsed = lookupProjectToolInputSchema.safeParse(input)
   if (!parsed.success) return invalid('lookup_project', parsed.error.issues)
-  return run('lookup_project', ctx, true, () => lookupProject(parsed.data.project))
+  return runResearchTool('lookup_project', ctx, true, () => lookupProject(parsed.data.project))
 }
 
 const lookupWardrobeHandler: Handler = async (input, ctx) => {
   const parsed = lookupWardrobeToolInputSchema.safeParse(input)
   if (!parsed.success) return invalid('lookup_wardrobe', parsed.error.issues)
-  return run('lookup_wardrobe', ctx, true, () => lookupWardrobe(parsed.data, ctx))
+  return runResearchTool('lookup_wardrobe', ctx, true, () => lookupWardrobe(parsed.data, ctx))
 }
 
 const lookupAtlasHandler: Handler = async (input, ctx) => {
   const parsed = lookupAtlasToolInputSchema.safeParse(input ?? {})
   if (!parsed.success) return invalid('lookup_atlas', parsed.error.issues)
-  return run('lookup_atlas', ctx, true, () => lookupAtlas(parsed.data, ctx))
+  return runResearchTool('lookup_atlas', ctx, true, () => lookupAtlas(parsed.data, ctx))
 }
 
 const lookupChatStateHandler: Handler = async (input, ctx) => {
   const parsed = lookupChatStateToolInputSchema.safeParse(input ?? {})
   if (!parsed.success) return invalid('lookup_chat_state', parsed.error.issues)
-  return run('lookup_chat_state', ctx, true, () => lookupChatState(parsed.data, ctx))
+  return runResearchTool('lookup_chat_state', ctx, true, () => lookupChatState(parsed.data, ctx))
 }
 
 const lookupPicturesHandler: Handler = async (input, ctx) => {
   const parsed = lookupPicturesToolInputSchema.safeParse(input ?? {})
   if (!parsed.success) return invalid('lookup_pictures', parsed.error.issues)
-  return run('lookup_pictures', ctx, true, () => lookupPictures(parsed.data, ctx))
+  return runResearchTool('lookup_pictures', ctx, true, () => lookupPictures(parsed.data, ctx))
 }
 
 /** The kit's document tools, by name: either scope. */

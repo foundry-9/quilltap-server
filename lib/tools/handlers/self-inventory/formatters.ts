@@ -6,8 +6,9 @@
  * public entry point, re-exported from `../self-inventory-handler.ts`.
  */
 
+import { unreadStoresNote } from '@/lib/mount-index/unread-stores';
 import { formatBytes } from '@/lib/utils/format-bytes';
-import type { SelfInventoryToolOutput, SelfInventoryVaultSection, SelfInventoryVaultCharacterSection, SelfInventoryVaultCoreFilesSection, SelfInventoryHoldingsSection, SelfInventoryHoldingsWardrobe, SelfInventoryHoldingsInventory, SelfInventoryHoldingsCustomTools, SelfInventoryTierCounts, SelfInventoryVaultGroupsSection, SelfInventoryVaultFile, SelfInventoryVaultAccessSection, SelfInventoryVaultAccessCharacterSection, SelfInventoryVaultAccessGroupsSection, SelfInventoryVaultAccessParticipant, SelfInventoryMemorySection, SelfInventoryLoadedMemoriesSection, SelfInventoryChatSection, SelfInventoryPromptSection, SelfInventoryLastTurnSection, SelfInventoryCarinaSection, SelfInventoryQuilltapSection, SelfInventoryRuntimeMode, SelfInventoryContextSection, SelfInventoryContextChat, SelfInventoryContextProject, SelfInventoryContextGroups, SelfInventoryContextCharacters, SelfInventoryContextFiles } from '../../self-inventory-tool';
+import type { SelfInventoryToolOutput, SelfInventoryVaultSection, SelfInventoryVaultCharacterSection, SelfInventoryVaultCoreFilesSection, SelfInventoryHoldingsSection, SelfInventoryHoldingsWardrobe, SelfInventoryHoldingsInventory, SelfInventoryHoldingsCustomTools, SelfInventoryTierCounts, SelfInventoryVaultGroupsSection, SelfInventoryVaultFile, SelfInventoryVaultAccessSection, SelfInventoryVaultAccessCharacterSection, SelfInventoryVaultAccessGroupsSection, SelfInventoryVaultAccessParticipant, SelfInventoryMemorySection, SelfInventoryLoadedMemoriesSection, SelfInventoryChatSection, SelfInventoryPromptSection, SelfInventoryLastTurnSection, SelfInventoryCarinaSection, SelfInventoryQuilltapSection, SelfInventoryRuntimeMode, SelfInventoryContextSection, SelfInventoryContextChat, SelfInventoryContextMount, SelfInventoryContextProject, SelfInventoryContextGroups, SelfInventoryContextCharacters, SelfInventoryContextFiles } from '../../self-inventory-tool';
 import { formatNumber, formatDate } from './helpers';
 
 function formatVaultFileLine(f: SelfInventoryVaultFile): string {
@@ -33,8 +34,9 @@ function formatVaultGroups(section: SelfInventoryVaultGroupsSection): string {
   if (!section.available) {
     return `## Group Vaults\nUnavailable — ${section.message}`;
   }
+  const unread = section.unreadStores?.length ? [unreadStoresNote(section.unreadStores)] : [];
   if (section.groups.length === 0) {
-    return `## Group Vaults\n(no group vaults)`;
+    return `## Group Vaults\n${unread[0] ?? '(no group vaults)'}`;
   }
 
   const blocks = section.groups.map((g) => {
@@ -47,7 +49,7 @@ function formatVaultGroups(section: SelfInventoryVaultGroupsSection): string {
     return `${head}\n${lines.join('\n')}\n${footer}`;
   });
 
-  return [`## Group Vaults`, ...blocks].join('\n\n');
+  return [`## Group Vaults`, ...blocks, ...unread].join('\n\n');
 }
 
 function formatVaultCoreFiles(section: SelfInventoryVaultCoreFilesSection): string {
@@ -337,6 +339,9 @@ function formatContextChat(chat: SelfInventoryContextChat): string {
   return [`### This Chat`, `- Name: ${chat.title ?? '(untitled)'}`, `- ID: ${chat.chatId}`].join('\n');
 }
 
+const storeNameOf = (store: SelfInventoryContextMount): string =>
+  store.name ?? `(store ${store.mountPointId} could not be read)`;
+
 function formatContextProject(project: SelfInventoryContextProject): string {
   if (!project.available) {
     return `### Project\nUnavailable — ${project.message}`;
@@ -346,7 +351,7 @@ function formatContextProject(project: SelfInventoryContextProject): string {
   }
   const stores =
     project.mountPoints.length > 0
-      ? project.mountPoints.map((m) => m.name).join(', ')
+      ? project.mountPoints.map(storeNameOf).join(', ')
       : '(none)';
   return [
     `### Project`,
@@ -364,7 +369,7 @@ function formatContextGroups(groups: SelfInventoryContextGroups): string {
     return `### Your Groups\n(you are not a member of any groups)`;
   }
   const lines = groups.groups.map((g) => {
-    const stores = g.mountPoints.length > 0 ? g.mountPoints.map((m) => m.name).join(', ') : '(none)';
+    const stores = g.mountPoints.length > 0 ? g.mountPoints.map(storeNameOf).join(', ') : '(none)';
     return `- ${g.name} (id: ${g.id}) — linked stores: ${stores}`;
   });
   return [`### Your Groups`, ...lines].join('\n');
@@ -390,15 +395,18 @@ function formatContextFiles(files: SelfInventoryContextFiles): string {
   if (!files.available) {
     return `### Attached Files\nUnavailable — ${files.message}`;
   }
+  const unchecked = files.unchecked
+    ? [`(${files.unchecked} open document${files.unchecked === 1 ? '' : 's'} could not be checked just now, so ${files.unchecked === 1 ? 'it is' : 'they are'} not named here.)`]
+    : [];
   if (files.files.length === 0) {
-    return `### Attached Files\n(no files are attached to this chat)`;
+    return `### Attached Files\n${unchecked[0] ?? '(no files are attached to this chat)'}`;
   }
   const lines = files.files.map((f) => {
     const title = f.displayTitle ? ` "${f.displayTitle}"` : '';
     const mountTag = f.mountPoint ? `, mount_point=${f.mountPoint}` : '';
     return `- ${f.filePath}${title} [scope=${f.scope}${mountTag}]\n    Reach it: ${f.howToReach}`;
   });
-  return [`### Attached Files`, ...lines].join('\n');
+  return [`### Attached Files`, ...lines, ...unchecked].join('\n');
 }
 
 function formatContextSection(section: SelfInventoryContextSection): string {

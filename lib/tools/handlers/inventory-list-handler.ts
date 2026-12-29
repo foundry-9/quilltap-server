@@ -22,6 +22,7 @@ import {
   tierOf,
   type InventoryToolContext,
 } from './inventory-handler-shared';
+import { unreadPlacesNote } from '@/lib/mount-index/unread-stores';
 
 const EXCERPT = 140;
 
@@ -78,8 +79,9 @@ export async function executeInventoryListTool(
         ...(item.archivedAt ? { archived: true } : {}),
       });
     }
-    logInventoryTool('inventory_list', context, { outcome: 'listed', count: rows.length, filters: parsed });
-    return { success: true, items: rows, total_count: rows.length };
+    const unread = ctx.serverPool.unreadMounts.length;
+    logInventoryTool('inventory_list', context, { outcome: 'listed', count: rows.length, unread, filters: parsed });
+    return { success: true, items: rows, total_count: rows.length, ...(unread > 0 ? { unread_places: unread } : {}) };
   } catch (error) {
     logInventoryTool('inventory_list', context, { outcome: 'failed', error: errorMessageOf(error, 'unknown') }, 'info');
     return { success: false, items: [], total_count: 0, error: errorMessageOf(error, 'Failed to list the inventory') };
@@ -88,7 +90,8 @@ export async function executeInventoryListTool(
 
 export function formatInventoryListResults(output: InventoryListToolOutput): string {
   if (!output.success) return `Inventory Error: ${output.error || 'Unknown error'}`;
-  if (output.items.length === 0) return 'Inventory: nothing matches.';
+  const unreadNote = unreadPlacesNote(output.unread_places, 'objects');
+  if (output.items.length === 0) return ['Inventory: nothing matches.', unreadNote].filter(Boolean).join('\n');
   const lines = [`Inventory (${output.total_count} object${output.total_count === 1 ? '' : 's'}):`];
   for (const row of output.items) {
     const label = inventoryDisplayName({ name: row.name, title: row.title });
@@ -100,5 +103,6 @@ export function formatInventoryListResults(output: InventoryListToolOutput): str
     const description = row.description ? ` - ${row.description}` : '';
     lines.push(`  ${label} [${row.id}] (${state}, ${row.tier})${kit}${folder}${shared}${archived}${description}`);
   }
+  if (unreadNote) lines.push(unreadNote);
   return lines.join('\n');
 }

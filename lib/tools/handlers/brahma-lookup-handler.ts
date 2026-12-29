@@ -21,10 +21,13 @@
  * never flood the console's context the way an unbounded `run_sql` dump did.
  *
  * Errors are returned as data (`{ success: false, error }`), never thrown, so
- * the model can read the message and adjust.
+ * the model can read the message and adjust. Each runs in the strict scope, so
+ * a read that failed is an error and never "nothing matches".
  */
 
 import { truncateText } from '@/lib/utils/truncate-text'
+import { readEach } from '@/lib/database/repositories/read-each'
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { getRepositories } from '@/lib/repositories/factory'
 import type { Character, ChatMetadata, MessageEvent } from '@/lib/schemas/types'
@@ -48,6 +51,7 @@ import { storeAddress, storeOutline } from '@/lib/research/outline'
 import { CONVERSATION_CHAT_TYPES, resolveConversationRef } from '@/lib/research/conversations'
 import { capRecords, searchTerms } from '@/lib/research/text'
 import { getErrorMessage } from '@/lib/error-utils'
+import { isUnreadableError } from '@/lib/database/repository-errors'
 import { publicErrorMessage } from '@/lib/public-error-text'
 import { withoutSupersededSwipes } from '@/lib/chat/swipe-variants'
 
@@ -134,15 +138,16 @@ async function resolveWindow(since?: string, until?: string): Promise<{ from: st
   return { from, to }
 }
 
-/** Load chats by id once each, for titles and dates. */
-async function loadChats(ids: Iterable<string>): Promise<Map<string, ChatMetadata>> {
+/** Load chats by id once each, for titles and dates. A chat that could not be read is `'unread'`. */
+async function loadChats(ids: Iterable<string>): Promise<Map<string, ChatMetadata | 'unread'>> {
   const repos = getRepositories()
-  const out = new Map<string, ChatMetadata>()
+  const out = new Map<string, ChatMetadata | 'unread'>()
   for (const id of new Set(ids)) {
     try {
       const chat = await repos.chats.findById(id)
       if (chat) out.set(id, chat)
     } catch (error) {
+      out.set(id, 'unread')
       logger.debug('Chat lookup failed while labelling results', {
         chatId: id,
         error: getErrorMessage(error),
@@ -152,8 +157,9 @@ async function loadChats(ids: Iterable<string>): Promise<Map<string, ChatMetadat
   return out
 }
 
-function conversationRef(chat: ChatMetadata | undefined, id: string | null | undefined) {
+function conversationRef(chat: ChatMetadata | 'unread' | undefined, id: string | null | undefined) {
   if (!id) return null
+  if (chat === 'unread') return { id, title: null, note: 'conversation could not be read' }
   return chat
     ? { id, title: chat.title || 'Untitled', createdAt: chat.createdAt, chatType: chat.chatType }
     : { id, title: null, note: 'conversation no longer exists' }
@@ -182,7 +188,14 @@ function snippetAround(text: string, query: string): string {
 // lookup_character
 // ============================================================================
 
-export async function executeLookupCharacterTool(
+export function executeLookupCharacterTool(
+  input: unknown,
+  context: BrahmaLookupToolContext
+): Promise<BrahmaLookupResult> {
+  return withStrictRepositoryFailures(() => lookupCharacter(input, context))
+}
+
+async function lookupCharacter(
   input: unknown,
   context: BrahmaLookupToolContext
 ): Promise<BrahmaLookupResult> {
@@ -208,19 +221,43 @@ export async function executeLookupCharacterTool(
     ])
 
     // Where they belong: groups, projects, and the size of their own wardrobe.
-    const groups: string[] = []
-    for (const membership of await repos.groupCharacterMembers.findByCharacterId(c.id).catch(() => [])) {
-      const group = await repos.groups.findByIdRaw(membership.groupId).catch(() => null)
-      if (group) groups.push(group.name)
+    // Each part fails alone, and one that could not be read is named.
+    const couldNotRead: string[] = []
+    const part = async <T>(name: string, read: () => Promise<T>): Promise<T | null> => {
+      try {
+        return await read()
+      } catch (error) {
+        if (!isUnreadableError(error)) throw error
+        logger.warn('lookup_character: a part could not be read', { characterId: c.id, part: name, error: getErrorMessage(error) })
+        couldNotRead.push(name)
+        return null
+      }
     }
-    const projects = (await repos.projects.findByCharacterId(c.id).catch(() => [])).map(p => p.name)
-    const wardrobePieces = (await repos.wardrobe.findByCharacterId(c.id).catch(() => [])).length
+    const groups = await part('groups', async () => {
+      const memberships = await repos.groupCharacterMembers.findByCharacterId(c.id)
+      const { rows, unread } = await readEach(memberships.map(m => m.groupId), id => repos.groups.findByIdRaw(id))
+      couldNotRead.push(...unread.map(({ key }) => `group ${key}`))
+      return [...rows.values()].map(group => group.name)
+    })
+    // The roster is in the project's store, so whether this character is on one
+    // that cannot be read is not known. `findByCharacterId` leaves it out unsaid.
+    const projects = await part('projects', async () => {
+      const every = new Map((await repos.projects.findAllRaw()).map(p => [p.id, p.name]))
+      const { rows, unread } = await readEach(every.keys(), id => repos.projects.findById(id))
+      couldNotRead.push(...unread.map(({ key }) => `project "${every.get(key)}"`))
+      return [...rows.values()].filter(p => p.characterRoster.includes(c.id)).map(p => p.name)
+    })
+    const wardrobePieces = await part('wardrobePieces', async () => (await repos.wardrobe.findByCharacterId(c.id)).length)
 
     let vault: Record<string, unknown> | null = null
     if (want.has('stores') && c.characterDocumentMountPointId) {
-      const store = await repos.docMountPoints.findById(c.characterDocumentMountPointId).catch(() => null)
-      if (store) {
-        const outline = await storeOutline(store.id, 2)
+      const vaultId = c.characterDocumentMountPointId
+      const found = await part('vault', async () => {
+        const store = await repos.docMountPoints.findById(vaultId)
+        return store && { store, outline: await storeOutline(store.id, 2) }
+      })
+      if (found) {
+        const { store, outline } = found
         vault = {
           store: store.name,
           // Append a file's path to read it; the outline's paths are relative to this.
@@ -241,8 +278,9 @@ export async function executeLookupCharacterTool(
       memoryCount,
       conversationCount: chats.length,
       fields: [...want],
-      groups: groups.length,
-      projects: projects.length,
+      groups: groups?.length,
+      projects: projects?.length,
+      couldNotRead,
     })
 
     return {
@@ -272,6 +310,7 @@ export async function executeLookupCharacterTool(
       groups,
       projects,
       wardrobePieces,
+      ...(couldNotRead.length > 0 ? { couldNotRead } : {}),
       memoriesHeld: memoryCount,
       ...(want.has('conversations')
         ? {
@@ -298,7 +337,14 @@ export async function executeLookupCharacterTool(
 // lookup_memories
 // ============================================================================
 
-export async function executeLookupMemoriesTool(
+export function executeLookupMemoriesTool(
+  input: unknown,
+  context: BrahmaLookupToolContext
+): Promise<BrahmaLookupResult> {
+  return withStrictRepositoryFailures(() => lookupMemories(input, context))
+}
+
+async function lookupMemories(
   input: unknown,
   context: BrahmaLookupToolContext
 ): Promise<BrahmaLookupResult> {
@@ -396,7 +442,14 @@ export async function executeLookupMemoriesTool(
 // lookup_messages
 // ============================================================================
 
-export async function executeLookupMessagesTool(
+export function executeLookupMessagesTool(
+  input: unknown,
+  context: BrahmaLookupToolContext
+): Promise<BrahmaLookupResult> {
+  return withStrictRepositoryFailures(() => lookupMessages(input, context))
+}
+
+async function lookupMessages(
   input: unknown,
   context: BrahmaLookupToolContext
 ): Promise<BrahmaLookupResult> {
@@ -605,7 +658,14 @@ export async function executeLookupMessagesTool(
 // read_messages
 // ============================================================================
 
-export async function executeReadMessagesTool(
+export function executeReadMessagesTool(
+  input: unknown,
+  context: BrahmaLookupToolContext
+): Promise<BrahmaLookupResult> {
+  return withStrictRepositoryFailures(() => readMessages(input, context))
+}
+
+async function readMessages(
   input: unknown,
   context: BrahmaLookupToolContext
 ): Promise<BrahmaLookupResult> {

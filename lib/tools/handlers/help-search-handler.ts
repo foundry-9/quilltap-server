@@ -10,6 +10,7 @@
  */
 
 import { logger } from '@/lib/logger'
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
 import { getHelpSearch } from '@/lib/help-search'
 import {
   generateEmbeddingForUser,
@@ -137,7 +138,14 @@ async function keywordSearch(query: string, limit: number): Promise<HelpSearchRe
  * @param context - Execution context including user ID
  * @returns Tool output with search results
  */
-export async function executeHelpSearchTool(
+export function executeHelpSearchTool(
+  input: unknown,
+  context: HelpSearchToolContext
+): Promise<HelpSearchToolOutput> {
+  return withStrictRepositoryFailures(() => searchHelp(input, context))
+}
+
+async function searchHelp(
   input: unknown,
   context: HelpSearchToolContext
 ): Promise<HelpSearchToolOutput> {

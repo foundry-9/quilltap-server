@@ -19,6 +19,7 @@ import { handleGrep, handleListFiles } from '@/lib/tools/handlers/doc-edit/text-
 import { getRepositories } from '@/lib/repositories/factory';
 import { getGeneralMountPointId } from '@/lib/instance-settings';
 import { listDatabaseFiles } from '@/lib/mount-index/database-store';
+import { enabledStores } from '../../../__tests__/helpers/enabled-stores';
 
 jest.mock('@/lib/instance-settings', () => ({
   getGeneralMountPointId: jest.fn(),
@@ -52,7 +53,7 @@ function mockWorld() {
   jest.mocked(getRepositories).mockReturnValue({
     docMountPoints: {
       findById: jest.fn().mockImplementation(async (id: string) => ALL_STORES.find((s) => s.id === id) ?? null),
-      findEnabled: jest.fn().mockResolvedValue(ALL_STORES),
+      ...enabledStores(jest.fn().mockResolvedValue(ALL_STORES)),
     },
     docMountDocuments: {
       findByMountPointId: jest.fn().mockImplementation(async (id: string) => DOCUMENTS[id] ?? []),

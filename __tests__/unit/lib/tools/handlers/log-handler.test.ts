@@ -6,12 +6,13 @@
  */
 
 import { getRepositories } from '@/lib/repositories/factory';
-import { resolveCharacterByNameOrId } from '@/lib/services/character-resolver';
+import { resolveCharacterIdByNameOrId } from '@/lib/services/character-resolver';
 import {
   executeLogCreateEntryTool,
   executeLogGrepTool,
   executeLogReadTool,
 } from '@/lib/tools/handlers/log-handler';
+import { failedRead } from '../../../../helpers/failed-read';
 
 jest.mock('@/lib/logging/create-logger', () => ({
   createServiceLogger: () => ({ debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }),
@@ -21,7 +22,7 @@ jest.mock('@/lib/logger', () => {
   mockLog.child.mockReturnValue(mockLog);
   return { logger: mockLog };
 });
-jest.mock('@/lib/services/character-resolver', () => ({ resolveCharacterByNameOrId: jest.fn() }));
+jest.mock('@/lib/services/character-resolver', () => ({ resolveCharacterIdByNameOrId: jest.fn() }));
 
 const CONTEXT = { userId: 'user-1', chatId: 'chat-here', characterId: 'char-alice' };
 
@@ -91,6 +92,13 @@ describe('log tool handlers', () => {
   });
 
   describe('log_grep', () => {
+    it('answers an error, and not that nothing matched, when the log cannot be read', async () => {
+      logEntries.searchMessages.mockImplementation(() => failedRead([]));
+      expect(await executeLogGrepTool({ pattern: 'lock' }, CONTEXT)).toEqual({
+        success: false, error: expect.stringMatching(/^The log could not be searched: /),
+      });
+    });
+
     it('searches with the case flag and default limit, and labels authors', async () => {
       logEntries.searchMessages.mockResolvedValue([entry(), entry({ id: 'entry-2', characterId: null })]);
 
@@ -133,7 +141,7 @@ describe('log tool handlers', () => {
     });
 
     it('maps "current", resolves the character by name, and normalises the bounds', async () => {
-      jest.mocked(resolveCharacterByNameOrId).mockResolvedValue({ id: 'char-bob' } as never);
+      jest.mocked(resolveCharacterIdByNameOrId).mockResolvedValue('char-bob');
       logEntries.findEntries.mockResolvedValue([]);
 
       await executeLogReadTool(
@@ -141,7 +149,7 @@ describe('log tool handlers', () => {
         CONTEXT
       );
 
-      expect(resolveCharacterByNameOrId).toHaveBeenCalledWith('bob');
+      expect(resolveCharacterIdByNameOrId).toHaveBeenCalledWith('bob');
       expect(logEntries.findEntries).toHaveBeenCalledWith({
         chatId: 'chat-here',
         characterId: 'char-bob',
@@ -168,7 +176,7 @@ describe('log tool handlers', () => {
     });
 
     it('names a character it cannot find', async () => {
-      jest.mocked(resolveCharacterByNameOrId).mockResolvedValue(null);
+      jest.mocked(resolveCharacterIdByNameOrId).mockResolvedValue(null);
       const result = await executeLogReadTool({ character: 'Nobody' }, CONTEXT);
       expect(result).toEqual({ success: false, error: 'No character named "Nobody" was found.' });
       expect(logEntries.findEntries).not.toHaveBeenCalled();

@@ -38,6 +38,7 @@ import {
 } from '@/lib/mount-index/tiered-mount-pool';
 import { orderMounts } from '@/lib/mount-index/reach';
 import { getErrorMessage } from '@/lib/error-utils';
+import { isUnreadableError } from '@/lib/database/repository-errors';
 import type {
   CustomToolAuditResult,
   CustomToolRunResult,
@@ -192,6 +193,9 @@ export interface CustomToolUnread {
   reason: string;
 }
 
+/** What {@link CustomToolUnread} names as the file when a whole store's tools could not be listed. */
+const UNREAD_LISTING = `${TOOLS_FOLDER}/`;
+
 /** The resolved roster for one invoker's perspective. */
 export interface CustomToolRoster {
   /** Runnable tools, keyed by name, after shadowing and `disabled` suppression. */
@@ -200,6 +204,11 @@ export interface CustomToolRoster {
   errors: CustomToolLoadError[];
   /** Names dropped because the roster hit {@link MAX_ROSTER_SIZE}. */
   droppedForCap: string[];
+  /**
+   * Set when a store or a definition in reach could not be read: a tool that is
+   * not in `tools` may then be there all the same.
+   */
+  incomplete?: true;
 }
 
 /** Who is asking, and from where. */
@@ -378,7 +387,15 @@ export async function loadToolsFromMount(
   const unread: CustomToolUnread[] = [];
 
   const repos = getRepositories();
-  const mount = await repos.docMountPoints.findById(mountPointId);
+  let mount: Awaited<ReturnType<typeof repos.docMountPoints.findById>>;
+  try {
+    mount = await repos.docMountPoints.findById(mountPointId);
+  } catch (error) {
+    if (!isUnreadableError(error)) throw error;
+    logger.warn('A store could not be read for its custom tools', { context: CONTEXT, mountPointId, error: getErrorMessage(error) });
+    unread.push({ mountPointId, mountName: mountPointId, definitionPath: UNREAD_LISTING, reason: `the store could not be read: ${publicErrorMessage(error)}` });
+    return { found, errors, unread };
+  }
   if (!mount || !mount.enabled) return { found, errors, unread };
 
   const mountName = mount.name;
@@ -395,7 +412,7 @@ export async function loadToolsFromMount(
       mountName,
       error: getErrorMessage(error),
     });
-    unread.push({ mountPointId, mountName, definitionPath: `${TOOLS_FOLDER}/`, reason: `listing failed: ${publicErrorMessage(error)}` });
+    unread.push({ mountPointId, mountName, definitionPath: UNREAD_LISTING, reason: `listing failed: ${publicErrorMessage(error)}` });
     return { found, errors, unread };
   }
 
@@ -553,6 +570,7 @@ export async function resolveCustomToolRoster(ctx: RosterContext): Promise<Custo
   const tools = new Map<string, DiscoveredCustomTool>();
   const errors: CustomToolLoadError[] = [];
   const droppedForCap: string[] = [];
+  let incomplete: true | undefined;
   /** Names switched off by a nearer tier. They must stay off further out. */
   const suppressed = new Set<string>();
 
@@ -580,8 +598,10 @@ export async function resolveCustomToolRoster(ctx: RosterContext): Promise<Custo
   };
 
   for (const { tier, mountPointId } of orderedMounts(pool)) {
-    const { found, errors: mountErrors } = await loadToolsFromMount(mountPointId, tier);
+    const { found, errors: mountErrors, unread } = await loadToolsFromMount(mountPointId, tier);
     errors.push(...mountErrors);
+    // A file that went between the listing and the read is gone, not unread.
+    if (unread.some((u) => u.definitionPath === UNREAD_LISTING) || mountErrors.some((e) => e.stage === 'read')) incomplete = true;
 
     for (const entry of found) {
       const { name } = entry.definition;
@@ -655,8 +675,7 @@ export async function resolveCustomToolRoster(ctx: RosterContext): Promise<Custo
     });
   }
 
-
-  return { tools, errors, droppedForCap };
+  return { tools, errors, droppedForCap, ...(incomplete ? { incomplete } : {}) };
 }
 
 /** Everything the Workbench library shows: every definition in every enabled store. */

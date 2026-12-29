@@ -187,11 +187,13 @@ export async function executeRunCustomTool(
       chatId: context.chatId,
       tool: toolName,
       available,
+      incomplete: roster.incomplete === true,
     });
+    const others = available.length ? `Available: ${available.join(', ')}.` : roster.incomplete ? '' : 'This scene has none.';
     return failure(
-      available.length
-        ? `No custom tool named "${toolName}". Available: ${available.join(', ')}.`
-        : `No custom tool named "${toolName}". This scene has none.`,
+      (roster.incomplete
+        ? `The custom tool "${toolName}" was not found, but some custom tools could not be read just now, and it may be one of them. ${others}`
+        : `No custom tool named "${toolName}". ${others}`).trim(),
       toolName
     );
   }

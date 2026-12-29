@@ -26,9 +26,10 @@ import {
   flattenTierPool,
   type TieredMountPool,
 } from '@/lib/mount-index/tiered-mount-pool'
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
 import { getRepositories } from '@/lib/repositories/factory'
 import { createServiceLogger } from '@/lib/logging/create-logger'
-import { logEmbeddingSearchDegraded } from '@/lib/embedding/search-degradation-log'
+import { isEmbeddingNotSetUp, logEmbeddingSearchDegraded } from '@/lib/embedding/search-degradation-log'
 import {
   SearchScriptoriumToolInput,
   SearchScriptoriumToolOutput,
@@ -80,7 +81,14 @@ export interface SearchScriptoriumToolContext {
 /**
  * Execute the search scriptorium tool
  */
-export async function executeSearchScriptoriumTool(
+export function executeSearchScriptoriumTool(
+  input: unknown,
+  context: SearchScriptoriumToolContext
+): Promise<SearchScriptoriumToolOutput> {
+  return withStrictRepositoryFailures(() => searchScriptorium(input, context))
+}
+
+async function searchScriptorium(
   input: unknown,
   context: SearchScriptoriumToolContext
 ): Promise<SearchScriptoriumToolOutput> {
@@ -160,14 +168,34 @@ export async function executeSearchScriptoriumTool(
     // Window-first: the period's conversations, read once, scope the chunk
     // search and feed the census. A narrow window is its own relevance filter.
     const narrowWindow = isNarrowToolWindow(timeWindow)
-    const windowChats: ChatMetadata[] | null =
-      timeWindow && (searchMemories || searchConversations)
-        ? await findChatsInWindow({
-            characterId: operatorWide ? undefined : context.characterId,
-            userId: context.userId,
-            window: timeWindow,
-          })
-        : null
+    // The sources that failed: the answer names them, so that "nothing
+    // matched" is said only of what was searched. Everything a source needs is
+    // read in a `try` of its own, so that a failure costs that source alone.
+    const unread = new Set<SearchSource>()
+    // Those among them for which embeddings are not set up, and those that failed otherwise.
+    const notSetUp = new Set<SearchSource>()
+    const mayPass = new Set<SearchSource>()
+    const sourceFailed = (source: SearchSource, error?: unknown): void => {
+      unread.add(source)
+      ;(isEmbeddingNotSetUp(error) ? notSetUp : mayPass).add(source)
+    }
+    let windowChats: ChatMetadata[] | null = null
+    if (timeWindow && (searchMemories || searchConversations)) {
+      try {
+        windowChats = await findChatsInWindow({
+          characterId: operatorWide ? undefined : context.characterId,
+          userId: context.userId,
+          window: timeWindow,
+          strict: true,
+        })
+      } catch (error) {
+        sourceFailed('conversations')
+        logger.warn('The conversations of the search window could not be read, continuing with other sources', {
+          context: 'search-scriptorium-handler',
+          error: getErrorMessage(error),
+        })
+      }
+    }
     let windowMemoryCount: number | null = null
 
     const results: SearchScriptoriumResult[] = []
@@ -196,33 +224,48 @@ export async function executeSearchScriptoriumTool(
     let operatorStoreIds: string[] = []
 
     if (searchDocuments || searchKnowledge) {
-      if (prebuiltPool) {
-        pool = prebuiltPool
-        // The caller vetted the cast before building the pool.
-        ownsCharacter = true
-        logger.debug('Search using pre-built mount pool', {
-          participants: pool.participantMountPointIds.length,
-          groups: pool.groupMountPointIds.length,
-          projects: pool.projectMountPointIds.length,
-          hasGlobal: !!pool.globalMountPointId,
+      try {
+        if (prebuiltPool) {
+          pool = prebuiltPool
+          // The caller vetted the cast before building the pool.
+          ownsCharacter = true
+          logger.debug('Search using pre-built mount pool', {
+            participants: pool.participantMountPointIds.length,
+            groups: pool.groupMountPointIds.length,
+            projects: pool.projectMountPointIds.length,
+            hasGlobal: !!pool.globalMountPointId,
+          })
+        } else if (operatorWide) {
+          const { stores, vaultsUnread, unread: unreadStores } = await resolveSearchableStores()
+          operatorStoreIds = stores.map((mp) => mp.id)
+          if (vaultsUnread || unreadStores) {
+            // The other stores are searched; what the vaults or a damaged store hold is unknown.
+            if (searchDocuments) sourceFailed('documents')
+            if (searchKnowledge) sourceFailed('knowledge')
+          }
+          logger.debug('Search using the searchable stores (operator surface)', { stores: operatorStoreIds.length, unread: unreadStores ?? [] })
+        } else {
+          // The project tier is roster-gated (lib/projects/roster-access.ts).
+          pool = await resolveTieredMountPool(
+            {
+              userId: context.userId,
+              characterId: context.characterId,
+              projectId: context.projectId,
+            },
+            { requireOwnership: true, roster: 'gated', enabled: 'ignore' },
+          )
+          // With ownership gating, a character vault is present only when the
+          // calling user owns the character — mirror that for the tier filter below.
+          ownsCharacter = !!pool.characterMountPointId
+        }
+      } catch (error) {
+        if (searchDocuments) sourceFailed('documents')
+        if (searchKnowledge) sourceFailed('knowledge')
+        logger.warn('The stores to search could not be resolved, continuing with other sources', {
+          context: 'search-scriptorium-handler',
+          operatorWide,
+          error: getErrorMessage(error),
         })
-      } else if (operatorWide) {
-        const { stores } = await resolveSearchableStores()
-        operatorStoreIds = stores.map((mp) => mp.id)
-        logger.debug('Search using the searchable stores (operator surface)', { stores: operatorStoreIds.length })
-      } else {
-        // The project tier is roster-gated (lib/projects/roster-access.ts).
-        pool = await resolveTieredMountPool(
-          {
-            userId: context.userId,
-            characterId: context.characterId,
-            projectId: context.projectId,
-          },
-          { requireOwnership: true, roster: 'gated', enabled: 'ignore' },
-        )
-        // With ownership gating, a character vault is present only when the
-        // calling user owns the character — mirror that for the tier filter below.
-        ownsCharacter = !!pool.characterMountPointId
       }
     }
 
@@ -278,15 +321,23 @@ export async function executeSearchScriptoriumTool(
           let aboutCharacterUnresolved = false
           if (aboutCharacter) {
             const needle = aboutCharacter.trim().toLowerCase()
-            const allCharacters = await repos.characters.findAll()
-            const match = allCharacters.find(c => {
-              if (c.name.trim().toLowerCase() === needle) return true
-              return (c.aliases ?? []).some(a => a.trim().toLowerCase() === needle)
-            })
-            if (match) {
-              aboutCharacterId = match.id
-            } else {
-              aboutCharacterUnresolved = true
+            // The name is in the row; only the aliases need the vaults, and
+            // the hydrated list leaves out a character whose vault is broken.
+            const rows = await repos.characters.findAllRaw()
+            aboutCharacterId = rows.find(c => c.name.trim().toLowerCase() === needle)?.id
+            if (!aboutCharacterId) {
+              const hydrated = await repos.characters.findAll()
+              aboutCharacterId = hydrated.find(c => (c.aliases ?? []).some(a => a.trim().toLowerCase() === needle))?.id
+              aboutCharacterUnresolved = !aboutCharacterId
+              if (aboutCharacterUnresolved && hydrated.length < rows.length) {
+                // It may be an alias of one that was left out.
+                sourceFailed('memories')
+                logger.warn('The subject of a memory search may be a character whose vault cannot be read', {
+                  context: 'search-scriptorium-handler',
+                  characterId,
+                  unreadCharacters: rows.length - hydrated.length,
+                })
+              }
             }
           }
 
@@ -337,6 +388,7 @@ export async function executeSearchScriptoriumTool(
           }
         }
       } catch (error) {
+        sourceFailed('memories')
         logger.warn('Memory search failed, continuing with other sources', {
           context: 'search-scriptorium-handler',
           error: getErrorMessage(error),
@@ -346,7 +398,10 @@ export async function executeSearchScriptoriumTool(
 
     // Search conversations if requested
     const windowChatIds = windowChats ? new Set(windowChats.map(c => c.id)) : null
-    if (searchConversations && windowChatIds && windowChatIds.size === 0) {
+    if (searchConversations && timeWindow && !windowChatIds) {
+      // Without the period's chats the search would cover every chat, whatever its date.
+      logger.debug('The window\'s conversations are unread; chunk search skipped', { characterId: context.characterId })
+    } else if (searchConversations && windowChatIds && windowChatIds.size === 0) {
       logger.debug('No conversations in search window; chunk search skipped', { characterId: context.characterId })
     } else if (searchConversations) {
       try {
@@ -393,6 +448,7 @@ export async function executeSearchScriptoriumTool(
           })
         }
       } catch (error) {
+        sourceFailed('conversations', error)
         await logEmbeddingSearchDegraded('Conversation search failed, continuing with other sources', {
           context: 'search-scriptorium-handler',
         }, { error })
@@ -426,6 +482,7 @@ export async function executeSearchScriptoriumTool(
             }
           )
         } catch (error) {
+          sourceFailed('documents', error)
           await logEmbeddingSearchDegraded('Document search failed, continuing with other sources', {
             context: 'search-scriptorium-handler',
           }, { error })
@@ -485,6 +542,7 @@ export async function executeSearchScriptoriumTool(
                   })
                 }
               } catch (error) {
+                sourceFailed('knowledge', error)
                 await logEmbeddingSearchDegraded('Knowledge tier search failed, continuing with other tiers', {
                   context: 'search-scriptorium-handler',
                   tier,
@@ -493,6 +551,7 @@ export async function executeSearchScriptoriumTool(
             })
           )
         } catch (error) {
+          sourceFailed('knowledge', error)
           logger.warn('Knowledge search embedding failed, skipping all tiers', {
             context: 'search-scriptorium-handler',
             error: getErrorMessage(error),
@@ -547,6 +606,8 @@ export async function executeSearchScriptoriumTool(
         })
       : undefined
 
+    const embeddingsNotSetUp = [...notSetUp].filter(source => !mayPass.has(source))
+
     logger.info('Search scriptorium completed', {
       context: 'search-scriptorium-handler',
       userId: context.userId,
@@ -557,6 +618,7 @@ export async function executeSearchScriptoriumTool(
         ? { windowCensus: { memoryCount: windowCensus.memoryCount, conversations: windowCensus.conversations.length + windowCensus.moreConversations } }
         : {}),
       totalFound: limitedResults.length,
+      ...(unread.size > 0 ? { unread: [...unread], embeddingsNotSetUp } : {}),
       memorySources: limitedResults.filter(r => r.sourceType === 'memory').length,
       conversationSources: limitedResults.filter(r => r.sourceType === 'conversation').length,
       documentSources: limitedResults.filter(r => r.sourceType === 'document').length,
@@ -573,6 +635,8 @@ export async function executeSearchScriptoriumTool(
       totalFound: limitedResults.length,
       query,
       ...(windowCensus ? { windowCensus } : {}),
+      ...(unread.size > 0 ? { unread: [...unread] } : {}),
+      ...(embeddingsNotSetUp.length > 0 ? { embeddingsNotSetUp } : {}),
     }
   } catch (error) {
     logger.error('Search scriptorium tool execution failed', {
@@ -663,35 +727,40 @@ function censusConversationLines(census: SearchWindowCensus): string[] {
   return lines
 }
 
+/** What the period holds: the memories and conversations of the census, whatever the query matched. */
+function censusRecord(census: SearchWindowCensus): string[] {
+  const period = censusPeriod(census)
+  const memories = census.memoryCount ?? 0
+  const hasConversations = census.conversations.length > 0
+  if (memories === 0 && !hasConversations) {
+    return [census.memoryCount === null
+      ? `There are no conversations ${period}.`
+      : `You hold no memories dated ${period}, and took part in no conversations in that period.`]
+  }
+  const memoryClause = census.memoryCount === null
+    ? null
+    : `you hold ${memories} ${memories === 1 ? 'memory' : 'memories'}`
+  const conversationClause = census.memoryCount === null ? 'these conversations took place' : 'you took part in these conversations'
+  const head = period.charAt(0).toUpperCase() + period.slice(1)
+  return hasConversations
+    ? [`${head} ${memoryClause ? `${memoryClause}, and ` : ''}${conversationClause}:`, ...censusConversationLines(census)]
+    : [`${head} ${memoryClause}.`]
+}
+
 /** What an empty search means, given the window census (or none). */
 function formatEmptySearch(query: string | undefined, census: SearchWindowCensus | undefined): string {
   const quoted = query ? `"${query}"` : 'your search'
   if (!census) {
     return `Nothing matched ${quoted}. An empty search is not proof that nothing happened: try other words, or pass since/until if you are asking about a particular time.`
   }
-  const period = censusPeriod(census)
-  const memories = census.memoryCount ?? 0
-  const hasConversations = census.conversations.length > 0 || census.moreConversations > 0
-  if (memories === 0 && !hasConversations) {
-    return census.memoryCount === null
-      ? `There are no conversations ${period}.`
-      : `You hold no memories dated ${period}, and took part in no conversations in that period.`
-  }
-  const lines = [`Nothing matched ${quoted} — but that is not the same as having no record of the period.`]
-  const memoryClause = census.memoryCount === null
-    ? null
-    : `you hold ${memories} ${memories === 1 ? 'memory' : 'memories'}`
-  const conversationClause = census.memoryCount === null ? 'these conversations took place' : 'you took part in these conversations'
-  const head = period.charAt(0).toUpperCase() + period.slice(1)
-  if (hasConversations) {
-    lines.push(`${head} ${memoryClause ? `${memoryClause}, and ` : ''}${conversationClause}:`)
-    lines.push(...censusConversationLines(census))
-    lines.push('Read one with read_conversation, or search again with broader words. The date range already narrows the search; the query does not need to name the time.')
-  } else {
-    lines.push(`${head} ${memoryClause}.`)
-    lines.push('Search again with broader words. The date range already narrows the search; the query does not need to name the time.')
-  }
-  return lines.join('\n')
+  const record = censusRecord(census)
+  const hasConversations = census.conversations.length > 0
+  if (!census.memoryCount && !hasConversations) return record.join('\n')
+  return [
+    `Nothing matched ${quoted} — but that is not the same as having no record of the period.`,
+    ...record,
+    `${hasConversations ? 'Read one with read_conversation, or search' : 'Search'} again with broader words. The date range already narrows the search; the query does not need to name the time.`,
+  ].join('\n')
 }
 
 /**
@@ -699,9 +768,33 @@ function formatEmptySearch(query: string | undefined, census: SearchWindowCensus
  *
  * With `opts.windowCensus`, a result list gains a footer naming the period's
  * conversations, and an empty result says whether nothing matched the words
- * or nothing happened in the period. Without opts, results print unchanged.
+ * or nothing happened in the period. With `opts.unread`, the sources that could
+ * not be searched are named, and the caller is told to try again unless all of
+ * them (`embeddingsNotSetUp`) wait for a setting. Without opts, results print unchanged.
  */
 export function formatSearchScriptoriumResults(
+  results: SearchScriptoriumResult[],
+  opts?: { query: string; windowCensus?: SearchWindowCensus; unread?: readonly SearchSource[]; embeddingsNotSetUp?: readonly SearchSource[] },
+): string {
+  if (!opts?.unread?.length) return formatWhatWasFound(results, opts)
+  // What a failed source holds is unknown, so an empty answer is not "nothing matched".
+  const notSetUp = opts.embeddingsNotSetUp ?? []
+  const unread = [
+    `Could not be searched in full: ${opts.unread.join(', ')}. What else they hold is unknown.`,
+    ...(notSetUp.length > 0 ? [`Searching ${notSetUp.join(', ')} needs embeddings, which are not set up here, so searching them again will not help.`] : []),
+    ...(opts.unread.some(source => !notSetUp.includes(source)) ? [notSetUp.length > 0 ? 'For the others, try again later.' : 'You can try again later.'] : []),
+  ].join(' ')
+  if (results.length > 0) return `${formatWhatWasFound(results, opts)}\n\n${unread}`
+  const census = opts.windowCensus
+  return [
+    `The search for "${opts.query}" could not be completed. ${unread}`,
+    // The period's record was read all the same, and its conversations can be opened.
+    ...(census ? censusRecord(census) : []),
+    ...(census?.conversations.length ? ['Read one with read_conversation.'] : []),
+  ].join('\n')
+}
+
+function formatWhatWasFound(
   results: SearchScriptoriumResult[],
   opts?: { query: string; windowCensus?: SearchWindowCensus },
 ): string {

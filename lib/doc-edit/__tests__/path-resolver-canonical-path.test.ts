@@ -36,6 +36,7 @@ import {
 } from '@/lib/documents/core';
 import { deleteDatabaseFolder, moveDatabaseFolder } from '@/lib/mount-index/database-store';
 import { documentHiddenFromCharacters } from '@/lib/services/librarian-notifications/writer';
+import { enabledStores } from '../../../__tests__/helpers/enabled-stores';
 
 jest.mock('@/lib/logger', () => {
   const logger: Record<string, unknown> = { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() };
@@ -150,7 +151,7 @@ function mockWorld() {
     },
     docMountPoints: {
       findById: jest.fn().mockImplementation(async (id: string) => (id === STORE.id ? STORE : null)),
-      findEnabled: jest.fn().mockResolvedValue([STORE]),
+      ...enabledStores(jest.fn().mockResolvedValue([STORE])),
       countByName: jest.fn().mockResolvedValue(1),
     },
     docMountFileLinks: {

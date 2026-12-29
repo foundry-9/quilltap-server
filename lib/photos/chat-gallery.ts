@@ -42,6 +42,7 @@ import {
 import type { ChatGalleryEntry, ChatGalleryResult, ChatGallerySource } from './chat-gallery.types';
 import { getPhotoLinkSummaryBySha256, type PhotoLinkSummary } from './photo-link-summary';
 import { isInAlbum } from './album-places';
+import { readOr } from '@/lib/database/repositories/read-or';
 import { isStoredSvgDocument, nativeTextAttachmentMime } from '@/lib/mount-index/path-utils';
 import type { RepositoryContainer } from '@/lib/database/repositories';
 import type { ChatEvent, ChatMetadata } from '@/lib/schemas/chat.types';
@@ -124,11 +125,12 @@ export interface MountAttachmentEntry {
  * @param events The chat's events, as returned by `repos.chats.getMessages`.
  * @param repos Repository container.
  * @param options.skipIds Ids already accounted for by an earlier pass.
+ * @param options.strict Throw the first failed read instead of leaving the attachment out.
  */
 export async function resolveMessageAttachmentEntries(
   events: readonly ChatEvent[],
   repos: RepositoryContainer,
-  options: { skipIds?: ReadonlySet<string> } = {},
+  options: { skipIds?: ReadonlySet<string>; strict?: boolean } = {},
 ): Promise<MountAttachmentEntry[]> {
   const skipIds = options.skipIds ?? new Set<string>();
   const resolved: MountAttachmentEntry[] = [];
@@ -192,7 +194,8 @@ export async function resolveMessageAttachmentEntries(
         // gallery drops these on the mime check.
         const textMime = nativeTextAttachmentMime(mountLink.relativePath);
         if (!textMime) continue;
-        const document = await repos.docMountDocuments.findByFileId(mountLink.fileId);
+        // One damaged document costs itself, also with `strict`: it is no picture.
+        const document = await readOr(null, () => repos.docMountDocuments.findByFileId(mountLink.fileId), 'an attached document that cannot be read is left out');
         if (!document) continue;
         resolved.push({
           id: mountLink.id,
@@ -209,6 +212,7 @@ export async function resolveMessageAttachmentEntries(
         });
         seen.add(mountLink.id);
       } catch (err) {
+        if (options.strict) throw err;
         log.warn('An attachment could not be read and is left out of the list', {
           attachmentId,
           messageId: event.id,
@@ -236,10 +240,16 @@ export async function resolveMessageAttachmentEntries(
  *
  * Pure over `repos` — no HTTP, no request context. Returns `[]` for a chat
  * that does not exist.
+ *
+ * A read of the cast, the messages or an attachment that fails costs what it
+ * would have added, and is logged. With `strict` it is thrown: for a caller
+ * that would say there are no pictures. A read that only labels a picture (the
+ * store it is in, its other places) never costs the picture, with `strict` too.
  */
 export async function listChatGallery(
   chatId: string,
   repos: RepositoryContainer,
+  options: { strict?: boolean } = {},
 ): Promise<ChatGalleryEntry[]> {
   const chat = await repos.chats.findById(chatId);
   if (!chat) {
@@ -248,7 +258,8 @@ export async function listChatGallery(
   }
 
   const collector = new EntryCollector();
-  const cast = await loadCast(chat, repos);
+  const strict = options.strict === true;
+  const cast = await loadCast(chat, repos, strict);
   const current = await resolveCurrentAssets(chat, repos);
 
   await passLinkedFiles(chatId, chat, cast, current, collector, repos);
@@ -258,10 +269,11 @@ export async function listChatGallery(
       chatId,
       error: getErrorMessage(err),
     });
+    if (strict) throw err;
     return [] as ChatEvent[];
   });
 
-  await passMessageAttachments(events, collector, repos);
+  await passMessageAttachments(events, collector, repos, strict);
   await passCurrentAvatars(chatId, chat, cast, collector, repos);
   await passCastPortraits(chat, cast, collector, repos);
   await passInlineMarkdown(events, chat, cast, collector, repos);
@@ -328,7 +340,7 @@ interface Cast {
   byCharacterId: Map<string, Character>;
 }
 
-async function loadCast(chat: ChatMetadata, repos: RepositoryContainer): Promise<Cast> {
+async function loadCast(chat: ChatMetadata, repos: RepositoryContainer, strict: boolean): Promise<Cast> {
   const byCharacterId = new Map<string, Character>();
   const ids = participantCharacterIds(chat);
   if (ids.length === 0) return { byCharacterId };
@@ -344,6 +356,7 @@ async function loadCast(chat: ChatMetadata, repos: RepositoryContainer): Promise
       chatId: chat.id,
       error: getErrorMessage(err),
     });
+    if (strict) throw err;
   }
   return { byCharacterId };
 }
@@ -504,6 +517,7 @@ async function passMessageAttachments(
   events: readonly ChatEvent[],
   collector: EntryCollector,
   repos: RepositoryContainer,
+  strict: boolean,
 ): Promise<void> {
   // A file already found in pass 1 needs no mount lookup — but it may still
   // learn which message it hangs beneath, which is what gives the detail view
@@ -517,6 +531,7 @@ async function passMessageAttachments(
 
   const mountEntries = await resolveMessageAttachmentEntries(events, repos, {
     skipIds: collector.knownIds(),
+    strict,
   });
 
   let found = 0;
@@ -536,7 +551,9 @@ async function passMessageAttachments(
       createdAt: entry.createdAt,
       // A link that lives in a `photos/` folder is an album image the chat is
       // being shown again; anything else is a document store's file, attached.
-      source: (await isInAlbum(entry, repos)) ? 'kept' : 'attachment',
+      source: (await readOr(false, () => isInAlbum(entry, repos), 'a picture whose store cannot be read is labelled an attachment'))
+        ? 'kept'
+        : 'attachment',
       messageId: entry.messageId,
       isCurrent: false,
       // The album or the store owns these bytes, not the chat.

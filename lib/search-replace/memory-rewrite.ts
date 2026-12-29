@@ -26,6 +26,7 @@
 
 import { updateMemory } from '@/lib/memory/admission';
 import { logger } from '@/lib/logger';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { getRepositories } from '@/lib/repositories/factory';
 import type { Memory } from '@/lib/schemas/types';
 import { planMemoryRewrite, type MemoryRewrite } from './memory-plan';
@@ -83,7 +84,10 @@ export async function rewriteMemories(
   const attempted = await forEachRow(untilStopped(planned, () => providerIsDown() || stopRequested()), async (memory, i) => {
     let event: MemoryRewriteEvent;
     try {
-      const current = await getRepositories().memories.findByIdForCharacter(memory.characterId, memory.id);
+      // Strict: a memory that cannot be read has not gone.
+      const current = await withStrictRepositoryFailures(
+        () => getRepositories().memories.findByIdForCharacter(memory.characterId, memory.id),
+      );
       let plan = current ? planMemoryRewrite(current, matcher) : null;
       const outcome = plan
         ? await updateMemory(memory.characterId, memory.id, (row) => {

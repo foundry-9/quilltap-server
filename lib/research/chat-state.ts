@@ -61,7 +61,7 @@ async function targetConversation(
     }
     return found
   }
-  const here = ctx.chatId ? await getRepositories().chats.findById(ctx.chatId).catch(() => null) : null
+  const here = ctx.chatId ? await getRepositories().chats.findById(ctx.chatId) : null
   if (here && CONVERSATION_CHAT_TYPES.has(here.chatType ?? 'salon')) return here
   return { error: 'This was not asked from inside a conversation; pass `conversation` (an id or exact title — lookup_conversations finds one).' }
 }

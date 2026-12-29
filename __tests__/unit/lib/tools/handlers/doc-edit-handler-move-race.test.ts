@@ -21,6 +21,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { resolveDocEditPath, type ResolvedPath } from '@/lib/doc-edit';
 import { reindexSingleFile } from '@/lib/doc-edit/reindex-file';
 import { postLibrarianMoveAnnouncement } from '@/lib/services/librarian-notifications/writer';
+import { enabledStores } from '../../../../helpers/enabled-stores';
 
 jest.mock('@/lib/doc-edit', () => ({
   ...jest.requireActual<typeof import('@/lib/doc-edit')>('@/lib/doc-edit'),
@@ -84,7 +85,7 @@ beforeEach(async () => {
     chatDocuments: { findByFilePath: jest.fn(async () => []) },
     docMountDocuments: { findByMountPointAndPath: jest.fn(async () => null) },
     docMountBlobs: { findByMountPointAndPath: jest.fn(async () => null) },
-    docMountPoints: { findById: jest.fn(async () => store), findEnabled: jest.fn(async () => [store]), findAll: jest.fn(async () => [store]), refreshStats: jest.fn(async () => undefined) },
+    docMountPoints: { findById: jest.fn(async () => store), ...enabledStores(jest.fn(async () => [store])), findAll: jest.fn(async () => [store]), refreshStats: jest.fn(async () => undefined) },
     docMountFileLinks: {
       moveLink,
       findByMountPointAndPath: jest.fn(async (_mp: string, relativePath: string) =>

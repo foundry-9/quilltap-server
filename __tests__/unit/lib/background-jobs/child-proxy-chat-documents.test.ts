@@ -53,7 +53,7 @@ jest.mock('@/lib/tools/handlers/doc-edit/shared', () => {
     buildWriteResolutionContext: jest.fn(async () => ({ characterId: 'char-1' })),
     assertCharacterMayRead: jest.fn(async () => undefined),
     assertCharacterMayCreateAt: jest.fn(async () => undefined),
-    mayNameOpenDocument: jest.fn(async () => true),
+    openDocumentStanding: jest.fn(async () => 'open'),
     // The mocked resolver above, not the one `shared` has.
     resolvePathToCreate: jest.fn((...args: Parameters<typeof resolveDocEditPath>) =>
       jest.requireMock<typeof import('@/lib/doc-edit')>('@/lib/doc-edit').resolveDocEditPath(...args)),

@@ -65,6 +65,11 @@ export function resetEmbeddingReindexProbeForTests(): void {
   cached = null
 }
 
+/** Whether a search failed because no embedding profile is set up; told by its name, as below. */
+export function isEmbeddingNotSetUp(error: unknown): boolean {
+  return error instanceof Error && error.name === 'EmbeddingNotSetUpError'
+}
+
 /**
  * Whether `error` is (or reports) an embedding dimension mismatch: an
  * `EmbeddingDimensionMismatchError` (`./embedding-service`), recognised by its

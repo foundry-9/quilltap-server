@@ -43,6 +43,7 @@ jest.mock('@/lib/embedding/embedding-service', () => ({
 import { searchDocumentChunks } from '@/lib/mount-index/document-search'
 import { getRepositories } from '@/lib/repositories/factory'
 import { invalidateAll as invalidateMountChunkCache } from '@/lib/mount-index/mount-chunk-cache'
+import { enabledStores } from '../../../helpers/enabled-stores'
 
 const mockGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>
 
@@ -71,9 +72,9 @@ function makeRepos(overrides: Record<string, unknown> = {}) {
       findByProjectId: jest.fn().mockResolvedValue([]),
     },
     docMountPoints: {
-      findEnabled: jest.fn().mockResolvedValue([
+      ...enabledStores(jest.fn().mockResolvedValue([
         { id: 'mp-1', name: 'Archive', basePath: '/archive', enabled: true },
-      ]),
+      ])),
       findAll: jest.fn().mockResolvedValue([
         { id: 'mp-1', name: 'Archive', basePath: '/archive', enabled: true },
       ]),
@@ -118,7 +119,7 @@ describe('searchDocumentChunks', () => {
     mockGetRepositories.mockReturnValue({
       ...makeRepos({
         docMountPoints: {
-          findEnabled: jest.fn().mockResolvedValue([]),
+          ...enabledStores(jest.fn().mockResolvedValue([])),
           findAll: jest.fn().mockResolvedValue([]),
         },
       }),

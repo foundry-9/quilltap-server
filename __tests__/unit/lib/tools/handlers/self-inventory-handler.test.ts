@@ -24,6 +24,7 @@ const mockRepos = {
   characters: {
     findById: jest.fn(),
     findByIds: jest.fn(),
+    findNamesByIds: jest.fn(),
     findAllRaw: jest.fn(),
   },
   docMountPoints: {
@@ -64,6 +65,10 @@ beforeEach(() => {
   // The outward door reads a chat's cast in one batch; answer it from findById.
   mockRepos.characters.findByIds.mockImplementation(async (ids: string[]) =>
     (await Promise.all(ids.map((id) => (mockRepos.characters.findById as jest.Mock)(id)))).filter(Boolean))
+  mockRepos.characters.findNamesByIds.mockImplementation(async (ids: string[]) => {
+    const rows = await Promise.all(ids.map((id) => (mockRepos.characters.findById as jest.Mock)(id) as Promise<{ name?: string } | null>))
+    return new Map(ids.flatMap((id, i) => (rows[i]?.name ? [[id, rows[i]!.name!] as [string, string]] : [])))
+  })
   mockRepos.groups.findByIdRaw.mockImplementation((...args: unknown[]) => (mockRepos.groups.findById as jest.Mock)(...args))
   mockRepos.projects.findByIdRaw.mockImplementation((...args: unknown[]) => (mockRepos.projects.findById as jest.Mock)(...args))
 })
@@ -104,7 +109,7 @@ jest.mock('@/lib/chat/context/standing-facts', () => ({
 // closed-files-in-character-reports.integration.test.ts.
 jest.mock('@/lib/tools/handlers/doc-edit/shared', () => ({
   rowsOpenToCharacter: jest.fn(async (_mountPointId: string, rows: unknown[]) => rows),
-  mayNameOpenDocument: jest.fn(async () => true),
+  openDocumentStanding: jest.fn(async () => 'open'),
 }))
 
 import fs from 'fs'

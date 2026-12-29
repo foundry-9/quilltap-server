@@ -344,13 +344,25 @@ export async function researchConsult(
   if (!consultReach.ok) return { ok: false, reason: consultReach.reason };
   const scope = resolveResearchScope({ userId, ...consultReach });
   if (!scope.ok) return { ok: false, reason: scope.error };
+  // For the log alone: stores that cannot be read do not decide the consult.
+  // The research tools say so themselves, and the conversation can still answer.
+  const unreadStores: string[] = [];
+  let stores: number | null = null;
+  let storesError: string | undefined;
+  try {
+    stores = (await storesInScope(scope.scope, unreadStores)).length;
+  } catch (error) {
+    storesError = getErrorMessage(error);
+  }
   logger.debug('Custom tool research: scope resolved', {
     context: CONTEXT,
     chatId: chat?.id ?? null,
     tool: context.tool?.name ?? null,
     reach,
     scope: scope.scope.kind,
-    stores: (await storesInScope(scope.scope)).length,
+    stores,
+    unreadStores,
+    ...(storesError ? { storesError } : {}),
   });
 
   const model = await resolveResearchModel(repos, userId, chat);

@@ -46,7 +46,7 @@ Click **Back** to choose a different tool.
 
 ## Pick from lists instead of typing
 
-Where Quilltap knows the possible values, it shows them instead of asking you to type. A short list is an ordinary dropdown. A longer one is a box you can type in to narrow the list. Where several values can be chosen (for example, the objects to take up), each has a checkbox. If you want a value that is not in the list, such as a file that does not exist yet, type it and choose **Use "…"**.
+Where Quilltap knows the possible values, it shows them instead of asking you to type. A short list is an ordinary dropdown. A longer one is a box you can type in to narrow the list. Where several values can be chosen (for example, the objects to take up), each has a checkbox. If you want a value that is not in the list, such as a file that does not exist yet, type it and choose **Use "…"**. If Quilltap could not read such a list, the field is an ordinary text box. If it could read only a part, it lists that part, and a note says that not everything could be read. You can then type the value, or close the form and open it again later.
 
 | When a tool asks for… | You choose from |
 |---|---|

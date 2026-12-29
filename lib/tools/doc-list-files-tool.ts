@@ -85,6 +85,8 @@ export interface DocFileInfo {
 export interface DocListFilesOutput {
   files: DocFileInfo[];
   total: number;
+  /** Set when a store in reach could not be read, so files may be missing here. */
+  incomplete?: true;
 }
 
 /** What this tool does to the world: reads, changes nothing. */

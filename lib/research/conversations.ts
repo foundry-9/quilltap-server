@@ -16,12 +16,8 @@ export const CONVERSATION_CHAT_TYPES: ReadonlySet<string> = new Set(['salon', 'a
 export async function resolveConversationRef(ref: string): Promise<ChatMetadata | { ambiguous: ChatMetadata[] } | null> {
   const repos = getRepositories()
   const trimmed = ref.trim()
-  try {
-    const byId = await repos.chats.findById(trimmed)
-    if (byId) return byId
-  } catch {
-    // Not an id.
-  }
+  const byId = await repos.chats.findById(trimmed)
+  if (byId) return byId
   const needle = foldName(trimmed)
   const all = (await repos.chats.findAll()).filter((c) => CONVERSATION_CHAT_TYPES.has(c.chatType ?? 'salon'))
   const exact = all.filter((c) => foldName(c.title || '') === needle)

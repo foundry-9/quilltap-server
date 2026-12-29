@@ -22,6 +22,7 @@ import {
 import { docOpenDocumentTargetPath, type DocOpenDocumentInput, type DocOpenDocumentOutput } from '../../doc-open-document-tool';
 import type { DocFocusInput } from '../../doc-focus-tool';
 import { FileNotFoundError } from '@/lib/doc-edit/path-resolver';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { getRepositories } from '@/lib/repositories/factory';
 import {
   postLibrarianOpenAnnouncement,
@@ -45,7 +46,7 @@ import {
   resolveActorOrigin,
   publishedMountPoint,
   ownMoveBoundFor,
-  mayNameOpenDocument,
+  openDocumentStanding,
 } from './shared';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
@@ -55,23 +56,30 @@ import { toolFailureText } from '@/lib/tool-failure';
  * Resolve which open document a per-document UI tool (doc_focus) targets. With
  * several documents open at once, the caller names one by file path (optionally
  * narrowed by scope / mount_point); when no path is given we default to the most
- * recently opened document. Null when nothing is open or the named document
+ * recently opened document. No target when nothing is open or the named document
  * isn't. A document that is closed to characters counts as not open for a
- * character: the tool's answer names its target.
+ * character: the tool's answer names its target. `unchecked` goes with no target
+ * and says that one of the open documents, whichever was asked for, could not be
+ * checked: to say so only of the one asked for would tell that it is open.
  */
 async function resolveOpenDocTarget(
   context: Pick<DocEditToolContext, 'chatId' | 'characterId' | 'projectId' | 'operatorOverride'>,
   selector: { path?: string; scope?: string; mount_point?: string },
-): Promise<ChatDocument | null> {
+): Promise<{ target: ChatDocument | null; unchecked?: true }> {
   const repos = getRepositories();
   const open = await repos.chatDocuments.findOpenForChat(context.chatId);
-  const mayName = async (document: ChatDocument) =>
-    context.operatorOverride === true || await mayNameOpenDocument(document, context);
+  const standingOf = async (document: ChatDocument) =>
+    context.operatorOverride === true ? 'open' : openDocumentStanding(document, context);
   if (!selector.path) {
     // findOpenForChat is oldest-first, so the last entry is the newest open.
-    for (const document of [...open].reverse()) if (await mayName(document)) return document;
-    if (open.length > 0) logger.debug('doc_focus: every open document is closed to characters', { chatId: context.chatId, open: open.length });
-    return null;
+    let unchecked = 0;
+    for (const document of [...open].reverse()) {
+      const standing = await standingOf(document);
+      if (standing === 'open') return { target: document };
+      if (standing === 'unchecked') unchecked++;
+    }
+    if (open.length > 0) logger.debug('doc_focus: no open document may be named to the caller', { chatId: context.chatId, open: open.length, unchecked });
+    return { target: null, ...(unchecked > 0 ? { unchecked: true } : {}) };
   }
   // A row records its store by id; the caller names it however it likes (its
   // name, `self`, a name it used to carry). Compare the stores, not the words.
@@ -85,9 +93,11 @@ async function resolveOpenDocTarget(
       (selector.scope === undefined || d.scope === selector.scope) &&
       (wanted === undefined || sameStoreRef(d.mountPoint, wanted, stores)),
   );
-  for (const document of matches) if (await mayName(document)) return document;
-  logger.debug('doc_focus: no open document the caller may know of has the path', { chatId: context.chatId, matches: matches.length });
-  return null;
+  for (const document of matches) if (await standingOf(document) === 'open') return { target: document };
+  let unchecked = 0;
+  for (const document of open) if (await standingOf(document) === 'unchecked') unchecked++;
+  logger.debug('doc_focus: no open document the caller may know of has the path', { chatId: context.chatId, matches: matches.length, unchecked });
+  return { target: null, ...(unchecked > 0 ? { unchecked: true } : {}) };
 }
 
 /**
@@ -400,13 +410,20 @@ export async function handleOpenDocument(
  * Handle doc_focus: focus the user's attention on a location in the open document.
  * Scrolls to anchor, highlight, or line number. Can also clear focus.
  */
-export async function handleDocFocus(
+export function handleDocFocus(
+  input: DocFocusInput,
+  context: DocEditToolContext
+): Promise<{ success: boolean; result?: unknown; error?: string; formattedText?: string }> {
+  return withStrictRepositoryFailures(() => focusDocument(input, context));
+}
+
+async function focusDocument(
   input: DocFocusInput,
   context: DocEditToolContext
 ): Promise<{ success: boolean; result?: unknown; error?: string; formattedText?: string }> {
   // Resolve which open document this focus targets so the client scrolls the
   // correct pane when several are open. Pass the identity through in the result.
-  const target = await resolveOpenDocTarget(context, {
+  const { target, unchecked } = await resolveOpenDocTarget(context, {
     path: input.path,
     scope: input.scope,
     mount_point: input.mount_point,
@@ -429,6 +446,12 @@ export async function handleDocFocus(
 
   // If no document matches, return error.
   if (!target) {
+    if (unchecked) {
+      return {
+        success: false,
+        error: `${input.path ? `No open document that could be checked matches "${input.path}".` : 'No open document could be focused.'} Some of the documents open in Document Mode could not be checked just now; try again later.`,
+      };
+    }
     return {
       success: false,
       error: input.path

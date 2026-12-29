@@ -8,10 +8,10 @@
  */
 
 import { logger } from '@/lib/logger'
+import { readEach } from '@/lib/database/repositories/read-each'
 import { getRepositories } from '@/lib/repositories/factory'
 import { pickPrimaryProjectStore } from '@/lib/mount-index/project-store-naming'
 import { rowsOpenToCharacter } from './doc-edit/shared'
-import type { DocMountPoint } from '@/lib/schemas/mount-index.types'
 import {
   ProjectInfoToolOutput,
   ProjectInfoResult,
@@ -62,17 +62,13 @@ async function executeGetInfo(
     return null
   }
 
-  // Get character roster details
-  const characterRoster: ProjectCharacterInfo[] = []
-  for (const charId of project.characterRoster) {
-    const char = await repos.characters.findById(charId)
-    if (char) {
-      characterRoster.push({
-        id: char.id,
-        name: char.name,
-      })
-    }
-  }
+  // The roster by name. A name is a column, so a character whose vault cannot
+  // be read is on the list like the others.
+  const names = await repos.characters.findNamesByIds(project.characterRoster)
+  const characterRoster: ProjectCharacterInfo[] = project.characterRoster.flatMap((id) => {
+    const name = names.get(id)
+    return name ? [{ id, name }] : []
+  })
 
   // Count associated items in SQL (each table indexes projectId). The files are
   // counted in the project's store, below, where those closed to characters are
@@ -83,7 +79,16 @@ async function executeGetInfo(
   ])
   logger.debug('Project info counts', { projectId: context.projectId, chatCount, memoryCount })
 
-  const documentStore = await resolveProjectDocumentStore(context, project.officialMountPointId)
+  let documentStore: ProjectDocumentStoreInfo | null = null
+  let documentStoreUnread: true | undefined
+  try {
+    documentStore = await resolveProjectDocumentStore(context, project.officialMountPointId)
+  } catch (error) {
+    documentStoreUnread = true
+    logger.warn('Project info: the project\'s document store could not be read; the answer says so', {
+      projectId: context.projectId, error: getErrorMessage(error),
+    })
+  }
 
   return {
     id: project.id,
@@ -94,60 +99,57 @@ async function executeGetInfo(
     chatCount,
     memoryCount,
     documentStore,
+    ...(documentStoreUnread ? { documentStoreUnread } : {}),
   }
 }
 
 /**
  * Resolve the project's own Scriptorium store: the one the
  * project names (`officialMountPointId`) among its links, whatever it is
- * called. Returns null if the project has no link or the mount index DB is
- * unavailable — the rest of the project info stays usable either way. Its files
+ * called. Returns null if the project has no link. Its files
  * and blobs are counted as a listing shows them to a character: without those
  * that are closed to characters.
+ *
+ * @throws when the store cannot be read; the rest of the project info stays usable
  */
 async function resolveProjectDocumentStore(
   context: ProjectInfoToolContext,
   officialMountPointId: string | null | undefined,
 ): Promise<ProjectDocumentStoreInfo | null> {
   const repos = getRepositories()
-  try {
-    const links = await repos.projectDocMountLinks.findByProjectId(context.projectId)
-    if (!links.length) return null
+  const links = await repos.projectDocMountLinks.findByProjectId(context.projectId)
+  if (!links.length) return null
 
-    const mountPoints: DocMountPoint[] = []
-    for (const link of links) {
-      const mp = await repos.docMountPoints.findById(link.mountPointId)
-      if (mp) mountPoints.push(mp)
-    }
+  const { rows, unread } = await readEach(links.map((link) => link.mountPointId), (id) => repos.docMountPoints.findById(id))
+  const mountPoints = [...rows.values()]
 
-    // The store the project names is reported whatever backs it (a folder as
-    // well as the database); only a project that names none is picked for.
-    const chosen = officialMountPointId
-      ? mountPoints.find((mp) => mp.id === officialMountPointId) ?? null
-      : pickPrimaryProjectStore(mountPoints, null)
-    if (!chosen) return null
-
-    const [files, blobs] = await Promise.all([
-      repos.docMountFiles.findByMountPointId(chosen.id),
-      repos.docMountBlobs.listByMountPoint(chosen.id),
-    ])
-    const caller = { chatId: '', userId: context.userId, projectId: context.projectId }
-    const openFiles = await rowsOpenToCharacter(chosen.id, files, caller, { onlyCounted: true })
-    // Every blob is one of the files, which are asked on disk only once.
-    const openPaths = new Set(openFiles.map((file) => file.relativePath))
-    const openBlobs = blobs.filter((blob) => openPaths.has(blob.relativePath))
-    return {
-      mountPointId: chosen.id,
-      name: chosen.name,
-      storeType: chosen.storeType,
-      fileCount: openFiles.length,
-      blobCount: openBlobs.length,
-    }
-  } catch (error) {
-    logger.warn('Project info: the project\'s document store could not be read; left out of the answer', {
-      projectId: context.projectId, error: getErrorMessage(error),
-    })
+  // The store the project names is reported whatever backs it (a folder as
+  // well as the database); only a project that names none is picked for.
+  const chosen = officialMountPointId
+    ? mountPoints.find((mp) => mp.id === officialMountPointId) ?? null
+    : pickPrimaryProjectStore(mountPoints, null)
+  if (!chosen) {
+    // It may be the one that could not be read: a linked store that is damaged costs only itself.
+    const missed = officialMountPointId ? unread.find(({ key }) => key === officialMountPointId) : unread[0]
+    if (missed) throw missed.error
     return null
+  }
+
+  const [files, blobs] = await Promise.all([
+    repos.docMountFiles.findByMountPointId(chosen.id),
+    repos.docMountBlobs.listByMountPoint(chosen.id),
+  ])
+  const caller = { chatId: '', userId: context.userId, projectId: context.projectId }
+  const openFiles = await rowsOpenToCharacter(chosen.id, files, caller, { onlyCounted: true })
+  // Every blob is one of the files, which are asked on disk only once.
+  const openPaths = new Set(openFiles.map((file) => file.relativePath))
+  const openBlobs = blobs.filter((blob) => openPaths.has(blob.relativePath))
+  return {
+    mountPointId: chosen.id,
+    name: chosen.name,
+    storeType: chosen.storeType,
+    fileCount: openFiles.length,
+    blobCount: openBlobs.length,
   }
 }
 
@@ -281,7 +283,7 @@ export function formatProjectInfoResults(output: ProjectInfoToolOutput): string 
             : 'Project files and wardrobe: roster only (roster is empty)',
         info.documentStore
           ? `Document Store: ${info.documentStore.name} (${info.documentStore.fileCount} files, ${info.documentStore.blobCount} blobs, storeType=${info.documentStore.storeType})`
-          : 'Document Store: (none linked)',
+          : info.documentStoreUnread ? 'Document Store: (could not be read)' : 'Document Store: (none linked)',
       ].filter(Boolean)
       return parts.join('\n')
     }

@@ -13,6 +13,7 @@ import {
   getLiteralPhrase,
 } from '@/lib/embedding/literal-boost'
 import { logger } from '@/lib/logger'
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
 import { getRepositories } from '@/lib/repositories/factory'
 import { ensureHelpDocsSynced } from '@/lib/help/help-doc-sync'
 import { helpDocSlug } from '@/lib/help/help-doc-slug'
@@ -31,6 +32,9 @@ export class HelpSearch {
   /**
    * Load help documents from the database.
    * Ensures docs are synced from disk first if the collection is empty.
+   *
+   * @throws when the documents cannot be read, whoever asks: an empty list would
+   *   be kept, and every later search of the help would find nothing.
    */
   async loadFromDatabase(): Promise<void> {
     if (this.loading) {
@@ -43,7 +47,7 @@ export class HelpSearch {
         await ensureHelpDocsSynced()
 
         const repos = getRepositories()
-        const allDocs = await repos.helpDocs.findAll()
+        const allDocs = await withStrictRepositoryFailures(() => repos.helpDocs.findAll())
 
         this.documents = allDocs.map(doc => ({
           id: doc.id,

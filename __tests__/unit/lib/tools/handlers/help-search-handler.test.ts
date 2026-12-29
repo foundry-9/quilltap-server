@@ -48,7 +48,9 @@ import {
   type HelpSearchToolContext,
 } from '@/lib/tools/handlers/help-search-handler'
 import type { HelpSearchResult } from '@/lib/tools/help-search-tool'
-import { resetHelpSearch } from '@/lib/help-search'
+import { getHelpSearch, resetHelpSearch } from '@/lib/help-search'
+import { resolveHelpContentForUrl } from '@/lib/help-chat/context-resolver'
+import { useFakeRepositories } from '../../../../helpers/fake-repositories'
 
 // Import mocked modules — these are jest.fn() instances from jest.setup.ts
 import { getRepositories } from '@/lib/repositories/factory'
@@ -353,6 +355,21 @@ describe('executeHelpSearchTool', () => {
   })
 
   describe('error handling', () => {
+    it('fails when the help cannot be read, although the page of the chat was looked up before it', async () => {
+      const repos = useFakeRepositories({ helpDocChunks: { findAllWithEmbeddings: async () => [] } })
+      repos.failReads('helpDocs', 'findAll', 'findAllWithEmbeddings')
+
+      expect(await resolveHelpContentForUrl('/settings')).toBeNull()
+      expect(getHelpSearch().isLoaded()).toBe(false)
+      expect(await executeHelpSearchTool({ query: 'embedding profiles' }, { userId: 'user-1' })).toMatchObject({ success: false })
+
+      // Readable again: the failure was not kept.
+      repos.mocks.helpDocs.findAll.mockResolvedValue(mockHelpDocs as never)
+      repos.mocks.helpDocs.findAllWithEmbeddings.mockResolvedValue(mockHelpDocs as never)
+      const again = await executeHelpSearchTool({ query: 'embedding profiles' }, { userId: 'user-1' })
+      expect(again).toMatchObject({ success: true, totalFound: 3 })
+    })
+
     it('should handle unexpected errors gracefully', async () => {
       // Make both semantic and keyword search fail
       mockedGenerateEmbeddingForUser.mockRejectedValueOnce(new Error('Embedding failed'))

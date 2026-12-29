@@ -10,6 +10,7 @@
 
 import { searchDocumentText } from '@/lib/mount-index/document-text-search'
 import { getRepositories } from '@/lib/repositories/factory'
+import { enabledStores } from '../../../helpers/enabled-stores'
 
 jest.mock('@/lib/logging/create-logger', () => ({
   createServiceLogger: jest.fn(() => ({
@@ -69,7 +70,7 @@ interface RepoOverrides {
 function makeRepos(overrides: RepoOverrides = {}) {
   const repos = {
     docMountPoints: {
-      findEnabled: jest.fn(async () => overrides.stores ?? [store()]),
+      ...enabledStores(jest.fn(async () => overrides.stores ?? [store()])),
     },
     docMountFileLinks: {
       searchByNameOrPath: jest.fn(async () => overrides.nameHits ?? []),

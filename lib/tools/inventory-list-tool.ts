@@ -62,6 +62,8 @@ export interface InventoryListToolOutput {
   success: boolean
   items: InventoryListItemResult[]
   total_count: number
+  /** How many inventories in reach could not be read; what they hold is not listed. */
+  unread_places?: number
   error?: string
 }
 

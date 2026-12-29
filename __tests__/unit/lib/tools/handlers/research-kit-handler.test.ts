@@ -7,6 +7,8 @@ import {
 const RESEARCH_DOCUMENT_TOOL_NAMES = Object.keys(RESEARCH_DOCUMENT_HANDLERS);
 const RESEARCH_RECORD_TOOL_NAMES = Object.keys(RESEARCH_RECORD_HANDLERS);
 const RESEARCH_KIT_TOOL_NAMES = Object.keys(RESEARCH_KIT_HANDLERS);
+import { sqliteError } from '../../../../helpers/sqlite-fault';
+import { safeQuery } from '@/lib/database/repositories/safe-query';
 import { findDocuments, listDocuments } from '@/lib/research/documents';
 import { lookupChatState } from '@/lib/research/chat-state';
 import { lookupPictures } from '@/lib/research/pictures';
@@ -156,6 +158,22 @@ describe('guards and failures as data', () => {
     expect(await RESEARCH_KIT_HANDLERS.lookup_project({ project: 'x' }, op)).toEqual({
       success: false,
       error: 'no such project',
+    });
+  });
+
+  it.each(RESEARCH_KIT_TOOL_NAMES)('%s fails when a read under it fails, and does not go on with nothing', async (tool) => {
+    const input: Record<string, object> = {
+      find_documents: { text: 'x' }, lookup_group: { group: 'x' }, lookup_project: { project: 'x' }, lookup_wardrobe: { owner: 'x' },
+    };
+    for (const fn of [findDocuments, listDocuments, lookupAtlas, lookupConversations, lookupGroup, lookupProject, lookupWardrobe, lookupChatState, lookupPictures]) {
+      // As a repository fails: it answers its fallback outside the strict scope.
+      (fn as jest.Mock).mockImplementation(async () => {
+        await safeQuery(async () => { throw sqliteError('SQLITE_IOERR_READ'); }, 'Error finding', {}, []);
+        return ok;
+      });
+    }
+    expect(await RESEARCH_KIT_HANDLERS[tool](input[tool] ?? {}, op)).toMatchObject({
+      success: false, error: expect.stringMatching(new RegExp(`^${tool} failed: `)),
     });
   });
 

@@ -46,9 +46,24 @@ export async function resolveCharacterByNameOrId(
 ): Promise<Character | null> {
   const trimmed = token.trim();
   if (!trimmed) return null;
-  const repos = getRepositories();
-  const candidates = await repos.characters.findAll();
+  return pickByNameOrId(await getRepositories().characters.findAll(), trimmed);
+}
 
+/**
+ * {@link resolveCharacterByNameOrId} for a caller that wants only the id. It
+ * reads the rows and not the vaults, so a character whose vault cannot be read
+ * is found; the hydrated list leaves that one out.
+ */
+export async function resolveCharacterIdByNameOrId(token: string): Promise<string | null> {
+  const trimmed = token.trim();
+  if (!trimmed) return null;
+  return pickByNameOrId(await getRepositories().characters.findAllRaw(), trimmed)?.id ?? null;
+}
+
+function pickByNameOrId<T extends Pick<Character, 'id' | 'name' | 'createdAt' | 'archivedAt'>>(
+  candidates: T[],
+  trimmed: string,
+): T | null {
   const byId = candidates.find((c) => c.id === trimmed);
   if (byId) return byId;
 

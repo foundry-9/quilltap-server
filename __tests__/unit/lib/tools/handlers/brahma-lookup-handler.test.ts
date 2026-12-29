@@ -32,7 +32,14 @@ const {
   executeReadMessagesTool,
 } = require('@/lib/tools/handlers/brahma-lookup-handler') as typeof import('@/lib/tools/handlers/brahma-lookup-handler')
 
+const { safeQuery } = require('@/lib/database/repositories/safe-query') as typeof import('@/lib/database/repositories/safe-query')
+const { sqliteError } = require('../../../../helpers/sqlite-fault') as typeof import('../../../../helpers/sqlite-fault')
+
 const ctx = { userId: 'user-1' }
+
+/** A finder over a database that cannot be read, as the repositories fail: it answers its fallback outside the strict scope. */
+const unread = <T>(fallback: T) => async (): Promise<T> =>
+  safeQuery(async () => { throw sqliteError('SQLITE_IOERR_READ') }, 'Error finding', {}, fallback)
 
 const LAURA = {
   id: 'char-laura',
@@ -88,6 +95,7 @@ function makeRepos() {
     memories: {
       countByCharacterId: jest.fn(async (id: string) => (id === 'char-laura' ? 12 : id === 'char-friday' ? 3 : 0)),
     },
+    disguiseTimeline: { findByChatId: jest.fn(async () => []) },
     chats: {
       findByCharacterId: jest.fn(async (id: string) =>
         [CHAT_A, CHAT_B, HELP_CHAT].filter(c => c.participants.some(p => p.characterId === id))
@@ -105,7 +113,10 @@ function makeRepos() {
       findByIdRaw: jest.fn(async (id: string) => (id === 'grp-crew' ? { id: 'grp-crew', name: 'Flight Crew' } : null)),
     },
     projects: {
-      findByCharacterId: jest.fn(async (id: string) => (id === 'char-laura' ? [{ id: 'prj-1', name: 'Skyward' }] : [])),
+      findAllRaw: jest.fn(async () => [{ id: 'prj-1', name: 'Skyward' }, { id: 'prj-2', name: 'Seaward' }]),
+      findById: jest.fn(async (id: string) => (id === 'prj-1'
+        ? { id, name: 'Skyward', characterRoster: ['char-laura'] }
+        : { id, name: 'Seaward', characterRoster: [] })),
     },
     wardrobe: {
       findByCharacterId: jest.fn(async (id: string) => (id === 'char-laura' ? [{ id: 'w1' }, { id: 'w2' }] : [])),
@@ -341,5 +352,54 @@ describe('read_messages', () => {
     repos.chats.getMessages.mockResolvedValue(lines)
     const result = await executeReadMessagesTool({ conversation_id: 'chat-a', around_message_id: 'sys' }, ctx)
     expect(result.success).toBe(false)
+  })
+})
+
+describe('a lookup that could not read', () => {
+  const failed = (tool: string) => ({ success: false, error: expect.stringMatching(new RegExp(`^${tool} failed: `)) })
+
+  it('says that it failed when the conversations cannot be read, and not that none match', async () => {
+    repos.chats.findAll.mockImplementation(unread([]))
+    expect(await executeLookupMessagesTool({ query: 'lantern' }, ctx)).toEqual(failed('lookup_messages'))
+  })
+
+  it('says so when the conversations of a named character cannot be read', async () => {
+    repos.chats.findByCharacterId.mockImplementation(unread([]))
+    expect(await executeLookupMessagesTool({ query: 'lantern', character: 'Laura' }, ctx)).toEqual(failed('lookup_messages'))
+  })
+
+  it('says so when a named conversation cannot be looked up', async () => {
+    repos.chats.findById.mockImplementation(unread(null))
+    expect(await executeLookupMessagesTool({ query: 'lantern', conversation: 'chat-a' }, ctx)).toEqual(failed('lookup_messages'))
+  })
+
+  it('says so when the characters cannot be read, whichever lookup asks for one', async () => {
+    repos.characters.findAllRaw.mockImplementation(unread([]))
+    repos.characters.findAll.mockImplementation(unread([]))
+    expect(await executeLookupMessagesTool({ query: 'lantern', speaker: 'Laura' }, ctx)).toEqual(failed('lookup_messages'))
+    expect(await executeLookupCharacterTool({ character: 'Laura' }, ctx)).toEqual(failed('lookup_character'))
+    expect(await executeLookupMemoriesTool({ query: 'lantern' }, ctx)).toEqual(failed('lookup_memories'))
+  })
+
+  it('says so when the conversation to read cannot be read', async () => {
+    repos.chats.findById.mockImplementation(unread(null))
+    expect(await executeReadMessagesTool({ conversation_id: 'chat-a' }, ctx)).toEqual(failed('read_messages'))
+  })
+
+  it('names the parts of a character it could not read', async () => {
+    repos.groupCharacterMembers.findByCharacterId.mockImplementation(unread([]))
+    expect(await executeLookupCharacterTool({ character: 'Laura' }, ctx)).toMatchObject({
+      success: true, projects: ['Skyward'], couldNotRead: ['groups'],
+    })
+  })
+
+  it('does not call a conversation gone when it could not be read', async () => {
+    mockSearchMemories.mockResolvedValue([{
+      memory: { id: 'm1', content: 'A lantern.', chatId: 'chat-a', createdAt: '2026-10-01T00:00:00.000Z' }, score: 0.9, salience: 0.5, usedEmbedding: true,
+    }])
+    repos.chats.findById.mockImplementation(unread(null))
+    expect(await executeLookupMemoriesTool({ query: 'lantern', character: 'Laura' }, ctx)).toMatchObject({
+      success: true, memories: [{ conversation: { id: 'chat-a', note: 'conversation could not be read' } }],
+    })
   })
 })

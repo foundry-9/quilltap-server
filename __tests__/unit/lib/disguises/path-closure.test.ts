@@ -20,6 +20,7 @@ import { CHARACTER_VAULT_CORE_FOLDERS, ownVaultCoreRefusal } from '@/lib/charact
 // ── Mocks ───────────────────────────────────────────────────────────────────
 import { getRepositories } from '@/lib/repositories/factory'
 import { flattenTierPool, resolveTieredMountPool } from '@/lib/mount-index/tiered-mount-pool'
+import { enabledStores } from '../../../helpers/enabled-stores'
 
 jest.mock('@/lib/mount-index/tiered-mount-pool', () => ({
   resolveTieredMountPool: jest.fn(),
@@ -35,7 +36,7 @@ function mockStores() {
     characters: { findByIdRaw: jest.fn().mockResolvedValue({ id: 'c1', characterDocumentMountPointId: null }) },
     docMountPoints: {
       findById: jest.fn().mockImplementation(async (id: string) => (id === 'store-1' ? store : null)),
-      findEnabled: jest.fn().mockResolvedValue([store]),
+      ...enabledStores(jest.fn().mockResolvedValue([store])),
     },
   }
   jest.mocked(getRepositories).mockReturnValue(repos as never)

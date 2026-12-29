@@ -33,6 +33,7 @@
  * @module search-replace/global/store-documents
  */
 
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import { forEachRow } from '@/lib/utils/for-each-row';
@@ -185,11 +186,26 @@ function documentLabel(candidate: Pick<Candidate, 'store' | 'relativePath'>): st
  * Every text document in every searchable store that falls in a wanted class.
  * A database-backed store's documents come with their text in one read; a
  * folder-backed store's are read one at a time through the document core.
+ *
+ * Every read is strict: a store that cannot be read is named in the notes, and
+ * a list of stores that cannot be read throws, which the engine reports for
+ * every class here.
  */
-async function listCandidates(wanted: ReadonlySet<ReplaceTargetId>): Promise<StoreListing> {
+function listCandidates(wanted: ReadonlySet<ReplaceTargetId>): Promise<StoreListing> {
+  return withStrictRepositoryFailures(() => walkStores(wanted));
+}
+
+async function walkStores(wanted: ReadonlySet<ReplaceTargetId>): Promise<StoreListing> {
   const repos = getRepositories();
-  const { stores } = await resolveSearchableStores();
+  const { stores, vaultsUnread, unread } = await resolveSearchableStores();
   const listing: StoreListing = { candidates: [], notes: [] };
+  if (vaultsUnread) {
+    listing.notes.push('The character vaults were left alone: which of them belong to archived characters could not be read.');
+  }
+  for (const id of unread ?? []) {
+    // Its name is in the row that could not be read.
+    listing.notes.push(`A document store could not be read and was left alone (its id is ${id}).`);
+  }
 
   await forEachRow(stores, async (store) => {
     // A store that is being converted takes no write. Say so once, rather

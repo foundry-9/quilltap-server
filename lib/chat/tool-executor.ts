@@ -1039,7 +1039,7 @@ async function runToolCall(
       const result = await executeSearchScriptoriumTool(toolCall.arguments, searchContext);
 
       const formattedResult = result.success && result.results
-        ? formatSearchScriptoriumResults(result.results, { query: result.query, windowCensus: result.windowCensus })
+        ? formatSearchScriptoriumResults(result.results, { query: result.query, windowCensus: result.windowCensus, unread: result.unread, embeddingsNotSetUp: result.embeddingsNotSetUp })
         : result.error || 'No results found';
 
       return {
@@ -1051,6 +1051,7 @@ async function runToolCall(
           totalFound: result.totalFound,
           query: result.query,
           ...(result.windowCensus ? { windowCensus: result.windowCensus } : {}),
+          ...(result.unread ? { unread: result.unread } : {}),
         } : null,
         error: result.success ? undefined : result.error,
       };

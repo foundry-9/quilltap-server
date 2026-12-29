@@ -53,6 +53,9 @@ const {
   executeSearchScriptoriumTool,
   formatSearchScriptoriumResults,
 } = require('@/lib/tools/handlers/search-scriptorium-handler') as typeof import('@/lib/tools/handlers/search-scriptorium-handler')
+const { EmbeddingNotSetUpError } = jest.requireActual('@/lib/embedding/embedding-service') as typeof import('@/lib/embedding/embedding-service')
+const { safeQuery } = require('@/lib/database/repositories/safe-query') as typeof import('@/lib/database/repositories/safe-query')
+const { sqliteError } = require('../../../../helpers/sqlite-fault') as typeof import('../../../../helpers/sqlite-fault')
 const { heardBySeat } = require('@/lib/chat/context/seat-reach') as typeof import('@/lib/chat/context/seat-reach')
 
 describe('search-scriptorium-handler', () => {
@@ -232,6 +235,74 @@ describe('search-scriptorium-handler', () => {
         error: 'memory service unavailable',
       })
     )
+  })
+
+  it('says which sources could not be searched, and not only that nothing matched', async () => {
+    mockSearchConversationChunks.mockRejectedValue(new Error('disk I/O error'))
+    mockSearchMemoriesSemantic.mockRejectedValue(new Error('disk I/O error'))
+
+    const result = await executeSearchScriptoriumTool({ query: 'lantern', sources: ['memories', 'conversations'] }, context)
+    const said = formatSearchScriptoriumResults(result.results!, { query: 'lantern', unread: result.unread })
+
+    expect(result.unread).toEqual(['memories', 'conversations'])
+    expect(said).toContain('Could not be searched in full: memories, conversations.')
+    expect(said).not.toMatch(/Nothing matched/)
+  })
+
+  it('does not send the model back when embeddings are not set up, for trying later will not help', async () => {
+    mockGenerateEmbeddingForUser.mockRejectedValue(new EmbeddingNotSetUpError('No embedding profile configured'))
+    const ask = async (sources: Array<'memories' | 'conversations'>) => {
+      const result = await executeSearchScriptoriumTool({ query: 'lantern', sources }, context)
+      expect(result.unread).toEqual(expect.arrayContaining(['conversations']))
+      return formatSearchScriptoriumResults(result.results!, { query: 'lantern', unread: result.unread, embeddingsNotSetUp: result.embeddingsNotSetUp })
+    }
+
+    const said = await ask(['conversations'])
+    expect(said).toContain('Could not be searched in full: conversations.')
+    expect(said).toContain('embeddings, which are not set up')
+    expect(said).not.toContain('try again later')
+
+    // A source that failed for another reason may answer later.
+    mockSearchMemoriesSemantic.mockRejectedValue(new Error('disk I/O error'))
+    expect(await ask(['memories', 'conversations'])).toMatch(/not set up.*try again later/)
+  })
+
+  it('names what it could not reach when the stores or the conversations of the period cannot be read, and keeps the rest', async () => {
+    // As the repositories fail: they answer their fallback outside the strict scope.
+    const unread = () => safeQuery(async () => { throw sqliteError('SQLITE_IOERR_READ') }, 'Error finding', {}, [])
+    mockGetRepositories.mockReturnValue({ docMountPoints: { findEnabled: unread }, chats: { findAll: unread }, characters: { findAllRaw: unread } })
+    mockSearchConversationChunks.mockResolvedValue([
+      { chatId: 'chat-1', content: 'The lantern was lit.', score: 0.8, interchangeIndex: 2, conversationTitle: 'Harbour', participantNames: [] },
+    ])
+    const operator = { userId: 'user-1', operatorSurface: true }
+
+    const documents = await executeSearchScriptoriumTool({ query: 'lantern', sources: ['documents'] }, operator)
+    expect(documents).toMatchObject({ success: true, totalFound: 0, unread: ['documents'] })
+    const both = await executeSearchScriptoriumTool({ query: 'lantern', sources: ['conversations', 'documents', 'knowledge'] }, operator)
+    expect(both).toMatchObject({ success: true, totalFound: 1, unread: ['documents', 'knowledge'] })
+    expect(both.results![0].metadata.conversationId).toBe('chat-1')
+
+    // The period's conversations: the search is not run over all of them instead.
+    mockSearchConversationChunks.mockClear()
+    const dated = await executeSearchScriptoriumTool({ query: 'lantern', since: '2026-04-01' }, operator)
+    expect(dated).toMatchObject({ success: true, totalFound: 0, unread: ['conversations'] })
+    expect(dated.windowCensus).toBeUndefined()
+    expect(mockSearchConversationChunks).not.toHaveBeenCalled()
+  })
+
+  it('keeps the memories of a period whose conversations cannot be read', async () => {
+    const unread = () => safeQuery(async () => { throw sqliteError('SQLITE_IOERR_READ') }, 'Error finding', {}, [])
+    mockGetRepositories.mockReturnValue({
+      characters: { findById: mockFindCharacterById, findByIdRaw: mockFindCharacterById },
+      chats: { findByCharacterId: unread },
+      memories: { findIdsInEventWindow: jest.fn<() => Promise<string[]>>().mockResolvedValue(['memory-1']) },
+    })
+    mockSearchMemoriesSemantic.mockResolvedValue([
+      { score: 0.7, salience: 0.5, memory: { id: 'memory-1', content: 'The lantern was lit.', summary: 'Lantern', importance: 0.6, createdAt: '2026-04-02T00:00:00.000Z', source: 'AUTO' } },
+    ])
+
+    const result = await executeSearchScriptoriumTool({ query: 'lantern', since: '2026-04-01' }, context)
+    expect(result).toMatchObject({ success: true, totalFound: 1, unread: ['conversations'] })
   })
 
   it('rejects invalid input', async () => {
@@ -875,6 +946,15 @@ describe('formatSearchScriptoriumResults — what an empty search means', () => 
   it('D: an empty window really is no record', () => {
     const text = formatSearchScriptoriumResults([], { query: 'pool', windowCensus: census({ memoryCount: 0, conversations: [] }) })
     expect(text).toBe('You hold no memories dated between 2026-11-02 and today, and took part in no conversations in that period.')
+  })
+
+  it('E: a source that could not be searched leaves the record of the period in the answer', () => {
+    const text = formatSearchScriptoriumResults([], { query: 'pool yesterday', windowCensus: census(), unread: ['conversations'] })
+    expect(text).toContain('The search for "pool yesterday" could not be completed. Could not be searched in full: conversations.')
+    expect(text).toContain('Between 2026-11-02 and today you hold 30 memories, and you took part in these conversations:')
+    expect(text).toContain('`057d2128-af40-4382-9e1e-873d5f1deba9`')
+    expect(text).toContain('Read one with read_conversation')
+    expect(text).not.toContain('Nothing matched')
   })
 
   it('called without opts, results print exactly as before', () => {

@@ -190,4 +190,16 @@ describe('a list the house offers', () => {
     const { element } = await draw({ properties: { ref: { type: 'string' } } }, { ref: { options: [], allowCustom: false, emptyNote: 'The postbox is empty.' } });
     expect(words(element)).toContain('The postbox is empty.');
   });
+
+  it('that was read only in part says so beside what it offers', async () => {
+    const unreadNote = 'Not all the objects could be read — type the one you want.';
+    const choices = { ref: listOf(['Hat'], { allowCustom: true, unreadNote }) };
+    const { host, element, settled } = await draw({ properties: { ref: { type: 'string' } } }, choices);
+    expect(words(element)).toContain('Hat');
+    expect(words(element)).toContain(unreadNote);
+    // Of an empty list it is said once, in place of the choices.
+    host.choices.set({ ref: { options: [], allowCustom: true, emptyNote: unreadNote, unreadNote } });
+    await settled();
+    expect(words(element).split(unreadNote)).toHaveLength(2);
+  });
 });

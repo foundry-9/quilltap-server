@@ -19,6 +19,7 @@
 
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
+import { isUnreadableError } from '@/lib/database/repository-errors';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { getRepositories } from '@/lib/repositories/factory';
 import { resolveTieredMountPool, type MountTier } from '@/lib/mount-index/tiered-mount-pool';
@@ -87,7 +88,15 @@ export async function resolveToolPresetPool(ctx: ToolPresetPoolContext): Promise
   const unread: ToolPresetPool['unread'] = [];
 
   for (const { tier, mountPointId } of orderedMounts(pool)) {
-    const mount = await repos.docMountPoints.findById(mountPointId);
+    let mount: Awaited<ReturnType<typeof repos.docMountPoints.findById>>;
+    try {
+      mount = await repos.docMountPoints.findById(mountPointId);
+    } catch (error) {
+      if (!isUnreadableError(error)) throw error;
+      logger.warn('A store could not be read for its presets', { context: CONTEXT, mountPointId, error: getErrorMessage(error) });
+      unread.push({ tier, mountPointId, mountName: mountPointId, reason: publicErrorMessage(error) });
+      continue;
+    }
     if (!mount) continue;
 
     const store: ToolPresetStore = { tier, mountPointId, mountName: mount.name };

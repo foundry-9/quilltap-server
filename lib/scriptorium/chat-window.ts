@@ -61,13 +61,15 @@ function newestFirst(a: SpanFields, b: SpanFields): number {
  * The chats a character (or, with no characterId, the user — the operator
  * surface) took part in whose span overlaps the window, newest first.
  * Reads `repos.chats.findByCharacterId` / `findAll` once. A read failure
- * is logged and answers empty.
+ * is logged and answers empty, or is thrown with `strict` (a caller that would
+ * say that nothing happened in the window).
  */
 export async function findChatsInWindow(opts: {
   characterId?: string
   userId: string
   window: TimeWindow
   excludeChatId?: string
+  strict?: boolean
 }): Promise<ChatMetadata[]> {
   const repos = getRepositories()
   let candidates: ChatMetadata[]
@@ -81,6 +83,7 @@ export async function findChatsInWindow(opts: {
       userId: opts.userId,
       error: getErrorMessage(error),
     })
+    if (opts.strict) throw error
     return []
   }
   const inWindow = (candidates ?? [])

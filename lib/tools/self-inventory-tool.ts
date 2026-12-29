@@ -185,6 +185,8 @@ export type SelfInventoryVaultGroupsSection =
   | {
       available: true;
       groups: SelfInventoryVaultGroup[];
+      /** Ids of the groups' stores that could not be read, and so are not listed. */
+      unreadStores?: string[];
     }
   | {
       available: false;
@@ -435,7 +437,8 @@ export type SelfInventoryCarinaSection =
 /** A document store reachable from a project or group. */
 export interface SelfInventoryContextMount {
   mountPointId: string;
-  name: string;
+  /** Null when the store could not be read. */
+  name: string | null;
 }
 
 export interface SelfInventoryContextChat {
@@ -485,7 +488,12 @@ export interface SelfInventoryContextFile {
 }
 
 export type SelfInventoryContextFiles =
-  | { available: true; files: SelfInventoryContextFile[] }
+  | {
+      available: true;
+      files: SelfInventoryContextFile[];
+      /** How many open documents could not be checked, and so are not named. */
+      unchecked?: number;
+    }
   | { available: false; message: string };
 
 /** Which context parts a `context` request resolved to. */

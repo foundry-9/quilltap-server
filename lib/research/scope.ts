@@ -25,6 +25,7 @@ import type { TieredMountPool } from '@/lib/mount-index/tiered-mount-pool'
 import { classifyMount, resolveOwnerStore, type OwnerScope } from '@/lib/mount-index/reach'
 import { foldName, nearestByName } from './text'
 import { matchStoreRef } from '@/lib/mount-index/store-ref'
+import { unreadStoresNote } from '@/lib/mount-index/unread-stores'
 import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('ResearchScope')
@@ -58,31 +59,35 @@ export function resolveResearchScope(ctx: ResearchScopeContext): ScopeResolution
 export interface ScopedStore extends AccessibleMountPoint {
   /** Owner kind and name for an official store (vault, project, group, General); null for a linked store. */
   owner: { scope: OwnerScope; name: string } | null
+  /** Set when whose store it is could not be read; `owner` is null then. */
+  ownerUnread?: true
 }
 
-/** Every store the scope reaches. */
-export async function storesInScope(scope: ResearchScope): Promise<AccessibleMountPoint[]> {
+/** Every store the scope reaches. The ids of those that could not be read are added to `unread`. */
+export async function storesInScope(scope: ResearchScope, unread: string[]): Promise<AccessibleMountPoint[]> {
   return scope.kind === 'everything'
-    ? getAccessibleMountPoints({ operatorOverride: true })
-    : getAccessibleMountPoints({ mountPool: scope.pool })
+    ? getAccessibleMountPoints({ operatorOverride: true }, unread)
+    : getAccessibleMountPoints({ mountPool: scope.pool }, unread)
 }
 
-/** Attach each store's owner (raw reads; a broken owner costs a null). */
+/** Attach each store's owner (raw reads; a broken owner is said to be unread). */
 export async function withOwners(stores: AccessibleMountPoint[]): Promise<ScopedStore[]> {
   const repos = getRepositories()
   const out: ScopedStore[] = []
   for (const store of stores) {
     let owner: ScopedStore['owner'] = null
+    let ownerUnread: true | undefined
     try {
       const info = await classifyMount(store.id, repos)
       if (info) owner = { scope: info.scope, name: info.ownerName }
     } catch (error) {
+      ownerUnread = true
       logger.debug('Store owner lookup failed', {
         mountPointId: store.id,
         error: getErrorMessage(error),
       })
     }
-    out.push({ ...store, owner })
+    out.push({ ...store, owner, ...(ownerUnread ? { ownerUnread } : {}) })
   }
   return out
 }
@@ -120,7 +125,8 @@ export async function resolveStoreArg(
   scope: ResearchScope,
   ref: string,
 ): Promise<StoreResolution> {
-  const stores = await storesInScope(scope)
+  const unread: string[] = []
+  const stores = await storesInScope(scope, unread)
   const trimmed = ref.trim()
   let targetId: string | null = null
 
@@ -154,6 +160,6 @@ export async function resolveStoreArg(
   logger.debug('Research store not found in scope', { ref: trimmed, scope: scope.kind, nearest })
   return {
     ok: false,
-    error: `No store "${trimmed}" in reach.${nearest.length > 0 ? ` Nearest: ${nearest.map((n) => `"${n}"`).join(', ')}.` : ''} Call list_documents with no arguments for the list of stores.`,
+    error: `No store "${trimmed}" in reach.${nearest.length > 0 ? ` Nearest: ${nearest.map((n) => `"${n}"`).join(', ')}.` : ''} Call list_documents with no arguments for the list of stores.${unread.length > 0 ? ` ${unreadStoresNote(unread)}` : ''}`,
   }
 }

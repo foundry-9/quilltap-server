@@ -153,6 +153,20 @@ describe('executeSearchScriptoriumTool — Scenario Builder mount pool', () => {
   })
 })
 
+describe('executeSearchScriptoriumTool — a pool that cannot be resolved', () => {
+  it('goes on with the conversations and names the documents and the knowledge', async () => {
+    jest.mocked(resolveTieredMountPool).mockRejectedValueOnce(new Error('disk I/O error'))
+    jest.mocked(searchConversationChunks).mockResolvedValue([
+      { chatId: 'chat-1', content: 'The lantern was lit.', score: 0.8, interchangeIndex: 2, participantNames: [] },
+    ] as never)
+
+    const result = await executeSearchScriptoriumTool({ query: 'lantern' }, { userId: 'user-1', characterId: 'character-1' })
+
+    expect(result).toMatchObject({ success: true, totalFound: 1, unread: ['documents', 'knowledge'] })
+    expect(searchDocumentChunks).not.toHaveBeenCalled()
+  })
+})
+
 describe('searchScriptoriumScenarioToolInputSchema', () => {
   it('rejects a "memories" source', () => {
     const parsed = searchScriptoriumScenarioToolInputSchema.safeParse({

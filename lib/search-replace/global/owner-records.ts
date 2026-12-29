@@ -15,6 +15,7 @@
  * @module search-replace/global/owner-records
  */
 
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import { readOwnedGroups, readOwnedProjects } from '@/lib/backup/owned-rows';
@@ -61,7 +62,7 @@ interface OwnerKind {
   /** "Project" / "Group", for labels. */
   noun: string;
   list(): Promise<OwnerListing>;
-  /** One record as it stands now; null when it is gone. Throws when its store cannot be read. */
+  /** One record as it stands now; null when it is gone. Throws when it, or its store, cannot be read. */
   read(id: string): Promise<OwnerRecord | null>;
   /** Null when the record has gone. */
   update(id: string, patch: Partial<Record<OwnerField, string>>): Promise<unknown>;
@@ -85,14 +86,14 @@ function ownerKinds(): OwnerKind[] {
       id: 'groups',
       noun: 'Group',
       list: async () => splitOwned(await readOwnedGroups({ strict: true }), 'groups'),
-      read: (id) => repos.groups.findById(id),
+      read: (id) => withStrictRepositoryFailures(() => repos.groups.findById(id)),
       update: (id, patch) => repos.groups.update(id, patch),
     },
     {
       id: 'projects',
       noun: 'Project',
       list: async () => splitOwned(await readOwnedProjects({ strict: true }), 'projects'),
-      read: (id) => repos.projects.findById(id),
+      read: (id) => withStrictRepositoryFailures(() => repos.projects.findById(id)),
       update: (id, patch) => repos.projects.update(id, patch),
     },
   ];

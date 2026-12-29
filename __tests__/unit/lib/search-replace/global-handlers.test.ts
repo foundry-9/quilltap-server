@@ -18,6 +18,7 @@ import { updateMemory, type MemoryEditPlanner } from '@/lib/memory/admission';
 import { getRepositories } from '@/lib/repositories/factory';
 import type { ReplaceTargetId } from '@/lib/search-replace/targets';
 import { clockByHand, everyRowTakes, slowRowsInEachTest } from '../../../helpers/slow-rows';
+import { failedRead } from '../../../helpers/failed-read';
 
 jest.mock('@/lib/logger', () => {
   const make = (): Record<string, unknown> => ({
@@ -333,6 +334,40 @@ describe('memories', () => {
   });
 });
 
+// A record that cannot be read when it is read again has not gone (S1.P21).
+describe('a record that cannot be read again is a failure, and not one that has gone', () => {
+  const text = 'Old Town';
+  const row = { id: 'x1', name: text, description: '', aliases: [], scenarios: [], systemPrompts: [], physicalDescription: null };
+
+  it.each([
+    ['a chat title', chatRowsHandler, 'chat-titles', () => {
+      repos.chats.findAllOrThrow.mockResolvedValue([chat('a', { title: text })]);
+      repos.chats.findById.mockImplementation(() => failedRead(null));
+    }],
+    ['a memory', memoriesHandler, 'memories', () => {
+      repos.memories.findMemoriesWithText.mockResolvedValue([{ id: 'm1', characterId: 'char-1', content: text, summary: '', keywords: [] }]);
+      repos.memories.findByIdForCharacter.mockImplementation(() => failedRead(null));
+    }],
+    ['a character', charactersHandler, 'characters', () => {
+      repos.characters.findAll.mockResolvedValue([row]);
+      repos.characters.findById.mockImplementation(() => failedRead(null));
+    }],
+    ['a group', ownerRecordsHandler, 'groups', () => {
+      repos.groups.findAllRawOrThrow.mockResolvedValue([row]);
+      repos.groups.findById.mockImplementation(() => failedRead(null));
+    }],
+    ['a project', ownerRecordsHandler, 'projects', () => {
+      repos.projects.findAllRawOrThrow.mockResolvedValue([row]);
+      repos.projects.findById.mockImplementation(() => failedRead(null));
+    }],
+  ] as const)('%s', async (_what, handler, id, arrange) => {
+    arrange();
+    const [outcome] = await (handler as { apply: typeof charactersHandler.apply }).apply(run, wanted(id) as never, noReport);
+    expect(outcome).toMatchObject({ recordsChanged: 0, errorCount: 1 });
+    expect(outcome.errors[0]).toContain('disk I/O error');
+  });
+});
+
 // J4: the class reads are strict, so a failed read reaches the engine's
 // "could not be rewritten" note instead of reporting "0 changed".
 describe('a failed read is not an empty class', () => {
@@ -436,6 +471,12 @@ describe('characters', () => {
     systemPrompts: [{ id: 'p1', name: 'Default', content: 'You live in Old Town.' }],
     physicalDescription: null,
   };
+
+  it('fails when the characters cannot be read, and does not count none', async () => {
+    repos.characters.findAll.mockImplementation(() => failedRead([]));
+    await expect(charactersHandler.scan(run, wanted('characters'))).rejects.toThrow('disk I/O error');
+    await expect(charactersHandler.apply(run, wanted('characters'), noReport)).rejects.toThrow('disk I/O error');
+  });
 
   it('never rewrites an archived character', async () => {
     repos.characters.findAll.mockResolvedValue([{ ...ada, archivedAt: NOW }]);

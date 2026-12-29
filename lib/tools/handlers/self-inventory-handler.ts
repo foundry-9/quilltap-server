@@ -207,9 +207,17 @@ export async function executeSelfInventoryTool(
 
   const contextParts = resolveContextIncludedParts(requested);
   if (contextParts) {
-    result.context = await buildContextSection(character, context, contextParts).catch(() => ({
-      includedParts: contextParts,
-    }));
+    result.context = await buildContextSection(character, context, contextParts).catch((err) => {
+      const unread = { available: false as const, message: toolFailureText(err, 'self_inventory') };
+      return {
+        includedParts: contextParts,
+        ...(contextParts.chat && { chat: { ...unread, chatId: context.chatId, title: null } }),
+        ...(contextParts.project && { project: unread }),
+        ...(contextParts.groups && { groups: unread }),
+        ...(contextParts.characters && { characters: unread }),
+        ...(contextParts.files && { files: unread }),
+      };
+    });
   }
 
   const holdingsParts = resolveHoldingsIncludedParts(requested);

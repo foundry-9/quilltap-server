@@ -34,6 +34,8 @@ jest.mock('../conversations', () => ({
   resolveConversationRef: (...a: unknown[]) => mockResolveRef(...a),
 }))
 
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
+import { failedRead } from '../../../__tests__/helpers/failed-read'
 import { lookupChatState } from '../chat-state'
 
 const CHAT = {
@@ -110,5 +112,10 @@ describe('lookupChatState', () => {
     const r = await lookupChatState({}, { userId: 'u', chatId: 'chat-1' })
     expect(r.ok).toBe(true)
     if (r.ok) expect(r.text).toContain('Carrying: could not be read (vault unreadable)')
+  })
+
+  it('a calling chat that cannot be read is not "asked from outside a conversation"', async () => {
+    mockFindChat.mockImplementation(() => failedRead(null))
+    await expect(withStrictRepositoryFailures(() => lookupChatState({}, { userId: 'u', chatId: 'chat-1' }))).rejects.toThrow('disk I/O error')
   })
 })

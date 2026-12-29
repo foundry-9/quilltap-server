@@ -14,6 +14,7 @@ import {
   DOCUMENT_FILE_SEARCH_MAX_LIMIT,
 } from '@/lib/mount-index/document-file-search'
 import { getRepositories } from '@/lib/repositories/factory'
+import { enabledStores } from '../../../helpers/enabled-stores'
 
 jest.mock('@/lib/logging/create-logger', () => ({
   createServiceLogger: jest.fn(() => ({
@@ -52,7 +53,7 @@ interface RepoOverrides {
 function makeRepos(overrides: RepoOverrides = {}) {
   const repos = {
     docMountPoints: {
-      findEnabled: jest.fn(async () => overrides.stores ?? [store()]),
+      ...enabledStores(jest.fn(async () => overrides.stores ?? [store()])),
     },
     docMountFileLinks: {
       searchFilesRanked: jest.fn(async () => overrides.matches ?? []),

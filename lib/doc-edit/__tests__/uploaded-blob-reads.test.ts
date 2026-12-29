@@ -38,6 +38,7 @@ import {
   databaseDocumentExists,
   DatabaseStoreError,
 } from '@/lib/mount-index/database-store';
+import { enabledStores } from '../../../__tests__/helpers/enabled-stores';
 
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(),
@@ -139,7 +140,7 @@ function mockWorld() {
     },
     docMountPoints: {
       findById: jest.fn().mockImplementation(async (id: string) => (id === PROJECT_STORE.id ? PROJECT_STORE : null)),
-      findEnabled: jest.fn().mockResolvedValue([PROJECT_STORE]),
+      ...enabledStores(jest.fn().mockResolvedValue([PROJECT_STORE])),
       findAll: jest.fn().mockResolvedValue([PROJECT_STORE]),
     },
     docMountFileLinks: {

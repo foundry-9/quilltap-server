@@ -165,6 +165,10 @@ export interface SearchScriptoriumToolOutput {
   query: string
   /** Present when the search carried a date window (see {@link SearchWindowCensus}). */
   windowCensus?: SearchWindowCensus
+  /** The sources that could not be searched, when there are any. */
+  unread?: NonNullable<SearchScriptoriumToolInput['sources']>
+  /** Those of `unread` that failed only because embeddings are not set up, which does not pass by itself. */
+  embeddingsNotSetUp?: NonNullable<SearchScriptoriumToolInput['sources']>
 }
 
 /**

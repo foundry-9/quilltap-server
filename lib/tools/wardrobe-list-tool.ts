@@ -120,6 +120,8 @@ export interface WardrobeListToolOutput {
    * the caller has no standard pronouns). `pronoun_aware: false` lists them.
    */
   hidden_by_pronoun_guidance?: number;
+  /** How many wardrobes in reach could not be read; what they hold is not listed. */
+  unread_places?: number;
   /** Outfit presets available for this character */
   presets?: WardrobeListPresetResult[];
   /** Error message if operation failed */

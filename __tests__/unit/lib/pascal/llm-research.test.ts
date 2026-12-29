@@ -76,7 +76,7 @@ import { WORKBENCH_AGENT_RUN_SCOPE } from '@/lib/agent-runs/types'
 import { currentTurnKeepAlive, currentTurnStopSignal } from '@/lib/chat/turn-control'
 import { resolveTieredMountPool } from '@/lib/mount-index/tiered-mount-pool'
 import { resolveCastPool } from '@/lib/mount-index/reach'
-import { resolveResearchScope } from '@/lib/research/scope'
+import { resolveResearchScope, storesInScope } from '@/lib/research/scope'
 import { buildTools, streamMessage } from '@/lib/services/chat-message/streaming.service'
 import { buildOneShotToolInstructions, runOneShotToolLoop } from '@/lib/services/agent-loop/one-shot-loop'
 import { resolveConnectionProfileApiKey } from '@/lib/services/api-key.service'
@@ -433,6 +433,11 @@ describe('what the researcher is given', () => {
     expect(consultViewSeat({ callerParticipantId: null, characterId: 'char-gone' }, CHAT as never)).toBeNull()
     expect(consultViewSeat({ callerParticipantId: null, characterId: null }, CHAT as never)).toBeNull()
     expect(consultViewSeat({ callerParticipantId: null, characterId: 'char-riya' }, null)).toBeNull()
+  })
+
+  it('still researches when the stores in reach cannot be counted', async () => {
+    jest.mocked(storesInScope).mockRejectedValueOnce(new Error('disk I/O error'))
+    expect(await consult()).toMatchObject({ ok: true })
   })
 
   it('still researches when the conversation cannot be read', async () => {

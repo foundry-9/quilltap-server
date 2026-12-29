@@ -24,6 +24,7 @@ import { neverWornSummary } from '@/lib/schemas/wardrobe-wear.types';
 import { formatWardrobeImageHandle } from '@/lib/wardrobe/tool-image-generation';
 import { getErrorMessage, toError } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
+import { unreadPlacesNote } from '@/lib/mount-index/unread-stores';
 
 /** Every wardrobe tool runs in the same context (see `WardrobeToolContext`). */
 export type WardrobeListToolContext = WardrobeToolContext;
@@ -182,6 +183,7 @@ export async function executeWardrobeListTool(
       includeEquipped: include_equipped !== false,
       pronounAware,
       hiddenByPronounGuidance,
+      unreadPlaces: pool.unread.length,
       compositeCount: finalItems.filter((i) => i.is_composite).length,
       neverWornCount: finalItems.filter((i) => i.wear_count === 0).length,
       neverWornByCallerCount: finalItems.filter((i) => i.worn_by_you === 0).length,
@@ -193,6 +195,7 @@ export async function executeWardrobeListTool(
       items: finalItems,
       total_count: finalItems.length,
       hidden_by_pronoun_guidance: hiddenByPronounGuidance,
+      ...(pool.unread.length > 0 ? { unread_places: pool.unread.length } : {}),
     };
   } catch (error) {
     logger.error('Wardrobe list tool execution failed', {
@@ -283,9 +286,11 @@ export function formatWardrobeListResults(
       'call wardrobe_list with pronoun_aware: false to see them.)'
     : '';
 
+  const unreadNote = unreadPlacesNote(output.unread_places, 'garments');
+
   if (output.items.length === 0) {
     const none = 'Wardrobe: No items found matching the specified filters.';
-    return hiddenNote ? `${none}\n${hiddenNote}` : none;
+    return [none, hiddenNote, unreadNote].filter(Boolean).join('\n');
   }
 
   const lines: string[] = [`Wardrobe (${output.total_count} item${output.total_count !== 1 ? 's' : ''}):`];
@@ -311,6 +316,7 @@ export function formatWardrobeListResults(
     lines.push(`  ${typeTags} ${item.title}${folderTag}${equippedTag}${sharedTag}${appropriatenessTag}${guidanceTag}${compositeTag}${cueTag}${description}${wearTag}${pictureTag}`);
   }
   if (hiddenNote) lines.push(hiddenNote);
+  if (unreadNote) lines.push(unreadNote);
 
   return lines.join('\n');
 }

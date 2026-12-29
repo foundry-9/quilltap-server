@@ -40,6 +40,7 @@ import {
   nearestByName,
   searchTerms,
 } from './text'
+import { unreadStoresNote } from '@/lib/mount-index/unread-stores'
 import { resolveStoreArg, storesInScope, withOwners, type ResearchScope } from './scope'
 import { inFolder, outlineRows, storeAddress } from './outline'
 import { getErrorMessage } from '@/lib/error-utils'
@@ -94,12 +95,13 @@ function formatSize(bytes: number): string {
 async function targetStores(
   scope: ResearchScope,
   storeRef: string | undefined,
-): Promise<{ ok: true; stores: AccessibleMountPoint[] } | { ok: false; error: string }> {
+): Promise<{ ok: true; stores: AccessibleMountPoint[]; unread: string[] } | { ok: false; error: string }> {
   if (storeRef && storeRef.trim()) {
     const resolved = await resolveStoreArg(scope, storeRef)
-    return resolved.ok ? { ok: true, stores: [resolved.store] } : resolved
+    return resolved.ok ? { ok: true, stores: [resolved.store], unread: [] } : resolved
   }
-  return { ok: true, stores: await storesInScope(scope) }
+  const unread: string[] = []
+  return { ok: true, stores: await storesInScope(scope, unread), unread }
 }
 
 /**
@@ -198,7 +200,7 @@ export async function findDocuments(
   scope: ResearchScope,
   query: FindDocumentsQuery,
   ctx: { userId: string },
-): Promise<ResearchOutcome<{ hits: DocumentHit[]; total: number }>> {
+): Promise<ResearchOutcome<{ hits: DocumentHit[]; total: number; /** Ids of the stores in reach that could not be read. */ unread: string[] }>> {
   const text = query.text?.trim() ?? ''
   const name = query.name?.trim() ?? ''
   if (!text && !name) return { ok: false, error: 'find_documents needs `text`, `name`, or both.' }
@@ -207,7 +209,7 @@ export async function findDocuments(
 
   const target = await targetStores(scope, query.store)
   if (!target.ok) return target
-  const stores = target.stores
+  const { stores, unread } = target
   const storeById = new Map(stores.map((s) => [s.id, s]))
 
   const repos = getRepositories()
@@ -293,6 +295,7 @@ export async function findDocuments(
   })
 
   const searched = describeSearch({ text, name, folder, since: query.modified_since })
+  const unreadNote = unread.length > 0 ? `\n${unreadStoresNote(unread)}` : ''
   const where = stores.length === 1 ? `"${stores[0].name}"` : `${stores.length} stores`
 
   if (hits.length === 0) {
@@ -305,8 +308,8 @@ export async function findDocuments(
     const nearestLine = nearest.length > 0 ? ` Nearest by name: ${nearest.map((p) => `"${p}"`).join(', ')}.` : ''
     return {
       ok: true,
-      text: `No file in ${where} ${searched}.${nearestLine} If it is not found, it is not in the stores; do not retry with small spelling changes.`,
-      data: { hits: [], total: 0 },
+      text: `No file in ${where} ${searched}.${nearestLine} If it is not found, it is not in the stores${unread.length > 0 ? ' that could be read' : ''}; do not retry with small spelling changes.${unreadNote}`,
+      data: { hits: [], total: 0, unread },
     }
   }
 
@@ -326,8 +329,8 @@ export async function findDocuments(
     text: joinUnderCeiling(head, records, {
       tail: 'Read a file in full with doc_read_file on its URI.',
       omittedHint: (n) => `[${n} more hit${n === 1 ? '' : 's'} left out for length; lower \`limit\` or narrow with \`store\` or \`folder\` to see them.]`,
-    }),
-    data: { hits, total: ranked.length },
+    }) + unreadNote,
+    data: { hits, total: ranked.length, unread },
   }
 }
 
@@ -363,7 +366,8 @@ export async function listDocuments(
   const depth = Math.min(Math.max(query.depth ?? 2, 1), 5)
 
   if (!query.store || !query.store.trim()) {
-    const stores = await withOwners(await storesInScope(scope))
+    const unread: string[] = []
+    const stores = await withOwners(await storesInScope(scope, unread))
     const rows = await openRows(
       scope, await repos.docMountFileLinks.scanForResearch(stores.map((s) => s.id), { withText: false }), ctx.userId, { onlyCounted: true })
     const stats = new Map<string, { count: number; newest: string }>()
@@ -376,7 +380,7 @@ export async function listDocuments(
     const ordered = [...stores].sort((a, b) => a.name.localeCompare(b.name))
     const records = ordered.map((store) => {
       const stat = stats.get(store.id) ?? { count: 0, newest: '' }
-      const owner = store.owner ? `${store.owner.scope}: ${store.owner.name}` : 'linked store'
+      const owner = store.owner ? `${store.owner.scope}: ${store.owner.name}` : store.ownerUnread ? 'whose it is could not be read' : 'linked store'
       return `- ${store.name} (${owner}; ${stat.count} file${stat.count === 1 ? '' : 's'}${stat.newest ? `, last modified ${dateOf(stat.newest)}` : ''})`
     })
     logger.debug('list_documents: stores in scope', { scope: scope.kind, stores: stores.length, links: rows.length })
@@ -387,7 +391,7 @@ export async function listDocuments(
         tail: 'List one with `store`; search them all with find_documents.',
         separator: '\n',
         omittedHint: (n) => `[${n} more stores left out for length; use find_documents, or name one with \`store\`.]`,
-      }),
+      }) + (unread.length > 0 ? `\n${unreadStoresNote(unread)}` : ''),
       data: { storeCount: stores.length },
     }
   }

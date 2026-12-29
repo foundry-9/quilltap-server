@@ -26,6 +26,8 @@ jest.mock('@/lib/mount-index/read-file', () => ({
 }))
 
 import { getRepositories } from '@/lib/repositories/factory'
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
+import { failedRead } from '../../../helpers/failed-read'
 import { resolveTieredMountPool } from '@/lib/mount-index/tiered-mount-pool'
 import { listDatabaseFiles } from '@/lib/mount-index/database-store'
 
@@ -160,4 +162,17 @@ describe('resolveToolPresetPool', () => {
     // Still a place a preset may be filed — listing failed, not the store.
     expect(pool.stores.map((s) => s.mountPointId)).toEqual(['broken', 'general'])
   })
+})
+
+it('a store whose row cannot be read is reported as unread, and the others are walked', async () => {
+  primeMounts({ vault: ['Tools/unlock.careful.settings.json'], shelf: [] })
+  const { docMountPoints } = mockGetRepositories()
+  const whole = docMountPoints.findById.getMockImplementation()
+  docMountPoints.findById.mockImplementation((id: string) => (id === 'shelf' ? failedRead(null) : whole(id)))
+  primePool({ characterMountPointId: 'vault', globalMountPointId: 'shelf' })
+
+  // As the finder behaves once it throws (S1.P24).
+  const pool = await withStrictRepositoryFailures(() => resolveToolPresetPool(ctx))
+  expect(pool.presets.map((preset) => preset.name)).toEqual(['careful'])
+  expect(pool.unread).toEqual([expect.objectContaining({ mountPointId: 'shelf', tier: 'global' })])
 })

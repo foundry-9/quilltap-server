@@ -41,6 +41,8 @@ export interface ToolFieldChoices {
   allowCustom: boolean;
   /** Said when the list is empty, in place of a bare "nothing to choose". */
   emptyNote?: string;
+  /** Said beside the list when part of what it is drawn from could not be read. */
+  unreadNote?: string;
   /** More exist than are listed; typing the value by hand still works when `allowCustom`. */
   truncated?: boolean;
   /**

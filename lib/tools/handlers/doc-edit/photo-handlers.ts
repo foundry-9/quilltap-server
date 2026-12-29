@@ -18,6 +18,7 @@ import type { ListImagesInput, ListImagesOutput, ListedImage } from '../../list-
 import type { ShowImageInput, AttachedImageDescriptor } from '../../show-image-tool';
 import type { DescribeImageInput, DescribeImageOutput } from '../../describe-image-tool';
 import type { DocMountFileLinkWithContent, DocMountLinkMeta } from '@/lib/schemas/mount-index.types';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { getRepositories } from '@/lib/repositories/factory';
 import { getCharacterVaultStore } from '@/lib/file-storage/character-vault-bridge';
 import {
@@ -239,10 +240,11 @@ interface VisiblePhotoVault {
   mountPointName: string;
 }
 
+/** The albums `list_images` covers, and how many of the others' could not be read. */
 async function collectVisiblePhotoVaults(
   context: DocEditToolContext,
   selfVault: ResolvedCharacterVault
-): Promise<VisiblePhotoVault[]> {
+): Promise<{ vaults: VisiblePhotoVault[]; unread: number }> {
   const vaults: VisiblePhotoVault[] = [{
     characterId: selfVault.characterId,
     characterName: selfVault.characterName,
@@ -259,29 +261,35 @@ async function collectVisiblePhotoVaults(
     logger.debug('list_images: acting character is opaque to vaults; listing their own album only', {
       characterId: context.characterId,
     });
-    return vaults;
+    return { vaults, unread: 0 };
   }
   const peerIds = await collectPeerCharacterIdsForReads(context);
-  if (peerIds.length === 0) return vaults;
 
   const repos = getRepositories();
+  let unread = 0;
   for (const peerId of peerIds) {
-    const peer = await repos.characters.findById(peerId);
-    if (!peer) continue;
-    const peerVault = await getCharacterVaultStore(peerId);
-    if (!peerVault) continue;
-    vaults.push({
-      characterId: peer.id,
-      characterName: peer.name,
-      mountPointId: peerVault.mountPointId,
-      mountPointName: peerVault.mountPointName,
-    });
+    try {
+      const peer = await repos.characters.findById(peerId);
+      if (!peer) continue;
+      const peerVault = await getCharacterVaultStore(peerId);
+      if (!peerVault) continue;
+      vaults.push({
+        characterId: peer.id,
+        characterName: peer.name,
+        mountPointId: peerVault.mountPointId,
+        mountPointName: peerVault.mountPointName,
+      });
+    } catch (error) {
+      unread++;
+      logger.warn('list_images: a peer album could not be read; listing the others', { peerId, error: getErrorMessage(error) });
+    }
   }
   logger.debug('list_images: peer albums admitted by Shared Vaults', {
     characterId: context.characterId,
     peerCount: vaults.length - 1,
+    unread,
   });
-  return vaults;
+  return { vaults, unread };
 }
 
 function buildListedImage(
@@ -346,7 +354,14 @@ function extractPromptExcerpt(extractedText: string | null | undefined): string 
   return truncateText(para, 200, { trimEnd: true });
 }
 
-export async function handleListImages(
+export function handleListImages(
+  input: ListImagesInput,
+  context: DocEditToolContext
+): Promise<{ success: boolean; result?: ListImagesOutput; error?: string; formattedText?: string }> {
+  return withStrictRepositoryFailures(() => listImages(input, context));
+}
+
+async function listImages(
   input: ListImagesInput,
   context: DocEditToolContext
 ): Promise<{ success: boolean; result?: ListImagesOutput; error?: string; formattedText?: string }> {
@@ -356,7 +371,8 @@ export async function handleListImages(
   }
   const selfVault = resolved.vault;
 
-  const vaults = await collectVisiblePhotoVaults(context, selfVault);
+  const { vaults, unread } = await collectVisiblePhotoVaults(context, selfVault);
+  const unreadNote = unread > 0 ? `\n(${unread} other album${unread === 1 ? '' : 's'} could not be read.)` : '';
   const vaultByMountPoint = new Map(vaults.map(v => [v.mountPointId, v]));
   const mountPointIds = vaults.map(v => v.mountPointId);
 
@@ -367,6 +383,8 @@ export async function handleListImages(
   const trimmedQuery = input.query?.trim() ?? '';
   const tagsFilter = input.tags;
   const savedByFilter = input.saved_by;
+
+  let searchNote = '';
 
   // Branch 1: semantic search across the visible vaults' photos/ folders.
   if (trimmedQuery.length > 0) {
@@ -424,7 +442,7 @@ export async function handleListImages(
       const formatted = page.length === 0
         ? `No images matched query "${trimmedQuery}".`
         : page.map(img => formatListedImageLine(img)).join('\n');
-      return { success: true, result, formattedText: formatted };
+      return { success: true, result, formattedText: formatted + unreadNote };
     } catch (err) {
       const msg = publicErrorMessage(err);
       logger.warn('list_images semantic branch failed; falling back to listing', {
@@ -432,6 +450,7 @@ export async function handleListImages(
         characterId: context.characterId,
       });
       // Fall through to the listing branch on embedding/search failure.
+      searchNote = `\n(The images could not be searched for "${trimmedQuery}"; this is every image, newest first.)`;
     }
   }
 
@@ -463,8 +482,8 @@ export async function handleListImages(
   const result: ListImagesOutput = { images: page, total, has_more: hasMore };
   const formatted = page.length === 0
     ? 'No images saved yet.'
-    : page.map(img => formatListedImageLine(img)).join('\n');
-  return { success: true, result, formattedText: formatted };
+    : page.map(img => formatListedImageLine(img)).join('\n') + searchNote;
+  return { success: true, result, formattedText: formatted + unreadNote };
 }
 
 function formatListedImageLine(img: ListedImage): string {
@@ -474,7 +493,19 @@ function formatListedImageLine(img: ListedImage): string {
   return `  ${img.uuid}  ${img.relative_path}  (kept by ${img.linked_by ?? 'unknown'})${score}${tags}${caption}`;
 }
 
-export async function handleShowImage(
+export function handleShowImage(
+  input: ShowImageInput,
+  context: DocEditToolContext
+): Promise<{
+  success: boolean;
+  result?: AttachedImageDescriptor[];
+  error?: string;
+  formattedText?: string;
+}> {
+  return withStrictRepositoryFailures(() => showImage(input, context));
+}
+
+async function showImage(
   input: ShowImageInput,
   context: DocEditToolContext
 ): Promise<{
@@ -652,7 +683,7 @@ export async function handleDescribeImage(
   error?: string;
   formattedText?: string;
 }> {
-  const resolvedFound = await resolveDescribableImage(input.uuid);
+  const resolvedFound = await withStrictRepositoryFailures(() => resolveDescribableImage(input.uuid));
   const found = resolvedFound && await storedPictureClosedToCaller(resolvedFound.link, context) ? null : resolvedFound;
   if (!found) {
     return {

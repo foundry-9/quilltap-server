@@ -25,7 +25,7 @@ function wireRepos() {
         characterRoster: [], officialMountPointId: null,
       }),
     },
-    characters: { findById: jest.fn() },
+    characters: { findNamesByIds: jest.fn(async () => new Map()) },
     chats: countRepo(4),
     memories: countRepo(31),
     projectDocMountLinks: { findByProjectId: jest.fn().mockResolvedValue([]) },

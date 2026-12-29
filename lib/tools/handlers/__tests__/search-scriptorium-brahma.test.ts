@@ -49,12 +49,13 @@ import { searchConversationChunks } from '@/lib/scriptorium/conversation-search'
 import { searchDocumentChunks } from '@/lib/mount-index/document-search'
 import { resolveTieredMountPool } from '@/lib/mount-index/tiered-mount-pool'
 import { getArchivedCharacterVaultMountPointIds } from '@/lib/mount-index/character-vault'
+import { enabledStores } from '../../../../__tests__/helpers/enabled-stores'
 
 beforeEach(() => {
   jest.clearAllMocks()
   jest.mocked(getRepositories).mockReturnValue({
     docMountPoints: {
-      findEnabled: jest.fn().mockResolvedValue([{ id: 'mp-1' }, { id: 'mp-2' }]),
+      ...enabledStores(jest.fn().mockResolvedValue([{ id: 'mp-1' }, { id: 'mp-2' }])),
     },
   } as never)
   jest.mocked(generateEmbeddingForUser).mockResolvedValue({ embedding: new Float32Array([0.1, 0.2]) } as never)
@@ -103,11 +104,11 @@ describe('executeSearchScriptoriumTool — operator surface (Brahma)', () => {
   it('leaves out the vault of an archived character, as every whole-library search does', async () => {
     jest.mocked(getRepositories).mockReturnValue({
       docMountPoints: {
-        findEnabled: jest.fn().mockResolvedValue([
+        ...enabledStores(jest.fn().mockResolvedValue([
           { id: 'mp-1' },
           { id: 'mp-archived-vault', storeType: 'character' },
           { id: 'mp-2' },
-        ]),
+        ])),
       },
     } as never)
     jest.mocked(getArchivedCharacterVaultMountPointIds).mockResolvedValue(['mp-archived-vault'])

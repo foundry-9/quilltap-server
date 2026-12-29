@@ -5,6 +5,7 @@
  * chat messages and memories.
  */
 
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { getRepositories } from '@/lib/repositories/factory';
 import type { MemoryEditPatch } from '@/lib/memory/admission';
 import { logger } from '@/lib/logger';
@@ -41,9 +42,15 @@ export function planMemoryReplacement(
 }
 
 /**
- * Get chat IDs based on scope
+ * The chats a scope covers.
+ *
+ * @throws when they cannot be read: that is not a scope with no chats
  */
-async function getChatIdsForScope(
+function getChatIdsForScope(scope: SearchReplaceScope): Promise<string[]> {
+  return withStrictRepositoryFailures(() => readChatIds(scope));
+}
+
+async function readChatIds(
   scope: SearchReplaceScope
 ): Promise<string[]> {
   const repos = getRepositories();
@@ -89,8 +96,16 @@ function getMemoryQueryForScope(scope: SearchReplaceScope): {
 
 /**
  * Get preview counts for a search/replace operation
+ *
+ * @throws when something it would count cannot be read
  */
-export async function getSearchReplacePreview(
+export function getSearchReplacePreview(
+  request: SearchReplaceRequest
+): Promise<SearchReplacePreview> {
+  return withStrictRepositoryFailures(() => countMatches(request));
+}
+
+async function countMatches(
   request: SearchReplaceRequest
 ): Promise<SearchReplacePreview> {
   const repos = getRepositories();

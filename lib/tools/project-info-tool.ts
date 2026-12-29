@@ -72,6 +72,8 @@ export interface ProjectInfoResult {
   chatCount: number
   memoryCount: number
   documentStore?: ProjectDocumentStoreInfo | null
+  /** Set when the store could not be read: `documentStore` is then null, and there may be one. */
+  documentStoreUnread?: true
 }
 
 /**

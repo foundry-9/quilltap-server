@@ -10,12 +10,15 @@
  * Built from the same functions the tools call. A brief is evidence, not
  * instruction: delimited and labelled as search results; a brief that finds
  * nothing says so in one line, which tells the model not to repeat the search.
+ * When a search could not be made there is no brief, and the run searches.
  *
  * @module lib/research/brief
  */
 
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { executeLookupMessagesTool } from '@/lib/tools/handlers/brahma-lookup-handler'
+import { unreadStoresNote } from '@/lib/mount-index/unread-stores'
 import { findDocuments } from './documents'
 import type { ResearchScope } from './scope'
 import { getErrorMessage } from '@/lib/error-utils'
@@ -43,22 +46,35 @@ async function documentsFor(
   scope: ResearchScope,
   subject: string,
   userId: string,
-): Promise<{ searched: string; text: string; hits: number }> {
+): Promise<{ searched: string; text: string; hits: number; unread: string[] }> {
   const phrase = `"${subject.replace(/"/g, '').trim()}"`
   const first = await findDocuments(scope, { text: phrase, limit: BRIEF_TOP }, { userId })
-  if (first.ok && first.data.hits.length > 0) return { searched: phrase, text: first.text, hits: first.data.hits.length }
+  if (!first.ok) throw new Error(first.error)
+  if (first.data.hits.length > 0) return { searched: phrase, text: first.text, hits: first.data.hits.length, unread: first.data.unread }
   const words = distinctiveWords(subject)
   if (words.length > 1) {
     const second = await findDocuments(scope, { text: words.join(' '), limit: BRIEF_TOP }, { userId })
-    if (second.ok && second.data.hits.length > 0) {
-      return { searched: words.join(' '), text: second.text, hits: second.data.hits.length }
+    if (!second.ok) throw new Error(second.error)
+    if (second.data.hits.length > 0) {
+      return { searched: words.join(' '), text: second.text, hits: second.data.hits.length, unread: second.data.unread }
     }
   }
-  return { searched: phrase, text: '', hits: 0 }
+  return { searched: phrase, text: '', hits: 0, unread: first.data.unread }
+}
+
+/** What a brief says when no document was found: not to look again, unless a store could not be looked in. */
+function noDocuments(docs: { searched: string; unread: string[] }, where: string): string {
+  return docs.unread.length > 0
+    ? `No file in the stores that could be read mentions ${docs.searched}. ${unreadStoresNote(docs.unread)}`
+    : `No file in ${where} mentions ${docs.searched}; do not search the stores for it again.`
 }
 
 /** New Entry from Lore's brief: documents and conversations that name the subject. */
-export async function buildLoreBrief(subject: string, ctx: { userId: string }): Promise<string> {
+export function buildLoreBrief(subject: string, ctx: { userId: string }): Promise<string> {
+  return withStrictRepositoryFailures(() => loreBrief(subject, ctx))
+}
+
+async function loreBrief(subject: string, ctx: { userId: string }): Promise<string> {
   const scope: ResearchScope = { kind: 'everything' }
   const sections: string[] = [BRIEF_HEADING, BRIEF_LABEL]
   try {
@@ -66,14 +82,15 @@ export async function buildLoreBrief(subject: string, ctx: { userId: string }): 
     sections.push(
       docs.hits > 0
         ? `### Documents\n${docs.text}`
-        : `### Documents\nNo file in any store mentions ${docs.searched}; do not search the stores for it again.`,
+        : `### Documents\n${noDocuments(docs, 'any store')}`,
     )
 
     const convo = await executeLookupMessagesTool(
       { query: `"${subject.replace(/"/g, '').trim()}"`, group_by: 'conversation', limit: BRIEF_TOP },
       { userId: ctx.userId },
     )
-    const conversations = convo.success ? ((convo as { conversations?: unknown[] }).conversations ?? []) : []
+    if (!convo.success) throw new Error(convo.error)
+    const conversations = (convo as { conversations?: unknown[] }).conversations ?? []
     if (conversations.length > 0) {
       const lines = (conversations as Array<{
         conversation: { id: string; title: string | null } | null
@@ -100,14 +117,18 @@ export async function buildLoreBrief(subject: string, ctx: { userId: string }): 
 }
 
 /** The Scenario Builder's brief: documents in the pool that name the location. */
-export async function buildScenarioBrief(scope: ResearchScope, location: string, ctx: { userId: string }): Promise<string> {
+export function buildScenarioBrief(scope: ResearchScope, location: string, ctx: { userId: string }): Promise<string> {
+  return withStrictRepositoryFailures(() => scenarioBrief(scope, location, ctx))
+}
+
+async function scenarioBrief(scope: ResearchScope, location: string, ctx: { userId: string }): Promise<string> {
   try {
     const docs = await documentsFor(scope, location, ctx.userId)
     logger.debug('Scenario brief built', { scope: scope.kind, location, documents: docs.hits })
     return [
       '## What the stores already show',
       BRIEF_LABEL,
-      docs.hits > 0 ? docs.text : `No file in reach mentions ${docs.searched}; do not search the stores for it again.`,
+      docs.hits > 0 ? docs.text : noDocuments(docs, 'reach'),
     ].join('\n\n')
   } catch (error) {
     logger.warn('Scenario brief failed; the run researches from scratch', {

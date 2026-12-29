@@ -7,11 +7,13 @@
  * / `applyCharacterRewrite`, shared with a character's own Rename / Replace.
  * An archived character is a tombstone and is never rewritten; a character
  * whose vault cannot be read is not in the list at all (`findAll` drops
- * it), so nothing is written over files that could not be read.
+ * it), so nothing is written over files that could not be read. When the list
+ * itself cannot be read the class fails, and says so.
  *
  * @module search-replace/global/characters
  */
 
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import type { Character } from '@/lib/schemas/character.types';
@@ -33,7 +35,7 @@ const log = logger.child({ module: 'search-replace:global:characters' });
 const IDS = ['characters'] as const;
 
 async function liveCharacters(): Promise<Character[]> {
-  const characters = await getRepositories().characters.findAll();
+  const characters = await withStrictRepositoryFailures(() => getRepositories().characters.findAll());
   return characters.filter((character) => !character.archivedAt);
 }
 
@@ -70,8 +72,8 @@ export const charactersHandler: ReplaceTargetHandler<'characters'> = {
       if (!characterRewriteIsEmpty(planCharacterRewrite(character, [run.matcher]))) {
         try {
           // Read again: the character may have been edited, archived or
-          // deleted since the list was read.
-          const current = await repos.characters.findById(character.id);
+          // deleted since the list was read. One that cannot be read has not gone.
+          const current = await withStrictRepositoryFailures(() => repos.characters.findById(character.id));
           const plan = current && !current.archivedAt ? planCharacterRewrite(current, [run.matcher]) : null;
           if (plan && !characterRewriteIsEmpty(plan) && (await applyCharacterRewrite(repos, character.id, plan))) {
             // The vault files the rewrite touched are re-chunked and queued for

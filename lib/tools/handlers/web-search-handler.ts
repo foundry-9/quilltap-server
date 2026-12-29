@@ -145,7 +145,7 @@ export async function listWebSearchProviders(): Promise<WebSearchProviderChoice[
       providerName: provider.metadata.providerName,
       displayName: provider.metadata.displayName,
       requiresApiKey: provider.config.requiresApiKey,
-      ready: !provider.config.requiresApiKey || !!(await keys(provider.metadata.providerName)),
+      ready: !provider.config.requiresApiKey || !!(await keys.of(provider.metadata.providerName)),
     })),
   )
   logger.debug('Listed web search providers', {
@@ -198,6 +198,8 @@ interface SearchResolution {
   registered: string[]
   /** The providers that can run, in the order they are tried; empty when none has a key. */
   candidates: SearchCandidate[]
+  /** The stored keys could not be read, so a provider without one here may have one. */
+  keysUnread: boolean
   /** What each level named (a `providerName`), whether or not it can run. */
   selected: { chat: string | null; project: string | null; global: string | null }
 }
@@ -267,7 +269,7 @@ async function resolveSearchProvider(scope: WebSearchScope): Promise<SearchResol
       candidates.push({ provider, apiKey: '', source })
       continue
     }
-    const apiKey = await keys(provider.metadata.providerName)
+    const apiKey = await keys.of(provider.metadata.providerName)
     if (apiKey) {
       candidates.push({ provider, apiKey, source })
     } else if (source !== 'automatic') {
@@ -289,6 +291,7 @@ async function resolveSearchProvider(scope: WebSearchScope): Promise<SearchResol
   return {
     registered: providers.map((p) => p.metadata.displayName),
     candidates,
+    keysUnread: keys.unread(),
     selected,
   }
 }
@@ -345,23 +348,29 @@ async function readSelections(scope: WebSearchScope): Promise<SearchResolution['
 
 /**
  * A lookup of the user's active API key for a search provider, reading the
- * stored keys at most once. A lookup that fails reads as no key.
+ * stored keys at most once. A lookup that fails reads as no key, and `unread`
+ * says that it failed.
  */
-function createKeyLookup(): (providerName: string) => Promise<string | null> {
+function createKeyLookup(): { of(providerName: string): Promise<string | null>; unread(): boolean } {
+  let unread = false
   let keysPromise: Promise<Array<{ provider: string; isActive: boolean; key_value: string }> | null> | null = null
   const load = async () => {
     try {
       return await getRepositories().connections.getApiKeys()
     } catch (error) {
       logger.error('Failed to retrieve API keys for search providers', toError(error))
+      unread = true
       return null
     }
   }
-  return async (providerName) => {
-    keysPromise ??= load()
-    const keys = await keysPromise
-    const record = keys?.find((key) => key.provider === providerName && key.isActive)
-    return record?.key_value || null
+  return {
+    of: async (providerName) => {
+      keysPromise ??= load()
+      const keys = await keysPromise
+      const record = keys?.find((key) => key.provider === providerName && key.isActive)
+      return record?.key_value || null
+    },
+    unread: () => unread,
   }
 }
 
@@ -405,11 +414,14 @@ export async function executeWebSearchTool(
     if (resolved.candidates.length === 0) {
       logger.warn('Web search providers require an API key but none found', {
         userId: context.userId,
+        keysUnread: resolved.keysUnread,
         providers: resolved.registered,
       })
       return {
         success: false,
-        error: resolved.registered.length === 1
+        error: resolved.keysUnread
+          ? 'The stored API keys could not be read, so no web search could be made. Try again later.'
+          : resolved.registered.length === 1
           ? `No API key configured for ${resolved.registered[0]}. Please add your API key in Settings > API Keys.`
           : `No API key configured for a web search provider (${resolved.registered.join(', ')}). Please add an API key for one of them in Settings > API Keys.`,
         totalFound: 0,

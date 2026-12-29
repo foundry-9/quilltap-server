@@ -35,7 +35,7 @@ jest.mock('@/lib/repositories/factory', () => ({
       findChatIdForMessage: (...a: unknown[]) => mockChatForMessage(...a),
     },
     docMountLinkMeta: { findSubjectsByLinkIds: (...a: unknown[]) => mockSubjects(...a) },
-    docMountPoints: { findById: (...a: unknown[]) => mockMountPoint(...a) },
+    docMountPoints: { findById: (...a: unknown[]) => mockMountPoint(...a), findEnabledWithUnread: async () => ({ stores: [], unread: [] }) },
     tags: { findByIds: async (ids: string[]) => (ids.includes('tag-sea') ? [{ id: 'tag-sea', name: 'seaside' }] : []) },
   }),
 }))
@@ -61,6 +61,8 @@ jest.mock('../records', () => ({
       : null,
 }))
 
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
+import { failedRead } from '../../../__tests__/helpers/failed-read'
 import { lookupPictures } from '../pictures'
 
 const VAULT = 'mp-mara-vault'
@@ -191,6 +193,27 @@ describe('one picture', () => {
     expect(r.text).toContain('Caption: The keeper waves.')
   })
 
+  it('names a conversation it could not read, and does not call it an item', async () => {
+    mockResolveStoredFile.mockResolvedValue({ linkId: 'pic-album', link: ALBUM_LINK, via: 'link' })
+    mockFindChat.mockImplementation(() => failedRead(null))
+    const r = await withStrictRepositoryFailures(() => lookupPictures({ picture: 'pic-album' }, { userId: 'u' }))
+    expect(r.ok && r.text).toContain('Made in: chat-harbour (could not be read)')
+    expect(r.ok && r.text).toContain('Linked to: chat-harbour (could not be read); Mara (character)')
+  })
+
+  it('does not say that a picture is the operator\'s when its owner could not be read', async () => {
+    mockResolveStoredFile.mockResolvedValue({ linkId: 'pic-album', link: ALBUM_LINK, via: 'link' })
+    mockClassifyMount.mockImplementation(() => failedRead(null))
+    const r = await withStrictRepositoryFailures(() => lookupPictures({ picture: 'pic-album' }, { userId: 'u' }))
+    expect(r.ok && r.text).toContain('Owner: (could not be read)')
+  })
+
+  it('fails, and does not leave the picture\'s other places out, when they cannot be read', async () => {
+    mockResolveStoredFile.mockResolvedValue({ linkId: 'pic-album', link: ALBUM_LINK, via: 'link' })
+    mockBySha.mockImplementation(() => failedRead([]))
+    await expect(withStrictRepositoryFailures(() => lookupPictures({ picture: 'pic-album' }, { userId: 'u' }))).rejects.toThrow('disk I/O error')
+  })
+
   it('an unknown id says so in one line', async () => {
     mockResolveStoredFile.mockResolvedValue(null)
     const r = await lookupPictures({ picture: 'nope' }, { userId: 'u' })
@@ -257,6 +280,12 @@ describe('lists', () => {
     if (!r.ok) return
     expect(r.text).toContain('1 of 1 picture matching "keeper waves":')
     expect(r.text).toContain('pic-album')
+    expect(r.text).toContain('could not be searched by meaning, only by their words')
+  })
+
+  it('says so beside "No pictures" too', async () => {
+    const r = await lookupPictures({ query: 'zeppelin' }, { userId: 'u' })
+    expect(r.ok && r.text).toMatch(/^No pictures matching "zeppelin"\.\n\(the pictures could not be searched by meaning/)
   })
 
   it('an unknown owner says so', async () => {

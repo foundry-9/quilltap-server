@@ -33,6 +33,8 @@
  */
 
 import { createServiceLogger } from '@/lib/logging/create-logger'
+import { readEach } from '@/lib/database/repositories/read-each'
+import { readOr } from '@/lib/database/repositories/read-or'
 import { getRepositories } from '@/lib/repositories/factory'
 import type { ChatMetadata } from '@/lib/schemas/types'
 import type { DocMountFileLinkWithContent, DocMountLinkMeta } from '@/lib/schemas/mount-index.types'
@@ -46,6 +48,7 @@ import { findRollsForCharacter } from '@/lib/photos/avatar-rolls-service'
 import { listUserGallery } from '@/lib/photos/user-gallery-service'
 import { listChatGallery } from '@/lib/photos/chat-gallery'
 import { parseKeptImageFrontmatter } from '@/lib/photos/keep-image-markdown'
+import { unreadStoresNote } from '@/lib/mount-index/unread-stores'
 import { isInAlbum, searchAlbums } from '@/lib/photos/album-places'
 import { isCharacterAlbumRelativePath } from '@/lib/photos/photos-paths'
 import { resolveCharacterRef } from './characters'
@@ -190,7 +193,7 @@ async function myPhotosCandidates(userId: string): Promise<Candidate[]> {
 }
 
 async function chatCandidates(chat: ChatMetadata, owner: OwnerFilter): Promise<Candidate[]> {
-  const entries = await listChatGallery(chat.id, getRepositories())
+  const entries = await listChatGallery(chat.id, getRepositories(), { strict: true })
   return entries
     .filter((entry) =>
       owner.kind === 'any' ||
@@ -269,8 +272,10 @@ function wordScore(words: readonly string[], c: Candidate, meta: DocMountLinkMet
 /** What a picture's subjects say, with the chats it was made in. */
 interface SubjectFacts {
   chats: ChatMetadata[]
-  /** Every subject, named. */
+  /** Every subject, named; one that could not be read is said so. */
   named: string[]
+  /** The subjects that could not be read: any of them may be a chat. */
+  unread: string[]
 }
 
 /**
@@ -290,28 +295,39 @@ async function subjectFacts(
 
   const chats = new Map<string, ChatMetadata>()
   const named: string[] = []
+  const unread: string[] = []
+  const chatOf = async (id: string) => {
+    const read = await readEach([id], (one) => repos.chats.findById(one))
+    if (read.unread.length > 0) unread.push(`${id} (could not be read)`)
+    return read.rows.get(id)
+  }
   for (const id of subjectIds) {
     const characterName = characterNames.get(id)
     if (characterName) {
       named.push(`${characterName} (character)`)
       continue
     }
-    const chat = await repos.chats.findById(id).catch(() => null)
+    const failures = unread.length
+    const chat = await chatOf(id)
+    if (unread.length > failures) {
+      named.push(unread[failures])
+      continue
+    }
     if (chat) {
       chats.set(chat.id, chat)
       named.push(`"${chat.title || 'Untitled'}" (conversation ${chat.id})`)
       continue
     }
-    const chatId = await repos.chats.findChatIdForMessage(id).catch(() => null)
+    const chatId = await repos.chats.findChatIdForMessage(id)
     if (chatId) {
-      const owning = chats.get(chatId) ?? (await repos.chats.findById(chatId).catch(() => null))
+      const owning = chats.get(chatId) ?? (await chatOf(chatId))
       if (owning) chats.set(owning.id, owning)
-      named.push(`a message (${id}) in "${owning?.title || 'Untitled'}"`)
+      named.push(`a message (${id}) in ${owning ? `"${owning.title || 'Untitled'}"` : `conversation ${chatId}`}`)
       continue
     }
     named.push(`${id} (an item, outfit or record)`)
   }
-  return { chats: Array.from(chats.values()), named }
+  return { chats: Array.from(chats.values()), named, unread }
 }
 
 function chatLabel(chat: ChatMetadata): string {
@@ -321,7 +337,7 @@ function chatLabel(chat: ChatMetadata): string {
 /** Tag names: a meta tag is a tag id (or a character id, which is a subject's business). */
 async function tagNames(meta: DocMountLinkMeta | null, kept: readonly string[]): Promise<string[]> {
   const ids = meta?.tags ?? []
-  const found = ids.length > 0 ? await getRepositories().tags.findByIds([...ids]).catch(() => []) : []
+  const found = ids.length > 0 ? await getRepositories().tags.findByIds([...ids]) : []
   return Array.from(new Set([...kept, ...found.map((t) => t.name)]))
 }
 
@@ -338,33 +354,39 @@ async function placeOfLink(
   characterNames: Map<string, string>,
 ): Promise<{ owner: string; place: string }> {
   const repos = getRepositories()
-  const store = await repos.docMountPoints.findById(link.mountPointId).catch(() => null)
+  const store = await readOr(null, () => repos.docMountPoints.findById(link.mountPointId), 'a picture is placed by the id of its store and not by its name')
   const storeName = store?.name ?? `store ${link.mountPointId}`
-  const owner = await classifyMount(link.mountPointId, repos).catch(() => null)
+  let ownerUnread = false
+  const owner = await classifyMount(link.mountPointId, repos).catch((error: unknown) => {
+    ownerUnread = true
+    logger.warn('Whose store a picture is in could not be read', { mountPointId: link.mountPointId, error: getErrorMessage(error) })
+    return null
+  })
 
   if (meta?.generationKey && meta.category === 'IMAGE') {
     const rollOf = meta.tags.map((t) => characterNames.get(t)).find(Boolean) ?? owner?.ownerName ?? 'a character'
     return { owner: rollOf, place: `${rollOf}'s Avatar Rolls ("${storeName}" ${link.relativePath})` }
   }
+  if (ownerUnread) return { owner: '(could not be read)', place: `"${storeName}" ${link.relativePath}` }
   if (owner?.scope === 'character') {
     return isCharacterAlbumRelativePath(link.relativePath)
       ? { owner: owner.ownerName, place: `${owner.ownerName}'s album ("${storeName}" ${link.relativePath})` }
       : { owner: owner.ownerName, place: `${owner.ownerName}'s vault ("${storeName}" ${link.relativePath})` }
   }
-  if (await isInAlbum(link).catch(() => false)) {
+  if (await readOr(false, () => isInAlbum(link), 'a picture is placed in its store and not named as kept in an album')) {
     return { owner: 'the operator', place: `My Photos (the album in "${storeName}", ${link.relativePath})` }
   }
   const whose = owner?.scope === 'project' ? `the project ${owner.ownerName}` : owner?.scope === 'group' ? `the group ${owner.ownerName}` : 'the operator'
   return { owner: whose, place: `"${storeName}" ${link.relativePath}` }
 }
 
-/** Every link to a picture's bytes, oldest first; none when they cannot be read. */
+/** Every link to a picture's bytes, oldest first. */
 async function sistersOf(link: DocMountFileLinkWithContent): Promise<StoredFileRecord[]> {
-  return findStoredFilesBySha256(link.sha256, getRepositories()).catch(() => [])
+  return findStoredFilesBySha256(link.sha256, getRepositories())
 }
 
 async function characterNameMap(): Promise<Map<string, string>> {
-  const raw = await getRepositories().characters.findAllRaw().catch(() => [])
+  const raw = await getRepositories().characters.findAllRaw()
   return new Map(raw.map((c) => [c.id, c.name]))
 }
 
@@ -399,7 +421,7 @@ async function pictureInFull(ref: string): Promise<ResearchOutcome<{ count: numb
     `Owner: ${where.owner}`,
     `Lives in: ${where.place}`,
     `Made: ${dateOf(madeAt(link, sisters))}${meta?.generationModel ? ` by ${meta.generationModel}` : ''}${meta?.source ? ` (${meta.source.toLowerCase()})` : ''}; kept here: ${dateOf(link.createdAt)}${kept.linkedBy ? ` by ${kept.linkedBy}` : ''}`,
-    `Made in: ${subjects.chats.length > 0 ? subjects.chats.map(chatLabel).join('; ') : 'no conversation is recorded for it'}`,
+    `Made in: ${subjects.chats.length + subjects.unread.length > 0 ? [...subjects.chats.map(chatLabel), ...subjects.unread].join('; ') : 'no conversation is recorded for it'}`,
     `Caption: ${caption ? clipLine(caption.replace(/\s+/g, ' '), 400) : '(none)'}`,
     `Tags: ${tags.length > 0 ? tags.join(', ') : '(none)'}`,
     `Linked to: ${subjects.named.length > 0 ? subjects.named.join('; ') : '(nothing)'}`,
@@ -448,6 +470,7 @@ export async function lookupPictures(
 
   // Gather, place by place; each source fails alone.
   const failures: string[] = []
+  let unreadStores: string[] = []
   const candidates: Candidate[] = []
   const gather = async (label: string, body: () => Promise<Candidate[]>) => {
     try {
@@ -465,7 +488,14 @@ export async function lookupPictures(
       if (wants('album')) await gather(`${character.name}'s album`, () => albumCandidates(character))
       if (wants('avatar-rolls')) await gather(`${character.name}'s Avatar Rolls`, () => rollCandidates(character))
     }
-    if (owner.kind !== 'character' && wants('my-photos')) await gather('My Photos', () => myPhotosCandidates(ctx.userId))
+    if (owner.kind !== 'character' && wants('my-photos')) {
+      await gather('My Photos', async () => {
+        const found = await myPhotosCandidates(ctx.userId)
+        // The gallery is drawn from a list of stores that leaves a damaged one out.
+        unreadStores = (await getRepositories().docMountPoints.findEnabledWithUnread()).unread
+        return found
+      })
+    }
   }
 
   // Dedupe by link: one place per link.
@@ -507,6 +537,7 @@ export async function lookupPictures(
     windowed: !!window,
     semantic: semantic === null ? 'unavailable' : semantic.size,
     failures: failures.length,
+    unreadStores: unreadStores.length,
   })
 
   const scope = [
@@ -515,7 +546,9 @@ export async function lookupPictures(
     query ? ` matching "${query}"` : '',
     window ? ' in that window' : '',
   ].join('')
-  const failed = failures.length > 0 ? `\n(${failures.join('; ')}.)` : ''
+  if (query && semantic === null) failures.push('the pictures could not be searched by meaning, only by their words')
+  const storesNote = unreadStoresNote(unreadStores)
+  const failed = `${failures.length > 0 ? `\n(${failures.join('; ')}.)` : ''}${storesNote ? `\n${storesNote}` : ''}`
 
   if (page.length === 0) {
     return {
@@ -531,7 +564,7 @@ export async function lookupPictures(
     const record = stored.get(c.linkId)
     const meta = record?.meta ?? null
     const sisters = record ? await sistersOf(record.link) : []
-    const subjects: SubjectFacts = record ? await subjectFacts(record.link, sisters, characterNames) : { chats: [], named: [] }
+    const subjects: SubjectFacts = record ? await subjectFacts(record.link, sisters, characterNames) : { chats: [], named: [], unread: [] }
     const prompt = meta?.generationPrompt?.replace(/\s+/g, ' ').trim()
     const made = dateOf(record ? madeAt(record.link, sisters) : c.at)
     const tags = await tagNames(meta, c.tags)
@@ -540,7 +573,7 @@ export async function lookupPictures(
       `made ${made}, kept ${dateOf(c.at)}`,
       ...(c.caption ? [`"${clipLine(c.caption.replace(/\s+/g, ' '), CAPTION_CHARS)}"`] : []),
       ...(tags.length > 0 ? [`tags: ${tags.join(', ')}`] : []),
-      ...(subjects.chats.length > 0 ? [`from ${subjects.chats.map(chatLabel).join('; ')}`] : []),
+      ...(subjects.chats.length + subjects.unread.length > 0 ? [`from ${[...subjects.chats.map(chatLabel), ...subjects.unread].join('; ')}`] : []),
     ]
     records.push(`${parts.join('; ')}${prompt ? `\n  prompt: ${clipLine(prompt, 140)}` : ''}`)
   }

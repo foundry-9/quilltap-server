@@ -324,16 +324,32 @@ export class DocMountPointsRepository extends AbstractDedicatedDbRepository<DocM
    * @returns Promise<DocMountPoint[]> Array of enabled mount points
    */
   async findEnabled(): Promise<DocMountPoint[]> {
+    return (await this.findEnabledWithUnread()).stores;
+  }
+
+  /**
+   * {@link findEnabled}, with the ids of the enabled stores whose rows do not
+   * fit the schema. A list of rows leaves such a store out, even in the strict
+   * scope, so whoever says "in no store" has to ask here.
+   */
+  async findEnabledWithUnread(): Promise<{ stores: DocMountPoint[]; unread: string[] }> {
     return this.safeQuery(
       async () => {
-        const results = await this.findByFilter(
-          { enabled: true } as TypedQueryFilter<DocMountPoint>
-        );
-        return results;
+        const collection = await this.getCollection();
+        const rows = await collection.find({ enabled: true } as TypedQueryFilter<DocMountPoint>);
+        const stores: DocMountPoint[] = [];
+        const unread: string[] = [];
+        for (const row of rows) {
+          const { success, data } = this.validateSafe(row);
+          if (success && data) stores.push(data);
+          else unread.push(String(row.id));
+        }
+        if (unread.length > 0) logger.warn('Some enabled stores have a damaged row', { read: stores.length, unread });
+        return { stores, unread };
       },
       'Error finding enabled mount points',
       {},
-      []
+      { stores: [], unread: [] }
     );
   }
 

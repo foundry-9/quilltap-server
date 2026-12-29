@@ -22,6 +22,7 @@
 
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { getRepositories } from '@/lib/repositories/factory'
+import { readOr } from '@/lib/database/repositories/read-or'
 import type { ChatMetadata } from '@/lib/schemas/types'
 import { isCharacterAuthoredMessage } from '@/lib/chat/chat-activity'
 import { everySpeakerName, loadSpeakerNames, speakerLabel } from '@/lib/chat/speaker-names'
@@ -77,11 +78,12 @@ function lastActive(chat: ChatMetadata): string {
   return chat.lastMessageAt ?? chat.updatedAt ?? chat.createdAt
 }
 
-async function participantNames(chat: ChatMetadata): Promise<string[]> {
+async function participantNames(chat: ChatMetadata): Promise<string> {
   try {
-    return everySpeakerName(await loadSpeakerNames(chat))
-  } catch {
-    return []
+    return everySpeakerName(await loadSpeakerNames(chat)).join(', ') || 'no named participants'
+  } catch (error) {
+    logger.warn('The participants of a conversation could not be read', { chatId: chat.id, error: getErrorMessage(error) })
+    return 'participants that could not be read'
   }
 }
 
@@ -179,7 +181,7 @@ export async function lookupConversations(q: LookupConversationsQuery): Promise<
     const summary = chat.contextSummary ? clipLine(chat.contextSummary.replace(/\s+/g, ' '), SUMMARY_PREVIEW_CHARS) : '(no summary yet)'
     records.push(
       `- "${chat.title || 'Untitled'}" (${chat.id}) — ${dateOf(chat.createdAt)} to ${dateOf(lastActive(chat))}, ` +
-        `${chat.messageCount ?? 0} lines; with ${names.join(', ') || 'no named participants'}\n  ${summary}`,
+        `${chat.messageCount ?? 0} lines; with ${names}\n  ${summary}`,
     )
   }
   const head = `${top.length} of ${scored.length} conversation${scored.length === 1 ? '' : 's'}${scored.length > top.length ? ' (narrow with `character`, `since`/`until` or more words)' : ''}:`
@@ -242,9 +244,17 @@ async function findNamedRow<T extends { id: string; name: string }>(rows: T[], r
 
 async function storeLine(mountPointId: string, label: string): Promise<string[]> {
   const repos = getRepositories()
-  const store = await repos.docMountPoints.findById(mountPointId).catch(() => null)
-  if (!store) return [`${label}: (store ${mountPointId} is missing)`]
-  const { fileCount, lines } = await storeOutline(mountPointId, 2)
+  let store: Awaited<ReturnType<typeof repos.docMountPoints.findById>>
+  let outline: Awaited<ReturnType<typeof storeOutline>>
+  try {
+    store = await repos.docMountPoints.findById(mountPointId)
+    if (!store) return [`${label}: (store ${mountPointId} is missing)`]
+    outline = await storeOutline(mountPointId, 2)
+  } catch (error) {
+    logger.warn('Research store line could not be read', { mountPointId, error: getErrorMessage(error) })
+    return [`${label}: (store ${mountPointId} could not be read)`]
+  }
+  const { fileCount, lines } = outline
   const shown = lines.slice(0, OUTLINE_LINES)
   return [
     `${label}: "${store.name}" (${fileCount} file${fileCount === 1 ? '' : 's'}; read a file at ${storeAddress(store)}<path>)`,
@@ -253,10 +263,16 @@ async function storeLine(mountPointId: string, label: string): Promise<string[]>
   ]
 }
 
-/** One member line: name, title, first sentence of identity; a broken vault said so. */
+/** One member line: name, title, first sentence of identity; a row or a vault that cannot be read said so. */
 async function memberLine(characterId: string): Promise<string> {
   const repos = getRepositories()
-  const raw = await repos.characters.findByIdRaw(characterId).catch(() => null)
+  let raw: Awaited<ReturnType<typeof repos.characters.findByIdRaw>>
+  try {
+    raw = await repos.characters.findByIdRaw(characterId)
+  } catch (error) {
+    logger.warn('Research member row could not be read', { characterId, error: getErrorMessage(error) })
+    return `- (character ${characterId} could not be read)`
+  }
   if (!raw) return `- (character ${characterId} no longer exists)`
   const archived = raw.archivedAt ? ' [archived]' : ''
   try {
@@ -282,12 +298,14 @@ export async function lookupGroup(ref: string): Promise<ResearchOutcome<{ member
   }
   let instructions: string | null = null
   let description: string | null = null
+  let unread = false
   try {
     const group = await repos.groups.findById(found.id)
     instructions = group?.instructions ?? null
     description = group?.description ?? null
   } catch (error) {
-    logger.debug('lookup_group: group store unreadable', { groupId: found.id, error: getErrorMessage(error) })
+    unread = true
+    logger.warn('lookup_group: group store unreadable', { groupId: found.id, error: getErrorMessage(error) })
   }
   const members = await repos.groupCharacterMembers.findByGroupId(found.id)
   const memberLines: string[] = []
@@ -297,8 +315,8 @@ export async function lookupGroup(ref: string): Promise<ResearchOutcome<{ member
 
   const head = [
     `Group "${found.name}" (${found.id})`,
-    description ? `Description: ${clipLine(description.replace(/\s+/g, ' '), 600)}` : null,
-    instructions ? `Instructions: ${clipLine(instructions.replace(/\s+/g, ' '), 1200)}` : 'Instructions: (none)',
+    description ? `Description: ${clipLine(description.replace(/\s+/g, ' '), 600)}` : unread ? 'Description: (could not be read)' : null,
+    instructions ? `Instructions: ${clipLine(instructions.replace(/\s+/g, ' '), 1200)}` : unread ? 'Instructions: (could not be read)' : 'Instructions: (none)',
     `Members (${members.length}):`,
   ].filter((l): l is string => l !== null).join('\n')
   // Members first (what a group lookup is mostly for), then the store, which
@@ -324,14 +342,16 @@ export async function lookupProject(ref: string): Promise<ResearchOutcome<{ conv
     return { ok: false, error: `No project matches "${ref}".${found.nearest.length ? ` Nearest: ${found.nearest.map((n) => `"${n}"`).join(', ')}.` : ''}` }
   }
   let project: Awaited<ReturnType<typeof repos.projects.findById>> = null
+  let absent = '(none)'
   try {
     project = await repos.projects.findById(found.id)
   } catch (error) {
-    logger.debug('lookup_project: project store unreadable', { projectId: found.id, error: getErrorMessage(error) })
+    absent = '(could not be read)'
+    logger.warn('lookup_project: project store unreadable', { projectId: found.id, error: getErrorMessage(error) })
   }
   const rosterLine = project?.allowAnyCharacter
     ? 'Roster: any character may take part.'
-    : `Roster (${project?.characterRoster?.length ?? 0}):`
+    : project ? `Roster (${project.characterRoster?.length ?? 0}):` : `Roster: ${absent}`
   const roster: string[] = []
   if (project && !project.allowAnyCharacter) {
     for (const id of project.characterRoster ?? []) roster.push(await memberLine(id))
@@ -349,8 +369,8 @@ export async function lookupProject(ref: string): Promise<ResearchOutcome<{ conv
 
   const parts = [
     `Project "${found.name}" (${found.id})`,
-    project?.description ? `Description: ${clipLine(project.description.replace(/\s+/g, ' '), 600)}` : 'Description: (none)',
-    project?.instructions ? `Instructions: ${clipLine(project.instructions.replace(/\s+/g, ' '), 1200)}` : 'Instructions: (none)',
+    project?.description ? `Description: ${clipLine(project.description.replace(/\s+/g, ' '), 600)}` : `Description: ${absent}`,
+    project?.instructions ? `Instructions: ${clipLine(project.instructions.replace(/\s+/g, ' '), 1200)}` : `Instructions: ${absent}`,
     rosterLine,
     ...roster,
     ...(stores.length ? stores : ['Stores: (none)']),
@@ -414,7 +434,7 @@ export async function lookupWardrobe(q: LookupWardrobeQuery, ctx: { userId: stri
   const storeNames = new Map<string, string>()
   const nameOfStore = async (mountPointId: string): Promise<string> => {
     if (!storeNames.has(mountPointId)) {
-      const mp = await repos.docMountPoints.findById(mountPointId).catch(() => null)
+      const mp = await readOr(null, () => repos.docMountPoints.findById(mountPointId), 'a piece of the wardrobe is addressed by the id of its store')
       storeNames.set(mountPointId, mp?.name ?? '')
     }
     return storeNames.get(mountPointId) ?? ''
@@ -472,8 +492,11 @@ export async function lookupWardrobe(q: LookupWardrobeQuery, ctx: { userId: stri
   const mountFor = async (origin: { scope: string; id: string | null }): Promise<string | null> => {
     const key = `${origin.scope}:${origin.id ?? ''}`
     if (!mountByOrigin.has(key)) {
-      const owned = await resolveOwnerStore(origin.scope as OwnerScope, origin.id, repos, { archived: 'allow', context: 'research' })
-        .catch(() => null)
+      const owned = await readOr(
+        null,
+        () => resolveOwnerStore(origin.scope as OwnerScope, origin.id, repos, { archived: 'allow', context: 'research' }),
+        'a piece of the wardrobe is listed without its address',
+      )
       mountByOrigin.set(key, owned?.mountPointId ?? null)
     }
     return mountByOrigin.get(key) ?? null
@@ -491,15 +514,21 @@ export async function lookupWardrobe(q: LookupWardrobeQuery, ctx: { userId: stri
       archived: !!item.archivedAt,
     })
   }
+  let noInstructions = '(none)'
   const instructions = await resolveWardrobeInstructions({
     characterMountPointId: character.characterDocumentMountPointId ?? null,
     groupMountPointIds: pool.tiers.groupMountPointIds,
     projectMountPointIds: pool.tiers.projectMountPointIds,
+  }).catch((error: unknown) => {
+    noInstructions = '(could not be read)'
+    logger.warn('lookup_wardrobe: dressing instructions could not be read', { characterId: character.id, error: getErrorMessage(error) })
+    return null
   })
   logger.debug('lookup_wardrobe: character pool', { characterId: character.id, pieces: items.length, instructions: instructions?.tier ?? null })
   const head = [
     `${character.name}'s wardrobe (every piece they can reach).`,
-    instructions ? `Dressing instructions (${instructions.tier}): ${clipLine(instructions.content.replace(/\s+/g, ' '), 1000)}` : 'Dressing instructions: (none)',
+    instructions ? `Dressing instructions (${instructions.tier}): ${clipLine(instructions.content.replace(/\s+/g, ' '), 1000)}` : `Dressing instructions: ${noInstructions}`,
+    ...(pool.unread.length > 0 ? [`(${pool.unread.length} wardrobe${pool.unread.length === 1 ? '' : 's'} in reach could not be read; what they hold is not listed.)`] : []),
   ].join('\n')
   return { ok: true, text: renderWardrobe(head, lines, words), data: { pieces: lines.length } }
 }
@@ -513,30 +542,33 @@ export interface LookupAtlasQuery {
   owner?: string
 }
 
-/** Every Atlas tier in the instance (operator): General, projects, groups, live characters. */
-async function everyAtlasLocation(): Promise<AtlasLocation[]> {
+/**
+ * Every Atlas tier in the instance (operator): General, projects, groups, live
+ * characters. A tier whose place cannot be read is named in `unread`.
+ */
+async function everyAtlasLocation(unread: string[]): Promise<AtlasLocation[]> {
   const repos = getRepositories()
   const out: AtlasLocation[] = []
-  const general = await resolveAtlasLocation('general', null, repos)
-  if (general) out.push(general)
-  for (const p of await repos.projects.findAllRaw()) {
-    const loc = await resolveAtlasLocation('project', p.id, repos)
-    if (loc) out.push(loc)
+  const add = async (scope: OwnerScope, id: string | null, name: string): Promise<void> => {
+    try {
+      const loc = await resolveAtlasLocation(scope, id, repos)
+      if (loc) out.push(loc)
+    } catch (error) {
+      unread.push(tierLabel({ scope, name }))
+      logger.warn('lookup_atlas: where a tier is could not be read', { scope, id, error: getErrorMessage(error) })
+    }
   }
-  for (const g of await repos.groups.findAllRaw()) {
-    const loc = await resolveAtlasLocation('group', g.id, repos)
-    if (loc) out.push(loc)
-  }
+  await add('general', null, '')
+  for (const p of await repos.projects.findAllRaw()) await add('project', p.id, p.name)
+  for (const g of await repos.groups.findAllRaw()) await add('group', g.id, g.name)
   for (const c of await repos.characters.findAllRaw()) {
-    if (c.archivedAt) continue
-    const loc = await resolveAtlasLocation('character', c.id, repos)
-    if (loc) out.push(loc)
+    if (!c.archivedAt) await add('character', c.id, c.name)
   }
   return out
 }
 
-async function atlasLocationsFor(owner: string | undefined): Promise<AtlasLocation[] | { error: string }> {
-  if (!owner || !owner.trim()) return everyAtlasLocation()
+async function atlasLocationsFor(owner: string | undefined, unread: string[]): Promise<AtlasLocation[] | { error: string }> {
+  if (!owner || !owner.trim()) return everyAtlasLocation(unread)
   const repos = getRepositories()
   const trimmed = owner.trim()
   if (/^general$/i.test(trimmed)) {
@@ -561,12 +593,15 @@ async function atlasLocationsFor(owner: string | undefined): Promise<AtlasLocati
   return loc ? [loc] : []
 }
 
-function tierLabel(loc: AtlasLocation): string {
-  return loc.scope === 'general' ? 'Quilltap General' : `${loc.scope}: ${loc.origin.name}`
+function tierLabel({ scope, name }: { scope: string; name: string }): string {
+  return scope === 'general' ? 'Quilltap General' : `${scope}: ${name}`
 }
 
+const labelOf = (loc: AtlasLocation): string => tierLabel({ scope: loc.scope, name: loc.origin.name ?? '' })
+
 export async function lookupAtlas(q: LookupAtlasQuery, ctx: { userId: string }): Promise<ResearchOutcome<{ entries: number }>> {
-  const locations = await atlasLocationsFor(q.owner)
+  const unread: string[] = []
+  const locations = await atlasLocationsFor(q.owner, unread)
   if ('error' in locations) return { ok: false, error: locations.error }
 
   const tiers: Array<{ loc: AtlasLocation; entries: AtlasRecord[] }> = []
@@ -575,18 +610,21 @@ export async function lookupAtlas(q: LookupAtlasQuery, ctx: { userId: string }):
       const entries = await loc.readEntries(false)
       if (entries.length > 0) tiers.push({ loc, entries })
     } catch (error) {
+      unread.push(labelOf(loc))
       logger.warn('lookup_atlas: a tier could not be read', { mountPointId: loc.mountPointId, error: getErrorMessage(error) })
     }
   }
 
+  const failed = unread.length > 0 ? `\n(Could not be read: ${unread.join('; ')}.)` : ''
+
   if (!q.name || !q.name.trim()) {
-    const records = tiers.map(({ loc, entries }) => `- ${tierLabel(loc)} (${entries.length}): ${entries.map((e) => e.name).sort().join('; ')}`)
+    const records = tiers.map(({ loc, entries }) => `- ${labelOf(loc)} (${entries.length}): ${entries.map((e) => e.name).sort().join('; ')}`)
     logger.debug('lookup_atlas: names', { tiers: tiers.length })
     return {
       ok: true,
-      text: records.length
+      text: (records.length
         ? joinUnderCeiling('Atlas entries by tier:', records, { separator: '\n', omittedHint: (n) => `[${n} more tiers left out; narrow with \`owner\`.]` })
-        : 'The Atlas holds no entries in reach.',
+        : 'The Atlas holds no entries in reach.') + failed,
       data: { entries: tiers.reduce((n, t) => n + t.entries.length, 0) },
     }
   }
@@ -603,13 +641,13 @@ export async function lookupAtlas(q: LookupAtlasQuery, ctx: { userId: string }):
     const nearest = nearestByName(q.name, tiers.flatMap(({ entries }) => entries.flatMap((e) => atlasTermsOf(e))), 3)
     return {
       ok: true,
-      text: `No Atlas entry is called "${q.name}".${nearest.length ? ` Nearest: ${nearest.map((n) => `"${n}"`).join(', ')}.` : ''} Try find_documents for the name in other files.`,
+      text: `No Atlas entry is called "${q.name}".${nearest.length ? ` Nearest: ${nearest.map((n) => `"${n}"`).join(', ')}.` : ''} Try find_documents for the name in other files.${failed}`,
       data: { entries: 0 },
     }
   }
   const records = hits.map(({ loc, entry }) =>
     [
-      `## ${entry.name} (${tierLabel(loc)})`,
+      `## ${entry.name} (${labelOf(loc)})`,
       entry.aliases?.length ? `Aliases: ${entry.aliases.join(', ')}` : 'Aliases: (none)',
       ...(entry.alwaysOn ? ['Always on: told every turn to everyone who can reach it'] : []),
       `Graphic prompt: ${entry.graphicPrompt?.trim() || '(none)'}`,
@@ -620,7 +658,7 @@ export async function lookupAtlas(q: LookupAtlasQuery, ctx: { userId: string }):
     ok: true,
     text: joinUnderCeiling(`${hits.length} Atlas entr${hits.length === 1 ? 'y' : 'ies'} named "${q.name}":`, records, {
       omittedHint: (n) => `[${n} more entries left out for length; narrow with \`owner\`.]`,
-    }),
+    }) + failed,
     data: { entries: hits.length },
   }
 }

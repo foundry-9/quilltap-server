@@ -12,6 +12,8 @@ import { resolveOperatorDocPathInStore } from '@/lib/documents/operator-doc-acti
 import { resolveSearchableStores } from '@/lib/mount-index/searchable-stores';
 import { classifyMount } from '@/lib/mount-index/reach';
 import { linkedAlbumFolder } from '@/lib/photos/album-places';
+import { safeQuery } from '@/lib/database/repositories/safe-query';
+import { sqliteError } from '../../../helpers/sqlite-fault';
 import type { ReplaceTargetId } from '@/lib/search-replace/targets';
 import { slowRowsInEachTest } from '../../../helpers/slow-rows';
 
@@ -248,6 +250,26 @@ describe('storeDocumentsHandler', () => {
 
     expect(repos.docMountDocuments.findByMountPointId).not.toHaveBeenCalled();
     expect(preview.notes).toEqual(['"Field Notes" was left alone: it is being converted.']);
+  });
+
+  it('says that a store could not be read, in the preview and in the replace', async () => {
+    // As the repository fails: it answers its fallback outside the strict scope.
+    repos.docMountDocuments.findByMountPointId.mockImplementation(() =>
+      safeQuery(async () => { throw sqliteError('SQLITE_IOERR_READ'); }, 'Error finding documents', {}, []));
+
+    const [preview] = await storeDocumentsHandler.scan(run, wanted('documents'));
+    const [outcome] = await storeDocumentsHandler.apply(run, wanted('documents'), noReport);
+
+    const said = expect.stringMatching(/^"Field Notes" could not be read and was left alone/);
+    expect(preview.notes).toEqual([said]);
+    expect(outcome.notes).toEqual([said]);
+  });
+
+  it('fails, for the engine to report, when the list of stores cannot be read', async () => {
+    jest.mocked(resolveSearchableStores).mockRejectedValue(sqliteError('SQLITE_IOERR_READ'));
+
+    await expect(storeDocumentsHandler.scan(run, wanted('documents'))).rejects.toMatchObject({ code: 'SQLITE_IOERR_READ' });
+    await expect(storeDocumentsHandler.apply(run, wanted('documents'), noReport)).rejects.toMatchObject({ code: 'SQLITE_IOERR_READ' });
   });
 
   it('counts a disguise as rewritten but never as queued for embedding', async () => {

@@ -69,6 +69,7 @@ import { toolFormFields, type InventoryChoiceSet, type ToolFieldSource } from '.
 import type { ToolFieldChoice, ToolFieldChoices, ToolFormChoices } from './types';
 import { compareTitles } from '@/lib/utils/title-sort';
 import { getErrorMessage } from '@/lib/error-utils'
+import { isUnreadableError } from '@/lib/database/repository-errors';
 
 /** Most files one list offers; a longer store is narrowed by typing the path. */
 const FILE_LIMIT = 1500;
@@ -117,7 +118,8 @@ export async function resolveToolFormChoices(
   await Promise.all(
     Object.entries(fields).map(async ([path, source]) => {
       try {
-        const choices = await resolveSource(ctx, source);
+        // Strict: a read that failed must reach the catch, never read as "none".
+        const choices = await withStrictRepositoryFailures(() => resolveSource(ctx, source));
         if (choices) out[path] = choices;
       } catch (error) {
         // The field stays an ordinary text box.
@@ -218,6 +220,19 @@ function argString(ctx: FormContext, field: string | undefined): string {
   const value = field ? ctx.args[field] : undefined;
   return typeof value === 'string' ? value.trim() : '';
 }
+
+/** The notes of a list, empty or not, that something it is drawn from could not be read for. */
+const unreadNotes = (things: string): Pick<ToolFieldChoices, 'emptyNote' | 'unreadNote'> => {
+  const note = `Not all the ${things} could be read — type the one you want.`;
+  return { emptyNote: note, unreadNote: note };
+};
+
+/**
+ * A list to pick from alone, unless part of it could not be read: what is
+ * missing may be the one that is wanted, so it can then be typed.
+ */
+const maybeIncomplete = (options: ToolFieldChoice[], unread: number, things: string, emptyNote: string): ToolFieldChoices =>
+  unread > 0 ? open(options, unreadNotes(things)) : closed(options, emptyNote);
 
 /** A field that needs a character, in a chat that seats none. */
 const NO_CHARACTER = 'There is no character in this chat to run the tool as.';
@@ -404,14 +419,15 @@ async function inventoryChoices(ctx: FormContext, which: InventoryChoiceSet): Pr
       (a.group ?? '').localeCompare(b.group ?? '') ||
       compareTitles(a.label, b.label),
   );
-  return closed(options, set.empty);
+  return maybeIncomplete(options, inv.serverPool.unreadMounts.length, 'objects', set.empty);
 }
 
 async function inventoryFolderChoices(ctx: FormContext): Promise<ToolFieldChoices> {
   if (!ctx.characterId) return open([], { emptyNote: NO_CHARACTER });
   const inv = await loadInventory(ctx);
   const folders = Array.from(new Set(inv.pool.items.map((item) => item.folder).filter((f): f is string => !!f))).sort();
-  return open(folders.map((folder) => ({ value: folder, label: folder })), { emptyNote: 'Nothing is filed in a folder.' });
+  return open(folders.map((folder) => ({ value: folder, label: folder })),
+    inv.serverPool.unreadMounts.length > 0 ? unreadNotes('folders') : { emptyNote: 'Nothing is filed in a folder.' });
 }
 
 // ---------------------------------------------------------------------------
@@ -460,7 +476,7 @@ async function wardrobeChoices(ctx: FormContext, which: 'reachable' | 'own' | 'w
     );
   const empty =
     which === 'worn' ? 'This character is wearing nothing from the wardrobe here.' : which === 'own' ? 'This character has no wardrobe items of their own.' : 'The wardrobe is empty.';
-  return closed(options, empty);
+  return maybeIncomplete(options, pool.unread.length, 'garments', empty);
 }
 
 async function outfitHistoryChoices(ctx: FormContext): Promise<ToolFieldChoices> {
@@ -517,6 +533,7 @@ function docContext(ctx: FormContext): DocEditToolContext {
 function loadStores(ctx: FormContext) {
   return ctx.once('stores', async () => {
     const context = docContext(ctx);
+    const unread: string[] = [];
     const [peers, guardOwnVault, selfId] = await Promise.all([
       collectPeerCharacterIdsForReads(context),
       actingCharacterIsOpaqueToVaults(context),
@@ -527,22 +544,22 @@ function loadStores(ctx: FormContext) {
       characterId: context.characterId,
       extraCharacterIds: guardOwnVault ? undefined : peers,
       guardOwnVault,
-    });
-    return { mounts, selfId };
+    }, unread);
+    return { mounts, selfId, unread };
   });
 }
 
 /** Every file and folder the character's `doc_list_files` would list, unfiltered. */
-function loadFiles(ctx: FormContext): Promise<DocFileInfo[]> {
+function loadFiles(ctx: FormContext): Promise<{ files: DocFileInfo[]; incomplete: boolean }> {
   return ctx.once('files', async () => {
     const listed = await handleListFiles({}, docContext(ctx));
     if (!listed.success || !listed.result) throw new Error(listed.error || 'The stores could not be listed');
-    return listed.result.files;
+    return { files: listed.result.files, incomplete: listed.result.incomplete === true };
   });
 }
 
 async function storeChoices(ctx: FormContext): Promise<ToolFieldChoices> {
-  const { mounts, selfId } = await loadStores(ctx);
+  const { mounts, selfId, unread } = await loadStores(ctx);
   const options = mounts
     .map((mount) => ({
       value: mount.name,
@@ -550,7 +567,7 @@ async function storeChoices(ctx: FormContext): Promise<ToolFieldChoices> {
       ...(mount.id === selfId ? { detail: `this character's own vault (also "${SELF_VAULT_TOKEN}")` } : {}),
     }))
     .sort((a, b) => Number(Boolean(b.detail)) - Number(Boolean(a.detail)) || compareTitles(a.label, b.label));
-  return open(options, { emptyNote: 'No document store is within this character\'s reach.' });
+  return open(options, unread.length > 0 ? unreadNotes('document stores') : { emptyNote: 'No document store is within this character\'s reach.' });
 }
 
 const SCOPE_LABEL: Record<string, string> = { project: 'Project files', general: 'General files' };
@@ -561,7 +578,8 @@ async function fileChoices(
 ): Promise<ToolFieldChoices> {
   const wanted = (file: DocFileInfo): boolean =>
     source.kinds === 'any' || (file.kind === 'folder' ? source.kinds === 'folder' : source.kinds === 'file');
-  const files = (await loadFiles(ctx)).filter(wanted);
+  const listing = await loadFiles(ctx);
+  const files = listing.files.filter(wanted);
   const noun = source.kinds === 'folder' ? 'folder' : 'file';
 
   if (source.as === 'uri') {
@@ -574,7 +592,7 @@ async function fileChoices(
         group: file.mount_point ?? SCOPE_LABEL[file.scope] ?? file.scope,
       }));
     // A path that does not exist yet (a new file) is typed as a qtap:// address.
-    return open(options, { truncated: files.length > FILE_LIMIT, emptyNote: `No ${noun} is within this character's reach.` });
+    return open(options, { truncated: files.length > FILE_LIMIT, ...(listing.incomplete ? unreadNotes(`${noun}s`) : { emptyNote: `No ${noun} is within this character's reach.` }) });
   }
 
   // As a path: the store (or legacy scope) the form names decides the list.
@@ -582,12 +600,15 @@ async function fileChoices(
   const store = argString(ctx, source.storeField);
   const scope = argString(ctx, source.scopeField);
   let inStore: DocFileInfo[];
+  // The store that is named may be the one that could not be read.
+  let storeUnread = listing.incomplete;
   if (scope === 'general') {
     // `general` is the Quilltap General store (#402); the unfiltered listing
     // shows its files under the store's own name.
     const general = await resolveGeneralStoreMount();
     const name = general?.name.toLowerCase();
     logger.debug('Run Tool: listing the general scope from Quilltap General', { found: !!general });
+    if (general) storeUnread = false;
     inStore = name ? files.filter((file) => file.mount_point?.toLowerCase() === name) : [];
   } else if (scope === 'project') {
     inStore = files.filter((file) => file.scope === scope && !file.mount_point);
@@ -598,13 +619,14 @@ async function fileChoices(
         ? mounts.find((m) => m.id === selfId)
         : findStoreByRef(store, mounts);
     const name = named?.name.toLowerCase();
+    if (named) storeUnread = false;
     inStore = name ? files.filter((file) => file.mount_point?.toLowerCase() === name) : [];
   } else {
     return open([], { dependsOn, emptyNote: `Choose a store first to list its ${noun}s — or type a path.` });
   }
   return open(
     inStore.slice(0, FILE_LIMIT).map((file) => ({ value: file.path, label: file.path })),
-    { dependsOn, truncated: inStore.length > FILE_LIMIT, emptyNote: `That store holds no ${noun}s yet — type a path.` },
+    { dependsOn, truncated: inStore.length > FILE_LIMIT, ...(storeUnread ? unreadNotes(`${noun}s`) : { emptyNote: `That store holds no ${noun}s yet — type a path.` }) },
   );
 }
 
@@ -640,9 +662,22 @@ async function terminalChoices(ctx: FormContext): Promise<ToolFieldChoices> {
 
 async function imageChoices(ctx: FormContext, from: 'chat' | 'album' | 'both'): Promise<ToolFieldChoices> {
   const options: ToolFieldChoice[] = [];
+  // Of two places, one that cannot be read does not cost the other.
+  let unread = false;
+  const part = async (add: () => Promise<void>): Promise<void> => {
+    try {
+      await add();
+    } catch (error) {
+      if (from !== 'both' || !isUnreadableError(error)) throw error;
+      unread = true;
+      logger.warn('[ToolForm] Some pictures could not be read; the others are offered', {
+        context: 'tool-form', chatId: ctx.chatId, characterId: ctx.characterId, error: getErrorMessage(error),
+      });
+    }
+  };
 
-  if (from !== 'album') {
-    const gallery = await ctx.once('gallery', () => listChatGallery(ctx.chatId, ctx.repos));
+  if (from !== 'album') await part(async () => {
+    const gallery = await ctx.once('gallery', () => listChatGallery(ctx.chatId, ctx.repos, { strict: true }));
     const newest = [...gallery].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     for (const entry of newest.slice(0, IMAGE_LIMIT)) {
       // What an album already holds is offered from the album, below.
@@ -655,9 +690,9 @@ async function imageChoices(ctx: FormContext, from: 'chat' | 'album' | 'both'): 
         thumbnail: entry.url,
       });
     }
-  }
+  });
 
-  if (from !== 'chat' && ctx.characterId) {
+  if (from !== 'chat' && ctx.characterId) await part(async () => {
     const kept = await ctx.once('album', async () => {
       const character = await ctx.repos.characters.findByIdRaw(ctx.characterId as string);
       const vaultId = character && !character.archivedAt ? character.characterDocumentMountPointId : null;
@@ -677,9 +712,10 @@ async function imageChoices(ctx: FormContext, from: 'chat' | 'album' | 'both'): 
         thumbnail: buildMountBlobUrl(vaultId, link.relativePath),
       });
     }
-  }
+  });
 
   // Any image's id may be pasted (one from another chat, say).
+  if (unread) return open(options, unreadNotes('pictures'));
   return open(options, { emptyNote: from === 'album' ? 'This character\'s album is empty.' : 'There are no pictures here yet.' });
 }
 
@@ -693,7 +729,7 @@ async function groupChoices(ctx: FormContext): Promise<ToolFieldChoices> {
     .map((group) => ({ value: group.name, label: group.name }))
     .sort((a, b) => compareTitles(a.label, b.label));
   // With a group missing from the list, its name can still be typed.
-  if (incomplete) return open(options, { emptyNote: 'This character\'s groups could not be read — type a group\'s name.' });
+  if (incomplete) return open(options, { ...unreadNotes('groups'), emptyNote: 'This character\'s groups could not be read — type a group\'s name.' });
   return closed(options, 'This character belongs to no group.');
 }
 
@@ -810,7 +846,7 @@ async function customToolChoices(ctx: FormContext): Promise<ToolFieldChoices> {
         .join(' · '),
     }))
     .sort((a, b) => compareTitles(a.label, b.label));
-  return closed(options, 'This chat can see no custom tools.');
+  return maybeIncomplete(options, roster.incomplete ? 1 : 0, 'custom tools', 'This chat can see no custom tools.');
 }
 
 async function conversationChoices(ctx: FormContext, current: boolean): Promise<ToolFieldChoices> {

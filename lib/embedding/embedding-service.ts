@@ -67,6 +67,17 @@ export class EmbeddingError extends DomainError {
 }
 
 /**
+ * There is nothing to embed with: no profile, or a profile without the key it
+ * needs. Unlike a provider that does not answer, this does not pass by itself.
+ */
+export class EmbeddingNotSetUpError extends EmbeddingError {
+  constructor(message: string, provider?: string) {
+    super(message, provider)
+    this.name = 'EmbeddingNotSetUpError'
+  }
+}
+
+/**
  * Hard cap on the text length we'll send to an embedding provider. Local
  * Ollama models like qwen3-embedding refuse anything past their context
  * window with a 500, and even when they accept it, requests in the
@@ -189,7 +200,7 @@ async function generateApiEmbedding(
   if (keyRequired || keyOffered) {
     const key = resolvedApiKey !== undefined ? resolvedApiKey : await getApiKeyForProfile(profile)
     if (!key) {
-      throw new EmbeddingError(`No API key found for ${providerName} embedding profile`, providerName)
+      throw new EmbeddingNotSetUpError(`No API key found for ${providerName} embedding profile`, providerName)
     }
     apiKey = key
     logger.debug('[Embedding] Resolved API key for embedding profile', { provider: providerName, required: keyRequired })
@@ -391,7 +402,7 @@ async function runEmbeddingForUser(
     }
 
     if (!profile) {
-      throw new EmbeddingError('No embedding profile configured')
+      throw new EmbeddingNotSetUpError('No embedding profile configured')
     }
 
     return await generateEmbedding(text, profile, { lexicalText: opts.lexicalText })

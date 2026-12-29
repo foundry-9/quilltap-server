@@ -19,6 +19,7 @@
  * @module photos/photo-link-summary
  */
 
+import { readOr } from '@/lib/database/repositories/read-or';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { getRepositories } from '@/lib/repositories/factory';
 import { parseKeptImageFrontmatter } from './keep-image-markdown';
@@ -105,7 +106,9 @@ async function resolveLinkSummary(
   for (const link of links) {
     let mp = mountPointCache.get(link.mountPointId);
     if (!mp) {
-      const row = await repos.docMountPoints.findById(link.mountPointId);
+      // For display, one damaged store costs its own link, also when the caller's scope is strict.
+      const readStore = () => repos.docMountPoints.findById(link.mountPointId);
+      const row = strict ? await readStore() : await readOr(null, readStore, 'a link in a store that cannot be read is left out');
       if (!row) {
         await onNoStore(link.mountPointId);
         continue;

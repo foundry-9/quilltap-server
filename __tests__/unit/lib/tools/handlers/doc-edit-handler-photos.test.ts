@@ -216,6 +216,7 @@ const mockRepos = {
     }),
   },
   chats: { findById: jest.fn().mockResolvedValue(null) },
+  disguiseTimeline: { findByChatId: jest.fn(async () => []) },
   characters: { findById: jest.fn() },
   docMountPoints: { findById: jest.fn(), refreshStats: jest.fn().mockResolvedValue(undefined) },
   docMountFileLinks: {
@@ -263,6 +264,7 @@ import { readSourceFiles, stripComments } from '../../../../helpers/source-tree'
 import { chunkAndInsertExtractedText } from '@/lib/photos/chunk-extracted-text';
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
 import { searchDocumentChunks } from '@/lib/mount-index/document-search';
+import { failedRead } from '../../../../helpers/failed-read';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { readStoredFileBytes, resolveStoredFile } from '@/lib/files/stored-file-ref';
 
@@ -579,6 +581,24 @@ describe('photo album handlers', () => {
       await expect(listedStores()).resolves.toEqual(["Amy's Vault", "Friday's Vault"]);
     });
 
+    it('a peer whose row is damaged costs only their album, and the answer says so', async () => {
+      arrange({ reader: true, peer: true, sharedVaults: true });
+      const whole = mockRepos.characters.findById.getMockImplementation()!;
+      mockRepos.characters.findById.mockImplementation(async (id: string) => (id === 'char-amy' ? failedRead(null) : whole(id)));
+
+      const result = await executeDocEditTool('list_images', {}, baseContext);
+
+      expect((result.result as { images: Array<{ mount_point: string }> }).images.map((i) => i.mount_point)).toEqual(["Friday's Vault"]);
+      expect(result.formattedText).toContain('1 other album could not be read');
+    });
+
+    it('says that a query was not searched when it lists every image instead', async () => {
+      arrange({ reader: true, peer: true, sharedVaults: false });
+      mockSearchDocChunks.mockImplementation(() => failedRead([]));
+      const result = await executeDocEditTool('list_images', { query: 'harbour' }, baseContext);
+      expect(result.formattedText).toContain('The images could not be searched for "harbour"; this is every image');
+    });
+
     it('nobody sees a peer\'s album with Shared Vaults off', async () => {
       arrange({ reader: true, peer: true, sharedVaults: false });
       await expect(listedStores()).resolves.toEqual(["Friday's Vault"]);
@@ -676,6 +696,15 @@ describe('photo album handlers', () => {
       const payload = result.result as { images: Array<Record<string, unknown>>; total: number };
       expect(payload.images.map((image) => image.uuid)).toEqual(['link-new']);
       expect(payload.total).toBe(1);
+    });
+  });
+
+  describe.each(['show_image', 'describe_image'])('%s, when the picture cannot be looked up', (tool) => {
+    it('answers an error, and not that there is no such picture', async () => {
+      (resolveStoredFile as jest.Mock).mockImplementationOnce(() => failedRead(null));
+      const result = await executeDocEditTool(tool, { uuid: 'link-1' }, baseContext);
+      expect(result).toMatchObject({ success: false, error: expect.any(String) });
+      expect(result.error).not.toMatch(/No (kept )?image found/);
     });
   });
 

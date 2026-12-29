@@ -216,11 +216,15 @@ export class ChoiceField {
     const most = this.maxItems();
     return this.multiple() && most !== undefined && this.held().length >= most;
   });
-  protected readonly note = computed(() =>
-    this.choices().truncated
-      ? `Only the first ${this.options().length} are listed.${this.choices().allowCustom ? ' Type a value to use one that is not shown.' : ''}`
-      : null,
-  );
+  protected readonly note = computed(() => {
+    const { truncated, allowCustom, unreadNote } = this.choices();
+    const said = [
+      truncated ? `Only the first ${this.options().length} are listed.${allowCustom ? ' Type a value to use one that is not shown.' : ''}` : null,
+      // An empty list says it in place of the choices.
+      unreadNote && this.options().length > 0 ? unreadNote : null,
+    ].filter(Boolean);
+    return said.length > 0 ? said.join(' ') : null;
+  });
   protected readonly asSelect = computed(
     () =>
       !this.multiple() &&

@@ -27,6 +27,7 @@
  * @module search-replace/global/engine
  */
 
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { logger } from '@/lib/logger';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { createOperationProgressEmitter } from '@/lib/progress/operation-progress';
@@ -116,7 +117,8 @@ function labelOf(ids: readonly ReplaceTargetId[]): string {
 /**
  * Count what a replace would change, class by class. Writes nothing. A class
  * that cannot be searched answers with zero and a note saying why, so one
- * unreadable store does not hide what the other classes hold.
+ * unreadable store does not hide what the other classes hold. The scans only
+ * read, and read strictly: a read that failed is not a count of zero.
  */
 export async function previewGlobalReplace(
   request: GlobalReplaceRequest,
@@ -128,7 +130,7 @@ export async function previewGlobalReplace(
 
   for (const step of stepsFor(request.targets)) {
     try {
-      previews.push(...(await step.handler.scan(run, step.wanted)));
+      previews.push(...(await withStrictRepositoryFailures(() => step.handler.scan(run, step.wanted))));
     } catch (error) {
       log.error('A class could not be searched for the replace preview', {
         targets: step.ids,

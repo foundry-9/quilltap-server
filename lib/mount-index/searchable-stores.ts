@@ -35,14 +35,22 @@ export interface SearchableStores {
   enabledCount: number;
   /** How many stores were left out (archived vaults and the caller's own exclusions). */
   excludedCount: number;
+  /** Set when every character vault was left out because the archived ones could not be told apart. */
+  vaultsUnread?: true;
+  /**
+   * The ids of the enabled stores that belong to the search and whose rows
+   * could not be read, when there are any: the search does not cover them.
+   */
+  unread?: string[];
 }
 
 export async function resolveSearchableStores(
   options: SearchableStoresOptions = {},
 ): Promise<SearchableStores> {
-  const enabled = await getRepositories().docMountPoints.findEnabled();
+  const { stores: enabled, unread: damaged } = await getRepositories().docMountPoints.findEnabledWithUnread();
 
   const excluded = new Set<string>(options.exclude ?? []);
+  let vaultsUnread: true | undefined;
   try {
     for (const id of await getArchivedCharacterVaultMountPointIds()) excluded.add(id);
   } catch (error) {
@@ -50,19 +58,29 @@ export async function resolveSearchableStores(
       'Could not resolve archived character vaults; leaving every character vault out of the search',
       { error: getErrorMessage(error) },
     );
+    vaultsUnread = true;
     for (const mp of enabled) {
       if (mp.storeType === 'character') excluded.add(mp.id);
     }
   }
 
   const wanted = options.only && options.only.length > 0 ? new Set(options.only) : null;
-  const stores = enabled.filter(mp => !excluded.has(mp.id) && (!wanted || wanted.has(mp.id)));
+  const covered = (id: string): boolean => !excluded.has(id) && (!wanted || wanted.has(id));
+  const stores = enabled.filter(mp => covered(mp.id));
+  const unread = damaged.filter(covered);
 
   logger.debug('Resolved the stores a search covers', {
     enabled: enabled.length,
     excluded: excluded.size,
     requested: wanted?.size ?? null,
     inScope: stores.length,
+    unread: unread.length,
   });
-  return { stores, enabledCount: enabled.length, excludedCount: excluded.size };
+  return {
+    stores,
+    enabledCount: enabled.length + damaged.length,
+    excludedCount: excluded.size,
+    ...(vaultsUnread ? { vaultsUnread } : {}),
+    ...(unread.length > 0 ? { unread } : {}),
+  };
 }

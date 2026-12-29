@@ -13,6 +13,8 @@ import {
   invalidateMountPoint,
   setMountChunkInvalidationListener,
 } from '@/lib/mount-index/mount-chunk-cache';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
+import { failedRead } from '../../../helpers/failed-read';
 
 jest.mock('@/lib/logger', () => ({
   logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), child: jest.fn() },
@@ -47,6 +49,7 @@ const findAllWithEmbeddingsByMountPointIds = jest.fn();
 
 beforeEach(() => {
   jest.clearAllMocks();
+  findAllWithEmbeddingsByMountPointIds.mockReset();
   setMountChunkInvalidationListener(null);
   invalidateAll();
   jest.mocked(getRepositories).mockReturnValue({
@@ -75,6 +78,27 @@ describe('loading', () => {
     invalidateMountPoint(MP_A);
 
     expect((await getChunksForMountPoints([MP_A])).map(c => c.content)).toEqual(['after']);
+  });
+});
+
+describe('a load that fails', () => {
+  it('is not kept as an empty store: a strict search after a soft one still learns of the failure', async () => {
+    findAllWithEmbeddingsByMountPointIds.mockImplementationOnce(() => failedRead([])).mockImplementationOnce(() => failedRead([]));
+
+    // The knowledge of an ordinary turn, which goes on without the store.
+    expect(await getChunksForMountPoints([MP_A])).toEqual([]);
+
+    await expect(withStrictRepositoryFailures(() => getChunksForMountPoints([MP_A]))).rejects.toThrow();
+  });
+
+  it('is read again by the next search, and costs the other stores nothing', async () => {
+    findAllWithEmbeddingsByMountPointIds
+      .mockImplementationOnce(() => failedRead([]))
+      .mockResolvedValueOnce([chunk('c2', MP_B, 'the other')])
+      .mockResolvedValueOnce([chunk('c1', MP_A, 'readable again')]);
+
+    expect((await getChunksForMountPoints([MP_A, MP_B])).map(c => c.content)).toEqual(['the other']);
+    expect((await getChunksForMountPoints([MP_A, MP_B])).map(c => c.content)).toEqual(['readable again', 'the other']);
   });
 });
 

@@ -65,7 +65,7 @@ function mockWorld() {
       findAll: jest.fn().mockImplementation(async () => stores),
     },
     characters: {
-      findById: jest.fn().mockImplementation(async (id: string) =>
+      findByIdRaw: jest.fn().mockImplementation(async (id: string) =>
         id === 'peer' ? { id: 'peer', name: 'Testy', characterDocumentMountPointId: PEER_VAULT.id } : null),
     },
   } as never);

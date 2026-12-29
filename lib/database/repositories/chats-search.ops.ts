@@ -13,6 +13,7 @@ import { rawQuery } from '../manager';
 import { chatMessageFtsEligibilitySql } from '../backends/sqlite/chat-message-fts';
 import { buildFtsMatchExpression } from './fts-query';
 import { escapeLikeLiteral } from './like-escape';
+import { withStrictRepositoryFailures } from './strict-failures';
 import type { ChatOpsContext } from './chats-ops-context';
 import { sqlInList } from '../backends/sqlite/in-list';
 import { ChatMessagesOps } from './chats-messages.ops';
@@ -545,7 +546,8 @@ export class ChatSearchReplaceOps {
     return safeWrite(async () => {
       const matcher = createTextMatcher(searchText, replaceText, options.match ?? EXACT_MATCH);
       const classes = options.classes ?? MESSAGE_REPLACE_CLASSES;
-      const messages = await this.messagesOps.getMessages(chatId);
+      // Strict: messages that cannot be read are not messages without the text.
+      const messages = await withStrictRepositoryFailures(() => this.messagesOps.getMessages(chatId));
       const counts = emptyMessageReplaceCounts();
       let updatedCount = 0;
       let skippedCount = 0;
