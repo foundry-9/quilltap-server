@@ -284,6 +284,7 @@
 
 #### Documentation
 
+- The 5.1 runbook records the fourth lane run (40 rows; 116 of 543 have landed) and four more decisions from the owner: what the daily clean-up may delete from a quiet chat, that the foundation stages of the refactor run first, that a case a landed row leaves is filed as an issue and not queued, and that basic rows may go to a coding tool outside the run. The run command describes the two counting gates, how the landing settles conflicts in documents and count lists, and that two rows of one spec may be built at once. The specs' status lines no longer list the rows that have landed; each spec's log does.
 - The import help page now tells a chat whose messages could not all be saved from a message that is damaged in the `.qtap` file. Deleting the chat and importing the file again is the advice for the first only, because a damaged message is left out again. It also says that records with nothing in them share one warning with a count, while any other message left out gets its own.
 - The help page on chats says in plainer words what **Continue Elsewhere** does after the copy: Quilltap adds the opening system messages and sets the characters' outfits, by default as they were in the old chat.
 - The 5.1 runbook records the third lane run (eighteen rows, and a halt on a test that depended on timing) and more follow-up rows. The run command says what happens to a timing-only failure of the gate on `main`, how a halted run's finished rows are landed, and the new order among ready rows.

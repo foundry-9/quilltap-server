@@ -292,7 +292,7 @@ The remaining faults in settings, request bodies, jobs and deletes, with the sma
 | S11.P7 | An archived character keeps its bundle |  | B |  | L204 | |
 | S14.P8 | Importing a file twice adds no memory twice | S14.P1 | B |  | L274 | |
 | S11.P5 | Reset Built-in Characters replaces in place | S11.P4, S14.P8 | B |  | L208 | |
-| S11.P11 | Superseded portraits of quiet chats | S1.P2 | B ! |  | L212 | |
+| S11.P11 | Superseded portraits of quiet chats | S1.P2 | B ! |  | L212, L358 | |
 
 ### Stage 6b: fixes in place: transfer, reads and start-up
 
@@ -790,14 +790,14 @@ Rows added during the run. Each gathers cases that landed rows left behind and t
 | S11.P26 | Cases left by S11.P12, S11.P6 | S11.P12, S11.P6 | B |  | #1289 (L349), #1290 (L350), #1291 (L351), #1292 (L352) | 2026-12-28 |
 | S7.P33 | Cases left by S7.P32, S7.P11 | S7.P32, S7.P11 | B |  | #1272 (L353), #1273 (L354), #1274 (L355), #1275 (L356) | 2026-12-28 |
 | S7.P34 | Cases left by S7.P11 | S7.P11 |  |  |  | 2026-12-28 |
-| S6.P26 | Cases left by S6.P3 | S6.P3 | B |  | #1303 (L357), L358, #1304 (L359) | 2026-12-28 |
+| S6.P26 | Cases left by S6.P3 | S6.P3 | B |  | #1303 (L357), #1304 (L359) | 2026-12-28 |
 | S3.P25 | Cases left by S3.P5, S3.P6 | S3.P5, S3.P6 | B |  | #1298 (L360) | 2026-12-28 |
 | S4.P30 | Cases left by S4.P1, S4.P5 | S4.P1, S4.P5 | B |  | #1285 (L361), #1286 (L362), #1287 (L363), #1288 (L364) | 2026-12-28 |
 | S4.P31 | Cases left by S4.P5 | S4.P5 |  |  |  |  |
 | S2.P25 | Cases left by S2.P1 | S2.P1 | B |  | #1296 (L365), #1297 (L366) | 2026-12-28 |
 | S10.P27 | Cases left by S10.P2, S10.P1 | S10.P2, S10.P1 | B |  | #1293 (L367), #1294 (L368), #1295 (L369) | 2026-12-28 |
 | S17.P38 | Cases left by S17.P11, S17.P5, S17.P10, S17.P3 | S17.P11, S17.P5, S17.P10, S17.P3 |  |  |  | 2026-12-28 |
-| S13.P31 | Cases left by S13.P6, S13.P3, S13.P1, S13.P13 | S13.P6, S13.P3, S13.P1, S13.P13 | B |  | L370, L371, L372 |  |
+| S13.P31 | Cases left by S13.P6, S13.P3, S13.P1, S13.P13 | S13.P6, S13.P3, S13.P1, S13.P13 | B W |  | L370, L371, L372 |  |
 | S13.P32 | Cases left by S13.P13 | S13.P13 |  |  |  | 2026-12-28 |
 | S14.P29 | Cases left by S14.P1, S14.P3, S14.P2 | S14.P1, S14.P3, S14.P2 | B |  | #1299 (L373), #1300 (L374) | 2026-12-28 |
 | S15.P20 | Cases left by S15.P2, S15.P1 | S15.P2, S15.P1 | B |  | L375 |  |
@@ -1039,6 +1039,9 @@ Two more faults came out of these passes, each with a follow-up row: a backup le
 ## 8. Log
 
 Decisions made or changed during the run, rows struck or added, and stage reports. Newest first.
+
+- 2026-12-29 — The owner reviewed the run before the fifth lane run and ruled on three things (D21 to D23): the foundations go first, a case that a landed row leaves is filed as an issue and not queued, and basic rows that no foundation touches may go to a coding tool outside the run. By then 67 of the 164 rows of stages 1 to 6 had landed, 7 of the 299 of stages 7 to 26, and 42 of the 80 follow-up rows. Ten rows that the fourth run had finished and parked were landed by hand, which made 116 of 543. The fifth run takes stages 7 to 10 with the rows they need, 59 rows. Five of them wait for the next run: S4.P18 requires a live measurement of the server's event loop once room turns run there (S4.P17), and S4.P19, S4.P20, S4.P25 and S4.P26 need S4.P18. At most two rows of a spec are now in flight at once, three in S1, and the landing settles conflicts in documents and count lists itself. The machine slept for six hours of the night of the fourth run.
+- 2026-12-29 — The fourth lane run was ended early, by the coordinator, after it had landed 40 rows, because rows built before two counting gates landed (hidden repository failures, S1.P9; repository mocks made by hand, S17.P12) had no rule for meeting them: three gates on `main` went red and were each mended by one follow-up commit, and finished rows were turned away when they were brought up to date. The rule is now in the run's command file and in every row's notes. For the fifth run: a conflict in the generated API reference is settled on `main` by its generator; a rebased row that fails a test `main` fails without it makes the run gate `main` first; "close the class" has a second way, which keeps a row inside its phase; the lane's test step also runs the 83 gates that read the source through a helper; the gate on `main` runs after every eight rows; twelve lanes. D20: the owner ruled that the daily clean-up of a quiet chat may delete only superseded story backdrops and outfit avatars; L358 moves from S6.P26 to S11.P11. S13.P31 is cut back to its three items, gets flag W, and its wider work is a head start for S1.P21.
 
 - 2026-12-28 — The third lane run landed eighteen rows in about seventy minutes with the lighter lane gate (a row took ten minutes to write and four to gate, against seventeen and fourteen before), and then halted itself. Its second gate on `main` was red on one integration test that slept a quarter of a second for a background refresh of the index and then asserted on it; the fix-forward found no row at fault and, by its brief, stopped. The lanes finished the rows they held and parked them. The test and three like it now wait for the condition they assert (`__tests__/integration/helpers/background-work.ts`); six of the seven parked rows were landed by hand and the whole gate passed on `main` over all eighteen. From the next run a failure that is only timing is mended in the test by the fix-forward, or the gate is run once more as it stands; no new lane gate starts while the gate on `main` runs; and a lane runs only the web specs a row touches. One row (S6.P26) stopped for a ruling from the owner on what the daily clean-up of a quiet chat may delete; it lands without that item. The order among ready rows changed, because follow-up rows had kept the stage 1 rows carried since the first run, and the rows the longest chains wait on, from starting.
 - 2026-12-28 — The second lane run was stopped after 52 minutes, with eight rows landed, because the machine's processors were the limit: with ten lanes each running the whole unit and integration suites for every row, every step took about twice as long as in the first run, and ten lanes landed no more than eight had. A lane's gate now runs lint, both type checks and a test step that runs the suites depending on the files the row changes, every test that reads source files and the architecture tests; the whole suites run on `main` for every batch, which is now their first run over a row. The work of the seven rows that were under way was kept and is carried on. The six deferred live passes were run on instance copies (§7). D19 was taken (a store every instance must have cannot be deconverted). Three follow-up rows were added for faults the live passes found, and 9 more for the cases the eight landed rows and their readers left.

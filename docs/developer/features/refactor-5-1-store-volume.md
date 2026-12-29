@@ -1,6 +1,6 @@
 # Refactor 5.1 — Document stores: one interface, one path type (S8)
 
-**Status:** In progress. Proposed 2026-12-28, written against `HEAD` abc30168f (5.1.0-dev.0). S8.P1, S8.P2, S8.P3, S8.P4, S8.P5, S8.P6, S8.P8, S8.P33 and S8.P34 have landed (§9). Part of the [5.1 refactor set](refactor-5-1.md); the order of the work is in the [runbook](refactor-5-1-runbook.md). Gives a store path a type, asks "what is at this path" in one place, and puts the two kinds of store behind one interface with required preconditions and one set of outcomes. Fixes fifteen traced faults.
+**Status:** In progress. Proposed 2026-12-28, written against `HEAD` abc30168f (5.1.0-dev.0). The phases that have landed are logged in §9 and are not listed here. Part of the [5.1 refactor set](refactor-5-1.md); the order of the work is in the [runbook](refactor-5-1-runbook.md). Gives a store path a type, asks "what is at this path" in one place, and puts the two kinds of store behind one interface with required preconditions and one set of outcomes. Fixes fifteen traced faults.
 
 Line numbers drift. Find each site by file and symbol before editing.
 

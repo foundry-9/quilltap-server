@@ -1,6 +1,6 @@
 # Refactor 5.1 — S2: Writes that change only what they mean to
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD `abc30168f` (5.1.0-dev.0). S2.P1, S2.P22, S2.P24 and S2.P25 have landed (§9).
+**Status:** In progress. Proposed 2026-12-28, written against HEAD `abc30168f` (5.1.0-dev.0). The phases that have landed are logged in §9 and are not listed here.
 
 One spec of the 5.1 backend refactor. The index is [refactor-5-1.md](refactor-5-1.md) and the order of work is in the [runbook](refactor-5-1-runbook.md). The specs are named here as S1 to S17, and a phase of another spec as `S3.P10`: S1 strict reads, S3 database layer, S4 jobs, S5 API layer, S6 change events, S7 chat doors, S8 store volume, S9 store index, S10 document acts, S11 ownership and deletes, S12 replies and tool loops, S13 reads at scale, S14 transfer, S15 start-up and state, S16 CLI, S17 gates and tests.
 

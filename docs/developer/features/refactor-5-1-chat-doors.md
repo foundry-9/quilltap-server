@@ -1,6 +1,6 @@
 # Refactor 5.1 — Chat doors: lines, seats, turns and the chat row
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S7.P32, S7.P11, S7.P33, S7.P34, S7.P12, S7.P35, S7.P36, S7.P37 and S7.P6 have landed (§9). Spec S7 of the [5.1 refactor set](refactor-5-1.md); the order of work is in the [runbook](refactor-5-1-runbook.md). It gives four things one owner each: a stored line of the transcript, a seat, the record of whose turn it is, and the chat row. Fixes 44 bugs (§4).
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). The phases that have landed are logged in §9 and are not listed here. Spec S7 of the [5.1 refactor set](refactor-5-1.md); the order of work is in the [runbook](refactor-5-1-runbook.md). It gives four things one owner each: a stored line of the transcript, a seat, the record of whose turn it is, and the chat row. Fixes 44 bugs (§4).
 
 Names, not line numbers, say where things are. Find each site by name before editing.
 

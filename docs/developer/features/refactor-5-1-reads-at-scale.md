@@ -1,6 +1,6 @@
 # Refactor 5.1 — Reads at scale on one thread
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S13.P1, S13.P3, S13.P5, S13.P6, S13.P13, S13.P29, S13.P30, S13.P32, S13.P33 and S13.P34 have landed (§9). Spec S13 of the 5.1 backend refactor. Lets a read name the columns it needs, gives the transcript and the chat list narrow readers, makes a loop over many rows give the event loop a turn, reports it when something holds the loop, and puts a limit on the last waits that have none.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). The phases that have landed are logged in §9 and are not listed here. Spec S13 of the 5.1 backend refactor. Lets a read name the columns it needs, gives the transcript and the chat list narrow readers, makes a loop over many rows give the event loop a turn, reports it when something holds the loop, and puts a limit on the last waits that have none.
 
 Line numbers drift, so sites are named by file and symbol. The other specs are S1 to S17; §3 says what each owns. The set is listed in the [index](refactor-5-1.md), and the order of work in the [runbook](refactor-5-1-runbook.md).
 

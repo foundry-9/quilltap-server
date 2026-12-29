@@ -1,6 +1,6 @@
 # Refactor 5.1 — The CLI asks the server (S16)
 
-**Status:** In progress. Proposed 2026-12-28, written against `HEAD` abc30168f (5.1.0-dev.0). S16.P5 has landed (§9). Part of the 5.1 refactor set. The CLI stops predicting what the server would do to a store and asks it. The maintenance sweeps become one registry that the server runs, and the CLI's own sweep engine goes. The CLI's writers get one door that checks the lock and the version, and the repository's gates start to see the CLI. Fixes nine traced faults.
+**Status:** In progress. Proposed 2026-12-28, written against `HEAD` abc30168f (5.1.0-dev.0). The phases that have landed are logged in §9 and are not listed here. Part of the 5.1 refactor set. The CLI stops predicting what the server would do to a store and asks it. The maintenance sweeps become one registry that the server runs, and the CLI's own sweep engine goes. The CLI's writers get one door that checks the lock and the version, and the repository's gates start to see the CLI. Fixes nine traced faults.
 
 The index is [refactor-5-1.md](refactor-5-1.md) and the order of work is in the [runbook](refactor-5-1-runbook.md). The other specs are named S1 to S17, and a phase of one is written `S8.P28`. Line numbers drift, so sites are named by file and symbol. `DC` is `packages/quilltap/lib/docs-commands.js`, `MC` is `maintenance-commands.js` and `DB` is `db-commands.js`, in the same folder.
 

@@ -1,6 +1,6 @@
 # Refactor 5.1 — Start-up, instance state and plugins (S15)
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S15.P1, S15.P2 and S15.P19 have landed (§9). Part of the 5.1 backend refactor. It makes start-up remember and show what did not work, says whose fact each piece of instance state is, runs the same repairs after a restore and a wipe that start-up runs, stops the plugin loader from treating a failure as an answer, and gives the theme files one reader and one writer.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). The phases that have landed are logged in §9 and are not listed here. Part of the 5.1 backend refactor. It makes start-up remember and show what did not work, says whose fact each piece of instance state is, runs the same repairs after a restore and a wipe that start-up runs, stops the plugin loader from treating a failure as an answer, and gives the theme files one reader and one writer.
 
 The index of the refactor is [refactor-5-1.md](refactor-5-1.md) and the order of work is in the [runbook](refactor-5-1-runbook.md). The other specs are named S1 to S17, and one of their phases as `S9.P1`; `P1` alone is a phase of this spec.
 

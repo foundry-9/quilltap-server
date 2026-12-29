@@ -1,6 +1,6 @@
 # Refactor 5.1 — Ownership, cascades and replaces (S11)
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S11.P12, S11.P6, S11.P26 and S11.P2 have landed (§9). Part of the 5.1 backend refactor. It gives every reference to a row an answer to "what happens when that row is deleted", puts every delete of an owner behind one function, makes every replace build the new thing before the old one goes, and lets a failed replace restore put the old data back. The index of the specs is [refactor-5-1.md](refactor-5-1.md), and the order of the phases is in the [runbook](refactor-5-1-runbook.md).
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). The phases that have landed are logged in §9 and are not listed here. Part of the 5.1 backend refactor. It gives every reference to a row an answer to "what happens when that row is deleted", puts every delete of an owner behind one function, makes every replace build the new thing before the old one goes, and lets a failed replace restore put the old data back. The index of the specs is [refactor-5-1.md](refactor-5-1.md), and the order of the phases is in the [runbook](refactor-5-1-runbook.md).
 
 Counts are from the tree on 2026-12-28. Line numbers drift, so sites are named by file and symbol.
 
@@ -104,6 +104,7 @@ All were traced in the code and confirmed by a second reading. None was run.
 | L214 | low | An inventory object can end up archived but still carried | `handleUpdate`, `lib/inventory/routes/inventory-route-factory.ts`; `findInventoryCarriers`, `removeEquippedInventoryId` | traced | P9 |
 | L210 | low | private findings: see .claude/plans/ | private findings: see .claude/plans/ | traced | P10 |
 | L212 | low | The stale-chat sweep never removes superseded avatars | `skipReason`, `lib/background-jobs/maintenance/collapse-stale-chat-assets.ts` | traced | P11 |
+| L358 | medium | The nightly clean-up of a quiet chat deletes generated pictures that messages still show (found by S6.P26; its detail is in the S6 spec) | `collapseOneChat`, `lib/background-jobs/maintenance/collapse-stale-chat-assets.ts` | reproduced | P11 |
 | L046 | low | Deleting a tag can leave it on records and undo a tag change made meanwhile | `DELETE`, `server/routes/v1/tags/[id]/route.ts`. Moved here from S2.P7 | traced; the second half has no reachable gap today | P14 |
 | L201 (#1210) | medium | "Delete all data" can leave API keys and rows and report a complete reset | `deleteUserData`, `deleteAllUserData`, `lib/backup/restore/delete-service.ts`. A key that does not validate survives every time | traced | P12 |
 | L349 (#1289) | low | Delete All Data reports archived-character bundles as deleted when some could not be removed | `wipe`, `lib/backup/restore/delete-service.ts` | reproduced | P26 |
@@ -499,7 +500,7 @@ This row carries a private fix: private findings: see .claude/plans/.
 
 - **Changes:** in `skipReason`, a candidate's own link in its character's vault no longer protects it. A portrait is kept when it is the chat's current one, in an album, a character's default or override, linked from any other vault place, named by any avatar timeline row (old lines draw with it), or the newest for its outfit (`generationKey`). The rest go. The album summary and the picture's users are read strictly since S1.P2; the timeline read becomes strict here.
 - **Needs:** S1.P2 (the strict reads in `skipReason`).
-- **Closes:** L212.
+- **Closes:** L212, and L358 from S6. For L358 the owner ruled on 2026-12-28 (D20): only a superseded story backdrop or outfit avatar is ever a candidate, a picture made with the image tool never is, a candidate that a message of another chat shows stays, and a failed read of the messages deletes nothing of that chat.
 - **Tests first:** in `collapse-stale-chat-assets.test.ts`: the test whose lookup mock is empty gets the summary a real avatar has, and must still pass. New cases: a portrait an old line draws with stays; the newest per outfit stays; a failed timeline read deletes nothing.
 - **Docs:** `help/data-retention.md` says what is kept, `data-and-jobs.md`, CHANGELOG.
 - **Flags:** B ! — a daily delete with nobody watching.
