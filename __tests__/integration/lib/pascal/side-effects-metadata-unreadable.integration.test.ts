@@ -105,14 +105,19 @@ it('still lands the run\'s state effect', async () => {
 it('drops the effect when the sheet cannot be read before the write', async () => {
   const documents = repos().docMountDocuments;
   const real = documents.findByMountPointAndPath.bind(documents);
-  // What the repository does with a failed query: its fallback, or a throw in the strict scope.
+  // Only the check's own strict read fails. If every read did, the vault's write
+  // would refuse by itself, and this would pass with the check taken out.
+  let failed = false;
   const spy = jest.spyOn(documents, 'findByMountPointAndPath').mockImplementation(async (mount, path) => {
-    if (path !== SHEET_PATH) return real(mount, path);
-    if (strictRepositoryFailuresActive()) throw new Error('disk I/O error');
-    return null;
+    if (path !== SHEET_PATH || !strictRepositoryFailuresActive()) return real(mount, path);
+    failed = true;
+    throw new Error('disk I/O error');
   });
+  const update = jest.spyOn(repos().characters, 'update');
   const applied = await run(SET_TIRED, COUNT_CLIMB);
   spy.mockRestore();
+  expect(failed).toBe(true);
+  expect(update.mock.calls.filter(([, patch]) => 'metadata' in patch)).toEqual([]);
   expect(applied).toEqual(['state.climbs']);
   expect(await sheetText()).toBe(GOOD);
 });

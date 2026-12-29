@@ -46,11 +46,19 @@ import { listChatGallery } from '@/lib/photos/chat-gallery';
 import { buildMountBlobUrl } from '@/lib/files/mount-file-url';
 import { parseKeptImageFrontmatter } from '@/lib/photos/keep-image-markdown';
 import { isPhotosRelativePath } from '@/lib/photos/photos-paths';
-import { resolveGroupMountsForCharacter } from '@/lib/mount-index/tiered-mount-pool';
 import { findStoreByRef } from '@/lib/mount-index/store-ref';
 import { storeNameLookup } from '@/lib/chat-documents/store-ref';
-import { readGeneralState } from '@/lib/mount-index/general-state';
-import { resolveGroupCandidates, resolveGroupForContext } from '@/lib/state/state-cascade';
+import { readGeneralStateTier } from '@/lib/mount-index/general-state';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
+import { readGroupStoreUnreadableState } from '@/lib/groups/group-store/overlay';
+import { readProjectStoreUnreadableState } from '@/lib/projects/project-store/overlay';
+import {
+  isStateUnreadable,
+  loadGroupCandidates,
+  resolveGroupForContext,
+  StateGroupResolutionError,
+  type StoredStateTier,
+} from '@/lib/state/state-cascade';
 import { resolveCustomToolRoster } from '@/lib/pascal/custom-tools';
 import { displayTitle } from '@/lib/pascal/custom-tool.types';
 import { ALLOWED_PATH_PREFIXES } from '@/lib/tools/help-navigate-tool';
@@ -680,11 +688,19 @@ async function imageChoices(ctx: FormContext, from: 'chat' | 'album' | 'both'): 
 // ---------------------------------------------------------------------------
 
 async function groupChoices(ctx: FormContext): Promise<ToolFieldChoices> {
-  const groups = await ctx.once('groups', () => resolveGroupMountsForCharacter(ctx.characterId, { includeEmpty: true }));
-  return closed(
-    groups.map(({ group }) => ({ value: group.name, label: group.name })).sort((a, b) => compareTitles(a.label, b.label)),
-    'This character belongs to no group.',
-  );
+  const { groups, incomplete } = await characterGroups(ctx);
+  const options = groups
+    .map((group) => ({ value: group.name, label: group.name }))
+    .sort((a, b) => compareTitles(a.label, b.label));
+  // With a group missing from the list, its name can still be typed.
+  if (incomplete) return open(options, { emptyNote: 'This character\'s groups could not be read — type a group\'s name.' });
+  return closed(options, 'This character belongs to no group.');
+}
+
+/** The groups the `state` tool would reach for this character, and whether any could not be read. */
+function characterGroups(ctx: FormContext): ReturnType<typeof loadGroupCandidates> {
+  return ctx.once('groups', () =>
+    loadGroupCandidates(ctx.chat, ctx.characterId ? { kind: 'character', characterId: ctx.characterId } : { kind: 'none' }));
 }
 
 /** Every key path in a state object, parents before children, to a sensible depth. */
@@ -708,25 +724,11 @@ function statePaths(state: unknown, prefix = '', depth = 0, out: ToolFieldChoice
 
 async function statePathChoices(ctx: FormContext, contextField: string, groupField: string): Promise<ToolFieldChoices> {
   const dependsOn = [contextField, groupField];
-  const tier = argString(ctx, contextField) || 'chat';
-  let state: unknown = {};
-  if (tier === 'project') {
-    const project = ctx.chat.projectId ? await ctx.repos.projects.findById(ctx.chat.projectId) : null;
-    state = project?.state ?? {};
-  } else if (tier === 'general') {
-    state = await readGeneralState();
-  } else if (tier === 'group') {
-    if (ctx.characterId) {
-      const candidates = await resolveGroupCandidates(ctx.chat, { kind: 'character', characterId: ctx.characterId });
-      try {
-        state = resolveGroupForContext({ groupRef: argString(ctx, groupField) || undefined, candidates }).state ?? {};
-      } catch {
-        // No group, or more than one and none named yet: nothing to list until one is.
-        state = {};
-      }
-    }
-  } else {
-    state = ctx.chat.state ?? {};
+  const context = argString(ctx, contextField);
+  const tier = context === 'project' || context === 'group' || context === 'general' ? context : null;
+  const state = tier ? await readTierForPaths(ctx, tier, argString(ctx, groupField)) : ctx.chat.state ?? {};
+  if (state === null) {
+    return open([], { dependsOn, emptyNote: `The ${tier} state could not be read, so its paths cannot be listed.` });
   }
   const options = statePaths(state);
   return open(options, {
@@ -734,6 +736,56 @@ async function statePathChoices(ctx: FormContext, contextField: string, groupFie
     truncated: options.length >= STATE_PATH_LIMIT,
     emptyNote: 'Nothing is stored there yet — type a path to set one.',
   });
+}
+
+/**
+ * The state of a tier kept in a store, or null when it could not be read or its
+ * `state.json` cannot be used: the cases in which the `state` tool refuses the
+ * tier. A tier that is not there (no project, no group) is empty.
+ */
+async function readTierForPaths(ctx: FormContext, tier: StoredStateTier, groupRef: string): Promise<unknown> {
+  let reason = 'state.json cannot be used, or could not be read';
+  try {
+    const state = await withStrictRepositoryFailures(() => loadTierState(ctx, tier, groupRef));
+    if (state !== null) return state;
+  } catch (error) {
+    reason = getErrorMessage(error);
+  }
+  logger.warn('[ToolForm] A state tier could not be read; its paths are not listed', {
+    context: 'tool-form',
+    chatId: ctx.chatId,
+    characterId: ctx.characterId,
+    tier,
+    error: reason,
+  });
+  return null;
+}
+
+async function loadTierState(ctx: FormContext, tier: StoredStateTier, groupRef: string): Promise<unknown> {
+  switch (tier) {
+    case 'project': {
+      const project = ctx.chat.projectId ? await ctx.repos.projects.findById(ctx.chat.projectId) : null;
+      if (!project) return {};
+      return (await isStateUnreadable(project, readProjectStoreUnreadableState)) ? null : project.state ?? {};
+    }
+    case 'general': {
+      const general = await readGeneralStateTier();
+      return general.readable ? general.state : null;
+    }
+    case 'group': {
+      const { groups: candidates, incomplete } = await characterGroups(ctx);
+      // The one that could not be read may be the one that is meant.
+      if (incomplete && !groupRef) return null;
+      try {
+        const group = resolveGroupForContext({ groupRef: groupRef || undefined, candidates });
+        return (await isStateUnreadable(group, readGroupStoreUnreadableState)) ? null : group.state ?? {};
+      } catch (error) {
+        if (!(error instanceof StateGroupResolutionError)) throw error;
+        // No group, or more than one and none named yet: nothing to list until one is.
+        return incomplete ? null : {};
+      }
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------

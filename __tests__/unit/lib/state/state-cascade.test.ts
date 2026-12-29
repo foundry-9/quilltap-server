@@ -22,7 +22,7 @@ jest.mock('@/lib/groups/group-store/overlay', () => ({ readGroupStoreUnreadableS
 import {
   resolveStateCascade,
   resolveGroupForContext,
-  resolveGroupCandidates,
+  loadGroupCandidates,
   StateGroupResolutionError,
   type GroupScope,
 } from '@/lib/state/state-cascade';
@@ -349,10 +349,10 @@ describe('resolveGroupForContext', () => {
   });
 });
 
-describe('resolveGroupCandidates', () => {
-  it('returns [] for scope none', async () => {
+describe('loadGroupCandidates', () => {
+  it('finds no group for scope none, and misses none', async () => {
     setupRepos({});
     const scope: GroupScope = { kind: 'none' };
-    expect(await resolveGroupCandidates(chat(), scope)).toEqual([]);
+    expect(await loadGroupCandidates(chat(), scope)).toEqual({ groups: [], incomplete: false });
   });
 });

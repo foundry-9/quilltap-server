@@ -787,4 +787,4 @@ Left for later rows:
 - The other callers of `getGeneralMountPointId` still read a failed lookup as "no General store": S1.P14.
 - `quilltap maintenance status` reads the raw row itself and prints 30 days for a damaged window, where the server now does nothing.
 - A chat's `get-state` leaves out an inherited tier that could not be read and does not say so. A save there writes only the chat's own state, so nothing is lost. The cascade already names such tiers (`unreadableTiers`); the route does not pass them on.
-- The path picker for the `state` tool in the Run Tool form says "Nothing is stored there yet" when General's or a project's state cannot be read. It is a hint and writes nothing.
+- The path picker for the `state` tool in the Run Tool form says "Nothing is stored there yet" when General's or a project's state cannot be read. It is a hint and writes nothing. Settled by S2.P24.

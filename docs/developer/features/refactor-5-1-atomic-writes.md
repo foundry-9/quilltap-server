@@ -1,6 +1,6 @@
 # Refactor 5.1 — S2: Writes that change only what they mean to
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD `abc30168f` (5.1.0-dev.0). S2.P1 and S2.P22 have landed (§9).
+**Status:** In progress. Proposed 2026-12-28, written against HEAD `abc30168f` (5.1.0-dev.0). S2.P1, S2.P22 and S2.P24 have landed (§9).
 
 One spec of the 5.1 backend refactor. The index is [refactor-5-1.md](refactor-5-1.md) and the order of work is in the [runbook](refactor-5-1-runbook.md). The specs are named here as S1 to S17, and a phase of another spec as `S3.P10`: S1 strict reads, S3 database layer, S4 jobs, S5 API layer, S6 change events, S7 chat doors, S8 store volume, S9 store index, S10 document acts, S11 ownership and deletes, S12 replies and tool loops, S13 reads at scale, S14 transfer, S15 start-up and state, S16 CLI, S17 gates and tests.
 
@@ -130,6 +130,7 @@ What already works and stays:
 | L051 | low | Updating a scenario clears the name, description and default flag the update does not mention | `lib/scenarios/location.ts`, `update` | traced; API callers only | S2.P3 |
 | L052 | low | The shared wardrobe move can overwrite an item already in Quilltap General | `lib/startup/move-shared-wardrobe-to-general.ts` | traced; upgrades from before 4.7 | S2.P2 |
 | L053 | low | Rolling back an outfit after a change in the same reply goes one outfit too far | `lib/wardrobe/history/rollback.ts`, `rollbackWardrobe` | traced | S2.P12 |
+| L307 (#1239) | low | The Run Tool form says nothing is stored in a project, group or general state that it could not read | `lib/tools/operator-form/resolve.ts`, `statePathChoices` | traced; left by S2.P22 | S2.P24 |
 
 ### 4.2 Further candidates, unverified
 
@@ -684,6 +685,8 @@ Flags: **B** a bug fix a user could notice; **W** a change under `web/`; **n** n
 
 **Order.** P22 comes first of all and needs nothing. P1 needs nothing built either, and P2 and P3 only S10.P2. P4 waits for S1.P11, and P5 for S3.P10. P7 waits for S11.P14. P6 to P21 and P23 run after S4.P20, because the job child's overlays are gone by then and nothing here has to serve them; within them, any order that respects the needs. P14 opens the file half, P15 to P19 and P23 finish it, and P20 and P21 close the types.
 
+The high items L034 and L036 are split off as S2.P22, a guard that needs nothing built. L033 and L035 cannot be split the same way: a refusal would have to know that the value changed, and that is the keyed or conditional write itself.
+
 **What other specs take from here.** S1.P14 takes `salvageSetting` and the patch door (P1). S3.P14 follows P4, and S3.P18 follows P10 and P11. S5.P22 takes `updateIf` (P5) and its form for store fields (P13); S5.P23 takes P17; S5.P24 takes P8; S5.P28 takes the roster (P13). S7.P13 takes `decideProposal` (P6), and S7.P16 the primitives (P5). S8 takes `OverwriteReason` (P14).
 
 ### S2.P24 Cases left by S2.P22
@@ -833,7 +836,28 @@ Left for later rows:
 - In the job child the write lands when the job ends. A file that becomes malformed, or is mended, between the check and that moment is still replaced: L035, S2.P9 (state in S2.P8).
 - A sheet mended while a roll is held keeps its other keys, but the roll's value was worked out from the empty sheet. No phase names this case; S2.P9 changes the same code.
 - The merged `fetch`, with no tier named, still answers "not set" for a key that may live in an unreadable tier. No phase names this case; S2.P8 changes the same code.
-- When General's store id cannot be read, its tier still reads as empty: L031, S1.P5.
+- When only the first read of General's store id failed, its tier read as empty, and a `set` replaced the whole `state.json`, because `writeGeneralState` reads the id again. Settled by S1.P5: the tool refuses, and `state-tool-unreadable-tier.integration.test.ts` has the case.
 
+### S2.P24 — 2026-12-28
 
-The high items L034 and L036 are split off as S2.P22, a guard that needs nothing built. L033 and L035 cannot be split the same way: a refusal would have to know that the value changed, and that is the keyed or conditional write itself.
+L307 was reproduced and is fixed. Nothing was struck.
+
+Landed as planned:
+
+- `statePathChoices` reads a project's, a group's and General's state in the strict scope, with the readers the `state` tool uses. A tier it could not read gives no options and a note that says so. A missing or empty file still says that nothing is stored there.
+- The case of General's store id that fails once was already done by S1.P5, for `set`, `delete` and `fetch`. Only the leftover under S2.P22 was corrected here.
+- The paragraph about splitting off L034 and L036 moved to the end of section 6's order.
+- The fact-sheet suite's failed read now fails only in the strict scope, and the case asserts that `characters.update` is never given a `metadata` key. With the strict read taken out of `factSheetBase`, the case fails; the older form of it passed.
+
+Beyond the plan, in the same class:
+
+- The form's list of groups said "This character belongs to no group", and took no typed name, when the memberships or a group could not be read. It now says that they could not be read and takes a name. It reads through `loadGroupCandidates`, once for both fields, so it lists the groups the tool would reach.
+- With one of a character's groups unread and none named, the path list no longer shows the paths of the group that is left. The tool refuses that call.
+
+Departures:
+
+- `resolveGroupCandidates` is removed. It dropped the `incomplete` flag, and the form was its last caller.
+
+What the guard does to an ordinary request: nothing is blocked. A path can still be typed for an unread tier, and the tool gives its own answer.
+
+Left for later rows: the form's other lists (memories, pictures, letters, stores and files) still show their "none" notes when a soft reader answers a failed read with nothing. When those readers throw (S1.P16 to S1.P19), the resolver leaves the field an ordinary text box.

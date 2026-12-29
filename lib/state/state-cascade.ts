@@ -184,21 +184,12 @@ async function collectGroupIds(chat: ChatMetadata, scope: GroupScope): Promise<{
 }
 
 /**
- * Hydrate the candidate groups for a scope, fail-soft per group: a group whose
- * store is unavailable is logged and dropped rather than failing the read.
- */
-export async function resolveGroupCandidates(
-  chat: ChatMetadata,
-  scope: GroupScope,
-): Promise<Group[]> {
-  return (await loadGroupCandidates(chat, scope)).groups;
-}
-
-/**
- * {@link resolveGroupCandidates}, and whether a group (or a membership list)
- * is missing from the answer because it could not be read. A membership whose
- * group no longer exists is not a failure. A caller about to write asks this
- * one: the only group left in the list need not be the character's only group.
+ * Hydrate the candidate groups for a scope, fail-soft per group (one whose
+ * store is unavailable is logged and dropped), and say whether a group or a
+ * membership list is missing from the answer because it could not be read. A
+ * membership whose group no longer exists is not a failure. A caller must not
+ * ignore `incomplete`: the only group left in the list need not be the
+ * character's only group, and an empty list need not mean that there is none.
  */
 export async function loadGroupCandidates(
   chat: ChatMetadata,

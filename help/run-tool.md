@@ -67,7 +67,7 @@ Where Quilltap knows the possible values, it shows them instead of asking you to
 
 Lists of keywords and tags are entered one at a time as chips: type one and press Enter. A tool that takes a sequence of steps, such as `wardrobe_wear`, shows one row per step with **+ Add another** below. Only a parameter with no declared shape asks for raw JSON, and there are few of those.
 
-If a list is empty, the form says why ("the postbox is empty", "this character is carrying nothing here"). Tools from plugins describe their own parameters and get the same form, but they have no lists.
+If a list is empty, the form says why ("the postbox is empty", "this character is carrying nothing here"). For the `state` tool it also says when a tier's saved state could not be read, which is not the same as nothing being stored there. [Chat State](chat-state.md) explains how to fix a state file that cannot be read. Tools from plugins describe their own parameters and get the same form, but they have no lists.
 
 ## Run it
 

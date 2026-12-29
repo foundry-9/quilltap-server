@@ -37,7 +37,7 @@ jest.mock('@/lib/tools/handlers/self-inventory/builders', () => ({ buildCarinaSe
 jest.mock('@/lib/tools/handlers/memory-edit-handler', () => ({ editableMemoryObject: jest.fn() }))
 jest.mock('@/lib/photos/chat-gallery', () => ({ listChatGallery: jest.fn() }))
 jest.mock('@/lib/pascal/custom-tools', () => ({ resolveCustomToolRoster: jest.fn() }))
-jest.mock('@/lib/state/state-cascade', () => ({ resolveGroupCandidates: jest.fn(), resolveGroupForContext: jest.fn() }))
+jest.mock('@/lib/state/state-cascade', () => ({ loadGroupCandidates: jest.fn(), resolveGroupForContext: jest.fn() }))
 jest.mock('@/lib/wardrobe/pool', () => ({ loadWearablePool: jest.fn() }))
 jest.mock('@/lib/post-office/mailbox', () => ({ listMailbox: jest.fn(), letterFileName: (p: string) => p.replace(/^Mail\//, '') }))
 
