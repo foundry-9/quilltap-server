@@ -71,7 +71,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   repos = {
     backgroundJobs: {
-      markCompleted: jest.fn(async () => null),
+      markCompleted: jest.fn(async () => ({})),
       markFailed: jest.fn(async () => null),
       returnToQueue: jest.fn(async () => null),
       claimNextJob: jest.fn(async () => null),

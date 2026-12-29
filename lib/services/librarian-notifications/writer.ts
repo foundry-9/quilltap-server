@@ -780,7 +780,7 @@ export async function postLibrarianEditRefusedAnnouncement(
 
 /**
  * None of a background turn's document changes were saved: the store would not
- * take them, and the turn itself was kept (`applySecondaryBestEffort`, job
+ * take them, and the turn itself was kept (`prepareBestEffort`, job
  * dispatcher). Each was announced as made. Folder-backed stores are changed at
  * once, on disk, so theirs stand.
  */

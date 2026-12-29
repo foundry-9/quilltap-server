@@ -115,17 +115,18 @@ export interface ChildAlwaysWriteMessage {
 }
 
 /**
- * Job finished on the child side. The parent applies `writes` partitioned by
- * target database (each partition in its own transaction), then marks the job
- * COMPLETED (or FAILED if a partition the job depends on threw, or if `ok` is
- * false).
+ * Job finished on the child side. The parent marks the job COMPLETED and
+ * applies `writes` in one transaction, partitioned by target database. A job
+ * that no longer holds its row has nothing applied. It is marked FAILED if a
+ * partition it depends on threw, or if `ok` is false.
  */
 export interface ChildJobResultMessage {
   type: 'job-result';
   jobId: string;
   /**
    * The `attempts` value the dispatched job carried. Optional: when absent the
-   * parent uses the attempt it tracked in flight.
+   * parent uses the attempt it tracked in flight, and drops the result of a job
+   * it does not track.
    */
   attempts?: number;
   ok: boolean;

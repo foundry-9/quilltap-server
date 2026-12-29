@@ -331,7 +331,7 @@ function spawnChild(): ChildProcess {
             backoffMs: RESTART_BACKOFF_MS,
           });
           spawnChild();
-          startDispatcher();
+          startDispatcher(isProcessorRunning);
         }
       }, RESTART_BACKOFF_MS);
     }
@@ -599,7 +599,7 @@ export function ensureProcessorRunning(): void {
       return;
     }
     spawnChild();
-    startDispatcher();
+    startDispatcher(isProcessorRunning);
   }
   dispatcherWake();
 }
@@ -777,8 +777,9 @@ async function restartIdleChildForCodeChange(changedFiles: string): Promise<void
  *
  * Resolves true once no child is left and nothing here will touch a database
  * again. Resolves false when a child is still there although it was killed:
- * it can then still send a result, which this process would apply. The hold
- * is in place either way. A wipe must not begin on false; a lock goes on.
+ * it can then still ask for a host call or send a write that travels at once,
+ * which this process would carry out. The hold is in place either way. A wipe
+ * must not begin on false; a lock goes on.
  *
  * Unlike a plain stop, no start gets through until every holder has called
  * {@link resumeProcessor}: a lock and a restore cannot release each other.

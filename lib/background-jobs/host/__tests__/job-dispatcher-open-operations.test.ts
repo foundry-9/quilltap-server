@@ -85,7 +85,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   for (const hook of Object.keys(seen)) delete seen[hook];
   repos.memories.updateTierBulk.mockResolvedValue(1);
-  repos.backgroundJobs.markCompleted.mockResolvedValue(null);
+  repos.backgroundJobs.markCompleted.mockResolvedValue({});
   jest.mocked(getRepositories).mockReturnValue(repos as never);
   for (const db of [getRawDatabase, getRawMountIndexDatabase, getRawLLMLogsDatabase]) {
     jest.mocked(db).mockReturnValue({ exec: jest.fn() } as never);
@@ -131,7 +131,7 @@ describe('applying a finished job\'s writes', () => {
 
   it('is open while the job\'s completion is recorded, and gone when the writes fail', async () => {
     let during: string[] = [];
-    repos.backgroundJobs.markCompleted.mockImplementation(async () => { during = open(); return null; });
+    repos.backgroundJobs.markCompleted.mockImplementation(async () => { during = open(); return {}; });
     await result('job-a', writes);
     expect(during).toEqual([APPLY_MAINTENANCE]);
 
@@ -145,7 +145,7 @@ describe('applying a finished job\'s writes', () => {
 
   it('marks a job with nothing to write only once it has the queue\'s turn', async () => {
     let during: string[] = [];
-    repos.backgroundJobs.markCompleted.mockImplementation(async () => { during = open(); return null; });
+    repos.backgroundJobs.markCompleted.mockImplementation(async () => { during = open(); return {}; });
     const turn = gate();
     const holder = withConnectionTurn('main', 'someone else', () => turn.wait);
     const done = result('job-b', []);
@@ -159,8 +159,8 @@ describe('applying a finished job\'s writes', () => {
 
   it('has a fixed word for a job whose type is not known', async () => {
     let during: string[] = [];
-    repos.backgroundJobs.markCompleted.mockImplementation(async () => { during = open(); return null; });
-    await result('job-nobody-tracks', writes);
+    repos.backgroundJobs.markCompleted.mockImplementation(async () => { during = open(); return {}; });
+    await result('job-nobody-tracks', writes, { attempts: 1 });
     expect(during).toEqual(['apply job writes: unknown']);
   });
 });

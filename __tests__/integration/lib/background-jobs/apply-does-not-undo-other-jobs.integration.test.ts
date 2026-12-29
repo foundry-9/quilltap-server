@@ -114,14 +114,27 @@ async function settle(): Promise<void> {
   await new Promise(resolve => setTimeout(resolve, 300));
 }
 
-/** Every change of the queue the dispatcher starts, and whether a transaction was open at that moment. */
+/**
+ * Every change of the queue the dispatcher starts, and whether another job's
+ * transaction was open at that moment. A job's own completion opens its
+ * transaction (S4.P10): one is that only while nothing has been written since BEGIN.
+ */
 function watchQueueWrites(): Array<{ method: string; inTransaction: boolean }> {
   const seen: Array<{ method: string; inTransaction: boolean }> = [];
   const jobs = getRepositories().backgroundJobs;
+  const db = getRawDatabase()!;
+  const changes = () => (db.prepare('SELECT total_changes() AS n').get() as { n: number }).n;
+  let changesAtBegin = -1;
+  const exec = db.exec.bind(db);
+  jest.spyOn(db, 'exec').mockImplementation(sql => {
+    if (sql.startsWith('BEGIN')) changesAtBegin = changes();
+    return exec(sql);
+  });
   for (const method of ['claimNextJob', 'markCompleted', 'markFailed'] as const) {
     const original = (jobs[method] as (...args: unknown[]) => Promise<unknown>).bind(jobs);
     jest.spyOn(jobs, method).mockImplementation(((...args: unknown[]) => {
-      seen.push({ method, inTransaction: getRawDatabase()!.inTransaction });
+      const opensItsOwn = method === 'markCompleted' && changes() === changesAtBegin;
+      seen.push({ method, inTransaction: db.inTransaction && !opensItsOwn });
       return original(...args);
     }) as never);
   }

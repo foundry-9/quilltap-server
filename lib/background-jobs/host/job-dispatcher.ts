@@ -3,9 +3,10 @@
  *
  * Owns the claim loop: poll the `background_jobs` table on a 2 s interval,
  * claim the next pending job atomically via the repository, and post it to
- * the forked child. When the child returns a `job-result`, apply the
- * batched writes inside a single `db.transaction(...)` over the parent's
- * RW connection, then mark the job COMPLETED (or FAILED on error).
+ * the forked child. When the child returns a `job-result`, mark the job
+ * COMPLETED and apply its writes in one transaction on the main database: a
+ * job that no longer holds its row has nothing applied. A failure undoes the
+ * completion as well, and the job is marked FAILED.
  *
  * Concurrency: a single global cap on the number of in-flight jobs of any
  * type, user-configurable via the `maxConcurrentJobs` instance setting
@@ -23,7 +24,7 @@ import { holdRealtimeWhile, publishRealtime } from '@/lib/realtime/bus';
 import { topicsForCompletedJob, topicsForWriteBatch } from '@/lib/realtime/job-topics';
 import { getErrorMessage } from '@/lib/error-utils';
 import { runOperation } from '@/lib/process/open-operations';
-import { whileDigestsChange } from '@/lib/memory/commonplace-owed';
+import { whileDigestsChange, type OweCommonplaceFiles } from '@/lib/memory/commonplace-owed';
 import { nextEventLoopTurn, outsideConnectionTurn, withConnectionTurn } from '@/lib/database/connection-turn';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
@@ -82,6 +83,14 @@ interface DispatcherState {
   stuckCheckTimer: ReturnType<typeof setInterval> | null;
   wakeTimer: ReturnType<typeof setTimeout> | null;
   inFlight: Map<string, BackgroundJob>;
+  /**
+   * The jobs whose result has arrived and whose outcome is not recorded yet:
+   * their writes may be waiting behind another job's. No longer in flight, and
+   * not stuck ({@link resetStuckJobs}).
+   */
+  settling?: Set<string>;
+  /** Whether there is a child to send a job to. Not set: there is one. */
+  childIsThere?: () => boolean;
   claiming: boolean;
   running: boolean;
   /** Last-read value of the `maxConcurrentJobs` instance setting. */
@@ -129,6 +138,7 @@ function getState(): DispatcherState {
       laneNormalization: null,
       applyChain: Promise.resolve(),
       postCommitWork: new Set(),
+      settling: new Set(),
     };
   }
   const state = globalThis.__quilltapJobDispatcher;
@@ -136,6 +146,7 @@ function getState(): DispatcherState {
   // lacks the newer fields.
   state.applyChain ??= Promise.resolve();
   state.postCommitWork ??= new Set();
+  state.settling ??= new Set();
   return state;
 }
 
@@ -180,7 +191,10 @@ export async function settlePostCommitWork(): Promise<void> {
  * It never joins a turn its caller holds. A replayed write can wake the claim
  * loop from inside an open partition, and that claim has to wait too.
  *
- * What {@link applyWritesUnsafe} writes after its partitions have committed
+ * One completion is made elsewhere: that of a job with writes is part of their
+ * transaction ({@link applyUnderClaim}), which holds the same turn.
+ *
+ * What {@link applyUnderClaim} writes after its partitions have committed
  * takes no turn. It is kept out of another job's transaction by the apply
  * chain, which is released only after it: such a write stays inside the chain,
  * or takes a turn.
@@ -196,8 +210,13 @@ const applyLabel = (jobType: string | undefined): string => `apply job writes: $
 // Lifecycle
 // ============================================================================
 
-export function startDispatcher(): void {
+/**
+ * Start claiming. `childIsThere` answers whether a job could be sent now;
+ * nothing is claimed while it says no, since a claim spends an attempt.
+ */
+export function startDispatcher(childIsThere?: () => boolean): void {
   const state = getState();
+  if (childIsThere) state.childIsThere = childIsThere;
   // The mount-chunk cache's one door (`invalidateMountPoint`) tells the job
   // child through this listener. Set on every call, not only the first, so a
   // re-evaluated copy of this module replaces its predecessor's.
@@ -280,6 +299,11 @@ export function getDispatcherSnapshot(): { inFlight: number; running: boolean; m
 // Claim loop
 // ============================================================================
 
+/** Whether a claim may be made now. Asked again after every wait of the claim loop. */
+function mayClaim(state: DispatcherState): boolean {
+  return state.running && (state.childIsThere?.() ?? true);
+}
+
 async function pumpClaim(): Promise<void> {
   const state = getState();
   if (!state.running || state.claiming) return;
@@ -287,6 +311,10 @@ async function pumpClaim(): Promise<void> {
   try {
     // Never rejects (startDispatcher catches); a no-op once settled.
     if (state.laneNormalization) await state.laneNormalization;
+    if (!mayClaim(state)) {
+      log.debug('Nothing claimed: the dispatcher was stopped, or there is no child', { running: state.running });
+      return;
+    }
 
     // Refresh the global concurrency cap from the `maxConcurrentJobs` instance
     // setting before claiming. One indexed PK read per pump (every 2 s / on
@@ -310,9 +338,9 @@ async function pumpClaim(): Promise<void> {
       // The turn may have to wait for a job's writes to be applied, and the
       // dispatcher may be stopped meanwhile: a claim made then would find no child.
       const job = await inQueueTurn('claim', async () =>
-        state.running ? repos.backgroundJobs.claimNextJob() : null);
-      if (!job && !state.running) {
-        log.debug('Dispatcher stopped before the next claim; nothing claimed');
+        mayClaim(state) ? repos.backgroundJobs.claimNextJob() : null);
+      if (!job && !mayClaim(state)) {
+        log.debug('Dispatcher stopped, or its child gone, before the next claim; nothing claimed', { running: state.running });
         return;
       }
       if (job) {
@@ -324,7 +352,7 @@ async function pumpClaim(): Promise<void> {
         // Queue is empty — schedule a wake-up if a future retry is due.
         if (state.inFlight.size === 0) {
           const next = await repos.backgroundJobs.findNextScheduledAt();
-          if (next) armWakeTimer(next);
+          if (next && state.running) armWakeTimer(next);
         }
         return;
       }
@@ -373,6 +401,18 @@ function armWakeTimer(scheduledAt: string): void {
 // Job result + write applier
 // ============================================================================
 
+/**
+ * Thrown out of an apply when the job no longer holds the row it was claimed
+ * by: it was handed back, deleted, or claimed again. Nothing was applied, and
+ * no failure is recorded, because the row belongs to somebody else.
+ */
+class ClaimLostError extends Error {
+  constructor(jobId: string) {
+    super(`Job ${jobId} no longer holds its row; nothing it wrote was applied`);
+    this.name = 'ClaimLostError';
+  }
+}
+
 export async function handleChildJobResult(msg: ChildJobResultMessage): Promise<void> {
   const state = getState();
   const job = state.inFlight.get(msg.jobId);
@@ -381,7 +421,12 @@ export async function handleChildJobResult(msg: ChildJobResultMessage): Promise<
   // the tracked one is stale; it must neither drop the live copy's tracking,
   // nor change the row, nor have its writes applied.
   const claimedAttempts = msg.attempts ?? job?.attempts;
-  if (job && claimedAttempts !== undefined && claimedAttempts !== job.attempts) {
+  if (claimedAttempts === undefined) {
+    // Nobody tracks the job, and the row may be running another attempt by now.
+    log.warn('Result of a job nobody tracks names no attempt; nothing of it is applied', { jobId: msg.jobId, ok: msg.ok });
+    return;
+  }
+  if (job && claimedAttempts !== job.attempts) {
     log.warn('Result for a stale job attempt; keeping the live attempt tracked', {
       jobId: msg.jobId,
       resultAttempts: claimedAttempts,
@@ -393,7 +438,20 @@ export async function handleChildJobResult(msg: ChildJobResultMessage): Promise<
     return;
   }
   state.inFlight.delete(msg.jobId);
+  if (job) state.settling!.add(msg.jobId);
+  try {
+    await settleChildJobResult(msg, job, claimedAttempts);
+  } finally {
+    if (job) state.settling!.delete(msg.jobId);
+  }
+}
 
+/** Record how a job ended, on the attempt it was claimed with, and apply what it wrote. */
+async function settleChildJobResult(
+  msg: ChildJobResultMessage,
+  job: BackgroundJob | undefined,
+  claimedAttempts: number,
+): Promise<void> {
   const repos = getRepositories();
 
   if (!msg.ok) {
@@ -409,10 +467,7 @@ export async function handleChildJobResult(msg: ChildJobResultMessage): Promise<
   try {
     await applyWritesAtomically(
       msg.jobId, msg.writes, job?.type, chatIdOf(job),
-      () => inQueueTurn('complete', () => runOperation(
-        applyLabel(job?.type),
-        () => repos.backgroundJobs.markCompleted(msg.jobId, claimedAttempts),
-      )),
+      async () => (await repos.backgroundJobs.markCompleted(msg.jobId, claimedAttempts)) !== null,
     );
     log.info('Job completed', { jobId: msg.jobId, type: job?.type, writeCount: msg.writes.length });
     publishRealtime('jobs');
@@ -434,15 +489,24 @@ export async function handleChildJobResult(msg: ChildJobResultMessage): Promise<
     // committed, so it runs here. For every type: it goes by the writes.
     trackPostCommit('maintenance watermark', () => checkMaintenanceWatermarkAfterCommit(job, msg.writes));
   } catch (err) {
-    const errorMessage = getErrorMessage(err);
-    log.error('Failed to apply child writes; marking job failed', {
-      jobId: msg.jobId,
-      type: job?.type,
-      error: errorMessage,
-    });
-    await inQueueTurn('fail', () => repos.backgroundJobs.markFailed(msg.jobId, errorMessage, claimedAttempts));
-    await runTerminalFailureHooks(job, errorMessage);
-    publishRealtime('jobs');
+    if (err instanceof ClaimLostError) {
+      log.warn('Result of a job that no longer holds its row; nothing applied', {
+        jobId: msg.jobId,
+        type: job?.type,
+        attempts: claimedAttempts,
+        writeCount: msg.writes.length,
+      });
+    } else {
+      const errorMessage = getErrorMessage(err);
+      log.error('Failed to apply child writes; marking job failed', {
+        jobId: msg.jobId,
+        type: job?.type,
+        error: errorMessage,
+      });
+      await inQueueTurn('fail', () => repos.backgroundJobs.markFailed(msg.jobId, errorMessage, claimedAttempts));
+      await runTerminalFailureHooks(job, errorMessage);
+      publishRealtime('jobs');
+    }
   }
 
   pumpClaim().catch(e => log.error('Post-complete claim error', { error: getErrorMessage(e) }));
@@ -519,8 +583,7 @@ function chatIdOf(job: BackgroundJob | undefined): string | undefined {
 // transaction." Chain applies through a Promise so only one runs at a
 // time; the dispatcher's claim loop still runs jobs in the child up to the
 // global concurrency cap, but the parent's transaction boundary is single-file.
-// The chain lives in the dispatcher's global state (`applyChain`). `complete`
-// records the job's completion before the next apply may begin. A write that
+// The chain lives in the dispatcher's global state (`applyChain`). A write that
 // travels at once joins the same chain, by itself.
 
 /**
@@ -572,16 +635,21 @@ export async function applyAlwaysWrite({ jobId, write }: ChildAlwaysWriteMessage
   }));
 }
 
+/** Mark the job completed, in the transaction of its caller. False when it no longer holds its row. */
+type CompleteJob = () => Promise<boolean>;
+
+/** @throws ClaimLostError when `complete` says that the job no longer holds its row. */
 async function applyWritesAtomically(
   jobId: string,
   writes: ChildWritePayload[],
   jobType: string | undefined,
   chatId: string | undefined,
-  complete: () => Promise<unknown>,
+  complete: CompleteJob,
 ): Promise<void> {
   if (writes.length === 0) {
-    // Marked by the caller, inside the queue's turn: until then it only waits.
-    await complete();
+    // Marked open inside the queue's turn: until then it only waits.
+    const held = await inQueueTurn('complete', () => runOperation(applyLabel(jobType), complete));
+    if (!held) throw new ClaimLostError(jobId);
     return;
   }
 
@@ -593,31 +661,44 @@ async function applyWritesAtomically(
   // one, so swallow them — the dispatcher already marks each job's outcome.
   await inApplyChain(() =>
     // Marked from here and not before: an apply that waits for another does nothing.
-    runOperation(applyLabel(jobType), async () => {
-      await applyWritesUnsafe(jobId, writes, jobType, chatId);
-      await complete();
-    }));
+    runOperation(applyLabel(jobType), () => applyUnderClaim(jobId, writes, jobType, chatId, complete)));
 }
 
 /**
- * Apply a job's buffered writes, partitioned by target database so a failure
- * in one database can neither roll back nor leak into another.
+ * {@link applyUnderClaim} for a job that has no row to complete. For tests of
+ * the apply itself: the server applies nothing without a claim.
+ */
+export async function applyWritesUnsafe(
+  jobId: string,
+  writes: ChildWritePayload[],
+  jobType?: string,
+  chatId?: string,
+): Promise<void> {
+  await applyUnderClaim(jobId, writes, jobType, chatId, async () => true);
+}
+
+/**
+ * Complete a job and apply its buffered writes, partitioned by target database.
  *
- * Each partition (main / mount-index / llm-logs) commits in its OWN
- * transaction on its OWN connection. The ordering and failure policy depends on
- * whether the job's main-DB writes are primary (see {@link isMainPrimaryJobType}
- * and the AUTONOMOUS_ROOM_TURN rationale in `write-partition.ts`):
+ * The main database's transaction is the outermost, and its first statement is
+ * `complete`: a job that no longer holds its row has nothing applied, in any
+ * database. The mount-index and llm-logs partitions each commit in a
+ * transaction of their own, on their own connection, inside it. When the main
+ * one fails after a sibling has committed, the sibling's writes stand and a
+ * retry makes them again. The order and the failure policy depend on whether
+ * the job's main-DB writes are primary (see {@link isMainPrimaryJobType} and the
+ * AUTONOMOUS_ROOM_TURN rationale in `write-partition.ts`):
  *
- *   - **main-primary** (autonomous turn): commit main first and authoritatively;
- *     a main failure aborts before any secondary write runs. Once main commits,
- *     secondary partitions are best-effort — a failure is rolled back, logged,
- *     and swallowed so the non-idempotent chat turn survives a dropped doc-store
+ *   - **main-primary** (autonomous turn): the main writes are made first, and a
+ *     failure of one aborts before any secondary write runs. The secondary
+ *     partitions are best-effort — a failure is rolled back, logged, and
+ *     swallowed so the non-idempotent chat turn survives a dropped doc-store
  *     effect rather than being retried into a duplicate message.
- *   - **all-or-nothing** (every other, idempotent, handler): apply secondary
- *     partitions first so a secondary failure prevents the main commit (e.g.
- *     don't mark a chunk embedded if its mount-index embedding write failed),
- *     then main. Any partition failure throws → the job is marked FAILED and the
- *     existing retry path re-runs the handler.
+ *   - **all-or-nothing** (every other, idempotent, handler): the secondary
+ *     partitions are applied first so a secondary failure prevents the main
+ *     commit (e.g. don't mark a chunk embedded if its mount-index embedding
+ *     write failed), then the main writes. Any failure throws → the job is
+ *     marked FAILED and the existing retry path re-runs the handler.
  *
  * The open documents (`chat_documents`, in the main database) of a file the
  * batch moves are re-pointed once the others have committed
@@ -629,13 +710,17 @@ async function applyWritesAtomically(
  * `chatId` is the chat the job worked for: where an edit that could not be
  * saved is reported ({@link reportRefusedDocumentWrites}).
  *
- * Exported for unit testing (`__tests__/job-dispatcher-apply.test.ts`).
+ * Once the main transaction has committed the job is done, so what follows it
+ * never throws.
+ *
+ * @throws ClaimLostError when the job no longer holds its row.
  */
-export async function applyWritesUnsafe(
+async function applyUnderClaim(
   jobId: string,
   writes: ChildWritePayload[],
-  jobType?: string,
-  chatId?: string,
+  jobType: string | undefined,
+  chatId: string | undefined,
+  complete: CompleteJob,
 ): Promise<void> {
   const parts = partitionWrites(writes);
   const movesFiles = writes.some(w => w.method === LINK_MOVE);
@@ -647,33 +732,61 @@ export async function applyWritesUnsafe(
   // their owners now, while the row still exists to be read (bug 217).
   const memoryOwners = lookupMemoryOwners(memoryIdsNeedingOwnerLookup(writes), jobId);
   // Likewise the subject buckets of any digest the batch deletes, whose
-  // Commonplace files are owed from before the delete is committed. When they
+  // Commonplace files are owed in the transaction that deletes it. When they
   // cannot be read the job fails, with nothing written.
   const { digestBucketsDeletedByWrites } = await import('@/lib/memory/commonplace-mirror');
   const deletedDigestBuckets = await digestBucketsDeletedByWrites(writes);
 
+  // Real I/O before any transaction opens.
+  const mainPrimary = isMainPrimaryJobType(jobType);
+  const prepare = mainPrimary ? prepareBestEffort : preparePartition;
+  const applyMountIndex = await prepare('mountIndex', getRawMountIndexDatabase(), parts.mountIndex, jobId);
+  const applyLlmLogs = await prepare('llmLogs', getRawLLMLogsDatabase(), parts.llmLogs, jobId);
+  const secondaries = (['mountIndex', 'llmLogs'] as const).filter(target => parts[target].length > 0);
+
   // An open that waits for its move is made after the partitions, while the mode
   // the job set for the chat is written with the main one. No hint goes out
   // between the two (#1165); for any other batch the hints go as they come due.
-  const applyAll = async (): Promise<ReplayedDocuments> => {
-    let replayed: ReplayedDocuments;
-    if (isMainPrimaryJobType(jobType)) {
-      await applyPartition('main', getRawDatabase(), parts.main, jobId);
-      replayed = await applySecondaryBestEffort('mountIndex', getRawMountIndexDatabase(), parts.mountIndex, jobId);
-      await applySecondaryBestEffort('llmLogs', getRawLLMLogsDatabase(), parts.llmLogs, jobId);
-    } else {
-      replayed = await applyPartition('mountIndex', getRawMountIndexDatabase(), parts.mountIndex, jobId);
-      await applyPartition('llmLogs', getRawLLMLogsDatabase(), parts.llmLogs, jobId);
-      await applyPartition('main', getRawDatabase(), parts.main, jobId);
-    }
+  const applyAll = async (owe: OweCommonplaceFiles): Promise<ReplayedDocuments> => {
+    const replayed = await inMainTransaction(jobId, writes, secondaries, async () => {
+      if (!(await complete())) throw new ClaimLostError(jobId);
+      for (const [holderId, subjects] of deletedDigestBuckets) owe(holderId, subjects);
+      if (mainPrimary) await replayMainWrites(parts.main);
+      const documents = await applyMountIndex();
+      await applyLlmLogs();
+      if (!mainPrimary) await replayMainWrites(parts.main);
+      return documents;
+    });
     // Before the realtime hints go out, so that what they have read again is right.
-    if (movesFiles) await followOpenDocuments(writes, replayed.made, opens, jobId);
+    if (movesFiles) {
+      await followOpenDocuments(writes, replayed.made, opens, jobId).catch(err => {
+        log.error('Could not settle the open documents after a committed batch', { jobId, error: getErrorMessage(err) });
+      });
+    }
     return replayed;
   };
-  const documents = await whileDigestsChange(async (owe) => {
-    for (const [holderId, subjects] of deletedDigestBuckets) owe(holderId, subjects);
-    return opens.waiting.size > 0 ? holdRealtimeWhile(applyAll) : applyAll();
-  });
+  const documents = await whileDigestsChange(async (owe) =>
+    opens.waiting.size > 0 ? holdRealtimeWhile(() => applyAll(owe)) : applyAll(owe));
+
+  try {
+    await followUpCommit(jobId, writes, chatId, { documents, memoryOwners, deletedDigestBuckets, storeWrites: parts.mountIndex });
+  } catch (err) {
+    log.error('Work after a committed batch failed; the job stays completed', { jobId, error: getErrorMessage(err) });
+  }
+}
+
+/** What is left to do for a batch once it has committed. In the apply chain, and under no turn. */
+async function followUpCommit(
+  jobId: string,
+  writes: ChildWritePayload[],
+  chatId: string | undefined,
+  { documents, memoryOwners, deletedDigestBuckets, storeWrites }: {
+    documents: ReplayedDocuments;
+    memoryOwners: ReadonlyMap<string, string>;
+    deletedDigestBuckets: Map<string, Set<string>>;
+    storeWrites: ChildWritePayload[];
+  },
+): Promise<void> {
   // Before the closing: a document that has followed its record is open on no deleted file.
   await followRenamedRecords(documents.renamed, documents.written, jobId);
   await closeDeletedDocuments(documents.removed, chatId, jobId);
@@ -698,7 +811,7 @@ export async function applyWritesUnsafe(
   // Edits the parent could not put onto a document that had changed: the tool
   // told the model they were saved, so the chat is told they were not.
   await reportRefusedDocumentWrites(documents.refused, chatId, jobId);
-  if (documents.dropped) await reportDroppedDocumentWrites(parts.mountIndex, chatId, jobId);
+  if (documents.dropped) await reportDroppedDocumentWrites(storeWrites, chatId, jobId);
 }
 
 /** The buffered write that stores a database document and repoints its link. */
@@ -1849,7 +1962,7 @@ function changesDocuments(w: ChildWritePayload): boolean {
 /**
  * Tell the job's chat that none of the batch's document changes were saved, the
  * mount-index partition having failed after the chat was committed
- * ({@link applySecondaryBestEffort}): each change was announced there as made.
+ * ({@link prepareBestEffort}): each change was announced there as made.
  * Best-effort, and names no document.
  */
 async function reportDroppedDocumentWrites(
@@ -2058,11 +2171,24 @@ function watchForEventLoopYield(): () => boolean {
   return () => yielded;
 }
 
+function reportYield(jobId: string, partition: WriteDbTarget, writes: ChildWritePayload[]): void {
+  log.error('Partition transaction yielded to the event loop: a replayed write did real I/O inside BEGIN … COMMIT', {
+    jobId,
+    partition,
+    methods: [...new Set(writes.map(w => w.method))],
+  });
+}
+
+function connectionFor(partition: WriteDbTarget, db: Database | null, jobId: string): Database {
+  if (db) return db;
+  throw new DatabaseUnavailableError(
+    `Cannot apply ${partition} writes for job ${jobId}: database connection is not initialized`,
+  );
+}
+
 /**
- * Apply one partition's writes inside a single hand-driven transaction on the
- * given connection. Throws on any failure (after rolling the partition back and
- * undoing file renames). A no-op for an empty partition. Returns, once
- * committed, what became of the documents it wrote ({@link applyDocumentWrite}).
+ * Run `work` in the batch's outermost transaction, on the main connection.
+ * Throws on any failure, after rolling the main database back.
  *
  * We drive BEGIN/COMMIT/ROLLBACK by hand rather than using better-sqlite3's
  * `db.transaction(fn)` wrapper because the repository methods are async (the
@@ -2071,36 +2197,80 @@ function watchForEventLoopYield(): () => boolean {
  * reserved lock up front so lock contention surfaces early, not mid-batch.
  *
  * The connection's turn is held from BEGIN to COMMIT, so nothing else that
- * takes one ({@link inQueueTurn}) can write between two of the awaits.
+ * takes one ({@link inQueueTurn}) can write between two of the awaits. The
+ * turns of the `secondaries` the batch writes to are taken before BEGIN too:
+ * waiting for one inside would let any other write join the open transaction.
  */
-async function applyPartition(
-  partition: WriteDbTarget,
-  db: Database | null,
+async function inMainTransaction<R>(
+  jobId: string,
+  writes: ChildWritePayload[],
+  secondaries: readonly SecondaryTarget[],
+  work: () => Promise<R>,
+): Promise<R> {
+  const db = connectionFor('main', getRawDatabase(), jobId);
+  const transact = async (): Promise<R> => {
+    db.exec('BEGIN IMMEDIATE');
+    // Held for the partitions inside as well: the child hears of a store once all is settled.
+    const tellChild = holdMountInvalidations();
+    const yielded = watchForEventLoopYield();
+    try {
+      const result = await work();
+      if (yielded()) reportYield(jobId, 'main', writes);
+      db.exec('COMMIT');
+      return result;
+    } catch (err) {
+      try { db.exec('ROLLBACK'); } catch { /* may already be rolled back */ }
+      throw err;
+    } finally {
+      tellChild();
+    }
+  };
+  // The first of the list ends up outermost, which is the order turns nest in.
+  const inTurns = (['main', ...secondaries] as const).reduceRight<() => Promise<R>>(
+    (inner, target) => () => withConnectionTurn(target, `apply job ${jobId}`, inner),
+    transact,
+  );
+  return inTurns();
+}
+
+/** The batch's writes to the main database, in order. Its caller has the transaction open. */
+async function replayMainWrites(writes: ChildWritePayload[]): Promise<void> {
+  for (const w of writes) await applyRepositoryWrite(w);
+}
+
+/** The databases whose partition commits inside the main transaction. */
+type SecondaryTarget = Exclude<WriteDbTarget, 'main'>;
+
+const nothingReplayed = (): ReplayedDocuments => ({ refused: [], written: new Map(), made: new Map(), removed: [], renamed: [] });
+
+/**
+ * Do the real I/O of one secondary partition's writes, and answer the function
+ * that applies them in a transaction on the partition's own connection. That
+ * one throws on any failure, after rolling the partition back, and answers,
+ * once committed, what became of the documents it wrote
+ * ({@link applyDocumentWrite}). An empty partition does nothing.
+ */
+async function preparePartition(
+  partition: SecondaryTarget,
+  handle: Database | null,
   writes: ChildWritePayload[],
   jobId: string,
-): Promise<ReplayedDocuments> {
-  if (writes.length === 0) return { refused: [], written: new Map(), made: new Map(), removed: [], renamed: [] };
-  if (!db) {
-    throw new DatabaseUnavailableError(
-      `Cannot apply ${partition} writes for job ${jobId}: database connection is not initialized`,
-    );
-  }
-
-  // Real I/O first, so the transaction body is synchronous work only, and the
-  // turn on the connection is held for nothing else.
+): Promise<() => Promise<ReplayedDocuments>> {
+  if (writes.length === 0) return async () => nothingReplayed();
+  const db = connectionFor(partition, handle, jobId);
   const ready = await preNormalizeWrites(writes, jobId);
   const readCurrentText = await loadCurrentTextReader(ready);
   const folderHasContents = await loadFolderCheck(ready);
-  return withConnectionTurn(partition, `apply job ${jobId}`, () =>
+  return () => withConnectionTurn(partition, `apply job ${jobId}`, () =>
     replayInTransaction(partition, db, ready, readCurrentText, folderHasContents, jobId));
 }
 
 /**
- * The body of {@link applyPartition}: BEGIN, the writes, COMMIT or ROLLBACK.
+ * The body of {@link preparePartition}: BEGIN, the writes, COMMIT or ROLLBACK.
  * Its caller holds the connection's turn.
  */
 async function replayInTransaction(
-  partition: WriteDbTarget,
+  partition: SecondaryTarget,
   db: Database,
   writes: ChildWritePayload[],
   readCurrentText: ReadCurrentText | null,
@@ -2242,13 +2412,7 @@ async function replayInTransaction(
     }
     await lookAtLostDestinations(refused, jobId);
     if (folderHasContents) await removeFoldersMadeForNothing(madeForNothing, folderRemap, folderHasContents, jobId);
-    if (yielded()) {
-      log.error('Partition transaction yielded to the event loop: a replayed write did real I/O inside BEGIN … COMMIT', {
-        jobId,
-        partition,
-        methods: [...new Set(writes.map(w => w.method))],
-      });
-    }
+    if (yielded()) reportYield(jobId, partition, writes);
     db.exec('COMMIT');
     return { refused, written, made, removed, renamed };
   } catch (err) {
@@ -2260,27 +2424,30 @@ async function replayInTransaction(
 }
 
 /**
- * Apply a secondary (non-main) partition best-effort: a failure is rolled back
- * inside {@link applyPartition}, logged, and swallowed so the already-committed
- * main partition (the chat turn) survives. Only reached for main-primary jobs.
+ * {@link preparePartition}, best-effort: a failure, of the preparation too, is
+ * rolled back, logged, and swallowed, so that the main partition (the chat
+ * turn) survives. Only for main-primary jobs.
  */
-async function applySecondaryBestEffort(
-  partition: WriteDbTarget,
+async function prepareBestEffort(
+  partition: SecondaryTarget,
   db: Database | null,
   writes: ChildWritePayload[],
   jobId: string,
-): Promise<ReplayedDocuments> {
-  if (writes.length === 0) return { refused: [], written: new Map(), made: new Map(), removed: [], renamed: [] };
-  try {
-    return await applyPartition(partition, db, writes, jobId);
-  } catch (err) {
-    log.error('Secondary partition failed after main commit; effect dropped, chat preserved', {
+): Promise<() => Promise<ReplayedDocuments>> {
+  const drop = (err: unknown): ReplayedDocuments => {
+    log.error('Secondary partition failed; effect dropped, chat preserved', {
       jobId,
       partition,
       writeCount: writes.length,
       error: getErrorMessage(err),
     });
-    return { refused: [], written: new Map(), made: new Map(), removed: [], renamed: [], dropped: true };
+    return { ...nothingReplayed(), dropped: true };
+  };
+  try {
+    const apply = await preparePartition(partition, db, writes, jobId);
+    return () => apply().catch(drop);
+  } catch (err) {
+    return async () => drop(err);
   }
 }
 
@@ -2674,17 +2841,21 @@ export async function abandonInFlightJobs(reason: string, onlyIds?: Iterable<str
     jobs: jobs.map(job => ({ jobId: job.id, type: job.type, attempts: job.attempts })),
   });
   const repos = getRepositories();
-  for (const job of jobs) {
-    try {
-      await inQueueTurn('fail', () => repos.backgroundJobs.markFailed(job.id, reason, job.attempts));
-    } catch (err) {
-      log.error('Could not return an abandoned job to the queue', {
-        jobId: job.id,
-        error: getErrorMessage(err),
-      });
+  // One turn for all of them, asked for now: a result that comes after this
+  // finds every one of the rows handed back, and applies nothing.
+  await inQueueTurn('fail', async () => {
+    for (const job of jobs) {
+      try {
+        await repos.backgroundJobs.markFailed(job.id, reason, job.attempts);
+      } catch (err) {
+        log.error('Could not return an abandoned job to the queue', {
+          jobId: job.id,
+          error: getErrorMessage(err),
+        });
+      }
     }
-    await runTerminalFailureHooks(job, reason);
-  }
+  });
+  for (const job of jobs) await runTerminalFailureHooks(job, reason);
   publishRealtime('jobs');
   return jobs.length;
 }
@@ -2711,16 +2882,19 @@ export async function returnInFlightJobsToQueue(reason: string): Promise<number>
     jobs: jobs.map(job => ({ jobId: job.id, type: job.type, attempts: job.attempts })),
   });
   const repos = getRepositories();
-  for (const job of jobs) {
-    try {
-      await inQueueTurn('hand back', () => repos.backgroundJobs.returnToQueue(job.id, job.attempts));
-    } catch (err) {
-      log.error('Could not return a job to the queue', {
-        jobId: job.id,
-        error: getErrorMessage(err),
-      });
+  // One turn for all of them, as in `abandonInFlightJobs`.
+  await inQueueTurn('hand back', async () => {
+    for (const job of jobs) {
+      try {
+        await repos.backgroundJobs.returnToQueue(job.id, job.attempts);
+      } catch (err) {
+        log.error('Could not return a job to the queue', {
+          jobId: job.id,
+          error: getErrorMessage(err),
+        });
+      }
     }
-  }
+  });
   publishRealtime('jobs');
   return jobs.length;
 }
@@ -2735,20 +2909,23 @@ async function resetOrphanedJobs(): Promise<void> {
 
 /**
  * The 5-minute sweep for PROCESSING rows older than `timeoutMinutes`, except
- * the ones the dispatcher still tracks. Exported for the processor shim.
+ * the ones the dispatcher still tracks and the ones whose result it is
+ * handling. Exported for the processor shim.
  */
 export async function resetStuckJobs(timeoutMinutes: number = 10): Promise<number> {
   const repos = getRepositories();
   // A job the dispatcher still tracks has a live handler in the child: slow,
   // not stuck. Sweeping it would re-dispatch it and run it twice (#412).
+  // One whose result has arrived is finished, and only waits to be applied:
+  // swept, it would lose its claim and its work with it.
   // Asked inside the turn, since a job may be claimed while this waits for it.
-  let inFlightIds: string[] = [];
+  let aliveIds: string[] = [];
   const count = await inQueueTurn('reset stuck jobs', () => {
-    inFlightIds = getInFlightJobIds();
-    return repos.backgroundJobs.resetStuckJobs(timeoutMinutes, inFlightIds);
+    aliveIds = [...getInFlightJobIds(), ...getState().settling!];
+    return repos.backgroundJobs.resetStuckJobs(timeoutMinutes, aliveIds);
   });
   if (count > 0) {
-    log.info('Reset stuck jobs', { count, timeoutMinutes, inFlight: inFlightIds.length });
+    log.info('Reset stuck jobs', { count, timeoutMinutes, leftOut: aliveIds.length });
   }
   return count;
 }

@@ -23,8 +23,8 @@
  *   2. There was no atomicity for the mount-index / llm-logs portion at all.
  *
  * The applier now partitions a batch by target database and commits each
- * partition in its OWN transaction on its OWN connection, so a failure in one
- * database can neither roll back nor leak into another. This module holds the
+ * partition in its OWN transaction on its OWN connection. The main one is the
+ * outermost and begins with the job's completion. This module holds the
  * pure (no-I/O, fully unit-testable) classification + partition logic.
  *
  * @module lib/background-jobs/host/write-partition
@@ -129,8 +129,8 @@ export function partitionWrites(writes: ChildWritePayload[]): PartitionedWrites 
  * Which types they are is `mainPrimary` in their definitions. These handlers
  * are NOT idempotent under retry — re-running one to recover a
  * dropped secondary (doc-store) write would duplicate the chat turn. So for
- * these the applier commits the main partition first and authoritatively, then
- * applies secondary partitions best-effort: a secondary failure is rolled back
+ * these the applier makes the main writes first, then applies the secondary
+ * partitions best-effort: a secondary failure is rolled back
  * (no leak), logged, and swallowed, leaving the chat intact. Every other job
  * type is idempotent and uses all-or-nothing semantics (any partition failure
  * fails the job so the existing retry path re-runs it).

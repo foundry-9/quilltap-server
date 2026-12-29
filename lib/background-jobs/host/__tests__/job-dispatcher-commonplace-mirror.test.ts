@@ -83,7 +83,7 @@ beforeEach(() => {
       delete: jest.fn(async () => true),
     },
     backgroundJobs: {
-      markCompleted: jest.fn(async () => null),
+      markCompleted: jest.fn(async () => ({})),
       markFailed: jest.fn(async () => null),
       claimNextJob: jest.fn(async () => null),
       findNextScheduledAt: jest.fn(async () => null),
@@ -110,8 +110,9 @@ function inFlight(job: BackgroundJob): void {
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 describe('a maintenance job\'s batch', () => {
-  it('a batch that fails to commit fails the job', async () => {
-    jest.mocked(getRawDatabase).mockReturnValue(fakeDb({ failCommit: 'disk full' }) as never);
+  it('a batch that fails to commit fails the job, its completion undone with it', async () => {
+    const mainDb = fakeDb({ failCommit: 'disk full' });
+    jest.mocked(getRawDatabase).mockReturnValue(mainDb as never);
     const job = consolidationJob('job-fail');
     inFlight(job);
 
@@ -119,7 +120,7 @@ describe('a maintenance job\'s batch', () => {
     await flush();
 
     expect(repos.backgroundJobs.markFailed).toHaveBeenCalledWith('job-fail', expect.stringContaining('disk full'), 1);
-    expect(repos.backgroundJobs.markCompleted).not.toHaveBeenCalled();
+    expect(mainDb.calls).toEqual(['BEGIN IMMEDIATE', 'COMMIT', 'ROLLBACK']);
   });
 
   it('a committed batch completes the job', async () => {

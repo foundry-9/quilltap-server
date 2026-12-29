@@ -185,14 +185,20 @@ function queueWriteAt(node: ts.Node): boolean {
   return ts.isCallExpression(node) && ts.isIdentifier(node.expression) && QUEUE_FUNCTIONS.has(node.expression.text);
 }
 
-/** Each queue write that is not inside `inQueueTurn(…)`. */
+/**
+ * Each queue write that is not inside `inQueueTurn(…)`. One other place is
+ * right: the completion handed to `applyWritesAtomically`, which makes it the
+ * first statement of the job's own transaction, under the same turn.
+ */
 function bareQueueWrites(file: FenceFile): Hit[] {
   if (!QUEUE_WRITES.some(name => file.text.includes(name))) return [];
   const source = file.ast();
   const found: Hit[] = [];
   const inTurn = (node: ts.Node): boolean => {
     for (let p = node.parent; p; p = p.parent) {
-      if (ts.isCallExpression(p) && ts.isIdentifier(p.expression) && p.expression.text === 'inQueueTurn') return true;
+      if (!ts.isCallExpression(p) || !ts.isIdentifier(p.expression)) continue;
+      if (p.expression.text === 'inQueueTurn') return true;
+      if (p.expression.text === 'applyWritesAtomically' && node.getText(source).endsWith('markCompleted')) return true;
     }
     return false;
   };
@@ -231,10 +237,12 @@ defineFence({
     'await normalizeJobPriorities()',
     "import('../queue-service').then(m => m.normalizeJobPriorities())",
     'await reconcileFailedAutonomousTurn(payload, reason)',
+    'await applyWritesAtomically(id, writes, type, chatId, () => repos.backgroundJobs.markFailed(id, reason, 1))',
   ],
   passes: [
     "await inQueueTurn('claim', () => repos.backgroundJobs.claimNextJob())",
     "await inQueueTurn('re-rank waiting jobs', () => m.normalizeJobPriorities())",
+    'await applyWritesAtomically(id, writes, type, chatId, async () => (await repos.backgroundJobs.markCompleted(id, 1)) !== null)',
     'export async function normalizeJobPriorities(): Promise<number> { return 0 }',
     "const { reconcileFailedAutonomousTurn } = await import('./autonomous-room.service')",
     "const PARENT_ONLY = ['backgroundJobs.markFailed']",
@@ -251,4 +259,15 @@ defineFence({
   allowed: { 'lib/background-jobs/host/job-dispatcher.ts': 'the door itself' },
   catches: ["await inQueueTurn('claim', () => repos.backgroundJobs.claimNextJob())"],
   passes: ["await withConnectionTurn('main', 'claim', claim)"],
+});
+
+defineFence({
+  name: 'a batch applied without a claim',
+  door: 'handleChildJobResult, which completes the job in the transaction of its writes',
+  roots: ['lib', 'server'],
+  sees: ['lib/background-jobs/host/job-dispatcher.ts', 'server/main.ts'],
+  find: /\bapplyWritesUnsafe\b/,
+  allowed: { 'lib/background-jobs/host/job-dispatcher.ts': 'where it is made, for tests of the apply itself' },
+  catches: ["await applyWritesUnsafe(job.id, writes, job.type)"],
+  passes: ['await handleChildJobResult(message)'],
 });

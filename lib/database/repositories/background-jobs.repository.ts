@@ -584,7 +584,8 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
         }
 
         const validated = this.validateStored(updated);
-        logger.info('Background job completed', { jobId: id, type: validated.type });
+        // The transaction around it may yet be undone; the dispatcher logs the end.
+        logger.debug('Background job marked as completed', { jobId: id, type: validated.type });
         return validated;
       },
       'Error marking job as completed',
@@ -1080,10 +1081,10 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
    * paused, would run after the fresh work and do its part again.
    *
    * Currently-executing JS handlers will continue running until their
-   * LLM call returns; their subsequent markCompleted/markFailed calls
-   * become no-ops (the row is gone). Any memories those late writes
-   * produce are cleaned up by the next round of MEMORY_REGENERATE_CHAT
-   * wipes that the fresh sweep enqueues.
+   * LLM call returns. The writes such a job buffered are then dropped, since
+   * its row is gone and it has no claim to complete. What it sent over
+   * host-RPC as it ran, such as a memory it formed, was saved all the same:
+   * that is why the fresh sweep's MEMORY_REGENERATE_CHAT jobs still wipe.
    *
    * `exceptPass` leaves the memory extraction jobs of one pass: a scene
    * close's (`'scene-close'`) is not part of a sweep, and nothing queues it

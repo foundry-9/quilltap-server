@@ -1,12 +1,14 @@
 /**
  * Orchestration tests for the partitioned write applier in job-dispatcher.ts.
  *
- * Each background-job batch is split by target database and committed in its
- * own transaction on its own connection. These tests drive `applyWritesUnsafe`
- * with fake `Database` handles (recording BEGIN/COMMIT/ROLLBACK) and a
- * recording repository container to assert:
- *   - cross-DB isolation + ordering (secondary partitions before main for
- *     idempotent handlers; main first for main-primary autonomous turns),
+ * Each background-job batch is split by target database. The main transaction
+ * is the outermost, and each other database's commits inside it, on its own
+ * connection. What the claim decides is in
+ * commit-needs-the-claim.integration.test.ts. These tests drive
+ * `applyWritesUnsafe` with fake `Database` handles (recording
+ * BEGIN/COMMIT/ROLLBACK) and a recording repository container to assert:
+ *   - cross-DB isolation + ordering (secondary partitions before the main writes
+ *     for idempotent handlers; main writes first for main-primary autonomous turns),
  *   - best-effort secondary semantics for autonomous turns (chat survives a
  *     dropped doc-store effect),
  *   - the cross-job concurrent folder-create reconcile (unique conflict →
@@ -130,7 +132,7 @@ describe('applyWritesUnsafe — partitioned applier', () => {
     ]);
   });
 
-  it('fails the whole job and never touches main when a secondary partition fails (idempotent handler)', async () => {
+  it('fails the whole job and makes no main write when a secondary partition fails (idempotent handler)', async () => {
     repos.docMountChunks.updateEmbedding = jest.fn().mockRejectedValue(new Error('mount boom'));
     const writes: ChildWritePayload[] = [
       { method: 'chats.update', args: [{ id: 'c1' }] },
@@ -139,9 +141,9 @@ describe('applyWritesUnsafe — partitioned applier', () => {
 
     await expect(applyWritesUnsafe('job-2', writes, 'EMBEDDING_GENERATE')).rejects.toThrow('mount boom');
 
-    // Mount rolled back; main never opened a transaction (secondary-first ordering).
+    // Both rolled back; no main write was made (secondary-first ordering).
     expect(mountDb._calls).toEqual(['BEGIN IMMEDIATE', 'ROLLBACK']);
-    expect(mainDb.exec).not.toHaveBeenCalled();
+    expect(mainDb._calls).toEqual(['BEGIN IMMEDIATE', 'ROLLBACK']);
     expect(repos.chats.update).not.toHaveBeenCalled();
   });
 
@@ -156,7 +158,7 @@ describe('applyWritesUnsafe — partitioned applier', () => {
     // Must NOT throw — the committed chat survives the dropped doc-store effect.
     await expect(applyWritesUnsafe('job-3', writes, AUTONOMOUS)).resolves.toBeUndefined();
 
-    // Main committed first and authoritatively.
+    // The main writes came first, and are committed.
     expect(mainDb._calls).toEqual(['BEGIN IMMEDIATE', 'COMMIT']);
     expect(repos.chats.addMessage).toHaveBeenCalledTimes(1);
     expect(repos.chats.update).toHaveBeenCalledTimes(1);
@@ -217,7 +219,7 @@ describe('applyWritesUnsafe — partitioned applier', () => {
     expect(mountDb._calls).toEqual(['BEGIN IMMEDIATE', 'ROLLBACK']);
   });
 
-  it('applies an llm-logs-only batch on the llm-logs connection alone', async () => {
+  it('applies an llm-logs-only batch on the llm-logs connection, inside the main transaction', async () => {
     const writes: ChildWritePayload[] = [
       { method: 'llmLogs.cleanupOldLogs', args: [30] },
     ];
@@ -226,7 +228,7 @@ describe('applyWritesUnsafe — partitioned applier', () => {
 
     expect(llmDb._calls).toEqual(['BEGIN IMMEDIATE', 'COMMIT']);
     expect(repos.llmLogs.cleanupOldLogs).toHaveBeenCalledWith(30);
-    expect(mainDb.exec).not.toHaveBeenCalled();
+    expect(mainDb._calls).toEqual(['BEGIN IMMEDIATE', 'COMMIT']);
     expect(mountDb.exec).not.toHaveBeenCalled();
   });
 

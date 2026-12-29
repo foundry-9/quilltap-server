@@ -163,6 +163,14 @@ describe('processor host: a child that goes away', () => {
       expect(getProcessorStatus()).toMatchObject({ running: true, childCrashed: false });
     });
 
+    it('tells the dispatcher whether there is a child to claim for', () => {
+      ensureProcessorRunning();
+      const childIsThere = jest.mocked(startDispatcher).mock.calls[0][0]!;
+      expect(childIsThere()).toBe(true);
+      childGoesAway(children[0], 1);
+      expect(childIsThere()).toBe(false);
+    });
+
     it('gives up after five crashes in a minute', () => {
       ensureProcessorRunning();
       for (let i = 0; i < 5; i++) {

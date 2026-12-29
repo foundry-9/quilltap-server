@@ -96,7 +96,7 @@ All are traced by reading unless the last column says otherwise. The Bug issue f
 | L070 | low | A failed read while writes are applied makes a file look deleted, and its move is dropped | `job-dispatcher.ts` `applyPartition`, `refuseLostMove` | traced | P18 |
 | L071 (#1219) | low | A character's archive refresh becomes a plain render when one is already waiting | `queue-service.ts` `enqueueConversationRender` | traced | P1 |
 | L072 (#1317) | low | A passing embedding failure is never recorded as failed | `handlers/embedding-generate.ts`, four `markAsFailed` then `throw` | traced | P7 |
-| L073 | low | A late result of a job already handed back is still applied | `job-dispatcher.ts` `handleChildJobResult` | traced; the missing check is certain, the timing unproven | P10 |
+| L073 (#1365) | low | A late result of a job already handed back is still applied | `job-dispatcher.ts` `handleChildJobResult` | traced; the missing check is certain, the timing unproven | P10 |
 | L074 | low | Work requested by a job can be lost when the waiting job it was merged into runs first | `queue-service.ts` `enqueueDeduped` | traced | P13 |
 | L075 | low | An older scene-state job that finishes late puts the scene back | `handlers/scene-state-tracking.ts` | traced | P11 |
 | L076 (#1232) | low | Regenerate all memories leaves jobs that wait for a retry | `server/routes/v1/memories/route.ts` `handleRegenerateAll` | traced | P5 |
@@ -113,7 +113,7 @@ All are traced by reading unless the last column says otherwise. The Bug issue f
 |---|---|---|
 | A finishing extraction writes its whole payload over the note that its turn joined another | `queue-service.ts` `recordTurnReadThrough`, `recordTurnPutOff` | P23, which writes one key |
 | A job of a type or shape this build does not know is claimed, then cannot be read, so the queue answers as empty and the job is tried until it is dead (handed over by S1 and S3) | `background-jobs.repository.ts` `claimNextJob` | P11 |
-| The claim loop does not look again at whether it was stopped after its first wait; with no child it can spend an attempt of every waiting job | `job-dispatcher.ts` `pumpClaim`, `dispatchJob` | P10 |
+| The claim loop does not look again at whether it was stopped after its first wait; with no child it can spend an attempt of every waiting job | `job-dispatcher.ts` `pumpClaim`, `dispatchJob` | P10, landed |
 | Pressing Queue memories twice queues every turn twice | `queue-service.ts` `enqueueMemoryExtractionBatch` | P13 |
 | A backdrop request with another image profile or cast is absorbed and dropped | `queue-service.ts` `enqueueStoryBackgroundGeneration` | P1 |
 | A memory whose vector was refused is still marked embedded | `handlers/embedding-generate.ts` | P22 |
@@ -768,6 +768,34 @@ What the change does to other requests: the same fact posted twice is still two 
 Left: a close can be removed while its job waits for a retry, since `isSceneCloseJobInFlight` asks for pending and running jobs only. The retry then finds no close and ends. Only a retry that starts in the moment of the removal could write memories for a close that is gone. P13 decides which statuses that question counts.
 
 Also left, for P24, which changes the same pass: a failure to retire the replaced episodes, or to move the cursor after them, is still a warning, and the job completes. The episodes then stay beside the close's memories, or are written again for the stretch. A retry would now be safe, but its last attempt needs an answer: failing there drops the retirement that did succeed.
+
+### S4.P10 — 2026-12-29
+
+L073 was reproduced and is fixed: after Stop Queue, a crash's hand-back and a development restart, for a deleted row, and with a message that names no attempt. Nothing was struck.
+
+Landed as §5.4: `applyUnderClaim` (`job-dispatcher.ts`) opens the main transaction, completes the row as its first statement, and commits the mount index and the LLM logs inside it. `ClaimLostError` ends an apply without a claim: nothing is written in any database, no commit hook runs and no failure is recorded. A job that wrote nothing gets the same check. The turns of the databases a batch writes to are all taken before `BEGIN`, since a wait inside would let another write join the transaction.
+
+**What had been left for this row**, all in `commit-needs-the-claim.integration.test.ts`:
+
+- **A completion that raises** (from S3.P1) leaves nothing in the main database. Its test failed first.
+- **A result that waits behind another apply** (from S3.P1). Its job is kept in `settling`, and the stuck sweep leaves out both sets. Its tests failed first: with attempts left the job was failed and then claimed again, and on its last attempt it ended DEAD.
+- **Two full re-embeddings at once** (from S4.P5 and S4.P30). For the same profile the test failed first: the older one, ending last, deleted the newer one's jobs and queued its own. With the default changed in between, the test passed before, because `requireStillDefault` (S14.P30) already refuses the older one's batch, so it is a regression test. The claim check now ends both before that is asked.
+- **The claim loop** asks again after each wait. It claims nothing while there is no child, which `startDispatcher` is now told how to ask, and arms no wake-up after a stop. The tests for the last two failed first. In practice the dispatcher is stopped as soon as the child's exit is seen, so a user is unlikely to have met either.
+
+Departures:
+
+- **A room's turn makes its main writes first**, then the stores' best-effort, all inside the main transaction. In the order of §5.4 a failed main write would have left the stores' changes standing, and a turn has no retry. One gap is new: if the main `COMMIT` itself fails, the document changes of a turn stand without it.
+- **`apply-does-not-undo-other-jobs.integration.test.ts` was edited**, though §6 says that it passes unedited. Its watcher failed on every completion inside a transaction, which this row requires. It now passes one that is the first statement since `BEGIN`, and still fails on any other. No case or expectation changed.
+- **A hand-back of several jobs takes one turn for all of them.** With one each, a late result could still complete a job whose turn had not come, and the room of that turn was then paused as failed. Its tests failed first.
+- **A result that names no attempt, of a job nobody tracks, is dropped.** The row may be running another attempt by then. The child always names one.
+- **The Commonplace files that a batch's deletes owe** are noted inside the main transaction, after the claim, so that a refused batch leaves no note.
+- **What follows the commit can no longer fail the job.** It is logged.
+- `applyWritesUnsafe` is left as the tests' way to run an apply with no row. A fence in `connection-turn.test.ts` keeps it out of the server's code.
+- S3.P4 has not landed, so the body is not behind its door yet. That row now has one main transaction to move (`inMainTransaction`) and one for each sibling (`replayInTransaction`).
+
+What the check does to other requests: a job handed back is run again and brings its own writes. A result on time is applied as before.
+
+**What the check does not cover.** Only the batch sent at the end needs the claim. A host call (`admitMemory`, `applyConsolidation`, `writeCharacterAvatarToVault`, `storeFoldedSummary` and the others in `host-rpc-dispatcher.ts`) and a write that travels at once are still carried out for a job that has lost its row. So an extraction that runs on after Regenerate all still saves each memory it forms, and the fresh sweep wipes it. That is S4.P12's.
 
 ### S4.P9 — 2026-12-28
 
