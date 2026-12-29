@@ -55,8 +55,13 @@ async function handleGet(
   if (result instanceof Response) return result;
   const { chat } = result;
 
+  // A reply is being written now, on whatever page's stream. Read before the
+  // count, so a run said to be over has all its lines in the count.
+  const runOpen = isRunOpen(id);
   const messageCount = await repos.chats.getMessageCount(id);
   const writing = chat.consoleMode === 'writing';
+
+  logger.debug('Loaded Brahma Console chat', { chatId: id, messages: messageCount, runOpen });
 
   return successResponse({
     chat: {
@@ -69,8 +74,7 @@ async function handleGet(
       // resolves names itself.
       context: writing ? await resolveConsoleContext(repos, chat.consoleContext) : null,
       contextRefs: writing ? (chat.consoleContext ?? []) : null,
-      // A reply is being written now, on whatever page's stream.
-      runOpen: isRunOpen(chat.id),
+      runOpen,
       messageCount,
       createdAt: chat.createdAt,
       updatedAt: chat.updatedAt,

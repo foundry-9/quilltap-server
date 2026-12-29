@@ -24,6 +24,7 @@ import {
   setConsoleModel,
   type ConsoleChatDetail,
   type ConsoleMessage,
+  type ConsoleTranscript,
 } from './console-data';
 import { ConsoleEngines } from './console-engines';
 import { isQuestion } from './transcript';
@@ -84,7 +85,7 @@ export class ConsoleSeat {
   readonly stream = computed(() => this.streams().get(this.chatId() ?? '') ?? null);
   private readonly underWay = signal<ReadonlySet<string>>(new Set());
   /** The server is writing a reply this seat holds no stream of: the page was read again mid-reply, or another page asked. */
-  readonly found = computed(() => !this.underWay().has(this.chatId() ?? '') && (this.detail.data()?.runOpen ?? false));
+  readonly found = computed(() => !this.underWay().has(this.chatId() ?? '') && (this.messages.data()?.runOpen ?? false));
   private readonly foundRun = foundRun(BRAHMA_CONSOLE_API, () => this.chatId(), (chatId) => this.readAgain(chatId));
   /** A question is being answered here, or its answer is being read back. */
   readonly busy = computed(() => this.underWay().has(this.chatId() ?? '') || this.found());
@@ -96,7 +97,7 @@ export class ConsoleSeat {
   private readonly sent = signal<readonly SentQuestion[]>([]);
   readonly transcript = computed<readonly ConsoleMessage[]>(() => {
     const chatId = this.chatId();
-    const stored = this.messages.data() ?? [];
+    const stored = this.messages.data()?.messages ?? [];
     return [...stored, ...stillWaiting(this.sent().filter((one) => one.chatId === chatId), stored)];
   });
 
@@ -125,13 +126,13 @@ export class ConsoleSeat {
     this.remembered = persistentState<string | null>(storageKey, null, CHAT_ID);
     // Its own signal: another browser window choosing a conversation must not change this one's.
     this.chatId = signal(untracked(this.remembered));
-    // A run found open has ended: read what it wrote. The hint that says so reads it too, while there is a socket.
+    // A run found open has ended: read the conversation again, its title included. The hint that says so does it while there is a socket.
     let was: string | null = null;
     effect(() => {
       const now = this.found() ? this.chatId() : null;
       const ended = was !== null && now === null && was === untracked(this.chatId) ? was : null;
       was = now;
-      if (ended) untracked(() => void this.realtime.refreshUnlessConnected([queryKeys.brahmaConsole.messages(ended)]));
+      if (ended) untracked(() => void this.realtime.refreshUnlessConnected([queryKeys.brahmaConsole.messages(ended), queryKeys.brahmaConsole.chat(ended)]));
     });
   }
 
@@ -204,7 +205,7 @@ export class ConsoleSeat {
     // However it ended, the transcript has what was kept.
     await this.readAgain(chatId);
     this.sent.update((all) => {
-      const stored = this.queryClient.getQueryData<ConsoleMessage[]>(queryKeys.brahmaConsole.messages(chatId)) ?? [];
+      const stored = this.queryClient.getQueryData<ConsoleTranscript>(queryKeys.brahmaConsole.messages(chatId))?.messages ?? [];
       const waiting = new Set(stillWaiting(all.filter((one) => one.chatId === chatId), stored));
       return all.filter((one) => one.chatId !== chatId || waiting.has(one.message));
     });
@@ -217,7 +218,7 @@ export class ConsoleSeat {
       .flatMap(({ id, filename, mimeType, status }) =>
         status === 'ready' && id && fileIds?.includes(id) ? [{ id, filename, mimeType, isImage: false, path: null, mountPointId: null, missing: false }] : [],
       );
-    const stored = this.queryClient.getQueryData<ConsoleMessage[]>(queryKeys.brahmaConsole.messages(chatId)) ?? [];
+    const stored = this.queryClient.getQueryData<ConsoleTranscript>(queryKeys.brahmaConsole.messages(chatId))?.messages ?? [];
     return {
       chatId,
       message: { id: `optimistic-${++this.count}`, role: 'USER', content, attachments },

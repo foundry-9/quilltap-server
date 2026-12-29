@@ -67,7 +67,7 @@ import { POST as messagePOST } from '@/server/routes/v1/messages/[id]/route'
 import { POST as chatMessagePOST } from '@/server/routes/v1/chats/[id]/messages/[messageId]/route'
 import { POST as chatMessagesPOST } from '@/server/routes/v1/chats/[id]/messages/route'
 import { GET as brahmaGET } from '@/server/routes/v1/brahma-console/[id]/route'
-import { POST as brahmaPOST } from '@/server/routes/v1/brahma-console/[id]/messages/route'
+import { GET as brahmaMessagesGET, POST as brahmaPOST } from '@/server/routes/v1/brahma-console/[id]/messages/route'
 import { GET as calliopeGET, POST as calliopePOST } from '@/server/routes/v1/calliope/[id]/messages/route'
 import { GET as helpGET, POST as helpPOST } from '@/server/routes/v1/help-chats/[id]/messages/route'
 import { handleStorytellerRunAction } from '@/server/routes/v1/chats/[id]/actions/storyteller'
@@ -233,6 +233,7 @@ describe('what a read says of a run', () => {
   const READS: Array<[string, object, () => Promise<Response>, (body: any) => unknown]> = [
     ['the Salon’s transcript', {}, () => (transcriptGET as Handler)(new Request(`http://localhost/api/v1/messages?chatId=${ID}&action=transcript&knownVersion=7`), at), (body) => body.runOpen],
     ['the Brahma Console', { chatType: 'brahma' }, () => (brahmaGET as Handler)(new Request('http://localhost/'), at), (body) => body.chat.runOpen],
+    ['the Brahma Console’s messages', { chatType: 'brahma' }, () => (brahmaMessagesGET as Handler)(new Request('http://localhost/'), at), (body) => body.runOpen],
     ['Calliope', { chatType: 'calliope', themeDraftId: 'no-such-draft' }, () => (calliopeGET as Handler)(new Request('http://localhost/'), at), (body) => body.runOpen],
     ['the help chat', { chatType: 'help' }, () => (helpGET as Handler)(new Request('http://localhost/'), at), (body) => body.runOpen],
   ]

@@ -41,6 +41,17 @@ export interface ConsoleMessage {
   attachments?: Array<ConsoleAttachmentView | string> | null;
 }
 
+/** What a conversation holds, in one reading. */
+export interface ConsoleTranscript {
+  messages: ConsoleMessage[];
+  /**
+   * A reply is being written now, on this page's stream or another's. The
+   * server asks before it reads the messages, so when it says no, they are all
+   * there. That holds only for the messages of the same reading.
+   */
+  runOpen: boolean;
+}
+
 /** What a conversation is: its engine, its mode and its sources. */
 export interface ConsoleChatDetail {
   id: string;
@@ -49,8 +60,6 @@ export interface ConsoleChatDetail {
   consoleMode: 'writing' | null;
   context: ResolvedConsoleContext | null;
   contextRefs: ConsoleContextRef[] | null;
-  /** A reply is being written now, on this page's stream or another's. */
-  runOpen?: boolean;
 }
 
 export interface NewConsoleChat {
@@ -82,32 +91,33 @@ export function injectPastConsoleChats(enabled: () => boolean) {
 
 /** `gone` hears of a conversation that is no longer there. */
 export function injectConsoleMessages(chatId: () => string | null, gone: (chatId: string, error: unknown) => void) {
+  const realtime = inject(RealtimeService);
   return injectQuery(() => {
     const id = chatId() ?? '';
     return {
       queryKey: queryKeys.brahmaConsole.messages(id),
-      queryFn: async ({ signal }: { signal: AbortSignal }) => {
+      queryFn: async ({ signal }: { signal: AbortSignal }): Promise<ConsoleTranscript> => {
         try {
-          return (await apiFetch<{ messages?: ConsoleMessage[] }>(`/api/v1/brahma-console/${id}/messages`, { signal })).messages ?? [];
+          const { messages, runOpen } = await apiFetch<Partial<ConsoleTranscript>>(`/api/v1/brahma-console/${id}/messages`, { signal });
+          return { messages: messages ?? [], runOpen: runOpen ?? false };
         } catch (error) {
           gone(id, error);
           throw error;
         }
       },
+      refetchInterval: (query: { state: { data?: ConsoleTranscript } }) => realtime.refetchInterval(query.state.data?.runOpen ? RUN_POLL_MS : false),
       enabled: id !== '',
     };
   });
 }
 
 export function injectConsoleChat(chatId: () => string | null) {
-  const realtime = inject(RealtimeService);
   return injectQuery(() => {
     const id = chatId() ?? '';
     return {
       queryKey: queryKeys.brahmaConsole.chat(id),
       queryFn: async ({ signal }: { signal: AbortSignal }) =>
         (await apiFetch<{ chat: ConsoleChatDetail }>(`/api/v1/brahma-console/${id}`, { signal })).chat,
-      refetchInterval: (query: { state: { data?: ConsoleChatDetail } }) => realtime.refetchInterval(query.state.data?.runOpen ? RUN_POLL_MS : false),
       enabled: id !== '',
     };
   });

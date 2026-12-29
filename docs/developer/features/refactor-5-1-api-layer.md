@@ -1,6 +1,6 @@
 # Refactor 5.1 — The API layer: thin routes over shared operations
 
-**Status:** In progress. S5.P1, S5.P2, S5.P3, S5.P4, S5.P5 and S5.P6 have landed (§9). Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Spec S5 of the 5.1 backend refactor ([index](refactor-5-1.md), [runbook](refactor-5-1-runbook.md)). The request wrapper parses the body from the contract, one place turns errors into answers, a save says what it was made from, a create can be repeated safely, and a route handler holds parse, call and answer and nothing else.
+**Status:** In progress. S5.P1, S5.P2, S5.P3, S5.P4, S5.P5, S5.P6 and S5.P7 have landed (§9). Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Spec S5 of the 5.1 backend refactor ([index](refactor-5-1.md), [runbook](refactor-5-1-runbook.md)). The request wrapper parses the body from the contract, one place turns errors into answers, a save says what it was made from, a create can be repeated safely, and a route handler holds parse, call and answer and nothing else.
 
 Line numbers drift. Every site below is named by file and symbol. `R/` stands for `server/routes/v1/`.
 
@@ -110,7 +110,7 @@ A fact that limits several items: SQLite calls are synchronous here. Two request
 | L090 | low | A damaged stored row is reported as the person's invalid input | `lib/api/middleware/context.ts` `handleRouteError` | traced | S5.P8 |
 | L091 (#1340) | low | A provider failure in document semantic search is a general server error, not an embedding failure | `lib/embedding/embedding-service.ts` `generateEmbedding` | traced | S5.P3 |
 | L092 (#1341) | low | Favorite, control and Carina switches on an archived character give a server error | `R/characters/[id]/handlers/post.ts` `favorite`, `toggle-controlled-by`, `toggle-carina` | traced | S5.P3 |
-| L093 | low | The Console can open without the reply that finished while its page loaded | `R/brahma-console/[id]/route.ts` `handleGet`; `R/brahma-console/[id]/messages/route.ts` `handleGetMessages` | traced; only while the realtime socket cannot connect | S5.P7 |
+| L093 (#1314) | low | The Console can open without the reply that finished while its page loaded | `R/brahma-console/[id]/route.ts` `handleGet`; `R/brahma-console/[id]/messages/route.ts` `handleGetMessages` | traced; only while the realtime socket cannot connect | S5.P7 |
 | L094 (#1308) | low | One empty picture in a batch reports the whole paid batch as failed | `R/images/route.ts` `handleGenerateImage`; `lib/tools/handlers/image-generation-handler.ts` | traced | S5.P5 |
 | L095 (#1222) | low | Running an import skips the format check that its preview makes | `lib/system-tools/import.ts` `handleImportExecute` | traced | S5.P2 |
 
@@ -824,3 +824,17 @@ Limits:
 
 - An `<img>` that is already on the page does not load again while its address stays the same. The Library's tile, row and viewer use the file's bare address, so a page that shows the old picture may keep it until it is reloaded. The server cannot change that; the client would have to put the file's version in the address.
 - A theme installed again under the same version number keeps its addresses, so the browser keeps its old files. A draft's install raises the version; a bundle file does not have to.
+
+### S5.P7 — 2026-12-28
+
+L093 was reproduced and is fixed. Nothing was struck.
+
+Landed as planned: `handleGetMessages` of the Brahma messages route answers `runOpen`, asked before the transcript is read. `injectConsoleMessages` keeps the messages and `runOpen` of one reading together, and polls while a run is open and the socket is down. `ConsoleSeat.found` reads that value. When it goes from true to false, the messages are read again.
+
+Departures:
+
+- The item route (`handleGet`) still answers `chat.runOpen`, as API behavior, but asks it before its own read of the transcript, by the same rule. The app no longer reads it, and `injectConsoleChat` no longer polls.
+- Because of that, the end of a found run also reads the conversation again, so that its title is current without a socket.
+- Two cases in `console.spec.ts` gave `runOpen` on the conversation. They now give it on the messages.
+
+The other readers of `isRunOpen` (the chat GET, the transcript read, Calliope, Help) already ask first and take the value from the answer that holds the messages.

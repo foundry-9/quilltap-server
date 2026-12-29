@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { queryKeysForTopic } from '@/lib/realtime/topic-map';
 
+import { RealtimeService } from '../../data/realtime.service';
 import { settle } from '../../testing/dom';
 import { jsonResponse } from '../../testing/query-harness';
 import { ToastService } from '../../ui/toast.service';
@@ -183,13 +184,12 @@ describe('a conversation', () => {
 
   it('shows a reply being written when the page is read again mid-run, stops it, and takes a question again', async () => {
     const stored = [said('u', 'USER', 'How many?')];
-    const detail = { runOpen: true };
+    const run = { runOpen: true };
     const { to } = await openTab(
       {
-        ...conversation('c1', () => ({ messages: stored })),
-        [`GET ${API}/c1`]: () => ({ chat: { id: 'c1', title: 'The Lamp', consoleConnectionProfileId: 'e1', consoleMode: null, contextRefs: null, context: null, ...detail } }),
+        ...conversation('c1', () => ({ messages: stored, ...run })),
         [`POST ${API}/c1?action=stop-turn`]: () => {
-          detail.runOpen = false;
+          run.runOpen = false;
           stored.push(said('a', 'ASSISTANT', 'Some doz'));
           return { stopped: 1, settled: true };
         },
@@ -208,20 +208,57 @@ describe('a conversation', () => {
 
   it('shows the reply of a run it found open when the server says the run has ended', async () => {
     const stored = [said('u', 'USER', 'How many?')];
-    const detail = { runOpen: true };
+    const run = { runOpen: true };
     await openTab(
       {
-        ...conversation('c1', () => ({ messages: stored })),
-        [`GET ${API}/c1`]: () => ({ chat: { id: 'c1', title: 'The Lamp', consoleConnectionProfileId: 'e1', consoleMode: null, contextRefs: null, context: null, ...detail } }),
+        ...conversation('c1', () => ({ messages: stored, ...run })),
       },
       'c1',
     );
     await seen(() => buttonNamed('Stop'));
-    detail.runOpen = false;
+    run.runOpen = false;
     stored.push(said('a', 'ASSISTANT', 'Some dozen.'));
     for (const queryKey of queryKeysForTopic('chatRuns', 'c1')) void TestBed.inject(QueryClient).invalidateQueries({ queryKey });
     await ready();
     await seen(() => expect(words(document.querySelector('.qt-help-msg-assistant'))).toBe('Some dozen.'));
+  });
+
+  it('shows the reply of a run that ended between its two reads, with no socket to say so', async () => {
+    // The fallback poll, quicker than it is.
+    vi.spyOn(RealtimeService.prototype, 'refetchInterval').mockImplementation(function (this: RealtimeService, pollMs) {
+      return pollMs === false || this.connected() ? false : 50;
+    });
+    const question = said('u', 'USER', 'How many?');
+    let transcriptRead!: () => void;
+    const afterTranscript = new Promise<void>((resolve) => (transcriptRead = resolve));
+    const { table, to } = await openTab(
+      {
+        ...conversation('c1', () => {
+          transcriptRead();
+          return { messages: [question], runOpen: true };
+        }),
+        // Asked a moment later: the run is over by now.
+        [`GET ${API}/c1`]: async () => {
+          await afterTranscript;
+          return { chat: { id: 'c1', title: 'The Lamp', consoleConnectionProfileId: 'e1', consoleMode: null, contextRefs: null, context: null, runOpen: false } };
+        },
+      },
+      'c1',
+    );
+    await seen(() => expect(text()).toContain('How many?'));
+    expect(TestBed.inject(RealtimeService).connected()).toBe(false);
+    const detailReads = to(`GET ${API}/c1`).length;
+    table[`GET ${API}/c1/messages`] = { messages: [question, said('a', 'ASSISTANT', 'Some dozen.')], runOpen: false };
+    await seen(() => expect(words(document.querySelector('.qt-help-msg-assistant'))).toBe('Some dozen.'));
+    await ready();
+    buttonNamed('Send');
+    // What the conversation is, its title included, is read again too.
+    await seen(() => expect(to(`GET ${API}/c1`).length).toBeGreaterThan(detailReads));
+    // The run is over, so nothing goes on asking.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const reads = to(`GET ${API}/c1/messages`).length;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(to(`GET ${API}/c1/messages`)).toHaveLength(reads);
   });
 
   it('gives a question back when the server would not take it', async () => {

@@ -64,8 +64,9 @@ jest.mock('@/lib/services/brahma-console/orchestrator.service', () => ({
 }))
 
 import { POST as collectionPOST } from '@/server/routes/v1/brahma-console/route'
-import { PATCH as itemPATCH, POST as itemPOST, DELETE as itemDELETE } from '@/server/routes/v1/brahma-console/[id]/route'
-import { POST as messagesPOST } from '@/server/routes/v1/brahma-console/[id]/messages/route'
+import { GET as itemGET, PATCH as itemPATCH, POST as itemPOST, DELETE as itemDELETE } from '@/server/routes/v1/brahma-console/[id]/route'
+import { GET as messagesGET, POST as messagesPOST } from '@/server/routes/v1/brahma-console/[id]/messages/route'
+import { runWithTurnControl } from '@/lib/chat/turn-control'
 import {
   storeConsoleAttachment,
   discardConsoleAttachment,
@@ -95,6 +96,7 @@ function makeRepos() {
         { type: 'message', id: 'out-1', role: 'ASSISTANT', content: '# The Piece', systemKind: 'writing-output' },
         { type: 'message', id: 'plain-1', role: 'ASSISTANT', content: 'notice', systemKind: null },
       ]),
+      getMessageCount: jest.fn(async () => 2),
       findAll: jest.fn(async () => []),
     },
     connections: {
@@ -336,6 +338,38 @@ describe('messages route', () => {
   it('still refuses an empty message with no attachments', async () => {
     const res = await messagesPOST(jsonReq(`/api/v1/brahma-console/${CHAT}/messages`, 'POST', { content: '  ' }), params(CHAT))
     expect(res.status).toBe(400)
+  })
+})
+
+describe('whether a reply is being written', () => {
+  // The messages route reads the transcript; the conversation route only counts it. The last entry makes
+  // that one read of the route wait for the run to end.
+  type Ending = () => Promise<void>
+  const READS: Array<[string, () => Promise<Response>, (body: any) => unknown, (runEnds: Ending) => void]> = [
+    [
+      'the messages',
+      () => messagesGET(jsonReq(`/api/v1/brahma-console/${CHAT}/messages`, 'GET'), params(CHAT)),
+      (body) => body.runOpen,
+      (runEnds) => repos.chats.getMessages.mockImplementationOnce(async () => { await runEnds(); return [] }),
+    ],
+    [
+      'the conversation',
+      () => itemGET(jsonReq(`/api/v1/brahma-console/${CHAT}`, 'GET'), params(CHAT)),
+      (body) => body.chat.runOpen,
+      (runEnds) => repos.chats.getMessageCount.mockImplementationOnce(async () => { await runEnds(); return 0 }),
+    ],
+  ]
+
+  it.each(READS)('%s: it is asked before the transcript is read or counted, so a run that ends during the read is still reported', async (_name, read, runOpen, duringItsRead) => {
+    let release!: () => void
+    const run = runWithTurnControl(CHAT, () => new Promise<void>((resolve) => { release = resolve }))
+    duringItsRead(async () => {
+      release()
+      await run
+    })
+    expect(runOpen(await (await read()).json())).toBe(true)
+    // The next read has the reply, and says that the run is over.
+    expect(runOpen(await (await read()).json())).toBe(false)
   })
 })
 

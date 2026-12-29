@@ -6,12 +6,16 @@
  */
 
 import { refuseSecondRun } from '@/lib/api/second-run';
+import { isRunOpen } from '@/lib/chat/turn-control';
+import { createServiceLogger } from '@/lib/logging/create-logger';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
 import { handleBrahmaConsoleMessage } from '@/lib/services/brahma-console/orchestrator.service';
 import { badRequest, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { describeConsoleAttachments, findConsoleAttachmentLink, collectAttachmentIds } from '@/lib/brahma-console/attachments';
 import { verifyBrahmaChat } from '../../_shared';
 import { sendMessageSchema } from '@/lib/api/contract/schemas/brahma-console';
+
+const logger = createServiceLogger('BrahmaConsoleMessagesRoute');
 
 // ============================================================================
 // Handler Functions
@@ -65,6 +69,8 @@ async function handleGetMessages(
   const result = await verifyBrahmaChat(id, context);
   if (result instanceof Response) return result;
 
+  // Read before the transcript, so a run said to be over has all its lines in it.
+  const runOpen = isRunOpen(id);
   const messages = await repos.chats.getMessages(id);
 
   // Attachments resolved for rendering: name, type, where it lives now, and
@@ -86,7 +92,9 @@ async function handleGetMessages(
     };
   });
 
-  return successResponse({ messages: rendered });
+  logger.debug('Loaded Brahma Console messages', { chatId: id, messages: messages.length, runOpen });
+
+  return successResponse({ messages: rendered, runOpen });
 }
 
 // ============================================================================
