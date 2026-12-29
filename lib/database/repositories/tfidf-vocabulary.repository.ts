@@ -136,7 +136,7 @@ export class TfidfVocabularyRepository extends AbstractBaseRepository<TfidfVocab
           updatedFields: Object.keys(updateData),
         });
 
-        return this.findById(id);
+        return this.readForUpdate(id);
       },
       'Error updating TF-IDF vocabulary',
       { context: 'TfidfVocabularyRepository.update', id }

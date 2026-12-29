@@ -22,6 +22,7 @@ import { embeddedMemoryHash } from '@/lib/database/embedded-text-hash';
 import { sqlInList } from '../backends/sqlite/in-list';
 import { escapeLikeLiteral } from './like-escape';
 import { readStoredIdList } from './stored-id-list';
+import { parseMerged } from './stored-row';
 import { memories } from '../tables/memory';
 
 /**
@@ -706,7 +707,7 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
   ): Promise<Memory | null> {
     return this.safeWrite(
       async () => {
-        const memory = await this.findById(memoryId);
+        const memory = await this.readForUpdate(memoryId);
         if (!memory) {
           logger.warn('Memory not found for update', { memoryId, characterId });
           return null;
@@ -730,7 +731,11 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
         // its own column is written, so an edit saved since the read above keeps
         // its text and its date.
         if (Object.keys(data).length === 1 && 'embedding' in data) {
-          const updated = this.validate({ ...memory, ...data });
+          const updated = parseMerged(
+            this.collectionName,
+            { stored: memory, patch: data, merged: { ...memory, ...data } },
+            (row) => this.parseEntity(row),
+          );
           const collection = await this.getCollection();
           const { matchedCount } = await collection.updateOne({ id: memoryId }, { $set: { embedding: updated.embedding } });
           logger.debug('Wrote a vector alone; updatedAt is kept', { characterId, memoryId, matchedCount });

@@ -50,9 +50,15 @@ export async function executeRequestFullContextTool(
     const repos = getRepositories()
 
     // Set the flag on the chat metadata
-    await repos.chats.update(context.chatId, {
+    const updated = await repos.chats.update(context.chatId, {
       requestFullContextOnNextMessage: true,
     })
+    // Null says that the chat has gone. In the job child the write is buffered
+    // and answers undefined.
+    if (updated === null) {
+      logger.warn('[RequestFullContext] The chat has gone; nothing was requested', { context: 'context-compression', chatId: context.chatId })
+      return { success: false, message: 'This conversation is no longer there, so the full context was not requested.' }
+    }
 
     logger.info('[RequestFullContext] Full context requested for next message', {
       context: 'context-compression',

@@ -43,6 +43,7 @@ import { chatMayHaveUnread, isChatTooRecent, resolveHistorySourceChats, unreadMe
 import { historyStoreRefusal, readHistoryDocument, resolveHistoryStore, createEntryDocument } from './store'
 import { readStandingFacts, splitFrontmatter, planStandingProposal } from './standing'
 import { resolveHistoryRoute } from './route'
+import { stillThere } from '@/lib/database/repository-errors'
 
 const moduleLogger = logger.child({ module: 'history.sweep' })
 
@@ -377,7 +378,7 @@ export async function runHistorySweep(input: {
         filedAt,
       })
       if (plan?.kind === 'create') await repos.historyFilings.create(plan.row)
-      if (plan?.kind === 'update') await repos.historyFilings.update(plan.id, plan.patch)
+      if (plan?.kind === 'update') stillThere(await repos.historyFilings.update(plan.id, plan.patch), 'The proposal')
     } catch (error) {
       moduleLogger.warn('Could not propose standing facts; the facts stay in the entry', {
         historyId: history.id,

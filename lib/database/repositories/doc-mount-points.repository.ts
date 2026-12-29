@@ -218,10 +218,12 @@ export class DocMountPointsRepository extends AbstractDedicatedDbRepository<DocM
     const { formerNames: _repositoryKept, name, ...rest } = data;
     if (name === undefined) return this._update(id, rest as Partial<DocMountPoint>);
 
-    const existing = await this.findById(id);
+    const existing = await this.readForUpdate(id);
     if (!existing) return this._update(id, rest as Partial<DocMountPoint>);
+    // The whole patch is checked first, so that a refused one has not renamed the store.
+    this.mergeForUpdate(existing, { ...rest, name });
     if (name !== existing.name) await this.renameStores([{ id, to: name }]);
-    return Object.keys(rest).length > 0 ? this._update(id, rest as Partial<DocMountPoint>) : this.findById(id);
+    return Object.keys(rest).length > 0 ? this._update(id, rest as Partial<DocMountPoint>) : this.readValidForUpdate(id);
   }
 
   /**

@@ -36,6 +36,7 @@ function makeOps(): ChatMessagesOps {
 
   const ctx: ChatOpsContext = {
     findById: jest.fn(async () => ({ id: CHAT_ID, participants: [] }) as unknown as ChatMetadata),
+    readValidForUpdate: jest.fn(async () => null),
     update: jest.fn(async (_id: string, data: Partial<ChatMetadata>) => {
       updates.push(data)
       return null

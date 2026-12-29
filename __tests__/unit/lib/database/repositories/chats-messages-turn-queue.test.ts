@@ -22,6 +22,7 @@ async function patchAfter(line: Record<string, unknown>, chat: Record<string, un
   }
   const ops = new ChatMessagesOps({
     findById: async () => ({ id: CHAT_ID, participants: [], turnQueue: JSON.stringify([BASIL, CORA]), ...chat }) as unknown as ChatMetadata,
+    readValidForUpdate: async () => null,
     update: async (_id: string, patch: Partial<ChatMetadata>) => { patches.push(patch); return null },
     getCollection: async () => collection as never,
     getMessagesCollection: async () => collection as never,

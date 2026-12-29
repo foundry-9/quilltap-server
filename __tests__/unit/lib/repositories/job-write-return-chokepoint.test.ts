@@ -231,12 +231,16 @@ const ALLOWED: Readonly<Record<string, string>> = {
   // ── Only the server runs it ────────────────────────────────────────────────
   'lib/background-jobs/embedding-key-hold.ts#releaseEmbeddingJobsAwaitingKey':
     'server only: called by the API-key routes and the profile routes (lib/profiles/routes/), which the child does not load',
+  'lib/background-jobs/handlers/autonomous-run-start.ts#beginAutonomousRun':
+    'server only: the scheduled start asks for it over host-RPC (startScheduledAutonomousRun)',
   'lib/background-jobs/host/job-dispatcher.ts#resetOrphanedJobs':
     'server only: the dispatcher starts after processor-host.ts has returned for the child, whose proxy also refuses resetAllProcessingJobs',
   'lib/background-jobs/host/job-dispatcher.ts#resetStuckJobs':
     "server only: the dispatcher's own timer, and the child's proxy refuses backgroundJobs.resetStuckJobs",
   'lib/background-jobs/queue-service.ts#cancelJob':
     'server only: its one caller is convertAutonomousRoomForOperator, which only the participants route calls',
+  'lib/chat/context-summary.ts#storeFoldedSummaryOnHost':
+    'server only: the child asks for it over host-RPC (storeFoldedSummary)',
   'lib/chat/opening/run.ts#reconcileStaleOpeningsAtStartup':
     'server only: a start-up phase (lib/startup/phases/server.ts), which the child does not load',
   'lib/database/repositories/wardrobe-wear.repository.ts#commitEquippedOutfit':
@@ -259,6 +263,18 @@ const ALLOWED: Readonly<Record<string, string>> = {
   'lib/mount-index/database-store.ts#copyDatabaseFile':
     "server only: called by copyFile and linkFile of file-ops.ts, which only the mount-point routes reach; doc_copy_file writes the bytes",
   'lib/mount-index/link-groups.ts#unlinkFileFromGroup': 'server only: called by the mount-point route alone',
+  'lib/photos/avatar-rolls-service.ts#setAvatarRollAsPortrait':
+    'server only: called by the avatar-rolls route alone',
+  'lib/services/chat-message/autonomous-room.service.ts#pauseAutonomousRoom':
+    'server only: called by the autonomous-room route alone',
+  'lib/services/chat-message/autonomous-room.service.ts#resumeAutonomousRoom':
+    'server only: called by the autonomous-room route alone',
+  'lib/services/chat-message/autonomous-room.service.ts#stopAutonomousRoom':
+    'server only: called by the autonomous-room route and by the conversion that the participants route asks for',
+  'lib/services/chat-message/autonomous-room.service.ts#updateAutonomousRoomSettings':
+    'server only: called by the autonomous-room route alone',
+  'lib/services/chat-message/stop-pause.ts#pauseForStop':
+    'server only: called by the Stop route, and by the lock for an open turn stream',
   'lib/services/chat-message/autonomous-room.service.ts#convertAutonomousRoomForOperator':
     'server only: called by the participants route alone',
   'lib/services/dangerous-content/manual-flip.ts#applyConciergeFlip':
@@ -275,12 +291,24 @@ const ALLOWED: Readonly<Record<string, string>> = {
     'runs in the child: only an explicit `false` queues a new job, so a buffered replace counts as done, and one that misses at commit is lost (L074, which S4.P13 closes)',
   'lib/background-jobs/queue-service.ts#raiseWaitingLane':
     'runs in the child: only an explicit `false` is reported as kept, and nothing else depends on it',
+  'lib/chat/auto-title.ts#save':
+    'runs in the child: only an explicit `null`, a chat that has gone, is a failure',
+  'lib/chat/context-summary.ts#rewriteUnderLock':
+    'only an explicit `null`, a chat that has gone, is a failure',
+  'lib/photos/avatar-rolls-service.ts#scrubChatAvatars':
+    'only an explicit `null`, a chat that has gone, is left out of the count',
   'lib/memory/retire.ts#retireMemories':
     'runs in the child: the counts are for the report and its debug line (the neighbours read 0 there); the parent logs the real one, and warns of a large scrub, when it applies the write',
   'lib/mount-index/database-store.ts#writeDatabaseDocument':
     'runs in the child: only an answer that names a conflict throws, and the parent checks again when it applies the write (#869, #1007)',
   'lib/mount-index/database-store.ts#deleteDatabaseDocument':
     'runs in the child: only an answer that says nothing was deleted counts, and the parent asks `onlyIf` when it applies the delete',
+  'lib/tools/handlers/doc-edit/document-ui-handlers.ts#handleOpenDocument':
+    'runs in the child: only an explicit `null`, a chat that has gone, is a failure',
+  'lib/tools/handlers/request-full-context-handler.ts#executeRequestFullContextTool':
+    'runs in the child: only an explicit `null`, a chat that has gone, is a failure',
+  'lib/tools/handlers/upsert-annotation-handler.ts#executeUpsertAnnotationTool':
+    'runs in the child: only an explicit `null`, a note that has gone, is a failure',
 };
 
 defineFence({

@@ -77,8 +77,8 @@ export abstract class DefaultableProfileRepository<
     return created;
   }
 
-  protected override async _update(id: string, data: Partial<T>): Promise<T | null> {
-    const updated = await super._update(id, data);
+  protected override async _update(id: string, data: Partial<T>, known?: T): Promise<T | null> {
+    const updated = await super._update(id, data, known);
     if (updated) this.announce('updated', id);
     return updated;
   }

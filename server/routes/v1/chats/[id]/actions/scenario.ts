@@ -20,7 +20,7 @@
  */
 
 import { logger } from '@/lib/logger';
-import { badRequest, notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
+import { badRequest, notFound, successResponse, type ApiResponse } from '@/lib/api/responses';
 import {
   hashScenarioBody,
   resolveScenarioSelection,
@@ -164,7 +164,7 @@ export async function handleSetScenario(
     scenarioNotes: next.scenarioNotes,
   });
   if (!updatedChat) {
-    return serverError('Failed to update chat');
+    return notFound('Chat');
   }
 
   // Only the text reaches the prompt. A change of provenance alone (the same

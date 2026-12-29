@@ -13,14 +13,17 @@ import type { ChatMetadata } from '@/lib/schemas/types'
 
 const logger = createServiceLogger('StopPause')
 
-/** Pause the room a stop is ending, if it has a rotation. Returns whether it is one that pauses. */
+/** Pause the room a stop is ending, if it has a rotation. Returns whether it is one that pauses; false when the chat has gone. */
 export async function pauseForStop(
   repos: ReturnType<typeof getRepositories>,
   chat: ChatMetadata,
 ): Promise<boolean> {
   const pauses = chat.chatType !== 'autonomous' && isMultiCharacterChat(chat.participants)
   if (pauses && !chat.isPaused) {
-    await repos.chats.update(chat.id, { isPaused: true })
+    if ((await repos.chats.update(chat.id, { isPaused: true })) === null) {
+      logger.debug('[StopPause] The chat went before it was paused', { chatId: chat.id })
+      return false
+    }
   }
   logger.debug('[StopPause] Room considered for a pause at a stop', {
     chatId: chat.id,

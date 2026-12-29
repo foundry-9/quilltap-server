@@ -57,6 +57,7 @@ function reached(key: readonly unknown[]): boolean {
 function chatsRepo(existing: Record<string, unknown> | null) {
   const repo = new ChatsRepository() as any;
   repo.findById = jest.fn().mockResolvedValue(existing);
+  repo.readForUpdate = jest.fn().mockResolvedValue(existing);
   repo._create = jest.fn(async (data: Record<string, unknown>) => ({ id: CHAT, ...data }));
   repo._update = jest.fn(async (_id: string, data: Record<string, unknown>) => ({ ...existing, ...data }));
   repo.getCollection = jest.fn();
@@ -108,16 +109,6 @@ describe('ChatsRepository realtime hints (#866)', () => {
     await repo.update(CHAT, { messageCount: 13, updatedAt: 't1' });
 
     expect(mockPublishRealtime).not.toHaveBeenCalled();
-  });
-
-  it('keeps the stored updatedAt unless one is given, as before', async () => {
-    const repo = chatsRepo({ id: CHAT, title: 'New chat', projectId: null, updatedAt: 't0' });
-
-    await repo.update(CHAT, { title: 'The canal' });
-    expect(repo._update).toHaveBeenLastCalledWith(CHAT, { title: 'The canal', updatedAt: 't0' });
-
-    await repo.update(CHAT, { title: 'The lock', updatedAt: 't1' });
-    expect(repo._update).toHaveBeenLastCalledWith(CHAT, { title: 'The lock', updatedAt: 't1' });
   });
 
   it('reaches the chat lists when a chat is deleted', async () => {

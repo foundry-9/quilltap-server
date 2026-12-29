@@ -95,7 +95,7 @@ export class StorytellerRoundsRepository extends AbstractBaseRepository<Storytel
    * round is dropped).
    */
   async recordBid(roundId: string, bid: StorytellerBid): Promise<StorytellerRound | null> {
-    const round = await this.findById(roundId);
+    const round = await this.readValidForUpdate(roundId);
     if (!round || round.status !== 'open') {
       logger.debug('Storyteller bid dropped — round not open', {
         context: 'storyteller-rounds.repository',
@@ -119,7 +119,7 @@ export class StorytellerRoundsRepository extends AbstractBaseRepository<Storytel
    * which makes the read and the write one step.
    */
   async markRunning(roundId: string, selection: StorytellerSelection): Promise<StorytellerRound | null> {
-    const round = await this.findById(roundId);
+    const round = await this.readValidForUpdate(roundId);
     if (!round || round.status !== 'open') {
       logger.debug('Storyteller run refused — round not open', {
         context: 'storyteller-rounds.repository',

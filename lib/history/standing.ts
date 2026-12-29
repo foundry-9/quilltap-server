@@ -265,7 +265,8 @@ export async function acceptStandingProposal(filingId: string, editedText?: stri
       proposedText: redrafted.proposedText,
       baseMtime: redrafted.baseMtime,
     })
-    return { status: 'reproposed', filing: updated ?? filing }
+    if (!updated) return { status: 'failed', reason: 'The proposal is gone.' }
+    return { status: 'reproposed', filing: updated }
   }
 
   await repos.historyFilings.markSettled(filing.id, 'accepted', new Date().toISOString())

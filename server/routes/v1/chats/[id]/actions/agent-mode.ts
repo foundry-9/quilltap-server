@@ -6,7 +6,7 @@
 
 import { toggleAgentModeSchema } from '@/lib/api/contract/schemas/chats';
 import { logger } from '@/lib/logger';
-import { notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
+import { notFound, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { resolveAgentModeSetting } from '@/lib/services/chat-message/agent-mode-resolver.service';
 import type { RequestContext } from '@/lib/api/middleware';
 import { loadChatLadderContext } from '@/lib/settings/chat-ladder-context';
@@ -39,7 +39,7 @@ export async function handleToggleAgentMode(
   });
 
   if (!updatedChat) {
-    return serverError('Failed to update chat');
+    return notFound('Chat');
   }
 
   // Resolve the ladder to return the effective state, with the first

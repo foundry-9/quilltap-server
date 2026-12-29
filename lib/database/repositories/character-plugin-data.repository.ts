@@ -38,10 +38,9 @@ export class CharacterPluginDataRepository extends AbstractBaseRepository<Charac
     return ['data'];
   }
 
-  protected override async _update(id: string, data: Partial<CharacterPluginData>): Promise<CharacterPluginData | null> {
-    if (!('data' in data)) return super._update(id, data);
-    const updated = await super._update(id, { ...data, data: encodePluginData(data.data) });
-    return updated ? this.decoded(updated) : null;
+  protected override async readForUpdate(id: string): Promise<CharacterPluginData | null> {
+    const stored = await super.readForUpdate(id);
+    return stored ? this.decoded(stored) : null;
   }
 
   protected override async _findById(id: string): Promise<CharacterPluginData | null> {

@@ -80,7 +80,7 @@ beforeEach(() => {
       findByFileId: jest.fn(async () => ({ id: 'blob-1', storedMimeType: 'image/webp' })),
       updateDescription: jest.fn(async () => ({ id: 'blob-1' })),
     },
-    wardrobe: { update: jest.fn(async () => null) },
+    wardrobe: { update: jest.fn(async () => ({ id: ITEM_ID })) },
     // The vault link's meta (refactor 4.17 Phase 7).
     docMountLinkMeta: { upsertLinkMeta: jest.fn(async () => undefined) },
   }

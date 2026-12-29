@@ -81,8 +81,7 @@ export const charactersHandler: ReplaceTargetHandler<'characters'> = {
           // deleted since the list was read.
           const current = await repos.characters.findById(character.id);
           const plan = current && !current.archivedAt ? planCharacterRewrite(current, [run.matcher]) : null;
-          if (plan && !characterRewriteIsEmpty(plan)) {
-            await applyCharacterRewrite(repos, character.id, plan);
+          if (plan && !characterRewriteIsEmpty(plan) && (await applyCharacterRewrite(repos, character.id, plan))) {
             // The vault files the rewrite touched are re-chunked and queued for
             // embedding by their own writes.
             tally.changed(plan.fieldOccurrences + plan.physicalOccurrences, { queued: 1 });
@@ -93,7 +92,7 @@ export const charactersHandler: ReplaceTargetHandler<'characters'> = {
               systemPrompts: plan.systemPrompts.length,
             });
           } else {
-            log.debug('Character no longer has anything to rewrite', { characterId: character.id, found: !!current });
+            log.debug('Character has gone, or has nothing left to rewrite', { characterId: character.id, found: !!current });
           }
         } catch (error) {
           tally.fail(`Character "${character.name}": ${errorText(error)}`);

@@ -638,9 +638,10 @@ flowchart TD
     DEF -->|routed| SETDEF["setDefaultSystemPrompt()<br/>flags + column together"]
     PUT --> UPD["repository.update(id, patch)"]
     META["PUT ?action=patch-metadata<br/>{ set, unset }"] --> PATCH["patchMetadata()<br/>merged under the character's write chain"] --> UPD
-    UPD --> RAW["findByIdRaw() — one raw read"]
+    UPD --> RAW["readForUpdate() — one strict read,<br/>the row as stored"]
     RAW --> GUARD["guardUpdate()<br/>archive tombstone; refuses<br/>systemPrompts / scenarios"]
-    GUARD --> ROUTE["applyDocumentStoreWriteOverlay()<br/>each layout entry the patch touches<br/>renders its file(s)<br/><i>lib/characters/vault/write.ts</i>"]
+    GUARD --> MERGE["mergeForUpdate()<br/>the merged row must be valid,<br/>or nothing is written"]
+    MERGE --> ROUTE["applyDocumentStoreWriteOverlay()<br/>each layout entry the patch touches<br/>renders its file(s)<br/><i>lib/characters/vault/write.ts</i>"]
     ROUTE --> PROPS["properties.json<br/>read-modify-write, strict:<br/>invalid file → throw, never seed over it"]
     ROUTE --> MD["identity / description / manifesto /<br/>personality / example-dialogues .md"]
     ROUTE --> PHYS["physical-description.md + physical-prompts.json<br/>null = Clear (humanoid kept)"]

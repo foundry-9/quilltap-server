@@ -95,7 +95,10 @@ async function handlePause(
 ) {
   try {
     const result = await pauseAutonomousRoom(id);
-    if (!result.ok) return badRequest(result.message ?? 'Pause failed');
+    if (!result.ok) {
+      if (result.reason === 'chat_not_found') return notFound('Chat');
+      return badRequest(result.message);
+    }
     return successResponse({ paused: true });
   } catch (error) {
     logger.error('Autonomous-room pause failed', {
@@ -114,7 +117,10 @@ async function handleStop(
 ) {
   try {
     const result = await stopAutonomousRoom(id);
-    if (!result.ok) return badRequest(result.message ?? 'Stop failed');
+    if (!result.ok) {
+      if (result.reason === 'chat_not_found') return notFound('Chat');
+      return badRequest(result.message);
+    }
     return successResponse({ stopped: true });
   } catch (error) {
     logger.error('Autonomous-room stop failed', {

@@ -163,6 +163,7 @@ async function handleUpdateCharacter(
     savesFields
       ? await repos.characters.update(id, updatePayload)
       : await repos.characters.findById(id);
+  if (savesFields && !character) return notFound('Character');
 
   let promptGone = false;
   if (defaultSystemPromptId !== undefined) {

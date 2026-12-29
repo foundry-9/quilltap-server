@@ -94,6 +94,7 @@ function makeOps(startingVersion: number | null = 7): ChatMessagesOps {
       participants: [],
       transcriptVersion: startingVersion ?? undefined,
     }) as unknown as ChatMetadata),
+    readValidForUpdate: jest.fn(async () => null),
     update: jest.fn(async (_id: string, data: Partial<ChatMetadata>) => {
       updates.push(data)
       return null

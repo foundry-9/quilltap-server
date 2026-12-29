@@ -25,7 +25,7 @@ export async function handleAddTag(
     return notFound('Tag');
   }
 
-  await repos.chats.addTag(chatId, validatedData.tagId);
+  if (!(await repos.chats.addTag(chatId, validatedData.tagId))) return notFound('Chat');
 
   logger.info('[Chats v1] Tag added', { chatId, tagId: validatedData.tagId });
 
@@ -43,7 +43,7 @@ export async function handleRemoveTag(
   const body = await req.json();
   const validatedData = removeTagSchema.parse(body);
 
-  await repos.chats.removeTag(chatId, validatedData.tagId);
+  if (!(await repos.chats.removeTag(chatId, validatedData.tagId))) return notFound('Chat');
 
   logger.info('[Chats v1] Tag removed', { chatId, tagId: validatedData.tagId });
 

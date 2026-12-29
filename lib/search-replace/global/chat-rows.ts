@@ -89,8 +89,8 @@ export const chatRowsHandler: ReplaceTargetHandler<ChatRowTargetId> = {
           // Read again: the chat may have been renamed since the list was read.
           const current = await repos.chats.findById(chat.id);
           const title = run.matcher.replace(current?.title ?? '');
-          if (title.count > 0) {
-            await repos.chats.update(chat.id, { title: title.text });
+          // Null says that the chat has gone since.
+          if (title.count > 0 && (await repos.chats.update(chat.id, { title: title.text })) !== null) {
             titles.changed(title.count);
             log.debug('Replaced text in a chat title', { chatId: chat.id, occurrences: title.count });
           }

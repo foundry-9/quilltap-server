@@ -253,7 +253,7 @@ export class PromptTemplatesRepository extends AbstractBaseRepository<PromptTemp
   async update(id: string, data: Partial<PromptTemplate>): Promise<PromptTemplate | null> {
     return this.safeWrite(
       async () => {
-        const existing = await this.findById(id);
+        const existing = await this.readForUpdate(id);
         if (!existing) {
           logger.warn('Prompt template not found for update', { templateId: id });
           return null;
@@ -265,7 +265,7 @@ export class PromptTemplatesRepository extends AbstractBaseRepository<PromptTemp
           return null;
         }
 
-        const updated = await this._update(id, data);
+        const updated = await this._update(id, data, existing);
 
         if (updated) {
           logger.info('Prompt template updated successfully', {

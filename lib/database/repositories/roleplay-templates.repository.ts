@@ -166,6 +166,11 @@ export class RoleplayTemplatesRepository extends AbstractBaseRepository<Roleplay
     return this.encoded(validated);
   }
 
+  protected async readForUpdate(id: string): Promise<RoleplayTemplate | null> {
+    const stored = await super.readForUpdate(id);
+    return stored ? this.decoded(stored) : null;
+  }
+
   protected async _findById(id: string): Promise<RoleplayTemplate | null> {
     const found = await super._findById(id);
     return found ? this.decoded(found) : null;
@@ -333,7 +338,7 @@ export class RoleplayTemplatesRepository extends AbstractBaseRepository<Roleplay
   async update(id: string, data: Partial<RoleplayTemplate>): Promise<RoleplayTemplate | null> {
     return this.safeWrite(
       async () => {
-        const existing = await this.findById(id);
+        const existing = await this.readForUpdate(id);
         if (!existing) {
           logger.warn('Roleplay template not found for update', { templateId: id });
           return null;
@@ -345,18 +350,18 @@ export class RoleplayTemplatesRepository extends AbstractBaseRepository<Roleplay
           return null;
         }
 
-        // _update writes the whole merged row, so the narration value always
-        // travels encoded — the patch's if it names one, else the stored one.
-        const narrationDelimiters = 'narrationDelimiters' in data
-          ? data.narrationDelimiters ?? null
-          : existing.narrationDelimiters;
-        const updated = await this._update(id, this.encoded({ ...data, narrationDelimiters }));
+        // A patch that names the narration marks with no value means none.
+        const updated = await this._update(
+          id,
+          'narrationDelimiters' in data ? { ...data, narrationDelimiters: data.narrationDelimiters ?? null } : data,
+          existing,
+        );
 
         if (updated) {
           logger.info('Roleplay template updated successfully', { templateId: id });
         }
 
-        return updated ? this.decoded(updated) : null;
+        return updated;
       },
       'Error updating roleplay template',
       { templateId: id }

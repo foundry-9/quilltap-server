@@ -10,7 +10,7 @@ import { successResponse } from '@/lib/api/responses';
 import { toolResultSchema, updateToolSettingsSchema, keepGeneratedImagesSchema } from '@/lib/api/contract/schemas/chats';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { z } from 'zod';
-import { badRequest, type ApiResponse } from '@/lib/api/responses';
+import { badRequest, notFound, type ApiResponse } from '@/lib/api/responses';
 import { resolveStoredFile } from '@/lib/files/stored-file-ref';
 import { findStoredFilesByLinkIds } from '@/lib/files/stored-file-records';
 import { getInheritedTags } from '@/lib/files/tag-inheritance';
@@ -165,11 +165,12 @@ export async function handleUpdateToolSettings(
 
   // Update the chat with new tool settings
   // Set forceToolsOnNextMessage flag to trigger tool change notification on next message
-  await repos.chats.update(chatId, {
+  const updatedChat = await repos.chats.update(chatId, {
     disabledTools: validated.disabledTools,
     disabledToolGroups: validated.disabledToolGroups,
     forceToolsOnNextMessage: true,
   });
+  if (!updatedChat) return notFound('Chat');
 
   logger.info('[Chats v1] Tool settings updated', {
     chatId,

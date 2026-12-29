@@ -62,6 +62,7 @@ import {
   isUserPersonaInRoom,
   resolveUserIdentity,
 } from '@/lib/services/chat-message/user-identity-resolver.service';
+import { stillThere } from '@/lib/database/repository-errors';
 
 type Repos = RepositoryContainer;
 
@@ -527,7 +528,7 @@ export async function applyChatContinuation(
   // 1. Whose turn it is, before anything here can wait.
   const { rotation, state } = remapTurnState(newChat, sourceChat, participantMap);
   try {
-    await repos.chats.update(newChatId, state);
+    stillThere(await repos.chats.update(newChatId, state), 'The new chat');
   } catch (err) {
     logger.error('[ChatContinuation] Failed to replicate turn state', {
       newChatId,

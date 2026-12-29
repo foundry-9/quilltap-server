@@ -16,7 +16,7 @@ import { CreateOptions } from './base.repository';
 import { DefaultableProfileRepository } from './defaultable-profile.repository';
 import { TypedQueryFilter, UpdateSpec } from '../interfaces';
 import { getCollection, ensureCollection } from '../manager';
-import { parseStored } from './stored-row';
+import { parseMerged, parseStored } from './stored-row';
 import { acceptsSamplingParameters } from '@/lib/plugins/provider-validation';
 import { withoutSamplingParameters } from '@/lib/llm/sampling-params';
 import {
@@ -111,10 +111,11 @@ export class ConnectionProfilesRepository extends DefaultableProfileRepository<C
         if (data.parameters !== undefined || data.provider !== undefined) {
           const existing = data.provider !== undefined && data.parameters !== undefined
             ? null
-            : await this.findById(id);
+            : await this.readForUpdate(id);
           const provider = data.provider ?? existing?.provider;
           const parameters = data.parameters ?? existing?.parameters;
-          if (provider && parameters) {
+          // A damaged blob is not cleaned: the merged row is refused for it.
+          if (provider && parameters && typeof parameters === 'object') {
             const cleaned = sanitizeParametersForProvider(provider, parameters, id);
             if (cleaned !== parameters) {
               patch = { ...data, parameters: cleaned };
@@ -359,14 +360,17 @@ export class ConnectionProfilesRepository extends DefaultableProfileRepository<C
     id: string,
     data: Partial<ApiKey>
   ): Promise<{ key: ApiKey; matched: boolean } | null> {
-    const existing = await this.findApiKeyById(id);
+    // The rule of the base's `_update`, on this table: a strict, unvalidated
+    // read, and a merged row that must be valid.
+    const collection = await this.getApiKeysCollection();
+    const existing = await this.safeQuery(() => collection.findOne({ id }), 'Error reading the API key to update', { keyId: id });
     if (!existing) {
       logger.warn('API key not found for update', { keyId: id });
       return null;
     }
 
     const now = this.getCurrentTimestamp();
-    const updated: ApiKey = {
+    const updated = {
       ...existing,
       ...data,
       id: existing.id, // Preserve ID
@@ -374,9 +378,8 @@ export class ConnectionProfilesRepository extends DefaultableProfileRepository<C
       updatedAt: now,
     };
 
-    const validated = ApiKeySchema.parse(updated);
+    const validated = parseMerged('api_keys', { stored: existing, patch: data, merged: updated }, (row) => ApiKeySchema.parse(row));
 
-    const collection = await this.getApiKeysCollection();
     const result = await collection.updateOne(
       { id },
       { $set: validated } as UpdateSpec<ApiKey>

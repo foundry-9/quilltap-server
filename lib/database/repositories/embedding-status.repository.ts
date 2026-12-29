@@ -154,7 +154,7 @@ export class EmbeddingStatusRepository extends AbstractBaseRepository<EmbeddingS
           return null;
         }
 
-        return this.findById(id);
+        return this.readForUpdate(id);
       },
       'Error updating embedding status',
       { id }

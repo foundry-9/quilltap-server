@@ -37,6 +37,7 @@ import {
 } from '@/lib/services/host-notifications/writer';
 import { seatArrival } from '@/lib/chat/opening/arrival';
 import { liveProfileOrDefault, loadJoiningCharacter } from '@/lib/chat/seats/joining';
+import { stillThere } from '@/lib/database/repository-errors';
 
 type Repos = RepositoryContainer;
 
@@ -231,7 +232,7 @@ export async function applyChatMerge(
         if (!existing.has(tagId)) merged.push(tagId);
       }
       if (merged.length !== existing.size) {
-        await repos.chats.update(targetChatId, { tags: merged });
+        stillThere(await repos.chats.update(targetChatId, { tags: merged }), 'The chat');
       }
     } catch (error) {
       logger.warn('[ChatMerge] Failed to merge character tags into chat', {

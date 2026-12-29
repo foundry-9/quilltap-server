@@ -257,8 +257,7 @@ export async function letStorytellerRoundLie(params: { chatId: string; roundId: 
   const closed = await withRoundLock(round.id, async () => {
     const current = await repos.storytellerRounds.findById(round.id);
     if (current?.status !== 'open') return false;
-    await repos.storytellerRounds.markClosed(round.id, 'let-lie', selection);
-    return true;
+    return (await repos.storytellerRounds.markClosed(round.id, 'let-lie', selection)) !== null;
   });
   if (!closed) {
     logger.info('Storyteller round not let lie — it is no longer open', { context: CONTEXT, chatId: params.chatId, roundId: round.id });

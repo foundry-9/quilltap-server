@@ -203,6 +203,18 @@ describe('chats [id] document actions', () => {
     expect(body.document.scope).toBe('general')
   })
 
+  it('does not report a document as open in a chat that has gone', async () => {
+    ctx.repos.chats.findById.mockResolvedValueOnce({ id: 'chat-gone', projectId: null })
+    ctx.repos.chats.update.mockResolvedValueOnce(null)
+    resolveDocEditPath.mockResolvedValueOnce({ absolutePath: '/tmp/Untitled Document.md', scope: 'general', relativePath: 'Untitled Document.md' })
+    statResolvedFile.mockResolvedValueOnce(null)
+    writeFileWithMtimeCheck.mockResolvedValueOnce({ mtime: 987654321 })
+    ctx.repos.chatDocuments.openDocument.mockImplementationOnce(async (_chatId: string, data: any) => ({ id: 'doc-blank', ...data }))
+
+    const response = await handleOpenDocument({ json: jest.fn().mockResolvedValue({ title: 'Blank draft' }) } as any, 'chat-gone', ctx)
+    expect(response.status).toBe(404)
+  })
+
   it('writes document content with mtime conflict protection when provided', async () => {
     const chatId = 'chat-write'
     ctx.repos.chats.findById.mockResolvedValueOnce({ id: chatId, projectId: 'project-1' })

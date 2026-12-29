@@ -56,6 +56,7 @@ function makeOps(messages: Row[], stored: Row[] = messages) {
 
   const ctx: ChatOpsContext = {
     findById: jest.fn(async () => ({ id: CHAT_ID, participants: [] }) as unknown as ChatMetadata),
+    readValidForUpdate: jest.fn(async () => null),
     update: jest.fn(async () => null),
     getCollection: jest.fn(async () => chatCollection as never),
     getMessagesCollection: jest.fn(async () => messagesCollection as never),

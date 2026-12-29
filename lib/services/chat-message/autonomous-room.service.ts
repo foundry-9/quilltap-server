@@ -110,8 +110,9 @@ export async function startAutonomousRoomManually(
     onEnqueueFailure: 'error',
   });
   if (!result.ok) {
-    // chat existence/type were already validated above, so the only reachable
-    // failure here is an enqueue error — the core already rolled the row to
+    // It was there above, and may have been deleted since.
+    if (result.reason === 'chat_not_found') return chatGone(chatId);
+    // The type was validated above too, so what is left is an enqueue error: the core already rolled the row to
     // `error`. Re-throw the original cause (the route maps a throw to a 500),
     // preserving the manual-start contract.
     throw result.cause instanceof Error
@@ -130,28 +131,40 @@ export async function startAutonomousRoomManually(
   return { ok: true, runId, jobId: result.jobId };
 }
 
+/** What pausing or stopping a room came to. */
+export type RoomControlResult = { ok: true } | { ok: false; reason?: 'chat_not_found'; message: string };
+
+const CHAT_GONE = { ok: false, reason: 'chat_not_found', message: 'Chat not found.' } as const;
+
+/** The answer when the update found no chat: it was deleted since this control read it. */
+function chatGone(chatId: string): typeof CHAT_GONE {
+  logger.debug('Autonomous-room: the chat went before it was updated', { context: HANDLER, chatId });
+  return CHAT_GONE;
+}
+
 /**
  * Pause an active or eligible autonomous-room run. Idempotent; transitions
  * to 'paused' regardless of starting state when the chat is autonomous.
  */
 export async function pauseAutonomousRoom(
   chatId: string,
-): Promise<{ ok: boolean; message?: string }> {
+): Promise<RoomControlResult> {
   const repos = getRepositories();
   const chat = await repos.chats.findById(chatId);
   if (!chat) {
-    return { ok: false, message: 'Chat not found.' };
+    return CHAT_GONE;
   }
   if (chat.chatType !== 'autonomous') {
     return { ok: false, message: 'This chat is not an autonomous room.' };
   }
-  await repos.chats.update(chatId, {
+  const updated = await repos.chats.update(chatId, {
     runState: 'paused',
     runStateMessage: 'manual:paused',
     // Stamp when the pause took effect so a later resume can fold this
     // interval into runPausedAccumMs and keep it out of the wall-clock budget.
     runPausedAt: new Date().toISOString(),
   } as unknown as Partial<ChatMetadataBase>);
+  if (updated === null) return chatGone(chatId);
   logger.info('Autonomous-room: paused', { context: HANDLER, chatId });
   publishRealtime('autonomousRooms');
   return { ok: true };
@@ -164,21 +177,22 @@ export async function pauseAutonomousRoom(
  */
 export async function stopAutonomousRoom(
   chatId: string,
-): Promise<{ ok: boolean; message?: string }> {
+): Promise<RoomControlResult> {
   const repos = getRepositories();
   const chat = await repos.chats.findById(chatId);
   if (!chat) {
-    return { ok: false, message: 'Chat not found.' };
+    return CHAT_GONE;
   }
   if (chat.chatType !== 'autonomous') {
     return { ok: false, message: 'This chat is not an autonomous room.' };
   }
-  await repos.chats.update(chatId, {
+  const updated = await repos.chats.update(chatId, {
     runState: 'stopped',
     runStateMessage: 'manual:stopped',
     currentRunId: randomUUID(),
     runEndedAt: new Date().toISOString(),
   } as unknown as Partial<ChatMetadataBase>);
+  if (updated === null) return chatGone(chatId);
   logger.info('Autonomous-room: stopped', { context: HANDLER, chatId });
   publishRealtime('autonomousRooms');
   return { ok: true };
@@ -288,7 +302,7 @@ export async function resumeAutonomousRoom(
     }
   }
 
-  await repos.chats.update(chatId, {
+  const updated = await repos.chats.update(chatId, {
     runState: 'running',
     runStateMessage: null,
     runEndedAt: null,
@@ -297,6 +311,7 @@ export async function resumeAutonomousRoom(
     // currentRunId / runStartedAt / runTurnsConsumed / runTokensConsumed are
     // deliberately left untouched — this continues the existing run.
   } as unknown as Partial<ChatMetadataBase>);
+  if (updated === null) return chatGone(chatId);
 
   const jobId = await enqueueAutonomousRoomTurn({ chatId, runId });
 
@@ -461,7 +476,8 @@ export async function updateAutonomousRoomSettings(
     return { ok: true, clampedDestructive };
   }
 
-  await repos.chats.update(chatId, update as unknown as Partial<ChatMetadataBase>);
+  const updated = await repos.chats.update(chatId, update as unknown as Partial<ChatMetadataBase>);
+  if (updated === null) return chatGone(chatId);
 
   logger.info('Autonomous-room: settings edited', {
     context: HANDLER,

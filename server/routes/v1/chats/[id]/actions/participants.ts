@@ -34,6 +34,7 @@ import type { GreenRoomNarrator } from '@/lib/chat/opening/narrator';
 import { openNarrationStream } from '@/lib/chat/opening/narrator-frames';
 import { sseStreamResponse } from '@/lib/services/chat-message';
 import { getErrorMessage } from '@/lib/error-utils';
+import { stillThere } from '@/lib/database/repository-errors';
 
 /**
  * Answer an add-participant request with the Green Room's narration of the
@@ -139,7 +140,7 @@ export async function handleImpersonate(
   // and the card's own Stop button reachable.
   const updatedChat = await repos.chats.addImpersonation(chatId, participantId);
   if (!updatedChat) {
-    return serverError('Failed to start impersonation');
+    return notFound('Chat');
   }
 
   const characterName = await resolveParticipantCharacterName(participant, repos);
@@ -195,7 +196,7 @@ export async function handleStopImpersonate(
   // recompile.
   let updatedChat = await repos.chats.removeImpersonation(chatId, participantId);
   if (!updatedChat) {
-    return serverError('Failed to stop impersonation');
+    return notFound('Chat');
   }
 
   // A new connection profile may accompany the hand-back — the client's stop
@@ -207,7 +208,9 @@ export async function handleStopImpersonate(
   if (newConnectionProfileId) {
     updatedChat = await repos.chats.updateParticipant(chatId, participantId, {
       connectionProfileId: newConnectionProfileId,
-    }) ?? updatedChat;
+    });
+    // The seat was handed back, but the profile was not stored.
+    if (!updatedChat) return notFound('Participant');
   }
 
   const characterName = await resolveParticipantCharacterName(participant, repos);
@@ -218,8 +221,8 @@ export async function handleStopImpersonate(
     success: true,
     participantId,
     characterName,
-    impersonatingParticipantIds: updatedChat?.impersonatingParticipantIds || [],
-    activeTypingParticipantId: updatedChat?.activeTypingParticipantId || null,
+    impersonatingParticipantIds: updatedChat.impersonatingParticipantIds || [],
+    activeTypingParticipantId: updatedChat.activeTypingParticipantId || null,
     newConnectionProfileId: newConnectionProfileId || null,
   });
 }
@@ -249,7 +252,7 @@ export async function handleSetActiveSpeaker(
         participantId,
       });
       impersonatingIds = [...impersonatingIds, participantId];
-      await repos.chats.update(chatId, { impersonatingParticipantIds: impersonatingIds });
+      stillThere(await repos.chats.update(chatId, { impersonatingParticipantIds: impersonatingIds }), 'The chat');
     } else {
       return badRequest('Participant is not being impersonated');
     }
@@ -340,7 +343,7 @@ export async function handleAddParticipantAction(
         ...(validatedData.joinScenario !== undefined ? { joinScenario: validatedData.joinScenario || null } : {}),
       });
       if (!updatedChat) {
-        return serverError('Failed to reactivate participant');
+        return notFound('Participant');
       }
 
       const reactivatedParticipant = updatedChat.participants.find(p => p.id === removedParticipant.id);
@@ -617,9 +620,8 @@ export async function handleRemoveParticipantAction(
       updateData.activeTypingParticipantId = cleanedIds[0] || null;
     }
     const cleanedChat = await repos.chats.update(chatId, updateData);
-    if (cleanedChat) {
-      finalChat = cleanedChat;
-    }
+    if (!cleanedChat) return notFound('Chat');
+    finalChat = cleanedChat;
   }
 
   // A seat that has left can never collect what it was handed out of character,

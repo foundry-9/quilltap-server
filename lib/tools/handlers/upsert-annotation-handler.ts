@@ -220,10 +220,25 @@ export async function executeUpsertAnnotationTool(
 
     if (existing && seat) {
       // The text is this seat's now, so a note with no seat on record gets one.
-      await repos.conversationAnnotations.update(existing.id, {
+      const updated = await repos.conversationAnnotations.update(existing.id, {
         content,
         participantId: existing.participantId ?? seat.participantId,
       });
+      // Null says that the note has gone. In the job child the write is
+      // buffered and answers undefined.
+      if (updated === null) {
+        logger.warn('Upsert annotation tool: the note went before it was revised', {
+          context: 'upsert-annotation-handler',
+          chatId: context.chatId,
+          messageIndex: message_index,
+          annotationId: existing.id,
+        });
+        return {
+          success: false,
+          message_index,
+          error: `The note on message ${message_index} is no longer there, so nothing was saved.`,
+        };
+      }
     } else {
       await repos.conversationAnnotations.upsert({
         chatId: context.chatId,

@@ -37,6 +37,7 @@ import { requireLinkIdField } from '@/lib/api/stored-file-field';
 import { getErrorMessage, toError } from '@/lib/error-utils';
 import { runStoppable } from '@/lib/process/stoppable-runs';
 import { publicErrorMessage, withPublicErrors } from '@/lib/public-error-text';
+import { stillThere } from '@/lib/database/repository-errors';
 
 // ============================================================================
 // Action List
@@ -358,7 +359,7 @@ async function handleImport(req: Request, context: RequestContext) {
         // Post-Phase-3: defaultImageId is a doc_mount_file_links id pointing
         // at the avatar in the character's vault. The legacy `files` row
         // (and its CHARACTER tag) is no longer created.
-        await repos.characters.update(character.id, { defaultImageId: written.linkId });
+        stillThere(await repos.characters.update(character.id, { defaultImageId: written.linkId }), 'The character');
         defaultImageId = written.linkId;
       } catch (avatarError) {
         logger.error(

@@ -27,10 +27,11 @@ export async function handleUpdateToolSettings(
   const { defaultDisabledTools, defaultDisabledToolGroups } = updateToolSettingsSchema.parse(body);
 
   // Update project with new default tool settings
-  await repos.projects.update(projectId, {
+  const updatedProject = await repos.projects.update(projectId, {
     defaultDisabledTools,
     defaultDisabledToolGroups,
   });
+  if (!updatedProject) return notFound('Project');
 
   logger.info('[Projects v1] Default tool settings updated', {
     projectId,

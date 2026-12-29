@@ -879,7 +879,7 @@ export function storeFoldedSummaryOnHost(fold: FoldedSummary): Promise<StoreFold
     }
 
     const newGeneration = generation + 1
-    await repos.chats.update(chatId, {
+    const stored = await repos.chats.update(chatId, {
       contextSummary: summary,
       compactionGeneration: newGeneration,
       lastSummaryTurn: fold.lastSummaryTurn,
@@ -887,6 +887,7 @@ export function storeFoldedSummaryOnHost(fold: FoldedSummary): Promise<StoreFold
       ...(fold.lastFullRebuildTurn !== undefined ? { lastFullRebuildTurn: fold.lastFullRebuildTurn } : {}),
       updatedAt: new Date().toISOString(),
     })
+    if (stored === null) return { stored: false, reason: 'chat-gone' }
     logger.debug('[Context Summary] Fold stored on the chat', {
       chatId, newGeneration, lastSummaryTurn: fold.lastSummaryTurn, summaryLength: summary.length,
     })
@@ -1254,7 +1255,7 @@ async function rewriteUnderLock(
   const newSummary = rewrite(chat.contextSummary)
   if (newSummary === chat.contextSummary) return false
 
-  await repos.chats.update(chatId, { contextSummary: newSummary })
+  if ((await repos.chats.update(chatId, { contextSummary: newSummary })) === null) return false
   logger.debug('[Context Summary] Rewrote the running summary in place', {
     chatId,
     lengthBefore: chat.contextSummary.length,

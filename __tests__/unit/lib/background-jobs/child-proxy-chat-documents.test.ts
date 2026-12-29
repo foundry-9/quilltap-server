@@ -194,6 +194,13 @@ it('two opens of one path in a turn show one open document', async () => {
   expect(open[0]).toEqual(expect.objectContaining({ filePath: 'Notes/plan.md', mountPoint: STORE_ID, isActive: true }));
 });
 
+it('in the server, a chat that has gone meanwhile is not told that the document is open', async () => {
+  jest.mocked(getRepositories).mockImplementation(() => realRepositorySource());
+  real.chats.update.mockResolvedValue(null);
+  expect(await handleOpenDocument({ mount_point: 'Lore', path: 'Notes/plan.md' }, ctx))
+    .toMatchObject({ success: false, error: expect.stringContaining('no longer there') });
+});
+
 describe('a new document at a path the caller names (create: true)', () => {
   it('makes the document through the core, opens it, and reads nothing back', async () => {
     jest.mocked(ensureDocument).mockResolvedValue({ created: true, mtime: 5 });

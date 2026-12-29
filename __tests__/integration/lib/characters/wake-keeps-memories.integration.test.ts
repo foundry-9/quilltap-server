@@ -117,8 +117,10 @@ it('a vector written alone never rewinds an edit saved after its row was read', 
   const id = await makeMemory(pell, 'Oils the hinges.', {});
   const editedAt = '2026-01-02T03:04:05.000Z';
   const memories = repos().memories;
-  const read = memories.findById.bind(memories);
-  jest.spyOn(memories, 'findById').mockImplementationOnce(async (memoryId) => {
+  // The read an update starts from.
+  const reader = memories as unknown as { readForUpdate(memoryId: string): Promise<unknown> };
+  const read = reader.readForUpdate.bind(memories);
+  jest.spyOn(reader, 'readForUpdate').mockImplementationOnce(async (memoryId) => {
     const row = await read(memoryId);
     getRawDatabase()!.prepare('UPDATE memories SET content = ?, updatedAt = ? WHERE id = ?').run('Oils the hinges twice.', editedAt, id);
     return row;
@@ -126,7 +128,7 @@ it('a vector written alone never rewinds an edit saved after its row was read', 
 
   await memories.updateForCharacter(pell, id, { embedding: new Float32Array([0.1, 0.2, 0.3]) });
   expect(anchorsOf(pell)).toMatchObject([{ content: 'Oils the hinges twice.', updatedAt: editedAt }]);
-  expect((await read(id))?.embedding).toHaveLength(3);
+  expect((await memories.findById(id))?.embedding).toHaveLength(3);
 });
 
 it('L266: a characters file imported beside its chat and project keeps both', async () => {

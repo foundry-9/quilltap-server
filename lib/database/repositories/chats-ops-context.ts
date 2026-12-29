@@ -20,6 +20,8 @@ export type ChatMessageRow = ChatEvent & { chatId: string };
  */
 export interface ChatOpsContext {
   findById(id: string): Promise<ChatMetadata | null>;
+  /** The chat, for a write that works its patch out from it: null only when it is gone. A failed read and a damaged row throw. */
+  readValidForUpdate(id: string): Promise<ChatMetadata | null>;
   update(id: string, data: Partial<ChatMetadata>): Promise<ChatMetadata | null>;
   getCollection(): Promise<DatabaseCollection<ChatMetadata>>;
   /** The `chat_messages` collection. */

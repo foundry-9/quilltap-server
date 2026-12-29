@@ -51,6 +51,7 @@ import { whileCasting } from './castings'
 import type { OpeningPlan } from './run'
 import { getInstanceSettings } from '@/lib/instance-settings'
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
+import { stillThere } from '@/lib/database/repository-errors'
 
 /** Why casting refused, as the route maps it. */
 export type CastingRefusal = { status: 400 | 404; message: string }
@@ -445,7 +446,7 @@ async function retitleForDisguises(
       chat.title = now.title
       return
     }
-    await repos.chats.update(chat.id, { title })
+    stillThere(await repos.chats.update(chat.id, { title }), 'The chat')
     chat.title = title
   } catch (error) {
     logger.warn('[Casting] Could not retitle the chat for its disguises; its title stands', {

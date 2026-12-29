@@ -49,9 +49,10 @@ async function handlePersistTurn(
   }
 
   // Update the chat metadata with the turn state
-  await repos.chats.update(chatId, {
+  const updatedChat = await repos.chats.update(chatId, {
     lastTurnParticipantId,
   });
+  if (!updatedChat) return notFound('Chat');
 
   return Response.json({
     success: true,

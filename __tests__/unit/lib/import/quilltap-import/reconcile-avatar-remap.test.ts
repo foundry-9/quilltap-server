@@ -314,7 +314,7 @@ describe('reconcileRelationships scaffold-vault replacement', () => {
 
     update.mockImplementation(async () => {
       order.push('update');
-      return null;
+      return character();
     });
     // Keep installGlobalRepos' bookkeeping, just note when it runs.
     const cascade = (deleteStoreCascade as jest.Mock).getMockImplementation()!;

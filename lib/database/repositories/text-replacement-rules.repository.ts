@@ -99,16 +99,12 @@ export class TextReplacementRulesRepository extends AbstractBaseRepository<TextR
         delete updateData.id;
 
         // Strict: a failed read must not answer "no such rule" (a 404).
-        const existing = await this.findOneByFilterOrThrow({ id } as TypedQueryFilter<TextReplacementRule>);
+        const existing = await this.readForUpdate(id);
         if (!existing) return null;
 
-        const nextFromText = updateData.fromText ?? existing.fromText;
-        const nextCaseSensitive = updateData.caseSensitive ?? existing.caseSensitive;
-        if (
-          nextFromText !== existing.fromText ||
-          nextCaseSensitive !== existing.caseSensitive
-        ) {
-          await this.assertNoConflict(nextFromText, nextCaseSensitive, id);
+        const next = this.mergeForUpdate(existing, updateData);
+        if (next.fromText !== existing.fromText || next.caseSensitive !== existing.caseSensitive) {
+          await this.assertNoConflict(next.fromText, next.caseSensitive, id);
         }
 
         const updated = await this._update(id, updateData);

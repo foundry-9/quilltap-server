@@ -82,6 +82,7 @@ export const PUT = createContextParamsHandler<{ id: string }>(async (req, { repo
 
   // Update - the repository will automatically handle nameLower if name is provided
   const tag = await repos.tags.update(id, validatedData);
+  if (!tag) return notFound('Tag');
 
   logger.info('[Tags v1] Tag updated', { tagId: id });
 

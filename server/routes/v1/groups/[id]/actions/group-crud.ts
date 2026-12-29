@@ -90,6 +90,7 @@ export async function handlePutDefault(
   const validatedData = updateGroupSchema.parse(body);
 
   const group = await repos.groups.update(groupId, validatedData);
+  if (!group) return notFound('Group');
 
   logger.info('[Groups v1] Group updated', { groupId });
 

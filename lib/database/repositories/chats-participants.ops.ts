@@ -36,7 +36,7 @@ export class ChatParticipantsOps {
     participant: Omit<ChatParticipantBaseInput, 'id' | 'createdAt' | 'updatedAt'>
   ): Promise<ChatMetadata | null> {
     return safeWrite(async () => {
-      const chat = await this.ctx.findById(chatId);
+      const chat = await this.ctx.readValidForUpdate(chatId);
       if (!chat) {
         return null;
       }
@@ -82,7 +82,7 @@ export class ChatParticipantsOps {
     data: Partial<Omit<ChatParticipantBase, 'id' | 'createdAt'>>
   ): Promise<ChatMetadata | null> {
     return safeWrite(async () => {
-      const chat = await this.ctx.findById(chatId);
+      const chat = await this.ctx.readValidForUpdate(chatId);
       if (!chat) {
         return null;
       }
@@ -118,7 +118,7 @@ export class ChatParticipantsOps {
    */
   async removeParticipant(chatId: string, participantId: string): Promise<ChatMetadata | null> {
     return safeWrite(async () => {
-      const chat = await this.ctx.findById(chatId);
+      const chat = await this.ctx.readValidForUpdate(chatId);
       if (!chat) {
         return null;
       }
@@ -164,7 +164,7 @@ export class ChatParticipantsOps {
     options: SetParticipantStatusOptions = {}
   ): Promise<{ chat: ChatMetadata | null; oldStatus: ParticipantStatus }> {
     return safeWrite(async () => {
-      const chat = await this.ctx.findById(chatId);
+      const chat = await this.ctx.readValidForUpdate(chatId);
       if (!chat) {
         return { chat: null, oldStatus: 'active' };
       }

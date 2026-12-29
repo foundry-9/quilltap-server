@@ -75,6 +75,7 @@ type TierResolution =
       ok: true;
       state: Record<string, unknown>;
       groupId?: string;
+      /** Null when the record has gone; undefined for a write the job child buffers. */
       persist: (next: Record<string, unknown>) => Promise<unknown>;
     }
   | { ok: false; error: string };
@@ -235,6 +236,23 @@ export async function executeStateTool(
       return null;
     };
 
+    const refuseGone = (targetContext: StateContext): StateToolOutput => {
+      logger.warn('State tool: the record went before its state was written', {
+        context: 'state-handler',
+        chatId: context.chatId,
+        characterId: context.characterId,
+        operation,
+        targetContext,
+      });
+      return {
+        success: false,
+        operation,
+        context: targetContext,
+        path,
+        error: `The ${targetContext} this state belongs to is no longer there, so nothing was saved.`,
+      };
+    };
+
     const refuseUnreadable = (tier: StoredStateTier, why: 'malformed' | 'read-failed', error?: unknown): TierResolution => {
       logger.warn('State tool: tier could not be read; refused', {
         context: 'state-handler',
@@ -369,7 +387,7 @@ export async function executeStateTool(
 
         const previousValue = getAtPath(tier.state, parsedPath);
         const newState = setAtPath({ ...tier.state }, parsedPath, value);
-        await tier.persist(newState);
+        if ((await tier.persist(newState)) === null) return refuseGone(targetContext);
 
         logger.info('State set completed', {
           context: 'state-handler',
@@ -405,9 +423,7 @@ export async function executeStateTool(
         const previousValue = getAtPath(tier.state, parsedPath);
         const newState = { ...tier.state };
         const deleted = deleteAtPath(newState, parsedPath);
-        if (deleted) {
-          await tier.persist(newState);
-        }
+        if (deleted && (await tier.persist(newState)) === null) return refuseGone(targetContext);
 
         logger.info('State delete completed', {
           context: 'state-handler',

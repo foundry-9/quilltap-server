@@ -92,15 +92,12 @@ export class ChatDocumentsRepository extends AbstractBaseRepository<ChatDocument
     if (!('filePath' in data) && !('scope' in data) && !('mountPoint' in data)) {
       return this._update(id, data);
     }
-    const current = await this.findOneByFilterOrThrow({ id } as TypedQueryFilter<ChatDocument>);
+    const current = await this.readForUpdate(id);
     if (!current) {
       return this._update(id, data);
     }
-    const target = {
-      filePath: data.filePath ?? current.filePath,
-      scope: data.scope ?? current.scope,
-      mountPoint: 'mountPoint' in data ? data.mountPoint : current.mountPoint,
-    };
+    // Checked before the older row goes: a move that cannot be written takes nobody's place.
+    const target = this.mergeForUpdate(current, data);
     const twin = await this.findByIdentityStrict(current.chatId, target);
     if (!twin || twin.id === id) {
       return this._update(id, data);
@@ -155,8 +152,8 @@ export class ChatDocumentsRepository extends AbstractBaseRepository<ChatDocument
     return created;
   }
 
-  protected async _update(id: string, data: Partial<ChatDocument>): Promise<ChatDocument | null> {
-    const updated = await super._update(id, data);
+  protected async _update(id: string, data: Partial<ChatDocument>, known?: ChatDocument): Promise<ChatDocument | null> {
+    const updated = await super._update(id, data, known);
     if (updated) this.published(updated.chatId);
     return updated;
   }
@@ -329,7 +326,7 @@ export class ChatDocumentsRepository extends AbstractBaseRepository<ChatDocument
   async closeDocumentById(chatId: string, chatDocumentId: string): Promise<boolean> {
     return this.safeQuery(
       async () => {
-        const doc = await this.findById(chatDocumentId);
+        const doc = await this.readValidForUpdate(chatDocumentId);
         if (!doc || doc.chatId !== chatId) {
           return false;
         }

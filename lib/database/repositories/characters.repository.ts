@@ -409,23 +409,23 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
 
   /** Add a tag; returns the hydrated character. */
   async addTag(characterId: string, tagId: string): Promise<Character | null> {
-    const row = await this.findByIdRaw(characterId);
+    const row = await this.readValidForUpdate(characterId);
     if (!row) {
       logger.warn('Character not found for tag addition', { characterId });
       return null;
     }
-    if (row.tags.includes(tagId)) return this.findById(characterId);
+    if (row.tags.includes(tagId)) return this.store.applyOverlayOne(row);
     return this.update(characterId, { tags: [...row.tags, tagId] });
   }
 
   /** Remove a tag; returns the hydrated character. */
   async removeTag(characterId: string, tagId: string): Promise<Character | null> {
-    const row = await this.findByIdRaw(characterId);
+    const row = await this.readValidForUpdate(characterId);
     if (!row) {
       logger.warn('Character not found for tag removal', { characterId });
       return null;
     }
-    if (!row.tags.includes(tagId)) return this.findById(characterId);
+    if (!row.tags.includes(tagId)) return this.store.applyOverlayOne(row);
     return this.update(characterId, { tags: row.tags.filter((id) => id !== tagId) });
   }
 
@@ -567,7 +567,7 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
     patch: { set: Record<string, unknown>; unset: string[] },
   ): Promise<Character | null> {
     return runSerialized(`character-metadata:${characterId}`, async () => {
-      const row = await this.findByIdRaw(characterId);
+      const row = await this.readValidForUpdate(characterId);
       if (!row) return null;
       const mountPointId = row.characterDocumentMountPointId;
       let current: Record<string, unknown> = {};
@@ -605,7 +605,7 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
   private async subCollectionContext(
     characterId: string,
   ): Promise<{ row: CharacterRow; ctx: VaultContext } | null> {
-    const row = await this.findByIdRaw(characterId);
+    const row = await this.readValidForUpdate(characterId);
     if (!row) {
       logger.warn('Character not found for a prompt or scenario write', { characterId });
       return null;
@@ -834,7 +834,8 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
           row,
           located.map((l) => ({ ...l.item, isDefault: l.item.id === promptId })),
         );
-        return this.findById(characterId);
+        // Null here would say that the prompt has gone, and it has just been set.
+        return this.store.applyOverlayOne(await this.readValidForUpdate(characterId));
       },
       'Error setting default system prompt',
       { characterId, promptId }

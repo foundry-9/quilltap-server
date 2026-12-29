@@ -5,7 +5,7 @@
  */
 
 import { logger } from '@/lib/logger';
-import { successResponse, serverError, type ApiResponse } from '@/lib/api/responses';
+import { notFound, successResponse, serverError, type ApiResponse } from '@/lib/api/responses';
 import { enqueueChatDangerClassification } from '@/lib/background-jobs/queue-service';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadataBase } from '@/lib/schemas/types';
@@ -25,13 +25,14 @@ export async function handleReclassifyDanger(
     // Clear the classifier's telemetry. This never moves the chat's Concierge
     // state (only `applyConciergeFlip` does): an Unmoderated or Locked chat
     // stays put, and the re-queued job bails on anything but Moderated.
-    await repos.chats.update(chatId, {
+    const updatedChat = await repos.chats.update(chatId, {
       isDangerousChat: null,
       dangerScore: null,
       dangerCategories: [],
       dangerClassifiedAt: null,
       dangerClassifiedAtMessageCount: null,
     });
+    if (!updatedChat) return notFound('Chat');
 
     // Find a connection profile to use for the classification
     // Use the first active LLM participant's connection profile

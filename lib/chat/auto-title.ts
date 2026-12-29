@@ -63,29 +63,26 @@ export async function applyAutoTitle(opts: ApplyAutoTitleOptions): Promise<AutoT
     return 'missing'
   }
 
-  const writeExtraOnly = async () => {
-    if (extraPatch && Object.keys(extraPatch).length > 0) {
-      await repos.chats.update(chatId, { ...extraPatch, updatedAt: new Date().toISOString() })
-    }
+  // Only an explicit null is "gone": in the job child the write is buffered.
+  const save = async (patch: Partial<ChatMetadata>): Promise<boolean> => {
+    if ((await repos.chats.update(chatId, { ...patch, updatedAt: new Date().toISOString() })) !== null) return true
+    logger.debug('[Auto Title] Chat went before it was written', { chatId, source })
+    return false
   }
+  const extraSaved = async (): Promise<boolean> =>
+    !extraPatch || Object.keys(extraPatch).length === 0 || save(extraPatch)
 
   if (chat.isManuallyRenamed && !clearManualRename) {
     logger.debug('[Auto Title] Chat was renamed by hand; keeping its title', { chatId, source })
-    await writeExtraOnly()
-    return 'manually-renamed'
+    return (await extraSaved()) ? 'manually-renamed' : 'missing'
   }
 
   if (!title || title === chat.title) {
     logger.debug('[Auto Title] Title unchanged', { chatId, source })
-    await writeExtraOnly()
-    return 'unchanged'
+    return (await extraSaved()) ? 'unchanged' : 'missing'
   }
 
-  await repos.chats.update(chatId, {
-    ...extraPatch,
-    title,
-    updatedAt: new Date().toISOString(),
-  })
+  if (!(await save({ ...extraPatch, title }))) return 'missing'
   logger.info('[Auto Title] Chat retitled', { chatId, source, from: chat.title, to: title })
 
   // Story backgrounds are for normal chats only — help chats are skipped

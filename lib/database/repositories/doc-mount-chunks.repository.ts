@@ -430,7 +430,7 @@ export class DocMountChunksRepository extends AbstractDedicatedDbRepository<DocM
     return this.safeWrite(
       async () => {
         if (options.expectedTextHash !== undefined) {
-          const current = await this.findById(id);
+          const current = await this.readForUpdate(id);
           if (!current || embeddedTextHash(current.content) !== options.expectedTextHash) {
             logger.debug('Skipped a stale embedding write: the chunk changed since it was embedded', {
               id,

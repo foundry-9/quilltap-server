@@ -158,6 +158,18 @@ async function handleTestMessage(req: Request, { repos }: RequestContext) {
   return successResponse({ success: false, provider, error: result.error }, 500);
 }
 
+/** Write each profile's place. Counts the ones that were still there. */
+async function writeSortOrder(
+  repos: RequestContext['repos'],
+  order: ReadonlyArray<{ id: string; sortIndex: number }>,
+): Promise<number> {
+  let written = 0;
+  for (const { id, sortIndex } of order) {
+    if ((await repos.connections.update(id, { sortIndex })) !== null) written++;
+  }
+  return written;
+}
+
 /** Reorder profiles: set several sort indices at once. */
 async function handleReorder(req: Request, { repos }: RequestContext) {
   try {
@@ -184,13 +196,11 @@ async function handleReorder(req: Request, { repos }: RequestContext) {
       }
     }
 
-    for (const entry of order) {
-      await repos.connections.update(entry.id, { sortIndex: entry.sortIndex });
-    }
+    const updated = await writeSortOrder(repos, order);
 
-    logger.info(`${CONNECTION_LOG} Profile sort order updated`, { profileCount: order.length });
+    logger.info(`${CONNECTION_LOG} Profile sort order updated`, { profileCount: updated });
 
-    return successResponse({ success: true, updated: order.length });
+    return successResponse({ success: true, updated });
   } catch (error) {
     logger.error(`${CONNECTION_LOG} Error reordering profiles`, {}, toError(error));
     return serverError('Failed to reorder profiles');
@@ -224,13 +234,11 @@ async function handleResetSort(_req: Request, { repos }: RequestContext) {
       updates.push({ id: profile.id, sortIndex: sortIndex++ });
     }
 
-    for (const update of updates) {
-      await repos.connections.update(update.id, { sortIndex: update.sortIndex });
-    }
+    const updated = await writeSortOrder(repos, updates);
 
-    logger.info(`${CONNECTION_LOG} Profile sort order reset to default`, { profileCount: updates.length });
+    logger.info(`${CONNECTION_LOG} Profile sort order reset to default`, { profileCount: updated });
 
-    return successResponse({ success: true, updated: updates.length });
+    return successResponse({ success: true, updated });
   } catch (error) {
     logger.error(`${CONNECTION_LOG} Error resetting sort order`, {}, toError(error));
     return serverError('Failed to reset sort order');
@@ -267,7 +275,7 @@ async function handleAddTag(req: Request, { repos }: RequestContext, profile: Co
     return notFound('Tag');
   }
 
-  await repos.connections.addTag(profile.id, validatedData.tagId);
+  if (!(await repos.connections.addTag(profile.id, validatedData.tagId))) return notFound('Connection profile');
   logger.info(`${CONNECTION_LOG} Tag added to profile`, { profileId: profile.id, tagId: validatedData.tagId });
 
   return created({ success: true, tag });
@@ -277,7 +285,7 @@ async function handleAddTag(req: Request, { repos }: RequestContext, profile: Co
 async function handleRemoveTag(req: Request, { repos }: RequestContext, profile: ConnectionProfile) {
   const validatedData = removeTagSchema.parse(await req.json());
 
-  await repos.connections.removeTag(profile.id, validatedData.tagId);
+  if (!(await repos.connections.removeTag(profile.id, validatedData.tagId))) return notFound('Connection profile');
   logger.info(`${CONNECTION_LOG} Tag removed from profile`, { profileId: profile.id, tagId: validatedData.tagId });
 
   return successResponse({ success: true });

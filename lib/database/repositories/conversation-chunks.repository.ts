@@ -307,7 +307,7 @@ export class ConversationChunksRepository extends AbstractBaseRepository<Convers
     return this.safeWrite(
       async () => {
         if (options.expectedTextHash !== undefined) {
-          const current = await this.findById(id);
+          const current = await this.readForUpdate(id);
           if (!current || embeddedTextHash(current.content) !== options.expectedTextHash) {
             logger.debug('Skipped a stale embedding write: the chunk changed since it was embedded', {
               id,
@@ -344,7 +344,7 @@ export class ConversationChunksRepository extends AbstractBaseRepository<Convers
   ): Promise<boolean> {
     return this.safeWrite(
       async () => {
-        const current = await this.findById(id);
+        const current = await this.readForUpdate(id);
         if (!current) {
           logger.debug('Chunk gone before its embedding could be cleared', { id });
           return false;

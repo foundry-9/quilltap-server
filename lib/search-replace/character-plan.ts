@@ -226,27 +226,36 @@ export function planCharacterRewrite(
  * Write a plan through the character's own doors. The vault files touched are
  * re-chunked and queued for embedding by their writes; a rename also renames
  * the character's vault (`reconcileStoreNames`, the repository's hook).
+ * False when nothing was written, because the character has gone, or the only
+ * scenario or prompt there was to rewrite. One that went beside others that
+ * were written is left out. An empty plan writes nothing either, so a caller
+ * asks {@link characterRewriteIsEmpty} first.
  */
 export async function applyCharacterRewrite(
   repos: Pick<Repos, 'characters'>,
   characterId: string,
   plan: CharacterRewritePlan,
-): Promise<void> {
+): Promise<boolean> {
+  let written = 0;
   if (Object.keys(plan.update).length > 0) {
-    await repos.characters.update(characterId, plan.update);
+    if ((await repos.characters.update(characterId, plan.update)) === null) return false;
+    written++;
   }
   for (const scenario of plan.scenarios) {
-    await repos.characters.updateScenario(characterId, scenario.id, {
+    const updated = await repos.characters.updateScenario(characterId, scenario.id, {
       title: scenario.title,
       content: scenario.content,
       ...(scenario.description !== undefined && { description: scenario.description }),
     });
+    if (updated !== null) written++;
   }
   // A prompt rewrite never moves the default: the flag is carried as it is.
   for (const prompt of plan.systemPrompts) {
-    await repos.characters.updateSystemPrompt(characterId, prompt.id, {
+    const updated = await repos.characters.updateSystemPrompt(characterId, prompt.id, {
       name: prompt.name,
       content: prompt.content,
     });
+    if (updated !== null) written++;
   }
+  return written > 0;
 }

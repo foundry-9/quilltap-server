@@ -110,7 +110,11 @@ export interface DocumentStoreOverlay<T extends StoreBackedRow, P> {
    * at all.
    */
   readUnreadableState(row: Pick<T, 'id' | 'officialMountPointId'>): Promise<UnreadableStateJson | null>;
-  applyWriteOverlay(id: string, patch: Partial<T>): Promise<Partial<T>>;
+  /**
+   * `existing` is the row the caller is updating, as it read it. Without it the
+   * row is read here, by a finder that answers null for a row it could not read.
+   */
+  applyWriteOverlay(id: string, patch: Partial<T>, existing?: T | null): Promise<Partial<T>>;
 }
 
 /** path → (mountPointId → file content) */
@@ -337,8 +341,8 @@ export function createDocumentStoreOverlay<T extends StoreBackedRow, P>(
     });
   }
 
-  async function applyWriteOverlay(id: string, patch: Partial<T>): Promise<Partial<T>> {
-    const entity = await config.findRawById(id);
+  async function applyWriteOverlay(id: string, patch: Partial<T>, existing?: T | null): Promise<Partial<T>> {
+    const entity = existing !== undefined ? existing : await config.findRawById(id);
     if (!entity) {
       // Caller will hit the same not-found in _update; let it surface there.
       return patch;

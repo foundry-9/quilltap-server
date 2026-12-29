@@ -222,9 +222,10 @@ function hydratedPostHandlers(
   return {
     favorite: async () => {
       const updatedCharacter = await repos.characters.setFavorite(id, !character.isFavorite);
+      if (!updatedCharacter) return notFound('Character');
       logger.info('[Characters v1] Favorite toggled', {
         characterId: id,
-        isFavorite: updatedCharacter?.isFavorite,
+        isFavorite: updatedCharacter.isFavorite,
       });
       return Response.json({ character: updatedCharacter });
     },
@@ -253,9 +254,10 @@ function hydratedPostHandlers(
       const updatedCharacter = await repos.characters.update(id, {
         defaultImageId: storedImageId,
       });
+      if (!updatedCharacter) return notFound('Character');
 
       // Build response with file info
-      const defaultImage = await enrichWithDefaultImage(updatedCharacter?.defaultImageId, repos);
+      const defaultImage = await enrichWithDefaultImage(updatedCharacter.defaultImageId, repos);
 
       logger.info('[Characters v1] Avatar updated', {
         characterId: id,
@@ -282,7 +284,7 @@ function hydratedPostHandlers(
         return notFound('Tag');
       }
 
-      await repos.characters.addTag(id, validatedData.tagId);
+      if (!(await repos.characters.addTag(id, validatedData.tagId))) return notFound('Character');
 
       logger.info('[Characters v1] Tag added', {
         characterId: id,
@@ -296,7 +298,7 @@ function hydratedPostHandlers(
       const body = await req.json();
       const validatedData = removeTagSchema.parse(body);
 
-      await repos.characters.removeTag(id, validatedData.tagId);
+      if (!(await repos.characters.removeTag(id, validatedData.tagId))) return notFound('Character');
 
       logger.info('[Characters v1] Tag removed', {
         characterId: id,
@@ -310,6 +312,7 @@ function hydratedPostHandlers(
       // Toggle the controlledBy property
       const newControlledBy = character.controlledBy === 'user' ? 'llm' : 'user';
       const updatedCharacter = await repos.characters.setControlledBy(id, newControlledBy);
+      if (!updatedCharacter) return notFound('Character');
 
       logger.info('[Characters v1] ControlledBy toggled', { characterId: id, controlledBy: newControlledBy });
 
@@ -321,6 +324,7 @@ function hydratedPostHandlers(
       // nullable/optional, so a null/undefined current value coerces to true.
       const newCanBeCarina = !character.canBeCarina;
       const updatedCharacter = await repos.characters.setCanBeCarina(id, newCanBeCarina);
+      if (!updatedCharacter) return notFound('Character');
 
       logger.debug('[Characters v1] Carina eligibility toggled', { characterId: id, canBeCarina: newCanBeCarina });
 
@@ -345,9 +349,10 @@ function hydratedPostHandlers(
         }
       }
 
-      await repos.characters.update(id, {
+      const updatedCharacter = await repos.characters.update(id, {
         defaultPartnerId: partnerId,
       });
+      if (!updatedCharacter) return notFound('Character');
 
       logger.info('[Characters v1] Default partner updated', {
         characterId: id,

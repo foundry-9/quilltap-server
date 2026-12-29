@@ -375,8 +375,11 @@ export abstract class AbstractStoreBackedRepository<
   }
 
   /**
-   * Update an entity. One raw read serves the guard, the write overlay and the
-   * row write. Store-resident fields are routed to the store
+   * Update an entity; null when no row has that id, and only then. One strict,
+   * unvalidated read of the row serves the guard, the write overlay and the
+   * row write, and the merged row is checked before the first store file is
+   * written: an update that is refused has changed neither the row nor the
+   * store. Store-resident fields are routed to the store
    * ({@link StoreOverlayBinding.applyWriteOverlay}); the remainder is written
    * through `_update`. The returned entity is overlaid, exactly as
    * {@link findById} would return it.
@@ -386,14 +389,21 @@ export abstract class AbstractStoreBackedRepository<
     data = this.cleanWrite(data, id);
     return this.safeWrite(
       async () => {
-        const existing = await this.findByIdRaw(id);
+        const existing = await this.readForUpdate(id);
         this.guardUpdate(existing, data);
         if (!existing) {
           logger.warn(`${label} not found for update`, { [this.store.idLogKey]: id });
           return null;
         }
+        const rowPatch = this.withoutManagedFields(data) as Partial<TRow>;
+        // A patch of store files alone writes no row, so it repairs nothing:
+        // the row must be sound as it is.
+        const sound = Object.keys(rowPatch).length > 0 ? null : this.validateStored(existing);
+        if (!sound) this.mergeForUpdate(existing, rowPatch);
+        logger.debug(`${label} row checked before its store is written`, { [this.store.idLogKey]: id, writesRow: !sound });
+
         const dbPatch = await this.store.applyWriteOverlay(id, data, existing);
-        const result = Object.keys(dbPatch).length > 0 ? await this._update(id, dbPatch, existing) : existing;
+        const result = Object.keys(dbPatch).length > 0 ? await this._update(id, dbPatch, existing) : sound ?? this.validateStored(existing);
         if (result && data.name !== undefined && data.name !== existing.name) {
           await this.afterRename(id);
         }
@@ -401,7 +411,7 @@ export abstract class AbstractStoreBackedRepository<
         // The write overlay may have provisioned a missing store; re-read the
         // pointer in that one case so the hydration sees it.
         const pointer = (result as Record<string, unknown> | null)?.[this.pointerField];
-        const row = result && !pointer ? await this.findByIdRaw(id) : result;
+        const row = result && !pointer ? await this.readValidForUpdate(id) : result;
         return this.store.applyOverlayOne(row);
       },
       `Error updating ${label.toLowerCase()}`,
@@ -444,49 +454,21 @@ export abstract class AbstractStoreBackedRepository<
   }
 
   /**
-   * Store-aware row transform for the base `_create`. Strips store-resident
-   * keys before INSERT (a row schema that knows none of them — characters'
-   * — makes this a no-op).
+   * Store-aware row transform for the base `_create` and `_update`. Strips
+   * store-resident keys before the write (a row schema that knows none of
+   * them — characters' — makes this a no-op).
    */
   protected toPersistedRow(validated: TRow): TRow {
-    const dbRow = { ...validated } as Record<string, unknown>;
-    for (const f of this.store.managedFields) {
-      delete dbRow[f as string];
-    }
-    return dbRow as TRow;
+    return this.withoutManagedFields(validated) as TRow;
   }
 
-  /**
-   * Store-aware override of the base `_update`: read the raw row (or take the
-   * one the caller already holds), merge, validate with the repository's
-   * schema, and write only the row's columns.
-   */
-  protected async _update(id: string, data: Partial<TRow>, known?: TRow | null): Promise<TRow | null> {
-    return this.safeWrite(async () => {
-      const existing = known !== undefined ? known : await this.findByIdRaw(id);
-      if (!existing) {
-        logger.warn('Entity not found for update', { collection: this.collectionName, id });
-        return null;
-      }
+  protected updateErrorMessage(): string {
+    return `Error updating ${this.store.entityLabel.toLowerCase()} entity`;
+  }
 
-      const now = this.getCurrentTimestamp();
-      const validated = this.validate({
-        ...existing,
-        ...data,
-        id: existing.id,
-        createdAt: existing.createdAt,
-        updatedAt: ('updatedAt' in data)
-          ? (data as Record<string, unknown>).updatedAt as string
-          : now,
-      });
-
-      const collection = await this.getCollection();
-      await collection.updateOne(
-        { id } as TypedQueryFilter<TRow>,
-        { $set: this.toPersistedRow(validated) } as UpdateSpec<TRow>,
-      );
-
-      return validated;
-    }, `Error updating ${this.store.entityLabel.toLowerCase()} entity`, { id });
+  private withoutManagedFields(data: object): Record<string, unknown> {
+    const kept: Record<string, unknown> = { ...data };
+    for (const field of this.store.managedFields) delete kept[field as string];
+    return kept;
   }
 }

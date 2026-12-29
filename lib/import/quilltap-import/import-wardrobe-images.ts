@@ -37,6 +37,7 @@ import { wardrobeItemImagePath } from '@/lib/file-storage/wardrobe-image-bridge'
 import type { ExportedCharacter } from '@/lib/export/types';
 import { importCaption } from './import-caption';
 import type { IdMappingState } from './types';
+import { stillThere } from '@/lib/database/repository-errors';
 
 const moduleLogger = logger.child({ module: 'import:wardrobe-images' });
 
@@ -133,7 +134,7 @@ export async function importWardrobeItemImages(
         : null;
       if (current !== exportedCurrent) {
         try {
-          await repos.wardrobe.update(item.id, { imageFileId: current }, newCharacterId);
+          stillThere(await repos.wardrobe.update(item.id, { imageFileId: current }, newCharacterId), 'The item');
         } catch (error) {
           moduleLogger.warn('Failed to repoint the picture of wardrobe item', { error: getErrorMessage(error) });
           warnings.push(

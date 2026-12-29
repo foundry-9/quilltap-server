@@ -112,7 +112,11 @@ export async function beginAutonomousRun(
   const patch: Record<string, unknown> = { ...runStartPatch(nowIso, runId) };
   if (input.scheduleLastRunAt !== undefined) patch.scheduleLastRunAt = input.scheduleLastRunAt;
   if ('scheduleNextRunAt' in input) patch.scheduleNextRunAt = input.scheduleNextRunAt;
-  await repos.chats.update(chatId, patch as unknown as Partial<ChatMetadataBase>);
+  const started = await repos.chats.update(chatId, patch as unknown as Partial<ChatMetadataBase>);
+  if (started === null) {
+    logger.debug('Autonomous run-start: the chat went before its run began', { context: HANDLER, chatId, runId });
+    return { ok: false, reason: 'chat_not_found', message: 'Chat not found.' };
+  }
   // Every run-state transition in this core announces itself, so the toolbar's
   // room badges reflect the flip without waiting out their fallback poll. In
   // the scheduled path this runs in the job child and is a no-op; the parent

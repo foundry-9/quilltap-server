@@ -70,7 +70,7 @@ describe('convertAutonomousRoomForOperator', () => {
 describe('ChatsRepository.convertAutonomousRoomToSalon', () => {
   it('writes chatType salon and the autonomous block of a new ordinary chat, in one update', async () => {
     const update = jest.fn(async (_id: string, data: Record<string, unknown>) => data)
-    const self = { findById: jest.fn(async () => ({ id: CHAT, chatType: 'autonomous' })), update }
+    const self = { readValidForUpdate: jest.fn(async () => ({ id: CHAT, chatType: 'autonomous' })), update }
     await ChatsRepository.prototype.convertAutonomousRoomToSalon.call(self as never, CHAT)
     expect(update).toHaveBeenCalledTimes(1)
     expect(update.mock.calls[0][1]).toMatchObject({
@@ -91,7 +91,7 @@ describe('ChatsRepository.convertAutonomousRoomToSalon', () => {
 
   it('leaves a chat that is not an autonomous room alone', async () => {
     const update = jest.fn()
-    const self = { findById: jest.fn(async () => ({ id: CHAT, chatType: 'salon' })), update }
+    const self = { readValidForUpdate: jest.fn(async () => ({ id: CHAT, chatType: 'salon' })), update }
     await ChatsRepository.prototype.convertAutonomousRoomToSalon.call(self as never, CHAT)
     expect(update).not.toHaveBeenCalled()
   })

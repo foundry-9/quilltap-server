@@ -46,6 +46,7 @@ import { withScopedReplace } from '@/lib/search-replace/run-lock';
 import { createTextMatcher, type TextMatcher } from '@/lib/search-replace/text-matcher';
 import {
   applyCharacterRewrite,
+  characterRewriteIsEmpty,
   planCharacterRewrite,
   rewriteText,
   type TextRewriteHit,
@@ -323,7 +324,14 @@ export async function runCharacterRename(
       // while the scan above was yielding.
       const currentCharacter = await repos.characters.findById(characterId);
       if (currentCharacter) {
-        await applyCharacterRewrite(repos, characterId, planCharacterRewrite(currentCharacter, matchers));
+        const currentPlan = planCharacterRewrite(currentCharacter, matchers);
+        // Empty when the text is only in memories or chats: there is nothing to write, and nothing has gone.
+        if (characterRewriteIsEmpty(currentPlan)) {
+          logger.debug('[CharacterRename] Nothing to rewrite in the character\'s own fields', { characterId });
+        } else if (!(await applyCharacterRewrite(repos, characterId, currentPlan))) {
+          logger.warn('[CharacterRename] The character, or the scenarios and prompts to rewrite, went before they were written', { characterId });
+          errors.push('The character, or the part of it that was to be changed, is no longer there, so none of its own fields were changed');
+        }
       } else {
         logger.warn('[CharacterRename] Character could not be read again; its own fields were left unchanged', { characterId });
         errors.push('The character could not be read again, so its own fields were left unchanged');
@@ -367,7 +375,10 @@ export async function runCharacterRename(
           const currentChat = await repos.chats.findById(chatId);
           const title = rewriteText(currentChat?.title, matchers, 'chat.title', `Chat: ${currentChat?.title}`, []);
           if (typeof title.value === 'string' && title.occurrences > 0) {
-            await repos.chats.update(chatId, { title: title.value });
+            if ((await repos.chats.update(chatId, { title: title.value })) === null) {
+              logger.debug('[CharacterRename] The chat went before its title was rewritten', { characterId, chatId });
+              continue;
+            }
           } else {
             logger.debug('[CharacterRename] Chat title no longer matches; left as it is', { characterId, chatId, found: !!currentChat });
           }

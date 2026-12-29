@@ -228,10 +228,11 @@ export async function handleParticipantUpdate(
 
     if (participantData.controlledBy === 'user' && !isCurrentlyImpersonating) {
       const newImpersonating = [...currentImpersonating, participantId];
-      await repos.chats.update(chatId, {
+      const updated = await repos.chats.update(chatId, {
         impersonatingParticipantIds: newImpersonating,
         ...(result.activeTypingParticipantId ? {} : { activeTypingParticipantId: participantId }),
       });
+      if (!updated) return CHAT_NOT_FOUND;
     } else if (participantData.controlledBy === 'llm' && isCurrentlyImpersonating) {
       const newImpersonating = currentImpersonating.filter((id) => id !== participantId);
       const updateData: Partial<ChatMetadata> = { impersonatingParticipantIds: newImpersonating };
@@ -240,7 +241,7 @@ export async function handleParticipantUpdate(
         updateData.activeTypingParticipantId = newImpersonating[0] || null;
       }
 
-      await repos.chats.update(chatId, updateData);
+      if (!(await repos.chats.update(chatId, updateData))) return CHAT_NOT_FOUND;
     }
     // Fall through to the shared tail: the status/isActive back-compat sync and
     // the identity-stack recompile below must run for a controlledBy patch too.
@@ -254,10 +255,11 @@ export async function handleParticipantUpdate(
     const newStatus = participantData.status;
 
     const isActive = newStatus === 'active' || newStatus === 'silent';
-    await repos.chats.updateParticipant(chatId, participantId, {
+    const updated = await repos.chats.updateParticipant(chatId, participantId, {
       isActive,
       removedAt: newStatus === 'removed' ? new Date().toISOString() : null,
     });
+    if (!updated) return CHAT_NOT_FOUND;
 
     // The Host's announcement is how the other characters hear of it
     if (oldStatus !== newStatus && participant?.characterId) {
@@ -305,7 +307,7 @@ export async function handleParticipantUpdate(
     const participant = chat.participants.find(p => p.id === participantId);
     const oldIsActive = participant?.isActive;
     const newStatus = participantData.isActive ? 'active' : 'absent';
-    await repos.chats.updateParticipant(chatId, participantId, { status: newStatus });
+    if (!(await repos.chats.updateParticipant(chatId, participantId, { status: newStatus }))) return CHAT_NOT_FOUND;
 
     // The Host's announcement is how the other characters hear of it
     if (oldIsActive !== participantData.isActive && participant?.characterId) {
@@ -363,6 +365,9 @@ export async function handleParticipantUpdate(
   return { chat: finalChat || result };
 }
 
+/** The chat went between two writes of one request. */
+const CHAT_NOT_FOUND = { error: 'Chat not found', status: 404 };
+
 /** Order-insensitive equality of two id lists. */
 function sameIdSet(a: readonly string[], b: readonly string[]): boolean {
   if (a.length !== b.length) return false;
@@ -405,7 +410,7 @@ export async function handleAddParticipant(
   });
 
   if (!result) {
-    return { error: 'Failed to add participant', status: 500 };
+    return CHAT_NOT_FOUND;
   }
 
   if (character.tags && character.tags.length > 0) {
@@ -414,9 +419,8 @@ export async function handleAddParticipant(
 
     if (newTags.length > 0) {const mergedTags = [...(result.tags || []), ...newTags];
       const updatedChat = await repos.chats.update(chatId, { tags: mergedTags });
-      if (updatedChat) {
-        return { chat: updatedChat };
-      }
+      if (!updatedChat) return CHAT_NOT_FOUND;
+      return { chat: updatedChat };
     }
   }
 
@@ -511,7 +515,8 @@ export async function processChatUpdates(
   };
   if (Object.keys(patch).length > 0) {
     const result = await repos.chats.update(chatId, patch);
-    if (result) updatedChat = result;
+    if (!result) return CHAT_NOT_FOUND;
+    updatedChat = result;
   }
 
   // Seats are added and edited only through `?action=add-participant` /

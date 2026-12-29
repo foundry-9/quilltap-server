@@ -240,6 +240,13 @@ describe('fail-soft behaviour', () => {
     expect(applied).toEqual([{ target: 'metadata.k', next: 'v' }])
   })
 
+  it('drops the effects on a record that has gone, and keeps those the job child buffers', async () => {
+    db.chats.update.mockResolvedValue(null)
+    db.characters.update.mockResolvedValue(undefined)
+    const applied = await apply([stateEffect(0, ['x'], 1), metadataEffect(1, 'k', 'v')])
+    expect(applied).toEqual([{ target: 'metadata.k', next: 'v' }])
+  })
+
   it('survives a vault that disappeared mid-run', async () => {
     db.characters.update.mockRejectedValue(new Error('CharacterVaultUnavailableError: gone'))
     const applied = await apply([metadataEffect(0, 'k', 'v'), stateEffect(1, ['x'], 1)])

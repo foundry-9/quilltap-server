@@ -212,6 +212,7 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
     // Build the shared context from bound methods
     const ctx: ChatOpsContext = {
       findById: this.findById.bind(this),
+      readValidForUpdate: this.readValidForUpdate.bind(this),
       update: this.update.bind(this),
       getCollection: this.getCollection.bind(this),
       getMessagesCollection: this.getMessagesCollection.bind(this),
@@ -420,13 +421,8 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
     // title and its project. A write that names either is compared with the
     // row, so that the hundred other updates a turn makes publish nothing.
     const mayChangeLists = data.title !== undefined || data.projectId !== undefined;
-    // Preserve existing updatedAt unless the caller explicitly provides it
-    const keepUpdatedAt = !('updatedAt' in data);
-    const existing = keepUpdatedAt || mayChangeLists ? await this.findById(id) : null;
-    const updated = await this._update(
-      id,
-      keepUpdatedAt && existing ? { ...data, updatedAt: existing.updatedAt } : data,
-    );
+    const existing = mayChangeLists ? await this.readForUpdate(id) : null;
+    const updated = await this._update(id, data);
     if (updated && existing && mayChangeLists) {
       const renamed = data.title !== undefined && data.title !== existing.title;
       const moved = data.projectId !== undefined && (data.projectId ?? null) !== (existing.projectId ?? null);
@@ -435,6 +431,11 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
       }
     }
     return updated;
+  }
+
+  /** A chat's date is its last message's: an update that names none keeps the stored one. */
+  protected override updatedAtAfter(stored: ChatMetadata): string {
+    return stored.updatedAt;
   }
 
   /**
@@ -447,7 +448,7 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
    * `convertAutonomousRoomForOperator` (`autonomous-room.service.ts`).
    */
   async convertAutonomousRoomToSalon(chatId: string): Promise<ChatMetadata | null> {
-    const chat = await this.findById(chatId);
+    const chat = await this.readValidForUpdate(chatId);
     if (!chat) return null;
     if (chat.chatType !== 'autonomous') {
       logger.debug('[ChatsRepository] convertAutonomousRoomToSalon: not an autonomous room', { chatId, chatType: chat.chatType });

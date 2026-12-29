@@ -88,6 +88,34 @@ defineFence({
   passes: ['async function f() { try { return await go() } catch (error) { if (!expected(error)) throw error; return [] } }'],
 })
 
+// ─── The row an update starts from ───────────────────────────────────────────
+
+/** The finders that answer null for a row they could not read, or one that is damaged. */
+const SOFT_ROW_READS = new Set(['findById', '_findById', 'findByIdRaw', 'findOneByFilter'])
+const ROW_UPDATES = new Set(['update', '_update', 'updateOne'])
+
+defineFence({
+  name: 'an update that starts from a finder',
+  door: '`readForUpdate` (the stored row, unvalidated) or `readValidForUpdate` (when the patch is worked out from the row), in base.repository.ts. A finder answers null for a row it could not read, and the edit is then lost as "no such row"',
+  roots: [REPOSITORIES],
+  sees: [BASE],
+  find: (file) => nodesOf(file, /\bfind(?:ById|ByIdRaw|OneByFilter)\b/, ts.isMethodDeclaration)
+    .filter((method) => nodesWhere(method, (node) => ts.isCallExpression(node) && ROW_UPDATES.has(calledName(node) ?? '')).length > 0)
+    .flatMap((method) => nodesWhere(method, (node) => ts.isCallExpression(node) && SOFT_ROW_READS.has(calledName(node) ?? '')))
+    .map((node) => ({ ...hit(file, node), within: enclosingFunction(file, node.getStart()) })),
+  allowed: {
+    'lib/database/repositories/conversation-chunks.repository.ts#upsert': 'found by its chat and place and not by id; S1.P25 makes the finder throw',
+  },
+  catches: [
+    'class R { async update(id, data) { const row = await this.findById(id); return row ? this._update(id, data) : null } }',
+    'class Ops { async add(id) { const chat = await this.ctx.findById(id); if (!chat) return null; return this.ctx.update(id, {}) } }',
+  ],
+  passes: [
+    'class R { async update(id, data) { const row = await this.readForUpdate(id); return row ? this._update(id, data, row) : null } }',
+    'class R { async findById(id) { return this._findById(id) } }',
+  ],
+})
+
 // ─── The kind of an error ────────────────────────────────────────────────────
 
 defineFence({
@@ -100,7 +128,7 @@ defineFence({
   // Each answers for input it received itself. A damaged stored row is no
   // mistake in the request, and falls to its 500 or to the middleware.
   allowed: {
-    'lib/database/repositories/stored-row.ts': { matches: 1, reason: 'makes the InvalidRowError out of it' },
+    'lib/database/repositories/stored-row.ts': { matches: 3, reason: 'makes the InvalidRowError out of it, or says that the patch is at fault' },
     'lib/env.ts': { matches: 1, reason: 'the process environment, parsed in the same try' },
     'lib/api/middleware/context.ts': { matches: 1, reason: 'the 400 for a request body; the damaged row has an arm below it' },
     'lib/api/responses.ts': { matches: 1, reason: 'the 400 for the input of a wrapped handler' },

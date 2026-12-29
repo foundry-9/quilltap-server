@@ -8,7 +8,7 @@
  */
 
 import { logger } from '@/lib/logger';
-import { serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
+import { notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { enqueueCharacterAvatarGeneration } from '@/lib/background-jobs/queue-service';
 import { resolveAvatarImageProfile } from '@/lib/image-gen/profile-resolution';
 import type { RequestContext } from '@/lib/api/middleware';
@@ -54,7 +54,7 @@ export async function handleToggleAvatarGeneration(
     });
 
     if (!updatedChat) {
-      return serverError('Failed to update chat');
+      return notFound('Chat');
     }
 
     logger.info('[Chats v1] Avatar generation toggled', {

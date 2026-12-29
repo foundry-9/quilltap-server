@@ -56,7 +56,7 @@ beforeEach(() => {
       findChatIdsWithMessageText: jest.fn(async () => []),
       getMessages: jest.fn(async () => []),
       findById: jest.fn(async () => null),
-      update: jest.fn(async () => null),
+      update: jest.fn(async (id: string, patch: object) => ({ id, ...patch })),
     },
     memories: {
       findMemoriesWithText: jest.fn(async () => []),
@@ -67,19 +67,19 @@ beforeEach(() => {
       findAllRawOrThrow: jest.fn(async () => []),
       findNamesByIds: jest.fn(async () => new Map()),
       findAll: jest.fn(async () => []),
-      update: jest.fn(async () => null),
+      update: jest.fn(async (id: string, patch: object) => ({ id, ...patch })),
       updateScenario: jest.fn(async () => null),
       updateSystemPrompt: jest.fn(async () => null),
     },
     projects: {
       findAll: jest.fn(async () => []),
       findAllRawOrThrow: jest.fn(async () => []),
-      update: jest.fn(async () => null),
+      update: jest.fn(async (id: string, patch: object) => ({ id, ...patch })),
     },
     groups: {
       findAll: jest.fn(async () => []),
       findAllRawOrThrow: jest.fn(async () => []),
-      update: jest.fn(async () => null),
+      update: jest.fn(async (id: string, patch: object) => ({ id, ...patch })),
     },
   };
   // Owner records list strictly: raw rows (strict) with the hydrated ones laid over.
@@ -217,6 +217,14 @@ describe('chat titles and running summaries', () => {
     expect(outcomes[1]).toMatchObject({ id: 'summaries', recordsChanged: 1, occurrences: 2, reembedQueued: 1 });
   });
 
+  it('does not count the title of a chat that went between the read and the write', async () => {
+    repos.chats.findAllOrThrow.mockResolvedValue([chat('a', { title: 'Old Town' })]);
+    repos.chats.findById.mockResolvedValue(chat('a', { title: 'Old Town' }));
+    repos.chats.update.mockResolvedValue(null);
+    const [outcome] = await chatRowsHandler.apply(run, wanted('chat-titles'), noReport);
+    expect(outcome).toMatchObject({ id: 'chat-titles', recordsChanged: 0, occurrences: 0, errorCount: 0 });
+  });
+
   it('leaves a title alone when only summaries were asked for', async () => {
     repos.chats.findAllOrThrow.mockResolvedValue([chat('a', { title: 'Old Town' })]);
     await chatRowsHandler.apply(run, wanted('summaries'), noReport);
@@ -352,6 +360,15 @@ describe('projects and groups', () => {
     expect(outcome.errors[0]).toBe('Group "Old Town Guild": name too long');
   });
 
+  it('does not count a record that went between the read and the write', async () => {
+    repos.groups.findAllRawOrThrow.mockResolvedValue([{ id: 'g1', name: 'Old Town Guild' }]);
+    repos.groups.update.mockResolvedValue(null);
+
+    const [outcome] = await ownerRecordsHandler.apply(run, wanted('groups'), noReport);
+
+    expect(outcome).toMatchObject({ id: 'groups', recordsChanged: 0, occurrences: 0, errorCount: 0 });
+  });
+
   // J4: a failed read must not read as "nothing to rewrite".
   it('throws when the table cannot be read, so the engine notes the class', async () => {
     repos.projects.findAllRawOrThrow.mockRejectedValue(new Error('database is locked'));
@@ -418,6 +435,14 @@ describe('characters', () => {
     });
     expect(outcome).toMatchObject({ recordsChanged: 1, occurrences: 5, reembedQueued: 1 });
   });
+
+  it('does not count a character who went between the read and the write', async () => {
+    repos.characters.findAll.mockResolvedValue([ada]);
+    repos.characters.update.mockResolvedValue(null);
+    const [outcome] = await charactersHandler.apply(run, wanted('characters'), noReport);
+    expect(outcome).toMatchObject({ recordsChanged: 0, occurrences: 0, errorCount: 0 });
+    expect(repos.characters.updateScenario).not.toHaveBeenCalled();
+  });
 });
 
 // #966: these passes await only synchronous SQLite calls, so without a yield
@@ -450,9 +475,9 @@ describe('the character and owner-record passes give the server a turn', () => {
 
   it.each(passes)('$id: a stop asked for during the first write halts the pass there', async ({ id, handler }) => {
     let stop = false;
-    repos[id].update.mockImplementationOnce(async () => {
+    repos[id].update.mockImplementationOnce(async (recordId: string) => {
       setImmediate(() => { stop = true; });
-      return null;
+      return { id: recordId };
     });
 
     const [outcome] = await handler.apply({ ...run, stopRequested: () => stop }, wanted(id), noReport);

@@ -124,10 +124,11 @@ export const PUT = createContextParamsHandler<{ id: string }>(
     }
 
     const updatedTemplate = await repos.roleplayTemplates.update(id, updateData);
+    if (!updatedTemplate) return notFound('Roleplay template');
 
     logger.info('Roleplay template updated successfully', {
       templateId: id,
-      templateName: updatedTemplate?.name,
+      templateName: updatedTemplate.name,
     });
 
     return successResponse(updatedTemplate);

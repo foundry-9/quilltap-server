@@ -82,7 +82,7 @@ export async function handleAddCharacter(
   // Add to roster if not already there
   if (!project.characterRoster.includes(characterId)) {
     const updatedRoster = [...project.characterRoster, characterId];
-    await repos.projects.update(projectId, { characterRoster: updatedRoster });
+    if (!(await repos.projects.update(projectId, { characterRoster: updatedRoster }))) return notFound('Project');
   }
 
   logger.info('[Projects v1] Character added to project', { projectId, characterId });
@@ -108,7 +108,7 @@ export async function handleRemoveCharacter(
 
   // Remove from roster
   const updatedRoster = project.characterRoster.filter((cid: string) => cid !== characterId);
-  await repos.projects.update(projectId, { characterRoster: updatedRoster });
+  if (!(await repos.projects.update(projectId, { characterRoster: updatedRoster }))) return notFound('Project');
 
   logger.info('[Projects v1] Character removed from project', { projectId, characterId });
 

@@ -156,9 +156,10 @@ export async function updateHistorySweep(
     next.sweepFrom = new Date(ms).toISOString()
   }
   const updated = await repos.histories.update(history.id, next)
+  if (!updated) throw new HistoryActionError('This keeps no history any more.', 404)
   moduleLogger.info('History sweep settings changed', { historyId: history.id, ...patch })
   publishRealtime('histories')
-  return updated ?? history
+  return updated
 }
 
 /** **Sweep now**: queue a sweep that ignores the two-hour wait. */

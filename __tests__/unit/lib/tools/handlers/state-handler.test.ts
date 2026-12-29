@@ -89,6 +89,22 @@ beforeEach(() => {
   writeGeneralStateMock.mockResolvedValue(undefined);
 });
 
+describe('a record that went before its state was written', () => {
+  it.each(['set', 'delete'] as const)('%s says that nothing was saved', async (operation) => {
+    const { chatUpdate } = setup({ chatState: { k: 1 } });
+    chatUpdate.mockResolvedValueOnce(null as never);
+    const out = await executeStateTool({ operation, path: 'k', value: 2 }, { userId: USER, chatId: CHAT, characterId: CHAR });
+    expect(out).toMatchObject({ success: false, operation, error: expect.stringContaining('nothing was saved') });
+  });
+
+  it('a write the job child buffers answers nothing, and is no failure', async () => {
+    const { chatUpdate } = setup({ chatState: {} });
+    chatUpdate.mockResolvedValueOnce(undefined as never);
+    const out = await executeStateTool({ operation: 'set', path: 'k', value: 2 }, { userId: USER, chatId: CHAT, characterId: CHAR });
+    expect(out.success).toBe(true);
+  });
+});
+
 describe('merged fetch (no context)', () => {
   it('0 groups — merges chat over project over general', async () => {
     readGeneralStateMock.mockResolvedValue({ k: 'general' });

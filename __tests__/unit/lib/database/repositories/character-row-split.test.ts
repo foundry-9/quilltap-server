@@ -56,8 +56,7 @@ describe('the row/entity split', () => {
   it('never writes a managed field into $set', async () => {
     const repo = new CharactersRepository();
     const updateOne = jest.fn().mockResolvedValue(undefined);
-    jest.spyOn(repo, 'findByIdRaw').mockResolvedValue(ROW as any);
-    (repo as any).getCollection = jest.fn().mockResolvedValue({ updateOne });
+    (repo as any).getCollection = jest.fn().mockResolvedValue({ findOne: async () => ROW, updateOne });
 
     await (repo as any)._update(ROW.id, { name: 'Tess II', identity: 'smuggled', talkativeness: 0.9 });
 

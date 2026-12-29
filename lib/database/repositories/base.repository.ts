@@ -13,7 +13,7 @@ import { logger } from '@/lib/logger';
 import { safeQuery as standaloneSafeQuery, safeWrite as standaloneSafeWrite } from './safe-query';
 import { getErrorMessage } from '@/lib/error-utils';
 import { isUniqueConstraintError } from '../sqlite-errors';
-import { parseStored } from './stored-row';
+import { parseMerged, parseStored } from './stored-row';
 import type { TableDefinition } from '../tables/define-table';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
 
@@ -234,6 +234,29 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
   }
 
   /**
+   * The row an update would store: `patch` laid over the row as it was read
+   * ({@link readForUpdate}), validated. It throws the `ZodError` when the patch
+   * is at fault and an `InvalidRowError` when a field the patch does not name
+   * is (`./stored-row`). A writer that does something else before its row write
+   * (a store file, the removal of another row) asks this first.
+   */
+  protected mergeForUpdate(stored: T, patch: Partial<T>): T {
+    const merged = {
+      ...stored,
+      ...patch,
+      id: stored.id, // Preserve ID
+      createdAt: stored.createdAt, // Preserve creation timestamp
+      updatedAt: 'updatedAt' in patch ? (patch as Record<string, unknown>).updatedAt : this.updatedAtAfter(stored),
+    };
+    return parseMerged(this.collectionName, { stored, patch, merged }, (row) => this.parseEntity(row));
+  }
+
+  /** The `updatedAt` an update writes when its patch names none: now, unless a table keeps its own date. */
+  protected updatedAtAfter(_stored: T): string {
+    return this.getCurrentTimestamp();
+  }
+
+  /**
    * Safely validate without throwing
    */
   protected validateSafe(data: unknown): ValidationResult<T> {
@@ -318,11 +341,14 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
   }
 
   /**
-   * Update an entity; null when no row has that id.
+   * Update an entity; null when no row has that id, and only then. A row that
+   * could not be read, or that stays damaged under the patch, throws
+   * ({@link _update}).
    *
-   * Default: delegates straight to {@link _update} (inside `safeQuery`, with a
+   * Default: delegates straight to {@link _update} (inside `safeWrite`, with a
    * warning when the row is missing). Override only to add a guard or to
-   * shape the patch.
+   * shape the patch; an override that needs the row reads it with
+   * {@link readForUpdate}, never with a finder.
    */
   async update(id: string, data: Partial<T>): Promise<T | null> {
     const updated = await this._update(id, data);
@@ -361,6 +387,38 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
 
       return this.validateStored(result);
     }, 'Error finding entity by ID', { id }, null);
+  }
+
+  /**
+   * The row as it is stored, **unvalidated**, for a write that lays a patch
+   * over it ({@link mergeForUpdate}). Null means that there is no such row; a
+   * read that fails throws. The type is a promise the row may not keep, so
+   * decide nothing by a field before the merged row has been validated.
+   *
+   * A repository that stores a column in a form of its own decodes it here and
+   * encodes it in {@link toPersistedRow}.
+   *
+   * @throws RepositoryReadError
+   */
+  protected async readForUpdate(id: string): Promise<T | null> {
+    return this.safeQuery(async () => {
+      const collection = await this.getCollection();
+      const stored = await collection.findOne({ id } as TypedQueryFilter<T>);
+      logger.debug('Read a stored row for an update', { collection: this.collectionName, id, found: !!stored });
+      return stored ?? null;
+    }, 'Error reading the row to update', { id });
+  }
+
+  /**
+   * {@link readForUpdate} for a write that works its patch out from what the
+   * row holds (one more tag, one seat changed), which a damaged row cannot
+   * tell it.
+   *
+   * @throws RepositoryReadError or InvalidRowError
+   */
+  protected async readValidForUpdate(id: string): Promise<T | null> {
+    const stored = await this.readForUpdate(id);
+    return stored ? this.validateStored(stored) : null;
   }
 
   /**
@@ -559,11 +617,17 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
     return 'Error creating entity';
   }
 
+  /** The same for `_update`. */
+  protected updateErrorMessage(): string {
+    return 'Error updating entity';
+  }
+
   /**
-   * Row transform applied to the validated entity just before INSERT.
-   * Subclasses whose table has fewer columns than the schema (vault- or
-   * store-resident fields) strip those keys here; `_create` still returns
-   * the full validated entity.
+   * Row transform applied to the validated entity just before it is written,
+   * by `_create` and `_update`. Subclasses whose table has fewer columns than
+   * the schema (vault- or store-resident fields) strip those keys here, and
+   * one that stores a column in a form of its own encodes it; both still
+   * return the full validated entity.
    */
   protected toPersistedRow(validated: T): T {
     return validated;
@@ -617,11 +681,18 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
   }
 
   /**
-   * Update entity (default implementation)
+   * Update entity (default implementation). The stored row is read
+   * unvalidated, and the merged row must be valid: a patch that repairs a
+   * damaged field lands, and any other patch to a damaged row throws and
+   * writes nothing. Null only when there is no such row.
+   *
+   * @param known The row, when the caller has just read it with {@link readForUpdate}
+   * @throws RepositoryReadError, InvalidRowError, or the schema's `ZodError`
+   *   for the patch
    */
-  protected async _update(id: string, data: Partial<T>): Promise<T | null> {
+  protected async _update(id: string, data: Partial<T>, known?: T): Promise<T | null> {
     return this.safeWrite(async () => {
-      const existing = await this.findById(id);
+      const existing = known ?? await this.readForUpdate(id);
       if (!existing) {
         logger.warn('Entity not found for update', {
           collection: this.collectionName,
@@ -630,21 +701,12 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
         return null;
       }
 
-      const now = this.getCurrentTimestamp();
-      const updated = {
-        ...existing,
-        ...data,
-        id: existing.id, // Preserve ID
-        createdAt: existing.createdAt, // Preserve creation timestamp
-        updatedAt: ('updatedAt' in data) ? (data as Record<string, unknown>).updatedAt : now,
-      } as T;
-
-      const validated = this.validate(updated);
+      const validated = this.mergeForUpdate(existing, data);
       const collection = await this.getCollection();
 
       // Leave out the patch-only fields the caller did not name, so this
       // write cannot rewind them from the snapshot read above.
-      let toSet: Record<string, unknown> = validated as unknown as Record<string, unknown>;
+      let toSet: Record<string, unknown> = this.toPersistedRow(validated) as unknown as Record<string, unknown>;
       const skipped = this.patchOnlyFields().filter((field) => !(field in data));
       if (skipped.length > 0) {
         toSet = { ...toSet };
@@ -656,7 +718,7 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
         { $set: toSet } as UpdateSpec<T>
       );
       return validated;
-    }, 'Error updating entity', { id });
+    }, this.updateErrorMessage(), { id });
   }
 
   /**
@@ -864,7 +926,7 @@ export abstract class TaggableBaseRepository<T extends TaggableEntity> extends A
    */
   async addTag(entityId: string, tagId: string): Promise<T | null> {
     return this.safeWrite(async () => {
-      const entity = await this.findById(entityId);
+      const entity = await this.readValidForUpdate(entityId);
       if (!entity) {
         logger.warn('Entity not found for tag addition', {
           collection: this.collectionName,
@@ -886,7 +948,7 @@ export abstract class TaggableBaseRepository<T extends TaggableEntity> extends A
    */
   async removeTag(entityId: string, tagId: string): Promise<T | null> {
     return this.safeWrite(async () => {
-      const entity = await this.findById(entityId);
+      const entity = await this.readValidForUpdate(entityId);
       if (!entity) {
         logger.warn('Entity not found for tag removal', {
           collection: this.collectionName,

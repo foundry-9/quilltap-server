@@ -263,7 +263,8 @@ export async function setAvatarRollAsPortrait(
   const { characterId, repos } = input;
   const { linkId, alreadyInAlbum } = await saveAvatarRollToAlbum(input);
 
-  await repos.characters.update(characterId, { defaultImageId: linkId });
+  const updated = await repos.characters.update(characterId, { defaultImageId: linkId });
+  if (updated === null) throw new Error(`Character not found: ${characterId}`);
 
   logger.info('[AvatarRolls] Roll promoted to the character portrait', {
     context: LOG_CONTEXT,
@@ -563,8 +564,7 @@ async function scrubChatAvatars(
     delete next[characterId];
 
     try {
-      await repos.chats.update(chat.id, { characterAvatars: next });
-      scrubbed += 1;
+      if ((await repos.chats.update(chat.id, { characterAvatars: next })) !== null) scrubbed += 1;
     } catch (error) {
       passOver(chat.id, error);
     }

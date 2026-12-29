@@ -152,7 +152,7 @@ export async function handleAddChat(
   }
 
   // Associate chat with project
-  await repos.chats.update(chatId, { projectId });
+  if (!(await repos.chats.update(chatId, { projectId }))) return notFound('Chat');
 
   logger.info('[Projects v1] Chat added to project', { projectId, chatId });
 
@@ -176,7 +176,7 @@ export async function handleRemoveChat(
   const { chatId } = removeChatSchema.parse(body);
 
   // Remove projectId from chat
-  await repos.chats.update(chatId, { projectId: null });
+  if (!(await repos.chats.update(chatId, { projectId: null }))) return notFound('Chat');
 
   logger.info('[Projects v1] Chat removed from project', { projectId, chatId });
 

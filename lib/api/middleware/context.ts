@@ -20,7 +20,7 @@ import { CharacterArchivedError } from '@/lib/characters/archive-guard';
 import { FixedPathOccupiedError, FIXED_PATH_OCCUPIED_CODE } from '@/lib/mount-index/fixed-path-occupied-error';
 import { refuseUndeclaredAction } from './actions';
 import { getErrorMessage, toError } from '@/lib/error-utils';
-import { isDatabaseUnavailableError, isInvalidRowError, isUnreadableError } from '@/lib/database/repository-errors';
+import { isDatabaseUnavailableError, isInvalidRowError, isRowGoneError, isUnreadableError } from '@/lib/database/repository-errors';
 import { runStoppable, RunStoppedError, wasCurrentRunInterrupted } from '@/lib/process/stoppable-runs';
 
 const contextLogger = logger.child({ module: 'api-context-middleware' });
@@ -338,8 +338,8 @@ function unreadableBodyResponse(request: Request, error: RequestBodyParseError):
 /**
  * Catch handler errors and return appropriate responses.
  * ZodErrors and unparseable request bodies become 400s, a read that failed a
- * 503 and a damaged stored row a 500, each with a code; everything else
- * becomes 500.
+ * 503 and a damaged stored row a 500, each with a code; a record that went
+ * before it was written a 404; everything else becomes 500.
  */
 async function handleRouteError(
   request: Request,
@@ -432,6 +432,11 @@ async function handleRouteError(
         500,
         { code: 'INVALID_ROW', details: { table: error.collection, id: error.id } },
       );
+    }
+    // The record went between the route's own look at it and the write.
+    if (isRowGoneError(error)) {
+      contextLogger.debug(`[${method} ${url}] The record went before it was written`, { what: error.what });
+      return errorResponse(error.message, 404);
     }
     contextLogger.error(`[${method} ${url}] Unhandled route error`, {}, toError(error));
     return serverError('Internal server error');

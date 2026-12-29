@@ -46,6 +46,7 @@ import { linkedAlbumFolder } from '@/lib/photos/album-places';
 import { PHOTOS_FOLDER } from '@/lib/photos/photos-paths';
 import { classifyMountOrThrow } from './reach';
 import { fixedFolderOf } from './tier-item-folders';
+import { stillThere } from '@/lib/database/repository-errors';
 
 const logger = createServiceLogger('MountIndex:StoreAdmin');
 
@@ -643,7 +644,7 @@ export async function convertStoreToDatabase(
     // database nothing says which folder the link led to.
     const linkedAlbum = await linkedAlbumFolder(mountPoint, { strict: true });
     const convertResult = await convertMountPointToDatabase(mountPoint);
-    await repos.docMountPoints.update(id, { mountType: 'database', basePath: '' });
+    stillThere(await repos.docMountPoints.update(id, { mountType: 'database', basePath: '' }), 'The store');
     // None can have started while the store was marked as converting. Asked
     // again because one left on the old folder would cost documents.
     await detachMountPoint(id).catch((err) => {

@@ -87,6 +87,35 @@ export class DatabaseUnavailableError extends Error {
   }
 }
 
+/** What was to be updated is not there: somebody deleted it since it was read. */
+export class RowGoneError extends Error {
+  readonly code = 'ROW_GONE' as const;
+
+  /** @param what the record as a person would name it ("The character") */
+  constructor(readonly what: string) {
+    super(`${what} is no longer there, so nothing was changed`);
+    this.name = 'RowGoneError';
+  }
+}
+
+/** True for a {@link RowGoneError}, whichever copy of the module made it. */
+export function isRowGoneError(error: unknown): error is RowGoneError {
+  return hasCode(error, 'ROW_GONE');
+}
+
+/**
+ * What an update answered, or a {@link RowGoneError} when it answered null:
+ * a repository's update answers null only for a row that is not there. For a
+ * caller with no answer of its own to give for that; one that has (a 404, a
+ * count, a result that says so) looks at the null itself. Nobody drops it:
+ * `updated-row-looked-at.test.ts`. The `undefined` of a write buffered in the
+ * job child passes, because nobody knows yet.
+ */
+export function stillThere<T>(answer: T | null, what: string): T {
+  if (answer === null) throw new RowGoneError(what);
+  return answer;
+}
+
 const hasCode = (error: unknown, code: string): boolean =>
   typeof error === 'object' && error !== null && (error as { code?: unknown }).code === code;
 

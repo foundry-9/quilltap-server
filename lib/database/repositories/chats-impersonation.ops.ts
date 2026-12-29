@@ -21,7 +21,7 @@ export class ChatImpersonationOps {
    */
   async addImpersonation(chatId: string, participantId: string): Promise<ChatMetadata | null> {
     return safeWrite(async () => {
-      const chat = await this.ctx.findById(chatId);
+      const chat = await this.ctx.readValidForUpdate(chatId);
       if (!chat) {
         return null;
       }
@@ -56,7 +56,7 @@ export class ChatImpersonationOps {
    */
   async removeImpersonation(chatId: string, participantId: string): Promise<ChatMetadata | null> {
     return safeWrite(async () => {
-      const chat = await this.ctx.findById(chatId);
+      const chat = await this.ctx.readValidForUpdate(chatId);
       if (!chat) {
         return null;
       }
@@ -85,7 +85,7 @@ export class ChatImpersonationOps {
    */
   async setActiveTypingParticipant(chatId: string, participantId: string | null): Promise<ChatMetadata | null> {
     return safeWrite(async () => {
-      const chat = await this.ctx.findById(chatId);
+      const chat = await this.ctx.readValidForUpdate(chatId);
       if (!chat) {
         return null;
       }

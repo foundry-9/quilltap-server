@@ -18,6 +18,8 @@ const REAL_NAMES: Record<string, string> = {
 }
 let NAMES: Record<string, string>
 let notes: Note[]
+/** The note is deleted between the tool's read and its write. */
+let goneMeanwhile = false
 let rows: Array<Record<string, unknown>>
 let seats: Array<Record<string, unknown>>
 
@@ -41,6 +43,7 @@ const seat = (id: string, characterId: string, createdAt = '2026-12-01T10:00:00.
 beforeEach(() => {
   NAMES = { ...REAL_NAMES }
   notes = []
+  goneMeanwhile = false
   rows = []
   seats = [seat('seat-w', 'char-w'), seat('seat-b', 'char-b')]
   const at = (chatId: string, index: number) => notes.filter(n => n.chatId === chatId && n.messageIndex === index)
@@ -66,7 +69,10 @@ beforeEach(() => {
     conversationAnnotations: {
       findBySeat: async (chatId: string, index: number, seatId: string) => bySeat(chatId, index, seatId),
       findUnseatedByName: async (chatId: string, index: number, name: string) => unseated(chatId, index, name),
-      update: async (id: string, patch: Partial<Note>) => Object.assign(notes.find(n => n.id === id)!, patch),
+      update: async (id: string, patch: Partial<Note>) => {
+        if (goneMeanwhile) return null
+        return Object.assign(notes.find(n => n.id === id)!, patch)
+      },
       upsert: async (input: Omit<Note, 'id' | 'createdAt'>) => {
         const note = input.participantId
           ? bySeat(input.chatId, input.messageIndex, input.participantId)
@@ -84,6 +90,12 @@ const annotate = (callingParticipantId: string | undefined, content = 'Revised.'
     { chatId: 'chat-1', userId: 'u', callingParticipantId, toolOffer: offeredTools(['upsert_annotation']) },
   )
 const kept = () => notes.map(n => [n.characterName, n.content])
+
+it('does not say that a note deleted meanwhile was revised', async () => {
+  saved('Barnaby', '2026-12-01T12:00:00.000Z', 'Earlier.', 0, 'seat-b')
+  goneMeanwhile = true
+  expect(await annotate('seat-b')).toMatchObject({ success: false, error: expect.stringContaining('no longer there') })
+})
 
 it('signs a new note with the disguise name', async () => {
   wear('on', 'seat-w', 0, '2026-12-02T10:00:00.000Z')

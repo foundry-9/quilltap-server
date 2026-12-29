@@ -52,8 +52,8 @@ function buildRepos(over: {
   messagesByChat?: Record<string, unknown[]>
 } = {}) {
   const memoryUpdate = jest.fn().mockResolvedValue(null)
-  const characterUpdate = jest.fn().mockResolvedValue(null)
-  const chatUpdate = jest.fn().mockResolvedValue(null)
+  const characterUpdate = jest.fn(async (id: string, patch: object): Promise<object | null> => ({ id, ...patch }))
+  const chatUpdate = jest.fn().mockImplementation(async (id: string) => ({ id }))
   const messageUpdate = jest.fn().mockResolvedValue(null)
 
   const repos = {
@@ -414,6 +414,49 @@ describe('runCharacterRename — giving the server a turn', () => {
     expect(characterUpdate).not.toHaveBeenCalled()
     expect(chatUpdate).toHaveBeenCalledTimes(3)
     expect(result.errors).toEqual([expect.stringContaining('could not be read again')])
+  })
+
+  it('reports a character who went between the read and the write', async () => {
+    const { repos, characterUpdate } = buildRepos({ character, chats, messagesByChat })
+    characterUpdate.mockResolvedValue(null)
+
+    const result = await runCharacterRename(character, renameDaciana({ dryRun: false }), 'user-1', repos)
+
+    expect(result.errors).toEqual([expect.stringContaining('no longer there')])
+  })
+
+  it.each([
+    ['a chat title', { chats: [createMockChat({ id: 'chat-1', title: 'Tea with Dacey' })] }],
+    ['a message', {
+      chats: [createMockChat({ id: 'chat-1', title: 'Tea' })],
+      messagesByChat: { 'chat-1': [createMockMessage({ id: 'm1', content: 'Good evening, Dacey.' })] },
+    }],
+    ['a memory', { memories: [createMockMemory({ id: 'mem-1', content: 'Dacey likes tea', summary: 'tea' })] }],
+  ])('reports no error when the text is only in %s and in none of the character\'s own fields', async (where, found) => {
+    const { repos, characterUpdate, chatUpdate } = buildRepos({ character, ...found })
+
+    const result = await runCharacterRename(character, {
+      additionalReplacements: [{ oldValue: 'Dacey', newValue: 'Mo', caseSensitive: false }],
+      dryRun: false,
+    }, 'user-1', repos)
+
+    expect(result.summary.total).toBeGreaterThan(0)
+    expect(result.errors).toEqual([])
+    expect(characterUpdate).not.toHaveBeenCalled()
+    expect(chatUpdate).toHaveBeenCalledTimes(where === 'a chat title' ? 1 : 0)
+    expect(replaceInMessagesMock).toHaveBeenCalledTimes(where === 'a message' ? 1 : 0)
+    expect(updateMemoryMock).toHaveBeenCalledTimes(where === 'a memory' ? 1 : 0)
+  })
+
+  it('reports no error when the character was edited meanwhile and nothing in it matches any more', async () => {
+    const edited = createMockCharacter({ ...character, name: 'Morgan', description: 'Edited.' })
+    const { repos, characterUpdate, chatUpdate } = buildRepos({ character: edited, chats, messagesByChat })
+
+    const result = await runCharacterRename(character, renameDaciana({ dryRun: false }), 'user-1', repos)
+
+    expect(result.errors).toEqual([])
+    expect(characterUpdate).not.toHaveBeenCalled()
+    expect(chatUpdate).toHaveBeenCalledTimes(3)
   })
 })
 

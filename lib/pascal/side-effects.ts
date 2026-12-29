@@ -503,7 +503,9 @@ async function applyWriteEffects(
   const commit = async (store: Store, write: () => Promise<unknown>): Promise<void> => {
     if (!touched.has(store)) return;
     try {
-      await write();
+      // Null says that the record has gone. In the job child a write is
+      // buffered and answers undefined.
+      if ((await write()) === null) throw new Error('The record is gone');
     } catch (error) {
       failed.add(store);
       logger.warn('Custom tool effect write failed; those effects were dropped', {

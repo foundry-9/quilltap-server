@@ -88,7 +88,7 @@ describe('project roster add-guard', () => {
   let projectUpdate: jest.Mock;
 
   function rosterCtx(character: unknown): RequestContext {
-    projectUpdate = jest.fn();
+    projectUpdate = jest.fn().mockResolvedValue({ id: 'proj-1' });
     return {
       user: { id: 'user-1' },
       repos: {

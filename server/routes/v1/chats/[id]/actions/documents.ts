@@ -399,12 +399,12 @@ export async function handleOpenDocument(
         mountPoint: recordedMountPoint(effectiveScope, opened, data.mountPoint),
         displayTitle,
       });
-      await repos.chats.update(chatId, {
+      const updatedChat = await repos.chats.update(chatId, {
         documentMode: data.mode,
       } as Record<string, unknown>);
-      return row;
+      return updatedChat === null ? null : row;
     });
-
+    if (!doc) return notFound('Chat');
 
     const librarianMessage = await postLibrarianOpenAnnouncement({
       chatId,
@@ -721,6 +721,10 @@ export async function handleRenameDocument(
     hiddenFromCharacters,
   });
 
+  // Null: the entry was closed for good while the file was being renamed. The
+  // file has its new name all the same, and a failure here would have the
+  // person rename it again, so the answer is the old entry under the new path.
+  if (updated === null) logger.debug('A renamed document is no longer listed in its chat', { chatId, chatDocumentId: doc.id });
   const result = updated ?? doc;
   return successResponse({
     document: chatDocumentPayload(

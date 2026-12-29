@@ -68,6 +68,7 @@ export function createSetStateHandler(cfg: StateHandlerConfig) {
     const validated = stateBodySchema.parse(body);
 
     const updated = await repo.update(entityId, { state: validated.state });
+    if (!updated) return notFound(cfg.entityName);
 
     logger.info(`[${cfg.entityName}s v1] State updated`, {
       [cfg.idLogKey]: entityId,
@@ -76,7 +77,7 @@ export function createSetStateHandler(cfg: StateHandlerConfig) {
 
     return successResponse({
       success: true,
-      state: updated?.state || validated.state,
+      state: updated.state || validated.state,
     });
   };
 }
@@ -96,7 +97,7 @@ export function createResetStateHandler(cfg: StateHandlerConfig) {
 
       const previousState = (entity!.state || {}) as Record<string, unknown>;
 
-      await repo.update(entityId, { state: {} });
+      if (!(await repo.update(entityId, { state: {} }))) return notFound(cfg.entityName);
 
       logger.info(`[${cfg.entityName}s v1] State reset`, {
         [cfg.idLogKey]: entityId,

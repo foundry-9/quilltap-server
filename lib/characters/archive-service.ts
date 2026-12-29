@@ -89,6 +89,7 @@ import {
   writeArchiveSidecar,
 } from '@/lib/characters/archive-bundles';
 import { makeWokenMemoryRepairDue, runWokenMemoryRepair, type DueWokenMemoryRepair } from './woken-memory-marker';
+import { stillThere } from '@/lib/database/repository-errors';
 
 /**
  * What an archive and a rehydrate answer. The route sends them as they are, so
@@ -176,13 +177,13 @@ export async function archiveCharacter(
     // The commit. Note what is NOT here: characterDocumentMountPointId (the
     // vault survives the archive), defaultImageId and avatarOverrides (they
     // point at blobs the prune keeps — old messages keep their faces).
-    await repos.characters.update(characterId, {
+    stillThere(await repos.characters.update(characterId, {
       archivedAt: new Date().toISOString(),
       archiveFileId,
       defaultPartnerId: null,
       defaultConnectionProfileId: null,
       defaultImageProfileId: null,
-    } as never);
+    } as never), 'The character');
 
     // Seats are parked only once the tombstone is committed, so a failed
     // commit leaves every chat exactly as it was.
@@ -260,13 +261,13 @@ export async function rehydrateCharacter(
 
   // The commit. The §4.4 guard sanctions exactly one patch on an archived
   // row — { archivedAt: null } alone — so the pointer cleanup rides second.
-  await repos.characters.update(characterId, { archivedAt: null } as never);
+  stillThere(await repos.characters.update(characterId, { archivedAt: null } as never), 'The character');
 
   const followUp: Record<string, null> = {};
   if (archiveFileId) followUp.archiveFileId = null;
   if (character.archivedAvatarFileId) followUp.archivedAvatarFileId = null;
   if (Object.keys(followUp).length > 0) {
-    await repos.characters.update(characterId, followUp as never);
+    stillThere(await repos.characters.update(characterId, followUp as never), 'The character');
   }
 
   await restoreCharacterSeats(characterId);

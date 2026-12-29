@@ -5,7 +5,7 @@
  */
 
 import { logger } from '@/lib/logger';
-import { badRequest, serverError, type ApiResponse } from '@/lib/api/responses';
+import { badRequest, notFound, serverError, type ApiResponse } from '@/lib/api/responses';
 import { getCheapLLMProvider } from '@/lib/llm/cheap-llm';
 import { titleChat, titleHelpChat, extractRoomConversation } from '@/lib/memory/cheap-llm-tasks';
 import type { RequestContext } from '@/lib/api/middleware';
@@ -97,6 +97,8 @@ export async function handleRegenerateTitle(
       clearManualRename: true,
       source: 'regenerate',
     });
+
+    if (outcome === 'missing') return notFound('Chat');
 
     logger.info('[Chats v1] Title regenerated', { chatId, newTitle, outcome });
 

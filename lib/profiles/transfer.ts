@@ -37,6 +37,7 @@ import { normalizeProfileName, makeUniqueProfileName } from '@/lib/profiles/name
 import { storedProfileNeedsKey } from './resolve-api-key'
 import type { ProfileKind } from './kinds'
 import type { ProfileKindBase } from './kind-descriptors'
+import { stillThere } from '@/lib/database/repository-errors'
 
 const moduleLogger = logger.child({ module: 'profiles:transfer' })
 
@@ -293,7 +294,7 @@ export async function associateKeysOfKind<P extends TransferredProfile>(
       const matchingKey = keys.pick(profile.provider)
       if (!matchingKey) continue
 
-      await repo.update(profile.id, { apiKeyId: matchingKey.id } as Partial<P>)
+      stillThere(await repo.update(profile.id, { apiKeyId: matchingKey.id } as Partial<P>), 'The profile')
       outcome.associations.push({
         profileId: profile.id,
         profileName: profile.name,

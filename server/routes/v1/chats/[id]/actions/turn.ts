@@ -251,7 +251,7 @@ export async function handleTurnAction(
       // it would throw that draw away.
       updatePayload.cycleOrderParticipantIds = JSON.stringify(turnState.cycleOrder);
     }
-    await repos.chats.update(chatId, updatePayload);
+    if (!(await repos.chats.update(chatId, updatePayload))) return notFound('Chat');
   }
 
   // Determine the next speaker's character info

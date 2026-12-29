@@ -36,6 +36,7 @@ import { remapImportedMessageId } from './message-id-remap';
 import { remapCharacterKeyedChatFields } from '@/lib/chat/character-keyed-fields';
 import { resolveStoredFile, storedFileUrl } from '@/lib/files/stored-file-ref';
 import type { MessageEvent } from '@/lib/schemas/chat.types';
+import { stillThere } from '@/lib/database/repository-errors';
 
 const moduleLogger = logger.child({ module: 'import:quilltap-import-service' });
 
@@ -427,7 +428,7 @@ export async function reconcileRelationships(
       if (!row) return;
       const { row: remapped, changed } = remapEntity(entity, row, resolve, tableOptions);
       if (!remapped || changed.size === 0) return;
-      await write(id, changedFields(remapped, changed));
+      stillThere(await write(id, changedFields(remapped, changed)), `The ${noun}`);
       moduleLogger.debug('Reconciled imported row', { entity, id, fields: [...changed] });
     } catch (error) {
       warnings.push(
@@ -539,7 +540,7 @@ export async function reconcileRelationships(
       }
 
       if (hasUpdates) {
-        await repos.characters.update(newId, updates);
+        stillThere(await repos.characters.update(newId, updates), 'The character');
       }
 
       // Only now that the character points at its imported vault is the
@@ -655,7 +656,7 @@ export async function reconcileRelationships(
       }
 
       if (hasUpdates) {
-        await repos.chats.update(newId, updates);
+        stillThere(await repos.chats.update(newId, updates), 'The chat');
       }
     } catch (error) {
       warnings.push(

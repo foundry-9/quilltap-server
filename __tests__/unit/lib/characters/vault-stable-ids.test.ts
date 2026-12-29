@@ -101,12 +101,13 @@ beforeEach(() => {
     docMountPoints: { findById: jest.fn(async () => ({ id: MOUNT, name: 'Tess Character Vault' })) },
   });
   repo = new CharactersRepository();
-  jest.spyOn(repo, 'findByIdRaw').mockImplementation(async () => {
-    rawReads++;
-    return { ...row } as any;
-  });
   (repo as any)._findById = jest.fn(async () => ({ ...row }));
   (repo as any).getCollection = jest.fn(async () => ({
+    // The row a write starts from.
+    findOne: jest.fn(async () => {
+      rawReads++;
+      return { ...row };
+    }),
     updateOne: jest.fn(async (_f: unknown, spec: { $set: Record<string, unknown> }) => {
       row = { ...row, ...spec.$set };
     }),

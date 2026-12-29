@@ -336,9 +336,11 @@ export async function handleOpenDocument(
         mountPoint: recordedStore,
         displayTitle,
       });
-      await repos.chats.update(context.chatId, {
+      const updated = await repos.chats.update(context.chatId, {
         documentMode: mode,
       } as Record<string, unknown>);
+      // Undefined is a write the job child buffers.
+      if (updated === null) throw new Error('the chat is no longer there');
     });
   } catch (error) {
     const errorMsg = publicErrorMessage(error);

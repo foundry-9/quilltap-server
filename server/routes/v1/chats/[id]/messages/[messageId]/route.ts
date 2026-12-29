@@ -225,7 +225,7 @@ async function handleResolveExternalTurn(
         },
       };
     }
-    await repos.chats.update(id, chatUpdate);
+    if ((await repos.chats.update(id, chatUpdate)) === null) return notFound('Chat');
 
     // Resolve connection profile to thread through the per-turn triggers.
     // If the original Courier profile has been deleted in the meantime, fall
@@ -328,7 +328,8 @@ async function handleCancelExternalTurn(
 
     await repos.chats.deleteMessagesByIds(id, [messageId]);
     await triggerConversationRender(repos, { chatId: id, userId: user.id });
-    await repos.chats.update(id, { isPaused: false, updatedAt: new Date().toISOString() });
+    const unpaused = await repos.chats.update(id, { isPaused: false, updatedAt: new Date().toISOString() });
+    if (unpaused === null) return notFound('Chat');
 
     logger.info('[Courier] External turn cancelled', {
       chatId: id,

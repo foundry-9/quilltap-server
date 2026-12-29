@@ -376,6 +376,16 @@ describe('setAvatarRollAsPortrait', () => {
     })
     expect(result).toEqual({ linkId: 'link-new', addedToAlbum: true })
   })
+
+  it('fails for a character who has gone meanwhile', async () => {
+    const repos = makeRepos({ rolls: [roll()] })
+    repos.characters.update.mockResolvedValue(null)
+    jest.mocked(readStoredFileBytes).mockResolvedValue({ bytes: Buffer.from('webp bytes') } as any)
+    jest.mocked(saveToCharacterGallery).mockResolvedValue({ linkId: 'link-new' } as any)
+
+    await expect(setAvatarRollAsPortrait({ characterId: CHARACTER_ID, linkId: 'link-roll-1', repos: repos as any }))
+      .rejects.toThrow('Character not found')
+  })
 })
 
 describe('deleteAvatarRoll', () => {
@@ -470,7 +480,7 @@ describe('deleteAvatarRoll', () => {
     )))
     repos.chats.update.mockImplementation(async (id: string) => {
       if (id === 'chat-2') throw new Error('database is locked')
-      return null
+      return { id }
     })
 
     const result = await deleteAvatarRoll({ characterId: CHARACTER_ID, linkId: 'link-roll-1', repos: repos as any })

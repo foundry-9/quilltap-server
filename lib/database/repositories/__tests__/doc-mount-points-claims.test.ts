@@ -159,9 +159,10 @@ describe('a write beside a claim', () => {
   ])('%s leaves a scan claimed at the same moment in place', async (_what, write) => {
     const a = await repo.create(newStore('Lore'))
     // The claim lands between the write's read of the row and its own statement.
-    const read = repo.findById.bind(repo)
+    const reader = repo as unknown as { readForUpdate(id: string): Promise<unknown> }
+    const read = reader.readForUpdate.bind(repo)
     let claimed = false
-    const spy = jest.spyOn(repo, 'findById').mockImplementation(async (id) => {
+    const spy = jest.spyOn(reader, 'readForUpdate').mockImplementation(async (id) => {
       const row = await read(id)
       if (!claimed) claimed = await repo.beginScan(id)
       return row

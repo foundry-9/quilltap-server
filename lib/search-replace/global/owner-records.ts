@@ -62,6 +62,7 @@ interface OwnerKind {
   list(): Promise<OwnerListing>;
   /** One record as it stands now; null when it is gone. Throws when its store cannot be read. */
   read(id: string): Promise<OwnerRecord | null>;
+  /** Null when the record has gone. */
   update(id: string, patch: Partial<Record<OwnerField, string>>): Promise<unknown>;
 }
 
@@ -176,8 +177,7 @@ export const ownerRecordsHandler: ReplaceTargetHandler<OwnerTargetId> = {
             // list was read.
             const current = await kind.read(record.id);
             const rewrite = current ? planOwnerRewrite(current, run.matcher, label, 0) : null;
-            if (rewrite) {
-              await kind.update(record.id, rewrite.patch);
+            if (rewrite && (await kind.update(record.id, rewrite.patch)) !== null) {
               // The overlay files are documents in the official store: their
               // writes re-chunk them and queue the embedding.
               const filesTouched = rewrite.patch.description !== undefined || rewrite.patch.instructions !== undefined;
@@ -188,7 +188,7 @@ export const ownerRecordsHandler: ReplaceTargetHandler<OwnerTargetId> = {
                 fields: Object.keys(rewrite.patch),
               });
             } else {
-              log.debug('Owner record no longer has anything to rewrite', { kind: kind.id, id: record.id, found: !!current });
+              log.debug('Owner record has gone, or has nothing left to rewrite', { kind: kind.id, id: record.id, found: !!current });
             }
           } catch (error) {
             tally.fail(`${label}: ${errorText(error)}`);
