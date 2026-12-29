@@ -24,6 +24,10 @@
  *   - **What could not be read is not absent.** A disk path that is there and
  *     has no entry (`held`) is left as it is on both sides, with everything
  *     beneath it: no deletion, and no copy written over it.
+ *     The same goes for two rows of the store that share a key.
+ *   - **A change to the store uses the store's spelling** (`spellAsStore`). Its
+ *     index tells accented letters apart by case and the key here does not, so
+ *     the disk's spelling could name no file there, or make a second one.
  *   - **A folder that holds something the sync ignores is not removed.** It is
  *     not empty, so the removal could only fail, on every run. It is a `skip`
  *     that names what is in the way.
@@ -41,6 +45,7 @@
 import { CHARACTER_VAULT_KEYSTONES as LAYOUT_KEYSTONES } from '@/lib/characters/vault/layout';
 import * as posixPath from 'path/posix';
 import { carriesCaption, textFileTypeFor } from '@/lib/mount-index/text-file-types';
+import { sameStorePath } from '@/lib/mount-index/store-path-fold';
 import { descriptionSha256, descriptionsEqual, sidecarPathFor } from './sidecar';
 import {
   MTIME_TOLERANCE_MS,
@@ -114,7 +119,10 @@ export interface PlanInput {
   store: SyncEntryMap;
   disk: SyncEntryMap;
   base: Map<string, ManifestEntry>;
-  /** What is on disk and in no entry of `disk`. The caller reports each one. */
+  /**
+   * What is on disk and in no entry of `disk`, and what in the store shares a key
+   * with another row. The caller reports each one.
+   */
   held: HeldPaths;
   /**
    * What the sync does not see on disk (dot-entries, leftover temporary files, a
@@ -366,8 +374,9 @@ export function planSync(input: PlanInput): { actions: SyncAction[]; warnings: s
   // A store-side rewrite fans out to the writer's hard-link group, so the
   // siblings' disk copies are stale the moment this run lands. Refresh them in
   // the SAME run rather than leaving the operator to invoke the verb twice.
-  planGroupFanOut(store, disk, storeRewrites, options, fileActions, warnings);
+  planGroupFanOut(store, disk, storeRewrites, held, options, fileActions, warnings);
 
+  spellAsStore(store, [...folderActions, ...fileActions]);
   keepFoldersInUse(folderActions, fileActions);
 
   // Deletions go last, children before parents, so an `rmdir` finds an empty
@@ -413,6 +422,26 @@ function willCarryCaption(relativePath: string): boolean {
 
 function isKeystone(relativePath: string): boolean {
   return CHARACTER_VAULT_KEYSTONES.includes(relativePath.toLowerCase());
+}
+
+/**
+ * Name each store-side action as the store does: by its own path for a file it
+ * has, and beneath its own folder for a new one. A path the store's index takes
+ * for the same keeps the disk's letter case.
+ */
+function spellAsStore(store: SyncEntryMap, actions: SyncAction[]): void {
+  for (const action of actions) {
+    if (action.side !== 'store') continue;
+    const asked = action.relativePath;
+    const key = asked.toLowerCase();
+    const known = [key, ...parentsOf(key).reverse()].map(k => store.get(k)).find(e => e !== undefined);
+    if (!known) continue;
+    const depth = known.relativePath.split('/').length;
+    const spelled = [known.relativePath, ...asked.split('/').slice(depth)].join('/');
+    if (sameStorePath(spelled, asked)) continue;
+    action.relativePath = spelled;
+    action.pathOnDisk = asked;
+  }
 }
 
 /** Store-side actions before disk-side ones; ties broken by `next`. */
@@ -708,6 +737,7 @@ function planGroupFanOut(
   store: SyncEntryMap,
   disk: SyncEntryMap,
   storeRewrites: Set<string>,
+  held: HeldPaths,
   options: SyncOptions,
   sink: SyncAction[],
   warnings: string[]
@@ -746,7 +776,7 @@ function planGroupFanOut(
 
     const source = store.get(written[0])!;
     for (const key of members) {
-      if (written.includes(key)) continue;
+      if (written.includes(key) || held.covers(key)) continue;
       const sibling = store.get(key);
       const onDisk = disk.get(key);
       if (!sibling || !onDisk) continue;
@@ -756,7 +786,9 @@ function planGroupFanOut(
       // The sibling's store copy is about to become the written bytes; its
       // disk copy must follow, sourced from the path that actually changed.
       push(sink, {
-        kind: 'modify', side: 'disk', relativePath: onDisk.relativePath, entryKind: 'file',
+        // The store's spelling, as in any copy to disk: the bytes are read by it,
+        // and the applier writes where the walk found the file.
+        kind: 'modify', side: 'disk', relativePath: sibling.relativePath, entryKind: 'file',
         reason: `hard-linked to ${source.relativePath}`,
         expectedOnDisk: walkedFile(onDisk),
         lastModified: source.lastModified,

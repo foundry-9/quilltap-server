@@ -119,7 +119,15 @@ To bring such a file back into the sync, fix its permissions or save it as UTF-8
 
 If the folder you named cannot be read at all, or the store's own list of files cannot be read whole, the sync stops and changes nothing.
 
-Files that the tool leaves out on purpose are not treated as deleted either. These are symbolic links and files that match the store's exclusion patterns. Two files whose names differ only by upper and lower case cannot both be in a store, so neither is synced, and they are reported as a conflict.
+Files that the tool leaves out on purpose are not treated as deleted either. These are symbolic links and files that match the store's exclusion patterns. They are left as they are on both sides.
+
+## Names that differ only by upper and lower case
+
+The sync cannot keep two files apart if their names differ only by upper and lower case, such as `Notes.md` and `notes.md`. If your folder holds both, neither is synced, and they are reported as a conflict.
+
+A store can also hold such a pair when the letter that differs is accented, such as `Café.md` and `CAFÉ.md`. The report then has a conflict line for one of them that names the other. The sync leaves both files in the store alone, and also the file of that name in your folder, because it cannot tell which of the two that file is. Two folders in the store can be such a pair too. In that case nothing inside either of them is synced. The rest of the sync goes ahead.
+
+To settle it, rename one of the two in the store and run the sync again.
 
 ## Reading the report
 
@@ -166,6 +174,7 @@ A conflict changes nothing on either side, and it comes back on every run until 
 | two members of one hard-link group changed differently on disk | Make the two files on disk the same, or use `--prefer store`. |
 | a folder on one side, a file on the other | Rename or remove one of them. Until then, nothing inside the folder is synced. |
 | another name on disk differs only by case | Rename one of the two files on disk. |
+| the store also has the file (or the folder) ..., and a sync cannot keep the two apart | Rename one of the two in the store. Until then, neither is synced, and nor is anything inside if they are folders. |
 | reserved name | Rename the document in the store, so that its name does not end in `.description.md`. |
 
 To choose a winner for the whole store, run:

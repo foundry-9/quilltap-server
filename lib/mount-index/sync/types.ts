@@ -136,6 +136,8 @@ export interface SyncAction {
   side: SyncSide | null;
   /** The path as the changing side should spell it. */
   relativePath: string;
+  /** Store side: the disk's spelling, where the store has another path for it (`Café.md`, `CAFÉ.md`). */
+  pathOnDisk?: string;
   entryKind: 'file' | 'folder';
   /** Human-readable why, printed in parentheses by the CLI. */
   reason?: string;

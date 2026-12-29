@@ -746,3 +746,35 @@ describe('what the walk saw goes with the action', () => {
     expect(actions[0]).toMatchObject({ kind: 'delete', side: 'disk', expectedSidecar: 'held' });
   });
 });
+
+describe('a change to the store is named as the store names it', () => {
+  const lines = (store: SyncEntryMap, disk: SyncEntryMap) =>
+    plan(store, disk).actions.map(a => [a.kind, a.side, a.relativePath, a.pathOnDisk]);
+
+  it('a new file and a new folder go beneath the folder the store has', () => {
+    expect(lines(
+      mapOf(folder('Café')),
+      mapOf(folder('CAFÉ'), folder('CAFÉ/Cakes'), file('CAFÉ/Cakes/list.md')),
+    )).toEqual([
+      ['mkdir', 'store', 'Café/Cakes', 'CAFÉ/Cakes'],
+      ['create', 'store', 'Café/Cakes/list.md', 'CAFÉ/Cakes/list.md'],
+    ]);
+  });
+
+  it('an edited file goes to the path the store has', () => {
+    expect(lines(
+      mapOf(file('Café.md', { lastModified: T1 })),
+      mapOf(file('CAFÉ.md', { lastModified: T2, sha256: SHA_B })),
+    )).toEqual([['modify', 'store', 'Café.md', 'CAFÉ.md']]);
+  });
+
+  it('a path the store takes for the same keeps the spelling of the disk', () => {
+    expect(lines(
+      mapOf(folder('Lore'), file('Lore/a.md', { lastModified: T1 })),
+      mapOf(folder('LORE'), file('LORE/a.md', { lastModified: T2, sha256: SHA_B }), file('LORE/new.md')),
+    )).toEqual([
+      ['modify', 'store', 'LORE/a.md', undefined],
+      ['create', 'store', 'LORE/new.md', undefined],
+    ]);
+  });
+});

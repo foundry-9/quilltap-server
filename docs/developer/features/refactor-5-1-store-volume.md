@@ -1,6 +1,6 @@
 # Refactor 5.1 — Document stores: one interface, one path type (S8)
 
-**Status:** In progress. Proposed 2026-12-28, written against `HEAD` abc30168f (5.1.0-dev.0). S8.P1, S8.P2, S8.P3, S8.P4, S8.P5, S8.P33 and S8.P34 have landed (§9). Part of the [5.1 refactor set](refactor-5-1.md); the order of the work is in the [runbook](refactor-5-1-runbook.md). Gives a store path a type, asks "what is at this path" in one place, and puts the two kinds of store behind one interface with required preconditions and one set of outcomes. Fixes fifteen traced faults.
+**Status:** In progress. Proposed 2026-12-28, written against `HEAD` abc30168f (5.1.0-dev.0). S8.P1, S8.P2, S8.P3, S8.P4, S8.P5, S8.P6, S8.P33 and S8.P34 have landed (§9). Part of the [5.1 refactor set](refactor-5-1.md); the order of the work is in the [runbook](refactor-5-1-runbook.md). Gives a store path a type, asks "what is at this path" in one place, and puts the two kinds of store behind one interface with required preconditions and one set of outcomes. Fixes fifteen traced faults.
 
 Line numbers drift. Find each site by file and symbol before editing.
 
@@ -92,7 +92,7 @@ Counts are matching lines from `rg` over the `.ts` files in `lib/` and `server/`
 | L162 | medium | An ordinary save to a folder store truncates the file before writing it | `lib/doc-edit/path-resolver.ts` `writeFileWithMtimeCheck`; `file-ops.ts` `writeFsFileBytes` | traced | S8.P12 |
 | L163 (#1182) | medium | The check that a file has not changed is ignored when the file is an upload | `lib/mount-index/store-file.ts` `storeMountFile` | traced | S8.P3 |
 | L164 (#1183) | medium | Creating a file without overwrite can replace one that arrived meanwhile in a database store | `store-file.ts` `storeMountFile`; `file-ops.ts` `writeDestBytes` | traced | S8.P3 |
-| L165 | medium | Directory sync silently leaves out one of two store files whose names differ only in the case of an accented letter | `lib/mount-index/sync/walk-store.ts` `walkStore` | traced | S8.P6 |
+| L165 (#1307) | medium | Directory sync silently leaves out one of two store files whose names differ only in the case of an accented letter | `lib/mount-index/sync/walk-store.ts` `walkStore` | traced | S8.P6 |
 | L166 | medium | A folder move in a database store can stop halfway, leaving files at their old paths | `database-store.ts` `moveDatabaseFolder` | traced | S8.P11 |
 | L167 (#1194) | medium | "Replace" in the chat upload takes the file away from the other chats that used it | `lib/chat-files.ts` `uploadChatFile` | traced | S8.P4 |
 | L168 (#1195) | medium | Replacing a file by upload orphans everything that referred to it | `lib/files/overwrite-utils.ts` `findAndPrepareOverwrite`, `removeReplacedStoredFile` | traced | S8.P4 |
@@ -1009,3 +1009,20 @@ Left as they are:
 - A title changed only in its ASCII letter case keeps the file's old spelling until the title sync of the next start renames it, because the file is written over where it is. Before, it was deleted and made again.
 - For a moment a vault holds both the new summary and the one under the old title.
 - The caller records the portrait's new id after the write. If that fails, the character names a link that has gone, as before.
+
+### S8.P6 — 2026-12-28
+
+L165 was reproduced and is fixed: `walkStore` answers `collisions`, for files and for folders, and the run reports each as a conflict and holds the path on both sides, in the plan and in the manifest. It was worse than traced: a second file that arrived in the store had its text written over the first one's file on disk. Nothing was struck.
+
+Departures and additions:
+
+- **`collisions` holds more than a path**: the kind, and the row that kept the entry. The report can then name both, and say that it is a folder.
+- **A file and a folder at one path are named too.** They share a key, and the file took the folder's place. S8.P7 refuses new pairs; this covers the ones that exist.
+- **A twin keeps its folder in the store.** A folder deleted on disk is a `skip` that names the twin, as for an ignored file. Its removal would have failed on every run.
+- **The refresh of hard-linked files asks what is held.** It wrote to the disk copy of a held path.
+- **The sync no longer makes twins itself** (not in the plan). With `Café/` in the store and `CAFÉ/` on disk, a new file made a second folder `CAFÉ` in the store. With this phase that would have stopped the sync of both folders. A store-side action now carries the store's spelling (`spellAsStore`), and `pathOnDisk` where its bytes are. The same difference in a file's own name failed on every run, for an edit on disk and for the refresh of a hard link, and is fixed with it.
+- The message for two names on disk no longer says that a store cannot hold both. With accented letters it can.
+
+What the guard does to an ordinary request: a store without such a pair syncs as before. With one, that path, and everything beneath it for folders, waits until one of the two is renamed. That includes the one that used to be synced. The record of the last run is kept meanwhile.
+
+Left as it is: on a disk that tells letter case apart, a new file from `Lore/` in the store still makes a second folder beside `lore/` on disk. The next run reports the two as a conflict.

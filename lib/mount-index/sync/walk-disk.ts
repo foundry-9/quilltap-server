@@ -265,8 +265,9 @@ function birthtimeOf(stat: import('fs').Stats): string | null {
 
 /**
  * On a case-sensitive filesystem the target may hold `Notes.md` and `notes.md`
- * side by side. The store's index is NOCASE and cannot, so there is no answer
- * the sync could apply — both are refused, loudly.
+ * side by side. The sync has one key for the two (and the store, whose index is
+ * NOCASE, one row, unless the letters are accented), so there is no answer it
+ * could apply — both are refused, loudly.
  */
 function noteCollision(
   claimed: Map<string, string>,
@@ -281,7 +282,7 @@ function noteCollision(
     return false;
   }
   warnings.push(
-    `${relativePath} and ${already} differ only by case; a database store cannot hold both, so neither is synced`
+    `${relativePath} and ${already} differ only by case; a sync cannot keep the two apart, so neither is synced`
   );
   entries.delete(key);
   return true;

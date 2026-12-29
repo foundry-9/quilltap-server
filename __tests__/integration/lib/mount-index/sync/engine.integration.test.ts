@@ -1290,6 +1290,143 @@ describe('refusals', () => {
   });
 });
 
+/**
+ * The store compares names by ASCII letters alone, so `Café.md` and `CAFÉ.md`
+ * are two files in it. The sync, like most disks, takes them for one (L165).
+ */
+describe('names that differ only in the case of an accented letter', () => {
+  const run = (over: Partial<SyncOptions> = {}) => syncMountPoint(store(), options(over));
+  const inStore = async () => (await links.findByMountPointId(MOUNT_ID)).map(l => l.relativePath).sort();
+  const onDisk = async () => (await fs.readdir(dir, { recursive: true })).filter(n => !n.startsWith('.')).sort();
+  const conflicts = (actions: SyncAction[]) => actions.filter(a => a.kind === 'conflict').map(a => a.relativePath);
+
+  it('two files in the store: the run says so and copies neither, until one is renamed', async () => {
+    await seedDoc('Café.md', 'the menu');
+    const second = await seedDoc('CAFÉ.md', 'the ledger');
+    await seedDoc('tea.md', 'tea');
+
+    for (let i = 0; i < 2; i++) {
+      const report = await run();
+      expect(report.summary).toMatchObject({ conflicts: 1, failed: 0 });
+      expect(report.actions.find(a => a.kind === 'conflict')).toMatchObject({
+        relativePath: expect.stringMatching(/^caf\u00e9\.md$/i), reason: expect.stringMatching(/caf\u00e9\.md/i),
+      });
+      expect(await onDisk()).toEqual(['tea.md']);
+      expect(await inStore()).toHaveLength(3);
+    }
+
+    await links.moveLink(second.id, { mountPointId: MOUNT_ID, relativePath: 'ledger.md', fileName: 'ledger.md', folderId: null });
+    expect((await run()).summary).toMatchObject({ created: 2, conflicts: 0, failed: 0 });
+    expect([await readDisk('Café.md'), await readDisk('ledger.md')]).toEqual(['the menu', 'the ledger']);
+    expect((await run()).actions).toEqual([]);
+  });
+
+  it('a file deleted on disk takes neither of the two with it, nor their folder', async () => {
+    await seedDoc('drinks/Café.md', 'the menu');
+    await run();
+    await seedDoc('drinks/CAFÉ.md', 'the menu');
+    await fs.rm(path.join(dir, 'drinks'), { recursive: true });
+
+    for (let i = 0; i < 2; i++) {
+      const report = await run();
+      expect(conflicts(report.actions)).toHaveLength(1);
+      expect(report.summary).toMatchObject({ deleted: 0, failed: 0 });
+      expect(await inStore()).toHaveLength(2);
+    }
+  });
+
+  it('the file on disk is not given the text of a second file that arrives in the store', async () => {
+    await seedDoc('Café.md', 'the menu');
+    await run();
+    await seedDoc('CAFÉ.md', 'the ledger');
+
+    const report = await run();
+
+    expect(await onDisk()).toEqual(['Café.md']);
+    expect(await readDisk('Café.md')).toBe('the menu');
+    expect(report.summary).toMatchObject({ conflicts: 1, modified: 0, failed: 0 });
+  });
+
+  it('a file edited on disk is not written over either of the two', async () => {
+    await seedDoc('Café.md', 'the menu');
+    await run();
+    await seedDoc('CAFÉ.md', 'the menu');
+    await writeDisk('Café.md', 'the menu, with cake');
+
+    const report = await run();
+
+    expect(report.summary).toMatchObject({ conflicts: 1, modified: 0, failed: 0 });
+    expect(await readDisk('Café.md')).toBe('the menu, with cake');
+    for (const link of await links.findByMountPointId(MOUNT_ID)) expect(link.sha256).toBe(shaOf('the menu'));
+  });
+
+  it('two folders in the store: nothing in either is copied or deleted', async () => {
+    await seedDoc('Café/menu.md', 'the menu');
+    await run();
+    await seedDoc('CAFÉ/ledger.md', 'the ledger');
+    await fs.rm(path.join(dir, 'Café', 'menu.md'));
+    await writeDisk('Café/note.md', 'a note');
+
+    const report = await run();
+
+    expect(report.actions.map(a => `${a.kind} ${a.entryKind}`)).toEqual(['conflict folder']);
+    expect(await inStore()).toHaveLength(2);
+    expect(await onDisk()).toEqual(['Café', path.join('Café', 'note.md')]);
+  });
+
+  it('a hard link of an edited file is left alone on disk when the store has a second file of its name', async () => {
+    const a = await seedDoc('a.md', 'one text');
+    const b = await seedDoc('Café.md', 'one text');
+    await links.bindLinkGroup(a.id, b.id);
+    await run();
+    await seedDoc('CAFÉ.md', 'the ledger');
+    await writeDisk('a.md', 'another text');
+
+    const report = await run();
+
+    expect(report.actions.filter(x => /caf/i.test(x.relativePath)).map(x => x.kind)).toEqual(['conflict']);
+    expect(await readDisk('Café.md')).toBe('one text');
+  });
+
+  describe('one name in the store, spelled otherwise on disk', () => {
+    it('a new file goes into the store’s folder, not into a second one', async () => {
+      await seedDoc('Café/menu.md', 'the menu');
+      await run();
+      await fs.rename(path.join(dir, 'Café'), path.join(dir, 'CAFÉ'));
+      await writeDisk('CAFÉ/cakes/list.md', 'cakes');
+
+      expect((await run()).summary).toMatchObject({ conflicts: 0, failed: 0 });
+      expect(await inStore()).toEqual(['Café/cakes/list.md', 'Café/menu.md']);
+      expect((await run()).actions).toEqual([]);
+    });
+
+    it('an edit on disk reaches the file in the store', async () => {
+      await seedDoc('Café.md', 'the menu');
+      await run();
+      await fs.rename(path.join(dir, 'Café.md'), path.join(dir, 'CAFÉ.md'));
+      await writeDisk('CAFÉ.md', 'the menu, with cake');
+
+      expect((await run()).summary).toMatchObject({ modified: 1, failed: 0 });
+      expect((await links.findByMountPointAndPath(MOUNT_ID, 'Café.md'))?.sha256).toBe(shaOf('the menu, with cake'));
+      expect(await inStore()).toEqual(['Café.md']);
+      expect((await run()).actions).toEqual([]);
+    });
+
+    it('an edit of a hard link of it reaches the file on disk', async () => {
+      const a = await seedDoc('a.md', 'one text');
+      const b = await seedDoc('Café.md', 'one text');
+      await links.bindLinkGroup(a.id, b.id);
+      await run();
+      await fs.rename(path.join(dir, 'Café.md'), path.join(dir, 'CAFÉ.md'));
+      await writeDisk('a.md', 'another text');
+
+      expect((await run()).summary).toMatchObject({ failed: 0 });
+      expect(await readDisk('CAFÉ.md')).toBe('another text');
+      expect((await run()).actions).toEqual([]);
+    });
+  });
+});
+
 describe('--direction', () => {
   it('to-disk leaves the store untouched', async () => {
     await writeDisk('only-on-disk.md', 'body');

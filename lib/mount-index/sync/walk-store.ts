@@ -14,6 +14,11 @@
  * it is neither materialised on disk nor deleted from the store. Its path is
  * listed (`ignored`), because a folder that holds one cannot be removed.
  *
+ * The store can hold what one entry cannot: it folds ASCII letters only
+ * (`foldStorePath`), so `Café.md` and `CAFÉ.md` are two rows of it, and the
+ * sync's key folds every letter, as most disks do. The first row keeps the
+ * entry and every other one is named (`collisions`), never dropped silently.
+ *
  * @module mount-index/sync/walk-store
  */
 
@@ -29,6 +34,13 @@ export function hasDotSegment(relativePath: string): boolean {
   return relativePath.split('/').some(seg => seg.startsWith('.'));
 }
 
+/** A row of the store that the sync cannot tell apart from `twin`, which has the entry. */
+export interface StoreCollision {
+  relativePath: string;
+  kind: SyncEntry['kind'];
+  twin: { relativePath: string; kind: SyncEntry['kind'] };
+}
+
 export interface StoreWalkResult {
   entries: SyncEntryMap;
   warnings: string[];
@@ -38,6 +50,8 @@ export interface StoreWalkResult {
    * rather than fought over.
    */
   reservedPaths: string[];
+  /** Rows that share the key of an earlier one: in the store, and in no entry. */
+  collisions: StoreCollision[];
   /** Store paths (folders and files) with a dot-segment: in the store, and in no entry. */
   ignored: string[];
 }
@@ -62,13 +76,26 @@ export async function walkStore(mountPoint: DocMountPoint): Promise<StoreWalkRes
   const warnings: string[] = [];
   const reservedPaths: string[] = [];
   const ignored: string[] = [];
+  const collisions: StoreCollision[] = [];
+
+  /** Files the entry under its key, unless an earlier row has it. */
+  const claim = (entry: SyncEntry): void => {
+    const key = entry.relativePath.toLowerCase();
+    const twin = entries.get(key);
+    if (!twin) { entries.set(key, entry); return; }
+    collisions.push({
+      relativePath: entry.relativePath,
+      kind: entry.kind,
+      twin: { relativePath: twin.relativePath, kind: twin.kind },
+    });
+  };
 
   const folders = await repos.docMountFolders.findByMountPointId(mountPoint.id);
   assertWholeList(mountPoint, 'folders', folders.length, countStoreFolders(mountPoint.id));
   for (const folder of folders) {
     if (!folder.path) continue; // the root is the target directory itself
     if (hasDotSegment(folder.path)) { ignored.push(folder.path); continue; }
-    entries.set(folder.path.toLowerCase(), {
+    claim({
       relativePath: folder.path,
       kind: 'folder',
       lastModified: folder.updatedAt,
@@ -90,7 +117,7 @@ export async function walkStore(mountPoint: DocMountPoint): Promise<StoreWalkRes
       continue;
     }
 
-    const entry: SyncEntry = {
+    claim({
       relativePath: link.relativePath,
       kind: 'file',
       sha256: link.sha256,
@@ -104,8 +131,7 @@ export async function walkStore(mountPoint: DocMountPoint): Promise<StoreWalkRes
       linkGroupId: link.linkGroupId ?? null,
       fileType: link.fileType,
       folderId: link.folderId ?? null,
-    };
-    entries.set(link.relativePath.toLowerCase(), entry);
+    });
   }
 
   logger.debug('[Sync] Store walk complete', {
@@ -114,8 +140,9 @@ export async function walkStore(mountPoint: DocMountPoint): Promise<StoreWalkRes
     folders: folders.length,
     planned: entries.size,
     reserved: reservedPaths.length,
+    collisions: collisions.length,
     ignored: ignored.length,
   });
 
-  return { entries, warnings, reservedPaths, ignored };
+  return { entries, warnings, reservedPaths, collisions, ignored };
 }

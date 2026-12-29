@@ -137,6 +137,44 @@ describe('walkStore', () => {
     expect(reservedPaths).toEqual(['pic.png.description.md', 'Pic2.PNG.Description.MD']);
   });
 
+  describe('two rows of the store whose names the sync cannot tell apart', () => {
+    const folder = (path: string) => ({ id: `f-${path}`, path, updatedAt: 'u', createdAt: 'c' });
+
+    it('keeps the first of two files and names the second', async () => {
+      links.mockResolvedValue([
+        link({ id: 'l-1', relativePath: 'Café.md' }),
+        link({ id: 'l-2', relativePath: 'CAFÉ.md' }),
+        link({ id: 'l-3', relativePath: 'tea.md' }),
+      ]);
+      const { entries, collisions } = await walkStore(mountPoint);
+      expect([...entries.values()].map(e => e.linkId)).toEqual(['l-1', 'l-3']);
+      expect(collisions).toEqual([
+        { relativePath: 'CAFÉ.md', kind: 'file', twin: { relativePath: 'Café.md', kind: 'file' } },
+      ]);
+    });
+
+    it('does the same for folders, and names every one after the first', async () => {
+      folders.mockResolvedValue([folder('Élan'), folder('éLAN'), folder('élan')]);
+      const { entries, collisions } = await walkStore(mountPoint);
+      expect(entries.get('élan')?.folderId).toBe('f-Élan');
+      const twin = { relativePath: 'Élan', kind: 'folder' };
+      expect(collisions).toEqual([
+        { relativePath: 'éLAN', kind: 'folder', twin },
+        { relativePath: 'élan', kind: 'folder', twin },
+      ]);
+    });
+
+    it('does not let a file take the place of a folder at the same path', async () => {
+      folders.mockResolvedValue([folder('Lore')]);
+      links.mockResolvedValue([link({ relativePath: 'Lore' })]);
+      const { entries, collisions } = await walkStore(mountPoint);
+      expect(entries.get('lore')?.kind).toBe('folder');
+      expect(collisions).toEqual([
+        { relativePath: 'Lore', kind: 'file', twin: { relativePath: 'Lore', kind: 'folder' } },
+      ]);
+    });
+  });
+
   it('refuses a list shorter than the store: a read that failed is not a store that was emptied', async () => {
     counts.countStoreLinks.mockReturnValueOnce(2);
     await expect(walkStore(mountPoint)).rejects.toThrow(/lists 2 files but only 0 could be read/);

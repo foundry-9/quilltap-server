@@ -42,7 +42,7 @@ jest.mock('@/lib/mount-index/sync/walk-disk', () => ({
   walkDisk: async () => ({ entries: new Map(), warnings: [], orphanSidecars: [], unreadable: [], collisions: [], notSynced: [], ignored: [] }),
 }));
 jest.mock('@/lib/mount-index/sync/walk-store', () => ({
-  walkStore: async () => ({ entries: new Map(), warnings: [], reservedPaths: [], ignored: [] }),
+  walkStore: async () => ({ entries: new Map(), warnings: [], reservedPaths: [], collisions: [], ignored: [] }),
 }));
 
 type SyncModule = typeof import('@/lib/mount-index/sync');
