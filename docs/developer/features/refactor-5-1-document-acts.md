@@ -1,6 +1,6 @@
 # Refactor 5.1 — Document acts shared by tools and routes
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S10.P1, S10.P2 and S10.P26 have landed (§9). Spec S10 of the 5.1 backend refactor ([index](refactor-5-1.md), [runbook](refactor-5-1-runbook.md)); S1 to S17 are the specs that the index lists. Gives each document verb (open, write, edit, move, copy, delete, and the folder verbs) one function that the `doc_*` tools and the Document Mode routes both call; gives listing and searching one enumerator; makes "missing" a statement that was checked; and fixes twelve bugs.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S10.P1, S10.P2, S10.P26 and S10.P27 have landed (§9). Spec S10 of the 5.1 backend refactor ([index](refactor-5-1.md), [runbook](refactor-5-1-runbook.md)); S1 to S17 are the specs that the index lists. Gives each document verb (open, write, edit, move, copy, delete, and the folder verbs) one function that the `doc_*` tools and the Document Mode routes both call; gives listing and searching one enumerator; makes "missing" a statement that was checked; and fixes twelve bugs.
 
 Line numbers drift. This spec names things by file and symbol. Find each site by name before editing.
 
@@ -111,6 +111,9 @@ Read in the code on HEAD. "Run" means the pure function was called from a scratc
 | L197 | low | A failed Writing Assistant save leaves an empty file that blocks the next try | `server/routes/v1/brahma-console/[id]/route.ts`, the `save-output` action | traced | S10.P3 |
 | L311 (#1240) | low | The heading tools cannot find the first heading of a file saved with a byte order mark | `lib/doc-edit/markdown-parser.ts` `parseHeadingTree` | run | S10.P26 |
 | L312 (#1241) | low | Search names a comment in a code block or in the front matter as the section a passage is under | `lib/mount-index/chunker.ts` `chunkDocument` | run | S10.P26 |
+| L367 (#1293) | low | `list_mail` calls a letter with unreadable front matter "newly arrived" every time | `lib/post-office/instructions.ts` `formatLetterHeading` | run | S10.P27 |
+| L368 (#1294) | low | A heading between a `---` divider on the first line and the next one is reported as not found, or an edit goes to a later section of the same name | `lib/doc-edit/markdown-parser.ts` `findHeadingSection` | run | S10.P27 |
+| L369 (#1295) | medium | `doc_insert_text` at the end of a file runs the new text into the last line when the file has no final line end | `DE/text-handlers.ts` `handleInsertText` | run | S10.P27 |
 
 L193's reach, corrected: Document Mode shows a picture in a viewer with no delete button, so the picture case is reached by `doc_delete_file` and `doc_delete_blob`. Document Mode reaches the bug with a text file that is attached to a message. For L190, the missing folder boundary (`Notes` also takes in `Notes-archive/`) is in the disk branch too.
 
@@ -777,7 +780,7 @@ Landed as planned: `replaceHeadingContent` and `parseHeadingTree` as §5.2 has t
 
 Details the plan did not settle:
 
-- **An `unreadable` block has no headings either.** A page that starts with a `---` divider and has a second one further down reads as such a block, so the heading tools no longer find a heading between the two. They answer that the heading was not found and list the ones there are; nothing is changed. This is the reading S10.P2 gave such a page. An `unclosed` block hides nothing, because nothing says where it ends.
+- **An `unreadable` block has no headings either.** A page that starts with a `---` divider and has a second one further down reads as such a block, so the heading tools no longer find a heading between the two. As this phase left them, they answered that the heading was not found, or acted on a later section of the same name; S10.P27 made them say where the heading is, and refuse the later section. This is the reading S10.P2 gave such a page. An `unclosed` block hides nothing, because nothing says where it ends.
 - **A line of three backticks with another backtick after them is a code span**, not a fence, as CommonMark says. It hid every heading after it.
 - The offsets of a heading on the last line stop at the end of the text. They were one past it.
 - Empty text under a heading that ends the file adds no line end.
@@ -819,5 +822,27 @@ Departures and additions:
 - A fence, `heading-parser-fence.test.ts`, holds the list of files that take a heading's text with a pattern of their own. Two of them are left and are faults of the same kind: the title of a scenario file and of a garment file (`lib/characters/vault/parsers.ts`, `lib/wardrobe/vault-parsers.ts`) is missed with Windows line ends or a byte order mark.
 
 Stored chunks get the right heading when their file is next indexed. Nothing indexes them again for this.
+
+### S10.P27 — 2026-12-28
+
+L367, L368 and L369 were reproduced and are fixed. Nothing was struck.
+
+Landed as planned: the listing's note for a letter whose header cannot be read; `findHeadingSection` looks for the heading inside the first block; `doc_insert_text` at the start or end puts its text on lines of its own, by the rule of `replaceHeadingContent`, now `withTextOnLinesOfItsOwn`.
+
+What the plan left open:
+
+- **Text for the start of a Markdown file goes below front matter that holds properties**, and the tool's answer says so. Above it, the block would no longer be front matter, and every property would be lost, `embed: false` and `character_write` among them. A block without properties, or one that cannot be read, may be prose between two rules: text goes above it, as before, which is also how a character follows the advice to put a line above the first `---`. To do that when the block does hold properties, use a `before` anchor that takes in the first `---` line and the one after it. A file that is not Markdown has no front matter here: a YAML file of several documents starts the same way.
+- **A byte order mark stays the first thing in the file**, and a file that holds only the mark counts as empty.
+- **The text put at the start or end takes the file's line ends**, as replaced sections do, because the rule is one function. Text beside an anchor is written as given.
+- **Empty text adds no line end.**
+
+Additions:
+
+- `markAlerted` answers whether it wrote the mark. `markMailAlertsDelivered` counted a letter it had left alone as marked, too, and no longer does.
+- The explanation also stands in the answer for a heading that is there only at another level. A `level` that only the later section has still finds that section, and a `#` line in a code fence inside the block is not taken for the heading.
+- The test of S10.P1 that replaced a section after an unreadable block holding the same heading found it with `findHeadingSection`. That is the case L368 refuses, so the test now takes the heading from `parseHeadingTree`.
+- The description of `doc_insert_text` was shortened as well, to stay under the ceiling for all tool schemas.
+
+What the refusals do to an ordinary request: a heading that is not a line of the first block, and a comment in front matter that can be read, are answered as before.
 
 The two high items (L186, L187) are P1 and P2, which need nothing, so neither waits for the foundation.

@@ -64,7 +64,7 @@ If a letter is addressed to a character you play (some apps call this a persona)
 
 A character can always manage their own mail, even if they cannot use the ordinary document tools on their own vault. The mail tools only ever touch the caller's own mailbox, and a letter is named by its file name only (for example `1718370000000-from-ariadne.md`), with no folder.
 
-- **List mail:** `list_mail` takes no arguments. It lists the character's own letters, newest first, with sender, date, whether each has been announced, the file name, and the exact calls for reading and answering.
+- **List mail:** `list_mail` takes no arguments. It lists the character's own letters, newest first, with sender, date, whether each has been announced, the file name, and the exact calls for reading and answering. If the block of details at the top of a letter's file is damaged, the list says that its header cannot be read, because Quilltap cannot tell whether the letter was announced. The letter itself can still be read.
 - **Read a letter:** `read_mail({ letter: "1718370000000-from-ariadne.md" })`. Reading a letter before it is announced means Suparṇā will not announce it later.
 - **Answer a letter:** call `send_mail` again with `in_reply_to` set to the letter's file name. The reply quotes the original.
 

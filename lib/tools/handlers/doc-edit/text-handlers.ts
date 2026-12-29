@@ -82,6 +82,7 @@ import {
   readOrNotFound,
 } from './shared';
 import { truncateText } from '@/lib/utils/truncate-text';
+import { insertAtEdge } from '@/lib/doc-edit/markdown-parser';
 import { getErrorMessage } from '@/lib/error-utils';
 import { toolFailureText } from '@/lib/tool-failure';
 import { glyphHiddenUnifiedDiff, hideGlyphSvg, restoreHiddenGlyphSvg } from '@/lib/doc-edit/glyph-redaction';
@@ -777,14 +778,19 @@ export async function handleInsertText(
   const { content, mtime: readMtime } = await readOrNotFound(resolved, readDocumentForEdit(resolved));
 
   let insertOffset: number;
+  let inserted: string;
   let description: string;
 
-  if (input.position.at === 'start') {
-    insertOffset = 0;
-    description = 'start of file';
-  } else if (input.position.at === 'end') {
-    insertOffset = content.length;
-    description = 'end of file';
+  if (input.position.at) {
+    const edge = input.position.at;
+    const hasFrontmatter = detectNativeText(resolved.relativePath) === 'markdown';
+    const added = insertAtEdge(content, input.content, edge, { hasFrontmatter });
+    insertOffset = added.offset;
+    inserted = added.content;
+    description = added.belowFrontmatter ? 'start of file, below its front matter' : `${edge} of file`;
+    logger.debug('doc_insert_text at an edge of the file', {
+      path: resolved.relativePath, edge, belowFrontmatter: added.belowFrontmatter,
+    });
   } else {
     // Anchor-based positioning
     const anchor = input.position.before || input.position.after;
@@ -820,12 +826,14 @@ export async function handleInsertText(
       insertOffset = matchResult.index + matchResult.length;
       description = `after "${truncateText(anchor, 40, { ellipsis: '...' })}"`;
     }
+    // Put exactly there: an anchor may be in the middle of a line.
+    inserted = content.substring(0, insertOffset) + input.content + content.substring(insertOffset);
   }
 
   // A glyph placeholder in the inserted text is written as the glyph it stood for.
   const newContent = restoreHiddenGlyphSvg(
     resolved.relativePath,
-    content.substring(0, insertOffset) + input.content + content.substring(insertOffset),
+    inserted,
     content,
   );
 

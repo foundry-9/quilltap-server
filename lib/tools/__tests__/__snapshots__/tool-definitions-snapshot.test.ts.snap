@@ -417,14 +417,14 @@ exports[`tool definitions: derived OpenAI parameters docInsertText: parameters s
     },
     "position": {
       "additionalProperties": false,
-      "description": "Insertion position. Must specify exactly one of: before (string), after (string), or at ("start"|"end").",
+      "description": "Exactly one of: before, after, or at.",
       "properties": {
         "after": {
           "description": "Insert text after this anchor text (must be unique in file).",
           "type": "string",
         },
         "at": {
-          "description": "Insert at the start or end of the file.",
+          "description": "Insert at the start (in Markdown, below any front matter) or end of the file.",
           "enum": [
             "start",
             "end",

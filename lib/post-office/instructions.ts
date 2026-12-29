@@ -44,7 +44,9 @@ export function formatLetterDate(sentAt: string): string {
 /** Heading line(s) for a letter in a numbered listing, naming the letter by
  *  its file name — the handle `read_mail` and `in_reply_to` take. */
 export function formatLetterHeading(letter: DeliveredLetterSummary, index: number): string {
-  const announced = letter.alerted ? ' (already announced)' : ' (newly arrived)';
+  // With front matter that cannot be read, whether the letter was announced is not known.
+  const mark = letter.alerted ? ' (already announced)' : ' (newly arrived)';
+  const announced = letter.brokenFrontmatter ? ' (its header cannot be read)' : mark;
   const as = letter.forDisguiseName ? `, addressed to you as ${letter.forDisguiseName}` : '';
   return `${index}. From ${letter.from}${as} — ${formatLetterDate(letter.sentAt)}${announced}\n   Letter: ${letterFileName(letter.path)}`;
 }

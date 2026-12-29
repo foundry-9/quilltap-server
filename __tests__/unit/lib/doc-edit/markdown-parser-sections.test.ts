@@ -71,7 +71,7 @@ describe.each([['Unix', '\n'], ['Windows', '\r\n']])('front matter in a file wit
     expect(others).toEqual([]);
     expect(heading).toMatchObject({ text: 'Notes', line: 4 });
     expect(content.slice(heading.offset, heading.contentEnd)).toBe(inFile('# Notes', 'The tide is out.', ''));
-    expect(replaceHeadingContent(content, findHeadingSection(content, 'Notes'), 'In.\n'))
+    expect(replaceHeadingContent(content, heading, 'In.\n'))
       .toBe(inFile('---', '# Notes', property, '---', '# Notes', 'In.', ''));
   });
 });
@@ -142,5 +142,53 @@ describe.each([['Unix', '\n'], ['Windows', '\r\n']])('a byte order mark in a fil
 
   it('is no part of a line further down', () => {
     expect(headingsOf(['# Quay', '\uFEFF# Lamps', ''].join(lineEnd))).toEqual(['Quay']);
+  });
+});
+
+describe.each([['Unix', '\n'], ['Windows', '\r\n']])('a heading asked for by name that stands inside the first block, with %s line ends', (_what, lineEnd) => {
+  const inFile = (...lines: string[]) => lines.join(lineEnd);
+  const advice = 'put another line above the first `---` line';
+
+  it('is refused, not answered with a later section of the same name, when the block cannot be read', () => {
+    const content = inFile('---', '# Quay', 'It rained all night.', '---', '# Quay', 'The tide is out.', '');
+    for (const level of [undefined, 1]) {
+      const find = () => findHeadingSection(content, ' quay ', level);
+      expect(find).toThrow('inside the block that is read as front matter');
+      expect(find).toThrow('It holds text or a list where `name: value` lines belong (line 2)');
+      expect(find).toThrow(advice);
+    }
+  });
+
+  it.each([
+    ['prose', ['# Quay', 'It rained all night.']],
+    ['a YAML error', ['# Quay', 'title: Quay: a tale']],
+    ['nothing but headings', ['# Quay', '## Boats']],
+    ['a `Name: value` line', ['# Quay', 'Harbourmaster: Tobias']],
+  ])('is said to be there when it is nowhere else and the block holds %s', (_which, block) => {
+    const find = () => findHeadingSection(inFile('---', ...block, '---', '# Lamps', 'Lit.', ''), 'Quay');
+    expect(find).toThrow('inside the block that is read as front matter');
+    expect(find).toThrow(advice);
+  });
+
+  it('is said to be there when the later one has another level', () => {
+    const content = inFile('---', '# Quay', 'Harbourmaster: Tobias', '---', '## Quay', 'The tide is out.', '');
+    expect(() => findHeadingSection(content, 'Quay', 1)).toThrow('inside the block that is read as front matter');
+    expect(findHeadingSection(content, 'Quay', 2)).toMatchObject({ line: 4 });
+  });
+
+  it('leaves a later section to be found by the level it alone has', () => {
+    const content = inFile('---', '# Quay', 'It rained all night.', '---', '## Quay', 'The tide is out.', '');
+    expect(findHeadingSection(content, 'Quay', 2)).toMatchObject({ line: 4, level: 2 });
+  });
+
+  it('is not looked for in a comment of front matter that can be read, when a later heading matches', () => {
+    const content = inFile('---', '# Quay', 'title: The Quay', '---', '# Quay', 'The tide is out.', '');
+    expect(findHeadingSection(content, 'Quay')).toMatchObject({ line: 4 });
+  });
+
+  it('is not said to be there when the line is another one, or is in a code fence', () => {
+    const content = inFile('---', '# Boats', '```', '# Quay', '```', 'It rained.', '---', '# Quay', 'Out.', '');
+    expect(findHeadingSection(content, 'Quay')).toMatchObject({ line: 7 });
+    expect(() => findHeadingSection(content, 'Lamps')).toThrow(/not found\. Available headings:\n- Level 1: "Quay"$/);
   });
 });

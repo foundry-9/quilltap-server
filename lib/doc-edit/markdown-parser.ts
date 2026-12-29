@@ -332,11 +332,33 @@ export function parseHeadingTree(content: string): HeadingInfo[] {
 }
 
 /**
+ * What to say when a line of the file's first block reads as the heading that was
+ * asked for, or null when none does. {@link parseHeadingTree} gives such a block no
+ * headings, so without this the heading is "not found" in a page where it can be seen.
+ */
+function headingInsideFirstBlock(content: string, read: FrontmatterRead, normalizedSearch: string, level?: number): string | null {
+  if (read.kind !== 'block' && read.kind !== 'unreadable') return null;
+  // The block without its opening line, read as a text of its own.
+  const inside = parseHeadingTree(content.slice(content.indexOf('\n') + 1, read.bodyStartOffset));
+  const found = inside.some((h) => h.text.toLowerCase().trim() === normalizedSearch && (level === undefined || h.level === level));
+  if (!found) return null;
+  const why = read.kind === 'unreadable' ? ` It cannot be read as properties: ${describeBrokenFrontmatter(read)}.` : '';
+  return 'A line with this text is inside the block that is read as front matter: everything between the `---` line at the top '
+    + `of the file and the next \`---\` line.${why} If it is meant to be a heading, put another line above the first \`---\` line.`;
+}
+
+/**
  * Find a specific heading section by text and optional level.
  * Returns the heading info if found, or throws with available headings for error messages.
  *
  * Matching is case-insensitive and ignores leading/trailing whitespace.
  * If multiple headings match the text, the level parameter disambiguates.
+ *
+ * A match inside a first block that cannot be read is refused even when a later
+ * section has the name: such a block may be prose between two rules, and nobody can
+ * tell which of the two was meant. In front matter that can be read the line may be
+ * a comment, so a later section is answered, and the line is only spoken of when
+ * there is none.
  */
 export function findHeadingSection(
   content: string,
@@ -349,9 +371,19 @@ export function findHeadingSection(
   // Filter by text match
   const textMatches = headings.filter((h) => h.text.toLowerCase().trim() === normalizedSearch);
 
+  const frontmatter = readFrontmatter(content);
+  const insideFirstBlock = headingInsideFirstBlock(content, frontmatter, normalizedSearch, level);
+  if (insideFirstBlock) {
+    logger.debug('The heading asked for is also a line of the first block', {
+      block: frontmatter.kind, level, laterMatches: textMatches.length,
+    });
+    if (frontmatter.kind === 'unreadable') throw new Error(`Heading "${headingText}" cannot be used. ${insideFirstBlock}`);
+  }
+  const besides = insideFirstBlock ? `\n${insideFirstBlock}` : '';
+
   if (textMatches.length === 0) {
     const availableHeadings = headings.map((h) => `- Level ${h.level}: "${h.text}"`).join('\n');
-    const message = `Heading "${headingText}" not found. Available headings:\n${availableHeadings}`;
+    const message = `Heading "${headingText}" not found. Available headings:\n${availableHeadings}${besides}`;
     logger.error(message);
     throw new Error(message);
   }
@@ -361,7 +393,7 @@ export function findHeadingSection(
     const levelMatches = textMatches.filter((h) => h.level === level);
     if (levelMatches.length === 0) {
       const availableForText = textMatches.map((h) => `- Level ${h.level}`).join('\n');
-      const message = `Heading "${headingText}" found, but not at level ${level}. Found at:\n${availableForText}`;
+      const message = `Heading "${headingText}" found, but not at level ${level}. Found at:\n${availableForText}${besides}`;
       logger.error(message);
       throw new Error(message);
     }
@@ -394,6 +426,64 @@ export function readHeadingContent(content: string, heading: HeadingInfo): strin
 }
 
 /**
+ * The text of a file with `text` put between two parts of it, on lines of its own.
+ * The text takes the file's line ends. One is added before it when the part before
+ * does not end its last line, and one after it when something follows and the text
+ * does not end its own. Empty text adds nothing.
+ *
+ * `offset` is where the text starts in the answer, after a line end added before it.
+ */
+export function withTextOnLinesOfItsOwn(
+  content: string,
+  before: string,
+  text: string,
+  after: string,
+): { content: string; offset: number } {
+  if (text === '') return { content: before + after, offset: before.length };
+  const lineEnd = withLineEndsOf(content, '\n');
+  const startsLine = before.length === byteOrderMarkOf(before).length || before.endsWith('\n');
+  const lineEndBefore = startsLine ? '' : lineEnd;
+  const lineEndAfter = after === '' || text.endsWith('\n') ? '' : lineEnd;
+  if (lineEndBefore || lineEndAfter) {
+    logger.debug('Added a line end to keep new text on lines of its own', {
+      offset: before.length, before: lineEndBefore !== '', after: lineEndAfter !== '',
+    });
+  }
+  return {
+    content: before + lineEndBefore + withLineEndsOf(content, text) + lineEndAfter + after,
+    offset: before.length + lineEndBefore.length,
+  };
+}
+
+/**
+ * The text of a file with `text` added at its start or its end, on lines of its own
+ * ({@link withTextOnLinesOfItsOwn}); text for the end that begins with a line end has
+ * already brought the one it needs.
+ *
+ * The start is after a byte order mark. With `hasFrontmatter` (a Markdown file) it is
+ * also below a front matter block that holds properties: a line above the block would
+ * make ordinary text of them. A block with none, or one that cannot be read, may be
+ * prose between two rules, and the text goes above it.
+ */
+export function insertAtEdge(
+  content: string,
+  text: string,
+  edge: 'start' | 'end',
+  options: { hasFrontmatter: boolean },
+): { content: string; offset: number; belowFrontmatter: boolean } {
+  if (edge === 'end') {
+    const added = /^\r?\n/.test(text)
+      ? { content: content + withLineEndsOf(content, text), offset: content.length }
+      : withTextOnLinesOfItsOwn(content, content, text, '');
+    return { ...added, belowFrontmatter: false };
+  }
+  const read: FrontmatterRead = options.hasFrontmatter ? readFrontmatter(content) : { kind: 'none' };
+  const belowFrontmatter = read.kind === 'block' && Object.keys(read.data).length > 0;
+  const at = belowFrontmatter ? Math.min(read.bodyStartOffset, content.length) : byteOrderMarkOf(content).length;
+  return { ...withTextOnLinesOfItsOwn(content, content.slice(0, at), text, content.slice(at)), belowFrontmatter };
+}
+
+/**
  * Replace all content under a heading.
  * If preserveSubheadings is true, only replaces content before the first subheading.
  * The new content takes the file's line ends, and is put on lines of its own: a
@@ -415,15 +505,5 @@ export function replaceHeadingContent(
 
   const before = content.substring(0, heading.contentStart);
   const after = content.substring(firstSubheading?.offset ?? heading.contentEnd);
-  if (newContent === '') return before + after;
-
-  const lineEnd = withLineEndsOf(content, '\n');
-  const lineEndBefore = before.endsWith('\n') ? '' : lineEnd;
-  const lineEndAfter = after === '' || newContent.endsWith('\n') ? '' : lineEnd;
-  if (lineEndBefore || lineEndAfter) {
-    logger.debug('Added a line end to keep a replaced section on lines of its own', {
-      level: heading.level, line: heading.line, before: lineEndBefore !== '', after: lineEndAfter !== '',
-    });
-  }
-  return before + lineEndBefore + withLineEndsOf(content, newContent) + lineEndAfter + after;
+  return withTextOnLinesOfItsOwn(content, before, newContent, after).content;
 }

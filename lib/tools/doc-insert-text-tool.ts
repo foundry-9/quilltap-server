@@ -1,6 +1,7 @@
 /**
  * @fileoverview Tool definition for inserting text at specific positions in files.
- * Position can be before or after unique anchor text, or at the start/end of a file.
+ * Position can be before or after unique anchor text, or at the start/end of a file,
+ * where the text is put on lines of its own (`insertAtEdge` in `lib/doc-edit/markdown-parser.ts`).
  * The anchor text must be unique within the file if used.
  */
 
@@ -23,7 +24,7 @@ const docInsertTextPositionSchema = z
       .optional(),
     at: z
       .enum(['start', 'end'])
-      .describe('Insert at the start or end of the file.')
+      .describe('Insert at the start (in Markdown, below any front matter) or end of the file.')
       .optional(),
   })
   .refine(
@@ -59,7 +60,7 @@ export const docInsertTextToolInputSchema = z.object({
     .describe('Relative path to the file within the selected scope.')
     .optional(),
   position: docInsertTextPositionSchema.describe(
-    'Insertion position. Must specify exactly one of: before (string), after (string), or at ("start"|"end").'
+    'Exactly one of: before, after, or at.'
   ),
   content: z.string().describe('Text to insert at the specified position.'),
   normalize_diacritics: z
@@ -89,7 +90,7 @@ export const docInsertTextToolDefinition = {
   function: {
     name: 'doc_insert_text',
     description:
-      'Insert text at a specific position in a file. Position can be before or after an anchor text (must be unique), or at the start/end of the file.',
+      'Insert text in a file: exactly beside a unique anchor text, or at the start or end of the file, on lines of its own. To continue the last line, use an `after` anchor.',
     parameters: zodToOpenAISchema(docInsertTextToolInputSchema),
   },
 };

@@ -71,7 +71,7 @@ jest.mock('@/lib/embedding/embedding-service', () => ({
 jest.mock('@/lib/post-office/mailbox', () => ({
   ...jest.requireActual('@/lib/post-office/mailbox'),
   collectUnalertedMail: jest.fn().mockResolvedValue([]),
-  markAlerted: jest.fn().mockResolvedValue(undefined),
+  markAlerted: jest.fn().mockResolvedValue(true),
 }))
 
 jest.mock('@/lib/services/suparna-notifications/writer', () => ({
@@ -128,7 +128,7 @@ afterEach(() => {
   mockedCollectUnalertedMail.mockReset()
   mockedCollectUnalertedMail.mockResolvedValue([])
   mockedMarkAlerted.mockReset()
-  mockedMarkAlerted.mockResolvedValue(undefined)
+  mockedMarkAlerted.mockResolvedValue(true)
 })
 
 describe('Token Counter', () => {
@@ -2082,7 +2082,7 @@ describe('Context Manager', () => {
       it('carries new mail too, and owes the letters their alerted flip (bug 227)', async () => {
         const letter = { path: 'Mail/from-the-lighthouse.md', from: 'The Keeper', sentAt: timestamp, body: 'The lamp is lit.', alerted: false, inReplyTo: null }
         ;(collectUnalertedMail as jest.Mock).mockResolvedValueOnce([letter])
-        ;(markAlerted as jest.Mock).mockResolvedValue(undefined)
+        ;(markAlerted as jest.Mock).mockResolvedValue(true)
         ;(postSuparnaMailWhisper as jest.Mock).mockResolvedValueOnce(null)
         mockedRecall.mockReturnValue('You remember the lighthouse.')
 

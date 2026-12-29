@@ -13,10 +13,15 @@
 import { executeReadMailTool } from '../read-mail-handler';
 
 // ── Mocks ─────────────────────────────────────────────────────────────────────
+import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { ensureCharacterVault } from '@/lib/mount-index/character-vault';
 import { readLetter, markAlerted, type ParsedLetter } from '@/lib/post-office/mailbox';
 
+jest.mock('@/lib/logger', () => {
+  const shared = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), child: () => shared };
+  return { logger: shared };
+});
 jest.mock('@/lib/mount-index/character-vault', () => ({
   ensureCharacterVault: jest.fn(),
 }));
@@ -51,7 +56,7 @@ beforeEach(() => {
     characters: { findByIdRaw },
   } as never);
   jest.mocked(ensureCharacterVault).mockResolvedValue({ mountPointId: 'mv', created: false });
-  jest.mocked(markAlerted).mockResolvedValue(undefined);
+  jest.mocked(markAlerted).mockResolvedValue(true);
 });
 
 describe('executeReadMailTool', () => {
@@ -78,6 +83,16 @@ describe('executeReadMailTool', () => {
     jest.mocked(readLetter).mockResolvedValue(parsed({ alerted: false }));
     await executeReadMailTool({ letter: '100-from-bertie.md' }, ctx);
     expect(markAlerted).toHaveBeenCalledWith('mv', 'Mail/100-from-bertie.md');
+  });
+
+  it('logs a letter as marked only when the mark was written', async () => {
+    const debug = jest.mocked(logger.debug);
+    jest.mocked(readLetter).mockResolvedValue(parsed({ alerted: false }));
+    for (const written of [true, false]) {
+      jest.mocked(markAlerted).mockResolvedValue(written);
+      await executeReadMailTool({ letter: '100-from-bertie.md' }, ctx);
+      expect(debug).toHaveBeenLastCalledWith('read_mail: letter read', expect.objectContaining({ markedAlerted: written }));
+    }
   });
 
   it('leaves an already-announced letter alone', async () => {

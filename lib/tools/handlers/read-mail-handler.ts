@@ -70,15 +70,13 @@ export async function executeReadMailTool(
       return fail(`No letter named "${letterFileName(path)}" rests in your postbox. list_mail will show you what does.`);
     }
 
-    if (!letter.frontmatter.alerted) {
-      await markAlerted(myVaultId, path);
-    }
+    const markedAlerted = !letter.frontmatter.alerted && await markAlerted(myVaultId, path);
 
     moduleLogger.debug('read_mail: letter read', {
       chatId: context.chatId,
       characterId: me.id,
       path,
-      markedAlerted: !letter.frontmatter.alerted,
+      markedAlerted,
     });
 
     const { from, sentAt, forDisguiseName } = letter.frontmatter;

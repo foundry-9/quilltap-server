@@ -5,6 +5,7 @@
  */
 import { collectUnalertedMail, deliverLetter, listMailbox, markAlerted, markMailAlertsDelivered } from '@/lib/post-office/mailbox';
 import { listDatabaseFiles, readDatabaseDocument, writeDatabaseDocument } from '@/lib/mount-index/database-store';
+import { executeListMailTool } from '@/lib/tools/handlers/list-mail-handler';
 import { executeReadMailTool } from '@/lib/tools/handlers/read-mail-handler';
 
 jest.mock('@/lib/mount-index/database-store', () => ({
@@ -78,4 +79,29 @@ describe.each(BROKEN)('a letter whose block %s', (_what, text) => {
     expect(files.get(LETTER)).toBe(text);
     expect(writeDatabaseDocument).not.toHaveBeenCalled();
   });
+
+  it('is listed as one whose header cannot be read, before and after it is read', async () => {
+    const context = { userId: 'user-1', chatId: 'chat-1', characterId: 'char-1' };
+    for (const _time of ['before', 'after']) {
+      const { listing } = await executeListMailTool({}, context);
+      expect(listing).toContain('(its header cannot be read)');
+      expect(listing).not.toMatch(/newly arrived|already announced/);
+      await executeReadMailTool({ letter: '1000-from-tobias.md' }, context);
+    }
+  });
+
+  it('is not counted as marked', async () => {
+    expect(await markAlerted('vault-1', LETTER)).toBe(false);
+  });
+});
+
+it('a letter that can be read is listed by its mark, and is counted as marked', async () => {
+  const context = { userId: 'user-1', chatId: 'chat-1', characterId: 'char-1' };
+  const { path } = await deliverLetter({
+    recipientVaultId: 'vault-1', fromName: 'Marguerite', fromCharacterId: 'char-2',
+    sentAt: '2026-06-14T00:00:00.000Z', body: 'Come to tea.', inReplyTo: null,
+  });
+  expect((await executeListMailTool({}, context)).listing).toContain('(newly arrived)');
+  expect(await markAlerted('vault-1', path)).toBe(true);
+  expect((await executeListMailTool({}, context)).listing).toContain('(already announced)');
 });

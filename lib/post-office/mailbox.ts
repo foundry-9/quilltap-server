@@ -326,23 +326,24 @@ export async function collectUnalertedMail(vaultId: string): Promise<DeliveredLe
  * Flip a letter's `alerted` flag to true (content update; no link/folder GC, so
  * it replays safely from the forked child). No-op + warn if the letter is gone,
  * or if its frontmatter cannot be read: such a letter is never announced, and
- * reading it must not fail for want of a mark.
+ * reading it must not fail for want of a mark. Answers whether the mark was written.
  */
-export async function markAlerted(vaultId: string, path: string): Promise<void> {
+export async function markAlerted(vaultId: string, path: string): Promise<boolean> {
   try {
     const { content } = await readDatabaseDocument(vaultId, path);
     const updated = updateFrontmatterInContent(content, { alerted: true });
     await writeDatabaseDocument(vaultId, path, updated);
+    return true;
   } catch (err) {
     if (err instanceof DatabaseStoreError && err.code === 'NOT_FOUND') {
       logger.warn('markAlerted: letter no longer present', { vaultId, path });
-      return;
+      return false;
     }
     if (err instanceof FrontmatterUnreadableError) {
       logger.warn('markAlerted: the letter is left as it is; its frontmatter cannot be read', {
         vaultId, path, problem: err.problem, line: err.line,
       });
-      return;
+      return false;
     }
     throw err;
   }
@@ -373,8 +374,7 @@ export async function markMailAlertsDelivered(
   let marked = 0;
   for (const path of owed.paths) {
     try {
-      await markAlerted(owed.vaultId, path);
-      marked++;
+      if (await markAlerted(owed.vaultId, path)) marked++;
     } catch (err) {
       logger.warn('markMailAlertsDelivered: could not mark letter alerted', {
         chatId: context.chatId,

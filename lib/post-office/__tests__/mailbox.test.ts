@@ -235,7 +235,7 @@ describe('collectUnalertedMail + markAlerted', () => {
   });
 
   it('markAlerted is a no-op (no throw) when the letter was already deleted', async () => {
-    await expect(markAlerted('rv', 'Mail/gone.md')).resolves.toBeUndefined();
+    await expect(markAlerted('rv', 'Mail/gone.md')).resolves.toBe(false);
   });
 });
 
