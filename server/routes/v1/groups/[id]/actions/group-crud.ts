@@ -9,7 +9,7 @@
  * DELETE /api/v1/groups/[id]?action=removeMember - Remove member
  */
 
-import { deleteHistoryOfOwner } from '@/lib/history/manage';
+import { assertHistoryReadable, deleteHistoryOfOwner } from '@/lib/history/manage';
 import { logger } from '@/lib/logger';
 import { notFound, successResponse, badRequest, type ApiResponse } from '@/lib/api/responses';
 import { updateGroupSchema, addMemberSchema, removeMemberSchema } from '@/lib/api/contract/schemas/groups';
@@ -109,6 +109,9 @@ export async function handleDeleteGroup(
   if (!existingGroup) {
     return notFound('Group');
   }
+
+  // A history that cannot be read stops the delete before anything is changed.
+  await assertHistoryReadable('group', groupId);
 
   // Drop all memberships
   await repos.groupCharacterMembers.deleteByGroupId(groupId);

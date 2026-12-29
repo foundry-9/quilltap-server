@@ -75,11 +75,11 @@ export async function handleWardrobeOutfitAnnouncement(job: BackgroundJob): Prom
     slots,
   );
 
-  const character = await repos.characters.findById(characterId);
   // The seat's name in force — the outward door — when the character holds one.
   const seatId = seatIdForCharacter(chat.participants, characterId);
   const seatName = await nameOfSeatNow(chat, seatId);
-  const charName = seatName ?? character?.name ?? 'A character';
+  // The row alone: a vault that cannot be read does not cost the announcement.
+  const charName = seatName ?? (await repos.characters.findByIdRaw(characterId))?.name ?? 'A character';
   logger.debug('[WardrobeAnnouncement] Resolved the name Aurora announces', {
     context: 'background-jobs.wardrobe-announcement',
     chatId,

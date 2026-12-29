@@ -27,6 +27,7 @@ import { loadOutwardCast, ROOM_VIEWER, type OutwardCharacter } from '@/lib/chara
 import { getInstanceSettings } from '@/lib/instance-settings';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { getErrorMessage } from '@/lib/error-utils';
+import { isReadFailure, isUnreadableError } from '@/lib/database/repository-errors';
 import { countsAsVisibleMessage, isCharacterAuthoredMessage } from '@/lib/chat/chat-activity';
 import { withoutSupersededSwipes } from '@/lib/chat/swipe-variants';
 
@@ -66,10 +67,19 @@ export async function handleSceneStateTracking(job: BackgroundJob): Promise<void
     return;
   }
 
-  // 2. Load characters
-  const characters = await Promise.all(
-    payload.characterIds.map(id => repos.characters.findById(id))
-  );
+  // 2. Load characters. One whose vault cannot be read is left out, as one that
+  // is gone; the scene of the others is still tracked.
+  const characters = await Promise.all(payload.characterIds.map(async (id) => {
+    try {
+      return await repos.characters.findById(id);
+    } catch (error) {
+      if (!isUnreadableError(error) || isReadFailure(error)) throw error;
+      logger.warn('[SceneStateTracking] A character cannot be read; the scene is tracked without it', {
+        jobId: job.id, chatId: payload.chatId, characterId: id, error: getErrorMessage(error),
+      });
+      return null;
+    }
+  }));
   const validCharacters = characters.filter(c => c !== null);
 
   // 3. Get chat settings for cheap LLM

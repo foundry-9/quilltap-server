@@ -17,6 +17,7 @@ import { publishRealtime } from '@/lib/realtime/bus'
 import type { History, HistoryFiling, HistoryOwnerKind } from '@/lib/schemas/history.types'
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
+import { isUnreadableError } from '@/lib/database/repository-errors'
 import { HISTORY_RUBRIC_PATH, HISTORY_STANDING_PATH, blankStandingDocument, defaultRubricDocument } from './entry'
 import {
   createHistoryDocument,
@@ -41,13 +42,29 @@ export class HistoryActionError extends DomainError {
 
 export type { HistoryFilingView, HistoryView } from './view-types'
 
+/** The owner's name, from its row: a store that cannot be read does not hide its history. */
 async function ownerName(ownerKind: HistoryOwnerKind, ownerId: string | null): Promise<string> {
   const repos = getRepositories()
   if (ownerKind === 'general') return 'Quilltap General'
   if (!ownerId) return ownerKind === 'project' ? 'Project' : 'Group'
-  const row = ownerKind === 'project' ? await repos.projects.findById(ownerId) : await repos.groups.findById(ownerId)
+  const row = ownerKind === 'project' ? await repos.projects.findByIdRaw(ownerId) : await repos.groups.findByIdRaw(ownerId)
   if (!row) throw new HistoryActionError(`No such ${ownerKind}.`, 404)
   return row.name
+}
+
+/**
+ * Whether an entry's document is still there. A store that is gone or closed
+ * holds none; one that cannot be read may, so the entry is not offered as gone.
+ */
+function entryStands(mountPointId: string, path: string): Promise<boolean> {
+  return readOr(true, async () => {
+    try {
+      return await historyPathTaken(mountPointId, path)
+    } catch (error) {
+      if (isUnreadableError(error)) throw error
+      return false
+    }
+  }, 'the entry is shown as still there')
 }
 
 /** The history card's view of one owner. */
@@ -73,14 +90,14 @@ export async function readHistoryView(ownerKind: 'project' | 'group', ownerId: s
   const [refusal, filings, inFlight, standing] = await Promise.all([
     store ? historyStoreRefusal(store.mountPointId) : Promise.resolve('The history has no store.'),
     repos.historyFilings.findWantingAttention(history.id),
-    isHistorySweepInFlight(history.id).catch(() => false),
+    readOr(false, () => isHistorySweepInFlight(history.id), 'the card does not say that a sweep is queued'),
     store ? readStandingFacts(store.mountPointId) : Promise.resolve({ content: '', mtime: null }),
   ])
   const views: HistoryFilingView[] = []
   for (const filing of filings) {
     let documentPresent = true
     if (filing.kind === 'entry' && filing.mountPointId && filing.path) {
-      documentPresent = await historyPathTaken(filing.mountPointId, filing.path).catch(() => false)
+      documentPresent = await entryStands(filing.mountPointId, filing.path)
     }
     views.push({ ...filing, documentPresent })
   }
@@ -228,11 +245,29 @@ export async function clearGoneEntry(ownerKind: 'project' | 'group', ownerId: st
   publishRealtime('histories')
 }
 
-/** Delete an owner's history row, cursors and filings (the owner is being deleted). Filed documents stay or go with their store. */
+/**
+ * Throws when the owner's history cannot be read. The delete of an owner asks
+ * this before it changes anything, and calls `deleteHistoryOfOwner` last: a
+ * step that fails between the two leaves the history whole.
+ */
+export async function assertHistoryReadable(ownerKind: 'project' | 'group', ownerId: string): Promise<void> {
+  const history = await getRepositories().histories.findByOwner(ownerKind, ownerId)
+  moduleLogger.debug('The history of an owner about to be deleted can be read', { ownerKind, ownerId, historyId: history?.id ?? null })
+}
+
+/**
+ * Delete an owner's history row, cursors and filings (the owner is being
+ * deleted). Filed documents stay or go with their store. The history is read
+ * again here, so one started while the delete ran goes too.
+ */
 export async function deleteHistoryOfOwner(ownerKind: 'project' | 'group', ownerId: string): Promise<void> {
   const repos = getRepositories()
-  const history = await repos.histories.findByOwner(ownerKind, ownerId).catch(() => null)
-  if (!history) return
+  // A failed read stops the owner's delete: the rows would be left behind, and nothing would remove them later.
+  const history = await repos.histories.findByOwner(ownerKind, ownerId)
+  if (!history) {
+    moduleLogger.debug('No history to delete with its owner', { ownerKind, ownerId })
+    return
+  }
   await repos.historySweepCursors.deleteByHistoryId(history.id)
   await repos.historyFilings.deleteByHistoryId(history.id)
   await repos.histories.delete(history.id)

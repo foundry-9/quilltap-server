@@ -96,6 +96,7 @@ import {
 import type { UncensoredFallbackOptions } from './cheap-llm-tasks/types'
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 import { getErrorMessage } from '@/lib/error-utils'
+import { isInvalidRowError, isReadFailure } from '@/lib/database/repository-errors'
 import { forEachRow } from '@/lib/utils/for-each-row'
 import type {
   ConsolidationBucketRef,
@@ -262,11 +263,17 @@ function profileMaxTokensFor(route: ModelRoute, selection: CheapLLMSelection): n
   return profile ? resolveMaxTokens(profile) : undefined
 }
 
-/** Route one cluster's call under the Concierge posture of its members' chats. */
+/**
+ * Route one cluster's call under the Concierge posture of its members' chats.
+ * A chat whose row is damaged may be Locked, so it counts as Locked: the call
+ * stays on the base route and fails over to nobody.
+ *
+ * @throws when the database does not answer for one of the chats
+ */
 async function routeForCluster(
   route: ModelRoute,
   members: readonly Memory[],
-  chatCache: Map<string, ChatMetadata | null>,
+  chatCache: Map<string, ChatMetadata | 'damaged' | null>,
 ): Promise<{ selection: CheapLLMSelection; uncensoredFallback?: UncensoredFallbackOptions; policyChatId: string | null }> {
   const repos = getRepositories()
   const chatIds = Array.from(new Set(members.map((m) => m.chatId).filter((id): id is string => !!id)))
@@ -277,11 +284,17 @@ async function routeForCluster(
     if (chat === undefined) {
       try {
         chat = await repos.chats.findById(chatId)
-      } catch {
-        chat = null
+      } catch (error) {
+        if (!isInvalidRowError(error)) throw error
+        log.warn('A chat of a consolidation cluster is damaged; the cluster is treated as Locked', {
+          chatId,
+          error: getErrorMessage(error),
+        })
+        chat = 'damaged'
       }
       chatCache.set(chatId, chat ?? null)
     }
+    if (chat === 'damaged') return { selection: route.base, policyChatId: chatId }
     if (!chat) continue
     const state = getConciergeState(chat)
     if (state === 'locked' && !locked) locked = chat
@@ -339,16 +352,22 @@ async function describeBuckets(
     let subject: Pick<Character, 'id' | 'name' | 'identity' | 'description'> | null = null
     try {
       subject = await repos.characters.findById(subjectId)
-    } catch {
-      subject = null
+    } catch (error) {
+      if (isReadFailure(error)) throw error
     }
     if (!subject) {
       try {
         // The row has no content: a broken vault leaves name-only canon.
         const row = await repos.characters.findByIdRaw(subjectId)
         subject = row ? { id: row.id, name: row.name, identity: null, description: null } : null
-      } catch {
-        subject = null
+      } catch (error) {
+        // Unread is not unnamed: the digest would say so for good.
+        if (isReadFailure(error)) throw error
+        log.warn('The row of a digest\'s subject is damaged; the subject goes unnamed', {
+          characterId: holder.id,
+          subjectId,
+          error: getErrorMessage(error),
+        })
       }
     }
     if (!subject) {
@@ -448,7 +467,8 @@ export interface ConsolidationRun {
  * Consolidate one character's bucketed candidates: cluster, call the model per
  * cluster, plan, embed the digests, and (unless a dry run) issue the writes.
  * It announces nothing — the maintenance run does that after the writes
- * commit. Never throws for an ordinary failure (a bad call, a missing vault).
+ * commit. Never throws for an ordinary failure (a bad call, a missing vault);
+ * a database that does not answer for a subject or the embedding profile does.
  */
 export async function consolidate(
   input: ConsolidationInput,
@@ -487,15 +507,8 @@ export async function consolidate(
   }
 
   // The clustered vectors are the default profile's; cluster on its scale.
-  let embeddingProvider: string | null = null
-  try {
-    embeddingProvider = (await getRepositories().embeddingProfiles.findDefault())?.provider ?? null
-  } catch (error) {
-    log.debug('Could not read the default embedding profile; clustering on the neural scale', {
-      characterId,
-      error: getErrorMessage(error),
-    })
-  }
+  // A failed read fails the run, which would otherwise cluster on a guessed scale.
+  const embeddingProvider = (await getRepositories().embeddingProfiles.findDefault())?.provider ?? null
   settings.clusterThreshold = resolveClusterThreshold(settings, embeddingProvider, opts.settings?.clusterThreshold)
 
   log.debug('Consolidation starting', {
@@ -592,7 +605,7 @@ export async function consolidate(
   // The set-aside clusters are reported by subject name too, model or no model.
   const describedClusters = route ? [...selection.selected, ...selection.setAside] : selection.setAside
   const canonByBucket = await describeBuckets(holder, buckets, new Set(describedClusters.map((c) => c.bucketKey)))
-  const chatCache = new Map<string, ChatMetadata | null>()
+  const chatCache = new Map<string, ChatMetadata | 'damaged' | null>()
   // Member dates print on the memory calendar (#187; cold cache in the child).
   const memoryTimeZoneForPrompts = route ? await refreshMemoryTimeZone() : undefined
 
@@ -677,7 +690,21 @@ export async function consolidate(
       }),
     }
 
-    const routed = await routeForCluster(route, existingDigest ? [existingDigest, ...members] : members, chatCache)
+    let routed: Awaited<ReturnType<typeof routeForCluster>>
+    try {
+      routed = await routeForCluster(route, existingDigest ? [existingDigest, ...members] : members, chatCache)
+    } catch (error) {
+      if (!isReadFailure(error)) throw error
+      // The clusters already folded are kept, and this one waits for the next run.
+      report.error = 'a chat its memories come from could not be read'
+      stats.clustersFailed++
+      log.warn('Cluster skipped: where its memories may be sent could not be read', {
+        characterId,
+        bucket: bucket.key,
+        error: getErrorMessage(error),
+      })
+      continue
+    }
     const result = await consolidateMemoryCluster(callInput, routed.selection, userId, {
       characterId,
       uncensoredFallback: routed.uncensoredFallback,

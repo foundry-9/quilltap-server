@@ -205,11 +205,14 @@ async function applyBatch(
     }
   }
 
+  // Ids this batch sends cold; links to them are internal to the batch now.
+  const goingCold = new Set(moves.flatMap((m) => m.ids).filter((id) => stands(fresh.get(id), characterId)))
+  // Read before anything is written: links to a row that went cold are found by nobody later.
+  const linking = goingCold.size > 0 ? await repos.memories.findIdsLinkingTo(characterId, [...goingCold]) : []
+
   owe(characterId, subjectsOfDigests([...creates.map((d) => d.data), ...updates.map((d) => fresh.get(d.id) as Memory)]))
 
   const touched = new Set<string>()
-  // Ids this batch sends cold; links to them are internal to the batch now.
-  const goingCold = new Set(moves.flatMap((m) => m.ids).filter((id) => stands(fresh.get(id), characterId)))
   const exists = async (ids: readonly string[]): Promise<Set<string>> => {
     const want = uniq(ids).filter((id) => !fresh.has(id) && !batchDigestIds.has(id))
     const found = want.length > 0 ? await repos.memories.findByIds(want) : []
@@ -320,10 +323,10 @@ async function applyBatch(
     for (const id of ids) touched.add(id)
   }
 
-  // ── Inbound links to the rows that went cold, found now and re-aimed.
+  // ── Inbound links to the rows that went cold, re-aimed.
   let rewired = 0
   if (goingCold.size > 0) {
-    for (const row of await repos.memories.findIdsLinkingTo(characterId, [...goingCold])) {
+    for (const row of linking) {
       if (goingCold.has(row.id) || batchDigestIds.has(row.id)) continue
       const stale = row.relatedMemoryIds.filter((id) => goingCold.has(id))
       if (stale.length === 0) continue

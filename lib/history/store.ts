@@ -27,6 +27,7 @@ import {
 } from '@/lib/documents/core'
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
+import { isReadFailure } from '@/lib/database/repository-errors'
 import type { History, HistoryOwnerKind } from '@/lib/schemas/history.types'
 import { HISTORY_FOLDER } from './entry'
 
@@ -67,7 +68,7 @@ export function resolveHistoryStore(history: Pick<History, 'ownerKind' | 'ownerI
 
 /**
  * Why a store cannot take a history write, or null when it can. Read-only:
- * safe in the job child and in a dialog's scope list.
+ * safe in the job child and in a dialog's scope list. A failed read throws.
  */
 export async function historyStoreRefusal(mountPointId: string): Promise<string | null> {
   try {
@@ -76,6 +77,8 @@ export async function historyStoreRefusal(mountPointId: string): Promise<string 
     assertStoreWritable(row, 'write')
     return null
   } catch (error) {
+    // The database did not answer, so the store refuses nothing.
+    if (isReadFailure(error)) throw error
     return getErrorMessage(error)
   }
 }

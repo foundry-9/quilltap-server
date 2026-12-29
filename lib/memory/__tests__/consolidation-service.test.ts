@@ -182,6 +182,7 @@ beforeEach(() => {
     },
     connections: { findAll: jest.fn(async () => []) },
     chats: { findById: jest.fn(async () => null) },
+    embeddingProfiles: { findDefault: jest.fn(async () => null) },
   }
   ;(getRepositories as jest.Mock).mockReturnValue(repos)
   ;(getMemoryConsolidationSettings as jest.Mock).mockResolvedValue({

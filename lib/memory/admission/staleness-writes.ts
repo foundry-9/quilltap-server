@@ -103,6 +103,8 @@ export async function supersedeStaleMemoriesOnHost(request: SupersedeStaleReques
     const ids = Array.from(new Set(moves.flatMap((m) => [m.staleId, m.supersededById])))
     const rows = new Map((await repos.memories.findByIds(ids)).map((m) => [m.id, m]))
     const goingCold = new Set<string>()
+    // Read before anything moves: links to a row that went cold are found by nobody later.
+    const linking = await repos.memories.findIdsLinkingTo(characterId, moves.map((m) => m.staleId))
 
     for (const move of moves) {
       if (goingCold.has(move.staleId)) continue
@@ -132,7 +134,7 @@ export async function supersedeStaleMemoriesOnHost(request: SupersedeStaleReques
     // Inbound links to a row that went cold are re-aimed at what overtook it.
     if (goingCold.size > 0) {
       const target = new Map(moves.filter((m) => goingCold.has(m.staleId)).map((m) => [m.staleId, m.supersededById]))
-      for (const row of await repos.memories.findIdsLinkingTo(characterId, [...goingCold])) {
+      for (const row of linking) {
         if (goingCold.has(row.id)) continue
         const stale = row.relatedMemoryIds.filter((id) => goingCold.has(id))
         if (stale.length === 0) continue

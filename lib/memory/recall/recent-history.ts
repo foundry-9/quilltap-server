@@ -25,7 +25,7 @@ import { compareText, compareTitles } from '@/lib/utils/title-sort'
 
 const recentHistoryLogger = logger.child({ module: 'RecentHistory' })
 
-/** The histories in reach of a character in a chat, each with its owner's name. */
+/** The histories in reach of a character in a chat, each with its owner's name (from the row: a broken store hides no history). */
 export async function historiesInReach(input: {
   characterId: string
   projectId?: string | null
@@ -34,7 +34,7 @@ export async function historiesInReach(input: {
   const found: Array<{ history: History; name: string }> = []
   if (input.projectId) {
     const history = await repos.histories.findByOwner('project', input.projectId)
-    const project = history ? await repos.projects.findById(input.projectId) : null
+    const project = history ? await repos.projects.findByIdRaw(input.projectId) : null
     if (history && project) found.push({ history, name: project.name })
   }
   const memberships = await repos.groupCharacterMembers.findByCharacterId(input.characterId)
@@ -42,7 +42,7 @@ export async function historiesInReach(input: {
   for (const m of memberships) {
     const history = await repos.histories.findByOwner('group', m.groupId)
     if (!history) continue
-    const group = await repos.groups.findById(m.groupId)
+    const group = await repos.groups.findByIdRaw(m.groupId)
     if (group) groups.push({ history, name: group.name })
   }
   groups.sort((a, b) => compareTitles(a.name, b.name) || compareText(a.history.id, b.history.id))

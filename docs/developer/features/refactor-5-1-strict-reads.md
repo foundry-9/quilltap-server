@@ -1120,3 +1120,56 @@ Left for later rows:
 - When the Atlas cannot be read, `resolvePromptAtlas` answers "nothing named", so a `generate_image` prompt that names an Atlas entry and no character is painted as typed, without the style notes: S1.P17, which gives the pools `unread`.
 - `loadDisguiseLedger` answers "no disguise" for a failed read, so a picture can show a disguised character as themself: S1.P20.
 - An older `wardrobe.json` that can be read but does not parse is still taken for no wardrobe, and the next garment saved deletes it (by reading, not reproduced).
+
+### S1.P22 — 2026-12-29
+
+The row closes no ledger item, so nothing was struck. All 349 soft calls that a scan with the type checker found in the nine directories were read, with every catch outside `migrations/` that does not throw, and the reads that follow a write or paid work. Most stay as they are: the throw fails the job, the start-up phase logs it and goes on, or a catch already keeps what cannot be judged.
+
+Read and left on purpose:
+
+- **The applier.** Its reads before and inside a transaction must throw: SQLite may have ended the transaction by itself, and code that goes on would write in autocommit. What follows the commit is inside catches already (`followOpenDocuments`, `followUpCommit`), so a committed job is not marked failed. A claim that throws is tried again by the poll.
+- **Start-up.** Every phase that reads through a repository has an `onError` that goes on, or a catch around its background work. The reads before a "done" flag throw past it.
+- **Migrations.** Three call repositories. Once their reads throw, the run ends as failed with nothing dropped. Their other catches are around raw SQL and are outside this scan.
+- **The queue's own lookups** (the merge of a request, the wait for a turn's other job, how far a turn was read) go on without an answer and say so in the log. Each ends in work done twice, never in work left out.
+
+What changed falls under four rules:
+
+- **A name or a pointer beside the work costs that detail and not the work.** The start banner of a room, Aurora's note of a change of clothes, the owner's name of a history and the check for a carried project read the row (`findByIdRaw`). The scene tracker leaves out a character whose vault is broken.
+- **A read after work that is paid for does not lose it.** The room after its turn, the project that may show a new backdrop and the names in the start banner are `readOr`, the first in directories that otherwise may not use it; the test's list has the reason for each. A room that cannot be read after its turn keeps the reply and queues no turn, and `healWedgedRuns` goes on with the run within a few minutes. If it was the first of the two reads, that turn is not counted against the room's limit on turns; its tokens are.
+- **"Could not be read" is not "nobody", "no provider" or "gone".** The cast of an extraction, the source chat of the name-presence check, the holder, subject and embedding profile of a maintenance run, the profiles of a history's draft and the store of a history let a failed read through. A consolidation cluster whose chat cannot be read waits for the next run; one whose chat is damaged counts as Locked, which costs no other cluster its place. A history's entry is not offered as gone when its document could not be looked for.
+- **What is read for a write or an answer is read before the first write.** The links to memories that go cold (`applyBatch`, `supersedeStaleMemoriesOnHost`), the count in `enqueueMissingEmbeddings`, and the history of a project or group that is being deleted (`assertHistoryReadable`). The history itself is still deleted last, just before its owner, so a step that fails between the two leaves it whole; it is read again there, so one started in between goes too.
+
+The sweeps are neutral while the finders are soft, and most of this is. Five things differ today for a person, because the reads of a history and those of a broken store throw already. Each was reproduced in `failed-reads-in-jobs.integration.test.ts` before it was changed, and is in the CHANGELOG. An issue is filed for each. An earlier step still stops some of them, as told here:
+
+- a project or group was deleted and its history left behind, because `deleteHistoryOfOwner` took a failed read for no history (#1387);
+- the start of a room was answered as failed after the run had begun, for one character with a broken vault (#1388);
+- a change of clothes of such a character was never announced (#1389). The clothes are changed in a chat that was open already, because `GET /api/v1/chats/[id]` still answers an error for such a character (S1.P18's entry);
+- a story background for a chat in a project with a broken store was painted, paid for and dropped, once for each attempt (#1390). **Regenerate Background** reaches this in a chat that has its own image profile. Without one, `resolveImageProfileForChat` (`lib/image-gen/profile-resolution.ts`) reads the project whole for its default profile and throws, and nothing is queued. The automatic background follows a turn, and a turn in such a project fails earlier (below);
+- the history of a group with a broken store took the whole Recent History block of each member with it, in all their chats (#1391). The read behind the history card (`readHistoryView`) goes on without the store too, but nobody sees that yet on a freshly opened page: `GET /api/v1/projects/[id]` and `GET /api/v1/groups/[id]` read the owner whole and answer an error, so the page draws no card. A project's own chats gain nothing either: `handleSendMessage` (`lib/services/chat-message/orchestrator.service.ts`) reads the project whole with no catch, so the turn ends before any Recent History is built.
+
+The change to the scene tracker is hardening, and is not in the CHANGELOG. `SCENE_STATE_TRACKING` is queued only by a finished turn, with the ids of the characters that the turn loaded, and `loadRoomCharacters` leaves out one with a broken vault. So the job meets such a character only when its vault breaks after the job was queued.
+
+**How far the row goes.** The rule is: a read that fails, of the database or of one owner's store, costs only what needs its answer, and is never taken for "nothing there". It is wider than this row: S1.P18 to S1.P23 own it by directory, and S1.P24 to S1.P28 make the finders throw. So the row mends the nine directories and lists below the other places it met. It makes no new gate. `repository-failures.test.ts` refuses a `.catch(() => <literal>)` on a repository call in the nine directories (the `swept` list), and `read-or-chokepoint.test.ts` a new `readOr` in jobs, memory, start-up and migrations. Nothing refuses a whole read of an owner where its row would do. The one change outside the nine directories is in the two routes that call `deleteHistoryOfOwner`. It throws now, near the end of their delete, so without the question at the start a failed read would leave a project without its chats or a group without its members.
+
+Departures:
+
+- Three existing test files got a stub for a read that used to fail unseen inside a catch (`embeddingProfiles.findDefault`, twice) or moved to the raw row (`characters.findByIdRaw`). The mocks of `lib/history/manage` in the two delete tests got `assertHistoryReadable`; the order that `group-crud.test.ts` pins did not change.
+- `server/routes/v1/projects/[id]/actions/project-crud.ts` and `server/routes/v1/groups/[id]/actions/group-crud.ts` are outside the nine directories; the reason is above.
+- The two `.catch(() => <literal>)` left in these directories are gone, and all nine are in the ratchet's `swept` list.
+
+What the guards do to an ordinary request: nothing, while the database answers.
+
+Left for later rows:
+
+- `embedding-reindex.ts` logs a failed read of the help pages, the conversation chunks or the stores' chunks and completes, so those vectors are not made again; `embedding-refit.ts` fits a vocabulary without the help pages in the same case. Failing the whole job would cost the memories their vectors while a store database is away, so the job has to say what it left out: S1.P10, which has both files.
+- `enqueue-headshoulders-backfill.ts` sets its "done" flag although the hydrated list leaves out a character whose vault is broken, so that character is never looked at. It is the fault of L032 in another step: S1.P4.
+- `enqueueMemoryMaintenanceForUser` lists the characters hydrated, so a run for everybody leaves out one with a broken vault, whom the scheduled run takes: S1.P26.
+- `withBundleCursorFields` leaves a chat's extraction cursors out of a backup or an export when they cannot be read, with a log line only: S14.P13 and S14.P14.
+- `readHistoryDocument` still takes a failed read for no file: L027, S1.P6.
+- A turn in a chat of a project with a broken store still fails, at `projects.findById` in `handleSendMessage`. `resolveStandingFacts` (`lib/chat/context/standing-facts.ts`) reads the project and each group whole for a name only, so the standing facts of one with a broken store are left out of every prompt, although their file can be read. `scopesOnOffer` (`lib/scene-close/service.ts`) does the same for a group's label with no catch, so one such group fails the whole list of scopes. All three need `findByIdRaw` or a way on without the store: S1.P20.
+- `prepareScenePicture` (`lib/services/scene-picture/prepare.ts`) loads the depicted characters in one `Promise.all`, so one with a broken vault costs the chat its picture. Nothing is painted by then: S1.P20.
+- `resolveImageProfileForChat` (`lib/image-gen/profile-resolution.ts`) fails for a chat without its own image profile in a project with a broken store, as told above: S1.P19.
+- Four pools read the project whole for a label, and show "Project" when its store is broken: `lib/disguises/pool.ts` (S1.P20), `lib/wardrobe/pool.ts`, `lib/inventory/pool.ts` and `lib/atlas/pool.ts` (S1.P23).
+- The import asks whether a character, project or group is here with a whole read (`execute.ts` and `import-files.ts` in `lib/import/quilltap-import`), and the restore asks it of a project (`lib/backup/restore/stored-file-map.ts`). One with a broken store throws there, although its row answers the question: S1.P23.
+- `PUT /api/v1/chats/[id]` (`helpers.ts`), `POST /api/v1/memories` and the project's own chat actions (`actions/chats.ts`) ask the same of a project. S1.P18 has landed, so no row has these.
+- The project and group pages still do not open for an owner with a broken store, because `handleGetDefault` in `project-crud.ts` and `group-crud.ts` reads it whole, and the lists leave it out. S1.P18 swept the routes and has landed, so no row has this; it needs a decision on what the page shows, as the Salon does for a character.

@@ -23,6 +23,7 @@ import type { HistorySettings } from '@/lib/schemas/settings.types'
 import type { ChatMetadata, ConnectionProfile } from '@/lib/schemas/types'
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
+import { isReadFailure } from '@/lib/database/repository-errors'
 
 export interface HistoryRoute {
   selection: CheapLLMSelection
@@ -98,6 +99,8 @@ export async function resolveHistoryRoute(chat: ChatMetadata | null): Promise<Hi
       selection = resolveUncensoredCheapLLMSelection(base, uncensoredRoute, conciergePolicy, availableProfiles)
       uncensoredFallback = { conciergePolicy, availableProfiles, isDangerousChat: uncensoredRoute }
     } catch (error) {
+      // Without the settings or the profiles the chat would go to a model its state does not choose.
+      if (isReadFailure(error)) throw error
       logger.warn('[History] Could not resolve the Concierge policy; drafting without the uncensored fallback', {
         chatId: chat.id,
         error: getErrorMessage(error),

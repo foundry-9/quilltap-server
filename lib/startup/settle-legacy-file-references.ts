@@ -899,7 +899,7 @@ async function aliasRehydratedVaultRows(
     if (!link) continue;
     const parsed = LegacyFileRowSchema.safeParse(raw);
     if (parsed.success) await addLinkMetaForFileRow(parsed.data, link.id, repos);
-    const projectId = typeof raw.projectId === 'string' && (await repos.projects.findById(raw.projectId)) ? raw.projectId : null;
+    const projectId = typeof raw.projectId === 'string' && (await repos.projects.findByIdRaw(raw.projectId)) ? raw.projectId : null;
     await moveRowFactsOntoLink(repos, {
       id: alias.legacyFileId,
       category: typeof raw.category === 'string' ? raw.category : null,

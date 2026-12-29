@@ -249,8 +249,6 @@
     "lib/chat/opening/arrival.ts": 1,
     "lib/file-storage/character-vault-bridge.ts": 1,
     "lib/file-storage/wardrobe-image-bridge.ts": 1,
-    "lib/history/manage.ts": 1,
-    "lib/memory/admission/prepare.ts": 1,
     "lib/mount-index/scan-runner.ts": 1,
     "lib/mount-index/scanner.ts": 1,
     "lib/mount-index/store-file.ts": 1,
@@ -268,6 +266,15 @@
   },
   "swept": [
     "lib/api",
+    "lib/auth",
+    "lib/background-jobs",
+    "lib/embedding",
+    "lib/help",
+    "lib/history",
+    "lib/memory",
+    "lib/startup",
+    "lib/terminal",
+    "migrations",
     "server/routes"
   ]
 }

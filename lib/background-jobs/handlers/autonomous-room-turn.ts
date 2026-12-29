@@ -22,6 +22,7 @@
 
 import { BackgroundJob } from '@/lib/schemas/types';
 import { getRepositories } from '@/lib/repositories/factory';
+import { readOr } from '@/lib/database/repositories/read-or';
 import { handleSendMessage } from '@/lib/services/chat-message/orchestrator.service';
 import {
   selectNextSpeaker,
@@ -32,6 +33,7 @@ import {
 import { checkAndGenerateSummaryIfNeeded } from '@/lib/chat/context-summary';
 import type {
   AutonomousRunState,
+  ChatMetadata,
   ChatMetadataBase,
   MessageEvent,
 } from '@/lib/schemas/types';
@@ -491,6 +493,19 @@ const COUNT_FAILED_BEFORE_TURN_NOTICE =
 const COUNT_FAILED_NOTICE =
   'The Host lays a hand upon the bell: the tokens this room has used could not be counted, so its limits cannot be kept. The last turn is saved, and the room is paused. Resume when you please, and the count will be tried again.';
 
+/**
+ * The room once its turn is made; undefined when it cannot be read. Its reply is
+ * in the job's batch, and a throw would drop it, so the job then ends without
+ * queueing the next turn: `healWedgedRuns` goes on with a run that has none.
+ */
+function readRoomAfterTurn(repos: ReturnType<typeof getRepositories>, chatId: string): Promise<ChatMetadata | null | undefined> {
+  return readOr<ChatMetadata | null | undefined>(
+    undefined,
+    () => repos.chats.findById(chatId),
+    'the reply is kept, and the schedule tick goes on with the run',
+  );
+}
+
 export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void> {
   const payload = job.payload as unknown as AutonomousRoomTurnPayload;
   const { chatId, runId } = payload;
@@ -778,7 +793,8 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
   //    reset at flush time and clobbers it ("last write wins"), so the counter
   //    would accumulate across runs forever and a room with `budgetMaxTurns`
   //    set would trip `budgetExhausted` after a single message on a later run.
-  const post = await repos.chats.findById(chatId);
+  const post = await readRoomAfterTurn(repos, chatId);
+  if (post === undefined) return;
   if (!post || post.currentRunId !== runId) {
     logger.info('Autonomous-room turn: superseded during turn, not re-enqueueing', {
       context: HANDLER, chatId, runId,
@@ -875,7 +891,7 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
   }
 
   // 9. End-of-run check
-  const postCheck = await repos.chats.findById(chatId);
+  const postCheck = await readRoomAfterTurn(repos, chatId);
   if (!postCheck || postCheck.currentRunId !== runId) {
     return;
   }

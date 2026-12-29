@@ -128,6 +128,7 @@ beforeEach(() => {
   delete process.env.QUILLTAP_JOB_CHILD
   corpus = []
   jest.mocked(getRepositories).mockReturnValue({
+    embeddingProfiles: { findDefault: jest.fn(async () => null) },
     characters: {
       findByIdRaw: jest.fn(async () => ({ id: HOLDER, name: 'Friday', archivedAt: null })),
       findById: jest.fn(async () => ({ id: HOLDER, name: 'Friday' })),

@@ -22,6 +22,7 @@ import type { Character, ChatMetadata, ConnectionProfile, MessageEvent } from '@
 import type { Pronouns } from '@/lib/schemas/character.types'
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
+import { isReadFailure } from '@/lib/database/repository-errors'
 import { loadChatMessageEvents, transcriptVisibleTo, type TurnTranscript, type TurnCharacterSlice } from '@/lib/services/chat-message/turn-transcript'
 import { resolveMemorySettings, type MemorySettings } from '../settings'
 import { refreshMemoryTimeZone } from '../time/calendar-refresh'
@@ -223,6 +224,11 @@ export function clockAt(ctx: Pick<ExtractionContext, 'clock'>, nowIso: string): 
   return { nowIso, timelineMode: ctx.clock.timelineMode, timeZone: ctx.clock.timeZone }
 }
 
+/**
+ * A character of the cast, or null when it is gone or its vault is broken. A
+ * database that does not answer throws: the cursor would pass the lines, and
+ * nobody would remember them.
+ */
 async function hydrate(
   characterId: string,
   chatId: string,
@@ -230,6 +236,7 @@ async function hydrate(
   try {
     return await getRepositories().characters.findById(characterId)
   } catch (error) {
+    if (isReadFailure(error)) throw error
     logger.debug('[Memory] Character unavailable to extraction; leaving it out', {
       chatId,
       characterId,
@@ -256,7 +263,8 @@ async function loadProjectDescription(projectId: string | null, chatId: string):
 
 /**
  * Build the context for one unit of work. Throws {@link ExtractionContextError}
- * when the chat is gone or no connection profile can be found; anything else
+ * when the chat is gone or no connection profile can be found, and the read's
+ * own error when the database does not answer for the cast; anything else
  * missing (a character, the project, the Concierge policy) degrades.
  */
 export async function buildExtractionContext(

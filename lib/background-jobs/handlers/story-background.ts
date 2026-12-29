@@ -7,6 +7,7 @@
 
 import { BackgroundJob } from '@/lib/schemas/types';
 import { getRepositories } from '@/lib/repositories/factory';
+import { readOr } from '@/lib/database/repositories/read-or';
 import { resolveProfileApiKey } from '@/lib/profiles/resolve-api-key';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import { writeLanternBackgroundToMountStore } from '@/lib/file-storage/lantern-store-bridge';
@@ -334,7 +335,8 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
 
   // 13. If chat belongs to a project with 'latest_chat' display mode, update project reference
   if (payload.projectId) {
-    const project = await repos.projects.findById(payload.projectId);
+    const { projectId } = payload;
+    const project = await readOr(null, () => repos.projects.findById(projectId), 'the picture stands in its chat, and the project keeps the background it had');
     if (project && project.backgroundDisplayMode === 'latest_chat') {
       await repos.projects.update(payload.projectId, {
         storyBackgroundImageId: linkId,

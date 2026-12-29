@@ -22,6 +22,7 @@ import { estimateRunSpendUSD } from '@/lib/services/cost-estimation.service'
 import { getInstanceSettings, getInstanceSettingsOrThrow, defaultInstanceSettings } from '@/lib/instance-settings'
 import { LLMLogsRepository } from '@/lib/database/repositories/llm-logs.repository'
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
+import { readError } from '../../../../helpers/sqlite-fault'
 
 jest.mock('@/lib/logger', () => ({
   logger: {
@@ -121,6 +122,7 @@ const createBufferedRepos = (initial: {
       },
       characters: {
         findById: jest.fn(async (id: string) => ({ id, name: `Char-${id}` })),
+        findByIdRaw: jest.fn(async (id: string) => ({ id, name: `Char-${id}` })),
       },
     },
   }
@@ -1109,6 +1111,28 @@ describe('handleAutonomousRoomTurn — a room whose use cannot be counted', () =
       expect(pauses(state)).toEqual([])
       expect(notices(state)).toEqual([])
       expect(state.chatUpdates).toContainEqual(expect.objectContaining({ runTurnsConsumed: 6 }))
+      expect(mockEnqueueAutonomousRoomTurn).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['the turn', 1],
+      ['the count', 2],
+    ])('keeps the reply, and leaves the run to the scheduler, when the room cannot be read after %s', async (_label, failing) => {
+      const { repos } = setUp({ budgetMaxTurns: 100 })
+      mockHandleSendMessage.mockImplementation(async () => {
+        const read = repos.chats.findById
+        let reads = 0
+        repos.chats.findById = jest.fn(async () => {
+          if (++reads === failing) throw readError('chats')
+          return read()
+        }) as never
+        return drainableStream() as never
+      })
+
+      // Resolved, so the job's writes (the reply among them) are kept.
+      await handleAutonomousRoomTurn(baseJob() as never)
+
+      expect(repos.chats.findById).toHaveBeenCalledTimes(failing)
       expect(mockEnqueueAutonomousRoomTurn).not.toHaveBeenCalled()
     })
   })

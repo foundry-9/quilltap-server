@@ -13,6 +13,7 @@ jest.mock('@/lib/logger', () => {
 })
 
 jest.mock('@/lib/history/manage', () => ({
+  assertHistoryReadable: jest.fn(async () => undefined),
   deleteHistoryOfOwner: jest.fn(async () => undefined),
 }))
 

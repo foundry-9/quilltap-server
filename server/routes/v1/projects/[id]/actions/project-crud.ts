@@ -6,7 +6,7 @@
  * DELETE /api/v1/projects/[id] - Delete project (default)
  */
 
-import { deleteHistoryOfOwner } from '@/lib/history/manage';
+import { assertHistoryReadable, deleteHistoryOfOwner } from '@/lib/history/manage';
 import { exists, enrichWithDefaultImage } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { badRequest, notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
@@ -135,6 +135,9 @@ export async function handleDeleteProject(
     if (!exists(existingProject)) {
       return notFound('Project');
     }
+
+    // A history that cannot be read stops the delete before anything is changed.
+    await assertHistoryReadable('project', projectId);
 
     // Remove projectId from associated chats
     const projectChats = await repos.chats.findByProjectId(projectId);

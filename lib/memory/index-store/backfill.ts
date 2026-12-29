@@ -141,6 +141,9 @@ export async function enqueueMissingEmbeddings(options: {
     return { status: 'no-profile', remaining: await repos.memories.countWithoutEmbedding(options.characterId) }
   }
 
+  // Counted before the jobs are queued, so that queued jobs are never reported as a failure.
+  const remaining = await repos.memories.countWithoutEmbedding(options.characterId)
+
   // Lazy, as the maintenance triggers import it: lib/memory never loads the queue at module scope.
   // One read of the active jobs and one batch insert, however large the batch;
   // a row that already has a job is not queued twice and not counted.
@@ -154,7 +157,6 @@ export async function enqueueMissingEmbeddings(options: {
     })),
   )
   const enqueued = jobIds.length
-  const remaining = await repos.memories.countWithoutEmbedding(options.characterId)
   logger.debug('[Memory backfill] Embedding jobs enqueued', {
     characterId: options.characterId ?? '(all)',
     enqueued,

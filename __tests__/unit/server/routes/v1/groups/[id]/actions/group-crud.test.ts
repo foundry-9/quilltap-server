@@ -7,7 +7,7 @@
 import { deleteHistoryOfOwner } from '@/lib/history/manage'
 import { handleAddMember, handleDeleteGroup, handleGetMembers, handleRemoveMember } from '@/server/routes/v1/groups/[id]/actions/group-crud'
 
-jest.mock('@/lib/history/manage', () => ({ deleteHistoryOfOwner: jest.fn() }))
+jest.mock('@/lib/history/manage', () => ({ assertHistoryReadable: jest.fn(), deleteHistoryOfOwner: jest.fn() }))
 
 const CHARACTER = '11111111-1111-4111-8111-111111111111'
 const order: string[] = []

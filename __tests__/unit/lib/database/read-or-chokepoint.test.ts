@@ -76,6 +76,9 @@ defineFence({
   sees: ['lib/memory/retire.ts', 'lib/instance-settings/index.ts'],
   find: (file) => callsIn(file).map((call) => hit(file, call)),
   allowed: {
+    'lib/background-jobs/handlers/autonomous-room-announce.ts': { matches: 1, reason: 'the names in the banner of a run that has begun and has its turn queued: a throw would report the start as failed' },
+    'lib/background-jobs/handlers/autonomous-room-turn.ts': { matches: 1, reason: 'the room after its turn: the reply is in the batch, which a throw would drop. The run stops there, and the schedule tick goes on with it' },
+    'lib/background-jobs/handlers/story-background.ts': { matches: 1, reason: 'whether the project shows the picture too: it is painted, paid for and in the batch, which a throw would drop' },
     'lib/memory/extraction/context.ts': { matches: 1, reason: 'how many model calls are made at once: it decides nothing about what is read or kept, and without it every extraction would fail over a dial' },
   },
   catches: ["const chat = await readOr(null, () => repos.chats.findById(id), 'the sweep goes on without it')"],

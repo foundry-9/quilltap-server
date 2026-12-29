@@ -15,6 +15,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { getRepositories } from '@/lib/repositories/factory';
+import { readOr } from '@/lib/database/repositories/read-or';
 import { loadSpeakerNames, nameInForce } from '@/lib/chat/speaker-names';
 import { getActiveCharacterParticipants } from '@/lib/chat/turn-manager';
 import { logger } from '@/lib/logger';
@@ -111,6 +112,28 @@ export async function postAutonomousRoomAnnouncement(
 }
 
 /**
+ * Each present seat by its name in force (the outward door), the character's
+ * own name when the book has none for it. A character is read by its row: the
+ * name needs no vault.
+ */
+async function namesOfSeats(chat: ChatMetadata): Promise<string[]> {
+  const repos = getRepositories();
+  const seats = getActiveCharacterParticipants(chat.participants ?? []);
+  const names = await loadSpeakerNames({ id: chat.id, participants: chat.participants ?? [] });
+  logger.debug('Autonomous-room: start banner names the seats in force', {
+    context: HANDLER, chatId: chat.id, seats: seats.length,
+  });
+  const seated: string[] = [];
+  for (const p of seats) {
+    if (!p.characterId) continue;
+    const c = await repos.characters.findByIdRaw(p.characterId);
+    if (!c?.name) continue;
+    seated.push(nameInForce(names, p.id) ?? c.name);
+  }
+  return seated;
+}
+
+/**
  * Post the "Autonomous room run begun" banner. Summarises the configured caps
  * and the participating characters so the household sees what just kicked off.
  * Best-effort: a lookup or write failure is logged and swallowed (the run has
@@ -121,28 +144,13 @@ export async function postRunStartAnnouncement(
   runId: string,
   chat: ChatMetadata,
 ): Promise<void> {
-  const repos = getRepositories();
-
   const caps: string[] = [];
   if (chat.budgetMaxTurns != null) caps.push(`${chat.budgetMaxTurns} turn(s)`);
   if (chat.budgetMaxTokens != null) caps.push(`${chat.budgetMaxTokens.toLocaleString()} token(s)`);
   if (chat.budgetMaxWallClockMs != null) caps.push(`${Math.round(chat.budgetMaxWallClockMs / 60000)} min`);
   const capSummary = caps.length > 0 ? `Caps: ${caps.join(', ')}.` : 'No caps configured.';
 
-  const startParticipants = getActiveCharacterParticipants(chat.participants ?? []);
-  // Each seat by its name in force (the outward door), the character's own
-  // name when the book has none for it.
-  const names = await loadSpeakerNames({ id: chat.id, participants: chat.participants ?? [] });
-  logger.debug('Autonomous-room: start banner names the seats in force', {
-    context: HANDLER, chatId, seats: startParticipants.length,
-  });
-  const startNames: string[] = [];
-  for (const p of startParticipants) {
-    if (!p.characterId) continue;
-    const c = await repos.characters.findById(p.characterId);
-    if (!c?.name) continue;
-    startNames.push(nameInForce(names, p.id) ?? c.name);
-  }
+  const startNames = await readOr([], () => namesOfSeats(chat), 'the run has begun, and its banner names nobody');
   const participantsSummary = formatNameList(startNames);
   const prefix = participantsSummary
     ? `Autonomous room run begun with ${participantsSummary}.`

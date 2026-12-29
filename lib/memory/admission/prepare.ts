@@ -28,31 +28,28 @@ import { extractNovelDetails } from './novel-details'
 import { disguiseNamesKnownTo } from '@/lib/disguises/memory-names'
 import type { AdmissionRow } from './types'
 import { getErrorMessage } from '@/lib/error-utils'
+import { isReadFailure } from '@/lib/database/repository-errors'
 
 /** Cap on regex-derived fallback entities so noise can't flood the column. */
 const FALLBACK_ANCHOR_MAX_ENTITIES = 6
 
 type SourceChat = { id: string; participants: Array<{ id: string; characterId?: string | null }> }
 
-/** The source chat, or null when there is none or it cannot be read. */
+/**
+ * The source chat, or null when there is none. One that cannot be read throws:
+ * the text may name the subject by a disguise worn there.
+ */
 async function sourceChatOf(row: AdmissionRow): Promise<SourceChat | null> {
   if (!row.chatId) return null
-  try {
-    const chat = await getRepositories().chats.findById(row.chatId)
-    return chat ? { id: chat.id, participants: chat.participants ?? [] } : null
-  } catch (error) {
-    logger.debug('[Admission] Could not read the source chat for the name-presence check', {
-      chatId: row.chatId,
-      error: getErrorMessage(error),
-    })
-    return null
-  }
+  const chat = await getRepositories().chats.findById(row.chatId)
+  return chat ? { id: chat.id, participants: chat.participants ?? [] } : null
 }
 
 /**
  * The source chat's characters other than the holder and the proposed
- * subject: the further people the text may name. Empty when there is no chat;
- * a character that cannot be read is left out.
+ * subject: the further people the text may name. Empty when there is no chat.
+ * One character that cannot be read is left out; a database that does not
+ * answer throws.
  */
 async function otherCharactersOfChat(
   chat: SourceChat | null,
@@ -67,7 +64,19 @@ async function otherCharactersOfChat(
         .filter((id): id is string => !!id && !exclude.has(id)),
     ),
   )
-  const characters = await Promise.all(ids.map(id => repos.characters.findById(id).catch(() => null)))
+  const characters = await Promise.all(ids.map(async id => {
+    try {
+      return await repos.characters.findById(id)
+    } catch (error) {
+      if (isReadFailure(error)) throw error
+      logger.debug('[Admission] A character of the source chat cannot be read; left out of the name-presence check', {
+        chatId: chat.id,
+        characterId: id,
+        error: getErrorMessage(error),
+      })
+      return null
+    }
+  }))
   return characters
     .filter((c): c is NonNullable<typeof c> => !!c)
     .map(c => ({ name: c.name, aliases: c.aliases ?? [] }))

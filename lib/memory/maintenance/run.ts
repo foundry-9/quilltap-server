@@ -54,6 +54,7 @@ import {
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 import { isJobChild } from '@/lib/process/runtime'
 import { getErrorMessage } from '@/lib/error-utils'
+import { isReadFailure } from '@/lib/database/repository-errors'
 
 const log = logger.child({ module: 'memory:maintenance' })
 
@@ -187,7 +188,7 @@ export function announceMaintenance(summary: MaintenanceSummary, opts: { rowsCha
   }
 }
 
-/** Run maintenance for one character. Throws only when its corpus cannot be read. */
+/** Run maintenance for one character. Throws only when what it decides by (its corpus, the holder, the embedding profile) cannot be read. */
 export async function runMaintenance(
   request: MaintenanceRequest,
   ctx: MaintenanceContext = {},
@@ -233,8 +234,9 @@ export async function runMaintenance(
   let holder: Character = contentless
   try {
     holder = (await repos.characters.findById(characterId)) ?? contentless
-  } catch {
-    holder = contentless
+  } catch (error) {
+    if (isReadFailure(error)) throw error
+    log.debug('The holder\'s vault cannot be read; maintenance runs on the row alone', { characterId, error: getErrorMessage(error) })
   }
   const userId = ctx.userId ?? SINGLE_USER_ID
 
@@ -274,15 +276,8 @@ export async function runMaintenance(
   // ── 1. Fold near-duplicates ─────────────────────────────────────────────
   await timed('fold-near-duplicates', async () => {
     // The vectors are the default profile's; fold on its scale (TF-IDF cosines run lower).
-    let provider: string | null = null
-    try {
-      provider = (await repos.embeddingProfiles.findDefault())?.provider ?? null
-    } catch (error) {
-      log.debug('Could not read the default embedding profile; folding on the neural scale', {
-        characterId,
-        error: getErrorMessage(error),
-      })
-    }
+    // A failed read fails the run: a fold takes rows away, so never on a guessed scale.
+    const provider = (await repos.embeddingProfiles.findDefault())?.provider ?? null
     const planned = await planNearDuplicateFolds(corpus.all(), admissionThresholdsForProvider(provider), nowMs)
     const folding = planned.groups.reduce((n, g) => n + g.absorbedIds.length, 0)
     report.fold = {
