@@ -14,9 +14,6 @@
  *     batch).
  */
 
-import fs from 'fs';
-import os from 'os';
-import path from 'path';
 import { applyAlwaysWrite, applyWritesUnsafe, documentsWrittenIn } from '../job-dispatcher';
 import { getRepositories } from '@/lib/repositories/factory';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
@@ -239,34 +236,6 @@ describe('applyWritesUnsafe — partitioned applier', () => {
       { method: 'docMountChunks.updateEmbedding', args: [{ id: 'ch1' }] },
     ];
     await expect(applyWritesUnsafe('job-8', writes, 'EMBEDDING_GENERATE')).rejects.toThrow(/connection is not initialized/);
-  });
-});
-
-describe('applyWritesUnsafe — __finalizeFile', () => {
-  it('renames a staged file inside the main partition transaction', async () => {
-    jest.clearAllMocks();
-    const mainDb = fakeDb();
-    jest.mocked(getRawDatabase).mockReturnValue(mainDb as never);
-    jest.mocked(getRawMountIndexDatabase).mockReturnValue(fakeDb() as never);
-    jest.mocked(getRawLLMLogsDatabase).mockReturnValue(fakeDb() as never);
-    const { repos } = makeRepos();
-    jest.mocked(getRepositories).mockReturnValue(repos as never);
-
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qt-finalize-'));
-    const stagingPath = path.join(dir, 'staged.bin');
-    const finalPath = path.join(dir, 'final', 'image.webp');
-    fs.writeFileSync(stagingPath, 'payload');
-
-    await applyWritesUnsafe('job-finalize', [
-      { method: '__finalizeFile', args: [{ stagingPath, finalPath }] },
-    ], 'STORY_BACKGROUND');
-
-    expect(mainDb._calls).toEqual(['BEGIN IMMEDIATE', 'COMMIT']);
-    expect(fs.existsSync(finalPath)).toBe(true);
-    expect(fs.existsSync(stagingPath)).toBe(false);
-    expect(fs.readFileSync(finalPath, 'utf8')).toBe('payload');
-
-    fs.rmSync(dir, { recursive: true, force: true });
   });
 });
 

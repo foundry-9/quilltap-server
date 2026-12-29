@@ -89,14 +89,11 @@ export const FOLDER_REF_FIELDS: readonly string[] = ['parentId', 'folderId'];
 /**
  * Classify which database a single buffered write targets.
  *
- * `__finalizeFile` is a built-in filesystem rename the applier performs inside
- * the main-DB transaction (so the renamed file is atomic with the DB rows that
- * reference it), so it rides with the `'main'` partition. Anything whose repo
- * key isn't explicitly mount-index or llm-logs defaults to `'main'` — the safe
- * default, since main is the all-or-nothing primary partition.
+ * Anything whose repo key isn't explicitly mount-index or llm-logs defaults to
+ * `'main'` — the safe default, since main is the all-or-nothing primary
+ * partition.
  */
 export function classifyWriteTarget(method: string): WriteDbTarget {
-  if (method === '__finalizeFile') return 'main';
   const repoKey = method.split('.', 1)[0];
   if (MOUNT_INDEX_REPO_KEYS.has(repoKey)) return 'mountIndex';
   if (LLM_LOGS_REPO_KEYS.has(repoKey)) return 'llmLogs';

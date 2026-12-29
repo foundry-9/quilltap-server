@@ -95,9 +95,6 @@ const ALLOWED_FS_IMPORTERS = new Set<string>([
   'lib/backup/temporary-storage.ts',
   'server/routes/v1/system/backup/[id]/route.ts',
 
-  // ── Background-job host (child process, staging dirs) ────────────────────
-  'lib/background-jobs/host/job-dispatcher.ts',
-
   // ── Startup, versioning, logging, bundled content ────────────────────────
   'lib/startup/materialize-cloud-files.ts',
   'lib/startup/version-guard.ts',

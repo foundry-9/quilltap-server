@@ -1,6 +1,6 @@
 # Refactor 5.1: Jobs — where they run and how they commit
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S4.P27, S4.P2, S4.P3, S4.P1, S4.P5, S4.P28, S4.P29, S4.P30 and S4.P7 have landed (§9). Part of the 5.1 backend refactor set, as S4: the [index](refactor-5-1.md) lists the set and the [runbook](refactor-5-1-runbook.md) gives the order. Autonomous-room turns, history sweeps and item pictures move to the server process, and the job child stops writing documents and memories. Every job type gets one definition. A job's completion, its writes and the jobs it queues commit together or not at all.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S4.P27, S4.P2, S4.P3, S4.P1, S4.P5, S4.P28, S4.P29, S4.P30, S4.P7 and S4.P8 have landed (§9). Part of the 5.1 backend refactor set, as S4: the [index](refactor-5-1.md) lists the set and the [runbook](refactor-5-1-runbook.md) gives the order. Autonomous-room turns, history sweeps and item pictures move to the server process, and the job child stops writing documents and memories. Every job type gets one definition. A job's completion, its writes and the jobs it queues commit together or not at all.
 
 Line counts were measured on HEAD and will drift. Find each site by file and symbol before editing.
 
@@ -742,6 +742,14 @@ Live passes on V4test: P2 (a replace restore with jobs waiting), P16, P17 and P2
 22. **The two store-backed updates left in the child become host calls; their handlers stay there** (before P18). Each makes one write after a long model call, which is the shape the child is for.
 
 ## 9. Outcome
+
+### S4.P8 — 2026-12-28
+
+Landed as written. The row closes no ledger item, so there was no failing test to write. A search of the tree found no writer of `__finalizeFile`.
+
+- **Gone:** `__finalizeFile` in the applier and in `classifyWriteTarget`, `cleanupStagingDirs` and its four calls, `findStagingRoot`, `ensureDirSync`, the rename and its undo after a rollback, and the test cases for them. A write of that name would now fail its job, like any other name that is no repository method.
+- **The gate:** the dispatcher no longer imports `fs`, so its entry left the list in `fs-boundary-chokepoint.test.ts`, which fails if the import comes back. The hand-made mocks counted for `job-dispatcher-apply.test.ts` go from 5 to 4.
+- **BACKGROUND_JOBS_CHILD.md** loses the section, and its diagram no longer says that the child stages files: pictures go over host-RPC. Its handler audit still said that `story-background` and `character-avatar` need deferred file writes. The two lines now say what the handlers do: the picture goes to its store over host-RPC, commits at once, and stays if the job later fails.
 
 ### S4.P7 — 2026-12-28
 

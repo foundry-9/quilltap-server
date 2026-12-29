@@ -92,8 +92,7 @@ export type ParentToChildMessage =
  * One repository write the child accumulated during the handler run.
  *
  * `method` is a dot-path into the parent's `repos` graph (e.g.
- * `'memories.create'`, `'chats.update'`, `'embeddingStatus.markAsEmbedded'`)
- * or a built-in extension method like `'__finalizeFile'`.
+ * `'memories.create'`, `'chats.update'`, `'embeddingStatus.markAsEmbedded'`).
  *
  * `args` are the positional arguments the parent applies via the
  * dispatch table. Must be JSON-serialisable since they cross IPC.

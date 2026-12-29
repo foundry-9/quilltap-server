@@ -627,7 +627,7 @@
     "__tests__/unit/startup/verify-structural-tables.test.ts": { "byHand": 1, "cast": 2 },
     "lib/background-jobs/handlers/__tests__/carina-memory-extraction.test.ts": { "cast": 1 },
     "lib/background-jobs/handlers/__tests__/embedding-reindex.test.ts": { "byHand": 1 },
-    "lib/background-jobs/host/__tests__/job-dispatcher-apply.test.ts": { "cast": 5 },
+    "lib/background-jobs/host/__tests__/job-dispatcher-apply.test.ts": { "cast": 4 },
     "lib/background-jobs/host/__tests__/job-dispatcher-commonplace-mirror.test.ts": { "cast": 1 },
     "lib/background-jobs/host/__tests__/job-dispatcher-mount-invalidation.test.ts": { "cast": 1 },
     "lib/background-jobs/host/__tests__/job-dispatcher-open-operations.test.ts": { "cast": 1 },

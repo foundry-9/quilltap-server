@@ -43,7 +43,6 @@ import {
   DOC_MOUNT_FOLDER_CREATE,
   type WriteDbTarget,
 } from './write-partition';
-import fs from 'fs';
 import path from 'path';
 import { normalizeLinkBlobImage, type NormalizableBlobInput } from '@/lib/mount-index/normalize-blob-image';
 import { setMountChunkInvalidationListener } from '@/lib/mount-index/mount-chunk-cache';
@@ -388,8 +387,7 @@ export async function handleChildJobResult(msg: ChildJobResultMessage): Promise<
     });
     // Nothing of a stale attempt is applied: the live attempt will bring its
     // own writes, and applying both would do the job's work twice (a second
-    // autonomous-room turn). Only the staged files it left behind are cleared.
-    cleanupStagingDirs(msg.writes, msg.jobId);
+    // autonomous-room turn).
     return;
   }
   state.inFlight.delete(msg.jobId);
@@ -399,8 +397,6 @@ export async function handleChildJobResult(msg: ChildJobResultMessage): Promise<
   if (!msg.ok) {
     const errorMessage = msg.error?.message ?? 'Unknown handler error';
     log.warn('Job failed in child', { jobId: msg.jobId, type: job?.type, error: errorMessage });
-    // Best-effort cleanup of staged files left behind by the failed handler.
-    cleanupStagingDirs(msg.writes, msg.jobId);
     await inQueueTurn('fail', () => repos.backgroundJobs.markFailed(msg.jobId, errorMessage, claimedAttempts));
     await reconcileFailedAutonomousTurnIfNeeded(job, errorMessage);
     publishRealtime('jobs');
@@ -440,7 +436,6 @@ export async function handleChildJobResult(msg: ChildJobResultMessage): Promise<
       type: job?.type,
       error: errorMessage,
     });
-    cleanupStagingDirs(msg.writes, msg.jobId);
     await inQueueTurn('fail', () => repos.backgroundJobs.markFailed(msg.jobId, errorMessage, claimedAttempts));
     await reconcileFailedAutonomousTurnIfNeeded(job, errorMessage);
     publishRealtime('jobs');
@@ -652,11 +647,9 @@ export async function applyWritesUnsafe(
   await followRenamedRecords(documents.renamed, documents.written, jobId);
   await closeDeletedDocuments(documents.removed, chatId, jobId);
 
-  // After every partition commits, drop the per-job staging directory so we
-  // don't accumulate empty `<dataDir>/files/.staging/<jobId>/` shells, then
-  // fire cache invalidations across the whole batch. Both are idempotent and
-  // safe even when a best-effort secondary partition was dropped.
-  cleanupStagingDirs(writes, jobId);
+  // After every partition commits, fire cache invalidations across the whole
+  // batch. They are idempotent and safe even when a best-effort secondary
+  // partition was dropped.
   dispatchInvalidations(writes, memoryOwners);
   trackPostCommit('digest mirror', () => mirrorDeletedDigestsAfterCommit(deletedDigestBuckets, jobId));
 
@@ -2087,7 +2080,6 @@ async function replayInTransaction(
   // bufferedFolderId → existing folderId, populated when a concurrent folder
   // create is reconciled to an already-committed row (mount-index only).
   const folderRemap = new Map<string, string>();
-  const stagedRenames: Array<{ from: string; to: string }> = [];
   let refused: RefusedDocumentWrite[] = [];
   const written: ReplayedDocuments['written'] = new Map();
   const made: ReplayedDocuments['made'] = new Map();
@@ -2117,14 +2109,6 @@ async function replayInTransaction(
       refused = refused.filter(r => (r.reason !== 'unmoved' && r.reason !== 'lost') || r.rowId !== linkId);
     };
     for (const raw of writes) {
-      if (raw.method === '__finalizeFile') {
-        const args = raw.args[0] as { stagingPath: string; finalPath: string };
-        ensureDirSync(path.dirname(args.finalPath));
-        fs.renameSync(args.stagingPath, args.finalPath);
-        stagedRenames.push({ from: args.stagingPath, to: args.finalPath });
-        continue;
-      }
-
       // Redirect any folder reference an earlier same-batch create reconciled
       // to an existing folder row (no-op when nothing has been remapped).
       let w = isMount ? rewriteFolderRefs(raw, folderRemap) : raw;
@@ -2238,10 +2222,6 @@ async function replayInTransaction(
     return { refused, written, made, removed, renamed };
   } catch (err) {
     try { db.exec('ROLLBACK'); } catch { /* may already be rolled back */ }
-    // Undo any file renames that completed before the throw.
-    for (const r of stagedRenames.reverse()) {
-      try { fs.renameSync(r.to, r.from); } catch { /* best effort */ }
-    }
     throw err;
   } finally {
     tellChild();
@@ -2643,32 +2623,6 @@ function resolveDottedMethod(root: Record<string, unknown>, dotted: string): unk
     return (cur as (...args: unknown[]) => unknown).bind(parent);
   }
   return cur;
-}
-
-function ensureDirSync(dir: string): void {
-  fs.mkdirSync(dir, { recursive: true });
-}
-
-function cleanupStagingDirs(writes: ChildWritePayload[], jobId: string): void {
-  // For now we just remove any staging directories named after this jobId.
-  // The child writes files into <dataDir>/files/.staging/<jobId>/...; the
-  // exact base is encoded in the args' stagingPath, so derive it from the
-  // first __finalizeFile call (if any).
-  for (const w of writes) {
-    if (w.method !== '__finalizeFile') continue;
-    const args = w.args[0] as { stagingPath: string };
-    const stagingRoot = findStagingRoot(args.stagingPath, jobId);
-    if (!stagingRoot) continue;
-    try { fs.rmSync(stagingRoot, { recursive: true, force: true }); } catch { /* best effort */ }
-    return;
-  }
-}
-
-function findStagingRoot(stagingPath: string, jobId: string): string | null {
-  const idx = stagingPath.indexOf(`.staging${path.sep}${jobId}`);
-  if (idx < 0) return null;
-  const end = idx + `.staging${path.sep}${jobId}`.length;
-  return stagingPath.slice(0, end);
 }
 
 // ============================================================================

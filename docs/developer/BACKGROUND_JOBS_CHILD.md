@@ -17,7 +17,7 @@ Moving the processor into a child process means the HTTP event loop is free rega
 │ - vectorStoreManager (warm, for chat reads)  │  ◄IPC►  │ - mount-chunk cache (warm)       │
 │ - mount-chunk cache (warm, for chat reads)   │         │ - all the job handlers           │
 │ - logger (single file writer)                │         │ - parses jobs, returns writes    │
-│ - claim loop + write-applier + ack           │         │ - file-system writes are staged  │
+│ - claim loop + write-applier + ack           │         │ - pictures go over host-RPC      │
 └──────────────────────────────────────────────┘         └──────────────────────────────────┘
 ```
 
@@ -189,7 +189,7 @@ The grouping key is the *table* a method implies, not the repository object — 
 
 A single batch can contain writes to three *separate* SQLite databases: the main DB (`quilltap.db`), the dedicated mount-index/doc-store DB, and the llm-logs DB (repo keys `llmLogs` and `logEntries`, listed in `LLM_LOGS_REPO_KEYS`). An autonomous-room turn, for example, buffers its assistant message + run-state (main DB) alongside any `doc_*` tool side-effects (mount-index DB) in one batch. Each database is a distinct `better-sqlite3` connection (`getRawDatabase()`, `getRawMountIndexDatabase()`, `getRawLLMLogsDatabase()`).
 
-The applier (`lib/background-jobs/host/job-dispatcher.ts`, with pure partition logic in `write-partition.ts`) splits the batch by target database — keyed off the repo prefix of each `repoKey.method`; `__finalizeFile` rides with the main partition — and commits **each partition in its own hand-driven `BEGIN IMMEDIATE … COMMIT` on its own connection**. A failure in one database can therefore neither roll back nor leak into another. (Before this, the whole batch ran inside one transaction on the *main* connection while mount-index/llm-logs writes auto-committed statement-by-statement inside that loop, so a doc-store failure rolled back unrelated chat state *and* leaked partial doc-store rows.)
+The applier (`lib/background-jobs/host/job-dispatcher.ts`, with pure partition logic in `write-partition.ts`) splits the batch by target database — keyed off the repo prefix of each `repoKey.method` — and commits **each partition in its own hand-driven `BEGIN IMMEDIATE … COMMIT` on its own connection**. A failure in one database can therefore neither roll back nor leak into another. (Before this, the whole batch ran inside one transaction on the *main* connection while mount-index/llm-logs writes auto-committed statement-by-statement inside that loop, so a doc-store failure rolled back unrelated chat state *and* leaked partial doc-store rows.)
 
 Ordering and failure policy depend on whether the job's main-DB writes are **primary** (`MAIN_PRIMARY_JOB_TYPES` — currently just `AUTONOMOUS_ROOM_TURN`):
 
@@ -227,12 +227,6 @@ A buffered `docMountFolders.delete` in a database-backed store is left out, with
 The chat-level danger classifier's move is decided in the parent too, but from the batch. Its handler records telemetry only, with `chats.setDangerClassification(chatId, telemetry, verdict)`; the verdict rides as an unstored third argument. After the partitions have committed, `applyWritesUnsafe` calls `runClassifierSwitchChecks(writes)`: `chatsWithDangerVerdicts` picks each chat the batch classified dangerous, and the parent calls `maybeSwitchAfterClassification(chatId, verdict)` (`lib/services/dangerous-content/classifier-switch.ts`), which re-reads the chat and moves it to Unmoderated only if it is still Moderated. Like the refusal check it is inside the apply chain, best-effort, and it is skipped when a partition failed. `applyConciergeFlip` refuses any Concierge-initiated move in the child, since its compare-and-set (`chats.setConciergeMode`) would be a buffered write that cannot report whether it landed.
 
 Log entries (`logEntries.create`, written by `log_create_entry` and the Pascal `log` effect) are llm-logs-partition writes like any other. Inside a job (an autonomous turn), a `log_create_entry` followed by `log_grep` or `log_read` in the same turn will not see the entry: it lands when the job commits.
-
-## Deferred-file-write pattern
-
-Two handlers (`story-background` and `character-avatar`) write image files to `<dataDir>/files/` *before* the DB write. In a streaming model this would mean: child writes the file, child sends writes batch, parent's transaction fails, file is now an orphan with no DB row referencing it.
-
-The fix is the **deferred-file-write pattern**: the child stages files in `<dataDir>/files/.staging/<jobId>/` and includes a `{ method: '__finalizeFile', args: { stagingPath, finalPath } }` entry in the writes batch. The parent applies it inside the transaction body via `fs.renameSync` (atomic on the same volume). If the transaction throws, the parent cleans up `.staging/<jobId>/`. This narrows the orphan window to "child wrote file, then died before sending job-result" — the same as the pre-refactor worst case, not wider.
 
 ## Handler audit
 
@@ -317,11 +311,11 @@ Three consequences worth knowing before adding a seventh:
 | embedding-reapply-profile | No | Yes (pure rewrite; a vector already at the target is left alone) | None in the child. The parent takes a `VACUUM INTO` backup of each database, rewrites the vectors a page per transaction and vacuums | None buffered: the handler reads the profile and asks the parent over host-RPC (`reapplyEmbeddingProfile` → `runEmbeddingProfileReapply`, `lib/embedding/reapply-profile.ts`). The parent drops its memory-index and mount-chunk caches; the child drops its own when the call returns (#430) |
 | title-update | No | Yes (deterministic) | LLM call (before-batch) | `chats.update`, enqueue story-background |
 | llm-log-cleanup | No | Yes (delete-by-date) | None | `llmLogs.cleanupOldLogs`, `logEntries.cleanupOldEntries` |
-| **story-background** | No | **Requires deferred-file-write** | LLM appearance + prompt + image generation; file upload (before-batch) | `files.create`, `chats.update`, `projects.update`, `__finalizeFile` |
+| story-background | No | Yes (a retry draws a new picture; the first stays in its store) | LLM appearance + prompt + image generation; the picture and its link meta over host-RPC (before-batch; they commit at once and stay if the job later fails) | `chats.update`, `projects.update` |
 | chat-danger-classification | No | Yes (sticky classification) | LLM call (before-batch) | `createSystemEvent`, `chats.update`, enqueue concierge announcement |
 | scene-state-tracking | No | Yes (deterministic derivation) | LLM call (before-batch) | `createSystemEvent`, `chats.update` |
-| **character-avatar** | No | **Requires deferred-file-write** | Danger classification LLM, image generation, file upload (before-batch) | `avatarTimeline.record`, `chats.setCharacterAvatar`, `characters.setChatAvatarOverride`, `__finalizeFile` |
-| character-headshoulders-backfill | No | Yes (idempotent overwrite; skips if already set) | Cheap-LLM `generateField` (before-batch) | `characters.update` (→ `linkDocumentContent` ×2 via `writeDatabaseDocument` — text docs only, no deferred file) |
+| character-avatar | No | Yes (a retry normally finds the picture by its configuration and binds it, unless the job was a forced redraw) | Danger classification LLM, image generation; the picture and its link meta over host-RPC (before-batch; they commit at once and stay if the job later fails) | `avatarTimeline.record`, `chats.setCharacterAvatar`, `characters.setChatAvatarOverride` |
+| character-headshoulders-backfill | No | Yes (idempotent overwrite; skips if already set) | Cheap-LLM `generateField` (before-batch) | `characters.update` (→ `linkDocumentContent` ×2 via `writeDatabaseDocument` — text docs only) |
 | conversation-render | No | Yes (deterministic upsert) | None | `chats.update`, `conversationChunks.upsert`, enqueue embedding-generate |
 | wardrobe-announcement | No | Yes (deterministic) | None | `postOutfitChangeWhisper` (notify) |
 | **autonomous-room-turn** | No | **No — main-primary** (each turn is a distinct chat turn; retry would duplicate it). The sole `MAIN_PRIMARY_JOB_TYPES` member; commits main first/authoritatively, secondaries best-effort. | LLM turn via the ordinary Salon path (`handleSendMessage`, `continueMode`); enqueues memory extraction; stale-run guard (`payload.runId !== chat.currentRunId` → clean exit) | assistant message + run-state writes (`chats.update*`), context-summary side-effects (the summary itself, and the fold's memories, cursors and fragment links, go through the parent at once, over host-RPC, before the turn's own batch, and stand if the turn fails), self-re-enqueue of the next `AUTONOMOUS_ROOM_TURN`; `doc_*` tool writes (mount-index partition) when a character uses document tools mid-turn |
@@ -368,8 +362,6 @@ The analogous image-bridge writers `writeCharacterAvatarToVault` / `writeLantern
 `keep_image` does too (#1072). Its handler calls `saveImageToAlbumInParent` (`lib/background-jobs/album-save-bridge.ts`), which short-circuits to `callHost('saveImageToAlbum', …)` in the child. The duplicate check, the album's per-store lock and path claim, the link write, the chunks and the embedding enqueue then all run in the parent on real rows, under the same lock as the Salon's own saves. An expected refusal comes back as data (`{ ok: false, code, message, existingRelativePath, existingCreatedAt }`), because a host-RPC error carries only its message, and the child throws it again as `SaveImageToAlbumError`. The save commits at once and is not undone if the turn's batch later fails. It also runs before the job's buffered deletes are applied, so the child sends the ids of the links the job has already deleted or moved out of the album (`linksLeavingAlbum`, over `pendingLinkDeletes()` and `pendingLinkMoves()` in `child-repositories-proxy.ts`, sent as `leavingLinkIds`) and the duplicate check skips them (#1100). A character can therefore delete a kept picture and keep it again with a new caption in one turn: the new link exists before the old one is removed, so the bytes are not collected. If the batch later fails, the album holds both copies. `saveImageToAlbum` itself throws in the job child.
 
 **Service-level methods** (called directly on child, not routed through the repository proxy): `requestEmbeddingProfileReapply` (asks the parent over host-RPC; `reapplyEmbeddingProfile` itself throws in the child), `enqueue*`, `post*Notification`, `post*Whisper`, `createSystemEvent`, `createContextSummaryEvent`, `createMemoryExtractionEvent`. Enqueue helpers append a `backgroundJobs.create` write to the batch; system-event helpers append the corresponding events table write.
-
-**Built-in RPC methods** (provided by the parent applier, not by any repository): `__finalizeFile` (deferred-file-write rename + cleanup-on-rollback).
 
 ## Process shutdown
 

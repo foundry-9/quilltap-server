@@ -30,7 +30,7 @@ describe('classifyWriteTarget', () => {
     expect(classifyWriteTarget('llmLogs.cleanupOldLogs')).toBe('llmLogs');
   });
 
-  it('routes everything else (and __finalizeFile) to the main database', () => {
+  it('routes everything else to the main database', () => {
     expect(classifyWriteTarget('chats.update')).toBe('main');
     expect(classifyWriteTarget('chats.addMessage')).toBe('main');
     expect(classifyWriteTarget('memories.create')).toBe('main');
@@ -39,7 +39,6 @@ describe('classifyWriteTarget', () => {
     expect(classifyWriteTarget('files.create')).toBe('main');
     expect(classifyWriteTarget('embeddingStatus.markAsEmbedded')).toBe('main');
     expect(classifyWriteTarget('backgroundJobs.create')).toBe('main');
-    expect(classifyWriteTarget('__finalizeFile')).toBe('main');
   });
 
   it('does not confuse a repo key that merely starts with a doc-mount prefix string', () => {
@@ -57,7 +56,6 @@ describe('partitionWrites', () => {
       { method: 'chats.update', args: [{ id: 'c1' }] },
       { method: 'docMountFileLinks.create', args: [{ folderId: 'f1' }] },
       { method: 'llmLogs.cleanupOldLogs', args: [30] },
-      { method: '__finalizeFile', args: [{ stagingPath: 's', finalPath: 'f' }] },
     ];
 
     const parts = partitionWrites(writes);
@@ -65,7 +63,6 @@ describe('partitionWrites', () => {
     expect(parts.main.map(w => w.method)).toEqual([
       'chats.addMessage',
       'chats.update',
-      '__finalizeFile',
     ]);
     expect(parts.mountIndex.map(w => w.method)).toEqual([
       'docMountFolders.create',
