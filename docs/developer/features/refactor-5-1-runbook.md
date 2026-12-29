@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 133 of 543 rows have landed; the last is S4.P11 (2026-12-29). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 134 of 543 rows have landed; the last is S3.P4 (2026-12-29). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -349,7 +349,7 @@ The table registry, the table layer and one unit of work; the primitives S2 buil
 
 | Row | Phase | Needs | Flags | Live | Closes | Done |
 |---|---|---|---|---|---|---|
-| S3.P4 | One door for the two async transactions; the unused operators go | S3.P1, S3.P3 | B |  |  | |
+| S3.P4 | One door for the two async transactions; the unused operators go | S3.P1, S3.P3 | B |  | #1379 (S3.P4-reapply-overwrites-new-vector), #1380 (S3.P4-reapply-after-default-changed), #1381 (S3.P4-import-transaction-shared) | 2026-12-29 |
 | S3.P5 | The table registry |  | n |  |  | 2026-12-28 |
 | S3.P6 | The registry is checked against the snapshot | S3.P5 | n |  |  | 2026-12-28 |
 | S3.P7 | Codecs come from the registry | S3.P5, S3.P6 |  |  |  | 2026-12-28 |
