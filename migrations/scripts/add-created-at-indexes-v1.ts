@@ -22,6 +22,7 @@
 import type { Migration, MigrationResult } from '../types';
 import { logger } from '../lib/logger';
 import { reportProgress } from '../lib/progress';
+import { yieldToEventLoop } from '@/lib/utils/sleep';
 import {
   isSQLiteBackend,
   getSQLiteDatabase,
@@ -90,11 +91,6 @@ function tablesWithoutIndex(): string[] {
   return CREATED_AT_INDEX_TABLES.filter(
     (table) => sqliteTableExists(table) && sqliteColumnExists(table, 'createdAt') && !indexExists(table),
   );
-}
-
-/** Let the loading screen draw between indexes: each is one synchronous statement. */
-function yieldToEventLoop(): Promise<void> {
-  return new Promise((resolve) => setImmediate(resolve));
 }
 
 export const addCreatedAtIndexesMigration: Migration = {
