@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 122 of 543 rows have landed; the last is S4.P10 (2026-12-29). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 126 of 543 rows have landed; the last is S4.P12 (2026-12-29). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -335,10 +335,10 @@ One vocabulary for failure, writes that say so, an update that writes the named 
 | S14.P13 | A backup names every gap | S14.P12, S1.P10 | B | deferrable | L265 | |
 | S14.P14 | An export is whole or it fails | S14.P12, S1.P1, S1.P9, S1.P10 | B | deferrable | L264, L269 | |
 | S1.P11 | An update that cannot be made says so | S1.P9 | B ! |  | #1351 (L015) | 2026-12-29 |
-| S2.P4 | The base update writes the named columns | S1.P11 | B ! |  | L041 | |
+| S2.P4 | The base update writes the named columns | S1.P11 | B ! |  | struck (L041) | 2026-12-29 |
 | S1.P12 | Message and store-file writes throw | S1.P9 | B |  | L010, L013 | |
 | S1.P13 | No write hides its failure, and a job sees it | S1.P11, S1.P12, S4.P7 | B ! | deferrable | L009 | |
-| S1.P14 | Settings keys and store pointers throw | S1.P5, S1.P9, S2.P1 | B |  |  | |
+| S1.P14 | Settings keys and store pointers throw | S1.P5, S1.P9, S2.P1 | B |  |  | 2026-12-29 |
 | S1.P15 | Preferences throw | S1.P14 | B |  |  | |
 | S1.P16 | Vault documents and blobs throw | S1.P9 | B |  | L005, L006, L022, L025 | |
 | S1.P17 | Reach says what it could not read | S1.P14, S1.P16 | B | deferrable | L021 | |
@@ -375,7 +375,7 @@ The sweeps by directory, then the switch by repository group, then the fallbacks
 
 | Row | Phase | Needs | Flags | Live | Closes | Done |
 |---|---|---|---|---|---|---|
-| S1.P18 | Sweep: server/routes and lib/api | S1.P9 | n |  |  | |
+| S1.P18 | Sweep: server/routes and lib/api | S1.P9 | n |  | #1366 (S1.P18-chat-update-reported-failed), #1367 (S1.P18-courier-reply-reported-failed), #1368 (S1.P18-custom-tool-character-missing), #1369 (S1.P18-impersonation-reported-failed), #1370 (S1.P18-project-store-fails-lists), #1371 (S1.P18-scenario-clears-scene) | 2026-12-29 |
 | S1.P19 | Sweep: mount index, documents, files and photos | S1.P9, S1.P17 | n |  |  | |
 | S1.P20 | Sweep: chat, services, characters and the turn | S1.P9 | n |  |  | |
 | S1.P21 | Sweep: tools, consoles, research and search | S1.P9 | n |  |  | |
@@ -396,7 +396,7 @@ One definition for each type, a commit under the claim, one job of a subject at 
 | S4.P9 | One definition per type | S4.P1, S4.P5 | n |  |  | 2026-12-29 |
 | S4.P10 | No claim, no writes | S4.P8, S3.P1 | B ! |  | #1365 (L073) | 2026-12-29 |
 | S4.P11 | One job of a subject at a time | S4.P9, S4.P10 | B |  | L063, L067, L075 | |
-| S4.P12 | A host call names its job, and a rebuild replaces the last one | S4.P5, S4.P10 | B |  | L064, L078 | |
+| S4.P12 | A host call names its job, and a rebuild replaces the last one | S4.P5, S4.P10 | B |  | #1377 (L064), #1378 (L078) | 2026-12-29 |
 | S4.P13 | Duplicates are decided at commit | S4.P9, S4.P10, S4.P11, S3.P15 | B |  | L074 | |
 | S4.P14 | A handler says how it ended | S4.P9, S4.P10, S1.P24, S1.P25, S1.P26, S1.P27 | B |  |  | |
 | S4.P15 | The server runner | S4.P9, S4.P10, S4.P11, S13.P13 | n |  |  | |
