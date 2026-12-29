@@ -6,6 +6,8 @@ This document describes the three SQLite databases used by Quilltap, how to acce
 
 **This document describes the schema; two things define it.** An existing instance reaches it through the migrations in `migrations/scripts/`. A new instance is created at it directly, from `migrations/bootstrap/current-schema.generated.json`, a generated snapshot of the three databases a full migration chain leaves. A schema change therefore updates three things together: its migration, the snapshot (`npm run build:schema-bootstrap`, never by hand) and this document. `__tests__/integration/migrations/bootstrap-matches-chain.integration.test.ts` fails when the snapshot and the migrations disagree. See [migrations/README.md](../../migrations/README.md#new-instances-the-bootstrap).
 
+**The `createdAt` indexes of the main database.** 35 tables have `idx_<table>_createdAt` (`"createdAt" DESC`). Before 5.1 no migration made 27 of them: a repository did when it first opened its table, so an upgraded instance lacked the index of a table it had not used. `add-created-at-indexes-v1` (5.1) creates the ones that are missing, from a fixed list, and changes no row. A table added later gets its index from the migration that creates it.
+
 | Database | Filename | Purpose |
 |----------|----------|---------|
 | **Main** | `quilltap.db` | All application data: users, characters, chats, messages, projects, files, memories, settings, etc. |

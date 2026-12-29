@@ -4,8 +4,8 @@
  * Fresh-instance dogfood (4.14.1): the first chat's CONVERSATION_RENDER job
  * ran in the forked child before the parent had touched `conversation_chunks`.
  * The repository's first access runs the schema's idempotent DDL, and one of
- * its indexes (`idx_conversation_chunks_createdAt`) is not made by any
- * migration, so the child tried to create it and failed with "attempt to write
+ * its indexes (`idx_conversation_chunks_createdAt`) was not made by any
+ * migration until `add-created-at-indexes-v1` (5.1), so the child tried to create it and failed with "attempt to write
  * a readonly database". A read-only connection now skips the DDL (the parent
  * owns it). The throw also left the child without the table's JSON, array and
  * boolean columns, so it misread the rows later; those come from the table

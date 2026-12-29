@@ -357,6 +357,8 @@ import { addAnnotationParticipantIdMigration } from './add-annotation-participan
 import { closeHeldMarkdownByFrontmatterMigration } from './close-held-markdown-by-frontmatter-v1';
 // Scriptorium: text files that are not Markdown are closed to characters where their own frontmatter says so
 import { closeOtherTextByFrontmatterMigration } from './close-other-text-by-frontmatter-v1';
+// Main database: the createdAt indexes that only a used table had
+import { addCreatedAtIndexesMigration } from './add-created-at-indexes-v1';
 // Impersonated lines: impersonationVoiceRewrite (on/off) → impersonationVoiceMode (off / ask / always)
 import { impersonationVoiceModeMigration } from './impersonation-voice-mode';
 // Add textReplacementsEnabled column to chat_settings (Layer 1.5 master toggle)
@@ -1187,6 +1189,8 @@ export const migrations: Migration[] = [
   closeHeldMarkdownByFrontmatterMigration,
   // Scriptorium: text files that are not Markdown are closed where their own frontmatter says so
   closeOtherTextByFrontmatterMigration,
+  // Main database: the createdAt indexes that only a used table had
+  addCreatedAtIndexesMigration,
 ];
 
 export {
@@ -1714,5 +1718,6 @@ export {
   addAnnotationParticipantIdMigration,
   closeHeldMarkdownByFrontmatterMigration,
   closeOtherTextByFrontmatterMigration,
+  addCreatedAtIndexesMigration,
 };
 

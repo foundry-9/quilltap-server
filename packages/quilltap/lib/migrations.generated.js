@@ -1219,5 +1219,9 @@ module.exports = [
   {
     "id": "close-other-text-by-frontmatter-v1",
     "description": "Scriptorium: text files that are not Markdown are closed to characters where their own frontmatter says so"
+  },
+  {
+    "id": "add-created-at-indexes-v1",
+    "description": "Main database: the createdAt indexes that only a used table had"
   }
 ];

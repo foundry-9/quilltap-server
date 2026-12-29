@@ -303,7 +303,8 @@
     "repair-doc-mount-missing-folder-refs-v1",
     "add-annotation-participant-id-v1",
     "close-held-markdown-by-frontmatter-v1",
-    "close-other-text-by-frontmatter-v1"
+    "close-other-text-by-frontmatter-v1",
+    "add-created-at-indexes-v1"
   ],
   "databases": {
     "main": {
@@ -1079,9 +1080,39 @@
         },
         {
           "type": "index",
+          "name": "idx_api_keys_createdAt",
+          "table": "api_keys",
+          "sql": "CREATE INDEX \"idx_api_keys_createdAt\" ON \"api_keys\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
           "name": "idx_background_jobs_createdAt",
           "table": "background_jobs",
           "sql": "CREATE INDEX \"idx_background_jobs_createdAt\" ON \"background_jobs\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_character_plugin_data_createdAt",
+          "table": "character_plugin_data",
+          "sql": "CREATE INDEX \"idx_character_plugin_data_createdAt\" ON \"character_plugin_data\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_chat_documents_createdAt",
+          "table": "chat_documents",
+          "sql": "CREATE INDEX \"idx_chat_documents_createdAt\" ON \"chat_documents\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_chat_informs_createdAt",
+          "table": "chat_informs",
+          "sql": "CREATE INDEX \"idx_chat_informs_createdAt\" ON \"chat_informs\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_chat_scene_closes_createdAt",
+          "table": "chat_scene_closes",
+          "sql": "CREATE INDEX \"idx_chat_scene_closes_createdAt\" ON \"chat_scene_closes\" (\"createdAt\" DESC)"
         },
         {
           "type": "index",
@@ -1091,9 +1122,57 @@
         },
         {
           "type": "index",
+          "name": "idx_conversation_chunks_createdAt",
+          "table": "conversation_chunks",
+          "sql": "CREATE INDEX \"idx_conversation_chunks_createdAt\" ON \"conversation_chunks\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
           "name": "idx_embedding_profiles_createdAt",
           "table": "embedding_profiles",
           "sql": "CREATE INDEX \"idx_embedding_profiles_createdAt\" ON \"embedding_profiles\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_embedding_status_createdAt",
+          "table": "embedding_status",
+          "sql": "CREATE INDEX \"idx_embedding_status_createdAt\" ON \"embedding_status\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_groups_createdAt",
+          "table": "groups",
+          "sql": "CREATE INDEX \"idx_groups_createdAt\" ON \"groups\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_help_doc_chunks_createdAt",
+          "table": "help_doc_chunks",
+          "sql": "CREATE INDEX \"idx_help_doc_chunks_createdAt\" ON \"help_doc_chunks\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_help_docs_createdAt",
+          "table": "help_docs",
+          "sql": "CREATE INDEX \"idx_help_docs_createdAt\" ON \"help_docs\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_histories_createdAt",
+          "table": "histories",
+          "sql": "CREATE INDEX \"idx_histories_createdAt\" ON \"histories\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_history_filings_createdAt",
+          "table": "history_filings",
+          "sql": "CREATE INDEX \"idx_history_filings_createdAt\" ON \"history_filings\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_history_sweep_cursors_createdAt",
+          "table": "history_sweep_cursors",
+          "sql": "CREATE INDEX \"idx_history_sweep_cursors_createdAt\" ON \"history_sweep_cursors\" (\"createdAt\" DESC)"
         },
         {
           "type": "index",
@@ -1109,6 +1188,12 @@
         },
         {
           "type": "index",
+          "name": "idx_memory_extraction_cursors_createdAt",
+          "table": "memory_extraction_cursors",
+          "sql": "CREATE INDEX \"idx_memory_extraction_cursors_createdAt\" ON \"memory_extraction_cursors\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
           "name": "idx_plugin_configs_createdAt",
           "table": "plugin_configs",
           "sql": "CREATE INDEX \"idx_plugin_configs_createdAt\" ON \"plugin_configs\" (\"createdAt\" DESC)"
@@ -1118,12 +1203,6 @@
           "name": "idx_projects_createdAt",
           "table": "projects",
           "sql": "CREATE INDEX \"idx_projects_createdAt\" ON \"projects\" (\"createdAt\" DESC)"
-        },
-        {
-          "type": "index",
-          "name": "idx_groups_createdAt",
-          "table": "groups",
-          "sql": "CREATE INDEX \"idx_groups_createdAt\" ON \"groups\" (\"createdAt\" DESC)"
         },
         {
           "type": "index",
@@ -1145,99 +1224,15 @@
         },
         {
           "type": "index",
-          "name": "idx_tags_createdAt",
-          "table": "tags",
-          "sql": "CREATE INDEX \"idx_tags_createdAt\" ON \"tags\" (\"createdAt\" DESC)"
-        },
-        {
-          "type": "index",
-          "name": "idx_users_createdAt",
-          "table": "users",
-          "sql": "CREATE INDEX \"idx_users_createdAt\" ON \"users\" (\"createdAt\" DESC)"
-        },
-        {
-          "type": "index",
-          "name": "idx_tfidf_vocabularies_createdAt",
-          "table": "tfidf_vocabularies",
-          "sql": "CREATE INDEX \"idx_tfidf_vocabularies_createdAt\" ON \"tfidf_vocabularies\" (\"createdAt\" DESC)"
-        },
-        {
-          "type": "index",
-          "name": "idx_embedding_status_createdAt",
-          "table": "embedding_status",
-          "sql": "CREATE INDEX \"idx_embedding_status_createdAt\" ON \"embedding_status\" (\"createdAt\" DESC)"
-        },
-        {
-          "type": "index",
-          "name": "idx_character_plugin_data_createdAt",
-          "table": "character_plugin_data",
-          "sql": "CREATE INDEX \"idx_character_plugin_data_createdAt\" ON \"character_plugin_data\" (\"createdAt\" DESC)"
-        },
-        {
-          "type": "index",
-          "name": "idx_conversation_chunks_createdAt",
-          "table": "conversation_chunks",
-          "sql": "CREATE INDEX \"idx_conversation_chunks_createdAt\" ON \"conversation_chunks\" (\"createdAt\" DESC)"
-        },
-        {
-          "type": "index",
-          "name": "idx_help_docs_createdAt",
-          "table": "help_docs",
-          "sql": "CREATE INDEX \"idx_help_docs_createdAt\" ON \"help_docs\" (\"createdAt\" DESC)"
-        },
-        {
-          "type": "index",
-          "name": "idx_help_doc_chunks_createdAt",
-          "table": "help_doc_chunks",
-          "sql": "CREATE INDEX \"idx_help_doc_chunks_createdAt\" ON \"help_doc_chunks\" (\"createdAt\" DESC)"
-        },
-        {
-          "type": "index",
-          "name": "idx_chat_documents_createdAt",
-          "table": "chat_documents",
-          "sql": "CREATE INDEX \"idx_chat_documents_createdAt\" ON \"chat_documents\" (\"createdAt\" DESC)"
-        },
-        {
-          "type": "index",
-          "name": "idx_chat_informs_createdAt",
-          "table": "chat_informs",
-          "sql": "CREATE INDEX \"idx_chat_informs_createdAt\" ON \"chat_informs\" (\"createdAt\" DESC)"
-        },
-        {
-          "type": "index",
-          "name": "idx_histories_createdAt",
-          "table": "histories",
-          "sql": "CREATE INDEX \"idx_histories_createdAt\" ON \"histories\" (\"createdAt\" DESC)"
-        },
-        {
-          "type": "index",
-          "name": "idx_history_sweep_cursors_createdAt",
-          "table": "history_sweep_cursors",
-          "sql": "CREATE INDEX \"idx_history_sweep_cursors_createdAt\" ON \"history_sweep_cursors\" (\"createdAt\" DESC)"
-        },
-        {
-          "type": "index",
-          "name": "idx_history_filings_createdAt",
-          "table": "history_filings",
-          "sql": "CREATE INDEX \"idx_history_filings_createdAt\" ON \"history_filings\" (\"createdAt\" DESC)"
-        },
-        {
-          "type": "index",
-          "name": "idx_chat_scene_closes_createdAt",
-          "table": "chat_scene_closes",
-          "sql": "CREATE INDEX \"idx_chat_scene_closes_createdAt\" ON \"chat_scene_closes\" (\"createdAt\" DESC)"
-        },
-        {
-          "type": "index",
           "name": "idx_storyteller_rounds_createdAt",
           "table": "storyteller_rounds",
           "sql": "CREATE INDEX \"idx_storyteller_rounds_createdAt\" ON \"storyteller_rounds\" (\"createdAt\" DESC)"
         },
         {
           "type": "index",
-          "name": "idx_memory_extraction_cursors_createdAt",
-          "table": "memory_extraction_cursors",
-          "sql": "CREATE INDEX \"idx_memory_extraction_cursors_createdAt\" ON \"memory_extraction_cursors\" (\"createdAt\" DESC)"
+          "name": "idx_tags_createdAt",
+          "table": "tags",
+          "sql": "CREATE INDEX \"idx_tags_createdAt\" ON \"tags\" (\"createdAt\" DESC)"
         },
         {
           "type": "index",
@@ -1253,9 +1248,15 @@
         },
         {
           "type": "index",
-          "name": "idx_api_keys_createdAt",
-          "table": "api_keys",
-          "sql": "CREATE INDEX \"idx_api_keys_createdAt\" ON \"api_keys\" (\"createdAt\" DESC)"
+          "name": "idx_tfidf_vocabularies_createdAt",
+          "table": "tfidf_vocabularies",
+          "sql": "CREATE INDEX \"idx_tfidf_vocabularies_createdAt\" ON \"tfidf_vocabularies\" (\"createdAt\" DESC)"
+        },
+        {
+          "type": "index",
+          "name": "idx_users_createdAt",
+          "table": "users",
+          "sql": "CREATE INDEX \"idx_users_createdAt\" ON \"users\" (\"createdAt\" DESC)"
         }
       ]
     },

@@ -14,8 +14,8 @@
  * It is also the snapshot's generator: with `UPDATE_SCHEMA_BOOTSTRAP=1`
  * (`npm run build:schema-bootstrap`) it writes the chain-built schema to
  * `migrations/bootstrap/current-schema.generated.json` instead of comparing.
- * A schema change (a migration, an index a repository adds on first use)
- * fails here until that has been run.
+ * A schema change (a migration, an index that a mount-index or LLM-logs
+ * repository adds on first use) fails here until that has been run.
  *
  * A third instance starts from what an interrupted bootstrap leaves: the
  * mount-index and LLM-logs databases created at the current schema, the main
@@ -152,9 +152,6 @@ function leaveInterruptedBootstrap(): void {
   }
 }
 
-/** A repository's `idx_<table>_createdAt`, which it creates on first use, not in a migration. */
-const CREATED_AT_INDEX = /^\S+ index idx_\w+_createdAt on /;
-
 describe('a new instance created at the current schema', () => {
   /** Built by every migration from the 2.8 schema, then every repository touched. */
   let chain: Picture;
@@ -268,11 +265,11 @@ describe('a new instance created at the current schema', () => {
       expect(resumedRun.unanswered).toBeUndefined();
     });
 
-    it('lacks only the createdAt indexes the repositories add on first use, right after the migrations', () => {
+    it('lacks nothing right after the migrations, before any repository is used', () => {
       const missing = chain.schema.filter((line) => !resumed.schema.includes(line));
       const extra = resumed.schema.filter((line) => !chain.schema.includes(line));
       expect(extra).toEqual([]);
-      expect(missing.filter((line) => !CREATED_AT_INDEX.test(line))).toEqual([]);
+      expect(missing).toEqual([]);
     });
 
     it('has the schema and rows the chain leaves once used', () => {

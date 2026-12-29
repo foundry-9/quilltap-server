@@ -916,3 +916,16 @@ Nor an import with **Overwrite existing entities** that carries the default prof
 The baseline of `transaction-door.test.ts` holds none of the files S3.P12 moved. That phase landed first.
 
 A test of other code was mended: `held-markdown-policy-restore.integration.test.ts` failed once in the gate and passed alone. It had the mount index answer "cannot be read" to whoever asked first, and on a busy machine that was the document store watcher's follow-up, which runs two seconds after a write, and not the restore. With the follow-up timed to fall there, the test failed in the same way without this phase. The answer is now given to the restore's own question only.
+
+### S3.P8 — 2026-12-29
+
+`add-created-at-indexes-v1` creates the missing ones of the 35 `idx_<table>_createdAt` indexes, from a frozen list of tables. A table that does not exist, or has no `createdAt`, is passed over. No row changes. The phase closes no item, and nothing was struck.
+
+The proof is `bootstrap-matches-chain.integration.test.ts`: an instance built by the chain now lacks nothing right after the migrations. On HEAD it lacked 30 indexes. That is three more than the 27 of §1, because `normalize-upgraded-schema-v1` makes the ones on `memories`, `conversation_chunks` and `terminal_sessions` only where it rebuilds the table. `add-created-at-indexes.test.ts` holds the rest, on databases made from the snapshot: 8 of the 35 gain the other 27, a second run changes nothing, and a missing table is passed over. The snapshot has the same objects as before, in another order.
+
+Added to the plan:
+
+- **The migration is `resumable`.** A table works without its index, so an index that cannot be made (a full disk) is logged and tried again at the next start. It does not stop the start. Each index is a statement of its own, and those already made stay.
+- **A gate for what comes later.** The case that allowed missing `createdAt` indexes was the only one that let the main database gain something from first use. Now a migration that creates a main table with a `createdAt` and leaves out its index fails that test. `rules/data-and-jobs.md` says so.
+
+`upgrade-from-last-release.integration.test.ts` says little about this migration: it starts from the released snapshot, which has every index, so there is nothing to do. The start from a real earlier database is taken with S3.P9's.

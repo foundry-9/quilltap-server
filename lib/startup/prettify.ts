@@ -266,6 +266,7 @@ const PRETTY_LABELS: Record<string, string> = {
   'add-annotation-participant-id-v1': 'Noting beside each marginal remark whose hand it is in, lest two gentlemen of one name quarrel over it…',
   'close-held-markdown-by-frontmatter-v1': 'Turning the key on such papers as had asked, quite politely, to be kept private…',
   'close-other-text-by-frontmatter-v1': 'Seeing that the plainer papers marked private are locked away with the rest…',
+  'add-created-at-indexes-v1': 'Threading a dated ribbon through every ledger that had been waiting for one…',
   'repair-doc-mount-missing-folder-refs-v1': 'Finding new pigeonholes for papers whose old ones were carried off with the furniture…',
   'recompute-chat-last-message-at-v1': 'Re-reading each conversation to find when a soul last actually spoke in it…',
   'collapse-duplicate-folders-v1': 'Sweeping up the duplicate folders that crept into the filing cabinet…',
