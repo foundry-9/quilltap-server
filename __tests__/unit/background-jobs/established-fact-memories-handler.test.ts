@@ -74,7 +74,8 @@ beforeEach(() => {
       findByCharacterAndSourceMessageIds: async (holder) => written.filter((id) => id === holder).map((id) => ({
         id: `mem-${id}`, characterId: id, source: 'MANUAL', content: FACT, sourceMessageId: 'm-fact', createdAt: QUEUED,
       })) as never,
-      searchByContent: async () => [],
+      findIdsByContent: async () => [],
+      findByIdsWithoutVectors: async () => [],
     },
   })
   jest.mocked(prepareCandidate).mockReset().mockImplementation(async (candidate) => {

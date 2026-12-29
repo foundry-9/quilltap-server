@@ -21,7 +21,11 @@ let repos: FakeRepositories
 beforeEach(() => {
   repos = useFakeRepositories({
     characters: { findByIdRaw: async (id) => ({ id }) as never },
-    memories: { findByCharacterAndSourceMessageIds: async () => [], searchByContent: async () => [] },
+    memories: {
+      findByCharacterAndSourceMessageIds: async () => [],
+      findIdsByContent: async () => [],
+      findByIdsWithoutVectors: async () => [],
+    },
   })
 })
 
@@ -53,7 +57,8 @@ it.each([
   ['last counted before the job was queued', 2, BEFORE, 'admitted'],
   ['never counted', 2, null, 'admitted'],
 ])('a row of another line in the same words: %s', async (_which, attempts, lastReinforcedAt, expected) => {
-  repos.mocks.memories.searchByContent.mockResolvedValue([row({ sourceMessageId: 'm1', sceneCloseId: null, createdAt: QUEUED, lastReinforcedAt })])
+  repos.mocks.memories.findIdsByContent.mockResolvedValue(['old'])
+  repos.mocks.memories.findByIdsWithoutVectors.mockResolvedValue([row({ sourceMessageId: 'm1', sceneCloseId: null, createdAt: QUEUED, lastReinforcedAt })])
   expect(await admit(attempts)).toBe(expected)
 })
 
@@ -61,6 +66,15 @@ it('its own rows cannot be read: tried again, and nothing is admitted', async ()
   repos.failReads('memories', 'findByCharacterAndSourceMessageIds')
   expect(await admit(1)).toBe('missed')
 })
+
+it.each(['findIdsByContent', 'findByIdsWithoutVectors'] as const)(
+  'the rows in the same words cannot be read on a retry (%s): tried again, and nothing is admitted',
+  async (method) => {
+    repos.mocks.memories.findIdsByContent.mockResolvedValue(['old'])
+    repos.failReads('memories', method)
+    expect(await admit(2)).toBe('missed')
+  },
+)
 
 defineFence({
   name: 'a job admits a confirmed text',

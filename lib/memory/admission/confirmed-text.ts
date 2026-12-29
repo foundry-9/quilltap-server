@@ -70,7 +70,9 @@ async function admittedEarlier(candidate: MemoryCandidate, job: ConfirmedTextAtt
     if (stamped) return stamped
   }
   if (job.attempts <= 1) return null
-  return (await memories.searchByContent(holderId, candidate.content)).find(m => {
+  // By id and with no limit: a row that a limit cut off would be counted twice.
+  const ids = await memories.findIdsByContent(holderId, candidate.content, { hotOnly: false })
+  return (await memories.findByIdsWithoutVectors(ids)).find(m => {
     const since = m.lastReinforcedAt ?? (sourceMessageId ? null : m.createdAt)
     return sameWords(m) && (m.aboutCharacterId ?? null) === (aboutId ?? null) && !!since && since >= job.createdAt
   }) ?? null
