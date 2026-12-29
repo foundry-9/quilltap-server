@@ -35,9 +35,10 @@ import {
   saveToolMessages,
   createToolContext,
 } from '@/lib/services/chat-message/tool-execution.service'
-import { allArgumentsUnreadable, cutOffToolResults, keptOfStoppedTextBlockReply, readRequestedTextBlockCalls, readRequestedToolCalls, type RequestedToolCall, type ToolCallCutOff } from '@/lib/services/chat-message/requested-tool-calls'
+import { allArgumentsUnreadable, createCutOffRetryRule, cutOffToolResults, keptOfStoppedTextBlockReply, readRequestedTextBlockCalls, readRequestedToolCalls, type RequestedToolCall, type ToolCallCutOff } from '@/lib/services/chat-message/requested-tool-calls'
 import {
-  buildAssistantToolCallMessage,
+  buildAssistantTextMessages,
+  buildAssistantToolCallMessages,
   buildToolResultMessages,
   type ThreadedMessage,
 } from '@/lib/services/chat-message/tool-call-threading'
@@ -373,6 +374,7 @@ async function processHelpResponse(
 
   // Agent mode loop
   let agentTurnCount = 0
+  const mayAskAgain = createCutOffRetryRule()
   let fullResponse = ''
   let finalMessageId: string | null = null
   const totalUsage = { promptTokens: 0, completionTokens: 0 }
@@ -502,7 +504,7 @@ async function processHelpResponse(
     let hasToolCalls = false
     let toolCallsToProcess: RequestedToolCall[] | null = null
     // Set to the cause when calls came in a reply that was cut off and a
-    // turn is left to ask again: none of them runs, and a submit_final_response
+    // turn is left to ask again (after a filter, once): none of them runs, and a submit_final_response
     // among them is not taken as the answer (#1083). On the last turn nothing
     // runs either way.
     let retryCutOffCalls: ToolCallCutOff | null = null
@@ -520,8 +522,9 @@ async function processHelpResponse(
     if (requested && requested.toolCalls.length > 0) {
       toolCallsToProcess = requested.toolCalls
       hasToolCalls = true
+      const mayRetry = mayAskAgain(requested.cutOff)
       if (requested.cutOff) {
-        retryCutOffCalls = agentTurnCount < maxAgentTurns ? requested.cutOff : null
+        retryCutOffCalls = mayRetry && agentTurnCount < maxAgentTurns ? requested.cutOff : null
         logger.warn('Help chat tool call(s) cut off; not running them', {
           cutOff: requested.cutOff,
           chatId,
@@ -596,7 +599,9 @@ async function processHelpResponse(
       }
     }
 
-    if (hasToolCalls && !isSubmitFinal && toolCallsToProcess && agentTurnCount < maxAgentTurns) {
+    // Nothing of a cut-off reply runs; one that gets no retry ends the turn with its prose.
+    const cutOffForGood = !!requested?.cutOff && !retryCutOffCalls
+    if (hasToolCalls && !isSubmitFinal && !cutOffForGood && toolCallsToProcess && agentTurnCount < maxAgentTurns) {
       // Detect repeated identical tool calls (stuck agent loop). Cut-off and
       // unreadable calls are left out: they all carry empty arguments, so they
       // would read as repeats of calls that were answered. The turn limit bounds them.
@@ -620,9 +625,7 @@ async function processHelpResponse(
           : ''
 
         // Nudge the model: inject a message telling it to use the data it already has
-        // (a repeat made without a word has no text to send, and a provider
-        // refuses an empty message)
-        if (currentResponse.trim()) conversationMessages.push({ role: 'assistant', content: currentResponse })
+        conversationMessages.push(...buildAssistantTextMessages(currentResponse))
         conversationMessages.push({
           role: 'user',
           content: `You have already called the same tool with the same arguments ${duplicateCount + 1} times and received the same result each time. You already have all the data you need — do NOT call any more tools. Please call the submit_final_response tool NOW with your answer based on the data you already received. Read the tool results carefully and include the actual data in your response.${toolDataReminder}`,
@@ -663,7 +666,7 @@ async function processHelpResponse(
         hasThinkingBlocks: !!turnThinkingBlocks?.length,
       })
       conversationMessages.push(
-        buildAssistantToolCallMessage(toolCallsToProcess, currentResponse, {
+        ...buildAssistantToolCallMessages(toolCallsToProcess, currentResponse, {
           reasoningContent: turnReasoning || undefined,
           thoughtSignature: turnThoughtSignature,
           thinkingBlocks: turnThinkingBlocks,

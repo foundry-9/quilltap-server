@@ -6,14 +6,15 @@
  */
 
 import {
-  buildAssistantToolCallMessage,
+  buildAssistantTextMessages,
+  buildAssistantToolCallMessages,
   buildToolResultMessages,
 } from '@/lib/services/chat-message/tool-call-threading'
 import type { ToolMessage } from '@/lib/services/chat-message/types'
 
-describe('buildAssistantToolCallMessage', () => {
+describe('buildAssistantToolCallMessages', () => {
   it('attaches the toolCalls array when calls carry provider call IDs', () => {
-    const msg = buildAssistantToolCallMessage(
+    const [msg] = buildAssistantToolCallMessages(
       [{ name: 'run_sql', arguments: { sql: 'SELECT 1' }, callId: 'call_1' }],
       '',
     )
@@ -25,7 +26,7 @@ describe('buildAssistantToolCallMessage', () => {
   })
 
   it('preserves accompanying prose and forwards reasoning/thoughtSignature', () => {
-    const msg = buildAssistantToolCallMessage(
+    const [msg] = buildAssistantToolCallMessages(
       [{ name: 'doc_open_file', arguments: { path: 'a.md' }, callId: 'tc-9' }],
       'Let me open it. ',
       { reasoningContent: 'thinking…', thoughtSignature: 'sig-1' },
@@ -36,27 +37,40 @@ describe('buildAssistantToolCallMessage', () => {
   })
 
   it('omits toolCalls entirely when no call has an ID (text-fallback providers)', () => {
-    const msg = buildAssistantToolCallMessage(
+    const [msg] = buildAssistantToolCallMessages(
       [{ name: 'image', arguments: { prompt: 'x' } }],
-      '',
+      'Drawing.',
     )
     expect(msg.toolCalls).toBeUndefined()
   })
 
   it('collapses whitespace-only prose to an empty string', () => {
-    const msg = buildAssistantToolCallMessage([{ name: 't', arguments: {}, callId: 'c' }], '   \n ')
+    const [msg] = buildAssistantToolCallMessages([{ name: 't', arguments: {}, callId: 'c' }], '   \n ')
     expect(msg.content).toBe('')
   })
 })
 
-describe('buildAssistantToolCallMessage — thinking blocks (#548)', () => {
+describe('an assistant turn with nothing in it', () => {
+  it.each(['', '  \n '])('is no message: %j', (prose) => {
+    expect(buildAssistantToolCallMessages([{ name: 'image', arguments: {} }], prose, { thoughtSignature: 'sig-1' })).toEqual([])
+    expect(buildAssistantTextMessages(prose, { reasoningContent: 'thinking…' })).toEqual([])
+  })
+
+  it('leaves a turn that is text alone as it was written', () => {
+    expect(buildAssistantTextMessages(' <tool_call>{}\n', { thoughtSignature: 'sig-1' })).toEqual([
+      { role: 'assistant', content: ' <tool_call>{}\n', thoughtSignature: 'sig-1' },
+    ])
+  })
+})
+
+describe('buildAssistantToolCallMessages — thinking blocks (#548)', () => {
   const BLOCKS = [
     { type: 'thinking', thinking: 'Look it up.', signature: 'sig-a' },
     { type: 'redacted_thinking', data: 'opaque-a' },
   ]
 
   it('puts the response\'s thinking blocks on the tool-call turn, the same list, unchanged and in order', () => {
-    const msg = buildAssistantToolCallMessage(
+    const [msg] = buildAssistantToolCallMessages(
       [{ name: 'run_sql', arguments: { sql: 'SELECT 1' }, callId: 'call_1' }],
       '',
       { thinkingBlocks: BLOCKS },
@@ -69,14 +83,14 @@ describe('buildAssistantToolCallMessage — thinking blocks (#548)', () => {
   })
 
   it('leaves them off a content-only turn (no call ids), which has no tool_use block for them to lead', () => {
-    const msg = buildAssistantToolCallMessage([{ name: 'image', arguments: {} }], 'Drawing.', { thinkingBlocks: BLOCKS })
+    const [msg] = buildAssistantToolCallMessages([{ name: 'image', arguments: {} }], 'Drawing.', { thinkingBlocks: BLOCKS })
     expect(msg).not.toHaveProperty('thinkingBlocks')
   })
 
   it('has no thinkingBlocks key at all when the response carried none', () => {
-    expect(buildAssistantToolCallMessage([{ name: 't', arguments: {}, callId: 'c' }], '')).not.toHaveProperty('thinkingBlocks')
+    expect(buildAssistantToolCallMessages([{ name: 't', arguments: {}, callId: 'c' }], '')[0]).not.toHaveProperty('thinkingBlocks')
     expect(
-      buildAssistantToolCallMessage([{ name: 't', arguments: {}, callId: 'c' }], '', { thinkingBlocks: [] }),
+      buildAssistantToolCallMessages([{ name: 't', arguments: {}, callId: 'c' }], '', { thinkingBlocks: [] })[0],
     ).not.toHaveProperty('thinkingBlocks')
   })
 

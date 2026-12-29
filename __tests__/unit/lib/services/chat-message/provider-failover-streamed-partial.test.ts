@@ -312,14 +312,22 @@ describe('tool-call markers in a kept partial', () => {
     expect(state.fullResponse).toBe('She nods.')
   })
 
-  it('leaves no text at all when only half a call had arrived, so that no message is made of it', async () => {
-    streamScripts = [streamsThenDies('<tool_call>{"name":"whisper","arguments":{"message":"Meet me')]
-    const state = makeState(primary)
-    const recovery = await attemptEmptyResponseRecovery(emptyRecoveryOpts(
-      state, [primary, standInA], { enqueue: jest.fn() }, { resolvedToolMode: 'simple-json' },
-    ) as any)
-    expect(calledIds()).toEqual(['p-primary'])
-    expect(recovery.recovered).toBe(false)
-    expect(state.fullResponse).toBe('')
+  it('leaves no text at all when only half a call had arrived, and goes on to the next profile (L414)', async () => {
+    const half = streamsThenDies('<tool_call>{"name":"whisper","arguments":{"message":"Meet me')
+    const inJson = makeProfile({ ...standInA, pseudoToolMode: 'simple-json' })
+    for (const [scripts, recovered, text] of [
+      [[half, answering('She waits.')], true, 'She waits.'],
+      [[half, half], false, ''],
+    ] as const) {
+      streamCalls.length = 0
+      streamScripts = [...scripts]
+      const state = makeState(primary)
+      const recovery = await attemptEmptyResponseRecovery(emptyRecoveryOpts(
+        state, [primary, inJson], { enqueue: jest.fn() }, { resolvedToolMode: 'simple-json' },
+      ) as any)
+      expect(calledIds()).toEqual(['p-primary', 'p-a'])
+      expect(recovery.recovered).toBe(recovered)
+      expect(state.fullResponse).toBe(text)
+    }
   })
 })

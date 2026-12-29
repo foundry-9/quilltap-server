@@ -28,6 +28,7 @@ import {
   type TextBlockPromptOptions,
   type SimpleJsonPromptOptions,
 } from '@/lib/tools'
+import type { UnreadableCallForm } from '@/lib/tools/unreadable-call'
 
 import type { ToolRulesVariant } from '@/lib/characters/kind'
 
@@ -288,7 +289,7 @@ export function buildSimpleJsonSystemInstructions(
 export function parseSimpleJsonFromResponse(
   response: string,
   context?: { provider?: string; model?: string }
-): Array<{ name: string; arguments: Record<string, unknown>; truncated?: true; argumentsUnreadable?: true }> {
+): Array<{ name: string; arguments: Record<string, unknown>; truncated?: true; argumentsUnreadable?: true; unreadableForm?: UnreadableCallForm }> {
   const parsedCalls = parseSimpleJsonCalls(response)
 
   if (parsedCalls.length > 0) {
@@ -297,6 +298,7 @@ export function parseSimpleJsonFromResponse(
       toolName: first.toolName,
       parserTier: first.parserTier,
       truncated: first.truncated === true,
+      unreadable: first.argumentsUnreadable === true,
       responseLength: response.length,
       provider: context?.provider,
       model: context?.model,

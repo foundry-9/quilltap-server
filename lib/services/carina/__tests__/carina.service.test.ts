@@ -90,6 +90,7 @@ import { runBrahmaQuery } from '@/lib/services/brahma-console/one-shot.service';
 import { runWithTurnControl, stopActiveTurns } from '@/lib/chat/turn-control';
 import { fitRequestToWindow } from '@/lib/services/chat-message/turn-fit';
 import { BRAHMA_CARINA_ANSWERER_ID } from '../brahma-answerer';
+import { wordlessAssistantTurns } from '@/__tests__/helpers/wordless-assistant-turns';
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
@@ -1017,6 +1018,19 @@ describe('runCarinaQuery', () => {
       expect(result).toMatchObject({ ok: true, answer: 'Paris.' });
     });
 
+    it('sends no empty message after a call that Gemini garbled without a word (L412)', async () => {
+      firstReply({ candidates: [{ content: { parts: [] }, finishReason: 'MALFORMED_FUNCTION_CALL' }] }, []);
+      jest.mocked(processToolCalls).mockResolvedValueOnce({
+        toolMessages: [{ toolName: 'unreadable_call', success: false, content: 'it was NOT executed', rejected: 'unreadable' }],
+        generatedImagePaths: [],
+      } as never);
+      const result = await runCarinaQuery(BASE_OPTS);
+      const { messages } = jest.mocked(streamMessage).mock.calls[1][0];
+      expect(messages.at(-1)).toMatchObject({ role: 'user', content: expect.stringContaining('it was NOT executed') });
+      expect(wordlessAssistantTurns(messages)).toEqual([]);
+      expect(result).toMatchObject({ ok: true, answer: 'Paris.' });
+    });
+
     it('does not run an Anthropic call left with empty arguments', async () => {
       firstReply(
         { stop_reason: 'max_tokens', content: [{ type: 'tool_use', id: 'toolu-1', name: 'web_search', input: {} }] },
@@ -1029,6 +1043,36 @@ describe('runCarinaQuery', () => {
         content: expect.stringContaining('cut off'),
       });
       expect(result).toMatchObject({ ok: true, answer: 'Paris.' });
+    });
+
+    it.each([
+      ['posts the prose of the second', 'As far as I got.', { ok: true, answer: 'As far as I got.' }],
+      ['forces no further answer when there is none', '', { ok: false }],
+    ])('asks a provider that filters every reply with a call twice in all, and %s (L411)', async (_label, prose, expected) => {
+      const filtered = { choices: [{ finish_reason: 'content_filter', message: { tool_calls: [WHOLE] } }] };
+      jest.mocked(streamMessage).mockImplementation(async function* () {
+        yield { content: prose };
+        yield { done: true, rawResponse: filtered };
+      } as never);
+      jest.mocked(detectToolCallsInResponse).mockReturnValue([{ name: 'web_search', arguments: { query: 'Paris' }, callId: 'call-whole' }] as never);
+      const result = await runCarinaQuery(BASE_OPTS);
+      jest.mocked(detectToolCallsInResponse).mockReturnValue([]);
+      expect(processToolCalls).not.toHaveBeenCalled();
+      expect(streamMessage).toHaveBeenCalledTimes(2);
+      expect(result).toMatchObject(expected);
+    });
+
+    it('forces no further answer when the second filtered reply comes with no round left (L411)', async () => {
+      const ending = (finish_reason: string) => ({ choices: [{ finish_reason, message: { tool_calls: [WHOLE] } }] });
+      const reasons = ['tool_calls', 'tool_calls', 'tool_calls', 'tool_calls', 'content_filter', 'content_filter', 'content_filter'];
+      jest.mocked(streamMessage).mockImplementation(async function* () {
+        yield { done: true, rawResponse: ending(reasons.shift()!) };
+      } as never);
+      jest.mocked(detectToolCallsInResponse).mockReturnValue([{ name: 'web_search', arguments: { query: 'Paris' }, callId: 'call-whole' }] as never);
+      const result = await runCarinaQuery(BASE_OPTS);
+      jest.mocked(detectToolCallsInResponse).mockReturnValue([]);
+      expect(streamMessage).toHaveBeenCalledTimes(6);
+      expect(result).toMatchObject({ ok: false });
     });
 
     it('forces the tools-off answer when every round was cut off mid-call', async () => {

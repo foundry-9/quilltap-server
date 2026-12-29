@@ -134,3 +134,32 @@ describe('cutOffToolResults', () => {
     expect([limit, unstated, refused].map((tm) => tm.rejected)).toEqual(['output-limit', 'no-finish-reason', 'refused'])
   })
 })
+
+describe('readRequestedToolCalls, a call that Gemini garbled (L412)', () => {
+  const garbled = (finishMessage?: string, parts: unknown[] = [{ text: 'Let me look.' }]) => ({
+    candidates: [{ content: { role: 'model', parts }, finishReason: 'MALFORMED_FUNCTION_CALL', ...(finishMessage ? { finishMessage } : {}) }],
+  })
+
+  it.each([
+    [undefined, 'unreadable_call'],
+    ['Malformed function call', 'unreadable_call'],
+    ['Malformed function call: print(default_api.search_web(query="storms", limit=))', 'search_web'],
+    ['Malformed function call: call:doc_read_file{path:<ctrl46>a.md', 'doc_read_file'],
+    ['Malformed function call: rng(type=d6', 'rng'],
+    ['Malformed function call: print(1 + 1)', 'unreadable_call'],
+  ])('hands over one marked call; Google said %j', (finishMessage, name) => {
+    jest.mocked(detectToolCallsInResponse).mockReturnValue([])
+    expect(readRequestedToolCalls(garbled(finishMessage), 'GOOGLE')).toEqual({
+      toolCalls: [{ name, arguments: {}, argumentsUnreadable: true, unreadableForm: 'provider' }],
+      cutOff: null,
+    })
+  })
+
+  it('adds none beside a call that arrived, nor to a reply that finished', () => {
+    const call = { name: 'rng', arguments: {} }
+    jest.mocked(detectToolCallsInResponse).mockReturnValue([call])
+    expect(readRequestedToolCalls(garbled(), 'GOOGLE').toolCalls).toEqual([call])
+    jest.mocked(detectToolCallsInResponse).mockReturnValue([])
+    expect(readRequestedToolCalls({ candidates: [{ finishReason: 'STOP' }] }, 'GOOGLE').toolCalls).toEqual([])
+  })
+})

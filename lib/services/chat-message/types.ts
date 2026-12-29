@@ -433,7 +433,7 @@ export interface StreamingState {
    * signed and redacted blocks, #548). Written beside `rawResponse` from every
    * final chunk — never carried over from an earlier response — and read only
    * by the native tool loop, which hands them back on the assistant tool-call
-   * turn through `buildAssistantToolCallMessage`. Never persisted: the
+   * turn through `buildAssistantToolCallMessages`. Never persisted: the
    * finalizer and the partial preserver do not read it.
    */
   thinkingBlocks?: unknown[]

@@ -96,6 +96,7 @@
                 ]
               },
               "finishReason": "STOP",
+              "finishMessage": "Model generated a complete answer.",
               "avgLogprobs": -0.25,
               "index": 0
             }
@@ -229,6 +230,7 @@
               ]
             },
             "finishReason": "STOP",
+            "finishMessage": "Model generated a complete answer.",
             "index": 0
           }
         ],

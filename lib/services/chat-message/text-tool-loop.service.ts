@@ -19,7 +19,8 @@
  * conversation slate (formattedMessages + stripped assistant turn + one
  * synthetic user message per tool result), and re-streams a continuation.
  * A reply that was cut off runs none of its calls: each is answered as not run,
- * in the strategy's framing, and the model is asked again within the same limit.
+ * in the strategy's framing, and the model is asked again within the same limit,
+ * or once only when the provider's filter ended the reply.
  * On stream failure the partial continuation is preserved via the caller's
  * `preservePartialOnError` closure before the error re-throws.
  *
@@ -41,8 +42,10 @@ import {
   type StreamOptions,
 } from './streaming.service'
 import { processToolCalls } from './tool-execution.service'
-import { allArgumentsUnreadable, cutOffToolResults, textToolCallCutOff } from './requested-tool-calls'
+import { allArgumentsUnreadable, callsCanBeActedOn, createCutOffRetryRule, cutOffToolResults, repeatedOpeningLength, textToolCallCutOff } from './requested-tool-calls'
+import { buildAssistantTextMessages } from './tool-call-threading'
 
+import type { UnreadableCallForm } from '@/lib/tools/unreadable-call'
 import type { ToolExecutionContext } from '@/lib/chat/tool-executor'
 import type { GeneratedImage, StreamingState, ToolMessage } from './types'
 
@@ -56,6 +59,8 @@ export interface ParsedTextToolCall {
   truncated?: true
   /** Its body was not JSON: `processToolCalls` answers it, and never runs it. */
   argumentsUnreadable?: true
+  /** Set with it when not even the call itself could be read. */
+  unreadableForm?: UnreadableCallForm
 }
 
 export interface TextToolStrategy {
@@ -202,11 +207,15 @@ export async function runTextToolPass(opts: RunTextToolPassOptions): Promise<voi
   // offsets in a single pass at final assembly.
   const pendingAnchors: Array<{ toolMessages: ToolMessage[]; segmentIndex: number }> = []
   let iterations = 0
+  const mayAskAgain = createCutOffRetryRule()
+  // The `rawResponses` indexes whose calls were all refused, so that the next
+  // response is another try at the same words.
+  const refusedTries = new Set<number>()
 
   // The last response broke off; the ones before it had finished, and what
   // they left open is prose.
   const preserveBrokenContinuation = async (error: unknown): Promise<void> => {
-    const { text, segmentEndOffsets } = assembleStrippedWithOffsets(strategy, rawResponses, providerResponses, provider)
+    const { text, segmentEndOffsets } = assembleStrippedWithOffsets(strategy, rawResponses, providerResponses, provider, refusedTries)
     streaming.fullResponse = text
     await preservePartialOnError(error, segmentEndOffsets[rawResponses.length - 2] ?? 0)
   }
@@ -227,6 +236,7 @@ export async function runTextToolPass(opts: RunTextToolPassOptions): Promise<voi
     const { cutOff } = requested
     const parsedToolCalls = requested.calls
     if (parsedToolCalls.length === 0) break
+    if (!mayAskAgain(cutOff)) break
 
     const callSignature = JSON.stringify(
       parsedToolCalls.map(tc => ({ name: tc.name, arguments: tc.arguments }))
@@ -249,13 +259,10 @@ export async function runTextToolPass(opts: RunTextToolPassOptions): Promise<voi
       // append a synthetic user nudge and re-stream once more for the final
       // response. Mirrors the help-chat dedupe nudge at
       // `help-chat/orchestrator.service.ts:447-453`.
-      ledger.push({
-        role: 'assistant',
-        content: latest,
+      ledger.push(...buildAssistantTextMessages(latest, {
         thoughtSignature: streaming.thoughtSignature,
         reasoningContent: streaming.reasoningContent,
-        name: undefined,
-      })
+      }))
       ledger.push({
         role: 'user',
         content:
@@ -295,6 +302,7 @@ export async function runTextToolPass(opts: RunTextToolPassOptions): Promise<voi
 
     // Nor is one nobody could read: its next form may be a different mistake.
     if (!cutOff && !allArgumentsUnreadable(parsedToolCalls)) toolCallHistory.push(callSignature)
+    if (!callsCanBeActedOn(parsedToolCalls, cutOff)) refusedTries.add(rawResponses.length - 1)
     iterations++
 
     logger.info(
@@ -340,13 +348,10 @@ export async function runTextToolPass(opts: RunTextToolPassOptions): Promise<voi
     // `<tool_call>` markers on purpose: stripping them here is what broke
     // continuations on simple-json (the model couldn't see why a tool_result
     // had appeared in a user turn).
-    ledger.push({
-      role: 'assistant',
-      content: latest,
+    ledger.push(...buildAssistantTextMessages(latest, {
       thoughtSignature: streaming.thoughtSignature,
       reasoningContent: streaming.reasoningContent,
-      name: undefined,
-    })
+    }))
     for (const toolMsg of results.toolMessages) {
       ledger.push({
         role: 'user',
@@ -390,7 +395,7 @@ export async function runTextToolPass(opts: RunTextToolPassOptions): Promise<voi
     })
   }
 
-  const assembled = assembleStrippedWithOffsets(strategy, rawResponses, providerResponses, provider)
+  const assembled = assembleStrippedWithOffsets(strategy, rawResponses, providerResponses, provider, refusedTries)
   streaming.fullResponse = assembled.text
   // Stamp each batch's tool messages with the prose offset where its emitting
   // segment ends — the boundary at which the block splices back into the bubble.
@@ -418,7 +423,12 @@ export function readTextCalls(strategy: TextToolStrategy, response: string, prov
     () => parsed.some((call) => call.truncated) || (strategy.parseUnfinished?.(response) ?? []).length > 0,
   )
   const unfinished = cutOff ? strategy.parseUnfinished?.(response) ?? [] : []
-  return { cutOff, found: hasMarkers || unfinished.length > 0, calls: [...parsed, ...unfinished] }
+  const calls = [...parsed, ...unfinished]
+  // The provider's markup reader answers every whole block, one that cannot be
+  // read included. With none, what looks like a marker is prose, and the strip,
+  // which also closes up white space, must not touch the reply.
+  const found = calls.length > 0 || (hasMarkers && strategy.name !== 'provider-text-markers')
+  return { cutOff, found, calls }
 }
 
 /** A reply without this strategy's calls; a cut-off one also loses the call it was still writing. */
@@ -527,28 +537,38 @@ async function streamContinuation(args: StreamContinuationArgs): Promise<void> {
  * the end offset of the last kept segment before them. Calling `strategy.strip`
  * exactly once per response keeps the costed strip count stable and lets the
  * tool loop resolve every batch's prose anchor from a single assembly pass.
- * A response that was cut off also loses the call it was still writing.
+ * A response that was cut off also loses the call it was still writing, and one
+ * that was asked for after a reply whose calls were all refused loses the opening
+ * it only repeats.
  */
 function assembleStrippedWithOffsets(
   strategy: TextToolStrategy,
   rawResponses: string[],
   providerResponses: unknown[],
   provider: string,
+  refusedTries: ReadonlySet<number>,
 ): { text: string; segmentEndOffsets: number[] } {
   const segmentEndOffsets: number[] = []
   const kept: string[] = []
   let runningLen = 0
+  /** The last prose of the refused tries just before this response, if there were any. */
+  let refusedTry = ''
   for (let i = 0; i < rawResponses.length; i++) {
-    const cutOff = strategy.stripUnfinished !== undefined && textToolCallCutOff(
+    const cutOff = textToolCallCutOff(
       providerResponses[i], provider, () => (strategy.parseUnfinished?.(rawResponses[i]) ?? []).length > 0,
-    ) !== null
-    const stripped = stripTextCalls(strategy, rawResponses[i], cutOff)
-    if (stripped.trim().length > 0) {
-      if (kept.length > 0) runningLen += 2 // the '\n\n' separator before this segment
-      runningLen += stripped.length
-      kept.push(stripped)
+    )
+    const stripped = stripTextCalls(strategy, rawResponses[i], cutOff !== null)
+    const repeated = repeatedOpeningLength(refusedTry, stripped)
+    const segment = stripped.slice(repeated)
+    if (segment.trim().length > 0) {
+      // A retry goes on where it stopped repeating, with the space it wrote there.
+      if (kept.length > 0 && repeated === 0) kept.push('\n\n')
+      kept.push(segment)
+      runningLen = kept.reduce((length, part) => length + part.length, 0)
     }
     segmentEndOffsets[i] = runningLen
+    if (!refusedTries.has(i)) refusedTry = ''
+    else if (stripped.trim()) refusedTry = stripped
   }
-  return { text: kept.join('\n\n'), segmentEndOffsets }
+  return { text: kept.join(''), segmentEndOffsets }
 }

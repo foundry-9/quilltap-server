@@ -25,6 +25,7 @@ import { buildHelpChatSystemPrompt } from '@/lib/help-chat/system-prompt-builder
 
 import { currentTurnStopSignal, stopActiveTurns } from '@/lib/chat/turn-control'
 import { allowRunsAfterUnlock, currentRunStopSignal, RunStoppedError, stopRunsForLock } from '@/lib/process/stoppable-runs'
+import { wordlessAssistantTurns } from '../../../../helpers/wordless-assistant-turns'
 
 jest.mock('@/lib/logging/create-logger', () => ({
   createServiceLogger: () => ({ debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }),
@@ -453,8 +454,8 @@ describe('handleHelpChatMessage', () => {
       const { messages } = await runOneToolTurn(undefined)
 
       expect(messages.some((m) => m.role === 'tool')).toBe(false)
-      const assistantTurn = messages.find((m) => m.role === 'assistant')
-      expect(assistantTurn!.toolCalls).toBeUndefined()
+      // The call came without a word, so there is no assistant turn to send.
+      expect(messages.some((m) => m.role === 'assistant')).toBe(false)
 
       const framed = messages.find(
         (m) => m.role === 'user' && typeof m.content === 'string' && m.content.startsWith('[Tool Result: help_search]'),
@@ -554,11 +555,35 @@ describe('handleHelpChatMessage', () => {
       expect(saved.at(-1)).toEqual(['ASSISTANT', 'Under Appearance.'])
     })
 
+    it('sends no empty message after a call that Gemini garbled without a word (L412)', async () => {
+      mockProcessToolCalls.mockResolvedValueOnce({
+        toolMessages: [{ toolName: 'unreadable_call', success: false, content: 'it was NOT executed', rejected: 'unreadable' }],
+        generatedImagePaths: [],
+      } as never)
+      const { sent, output } = await run({ raw: { candidates: [{ content: { parts: [] }, finishReason: 'MALFORMED_FUNCTION_CALL' }] } }, ANSWER)
+      expect(output).toContain('Under Appearance.')
+      expect(sent[1].at(-1)).toMatchObject({ role: 'user', content: expect.stringContaining('it was NOT executed') })
+      expect(wordlessAssistantTurns(sent[1])).toEqual([])
+    })
+
     it('runs no call of a reply that a content filter ended (L325)', async () => {
       const { sent } = await run(
         { raw: { choices: [{ finish_reason: 'content_filter', message: { tool_calls: [WHOLE] } }] }, calls: [WHOLE_READ] }, ANSWER)
       expect(mockProcessToolCalls).not.toHaveBeenCalled()
       expect(toolRows(sent[1])[0].content).toContain('content filter')
+    })
+
+    it.each([
+      ['its prose is the answer', 'It is under Appearance.'],
+      ['a turn with no words says so', undefined],
+    ])('asks a provider that filters every reply with a call twice in all: %s (L411)', async (_label, text) => {
+      const reply = { text, raw: { choices: [{ finish_reason: 'content_filter', message: { tool_calls: [WHOLE] } }] }, calls: [WHOLE_READ] }
+      const { sent, saved, output } = await run(reply, reply)
+      expect(mockProcessToolCalls).not.toHaveBeenCalled()
+      expect(sent).toHaveLength(2)
+      expect(mockStreamMessage).toHaveBeenCalledTimes(2)
+      if (text) expect(saved.at(-1)).toEqual(['ASSISTANT', text])
+      else expect(output).toContain('error')
     })
 
     it('does not run a text-block call from a cut-off reply, and saves no open marker', async () => {

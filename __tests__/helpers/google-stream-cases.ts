@@ -773,7 +773,7 @@ export const GOOGLE_STREAM_CASES: Readonly<Record<string, GoogleStreamCase>> = {
     response: answer([{ text: 'Dämmerung — 灯台の時刻 🌊' }], 'STOP', usage(18, 7)),
   },
 
-  // Fields Gemini sends that the SDK did not keep, and a citation list under
+  // Fields Gemini sends that the SDK did not keep (`finishMessage` is kept since), and a citation list under
   // the wire's name (`citationSources`), which the SDK renamed `citations`.
   'response-fields': {
     params: shortRequest,

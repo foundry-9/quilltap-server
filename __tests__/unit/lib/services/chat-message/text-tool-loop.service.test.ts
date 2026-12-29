@@ -71,6 +71,11 @@ jest.mock('@/lib/services/chat-message/tool-execution.service', () => ({
   processToolCalls: (...args: Parameters<typeof mockProcessToolCalls>) => mockProcessToolCalls(...args),
   detectToolCallsInResponse: () => [],
 }))
+// The active provider's text-markup hooks; none unless a test sets them.
+let mockTextToolHooks: Record<string, unknown> | null = null
+jest.mock('@/lib/plugins/provider-registry', () => ({
+  getProvider: () => (mockTextToolHooks ? { text: { tools: mockTextToolHooks } } : null),
+}))
 jest.mock('@/lib/services/dangerous-content/understudy', () => ({
   resolveUncensoredTextUnderstudy: async () => ({
     profile: { id: 'p-uncensored', name: 'Frank Desk', provider: 'OPENAI_COMPATIBLE', modelName: 'frank', parameters: {} },
@@ -658,6 +663,18 @@ describe('text-tool-loop.service', () => {
       expect(streaming.fullResponse).toBe('She waits.')
     })
 
+    it('answers a finished Simple JSON call that names no tool, and does not run it (L409)', async () => {
+      nextStreamMessageChunks = ANSWER
+      mockProcessToolCalls.mockResolvedValue({
+        toolMessages: [{ toolName: 'unreadable_call', success: false, content: 'it was NOT executed', rejected: 'unreadable' }],
+        generatedImagePaths: [],
+      })
+      const opts = await run(simpleJsonStrategy(), 'She looks. <tool_call>{"arguments":{"query":"x"}}</tool_call>', ended('stop'))
+      expect(mockProcessToolCalls.mock.calls[0][0]).toEqual([expect.objectContaining({ argumentsUnreadable: true })])
+      expect(sentMessages(0)[2].content).toContain('it was NOT executed')
+      expect(opts.streaming.fullResponse).toBe('She looks.\n\nShe waits.')
+    })
+
     it('answers a finished Simple JSON call that no parser can read, and does not run it (L327)', async () => {
       nextStreamMessageChunks = ANSWER
       mockProcessToolCalls.mockResolvedValue({
@@ -751,6 +768,183 @@ describe('text-tool-loop.service', () => {
       } as any)
       expect(mockProcessToolCalls.mock.calls.map(([calls]) => calls)).toEqual([[{ name: 'search', arguments: { query: 'storms, 1968' } }]])
       expect(opts.streaming.fullResponse).toBe('She looks it up.\n\nShe waits.')
+    })
+  })
+
+  // With the markup hooks a bundled provider really has.
+  describe('a call a provider\'s own markup reader takes for its own, or cannot read (L410)', () => {
+    const ended = (finish_reason: string | null) => ({ choices: [{ finish_reason }] })
+    const FINISHED: ChunkLike[] = [{ content: 'She waits.' }, { done: true, rawResponse: ended('stop') }]
+    const WRITE = '{"name":"doc_write_file","arguments":{"path":"a.py","content":"def f():\\n    if x:\\n        return  1\\n\\n\\n\\nf()"}}'
+    const WRITTEN = { name: 'doc_write_file', arguments: { path: 'a.py', content: 'def f():\n    if x:\n        return  1\n\n\n\nf()' } }
+
+    beforeEach(() => {
+      const sdk = jest.requireActual('@quilltap/plugin-sdk/runtime') as typeof import('@quilltap/plugin-sdk/runtime')
+      mockTextToolHooks = {
+        hasTextToolMarkers: sdk.hasAnyXMLToolMarkers,
+        parseTextToolCalls: sdk.parseAllXMLAsToolCalls,
+        stripTextToolMarkers: sdk.stripAllXMLToolMarkers,
+      }
+      nextStreamMessageChunks = FINISHED
+    })
+    afterEach(() => { mockTextToolHooks = null })
+
+    async function turn(mode: 'native' | 'simple-json', fullResponse: string, finishReason: string | null = 'stop') {
+      const { runTurnTextToolPasses } = require('@/lib/services/chat-message/turn-tools.service') as typeof import('@/lib/services/chat-message/turn-tools.service')
+      const opts = makeBaseOpts({ streaming: makeStreaming({ fullResponse, rawResponse: ended(finishReason) }) })
+      await runTurnTextToolPasses({
+        ...opts, resolvedToolMode: mode, useTextBlockTools: mode !== 'native', actualTools: [], useNativeWebSearch: false,
+      } as any)
+      return opts
+    }
+    const handedOver = () => mockProcessToolCalls.mock.calls.map(([calls]) => calls)
+    const UNREADABLE = { name: 'unreadable_call', arguments: {}, argumentsUnreadable: true, unreadableForm: 'markup' }
+
+    it('answers a closed block that cannot be read, and takes it out of the reply', async () => {
+      const opts = await turn('native', 'She looks. <tool_use>{"name":"search","input":{"query":"a "b" c"}}</tool_use>')
+      expect(handedOver()).toEqual([[UNREADABLE]])
+      expect(streamMessageCalls).toHaveLength(1)
+      expect(opts.streaming.fullResponse).toBe('She looks.\n\nShe waits.')
+    })
+
+    it('answers it also beside one that can be read, which runs', async () => {
+      await turn('native', '<tool_use>{"name":"rng","input":{"type":"d6"}}</tool_use> <tool_use>{"name":"search","input":{"q "}}</tool_use>')
+      expect(handedOver()).toEqual([[{ name: 'rng', arguments: { type: 'd6' } }, UNREADABLE]])
+    })
+
+    it('leaves an opening tag in prose, and every space around it, as written', async () => {
+      const text = 'He typed <tool_use>  twice:\n\n\n\n    and waited. '
+      const opts = await turn('native', text)
+      expect(opts.streaming.fullResponse).toBe(text)
+      expect(streamMessageCalls).toHaveLength(0)
+    })
+
+    it('leaves the spaces of a continuation that holds no markup as written', async () => {
+      nextStreamMessageChunks = [{ content: 'Here:\n    x  = 1' }, { done: true, rawResponse: ended('stop') }]
+      const opts = await turn('native', 'She rolls. <tool_use>{"name":"rng","input":{}}</tool_use>')
+      expect(opts.streaming.fullResponse).toBe('She rolls.\n\nHere:\n    x  = 1')
+    })
+
+    it.each([
+      ['with its closing tag', `She writes. <tool_call>${WRITE}</tool_call>`],
+      ['stopped before its closing tag', `She writes. <tool_call>${WRITE}`],
+    ])('runs a Simple JSON call %s once, with its text as written', async (_label, text) => {
+      const opts = await turn('simple-json', text)
+      expect(handedOver()).toEqual([[WRITTEN]])
+      expect(streamMessageCalls).toHaveLength(1)
+      expect(opts.streaming.fullResponse).toBe('She writes.\n\nShe waits.')
+    })
+
+    it('answers a Simple JSON call that cannot be read, with its closing tag', async () => {
+      await turn('simple-json', '<tool_call>{"arguments":{"query":"a "b" {c"}}</tool_call>')
+      expect(handedOver()).toEqual([[{ ...UNREADABLE, unreadableForm: 'simple-json' }]])
+    })
+
+    it('says that a filtered Simple JSON call with its closing tag did not run', async () => {
+      const opts = await turn('simple-json', `She writes. <tool_call>${WRITE}</tool_call>`, 'content_filter')
+      expect(mockProcessToolCalls).not.toHaveBeenCalled()
+      expect(opts.toolMessages).toEqual([expect.objectContaining({ toolName: 'doc_write_file', rejected: 'refused' })])
+    })
+
+    it('still reads XML in a Simple JSON turn, and not the markup inside a call\'s own text', async () => {
+      await turn('simple-json', '<tool_call><name>search</name><arguments><query>storms</query></arguments></tool_call>')
+      expect(handedOver()).toEqual([[{ name: 'search', arguments: { query: 'storms' } }]])
+
+      mockProcessToolCalls.mockClear()
+      const quoted = '<tool_use>{\\"name\\":\\"rng\\"}</tool_use>'
+      await turn('simple-json', `<tool_call>{"name":"create_note","arguments":{"content":"${quoted}"}}`)
+      expect(handedOver()).toEqual([[{ name: 'create_note', arguments: { content: '<tool_use>{"name":"rng"}</tool_use>' } }]])
+    })
+
+    it.each([
+      ['bare JSON', '<tool_use>{"name":"create_note","input":{"content":"write <tool_call>{\\"name\\":\\"rng\\"}</tool_call> here"}}</tool_use>', 'write <tool_call>{"name":"rng"}</tool_call> here'],
+      ['JSON arguments', '<tool_use><name>create_note</name><arguments>{"content":"write <tool>{x}</tool>  here"}</arguments></tool_use>', 'write <tool>{x}</tool>  here'],
+      ['a quoted tag that never closes', '<tool_use>{"name":"create_note","input":{"content":"write <tool_call>{ here"}}</tool_use>', 'write <tool_call>{ here'],
+    ])('hands over the arguments of provider markup as written when they quote a Simple JSON call: %s', async (_label, markup, content) => {
+      const opts = await turn('simple-json', `She writes. ${markup}`)
+      expect(handedOver()).toEqual([[{ name: 'create_note', arguments: { content } }]])
+      expect(opts.streaming.fullResponse).toBe('She writes.\n\nShe waits.')
+    })
+
+    it('still sets aside a Simple JSON call that follows such markup', async () => {
+      const opts = await turn('simple-json', `<tool_use>{"name":"create_note","input":{"content":"write <tool_call>{ here"}}</tool_use> <tool_call>${WRITE}</tool_call>`)
+      expect(handedOver()).toEqual([[{ name: 'create_note', arguments: { content: 'write <tool_call>{ here' } }], [WRITTEN]])
+      expect(opts.streaming.fullResponse).toBe('She waits.\n\nShe waits.')
+    })
+
+    it('does not take a tag in prose and a closing tag quoted in a Simple JSON call for one block', async () => {
+      await turn('simple-json', 'He typed <tool_use>. <tool_call>{"name":"create_note","arguments":{"content":"a  b </tool_use>"}}</tool_call>')
+      expect(handedOver()).toEqual([[{ name: 'create_note', arguments: { content: 'a  b </tool_use>' } }]])
+    })
+
+    it.each([
+      ['native', '<tool_use>{"name":"search","input":{"query":"a "b" c"}}</tool_use>'],
+      ['simple-json', '<tool_call>{"arguments":{"query":"x"}}</tool_call>'],
+    ] as const)('saves once the prose that a model repeats before a call nobody can read (%s)', async (mode, call) => {
+      mockProcessToolCalls.mockImplementation(async () => ({
+        toolMessages: [{ toolName: 'unreadable_call', success: false, content: 'it was NOT executed', rejected: 'unreadable' }],
+        generatedImagePaths: [],
+      }))
+      nextStreamMessageChunks = [{ content: `She looks. ${call}` }, { done: true, rawResponse: ended('stop') }]
+      const opts = await turn(mode, `She looks. ${call}`)
+      expect(streamMessageCalls).toHaveLength(5)
+      expect(opts.streaming.fullResponse).toBe('She looks.')
+    })
+
+    it('counts such a call as an answer from a stand-in', async () => {
+      const { attemptEmptyResponseRecovery } = require('@/lib/services/chat-message/provider-failover.service') as typeof import('@/lib/services/chat-message/provider-failover.service')
+      const profile = { id: 'p-primary', name: 'Primary', provider: 'OPENAI_COMPATIBLE', modelName: 'local', parameters: {} }
+      const streaming = makeStreaming({ fullResponse: '', rawResponse: ended('stop'), effectiveProfile: profile, routeFailures: [], routeVia: 'primary' })
+      const reply = `<tool_call>${WRITE}</tool_call>`
+      nextStreamMessageChunks = [{ content: reply }, { done: true, rawResponse: ended('stop') }]
+      const recovery = await attemptEmptyResponseRecovery({
+        ...makeBaseOpts({ streaming }),
+        state: streaming, resolvedToolMode: 'simple-json', actualTools: [], useNativeWebSearch: false,
+        toolMessagesLength: 0, contentWasFlaggedDangerous: false, conciergePolicy: { failoverAllowed: false },
+        formatToolsFor: async () => ({ actualTools: [], resolvedToolMode: 'simple-json', useTextBlockTools: true, useNativeWebSearch: false }),
+      } as any)
+      expect(recovery.recovered).toBe(true)
+      expect(streaming.fullResponse).toBe(reply)
+    })
+  })
+
+  describe('a provider that filters every reply with a call in it (L411)', () => {
+    const ended = (finish_reason: string | null) => ({ choices: [{ finish_reason }] })
+    const CALL = '<tool_call>{"name":"whisper","arguments":{"message":"Meet me'
+
+    async function turn(first: string, ...later: Array<[string, string]>) {
+      const { runTurnTextToolPasses } = require('@/lib/services/chat-message/turn-tools.service') as typeof import('@/lib/services/chat-message/turn-tools.service')
+      streamMessageChunkQueue = later.map(([content, reason]) => [{ content }, { done: true, rawResponse: ended(reason) }])
+      nextStreamMessageChunks = [{ content: later.at(-1)![0] }, { done: true, rawResponse: ended(later.at(-1)![1]) }]
+      const opts = makeBaseOpts({ streaming: makeStreaming({ fullResponse: first, rawResponse: ended('content_filter') }) })
+      await runTurnTextToolPasses({
+        ...opts, resolvedToolMode: 'simple-json', useTextBlockTools: true, actualTools: [], useNativeWebSearch: false,
+      } as any)
+      return opts
+    }
+
+    it('is asked twice in all, and the prose both tries began with is saved once', async () => {
+      const opts = await turn(`She nods. ${CALL}`, [`She nods. ${CALL}`, 'content_filter'])
+      expect(streamMessageCalls).toHaveLength(1)
+      expect(mockProcessToolCalls).not.toHaveBeenCalled()
+      expect(opts.streaming.fullResponse).toBe('She nods.')
+      expect(opts.toolMessages).toEqual([expect.objectContaining({ rejected: 'refused', anchorOffset: 'She nods.'.length })])
+    })
+
+    it('keeps what the second try wrote after the repeated opening', async () => {
+      const opts = await turn(`She nods. ${CALL}`, ['She nods. The lamp gutters.', 'stop'])
+      expect(opts.streaming.fullResponse).toBe('She nods. The lamp gutters.')
+    })
+
+    it('counts filtered replies in a row: a call that ran between them starts the count again', async () => {
+      await turn(CALL, ['<tool_call>{"name":"rng","arguments":{}}', 'stop'], [CALL, 'content_filter'], ['She waits.', 'stop'])
+      expect(streamMessageCalls).toHaveLength(3)
+      expect(mockProcessToolCalls).toHaveBeenCalledTimes(1)
+    })
+
+    it('leaves the output limit its own number of rounds', async () => {
+      await turn(CALL, [CALL, 'length'])
+      expect(streamMessageCalls).toHaveLength(5)
     })
   })
 

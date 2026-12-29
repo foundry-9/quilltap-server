@@ -109,7 +109,7 @@ function candidateFromWire(wire: unknown): Json {
   }
   copyFields(
     wire,
-    ['tokenCount', 'finishReason', 'groundingMetadata', 'avgLogprobs', 'index', 'logprobsResult', 'safetyRatings', 'urlContextMetadata', 'continuationToken'],
+    ['tokenCount', 'finishReason', 'finishMessage', 'groundingMetadata', 'avgLogprobs', 'index', 'logprobsResult', 'safetyRatings', 'urlContextMetadata', 'continuationToken'],
     candidate
   );
   return candidate;

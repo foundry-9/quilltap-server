@@ -114,6 +114,32 @@ export function findUnreadableToolCalls(raw: unknown): IncompleteToolCall[] {
   return [...callsWithBrokenArguments(raw), ...anthropicCalls(raw, 'unreadable')]
 }
 
+/** What Gemini says about a call it could not make out: Python-like text, or its own `call:name{…}` form. */
+const GARBLED_CALL_NAMES: readonly RegExp[] = [
+  /\bdefault_api\.([A-Za-z_][\w-]*)/,
+  /\bcall:([A-Za-z_][\w-]*)/,
+  /^Malformed function call:\s*(?!print\b)([A-Za-z_][\w-]*)\s*\(/i,
+]
+
+/**
+ * The call that Gemini reported as malformed (`MALFORMED_FUNCTION_CALL`) or
+ * null. Such a reply holds no call part, so nothing else shows that the model
+ * asked for a tool. `name` is the tool as `finishMessage` gives it, if it does.
+ */
+export function findGarbledCall(raw: unknown): { name?: string } | null {
+  const candidates = (raw as { candidates?: unknown } | null | undefined)?.candidates
+  const candidate = Array.isArray(candidates)
+    ? (candidates[0] as { finishReason?: unknown; finishMessage?: unknown } | undefined)
+    : undefined
+  if (candidate?.finishReason !== 'MALFORMED_FUNCTION_CALL') return null
+  const said = typeof candidate.finishMessage === 'string' ? candidate.finishMessage : ''
+  for (const pattern of GARBLED_CALL_NAMES) {
+    const name = pattern.exec(said)?.[1]
+    if (name) return { name }
+  }
+  return {}
+}
+
 /**
  * Whether a call's arguments never began. The parser reads that as "no
  * arguments", which is also what a reply cut off just after the name looks like.

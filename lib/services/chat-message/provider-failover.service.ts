@@ -178,8 +178,9 @@ export interface SubstituteResult {
   /**
    * `error` only: the stand-in streamed prose to the client before it failed.
    * That partial, without the tool calls written in it, is left in the buffers
-   * (empty when there was nothing else) and its profile installed on the state;
-   * the caller must stop rather than call anyone else (#691).
+   * and its profile installed on the state; the caller must stop rather than
+   * call anyone else (#691). Not set when it had written nothing but part of a
+   * tool call: nothing is left to keep, so the next profile is asked.
    */
   partialKept?: boolean
 }
@@ -327,20 +328,21 @@ export async function callSubstitute(
       preGeneratedAssistantMessageId: turn.preGeneratedAssistantMessageId,
     })
   } catch (error) {
-    if (state.fullResponse.trim().length > 0) {
+    // Half a call can hold the words of a whisper. With no prose beside it
+    // nothing is left, as after a reply of nothing but calls that cannot run.
+    const prose = stripBrokenReplyMarkers(state.fullResponse, {
+      resolvedToolMode: call.toolMode,
+      profile: candidate.profile,
+      brokenFrom,
+    })
+    if (prose.trim().length > 0) {
       // The operator has already read this prose: it is the turn's reply
       // now, cut short. Credit the profile that spoke it, so the saved row and
       // its route trail name the right model, and let the caller stop (#691).
       state.effectiveProfile = candidate.profile
       state.effectiveApiKey = candidate.apiKey
       state.effectiveCall = call
-      // Half a call can hold the words of a whisper. With no prose beside it
-      // nothing is left, and the turn closes as an empty one.
-      state.fullResponse = stripBrokenReplyMarkers(state.fullResponse, {
-        resolvedToolMode: call.toolMode,
-        profile: candidate.profile,
-        brokenFrom,
-      })
+      state.fullResponse = prose
       logger.warn('[Failover] Substitute failed after streaming prose; keeping its partial', {
         chatId: turn.chatId,
         profileId: candidate.profile.id,
@@ -350,6 +352,17 @@ export async function callSubstitute(
         error: getErrorMessage(error),
       })
       return { answered: false, outcome: 'error', error, partialKept: true }
+    }
+    if (state.fullResponse.length > brokenFrom) {
+      logger.info('[Failover] Substitute broke off with no prose to keep', {
+        chatId: turn.chatId,
+        profileId: candidate.profile.id,
+        provider: candidate.profile.provider,
+        kind: candidate.kind,
+        toolMode: call.toolMode,
+        droppedLength: state.fullResponse.length - brokenFrom,
+      })
+      state.fullResponse = state.fullResponse.slice(0, brokenFrom)
     }
     return { answered: false, outcome: 'error', error }
   }
@@ -1549,11 +1562,10 @@ export async function attemptHardErrorFailover(
       setRouteVia(state, 'retry')
       return { recovered: false, attempts: [openingAttempt], tierPickWasOffered: false, partialKept: true }
     }
-    if (state.hasStartedStreaming) {
-      // Something (whitespace) reached the client; a stand-in still must not
-      // stream after it.
-      return { recovered: false, attempts: [openingAttempt], tierPickWasOffered: false }
-    }
+    // `hasStartedStreaming` is no sign of prose here. A retry that sent only
+    // white space, or only a tool call that cannot run, sets it too, and leaves
+    // nothing: a stand-in is asked, as after an empty reply. The stored reply,
+    // which the client reads when the turn ends, is the stand-in's alone.
   }
 
   return walk(context, openingAttempt)

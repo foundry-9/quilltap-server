@@ -8,7 +8,8 @@
  *      calls (function-calling tool-use blocks, etc.). Zero calls → exit. In
  *      a reply cut off at the output limit, or one that ended mid-call with no
  *      finish reason (#1091), a half-written call counts too: no call from
- *      such a reply is run, and the model is told to try again.
+ *      such a reply is run, and the model is told to try again: once only
+ *      after a reply that the provider's filter ended (`createCutOffRetryRule`).
  *   2. In research-flavoured agent mode (an assistant character), the only
  *      flavour offered it, `submit_final_response` is special: it terminates the
  *      loop and stamps `streaming.fullResponse` with the model's structured
@@ -52,9 +53,9 @@ import {
   type StreamOptions,
 } from './streaming.service'
 import { detectToolCallsInResponse, processToolCalls } from './tool-execution.service'
-import { buildAssistantToolCallMessage, buildToolResultMessages } from './tool-call-threading'
+import { buildAssistantTextMessages, buildAssistantToolCallMessages, buildToolResultMessages } from './tool-call-threading'
 import { buildForceFinalMessage, generateIterationSummary, type ResolvedAgentMode } from './agent-mode-resolver.service'
-import { allArgumentsUnreadable, cutOffToolResults, readRequestedToolCalls } from './requested-tool-calls'
+import { allArgumentsUnreadable, callsCanBeActedOn, createCutOffRetryRule, cutOffToolResults, readRequestedToolCalls, repeatedOpeningLength } from './requested-tool-calls'
 import { submitFinalResponseText } from '@/lib/services/agent-loop/submit-final-response'
 
 import type { getRepositories } from '@/lib/repositories/factory'
@@ -127,6 +128,21 @@ export function effectiveToolLoopCall(opts: {
 }
 
 /**
+ * Take out of the reply what a retry repeats of the refused try before it. The
+ * retry begins at `retryFrom`; the thinking placed inside it moves with its text.
+ */
+function dropRepeatedOpening(streaming: StreamingState, refusedTry: string, retryFrom: number): void {
+  const retry = streaming.fullResponse.slice(retryFrom)
+  const repeated = repeatedOpeningLength(refusedTry, retry)
+  if (repeated === 0) return
+  logger.debug('A retry began as the refused reply before it had; keeping that once', { repeated, retryLength: retry.length })
+  streaming.fullResponse = streaming.fullResponse.slice(0, retryFrom) + retry.slice(repeated)
+  for (const segment of streaming.reasoningSegments ?? []) {
+    if (segment.anchorOffset > retryFrom) segment.anchorOffset = Math.max(retryFrom, segment.anchorOffset - repeated)
+  }
+}
+
+/**
  * Run the bounded native-tool loop, including agent-mode `submit_final_response`
  * extraction, the iteration-0 ghost-wrap guardrail, and the max-turns
  * force-final branch.
@@ -161,6 +177,15 @@ export async function runNativeToolLoop(opts: RunNativeToolLoopOptions): Promise
   // and keeps wrapping every other turn even when it's purely roleplay.
   let realWorkIterations = 0
   let agentModeCompleted = false
+  const mayAskAgain = createCutOffRetryRule()
+  // The last prose that came with nothing but refused calls. The reply keeps it,
+  // so what the retry only repeats of it is dropped. A try with no words does
+  // not clear it; one whose calls can be acted on does.
+  let refusedTry = ''
+  const noteRefusedTry = (...asked: Parameters<typeof callsCanBeActedOn>) => {
+    if (callsCanBeActedOn(...asked)) refusedTry = ''
+    else if (currentResponse.trim()) refusedTry = currentResponse
+  }
   // Only the research flavour is offered submit_final_response; an
   // in-character turn ends when the model stops calling tools.
   const submitOffered = agentMode.enabled && agentMode.flavor === 'research'
@@ -179,6 +204,7 @@ export async function runNativeToolLoop(opts: RunNativeToolLoopOptions): Promise
     // content. Reject the whole batch below and ask the model again.
     const { toolCalls, cutOff } = readRequestedToolCalls(currentRawResponse, streaming.effectiveProfile.provider)
     if (toolCalls.length === 0) break
+    if (!mayAskAgain(cutOff)) break
 
     // Prose offset where the model paused to call this batch's tools: the length
     // of everything streamed so far. The continuation re-stream below appends to
@@ -341,7 +367,7 @@ export async function runNativeToolLoop(opts: RunNativeToolLoopOptions): Promise
     // `[Tool Result: …]` user text. (Same primitive the Brahma Console uses.)
     currentMessages = [
       ...currentMessages,
-      buildAssistantToolCallMessage(toolCalls, currentResponse, {
+      ...buildAssistantToolCallMessages(toolCalls, currentResponse, {
         reasoningContent: streaming.reasoningContent,
         thoughtSignature: streaming.thoughtSignature,
         // The blocks of the response that made these calls (#548): written
@@ -360,6 +386,7 @@ export async function runNativeToolLoop(opts: RunNativeToolLoopOptions): Promise
       characterId: character.id,
     }))
 
+    noteRefusedTry(toolCalls, cutOff)
     currentResponse = ''
     currentRawResponse = null
 
@@ -408,7 +435,9 @@ export async function runNativeToolLoop(opts: RunNativeToolLoopOptions): Promise
           flushReasoningSegment(streaming)
         }
       }
+      dropRepeatedOpening(streaming, refusedTry, continuationFrom)
     } catch (toolLoopStreamError) {
+      dropRepeatedOpening(streaming, refusedTry, continuationFrom)
       await preservePartialOnError(toolLoopStreamError, continuationFrom)
       throw toolLoopStreamError
     }
@@ -428,12 +457,12 @@ export async function runNativeToolLoop(opts: RunNativeToolLoopOptions): Promise
   // The loop can end on the count with the last reply unread. Prose that asks
   // for no tool is the finished turn, already in `streaming.fullResponse`:
   // asking again would write the turn twice.
-  const answeredOnLastRound =
-    toolIterations >= effectiveMaxTurns &&
-    !agentModeCompleted &&
-    currentResponse.trim().length > 0 &&
-    (!currentRawResponse ||
-      readRequestedToolCalls(currentRawResponse, streaming.effectiveProfile.provider).toolCalls.length === 0)
+  const outOfRounds = toolIterations >= effectiveMaxTurns && !agentModeCompleted
+  const unread = outOfRounds && currentRawResponse
+    ? readRequestedToolCalls(currentRawResponse, streaming.effectiveProfile.provider)
+    : null
+  const asksForTools = !!unread && unread.toolCalls.length > 0
+  const answeredOnLastRound = outOfRounds && !asksForTools && currentResponse.trim().length > 0
 
   if (answeredOnLastRound) {
     logger.debug('The last allowed tool round already gave the reply; no final pass needed', {
@@ -442,8 +471,12 @@ export async function runNativeToolLoop(opts: RunNativeToolLoopOptions): Promise
       maxTurns: effectiveMaxTurns,
       responseLength: currentResponse.length,
     })
-  } else if (toolIterations >= effectiveMaxTurns && !agentModeCompleted) {
+  } else if (asksForTools && !mayAskAgain(unread.cutOff)) {
+    // The final pass would be a third try after two filtered replies in a row.
+    logger.info('The provider filtered the last two replies; no final pass', { chatId, iterations: toolIterations })
+  } else if (outOfRounds) {
     if (agentMode.enabled) {
+      if (unread) noteRefusedTry(unread.toolCalls, unread.cutOff)
       logger.info('Agent mode max turns reached, forcing final response', {
         chatId,
         iterations: toolIterations,
@@ -459,10 +492,11 @@ export async function runNativeToolLoop(opts: RunNativeToolLoopOptions): Promise
       }))
 
       const finalFrom = streaming.fullResponse.length
+      let submittedFinal = false
       const forceFinalMessage = buildForceFinalMessage(agentMode.flavor)
       currentMessages = [
         ...currentMessages,
-        { role: 'assistant' as const, content: currentResponse, thoughtSignature: streaming.thoughtSignature, reasoningContent: streaming.reasoningContent, name: undefined },
+        ...buildAssistantTextMessages(currentResponse, { thoughtSignature: streaming.thoughtSignature, reasoningContent: streaming.reasoningContent }),
         { role: 'user' as const, content: forceFinalMessage, thoughtSignature: undefined, reasoningContent: undefined, name: undefined },
       ]
 
@@ -511,12 +545,15 @@ export async function runNativeToolLoop(opts: RunNativeToolLoopOptions): Promise
                   // flat reasoningContent still renders as a leading block.
                   streaming.reasoningSegments = undefined
                   streaming.fullResponse = submitted
+                  submittedFinal = true
                 }
               }
             }
           }
         }
+        if (!submittedFinal) dropRepeatedOpening(streaming, refusedTry, finalFrom)
       } catch (forceFinalStreamError) {
+        if (!submittedFinal) dropRepeatedOpening(streaming, refusedTry, finalFrom)
         await preservePartialOnError(forceFinalStreamError, finalFrom)
         throw forceFinalStreamError
       }

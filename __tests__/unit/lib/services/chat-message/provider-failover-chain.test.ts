@@ -311,6 +311,53 @@ describe('attemptHardErrorFailover', () => {
     expect(state.effectiveProfile.id).toBe('p-understudy')
   })
 
+  describe('after a garbled stream and a retry with nothing that can be kept (L414)', () => {
+    const HALF_CALL = '<tool_call>{"name":"whisper","arguments":{"message":"Meet me'
+    const filtered = { choices: [{ finish_reason: 'content_filter' }] }
+    const finished = { choices: [{ finish_reason: 'stop' }] }
+    const breaksOffAfter = (content: string) => async function* () {
+      yield { content }
+      throw new Error('503 Service Unavailable')
+    }
+
+    async function run(retry: unknown) {
+      mockIsModerationFinishReason.mockImplementation((r) => r === 'content_filter')
+      const shape = { provider: 'OPENAI', pseudoToolMode: 'simple-json' } as Partial<ConnectionProfile>
+      const primary = makeProfile({ ...shape, fallbackProfileId: 'p-understudy' })
+      const understudy = makeProfile({ ...shape, id: 'p-understudy', name: 'Understudy' })
+      const state = makeState(primary)
+      mockStreamMessageImpl
+        .mockImplementationOnce(retry as never)
+        .mockImplementation(streamYielding([{ content: 'The understudy speaks.' }, { done: true, rawResponse: finished }]) as never)
+      const result = await attemptHardErrorFailover({
+        ...baseOpts(state, makeRepos([primary, understudy])),
+        resolvedToolMode: 'simple-json',
+        error: new Error('Upstream emitted malformed tool call data that could not be repaired.'),
+      })
+      mockIsModerationFinishReason.mockImplementation(() => false)
+      return { state, result, called: mockStreamMessageImpl.mock.calls.map(([o]) => (o.connectionProfile as ConnectionProfile).id) }
+    }
+
+    it.each([
+      ['wrote only a call that the filter ended', streamYielding([{ content: HALF_CALL }, { done: true, rawResponse: filtered }])],
+      ['wrote only white space', streamYielding([{ content: '\n ' }, { done: true, rawResponse: finished }])],
+      ['broke off inside its only call', breaksOffAfter(HALF_CALL)],
+    ])('asks the understudy when the retry %s', async (_label, retry) => {
+      const { state, result, called } = await run(retry)
+      expect(called).toEqual(['p-primary', 'p-understudy'])
+      expect(result.recovered).toBe(true)
+      expect(state.fullResponse).toBe('The understudy speaks.')
+      expect(state.effectiveProfile.id).toBe('p-understudy')
+    })
+
+    it('stops at a retry that broke off after prose, and keeps it', async () => {
+      const { state, result, called } = await run(breaksOffAfter(`She nods. ${HALF_CALL}`))
+      expect(called).toEqual(['p-primary'])
+      expect(result).toMatchObject({ recovered: false, partialKept: true })
+      expect(state.fullResponse).toBe('She nods.')
+    })
+  })
+
   it('does not retry the same profile for an ordinary provider error', async () => {
     const primary = makeProfile()
     const state = makeState(primary)

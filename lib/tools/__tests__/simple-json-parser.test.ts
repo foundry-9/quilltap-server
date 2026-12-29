@@ -248,14 +248,32 @@ describe('parseSimpleJsonCalls — failure modes', () => {
     }
   })
 
-  it('returns empty array when `name` is missing', () => {
-    const response = '<tool_call>{"arguments":{"query":"x"}}</tool_call>'
+  it.each([
+    ['no name', '{"arguments":{"query":"x"}}', 'unreadable_call'],
+    ['a name that is not text', '{"name":42,"arguments":{}}', 'unreadable_call'],
+    ['a blank name', '{"name":" ","arguments":{}}', 'unreadable_call'],
+    ['the tool under another key', '{"tool":"search","arguments":{"query":"x"}}', 'search'],
+    ['the tool in a `function` object', '{"type":"function","function":{"name":"search","arguments":{}}}', 'search'],
+    ['an object no tier reads, whose name does not come first', '{"arguments":{"x":"she said "hi" {ok"},"name":"a"}', 'unreadable_call'],
+    ['the same in a code fence', '\n```json\n{"arguments":{"x":"she said "hi" {ok"},"name":"a"}\n```\n', 'unreadable_call'],
+    ['an array that holds no object', '["search"]', 'unreadable_call'],
+  ])('hands over a call with %s, marked, so that it is answered and never run (L409)', (_label, body, name) => {
+    for (const response of [`<tool_call>${body}</tool_call>`, `She nods. <tool_call>${body}`]) {
+      expect(parseSimpleJsonCalls(response).map(convertSimpleJsonToToolCallRequest)).toEqual([
+        { name, arguments: {}, argumentsUnreadable: true, unreadableForm: 'simple-json' },
+      ])
+    }
+  })
+
+  it.each([
+    '<tool>hammer</tool> in hand',
+    'the <call> of the {sea}, he said',
+  ])('takes a tag whose body does not begin like a call for prose: %s', (response) => {
     expect(parseSimpleJsonCalls(response)).toEqual([])
   })
 
-  it('returns empty array when `name` is non-string', () => {
-    const response = '<tool_call>{"name":42,"arguments":{}}</tool_call>'
-    expect(parseSimpleJsonCalls(response)).toEqual([])
+  it('says of an unnamed call that the text ends inside it', () => {
+    expect(parseSimpleJsonCalls('<tool_call>{"arguments":{"query":"x')[0]).toMatchObject({ argumentsUnreadable: true, truncated: true })
   })
 
   it('defaults arguments to {} when not provided', () => {
@@ -373,6 +391,31 @@ describe('stripSimpleJsonMarkers', () => {
     expect(stripSimpleJsonMarkers(response)).toBe('She nods.')
   })
 
+  const SEARCH = '{"name":"search","arguments":{"query":"x"}}'
+  const WHISPER = '{"name":"whisper","arguments":{"message":"the secret"}}'
+
+  // Only the first call runs; the second must not be left as text (L413).
+  it.each([
+    ['in an array', `[${SEARCH},${WHISPER}]`],
+    ['in an array over several lines', `[\n  ${SEARCH},\n  ${WHISPER}\n]`],
+    ['in an array in a code fence', '```json\n' + `[${SEARCH}, ${WHISPER}]` + '\n```'],
+    ['one after the other', `${SEARCH}\n${WHISPER}`],
+    ['each behind its own opening tag', `${SEARCH}\n<tool_call>${WHISPER}`],
+    ['the second one broken off', `[${SEARCH},{"name":"whisper","arguments":{"message":"the sec`],
+  ])('leaves nothing of two calls written %s, with a closing tag or without (L413)', (_label, body) => {
+    expect(stripSimpleJsonMarkers(`She nods. <tool_call>${body}`)).toBe('She nods.')
+    expect(stripSimpleJsonMarkers(`She nods. <tool_call>${body}</tool_call>`)).toBe('She nods.')
+  })
+
+  it.each([
+    [`<tool_call>${SEARCH} Then she waits.`, 'Then she waits.'],
+    [`<tool_call>[${SEARCH},${WHISPER}]\nThen she waits.`, 'Then she waits.'],
+    [`<tool_call>${SEARCH} {smiles} Then she waits.`, '{smiles} Then she waits.'],
+    [`<tool_call>${SEARCH} {ooc: "back soon"}`, '{ooc: "back soon"}'],
+  ])('keeps the prose after the last call: %s', (response, kept) => {
+    expect(stripSimpleJsonMarkers(response)).toBe(kept)
+  })
+
   it('collapses excess blank lines', () => {
     const response = 'a\n\n\n\n<tool_call>{}</tool_call>\n\n\nb'
     expect(stripSimpleJsonMarkers(response)).toBe('a\n\n\n\nb'.replace(/\n{3,}/g, '\n\n'))
@@ -421,6 +464,14 @@ describe('stripUnfinishedSimpleJson, asked about a cut-off reply', () => {
     ['half an object in a code fence', 'She nods. <tool_call>```json\n{"name":"whisper","arguments":{"message":"Meet me'],
   ])('takes out a tag followed by %s', (_label, response) => {
     expect(stripUnfinishedSimpleJson(response)).toBe('She nods.')
+  })
+
+  it.each([
+    ['in an array', '[{"name":"search","arguments":{}},{"name":"whisper","arguments":{"message":"the secret'],
+    ['bare', '{"name":"search","arguments":{}}\n{"name":"whisper","arguments":{"message":"the secret'],
+    ['bare, after a closed block', '{"name":"search","arguments":{}}</tool_call><tool_call>{"name":"rng","arguments":{}} {"name":"whisper","arguments":{"message":"the secret'],
+  ])('takes out a second call it was still writing, %s (L413)', (_label, body) => {
+    expect(stripUnfinishedSimpleJson(`She nods. <tool_call>${body}`)).toBe('She nods.')
   })
 
   // The words may be half a call in a shape no tier reads (S12.P38).

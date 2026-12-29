@@ -72,7 +72,7 @@ export interface StreamOptions {
     reasoningContent?: string
     /**
      * A provider's opaque thinking blocks, set only on an assistant tool-call
-     * turn by `buildAssistantToolCallMessage` within one tool loop (#548).
+     * turn by `buildAssistantToolCallMessages` within one tool loop (#548).
      */
     thinkingBlocks?: unknown[]
     toolCallId?: string
@@ -650,7 +650,7 @@ export async function* streamMessage(
   reasoningContent?: string
   /**
    * The response's thinking blocks, opaque, on the final chunk (#548). Request-
-   * local: a tool loop hands them back through `buildAssistantToolCallMessage`
+   * local: a tool loop hands them back through `buildAssistantToolCallMessages`
    * on the next request and nothing stores, shows or logs them.
    */
   thinkingBlocks?: unknown[]

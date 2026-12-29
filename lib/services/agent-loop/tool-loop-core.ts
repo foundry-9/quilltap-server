@@ -37,9 +37,10 @@ import {
   processToolCalls,
   type StreamController,
 } from '@/lib/services/chat-message/tool-execution.service'
-import { allArgumentsUnreadable, cutOffToolResults, readRequestedTextBlockCalls, readRequestedToolCalls, type RequestedToolCall, type ToolCallCutOff } from '@/lib/services/chat-message/requested-tool-calls'
+import { allArgumentsUnreadable, createCutOffRetryRule, cutOffToolResults, readRequestedTextBlockCalls, readRequestedToolCalls, type RequestedToolCall, type ToolCallCutOff } from '@/lib/services/chat-message/requested-tool-calls'
 import {
-  buildAssistantToolCallMessage,
+  buildAssistantTextMessages,
+  buildAssistantToolCallMessages,
   buildToolResultMessages,
   type ThreadedMessage,
 } from '@/lib/services/chat-message/tool-call-threading'
@@ -294,6 +295,7 @@ export async function runToolLoopCore(opts: ToolLoopCoreOptions): Promise<ToolLo
   // Native tools only when supported and not in text-block mode.
   const effectiveTools = (!useTextBlockTools && modelSupportsNativeTools) ? opts.tools : []
   const stuck = new StuckLoopTracker()
+  const mayAskAgain = createCutOffRetryRule()
   const usage: LoopUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 }
 
   let agentTurnCount = 0
@@ -399,8 +401,9 @@ export async function runToolLoopCore(opts: ToolLoopCoreOptions): Promise<ToolLo
       }
     }
 
+    const mayRetry = !hasToolCalls || mayAskAgain(callsCutOff)
     if (callsCutOff && toolCallsToProcess) {
-      const willRetry = agentTurnCount < maxAgentTurns
+      const willRetry = mayRetry && agentTurnCount < maxAgentTurns
       logger.warn('Tool call(s) cut off; not running them', {
         cutOff: callsCutOff,
         surface: logLabel,
@@ -425,7 +428,7 @@ export async function runToolLoopCore(opts: ToolLoopCoreOptions): Promise<ToolLo
           usage: turnUsage,
         })
         messages.push(
-          buildAssistantToolCallMessage(toolCallsToProcess, currentResponse, {
+          ...buildAssistantToolCallMessages(toolCallsToProcess, currentResponse, {
             reasoningContent: turnReasoning || undefined,
             thoughtSignature: turnThoughtSignature,
             thinkingBlocks: turnThinkingBlocks,
@@ -491,7 +494,8 @@ export async function runToolLoopCore(opts: ToolLoopCoreOptions): Promise<ToolLo
       }
     }
 
-    if (hasToolCalls && !isSubmitFinal && toolCallsToProcess && agentTurnCount < maxAgentTurns) {
+    // A cut-off reply still here gets no retry: nothing in it runs, and its prose is the answer.
+    if (hasToolCalls && !isSubmitFinal && !callsCutOff && toolCallsToProcess && agentTurnCount < maxAgentTurns) {
       // Calls nobody could read all carry empty arguments, and would read as
       // repeats of each other; the turn budget bounds them, as for a cut-off step.
       const nothingRuns = allArgumentsUnreadable(toolCallsToProcess)
@@ -505,7 +509,7 @@ export async function runToolLoopCore(opts: ToolLoopCoreOptions): Promise<ToolLo
         })
         // Content-only assistant turn — these calls are NOT executed, so an
         // attached tool-use block would be left unanswered for strict providers.
-        messages.push({ role: 'assistant', content: currentResponse })
+        messages.push(...buildAssistantTextMessages(currentResponse))
         messages.push({ role: 'user', content: `${opts.stuckNudge}${stuck.dataReminder()}` })
         continue
       }
@@ -519,9 +523,9 @@ export async function runToolLoopCore(opts: ToolLoopCoreOptions): Promise<ToolLo
 
       // Thread the assistant tool-call turn WITH its native tool_calls (paired
       // by callId on the next stream) so the model sees it already issued
-      // them. Empty prose (native calls carry none) is handled by the helper.
+      // them. Empty prose (native calls carry none) is handled by the door.
       messages.push(
-        buildAssistantToolCallMessage(toolCallsToProcess, currentResponse, {
+        ...buildAssistantToolCallMessages(toolCallsToProcess, currentResponse, {
           reasoningContent: turnReasoning || undefined,
           thoughtSignature: turnThoughtSignature,
           thinkingBlocks: turnThinkingBlocks,

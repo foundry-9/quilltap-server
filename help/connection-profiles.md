@@ -346,7 +346,7 @@ Some details:
 
 A fallback fires for problems another provider could fix: a rejected key, a rate limit, an account that has reached its spending limit or run out of credit, a network failure, a model that no longer exists, a server error, an empty reply, a moderation refusal (except in a **Locked** chat, where a refusal stands; see [The Concierge](the-concierge.md)), and a provider that goes silent. For that last case, Quilltap waits up to four minutes for the first word of a streamed reply and up to two minutes between words after that. Past that, it gives up on the profile and moves on. There is no limit on the total length of an answer, and a thinking model's reasoning counts as words.
 
-Sometimes a provider starts a reply and then sends part of it garbled, for example a tool call it reports as "malformed." Quilltap treats that as a one-off glitch: the chat shows "The reply arrived garbled — retrying..." and asks the same profile once more. Only if that try also fails does it move on to the understudy. Without an understudy, the error is shown after the second try.
+Sometimes a provider starts a reply and then sends part of it garbled, for example a tool call it reports as "malformed." Quilltap treats that as a one-off glitch: the chat shows "The reply arrived garbled — retrying..." and asks the same profile once more. Only if that try also fails, or brings no words and no tool call that can run, does it move on to the understudy. Without an understudy, the error is shown after the second try.
 
 It does not fire for a prompt that is too long for the model (it has its own recovery, and another provider would refuse the same prompt) or for a model that does not support tools (Quilltap retries the same profile without tools instead).
 
@@ -579,11 +579,15 @@ Check that **Allow tool use** is ticked, that the profile does not show **No Too
 
 The model reached its output limit, the connection closed, or the provider's content filter ended the reply while the model was still writing the call. Quilltap does not run half a call, or any other call in the same reply. It tells the model what happened and lets it try again. If the output limit keeps being reached, raise **Max Tokens** or empty the box to use the provider's own limit.
 
+After a content filter, the model gets only one more try. If the filter stops that one too, Quilltap does not ask it again. In a chat, if the character has written nothing by then and no tool has run for that reply, Quilltap treats it like any other refusal (see [The Concierge](the-concierge.md)). If a tool did run, no other profile is asked, and the reply may end without any words.
+
 There is one exception. DeepSeek, NanoGPT, Z.AI and OpenAI-compatible servers may leave out why a reply ended. If the connection closes after a call that is complete, and the server gave no reason, Quilltap cannot tell that the reply was cut off, and the complete call runs.
 
 ### A tool call was rejected because its arguments were not valid JSON
 
 The model finished its reply but made a mistake in the way it wrote the call. Quilltap does not run that call. It tells the model, which can make the call again. Other calls in the same reply still run.
+
+Sometimes not even the name of the tool can be read. The failed call is then listed as `unreadable_call`. This can happen with **Simple JSON**, with a call that a model writes in markup of its own instead of the format it was given, and with Gemini, which reports a garbled call without sending it. If it keeps happening, try another **Tool format** (see the choices under **Allow tool use**) or another model.
 
 ### A profile I deleted is still in a chat
 

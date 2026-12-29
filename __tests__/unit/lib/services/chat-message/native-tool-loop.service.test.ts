@@ -1,4 +1,6 @@
 import { describe, it, expect, jest, beforeEach } from '@jest/globals'
+import { GoogleProvider } from '@/plugins/dist/qtap-plugin-google/provider'
+import { wordlessAssistantTurns } from '../../../../helpers/wordless-assistant-turns'
 
 type ChunkLike = {
   content?: string
@@ -110,7 +112,7 @@ function makeBaseOpts(overrides: Partial<Record<string, unknown>> = {}) {
     generatedImagePaths: [] as any[],
     controller: { enqueue: jest.fn() } as any,
     encoder: new TextEncoder(),
-    preservePartialOnError: jest.fn(async () => undefined),
+    preservePartialOnError: jest.fn(async (_error: unknown, _brokenFrom?: number) => undefined),
     ...overrides,
   }
 }
@@ -122,7 +124,7 @@ describe('native-tool-loop.service', () => {
     nextStreamMessageScripts = []
     nextStreamMessageBehaviours = []
     nextStreamMessageErrors = []
-    mockDetectToolCalls.mockReset()
+    mockDetectToolCalls.mockReset().mockReturnValue([])
     mockProcessToolCalls.mockReset()
   })
 
@@ -199,9 +201,9 @@ describe('native-tool-loop.service', () => {
     expect(opts.generatedImagePaths).toHaveLength(1)
     const sent = streamMessageCalls[0]!
     const messages = sent.messages as Array<{ role: string; content?: string }>
-    expect(messages[1]?.role).toBe('assistant')
-    expect(messages[1]?.content).toBe('')
-    expect(messages[2]).toMatchObject({ role: 'user', content: '[Tool Result: image]\ngenerated' })
+    // The call came without a word, so there is no assistant turn to send.
+    expect(messages).toHaveLength(2)
+    expect(messages[1]).toMatchObject({ role: 'user', content: '[Tool Result: image]\ngenerated' })
   })
 
   it('agent mode: submit_final_response on iteration ≥ 1 sets fullResponse and exits', async () => {
@@ -322,8 +324,9 @@ describe('native-tool-loop.service', () => {
   })
 
   it('agent mode max-turns: runs force-final pass and promotes submit_final_response.response when present', async () => {
-    // Five iterations each return one non-final tool call, then exit via max-turns.
-    for (let i = 0; i < 5; i++) {
+    // Five iterations each return one non-final tool call, then exit via max-turns;
+    // the sixth call is the last reply's, read before the force-final pass.
+    for (let i = 0; i < 6; i++) {
       mockDetectToolCalls.mockReturnValueOnce([{ name: 'doc_open_file', arguments: { i }, callId: `tc-${i}` }])
     }
     mockProcessToolCalls.mockResolvedValue({
@@ -731,6 +734,161 @@ describe('native-tool-loop.service', () => {
     expect(opts.streaming.fullResponse).toBe('One moment. The answer is nine.')
   })
 
+  describe('a provider that filters every reply with a call in it (L411)', () => {
+    const CALL = { name: 'whisper', arguments: { message: 'Meet me' }, callId: 'tc-1' }
+    const filtered = { choices: [{ finish_reason: 'content_filter' }] }
+    const finished = { choices: [{ finish_reason: 'stop' }] }
+
+    async function turn(first: string, second: string, raw: unknown = filtered, overrides: Record<string, unknown> = {}) {
+      mockDetectToolCalls.mockImplementation((r) => (r === finished ? [] : [CALL]))
+      nextStreamMessageScripts = Array.from({ length: 6 }, () => [{ content: second }, { done: true, rawResponse: raw }])
+      const opts = makeBaseOpts({ streaming: makeStreaming({ fullResponse: first, rawResponse: filtered }), ...overrides })
+      await runNativeToolLoop(opts as any)
+      return opts
+    }
+
+    it('is asked twice in all, runs nothing, and saves the prose both tries began with once', async () => {
+      const opts = await turn('She nods.', 'She nods.')
+      expect(streamMessageCalls).toHaveLength(1)
+      expect(mockProcessToolCalls).not.toHaveBeenCalled()
+      expect(opts.streaming.fullResponse).toBe('She nods.')
+      expect(opts.toolMessages).toEqual([expect.objectContaining({ rejected: 'refused', anchorOffset: 'She nods.'.length })])
+    })
+
+    it('forces no final pass in agent mode either', async () => {
+      await turn('', '', filtered, { agentMode: { enabled: true, maxTurns: 5, enabledSource: 'chat', flavor: 'in-character' } })
+      expect(streamMessageCalls).toHaveLength(1)
+    })
+
+    it.each(['research', 'in-character'])('forces none when the second filtered reply comes with no round left (%s)', async (flavor) => {
+      const opts = await turn('', '', filtered, { agentMode: { enabled: true, maxTurns: 1, enabledSource: 'chat', flavor } })
+      expect(streamMessageCalls).toHaveLength(1)
+      expect(opts.toolMessages).toHaveLength(1)
+    })
+
+    it('forces one after a first filtered reply on the last round, and saves the repeated prose once', async () => {
+      const ran = { choices: [{ finish_reason: 'tool_calls' }] }
+      mockDetectToolCalls.mockImplementation((r) => (r === finished ? [] : [CALL]))
+      mockProcessToolCalls.mockResolvedValue({ toolMessages: [{ toolName: 'whisper', success: true, content: 'ok' }], generatedImagePaths: [] })
+      nextStreamMessageScripts = [
+        [{ content: 'She nods.' }, { done: true, rawResponse: filtered }],
+        [{ content: 'She nods. He waits.' }, { done: true, rawResponse: finished }],
+      ]
+      const opts = makeBaseOpts({
+        streaming: makeStreaming({ rawResponse: ran }),
+        agentMode: { enabled: true, maxTurns: 1, enabledSource: 'chat', flavor: 'in-character' },
+      })
+      await runNativeToolLoop(opts as any)
+      expect(streamMessageCalls).toHaveLength(2)
+      expect(opts.streaming.fullResponse).toBe('She nods. He waits.')
+    })
+
+    it.each([
+      ['goes on after it', 'She nods. She says', 'She nods. She says no.', 'She nods. She says no.'],
+      ['shares its first sentence', 'She nods. She says', 'She nods. He waits.', 'She nods. She says He waits.'],
+      ['shares only the start of a sentence', 'Mr. Adams nods.', 'Mr. Brown nods.', 'Mr. Adams nods.Mr. Brown nods.'],
+      ['is new', 'She nods.', ' He waits.', 'She nods. He waits.'],
+    ])('a second try that finished and %s', async (_label, first, second, saved) => {
+      const opts = await turn(first, second, finished)
+      expect(opts.streaming.fullResponse).toBe(saved)
+    })
+
+    it('saves the repeated prose once also when the second try breaks off, and moves the thinking with it', async () => {
+      mockDetectToolCalls.mockReturnValue([CALL])
+      nextStreamMessageScripts = [[{ content: 'She nods. The lamp' }]]
+      nextStreamMessageBehaviours = ['throw']
+      const reasoningSegments = [{ anchorOffset: 0, content: 'a', seq: 0 }, { anchorOffset: 'She nods.She nods.'.length, content: 'b', seq: 1 }]
+      const opts = makeBaseOpts({ streaming: makeStreaming({ fullResponse: 'She nods.', rawResponse: filtered, reasoningSegments }) })
+      await expect(runNativeToolLoop(opts as any)).rejects.toThrow('stream-0-broke')
+      expect(opts.streaming.fullResponse).toBe('She nods. The lamp')
+      expect(opts.preservePartialOnError).toHaveBeenCalledWith(expect.any(Error), 'She nods.'.length)
+      expect(opts.streaming.reasoningSegments.map((s: { anchorOffset: number }) => s.anchorOffset)).toEqual([0, 'She nods.'.length])
+    })
+  })
+
+  it('refuses a call that Gemini garbled, and asks again (L412)', async () => {
+    mockDetectToolCalls.mockReturnValue([])
+    mockProcessToolCalls.mockImplementation(async (calls: Array<{ name: string }>) => ({
+      toolMessages: calls.map((c) => ({ toolName: c.name, success: false, content: 'it was NOT executed', rejected: 'unreadable' })),
+      generatedImagePaths: [],
+    }))
+    nextStreamMessageScripts = [[{ content: ' Done.' }, { done: true, rawResponse: { candidates: [{ finishReason: 'STOP' }] } }]]
+    const opts = makeBaseOpts({
+      streaming: makeStreaming({
+        fullResponse: 'Let me look.',
+        effectiveProfile: { provider: 'GOOGLE', modelName: 'gemini', baseUrl: null },
+        rawResponse: { candidates: [{ content: { parts: [{ text: 'Let me look.' }] }, finishReason: 'MALFORMED_FUNCTION_CALL' }] },
+      }),
+    })
+    await runNativeToolLoop(opts as any)
+    expect(mockProcessToolCalls.mock.calls.map(([calls]) => calls)).toEqual([[expect.objectContaining({ argumentsUnreadable: true })]])
+    expect(streamMessageCalls).toHaveLength(1)
+    const messages = streamMessageCalls[0].messages as Array<{ role: string; content: string; toolCalls?: unknown }>
+    expect(messages.at(-2)).toMatchObject({ role: 'assistant', content: 'Let me look.', toolCalls: undefined })
+    // The reply held no call part to pair a function response with.
+    expect(messages.at(-1)).toMatchObject({ role: 'user', content: expect.stringContaining('it was NOT executed') })
+    expect(opts.streaming.fullResponse).toBe('Let me look. Done.')
+  })
+
+  it.each([
+    ['every time', ['Let me look.', 'Let me look.', 'Let me look.', 'Let me look.', 'Let me look.']],
+    ['with a try that had no words between', ['', 'Let me look.', '', 'Let me look.', 'Let me look.']],
+  ])('saves once the prose that Gemini repeats before a garbled call, %s (L412)', async (_label, retries) => {
+    const garbled = { candidates: [{ content: { parts: [] }, finishReason: 'MALFORMED_FUNCTION_CALL' }] }
+    mockDetectToolCalls.mockReturnValue([])
+    mockProcessToolCalls.mockResolvedValue({
+      toolMessages: [{ toolName: 'unreadable_call', success: false, content: 'it was NOT executed', rejected: 'unreadable' }],
+      generatedImagePaths: [],
+    })
+    nextStreamMessageScripts = retries.map((content) => [{ content }, { done: true, rawResponse: garbled }])
+    const opts = makeBaseOpts({
+      streaming: makeStreaming({
+        fullResponse: 'Let me look.', rawResponse: garbled,
+        effectiveProfile: { provider: 'GOOGLE', modelName: 'gemini', baseUrl: null },
+      }),
+    })
+    await runNativeToolLoop(opts as any)
+    expect(streamMessageCalls).toHaveLength(5)
+    expect(opts.streaming.fullResponse).toBe('Let me look.')
+  })
+
+  it('sends no empty message after a garbled call without a word, first or later, so the provider takes the request (L412)', async () => {
+    const garbled = { candidates: [{ content: { parts: [] }, finishReason: 'MALFORMED_FUNCTION_CALL' }] }
+    mockProcessToolCalls.mockResolvedValue({
+      toolMessages: [{ toolName: 'unreadable_call', success: false, content: 'it was NOT executed', rejected: 'unreadable' }],
+      generatedImagePaths: [],
+    })
+    nextStreamMessageScripts = [
+      [{ done: true, rawResponse: garbled }],
+      [{ content: 'Done.' }, { done: true, rawResponse: { candidates: [{ finishReason: 'STOP' }] } }],
+    ]
+    const opts = makeBaseOpts({
+      streaming: makeStreaming({ rawResponse: garbled, effectiveProfile: { provider: 'GOOGLE', modelName: 'gemini', baseUrl: null } }),
+    })
+    await runNativeToolLoop(opts as any)
+    expect(streamMessageCalls).toHaveLength(2)
+    expect(opts.streaming.fullResponse).toBe('Done.')
+    for (const { messages } of streamMessageCalls) {
+      expect(wordlessAssistantTurns(messages)).toEqual([])
+      const { contents } = (new GoogleProvider() as any).formatMessagesForGoogle(messages, 'gemini-2.5-flash', true)
+      expect(contents.filter((c: { parts: unknown[] }) => c.parts.length === 0)).toEqual([])
+      expect(JSON.stringify(contents)).toContain('it was NOT executed')
+    }
+  })
+
+  it('sends no empty message on the forced final pass after a reply with no words (L412)', async () => {
+    mockDetectToolCalls.mockImplementation(() => [{ name: 'doc_open_file', arguments: {}, callId: 'tc-1' }])
+    mockProcessToolCalls.mockResolvedValue({
+      toolMessages: [{ toolName: 'doc_open_file', success: true, content: 'opened', callId: 'tc-1' }], generatedImagePaths: [],
+    })
+    nextStreamMessageScripts = [[{ done: true, rawResponse: { id: 'raw-2' } }], [{ content: 'Done.' }, { done: true }]]
+    const opts = makeBaseOpts({ agentMode: { enabled: true, maxTurns: 1, enabledSource: 'chat', flavor: 'in-character' } })
+    await runNativeToolLoop(opts as any)
+    expect(streamMessageCalls).toHaveLength(2)
+    expect(streamMessageCalls[1].messages).toEqual(expect.arrayContaining([expect.objectContaining({ content: 'FORCE_FINAL_MARKER:in-character' })]))
+    expect(wordlessAssistantTurns(streamMessageCalls[1].messages)).toEqual([])
+  })
+
   it('on follow-up stream error: preservePartialOnError is called and the error re-throws', async () => {
     mockDetectToolCalls.mockReturnValueOnce([{ name: 'doc_open_file', arguments: {}, callId: 'tc-1' }])
     mockProcessToolCalls.mockResolvedValueOnce({
@@ -781,7 +939,7 @@ describe('native-tool-loop.service — after a failover swap (A15)', () => {
     nextStreamMessageScripts = []
     nextStreamMessageBehaviours = []
     nextStreamMessageErrors = []
-    mockDetectToolCalls.mockReset()
+    mockDetectToolCalls.mockReset().mockReturnValue([])
     mockProcessToolCalls.mockReset()
   })
 
@@ -840,7 +998,7 @@ describe('native-tool-loop.service — thinking blocks (#548)', () => {
     nextStreamMessageScripts = []
     nextStreamMessageBehaviours = []
     nextStreamMessageErrors = []
-    mockDetectToolCalls.mockReset()
+    mockDetectToolCalls.mockReset().mockReturnValue([])
     mockProcessToolCalls.mockReset()
   })
 
@@ -885,7 +1043,7 @@ describe('native-tool-loop.service — a final answer that is not text', () => {
     streamMessageCalls.length = 0
     nextStreamMessageScripts = []
     nextStreamMessageBehaviours = []
-    mockDetectToolCalls.mockReset()
+    mockDetectToolCalls.mockReset().mockReturnValue([])
     mockProcessToolCalls.mockReset()
   })
 
@@ -919,6 +1077,7 @@ describe('native-tool-loop.service — a final answer that is not text', () => {
   it('writes an object out as JSON on the forced final pass', async () => {
     mockDetectToolCalls
       .mockReturnValueOnce([{ name: 'doc_open_file', arguments: {}, callId: 'tc-1' }])
+      .mockReturnValueOnce([{ name: 'doc_open_file', arguments: {}, callId: 'tc-2' }])
       .mockReturnValueOnce(submit({ summary: 'Two ships' }))
     mockProcessToolCalls.mockResolvedValueOnce({ toolMessages: [], generatedImagePaths: [] })
     nextStreamMessageScripts = [

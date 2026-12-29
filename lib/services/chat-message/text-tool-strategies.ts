@@ -13,7 +13,8 @@ import { createServiceLogger } from '@/lib/logging/create-logger'
 import { getProvider } from '@/lib/plugins/provider-registry'
 import { hasTextBlockMarkers } from '@/lib/tools'
 import { stripUnfinishedTextBlock } from '@/lib/tools/legacy/text-block-parser'
-import { stripUnfinishedSimpleJson } from '@/lib/tools/simple-json-parser'
+import { findSimpleJsonCall, stripUnfinishedSimpleJson } from '@/lib/tools/simple-json-parser'
+import { UNREADABLE_CALL_NAME } from '@/lib/tools/unreadable-call'
 import type { ConnectionProfile } from '@/lib/schemas/types'
 import {
   formatSimpleJsonToolResult,
@@ -25,13 +26,153 @@ import {
   stripTextBlockMarkersFromResponse,
 } from './pseudo-tool.service'
 import { unfinishedTextBlockCalls } from './requested-tool-calls'
-import type { TextToolStrategy } from './text-tool-loop.service'
+import type { ParsedTextToolCall, TextToolStrategy } from './text-tool-loop.service'
 import type { TurnToolMode } from './types'
 
 const logger = createServiceLogger('TextToolStrategies')
 
 /** Text-block and provider-marker results are framed the same way. */
 const formatBracketedToolResult = (toolName: string, content: string) => `[Tool Result: ${toolName}]\n${content}`
+
+/** The text-markup hooks of a provider's plugin, all three of them. */
+interface ProviderMarkupHooks {
+  hasTextToolMarkers: (text: string) => boolean
+  parseTextToolCalls: (text: string) => ParsedTextToolCall[]
+  stripTextToolMarkers: (text: string) => string
+}
+
+/** Private-use characters around a number: no markup, and no white space for a strip to close up. */
+const SET_ASIDE = /\uE000(\d+)\uE001/g
+
+/** Where a piece of a text stands: `[start, end)`. */
+type Span = [start: number, end: number]
+
+/**
+ * The closed blocks of a provider's markup that open in `[from, to)`. A plugin
+ * offers no hook for that: a block is what stands between an opening tag that it
+ * takes for a marker and the closing tag of the same name, if its strip takes
+ * all of it out.
+ */
+function* closedBlocks(text: string, hooks: ProviderMarkupHooks, from = 0, to = text.length): Generator<Span> {
+  const opening = /<([a-z_][\w:-]*)[^<>]*>/gi
+  opening.lastIndex = from
+  let match: RegExpExecArray | null
+  while ((match = opening.exec(text)) !== null && match.index < to) {
+    if (!hooks.hasTextToolMarkers(match[0])) continue
+    const closing = new RegExp(`</${match[1]}>`, 'gi')
+    closing.lastIndex = opening.lastIndex
+    if (!closing.test(text)) continue
+    const block: Span = [match.index, closing.lastIndex]
+    if (hooks.stripTextToolMarkers(text.slice(...block)).trim() !== '') continue
+    opening.lastIndex = block[1]
+    yield block
+  }
+}
+
+/**
+ * The block of the provider's markup, opening in `[from, call start)`, that a
+ * Simple JSON call is quoted in. One that ends inside the call holds it only if
+ * the provider's reader reads the block: otherwise its opening tag is prose, and
+ * the closing tag is a word in the call's own arguments.
+ */
+function blockAroundCall(text: string, from: number, [start, end]: Span, hooks: ProviderMarkupHooks): Span | null {
+  for (const block of closedBlocks(text, hooks, from, start)) {
+    if (block[1] <= start) continue
+    if (block[1] >= end || hooks.parseTextToolCalls(text.slice(...block)).length > 0) return block
+  }
+  return null
+}
+
+/**
+ * The Simple JSON calls of a text, without the ones quoted in the provider's own
+ * markup. The tag that opens first wins, whichever format it is of.
+ */
+function simpleJsonCallsOutsideMarkup(text: string, hooks: ProviderMarkupHooks): Span[] {
+  const spans: Span[] = []
+  let from = 0
+  for (;;) {
+    const call = findSimpleJsonCall(text, from)
+    if (!call) return spans
+    const around = blockAroundCall(text, from, call, hooks)
+    if (!around) spans.push(call)
+    from = (around ?? call)[1]
+  }
+}
+
+/**
+ * A text without its Simple JSON calls, a token in the place of each, and the
+ * way back. A text that already holds such a token is left as it is.
+ */
+function setSimpleJsonCallsAside(text: string, hooks: ProviderMarkupHooks): { rest: string; restore: (rest: string) => string } {
+  const spans = text.includes('\uE000') ? [] : simpleJsonCallsOutsideMarkup(text, hooks)
+  if (spans.length === 0) return { rest: text, restore: (rest) => rest }
+  let rest = ''
+  let from = 0
+  spans.forEach(([start, end], index) => {
+    rest += `${text.slice(from, start)}\uE000${index}\uE001`
+    from = end
+  })
+  return {
+    rest: rest + text.slice(from),
+    restore: (stripped) => stripped.replace(SET_ASIDE, (_token, index) => text.slice(...spans[Number(index)])),
+  }
+}
+
+/** The closed blocks of a provider's markup that its own reader reads no call from. */
+function unreadableBlocks(text: string, hooks: ProviderMarkupHooks): string[] {
+  return [...closedBlocks(text, hooks)]
+    .map((block) => text.slice(...block))
+    .filter((block) => hooks.parseTextToolCalls(block).length === 0)
+}
+
+const withoutWhiteSpace = (text: string) => text.replace(/\s+/g, '')
+
+/**
+ * The strategy for the provider's own markup. A whole block that its reader
+ * cannot read is one call marked `argumentsUnreadable`, so that the model is
+ * told; an opening tag alone is prose.
+ *
+ * In a Simple JSON turn the calls in the format the prompt taught are set aside
+ * first, in the text of every hook. `<tool_call>` is a tag of both, and this
+ * pass runs first: it would take a closed call out, close up the white space in
+ * an open one, or run markup that stands in a call's own arguments. A call
+ * quoted in the arguments of the provider's markup stays where it is: there the
+ * hooks must read the model's own words.
+ */
+function providerMarkupStrategy(hooks: ProviderMarkupHooks, resolvedToolMode: TurnToolMode): TextToolStrategy {
+  const aside = (text: string) =>
+    resolvedToolMode === 'simple-json' ? setSimpleJsonCallsAside(text, hooks) : { rest: text, restore: (rest: string) => rest }
+  return {
+    name: 'provider-text-markers',
+    hasMarkers: (text) => hooks.hasTextToolMarkers(aside(text).rest),
+    parse: (text) => {
+      const { rest } = aside(text)
+      const unreadable = unreadableBlocks(rest, hooks)
+      if (unreadable.length > 0) {
+        logger.warn('Tool markup in the reply could not be read; the model will be told', {
+          blocks: unreadable.length,
+          chars: unreadable.reduce((sum, block) => sum + block.length, 0),
+        })
+      }
+      return [
+        ...hooks.parseTextToolCalls(rest),
+        ...unreadable.map(() => ({
+          name: UNREADABLE_CALL_NAME,
+          arguments: {},
+          argumentsUnreadable: true as const,
+          unreadableForm: 'markup' as const,
+        })),
+      ]
+    },
+    strip: (text) => {
+      const { rest, restore } = aside(text)
+      const stripped = hooks.stripTextToolMarkers(rest)
+      // Its strip also closes up white space, which is the reply's own when there was nothing to take out.
+      return withoutWhiteSpace(stripped) === withoutWhiteSpace(rest) ? text.trim() : restore(stripped)
+    },
+    formatToolResult: formatBracketedToolResult,
+  }
+}
 
 /**
  * The strategies of one turn: the provider's own markers (null when its plugin
@@ -47,16 +188,10 @@ export function textToolStrategies(
   profile: Pick<ConnectionProfile, 'provider' | 'modelName'>,
 ): { providerMarkers: TextToolStrategy | null; taught: TextToolStrategy } {
   const toolHooks = getProvider(profile.provider)?.text?.tools
-  const providerMarkers: TextToolStrategy | null =
-    toolHooks?.hasTextToolMarkers && toolHooks.parseTextToolCalls && toolHooks.stripTextToolMarkers
-      ? {
-          name: 'provider-text-markers',
-          hasMarkers: toolHooks.hasTextToolMarkers,
-          parse: toolHooks.parseTextToolCalls,
-          strip: toolHooks.stripTextToolMarkers,
-          formatToolResult: formatBracketedToolResult,
-        }
-      : null
+  const { hasTextToolMarkers, parseTextToolCalls, stripTextToolMarkers } = toolHooks ?? {}
+  const providerMarkers = hasTextToolMarkers && parseTextToolCalls && stripTextToolMarkers
+    ? providerMarkupStrategy({ hasTextToolMarkers, parseTextToolCalls, stripTextToolMarkers }, resolvedToolMode)
+    : null
 
   const taught: TextToolStrategy = resolvedToolMode === 'simple-json'
     ? {

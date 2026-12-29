@@ -63,7 +63,7 @@ Read before adding or changing a tool in `lib/tools/`, a tool executor entry poi
 - Tool permits: `resolveToolPermit`
 - Who sees a tool result: `computeToolMessageTargets`
 - Calls that run together: `planToolCallSteps`
-- Threading a tool-call turn: `buildAssistantToolCallMessage`
+- Threading a tool-call turn: `buildAssistantToolCallMessages`
 - Run Tool's parameter lists
 - Consoles: the console engine plus a persona
 - The Help chat's profile: `pickHelpCharacterProfile`

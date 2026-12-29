@@ -60,9 +60,10 @@ import {
   processToolCalls,
   createToolContext,
 } from '@/lib/services/chat-message/tool-execution.service';
-import { cutOffToolResults, readRequestedToolCalls } from '@/lib/services/chat-message/requested-tool-calls';
+import { createCutOffRetryRule, cutOffToolResults, readRequestedToolCalls } from '@/lib/services/chat-message/requested-tool-calls';
 import {
-  buildAssistantToolCallMessage,
+  buildAssistantTextMessages,
+  buildAssistantToolCallMessages,
   buildToolResultMessages,
 } from '@/lib/services/chat-message/tool-call-threading';
 import { supportsCapability } from '@/lib/plugins/provider-registry';
@@ -180,7 +181,7 @@ async function loadPriorCarinaExchanges(
       const meta = m.carinaMeta;
       if (!meta || meta.answererId !== answererId) continue;
       pairs.push({ role: 'user', content: meta.question });
-      pairs.push({ role: 'assistant', content: m.content });
+      pairs.push(...buildAssistantTextMessages(m.content));
     }
   } catch (error) {
     logger.warn('[Carina] Failed to load prior exchanges; proceeding without continuity', {
@@ -893,6 +894,8 @@ export async function runCarinaQuery(opts: RunCarinaQueryOptions): Promise<Carin
     let turnThoughtSignature: string | undefined;
     let turnThinkingBlocks: unknown[] | undefined;
     let iterations = 0;
+    const mayAskAgain = createCutOffRetryRule();
+    let stoppedByFilter = false;
     try {
       ({ answer, rawResponse, turnReasoning, turnThoughtSignature, turnThinkingBlocks } = await runStream(
         currentMessages,
@@ -903,6 +906,10 @@ export async function runCarinaQuery(opts: RunCarinaQueryOptions): Promise<Carin
       while (rawResponse && iterations < MAX_TOOL_ITERATIONS) {
         const { toolCalls, cutOff } = readRequestedToolCalls(rawResponse, connectionProfile.provider);
         if (toolCalls.length === 0) break;
+        if (!mayAskAgain(cutOff)) {
+          stoppedByFilter = true;
+          break;
+        }
         iterations++;
 
         // A reply that was cut off runs none of its calls: each is answered as
@@ -938,7 +945,7 @@ export async function runCarinaQuery(opts: RunCarinaQueryOptions): Promise<Carin
         });
         currentMessages = [
           ...currentMessages,
-          buildAssistantToolCallMessage(toolCalls, answer, {
+          ...buildAssistantToolCallMessages(toolCalls, answer, {
             reasoningContent: turnReasoning,
             thoughtSignature: turnThoughtSignature,
             thinkingBlocks: turnThinkingBlocks,
@@ -961,10 +968,11 @@ export async function runCarinaQuery(opts: RunCarinaQueryOptions): Promise<Carin
       // slate resolves to `undefined` downstream, so the model is handed no tools
       // and must answer in text) from the context it has already assembled. A
       // genuinely empty/no-tool response skips this and falls through to the
-      // empty-response error below, as before.
-      if (!answer.trim() && rawResponse) {
-        const { toolCalls: pendingToolCalls } = readRequestedToolCalls(rawResponse, connectionProfile.provider);
-        if (pendingToolCalls.length > 0) {
+      // empty-response error below, as before. So does one whose provider filtered
+      // the last two replies: it is not asked a third time.
+      if (!answer.trim() && rawResponse && !stoppedByFilter) {
+        const pending = readRequestedToolCalls(rawResponse, connectionProfile.provider);
+        if (pending.toolCalls.length > 0 && mayAskAgain(pending.cutOff)) {
           logger.debug('[Carina] Tool-iteration budget exhausted; forcing a final text answer', {
             context: 'carina',
             chatId,

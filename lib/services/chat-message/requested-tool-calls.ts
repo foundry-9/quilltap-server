@@ -16,14 +16,19 @@
  *
  * A reply that finished can hold a call whose arguments are not valid JSON. That
  * one call is marked `argumentsUnreadable`, and `processToolCalls` answers it
- * with a refusal; the others run.
+ * with a refusal; the others run. So is a call that Gemini reported as malformed
+ * and did not send.
+ *
+ * A loop asks the model again after a refusal, up to its own limit, except after
+ * a reply that the provider's filter ended: `createCutOffRetryRule` allows one
+ * more try, because the same content will probably be stopped again.
  *
  * @module services/chat-message/requested-tool-calls
  */
 
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { closedBeforeFinishing, endedWithoutFinishReason, extractFinishReason, isTruncatedFinishReason } from '@/lib/llm/extract-finish-reason'
-import { findIncompleteToolCalls, findUnreadableToolCalls, hasCallWithNoArgumentText } from '@/lib/llm/incomplete-tool-calls'
+import { findGarbledCall, findIncompleteToolCalls, findUnreadableToolCalls, hasCallWithNoArgumentText } from '@/lib/llm/incomplete-tool-calls'
 import { isModerationFinishReason } from '@/lib/llm/moderation-finish-reason'
 import {
   convertTextBlockToToolCallRequest,
@@ -32,6 +37,7 @@ import {
   stripTextBlockMarkers,
   stripUnfinishedTextBlock,
 } from '@/lib/tools/legacy/text-block-parser'
+import { describeCall, UNREADABLE_CALL_NAME, type UnreadableCallForm } from '@/lib/tools/unreadable-call'
 import { submittedAnswer } from '@/lib/services/agent-loop/submit-final-response'
 import { detectToolCallsInResponse } from './tool-execution.service'
 import type { StreamingState, ToolCallCutOff, ToolMessage, ToolProcessingResult } from './types'
@@ -47,6 +53,8 @@ export interface RequestedToolCall {
   callId?: string
   /** Its arguments were not valid JSON: it must be answered, and never run. */
   argumentsUnreadable?: true
+  /** Set with it when not even the call itself could be read. */
+  unreadableForm?: UnreadableCallForm
   /** A `submit_final_response` whose `response` stops where the reply did: `submittedAnswer` weighs it against the prose. */
   answerCutShort?: true
 }
@@ -58,13 +66,14 @@ export interface RequestedToolCall {
  * message tells the model how to recover.
  */
 function buildToolTruncationMessage(toolName: string, cause: ToolCallCutOff): string {
+  const call = describeCall(toolName)
   if (cause === 'no-finish-reason') {
-    return `Rejected: this ${toolName} call came in a response that ended before its tool calls finished generating, so the call was NOT executed. The connection to the model was probably closed partway. Make the call again.`
+    return `Rejected: ${call} came in a response that ended before its tool calls finished generating, so the call was NOT executed. The connection to the model was probably closed partway. Make the call again.`
   }
   if (cause === 'refused') {
-    return `Rejected: this ${toolName} call came in a response that the provider's content filter ended before its tool calls were finished, so the call was NOT executed. The same content will probably be stopped again. Change it, or go on without this call.`
+    return `Rejected: ${call} came in a response that the provider's content filter ended before its tool calls were finished, so the call was NOT executed. The same content will probably be stopped again. Change it, or go on without this call.`
   }
-  return `Rejected: this ${toolName} call was cut off because the response reached the output token limit before the tool arguments finished generating. The arguments are incomplete, so the call was NOT executed. Retry with a smaller call — for file writes, write less content at once or use doc_str_replace for a targeted edit instead of rewriting the whole file — or ask the user to raise the output token limit (max_tokens) on this connection profile.`
+  return `Rejected: ${call} was cut off because the response reached the output token limit before the tool arguments finished generating. The arguments are incomplete, so the call was NOT executed. Retry with a smaller call — for file writes, write less content at once or use doc_str_replace for a targeted edit instead of rewriting the whole file — or ask the user to raise the output token limit (max_tokens) on this connection profile.`
 }
 
 /** The cause a reply states for having ended early: a limit, or the provider's filter. */
@@ -120,6 +129,15 @@ export function readRequestedToolCalls(
 
 /** A finished response's calls, the ones nobody can read marked, or added where the parser skipped them. */
 function withUnreadableCalls(toolCalls: RequestedToolCall[], rawResponse: unknown, provider: string): RequestedToolCall[] {
+  const garbled = toolCalls.length === 0 ? findGarbledCall(rawResponse) : null
+  if (garbled) {
+    logger.warn('The provider reported a malformed tool call and sent none; the model will be told', {
+      provider,
+      toolName: garbled.name,
+    })
+    return [{ name: garbled.name ?? UNREADABLE_CALL_NAME, arguments: {}, argumentsUnreadable: true, unreadableForm: 'provider' }]
+  }
+
   const unreadable = findUnreadableToolCalls(rawResponse).map((tc) => ({ ...tc, argumentsUnreadable: true as const }))
   if (unreadable.length === 0) return toolCalls
 
@@ -252,6 +270,52 @@ export function cutOffToolResults(
     })),
     generatedImagePaths: [],
   }
+}
+
+/** How many replies in a row, ended by the provider's filter with a call in them, a loop takes before it stops asking. */
+const MAX_FILTERED_REPLIES = 2
+
+/**
+ * Whether a tool loop may ask the model again, asked once for each reply that
+ * holds a call, with why its calls were cut off. No after the second filtered
+ * reply in a row: the loop then ends with the prose it has, and in the Salon a
+ * silent turn goes on to another provider. A reply that was not filtered starts
+ * the count again. The other causes are bounded by the loop's own round limit.
+ */
+export function createCutOffRetryRule(): (cutOff: ToolCallCutOff | null) => boolean {
+  let filteredInARow = 0
+  return (cutOff) => {
+    filteredInARow = cutOff === 'refused' ? filteredInARow + 1 : 0
+    if (filteredInARow < MAX_FILTERED_REPLIES) return true
+    logger.info('The provider filtered the retry too; not asking it again', { filteredInARow })
+    return false
+  }
+}
+
+/** The end of a sentence that is followed by white space, or of a line. A title such as "Mr." ends none. */
+const SENTENCE_END = /(?<!\b(?:Mr|Mrs|Ms|Dr|St|Prof))[.!?\u2026]["'\u2019\u201D)*_]*(?=\s)|(?=\n)/g
+
+/**
+ * How much of the start of `retry` only says again what the refused try before
+ * it (one with no call that `callsCanBeActedOn`) had begun with, for a reply
+ * that keeps the prose of both: all that the two
+ * have in common when one of them holds nothing else, otherwise their whole
+ * sentences in common. Neither try loses words of its own.
+ */
+export function repeatedOpeningLength(refusedTry: string, retry: string): number {
+  const before = refusedTry.trim()
+  const from = retry.length - retry.trimStart().length
+  const again = retry.trim()
+  if (!before || !again) return 0
+
+  let same = 0
+  while (same < before.length && same < again.length && before[same] === again[same]) same++
+  if (same === before.length || same === again.length) return from + same
+  // They may part at the white space after a sentence: a space in one, a line break in the other.
+  const partAtSpace = /\s/.test(before[same]) && /\s/.test(again[same])
+  let sentences = 0
+  for (const end of before.slice(0, partAtSpace ? same + 1 : same).matchAll(SENTENCE_END)) sentences = (end.index ?? 0) + end[0].length
+  return sentences === 0 ? 0 : from + sentences
 }
 
 /**

@@ -40,6 +40,7 @@ jest.mock('@/lib/services/chat-message/agent-mode-resolver.service', () => ({
 import { streamMessage } from '@/lib/services/chat-message/streaming.service'
 import { processToolCalls, detectToolCallsInResponse } from '@/lib/services/chat-message/tool-execution.service'
 import type { ThreadedMessage } from '@/lib/services/chat-message/tool-call-threading'
+import { wordlessAssistantTurns } from '@/__tests__/helpers/wordless-assistant-turns'
 
 const PROFILE = { id: 'p1', provider: 'anthropic', modelName: 'm' } as never
 
@@ -214,6 +215,8 @@ describe('runToolLoopCore', () => {
     expect(onStuck.mock.calls[0][0]).toMatchObject({ turn: 3, duplicateCount: 3 })
     expect(messages.some((m) => m.role === 'user' && m.content.startsWith('STUCK') && m.content.includes('same rows'))).toBe(true)
     expect(messages.some((m) => m.content === 'FORCE FINAL')).toBe(true)
+    // The repeat came without a word, and a provider refuses an empty message (L412).
+    expect(wordlessAssistantTurns(messages)).toEqual([])
     expect(result).toMatchObject({ kind: 'done', response: '', turns: 6, lastToolResultText: 'same rows' })
   })
 
@@ -373,6 +376,18 @@ describe('runToolLoopCore — a reply cut off at the output limit (#1082)', () =
     expect(result).toMatchObject({ response: 'Answer.', turns: 2 })
   })
 
+  it('asks a provider that filters every reply with a call twice in all, and ends with the prose (L411)', async () => {
+    const filtered = { choices: [{ finish_reason: 'content_filter', message: { tool_calls: [WHOLE] } }] }
+    replies(...Array.from({ length: 4 }, () => ({ text: 'As far as I got.', raw: filtered, calls: [WHOLE_READ] })))
+    const afterToolResults = jest.fn()
+    const result = await runToolLoopCore(baseOpts({ hooks: { afterToolResults } }))
+    jest.mocked(streamMessage).mockReset()
+    jest.mocked(detectToolCallsInResponse).mockReset()
+    expect(processToolCalls).not.toHaveBeenCalled()
+    expect(afterToolResults).toHaveBeenCalledTimes(1)
+    expect(result).toMatchObject({ response: 'As far as I got.', turns: 2, toolsExecuted: 0, finishReason: 'content_filter' })
+  })
+
   it('does not read repeated cut-offs as a stuck loop', async () => {
     replies({ raw: cutOff(HALF) }, { raw: cutOff(HALF) }, { raw: cutOff(HALF) }, { raw: cutOff(HALF) })
     const onStuck = jest.fn()
@@ -457,6 +472,19 @@ describe('runToolLoopCore — a reply cut off at the output limit (#1082)', () =
       expect(processToolCalls).not.toHaveBeenCalled()
       expect(result).toMatchObject({ response: 'As far as I got.', turns: 1 })
     })
+  })
+
+  it('sends no empty message after a call that Gemini garbled without a word (L412)', async () => {
+    replies({ raw: { candidates: [{ content: { parts: [] }, finishReason: 'MALFORMED_FUNCTION_CALL' }] } })
+    jest.mocked(processToolCalls).mockResolvedValueOnce({
+      toolMessages: [{ toolName: 'unreadable_call', success: false, content: 'it was NOT executed', rejected: 'unreadable' }],
+      generatedImagePaths: [],
+    } as never)
+    const opts = baseOpts()
+    const result = await runToolLoopCore(opts)
+    expect(result).toMatchObject({ response: 'Answer.', turns: 2 })
+    expect(opts.messages.at(-1)).toMatchObject({ role: 'user', content: expect.stringContaining('it was NOT executed') })
+    expect(wordlessAssistantTurns(opts.messages)).toEqual([])
   })
 
   it('asks again when a content filter ended the reply mid-call (L325)', async () => {

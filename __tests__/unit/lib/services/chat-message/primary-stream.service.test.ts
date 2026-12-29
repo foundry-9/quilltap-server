@@ -256,9 +256,12 @@ describe('primary-stream.service', () => {
         ['simple-json', 'an open object in a code fence', 'She nods. <tool_call>\n```json\n{"name":"whisper","arguments":{"message":"Meet', 'She nods.'],
         ['simple-json', 'an open array', 'She nods. <tool_call>[{"name":"whisper","arguments":{"message":"Meet', 'She nods.'],
         ['simple-json', 'a tag and nothing after it', 'She nods. <tool_call>', 'She nods.'],
-        ['simple-json', 'a whole call and prose after it', 'She nods. <tool_call>{"name":"rng","arguments":{}} And waits.', 'She nods.  And waits.'],
+        ['simple-json', 'a closed call and prose after it', 'She nods. <tool_call>{"name":"rng","arguments":{}}</tool_call> And waits.', 'She nods.  And waits.'],
+        // What follows an open tag may be a second call in any state (L413).
+        ['simple-json', 'a call that never closed, and what follows it', 'She nods. <tool_call>{"name":"rng","arguments":{}} And waits.', 'She nods.'],
         ['simple-json', 'no call, and two spaces, which are prose', 'One.  Two', 'One.  Two'],
         ['native', 'a closed block', 'She nods. [[whisper to="Ada"]]Meet me.[[/whisper]] She waits.', 'She nods. She waits.'],
+        ['simple-json', 'the second of two calls, half-written (L413)', 'She nods. <tool_call>[{"name":"search","arguments":{}},{"name":"whisper","arguments":{"message":"the secret', 'She nods.'],
         ['native', 'a wiki link, which is prose', 'See [[Harbor]] for the map, and', 'See [[Harbor]] for the map, and'],
         ['native', 'two spaces, which are prose', 'One.  Two', 'One.  Two'],
       ] as const)('%s, %s: saves only the prose when the first stream throws', async (mode, _label, text, prose) => {

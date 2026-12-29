@@ -15,6 +15,7 @@ import type { ToolMessage, GeneratedImage, ToolProcessingResult } from './types'
 import { encodeStatusEvent, safeEnqueue } from './streaming.service'
 import { encodeFrame } from '@/lib/chat/stream-frames'
 import { planToolCallSteps } from '@/lib/tools/parallel-calls'
+import { unreadableCallMessage, type UnreadableCallForm } from '@/lib/tools/unreadable-call'
 import { getChatParallelCallsSettings } from '@/lib/instance-settings'
 import { mapLimited } from '@/lib/utils/map-limited'
 import { getErrorMessage } from '@/lib/error-utils'
@@ -131,11 +132,6 @@ export interface StreamController {
   enqueue: (data: Uint8Array) => void
 }
 
-/** The answer to a call whose arguments were not valid JSON, which is never run. */
-function unreadableArgumentsMessage(toolName: string): string {
-  return `Rejected: the arguments of this ${toolName} call were not valid JSON, so the call was NOT executed. Make the call again with all its arguments in one valid JSON object.`
-}
-
 /** What one call of a response came to: its row for the model and any pictures it made. */
 interface ToolCallOutcome {
   message: ToolMessage
@@ -157,7 +153,7 @@ interface ToolCallOutcome {
  * its place with a refusal and never reaches the executor.
  */
 export async function processToolCalls(
-  toolCalls: Array<{ name: string; arguments: Record<string, unknown>; callId?: string; argumentsUnreadable?: true }>,
+  toolCalls: Array<{ name: string; arguments: Record<string, unknown>; callId?: string; argumentsUnreadable?: true; unreadableForm?: UnreadableCallForm }>,
   toolContext: ToolExecutionContext,
   controller: StreamController,
   encoder: TextEncoder,
@@ -185,10 +181,11 @@ export async function processToolCalls(
     const toolCall = toolCalls[toolIndex]
 
     if (toolCall.argumentsUnreadable) {
-      const content = unreadableArgumentsMessage(toolCall.name)
-      logger.debug('Not running a tool call whose arguments were not valid JSON', {
+      const content = unreadableCallMessage(toolCall.name, toolCall.unreadableForm)
+      logger.debug('Not running a tool call that could not be read', {
         chatId: toolContext.chatId,
         toolName: toolCall.name,
+        unreadableForm: toolCall.unreadableForm,
       })
       outcomes[toolIndex] = {
         message: { toolName: toolCall.name, success: false, content, arguments: toolCall.arguments, callId: toolCall.callId, rejected: 'unreadable' },

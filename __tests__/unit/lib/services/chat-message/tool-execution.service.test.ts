@@ -645,6 +645,21 @@ describe('tool-execution.service', () => {
       expect(out.toolMessages[0].imageIds).toEqual(['link-1', 'link-2'])
     })
 
+    it.each([
+      ['simple-json', 'unreadable_call', '<tool_call>{"name":"tool_name","arguments":{'],
+      ['simple-json', 'search', '<tool_call>{"name":"tool_name","arguments":{'],
+      ['markup', 'unreadable_call', 'not as markup in the text'],
+      ['provider', 'unreadable_call', 'one valid JSON object'],
+    ] as const)('tells the model how to write a %s call that named no tool or could not be read: %s (L409)', async (unreadableForm, name, says) => {
+      mockedExecute.mockClear()
+      const out = await processToolCalls([{ name, arguments: {}, argumentsUnreadable: true, unreadableForm }], context, controller, new TextEncoder())
+      expect(mockedExecute).not.toHaveBeenCalled()
+      expect(out.toolMessages).toEqual([expect.objectContaining({ toolName: name, success: false, rejected: 'unreadable' })])
+      expect(out.toolMessages[0].content).toContain('NOT executed')
+      expect(out.toolMessages[0].content).toContain(says)
+      expect(out.toolMessages[0].content).not.toContain('unreadable_call')
+    })
+
     it('refuses a call whose arguments could not be read, in its place, and runs the others (L327)', async () => {
       mockedExecute.mockClear()
       mockedExecute.mockResolvedValue({ toolName: 'state', success: true, result: { value: 3 } } as Awaited<ReturnType<typeof toolExecutor.executeToolCallWithContext>>)

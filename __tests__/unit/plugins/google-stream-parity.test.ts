@@ -41,6 +41,8 @@
  * retired Imagen names out of the chat model list's fallback, and #1086 took
  * the fallback out: the `empty`, `refused` and `second-page-fails` model-list
  * cases now answer an empty list.
+ * `response-fields` gained `finishMessage` when the client began to keep it,
+ * because the host reads the name of a malformed call from it.
  * `tool-schemas` was re-recorded the same way for #1081, which sends the shape
  * of an optional or union parameter; only its tool declarations changed.
  */

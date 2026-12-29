@@ -17,9 +17,9 @@
  *  2. outside the door (`tool-call-threading.ts`) and the transport
  *     (`streaming.service.ts`), the field is only read off a stream chunk,
  *     kept on the turn's streaming state, declared on a type, or handed to
- *     `buildAssistantToolCallMessage` — never put on a message by hand;
+ *     `buildAssistantToolCallMessages` — never put on a message by hand;
  *  3. every module that runs a native tool loop threads the assistant
- *     tool-call turn through `buildAssistantToolCallMessage`, and every call
+ *     tool-call turn through `buildAssistantToolCallMessages`, and every call
  *     of it passes `thinkingBlocks` — and the response's `reasoningContent`
  *     and `thoughtSignature` beside them (#654), which DeepSeek and Gemini
  *     need back on the same turn.
@@ -58,10 +58,10 @@ const NO_TOOL_CALL_TURN: Record<string, string> = {
 const FIELD = /\bthinkingBlocks\b/g
 const NAMES_FIELD = /\bthinkingBlocks\b/
 
-/** The spans of every `buildAssistantToolCallMessage(...)` call, by balanced parentheses. */
+/** The spans of every `buildAssistantToolCallMessages(...)` call, by balanced parentheses. */
 function doorCallSpans(text: string): Array<[number, number]> {
   const spans: Array<[number, number]> = []
-  const re = /\bbuildAssistantToolCallMessage\(/g
+  const re = /\bbuildAssistantToolCallMessages\(/g
   let match: RegExpExecArray | null
   while ((match = re.exec(text)) !== null) {
     let depth = 0
@@ -120,7 +120,7 @@ describe('thinking blocks stay in the tool loop (#548)', () => {
       .map((f) => f.rel)
       .filter((rel) => !(rel in NO_TOOL_CALL_TURN))
     expect(loops.length).toBeGreaterThan(0)
-    expect(loops.filter((rel) => !/\bbuildAssistantToolCallMessage\(/.test(textOf(rel)))).toEqual([])
+    expect(loops.filter((rel) => !/\bbuildAssistantToolCallMessages\(/.test(textOf(rel)))).toEqual([])
 
     const callsWithoutBlocks: string[] = []
     for (const f of files) {
