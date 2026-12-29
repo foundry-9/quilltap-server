@@ -6,9 +6,10 @@
  * Configuration is stored per plugin.
  */
 
-import { PluginConfig, PluginConfigSchema } from '@/lib/schemas/types';
+import { PluginConfig } from '@/lib/schemas/types';
 import { AbstractBaseRepository } from './base.repository';
 import { logger } from '@/lib/logger';
+import { pluginConfigs } from '../tables/settings';
 
 /**
  * Plugin Configuration Repository
@@ -16,7 +17,7 @@ import { logger } from '@/lib/logger';
  */
 export class PluginConfigRepository extends AbstractBaseRepository<PluginConfig> {
   constructor() {
-    super('plugin_configs', PluginConfigSchema);
+    super(pluginConfigs);
   }
 
   /**

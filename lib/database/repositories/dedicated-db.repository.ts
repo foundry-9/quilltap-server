@@ -6,15 +6,15 @@
  * main database. Ten repositories used to carry a private copy of the same
  * `getCollection()` override — acquire the raw connection, run the table's
  * DDL once behind a private flag, classify the schema's JSON / array /
- * boolean columns on every call, build a `SQLiteCollection` — plus some two
+ * boolean columns, build a `SQLiteCollection` — plus some two
  * dozen `const db = getRaw…(); if (!db) return fallback;` preambles in front
  * of raw SQL. This class is that copy, written once.
  *
  * - `getCollection()` acquires the connection through `acquireDb` (which
  *   throws while the database is degraded or uninitialized, so every
  *   `safeQuery` fallback in the subclass kicks in), ensures the table once
- *   per instance, caches the column classification once per instance and
- *   returns a `SQLiteCollection`.
+ *   per instance and returns a `SQLiteCollection` with the codecs of the
+ *   table's definition (`lib/database/tables/`).
  * - `onTableEnsured(db)` is the hook for a subclass's extra DDL — indexes,
  *   `ALTER TABLE` migrations, case-collision repairs. It runs inside the
  *   same guarded block as the generated DDL, before the table counts as
@@ -46,11 +46,12 @@
  */
 
 import type { Database as DatabaseType } from 'better-sqlite3';
-import { z } from 'zod';
+import type { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { BaseEntity, DatabaseCollection } from '../interfaces';
-import { SQLiteCollection } from '../backends/sqlite/backend';
-import { generateDDL, classifySchemaColumns } from '../schema-translator';
+import { collectionOf } from '../backends/sqlite/backend';
+import { generateDDL } from '../schema-translator';
+import type { TableDefinition } from '../tables/define-table';
 import { AbstractBaseRepository, RepositoryDbTarget } from './base.repository';
 import { getErrorMessage } from '@/lib/error-utils';
 import { findTableShapeProblem } from '../table-shape';
@@ -69,22 +70,15 @@ const DB_LABELS: Record<DedicatedDbTarget, string> = {
 
 /** Constructor options for {@link AbstractDedicatedDbRepository}. */
 export interface DedicatedDbOptions {
-  /** Which dedicated database the table lives in. */
-  dbTarget: DedicatedDbTarget;
   /**
    * Hand back the raw connection, or throw when the database is degraded or
    * not initialized (`requireMountIndexDb` / `requireLLMLogsDb`).
    */
   acquireDb: () => DatabaseType;
-  /**
-   * Columns stored as raw BLOBs (Float32 embedding vectors). Without this the
-   * collection would JSON-serialize a `Float32Array` into an index-keyed
-   * object that no later read can decode.
-   */
-  blobColumns?: string[];
-  /** Columns stored brotli-compressed (see `lib/database/text-compression.ts`). */
-  compressedColumns?: string[];
 }
+
+/** A table of one of the dedicated databases. */
+export type DedicatedTableDefinition = TableDefinition<z.ZodObject, DedicatedDbTarget>;
 
 /**
  * How {@link AbstractDedicatedDbRepository.withRawDb} treats a failure, of the
@@ -95,22 +89,15 @@ export interface DedicatedDbOptions {
  */
 export type RawDbFailureMode = 'fallback' | 'rethrow' | 'write';
 
-type ColumnKinds = ReturnType<typeof classifySchemaColumns>;
-
 export abstract class AbstractDedicatedDbRepository<T extends BaseEntity> extends AbstractBaseRepository<T> {
   override readonly dbTarget: DedicatedDbTarget;
   private readonly acquireDb: () => DatabaseType;
-  private readonly blobColumns: string[];
-  private readonly compressedColumns: string[];
   private tableEnsured = false;
-  private columnKinds: ColumnKinds | null = null;
 
-  constructor(collectionName: string, schema: z.ZodType, options: DedicatedDbOptions) {
-    super(collectionName, schema);
-    this.dbTarget = options.dbTarget;
+  constructor(private readonly table: DedicatedTableDefinition, options: DedicatedDbOptions) {
+    super(table);
+    this.dbTarget = table.database;
     this.acquireDb = options.acquireDb;
-    this.blobColumns = options.blobColumns ?? [];
-    this.compressedColumns = options.compressedColumns ?? [];
   }
 
   // ============================================================================
@@ -230,22 +217,7 @@ export abstract class AbstractDedicatedDbRepository<T extends BaseEntity> extend
    * what lets every `safeQuery` fallback in a subclass kick in.
    */
   protected async getCollection(): Promise<DatabaseCollection<T>> {
-    const db = await this.ensureRawDb();
-
-    if (!this.columnKinds) {
-      this.columnKinds = classifySchemaColumns(this.collectionName, this.schema);
-    }
-    const { jsonColumns, arrayColumns, booleanColumns } = this.columnKinds;
-
-    return new SQLiteCollection<T>(
-      db,
-      this.collectionName,
-      jsonColumns,
-      arrayColumns,
-      booleanColumns,
-      this.blobColumns,
-      this.compressedColumns,
-    );
+    return collectionOf<T>(await this.ensureRawDb(), this.table);
   }
 
   /**

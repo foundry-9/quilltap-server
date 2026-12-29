@@ -5,8 +5,9 @@
  * Works with SQLite through the database abstraction layer.
  */
 
-import { ImageProfile, ImageProfileSchema } from '@/lib/schemas/types';
+import { ImageProfile } from '@/lib/schemas/types';
 import { DefaultableProfileRepository } from './defaultable-profile.repository';
+import { imageProfiles } from '../tables/settings';
 
 /**
  * Image Profiles Repository
@@ -15,6 +16,6 @@ import { DefaultableProfileRepository } from './defaultable-profile.repository';
  */
 export class ImageProfilesRepository extends DefaultableProfileRepository<ImageProfile> {
   constructor() {
-    super('image_profiles', ImageProfileSchema, { noun: 'image profile', onFinderFailure: 'throw' });
+    super(imageProfiles, { noun: 'image profile', onFinderFailure: 'throw' });
   }
 }

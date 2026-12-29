@@ -5,8 +5,9 @@
  * Works with SQLite through the database abstraction layer.
  */
 
-import { EmbeddingProfile, EmbeddingProfileSchema } from '@/lib/schemas/types';
+import { EmbeddingProfile } from '@/lib/schemas/types';
 import { DefaultableProfileRepository } from './defaultable-profile.repository';
+import { embeddingProfiles } from '../tables/settings';
 
 /**
  * Embedding Profiles Repository
@@ -17,7 +18,7 @@ import { DefaultableProfileRepository } from './defaultable-profile.repository';
  */
 export class EmbeddingProfilesRepository extends DefaultableProfileRepository<EmbeddingProfile> {
   constructor() {
-    super('embedding_profiles', EmbeddingProfileSchema, { noun: 'embedding profile', onFinderFailure: 'null' });
+    super(embeddingProfiles, { noun: 'embedding profile', onFinderFailure: 'null' });
   }
 
   /**

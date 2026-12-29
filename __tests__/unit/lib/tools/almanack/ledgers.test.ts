@@ -35,7 +35,6 @@ jest.mock('@/lib/database/manager', () => ({
   rawQuery: jest.fn(async (sql: string, params: unknown[] = []) =>
     db.prepare(sql).all(...(params as never[])),
   ),
-  registerBlobColumns: jest.fn(),
 }));
 
 const mockFindDefault = jest.fn().mockResolvedValue(null);

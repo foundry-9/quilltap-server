@@ -15,7 +15,6 @@ import {
   Character,
   CharacterInput,
   CharacterRow,
-  CharacterRowSchema,
   CharacterSystemPrompt,
   CharacterScenario,
 } from '@/lib/schemas/types';
@@ -50,6 +49,7 @@ export { CharacterArchivedError, validateCharacterArchivePatch } from '@/lib/cha
 import { CharacterArchivedError, validateCharacterArchivePatch } from '@/lib/characters/archive-guard';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publishRealtime } from '@/lib/realtime/bus';
+import { characters } from '../tables/characters';
 
 /**
  * What `update()` takes: any field of the character except the two
@@ -158,7 +158,7 @@ async function reconcileVaultNames(trigger: string, characterId: string): Promis
  */
 export class CharactersRepository extends AbstractStoreBackedRepository<CharacterRow, Character> {
   constructor() {
-    super('characters', CharacterRowSchema);
+    super(characters);
   }
 
   protected readonly store: StoreOverlayBinding<CharacterRow, Character> = characterVaultBinding;

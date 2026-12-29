@@ -10,7 +10,6 @@ import path from 'path';
 
 jest.mock('@/lib/database/manager', () => ({
   rawQuery: jest.fn(),
-  registerBlobColumns: jest.fn(),
 }));
 
 jest.mock('@/lib/logger', () => ({

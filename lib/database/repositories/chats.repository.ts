@@ -30,7 +30,6 @@ import { deleteWaitingJobsOfChat } from './background-jobs.repository';
 import { runAtomicallyOnMainDb } from './main-db';
 import {
   ChatMetadata,
-  ChatMetadataBaseSchema,
   ChatMetadataInput,
   ChatEvent,
   ChatParticipantBase,
@@ -39,7 +38,7 @@ import {
 } from '@/lib/schemas/types';
 import { logger } from '@/lib/logger';
 import { TypedQueryFilter, QueryFilter, DatabaseCollection } from '../interfaces';
-import { getDatabaseAsync, ensureCollection, rawQuery } from '../manager';
+import { getDatabaseAsync, rawQuery } from '../manager';
 import { sqlInList } from '../backends/sqlite/in-list';
 import { tableExists } from '../backends/sqlite/introspection';
 import type { EquippedSlots, EquippedOutfitState } from '@/lib/schemas/wardrobe.types';
@@ -62,6 +61,7 @@ import type { MessageReplaceCounts } from '@/lib/search-replace/message-plan';
 import { getRepositories } from '@/lib/repositories/locator';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publishRealtime } from '@/lib/realtime/bus';
+import { chatMessages, chats } from '../tables/chats';
 
 /**
  * The chat's Concierge state columns — patch-only on this table (see
@@ -197,8 +197,6 @@ function deleteChatRows(db: DatabaseType, chatId: string): DeletedChatRows | nul
  * Chats repository with database abstraction layer backend
  */
 export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
-  private messagesCollectionName = 'chat_messages';
-  private messagesCollectionInitialized = false;
 
   // Ops modules
   private participantsOps: ChatParticipantsOps;
@@ -209,7 +207,7 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
   private searchOps: ChatSearchReplaceOps;
 
   constructor() {
-    super('chats', ChatMetadataBaseSchema);
+    super(chats);
 
     // Build the shared context from bound methods
     const ctx: ChatOpsContext = {
@@ -237,35 +235,12 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
   // ============================================================================
 
   /**
-   * Ensure the messages collection is initialized with proper schema (for SQLite JSON column detection)
-   */
-  private async ensureMessagesCollectionInitialized(): Promise<void> {
-    if (this.messagesCollectionInitialized) {
-      return;
-    }
-
-    try {
-      // Ensure collection is initialized with proper schema for JSON column detection
-      await ensureCollection(this.messagesCollectionName, ChatMessageRowSchema);
-      this.messagesCollectionInitialized = true;
-    } catch (error) {
-      logger.error('Failed to ensure chat_messages collection', {
-        error: getErrorMessage(error),
-      });
-      // Don't throw - allow continued operation even if schema setup fails
-    }
-  }
-
-  /**
-   * Get the messages collection. A failure is logged and named by the read or
-   * the write that asked for it.
+   * The messages' collection. Nothing makes the table here: the first
+   * migration does, with the index on `createdAt`. A failure is logged and
+   * named by the read or the write that asked for it.
    */
   private async getMessagesCollection(): Promise<DatabaseCollection<ChatMessageRow>> {
-    // Ensure collection is initialized with proper schema for JSON column detection
-    await this.ensureMessagesCollectionInitialized();
-
-    const db = await getDatabaseAsync();
-    return db.getCollection<ChatMessageRow>(this.messagesCollectionName);
+    return (await getDatabaseAsync()).getCollection<ChatMessageRow>(chatMessages.name);
   }
 
   // ============================================================================

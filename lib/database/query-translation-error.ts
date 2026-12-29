@@ -1,6 +1,6 @@
 /**
  * The error the query translator and the SQLite collection throw for a query
- * they would answer wrongly: a field that is not a column, `undefined` as a
+ * they would answer wrongly: a table the registry has no rows for, a field that is not a column, `undefined` as a
  * filter value, an empty list as a value, a list where one value belongs, an
  * unknown operator, a `$regex` carrying an escaped string, an `updateOne` whose filter matches two rows.
  *

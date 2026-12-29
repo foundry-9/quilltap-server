@@ -57,8 +57,6 @@ jest.mock('@/lib/database/manager', () => {
       // A column only the migrations make; saving a line counts it up.
       if (name === 'chats' && isNew) mockDb.exec('ALTER TABLE chats ADD COLUMN transcriptVersion INTEGER DEFAULT 0');
     }),
-    registerBlobColumns: jest.fn(),
-    registerCompressedColumns: jest.fn(),
     rawQuery: jest.fn(async (sql: string, params: unknown[] = []) => {
       if (mockLockedSql.some((locked) => locked.test(sql, params))) throw mockLocked();
       return mockDb.prepare(sql).all(...params);
@@ -97,8 +95,10 @@ import { removeLatestClose } from '@/lib/scene-close/service';
 import { runSceneClosePass } from '@/lib/scene-close/pass';
 import { AUTOMATIC_EPISODE_KEYWORD } from '@/lib/memory/origin-keywords';
 import { logger } from '@/lib/logger';
+import { ensureCollection } from '@/lib/database/manager';
 import { createRepositories } from '@/lib/database/repositories';
 import { getRepositories } from '@/lib/repositories/factory';
+import { ChatMessageRowSchema } from '@/lib/schemas/chat-message-row.types';
 import { registerTextCodecFunction } from '@/lib/database/backends/sqlite/text-codec-function';
 
 // The jest moduleNameMapper mocks bare `better-sqlite3`; require the real
@@ -125,6 +125,8 @@ beforeEach(async () => {
   mockLockedSql.length = 0;
   closes = [];
   repos = createRepositories();
+  // The migrations make this one; no repository does.
+  await ensureCollection('chat_messages', ChatMessageRowSchema);
   (getRepositories as jest.Mock).mockReturnValue({
     chats: repos.chats,
     memories: repos.memories,

@@ -23,6 +23,7 @@ import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
 import { ensureMountPointNameUniqueIndex } from './mount-index-case-repair';
 import { cleanFormerNames, foldStoreName, planFormerNames } from '@/lib/mount-index/store-names';
 import { createKeyedCoalescer } from '@/lib/utils/coalesce-by-key';
+import { docMountPoints } from '../tables/mount-index';
 
 /** One store-stats pass per store at a time, plus one queued (#442). */
 const coalesceStatsRefresh = createKeyedCoalescer('doc-mount-points.refreshStats');
@@ -83,7 +84,7 @@ function parseFormerNamesColumn(raw: unknown): string[] {
  */
 export class DocMountPointsRepository extends AbstractDedicatedDbRepository<DocMountPoint> {
   constructor() {
-    super('doc_mount_points', DocMountPointSchema, { dbTarget: 'mountIndex', acquireDb: requireMountIndexDb });
+    super(docMountPoints, { acquireDb: requireMountIndexDb });
   }
 
   /**

@@ -11,12 +11,13 @@
  * (`lib/mount-index/delete-store-cascade.ts`), inside its one transaction.
  */
 
-import { GroupDocMountLink, GroupDocMountLinkSchema } from '@/lib/schemas/mount-index.types';
+import { GroupDocMountLink } from '@/lib/schemas/mount-index.types';
 import { OwnerDocMountLinksRepository } from './owner-doc-mount-links.repository';
+import { groupDocMountLinks } from '../tables/mount-index';
 
 export class GroupDocMountLinksRepository extends OwnerDocMountLinksRepository<GroupDocMountLink> {
   constructor() {
-    super('group_doc_mount_links', GroupDocMountLinkSchema, {
+    super(groupDocMountLinks, {
       ownerKey: 'groupId',
       ownerNoun: 'group',
       uniquePairIndex: 'idx_group_doc_mount_links_group_mount',

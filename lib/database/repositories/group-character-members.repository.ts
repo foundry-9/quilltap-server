@@ -17,11 +17,12 @@
  */
 
 import type { Database as DatabaseType } from 'better-sqlite3';
-import { GroupCharacterMember, GroupCharacterMemberSchema } from '@/lib/schemas/mount-index.types';
+import { GroupCharacterMember } from '@/lib/schemas/mount-index.types';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
 import { TypedQueryFilter } from '../interfaces';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
 import { logger } from '@/lib/logger';
+import { groupCharacterMembers } from '../tables/mount-index';
 
 /**
  * Group Character Members Repository
@@ -30,7 +31,7 @@ import { logger } from '@/lib/logger';
  */
 export class GroupCharacterMembersRepository extends AbstractDedicatedDbRepository<GroupCharacterMember> {
   constructor() {
-    super('group_character_members', GroupCharacterMemberSchema, { dbTarget: 'mountIndex', acquireDb: requireMountIndexDb });
+    super(groupCharacterMembers, { acquireDb: requireMountIndexDb });
   }
 
   /**

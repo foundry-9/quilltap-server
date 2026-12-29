@@ -14,12 +14,12 @@
 
 import { requireMainDb } from './main-db'
 import {
-  HistorySweepCursorSchema,
   type HistorySweepCursor,
 } from '@/lib/schemas/history.types'
 import { AbstractBaseRepository } from './base.repository'
 import { logger } from '@/lib/logger'
 import type { TypedQueryFilter } from '../interfaces'
+import { historySweepCursors } from '../tables/memory'
 
 /** The row id of a history's cursor in one chat. */
 export function historySweepCursorId(historyId: string, chatId: string): string {
@@ -28,7 +28,7 @@ export function historySweepCursorId(historyId: string, chatId: string): string 
 
 export class HistorySweepCursorsRepository extends AbstractBaseRepository<HistorySweepCursor> {
   constructor() {
-    super('history_sweep_cursors', HistorySweepCursorSchema)
+    super(historySweepCursors)
   }
 
   async create(

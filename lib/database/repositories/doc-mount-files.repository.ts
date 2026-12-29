@@ -15,16 +15,16 @@ import { logger } from '@/lib/logger';
 import {
   DocMountFile,
   DocMountFileLinkWithContent,
-  DocMountFileSchema,
 } from '@/lib/schemas/mount-index.types';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
 import { TypedQueryFilter } from '../interfaces';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
 import { LINK_FILE_COLUMNS, LINK_FILE_FROM, mapLinkFileRow, pathEquals, resolveLinkSources } from './doc-mount-link-projection';
+import { docMountFiles } from '../tables/mount-index';
 
 export class DocMountFilesRepository extends AbstractDedicatedDbRepository<DocMountFile> {
   constructor() {
-    super('doc_mount_files', DocMountFileSchema, { dbTarget: 'mountIndex', acquireDb: requireMountIndexDb });
+    super(docMountFiles, { acquireDb: requireMountIndexDb });
   }
 
   /**

@@ -8,8 +8,9 @@
  */
 
 import { logger } from '@/lib/logger';
-import { TfidfVocabulary, TfidfVocabularySchema } from '@/lib/schemas/types';
+import { TfidfVocabulary } from '@/lib/schemas/types';
 import { AbstractBaseRepository, CreateOptions } from './base.repository';
+import { tfidfVocabularies } from '../tables/memory';
 
 /**
  * TF-IDF Vocabulary Repository
@@ -18,7 +19,7 @@ import { AbstractBaseRepository, CreateOptions } from './base.repository';
  */
 export class TfidfVocabularyRepository extends AbstractBaseRepository<TfidfVocabulary> {
   constructor() {
-    super('tfidf_vocabularies', TfidfVocabularySchema);
+    super(tfidfVocabularies);
   }
 
   // ============================================================================

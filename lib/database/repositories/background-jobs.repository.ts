@@ -8,7 +8,7 @@
  */
 
 import type { Database as DatabaseType } from 'better-sqlite3';
-import { BackgroundJob, BackgroundJobSchema, BackgroundJobType, BackgroundJobStatus } from '@/lib/schemas/types';
+import { BackgroundJob, BackgroundJobType, BackgroundJobStatus } from '@/lib/schemas/types';
 import { CLAIMABLE, RUNNING, UNFINISHED, WAITING } from '@/lib/schemas/job-status-sets';
 import { AbstractBaseRepository, CreateOptions } from './base.repository';
 import { QueryFilter, TypedQueryFilter } from '../interfaces';
@@ -22,6 +22,7 @@ import {
 } from '@/lib/background-jobs/activity-kinds';
 import { isOpenEndedTurnExtraction, laneForPriority, memoryExtractionPassOf } from '@/lib/background-jobs/job-lanes';
 import { tableExists } from '../backends/sqlite/introspection';
+import { backgroundJobs } from '../tables/jobs';
 
 /**
  * Statistics about the job queue
@@ -167,7 +168,7 @@ export function hasUnfinishedTurnExtraction(db: DatabaseType, chatId: string, tu
  */
 export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJob> {
   constructor() {
-    super('background_jobs', BackgroundJobSchema);
+    super(backgroundJobs);
   }
 
   /**

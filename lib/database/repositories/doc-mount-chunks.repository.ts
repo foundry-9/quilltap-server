@@ -16,7 +16,6 @@
 import type { Database as DatabaseType } from 'better-sqlite3';
 import {
   DocMountChunk,
-  DocMountChunkSchema,
   EDITABLE_TEXT_FILE_TYPES,
 } from '@/lib/schemas/mount-index.types';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
@@ -27,6 +26,7 @@ import { invalidateMountPoint } from '@/lib/mount-index/mount-chunk-cache';
 import { LIKE_ESCAPE_CHAR, likeContainsPattern } from './like-escape';
 import { embeddedTextHash } from '@/lib/database/embedded-text-hash';
 import { logger } from '@/lib/logger';
+import { docMountChunks } from '../tables/mount-index';
 
 /**
  * A chunk matched by {@link DocMountChunksRepository.searchContent}, already
@@ -46,14 +46,7 @@ export interface DocMountChunkTextMatch {
 
 export class DocMountChunksRepository extends AbstractDedicatedDbRepository<DocMountChunk> {
   constructor() {
-    super('doc_mount_chunks', DocMountChunkSchema, {
-      dbTarget: 'mountIndex',
-      acquireDb: requireMountIndexDb,
-      // Float32 BLOBs in the embedding column need explicit blob-column
-      // handling so they're deserialized to Float32Array instead of being
-      // run through JSON.parse.
-      blobColumns: ['embedding'],
-    });
+    super(docMountChunks, { acquireDb: requireMountIndexDb });
   }
 
   /**

@@ -6,11 +6,12 @@
  * Each entry stores arbitrary JSON data for a specific plugin on a specific character.
  */
 
-import { CharacterPluginData, CharacterPluginDataSchema } from '@/lib/schemas/character-plugin-data.types';
+import { CharacterPluginData } from '@/lib/schemas/character-plugin-data.types';
 import { AbstractBaseRepository } from './base.repository';
 import { TypedQueryFilter, QueryOptions } from '../interfaces';
 import { decodePluginData, encodePluginData } from './character-plugin-data-codec';
 import { logger } from '@/lib/logger';
+import { characterPluginData } from '../tables/characters';
 
 /**
  * Character Plugin Data Repository
@@ -18,7 +19,7 @@ import { logger } from '@/lib/logger';
  */
 export class CharacterPluginDataRepository extends AbstractBaseRepository<CharacterPluginData> {
   constructor() {
-    super('character_plugin_data', CharacterPluginDataSchema);
+    super(characterPluginData);
   }
 
   // `data` is stored as JSON text and decoded by every finder of the base class

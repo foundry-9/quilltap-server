@@ -7,10 +7,11 @@
  */
 
 import { logger } from '@/lib/logger';
-import { PromptTemplate, PromptTemplateSchema } from '@/lib/schemas/types';
+import { PromptTemplate } from '@/lib/schemas/types';
 import { AbstractBaseRepository } from './base.repository';
 import { TypedQueryFilter } from '../interfaces';
 import { systemPromptRegistry } from '@/lib/plugins/system-prompt-registry';
+import { promptTemplates } from '../tables/settings';
 
 /**
  * Prompt Templates Repository
@@ -22,7 +23,7 @@ export class PromptTemplatesRepository extends AbstractBaseRepository<PromptTemp
   private seedingPromise: Promise<void> | null = null;
 
   constructor() {
-    super('prompt_templates', PromptTemplateSchema);
+    super(promptTemplates);
   }
 
   // ============================================================================

@@ -12,17 +12,17 @@
  */
 
 import {
-  HistorySchema,
   type History,
   type HistoryOwnerKind,
 } from '@/lib/schemas/history.types'
 import { AbstractBaseRepository } from './base.repository'
 import { logger } from '@/lib/logger'
 import type { TypedQueryFilter } from '../interfaces'
+import { histories } from '../tables/memory'
 
 export class HistoriesRepository extends AbstractBaseRepository<History> {
   constructor() {
-    super('histories', HistorySchema)
+    super(histories)
   }
 
   // ============================================================================

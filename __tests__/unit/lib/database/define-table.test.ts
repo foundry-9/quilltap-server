@@ -1,10 +1,13 @@
 /**
- * The table registry's own rules (refactor 5.1, S3.P5). That its codecs are the
- * ones the repositories use is `table-registry-codecs.integration.test.ts`.
+ * The table registry's own rules (refactor 5.1, S3.P5 and S3.P7). That rows are
+ * read and written by its codecs is `table-codecs.integration.test.ts`.
  */
 
 import { z } from 'zod';
-import { ALL_TABLES, defineRawTable, defineTable } from '@/lib/database/tables';
+import { isQueryTranslationError } from '@/lib/database/query-translation-error';
+import { ALL_TABLES, defineRawTable, defineTable, rowTable } from '@/lib/database/tables';
+import { chatMessages } from '@/lib/database/tables/chats';
+import { defineFence } from '../../../helpers/fence';
 
 const HarborSchema = z.object({
   id: z.string(),
@@ -69,4 +72,39 @@ describe('the registry', () => {
     expect(defineRawTable({ name: 'ledger', database: 'llmLogs', columns: ['key', 'value'] }))
       .toEqual({ kind: 'raw', name: 'ledger', database: 'llmLogs', columns: ['key', 'value'] });
   });
+
+  it('finds the definition of a table by its database and name, and refuses any other', () => {
+    expect(rowTable('main', 'chat_messages')).toBe(chatMessages);
+
+    const refusal = (find: () => unknown): unknown => { try { return find(); } catch (error) { return error; } };
+    for (const error of [
+      refusal(() => rowTable('main', 'harbors')),
+      refusal(() => rowTable('mountIndex', 'chat_messages')),
+      refusal(() => rowTable('main', 'instance_settings')),
+    ]) {
+      // The kind `safeQuery` never answers with a fallback.
+      expect(isQueryTranslationError(error)).toBe(true);
+    }
+  });
+});
+
+defineFence({
+  name: 'collections made with columns of their own',
+  door: '`collectionOf` (lib/database/backends/sqlite/backend.ts) with a definition from lib/database/tables/',
+  roots: ['lib', 'server'],
+  sees: ['lib/database/backends/sqlite/backend.ts', 'lib/database/repositories/dedicated-db.repository.ts'],
+  find: [/new\s+SQLiteCollection\b/, /\bclassifySchemaColumns\s*\(/],
+  allowed: {
+    'lib/database/backends/sqlite/backend.ts#collectionOf': 'the door itself',
+    'lib/database/schema-translator.ts#classifySchemaColumns': 'the function itself, declared',
+    'lib/database/tables/define-table.ts#defineTable': 'works out the codecs of a definition',
+  },
+  catches: [
+    "const harbors = new SQLiteCollection<Harbor>(db, 'harbors', ['berths']);",
+    "const { jsonColumns } = classifySchemaColumns('harbors', HarborSchema);",
+  ],
+  passes: [
+    'const harbors = collectionOf<Harbor>(db, table);',
+    'const collection: SQLiteCollection<Harbor> = open();',
+  ],
 });

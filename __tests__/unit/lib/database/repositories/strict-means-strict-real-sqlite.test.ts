@@ -45,8 +45,6 @@ jest.mock('@/lib/database/manager', () => {
       mockSchemas.set(name, schema);
       for (const sql of generateDDL(name, schema)) db.exec(sql);
     }),
-    registerBlobColumns: jest.fn(),
-    registerCompressedColumns: jest.fn(),
     rawQuery: jest.fn(async (sql: string, params: unknown[] = []) => open().prepare(sql).all(...params)),
     getCollection: jest.fn(async (name: string) => collection(name)),
     getDatabaseAsync: jest.fn(async () => {

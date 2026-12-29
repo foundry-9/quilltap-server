@@ -11,16 +11,16 @@
  */
 
 import {
-  ChatSceneCloseSchema,
   type ChatSceneClose,
 } from '@/lib/schemas/history.types'
 import { AbstractBaseRepository } from './base.repository'
 import { logger } from '@/lib/logger'
 import type { TypedQueryFilter } from '../interfaces'
+import { chatSceneCloses } from '../tables/chats'
 
 export class ChatSceneClosesRepository extends AbstractBaseRepository<ChatSceneClose> {
   constructor() {
-    super('chat_scene_closes', ChatSceneCloseSchema)
+    super(chatSceneCloses)
   }
 
   // ============================================================================

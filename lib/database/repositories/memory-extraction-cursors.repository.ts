@@ -37,7 +37,6 @@ import { sqlInList } from '../backends/sqlite/in-list'
 import { tableExists } from '../backends/sqlite/introspection'
 import { liveSwipeVariantIds, withoutSupersededSwipes } from '@/lib/chat/swipe-variants'
 import {
-  MemoryExtractionCursorSchema,
   extractionCursorId,
   type ExtractionCursorMap,
   type ExtractionCursorPass,
@@ -46,6 +45,7 @@ import {
 import { AbstractBaseRepository } from './base.repository'
 import { logger } from '@/lib/logger'
 import type { TypedQueryFilter } from '../interfaces'
+import { memoryExtractionCursors } from '../tables/memory'
 
 /** A message as far as a cursor's place in the chat needs it. */
 interface MessagePlace {
@@ -254,7 +254,7 @@ export function noteTurnsJoinedByDeletion(db: DatabaseType, chatId: string, doom
 
 export class MemoryExtractionCursorsRepository extends AbstractBaseRepository<MemoryExtractionCursor> {
   constructor() {
-    super('memory_extraction_cursors', MemoryExtractionCursorSchema)
+    super(memoryExtractionCursors)
   }
 
   async create(

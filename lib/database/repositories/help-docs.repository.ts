@@ -6,13 +6,11 @@
  *
  * Handles CRUD operations for help documents used by
  * the help documentation embedding system.
- * Includes BLOB column handling for vector embeddings.
  */
 
-import { HelpDoc, HelpDocSchema } from '@/lib/schemas/help-doc.types';
+import { HelpDoc } from '@/lib/schemas/help-doc.types';
 import { AbstractBaseRepository } from './base.repository';
-import { DatabaseCollection } from '../interfaces';
-import { registerBlobColumns } from '../manager';
+import { helpDocs } from '../tables/help';
 
 /**
  * Help Documents Repository
@@ -22,28 +20,7 @@ import { registerBlobColumns } from '../manager';
  */
 export class HelpDocsRepository extends AbstractBaseRepository<HelpDoc> {
   constructor() {
-    super('help_docs', HelpDocSchema);
-  }
-
-  /**
-   * Override getCollection to register blob columns for embedding.
-   * The embedding column stores Float32 BLOBs.
-   *
-   * Registration is keyed to the backend, so it must be re-asserted rather than
-   * remembered on this instance: a repository outlives the backend it first ran
-   * against (reconnect, or a dev-server reload), and a stale "already registered"
-   * flag would leave the fresh backend without blob handling. The write path would
-   * then reach JSON.stringify with a Float32Array and persist an index-keyed object
-   * (`{"0":...}`) in place of the BLOB, corrupting the embedding on the next write.
-   * Merging an already-registered column is a no-op, so re-asserting is cheap.
-   *
-   * `lib/database/manager.ts` also registers this column when it builds a backend,
-   * which is what makes the common path safe; this override covers a backend built
-   * elsewhere.
-   */
-  protected async getCollection(): Promise<DatabaseCollection<HelpDoc>> {
-    await registerBlobColumns('help_docs', ['embedding']);
-    return super.getCollection();
+    super(helpDocs);
   }
 
   // ============================================================================

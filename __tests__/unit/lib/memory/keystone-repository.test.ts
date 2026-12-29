@@ -13,7 +13,6 @@
 jest.mock('@/lib/database/manager', () => ({
   __esModule: true,
   rawQuery: jest.fn(),
-  registerBlobColumns: jest.fn(),
   getDatabase: jest.fn(),
   getDatabaseAsync: jest.fn(),
 }))

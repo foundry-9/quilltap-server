@@ -9,7 +9,6 @@
 import { logger } from '@/lib/logger';
 import {
   ConnectionProfile,
-  ConnectionProfileSchema,
   ApiKey,
   ApiKeySchema,
 } from '@/lib/schemas/types';
@@ -27,6 +26,7 @@ import {
 } from '@/lib/llm/profile-usage';
 import type { UsageCategory } from '@/lib/schemas/llm-log.types';
 import { publishRealtime } from '@/lib/realtime/bus';
+import { apiKeys, connectionProfiles } from '../tables/settings';
 
 /**
  * Drop the sampling keys from a parameters blob bound for a provider that
@@ -62,7 +62,7 @@ function sanitizeParametersForProvider(
  */
 export class ConnectionProfilesRepository extends DefaultableProfileRepository<ConnectionProfile> {
   constructor() {
-    super('connection_profiles', ConnectionProfileSchema, { noun: 'connection profile', onFinderFailure: 'null' });
+    super(connectionProfiles, { noun: 'connection profile', onFinderFailure: 'null' });
   }
 
   // ============================================================================
@@ -244,9 +244,9 @@ export class ConnectionProfilesRepository extends DefaultableProfileRepository<C
    */
   private async getApiKeysCollection() {
     // Ensure the API keys collection exists
-    await ensureCollection('api_keys', ApiKeySchema);
+    await ensureCollection(apiKeys.name, apiKeys.schema);
     // Get the API keys collection from the manager
-    return getCollection<ApiKey>('api_keys');
+    return getCollection<ApiKey>(apiKeys.name);
   }
 
   /** Every stored API key that validates; a row that does not is logged and left out. */

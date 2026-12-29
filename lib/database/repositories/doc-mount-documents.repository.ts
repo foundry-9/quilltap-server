@@ -12,7 +12,7 @@
  */
 
 import type { Database as DatabaseType } from 'better-sqlite3';
-import { DocMountDocument, DocMountDocumentSchema } from '@/lib/schemas/mount-index.types';
+import { DocMountDocument } from '@/lib/schemas/mount-index.types';
 import { logger } from '@/lib/logger';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
 import { TypedQueryFilter } from '../interfaces';
@@ -21,6 +21,7 @@ import { ensureLinkGroupColumn } from './mount-index-case-repair';
 import { pathEquals } from './doc-mount-link-projection';
 import { LIKE_ESCAPE_CHAR, likeInFolderPattern } from './like-escape';
 import { locationFileType } from '@/lib/mount-index/path-utils';
+import { docMountDocuments } from '../tables/mount-index';
 
 /**
  * Joined view: a document row with the link metadata callers need to know
@@ -77,7 +78,7 @@ function selectAtPath(db: DatabaseType, mountPointId: string, relativePath: stri
 
 export class DocMountDocumentsRepository extends AbstractDedicatedDbRepository<DocMountDocument> {
   constructor() {
-    super('doc_mount_documents', DocMountDocumentSchema, { dbTarget: 'mountIndex', acquireDb: requireMountIndexDb });
+    super(docMountDocuments, { acquireDb: requireMountIndexDb });
   }
 
   /**

@@ -11,7 +11,6 @@
 
 import {
   ChatDocument,
-  ChatDocumentSchema,
 } from '@/lib/schemas/chat-document.types';
 import type { Database as DatabaseType } from 'better-sqlite3';
 import { getRawDatabase } from '../backends/sqlite/client';
@@ -20,6 +19,7 @@ import { logger } from '@/lib/logger';
 import { processSingleton } from '@/lib/utils/process-singleton';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { TypedQueryFilter } from '../interfaces';
+import { chatDocuments } from '../tables/chats';
 
 /**
  * Fold a path for the two sweep lookups ({@link ChatDocumentsRepository.findByFilePath},
@@ -73,7 +73,7 @@ export function rowsUnderFolder(rows: ChatDocument[], folderPath: string): ChatD
  */
 export class ChatDocumentsRepository extends AbstractBaseRepository<ChatDocument> {
   constructor() {
-    super('chat_documents', ChatDocumentSchema);
+    super(chatDocuments);
   }
 
   // ============================================================================

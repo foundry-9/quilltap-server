@@ -48,6 +48,7 @@ lib/database/
 ├── config.ts               # Configuration management
 ├── manager.ts              # Backend orchestration
 ├── schema-translator.ts    # Zod to SQL conversion
+├── tables/                 # The table registry: every table, its columns and their codecs
 ├── backends/
 │   └── sqlite/
 │       ├── index.ts
@@ -246,6 +247,12 @@ For data backup and restoration, see [Backup & Restore Guide](../BACKUP-RESTORE.
 
 ## SQLite Considerations
 
+### Codecs
+
+How a column is stored is part of its table's definition in the registry, `lib/database/tables/` (`defineTable`): JSON, list and boolean columns are worked out from the row's schema, and `json`, `booleans`, `blob` and `compressed` name the ones the schema type cannot tell. A repository passes its definition to `super(...)`, with a wider schema for validation where the entity is wider than the row (`ProjectsRepository`, `GroupsRepository`). `SQLiteBackend.getCollection(name)`, a transaction's `getCollection` and `AbstractDedicatedDbRepository.getCollection` all make their collection from the definition (`collectionOf`, in `backend.ts`). Nothing is registered at run time, so the first read on a new backend decodes like any other. Asking the backend for a table that is not registered in the main database, or that has no row schema, throws a `QueryTranslationError`.
+
+A codec is never guessed: a boolean is not known by its name, and bytes in a column that declares none are not taken for an embedding. `table-registry.test.ts` fails on a column whose schema takes a list, an object or a boolean and that has no codec, but for the two whose repositories have one of their own ([data-and-jobs.md](rules/data-and-jobs.md)). `define-table.test.ts` fails on a collection made without a definition.
+
 ### JSON Columns
 
 Array and object fields are stored as JSON strings in SQLite. The abstraction layer automatically:
@@ -257,21 +264,25 @@ Array and object fields are stored as JSON strings in SQLite. The abstraction la
 
 Certain columns (notably vector embeddings) are stored as compact Float32 BLOBs instead of JSON text. This provides ~4-5x storage reduction and eliminates JSON parse/serialize overhead.
 
-**Registration:** Repositories call `registerBlobColumns(tableName, columns)` via the database manager to declare which columns contain BLOB data:
+**Declaration:** the table's definition names them:
 
 ```ts
-await registerBlobColumns('memories', ['embedding']);
-await registerBlobColumns('conversation_chunks', ['embedding']);
+export const memories = defineTable({
+  name: 'memories',
+  database: 'main',
+  schema: MemorySchema,
+  blob: ['embedding'],
+});
 ```
 
 **Behavior:**
-- On write: `number[]` values in registered blob columns are converted to `Float32Array` Buffers via `embeddingToBlob()`
-- On read: Buffers are converted back to `number[]` via `blobToEmbedding()`
-- Legacy JSON text is handled gracefully during migration transitions
+- On write: `number[]` and `Float32Array` values in blob columns are converted to Buffers via `embeddingToBlob()`
+- On read: Buffers are converted back to a `Float32Array` via `blobToEmbedding()`
+- Legacy JSON text is still read
 
 **Utilities** (in `json-columns.ts`):
-- `embeddingToBlob(embedding: number[]): Buffer` — Creates a Float32Array buffer from a number array
-- `blobToEmbedding(blob: Buffer): number[]` — Reads Float32Array from buffer back to number array
+- `embeddingToBlob(embedding)` — Creates the stored bytes from a `Float32Array` or a number array
+- `blobToEmbedding(blob: Buffer): Float32Array` — Reads the vector back, quantized or not
 
 ### WAL Mode
 
@@ -301,7 +312,7 @@ The LLM logs database is isolated to prevent corruption in the high-churn debug 
 
 **Graceful degradation**: If the LLM logs database fails to open (corruption, permissions, etc.), the app continues normally with logging silently disabled. All repository operations have safe fallbacks (empty arrays, zero counts).
 
-Repositories whose table lives in a dedicated database — `LLMLogsRepository`, and the mount-index repositories (`doc_mount_*`, `project_doc_mount_links`, `group_doc_mount_links`, `group_character_members`) — extend `AbstractDedicatedDbRepository` (`lib/database/repositories/dedicated-db.repository.ts`) instead of `AbstractBaseRepository`. The constructor takes the connection guard (`requireMountIndexDb` / `requireLLMLogsDb`, which throw a `DatabaseUnavailableError` while the database is degraded or uninitialized) and the base does the rest: runs the generated DDL once per instance, calls the `onTableEnsured(db)` hook for a subclass's extra indexes / inline `ALTER TABLE` migrations / repair scans, then `afterTableReady(db)` for once-only work that re-enters the repository (the folder backfill), caches the column classification, and builds the `SQLiteCollection`. Raw SQL in a subclass goes through `withRawDb(fallback, fn, errorMessage, context, mode?)` — fallback while the database is unavailable, `safeQuery` around the query, and a throw for both in `'rethrow'` mode or inside `withStrictRepositoryFailures`; `'write'` mode throws the error unnamed, as `safeWrite` does — or `ensureRawDb()` when the caller must fail loudly. Every repository declares its `dbTarget` (`'main' | 'mountIndex' | 'llmLogs'`), and a unit test holds the background-job write partitioner's key sets to those declarations. Three mount-index repositories own raw DDL instead of a generated schema and declare `dbTarget: 'mountIndex'` themselves: `DocMountBlobsRepository` (the `data` BLOB) `DocMountLinkAliasesRepository` (`doc_mount_link_aliases`, keyed by `legacyFileId` rather than `id`; DDL in `lib/database/backends/sqlite/doc-mount-link-aliases-ddl.ts`) and `DocMountLinkMetaRepository` (`doc_mount_link_meta`, keyed by `linkId`, and `doc_mount_link_subjects`, keyed by `(linkId, subjectId)`; DDL in `lib/database/backends/sqlite/doc-mount-link-meta-ddl.ts`).
+Repositories whose table lives in a dedicated database — `LLMLogsRepository`, and the mount-index repositories (`doc_mount_*`, `project_doc_mount_links`, `group_doc_mount_links`, `group_character_members`) — extend `AbstractDedicatedDbRepository` (`lib/database/repositories/dedicated-db.repository.ts`) instead of `AbstractBaseRepository`. The constructor takes the table's definition and the connection guard (`requireMountIndexDb` / `requireLLMLogsDb`, which throw a `DatabaseUnavailableError` while the database is degraded or uninitialized) and the base does the rest: runs the generated DDL once per instance, calls the `onTableEnsured(db)` hook for a subclass's extra indexes / inline `ALTER TABLE` migrations / repair scans, then `afterTableReady(db)` for once-only work that re-enters the repository (the folder backfill), and builds the `SQLiteCollection` with the definition's codecs. Raw SQL in a subclass goes through `withRawDb(fallback, fn, errorMessage, context, mode?)` — fallback while the database is unavailable, `safeQuery` around the query, and a throw for both in `'rethrow'` mode or inside `withStrictRepositoryFailures`; `'write'` mode throws the error unnamed, as `safeWrite` does — or `ensureRawDb()` when the caller must fail loudly. Every repository has a `dbTarget` (`'main' | 'mountIndex' | 'llmLogs'`), which is its table's `database`, and a unit test holds the background-job write partitioner's key sets to those declarations. Three mount-index repositories own raw DDL instead of a generated schema and declare `dbTarget: 'mountIndex'` themselves: `DocMountBlobsRepository` (the `data` BLOB) `DocMountLinkAliasesRepository` (`doc_mount_link_aliases`, keyed by `legacyFileId` rather than `id`; DDL in `lib/database/backends/sqlite/doc-mount-link-aliases-ddl.ts`) and `DocMountLinkMetaRepository` (`doc_mount_link_meta`, keyed by `linkId`, and `doc_mount_link_subjects`, keyed by `(linkId, subjectId)`; DDL in `lib/database/backends/sqlite/doc-mount-link-meta-ddl.ts`).
 
 ## Database Protection
 
@@ -329,13 +340,13 @@ The LLM logs and mount index instances of the same `createDatabaseProtection`, b
 
 ### Sibling Connection Modules
 
-The mount index and LLM logs connections are one implementation. `sibling-database.ts` holds each database's spec (`MOUNT_INDEX_DATABASE`, `LLM_LOGS_DATABASE`: labels, log modules, `globalThis` keys, SQL functions) and is the only reader and writer of the open handle and the degraded flag. `sibling-client.ts` (`createSiblingClient`) opens through the cold-open retry ladder, applies the config's pragmas, degrades on failure and closes. In the job child it opens read-only and leaves the journal mode alone (the parent sets it; changing it takes a write). `mount-index-client.ts`, `llm-logs-client.ts`, `mount-index-guard.ts` and `llm-logs-guard.ts` are thin instances under their existing export names. `prepareConnection` (`prepare-connection.ts`) keys a sibling or read-only connection, registers `qt_text` and the spec's SQL functions, and reads page 1 to verify the key; `readonly-query-client.ts` uses it with the matching sibling spec (`siblingSpecForHandle`), so `run_sql` gets the same functions as the database's own connection. The main client and the job child's client (`client.ts`, `child-client.ts`) still key and register by hand, and share one foreign-key rule, `applyMainForeignKeySetting`: `foreign_keys = ON`, or an explicit `OFF` when `SQLITE_FOREIGN_KEYS=false` (the driver is built with foreign keys on, so issuing nothing would leave them on).
+The mount index and LLM logs connections are one implementation. `sibling-database.ts` holds each database's spec (`MOUNT_INDEX_DATABASE`, `LLM_LOGS_DATABASE`: labels, log modules, `globalThis` keys, SQL functions) and is the only reader and writer of the open handle and the degraded flag. `sibling-client.ts` (`createSiblingClient`) opens through the cold-open retry ladder, applies the config's pragmas, degrades on failure and closes. In the job child it opens read-only and leaves the journal mode alone (the parent sets it; changing it takes a write). `mount-index-client.ts`, `llm-logs-client.ts`, `mount-index-guard.ts` and `llm-logs-guard.ts` are thin instances under their existing export names. `prepareConnection` (`prepare-connection.ts`) keys a connection, registers `qt_text` and the spec's SQL functions, and reads page 1 to verify the key; `readonly-query-client.ts` uses it with the matching sibling spec (`siblingSpecForHandle`), so `run_sql` gets the same functions as the database's own connection. The main client and the job child's client (`client.ts`, `child-client.ts`) use it as well, with `MAIN_DATABASE_CONNECTION`, and share one foreign-key rule, `applyMainForeignKeySetting`: `foreign_keys = ON`, or an explicit `OFF` when `SQLITE_FOREIGN_KEYS=false` (the driver is built with foreign keys on, so issuing nothing would leave them on).
 
 ### Physical Backup Module (`physical-backup.ts`)
 
 Creates hot physical backups with `VACUUM INTO`, which keeps the encryption key. One `BackupSpec` per database drives one filename builder, one parser and one create routine; the per-database exports are wrappers:
 
-- **`createPhysicalBackup(db)`**: Creates a backup at `<data>/data/backups/quilltap-YYYY-MM-DDTHHmmss.db`. Async, non-blocking. Cleans up partial files on failure.
+- **`createPhysicalBackup(db)`**: Creates a backup at `<data>/data/backups/quilltap-YYYY-MM-DDTHHmmss.db`, unless the last one is less than 24 hours old. It returns a promise, but `VACUUM INTO` is one synchronous statement: the server's one thread does nothing else until the copy is written. Cleans up partial files on failure.
 - **`createLLMLogsPhysicalBackup(db)`**: Creates a backup at `<data>/data/backups/quilltap-llm-logs-YYYY-MM-DDTHHmmss.db`. Same behavior.
 - **`createMountIndexPhysicalBackup(db)`**: Creates a backup at `<data>/data/backups/quilltap-mount-index-YYYY-MM-DDTHHmmss.db`. Same behavior.
 - **`applyRetentionPolicy()`**: Scans the backups directory and applies a tiered retention policy to each database's backups:
@@ -351,12 +362,12 @@ In `SQLiteBackend.connect()` (the parent process):
 2. Register the process teardown: the backend's `closeAll` with the process lifecycle (`registerDatabaseTeardown`), the instance-lock heartbeat's lock-loss exit pointed at the same teardown, and the process's stop and fatal handlers installed (`installProcessLifecycleHandlers`, once per process)
 3. Run integrity check (synchronous, logs result, doesn't block)
 4. Start periodic WAL checkpoints (WAL mode only)
-5. Create physical backup + apply retention (async, non-blocking via `.then()`)
+5. Create physical backup (blocks while the copy is written), then apply retention once it settles
 6. Initialize each sibling database, LLM logs then mount index, by looping over `SIBLING_LIFECYCLES` in `backend.ts` (each wrapped in try/catch — failure is non-fatal):
    - Open connection (`getLLMLogsSQLiteClient` / `getMountIndexSQLiteClient`)
    - Run integrity check (sets degraded flag on failure)
    - Start periodic WAL checkpoints (WAL mode only)
-   - Create physical backup (async, non-blocking)
+   - Create physical backup (blocks while the copy is written)
 
 In the forked job child, `connect()` opens the main database and both siblings read-only and does nothing else: steps 2–5 and the siblings' integrity checks, checkpoints and backups are the parent's alone.
 

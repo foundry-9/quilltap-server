@@ -16,10 +16,11 @@
 
 import type { Database as DatabaseType } from 'better-sqlite3';
 import { logger } from '@/lib/logger';
-import { LogEntry, LogEntrySchema } from '@/lib/schemas/log-entry.types';
+import { LogEntry } from '@/lib/schemas/log-entry.types';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
 import { requireLLMLogsDb } from '../backends/sqlite/llm-logs-guard';
 import { REGEXP_FUNCTION_NAME } from '../backends/sqlite/regexp-function';
+import { logEntries } from '../tables/llm-logs';
 
 /** Filters for {@link LogEntriesRepository.findEntries}. Every one is optional and they AND together. */
 export interface LogEntryFilter {
@@ -37,7 +38,7 @@ const COLUMNS = `"id", "message", "chatId", "characterId", "createdAt", "updated
 
 export class LogEntriesRepository extends AbstractDedicatedDbRepository<LogEntry> {
   constructor() {
-    super('log_entries', LogEntrySchema, { dbTarget: 'llmLogs', acquireDb: requireLLMLogsDb });
+    super(logEntries, { acquireDb: requireLLMLogsDb });
   }
 
   protected override onTableEnsured(db: DatabaseType): void {

@@ -12,14 +12,14 @@
 import {
   ConversationChunk,
   ConversationChunkInput,
-  ConversationChunkSchema,
 } from '@/lib/schemas/types';
 import { AbstractBaseRepository } from './base.repository';
-import { TypedQueryFilter, DatabaseCollection } from '../interfaces';
-import { rawQuery, registerBlobColumns } from '../manager';
+import { TypedQueryFilter } from '../interfaces';
+import { rawQuery } from '../manager';
 import { embeddedTextHash } from '@/lib/database/embedded-text-hash';
 import { logger } from '@/lib/logger';
 import { sqlInList } from '../backends/sqlite/in-list';
+import { conversationChunks } from '../tables/chats';
 
 /**
  * Conversation Chunks Repository
@@ -28,26 +28,7 @@ import { sqlInList } from '../backends/sqlite/in-list';
  */
 export class ConversationChunksRepository extends AbstractBaseRepository<ConversationChunk> {
   constructor() {
-    super('conversation_chunks', ConversationChunkSchema);
-  }
-
-  /**
-   * Override getCollection to register blob columns for embedding.
-   * The embedding column stores Float32 BLOBs.
-   * Without this registration, BLOB embeddings are not deserialized to number[] and fail
-   * Zod validation, causing chunks to be silently filtered out.
-   *
-   * Registration is keyed to the backend, so it is re-asserted on every call
-   * rather than remembered on this instance: a repository outlives the backend
-   * it first ran against (reconnect, or a dev-server reload), and a stale
-   * "already registered" flag would leave the fresh backend without blob
-   * handling — the write path would then persist an index-keyed object in place
-   * of the BLOB and corrupt the embedding. Merging an already-registered column
-   * is a no-op, so re-asserting is cheap. (Same rationale as `HelpDocsRepository`.)
-   */
-  protected async getCollection(): Promise<DatabaseCollection<ConversationChunk>> {
-    await registerBlobColumns('conversation_chunks', ['embedding']);
-    return super.getCollection();
+    super(conversationChunks);
   }
 
   // ============================================================================

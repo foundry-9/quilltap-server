@@ -47,7 +47,8 @@ import {
   registerDatabaseTeardown,
   tearDownAndExit,
 } from '@/lib/process-lifecycle';
-import { generateDDL, classifySchemaColumns } from '../../schema-translator';
+import { generateDDL } from '../../schema-translator';
+import { rowTable, type TableDefinition } from '../../tables';
 import {
   buildSelectQuery,
   buildSelectIdsQuery,
@@ -499,13 +500,6 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
         continue;
       }
 
-      // Check if this is a boolean column (from schema metadata or naming convention)
-      const isBoolean = this.booleanColumns.has(key) ||
-        key.startsWith('is') ||
-        key === 'enabled' ||
-        key === 'active' ||
-        key === 'npc';  // Known boolean field
-
       // Parse JSON columns - null JSON values become undefined for Zod .optional() compatibility
       if (this.jsonColumns.has(key)) {
         if (value === null) {
@@ -523,15 +517,10 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
             });
           }
           result[key] = parsed === null ? undefined : parsed;
-        } else if (Buffer.isBuffer(value)) {
-          // BLOB value in a JSON column — this happens when a column was converted
-          // from JSON text to BLOB storage (e.g., embeddings) but blob columns weren't
-          // registered for this collection. Deserialize as Float32 embedding.
-          result[key] = blobToEmbedding(value);
         } else {
-          result[key] = value;  // Already parsed (shouldn't happen, but handle gracefully)
+          result[key] = value;  // Not text, so not JSON: the schema refuses it
         }
-      } else if (isBoolean) {
+      } else if (this.booleanColumns.has(key)) {
         // Handle boolean columns - SQLite stores as INTEGER (0/1) or NULL
         if (value === null) {
           result[key] = undefined;  // null boolean → undefined for .optional() schemas
@@ -542,15 +531,6 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
         }
       } else if (typeof value === 'number') {
         result[key] = value;
-      } else if (Buffer.isBuffer(value)) {
-        // Unexpected Buffer in a non-blob, non-JSON column — decode as Float32 BLOB.
-        // This handles timing issues where blob columns haven't been registered yet.
-        logger.trace('Buffer in non-blob column, decoding as Float32', {
-          table: this.name,
-          column: key,
-          byteLength: value.byteLength,
-        });
-        result[key] = blobToEmbedding(value);
       } else {
         // Convert null to undefined for Zod .optional() compatibility
         // (.nullable().optional() also accepts undefined, so this is safe for all schemas)
@@ -561,6 +541,17 @@ export class SQLiteCollection<T = unknown> implements DatabaseCollection<T> {
     return result as T;
   }
 
+}
+
+/**
+ * A table's rows on an open connection, stored and read by the codecs of its
+ * definition (`lib/database/tables/`). Every collection of the server is made
+ * here.
+ */
+export function collectionOf<T>(db: DatabaseType, { name, codecs }: TableDefinition): SQLiteCollection<T> {
+  return new SQLiteCollection<T>(
+    db, name, [...codecs.json], [...codecs.arrays], [...codecs.booleans], [...codecs.blobs], [...codecs.compressed],
+  );
 }
 
 // ============================================================================
@@ -644,12 +635,6 @@ export class SQLiteBackend implements DatabaseBackend {
   private config: SQLiteConfig;
   private db: DatabaseType | null = null;
   private _state: ConnectionState = 'disconnected';
-  private collectionSchemas: Map<string, z.ZodType> = new Map();
-  private collectionJsonColumns: Map<string, string[]> = new Map();
-  private collectionArrayColumns: Map<string, string[]> = new Map();
-  private collectionBooleanColumns: Map<string, string[]> = new Map();
-  private collectionBlobColumns: Map<string, string[]> = new Map();
-  private collectionCompressedColumns: Map<string, string[]> = new Map();
 
   constructor(config?: SQLiteConfig) {
     this.config = config || loadSQLiteConfig();
@@ -700,7 +685,8 @@ export class SQLiteBackend implements DatabaseBackend {
       // Start periodic WAL checkpoints
       startPeriodicCheckpoints(this.db);
 
-      // Create a physical backup on startup (async, non-blocking)
+      // Create a physical backup on startup. The copy is one synchronous
+      // statement: nothing else runs until it is written.
       const db = this.db;
       createPhysicalBackup(db)
         .then(() => applyRetentionPolicy())
@@ -742,7 +728,7 @@ export class SQLiteBackend implements DatabaseBackend {
           sibling.runIntegrityCheck(siblingDb);
           sibling.startPeriodicCheckpoints(siblingDb);
 
-          // Create a physical backup of the sibling DB (async, non-blocking)
+          // Create a physical backup of the sibling DB; it blocks like the main one
           sibling.createPhysicalBackup(siblingDb).catch((error) => {
             logger.error(sibling.words.backupFailed, {
               error: getErrorMessage(error),
@@ -910,42 +896,12 @@ export class SQLiteBackend implements DatabaseBackend {
   }
 
   /**
-   * Get a collection by name
+   * Get a collection of the main database by its table's name. Its codecs are
+   * the registry's, so they are there whether or not anything has touched the
+   * table; a table the registry has no rows for is refused.
    */
-  /**
-   * Register columns that should be stored as Float32 BLOBs instead of JSON text.
-   * Call this before using getCollection for tables with embedding columns.
-   */
-  registerBlobColumns(tableName: string, columns: string[]): void {
-    const existing = this.collectionBlobColumns.get(tableName) || [];
-    const merged = [...new Set([...existing, ...columns])];
-    this.collectionBlobColumns.set(tableName, merged);
-  }
-
-  /**
-   * Register large text (or JSON) columns to be stored brotli-compressed.
-   * Call this before using getCollection for the table.
-   *
-   * Reads tolerate plaintext, so registering a column does not require a
-   * migration — existing rows keep working and only new writes compress.
-   * See `lib/database/text-compression.ts`.
-   */
-  registerCompressedColumns(tableName: string, columns: string[]): void {
-    const existing = this.collectionCompressedColumns.get(tableName) || [];
-    const merged = [...new Set([...existing, ...columns])];
-    this.collectionCompressedColumns.set(tableName, merged);
-  }
-
   getCollection<T = unknown>(name: string): DatabaseCollection<T> {
-    const db = this.requireDb();
-
-    const jsonColumns = this.collectionJsonColumns.get(name) || [];
-    const arrayColumns = this.collectionArrayColumns.get(name) || [];
-    const booleanColumns = this.collectionBooleanColumns.get(name) || [];
-    const blobColumns = this.collectionBlobColumns.get(name) || [];
-    const compressedColumns = this.collectionCompressedColumns.get(name) || [];
-
-    return new SQLiteCollection<T>(db, name, jsonColumns, arrayColumns, booleanColumns, blobColumns, compressedColumns);
+    return collectionOf<T>(this.requireDb(), rowTable('main', name));
   }
 
   /**
@@ -955,16 +911,12 @@ export class SQLiteBackend implements DatabaseBackend {
     const db = this.requireDb();
 
     try {
-      // Store the schema for later use
-      this.collectionSchemas.set(name, schema);
-
       // Execute DDL — except on a read-only connection (the job child), which
       // may not write and need not: the parent is the only writer and runs the
       // same idempotent DDL on its own first access. On a fresh instance the
       // child can reach a collection first, and an index the migrations never
       // made (conversation_chunks' createdAt index) made every such access
-      // throw "attempt to write a readonly database" and skip the column
-      // registration below, so the child's later reads were misparsed.
+      // throw "attempt to write a readonly database".
       if (db.readonly) {
         logger.debug('Skipping collection DDL on a read-only connection', { table: name });
       } else {
@@ -972,13 +924,6 @@ export class SQLiteBackend implements DatabaseBackend {
           db.exec(sql);
         }
       }
-
-      // Detect JSON, array, and boolean columns from schema
-      const { jsonColumns, arrayColumns, booleanColumns } = classifySchemaColumns(name, schema);
-
-      this.collectionJsonColumns.set(name, jsonColumns);
-      this.collectionArrayColumns.set(name, arrayColumns);
-      this.collectionBooleanColumns.set(name, booleanColumns);
     } catch (error) {
       logger.error('Failed to ensure collection', {
         table: name,
@@ -1050,13 +995,7 @@ export class SQLiteBackend implements DatabaseBackend {
 
     // SQLite transactions in better-sqlite3 are handled via the transaction() method
     // For the interface compliance, we provide a wrapper
-    return new SQLiteTransaction(
-      db,
-      this.collectionJsonColumns,
-      this.collectionBooleanColumns,
-      this.collectionBlobColumns,
-      this.collectionCompressedColumns,
-    );
+    return new SQLiteTransaction(db);
   }
 
   /**
@@ -1102,23 +1041,9 @@ class SQLiteTransaction implements DatabaseTransaction {
   private db: DatabaseType;
   private committed = false;
   private rolledBack = false;
-  private jsonColumns: Map<string, string[]>;
-  private booleanColumns: Map<string, string[]>;
-  private blobColumns: Map<string, string[]>;
-  private compressedColumns: Map<string, string[]>;
 
-  constructor(
-    db: DatabaseType,
-    jsonColumns: Map<string, string[]>,
-    booleanColumns: Map<string, string[]>,
-    blobColumns: Map<string, string[]> = new Map(),
-    compressedColumns: Map<string, string[]> = new Map(),
-  ) {
+  constructor(db: DatabaseType) {
     this.db = db;
-    this.jsonColumns = jsonColumns;
-    this.booleanColumns = booleanColumns;
-    this.blobColumns = blobColumns;
-    this.compressedColumns = compressedColumns;
     // Start the transaction
     this.db.exec('BEGIN IMMEDIATE');
   }
@@ -1146,19 +1071,11 @@ class SQLiteTransaction implements DatabaseTransaction {
   }
 
   /**
-   * Collections handed out inside a transaction carry the SAME codec
-   * registrations as `SQLiteBackend.getCollection`. Omitting the compressed
-   * set here would let a write made inside `withTransaction` bypass the codec
-   * and store plaintext into a column every reader expects to be able to
-   * decode — a silent, per-write-path hole in what is meant to be a
-   * chokepoint.
+   * A collection handed out inside a transaction has the codecs of any other
+   * collection of its table (`collectionOf`).
    */
   getCollection<T = unknown>(name: string): DatabaseCollection<T> {
-    const jsonCols = this.jsonColumns.get(name) || [];
-    const boolCols = this.booleanColumns.get(name) || [];
-    const blobCols = this.blobColumns.get(name) || [];
-    const compressedCols = this.compressedColumns.get(name) || [];
-    return new SQLiteCollection<T>(this.db, name, jsonCols, [], boolCols, blobCols, compressedCols);
+    return collectionOf<T>(this.db, rowTable('main', name));
   }
 }
 

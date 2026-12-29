@@ -24,13 +24,13 @@
 import { randomUUID } from 'node:crypto';
 import {
   ChatInform,
-  ChatInformSchema,
   isInformInForce,
   type PendingInformBatch,
 } from '@/lib/schemas/chat-inform.types';
 import { AbstractBaseRepository } from './base.repository';
 import { logger } from '@/lib/logger';
 import { TypedQueryFilter } from '../interfaces';
+import { chatInforms } from '../tables/chats';
 
 /** Posting order: oldest first, `id` breaking a same-millisecond tie. */
 function byPostingOrder(a: ChatInform, b: ChatInform): number {
@@ -51,7 +51,7 @@ function byDeliveryOrder(a: ChatInform, b: ChatInform): number {
 
 export class ChatInformsRepository extends AbstractBaseRepository<ChatInform> {
   constructor() {
-    super('chat_informs', ChatInformSchema);
+    super(chatInforms);
   }
 
   // ============================================================================

@@ -11,7 +11,7 @@
 
 import type { Database as DatabaseType } from 'better-sqlite3';
 import { logger } from '@/lib/logger';
-import { DocMountFolder, DocMountFolderSchema } from '@/lib/schemas/mount-index.types';
+import { DocMountFolder } from '@/lib/schemas/mount-index.types';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
 import { TypedQueryFilter } from '../interfaces';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
@@ -20,6 +20,7 @@ import { foldStorePath } from '@/lib/mount-index/store-path-fold';
 import { getRepositories } from '@/lib/repositories/locator';
 import { backfillFolderRowsForMountPoint } from '@/lib/mount-index/database-store';
 import { getErrorMessage } from '@/lib/error-utils';
+import { docMountFolders } from '../tables/mount-index';
 
 /**
  * Document Mount Folders Repository
@@ -28,7 +29,7 @@ import { getErrorMessage } from '@/lib/error-utils';
  */
 export class DocMountFoldersRepository extends AbstractDedicatedDbRepository<DocMountFolder> {
   constructor() {
-    super('doc_mount_folders', DocMountFolderSchema, { dbTarget: 'mountIndex', acquireDb: requireMountIndexDb });
+    super(docMountFolders, { acquireDb: requireMountIndexDb });
   }
 
   /**

@@ -46,7 +46,6 @@ import {
   wardrobeWearIncrementParams,
 } from '../backends/sqlite/wardrobe-wear-stats-ddl';
 import {
-  WardrobeWearStatsRowSchema,
   neverWornSummary,
   type WardrobeWearHistory,
   type WardrobeWearPerspective,
@@ -56,6 +55,7 @@ import {
 } from '@/lib/schemas/wardrobe-wear.types';
 import { allEquippedItemIds } from '@/lib/schemas/wardrobe.types';
 import type { EquippedSlots } from '@/lib/schemas/wardrobe.types';
+import { wardrobeWearStats } from '../tables/characters';
 
 const log = logger.child({ module: 'wardrobe-wear' });
 
@@ -174,7 +174,7 @@ export class WardrobeWearRepository extends AbstractBaseRepository<WardrobeWearS
    *   the container's own `ChatsRepository`.
    */
   constructor(private readonly chats?: EquippedOutfitStore) {
-    super(WARDROBE_WEAR_STATS_TABLE, WardrobeWearStatsRowSchema);
+    super(wardrobeWearStats);
   }
 
   // ============================================================================

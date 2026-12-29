@@ -40,6 +40,7 @@ jest.mock('@/lib/repositories/factory', () => ({
 
 import { findTableShapeProblem, type ShapeQuery } from '@/lib/database/table-shape';
 import { AbstractDedicatedDbRepository } from '@/lib/database/repositories/dedicated-db.repository';
+import { defineTable } from '@/lib/database/tables';
 import { verifyStructuralTables } from '@/lib/startup/verify-structural-tables';
 import { startupState } from '@/lib/startup/startup-state';
 import { getRepositories } from '@/lib/repositories/factory';
@@ -59,8 +60,7 @@ type Link = z.infer<typeof LinkSchema>;
 
 class LinksRepository extends AbstractDedicatedDbRepository<Link> {
   constructor(acquireDb: () => unknown) {
-    super('links', LinkSchema, {
-      dbTarget: 'mountIndex',
+    super(defineTable({ name: 'links', database: 'mountIndex', schema: LinkSchema }), {
       acquireDb: acquireDb as () => never,
     });
   }

@@ -20,7 +20,6 @@ jest.mock('@/lib/logger', () => {
 
 jest.mock('@/lib/database/manager', () => ({
   rawQuery: jest.fn(),
-  registerBlobColumns: jest.fn(),
   getDatabase: jest.fn(),
   getCollection: jest.fn(),
   getDatabaseAsync: jest.fn(),

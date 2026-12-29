@@ -178,7 +178,8 @@ Some large text columns hold a **brotli-compressed BLOB** rather than TEXT,
 since v4.10.0. The single-source-of-truth codec is
 `lib/database/text-compression.ts`; repositories hydrate them back to strings
 (or, for JSON columns, to parsed objects) so application code never sees the
-bytes. Columns currently registered:
+bytes. The columns, which each table's definition in `lib/database/tables/`
+names under `compressed`:
 
 | Database | Table | Columns |
 |---|---|---|
@@ -195,7 +196,7 @@ Byte layout:
 ```
 
 **The column type stays `TEXT`.** SQLite is dynamically typed, so a BLOB lives
-in a TEXT column without any DDL change — registering a column needs no
+in a TEXT column without any DDL change — declaring a column needs no
 migration, and the backfill migrations (`compress-llm-log-payloads-v1`,
 `compress-conversation-chunk-content-v1`, `compress-chat-message-text-v1`)
 only reclaim bytes.
@@ -1400,7 +1401,7 @@ CREATE TABLE "chat_messages" (
   "thoughtSignature" TEXT,
   "participantId" TEXT,
   "recoveryType" TEXT,
-  "context" TEXT,                            -- Legacy, always NULL: held the text of the retired 'context-summary' rows. Stays physically; not registered as compressed, not in ChatMessageRowSchema, never written or read.
+  "context" TEXT,                            -- Legacy, always NULL: held the text of the retired 'context-summary' rows. Stays physically; not declared as compressed, not in ChatMessageRowSchema, never written or read.
   "systemEventType" TEXT,
   "description" TEXT,
   "totalTokens" INTEGER,
@@ -1447,7 +1448,7 @@ Raw SQL that reads inside any of them must wrap it in `qt_text()`.
 
 **History: `context-summary` rows (removed in 4.17).** Until 4.17 every
 context-summary fold also wrote a `type = 'context-summary'` row holding the
-summary text in `context` (then a registered compressed column), beside
+summary text in `context` (then a compressed column), beside
 `chats.contextSummary`, which is the copy the chat reads. Nothing read the
 rows, and neither backups nor `.qtap` exports carried them.
 `delete-context-summary-rows-v1` (4.17.0) deleted them; the fold no longer
@@ -2566,7 +2567,7 @@ CREATE TABLE "doc_mount_chunks" (
   "content" TEXT NOT NULL,
   "tokenCount" REAL NOT NULL,
   "headingContext" TEXT,
-  "embedding" TEXT,                     -- declared TEXT, holds a BLOB (registered blob column)
+  "embedding" TEXT,                     -- declared TEXT, holds a BLOB (a `blob` column in lib/database/tables/)
   "createdAt" TEXT NOT NULL,
   "updatedAt" TEXT NOT NULL
 );

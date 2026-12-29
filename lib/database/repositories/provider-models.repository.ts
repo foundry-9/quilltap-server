@@ -8,10 +8,11 @@
  */
 
 import { logger } from '@/lib/logger';
-import { ProviderModelSchema, type ProviderModel, type ModelType } from '@/lib/schemas/types';
+import { type ProviderModel, type ModelType } from '@/lib/schemas/types';
 import { AbstractBaseRepository, type UpsertByKeyResult } from './base.repository';
 import { TypedQueryFilter } from '../interfaces';
 import { getErrorMessage } from '@/lib/error-utils';
+import { providerModels } from '../tables/settings';
 
 /**
  * Provider Models Repository
@@ -19,7 +20,7 @@ import { getErrorMessage } from '@/lib/error-utils';
  */
 export class ProviderModelsRepository extends AbstractBaseRepository<ProviderModel> {
   constructor() {
-    super('provider_models', ProviderModelSchema);
+    super(providerModels);
   }
 
   // ============================================================================

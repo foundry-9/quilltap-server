@@ -11,11 +11,11 @@
 import {
   ConversationAnnotation,
   ConversationAnnotationInput,
-  ConversationAnnotationSchema,
 } from '@/lib/schemas/types';
 import { AbstractBaseRepository } from './base.repository';
 import { TypedQueryFilter } from '../interfaces';
 import { logger } from '@/lib/logger';
+import { conversationAnnotations } from '../tables/chats';
 
 /**
  * Conversation Annotations Repository
@@ -26,7 +26,7 @@ import { logger } from '@/lib/logger';
  */
 export class ConversationAnnotationsRepository extends AbstractBaseRepository<ConversationAnnotation> {
   constructor() {
-    super('conversation_annotations', ConversationAnnotationSchema);
+    super(conversationAnnotations);
   }
 
   // ============================================================================

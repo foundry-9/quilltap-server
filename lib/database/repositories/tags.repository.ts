@@ -6,10 +6,11 @@
  */
 
 import { logger } from '@/lib/logger';
-import { Tag, TagSchema } from '@/lib/schemas/types';
+import { Tag } from '@/lib/schemas/types';
 import { AbstractBaseRepository, CreateOptions } from './base.repository';
 import type { TypedQueryFilter } from '../interfaces';
 import { sanitizeGlyphSvgForWrite } from '@/lib/glyph/write';
+import { tags } from '../tables/settings';
 
 /**
  * A tag's style with its SVG glyph cleaned — the one place tag styles are
@@ -28,7 +29,7 @@ function withSanitisedGlyph<T extends Partial<Tag>>(data: T, id: string | null):
  */
 export class TagsRepository extends AbstractBaseRepository<Tag> {
   constructor() {
-    super('tags', TagSchema);
+    super(tags);
   }
 
   /**

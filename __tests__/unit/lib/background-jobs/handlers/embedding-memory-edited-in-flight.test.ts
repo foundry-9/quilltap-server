@@ -28,7 +28,6 @@ jest.mock('@/lib/database/manager', () => {
       mockSchemas.set(name, schema);
       for (const sql of generateDDL(name, schema)) mockDb.exec(sql);
     }),
-    registerBlobColumns: jest.fn(),
     rawQuery: jest.fn(async (sql: string, params: unknown[] = []) => mockDb.prepare(sql).all(...params)),
     getDatabaseAsync: jest.fn(async () => ({
       getCollection: (name: string) => {

@@ -38,6 +38,7 @@ jest.mock('@/lib/database/manager', () => {
 import { logger } from '@/lib/logger';
 import { rawQuery } from '@/lib/database/manager';
 import { AbstractBaseRepository } from '@/lib/database/repositories/base.repository';
+import { defineTable } from '@/lib/database/tables';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { requireSiblingDatabase, MOUNT_INDEX_DATABASE } from '@/lib/database/backends/sqlite/sibling-database';
 import { classifyDatabaseError, isUniqueConstraintError } from '@/lib/database/sqlite-errors';
@@ -62,7 +63,7 @@ type Jar = z.infer<typeof JarSchema>;
 
 class Jars extends AbstractBaseRepository<Jar> {
   constructor() {
-    super('jars', JarSchema);
+    super(defineTable({ name: 'jars', database: 'main', schema: JarSchema }));
   }
   strictByLabel = (label: string) => this.findOneByFilterOrThrow({ label });
   softByLabel = (label: string) => this.findOneByFilter({ label });

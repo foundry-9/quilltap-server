@@ -4,9 +4,8 @@
  * copy of.
  *
  * Runs a minimal concrete subclass against a real in-memory SQLite DB so the
- * generated DDL, the `onTableEnsured` / `afterTableReady` hooks, the cached
- * column classification and the `withRawDb` guard are all exercised for
- * real. `acquireDb` is the injection point: a throwing one stands in for a
+ * generated DDL, the `onTableEnsured` / `afterTableReady` hooks, the table's
+ * codecs and the `withRawDb` guard are all exercised for real. `acquireDb` is the injection point: a throwing one stands in for a
  * degraded or uninitialized database, exactly as `requireMountIndexDb` /
  * `requireLLMLogsDb` behave.
  */
@@ -29,16 +28,9 @@ jest.mock('@/lib/logger', () => {
   return { logger: mock };
 });
 
-// Wrap the column classifier so the once-per-instance cache can be asserted;
-// the real implementation still runs underneath.
-jest.mock('@/lib/database/schema-translator', () => {
-  const actual = jest.requireActual('@/lib/database/schema-translator');
-  return { ...actual, classifySchemaColumns: jest.fn(actual.classifySchemaColumns) };
-});
-
 import { logger } from '@/lib/logger';
-import { classifySchemaColumns } from '@/lib/database/schema-translator';
 import { AbstractDedicatedDbRepository } from '@/lib/database/repositories/dedicated-db.repository';
+import { defineTable } from '@/lib/database/tables';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import type { CreateOptions } from '@/lib/database/repositories/base.repository';
 import { databaseUnavailableError, sqliteError } from '../../../../helpers/sqlite-fault';
@@ -58,6 +50,7 @@ const WidgetSchema = z.object({
   updatedAt: z.string(),
 });
 type Widget = z.infer<typeof WidgetSchema>;
+const widgets = defineTable({ name: 'widgets', database: 'mountIndex', schema: WidgetSchema });
 
 class WidgetsRepository extends AbstractDedicatedDbRepository<Widget> {
   ensuredWith: DatabaseType[] = [];
@@ -67,7 +60,7 @@ class WidgetsRepository extends AbstractDedicatedDbRepository<Widget> {
   reentrantRows: Widget[] | null = null;
 
   constructor(acquireDb: () => DatabaseType) {
-    super('widgets', WidgetSchema, { dbTarget: 'mountIndex', acquireDb });
+    super(widgets, { acquireDb });
   }
 
   protected override onTableEnsured(db: DatabaseType): void {
@@ -149,7 +142,7 @@ afterEach(() => {
 
 describe('AbstractDedicatedDbRepository', () => {
   describe('dbTarget', () => {
-    it('declares the dedicated database it was constructed for', () => {
+    it('is the database of its table', () => {
       const repo = new WidgetsRepository(() => db);
       expect(repo.dbTarget).toBe('mountIndex');
     });
@@ -157,7 +150,6 @@ describe('AbstractDedicatedDbRepository', () => {
 
   describe('getCollection', () => {
     it('runs the generated DDL and the onTableEnsured hook once, then serves a live collection', async () => {
-      const classify = jest.mocked(classifySchemaColumns);
       const repo = new WidgetsRepository(() => db);
 
       expect(tableExists('widgets')).toBe(false);
@@ -173,11 +165,10 @@ describe('AbstractDedicatedDbRepository', () => {
       expect(found?.enabled).toBe(true);
       expect(found?.tags).toEqual(['brass']);
 
-      // A second access neither re-runs the DDL nor re-classifies the schema.
+      // A second access does not run the DDL again.
       await repo.findAll();
       expect(repo.ensuredWith).toHaveLength(1);
       expect(repo.readyWith).toHaveLength(1);
-      expect(classify).toHaveBeenCalledTimes(1);
     });
 
     it('marks the table ensured before afterTableReady runs, so a re-entrant call does not recurse', async () => {

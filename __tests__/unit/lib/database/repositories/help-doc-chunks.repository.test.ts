@@ -2,30 +2,19 @@
  * The help-doc chunks repository — section-level slices of each help document,
  * and the corpus section-precise semantic search scores against.
  *
- * Two things here are load-bearing and easy to break silently. The blob-column
- * registration must be re-asserted on EVERY collection access, because it is
- * keyed to the backend rather than to this instance: a cached "already
- * registered" flag leaves a fresh backend without blob handling, and the write
- * path then persists an index-keyed JSON object (`{"0":...}`) where a BLOB
- * belongs — which is exactly how the "legacy JSON-text embeddings" were minted.
- * And `replaceForDoc` must delete before it inserts, because chunk boundaries
+ * `replaceForDoc` must delete before it inserts, because chunk boundaries
  * move when the prose above them changes; matching old rows to new ones by
  * index would keep embeddings that no longer describe their content.
  */
 
 import { HelpDocChunksRepository } from '@/lib/database/repositories/help-doc-chunks.repository'
-import { registerBlobColumns } from '@/lib/database/manager'
 import type { HelpDocChunk } from '@/lib/schemas/help-doc-chunk.types'
-
-jest.mock('@/lib/database/manager', () => ({
-  registerBlobColumns: jest.fn().mockResolvedValue(undefined),
-}))
 
 jest.mock('@/lib/database/repositories/base.repository', () => {
   class AbstractBaseRepository {
     collectionName: string
-    constructor(collectionName: string) {
-      this.collectionName = collectionName
+    constructor(table: { name: string }) {
+      this.collectionName = table.name
     }
     protected async getCollection() {
       return { name: this.collectionName }
@@ -54,8 +43,6 @@ jest.mock('@/lib/database/repositories/base.repository', () => {
   }
   return { AbstractBaseRepository }
 })
-
-const mockRegisterBlobColumns = registerBlobColumns as jest.MockedFunction<typeof registerBlobColumns>
 
 /** Reach the protected surface without `any` littered through every test. */
 type Internals = {
@@ -94,32 +81,6 @@ function chunk(over: Partial<HelpDocChunk> & { id: string; docId: string; chunkI
 }
 
 describe('HelpDocChunksRepository', () => {
-  beforeEach(() => {
-    mockRegisterBlobColumns.mockClear()
-  })
-
-  describe('blob-column registration', () => {
-    it('registers the embedding column before handing back a collection', async () => {
-      const { inner } = makeRepo()
-
-      await inner.getCollection()
-
-      expect(mockRegisterBlobColumns).toHaveBeenCalledWith('help_doc_chunks', ['embedding'])
-    })
-
-    it('re-asserts it on every access rather than remembering it on the instance', async () => {
-      const { inner } = makeRepo()
-
-      await inner.getCollection()
-      await inner.getCollection()
-      await inner.getCollection()
-
-      // A cached flag here is how a fresh backend ends up writing JSON text
-      // into a BLOB column.
-      expect(mockRegisterBlobColumns).toHaveBeenCalledTimes(3)
-    })
-  })
-
   describe('findByDocId', () => {
     it('returns the document\'s chunks in document order, not storage order', async () => {
       const { repo, inner } = makeRepo()

@@ -30,6 +30,7 @@ import {
 } from '@/lib/groups/group-store/write-overlay';
 import { sanitizeGlyphSvgForWrite } from '@/lib/glyph/write';
 import { ensureOwnerOfficialStore } from '@/lib/mount-index/ensure-owner-store';
+import { groups } from '../tables/characters';
 
 /**
  * Groups Repository
@@ -37,7 +38,7 @@ import { ensureOwnerOfficialStore } from '@/lib/mount-index/ensure-owner-store';
  */
 export class GroupsRepository extends AbstractStoreBackedRepository<Group> {
   constructor() {
-    super('groups', GroupSchema);
+    super(groups, GroupSchema);
   }
 
   protected readonly store: StoreOverlayBinding<Group> = {

@@ -8,7 +8,6 @@
 import { logger } from '@/lib/logger';
 import {
   EmbeddingStatus,
-  EmbeddingStatusSchema,
   EmbeddableEntityType,
 } from '@/lib/schemas/types';
 import { AbstractBaseRepository, CreateOptions } from './base.repository';
@@ -16,6 +15,7 @@ import { isUniqueConstraintError } from '../sqlite-errors';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import { rawQuery } from '../manager';
 import { embeddingFailureKind } from '@/lib/embedding/failure-kind';
+import { embeddingStatus } from '../tables/memory';
 
 const upsertChain = createKeyedLock('embedding-status.upsert');
 
@@ -26,7 +26,7 @@ const upsertChain = createKeyedLock('embedding-status.upsert');
  */
 export class EmbeddingStatusRepository extends AbstractBaseRepository<EmbeddingStatus> {
   constructor() {
-    super('embedding_status', EmbeddingStatusSchema);
+    super(embeddingStatus);
   }
 
   // ============================================================================

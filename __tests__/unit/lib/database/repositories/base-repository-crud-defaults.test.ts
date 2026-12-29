@@ -11,6 +11,7 @@
 
 import { z } from 'zod'
 import { AbstractBaseRepository } from '@/lib/database/repositories/base.repository'
+import { defineTable } from '@/lib/database/tables'
 import { logger } from '@/lib/logger'
 
 jest.mock('@/lib/logger', () => ({
@@ -53,7 +54,7 @@ function fakeCollection() {
 /** A repository that overrides nothing but where its rows live. */
 class RowsRepository extends AbstractBaseRepository<Row> {
   constructor(private readonly collection: ReturnType<typeof fakeCollection>) {
-    super('rows', RowSchema)
+    super(defineTable({ name: 'rows', database: 'main', schema: RowSchema }))
   }
   protected override async getCollection() {
     return this.collection as never

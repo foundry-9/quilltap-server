@@ -23,9 +23,8 @@
  */
 
 import type { Database as DatabaseType } from 'better-sqlite3';
-import { z } from 'zod';
 import { logger } from '@/lib/logger';
-import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
+import { AbstractDedicatedDbRepository, type DedicatedTableDefinition } from './dedicated-db.repository';
 import { BaseEntity, TypedQueryFilter } from '../interfaces';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
 import { isUniqueConstraintError } from '../sqlite-errors';
@@ -56,8 +55,8 @@ export abstract class OwnerDocMountLinksRepository<
   protected readonly ownerNoun: string;
   private readonly uniquePairIndex: string;
 
-  constructor(collectionName: string, schema: z.ZodType, options: OwnerDocMountLinksOptions<T>) {
-    super(collectionName, schema, { dbTarget: 'mountIndex', acquireDb: requireMountIndexDb });
+  constructor(table: DedicatedTableDefinition, options: OwnerDocMountLinksOptions<T>) {
+    super(table, { acquireDb: requireMountIndexDb });
     this.ownerKey = options.ownerKey;
     this.ownerNoun = options.ownerNoun;
     this.uniquePairIndex = options.uniquePairIndex;

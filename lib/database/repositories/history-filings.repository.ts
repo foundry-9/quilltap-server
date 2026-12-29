@@ -9,16 +9,16 @@
  */
 
 import {
-  HistoryFilingSchema,
   type HistoryFiling,
 } from '@/lib/schemas/history.types'
 import { AbstractBaseRepository } from './base.repository'
 import { logger } from '@/lib/logger'
 import type { TypedQueryFilter } from '../interfaces'
+import { historyFilings } from '../tables/memory'
 
 export class HistoryFilingsRepository extends AbstractBaseRepository<HistoryFiling> {
   constructor() {
-    super('history_filings', HistoryFilingSchema)
+    super(historyFilings)
   }
 
   // ============================================================================

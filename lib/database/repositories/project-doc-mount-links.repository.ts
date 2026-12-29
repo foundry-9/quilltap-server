@@ -7,12 +7,13 @@
  * inherited from {@link OwnerDocMountLinksRepository}.
  */
 
-import { ProjectDocMountLink, ProjectDocMountLinkSchema } from '@/lib/schemas/mount-index.types';
+import { ProjectDocMountLink } from '@/lib/schemas/mount-index.types';
 import { OwnerDocMountLinksRepository } from './owner-doc-mount-links.repository';
+import { projectDocMountLinks } from '../tables/mount-index';
 
 export class ProjectDocMountLinksRepository extends OwnerDocMountLinksRepository<ProjectDocMountLink> {
   constructor() {
-    super('project_doc_mount_links', ProjectDocMountLinkSchema, {
+    super(projectDocMountLinks, {
       ownerKey: 'projectId',
       ownerNoun: 'project',
       uniquePairIndex: 'idx_project_doc_mount_links_proj_mp',

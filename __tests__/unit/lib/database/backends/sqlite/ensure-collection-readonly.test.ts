@@ -6,10 +6,10 @@
  * The repository's first access runs the schema's idempotent DDL, and one of
  * its indexes (`idx_conversation_chunks_createdAt`) is not made by any
  * migration, so the child tried to create it and failed with "attempt to write
- * a readonly database". The throw also skipped the JSON / array / boolean
- * column registration, leaving the child's later reads of that collection
- * misparsed. A read-only connection now skips the DDL (the parent owns it) and
- * still registers the columns.
+ * a readonly database". A read-only connection now skips the DDL (the parent
+ * owns it). The throw also left the child without the table's JSON, array and
+ * boolean columns, so it misread the rows later; those come from the table
+ * registry now, and need nothing ensured (S3.P7).
  */
 
 import fs from 'fs'
@@ -18,6 +18,7 @@ import path from 'path'
 import { z } from 'zod'
 import { SQLiteBackend } from '@/lib/database/backends/sqlite/backend'
 import { generateDDL } from '@/lib/database/schema-translator'
+import type { ConversationChunk } from '@/lib/schemas/types'
 
 // Real binding by absolute root path — a bare or nested require resolves to
 // the jest mock, which returns empty result sets.
@@ -66,18 +67,27 @@ describe('SQLiteBackend.ensureCollection on a read-only connection', () => {
     ro.close()
   })
 
-  it('skips the DDL, does not throw, and still registers the columns', async () => {
+  it('skips the DDL and does not throw', async () => {
     seedBareTable()
     const ro = new Database(file, { readonly: true })
     const backend = backendOn(ro)
 
     await expect(backend.ensureCollection('things', ThingSchema)).resolves.toBeUndefined()
 
-    const row = (await backend.getCollection<z.infer<typeof ThingSchema>>('things').findOne({ id: 't1' })) as
-      | z.infer<typeof ThingSchema>
-      | null
-    expect(row?.tags).toEqual(['a', 'b'])
-    expect(row?.pinned).toBe(true)
+    expect(ro.prepare(`SELECT name FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL`).all()).toEqual([])
+    ro.close()
+  })
+
+  it('reads the lists of a table the child reaches first, with nothing ensured', async () => {
+    const rw = new Database(file)
+    rw.exec('CREATE TABLE "conversation_chunks" ("id" TEXT PRIMARY KEY, "content" TEXT, "participantNames" TEXT)')
+    rw.prepare('INSERT INTO "conversation_chunks" VALUES (?, ?, ?)').run('k1', 'Lamps.', '["Ottoline","Bertram"]')
+    rw.close()
+    const ro = new Database(file, { readonly: true })
+
+    const row = await backendOn(ro).getCollection<ConversationChunk>('conversation_chunks').findOne({ id: 'k1' })
+
+    expect(row?.participantNames).toEqual(['Ottoline', 'Bertram'])
     ro.close()
   })
 

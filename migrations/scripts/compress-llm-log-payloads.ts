@@ -40,7 +40,7 @@ import { hasUncompressedText } from '../lib/compressed-text-gate';
 
 const MIGRATION_ID = 'compress-llm-log-payloads-v1';
 
-/** Columns to re-pack. Must match LLM_LOG_COMPRESSED_COLUMNS in the repository. */
+/** Columns to re-pack: the ones `llmLogs` declares compressed (lib/database/tables/llm-logs.ts). */
 const COLUMNS = ['request', 'response'] as const;
 
 /** Rows fetched and rewritten per transaction. */

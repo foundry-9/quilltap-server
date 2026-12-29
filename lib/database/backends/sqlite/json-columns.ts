@@ -270,11 +270,10 @@ export function documentToRow(
     } else if (jsonColumns.includes(key) || (shouldStoreAsJson(value) && !blobColumns.has(key))) {
       // Detect embedding arrays being accidentally stored as JSON text
       if (key === 'embedding' && Array.isArray(value) && value.length > 100 && typeof value[0] === 'number') {
-        logger.warn('Embedding array being stored as JSON text instead of BLOB — blob columns not registered for this table', {
+        logger.warn('Embedding array being stored as JSON text instead of BLOB — its table does not declare the column as a blob', {
           context: 'documentToRow',
           column: key,
           dimensions: value.length,
-          blobColumnsRegistered: blobColumns.size > 0,
           blobColumnsList: Array.from(blobColumns),
         })
       }

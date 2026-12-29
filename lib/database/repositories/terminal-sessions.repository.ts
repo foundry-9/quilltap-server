@@ -10,12 +10,13 @@
 
 import { promises as fs } from 'fs';
 import path from 'path';
-import { TerminalSession, TerminalSessionSchema } from '@/lib/schemas/terminal.types';
+import { TerminalSession } from '@/lib/schemas/terminal.types';
 import { AbstractBaseRepository } from './base.repository';
 import { logger } from '@/lib/logger';
 import { getLogsDir } from '@/lib/paths';
 import { TypedQueryFilter } from '../interfaces';
 import { getErrorMessage } from '@/lib/error-utils';
+import { terminalSessions } from '../tables/chats';
 
 /**
  * Terminal Sessions Repository
@@ -23,7 +24,7 @@ import { getErrorMessage } from '@/lib/error-utils';
  */
 export class TerminalSessionsRepository extends AbstractBaseRepository<TerminalSession> {
   constructor() {
-    super('terminal_sessions', TerminalSessionSchema);
+    super(terminalSessions);
   }
 
   /**

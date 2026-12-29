@@ -204,7 +204,6 @@ jest.mock('@/lib/repositories/factory', () => ({
 jest.mock('@/lib/database/manager', () => ({
   __esModule: true,
   rawQuery: jest.fn().mockResolvedValue([]),
-  registerBlobColumns: jest.fn().mockResolvedValue(undefined),
   getDatabase: jest.fn(),
   getDatabaseAsync: jest.fn(),
   initializeDatabase: jest.fn(),

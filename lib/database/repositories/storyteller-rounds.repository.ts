@@ -16,7 +16,6 @@
  */
 
 import {
-  StorytellerRoundSchema,
   type StorytellerBid,
   type StorytellerRound,
   type StorytellerSelection,
@@ -24,10 +23,11 @@ import {
 import { AbstractBaseRepository } from './base.repository';
 import { logger } from '@/lib/logger';
 import { TypedQueryFilter } from '../interfaces';
+import { storytellerRounds } from '../tables/chats';
 
 export class StorytellerRoundsRepository extends AbstractBaseRepository<StorytellerRound> {
   constructor() {
-    super('storyteller_rounds', StorytellerRoundSchema);
+    super(storytellerRounds);
   }
 
   /** Every round of the chat that is not closed (open or running), newest first. */

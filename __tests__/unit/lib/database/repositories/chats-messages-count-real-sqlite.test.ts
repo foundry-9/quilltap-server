@@ -35,8 +35,6 @@ jest.mock('@/lib/database/manager', () => {
       mockSchemas.set(name, schema);
       for (const sql of generateDDL(name, schema)) mockDb.exec(sql);
     }),
-    registerBlobColumns: jest.fn(),
-    registerCompressedColumns: jest.fn(),
     rawQuery: jest.fn(async (sql: string, params: unknown[] = []) => mockDb.prepare(sql).all(...params)),
     getCollection: jest.fn(async (name: string) => collection(name)),
     getDatabaseAsync: jest.fn(async () => ({ getCollection: collection })),
@@ -52,10 +50,12 @@ jest.mock('@/lib/realtime/bus', () => ({ publishRealtime: jest.fn() }));
 
 import { countsAsVisibleMessage, VISIBLE_MESSAGE_FILTER } from '@/lib/chat/chat-activity';
 import { translateFilter } from '@/lib/database/backends/sqlite/query-translator';
+import { ensureCollection } from '@/lib/database/manager';
 import { ChatsRepository } from '@/lib/database/repositories/chats.repository';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { logger } from '@/lib/logger';
 import { publishRealtime } from '@/lib/realtime/bus';
+import { ChatMessageRowSchema } from '@/lib/schemas/chat-message-row.types';
 import { RoleEnum } from '@/lib/schemas/common.types';
 import { ChatEventSchema, type ChatEvent } from '@/lib/schemas/types';
 import { sqliteError } from '../../../../helpers/sqlite-fault';
@@ -106,6 +106,8 @@ beforeEach(async () => {
   mockSchemas.clear();
   mockDb = new Database(':memory:');
   chats = new ChatsRepository();
+  // The migrations make this one; no repository does.
+  await ensureCollection('chat_messages', ChatMessageRowSchema);
   const chat = await chats.create({ title: 'The regatta', tags: [], participants: [], contextSummary: null } as never);
   chatId = chat.id;
   // Not in the schema, so that no update can rewind it.

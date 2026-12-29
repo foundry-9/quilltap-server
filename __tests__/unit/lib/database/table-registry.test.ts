@@ -15,7 +15,7 @@ import path from 'path';
 import type { Database as DatabaseType } from 'better-sqlite3';
 import { z } from 'zod';
 
-import { ALL_TABLES, defineRawTable, defineTable, type AnyTableDefinition } from '@/lib/database/tables';
+import { ALL_TABLES, defineRawTable, defineTable, rowTable, type AnyTableDefinition, type TableCodecs } from '@/lib/database/tables';
 import snapshotJson from '@/migrations/bootstrap/current-schema.generated.json';
 import { applySchema, readSchema, type InstanceDatabase, type SchemaSnapshot } from '@/migrations/bootstrap/schema-snapshot';
 
@@ -119,22 +119,12 @@ describe('the registry and the snapshot', () => {
   });
 });
 
-/**
- * The columns whose schema takes a list or an object and which no codec
- * decodes: such a value is stored as JSON text and comes back as that text.
- *
- * Until S3.P7 of the 5.1 refactor lands, nothing reads the registry's codecs. A
- * column declared in `json` only to pass here still comes back as text: give it
- * a codec in its repository and add it to the list below.
- */
-function undecodedJson(registry: readonly AnyTableDefinition[]): string[] {
-  const holdsJson = (type: z.core.JSONSchema._JSONSchema): boolean => {
-    if (typeof type === 'boolean') return type;
-    const branches = type.anyOf ?? type.oneOf ?? type.allOf;
-    if (branches) return branches.some(holdsJson);
-    if (type.enum || type.const !== undefined) return false;
-    return type.type === undefined || type.type === 'array' || type.type === 'object';
-  };
+/** The columns whose schema `holds` something, without those that `decoded` names. */
+function columnsThat(
+  registry: readonly AnyTableDefinition[],
+  holds: (type: z.core.JSONSchema._JSONSchema) => boolean,
+  decoded: (codecs: TableCodecs) => readonly string[],
+): string[] {
   // What may be written, with a Date as the text it is stored as.
   const asJsonSchema = (type: z.ZodType) => z.toJSONSchema(type, {
     io: 'input',
@@ -145,12 +135,41 @@ function undecodedJson(registry: readonly AnyTableDefinition[]): string[] {
   });
   return registry.flatMap((table) => {
     if (table.kind !== 'schema') return [];
-    const { json, blobs, compressed } = table.codecs;
-    const decoded = new Set([...json, ...blobs, ...compressed]);
+    const done = decoded(table.codecs);
     return Object.entries(table.schema.shape)
-      .filter(([column, type]) => !decoded.has(column) && holdsJson(asJsonSchema(type as z.ZodType)))
+      .filter(([column, type]) => !done.includes(column) && holds(asJsonSchema(type as z.ZodType)))
       .map(([column]) => `${table.database}.${table.name}.${column}`);
   });
+}
+
+/**
+ * The columns whose schema takes a list or an object and which no codec
+ * decodes: such a value is stored as JSON text and comes back as that text.
+ */
+function undecodedJson(registry: readonly AnyTableDefinition[]): string[] {
+  const holdsJson = (type: z.core.JSONSchema._JSONSchema): boolean => {
+    if (typeof type === 'boolean') return type;
+    const branches = type.anyOf ?? type.oneOf ?? type.allOf;
+    if (branches) return branches.some(holdsJson);
+    if (type.enum || type.const !== undefined) return false;
+    return type.type === undefined || type.type === 'array' || type.type === 'object';
+  };
+  return columnsThat(registry, holdsJson, ({ json, blobs, compressed }) => [...json, ...blobs, ...compressed]);
+}
+
+/**
+ * The columns whose schema takes a boolean and which no codec decodes: it is
+ * stored as 1 or 0 and comes back as that number. Nothing is taken for a
+ * boolean by its name.
+ */
+function undecodedBooleans(registry: readonly AnyTableDefinition[]): string[] {
+  const holdsBoolean = (type: z.core.JSONSchema._JSONSchema): boolean => {
+    if (typeof type === 'boolean') return false;
+    const branches = type.anyOf ?? type.oneOf ?? type.allOf;
+    // A union of plain types is written as a list of their names.
+    return branches ? branches.some(holdsBoolean) : [type.type].flat().includes('boolean');
+  };
+  return columnsThat(registry, holdsBoolean, ({ booleans, json }) => [...booleans, ...json]);
 }
 
 describe('a column that can hold a list or an object', () => {
@@ -175,6 +194,21 @@ describe('a column that can hold a list or an object', () => {
     const table = { name: 'harbors', database: 'main', schema } as const;
     expect(undecodedJson([defineTable(table)])).toEqual(['main.harbors.either', 'main.harbors.anything']);
     expect(undecodedJson([defineTable({ ...table, json: ['either', 'anything'] })])).toEqual([]);
+  });
+});
+
+describe('a column that can hold a boolean', () => {
+  it('has the boolean codec', () => {
+    expect(undecodedBooleans(ALL_TABLES)).toEqual([]);
+  });
+
+  it('is declared where its type hides it: a union with a number, on two columns of chat_messages', () => {
+    expect(rowTable('main', 'chat_messages').codecs.booleans).toEqual(expect.arrayContaining(['isSilentMessage', 'isEstablishedFact']));
+
+    const lit = z.union([z.boolean(), z.number()]).nullable().optional();
+    const table = { name: 'harbors', database: 'main', schema: z.object({ id: z.string(), isLit: lit, isle: z.string() }) } as const;
+    expect(undecodedBooleans([defineTable(table)])).toEqual(['main.harbors.isLit']);
+    expect(undecodedBooleans([defineTable({ ...table, booleans: ['isLit'] })])).toEqual([]);
   });
 });
 

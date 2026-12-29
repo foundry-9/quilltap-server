@@ -17,6 +17,7 @@ jest.mock('@/lib/logger', () => {
 })
 
 import { AbstractBaseRepository } from '@/lib/database/repositories/base.repository'
+import { defineTable } from '@/lib/database/tables'
 import { ChatsRepository } from '@/lib/database/repositories/chats.repository'
 import { ConnectionProfilesRepository } from '@/lib/database/repositories/connection-profiles.repository'
 import { PROFILE_USAGE_COUNTER_FIELD_NAMES } from '@/lib/llm/profile-usage'
@@ -56,7 +57,7 @@ function fakeCollection(initial: Row) {
 
 class RowsRepository extends AbstractBaseRepository<Row> {
   constructor(private readonly collection: ReturnType<typeof fakeCollection>, private readonly patchOnly: string[]) {
-    super('rows', RowSchema)
+    super(defineTable({ name: 'rows', database: 'main', schema: RowSchema }))
   }
   protected override async getCollection() {
     return this.collection as never

@@ -11,8 +11,8 @@
 import { Memory, MemorySchema, MemoryTier } from '@/lib/schemas/types';
 import { AbstractBaseRepository, CreateOptions } from './base.repository';
 import { logger } from '@/lib/logger';
-import { TypedQueryFilter, DatabaseCollection, SortSpec } from '../interfaces';
-import { rawQuery, registerBlobColumns } from '../manager';
+import { TypedQueryFilter, SortSpec } from '../interfaces';
+import { rawQuery } from '../manager';
 import { chunkArray } from '@/lib/utils/chunk';
 import { requireMainDb, runAtomicallyOnMainDb } from './main-db';
 import { calculateReinforcedImportance } from '@/lib/memory/scoring/reinforced-importance';
@@ -22,6 +22,7 @@ import { embeddedMemoryHash } from '@/lib/database/embedded-text-hash';
 import { sqlInList } from '../backends/sqlite/in-list';
 import { escapeLikeLiteral } from './like-escape';
 import { readStoredIdList } from './stored-id-list';
+import { memories } from '../tables/memory';
 
 /**
  * Input to {@link MemoriesRepository.create}. The tier fields are optional
@@ -168,26 +169,7 @@ function summarySearch(query: string): { where: string; pattern: string } | null
  */
 export class MemoriesRepository extends AbstractBaseRepository<Memory> {
   constructor() {
-    super('memories', MemorySchema);
-  }
-
-  /**
-   * Override getCollection to register blob columns for embedding.
-   * The embedding column stores Float32 BLOBs after the normalize-vector-storage migration.
-   * Without this registration, BLOB embeddings are not deserialized to number[] and fail
-   * Zod validation, causing memories to be silently filtered out.
-   *
-   * Registration is keyed to the backend, so it is re-asserted on every call
-   * rather than remembered on this instance: a repository outlives the backend
-   * it first ran against (reconnect, or a dev-server reload), and a stale
-   * "already registered" flag would leave the fresh backend without blob
-   * handling — the write path would then persist an index-keyed object in place
-   * of the BLOB and corrupt the embedding. Merging an already-registered column
-   * is a no-op, so re-asserting is cheap. (Same rationale as `HelpDocsRepository`.)
-   */
-  protected async getCollection(): Promise<DatabaseCollection<Memory>> {
-    await registerBlobColumns('memories', ['embedding']);
-    return super.getCollection();
+    super(memories);
   }
 
   /**

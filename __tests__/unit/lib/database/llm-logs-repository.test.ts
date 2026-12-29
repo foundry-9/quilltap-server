@@ -60,7 +60,7 @@ jest.mock('@/lib/database/schema-translator', () => ({
   }),
 }));
 
-// Create a shared mock collection that SQLiteCollection will return
+// Create a shared mock collection that collectionOf will return
 const mockCollection = {
   findOne: jest.fn(),
   find: jest.fn(),
@@ -72,7 +72,7 @@ const mockCollection = {
 };
 
 jest.mock('@/lib/database/backends/sqlite/backend', () => ({
-  SQLiteCollection: jest.fn().mockImplementation(() => mockCollection),
+  collectionOf: jest.fn(() => mockCollection),
 }));
 
 import { LLMLogsRepository } from '@/lib/database/repositories/llm-logs.repository';

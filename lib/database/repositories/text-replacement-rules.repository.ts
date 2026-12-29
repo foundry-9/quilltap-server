@@ -16,7 +16,6 @@
 import { logger } from '@/lib/logger';
 import {
   TextReplacementRule,
-  TextReplacementRuleSchema,
   TextReplacementRuleInput,
 } from '@/lib/schemas/text-replacement.types';
 import { publishRealtime } from '@/lib/realtime/bus';
@@ -24,6 +23,7 @@ import { AbstractBaseRepository, CreateOptions } from './base.repository';
 import { runAtomicallyOnMainDb } from './main-db';
 import { documentToRow } from '../backends/sqlite/json-columns';
 import type { TypedQueryFilter } from '../interfaces';
+import { textReplacementRules } from '../tables/settings';
 
 /**
  * Thrown when a create or update would produce a duplicate `(fromText,
@@ -46,7 +46,7 @@ export interface ListOptions {
 
 export class TextReplacementRulesRepository extends AbstractBaseRepository<TextReplacementRule> {
   constructor() {
-    super('text_replacement_rules', TextReplacementRuleSchema);
+    super(textReplacementRules);
   }
 
   // ============================================================================

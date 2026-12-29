@@ -8,7 +8,6 @@
 
 import {
   RoleplayTemplate,
-  RoleplayTemplateSchema,
 } from '@/lib/schemas/types';
 import { logger } from '@/lib/logger';
 import { NOVEL_TEMPLATE } from '@/lib/chat/novel-template';
@@ -21,6 +20,7 @@ import {
 } from './roleplay-template-narration-codec';
 import { AbstractBaseRepository } from './base.repository';
 import { TypedQueryFilter, QueryOptions } from '../interfaces';
+import { roleplayTemplates } from '../tables/settings';
 
 /**
  * Built-in roleplay templates that are seeded on first access.
@@ -139,7 +139,7 @@ export class RoleplayTemplatesRepository extends AbstractBaseRepository<Roleplay
   private seedingPromise: Promise<void> | null = null;
 
   constructor() {
-    super('roleplay_templates', RoleplayTemplateSchema);
+    super(roleplayTemplates);
   }
 
   // ============================================================================

@@ -9,7 +9,7 @@
  */
 
 import { logger } from '@/lib/logger';
-import { User, UserSchema } from '@/lib/schemas/types';
+import { User } from '@/lib/schemas/types';
 import { AbstractBaseRepository, CreateOptions } from './base.repository';
 import { TypedQueryFilter, UpdateSpec } from '../interfaces';
 import { requireMainDb } from './main-db';
@@ -20,6 +20,7 @@ import {
   rehomeOwnerRows,
   type RehomeTableResult,
 } from '../rehome-owner-rows';
+import { users } from '../tables/settings';
 
 /**
  * Users Repository
@@ -27,7 +28,7 @@ import {
  */
 export class UsersRepository extends AbstractBaseRepository<User> {
   constructor() {
-    super('users', UserSchema);
+    super(users);
   }
 
   /**

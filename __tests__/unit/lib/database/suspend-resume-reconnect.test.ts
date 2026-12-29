@@ -11,11 +11,9 @@
  *   1. `suspendDatabase()` really closes all three databases (main, LLM logs,
  *      mount index), so a caller may safely swap the files underneath.
  *   2. `resumeDatabase()` brings the app back without a restart.
- *   3. Suspend/resume keeps the SAME backend instance, so the collection
- *      metadata built by `ensureCollection` survives. A close-and-rebuild
- *      would drop it, and already-initialized repositories never re-run
- *      `ensureCollection`, so their JSON columns would silently start
- *      round-tripping as raw strings.
+ *   3. Suspend/resume keeps the SAME backend instance, for whoever holds it.
+ *      That its collections still read rows as values is held on real SQLite,
+ *      in `table-codecs.integration.test.ts`.
  *   4. The backend self-heals a handle closed behind its back — the exact
  *      out-of-band `closeSQLiteClient()` sequence the old code performed.
  */
@@ -23,7 +21,6 @@
 import path from 'path';
 import os from 'os';
 import fs from 'fs';
-import { z } from 'zod';
 
 import {
   initializeDatabase,
@@ -35,6 +32,7 @@ import {
 import { closeSQLiteClient, getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
 import { getRawLLMLogsDatabase } from '@/lib/database/backends/sqlite/llm-logs-client';
+import { ConversationChunkSchema } from '@/lib/schemas/types';
 
 // The manager is globally mocked in jest.setup.ts; this suite is about the
 // real thing.
@@ -107,11 +105,6 @@ afterAll(() => {
   globalThis.__quilltapProcessLifecycle = undefined;
 });
 
-const TestRowSchema = z.object({
-  id: z.string(),
-  tags: z.array(z.string()).optional(),
-});
-
 describe('bug 64 — database suspend/resume across encryption setup', () => {
   let tmpDir: string;
   let savedDataDir: string | undefined;
@@ -163,7 +156,7 @@ describe('bug 64 — database suspend/resume across encryption setup', () => {
 
   it('repositories keep working after suspend/resume — no restart needed', async () => {
     const backend = await initializeDatabase();
-    await backend.ensureCollection('bug64_rows', TestRowSchema);
+    await backend.ensureCollection('conversation_chunks', ConversationChunkSchema);
 
     await suspendDatabase();
     await resumeDatabase();
@@ -171,40 +164,29 @@ describe('bug 64 — database suspend/resume across encryption setup', () => {
     // The old code path left this throwing "The database connection is not
     // open" for the rest of the process's life.
     const after = await getDatabaseAsync();
-    expect(() => after.getCollection('bug64_rows')).not.toThrow();
+    expect(() => after.getCollection('conversation_chunks')).not.toThrow();
     await expect(after.rawQuery('SELECT 1')).resolves.toBeDefined();
   });
 
-  it('keeps the same backend instance so ensureCollection metadata survives', async () => {
+  it('keeps the same backend instance', async () => {
     const backend = await initializeDatabase();
-    await backend.ensureCollection('bug64_rows', TestRowSchema);
 
     await suspendDatabase();
     await resumeDatabase();
 
-    const after = await getDatabaseAsync();
-
-    // Identity matters: repositories latch `collectionInitialized` per
-    // instance and never re-run ensureCollection, so a rebuilt backend would
-    // carry empty JSON/array column maps for every live repository.
-    expect(after).toBe(backend);
-    expect(
-      // collectionArrayColumns is private on the backend; the test reads it deliberately.
-      (after as unknown as { collectionArrayColumns: Map<string, string[]> })
-        .collectionArrayColumns.get('bug64_rows')
-    ).toContain('tags');
+    expect(await getDatabaseAsync()).toBe(backend);
   });
 
   it('self-heals a handle closed behind the backend’s back', async () => {
     const backend = await initializeDatabase();
-    await backend.ensureCollection('bug64_rows', TestRowSchema);
+    await backend.ensureCollection('conversation_chunks', ConversationChunkSchema);
 
     // Precisely what handleSetup used to do: reach past the backend and shut
     // the client singleton, leaving `_state === 'connected'` and a dead handle.
     closeSQLiteClient();
     expect(getRawDatabase()).toBeNull();
 
-    expect(() => backend.getCollection('bug64_rows')).not.toThrow();
+    expect(() => backend.getCollection('conversation_chunks')).not.toThrow();
     await expect(backend.rawQuery('SELECT 1')).resolves.toBeDefined();
     expect(getRawDatabase()).not.toBeNull();
   });
@@ -242,7 +224,7 @@ describe('bug 64 — database suspend/resume across encryption setup', () => {
 
     // A request landing mid-conversion must fail loudly rather than bind to
     // the pre-swap inode.
-    expect(() => backend.getCollection('bug64_rows')).toThrow('SQLite backend not connected');
+    expect(() => backend.getCollection('conversation_chunks')).toThrow('SQLite backend not connected');
     expect(getRawDatabase()).toBeNull();
 
     await resumeDatabase();

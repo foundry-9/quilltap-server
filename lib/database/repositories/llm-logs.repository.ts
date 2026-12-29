@@ -14,27 +14,12 @@
  */
 
 import { logger } from '@/lib/logger';
-import { LLMLog, LLMLogSchema, LLMLogType } from '@/lib/schemas/types';
+import { LLMLog, LLMLogType } from '@/lib/schemas/types';
 import { AbstractDedicatedDbRepository, type RawDbFailureMode } from './dedicated-db.repository';
 import { TypedQueryFilter, QueryOptions } from '../interfaces';
 import { requireLLMLogsDb } from '../backends/sqlite/llm-logs-guard';
 import { sqlInList } from '../backends/sqlite/in-list';
-
-/**
- * Columns stored brotli-compressed (`lib/database/text-compression.ts`).
- *
- * `request` is the whole prompt payload re-serialized on every call, so the
- * same system blocks and character sheets repeat across every row — the most
- * compressible data in the instance (measured 6.7% of original across a
- * corpus, ~34% per row in isolation). `response` rides along for consistency.
- *
- * Both are also JSON columns, so the codec sits OUTSIDE the JSON
- * serialization: object → JSON text → brotli → BLOB, and back.
- *
- * Any RAW SQL in this file that reads inside these columns must wrap them in
- * the `qt_text()` UDF — see {@link USAGE_AGGREGATE_COLUMNS}.
- */
-const LLM_LOG_COMPRESSED_COLUMNS = ['request', 'response'];
+import { llmLogs } from '../tables/llm-logs';
 
 /**
  * The usage/latency/failure projection shared by every per-group roll-up:
@@ -103,11 +88,7 @@ interface TokenTotals {
  */
 export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
   constructor() {
-    super('llm_logs', LLMLogSchema, {
-      dbTarget: 'llmLogs',
-      acquireDb: requireLLMLogsDb,
-      compressedColumns: LLM_LOG_COMPRESSED_COLUMNS,
-    });
+    super(llmLogs, { acquireDb: requireLLMLogsDb });
   }
 
   /**

@@ -90,7 +90,7 @@
     "lib/database/repositories/chats-messages.ops.ts": 2,
     "lib/database/repositories/chats-search.ops.ts": 3,
     "lib/database/repositories/chats-transcript.ops.ts": 4,
-    "lib/database/repositories/chats.repository.ts": 8,
+    "lib/database/repositories/chats.repository.ts": 7,
     "lib/database/repositories/dedicated-db.repository.ts": 2,
     "lib/database/repositories/doc-mount-blobs.repository.ts": 3,
     "lib/database/repositories/doc-mount-folders.repository.ts": 2,

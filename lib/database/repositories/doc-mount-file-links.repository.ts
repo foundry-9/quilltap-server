@@ -33,7 +33,6 @@ import {
   DocMountBrowserEntry,
   DocMountFile,
   DocMountFileLink,
-  DocMountFileLinkSchema,
   DocMountFileLinkWithContent,
   EDITABLE_TEXT_FILE_TYPES,
   GenerationModerationEnum,
@@ -68,6 +67,7 @@ import {
   reapOrphanedStoreChildren,
   type OrphanedStoreChildrenSwept,
 } from '@/lib/mount-index/orphan-store-reaper';
+import { docMountFileLinks } from '../tables/mount-index';
 
 // Minimal subset of better-sqlite3's Database that the inline folder helper
 // uses. Avoids dragging the type into every link* method signature.
@@ -1272,7 +1272,7 @@ export interface DocMountResearchRow {
 
 export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<DocMountFileLink> {
   constructor() {
-    super('doc_mount_file_links', DocMountFileLinkSchema, { dbTarget: 'mountIndex', acquireDb: requireMountIndexDb });
+    super(docMountFileLinks, { acquireDb: requireMountIndexDb });
   }
 
   /**

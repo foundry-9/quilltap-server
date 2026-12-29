@@ -520,7 +520,7 @@ export class ChatMessagesOps {
     if (messageIds.length === 0) return 0;
 
     return safeQuery(async () => {
-      // Ensures the table exists before the raw write.
+      // Opens the database before the raw write.
       await this.ctx.getMessagesCollection();
       const list = sqlInList(messageIds);
       // The rows that went: an id that was not there counts for nothing, and a

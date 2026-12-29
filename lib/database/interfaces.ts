@@ -389,7 +389,9 @@ export interface DatabaseBackend {
   isConnected(): Promise<boolean>;
 
   /**
-   * Get a collection/table by name
+   * Get a collection/table of the main database by name, with the codecs its
+   * definition in `lib/database/tables/` gives it. Throws for a table the
+   * registry has no rows for.
    */
   getCollection<T = unknown>(name: string): DatabaseCollection<T>;
 

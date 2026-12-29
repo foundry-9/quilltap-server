@@ -36,6 +36,7 @@ import {
 } from '@/lib/projects/project-store/write-overlay';
 import { sanitizeGlyphSvgForWrite } from '@/lib/glyph/write';
 import { ensureOwnerOfficialStore } from '@/lib/mount-index/ensure-owner-store';
+import { projects } from '../tables/characters';
 
 /**
  * Tell every open window that a project changed (#866). Every way a project
@@ -59,7 +60,7 @@ function publishProjectChanged(change: 'created' | 'updated' | 'deleted', projec
  */
 export class ProjectsRepository extends AbstractStoreBackedRepository<Project> {
   constructor() {
-    super('projects', ProjectSchema);
+    super(projects, ProjectSchema);
   }
 
   protected readonly store: StoreOverlayBinding<Project> = {

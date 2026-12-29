@@ -34,6 +34,8 @@ export const chatMessages = defineTable({
   name: 'chat_messages',
   database: 'main',
   schema: ChatMessageRowSchema,
+  // Raw SQL that reads inside one of these goes through `qt_text()`. `content`
+  // is the one that is searched, by the full-text index (`chat-message-fts.ts`).
   compressed: ['content', 'opaqueContent', 'description'],
   // Each is a union of a boolean and a number in the schema.
   booleans: ['isSilentMessage', 'isEstablishedFact'],
@@ -102,6 +104,7 @@ export const conversationChunks = defineTable({
   database: 'main',
   schema: ConversationChunkSchema,
   blob: ['embedding'],
+  // A second copy of the transcript; raw SQL that reads it goes through `qt_text()`.
   compressed: ['content'],
 });
 

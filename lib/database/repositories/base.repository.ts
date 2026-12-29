@@ -14,6 +14,7 @@ import { safeQuery as standaloneSafeQuery, safeWrite as standaloneSafeWrite } fr
 import { getErrorMessage } from '@/lib/error-utils';
 import { isUniqueConstraintError } from '../sqlite-errors';
 import { parseStored } from './stored-row';
+import type { TableDefinition } from '../tables/define-table';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
 
 // ============================================================================
@@ -44,9 +45,9 @@ export interface ValidationResult<T> {
 
 /**
  * Which SQLite database a repository's rows live in. The main database is
- * the default; a repository on one of the dedicated databases extends
- * `AbstractDedicatedDbRepository` (`./dedicated-db.repository`) and says so
- * here. The background-job applier partitions a child's buffered writes by
+ * the usual one; a repository on one of the dedicated databases extends
+ * `AbstractDedicatedDbRepository` (`./dedicated-db.repository`). Its table's
+ * definition says which. The background-job applier partitions a child's buffered writes by
  * this same set of targets (`lib/background-jobs/host/write-partition.ts`).
  */
 export type RepositoryDbTarget = 'main' | 'mountIndex' | 'llmLogs';
@@ -96,15 +97,22 @@ export interface UpsertByKeyResult<T> {
  */
 export abstract class AbstractBaseRepository<T extends BaseEntity> {
   /** The database this repository's table lives in. */
-  readonly dbTarget: RepositoryDbTarget = 'main';
+  readonly dbTarget: RepositoryDbTarget;
   protected readonly collectionName: string;
   protected readonly schema: z.ZodType;
   private collectionInitialized = false;
   /** Built on first use by {@link upsertChain}. */
   private upsertChainRunner?: ReturnType<typeof createKeyedLock>;
 
-  constructor(collectionName: string, schema: z.ZodType) {
-    this.collectionName = collectionName;
+  /**
+   * @param table The table's definition (`lib/database/tables/`): its name, its
+   *   database and how its columns are stored.
+   * @param schema What a row is validated with, where the entity is wider than
+   *   the stored row (a project or a group, most of whose fields are in its store).
+   */
+  constructor(table: TableDefinition, schema: z.ZodType = table.schema) {
+    this.collectionName = table.name;
+    this.dbTarget = table.database;
     this.schema = schema;
   }
 

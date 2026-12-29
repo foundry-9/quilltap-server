@@ -70,11 +70,20 @@ export function defineTable<S extends z.ZodObject, DB extends RepositoryDbTarget
   blob?: readonly ColumnOf<S>[];
   /** Large columns, stored compressed. */
   compressed?: readonly ColumnOf<S>[];
-  /** JSON columns whose schema type does not say so, such as a union of a word and a list. */
+  /**
+   * JSON columns whose schema type does not say so, such as a union of a word
+   * and a list. The plain JSON codec reads a stored NULL, a JSON `null` and
+   * text that is not JSON as no value; a column that must keep them needs a
+   * codec in its repository.
+   */
   json?: readonly ColumnOf<S>[];
   /** Boolean columns whose schema type does not say so, such as a union of a boolean and a number. */
   booleans?: readonly ColumnOf<S>[];
-  /** Columns the schema leaves out on purpose. */
+  /**
+   * Columns the schema leaves out on purpose, each with its reason in a
+   * comment. A `userId` needs none: it is the legacy owner column that no
+   * schema declares any more (`lib/database/legacy-owner-columns.ts`).
+   */
   extraColumns?: readonly string[];
 }): TableDefinition<S, DB> {
   const { name, database, schema, blob = [], compressed = [], json = [], booleans = [], extraColumns = [] } = table;

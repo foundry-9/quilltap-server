@@ -3,36 +3,22 @@
  *
  * Backend-agnostic repository for HelpDocChunk entities — the section-level
  * slices of each help document that section-precise semantic search runs over.
- * Includes BLOB column handling for vector embeddings.
  */
 
-import { HelpDocChunk, HelpDocChunkSchema } from '@/lib/schemas/help-doc-chunk.types';
+import { HelpDocChunk } from '@/lib/schemas/help-doc-chunk.types';
 import { AbstractBaseRepository } from './base.repository';
-import { TypedQueryFilter, DatabaseCollection } from '../interfaces';
-import { rawQuery, registerBlobColumns } from '../manager';
+import { TypedQueryFilter } from '../interfaces';
+import { rawQuery } from '../manager';
 import { findTableShapeProblem } from '../table-shape';
 import { getErrorMessage } from '@/lib/error-utils';
+import { helpDocChunks } from '../tables/help';
 
 /**
  * Help Document Chunks Repository
  */
 export class HelpDocChunksRepository extends AbstractBaseRepository<HelpDocChunk> {
   constructor() {
-    super('help_doc_chunks', HelpDocChunkSchema);
-  }
-
-  /**
-   * Override getCollection to register blob columns for embedding.
-   *
-   * Same reasoning as HelpDocsRepository: registration is keyed to the backend,
-   * so it must be re-asserted rather than remembered on the instance. A stale
-   * "already registered" flag would leave a fresh backend without blob
-   * handling, and the write path would then persist an index-keyed JSON object
-   * (`{"0":...}`) where a BLOB belongs.
-   */
-  protected async getCollection(): Promise<DatabaseCollection<HelpDocChunk>> {
-    await registerBlobColumns('help_doc_chunks', ['embedding']);
-    return super.getCollection();
+    super(helpDocChunks);
   }
 
   /**

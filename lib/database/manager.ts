@@ -9,7 +9,7 @@
 import { z } from 'zod';
 import { DatabaseBackend, DatabaseCollection, DatabaseCapabilities } from './interfaces';
 import { getDatabaseConfig, DatabaseBackendType } from './config';
-import { createSQLiteBackend, SQLiteBackend } from './backends/sqlite';
+import { createSQLiteBackend } from './backends/sqlite';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { DatabaseUnavailableError } from './repository-errors';
@@ -112,37 +112,6 @@ export async function initializeDatabase(): Promise<DatabaseBackend> {
       const config = getDatabaseConfig();
       const backend = await createBackend(config.backend);
 
-      // Register known BLOB columns before exposing the backend.
-      // This ensures all collections created via getCollection() will
-      // correctly serialize/deserialize Float32 embeddings as BLOBs,
-      // regardless of which repository is accessed first.
-      if (backend instanceof SQLiteBackend) {
-        backend.registerBlobColumns('memories', ['embedding']);
-        backend.registerBlobColumns('conversation_chunks', ['embedding']);
-        // The rendered interchange text is a second copy of the transcript
-        // and is never SQL-searched — only fetched by id/chatId or ranked by
-        // embedding similarity. Raw SQL that measures or reads it must go
-        // through qt_text(); see reconcile-conversation-rendering.ts.
-        backend.registerCompressedColumns('conversation_chunks', ['content']);
-        backend.registerBlobColumns('help_docs', ['embedding']);
-        backend.registerBlobColumns('help_doc_chunks', ['embedding']);
-        // The transcript itself — the largest text in the schema. `content`
-        // is the one column here that is SQL-searched, and only became safe
-        // to compress once `create-chat-message-fts-v1` replaced the LIKE
-        // scan with an FTS5 index that tokenizes through qt_text(). Raw SQL
-        // that reads inside any of the three must wrap it in qt_text();
-        // see lib/database/backends/sqlite/chat-message-fts.ts. The fourth
-        // column `compress-chat-message-text-v1` compressed, `context`, held
-        // only the retired `context-summary` rows, which
-        // `delete-context-summary-rows-v1` removed: it stays in the table,
-        // empty, and is neither registered nor written.
-        backend.registerCompressedColumns('chat_messages', [
-          'content',
-          'opaqueContent',
-          'description',
-        ]);
-      }
-
       setDatabaseBackend(backend);
       setDbInitialized(true);
 
@@ -214,12 +183,9 @@ export async function getDatabaseAsync(): Promise<DatabaseBackend> {
  * (bug 64).
  *
  * Deliberately *keeps* the cached backend rather than dropping it the way
- * `closeDatabase()` does. Repositories remember, per instance, that they have
- * already run `ensureCollection` for their table; the resulting JSON / array /
- * boolean column maps live on the backend. Swapping in a fresh backend would
- * leave those maps empty for every already-initialized repository, and their
- * structured columns would silently start round-tripping as raw strings.
- * Same instance in, same instance out — only the handles are recycled.
+ * `closeDatabase()` does: `resumeDatabase()` reopens this one, so whoever holds
+ * it goes on working. Same instance in, same instance out — only the handles
+ * are recycled.
  *
  * The instance lock is NOT released, and its heartbeat keeps beating: the
  * process is still running and still owns the data directory. A locked
@@ -318,8 +284,8 @@ export async function closeDatabase(): Promise<void> {
 // ============================================================================
 
 /**
- * Get a collection from the database
- * Initializes the database if not already initialized
+ * Get a collection from the main database; its table is one the registry has
+ * (`lib/database/tables/`). Initializes the database if not already initialized
  */
 export async function getCollection<T = unknown>(name: string): Promise<DatabaseCollection<T>> {
   const backend = await getDatabaseAsync();
@@ -332,17 +298,6 @@ export async function getCollection<T = unknown>(name: string): Promise<Database
 export async function ensureCollection(name: string, schema: z.ZodType): Promise<void> {
   const backend = await getDatabaseAsync();
   await backend.ensureCollection(name, schema);
-}
-
-/**
- * Register columns that should be stored/hydrated as Float32 BLOBs.
- * Must be called before using getCollection for the table.
- */
-export async function registerBlobColumns(tableName: string, columns: string[]): Promise<void> {
-  const backend = await getDatabaseAsync();
-  if (backend instanceof SQLiteBackend) {
-    backend.registerBlobColumns(tableName, columns);
-  }
 }
 
 // ============================================================================

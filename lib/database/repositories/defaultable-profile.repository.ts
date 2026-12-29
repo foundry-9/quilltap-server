@@ -4,7 +4,7 @@
  * The shared body of the connection-profile, image-profile and
  * embedding-profile repositories: named, taggable profiles of which one is
  * the default (refactor 4.17 profile kernel, §5.2).
- * A subclass supplies its collection, schema and the noun its log lines and
+ * A subclass supplies its table and the noun its log lines and
  * error messages use.
  *
  * Three rules live here for all three kinds:
@@ -24,12 +24,12 @@
  *    call and do not go through them.
  */
 
-import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { normalizeProfileName } from '@/lib/profiles/names';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { CreateOptions, TaggableBaseRepository } from './base.repository';
 import { TaggableEntity, TypedQueryFilter } from '../interfaces';
+import type { TableDefinition } from '../tables/define-table';
 import { runAtomicallyOnMainDb } from './main-db';
 
 /** What a profile must carry for the shared operations. */
@@ -56,8 +56,8 @@ export abstract class DefaultableProfileRepository<
   private readonly noun: string;
   private readonly onFinderFailure: 'throw' | 'null';
 
-  constructor(collectionName: string, schema: z.ZodType, options: DefaultableProfileOptions) {
-    super(collectionName, schema);
+  constructor(table: TableDefinition, options: DefaultableProfileOptions) {
+    super(table);
     this.noun = options.noun;
     this.onFinderFailure = options.onFinderFailure;
   }
