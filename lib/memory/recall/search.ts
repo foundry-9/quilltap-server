@@ -56,7 +56,11 @@ export interface RecallSearchResult {
   trace: RecallTrace
 }
 
-/** Run the search stages for a built query. Never throws for a vector failure: the text strategy answers. */
+/**
+ * Run the search stages for a built query. When the vector strategy fails, the
+ * text strategy answers. When that cannot read the memories either, this
+ * throws: a search that could not look has not found nothing.
+ */
 export async function searchRecall(
   characterId: string,
   query: RecallQuery,
@@ -79,6 +83,9 @@ export async function searchRecall(
     limit,
     includeCold,
     excludeIds: options.excludeIds,
+    aboutCharacterId: options.aboutCharacterId,
+    source: options.source,
+    minImportance: options.minImportance,
     literalPhrase: options.literalPhrase,
     tuning: ctx ? recallTuningOf(ctx) : undefined,
     presentParticipantNames: ctx?.presentParticipantNames,

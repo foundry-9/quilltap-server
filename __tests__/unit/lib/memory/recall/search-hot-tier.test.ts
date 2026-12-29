@@ -63,8 +63,11 @@ describe('searchMemories — hot/cold tiers', () => {
     jest.clearAllMocks()
     repositoriesMock.getRepositories.mockReturnValue({
       memories: {
-        findByIds: jest.fn(async (ids: string[]) => [hot, cold].filter(m => ids.includes(m.id))),
-        searchByContent: jest.fn(async () => [hot, cold]),
+        findByIdsWithoutVectors: jest.fn(async (ids: string[]) => [hot, cold].filter(m => ids.includes(m.id))),
+        findIdsByContent: jest.fn(async (_c: string, _p: string, scope: { hotOnly: boolean }) => (scope.hotOnly ? [hot] : [hot, cold]).map(m => m.id)),
+        // The text strategy, which answers when everything the index holds is left out.
+        findByContent: jest.fn(async (_c: string, _p: string, scope: { excludeIds?: ReadonlySet<string> }) =>
+          [hot].filter(m => !scope.excludeIds?.has(m.id))),
         updateAccessTimeBulk: jest.fn(async () => undefined),
       },
     } as never)

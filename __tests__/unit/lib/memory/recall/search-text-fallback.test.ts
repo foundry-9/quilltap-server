@@ -87,9 +87,9 @@ function makeMemory(overrides: Partial<Record<string, unknown>> = {}) {
 
 describe('searchMemories — text-search fallback honours recall options (bug 214)', () => {
   let mockMemoriesRepo: {
-    findByIds: jest.Mock<(ids: string[]) => Promise<Array<ReturnType<typeof makeMemory>>>>
+    findByIdsWithoutVectors: jest.Mock<(ids: string[]) => Promise<Array<ReturnType<typeof makeMemory>>>>
     findIdsInEventWindow: jest.Mock<(characterId: string, window: { from: string; to: string }, options: { hotOnly: boolean }) => Promise<string[]>>
-    searchByContent: jest.Mock<(characterId: string, phrase: string) => Promise<Array<ReturnType<typeof makeMemory>>>>
+    findByContent: jest.Mock<(characterId: string, phrase: string, options: { excludeIds?: ReadonlySet<string> }) => Promise<Array<ReturnType<typeof makeMemory>>>>
     updateAccessTimeBulk: jest.Mock
   }
   let searchMemories: typeof import('@/lib/memory/recall/search').searchMemories
@@ -104,7 +104,7 @@ describe('searchMemories — text-search fallback honours recall options (bug 21
   beforeEach(() => {
     jest.clearAllMocks()
     mockMemoriesRepo = {
-      findByIds: jest.fn(async (ids: string[]) => corpus.filter(m => ids.includes(m.id))),
+      findByIdsWithoutVectors: jest.fn(async (ids: string[]) => corpus.filter(m => ids.includes(m.id))),
       findIdsInEventWindow: jest.fn(async (_c: string, w: { from: string; to: string }, o: { hotOnly: boolean }) =>
         corpus
           .filter(m => !o.hotOnly || (m as { tier?: string }).tier !== 'cold')
@@ -114,8 +114,8 @@ describe('searchMemories — text-search fallback honours recall options (bug 21
           })
           .map(m => m.id),
       ),
-      searchByContent: jest.fn(async (_characterId: string, phrase: string) =>
-        corpus.filter(m =>
+      findByContent: jest.fn(async (_characterId: string, phrase: string, options: { excludeIds?: ReadonlySet<string> }) =>
+        corpus.filter(m => !options.excludeIds?.has(m.id)).filter(m =>
           m.content.toLowerCase().includes(phrase.toLowerCase()) ||
           m.summary.toLowerCase().includes(phrase.toLowerCase()),
         ),
@@ -177,7 +177,7 @@ describe('searchMemories — text-search fallback honours recall options (bug 21
       probes: ['dusk lights'],
       anchors: ['Saltmarsh'],
     })
-    const phrases = mockMemoriesRepo.searchByContent.mock.calls.map(c => c[1])
+    const phrases = mockMemoriesRepo.findByContent.mock.calls.map(c => c[1])
     expect(phrases).toContain('dusk lights')
     expect(phrases).toContain('Saltmarsh')
 

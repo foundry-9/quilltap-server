@@ -110,6 +110,7 @@ function prime(memories: Mem[], hits: Record<string, Mem[]> = {}) {
   mockRepos.mockReturnValue({
     memories: {
       findByIds: jest.fn(async (ids: string[]) => corpus.filter(m => ids.includes(m.id))),
+      findByIdsWithoutVectors: jest.fn(async (ids: string[]) => corpus.filter(m => ids.includes(m.id))),
       findIdsInEventWindow: jest.fn(async (_c: string, w: { from: string; to: string }, o: { hotOnly: boolean }) =>
         corpus
           .filter(m => !o.hotOnly || (m as { tier?: string }).tier !== 'cold')
@@ -119,9 +120,18 @@ function prime(memories: Mem[], hits: Record<string, Mem[]> = {}) {
           })
           .map(m => m.id),
       ),
-      searchByContent: jest.fn(async (_c: string, phrase: string) => contentHits[phrase] ?? []),
+      countByContent: jest.fn(async (_c: string, phrase: string) => (contentHits[phrase] ?? []).length),
+      findIdsByContent: jest.fn(async (_c: string, phrase: string, scope: { excludeIds?: ReadonlySet<string> }) =>
+        (contentHits[phrase] ?? []).map(m => m.id).filter(id => !scope.excludeIds?.has(id))),
     },
   })
+}
+
+/** What the index answers as the nearest rows. A search among given ids still scores those. */
+function nearestAre(hits: Array<{ id: string; score: number; metadata: unknown }>) {
+  const scoreGiven = vectorSearch.getMockImplementation()!
+  vectorSearch.mockImplementation((characterId: string, query: unknown, opts: { includeIds?: ReadonlySet<string> }) =>
+    opts.includeIds ? scoreGiven(characterId, query, opts) : hits)
 }
 
 const ctx = (over: Partial<RecallContext> = {}): RecallContext => ({
@@ -153,7 +163,7 @@ describe('excludeMemoryIds', () => {
   it('keeps an excluded memory out of the entity-anchor union', async () => {
     const later = memory('later-hit', 0.5)
     prime([memory('old', 0.6), later], { Tessarium: [later] })
-    vectorSearch.mockReturnValue([{ id: 'old', score: 0.6, metadata: { memoryId: 'old', characterId: 'char-1' } }])
+    nearestAre([{ id: 'old', score: 0.6, metadata: { memoryId: 'old', characterId: 'char-1' } }])
 
     const results = await searchMemories('char-1', 'q', {
       userId: 'u1',
@@ -199,7 +209,7 @@ describe('R4 — specific entity anchors', () => {
     const tess = memory('tess', 0.45)
     const amy = Array.from({ length: 5 }, (_, i) => memory(`amy-${i}`, 0.31))
     prime([memory('top', 0.6), tess, ...amy], { Amy: amy, Steinway: [], Tessarium: [tess] })
-    vectorSearch.mockReturnValue([{ id: 'top', score: 0.6, metadata: { memoryId: 'top', characterId: 'char-1' } }])
+    nearestAre([{ id: 'top', score: 0.6, metadata: { memoryId: 'top', characterId: 'char-1' } }])
 
     const results = await searchMemories('char-1', 'q', {
       userId: 'u1',
@@ -217,7 +227,7 @@ describe('R4 — specific entity anchors', () => {
   it('takes the first three entities when the knob is off', async () => {
     const amy = memory('amy-0', 0.31)
     prime([memory('top', 0.6), amy], { Amy: [amy] })
-    vectorSearch.mockReturnValue([{ id: 'top', score: 0.6, metadata: { memoryId: 'top', characterId: 'char-1' } }])
+    nearestAre([{ id: 'top', score: 0.6, metadata: { memoryId: 'top', characterId: 'char-1' } }])
 
     const results = await searchMemories('char-1', 'q', {
       userId: 'u1',
@@ -329,7 +339,7 @@ describe('R5 — the cosine floor', () => {
     const neighbour = memory('neighbour', 0.25)
     const seed = memory('seed', 0.6, { relatedMemoryIds: ['neighbour'] })
     prime([seed, entityLow, neighbour], { Tessarium: [entityLow] })
-    vectorSearch.mockImplementation(() => [
+    nearestAre([
       { id: 'seed', score: 0.6, metadata: { memoryId: 'seed', characterId: 'char-1' } },
       { id: 'probe-low', score: 0.29, metadata: { memoryId: 'probe-low', characterId: 'char-1' } },
     ])

@@ -27,7 +27,7 @@ export interface RawHit {
   id: string
   score: number
   via: HitSource
-  /** Present when the strategy already read the row (anchors, the text fallback). */
+  /** Present when the strategy already read the row (the text fallback). */
   memory?: Memory
 }
 

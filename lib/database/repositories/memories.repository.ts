@@ -82,6 +82,23 @@ export interface StoredChatMemory extends Pick<
   relatedMemoryIds: string[] | null;
 }
 
+/** Which of a character's memories a search by words may match. */
+export interface MemoryContentScope {
+  hotOnly: boolean;
+  /** Ids that count as absent: they are not counted, listed or read. */
+  excludeIds?: ReadonlySet<string>;
+  aboutCharacterId?: string;
+  source?: Memory['source'];
+  /** The least reinforced importance, the value every importance filter reads. */
+  minImportance?: number;
+}
+
+/** A memory read without its vector. The vector is not missing from the row, only from this copy. */
+export type MemoryWithoutVector = Omit<Memory, 'embedding'>;
+
+/** Every column of a memory but its vector, for a raw select. */
+const COLUMNS_WITHOUT_VECTOR = memories.columns.filter((column) => !memories.codecs.blobs.includes(column)).join(', ');
+
 /**
  * SQL predicate for "this row is in the hot tier". A NULL tier (a row written
  * before `add-memory-tiers-v1`, or by a path that bypassed `create`) reads as
@@ -162,6 +179,48 @@ function summarySearch(query: string): { where: string; pattern: string } | null
               AND EXISTS (SELECT 1 FROM "characters" AS c WHERE c."id" = m."characterId")`,
     pattern: `%${escapeLikeLiteral(query)}%`,
   };
+}
+
+/**
+ * The memories of one character whose content or summary holds the phrase, as
+ * a literal substring in which LIKE folds ASCII case (#192). The count, the ids
+ * and the rows of a phrase all use it, so they cannot disagree.
+ */
+function contentMatch(characterId: string, phrase: string, scope: MemoryContentScope): { where: string; params: unknown[] } {
+  const pattern = `%${escapeLikeLiteral(phrase)}%`;
+  const clauses = ['characterId = ?', `(content LIKE ? ESCAPE '\\' OR summary LIKE ? ESCAPE '\\')`];
+  const params: unknown[] = [characterId, pattern, pattern];
+  if (scope.hotOnly) clauses.push(HOT_TIER_SQL);
+  if (scope.aboutCharacterId) {
+    clauses.push('aboutCharacterId = ?');
+    params.push(scope.aboutCharacterId);
+  }
+  if (scope.source) {
+    clauses.push('source = ?');
+    params.push(scope.source);
+  }
+  if (scope.minImportance !== undefined) {
+    // A NULL stays in: `hydrate` weighs that row by the schema's default.
+    clauses.push('(reinforcedImportance IS NULL OR reinforcedImportance >= ?)');
+    params.push(scope.minImportance);
+  }
+  if (scope.excludeIds && scope.excludeIds.size > 0) {
+    const excluded = sqlInList([...scope.excludeIds]);
+    clauses.push(`id NOT IN ${excluded.sql}`);
+    params.push(...excluded.params);
+  }
+  return { where: clauses.join(' AND '), params };
+}
+
+/** Whether a phrase is too long to search for; says so in the log. */
+function isTooLongToSearch(characterId: string, phrase: string): boolean {
+  if (phrase.length <= MAX_SEARCH_QUERY_LENGTH) return false;
+  logger.warn('Search query exceeds maximum length', {
+    characterId,
+    queryLength: phrase.length,
+    maxLength: MAX_SEARCH_QUERY_LENGTH,
+  });
+  return true;
 }
 
 /**
@@ -374,33 +433,106 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
   }
 
   /**
-   * Text search in memory content and summary
-   * @param characterId The character ID
-   * @param query Search query string
-   * @returns Promise<Memory[]> Array of memories matching the search query
+   * How many of a character's memories hold the phrase in their content or
+   * summary. Recall weighs the names of a turn by it.
+   *
+   * @throws whatever the underlying query threw: a failed count is not zero
    */
-  async searchByContent(characterId: string, query: string): Promise<Memory[]> {
+  async countByContent(characterId: string, phrase: string, scope: MemoryContentScope): Promise<number> {
     return this.safeQuery(
       async () => {
-        if (query.length > MAX_SEARCH_QUERY_LENGTH) {
-          logger.warn('Search query exceeds maximum length', {
-            characterId,
-            queryLength: query.length,
-            maxLength: MAX_SEARCH_QUERY_LENGTH,
-          });
-          return [];
-        }
-        // Literal substring, ASCII case-insensitive; `%` / `_` match themselves (#192).
-        const memories = await this.findByFilter({
-          characterId,
-          $or: [{ content: { $contains: query } }, { summary: { $contains: query } }],
-        });
-        return memories;
+        if (isTooLongToSearch(characterId, phrase)) return 0;
+        const { where, params } = contentMatch(characterId, phrase, scope);
+        const [row] = await rawQuery<Array<{ total: number | bigint }>>(`SELECT COUNT(*) AS total FROM memories WHERE ${where}`, params);
+        const total = Number(row.total);
+        logger.debug('Counted memories by content', { characterId, phraseLength: phrase.length, hotOnly: scope.hotOnly, total });
+        return total;
       },
-      'Error searching memories by content',
-      { characterId, queryLength: query.length },
-      []
+      'Error counting memories by content',
+      { characterId, phraseLength: phrase.length },
     );
+  }
+
+  /**
+   * The ids of the memories {@link countByContent} counts, in no set order, for
+   * a caller that scores them by the index and then reads the few it takes.
+   *
+   * @throws whatever the underlying query threw: a failed read is not "no match"
+   */
+  async findIdsByContent(characterId: string, phrase: string, scope: MemoryContentScope): Promise<string[]> {
+    return this.safeQuery(
+      async () => {
+        if (isTooLongToSearch(characterId, phrase)) return [];
+        const { where, params } = contentMatch(characterId, phrase, scope);
+        const rows = await rawQuery<Array<{ id: string }>>(`SELECT id FROM memories WHERE ${where}`, params);
+        logger.debug('Found memory ids by content', { characterId, phraseLength: phrase.length, hotOnly: scope.hotOnly, found: rows.length });
+        return rows.map((row) => row.id);
+      },
+      'Error finding memory ids by content',
+      { characterId, phraseLength: phrase.length },
+    );
+  }
+
+  /**
+   * The memories {@link countByContent} counts, best first and at most `limit`,
+   * without their vectors. For a search that has no vector to rank ids by.
+   * With `periodFirst`, the matches whose event time (the rule of
+   * {@link findIdsInEventWindow}) falls in the period come before the others,
+   * so the limit cannot cut them in favour of a more important one outside it.
+   *
+   * @throws whatever the underlying query threw: a failed read is not "no match"
+   */
+  async findByContent(
+    characterId: string,
+    phrase: string,
+    options: MemoryContentScope & { limit: number; periodFirst?: { from: string; to: string } | null },
+  ): Promise<MemoryWithoutVector[]> {
+    return this.safeQuery(
+      async () => {
+        if (options.limit <= 0 || isTooLongToSearch(characterId, phrase)) return [];
+        const { where, params } = contentMatch(characterId, phrase, options);
+        const period = options.periodFirst;
+        const found = await this.selectWithoutVector(
+          `WHERE ${where} ORDER BY ${period ? 'COALESCE(occurredAt, createdAt) BETWEEN ? AND ? DESC, ' : ''}${BEST_FIRST_ORDER_SQL} LIMIT ?`,
+          [...params, ...(period ? [period.from, period.to] : []), options.limit],
+          'content search',
+        );
+        logger.debug('Read memories by content', { characterId, phraseLength: phrase.length, limit: options.limit, periodFirst: !!period, found: found.length });
+        return found;
+      },
+      'Error reading memories by content',
+      { characterId, phraseLength: phrase.length, limit: options.limit },
+    );
+  }
+
+  /**
+   * {@link findByIds} without the vectors, for a caller that has its scores
+   * already. Ids with no row are left out, and so is a row that does not
+   * validate. A caller that compares or writes the vector uses `findByIds`.
+   *
+   * @throws whatever the underlying query threw: a failed read is not "no such rows"
+   */
+  async findByIdsWithoutVectors(ids: readonly string[]): Promise<MemoryWithoutVector[]> {
+    if (ids.length === 0) return [];
+    return this.safeQuery(
+      async () => {
+        const list = sqlInList(ids);
+        const found = await this.selectWithoutVector(`WHERE id IN ${list.sql}`, list.params, 'read by ids');
+        logger.debug('Read memories by ids, without vectors', { asked: ids.length, found: found.length });
+        return found;
+      },
+      'Error reading memories by ids',
+      { count: ids.length },
+    );
+  }
+
+  /** The rows a clause picks, without their vectors. A NULL reads as absent, as it does through the collection. */
+  private async selectWithoutVector(clause: string, params: unknown[], context: string): Promise<MemoryWithoutVector[]> {
+    const rows = await rawQuery<Record<string, unknown>[]>(`SELECT ${COLUMNS_WITHOUT_VECTOR} FROM memories ${clause}`, params);
+    for (const row of rows) {
+      for (const column of Object.keys(row)) if (row[column] === null) delete row[column];
+    }
+    return this.hydrateRawRows(rows, context);
   }
 
   /**
@@ -1266,7 +1398,7 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
 
   /**
    * The ids of a character's memories whose event time falls inside
-   * `[window.from, window.to]` (inclusive). Event time is
+   * `[window.from, window.to]` (inclusive), newest event first. Event time is
    * `COALESCE(occurredAt, createdAt)` — the same rule `score.ts` applies in JS
    * (`occurredAt ?? createdAt`); keep the two in step. Timestamps are ISO-8601
    * `Z` strings, so the lexical comparison is the chronological one.
@@ -1286,7 +1418,8 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
             WHERE characterId = ?
               AND COALESCE(occurredAt, createdAt) >= ?
               AND COALESCE(occurredAt, createdAt) <= ?${opts.hotOnly ? `
-              AND ${HOT_TIER_SQL}` : ''}`,
+              AND ${HOT_TIER_SQL}` : ''}
+            ORDER BY COALESCE(occurredAt, createdAt) DESC, id ASC`,
           [characterId, window.from, window.to],
         );
         const ids = rows.map(r => r.id);

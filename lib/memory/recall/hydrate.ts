@@ -3,6 +3,8 @@
  * row filters every path shares — tier (`includeCold`), exclusions, importance
  * (`reinforcedImportance`), source and subject (`aboutCharacterId`). The tool
  * path's literal-phrase boost lands here, on the relevance it gathered with.
+ * The rows come without their vectors, which only `gather` needs, and a read
+ * that fails throws: it is not an empty pool.
  *
  * Also the one other read the pipeline makes: the one-hop neighbours of the
  * ranked hits, for related expansion ({@link hydrateNeighbours}).
@@ -45,8 +47,8 @@ export async function hydrate(
   label?: string,
 ): Promise<HydratedHit[]> {
   const missing = gathered.hits.filter(h => !h.memory).map(h => h.id)
-  const rows = missing.length > 0 ? await getRepositories().memories.findByIds(missing) : []
-  const byId = new Map(rows.map(m => [m.id, m]))
+  const rows = missing.length > 0 ? await getRepositories().memories.findByIdsWithoutVectors(missing) : []
+  const byId = new Map<string, Memory>(rows.map(m => [m.id, m]))
 
   const out: HydratedHit[] = []
   let dropped = 0
@@ -77,7 +79,7 @@ export async function hydrate(
  * The one-hop neighbours of the top `limit` ranked hits that are not already
  * in the pool: at most `RELATED_EXPANSION.maxPerHit` per seed and `maxTotal` in
  * all, read in one batch and filtered like the pool (plus the character
- * scope). `select` scores them.
+ * scope). `select` scores them, so these rows have their vectors.
  */
 export async function hydrateNeighbours(
   ranked: readonly RecallCandidate[],

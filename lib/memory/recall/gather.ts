@@ -9,22 +9,26 @@
  *   the query names a period — the top-K of that period's rows alone (read by
  *   event time in SQL, so a dated question is not lost behind months of
  *   better-matching rows from other times), then the literal hits: the whole query on the tool path, the turn's entity anchors
- *   on the prompt paths (R4 picks the names that narrow the search). Anchor
- *   hits widen the pool only; they are scored at their raw cosine and face the
- *   floor like any row (R5, bug 202).
+ *   on the prompt paths (R4 picks the names that narrow the search). Names are
+ *   counted and matched by id in SQL and scored by the index, so no row is read
+ *   here. Anchor hits widen the pool only; they are scored at their raw cosine
+ *   and face the floor like any row (R5, bug 202). At most the best
+ *   {@link CONTENT_HITS_MAX} join.
  * - **text** — when there is no usable vector (no embedding, or the index holds
  *   no vector of the query's length): phrase and word matches for the query
- *   and each probe, plus the anchors, scored by text match (bug 214); with a
- *   window, the period's newest rows join at their text score (which may be 0).
+ *   and each probe, plus the anchors, scored by text match (bug 214). Each
+ *   phrase or word reads at most {@link CONTENT_HITS_MAX} rows, the most
+ *   important first; with a window, the period's matches come before the
+ *   others. The period's newest rows then join at their text score (which may
+ *   be 0).
  *
  * @module memory/recall/gather
  */
 
 import { getRepositories } from '@/lib/repositories/factory'
 import type { Memory } from '@/lib/schemas/types'
-import { cosineSimilarity } from '@/lib/embedding/embedding-service'
 import { isEmbeddingReindexInProgress } from '@/lib/embedding/search-degradation-log'
-import { getLiteralPhrase } from '@/lib/embedding/literal-boost'
+import { applyLiteralBoost, getLiteralPhrase } from '@/lib/embedding/literal-boost'
 import { logger } from '@/lib/logger'
 import { QUERY_STOP_WORDS } from '@/lib/text/stop-words'
 import { memoryIndex } from '../index-store'
@@ -34,11 +38,21 @@ import type { RecallQuery } from './query'
 import type { ResolvedRecallTuning } from './tuning'
 import { traceStage, type RawHit, type RecallTrace } from './types'
 
+/**
+ * The most hits by words that join one pool, and the most rows one phrase or
+ * word reads without vectors. A name in thousands of memories narrows nothing.
+ */
+export const CONTENT_HITS_MAX = 500
+
 export interface GatherOptions {
   /** How many the search will return; the vector top-K is three times this. */
   limit: number
   includeCold: boolean
   excludeIds?: ReadonlySet<string>
+  /** `hydrate`'s filters on subject, source and importance, so that rows it would drop do not use up {@link CONTENT_HITS_MAX}. */
+  aboutCharacterId?: string
+  source?: Memory['source']
+  minImportance?: number
   /** The tool path: union and boost verbatim matches of the whole query. */
   literalPhrase?: boolean
   /** R4 knobs, when a turn's tuning chooses specific anchors. */
@@ -145,6 +159,7 @@ export async function gather(
   const repos = getRepositories()
   const excluded = opts.excludeIds
   const includeCold = opts.includeCold
+  const minScore = opts.minScore ?? defaultMinCosineForProvider(embedding.provider)
   const indexSearch = { hotOnly: !includeCold, exclude: excluded, limit: opts.limit * 3 }
 
   const hits: RawHit[] = (await memoryIndex.search(characterId, embedding.embedding, indexSearch))
@@ -174,10 +189,11 @@ export async function gather(
   // undated search is unchanged.
   let windowIds: number | null = null
   let windowAdded = 0
+  let inWindow: ReadonlySet<string> | null = null
   if (query.window) {
     const ids = await repos.memories.findIdsInEventWindow(characterId, query.window, { hotOnly: !includeCold })
     windowIds = ids.length
-    const inWindow = new Set(ids.filter(id => !excluded?.has(id)))
+    inWindow = new Set(ids.filter(id => !excluded?.has(id)))
     if (inWindow.size > 0) {
       const byId = new Map(hits.map(h => [h.id, h]))
       for (const vr of await memoryIndex.search(characterId, embedding.embedding, { ...indexSearch, includeIds: inWindow })) {
@@ -200,22 +216,12 @@ export async function gather(
   const anchorPhrases: string[] = []
   if (literalPhrase) anchorPhrases.push(query.text.trim())
   const entityPhrases = cleanAnchors(query.anchors)
-  const contentHits = new Map<string, Memory[]>()
-  const hitsFor = async (phrase: string): Promise<Memory[]> => {
-    let found = contentHits.get(phrase)
-    if (!found) {
-      found = (await repos.memories.searchByContent(characterId, phrase))
-        .filter(m => !excluded?.has(m.id) && (includeCold || m.tier !== 'cold'))
-      contentHits.set(phrase, found)
-    }
-    return found
-  }
   let chosenAnchors: string[]
   if (opts.tuning?.specificAnchors) {
     // R4 — prefer the names that narrow the search over the first three.
     const counted: { phrase: string; count: number }[] = []
     for (const phrase of entityPhrases) {
-      counted.push({ phrase, count: (await hitsFor(phrase)).length })
+      counted.push({ phrase, count: await repos.memories.countByContent(characterId, phrase, { hotOnly: !includeCold, excludeIds: excluded }) })
     }
     chosenAnchors = selectSpecificAnchors(counted, opts.presentParticipantNames ?? [], 3, {
       minHits: opts.tuning.anchorMinHits,
@@ -230,36 +236,39 @@ export async function gather(
   const literalHitIds = new Set<string>()
   let anchorAdded = 0
   if (anchorPhrases.length > 0) {
-    const direct: Memory[] = []
-    const seen = new Set<string>()
-    for (const phrase of anchorPhrases) {
-      for (const m of await hitsFor(phrase)) {
-        literalHitIds.add(m.id)
-        if (!seen.has(m.id)) {
-          seen.add(m.id)
-          direct.push(m)
-        }
+    const scope = { hotOnly: !includeCold, excludeIds: excluded, aboutCharacterId: opts.aboutCharacterId, source: opts.source, minImportance: opts.minImportance }
+    const inPool = new Set(hits.map(h => h.id))
+    const joining = new Set<string>()
+    for (const phrase of new Set(anchorPhrases)) {
+      for (const id of await repos.memories.findIdsByContent(characterId, phrase, scope)) {
+        literalHitIds.add(id)
+        if (!inPool.has(id)) joining.add(id)
       }
     }
-    const inPool = new Set(hits.map(h => h.id))
-    for (const memory of direct) {
-      if (inPool.has(memory.id)) continue
-      if (memory.embedding && memory.embedding.length === embedding.embedding.length) {
-        hits.push({
-          id: memory.id,
-          score: cosineSimilarity(embedding.embedding, memory.embedding),
-          via: literalPhrase ? 'literal' : 'anchor',
-          memory,
-        })
+    // The period's rows first: a search that names one has little use for the others.
+    const period = inWindow
+    const groups = period
+      ? [new Set([...joining].filter(id => period.has(id))), new Set([...joining].filter(id => !period.has(id)))]
+      : [joining]
+    let room = CONTENT_HITS_MAX
+    for (const includeIds of groups) {
+      if (includeIds.size === 0 || room <= 0) continue
+      const scored = await memoryIndex.search(characterId, embedding.embedding, { ...indexSearch, limit: room, includeIds })
+      room -= scored.length
+      for (const { id, score } of scored) {
+        // `score` drops what is below the floor, boosted or not. A window may relax the floor, so those rows stay.
+        if (!query.window && (literalPhrase ? applyLiteralBoost(score) : score) < minScore) continue
+        hits.push({ id, score, via: literalPhrase ? 'literal' : 'anchor' })
         anchorAdded++
       }
     }
+    logger.debug('[Memory] Gathered hits by words', { characterId, phrases: anchorPhrases.length, matched: literalHitIds.size, outsidePool: joining.size, anchorAdded })
   }
 
   const gathered: Gathered = {
     strategy: 'vector',
     hits,
-    minScore: opts.minScore ?? defaultMinCosineForProvider(embedding.provider),
+    minScore,
     provider: embedding.provider,
     literalPhrase,
     literalHitIds,
@@ -294,21 +303,30 @@ async function gatherText(
   const repos = getRepositories()
   const probes = [query.text, ...query.probes.map(p => p.text)].filter(p => p.trim().length > 0)
   const pool = new Map<string, Memory>()
-  const addAll = (found: Memory[]) => {
+  const matching = (phrase: string) => repos.memories.findByContent(characterId, phrase, {
+    hotOnly: !opts.includeCold,
+    excludeIds: opts.excludeIds,
+    aboutCharacterId: opts.aboutCharacterId,
+    source: opts.source,
+    minImportance: opts.minImportance,
+    limit: CONTENT_HITS_MAX,
+    periodFirst: query.window,
+  })
+  const addAll = (found: readonly Memory[]) => {
     for (const m of found) if (!pool.has(m.id)) pool.set(m.id, m)
   }
   for (const probe of probes) {
-    const phraseHits = await repos.memories.searchByContent(characterId, probe)
+    const phraseHits = await matching(probe)
     addAll(phraseHits)
     if (phraseHits.length < opts.limit) {
       for (const word of significantQueryWords(probe)) {
-        addAll(await repos.memories.searchByContent(characterId, word))
+        addAll(await matching(word))
       }
     }
   }
   const anchors = cleanAnchors(query.anchors).slice(0, 3)
   for (const phrase of anchors) {
-    addAll(await repos.memories.searchByContent(characterId, phrase))
+    addAll(await matching(phrase))
   }
 
   const hits: RawHit[] = [...pool.values()].map(memory => ({
@@ -326,11 +344,12 @@ async function gatherText(
       .filter(id => !pool.has(id) && !opts.excludeIds?.has(id))
     windowIds = ids.length
     if (ids.length > 0) {
-      const rows = (await repos.memories.findByIds(ids))
-        .filter(m => opts.includeCold || m.tier !== 'cold')
-        .sort((a, b) => Date.parse(b.occurredAt ?? b.createdAt) - Date.parse(a.occurredAt ?? a.createdAt))
-        .slice(0, opts.limit * 3)
-      for (const memory of rows) {
+      // The ids come newest first, so only the rows that join are read.
+      const newest = ids.slice(0, opts.limit * 3)
+      const rows = new Map((await repos.memories.findByIdsWithoutVectors(newest)).map(m => [m.id, m]))
+      for (const id of newest) {
+        const memory = rows.get(id)
+        if (!memory) continue
         hits.push({
           id: memory.id,
           score: probes.length > 0 ? Math.max(...probes.map(probe => scoreTextMatch(memory, probe))) : 0,

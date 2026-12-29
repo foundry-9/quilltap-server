@@ -39,7 +39,7 @@ jest.mock('@/lib/database/manager', () => {
       mockSchemas.set(name, schema);
       for (const sql of generateDDL(name, schema)) mockDb.exec(sql);
     }),
-    rawQuery: jest.fn(),
+    rawQuery: jest.fn(async (sql: string, params: unknown[] = []) => mockDb.prepare(sql).all(...params)),
     getDatabaseAsync: jest.fn(async () => ({
       getCollection: (name: string) => {
         const { jsonColumns, arrayColumns, booleanColumns } = classifySchemaColumns(name, mockSchemas.get(name));
@@ -212,10 +212,10 @@ describe('memory text search is literal (#192)', () => {
     const plain = await seed(repo, 'Mrs Darcy stayed home');
     const percent = await seed(repo, 'The wager was 100% certain', ['odds_on']);
 
-    expect((await repo.searchByContent(CHARACTER, 'Mr. Darcy (the elder)')).map(m => m.id)).toEqual([darcy.id]);
+    expect(await repo.findIdsByContent(CHARACTER, 'Mr. Darcy (the elder)', { hotOnly: false })).toEqual([darcy.id]);
     // A `.` used to be a one-character wildcard and match "Mrs".
-    expect((await repo.searchByContent(CHARACTER, 'Mr.')).map(m => m.id)).toEqual([darcy.id]);
-    expect((await repo.searchByContent(CHARACTER, '100%')).map(m => m.id)).toEqual([percent.id]);
+    expect(await repo.findIdsByContent(CHARACTER, 'Mr.', { hotOnly: false })).toEqual([darcy.id]);
+    expect(await repo.findIdsByContent(CHARACTER, '100%', { hotOnly: false })).toEqual([percent.id]);
     expect((await repo.findMemoriesWithText(CHARACTER, null, 'odds_on')).map(m => m.id)).toEqual([percent.id]);
     expect(await repo.findMemoriesWithText(CHARACTER, null, 'odds-on')).toEqual([]);
     expect((await repo.findMemoriesWithText(CHARACTER, null, 'darcy')).map(m => m.id).sort())

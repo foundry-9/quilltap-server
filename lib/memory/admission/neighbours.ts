@@ -23,6 +23,7 @@
 
 import type { Memory } from '@/lib/schemas/types'
 import { getRepositories } from '@/lib/repositories/factory'
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
 import { logger } from '@/lib/logger'
 import { cosineSimilarity, generateEmbeddingForUser } from '@/lib/embedding/embedding-service'
 import { refreshMemoryTimeZone } from '../time/calendar-refresh'
@@ -104,8 +105,9 @@ function fallbackWords(text: string): string[] {
 /**
  * Likely neighbours among the rows the index cannot compare, best first:
  * rows sharing the most words with the candidate, each scored by embedding
- * its stored text with the candidate's profile. Embedding failures cost that
- * row alone.
+ * its stored text with the candidate's profile. The words are matched on ids,
+ * and only the few rows picked are read, whole, since the decider may write
+ * into one. Embedding failures cost that row alone; a failed read throws.
  */
 async function unindexedNeighbourHits(
   characterId: string,
@@ -119,19 +121,22 @@ async function unindexedNeighbourHits(
       .map((e) => e.id),
   )
   const repos = getRepositories()
-  const overlap = new Map<string, { memory: Memory; words: number }>()
+  /** Id → how many of the words the memory has. */
+  const overlap = new Map<string, number>()
   for (const word of fallbackWords(probe.text)) {
-    for (const memory of await repos.memories.searchByContent(characterId, word)) {
-      if (comparable.has(memory.id) || skip.has(memory.id)) continue
-      const prior = overlap.get(memory.id)
-      overlap.set(memory.id, { memory, words: (prior?.words ?? 0) + 1 })
+    for (const id of await repos.memories.findIdsByContent(characterId, word, { hotOnly: false })) {
+      if (comparable.has(id) || skip.has(id)) continue
+      overlap.set(id, (overlap.get(id) ?? 0) + 1)
     }
   }
-  const picked = [...overlap.values()]
-    .sort((a, b) => b.words - a.words)
+  const pickedIds = [...overlap]
+    .sort(([, a], [, b]) => b - a)
     .slice(0, ADMISSION_TOP_K)
-    .map((o) => o.memory)
-  if (picked.length === 0) return { hits: [], rows: [] }
+    .map(([id]) => id)
+  if (pickedIds.length === 0) return { hits: [], rows: [] }
+  // Strict: neighbours that cannot be read are not "none", which would insert a duplicate.
+  const read = new Map((await withStrictRepositoryFailures(() => repos.memories.findByIds(pickedIds))).map((m) => [m.id, m]))
+  const picked = pickedIds.flatMap((id) => read.get(id) ?? [])
 
   const timeZone = await refreshMemoryTimeZone()
   const hits: ScoredHit[] = []

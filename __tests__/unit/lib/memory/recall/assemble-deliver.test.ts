@@ -116,8 +116,9 @@ beforeEach(() => {
   )
   repos = {
     memories: {
-      findByIds: jest.fn(async (ids: string[]) => corpus.filter(m => ids.includes(m.id))),
-      searchByContent: jest.fn(async () => []),
+      findByIdsWithoutVectors: jest.fn(async (ids: string[]) => corpus.filter(m => ids.includes(m.id))),
+      countByContent: jest.fn(async () => 0),
+      findIdsByContent: jest.fn(async () => []),
       findIdsInEventWindow: jest.fn(async () => []),
       findHotDigests: jest.fn(async (_holder: string, about: string) => (about === IRIS ? [digestB] : [])),
       findMostImportant: jest.fn(async () => [archived]),

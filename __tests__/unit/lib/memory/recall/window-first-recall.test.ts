@@ -107,9 +107,9 @@ function prime(memories: Mem[]) {
     corpus.filter(m => (m.occurredAt ?? m.createdAt) >= w.from && (m.occurredAt ?? m.createdAt) <= w.to).map(m => m.id))
   mockRepos.mockReturnValue({
     memories: {
-      findByIds: jest.fn(async (ids: string[]) => corpus.filter(m => ids.includes(m.id))),
+      findByIdsWithoutVectors: jest.fn(async (ids: string[]) => corpus.filter(m => ids.includes(m.id))),
       findIdsInEventWindow,
-      searchByContent: jest.fn(async () => []),
+      findIdsByContent: jest.fn(async () => []),
     },
   })
 }

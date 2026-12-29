@@ -82,8 +82,8 @@ describe('gatherNeighbours', () => {
     factory.getRepositories.mockReturnValue({
       memories: {
         findByIds: jest.fn(async (ids: string[]) => ids.map((id) => rows.get(id)).filter(Boolean)),
-        searchByContent: jest.fn(async (_c: string, word: string) =>
-          [...rows.values()].filter((m) => `${m.summary} ${m.content}`.toLowerCase().includes(word.toLowerCase())),
+        findIdsByContent: jest.fn(async (_c: string, word: string) =>
+          [...rows.values()].filter((m) => `${m.summary} ${m.content}`.toLowerCase().includes(word.toLowerCase())).map((m) => m.id),
         ),
       },
     })

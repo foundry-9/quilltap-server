@@ -106,8 +106,8 @@ function makeMemory(overrides: Partial<Record<string, unknown>> = {}) {
 
 describe('searchMemories — hybrid recall', () => {
   let mockMemoriesRepo: {
-    findByIds: jest.Mock
-    searchByContent: jest.Mock
+    findByIdsWithoutVectors: jest.Mock
+    findIdsByContent: jest.Mock
     updateAccessTimeBulk: jest.Mock
   }
   // The index's search: the vector top-K candidate pool.
@@ -120,8 +120,8 @@ describe('searchMemories — hybrid recall', () => {
     jest.clearAllMocks()
 
     mockMemoriesRepo = {
-      findByIds: jest.fn(),
-      searchByContent: jest.fn(),
+      findByIdsWithoutVectors: jest.fn(),
+      findIdsByContent: jest.fn(),
       updateAccessTimeBulk: jest.fn().mockResolvedValue(undefined),
     }
     repositoriesMock.getRepositories.mockReturnValue({
@@ -164,11 +164,13 @@ describe('searchMemories — hybrid recall', () => {
       embedding: new Float32Array([0.1, 0, 0]),
     })
 
-    mockVectorStore.search.mockReturnValue([
-      { id: 'vec-only', score: 0.5, metadata: { memoryId: 'vec-only', characterId: 'char-1' } },
-    ])
-    mockMemoriesRepo.searchByContent.mockResolvedValue([directHit])
-    mockMemoriesRepo.findByIds.mockResolvedValue([vectorOnly, directHit])
+    // The top-K, and then the index's score of the row that has the words.
+    mockVectorStore.search.mockImplementation(async (_c, _q, opts: any) =>
+      opts.includeIds
+        ? [{ id: 'direct-hit', score: 0.1, metadata: { memoryId: 'direct-hit', characterId: 'char-1' } }].filter(h => opts.includeIds.has(h.id))
+        : [{ id: 'vec-only', score: 0.5, metadata: { memoryId: 'vec-only', characterId: 'char-1' } }])
+    mockMemoriesRepo.findIdsByContent.mockResolvedValue([directHit.id])
+    mockMemoriesRepo.findByIdsWithoutVectors.mockResolvedValue([vectorOnly, directHit])
 
     const results = await searchMemories('char-1', 'covenant wall', {
       userId: 'u1',
@@ -190,8 +192,8 @@ describe('searchMemories — hybrid recall', () => {
     const vec = results.find(r => r.memory.id === 'vec-only')!
     expect(vec.score).toBeCloseTo(0.5, 5)
 
-    // searchByContent was called with the trimmed query.
-    expect(mockMemoriesRepo.searchByContent).toHaveBeenCalledWith('char-1', 'covenant wall')
+    // findIdsByContent was called with the trimmed query.
+    expect(mockMemoriesRepo.findIdsByContent).toHaveBeenCalledWith('char-1', 'covenant wall', expect.objectContaining({ hotOnly: true }))
   })
 
   it('boosts a memory already in the top-K when its body contains the literal phrase', async () => {
@@ -205,10 +207,10 @@ describe('searchMemories — hybrid recall', () => {
     mockVectorStore.search.mockReturnValue([
       { id: 'in-pool', score: 0.4, metadata: { memoryId: 'in-pool', characterId: 'char-1' } },
     ])
-    // searchByContent also returns this same memory — confirms the union
+    // findIdsByContent also returns this same memory — confirms the union
     // logic doesn't double-add and the boost still applies.
-    mockMemoriesRepo.searchByContent.mockResolvedValue([inPool])
-    mockMemoriesRepo.findByIds.mockResolvedValue([inPool])
+    mockMemoriesRepo.findIdsByContent.mockResolvedValue([inPool.id])
+    mockMemoriesRepo.findByIdsWithoutVectors.mockResolvedValue([inPool])
 
     const results = await searchMemories('char-1', 'covenant wall', {
       userId: 'u1',
@@ -221,7 +223,7 @@ describe('searchMemories — hybrid recall', () => {
     expect(results[0].score).toBeCloseTo(0.7, 5)
   })
 
-  it('does NOT call searchByContent when literalPhrase is off (per-turn injector contract)', async () => {
+  it('does NOT call findIdsByContent when literalPhrase is off (per-turn injector contract)', async () => {
     const memory = makeMemory({
       id: 'm-1',
       content: 'covenant wall mentioned',
@@ -231,7 +233,7 @@ describe('searchMemories — hybrid recall', () => {
     mockVectorStore.search.mockReturnValue([
       { id: 'm-1', score: 0.5, metadata: { memoryId: 'm-1', characterId: 'char-1' } },
     ])
-    mockMemoriesRepo.findByIds.mockResolvedValue([memory])
+    mockMemoriesRepo.findByIdsWithoutVectors.mockResolvedValue([memory])
 
     await searchMemories('char-1', 'covenant wall', {
       userId: 'u1',
@@ -240,7 +242,7 @@ describe('searchMemories — hybrid recall', () => {
       limit: 10,
     })
 
-    expect(mockMemoriesRepo.searchByContent).not.toHaveBeenCalled()
+    expect(mockMemoriesRepo.findIdsByContent).not.toHaveBeenCalled()
   })
 
   it('skips the literal step when the trimmed query is below 8 characters', async () => {
@@ -253,7 +255,7 @@ describe('searchMemories — hybrid recall', () => {
     mockVectorStore.search.mockReturnValue([
       { id: 'm-1', score: 0.5, metadata: { memoryId: 'm-1', characterId: 'char-1' } },
     ])
-    mockMemoriesRepo.findByIds.mockResolvedValue([memory])
+    mockMemoriesRepo.findByIdsWithoutVectors.mockResolvedValue([memory])
 
     await searchMemories('char-1', 'cat', {
       userId: 'u1',
@@ -261,8 +263,8 @@ describe('searchMemories — hybrid recall', () => {
       limit: 10,
     })
 
-    // Query too short — searchByContent must not run.
-    expect(mockMemoriesRepo.searchByContent).not.toHaveBeenCalled()
+    // Query too short — findIdsByContent must not run.
+    expect(mockMemoriesRepo.findIdsByContent).not.toHaveBeenCalled()
   })
 
   it('drops a direct hit whose embedding dimension does not match the query', async () => {
@@ -282,11 +284,11 @@ describe('searchMemories — hybrid recall', () => {
       embedding: new Float32Array([0.9, 0, 0, 0]),
     })
 
-    mockVectorStore.search.mockReturnValue([
-      { id: 'in-pool', score: 0.5, metadata: { memoryId: 'in-pool', characterId: 'char-1' } },
-    ])
-    mockMemoriesRepo.searchByContent.mockResolvedValue([stale])
-    mockMemoriesRepo.findByIds.mockResolvedValue([inPool])
+    // The index scores only the entries of the query's length.
+    mockVectorStore.search.mockImplementation(async (_c, _q, opts: any) =>
+      opts.includeIds ? [] : [{ id: 'in-pool', score: 0.5, metadata: { memoryId: 'in-pool', characterId: 'char-1' } }])
+    mockMemoriesRepo.findIdsByContent.mockResolvedValue([stale.id])
+    mockMemoriesRepo.findByIdsWithoutVectors.mockResolvedValue([inPool])
 
     const results = await searchMemories('char-1', 'covenant wall', {
       userId: 'u1',

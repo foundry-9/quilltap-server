@@ -44,7 +44,19 @@ Read before changing anything under `lib/memory/`, or any code that creates, edi
 
 ## Searching every character's memories: `searchSummaries`
 
-**A search over every holder reads one page.** `memories.searchSummaries({ query, limit, offset })` and `memories.countSummaryMatches(query)` are global search's two reads, and they share one filter, so a page and its total cannot disagree. They match the summary or the content, put summary hits first and then the newest, leave out a memory whose character is gone, and select neither the content nor the vector. Both throw on a failed read. Never loop over characters with `searchByContent`: it decodes the vector of every match and takes no limit.
+**A search over every holder reads one page.** `memories.searchSummaries({ query, limit, offset })` and `memories.countSummaryMatches(query)` are global search's two reads, and they share one filter, so a page and its total cannot disagree. They match the summary or the content, put summary hits first and then the newest, leave out a memory whose character is gone, and select neither the content nor the vector. Both throw on a failed read. Never loop over characters with a search of one character's memories.
+
+## Searching one character's memories by words: ids first
+
+**A name or a word is matched on ids, and rows are read only for what is kept.** In `MemoriesRepository`, `countByContent` counts the memories whose content or summary holds a phrase, `findIdsByContent` answers their ids and `findByContent` their rows, best first, up to a limit that the caller must give. All three take one scope (`hotOnly`, `excludeIds`, `aboutCharacterId`, `source`, `minImportance`) and share one filter. They throw on a failed read, and so does `findByIdsWithoutVectors`. A new search by words uses one of them. `searchByContentAboutCharacter` is the one finder left that returns every match with its vector and no limit, and answers none on a failed read outside a strict scope: add no caller to it.
+
+- **With a vector**, `gather` (`lib/memory/recall/gather.ts`) counts a turn's names, takes the ids of the chosen ones, and lets `memoryIndex.search` score them through `includeIds`. At most the best 500 (`CONTENT_HITS_MAX`) join the pool, those of the named period first. A hit below the relevance floor does not join, unless the search has a window, which may relax the floor. The search tool's own words are measured against the floor after their boost, as `score` does it.
+- **Without a vector**, each phrase or word reads at most 500 rows, the most important first. In a search with a window, `periodFirst` puts the period's matches before the others.
+- **The limit applies after the filters.** A new filter in `hydrate` that can drop many rows goes into the scope too, or the rows it drops use up the 500.
+- **`hydrate` reads the pool without vectors.** Only the neighbours of related expansion are read with them (`findByIds`), because `select` scores those. A row that may be written into, such as an admission's neighbour, is read whole.
+- **A failed read is not an empty answer.** Recall's callers catch it and go on without memories, with a warning in the log or on the turn; admission fails, and does not insert a duplicate of a neighbour it could not see. Extraction, a scene close and an established fact log that failure and go on, so the memory is lost, until S4.P23 and S4.P24 fail the job instead. The job of an unmasking is retried.
+
+`gather-anchors-real-sqlite.test.ts` holds this by looking at the statements.
 
 ## Deleting a memory: `retireMemories`
 

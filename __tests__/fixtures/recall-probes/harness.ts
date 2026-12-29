@@ -145,8 +145,17 @@ export function probeWorld(fixture: ProbeFixture) {
     }),
   }
 
+  const matching = (phrase: string, scope: { hotOnly: boolean }) => {
+    const needle = phrase.toLowerCase()
+    return rows
+      .filter(r => !scope.hotOnly || r.tier !== 'cold')
+      .filter(r => r.content.toLowerCase().includes(needle) || r.summary.toLowerCase().includes(needle))
+  }
+
   const memories = {
     findByIds: async (ids: string[]) => ids.map(id => byId.get(id)).filter(Boolean),
+    findByIdsWithoutVectors: async (ids: string[]) =>
+      ids.flatMap(id => byId.get(id) ?? []).map(({ embedding: _embedding, ...row }) => row),
     /** Event time `occurredAt ?? createdAt`, as the SQL's COALESCE reads it. */
     findIdsInEventWindow: async (_characterId: string, window: { from: string; to: string }, opts: { hotOnly: boolean }) =>
       rows
@@ -156,10 +165,10 @@ export function probeWorld(fixture: ProbeFixture) {
           return t >= window.from && t <= window.to
         })
         .map(r => r.id),
-    searchByContent: async (_characterId: string, phrase: string) => {
-      const needle = phrase.toLowerCase()
-      return rows.filter(r => r.content.toLowerCase().includes(needle) || r.summary.toLowerCase().includes(needle))
-    },
+    countByContent: async (_characterId: string, phrase: string, scope: { hotOnly: boolean }) => matching(phrase, scope).length,
+    findIdsByContent: async (_characterId: string, phrase: string, scope: { hotOnly: boolean }) => matching(phrase, scope).map(r => r.id),
+    findByContent: async (_characterId: string, phrase: string, scope: { hotOnly: boolean; limit: number }) =>
+      matching(phrase, scope).sort((a, b) => b.reinforcedImportance - a.reinforcedImportance).slice(0, scope.limit),
   }
 
   return { rows, embed, index, memories, cosine }
