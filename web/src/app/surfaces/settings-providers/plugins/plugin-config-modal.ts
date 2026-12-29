@@ -5,7 +5,6 @@ import {
   Injector,
   afterNextRender,
   computed,
-  effect,
   inject,
   input,
   output,
@@ -52,150 +51,155 @@ const NO_FIELDS: ConfigField[] = [];
   host: { class: 'contents' },
   template: `
     <qt-modal [title]="pluginTitle() + ' Settings'" maxWidth="lg" [dirty]="draft.dirty()" (closed)="closed.emit()">
-      @if (query.isLoading()) {
+      @if (query.isPending()) {
         <div class="qt-loading-state">
           <div class="flex items-center gap-3">
             <div class="qt-spinner"></div>
             <span class="qt-text-small">Loading configuration...</span>
           </div>
         </div>
-      } @else if (error(); as message) {
-        <qt-error-alert [message]="message" />
-      } @else if (fields().length === 0) {
-        <div class="text-center py-8">
-          <p class="qt-text-small">This plugin has no configurable settings.</p>
-        </div>
+      } @else if (loadError(); as reason) {
+        <qt-error-alert [message]="reason" retryable (retried)="query.refetch()" />
       } @else {
-        <div class="space-y-4">
-          @for (row of fields(); track row.field.key) {
-            @let field = row.field;
-            <div #fieldRow class="space-y-1" [attr.data-field]="field.key">
-              @if (field.type !== 'boolean' || row.state !== 'open') {
-                <div class="flex items-center justify-between gap-2">
-                  <label [attr.for]="field.key" class="block qt-text-label">
-                    {{ field.label }}@if (field.required) {<span class="qt-text-destructive ml-1">*</span>}
-                  </label>
-                  <div class="flex items-center gap-2">
-                    @if (row.state === 'stored') {
-                      <button
-                        type="button"
-                        class="qt-button qt-button-ghost qt-button-sm"
-                        [attr.aria-label]="'Replace ' + field.label"
-                        (click)="replace(field)"
-                      >
-                        Replace
-                      </button>
-                    } @else {
-                      @if (row.secret) {
+        @if (saveError(); as message) {
+          <qt-error-alert [message]="message" rootClass="mb-4" />
+        }
+        @if (fields().length === 0) {
+          <div class="text-center py-8">
+            <p class="qt-text-small">This plugin has no configurable settings.</p>
+          </div>
+        } @else {
+          <div class="space-y-4">
+            @for (row of fields(); track row.field.key) {
+              @let field = row.field;
+              <div #fieldRow class="space-y-1" [attr.data-field]="field.key">
+                @if (field.type !== 'boolean' || row.state !== 'open') {
+                  <div class="flex items-center justify-between gap-2">
+                    <label [attr.for]="field.key" class="block qt-text-label">
+                      {{ field.label }}@if (field.required) {<span class="qt-text-destructive ml-1">*</span>}
+                    </label>
+                    <div class="flex items-center gap-2">
+                      @if (row.state === 'stored') {
                         <button
                           type="button"
                           class="qt-button qt-button-ghost qt-button-sm"
-                          [attr.aria-label]="(row.masked ? 'Show ' : 'Hide ') + field.label"
-                          (click)="reveal(field.key, row.masked)"
+                          [attr.aria-label]="'Replace ' + field.label"
+                          (click)="replace(field)"
                         >
-                          {{ row.masked ? 'Show' : 'Hide' }}
+                          Replace
                         </button>
+                      } @else {
+                        @if (row.secret) {
+                          <button
+                            type="button"
+                            class="qt-button qt-button-ghost qt-button-sm"
+                            [attr.aria-label]="(row.masked ? 'Show ' : 'Hide ') + field.label"
+                            (click)="reveal(field.key, row.masked)"
+                          >
+                            {{ row.masked ? 'Show' : 'Hide' }}
+                          </button>
+                        }
+                        @if (row.state === 'replacing') {
+                          <button
+                            type="button"
+                            class="qt-button qt-button-ghost qt-button-sm"
+                            [attr.aria-label]="'Keep the stored ' + field.label"
+                            (click)="keepStored(field.key)"
+                          >
+                            Keep Stored
+                          </button>
+                        }
                       }
-                      @if (row.state === 'replacing') {
-                        <button
-                          type="button"
-                          class="qt-button qt-button-ghost qt-button-sm"
-                          [attr.aria-label]="'Keep the stored ' + field.label"
-                          (click)="keepStored(field.key)"
-                        >
-                          Keep Stored
-                        </button>
-                      }
-                    }
+                    </div>
                   </div>
-                </div>
-              }
-              @switch (row.state === 'stored' || (row.masked && !row.oneLine) ? 'sealed' : field.type) {
-                @case ('sealed') {
-                  <!-- A stored secret is not sent to the page, so there is nothing to show; and only a one-line
-                       box can mask what is typed in it, so a larger one that is hidden is drawn sealed too. -->
-                  <input type="password" class="qt-input w-full" [id]="field.key" value="masked" readonly autocomplete="off" />
                 }
-                @case ('textarea') {
-                  <textarea
-                    #area
-                    rows="5"
-                    class="qt-input w-full min-h-[100px] font-mono text-sm"
-                    [id]="field.key"
-                    [attr.placeholder]="field.description ?? null"
-                    [value]="row.text"
-                    (input)="set(field.key, area.value)"
-                  ></textarea>
-                }
-                @case ('number') {
-                  <input
-                    #amount
-                    type="number"
-                    class="qt-input w-full"
-                    [id]="field.key"
-                    [attr.min]="field.min ?? null"
-                    [attr.max]="field.max ?? null"
-                    [qtNumberText]="row.text"
-                    (input)="set(field.key, amount.value ? +amount.value : undefined)"
-                  />
-                }
-                @case ('boolean') {
-                  <label class="flex items-center gap-2 cursor-pointer">
-                    <input
-                      #tick
-                      type="checkbox"
-                      class="qt-checkbox"
+                @switch (row.state === 'stored' || (row.masked && !row.oneLine) ? 'sealed' : field.type) {
+                  @case ('sealed') {
+                    <!-- A stored secret is not sent to the page, so there is nothing to show; and only a one-line
+                         box can mask what is typed in it, so a larger one that is hidden is drawn sealed too. -->
+                    <input type="password" class="qt-input w-full" [id]="field.key" value="masked" readonly autocomplete="off" />
+                  }
+                  @case ('textarea') {
+                    <textarea
+                      #area
+                      rows="5"
+                      class="qt-input w-full min-h-[100px] font-mono text-sm"
                       [id]="field.key"
-                      [checked]="row.checked"
-                      (change)="set(field.key, tick.checked)"
+                      [attr.placeholder]="field.description ?? null"
+                      [value]="row.text"
+                      (input)="set(field.key, area.value)"
+                    ></textarea>
+                  }
+                  @case ('number') {
+                    <input
+                      #amount
+                      type="number"
+                      class="qt-input w-full"
+                      [id]="field.key"
+                      [attr.min]="field.min ?? null"
+                      [attr.max]="field.max ?? null"
+                      [qtNumberText]="row.text"
+                      (input)="set(field.key, amount.value ? +amount.value : undefined)"
                     />
-                    <span class="qt-text-small">{{ field.description || 'Enable' }}</span>
-                  </label>
+                  }
+                  @case ('boolean') {
+                    <label class="flex items-center gap-2 cursor-pointer">
+                      <input
+                        #tick
+                        type="checkbox"
+                        class="qt-checkbox"
+                        [id]="field.key"
+                        [checked]="row.checked"
+                        (change)="set(field.key, tick.checked)"
+                      />
+                      <span class="qt-text-small">{{ field.description || 'Enable' }}</span>
+                    </label>
+                  }
+                  @case ('select') {
+                    <select #choice class="qt-select" [id]="field.key" (change)="set(field.key, choice.value)">
+                      <option value="" [selected]="row.text === ''">Select...</option>
+                      @for (option of row.options; track option.value) {
+                        <option [value]="option.value" [selected]="option.value === row.text">{{ option.label }}</option>
+                      }
+                    </select>
+                  }
+                  @default {
+                    <input
+                      #box
+                      class="qt-input w-full"
+                      [type]="row.masked ? 'password' : field.type === 'password' ? 'text' : field.type"
+                      [attr.autocomplete]="row.secret ? 'off' : null"
+                      [id]="field.key"
+                      [attr.placeholder]="field.description ?? null"
+                      [value]="row.text"
+                      (input)="set(field.key, box.value)"
+                    />
+                  }
                 }
-                @case ('select') {
-                  <select #choice class="qt-select" [id]="field.key" (change)="set(field.key, choice.value)">
-                    <option value="" [selected]="row.text === ''">Select...</option>
-                    @for (option of row.options; track option.value) {
-                      <option [value]="option.value" [selected]="option.value === row.text">{{ option.label }}</option>
-                    }
-                  </select>
+                @if (row.state === 'stored') {
+                  <p class="qt-text-small qt-text-secondary">
+                    A value is already under lock and key here, and the House does not show it twice. Press Replace to
+                    supply a new one.
+                  </p>
+                } @else if (row.state === 'replacing') {
+                  <p class="qt-text-small qt-text-secondary">
+                    Whatever you save here supplants the stored value entire. Press Keep Stored to leave it undisturbed.
+                  </p>
                 }
-                @default {
-                  <input
-                    #box
-                    class="qt-input w-full"
-                    [type]="row.masked ? 'password' : field.type === 'password' ? 'text' : field.type"
-                    [attr.autocomplete]="row.secret ? 'off' : null"
-                    [id]="field.key"
-                    [attr.placeholder]="field.description ?? null"
-                    [value]="row.text"
-                    (input)="set(field.key, box.value)"
-                  />
+                @if (field.description && field.type !== 'boolean') {
+                  <p class="qt-text-small qt-text-secondary">{{ field.description }}</p>
                 }
-              }
-              @if (row.state === 'stored') {
-                <p class="qt-text-small qt-text-secondary">
-                  A value is already under lock and key here, and the House does not show it twice. Press Replace to
-                  supply a new one.
-                </p>
-              } @else if (row.state === 'replacing') {
-                <p class="qt-text-small qt-text-secondary">
-                  Whatever you save here supplants the stored value entire. Press Keep Stored to leave it undisturbed.
-                </p>
-              }
-              @if (field.description && field.type !== 'boolean') {
-                <p class="qt-text-small qt-text-secondary">{{ field.description }}</p>
-              }
-            </div>
-          }
-        </div>
+              </div>
+            }
+          </div>
+        }
       }
 
       <ng-container qtModalFooter>
         <qt-form-actions
           submitLabel="Save"
           [loading]="saver.isPending()"
-          [disabled]="query.isLoading()"
+          [disabled]="!query.data()"
           (cancelled)="closed.emit()"
           (submitted)="save()"
         />
@@ -233,7 +237,11 @@ export class PluginConfigModal {
 
   /** The form drafts the stored config; a refetch never overwrites an edit. */
   protected readonly draft = draftOf<Record<string, unknown>>(() => this.query.data()?.config ?? NO_CONFIG);
-  protected readonly error = signal<string | null>(null);
+  /** Why there are no settings to show. The empty form in their place would be saved over what is stored. */
+  protected readonly loadError = computed(() =>
+    this.query.isError() && !this.query.data() ? apiErrorMessage(this.query.error(), 'Failed to load configuration') : null,
+  );
+  protected readonly saveError = signal<string | null>(null);
 
   /** The secret fields whose Show or Hide was pressed, and which it was. */
   private readonly revealed = signal<Record<string, boolean>>({});
@@ -262,13 +270,6 @@ export class PluginConfigModal {
       };
     });
   });
-
-  constructor() {
-    effect(() => {
-      const error = this.query.error();
-      if (error) this.error.set(apiErrorMessage(error, 'Failed to load configuration'));
-    });
-  }
 
   protected reveal(key: string, shown: boolean): void {
     this.revealed.update((revealed) => ({ ...revealed, [key]: shown }));
@@ -305,7 +306,9 @@ export class PluginConfigModal {
   }
 
   protected async save(): Promise<void> {
-    this.error.set(null);
+    // Nothing was read, so there is nothing to save: the draft is empty.
+    if (!this.query.data()) return;
+    this.saveError.set(null);
     const config = this.draft.value();
     const pluginName = this.pluginName();
     try {
@@ -325,7 +328,7 @@ export class PluginConfigModal {
     } catch (error) {
       const message = apiErrorMessage(error, 'Failed to save configuration');
       console.error('Failed to save plugin config', { pluginName, error: message });
-      this.error.set(message);
+      this.saveError.set(message);
       this.toasts.error(message);
     }
   }

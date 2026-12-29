@@ -128,3 +128,80 @@ describe('qt-plugin-config-modal: a field the manifest marks as secret', () => {
     await until(() => expect(field<HTMLTextAreaElement>('Servers').value).toBe('[{"name":"attic"}]'));
   });
 });
+
+describe('qt-plugin-config-modal: a read or a save that fails', () => {
+  const refused = (error: string) => new Response(JSON.stringify({ error }), { status: 500, headers: { 'Content-Type': 'application/json' } });
+  const LOAD_ERROR = 'Failed to get plugin configuration';
+  const alert = () => document.querySelector('.qt-alert-error')?.textContent ?? '';
+
+  /** The form over a `get-config` that answers as `answers.config` says when it is asked; `null` is a failure. */
+  async function openOver(answers: { config: object | null; save?: RouteAnswer }) {
+    return mountSettings(PluginConfigModal, {
+      inputs: { pluginName: NAME, pluginTitle: 'Demo' },
+      routes: {
+        [GET]: () => (answers.config ? { configSchema: SCHEMA, config: answers.config } : refused(LOAD_ERROR)),
+        [SET]: answers.save ?? { config: CONFIG },
+      },
+    });
+  }
+
+  afterEach(() => {
+    clearBody();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('L385: settings that did not load cannot be saved over', async () => {
+    const { until, requests, instance } = await openOver({ config: null });
+    await until(() => expect(alert()).toContain(LOAD_ERROR));
+    button('Save').click();
+    // The handler refuses as well as the button.
+    await instance['save']();
+    expect(sent(requests, SET)).toEqual([]);
+    expect(button('Save').disabled).toBe(true);
+    expect(button('Cancel').disabled).toBe(false);
+  });
+
+  it('L385: Retry loads them, takes the error away, and Save works', async () => {
+    const answers: { config: object | null } = { config: null };
+    const { until, requests } = await openOver(answers);
+    await until(() => expect(alert()).toContain(LOAD_ERROR));
+
+    answers.config = CONFIG;
+    button('Retry').click();
+    await until(() => expect(field<HTMLTextAreaElement>('Notes').value).toBe('Plain.'));
+    expect(alert()).toBe('');
+    type(field<HTMLTextAreaElement>('Notes'), 'Plainer.');
+    await until(() => expect(button('Save').disabled).toBe(false));
+    button('Save').click();
+    await until(() => expect(sent(requests, SET)).toEqual([{ config: { ...CONFIG, notes: 'Plainer.' } }]));
+  });
+
+  it('L385: a later read that fails neither hides nor locks a form that is open', async () => {
+    const answers: { config: object | null } = { config: CONFIG };
+    const { until, requests, client } = await openOver(answers);
+    await until(() => expect(field('Notes')).toBeTruthy());
+    type(field<HTMLTextAreaElement>('Notes'), 'Plainer.');
+
+    answers.config = null;
+    await client.refetchQueries({ queryKey: queryKeys.plugins.config(NAME) });
+    await until(() => expect(client.getQueryState(queryKeys.plugins.config(NAME))?.status).toBe('error'));
+    expect(field<HTMLTextAreaElement>('Notes').value).toBe('Plainer.');
+    expect(alert()).toBe('');
+    expect(button('Save').disabled).toBe(false);
+    button('Save').click();
+    await until(() => expect(sent(requests, SET)).toEqual([{ config: { ...CONFIG, notes: 'Plainer.' } }]));
+  });
+
+  it('L385: a save that fails says so above the form, which keeps what was typed', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { until } = await openOver({ config: CONFIG, save: () => refused('The ledger is shut') });
+    await until(() => expect(field('Notes')).toBeTruthy());
+    type(field<HTMLTextAreaElement>('Notes'), 'Plainer.');
+    button('Save').click();
+    await until(() => expect(alert()).toContain('The ledger is shut'));
+    expect(field<HTMLTextAreaElement>('Notes').value).toBe('Plainer.');
+    expect(hasButton('Retry')).toBe(false);
+    expect(button('Save').disabled).toBe(false);
+  });
+});

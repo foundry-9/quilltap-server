@@ -191,6 +191,9 @@ function makeRepos(world: FakeWorld): RepositoryContainer {
       findByIdWithContent: jest.fn(async (id: string) => links.find((l) => l.id === id) ?? null),
       findByIdsWithContent: jest.fn(async (ids: string[]) => links.filter((l) => ids.includes(l.id))),
       findByFileId: jest.fn(async (fileId: string) => links.filter((l) => l.fileId === fileId)),
+      // Backs getPhotoLinkSummaryBySha256; no links means no linkers, which
+      // is the ordinary case for a freshly generated image.
+      findBySha256: jest.fn(async (): Promise<unknown[]> => []),
       findByMountPointAndPath: jest.fn(
         async (mountPointId: string, relativePath: string) =>
           links.find((l) => l.mountPointId === mountPointId && l.relativePath === relativePath) ??
@@ -222,11 +225,6 @@ function makeRepos(world: FakeWorld): RepositoryContainer {
     },
     docMountLinkAliases: {
       findLinkIdByLegacyFileId: jest.fn(async (id: string) => aliases.get(id) ?? null),
-    },
-    // Backs getPhotoLinkSummaryBySha256; an empty index means no linkers,
-    // which is the ordinary case for a freshly generated image.
-    docMountFiles: {
-      findBySha256: jest.fn(async () => null),
     },
     docMountPoints: {
       findById: jest.fn(async (id: string) => ({ id, name: id, storeType: 'documents' })),
@@ -353,26 +351,25 @@ describe('listChatGallery — the nine ways an image reaches a chat', () => {
   });
 
   it('#6 a story background with alerts off — no message, and the current one is not deletable', async () => {
+    const superseded = {
+      id: 'l-bg-old',
+      fileId: 'mf-bg-old',
+      mountPointId: 'lantern',
+      relativePath: 'generated/old.webp',
+      fileName: 'old.webp',
+    };
     const repos = makeRepos({
       chat: chat({ storyBackgroundImageId: 'bg-current' }),
       files: [
         file({ id: 'bg-current', source: 'GENERATED', createdAt: '2026-09-03T00:00:00.000Z' }),
         file({ id: 'bg-old', source: 'GENERATED', createdAt: '2026-09-01T00:00:00.000Z' }),
       ],
-      links: [
-        {
-          id: 'l-bg-old',
-          fileId: 'mf-bg-old',
-          mountPointId: 'lantern',
-          relativePath: 'generated/old.webp',
-          fileName: 'old.webp',
-        },
-      ],
+      links: [superseded],
       events: [],
     });
     // The superseded background is recognised by where the Lantern stored it.
-    (repos.docMountFiles.findBySha256 as jest.Mock).mockImplementation(async (sha: string) =>
-      sha === 'sha-bg-old' ? { id: 'mf-bg-old' } : null,
+    (repos.docMountFileLinks.findBySha256 as jest.Mock).mockImplementation(async (sha: string) =>
+      sha === 'sha-bg-old' ? [superseded] : [],
     );
 
     const entries = await listChatGallery(CHAT_ID, repos);

@@ -79,6 +79,8 @@ To keep a plugin off from startup, an administrator can set the `SITE_PLUGINS_DI
 2. Change the fields in the window titled "<plugin name> Settings".
 3. Click **Save**. A message confirms "Configuration saved successfully".
 
+If the saved settings cannot be loaded, the window shows an error with a **Retry** button in place of the fields. **Save** stays switched off until they load, so your saved settings are not replaced. If saving fails, the error appears above the fields and what you typed stays, so you can click **Save** again.
+
 If you press Escape after changing a field, Quilltap asks whether to discard your changes first. A click outside the window does not close it while it holds changes. **Cancel** always closes it without saving.
 
 For a tool plugin, the new settings apply from the next chat reply or tool call, to every tool it offers, whatever those tools are called. Before you save anything, the plugin's tools run with the default values the settings window shows.

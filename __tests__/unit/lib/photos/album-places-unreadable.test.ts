@@ -31,9 +31,8 @@ afterEach(async () => {
 
 const store = () => ({ id: 'mp-shelf', name: 'Shelf', storeType: 'documents' as const, mountType: 'filesystem' as const, basePath: shelf })
 const repos = () => fakeRepositories({
-  docMountFiles: { findBySha256: async (sha256: string) => ({ id: 'content-1', sha256 }) as never },
   docMountFileLinks: {
-    findByFileId: async () => [{ id: 'link-1', mountPointId: 'mp-shelf', relativePath: 'pictures/quay.webp', createdAt: '2026-01-01', extractedText: null }] as never,
+    findBySha256: async () => [{ id: 'link-1', mountPointId: 'mp-shelf', relativePath: 'pictures/quay.webp', createdAt: '2026-01-01', extractedText: null }] as never,
   },
   docMountPoints: { findById: async () => store() as never, findExistingIds: async (ids: string[]) => new Set(ids) },
 }).container

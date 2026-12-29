@@ -44,7 +44,9 @@ export class DocMountFilesRepository extends AbstractDedicatedDbRepository<DocMo
   // ============================================================================
 
   /**
-   * Find a content row by sha256. Returns null if no row matches.
+   * Find one content row by sha256, whichever comes first. Returns null if no
+   * row matches. The same bytes can have several (see `onTableEnsured`), so
+   * whoever wants every link to them asks `docMountFileLinks.findBySha256`.
    */
   async findBySha256(sha256: string): Promise<DocMountFile | null> {
     return this.safeQuery(

@@ -4,10 +4,10 @@
  *
  * An image is "hard-linkable" when it has been written into the mount-index
  * (kept into a character album, written to the Quilltap Uploads mount as a
- * chat attachment, etc.). All callers of the bridges go through
- * `linkBlobContent`, which dedupes by sha256, so any two writes of the same
- * image share a single `doc_mount_files` row and the link table tells us
- * everywhere it surfaces.
+ * chat attachment, etc.), and stays so when its store is moved out to a folder.
+ * Two copies share a `doc_mount_files` row only when both are in the database,
+ * or both on disk, and of one kind, so the links are asked for by the hash itself
+ * (`docMountFileLinks.findBySha256`), which reaches every row.
  *
  * The chat GET resolver attaches the result to each image in a message so
  * the UI can render link counts and a "linked by" list. Phase 1's
@@ -37,8 +37,8 @@ const EMPTY_SUMMARY: PhotoLinkSummary = { count: 0, linkers: [] };
  * is empty. A caller that acts on "no album holds it" asks
  * {@link readPhotoLinkSummaryBySha256}.
  *
- * Returns `{ count: 0, linkers: [] }` when no `doc_mount_files` row matches
- * the sha256 (the image has never been written to the mount-index).
+ * Returns `{ count: 0, linkers: [] }` when no store holds a link to these
+ * bytes.
  */
 export async function getPhotoLinkSummaryBySha256(
   sha256: string,
@@ -86,10 +86,15 @@ async function resolveLinkSummary(
 ): Promise<PhotoLinkSummary> {
   if (!sha256) return EMPTY_SUMMARY;
 
-  const file = await repos.docMountFiles.findBySha256(sha256);
-  if (!file) return EMPTY_SUMMARY;
-
-  const links = await repos.docMountFileLinks.findByFileId(file.id);
+  // By the hash and not by one content row: the same bytes have a row for each
+  // place they are kept (on disk, in the database) and each kind.
+  const links = await repos.docMountFileLinks.findBySha256(sha256);
+  logger.debug('[photo-link-summary] Links to these bytes', {
+    sha256,
+    links: links.length,
+    contentRows: new Set(links.map((link) => link.fileId)).size,
+    strict,
+  });
   if (links.length === 0) return EMPTY_SUMMARY;
 
   const mountPointCache = new Map<string, {

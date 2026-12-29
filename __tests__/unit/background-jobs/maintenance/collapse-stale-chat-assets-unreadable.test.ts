@@ -35,7 +35,7 @@ const PORTRAIT = randomUUID()
 const OLD_BACKDROP = randomUUID()
 const SHOWN = randomUUID()
 
-interface Picture { id: string; sha256: string; mountPointId?: string; subject?: boolean; relativePath?: string }
+interface Picture { id: string; sha256: string; mountPointId?: string; subject?: boolean; relativePath?: string; fileId?: string }
 
 let rows: ReturnType<typeof characterRows>
 let repos: FakeRepositories
@@ -45,8 +45,8 @@ let damagedStores: Set<string>
 /** The stores kept in a folder, and where. */
 let folders: Map<string, string>
 
-const linkOf = ({ id, sha256, mountPointId = 'mp-lantern', relativePath = `generated/${id}.webp` }: Picture) => ({
-  id, sha256, mountPointId, fileId: `content-${sha256}`, relativePath, fileName: `${id}.webp`,
+const linkOf = ({ id, sha256, mountPointId = 'mp-lantern', relativePath = `generated/${id}.webp`, fileId = `content-${sha256}` }: Picture) => ({
+  id, sha256, mountPointId, fileId, relativePath, fileName: `${id}.webp`,
   originalMimeType: 'image/webp', originalFileName: null, fileSizeBytes: 100, createdAt: LONG_AGO, extractedText: null,
 })
 const links = () => pictures.map(linkOf) as never[]
@@ -74,9 +74,8 @@ beforeEach(() => {
     docMountFileLinks: {
       findByIdsWithContent: async (ids) => pick((link) => ids.includes(link.id)),
       findByIdWithContent: async (id) => (pick((link) => link.id === id) as unknown[])[0] as never ?? null,
-      findByFileId: async (fileId) => pick((link) => link.fileId === fileId),
+      findBySha256: async (sha256) => pick((link) => link.sha256 === sha256),
     },
-    docMountFiles: { findBySha256: async (sha256) => ({ id: `content-${sha256}`, sha256 }) as never },
     docMountPoints: {
       findById: async (id) => damagedStores.has(id)
         ? null
@@ -114,8 +113,7 @@ it("L008: keeps every picture while a character's list of avatars does not parse
 })
 
 it.each([
-  ['the content', 'docMountFiles', 'findBySha256'],
-  ['its links', 'docMountFileLinks', 'findByFileId'],
+  ['its links', 'docMountFileLinks', 'findBySha256'],
   ['their stores', 'docMountPoints', 'findById'],
 ] as const)('keeps a picture saved to a vault when %s cannot be read', async (_what, repo, method) => {
   pictures = [{ id: PORTRAIT, sha256: 'sha-1' }, { id: randomUUID(), sha256: 'sha-1', mountPointId: 'vault-1', subject: false }]
@@ -129,6 +127,17 @@ it('keeps a picture that is also in a store whose row is damaged: it may be a va
   damagedStores.add('vault-1')
   await collapseStaleChatAssets(NOW)
   expect(deleted()).toEqual([])
+})
+
+it('L384: keeps a picture whose copy in an album has a content row of its own', async () => {
+  pictures = [
+    { id: PORTRAIT, sha256: 'sha-1' },
+    // Bytes on disk never share a content row with bytes in the database.
+    { id: randomUUID(), sha256: 'sha-1', fileId: 'content-on-disk', mountPointId: 'mp-shelf', relativePath: 'photos/kept.webp', subject: false },
+    { id: OLD_BACKDROP, sha256: 'sha-old' },
+  ]
+  await collapseStaleChatAssets(NOW)
+  expect(deleted()).toEqual([OLD_BACKDROP])
 })
 
 it('reaps nothing when the picture the chat shows cannot be read', async () => {

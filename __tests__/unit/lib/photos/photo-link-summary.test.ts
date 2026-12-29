@@ -6,11 +6,8 @@ import { buildKeptImageMarkdown } from '@/lib/photos/keep-image-markdown';
 import { fakeRepositories } from '../../../helpers/fake-repositories';
 
 interface FakeRepos {
-  docMountFiles: {
-    findBySha256: jest.Mock;
-  };
   docMountFileLinks: {
-    findByFileId: jest.Mock;
+    findBySha256: jest.Mock;
   };
   docMountPoints: {
     findById: jest.Mock;
@@ -19,8 +16,7 @@ interface FakeRepos {
 
 function buildRepos(): FakeRepos {
   return {
-    docMountFiles: { findBySha256: jest.fn() },
-    docMountFileLinks: { findByFileId: jest.fn() },
+    docMountFileLinks: { findBySha256: jest.fn() },
     docMountPoints: { findById: jest.fn() },
   };
 }
@@ -28,14 +24,14 @@ function buildRepos(): FakeRepos {
 const SHA = 'a'.repeat(64);
 
 describe('getPhotoLinkSummaryBySha256', () => {
-  it('returns the empty summary when no doc_mount_files row matches the sha', async () => {
+  it('returns the empty summary when no link holds the bytes', async () => {
     const repos = buildRepos();
-    repos.docMountFiles.findBySha256.mockResolvedValue(null);
+    repos.docMountFileLinks.findBySha256.mockResolvedValue([]);
 
     const summary = await getPhotoLinkSummaryBySha256(SHA, repos as any);
 
     expect(summary).toEqual({ count: 0, linkers: [] });
-    expect(repos.docMountFileLinks.findByFileId).not.toHaveBeenCalled();
+    expect(repos.docMountPoints.findById).not.toHaveBeenCalled();
   });
 
   it('returns the empty summary when sha is empty', async () => {
@@ -43,7 +39,7 @@ describe('getPhotoLinkSummaryBySha256', () => {
     const summary = await getPhotoLinkSummaryBySha256('', repos as any);
 
     expect(summary).toEqual({ count: 0, linkers: [] });
-    expect(repos.docMountFiles.findBySha256).not.toHaveBeenCalled();
+    expect(repos.docMountFileLinks.findBySha256).not.toHaveBeenCalled();
   });
 
   it('parses kept-image frontmatter for character-vault links', async () => {
@@ -60,8 +56,7 @@ describe('getPhotoLinkSummaryBySha256', () => {
       keptAt: '2026-05-14T07:22:33.000Z',
     });
 
-    repos.docMountFiles.findBySha256.mockResolvedValue({ id: 'file-1', sha256: SHA });
-    repos.docMountFileLinks.findByFileId.mockResolvedValue([
+    repos.docMountFileLinks.findBySha256.mockResolvedValue([
       {
         id: 'link-1',
         mountPointId: 'mp-1',
@@ -98,8 +93,7 @@ describe('getPhotoLinkSummaryBySha256', () => {
 
   it('returns linkers with null identity for non-kept links (chat uploads, avatars)', async () => {
     const repos = buildRepos();
-    repos.docMountFiles.findBySha256.mockResolvedValue({ id: 'file-2', sha256: SHA });
-    repos.docMountFileLinks.findByFileId.mockResolvedValue([
+    repos.docMountFileLinks.findBySha256.mockResolvedValue([
       {
         id: 'link-2',
         mountPointId: 'mp-uploads',
@@ -131,8 +125,7 @@ describe('getPhotoLinkSummaryBySha256', () => {
 
   it('skips link rows whose mount point row is missing', async () => {
     const repos = buildRepos();
-    repos.docMountFiles.findBySha256.mockResolvedValue({ id: 'file-3', sha256: SHA });
-    repos.docMountFileLinks.findByFileId.mockResolvedValue([
+    repos.docMountFileLinks.findBySha256.mockResolvedValue([
       {
         id: 'link-a',
         mountPointId: 'mp-gone',
@@ -160,8 +153,7 @@ describe('getPhotoLinkSummaryBySha256', () => {
 
   it('caches mount point lookups across multiple links', async () => {
     const repos = buildRepos();
-    repos.docMountFiles.findBySha256.mockResolvedValue({ id: 'file-4', sha256: SHA });
-    repos.docMountFileLinks.findByFileId.mockResolvedValue([
+    repos.docMountFileLinks.findBySha256.mockResolvedValue([
       {
         id: 'link-1',
         mountPointId: 'mp-1',
@@ -187,7 +179,7 @@ describe('getPhotoLinkSummaryBySha256', () => {
 
   it('swallows DB errors and returns the empty summary', async () => {
     const repos = buildRepos();
-    repos.docMountFiles.findBySha256.mockRejectedValue(new Error('db is sulking'));
+    repos.docMountFileLinks.findBySha256.mockRejectedValue(new Error('db is sulking'));
 
     const summary = await getPhotoLinkSummaryBySha256(SHA, repos as any);
     expect(summary).toEqual({ count: 0, linkers: [] });
@@ -198,8 +190,7 @@ describe('readPhotoLinkSummaryBySha256: the same links, or a throw', () => {
   const link = { id: 'link-1', mountPointId: 'mp-1', relativePath: 'photos/a.webp', createdAt: '2026-05-14T08:00:00.000Z', extractedText: null };
   const store = { id: 'mp-1', name: 'Vault', storeType: 'character', mountType: 'database', basePath: '' };
   const reposWith = (found: unknown, existing: string[]) => fakeRepositories({
-    docMountFiles: { findBySha256: async () => ({ id: 'file-1', sha256: SHA }) as never },
-    docMountFileLinks: { findByFileId: async () => [link] as never },
+    docMountFileLinks: { findBySha256: async () => [link] as never },
     docMountPoints: { findById: async () => found as never, findExistingIds: async () => new Set(existing) },
   });
 
@@ -218,8 +209,7 @@ describe('readPhotoLinkSummaryBySha256: the same links, or a throw', () => {
   });
 
   it.each([
-    ['docMountFiles', 'findBySha256'],
-    ['docMountFileLinks', 'findByFileId'],
+    ['docMountFileLinks', 'findBySha256'],
     ['docMountPoints', 'findById'],
   ] as const)('throws when %s.%s fails, where the display summary is empty', async (repo, method) => {
     const repos = reposWith(store, ['mp-1']);
