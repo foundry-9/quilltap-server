@@ -155,7 +155,7 @@ describe('claim order follows the lanes', () => {
   it('a room turn and a live extraction share a lane and interleave by age', async () => {
     const turnA = stamp(await enqueueAutonomousRoomTurn({ chatId: 'room', runId: 'run-1' }));
     const extractA = stamp(await enqueueMemoryExtraction({ chatId: 'salon', turnOpenerMessageId: 'a', connectionProfileId: PROFILE }));
-    const turnB = stamp(await enqueueAutonomousRoomTurn({ chatId: 'room', runId: 'run-1' }));
+    const turnB = stamp(await enqueueAutonomousRoomTurn({ chatId: 'another-room', runId: 'run-2' }));
     const extractB = stamp(await enqueueMemoryExtraction({ chatId: 'salon', turnOpenerMessageId: 'b', connectionProfileId: PROFILE }));
 
     expect(await claimAll()).toEqual([turnA, extractA, turnB, extractB]);

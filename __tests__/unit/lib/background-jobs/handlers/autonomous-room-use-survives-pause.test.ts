@@ -126,7 +126,6 @@ beforeEach(async () => {
       },
     },
     connections: { findAll: async () => [] },
-    backgroundJobs: { findPendingForChat: async () => [] },
     llmLogs: realLogs(),
   })
   await used(ROOM, RUN, 600)

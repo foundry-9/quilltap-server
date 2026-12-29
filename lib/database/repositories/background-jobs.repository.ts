@@ -9,6 +9,7 @@
 
 import type { Database as DatabaseType } from 'better-sqlite3';
 import { BackgroundJob, BackgroundJobType, BackgroundJobStatus } from '@/lib/schemas/types';
+import { BackgroundJobSchema, BackgroundJobTypeEnum } from '@/lib/schemas/job.types';
 import type { JoinedTurn, MemoryExtractionPayload } from '@/lib/schemas/job-payloads';
 import { CLAIMABLE, RUNNING, UNFINISHED, WAITING } from '@/lib/schemas/job-status-sets';
 import { AbstractBaseRepository, CreateOptions } from './base.repository';
@@ -66,6 +67,54 @@ export interface RebuiltTranscript {
   /** Where its episode pass starts: after this message, or from the start of the chat. */
   episodesAfterMessageId: string | null;
 }
+
+/**
+ * What the claimer is told about the queue's rules, which the job definitions
+ * hold and this repository does not know (`claimRules`,
+ * `lib/background-jobs/claim-rules.ts`). A part left out makes no difference
+ * between rows.
+ */
+export interface ClaimFilter {
+  /** The types to take. A row of a type this build does not know is looked at too, and given up. */
+  types: readonly BackgroundJobType[];
+  /** The serial keys of the jobs that run, or whose result is being applied. */
+  busyKeys: ReadonlySet<string>;
+  /** The key of the jobs that may not run beside this one; null when any may. */
+  serialKeyOf(job: BackgroundJob): string | null;
+  /** The fields of the job's payload that its type cannot be run with, by name and never by value; none when it can. */
+  payloadFaults(job: BackgroundJob): readonly string[];
+  /** How a newer waiting job takes the place of a failed one; null for a type whose jobs do not. */
+  coverRuleOf(job: BackgroundJob): CoverRule | null;
+  /** Called for each row that was given up. */
+  onGivenUp(): void;
+}
+
+export interface CoverRule {
+  /** Narrows the read to the rows with the same value in this payload field. */
+  scope?: 'chatId' | 'entityId' | 'characterId';
+  /** Whether a job of the type is the same work. */
+  isSameWork(other: BackgroundJob): boolean;
+  /** What a job of `older` is to run once a request with `newer` has joined it. */
+  combine(newer: Record<string, unknown>, older: Record<string, unknown>): Record<string, unknown>;
+}
+
+/** A queued row as the claimer sees it: the job, or why this build cannot run it. The reason quotes no value but the type's. */
+function readQueued(row: unknown, filter: Partial<ClaimFilter>): { job: BackgroundJob } | { unreadable: string } {
+  const parsed = BackgroundJobSchema.safeParse(row);
+  const type = (row as { type?: unknown }).type;
+  if (!parsed.success && !BackgroundJobTypeEnum.safeParse(type).success) {
+    return { unreadable: `This version of Quilltap does not know the job type "${String(type)}"` };
+  }
+  const faults = parsed.success ? filter.payloadFaults?.(parsed.data) ?? [] : parsed.error.issues.map(issue => issue.path.map(String).join('.'));
+  if (parsed.success && faults.length === 0) return { job: parsed.data };
+  return { unreadable: `This version of Quilltap cannot read the job's ${[...new Set(faults)].join(', ')}` };
+}
+
+/** The rows one look of the claimer reads. More are read only when all of these have to wait. */
+const CLAIM_PAGE = 25;
+
+/** The error of a failed job whose place a newer one took. */
+const NEWER_REQUEST = 'A newer request took its place';
 
 /** A turn extraction's payload, as far as finding its turn needs it. */
 type TurnJobPayload = Parameters<typeof isOpenEndedTurnExtraction>[0] & { joinedTurn?: JoinedTurn };
@@ -381,56 +430,157 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
   }
 
   /**
-   * Claim the next available job atomically
-   * Uses findOneAndUpdate for concurrent-safe job claiming. Only PENDING and
-   * FAILED jobs are taken: a PAUSED or HELD job never is, however old its
-   * `scheduledAt`.
-   * Jobs are sorted by priority (highest first), then creation time (oldest first).
+   * Claim the next job that may run now. Only PENDING and FAILED jobs are
+   * taken: a PAUSED or HELD job never is, however old its `scheduledAt`. They
+   * are looked at by priority (highest first), then creation time (oldest
+   * first), and the first that need not wait is taken:
+   *
+   * - A row this build cannot read, by its type, its columns or its payload, is
+   *   given up with the reason and no attempt is spent on it. It would fail the
+   *   same way every time, in front of the jobs behind it.
+   * - A job whose serial key is busy is passed over. It stays as it is.
+   * - A failed job with a newer waiting job of the same work is given up
+   *   ({@link coverFailed}).
+   *
+   * Every change is a compare-and-set on what was read, so a job changed since
+   * is left for the next look. The dispatcher calls this in its queue turn.
    */
-  async claimNextJob(): Promise<BackgroundJob | null> {
+  async claimNextJob(filter: Partial<ClaimFilter> = {}): Promise<BackgroundJob | null> {
     return this.safeQuery(
       async () => {
         const collection = await this.getCollection();
-        const now = this.getCurrentTimestamp();
+        // Left out by name, so that a type nobody knows is still met, and given up.
+        const { types } = filter;
+        const elsewhere = types ? BackgroundJobTypeEnum.options.filter(type => !types.includes(type)) : [];
+        const due = {
+          status: { $in: [...CLAIMABLE] },
+          scheduledAt: { $lte: this.getCurrentTimestamp() },
+          $expr: { $lt: ['$attempts', '$maxAttempts'] },
+          ...(elsewhere.length > 0 ? { type: { $nin: elsewhere } } : {}),
+        } as TypedQueryFilter<BackgroundJob>;
 
-        const result = await collection.findOneAndUpdate(
-          {
-            status: { $in: [...CLAIMABLE] },
-            scheduledAt: { $lte: now },
-            $expr: { $lt: ['$attempts', '$maxAttempts'] },
-          } as TypedQueryFilter<BackgroundJob>,
-          {
-            $set: {
-              status: 'PROCESSING',
-              startedAt: now,
-              updatedAt: now,
-            },
-            $inc: { attempts: 1 },
-          },
-          {
-            returnDocument: 'after',
-            sort: { priority: -1, createdAt: 1 },
+        // The rows left in the queue so far: they come first again on the next page.
+        let left = 0;
+        for (;;) {
+          const rows = await collection.find(due, { sort: { priority: -1, createdAt: 1 }, limit: CLAIM_PAGE, skip: left });
+          for (const row of rows) {
+            const outcome = await this.tryToClaim(row, filter);
+            if (outcome === 'left') left++;
+            else if (outcome !== 'given-up') return outcome;
           }
-        );
-
-        if (!result) {
-          return null;
+          if (rows.length < CLAIM_PAGE) {
+            if (left > 0) logger.debug('Nothing to claim: every due job has to wait', { waiting: left });
+            return null;
+          }
         }
-
-        const validated = this.validateStored(result);
-        logger.info('Claimed job', {
-          jobId: validated.id,
-          type: validated.type,
-          attempts: validated.attempts,
-          priority: validated.priority,
-          lane: laneForPriority(validated.priority),
-        });
-        return validated;
       },
       'Error claiming next job',
       {},
       null
     );
+  }
+
+  /** One due row, as it is stored: the claimed job, or what became of the row. */
+  private async tryToClaim(row: unknown, filter: Partial<ClaimFilter>): Promise<BackgroundJob | 'left' | 'given-up'> {
+    const { id, type, status } = row as { id: string; type: string; status: BackgroundJobStatus };
+    const read = readQueued(row, filter);
+    if ('unreadable' in read) {
+      logger.warn('A queued job cannot be read; giving it up', { jobId: id, type, reason: read.unreadable });
+      return await this.giveUp(id, status, read.unreadable, filter) ? 'given-up' : 'left';
+    }
+
+    const { job } = read;
+    const key = filter.serialKeyOf?.(job) ?? null;
+    if (key !== null && filter.busyKeys?.has(key)) {
+      logger.debug('Job passed over: another of its subject is running', { jobId: id, type, serialKey: key });
+      return 'left';
+    }
+    const covered = await this.coverFailed(job, filter);
+    if (covered !== 'claimable') return covered;
+
+    const collection = await this.getCollection();
+    const now = this.getCurrentTimestamp();
+    const claimed = await collection.findOneAndUpdate(
+      { id, status, attempts: job.attempts } as TypedQueryFilter<BackgroundJob>,
+      { $set: { status: 'PROCESSING', startedAt: now, updatedAt: now }, $inc: { attempts: 1 } },
+      { returnDocument: 'after' }
+    );
+    if (!claimed) {
+      logger.debug('Job changed before it could be claimed', { jobId: id, type });
+      return 'left';
+    }
+    const validated = this.validateStored(claimed);
+    logger.info('Claimed job', {
+      jobId: validated.id,
+      type: validated.type,
+      attempts: validated.attempts,
+      priority: validated.priority,
+      lane: laneForPriority(validated.priority),
+    });
+    return validated;
+  }
+
+  /**
+   * Before `job` is claimed: give up the failed jobs of the same work that are
+   * older than the newest waiting one. Tried again after that one had run, such
+   * a job would put its older result back. The newest takes over what they were
+   * asked for and it was not, as if it had joined them, and the higher
+   * priority. That is written first, so nothing is given up before another job
+   * has it.
+   *
+   * It is done here and not where a job fails, because a job also fails by the
+   * start-up reset and the stuck sweep, and because the newer job may be
+   * queued later.
+   */
+  private async coverFailed(job: BackgroundJob, filter: Partial<ClaimFilter>): Promise<'claimable' | 'left' | 'given-up'> {
+    const rule = filter.coverRuleOf?.(job);
+    if (!rule) return 'claimable';
+    const collection = await this.getCollection();
+    const query: QueryFilter = { type: job.type, status: { $in: [...WAITING] } };
+    if (rule.scope) query[`payload.${rule.scope}`] = job.payload[rule.scope];
+    const age = (j: BackgroundJob) => `${j.createdAt}|${j.id}`;
+    const sameWork = (await collection.find(query as TypedQueryFilter<BackgroundJob>))
+      .flatMap(row => {
+        const read = readQueued(row, filter);
+        return 'job' in read && rule.isSameWork(read.job) ? [read.job] : [];
+      })
+      .sort((a, b) => (age(a) < age(b) ? -1 : 1));
+    const newest = sameWork.at(-1);
+    const failed = sameWork.filter(other => other.status === 'FAILED' && other !== newest);
+    if (!newest || failed.length === 0) return 'claimable';
+
+    const payload = [...failed.slice(1), newest].reduce((older, next) => rule.combine(next.payload, older), failed[0].payload);
+    const priority = Math.max(newest.priority, ...failed.map(other => other.priority));
+    const taken = await collection.updateOne(
+      { id: newest.id, status: newest.status, updatedAt: newest.updatedAt } as TypedQueryFilter<BackgroundJob>,
+      { $set: { payload, priority, updatedAt: this.getCurrentTimestamp() } }
+    );
+    if (taken.modifiedCount === 0) {
+      logger.debug('The newer job changed; the failed ones are kept for the next look', { jobId: newest.id, type: job.type });
+      return 'left';
+    }
+    let givenUp = false;
+    for (const other of failed) {
+      const gone = await this.giveUp(other.id, 'FAILED', NEWER_REQUEST, filter);
+      if (gone && other.id === job.id) givenUp = true;
+    }
+    logger.info('A newer job took the place of failed ones', { jobId: newest.id, type: job.type, failedJobIds: failed.map(other => other.id) });
+    if (givenUp) return 'given-up';
+    return failed.some(other => other.id === job.id) ? 'left' : 'claimable';
+  }
+
+  /** End a job that has not started, with the reason. False when it changed since it was read. */
+  private async giveUp(id: string, status: BackgroundJobStatus, reason: string, filter: Partial<ClaimFilter>): Promise<boolean> {
+    const collection = await this.getCollection();
+    const now = this.getCurrentTimestamp();
+    const result = await collection.updateOne(
+      { id, status } as TypedQueryFilter<BackgroundJob>,
+      { $set: { status: 'DEAD', lastError: reason, updatedAt: now, completedAt: now } }
+    );
+    if (result.modifiedCount === 0) return false;
+    logger.debug('Gave up a queued job', { jobId: id, reason });
+    filter.onGivenUp?.();
+    return true;
   }
 
   /**

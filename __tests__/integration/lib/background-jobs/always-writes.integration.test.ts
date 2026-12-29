@@ -215,7 +215,7 @@ const refusal = () => recordModerationRefusal({
 
 async function queue(over: Partial<BackgroundJob> = {}): Promise<BackgroundJob> {
   return getRepositories().backgroundJobs.create({
-    type: 'TITLE_UPDATE', status: 'PENDING', payload: { chatId }, priority: priorityForLane('backfill'),
+    type: 'TITLE_UPDATE', status: 'PENDING', payload: { chatId, connectionProfileId: profileId, currentInterchange: 3 }, priority: priorityForLane('backfill'),
     attempts: 0, maxAttempts: 3, lastError: null, scheduledAt: new Date(Date.now() - 1_000).toISOString(),
     startedAt: null, completedAt: null, ...over,
   } as Parameters<ReturnType<typeof getRepositories>['backgroundJobs']['create']>[0]);

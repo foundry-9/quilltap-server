@@ -31,7 +31,7 @@ At the top of the card are three totals and a row of counts:
 
 Below that, **Queue Items** lists each active task with its name (for example Memory Extraction, Title Update or Story Background), a station badge, the character it concerns if any, how many attempts it has used out of its maximum, when it is scheduled, and a rough token estimate. A task that has an error shows the error in red. The error is cleared once a later attempt succeeds.
 
-The list shows only tasks that are running, pending, paused, or failed with attempts left. Finished tasks are counted in the **Completed** total but are not listed. A task that has failed all its attempts is **dead**: it is counted but not listed, and it is removed from the record after 30 days. Completed tasks are removed after 7 days.
+The list shows only tasks that are running, pending, paused, or failed with attempts left. Finished tasks are counted in the **Completed** total but are not listed. A task that has failed all its attempts, or was given up for another reason (see "Task statuses" below), is **dead**: it is counted but not listed, and it is removed from the record after 30 days. Completed tasks are removed after 7 days.
 
 When a full re-embedding starts (for example, after you choose a different embedding profile, including in the setup wizard), embedding tasks left over from the earlier run are removed rather than marked dead. The new run queues the same items again, so nothing is lost.
 
@@ -56,7 +56,7 @@ If nothing of the chosen kind is waiting, the card says so and tells you how man
 | Pending | The task is waiting for a free slot. |
 | Failed | The task hit an error and will be tried again after a delay, until it runs out of attempts. |
 | Paused | You paused it. It will not run until you resume it. |
-| Dead | The task failed on every attempt. It is counted but no longer listed. |
+| Dead | The task failed on every attempt, was replaced by a newer request for the same thing after it failed, or could not be read by this version of Quilltap. It is counted but no longer listed. |
 
 Most tasks get three attempts. A few tasks that would cause duplicate work if repeated get only one.
 
@@ -85,6 +85,8 @@ You cannot move a task to a different station. Three results follow:
 - A new chat's title and backdrop are not stuck behind a long list of memory tasks.
 - Cellar work waits as long as the stations above it are busy. On a busy instance, such as one running as many autonomous rooms as there are slots, a memory rebuild can wait a long time. The toolbar chips **Mem** or **Emb** stay lit during the wait. Raise **Simultaneous Labours** or try again at a quieter time.
 - The first indexing of a large document store holds up the Parlour until it is done, because the Card Catalogue ranks higher.
+
+Some tasks also wait for each other. Two tasks that would change the same thing, such as two portraits of one character in the same chat, two backdrops for one chat, or two turns of one autonomous room, run one after the other, even when slots are free. The later one stays **Pending** until the earlier one is finished, so the result you end up with is the one asked for last.
 
 ## Pause, resume and delete a task
 

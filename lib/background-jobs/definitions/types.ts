@@ -52,6 +52,14 @@ export interface MergeRule<P> {
    * the waiting job takes nothing from it.
    */
   combineOlder?(incoming: P, waiting: P): P | null;
+  /**
+   * A failed job is not tried again once a newer one of the key waits: the
+   * newer takes over what the failed one was to run (`combine`), and the failed
+   * one is given up as the newer is claimed. Set for every type that has a
+   * serial key and more than one attempt. Without it the retry would run after
+   * the newer job and have the last word.
+   */
+  coversFailed?: boolean;
 }
 
 /**
@@ -79,7 +87,11 @@ interface JobDefinitionBase<P extends object> {
   lane: LaneRule;
   /** Attempts of a job whose enqueue names no number. */
   maxAttempts: number;
-  /** Jobs with the same key are not to run side by side. Null: any number may. */
+  /**
+   * Jobs with the same key never run side by side: the claimer passes over a
+   * job while another of its key runs or waits to be applied. So the last one
+   * asked for is the last to finish. Null: any number may.
+   */
   serialKey: ((payload: P) => string) | null;
   /**
    * The job's main-database writes stand when those for a sibling database

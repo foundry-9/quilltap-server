@@ -86,11 +86,11 @@ All are traced by reading unless the last column says otherwise. The Bug issue f
 | L060 | medium | In a room, listings and document search miss files the character made or rewrote earlier in the turn | `child-repositories-proxy.ts` `overlayWholeStoreRead` | traced | P17 |
 | L061 | medium | A document written in a room's turn is lost when its store is deconverted meanwhile | `job-dispatcher.ts` `applyDocumentWrite` | traced | P17 |
 | L062 (#1316) | medium | Model calls made by a failed attempt never reach the LLM log or the usage totals | `child-entry.ts` `runJob` | traced | P7 |
-| L063 | medium | An older portrait or backdrop job that finishes late replaces the newer picture | `handlers/character-avatar.ts` `bindAvatarToChat`; `handlers/story-background.ts` | traced | P11 |
+| L063 (#1382) | medium | An older portrait or backdrop job that finishes late replaces the newer picture | `handlers/character-avatar.ts` `bindAvatarToChat`; `handlers/story-background.ts` | traced | P11 |
 | L064 (#1377) | medium | Re-extracting a chat's memories twice extracts every turn twice | `handlers/memory-regenerate-chat.ts` | traced | P12 |
 | L065 (#1358) | medium | A scene close's memory or an established fact is never retried after an embedding failure | `handlers/established-fact-memories.ts`; `lib/scene-close/pass.ts` `runSceneClosePass` | traced | P4 |
 | L066 | medium | A turn is read and counted twice when the app stops during the staleness review | `lib/memory/extraction/run.ts` `admitPass` | traced | P23 |
-| L067 | medium | Stop then Start during a turn leaves the new run with no turn queued | `handlers/autonomous-room-turn.ts`, the elder-sibling guard | traced | P11 |
+| L067 (#1383) | medium | Stop then Start during a turn leaves the new run with no turn queued | `handlers/autonomous-room-turn.ts`, the elder-sibling guard | traced | P11 |
 | L068 (#1218) | medium | A maintenance request merged into a waiting job is lost, or resets the job, if that job was just started | `queue-service.ts` `enqueueMaintenanceAgainst` | run on a scratch instance: the old payload ran in 7 of 7 tries, and in one the job ran twice | P1 |
 | L069 | low | In a room, a fact-sheet edit made with a document tool is not seen by a custom tool run after it | `lib/pascal/side-effects.ts` | traced | P17 |
 | L070 | low | A failed read while writes are applied makes a file look deleted, and its move is dropped | `job-dispatcher.ts` `applyPartition`, `refuseLostMove` | traced | P18 |
@@ -98,7 +98,7 @@ All are traced by reading unless the last column says otherwise. The Bug issue f
 | L072 (#1317) | low | A passing embedding failure is never recorded as failed | `handlers/embedding-generate.ts`, four `markAsFailed` then `throw` | traced | P7 |
 | L073 (#1365) | low | A late result of a job already handed back is still applied | `job-dispatcher.ts` `handleChildJobResult` | traced; the missing check is certain, the timing unproven | P10 |
 | L074 | low | Work requested by a job can be lost when the waiting job it was merged into runs first | `queue-service.ts` `enqueueDeduped` | traced | P13 |
-| L075 | low | An older scene-state job that finishes late puts the scene back | `handlers/scene-state-tracking.ts` | traced | P11 |
+| L075 (#1384) | low | An older scene-state job that finishes late puts the scene back | `handlers/scene-state-tracking.ts` | traced | P11 |
 | L076 (#1232) | low | Regenerate all memories leaves jobs that wait for a retry | `server/routes/v1/memories/route.ts` `handleRegenerateAll` | traced | P5 |
 | L077 | low | A chat judged dangerous whose switch to Unmoderated fails is never switched | `job-dispatcher.ts` `runClassifierSwitchChecks`; `classifier-switch.ts` | traced | P6 |
 | L078 (#1378) | low | An extraction running when Regenerate all is pressed can leave memories beside the rebuilt ones | `server/routes/v1/memories/route.ts`; `host-rpc-dispatcher.ts` | traced | P12 |
@@ -138,7 +138,7 @@ export interface JobDefinition<P extends object> {
   maxAttempts: number
   /** What a waiting job does with a second request; 'neverMerged' says why. */
   merge: MergeRule<P> | { neverMerged: string }
-  /** Jobs with the same key never run at once. Null: any number may. Read from P11 on. */
+  /** Jobs with the same key never run at once. Null: any number may. */
   serialKey: ((payload: P) => string) | null
   /** How a merge treats each payload field. Total over the payload's keys; only for a type that merges. */
   fields: { [F in keyof Required<P>]: 'key' | 'replaced' | 'note' | { kept: string } }
@@ -156,7 +156,7 @@ export interface MergeRule<P> {
   combine?(incoming: P, waiting: P): P | null
   /** The same for a request made from a job's own, older payload (`keepWaitingPayload`). Absent, nothing is taken. */
   combineOlder?(incoming: P, waiting: P): P | null
-  /** A waiting job of the key covers a failed one, which is then not retried. Added by P11, which reads it. */
+  /** A newer waiting job of the key covers a failed one, which is then not retried. For every type with a serial key and more than one attempt. */
   coversFailed?: boolean
 }
 
@@ -191,7 +191,7 @@ FAILED always has attempts left: `markFailed` and `resetStuckJobs` write DEAD at
 
 ### 5.3 Claiming, and one subject at a time
 
-`backgroundJobs.claimNextJob(filter: ClaimFilter)`, where `ClaimFilter` is `{ types: readonly BackgroundJobType[]; busyKeys: ReadonlySet<string>; serialKeyOf(job): string | null }`. The dispatcher passes the types whose process has a free slot and the serial keys of the jobs in flight. The repository walks the due rows in claim order, a page at a time, takes the first whose key is free, and claims it with one conditional UPDATE. All of it is synchronous.
+`backgroundJobs.claimNextJob(filter: ClaimFilter)`, where `ClaimFilter` has `types`, `busyKeys`, `serialKeyOf(job)`, `payloadFaults(job)` and `coverRuleOf(job)`, made by `claimRules` (`lib/background-jobs/claim-rules.ts`). The dispatcher passes the types whose process has a free slot and the serial keys of the jobs in flight or waiting to be applied. The repository walks the due rows in claim order, a page at a time, takes the first whose key is free, and claims it with one conditional UPDATE. All of it runs under the queue's turn on the connection; it becomes synchronous with S3.P15's forms.
 
 | Type | Serial key |
 |---|---|
@@ -200,10 +200,12 @@ FAILED always has attempts left: `markFailed` and `resetStuckJobs` write DEAD at
 | `STORY_BACKGROUND_GENERATION`, `SCENE_STATE_TRACKING`, `CHAT_DANGER_CLASSIFICATION`, `CONVERSATION_RENDER`, `TITLE_UPDATE`, `CONTEXT_SUMMARY` | the type and the chat |
 | `MEMORY_MAINTENANCE` | the character |
 | `HISTORY_SWEEP` | the history |
+| `WARDROBE_ITEM_IMAGE_GENERATION` | the item (added by P11) |
+| `WARDROBE_OUTFIT_ANNOUNCEMENT` | the chat and the character (added by P11) |
 | `MEMORY_EXTRACTION`, a live turn or a reread | the chat and the turn's current opener (P26) |
 | the rest | none |
 
-With one job of a subject at a time, the last to be asked is the last to finish. One gap is left: an older job that failed and is retried after a newer one has run. `coversFailed` closes it. When an attempt fails and a newer waiting job has the same merge key, the failed one goes to DEAD with "a newer request took its place". When a request finds a FAILED job of its key, it merges into it, and the job is due at once with its attempts reset.
+With one job of a subject at a time, the last to be asked is the last to finish. One gap is left: an older job that failed and is retried after a newer one has run. `coversFailed` closes it. Before a job is claimed, the failed jobs of its merge key that are older than the newest waiting one go to DEAD with "A newer request took its place", and the newest takes over what they were to run (`combine`).
 
 The price is that a new portrait waits for the one being drawn. The older one shows for a moment, then the newer.
 
@@ -768,6 +770,33 @@ Left:
 - **A keystone marked in the moment of the demotion.** `updateMemory` reads the tier, counts the subject's keystones and then writes. A demotion between the read and the write leaves a cold keystone. The gap is a few milliseconds.
 - **A memory whose importance is raised by hand during a run** can still be archived: the check asks for the kind of row and its count, not for the score again.
 - **`scrubDigestLinks` sends the members of a deleted digest cold from a list read earlier**, and in the job child that write waits for the end of the job. One promoted in between goes cold again. P25 takes these writes out of the child.
+
+### S4.P11 — 2026-12-29
+
+L063, L067 and L075 were reproduced and are fixed. Nothing was struck. The candidate about a job that this build cannot read was reproduced as well: an unknown type and damaged JSON made the queue answer as empty, and a payload without its fields went to the child.
+
+Landed as §5.3: the claimer passes over a job whose serial key is busy, gives up an unreadable row at the first look, and goes on. The rules are `claimRules` (`lib/background-jobs/claim-rules.ts`), since the repository does not know the definitions. The elder-sibling guard, `findOtherRunningMaintenance` and `MAINTENANCE_DEFER_MS` are gone. The tests are in `one-job-of-a-subject.integration.test.ts`.
+
+Departures:
+
+- **The test is an integration file** and not `serial-keys-real-sqlite.test.ts` among the unit tests. It runs the real dispatcher on a real instance, like P10's.
+- **A subject stays busy while a finished job waits to be applied**, not only while it is in flight. Otherwise the next job would read the state from before it. The claim loop is woken after that, no longer inside it.
+- **A failed job is covered when a job of its key is about to be claimed**, not when it fails and not when a request arrives. A job also fails by the start-up reset and the stuck sweep, and in the job child a merge into a failed job would be a buffered write that can miss unseen. So a request beside a failed job still gets a job of its own, which is due at once with fresh attempts and takes the failed one's place as it is claimed. Until then the failed one is listed.
+- **The newer job takes over what the failed one was asked for**, through `combine`: a reroll, or a render that embeds everything, would otherwise be lost with the row.
+- **`coversFailed` is set for every merging type with a serial key and more than one attempt.** A test in `job-definitions.test.ts` holds the rule.
+- **A room's turn now merges into a waiting turn of the same run** (it was `neverMerged`). Without the guard, Pause and Resume in mid-turn would have left two turns waiting, the one from Resume and the one the ending turn queues, and each would have gone on queueing its own next one.
+- **Two more types have a serial key**: the picture of a wardrobe item, which binds the last one to finish just as a portrait does, and the notice of a change of clothes.
+- **The claim is not synchronous yet**, because the queue's synchronous forms are S3.P15's. It holds the queue's turn on the connection, and every step is a compare-and-set, so a change made in between leaves the row for the next look.
+- `claimNextJob` can be called without rules, which only tests do.
+- Fixtures of five older suites changed, and no expectation: they queued payloads their type cannot run, several jobs of one chat that were to run or wait independently, or two turns of one run.
+- Two tests of the removed maintenance guard in `ledger-and-triggers.test.ts` are now one: the handler runs what it is given, and two runs of one character have one serial key.
+
+What the wait does to other requests: a job of another subject is claimed past a blocked one, whatever their number. A request for the same subject waits at most until the running job ends, fails or is handed back. A handler that never ends keeps its subject until the child is stopped, as it keeps its slot today.
+
+Left:
+
+- **A failed job of the same subject and another merge key** is still retried after a newer one: an ordinary backdrop after a "Try uncensored" one, an automatic portrait after a manual one. A fold must not cover a failed whole summary, so the serial key cannot decide it. P13, which settles what a failed job does with a request, should say it for each type.
+- **A portrait chosen by hand while one is being drawn** is replaced by the drawn one when that is done. The same goes for a disguise put on meanwhile, which binds its face through the same door (`setChatAvatar`). Neither asks for a job, so no key can order the two. The binding would have to check that the face is still the one the job began with. To be filed.
 
 ### S4.P12 — 2026-12-29
 

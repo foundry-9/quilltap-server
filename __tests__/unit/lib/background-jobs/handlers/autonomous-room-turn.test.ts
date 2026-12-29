@@ -122,9 +122,6 @@ const createBufferedRepos = (initial: {
       characters: {
         findById: jest.fn(async (id: string) => ({ id, name: `Char-${id}` })),
       },
-      backgroundJobs: {
-        findPendingForChat: jest.fn(async () => []),
-      },
     },
   }
 }

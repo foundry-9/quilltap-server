@@ -102,7 +102,7 @@ const messageRows = () => (getRawDatabase()!.prepare('SELECT COUNT(*) AS n FROM 
 const jobIds = async () => (await repos().backgroundJobs.findAll()).map((job) => job.id);
 
 const queueJob = (fields: Record<string, unknown> = {}) => repos().backgroundJobs.create({
-  userId: SINGLE_USER_ID, type: 'TITLE_UPDATE', status: 'PENDING', payload: { chatId, connectionProfileId: crypto.randomUUID() },
+  userId: SINGLE_USER_ID, type: 'TITLE_UPDATE', status: 'PENDING', payload: { chatId, connectionProfileId: crypto.randomUUID(), currentInterchange: 3 },
   priority: 0, attempts: 0, maxAttempts: 3, lastError: null, scheduledAt: new Date().toISOString(), startedAt: null, completedAt: null,
   ...fields,
 } as never);
@@ -111,7 +111,12 @@ const queueJob = (fields: Record<string, unknown> = {}) => repos().backgroundJob
 async function runOneJobAndLeaveOthersWaiting(): Promise<string[]> {
   const later = new Date(Date.now() + 3_600_000).toISOString();
   await queueJob();
-  for (const status of ['PENDING', 'FAILED', 'HELD', 'PAUSED', 'DEAD', 'COMPLETED']) await queueJob({ status, scheduledAt: later });
+  // Each for a chat of its own: a newer waiting job of the same chat takes a failed one's place.
+  for (const status of ['PENDING', 'FAILED', 'HELD', 'PAUSED', 'DEAD', 'COMPLETED']) {
+    await queueJob({
+      status, scheduledAt: later, payload: { chatId: crypto.randomUUID(), connectionProfileId: crypto.randomUUID(), currentInterchange: 3 },
+    });
+  }
   ensureProcessorRunning();
   await until('the child is given the job', () => (children[0]?.jobs.length ?? 0) === 1);
   return jobIds();

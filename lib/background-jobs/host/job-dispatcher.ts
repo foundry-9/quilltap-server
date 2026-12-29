@@ -34,6 +34,7 @@ import type { BackgroundJob } from '@/lib/schemas/types';
 import type { ChildAlwaysWriteMessage, ChildJobResultMessage, ChildWritePayload } from '../ipc-types';
 import { travelsAtOnce } from '@/lib/repositories/method-classification';
 import { bufferedLinkDocumentKey } from '../buffered-link-id';
+import { claimRules } from '../claim-rules';
 import { definitionOf, type AfterCommitHookName, type TerminalFailureHookName } from '../definitions';
 import { sendToChild, notifyChild } from './processor-host';
 import { memoryIdsNeedingOwnerLookup, vectorStoreKeysForWrites } from './vector-store-invalidation';
@@ -85,10 +86,11 @@ interface DispatcherState {
   inFlight: Map<string, BackgroundJob>;
   /**
    * The jobs whose result has arrived and whose outcome is not recorded yet:
-   * their writes may be waiting behind another job's. No longer in flight, and
-   * not stuck ({@link resetStuckJobs}).
+   * their writes may be waiting behind another job's. No longer in flight, not
+   * stuck ({@link resetStuckJobs}), and still in the way of the next job of
+   * their subject ({@link subjectHolders}).
    */
-  settling?: Set<string>;
+  settling?: Map<string, BackgroundJob>;
   /** Whether there is a child to send a job to. Not set: there is one. */
   childIsThere?: () => boolean;
   claiming: boolean;
@@ -138,7 +140,7 @@ function getState(): DispatcherState {
       laneNormalization: null,
       applyChain: Promise.resolve(),
       postCommitWork: new Set(),
-      settling: new Set(),
+      settling: new Map(),
     };
   }
   const state = globalThis.__quilltapJobDispatcher;
@@ -146,7 +148,7 @@ function getState(): DispatcherState {
   // lacks the newer fields.
   state.applyChain ??= Promise.resolve();
   state.postCommitWork ??= new Set();
-  state.settling ??= new Set();
+  if (!(state.settling instanceof Map)) state.settling = new Map();
   return state;
 }
 
@@ -304,6 +306,15 @@ function mayClaim(state: DispatcherState): boolean {
   return state.running && (state.childIsThere?.() ?? true);
 }
 
+/**
+ * The jobs whose subject is taken: those the child runs, and those whose result
+ * is not recorded yet. The next job of the subject must see what they wrote, and
+ * must be applied after them.
+ */
+function subjectHolders(state: DispatcherState): BackgroundJob[] {
+  return [...state.inFlight.values(), ...state.settling!.values()];
+}
+
 async function pumpClaim(): Promise<void> {
   const state = getState();
   if (!state.running || state.claiming) return;
@@ -337,8 +348,11 @@ async function pumpClaim(): Promise<void> {
       const repos = getRepositories();
       // The turn may have to wait for a job's writes to be applied, and the
       // dispatcher may be stopped meanwhile: a claim made then would find no child.
-      const job = await inQueueTurn('claim', async () =>
-        mayClaim(state) ? repos.backgroundJobs.claimNextJob() : null);
+      // The rules are made inside it for the same reason: a job may have ended,
+      // or been handed back, while this waited.
+      const job = await inQueueTurn('claim', async () => (mayClaim(state)
+        ? repos.backgroundJobs.claimNextJob(claimRules('child', subjectHolders(state), () => publishRealtime('jobs')))
+        : null));
       if (!job && !mayClaim(state)) {
         log.debug('Dispatcher stopped, or its child gone, before the next claim; nothing claimed', { running: state.running });
         return;
@@ -349,7 +363,7 @@ async function pumpClaim(): Promise<void> {
         publishRealtime('jobs');
       }
       if (!job) {
-        // Queue is empty — schedule a wake-up if a future retry is due.
+        // Nothing may run now — schedule a wake-up if a future retry is due.
         if (state.inFlight.size === 0) {
           const next = await repos.backgroundJobs.findNextScheduledAt();
           if (next && state.running) armWakeTimer(next);
@@ -438,12 +452,14 @@ export async function handleChildJobResult(msg: ChildJobResultMessage): Promise<
     return;
   }
   state.inFlight.delete(msg.jobId);
-  if (job) state.settling!.add(msg.jobId);
+  if (job) state.settling!.set(msg.jobId, job);
   try {
     await settleChildJobResult(msg, job, claimedAttempts);
   } finally {
     if (job) state.settling!.delete(msg.jobId);
   }
+  // Only now: while the job was settling, the next one of its subject had to wait.
+  pumpClaim().catch(err => log.error('Claim error after a job ended', { error: getErrorMessage(err) }));
 }
 
 /** Record how a job ended, on the attempt it was claimed with, and apply what it wrote. */
@@ -460,7 +476,6 @@ async function settleChildJobResult(
     await inQueueTurn('fail', () => repos.backgroundJobs.markFailed(msg.jobId, errorMessage, claimedAttempts));
     await runTerminalFailureHooks(job, errorMessage);
     publishRealtime('jobs');
-    pumpClaim().catch(err => log.error('Post-fail claim error', { error: getErrorMessage(err) }));
     return;
   }
 
@@ -508,8 +523,6 @@ async function settleChildJobResult(
       publishRealtime('jobs');
     }
   }
-
-  pumpClaim().catch(e => log.error('Post-complete claim error', { error: getErrorMessage(e) }));
 }
 
 /** What each name in a definition's `hooks.afterCommit` runs, once the job's writes have landed. */
@@ -2921,7 +2934,7 @@ export async function resetStuckJobs(timeoutMinutes: number = 10): Promise<numbe
   // Asked inside the turn, since a job may be claimed while this waits for it.
   let aliveIds: string[] = [];
   const count = await inQueueTurn('reset stuck jobs', () => {
-    aliveIds = [...getInFlightJobIds(), ...getState().settling!];
+    aliveIds = [...getInFlightJobIds(), ...getState().settling!.keys()];
     return repos.backgroundJobs.resetStuckJobs(timeoutMinutes, aliveIds);
   });
   if (count > 0) {

@@ -52,7 +52,8 @@ type NewJob = Parameters<ReturnType<typeof getRepositories>['backgroundJobs']['c
 function jobRow(status: 'PROCESSING' | 'PENDING'): NewJob {
   const claimed = status === 'PROCESSING';
   return {
-    type: 'TITLE_UPDATE',
+    // A type any number of which may run at once.
+    type: 'LLM_LOG_CLEANUP',
     status,
     payload: { chatId },
     priority: priorityForLane('backfill'),

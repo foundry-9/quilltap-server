@@ -59,6 +59,7 @@ export const STORY_BACKGROUND_GENERATION: MergedJobDefinition<StoryBackgroundPay
       if (!differs) return null;
       return { ...incoming, ...(excludeImageProfileIds.length > 0 ? { excludeImageProfileIds } : {}) };
     },
+    coversFailed: true,
   },
   serialKey: p => `STORY_BACKGROUND_GENERATION:${p.chatId}`,
   fields: {
@@ -109,6 +110,7 @@ export const CHARACTER_AVATAR_GENERATION: MergedJobDefinition<AvatarPayload> = {
         || outfitOverrideKey(incoming.equippedSlotsOverride) !== outfitOverrideKey(waiting.equippedSlotsOverride);
       return differs ? incoming : null;
     },
+    coversFailed: true,
   },
   serialKey: p => `CHARACTER_AVATAR_GENERATION:${p.chatId}:${p.characterId}`,
   fields: {
@@ -123,7 +125,8 @@ export const CHARACTER_AVATAR_GENERATION: MergedJobDefinition<AvatarPayload> = {
 
 /**
  * The handler reads the item when it runs, so one queued job already covers
- * any later edit. A running one has already built its prompt.
+ * any later edit. A running one has already built its prompt. The next waits for
+ * it, whatever chat it was asked from: an item shows one picture, the last bound.
  *
  * One attempt: a refusal or a provider failure would only be paid for again.
  */
@@ -133,7 +136,7 @@ export const WARDROBE_ITEM_IMAGE_GENERATION: MergedJobDefinition<JobPayloads['WA
   lane: JOB_TYPE_LANE.WARDROBE_ITEM_IMAGE_GENERATION,
   maxAttempts: 1,
   merge: { key: p => `${p.chatId}:${p.itemId}`, scope: 'chatId', absorbs: 'pending' },
-  serialKey: null,
+  serialKey: p => `WARDROBE_ITEM_IMAGE_GENERATION:${p.itemId}`,
   fields: {
     chatId: 'key',
     characterId: { kept: 'An item is in one wardrobe, so two requests for it name the same character.' },

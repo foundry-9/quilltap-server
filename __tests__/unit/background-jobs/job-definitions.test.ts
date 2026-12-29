@@ -206,6 +206,19 @@ describe('what a definition says of a field is what its merge does', () => {
     if (def.merge.scope) expect(def.fields[def.merge.scope]).toBe('key');
   });
 
+  // Without it, an older job that is retried after a newer one has run has the last word (L063, L075).
+  it.each(merged)('%s: a newer job covers a failed one wherever the last asked for must be the last to run', (_type, def) => {
+    expect(def.merge.coversFailed === true).toBe(def.serialKey !== null && def.maxAttempts > 1);
+  });
+
+  it.each(merged)('%s: jobs of one key are of one subject', (type, def) => {
+    if (!def.serialKey) return;
+    const { payload } = sample(type);
+    for (const { field, incoming } of fieldCases.filter(c => c.type === type)) {
+      if (def.fields[field] !== 'key') expect([field, def.serialKey(incoming)]).toEqual([field, def.serialKey({ ...payload, ...sample(type).changes[field].on })]);
+    }
+  });
+
   it('every reason says something', () => {
     const kept = fieldCases.flatMap(({ rule }) => (typeof rule === 'object' ? [rule.kept] : []));
     const never = TYPES.flatMap(type => {

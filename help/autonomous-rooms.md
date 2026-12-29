@@ -90,7 +90,7 @@ You can use these controls at any time (see the later section on where they are)
 
 - **Pause** stops the run after the current turn. The run and its totals are kept. A turn already in progress finishes first.
 - **Resume** continues a paused run from exactly where it stopped. The turn and token counts keep climbing from where they were, and no "run begun" notice is posted. Paused minutes are not charged to the wall-clock limit.
-- **Start** begins a brand-new run with counts reset to zero. Use it for a room that is idle, stopped or out of budget.
+- **Start** begins a brand-new run with counts reset to zero. Use it for a room that is idle, stopped or out of budget. If a character is still writing when you click **Stop** and then **Start**, the new run's first turn begins when that line is finished.
 - **Stop** ends the run. A stopped room can be started again later with **Start**, from the management list, if it is still listed there.
 
 If Quilltap shuts down or crashes during a run, the room is set to **Paused** on the next startup, with its transcript and counts intact. Click **Resume** to carry on. What the run had used before still counts toward its limits. The time Quilltap was down is not charged to any limit. A scheduled room left paused still begins a fresh run at its next scheduled time.

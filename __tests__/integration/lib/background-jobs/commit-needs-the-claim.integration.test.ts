@@ -64,7 +64,7 @@ const jobs = () => getRepositories().backgroundJobs;
 function jobRow(status: 'PROCESSING' | 'PENDING', extra: Partial<NewJob> = {}): NewJob {
   const claimed = status === 'PROCESSING';
   return {
-    type: 'TITLE_UPDATE', status, payload: { chatId }, priority: priorityForLane('backfill'),
+    type: 'TITLE_UPDATE', status, payload: { chatId, connectionProfileId: 'desk', currentInterchange: 3 }, priority: priorityForLane('backfill'),
     attempts: claimed ? 1 : 0, maxAttempts: 3, lastError: null,
     scheduledAt: new Date(Date.now() - 1_000).toISOString(),
     startedAt: claimed ? new Date().toISOString() : null, completedAt: null, ...extra,

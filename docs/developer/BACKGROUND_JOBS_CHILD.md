@@ -67,7 +67,7 @@ Child → parent:
 
 ## Job lifecycle
 
-1. Parent's claim loop calls `repos.backgroundJobs.claimNextJob()` against its RW connection.
+1. Parent's claim loop calls `repos.backgroundJobs.claimNextJob()` against its RW connection, with the rules of the moment (`claimRules`): see [One job of a subject](#one-job-of-a-subject).
 2. Parent posts `{ type: 'job', ... }` to the child.
 3. Child runs the handler. The handler imports `getRepositories()`, which returns a proxy in the child runtime: read methods hit the readonly DB directly; write methods append `{ method, args }` to a per-job buffer in `AsyncLocalStorage` and return a synthetic result synchronously.
    The few writes that travel at once are posted as they are made instead.
@@ -104,6 +104,14 @@ What the lanes do not do, by decision:
 A FAILED job keeps its priority and returns to its lane when its backoff expires. When the dispatcher starts, `normalizeJobPriorities()` re-ranks any queued row (PENDING, FAILED, PAUSED, HELD) whose priority is not a lane value, such as rows an older build stamped 10, 0, −1 or −2, to its type's default lane; the claim loop waits for that pass. Design of record: [features/complete/jobs-4-15-priority-lanes.md](features/complete/jobs-4-15-priority-lanes.md).
 
 **Trade-off of the flat cap**: the cap counts jobs of every lane together, so slots already in use are not freed for higher-lane work. A full slate of running maintenance jobs holds every slot until one finishes, whatever is queued behind them. This is accepted: maintenance is rarely concurrent in normal operation, and the chat path does not depend on any background job to assemble its prompt.
+
+### One job of a subject
+
+A job whose definition gives a `serialKey` is not claimed while another job of that key is in flight or `settling` (its result has arrived and waits to be applied). It stays PENDING, and the next due job is looked at instead, so one busy chat does not hold up another. When the running job has been applied, failed or been handed back, the claim loop looks again. The next job therefore reads what the last one wrote, and its own writes land after it.
+
+- **Failed jobs.** With `coversFailed`, the claim of a job first gives up the older failed jobs of the same merge key and moves what they were asked for into the newest waiting one (`coverFailed`). It is done at the claim and not at the failure, so it also holds for a job failed by the start-up reset or the stuck sweep, and for a newer job that is queued only later.
+- **Unreadable rows.** A row whose type, columns or payload this build cannot read ends DEAD at the first look, with the reason in `lastError` and no attempt spent.
+- **The price.** A request waits for the running job of its subject: a new portrait for the one being drawn, a room's new run for the line still being written. A handler that never ends keeps its subject until the child is stopped, as it keeps its slot.
 
 ### Held jobs
 

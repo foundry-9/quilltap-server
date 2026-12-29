@@ -56,6 +56,7 @@ import {
 } from '@/lib/memory/maintenance/scheduler'
 import { runMaintenance } from '@/lib/memory/maintenance/run'
 import { setJobResult } from '@/lib/background-jobs/child/child-repositories-proxy'
+import { serialKeyOf } from '@/lib/background-jobs/claim-rules'
 import { handleMemoryMaintenance, MAINTENANCE_FAIL_AFTER_PLAN_ENV } from '@/lib/background-jobs/handlers/memory-maintenance'
 import type { MaintenanceSummary } from '@/lib/memory/maintenance/types'
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
@@ -63,7 +64,6 @@ import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 const T0 = Date.parse('2026-10-13T12:00:00.000Z')
 
 let recentJobs: unknown[]
-let processingJobs: unknown[]
 let repos: any
 
 function reading(overrides: Partial<WatermarkReading> = {}): WatermarkReading {
@@ -101,11 +101,9 @@ beforeEach(() => {
   jest.clearAllMocks()
   resetMaintenanceLedgerForTests()
   recentJobs = []
-  processingJobs = []
   repos = {
     backgroundJobs: {
       findRecentByType: jest.fn(async () => recentJobs),
-      findWindow: jest.fn(async () => processingJobs),
     },
     memories: {
       countCapBreakdown: jest.fn(async () => ({ hotTotal: 1900, demotable: 1900, protected: 0, cold: 0 })),
@@ -300,31 +298,18 @@ describe('MEMORY_MAINTENANCE handler', () => {
     })
   })
 
-  it('defers itself while another run for the character is under way (bug 221)', async () => {
-    processingJobs = [
-      { id: 'job-1', type: 'MEMORY_MAINTENANCE', createdAt: '2026-10-13T12:00:00.000Z', payload: { characterId: 'char-a' } },
-      { id: 'job-0', type: 'MEMORY_MAINTENANCE', createdAt: '2026-10-13T11:00:00.000Z', payload: { characterId: 'char-a' } },
-    ]
-    await handleMemoryMaintenance(job)
-    expect(runMaintenance).not.toHaveBeenCalled()
-    expect(setJobResult).not.toHaveBeenCalled()
-    const [payload, options] = mockEnqueue.mock.calls[0] as unknown as [unknown, { scheduledAt: Date; skipDedupCheck?: boolean }]
-    expect(payload).toEqual({ characterId: 'char-a', reason: 'watermark', phases: ['demote'] })
-    expect(options.scheduledAt.getTime()).toBeGreaterThan(Date.now())
-    // In the job child a merge into a job claimed meanwhile is lost unseen.
-    expect(options.skipDedupCheck).toBe(true)
-  })
-
-  it('runs when the only other run is another character\'s, or younger than itself', async () => {
-    processingJobs = [
-      { id: 'job-1', type: 'MEMORY_MAINTENANCE', createdAt: '2026-10-13T12:00:00.000Z', payload: { characterId: 'char-a' } },
-      { id: 'job-9', type: 'MEMORY_MAINTENANCE', createdAt: '2026-10-13T11:00:00.000Z', payload: { characterId: 'char-b' } },
-      // Started at the same time but enqueued later: it yields, this one runs.
-      { id: 'job-7', type: 'MEMORY_MAINTENANCE', createdAt: '2026-10-13T12:05:00.000Z', payload: { characterId: 'char-a' } },
-    ]
+  it('runs what it is given and never puts itself off: the claimer keeps a second run of the character waiting (bug 221)', async () => {
     jest.mocked(runMaintenance).mockResolvedValue({ characterId: 'char-a' } as never)
     await handleMemoryMaintenance(job)
     expect(runMaintenance).toHaveBeenCalledTimes(1)
+    expect(mockEnqueue).not.toHaveBeenCalled()
+
+    // What the claimer goes by. `one-job-of-a-subject.integration.test.ts` shows it wait.
+    const keyOf = (payload: Record<string, unknown>) => serialKeyOf({ type: 'MEMORY_MAINTENANCE', payload })
+    const key = keyOf({ characterId: 'char-a', reason: 'watermark', phases: ['demote'] })
+    expect(key).not.toBeNull()
+    expect(keyOf({ characterId: 'char-a', reason: 'scheduled' })).toBe(key)
+    expect(keyOf({ characterId: 'char-b', reason: 'watermark', phases: ['demote'] })).not.toBe(key)
   })
 
   it('ignores the test flag in production', async () => {

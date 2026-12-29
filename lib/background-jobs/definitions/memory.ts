@@ -224,9 +224,9 @@ function widenMaintenance(incoming: MaintenancePayload, waiting: MaintenancePayl
  * the two never lends a scheduled phase the manual exemption.
  *
  * A running job never takes a request in: it has already read the corpus and
- * may be past the phase asked for. The request gets a job of its own, which the
- * handler defers while the running one finishes, so two runs never work on one
- * character at once.
+ * may be past the phase asked for. The request gets a job of its own, which is
+ * not claimed until the running one has finished (`serialKey`), so two runs
+ * never work on one character at once.
  *
  * One attempt: a rerun redoes every model call, and the next scheduled or
  * watermark pass picks up whatever this one left.

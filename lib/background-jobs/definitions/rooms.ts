@@ -6,7 +6,7 @@
 
 import { JOB_PAYLOAD_SCHEMAS, type JobPayloads } from '@/lib/schemas/job-payloads';
 import { JOB_TYPE_LANE } from '../job-lanes';
-import type { MergedJobDefinition, UnmergedJobDefinition } from './types';
+import type { MergedJobDefinition } from './types';
 
 /**
  * One attempt: the per-room procedure already tells fatal errors from others
@@ -15,17 +15,21 @@ import type { MergedJobDefinition, UnmergedJobDefinition } from './types';
  * state also stand when the turn's writes to a document store fail, and every
  * failure of the job is its last: the room is then paused, where it can be
  * resumed, and not left `running` with no turn on the way.
+ *
+ * Each turn queues the next one of its run. A turn that waits already is that
+ * next one: a room paused and resumed while a character speaks has one from the
+ * Resume, and a second would keep two lines of turns going for the rest of the
+ * run. A job left behind by an earlier run is dropped by its `runId` when it
+ * runs, and never takes in a turn of the run that followed.
  */
-export const AUTONOMOUS_ROOM_TURN: UnmergedJobDefinition<JobPayloads['AUTONOMOUS_ROOM_TURN']> = {
+export const AUTONOMOUS_ROOM_TURN: MergedJobDefinition<JobPayloads['AUTONOMOUS_ROOM_TURN']> = {
   runsIn: 'child',
   payload: JOB_PAYLOAD_SCHEMAS.AUTONOMOUS_ROOM_TURN,
   lane: JOB_TYPE_LANE.AUTONOMOUS_ROOM_TURN,
   maxAttempts: 1,
-  merge: {
-    neverMerged: 'Each turn is a reply of its own, and each queues the next. '
-      + 'A job left behind by an earlier run is dropped by its `runId` when it runs.',
-  },
+  merge: { key: p => `${p.chatId}:${p.runId}`, scope: 'chatId', absorbs: 'pending' },
   serialKey: p => `AUTONOMOUS_ROOM_TURN:${p.chatId}`,
+  fields: { chatId: 'key', runId: 'key' },
   mainPrimary: true,
   hooks: { onTerminalFailure: ['pause-room-of-failed-turn'] },
 };
@@ -62,6 +66,7 @@ export const HISTORY_SWEEP: MergedJobDefinition<JobPayloads['HISTORY_SWEEP']> = 
     key: p => `${p.historyId}#${p.continuation ?? 0}`,
     absorbs: 'active',
     combine: (incoming, waiting) => (incoming.ignoreWait === true && waiting.ignoreWait !== true ? incoming : null),
+    coversFailed: true,
   },
   serialKey: p => `HISTORY_SWEEP:${p.historyId}`,
   fields: { historyId: 'key', ignoreWait: 'replaced', continuation: 'key' },

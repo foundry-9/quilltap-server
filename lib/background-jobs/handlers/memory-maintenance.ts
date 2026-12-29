@@ -10,6 +10,9 @@
  * invalidate the frozen archives, publish `memories` and record the summary
  * this handler hands back (`setJobResult`) in the parent's ledger.
  *
+ * One run per character at a time (bug 221): the claimer sees to it, by the
+ * type's `serialKey`.
+ *
  * A consolidation model call lost to a timeout does not fail the job — that
  * would discard every other cluster's digests with it; its rows stay
  * unconsidered and the next run retries them.
@@ -17,12 +20,10 @@
 
 import type { BackgroundJob } from '@/lib/schemas/types';
 import { runMaintenance, summarizeMaintenance } from '@/lib/memory/maintenance';
-import { getRepositories } from '@/lib/repositories/factory';
 import { setJobResult } from '@/lib/background-jobs/child/child-repositories-proxy';
 import { logger } from '@/lib/logger';
 import type { MemoryMaintenancePayload } from '../queue-service';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
-import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * Wall-clock budget for one job's consolidation calls. The dispatcher marks a
@@ -39,71 +40,12 @@ export const MAINTENANCE_JOB_TIME_BUDGET_MS = 7 * 60 * 1000;
  */
 export const MAINTENANCE_FAIL_AFTER_PLAN_ENV = 'QUILLTAP_TEST_MAINTENANCE_FAIL_AFTER_PLAN';
 
-/** How far a job deferred behind a running one is pushed back. */
-export const MAINTENANCE_DEFER_MS = 2 * 60 * 1000;
-
 const log = logger.child({ module: 'jobs:memory-maintenance' });
-
-/** True when `a` was enqueued before `b` (ties broken by id), so `b` yields to it. */
-function enqueuedBefore(a: BackgroundJob, b: BackgroundJob): boolean {
-  const at = Date.parse(a.createdAt);
-  const bt = Date.parse(b.createdAt);
-  if (Number.isFinite(at) && Number.isFinite(bt) && at !== bt) return at < bt;
-  return a.id < b.id;
-}
-
-/**
- * The id of an older PROCESSING maintenance job for this job's character, if
- * any. Only the younger of two concurrent runs yields, so two jobs that start
- * together never both defer.
- */
-async function findOtherRunningMaintenance(job: BackgroundJob): Promise<string | null> {
-  const characterId = (job.payload as Record<string, unknown> | undefined)?.characterId;
-  try {
-    const processing = await getRepositories().backgroundJobs.findWindow('PROCESSING');
-    const other = processing.find(
-      (j) =>
-        j.id !== job.id &&
-        j.type === 'MEMORY_MAINTENANCE' &&
-        (j.payload as Record<string, unknown>).characterId === characterId &&
-        enqueuedBefore(j, job),
-    );
-    return other?.id ?? null;
-  } catch (error) {
-    log.warn('Could not check for a concurrent maintenance run; running anyway', {
-      jobId: job.id,
-      error: getErrorMessage(error),
-    });
-    return null;
-  }
-}
 
 export async function handleMemoryMaintenance(job: BackgroundJob): Promise<void> {
   const payload = job.payload as unknown as MemoryMaintenancePayload;
   if (!payload?.characterId) {
     log.warn('Maintenance job has no characterId; nothing to do', { jobId: job.id });
-    return;
-  }
-
-  // One run per character at a time (bug 221). A running job never absorbs a
-  // new request (it has already read the corpus), so this one may have been
-  // enqueued beside it: hand it back to the queue for later and stand down.
-  // It gets a job of its own and is not folded into a waiting one: the merge
-  // would be a buffered write here, and one that misses, because that job was
-  // claimed first, goes unseen and loses what this job was asked to do.
-  const running = await findOtherRunningMaintenance(job);
-  if (running) {
-    const { enqueueMemoryMaintenance } = await import('../queue-service');
-    const successorId = await enqueueMemoryMaintenance(payload, {
-      scheduledAt: new Date(Date.now() + MAINTENANCE_DEFER_MS),
-      skipDedupCheck: true,
-    });
-    log.info('Another maintenance run is under way for the character; deferred', {
-      jobId: job.id,
-      characterId: payload.characterId,
-      runningJobId: running,
-      successorId,
-    });
     return;
   }
 

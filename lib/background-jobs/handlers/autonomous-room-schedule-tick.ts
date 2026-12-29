@@ -189,8 +189,8 @@ export async function handleAutonomousRoomScheduleTick(job: BackgroundJob): Prom
  * window keeps us from racing a run that's still starting (freshly-bumped
  * `updatedAt`, turn job not yet visible), and the "no turn in flight" check
  * keeps a paced room — or one already healed by a prior tick — untouched. A rare
- * double-enqueue is harmless: the turn handler's stale/concurrency guards let at
- * most one turn proceed.
+ * double-enqueue is harmless: turns of one chat run one at a time, and a turn
+ * that ends while another waits queues no third.
  */
 export async function healWedgedRuns(): Promise<number> {
   const repos = getRepositories();

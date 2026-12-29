@@ -7,7 +7,7 @@
  *     exemption, so merging a manual ask never lends a scheduled phase the
  *     manual exemption (PR 97 review);
  *   - a running job never absorbs a request: a new waiting job is made, which
- *     the handler defers while the running one finishes (PR 97 review);
+ *     is not claimed until the running one has finished (its `serialKey`);
  *   - a user-wide run reads each character's waiting job just before it is
  *     widened, and a job claimed meanwhile is left alone (L068).
  *   - bug 223: a manual run carries the requested `clusterThreshold`.

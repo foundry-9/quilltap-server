@@ -31,6 +31,7 @@ export const TITLE_UPDATE: MergedJobDefinition<JobPayloads['TITLE_UPDATE']> = {
       incoming.connectionProfileId !== waiting.connectionProfileId || incoming.currentInterchange > waiting.currentInterchange
         ? { ...incoming, currentInterchange: Math.max(incoming.currentInterchange, waiting.currentInterchange) }
         : null,
+    coversFailed: true,
   },
   serialKey: p => `TITLE_UPDATE:${p.chatId}`,
   fields: { chatId: 'key', connectionProfileId: 'replaced', currentInterchange: 'replaced' },
@@ -53,6 +54,7 @@ export const CONTEXT_SUMMARY: MergedJobDefinition<JobPayloads['CONTEXT_SUMMARY']
     scope: 'chatId',
     absorbs: 'pending',
     combine: latestProfile,
+    coversFailed: true,
   },
   serialKey: p => `CONTEXT_SUMMARY:${p.chatId}`,
   fields: { chatId: 'key', connectionProfileId: 'replaced', forceRegenerate: 'key' },
@@ -64,7 +66,7 @@ export const CHAT_DANGER_CLASSIFICATION: MergedJobDefinition<JobPayloads['CHAT_D
   payload: JOB_PAYLOAD_SCHEMAS.CHAT_DANGER_CLASSIFICATION,
   lane: JOB_TYPE_LANE.CHAT_DANGER_CLASSIFICATION,
   maxAttempts: 3,
-  merge: { key: p => p.chatId, scope: 'chatId', absorbs: 'pending', combine: latestProfile },
+  merge: { key: p => p.chatId, scope: 'chatId', absorbs: 'pending', combine: latestProfile, coversFailed: true },
   serialKey: p => `CHAT_DANGER_CLASSIFICATION:${p.chatId}`,
   fields: { chatId: 'key', connectionProfileId: 'replaced' },
 };
@@ -87,6 +89,7 @@ export const SCENE_STATE_TRACKING: MergedJobDefinition<JobPayloads['SCENE_STATE_
       incoming.connectionProfileId !== waiting.connectionProfileId || !sameIds(incoming.characterIds, waiting.characterIds)
         ? incoming
         : null,
+    coversFailed: true,
   },
   serialKey: p => `SCENE_STATE_TRACKING:${p.chatId}`,
   fields: { chatId: 'key', characterIds: 'replaced', connectionProfileId: 'replaced' },
@@ -108,6 +111,7 @@ export const CONVERSATION_RENDER: MergedJobDefinition<JobPayloads['CONVERSATION_
     scope: 'chatId',
     absorbs: 'pending',
     combine: (incoming, waiting) => (incoming.fullReembed === true && waiting.fullReembed !== true ? incoming : null),
+    coversFailed: true,
   },
   serialKey: p => `CONVERSATION_RENDER:${p.chatId}`,
   fields: { chatId: 'key', fullReembed: 'replaced' },
@@ -116,14 +120,15 @@ export const CONVERSATION_RENDER: MergedJobDefinition<JobPayloads['CONVERSATION_
 /**
  * A job already claimed has snapshotted the equipped state and can't absorb
  * fresh changes; letting it would strand post-claim slot edits with no
- * follow-up announcement.
+ * follow-up announcement. One runs at a time, so the last word on an outfit is
+ * the newest.
  */
 export const WARDROBE_OUTFIT_ANNOUNCEMENT: MergedJobDefinition<JobPayloads['WARDROBE_OUTFIT_ANNOUNCEMENT']> = {
   runsIn: 'child',
   payload: JOB_PAYLOAD_SCHEMAS.WARDROBE_OUTFIT_ANNOUNCEMENT,
   lane: JOB_TYPE_LANE.WARDROBE_OUTFIT_ANNOUNCEMENT,
   maxAttempts: 3,
-  merge: { key: p => `${p.chatId}:${p.characterId}`, scope: 'chatId', absorbs: 'pending' },
-  serialKey: null,
+  merge: { key: p => `${p.chatId}:${p.characterId}`, scope: 'chatId', absorbs: 'pending', coversFailed: true },
+  serialKey: p => `WARDROBE_OUTFIT_ANNOUNCEMENT:${p.chatId}:${p.characterId}`,
   fields: { chatId: 'key', characterId: 'key' },
 };
