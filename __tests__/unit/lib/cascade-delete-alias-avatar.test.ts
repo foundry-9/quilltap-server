@@ -29,15 +29,20 @@ function makeRepos(otherUsers: string[] = [], subjects: string[] = ['char-1']) {
   return {
     characters: {
       findByIdRaw: jest.fn(async () => ({ id: 'char-1', name: 'Ottoline Vane', defaultImageId: 'link-portrait', avatarOverrides: [] })),
-      findPictureUsers: jest.fn(async (ids: readonly string[]) => (ids.includes('link-portrait')
-        ? ['char-1', ...otherUsers].map((characterId) => ({ linkId: 'link-portrait', characterId, name: characterId, usage: 'default' }))
+      findPictureUsers: jest.fn(async (ids: readonly string[], removedCharacter?: string) => (ids.includes('link-portrait')
+        ? ['char-1', ...otherUsers]
+          .filter((characterId) => characterId !== removedCharacter)
+          .map((characterId) => ({ linkId: 'link-portrait', characterId, name: characterId, usage: 'default' }))
         : [])),
-      delete: jest.fn(async () => undefined),
+      delete: jest.fn(async () => true),
     },
     chats: { findByCharacterId: jest.fn(async () => []), getMessages: jest.fn(async () => []) },
     memories: { countByCharacterId: jest.fn(async () => 0), findByCharacterId: jest.fn(async () => []) },
     docMountFileLinks: {
       findByIdWithContent: jest.fn(async (id: string) => (id === 'link-portrait' ? { id, mountPointId: 'mp-vault', relativePath: 'images/portrait.webp' } : null)),
+      findByIdsWithContent: jest.fn(async (ids: readonly string[]) => ids
+        .filter((id) => id === 'link-portrait')
+        .map((id) => ({ id, mountPointId: 'mp-vault', relativePath: 'images/portrait.webp' }))),
     },
     docMountLinkMeta: {
       findSubjectsByLinkIdsOrThrow: jest.fn(async (ids: readonly string[]) =>
@@ -88,7 +93,7 @@ describe('a portrait named by its link', () => {
     expect(result.deletedImages).toBe(1)
     // By its link, where it is now, and out of what names it first.
     expect(deleteStoredFile).toHaveBeenCalledTimes(1)
-    expect(deleteStoredFile).toHaveBeenCalledWith('link-portrait', { dissociate: true }, repos)
+    expect(deleteStoredFile).toHaveBeenCalledWith('link-portrait', {}, repos)
     expect(removeFromCharacterGallery).not.toHaveBeenCalled()
   })
 
