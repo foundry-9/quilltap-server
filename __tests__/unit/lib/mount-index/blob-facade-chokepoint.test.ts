@@ -87,7 +87,7 @@ defineFence({
   allowed: {
     'lib/database/repositories/doc-mount-blobs.repository.ts': 'the importer\'s facade; it writes into a new store or one it has just emptied',
     'lib/database/repositories/doc-mount-file-links.repository.ts': 'text written into a picture with an album record, from which no text is extracted',
-    'lib/file-storage/character-vault-bridge.ts': 'the portrait: a picture, whose earlier link is removed first',
+    'lib/file-storage/character-vault-bridge.ts': 'the portrait: its link is always new, so nothing of the old file is written over',
     'lib/mount-index/conversion.ts': 'the bytes do not change, so no text is retired',
     'lib/photos/save-image-to-album.ts': 'create-only: it never writes over a file',
     'lib/photos/character-gallery-service.ts': 'create-only: it never writes over a file',

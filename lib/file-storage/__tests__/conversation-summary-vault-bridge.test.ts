@@ -13,8 +13,10 @@ jest.mock('@/lib/mount-index/database-store', () => ({
   writeDatabaseDocument: jest.fn().mockResolvedValue({ mtime: 0 }),
   deleteDatabaseDocument: jest.fn().mockResolvedValue(true),
   listDatabaseFiles: jest.fn().mockResolvedValue([]),
-  readDatabaseDocument: jest.fn(),
-  databaseDocumentExists: jest.fn().mockResolvedValue(false),
+  readDatabaseDocumentIfExists: jest.fn(),
+  DatabaseStoreError: class DatabaseStoreError extends Error {
+    constructor(message: string, public code: string) { super(message); }
+  },
 }));
 
 jest.mock('@/lib/mount-index/folder-paths', () => ({
@@ -38,8 +40,8 @@ import {
   writeDatabaseDocument,
   deleteDatabaseDocument,
   listDatabaseFiles,
-  readDatabaseDocument,
-  databaseDocumentExists,
+  readDatabaseDocumentIfExists,
+  DatabaseStoreError,
 } from '@/lib/mount-index/database-store';
 import { callHost } from '@/lib/background-jobs/child/host-rpc-client';
 import { serializeFrontmatter, parseFrontmatter } from '@/lib/doc-edit/markdown-parser';
@@ -50,8 +52,7 @@ const mockGetCharacterVaultStore = jest.mocked(getCharacterVaultStore);
 const mockWriteDatabaseDocument = jest.mocked(writeDatabaseDocument);
 const mockDeleteDatabaseDocument = jest.mocked(deleteDatabaseDocument);
 const mockListDatabaseFiles = jest.mocked(listDatabaseFiles);
-const mockReadDatabaseDocument = jest.mocked(readDatabaseDocument);
-const mockDatabaseDocumentExists = jest.mocked(databaseDocumentExists);
+const mockReadIfExists = jest.mocked(readDatabaseDocumentIfExists);
 const mockCallHost = jest.mocked(callHost);
 
 const ORIGINAL_ENV = process.env.QUILLTAP_JOB_CHILD;
@@ -66,19 +67,25 @@ function msg(partial: Partial<ChatEvent> & { id: string }): ChatEvent {
   } as unknown as ChatEvent;
 }
 
+/** The link at a path, and what a delete of it as it was read asks for. */
+const docMountFileLinks = {
+  findByMountPointAndPath: jest.fn(async (_mp: string, path: string) => ({ id: `link:${path}`, fileId: `file:${path}`, descriptionUpdatedAt: null })),
+};
+const asRead = (path: string) => ({ onlyIf: { linkId: `link:${path}`, fileId: `file:${path}`, descriptionUpdatedAt: null } });
+
 beforeEach(() => {
   delete process.env.QUILLTAP_JOB_CHILD;
   mockGetRepositories.mockReturnValue({
     characters: {
       findByIdRaw: jest.fn(async (id: string) => ({ id, name: `Char ${id}` })),
     },
+    docMountFileLinks,
   } as unknown as ReturnType<typeof getRepositories>);
   mockGetCharacterVaultStore.mockResolvedValue({
     mountPointId: 'vault-1',
     mountPointName: 'Char Vault',
   });
   mockListDatabaseFiles.mockResolvedValue([]);
-  mockDatabaseDocumentExists.mockResolvedValue(false);
   mockWriteDatabaseDocument.mockResolvedValue({ mtime: 0 });
   mockDeleteDatabaseDocument.mockResolvedValue(true);
 });
@@ -192,29 +199,35 @@ describe('writeConversationSummaryToVaults', () => {
       { kind: 'file', relativePath: `${SUMMARIES_FOLDER}/Old Title.md` },
       { kind: 'file', relativePath: `${SUMMARIES_FOLDER}/Someone Else.md` },
     ] as never);
-    mockReadDatabaseDocument.mockImplementation(async (_mp: string, rel: string) => {
-      if (rel.endsWith('Old Title.md')) return { content: priorContent, mtime: 0, size: 0 };
-      return { content: serializeFrontmatter({ conversationId: 'other-chat' }) + '\n', mtime: 0, size: 0 };
+    mockReadIfExists.mockImplementation(async (_mp: string, rel: string) => {
+      if (rel.endsWith('Old Title.md')) return priorContent;
+      return serializeFrontmatter({ conversationId: 'other-chat' }) + '\n';
     });
 
     await writeConversationSummaryToVaults({ ...baseWriteInput, participantCharacterIds: ['c1'] });
 
-    expect(mockDeleteDatabaseDocument).toHaveBeenCalledWith('vault-1', `${SUMMARIES_FOLDER}/Old Title.md`);
-    expect(mockDeleteDatabaseDocument).not.toHaveBeenCalledWith('vault-1', `${SUMMARIES_FOLDER}/Someone Else.md`);
+    expect(mockDeleteDatabaseDocument).toHaveBeenCalledWith('vault-1', `${SUMMARIES_FOLDER}/Old Title.md`, undefined, asRead(`${SUMMARIES_FOLDER}/Old Title.md`));
+    expect(mockDeleteDatabaseDocument.mock.calls.map(([, path]) => path)).not.toContain(`${SUMMARIES_FOLDER}/Someone Else.md`);
     expect(mockWriteDatabaseDocument).toHaveBeenCalledWith(
       'vault-1',
       `${SUMMARIES_FOLDER}/A Grand Adventure.md`,
       expect.any(String),
+      undefined,
+      { createOnly: true },
     );
+    // The new one is stored before the old one goes.
+    expect(mockWriteDatabaseDocument.mock.invocationCallOrder[0]).toBeLessThan(mockDeleteDatabaseDocument.mock.invocationCallOrder[0]);
   });
 
   it('disambiguates the filename when a different conversation already owns the name', async () => {
-    mockDatabaseDocumentExists.mockResolvedValue(true);
+    mockWriteDatabaseDocument.mockRejectedValueOnce(new DatabaseStoreError('Something is already there', 'PATH_TAKEN'));
     await writeConversationSummaryToVaults({ ...baseWriteInput, participantCharacterIds: ['c1'] });
     expect(mockWriteDatabaseDocument).toHaveBeenCalledWith(
       'vault-1',
       `${SUMMARIES_FOLDER}/A Grand Adventure (chat-123).md`,
       expect.any(String),
+      undefined,
+      { createOnly: true },
     );
   });
 
@@ -263,17 +276,13 @@ describe('removeConversationSummariesFromVaults', () => {
       { kind: 'file', relativePath: `${SUMMARIES_FOLDER}/Mine.md` },
       { kind: 'file', relativePath: `${SUMMARIES_FOLDER}/Theirs.md` },
     ] as never);
-    mockReadDatabaseDocument.mockImplementation(async (_mp: string, rel: string) => ({
-      content:
-        serializeFrontmatter({ conversationId: rel.endsWith('Mine.md') ? 'chat-123' : 'other' }) + '\n',
-      mtime: 0,
-      size: 0,
-    }));
+    mockReadIfExists.mockImplementation(async (_mp: string, rel: string) =>
+      serializeFrontmatter({ conversationId: rel.endsWith('Mine.md') ? 'chat-123' : 'other' }) + '\n');
 
     await removeConversationSummariesFromVaults({ chatId: 'chat-123', participantCharacterIds: ['c1'] });
 
-    expect(mockDeleteDatabaseDocument).toHaveBeenCalledWith('vault-1', `${SUMMARIES_FOLDER}/Mine.md`);
-    expect(mockDeleteDatabaseDocument).not.toHaveBeenCalledWith('vault-1', `${SUMMARIES_FOLDER}/Theirs.md`);
+    expect(mockDeleteDatabaseDocument).toHaveBeenCalledWith('vault-1', `${SUMMARIES_FOLDER}/Mine.md`, undefined, asRead(`${SUMMARIES_FOLDER}/Mine.md`));
+    expect(mockDeleteDatabaseDocument.mock.calls.map(([, path]) => path)).not.toContain(`${SUMMARIES_FOLDER}/Theirs.md`);
   });
 
   it('removes the file from an archived character’s vault, which the write skips', async () => {
@@ -281,17 +290,16 @@ describe('removeConversationSummariesFromVaults', () => {
       characters: {
         findByIdRaw: jest.fn(async (id: string) => ({ id, name: `Char ${id}`, archivedAt: '2026-06-01T00:00:00.000Z' })),
       },
+      docMountFileLinks,
     } as unknown as ReturnType<typeof getRepositories>);
     mockListDatabaseFiles.mockResolvedValue([
       { kind: 'file', relativePath: `${SUMMARIES_FOLDER}/Mine.md` },
     ] as never);
-    mockReadDatabaseDocument.mockResolvedValue({
-      content: serializeFrontmatter({ conversationId: 'chat-123' }) + '\n', mtime: 0, size: 0,
-    });
+    mockReadIfExists.mockResolvedValue(serializeFrontmatter({ conversationId: 'chat-123' }) + '\n');
 
     await removeConversationSummariesFromVaults({ chatId: 'chat-123', participantCharacterIds: ['c1'] });
 
-    expect(mockDeleteDatabaseDocument).toHaveBeenCalledWith('vault-1', `${SUMMARIES_FOLDER}/Mine.md`);
+    expect(mockDeleteDatabaseDocument).toHaveBeenCalledWith('vault-1', `${SUMMARIES_FOLDER}/Mine.md`, undefined, asRead(`${SUMMARIES_FOLDER}/Mine.md`));
     expect(mockWriteDatabaseDocument).not.toHaveBeenCalled();
   });
 });

@@ -1,6 +1,6 @@
 # Refactor 5.1 — Document stores: one interface, one path type (S8)
 
-**Status:** In progress. Proposed 2026-12-28, written against `HEAD` abc30168f (5.1.0-dev.0). S8.P1, S8.P2, S8.P3, S8.P4, S8.P33 and S8.P34 have landed (§9). Part of the [5.1 refactor set](refactor-5-1.md); the order of the work is in the [runbook](refactor-5-1-runbook.md). Gives a store path a type, asks "what is at this path" in one place, and puts the two kinds of store behind one interface with required preconditions and one set of outcomes. Fixes fifteen traced faults.
+**Status:** In progress. Proposed 2026-12-28, written against `HEAD` abc30168f (5.1.0-dev.0). S8.P1, S8.P2, S8.P3, S8.P4, S8.P5, S8.P33 and S8.P34 have landed (§9). Part of the [5.1 refactor set](refactor-5-1.md); the order of the work is in the [runbook](refactor-5-1-runbook.md). Gives a store path a type, asks "what is at this path" in one place, and puts the two kinds of store behind one interface with required preconditions and one set of outcomes. Fixes fifteen traced faults.
 
 Line numbers drift. Find each site by file and symbol before editing.
 
@@ -984,3 +984,28 @@ Departures and additions:
 What the guards do to an ordinary request: a rename that changes only the letter case is not asked the question of L339, also when the other folder stands beside it. The files of the folder being moved are not in its way: `lore/Inner` can become `Lore` when `lore` holds nothing else. A destination that has gone from the disk, but whose files are still in the index, now refuses a move until the next scan, as it already refused a copy.
 
 Left as they are: `isEntryOnDisk` and `isLinkToFolder` in `folder-ops.ts` take any disk error for "nothing there". That was not tested, and belongs to S8.P27. So does a scan that respells the row L340 keeps.
+
+### S8.P5 — 2026-12-28
+
+The portrait and the summary, the two writers that still deleted first. Both faults were reproduced and are fixed: a portrait whose bytes or whose record could not be stored, and a summary that could not be stored, under the same title and under a new one. The row closes no ledger item and struck none.
+
+Landed as planned: `mintNewLink` in `linkBlobContent`, the summary written before the earlier copies are removed, and both entries off the list of `replace-order.test.ts`. The portrait bridge also left the list of `deletes-close-open-documents.test.ts`, since it no longer deletes.
+
+Departures and additions:
+
+- **The portrait's meta and subjects are written in the same transaction** (`linkMeta`, through `writeLinkMetaTx`, which `upsertLinkMeta` now runs too). Written afterward, a failure there would have left the character with a new portrait that its caller never recorded, and without the old one.
+- **A portrait path that was closed to characters stays closed** (D11), as in S8.P4's replace. Before, the new link was open.
+- **A summary's name is claimed with a create-only write**, not with a look first. Two conversations of one title, summarized at the same moment, took the same file, and one summary was lost.
+- **A file that is not this conversation's is never written over.** Before, the second name (the title and the short chat id) was written without asking. Now an earlier copy keeps its own name and gets the text, and with no earlier copy the write fails with a warning.
+- **One change to a vault's summaries at a time** (`oneChangePerVault`, for writes, for removals and for the title sync at start-up). Two summaries of one conversation at the same moment left two files.
+- **The vault is looked up and listed, and its files are read, in the strict scope.** A listing or a read that failed was taken for "no summary yet", and a second file was made. A withdrawn copy that could not be read stayed without a word; now the log says so.
+- An earlier copy is asked again whose it is before it is removed, and is deleted only while its link stands as it was read (`onlyIf`, which also makes a failed delete throw). One that cannot be removed is logged on its own, and the next summary removes it. A withdrawal deletes in the same way.
+- **The title sync at start-up** (`sync-conversation-summary-titles.ts`) reads, renames and rewrites each file inside the lock, reads the chat's title there too, and rewrites with the mtime it read. Before, it could put the old text back over a summary or an edit stored while it renamed the file, and give a file a title the chat no longer had.
+
+What the guards do to an ordinary request: a summary for another vault waits for nothing, one for the same vault waits for the one before it and then runs, and so does the title sync, file by file. While any file in a vault's summaries folder cannot be read, no summary is written there, since that file may be the earlier copy; a withdrawal still removes the copies it can read. A second portrait lands as before, with a new id.
+
+Left as they are:
+
+- A title changed only in its ASCII letter case keeps the file's old spelling until the title sync of the next start renames it, because the file is written over where it is. Before, it was deleted and made again.
+- For a moment a vault holds both the new summary and the one under the old title.
+- The caller records the portrait's new id after the write. If that fails, the character names a link that has gone, as before.

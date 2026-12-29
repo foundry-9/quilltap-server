@@ -73,17 +73,13 @@ describe('getCharacterVaultStore', () => {
 });
 
 describe('writeCharacterAvatarToVault, the main avatar (refactor 4.17 Phase 7)', () => {
-  it('writes the link meta and subjects beside the new main-avatar link, after the link', async () => {
+  it('asks for a new link, and for its meta and subjects in the same write', async () => {
     const repos = setUp() as Record<string, any>;
-    const order: string[] = [];
     repos.characters.findByIdRaw.mockResolvedValue({ id: 'char-1', characterDocumentMountPointId: VAULT.id, archivedAt: null });
     repos.docMountFileLinks = {
-      findByMountPointAndPath: jest.fn(async () => null),
-      deleteWithGC: jest.fn(),
-      linkBlobContent: jest.fn(async () => { order.push('link'); return { link: { id: 'link-main' }, blobId: 'blob-main' }; }),
+      linkBlobContent: jest.fn(async () => ({ link: { id: 'link-main' }, blobId: 'blob-main' })),
     };
     repos.docMountPoints.refreshStats = jest.fn(async () => undefined);
-    repos.docMountLinkMeta = { upsertLinkMeta: jest.fn(async () => { order.push('meta'); }) };
     const meta = { category: 'AVATAR' as const, source: 'UPLOADED' as const, tags: [] };
 
     const result = await writeCharacterAvatarToVault({
@@ -92,24 +88,22 @@ describe('writeCharacterAvatarToVault, the main avatar (refactor 4.17 Phase 7)',
     });
 
     expect(result.linkId).toBe('link-main');
-    expect(repos.docMountLinkMeta.upsertLinkMeta).toHaveBeenCalledWith('link-main', {
-      meta, subjects: ['00000000-0000-4000-8000-000000000001'],
-    });
-    expect(order).toEqual(['link', 'meta']);
+    expect(repos.docMountFileLinks.linkBlobContent).toHaveBeenCalledWith(expect.objectContaining({
+      relativePath: 'images/avatar.webp',
+      mintNewLink: true,
+      linkMeta: { meta, subjects: ['00000000-0000-4000-8000-000000000001'] },
+    }));
   });
 
   it('writes no meta for a main avatar that carries none (start-up seeding, character create)', async () => {
     const repos = setUp() as Record<string, any>;
     repos.docMountFileLinks = {
-      findByMountPointAndPath: jest.fn(async () => null),
-      deleteWithGC: jest.fn(),
       linkBlobContent: jest.fn(async () => ({ link: { id: 'link-main' }, blobId: 'blob-main' })),
     };
     repos.docMountPoints.refreshStats = jest.fn(async () => undefined);
-    repos.docMountLinkMeta = { upsertLinkMeta: jest.fn() };
 
     await writeCharacterAvatarToVault({ characterId: 'char-1', kind: 'main', filename: 'ada.png', content: Buffer.from('png'), contentType: 'image/png' });
 
-    expect(repos.docMountLinkMeta.upsertLinkMeta).not.toHaveBeenCalled();
+    expect(repos.docMountFileLinks.linkBlobContent).toHaveBeenCalledWith(expect.objectContaining({ linkMeta: {} }));
   });
 });

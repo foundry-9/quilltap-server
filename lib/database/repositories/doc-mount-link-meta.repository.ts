@@ -163,6 +163,34 @@ export function refileReplacedLinkTx(db: DatabaseType, linkId: string, otherLink
   });
 }
 
+/**
+ * Write a link's meta (replacing what it has) and add its subjects, inside the
+ * caller's transaction: {@link DocMountLinkMetaRepository.upsertLinkMeta}, and a
+ * link that takes the place of another (`linkBlobContent`'s `mintNewLink`).
+ *
+ * @throws when the meta is not valid, so that the caller's write is rolled back
+ */
+export function writeLinkMetaTx(db: DatabaseType, linkId: string, input: { meta?: LinkMetaInput; subjects?: readonly string[] }, now: string): void {
+  const meta = input.meta
+    ? DocMountLinkMetaSchema.parse({ ...LinkMetaInputSchema.parse(input.meta), linkId, createdAt: now, updatedAt: now })
+    : null;
+  const subjects = validSubjects(linkId, input.subjects ?? [], now);
+  if (!meta && subjects.length === 0) return;
+  ensureDocMountLinkMetaTables(db);
+  if (meta) db.prepare(DOC_MOUNT_LINK_META_UPSERT_SQL).run(...linkMetaRowParams(meta));
+  const insertSubject = db.prepare(DOC_MOUNT_LINK_SUBJECT_INSERT_SQL);
+  const added = subjects.reduce((sum, s) => sum + insertSubject.run(s.linkId, s.subjectId, s.createdAt, s.linkId).changes, 0);
+  logger.debug('Link meta written with its link', {
+    context: LOG_CONTEXT,
+    linkId,
+    category: meta?.category ?? null,
+    source: meta?.source ?? null,
+    hasGenerationKey: !!meta?.generationKey,
+    subjectsOffered: subjects.length,
+    subjectsAdded: added,
+  });
+}
+
 export class DocMountLinkMetaRepository {
   /**
    * The database this repository's tables live in — declared as the
@@ -546,28 +574,8 @@ export class DocMountLinkMetaRepository {
    * than a link that silently lost its provenance.
    */
   async upsertLinkMeta(linkId: string, input: { meta?: LinkMetaInput; subjects?: readonly string[] }): Promise<void> {
-    const now = new Date().toISOString();
-    const meta = input.meta
-      ? DocMountLinkMetaSchema.parse({ ...LinkMetaInputSchema.parse(input.meta), linkId, createdAt: now, updatedAt: now })
-      : null;
-    const subjects = validSubjects(linkId, input.subjects ?? [], now);
-    if (!meta && subjects.length === 0) return;
     const db = this.db();
-    const upsert = db.prepare(DOC_MOUNT_LINK_META_UPSERT_SQL);
-    const insertSubject = db.prepare(DOC_MOUNT_LINK_SUBJECT_INSERT_SQL);
-    const added = db.transaction(() => {
-      if (meta) upsert.run(...linkMetaRowParams(meta));
-      return subjects.reduce((sum, s) => sum + insertSubject.run(s.linkId, s.subjectId, s.createdAt, s.linkId).changes, 0);
-    })();
-    logger.debug('Link meta written with its link', {
-      context: LOG_CONTEXT,
-      linkId,
-      category: meta?.category ?? null,
-      source: meta?.source ?? null,
-      hasGenerationKey: !!meta?.generationKey,
-      subjectsOffered: subjects.length,
-      subjectsAdded: added,
-    });
+    db.transaction(() => writeLinkMetaTx(db, linkId, input, new Date().toISOString()))();
   }
 
   /**

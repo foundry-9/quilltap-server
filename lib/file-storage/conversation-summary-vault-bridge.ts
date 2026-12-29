@@ -8,8 +8,8 @@
  * conversations retrievable per-character.
  *
  * The file carries YAML frontmatter — most importantly the conversation UUID —
- * so each regeneration can find-and-replace its own prior file even after the
- * conversation has been renamed, and so deletion of the conversation can sweep
+ * so each regeneration can find its own prior file and replace it, the new one
+ * first, even after the conversation has been renamed, and so deletion of the conversation can sweep
  * the matching file out of every vault.
  *
  * Like the avatar / Lantern bridges, the write/delete paths short-circuit to
@@ -31,14 +31,25 @@ import {
   writeDatabaseDocument,
   deleteDatabaseDocument,
   listDatabaseFiles,
-  readDatabaseDocument,
-  databaseDocumentExists,
+  readDatabaseDocumentIfExists,
+  DatabaseStoreError,
 } from '@/lib/mount-index/database-store';
+import { sameStorePath } from '@/lib/mount-index/store-path-fold';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
+import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import { parseFrontmatter, serializeFrontmatter } from '@/lib/doc-edit/markdown-parser';
 import type { ChatEvent, MessageEvent } from '@/lib/schemas/types';
 import { isJobChild } from '@/lib/process/runtime';
 import { getErrorMessage } from '@/lib/error-utils';
 import { withoutSupersededSwipes } from '@/lib/chat/swipe-variants';
+
+/**
+ * One change to a vault's summaries at a time: a second writer or remover of the
+ * same conversation must see the file the first one stored. The start-up title
+ * sync, which renames and rewrites the same files, takes it too. Read what the
+ * change depends on inside it.
+ */
+export const oneChangePerVault = createKeyedLock('conversation-summary.vault');
 
 /** Folder, inside each character vault, that holds conversation summaries. */
 export const SUMMARIES_FOLDER = 'Conversation Summaries';
@@ -174,28 +185,131 @@ export function disambiguatedSummaryFileName(chatId: string, chatTitle: string):
 }
 
 /**
- * List the `.md` files currently in a vault's `Conversation Summaries/` folder
- * whose frontmatter `conversationId` matches `chatId`. Returns their relative
- * paths.
+ * The character's vault. A lookup that fails is logged by the resolver; outside
+ * the strict scope it would pass for a character without one.
+ */
+const vaultOf = (characterId: string) => withStrictRepositoryFailures(() => getCharacterVaultStore(characterId));
+
+/**
+ * Whether the document at a path is this conversation's summary. One that is not
+ * there, or whose frontmatter cannot be parsed, is not.
+ *
+ * @throws when the store cannot be read: whose file it is is not known then
+ */
+async function isSummaryOf(mountPointId: string, relativePath: string, chatId: string): Promise<boolean> {
+  const content = await withStrictRepositoryFailures(() => readDatabaseDocumentIfExists(mountPointId, relativePath));
+  return content !== null && parseFrontmatter(content).data?.conversationId === chatId;
+}
+
+/**
+ * The paths of the `.md` files in a vault's `Conversation Summaries/` folder.
+ *
+ * @throws when the vault cannot be listed
+ */
+async function listSummaryPaths(mountPointId: string): Promise<string[]> {
+  const entries = await withStrictRepositoryFailures(() => listDatabaseFiles(mountPointId, { folder: SUMMARIES_FOLDER }));
+  return entries
+    .filter(entry => entry.kind !== 'folder' && entry.relativePath.toLowerCase().endsWith('.md'))
+    .map(entry => entry.relativePath);
+}
+
+/**
+ * Of those, the files whose frontmatter `conversationId` matches `chatId`.
+ *
+ * @throws when the vault or a file in it cannot be read: that is not "no summary yet"
  */
 async function findExistingSummaryPaths(
   mountPointId: string,
   chatId: string
 ): Promise<string[]> {
-  const entries = await listDatabaseFiles(mountPointId, { folder: SUMMARIES_FOLDER });
   const matches: string[] = [];
-  for (const entry of entries) {
-    if (entry.kind === 'folder') continue;
-    if (!entry.relativePath.toLowerCase().endsWith('.md')) continue;
-    try {
-      const { content } = await readDatabaseDocument(mountPointId, entry.relativePath);
-      const { data } = parseFrontmatter(content);
-      if (data && data.conversationId === chatId) matches.push(entry.relativePath);
-    } catch {
-      // Unreadable/garbled file — leave it alone.
-    }
+  for (const path of await listSummaryPaths(mountPointId)) {
+    if (await isSummaryOf(mountPointId, path, chatId)) matches.push(path);
   }
   return matches;
+}
+
+/**
+ * Store the summary under the title's name, or under the fallback name when
+ * another file has that one, and answer where. A copy of this conversation that
+ * is already at a name is written over; anything else there is left alone. When
+ * both names are taken, an earlier copy keeps its own name and gets the text.
+ *
+ * @throws when both names are taken and there is no earlier copy
+ */
+async function storeSummary(
+  mountPointId: string,
+  input: WriteConversationSummaryInput,
+  body: string,
+  earlier: string[],
+): Promise<string> {
+  const names = [summaryFileName(input.chatId, input.chatTitle), disambiguatedSummaryFileName(input.chatId, input.chatTitle)];
+  for (const name of names) {
+    const relativePath = `${SUMMARIES_FOLDER}/${name}`;
+    const own = earlier.some(path => sameStorePath(path, relativePath));
+    try {
+      await writeDatabaseDocument(mountPointId, relativePath, body, undefined, own ? {} : { createOnly: true });
+      return relativePath;
+    } catch (error) {
+      if (!(error instanceof DatabaseStoreError && error.code === 'PATH_TAKEN')) throw error;
+      logger.debug('A name for a conversation summary is taken by another file', {
+        context: 'file-storage.conversation-summary-vault-bridge',
+        chatId: input.chatId,
+        mountPointId,
+        relativePath,
+      });
+    }
+  }
+  if (earlier.length === 0) throw new Error('Both names for the conversation summary are taken by other files');
+  await writeDatabaseDocument(mountPointId, earlier[0], body);
+  return earlier[0];
+}
+
+/**
+ * Remove a file if it is still this conversation's summary, and answer whether it
+ * went. The link is read before the text and the delete is made only while the
+ * link stands as read, so nothing put there since is removed.
+ *
+ * @throws when it cannot be read or deleted, or changed in between
+ */
+async function removeSummaryFile(mountPointId: string, path: string, chatId: string): Promise<boolean> {
+  const link = await withStrictRepositoryFailures(() => getRepositories().docMountFileLinks.findByMountPointAndPath(mountPointId, path));
+  if (!link || !(await isSummaryOf(mountPointId, path, chatId))) {
+    logger.debug('A file is no longer the summary of the conversation; left alone', {
+      context: 'file-storage.conversation-summary-vault-bridge', chatId, mountPointId, path,
+    });
+    return false;
+  }
+  const removed = await deleteDatabaseDocument(mountPointId, path, undefined, {
+    onlyIf: { linkId: link.id, fileId: link.fileId, descriptionUpdatedAt: link.descriptionUpdatedAt ?? null },
+  });
+  if (removed !== true) throw new Error('The file was changed, moved or removed after it was read');
+  return true;
+}
+
+/**
+ * Remove the copies of the summary stored before the one at `writtenAt`. Never
+ * throws: the new one is there, and the next summary finds what stayed.
+ */
+async function removeEarlierCopies(mountPointId: string, chatId: string, earlier: string[], writtenAt: string): Promise<void> {
+  for (const path of earlier) {
+    if (sameStorePath(path, writtenAt)) continue;
+    try {
+      // Asked again: storing the new one took a while, and somebody else's file may be there by now.
+      if (!(await removeSummaryFile(mountPointId, path, chatId))) continue;
+      logger.debug('Removed an earlier copy of a conversation summary', {
+        context: 'file-storage.conversation-summary-vault-bridge', chatId, mountPointId, path, writtenAt,
+      });
+    } catch (error) {
+      logger.warn('The new conversation summary is stored, but an earlier copy could not be removed', {
+        context: 'file-storage.conversation-summary-vault-bridge',
+        chatId,
+        mountPointId,
+        path,
+        error: getErrorMessage(error),
+      });
+    }
+  }
 }
 
 /**
@@ -216,7 +330,6 @@ export async function writeConversationSummaryToVaults(
 
   const cast = await resolveCast(input.castCharacterIds ?? input.participantCharacterIds);
   const body = buildSummaryFile(input, cast);
-  const desiredName = summaryFileName(input.chatId, input.chatTitle);
 
   for (const characterId of input.participantCharacterIds) {
     try {
@@ -224,7 +337,7 @@ export async function writeConversationSummaryToVaults(
       // Summaries/` is part of what the archive packed away — writing here
       // would silently resurrect the folder outside the bundle. Skip them;
       // rehydration restores the folder and future summaries resume.
-      const raw = await getRepositories().characters.findByIdRaw(characterId);
+      const raw = await withStrictRepositoryFailures(() => getRepositories().characters.findByIdRaw(characterId));
       if (raw?.archivedAt) {
         logger.debug('Skipping conversation summary write for archived character', {
           context: 'file-storage.conversation-summary-vault-bridge',
@@ -234,28 +347,17 @@ export async function writeConversationSummaryToVaults(
         continue;
       }
 
-      const target = await getCharacterVaultStore(characterId);
+      const target = await vaultOf(characterId);
       if (!target) continue;
 
-      await ensureFolderPath(target.mountPointId, SUMMARIES_FOLDER);
-
-      // Replace-by-UUID: drop any prior file for this conversation, even if it
-      // was written under a different (older) title.
-      const priorPaths = await findExistingSummaryPaths(target.mountPointId, input.chatId);
-      for (const priorPath of priorPaths) {
-        await deleteDatabaseDocument(target.mountPointId, priorPath);
-      }
-
-      // Cross-conversation collision guard: if the desired name is now taken by
-      // a *different* conversation, disambiguate with the short chat id.
-      let fileName = desiredName;
-      let relativePath = `${SUMMARIES_FOLDER}/${fileName}`;
-      if (await databaseDocumentExists(target.mountPointId, relativePath)) {
-        fileName = disambiguatedSummaryFileName(input.chatId, input.chatTitle);
-        relativePath = `${SUMMARIES_FOLDER}/${fileName}`;
-      }
-
-      await writeDatabaseDocument(target.mountPointId, relativePath, body);
+      await oneChangePerVault(target.mountPointId, async () => {
+        await ensureFolderPath(target.mountPointId, SUMMARIES_FOLDER);
+        // Found by conversation id, so also when an older title named it.
+        const earlier = await findExistingSummaryPaths(target.mountPointId, input.chatId);
+        // The new one first: a write that fails leaves the earlier copy.
+        const writtenAt = await storeSummary(target.mountPointId, input, body, earlier);
+        await removeEarlierCopies(target.mountPointId, input.chatId, earlier, writtenAt);
+      });
     } catch (error) {
       logger.warn('Failed to write conversation summary to a character vault', {
         context: 'file-storage.conversation-summary-vault-bridge',
@@ -285,23 +387,34 @@ export async function removeConversationSummariesFromVaults(
 
   for (const characterId of input.participantCharacterIds) {
     try {
-      const target = await getCharacterVaultStore(characterId);
+      const target = await vaultOf(characterId);
       if (!target) continue;
 
-      const paths = await findExistingSummaryPaths(target.mountPointId, input.chatId);
-      for (const path of paths) {
-        await deleteDatabaseDocument(target.mountPointId, path);
-      }
+      const { removed, failures } = await oneChangePerVault(target.mountPointId, async () => {
+        let count = 0;
+        const failed: string[] = [];
+        for (const path of await listSummaryPaths(target.mountPointId)) {
+          try {
+            if (!(await isSummaryOf(target.mountPointId, path, input.chatId))) continue;
+            if (await removeSummaryFile(target.mountPointId, path, input.chatId)) count += 1;
+          } catch (error) {
+            // One file that cannot be read must not keep the copy in another.
+            failed.push(getErrorMessage(error));
+          }
+        }
+        return { removed: count, failures: failed };
+      });
 
-      if (paths.length > 0) {
+      if (removed > 0) {
         logger.debug('Removed conversation summary from character vault', {
           context: 'file-storage.conversation-summary-vault-bridge',
           chatId: input.chatId,
           characterId,
           mountPointId: target.mountPointId,
-          removed: paths.length,
+          removed,
         });
       }
+      if (failures.length > 0) throw new Error(`${failures.length} file(s) could not be read or removed; the first: ${failures[0]}`);
     } catch (error) {
       logger.warn('Failed to remove conversation summary from a character vault', {
         context: 'file-storage.conversation-summary-vault-bridge',

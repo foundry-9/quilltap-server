@@ -18,7 +18,8 @@
  * Layout inside the vault:
  *
  *   images/avatar.webp                 — the canonical main avatar
- *                                        (overwritten in place; main is a
+ *                                        (each new one takes the path under a
+ *                                        link id of its own; main is a
  *                                        snapshot of `defaultImageId` at write
  *                                        time, not a live alias)
  *   images/history/<safeFilename>      — every generated history entry; the
@@ -43,7 +44,7 @@ import { buildMountBlobStorageKey } from './mount-blob-key';
 import { sanitizeLeafName } from './bridge-path-helpers';
 import { writeStoreBlob, type StoredBlob } from './store-blob';
 import type { LinkMetaWrite } from '@/lib/schemas/mount-index.types';
-import { linkMetaWriteOf, writeLinkMeta } from './link-meta-write';
+import { linkMetaWriteOf } from './link-meta-write';
 import { isJobChild } from '@/lib/process/runtime';
 import { getErrorMessage } from '@/lib/error-utils';
 
@@ -108,7 +109,7 @@ export async function getCharacterVaultStore(
 interface WriteAvatarInput extends LinkMetaWrite {
   characterId: string;
   /**
-   * `'main'` overwrites `images/avatar.webp` in place; `'history'` appends a
+   * `'main'` replaces `images/avatar.webp`; `'history'` appends a
    * new blob under `images/history/` with collision bumping.
    */
   kind: 'main' | 'history';
@@ -123,9 +124,9 @@ interface WriteAvatarInput extends LinkMetaWrite {
  * Write an avatar into the character's vault. Caller must have verified that
  * a vault exists via `getCharacterVaultStore()`; this throws otherwise.
  *
- * For `kind: 'main'` any existing blob at `images/avatar.webp` is replaced
- * (delete-then-insert under a single transaction-friendly path). For
- * `kind: 'history'` the original filename is preserved with `(2)` etc.
+ * For `kind: 'main'` any existing blob at `images/avatar.webp` is replaced by
+ * one with a new link id, in one transaction: a write that fails leaves the
+ * earlier portrait as it was. For `kind: 'history'` the original filename is preserved with `(2)` etc.
  * collision bumping inside `images/history/`.
  *
  * Image MIME types that sharp can decode are transcoded to WebP; everything
@@ -158,8 +159,8 @@ export async function writeCharacterAvatarToVault(
   //
   // Not routed through the shared blob write: its `overwrite` re-points the
   // link that is already at the path and so keeps that link's id, where this
-  // path removes the old link and mints a new one. The returned `linkId` is
-  // what callers record as the character's image, so a new avatar is a new id.
+  // path wants a new one (`mintNewLink`). The returned `linkId` is what callers
+  // record as the character's image, so a new avatar is a new id.
   // -------------------------------------------------------------------------
   if (input.kind === 'main') {
     const repos = getRepositories();
@@ -167,18 +168,6 @@ export async function writeCharacterAvatarToVault(
 
     const relativePath = MAIN_AVATAR_PATH;
     const folderId = await ensureFolderPath(target.mountPointId, 'images');
-
-    // Drop any existing link at the canonical main path. deleteWithGC
-    // takes the underlying file and its blob along if this was the last
-    // reference — typical for character avatars, which aren't hard-linked
-    // elsewhere yet.
-    const existingLink = await repos.docMountFileLinks.findByMountPointAndPath(
-      target.mountPointId,
-      relativePath
-    );
-    if (existingLink) {
-      await repos.docMountFileLinks.deleteWithGC(existingLink.id);
-    }
 
     const safeOriginalName = sanitizeLeafName(input.filename);
     const { link, blobId } = await repos.docMountFileLinks.linkBlobContent({
@@ -192,10 +181,17 @@ export async function writeCharacterAvatarToVault(
       sha256: transcoded.sha256,
       description: input.description ?? '',
       data: transcoded.data,
+      // The earlier portrait goes, and the new one's meta and subjects come, in
+      // the transaction that stores the bytes.
+      mintNewLink: true,
+      linkMeta: linkMetaWriteOf(input),
     });
-
-    // The new link's meta and subjects, written with it (refactor 4.17 Phase 7).
-    await writeLinkMeta(link.id, input);
+    logger.debug('Wrote the main avatar to a character vault', {
+      context: 'file-storage.character-vault-bridge',
+      characterId: input.characterId,
+      mountPointId: target.mountPointId,
+      linkId: link.id,
+    });
 
     emitDocumentWritten({ mountPointId: target.mountPointId, relativePath });
     repos.docMountPoints.refreshStats(target.mountPointId).catch(() => { /* best-effort */ });

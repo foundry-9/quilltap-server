@@ -36,13 +36,11 @@ const mockWriteDatabaseDocument = jest.fn();
 const mockDeleteDatabaseDocument = jest.fn();
 const mockListDatabaseFiles = jest.fn();
 const mockReadDatabaseDocument = jest.fn();
-const mockDatabaseDocumentExists = jest.fn();
 jest.mock('@/lib/mount-index/database-store', () => ({
   writeDatabaseDocument: (...args: unknown[]) => mockWriteDatabaseDocument(...args),
   deleteDatabaseDocument: (...args: unknown[]) => mockDeleteDatabaseDocument(...args),
   listDatabaseFiles: (...args: unknown[]) => mockListDatabaseFiles(...args),
-  readDatabaseDocument: (...args: unknown[]) => mockReadDatabaseDocument(...args),
-  databaseDocumentExists: (...args: unknown[]) => mockDatabaseDocumentExists(...args),
+  readDatabaseDocumentIfExists: (...args: unknown[]) => mockReadDatabaseDocument(...args),
 }));
 
 import { writeConversationSummaryToVaults } from '@/lib/file-storage/conversation-summary-vault-bridge';
@@ -78,7 +76,6 @@ describe('writeConversationSummaryToVaults archived guard', () => {
     );
     mockEnsureFolderPath.mockResolvedValue(undefined);
     mockListDatabaseFiles.mockResolvedValue([]);
-    mockDatabaseDocumentExists.mockResolvedValue(false);
     mockWriteDatabaseDocument.mockResolvedValue(undefined);
   });
 

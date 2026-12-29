@@ -45,6 +45,8 @@ While the job runs, the **Sum** chip in the toolbar lights up, and the card show
 
 A chat's title can change over time, and the file name in the vault is based on the title. Each time Quilltap starts, it checks every summary file against its chat. If the chat has been retitled, Quilltap renames the file and updates the title written inside it, so a character reminded of a past chat sees its current name. Files are matched to chats by identifier, not by name. Files that already match are not touched, and a file whose chat has been deleted is left where it is.
 
+If another file in the folder already has the name, the first part of the chat's identifier is added to it, for example `The Regatta (3f2a9c1e).md`. If that name is taken as well, Quilltap does not write over either file: a copy that is already in the vault keeps the name it has and gets the new text, and a chat with no copy there yet gets none until one of the names is free.
+
 ## If something goes wrong
 
 **The button did nothing visible.** The work happens in the background. Watch for the **Sum** chip, or check the Tasks Queue card.

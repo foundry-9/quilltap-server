@@ -23,6 +23,10 @@
  *     before chunking, so the vectors come back the same, but the document layer
  *     has no "frontmatter-only" write and this is the price of keeping one door.
  *
+ * Each file is read, renamed and rewritten under the summary writer's own lock
+ * (`oneChangePerVault`), with the title read there too, and the rewrite is refused
+ * when somebody else has saved the file since: old text is never put back.
+ *
  * Nothing else in the file changes (`updatedAt` stays the fold's). Files whose
  * chat is gone are left alone — the chat-delete sweep owns those. A file whose
  * frontmatter cannot be read is left alone too, and counted as an error. Archived
@@ -37,9 +41,11 @@
  */
 
 import { createServiceLogger } from '@/lib/logging/create-logger';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { getRepositories } from '@/lib/repositories/factory';
 import {
   SUMMARIES_FOLDER,
+  oneChangePerVault,
   summaryFileName,
   disambiguatedSummaryFileName,
 } from '@/lib/file-storage/conversation-summary-vault-bridge';
@@ -48,6 +54,7 @@ import {
   readDatabaseDocument,
   writeDatabaseDocument,
   moveDatabaseDocument,
+  DatabaseStoreError,
   databaseDocumentExists,
 } from '@/lib/mount-index/database-store';
 import { sweepChatDocumentsAfterMove } from '@/lib/documents/core';
@@ -97,6 +104,16 @@ async function chooseTargetPath(
   return null;
 }
 
+/** The document at a path, or null when there is none. A read that fails throws. */
+async function readIfThere(mountPointId: string, relativePath: string): Promise<{ content: string; mtime: number } | null> {
+  try {
+    return await withStrictRepositoryFailures(() => readDatabaseDocument(mountPointId, relativePath));
+  } catch (error) {
+    if (error instanceof DatabaseStoreError && error.code === 'NOT_FOUND') return null;
+    throw error;
+  }
+}
+
 export async function syncConversationSummaryTitles(): Promise<ConversationSummaryTitleSyncResult> {
   const result: ConversationSummaryTitleSyncResult = {
     vaults: 0,
@@ -110,22 +127,18 @@ export async function syncConversationSummaryTitles(): Promise<ConversationSumma
   const repos = getRepositories();
   const characters = await repos.characters.findAllRaw();
 
-  // A conversation's file sits in every participant's vault; read each chat once.
-  const titleCache = new Map<string, string | null>();
+  // Read for each file and not kept: a chat may be retitled while the vaults are walked.
   const currentTitle = async (chatId: string): Promise<string | null> => {
-    if (titleCache.has(chatId)) return titleCache.get(chatId) ?? null;
-    let title: string | null = null;
     try {
       const chat = await repos.chats.findById(chatId);
-      title = chat && typeof chat.title === 'string' && chat.title.trim() ? chat.title : null;
+      return chat && typeof chat.title === 'string' && chat.title.trim() ? chat.title : null;
     } catch (error) {
       logger.debug('Could not read chat for summary title sync', {
         chatId,
         error: getErrorMessage(error),
       });
+      return null;
     }
-    titleCache.set(chatId, title);
-    return title;
   };
 
   for (const character of characters) {
@@ -167,56 +180,64 @@ export async function syncConversationSummaryTitles(): Promise<ConversationSumma
     for (const entry of files) {
       result.files++;
       try {
-        const { content } = await readDatabaseDocument(mountPointId, entry.relativePath);
-        const read = readFrontmatter(content);
-        // Which conversation it belongs to cannot be read; counted below.
-        if (isBrokenFrontmatter(read)) throw new FrontmatterUnreadableError(read);
-        const data = read.kind === 'block' ? read.data : null;
-        const chatId = data && typeof data.conversationId === 'string' ? data.conversationId : null;
-        if (!chatId) continue;
+        await oneChangePerVault(mountPointId, async () => {
+          const stored = await readIfThere(mountPointId, entry.relativePath);
+          if (!stored) {
+            logger.debug('A conversation summary was renamed or removed since the folder was listed', { mountPointId, path: entry.relativePath });
+            return;
+          }
+          const { content, mtime } = stored;
+          const read = readFrontmatter(content);
+          // Which conversation it belongs to cannot be read; counted below.
+          if (isBrokenFrontmatter(read)) throw new FrontmatterUnreadableError(read);
+          const data = read.kind === 'block' ? read.data : null;
+          const chatId = data && typeof data.conversationId === 'string' ? data.conversationId : null;
+          if (!chatId) return;
 
-        const title = await currentTitle(chatId);
-        if (!title) {
-          result.orphaned++;
-          continue;
-        }
+          const title = await currentTitle(chatId);
+          if (!title) {
+            result.orphaned++;
+            return;
+          }
 
-        let path = entry.relativePath;
-        const target = await chooseTargetPath(mountPointId, path, chatId, title);
-        if (target === null) {
-          logger.warn('Both summary file names are taken by other files; leaving name as is', {
-            characterId: character.id,
-            chatId,
-            path,
-          });
-        } else if (target !== path) {
-          await moveDatabaseDocument(mountPointId, path, target);
-          // A chat may have the file open in Document Mode (#1160).
-          await sweepChatDocumentsAfterMove({
-            scope: 'document_store',
-            mountPoint: mountPointId,
-            mountPointId,
-            oldFilePath: path,
-            newFilePath: target,
-          });
-          logger.debug('Renamed conversation summary to current chat title', {
-            characterId: character.id,
-            chatId,
-            from: path,
-            to: target,
-          });
-          path = target;
-          result.renamed++;
-        }
+          let path = entry.relativePath;
+          const target = await chooseTargetPath(mountPointId, path, chatId, title);
+          if (target === null) {
+            logger.warn('Both summary file names are taken by other files; leaving name as is', {
+              characterId: character.id,
+              chatId,
+              path,
+            });
+          } else if (target !== path) {
+            await moveDatabaseDocument(mountPointId, path, target);
+            // A chat may have the file open in Document Mode (#1160).
+            await sweepChatDocumentsAfterMove({
+              scope: 'document_store',
+              mountPoint: mountPointId,
+              mountPointId,
+              oldFilePath: path,
+              newFilePath: target,
+            });
+            logger.debug('Renamed conversation summary to current chat title', {
+              characterId: character.id,
+              chatId,
+              from: path,
+              to: target,
+            });
+            path = target;
+            result.renamed++;
+          }
 
-        if (data?.conversationTitle !== title) {
-          await writeDatabaseDocument(
-            mountPointId,
-            path,
-            updateFrontmatterInContent(content, { conversationTitle: title }),
-          );
-          result.retitled++;
-        }
+          if (data?.conversationTitle !== title) {
+            await writeDatabaseDocument(
+              mountPointId,
+              path,
+              updateFrontmatterInContent(content, { conversationTitle: title }),
+              mtime,
+            );
+            result.retitled++;
+          }
+        });
       } catch (error) {
         result.errors++;
         logger.warn('Failed to sync a conversation summary title', {

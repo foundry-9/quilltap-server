@@ -43,7 +43,8 @@ const mockWrite = jest.fn();
 jest.mock('@/lib/mount-index/database-store', () => ({
   listDatabaseFiles: async (mp: string) =>
     [...(mockStore.get(mp)?.keys() ?? [])].map((relativePath) => ({ relativePath, kind: 'file' })),
-  readDatabaseDocument: async (mp: string, rel: string) => ({ content: mockStore.get(mp)!.get(rel)! }),
+  readDatabaseDocument: async (mp: string, rel: string) => ({ content: mockStore.get(mp)!.get(rel)!, mtime: 0 }),
+  DatabaseStoreError: class DatabaseStoreError extends Error {},
   databaseDocumentExists: async (mp: string, rel: string) =>
     [...(mockStore.get(mp)?.keys() ?? [])].some((k) => k.toLowerCase() === rel.toLowerCase()),
   moveDatabaseDocument: async (mp: string, from: string, to: string) => {

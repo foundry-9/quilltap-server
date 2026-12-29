@@ -121,10 +121,6 @@ defineFence({
   find: removedFirst,
   allowed: {
     // Faults, each with the phase that takes it off.
-    'lib/file-storage/character-vault-bridge.ts#writeCharacterAvatarToVault':
-      { matches: 1, reason: 'S8.P5: the main portrait gets a new link id each time, so the old link goes before the new one is made' },
-    'lib/file-storage/conversation-summary-vault-bridge.ts#writeConversationSummaryToVaults':
-      { matches: 1, reason: 'S8.P5: the earlier summary is deleted so that the new one can take its name' },
     'lib/import/quilltap-import/import-document-stores.ts#importDocumentStores':
       { matches: 1, reason: 'S11.P8: an overwritten store is emptied, and its content written afterwards' },
     'lib/database/repositories/help-doc-chunks.repository.ts#replaceForDoc':

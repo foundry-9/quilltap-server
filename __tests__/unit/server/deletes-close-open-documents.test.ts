@@ -129,7 +129,6 @@ const ENTRY_EXEMPT: Record<string, string> = {
   'lib/mount-index/folder-store-index.ts': 'the index half of a change on disk; whoever deleted the file closes',
   'lib/mount-index/scanner.ts': 'the index follows what another program did on disk',
   'lib/mount-index/conversion.ts': 'the entry of a file that had gone from disk when its store was converted',
-  'lib/file-storage/character-vault-bridge.ts': 'a portrait that is about to be replaced at the same path',
   'lib/file-storage/wardrobe-image-bridge.ts': 'a picture of an item, dropped on the item\'s own page',
   'lib/characters/archive-service.ts': 'generated pictures of a character that is being archived',
 };

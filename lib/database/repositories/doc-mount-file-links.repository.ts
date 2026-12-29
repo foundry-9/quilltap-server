@@ -38,6 +38,7 @@ import {
   EDITABLE_TEXT_FILE_TYPES,
   GenerationModerationEnum,
   type LinkMetaSummary,
+  type LinkMetaWrite,
 } from '@/lib/schemas/mount-index.types';
 import { parseJsonOr } from '@/lib/utils/safe-json';
 import { CreateOptions } from './base.repository';
@@ -52,7 +53,7 @@ import { LIKE_ESCAPE_CHAR, escapeLikeLiteral, likeContainsPattern } from './like
 import { tableExists } from '../backends/sqlite/introspection';
 import { sqlInList } from '../backends/sqlite/in-list';
 import { DOC_MOUNT_LINK_META_COPY_SQL } from '../backends/sqlite/doc-mount-link-meta-ddl';
-import { refileReplacedLinkTx, type RefiledAs } from './doc-mount-link-meta.repository';
+import { refileReplacedLinkTx, writeLinkMetaTx, type RefiledAs } from './doc-mount-link-meta.repository';
 import { contentKindTypes, detectNativeText, isExtractableBlobPath, locationFileType, mimeForExtension } from '@/lib/mount-index/path-utils';
 import {
   LINK_FILE_COLUMNS,
@@ -1127,6 +1128,31 @@ export interface ReplacedLink {
   /** Where the writer read the link. It is written onto only while it is still there. */
   relativePath: string;
   filedAs: RefiledAs;
+}
+
+/** A blob write that gives the path a new link (`linkBlobContent`'s `mintNewLink`). */
+type NewLinkWrite =
+  | { mintNewLink?: undefined; linkMeta?: undefined }
+  /** `linkMeta`: the new link's meta and subjects. */
+  | { mintNewLink: true; linkMeta?: LinkMetaWrite };
+
+/**
+ * Take away the link at a path for a new one, inside the caller's transaction.
+ * Answers its flags, so that the new link stays as closed as it was, or null
+ * when nothing is there.
+ */
+function removeForNewLink(db: SyncDb, mountPointId: string, relativePath: string): { linkId: string; policy: DocumentPolicy } | null {
+  const row = db.prepare(
+    `SELECT id, allowEmbed, allowCharacterRead, allowCharacterWrite FROM doc_mount_file_links
+      WHERE mountPointId = ? AND ${pathEquals('relativePath')}`
+  ).get(mountPointId, relativePath) as
+    { id: string; allowEmbed: number; allowCharacterRead: number; allowCharacterWrite: number } | undefined;
+  if (!row) return null;
+  removeLinkTx(db, row.id);
+  return {
+    linkId: row.id,
+    policy: { embed: row.allowEmbed !== 0, characterRead: row.allowCharacterRead !== 0, characterWrite: row.allowCharacterWrite !== 0 },
+  };
 }
 
 /** What a create-only write is answered when something holds its path. Nothing was written. */
@@ -2217,14 +2243,21 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
    * bytes, on the link and on its hard links: caption, extracted text, chunks,
    * dimensions and generation record ({@link refileReplacedLinkTx}). A file that
    * is closed to characters stays closed, unless the new text is one that says.
+   *
+   * With `mintNewLink`, a file at the path is replaced by a new one: the link
+   * there goes with all that hangs from it, and the bytes get a link of their
+   * own, with `linkMeta`, in the one transaction. A write that fails leaves the
+   * old file as it was. It is for a caller whose readers tell the new file from
+   * the old one by its id (the main portrait); hard links of the old one keep the
+   * old bytes. A file closed to characters stays closed here too.
    */
-  async linkBlobContent(rawInput: LinkBlobInput & { createOnly?: undefined; expectedMtime?: undefined; onto?: undefined }): Promise<LinkedBlob>;
+  async linkBlobContent(rawInput: LinkBlobInput & NewLinkWrite & { createOnly?: undefined; expectedMtime?: undefined; onto?: undefined }): Promise<LinkedBlob>;
   async linkBlobContent(rawInput: LinkBlobInput & { onto: ReplacedLink }): Promise<LinkedBlob | PathTaken | PathGone>;
   async linkBlobContent(rawInput: LinkBlobInput & { createOnly: true }): Promise<LinkedBlob | PathTaken>;
   async linkBlobContent(rawInput: LinkBlobInput & { expectedMtime: number }): Promise<LinkedBlob | MtimeConflict>;
-  async linkBlobContent(rawInput: LinkBlobInput & LinkWritePrecondition & { onto?: ReplacedLink }): Promise<LinkedBlob | PathTaken | MtimeConflict | PathGone> {
+  async linkBlobContent(rawInput: LinkBlobInput & NewLinkWrite & LinkWritePrecondition & { onto?: ReplacedLink }): Promise<LinkedBlob | PathTaken | MtimeConflict | PathGone> {
     const db = await this.ensureRawDb();
-    const { createOnly, expectedMtime, onto } = rawInput;
+    const { createOnly, expectedMtime, onto, mintNewLink, linkMeta } = rawInput;
 
     // Normalize image bytes BEFORE the hash is computed, so the stored sha256
     // describes the bytes that actually land in the row.
@@ -2269,23 +2302,6 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       input.conversionStatus ?? (fileType === 'blob' ? 'skipped' : 'pending');
 
     const tx = db.transaction(() => {
-      if (!fileRow) {
-        const id = input.fileId ?? randomUUID();
-        db.prepare(
-          `INSERT INTO doc_mount_files (id, sha256, fileSizeBytes, fileType, source, createdAt, updatedAt)
-           VALUES (?, ?, ?, ?, 'database', ?, ?)`
-        ).run(id, computed, sizeBytes, fileType, now, now);
-        fileRow = {
-          id,
-          sha256: computed,
-          fileSizeBytes: sizeBytes,
-          fileType,
-          source: 'database',
-          createdAt: now,
-          updatedAt: now,
-        };
-      }
-
       // Derive folderId from relativePath as the single source of truth.
       // Any caller-supplied input.folderId is informational and ignored —
       // the relativePath wins, and missing folder rows are created here so
@@ -2301,6 +2317,28 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
           callerFolderId: input.folderId,
           derivedFolderId: folderId,
         });
+      }
+
+      // The unique index on the path lets the new link in only once the old one
+      // is out. The bytes may have gone with it, when they are the same ones.
+      const replacedLink = mintNewLink ? removeForNewLink(db, input.mountPointId, canonicalRel) : null;
+      if (replacedLink) fileRow = findContentRow(db, computed, 'database', fileType);
+
+      if (!fileRow) {
+        const id = input.fileId ?? randomUUID();
+        db.prepare(
+          `INSERT INTO doc_mount_files (id, sha256, fileSizeBytes, fileType, source, createdAt, updatedAt)
+           VALUES (?, ?, ?, ?, 'database', ?, ?)`
+        ).run(id, computed, sizeBytes, fileType, now, now);
+        fileRow = {
+          id,
+          sha256: computed,
+          fileSizeBytes: sizeBytes,
+          fileType,
+          source: 'database',
+          createdAt: now,
+          updatedAt: now,
+        };
       }
 
       // Upsert the blob bytes for this fileId. If the blob already exists
@@ -2430,7 +2468,9 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
         }
       } else {
         linkId = input.linkId ?? randomUUID();
-        const blobPolicy = strictestPolicy(policyOfBlob(canonicalRel, fileType, input.data), closedByCaller(input));
+        const ownPolicy = strictestPolicy(policyOfBlob(canonicalRel, fileType, input.data), closedByCaller(input));
+        // New bytes that cannot say otherwise leave the path as closed as it was.
+        const blobPolicy = replacedLink && !pathHasPolicy(canonicalRel) ? strictestPolicy(ownPolicy, replacedLink.policy) : ownPolicy;
         db.prepare(
           `INSERT INTO doc_mount_file_links (
              id, fileId, mountPointId, relativePath, fileName, folderId,
@@ -2459,8 +2499,9 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
           linkModified, input.createdAt ?? now, now
         );
       }
+      if (linkMeta) writeLinkMetaTx(db, linkId, linkMeta, now);
 
-      return { fileRow: fileRow!, blobId, linkId, groupSiblings, derivedRetired, retiredSiblings };
+      return { fileRow: fileRow!, blobId, linkId, groupSiblings, derivedRetired, retiredSiblings, replacedLinkId: replacedLink?.linkId };
     });
 
     let written: ReturnType<typeof tx>;
@@ -2493,7 +2534,15 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       }
       throw error;
     }
-    const { fileRow: finalFile, blobId, linkId, groupSiblings, derivedRetired, retiredSiblings } = written;
+    const { fileRow: finalFile, blobId, linkId, groupSiblings, derivedRetired, retiredSiblings, replacedLinkId } = written;
+
+    if (replacedLinkId) {
+      // Its chunks went with it.
+      invalidateMountPoint(input.mountPointId);
+      logger.debug('linkBlobContent: a new link took the place of the one at the path', {
+        linkId, replacedLinkId, mountPointId: input.mountPointId, relativePath: input.relativePath,
+      });
+    }
 
     if (derivedRetired || retiredSiblings.length > 0) {
       // Chunks went with the retired text, and they are cached per store (a
