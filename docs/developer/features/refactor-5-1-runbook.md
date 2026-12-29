@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 150 of 543 rows have landed; the last is S13.P2 (2026-12-29). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 154 of 543 rows have landed; the last is S14.P13 (2026-12-29). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -332,11 +332,11 @@ One vocabulary for failure, writes that say so, an update that writes the named 
 | S3.P3 | The filter layer refuses what it would answer wrongly |  |  |  |  | 2026-12-28 |
 | S1.P9 | One vocabulary for failure | S1.P1, S3.P3, S17.P11 | B |  |  | 2026-12-28 |
 | S1.P10 | Every row, and what was skipped | S1.P9 |  |  | #1410 (L030), #1411 (S1.P10-refit-partial-corpus), #1412 (S1.P10-reembed-leaves-out), #1413 (S1.P10-status-of-damaged-profile), #1414 (S1.P10-loose-file-loses-project) | 2026-12-29 |
-| S14.P13 | A backup names every gap | S14.P12, S1.P10 | B | deferrable | L265 | |
+| S14.P13 | A backup names every gap | S14.P12, S1.P10 | B | deferrable | #1433 (L265) | 2026-12-29 |
 | S14.P14 | An export is whole or it fails | S14.P12, S1.P1, S1.P9, S1.P10 | B | deferrable | #1416 (L264), #1417 (L269) | 2026-12-29 |
 | S1.P11 | An update that cannot be made says so | S1.P9 | B ! |  | #1351 (L015) | 2026-12-29 |
 | S2.P4 | The base update writes the named columns | S1.P11 | B ! |  | struck (L041) | 2026-12-29 |
-| S1.P12 | Message and store-file writes throw | S1.P9 | B |  | L010, L013 | |
+| S1.P12 | Message and store-file writes throw | S1.P9 | B |  | #1434 (L010), #1435 (L013) | 2026-12-29 |
 | S1.P13 | No write hides its failure, and a job sees it | S1.P11, S1.P12, S4.P7 | B ! | deferrable | L009 | |
 | S1.P14 | Settings keys and store pointers throw | S1.P5, S1.P9, S2.P1 | B |  |  | 2026-12-29 |
 | S1.P15 | Preferences throw | S1.P14 | B |  |  | 2026-12-29 |
@@ -359,7 +359,7 @@ The table registry, the table layer and one unit of work; the primitives S2 buil
 | S3.P10 | The table layer and the unit of work | S3.P5, S1.P9 | n |  |  | 2026-12-28 |
 | S3.P11 | The old collection stands on the new SQL and codecs | S3.P7, S3.P10 | n |  |  | 2026-12-29 |
 | S3.P12 | Raw transactions on the main database use the unit of work | S3.P10 |  |  |  | 2026-12-29 |
-| S3.P13 | The same for the mount-index and LLM-logs repositories | S3.P10 | n |  |  | |
+| S3.P13 | The same for the mount-index and LLM-logs repositories | S3.P10 | n |  |  | 2026-12-29 |
 | S2.P5 | The primitives | S2.P4, S3.P7, S3.P10, S1.P11 |  |  |  | |
 | S3.P14 | Base repository writes can join | S3.P7, S3.P10, S1.P11, S1.P13, S2.P4 |  |  |  | |
 | S3.P15 | Small multi-statement writes land whole, and their classes join | S3.P14 | B |  |  | |
@@ -377,7 +377,7 @@ The sweeps by directory, then the switch by repository group, then the fallbacks
 |---|---|---|---|---|---|---|
 | S1.P18 | Sweep: server/routes and lib/api | S1.P9 | n |  | #1366 (S1.P18-chat-update-reported-failed), #1367 (S1.P18-courier-reply-reported-failed), #1368 (S1.P18-custom-tool-character-missing), #1369 (S1.P18-impersonation-reported-failed), #1370 (S1.P18-project-store-fails-lists), #1371 (S1.P18-scenario-clears-scene) | 2026-12-29 |
 | S1.P19 | Sweep: mount index, documents, files and photos | S1.P9, S1.P17 | n |  | #1418 (S1.P19-album-second-copy), #1419 (S1.P19-rolls-show-a-disguise), #1420 (S1.P19-folder-move-leaves-files), #1421 (S1.P19-collage-shows-uncensored), #1422 (S1.P19-upload-beside-the-old-file), #1423 (S1.P19-self-names-no-vault), #1424 (S1.P19-broken-vault-hides-albums), #1425 (S1.P19-search-shows-archived-vaults), #1426 (S1.P19-search-silent-about-a-store), #1427 (S1.P19-scan-passes-over-a-store) | 2026-12-29 |
-| S1.P20 | Sweep: chat, services, characters and the turn | S1.P9 | n |  |  | |
+| S1.P20 | Sweep: chat, services, characters and the turn | S1.P9 | n |  |  | 2026-12-29 |
 | S1.P21 | Sweep: tools, consoles, research and search | S1.P9 | n |  | #1393 (S1.P21-run-tool-form-none), #1394 (S1.P21-lookups-none-found), #1395 (S1.P21-search-tool-sources), #1396 (S1.P21-document-tools-damaged-store), #1397 (S1.P21-help-stays-empty), #1398 (S1.P21-search-replace-unread), #1399 (S1.P21-broken-vault-spoils-tools) | 2026-12-29 |
 | S1.P22 | Sweep: background jobs, memory, embedding, history and start-up | S1.P9 | n |  | #1387 (S1.P22-history-left-behind), #1388 (S1.P22-room-start-reported-failed), #1389 (S1.P22-clothes-not-announced), #1390 (S1.P22-backdrop-paid-and-dropped), #1391 (S1.P22-history-hidden-by-store) | 2026-12-29 |
 | S1.P23 | Sweep: import, export, backup, item families, profiles and the rest | S1.P9 | n |  | #1400 (S1.P23-move-leaves-pictures), #1401 (S1.P23-carried-objects-pruned), #1402 (S1.P23-import-broken-store), #1403 (S1.P23-import-disguises), #1404 (S1.P23-pascal-line-lost), #1405 (S1.P23-image-profiles-sorted), #1406 (S1.P23-sillytavern-leaves-characters), #1407 (S1.P23-folder-copy-leaves-copies), #1408 (S1.P23-folder-copy-siblings), filed and still open | 2026-12-29 |
