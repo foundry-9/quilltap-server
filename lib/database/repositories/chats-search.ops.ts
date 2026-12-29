@@ -200,6 +200,12 @@ function buildLikeSearchSql(
   `, direction);
 }
 
+/**
+ * Scripts written without spaces. The index takes a whole run of their letters
+ * for one word, so a phrase that begins inside a run is not found in it.
+ */
+const UNSPACED_SCRIPT = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+
 /** Narrows {@link ChatSearchReplaceOps.findChatIdsWithMessageText}. */
 export interface FindChatIdsWithMessageTextOptions {
   /** Scan only these chats. Omitted: every chat. */
@@ -336,6 +342,40 @@ export class ChatSearchReplaceOps {
       });
       return rows.map(row => row.chatId);
     }, 'Failed to find chats holding message text');
+  }
+
+  /**
+   * The messages of these chats that may hold `phrase`, by the message index:
+   * the candidates for a caller that then looks at the text itself. The index
+   * folds accents and does not see punctuation, so it finds more than the
+   * phrase. It holds what was said, not what Quilltap's staff posted and not an
+   * inserted announcement, and a phrase has to begin where a word does.
+   *
+   * No text is read. `null` when the index cannot serve the phrase (no word of
+   * two letters, or a script written without spaces), which is not "none".
+   *
+   * @throws whatever the underlying query threw
+   */
+  async findMessageIdsByPhrase(chatIds: readonly string[], phrase: string): Promise<string[] | null> {
+    const plan = buildFtsMatchExpression(phrase);
+    if (plan.kind === 'fallback' || UNSPACED_SCRIPT.test(phrase)) {
+      logger.debug('The message index cannot serve this phrase', { tokens: plan.tokens.length });
+      return null;
+    }
+    if (chatIds.length === 0) return [];
+    return safeQuery(async () => {
+      const scope = sqlInList(chatIds);
+      const rows = await rawQuery<Array<{ id: string }>>(
+        `SELECT mm."id" AS id
+           FROM "chat_messages_fts" f
+           JOIN "chat_messages_fts_map" x ON x."ftsId" = f.rowid
+           JOIN "chat_messages" mm        ON mm."id" = x."messageId"
+          WHERE "chat_messages_fts" MATCH ? AND mm."chatId" IN ${scope.sql}`,
+        [plan.match, ...scope.params],
+      );
+      logger.debug('Found messages by phrase', { chatCount: chatIds.length, messages: rows.length });
+      return rows.map((row) => row.id);
+    }, 'Failed to find messages by phrase', { chatCount: chatIds.length });
   }
 
   /**

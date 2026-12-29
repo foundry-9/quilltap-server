@@ -19,7 +19,17 @@ import { rawQuery } from '../manager';
 import { embeddedTextHash } from '@/lib/database/embedded-text-hash';
 import { logger } from '@/lib/logger';
 import { sqlInList } from '../backends/sqlite/in-list';
+import { decodeRow, planOf } from '../table-codec';
 import { conversationChunks } from '../tables/chats';
+
+/** How many vectors {@link ConversationChunksRepository.readVectorsForChats} reads in one statement. */
+const VECTORS_PER_BATCH = 200;
+
+const VECTOR_COLUMNS = ['id', 'chatId', 'interchangeIndex', 'participantNames', 'embedding'] as const;
+
+/** A chunk as a search scores it: without its text. */
+export type ConversationChunkVector =
+  Pick<ConversationChunk, 'id' | 'chatId' | 'interchangeIndex' | 'participantNames'> & { embedding: Float32Array };
 
 /**
  * Conversation Chunks Repository
@@ -185,31 +195,123 @@ export class ConversationChunksRepository extends AbstractBaseRepository<Convers
   }
 
   /**
-   * The embedded chunks of the given chats — what Scriptorium conversation
-   * search scores. Filtered in SQL on the indexed `chatId` and a non-null
-   * embedding, so no other chat's chunks are read or decoded.
-   * @param chatIds The chats to read
-   * @returns Promise<ConversationChunk[]> Their chunks that carry an embedding
+   * What a conversation search scores: the vector of every embedded chunk of
+   * the given chats, with the light columns that say where the chunk is and
+   * who speaks in it. No chunk's text is read; {@link findByIds} reads it for
+   * the few that are wanted.
+   *
+   * One batch at a time, so the caller can give the event loop a turn between
+   * two. The ids are listed first: a chunk added meanwhile is not seen, and one
+   * deleted meanwhile is simply absent. A vector that cannot be decoded is left
+   * out, with one warning for the read.
+   *
+   * @throws when the chunks cannot be read
    */
-  async findWithEmbeddingsForChats(chatIds: readonly string[]): Promise<ConversationChunk[]> {
-    if (chatIds.length === 0) return [];
+  async *readVectorsForChats(
+    chatIds: readonly string[],
+    batchSize: number = VECTORS_PER_BATCH,
+  ): AsyncGenerator<ConversationChunkVector[], void, unknown> {
+    if (batchSize <= 0) throw new Error('batchSize must be positive');
+    if (chatIds.length === 0) return;
+    const context = { chatCount: chatIds.length };
+    const scope = sqlInList(chatIds);
+    const ids = await this.safeQuery(
+      async () => (await rawQuery<Array<{ id: string }>>(
+        `SELECT "id" FROM "conversation_chunks" WHERE "chatId" IN ${scope.sql} AND "embedding" IS NOT NULL`,
+        scope.params,
+      )).map((row) => row.id),
+      'Error listing embedded chunks for chats',
+      context,
+    );
+    const unreadable: string[] = [];
+    let read = 0;
+    for (let start = 0; start < ids.length; start += batchSize) {
+      const wanted = sqlInList(ids.slice(start, start + batchSize));
+      const rows = await this.safeQuery(
+        async () => rawQuery<Array<Record<string, unknown>>>(
+          `SELECT ${VECTOR_COLUMNS.map((column) => `"${column}"`).join(', ')} FROM "conversation_chunks" WHERE "id" IN ${wanted.sql}`,
+          wanted.params,
+        ),
+        'Error reading chunk vectors for chats',
+        context,
+      );
+      const batch: ConversationChunkVector[] = [];
+      for (const stored of rows) {
+        const { row, faults } = decodeRow(planOf(conversationChunks), stored, VECTOR_COLUMNS);
+        if (faults.some((fault) => fault.column === 'embedding')) {
+          unreadable.push(String(stored.id));
+          continue;
+        }
+        const { embedding, participantNames } = row as Partial<ConversationChunk>;
+        // Cleared since the ids were listed, or an old empty one.
+        if (!embedding || embedding.length === 0) continue;
+        batch.push({
+          id: stored.id as string,
+          chatId: stored.chatId as string,
+          interchangeIndex: stored.interchangeIndex as number,
+          participantNames: Array.isArray(participantNames) ? participantNames : [],
+          embedding,
+        });
+      }
+      read += batch.length;
+      if (batch.length > 0) yield batch;
+    }
+    if (unreadable.length > 0) {
+      logger.warn('Left conversation chunks whose vector cannot be read out of a search', {
+        ...context,
+        skipped: unreadable.length,
+        chunkIds: unreadable.slice(0, 5),
+      });
+    }
+    logger.debug('Read chunk vectors for chats', { ...context, chunks: read });
+  }
+
+  /**
+   * The embedded chunks of these chats made from any of these messages, and
+   * those that name no message at all, of which nobody can tell.
+   *
+   * @throws when the chunks cannot be read
+   */
+  async findIdsMadeFromMessages(chatIds: readonly string[], messageIds: readonly string[]): Promise<Set<string>> {
+    if (chatIds.length === 0) return new Set();
     return this.safeQuery(
       async () => {
-        const chunks = await this.findByFilter({
-          chatId: { $in: [...chatIds] },
-          embedding: { $exists: true },
-        } as TypedQueryFilter<ConversationChunk>);
-        const embedded = chunks.filter(chunk => chunk.embedding != null && chunk.embedding.length > 0);
-        logger.debug('Embedded conversation chunks read for chats', {
+        const scope = sqlInList(chatIds);
+        const messages = messageIds.length > 0 ? sqlInList(messageIds) : null;
+        // The CASE keeps a damaged list from failing the whole read.
+        const fromMessages = messages
+          ? ` OR EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid("messageIds") THEN "messageIds" ELSE '[]' END)
+                          WHERE value IN ${messages.sql})`
+          : '';
+        const rows = await rawQuery<Array<{ id: string }>>(
+          `SELECT "id" FROM "conversation_chunks"
+            WHERE "chatId" IN ${scope.sql} AND "embedding" IS NOT NULL
+              AND (COALESCE("messageIds", '') IN ('', '[]')${fromMessages})`,
+          [...scope.params, ...(messages?.params ?? [])],
+        );
+        logger.debug('Found chunks made from messages', {
           chatCount: chatIds.length,
-          chunks: embedded.length,
+          messages: messageIds.length,
+          chunks: rows.length,
         });
-        return embedded;
+        return new Set(rows.map((row) => row.id));
       },
-      'Error finding embedded chunks for chats',
-      { chatCount: chatIds.length },
-      []
+      'Error finding chunks made from messages',
+      { chatCount: chatIds.length, messages: messageIds.length },
     );
+  }
+
+  /**
+   * Whole chunks, their text included, in no particular order. An id with no
+   * row is left out.
+   *
+   * @throws when the chunks cannot be read
+   */
+  async findByIds(ids: readonly string[]): Promise<ConversationChunk[]> {
+    if (ids.length === 0) return [];
+    const chunks = await this.findByFilterOrThrow({ id: { $in: [...ids] } } as TypedQueryFilter<ConversationChunk>);
+    logger.debug('Read conversation chunks by id', { asked: ids.length, found: chunks.length });
+    return chunks;
   }
 
   /**

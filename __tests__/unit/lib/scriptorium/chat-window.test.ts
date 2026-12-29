@@ -16,6 +16,7 @@ jest.mock('@/lib/embedding/embedding-service', () => ({
 import { getRepositories } from '@/lib/repositories/factory'
 import { chatSpanOf, chatOverlapsWindow, findChatsInWindow } from '@/lib/scriptorium/chat-window'
 import { searchConversationChunks } from '@/lib/scriptorium/conversation-search'
+import { useFakeRepositories, type FakeRepositories } from '../../../helpers/fake-repositories'
 
 const mockRepos = getRepositories as jest.Mock
 
@@ -89,32 +90,31 @@ describe('searchConversationChunks — chatIds', () => {
     id, chatId, interchangeIndex: 0, content: `chunk ${id}`, participantNames: [], embedding: new Float32Array([score, 0]),
   })
 
+  const stored = [chunk('a', 'out', 0.9), chunk('b', 'in', 0.1), chunk('c', 'foreign', 0.95)]
+  let repos: FakeRepositories
+
   beforeEach(() => {
-    mockRepos.mockReturnValue({
+    repos = useFakeRepositories({
       chats: {
-        findByCharacterId: jest.fn(async () => [
+        findByCharacterId: async () => [
           chat('in', '2026-11-03T22:00:00.000Z', '2026-11-03T23:00:00.000Z'),
           chat('out', '2026-09-03T22:00:00.000Z', '2026-09-03T23:00:00.000Z'),
-        ]),
+        ] as never,
         // A character's hits are checked against what its seat heard (#692).
-        getMessages: jest.fn(async () => []),
+        getMessages: async () => [],
       },
       conversationChunks: {
-        findWithEmbeddingsForChats: findWithEmbeddingsForChats,
+        readVectorsForChats: async function* (chatIds) { yield stored.filter(c => chatIds.includes(c.chatId)) },
+        findByIds: async (ids) => stored.filter(c => ids.includes(c.id)) as never,
       },
     })
   })
 
-  const findWithEmbeddingsForChats = jest.fn(async (chatIds: readonly string[]) =>
-    [chunk('a', 'out', 0.9), chunk('b', 'in', 0.1), chunk('c', 'foreign', 0.95)].filter(c => chatIds.includes(c.chatId)),
-  )
-
   it('never scores chunks from chats outside the set', async () => {
-    findWithEmbeddingsForChats.mockClear()
     const hits = await searchConversationChunks(new Float32Array([1, 0]), { characterId: 'c1', chatIds: new Set(['in']), minScore: 0 })
     expect(hits.map(h => h.chunkId)).toEqual(['b'])
     // Only the in-scope chats' chunks are read, never the whole instance's.
-    expect(findWithEmbeddingsForChats).toHaveBeenCalledWith(['in'])
+    expect(repos.mocks.conversationChunks.readVectorsForChats).toHaveBeenCalledWith(['in'])
   })
 
   it('honours an explicit minScore of 0 (not the 0.3 default)', async () => {

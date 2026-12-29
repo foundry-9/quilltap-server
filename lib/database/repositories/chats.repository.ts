@@ -1134,6 +1134,11 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
     }, 'Failed to count Salon chats');
   }
 
+  /** The messages that may hold a phrase, by the message index, or `null` when it cannot serve it; see `ChatSearchReplaceOps`. */
+  async findMessageIdsByPhrase(chatIds: readonly string[], phrase: string): Promise<string[] | null> {
+    return this.searchOps.findMessageIdsByPhrase(chatIds, phrase);
+  }
+
   async searchMessagesGlobal(
     chatIds: string[],
     searchText: string,

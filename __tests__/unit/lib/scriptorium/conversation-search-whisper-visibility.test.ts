@@ -10,19 +10,8 @@
  * searcher in any snippet; a chunk with nothing left to show is passed over
  * and the next candidate takes its slot; the operator-wide search is unchanged.
  */
-import { beforeEach, describe, expect, it, jest } from '@jest/globals'
+import { useFakeRepositories, type FakeRepositories } from '../../../helpers/fake-repositories'
 
-const mockFindByCharacterId = jest.fn()
-const mockFindAll = jest.fn()
-const mockGetMessages = jest.fn()
-const mockFindChunks = jest.fn()
-
-jest.mock('@/lib/repositories/factory', () => ({
-  getRepositories: () => ({
-    chats: { findByCharacterId: mockFindByCharacterId, findAll: mockFindAll, getMessages: mockGetMessages },
-    conversationChunks: { findWithEmbeddingsForChats: mockFindChunks },
-  }),
-}))
 jest.mock('@/lib/chat/speaker-names', () => ({
   ...(jest.requireActual('@/lib/chat/speaker-names') as object),
   loadSpeakerNames: async () => new Map([['p-ada', 'Ada'], ['p-basil', 'Basil'], ['p-op', 'Operator']]),
@@ -83,12 +72,27 @@ const chunks = [
 const query = new Float32Array([1])
 
 describe('conversation search whisper visibility', () => {
+  let repos: FakeRepositories
+  let stored: typeof chunks
+
   beforeEach(() => {
-    jest.clearAllMocks()
-    mockFindByCharacterId.mockResolvedValue([chat])
-    mockFindAll.mockResolvedValue([chat])
-    mockGetMessages.mockResolvedValue(events)
-    mockFindChunks.mockResolvedValue(chunks)
+    stored = chunks
+    repos = useFakeRepositories({
+      chats: {
+        findByCharacterId: async () => [chat] as never,
+        findAll: async () => [chat] as never,
+        getMessages: async () => events as never,
+        // As the message index answers: it holds what was said, whispers too, and no staff line.
+        findMessageIdsByPhrase: async (_chatIds, phrase) =>
+          events.filter(e => !e.systemSender && e.content.toLowerCase().includes(phrase)).map(e => e.id),
+      },
+      conversationChunks: {
+        readVectorsForChats: async function* () { yield stored },
+        findByIds: async (ids) => stored.filter(c => ids.includes(c.id)) as never,
+        findIdsMadeFromMessages: async (_chatIds, ids) =>
+          new Set(stored.filter(c => c.messageIds.some(id => ids.includes(id))).map(c => c.id)),
+      },
+    })
   })
 
   it('never shows a character a whisper its seat did not hear, and still fills the limit', async () => {
@@ -108,7 +112,7 @@ describe('conversation search whisper visibility', () => {
     // An untouched chunk comes back as stored.
     expect(results[1].content).toBe(chunks[2].content)
     // Messages are loaded once for the hit chat, plus once for the one rebuild.
-    expect(mockGetMessages).toHaveBeenCalledTimes(2)
+    expect(repos.mocks.chats.getMessages).toHaveBeenCalledTimes(2)
   })
 
   it('gives a phrase found only in a whisper no literal boost', async () => {
@@ -124,6 +128,23 @@ describe('conversation search whisper visibility', () => {
     for (const secret of SECRETS) expect(first.content).not.toContain(secret)
   })
 
+  it('gives a phrase of a whisper no boost either when the index finds it', async () => {
+    const results = await searchConversationChunks(query, {
+      characterId: 'char-ada', limit: 3, query: 'SECRET-BASIL-REPLY', applyLiteralPhraseBoost: true,
+    })
+    expect(results.map(r => [r.interchangeIndex, r.score])).toEqual([[0, expect.closeTo(0.6)], [2, expect.closeTo(0.5)]])
+    const heard = await searchConversationChunks(query, {
+      characterId: 'char-basil', limit: 1, query: 'SECRET-BASIL-REPLY', applyLiteralPhraseBoost: true,
+    })
+    expect(heard[0]).toMatchObject({ interchangeIndex: 1, score: expect.closeTo(0.95) })
+  })
+
+  it('fails when the transcript cannot be read, and never shows the chunk as stored', async () => {
+    repos.failReads('chats', 'getMessages')
+    await expect(searchConversationChunks(query, { characterId: 'char-ada', limit: 3 }))
+      .rejects.toMatchObject({ code: 'READ_FAILED' })
+  })
+
   it('shows the whispered lines to the seat that heard them', async () => {
     const results = await searchConversationChunks(query, { characterId: 'char-basil', limit: 3 })
     expect(results.map(r => r.interchangeIndex)).toEqual([1, 0, 2])
@@ -132,10 +153,10 @@ describe('conversation search whisper visibility', () => {
   })
 
   it('passes over a chunk that names no messages when the seat missed something', async () => {
-    mockFindChunks.mockResolvedValue([
+    stored = [
       chunk(5, 0.95, [], '## Interchange 5\n\nSECRET-OP-TO-BASIL\n'),
       chunks[2],
-    ])
+    ]
     const results = await searchConversationChunks(query, { characterId: 'char-ada', limit: 2 })
     expect(results.map(r => r.interchangeIndex)).toEqual([2])
   })
@@ -149,7 +170,7 @@ describe('conversation search whisper visibility', () => {
         { ...chat.participants[2], createdAt: t(0), hasHistoryAccess: false },
       ],
     }
-    mockFindByCharacterId.mockResolvedValue([lateChat])
+    repos.mocks.chats.findByCharacterId.mockResolvedValue([lateChat] as never)
     const late = await searchConversationChunks(query, { characterId: 'char-basil', limit: 3 })
     expect(late.map(r => r.interchangeIndex)).toEqual([2])
     expect(late[0].content).toContain('Ada mentions rain.')
@@ -172,6 +193,6 @@ describe('conversation search whisper visibility', () => {
     const results = await searchConversationChunks(query, { userId: 'u', limit: 3 })
     expect(results.map(r => r.interchangeIndex)).toEqual([1, 0, 2])
     expect(results[0].content).toContain('SECRET-OP-TO-BASIL')
-    expect(mockGetMessages).not.toHaveBeenCalled()
+    expect(repos.mocks.chats.getMessages).not.toHaveBeenCalled()
   })
 })

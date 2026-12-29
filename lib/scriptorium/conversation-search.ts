@@ -12,14 +12,21 @@ import {
   containsLiteralPhrase,
   getLiteralPhrase,
 } from '@/lib/embedding/literal-boost'
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
 import { getRepositories } from '@/lib/repositories/factory'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { renderChunkAsHeard } from '@/lib/scriptorium/render-chat'
 import { hasWhisperTargets } from '@/lib/schemas/chat.types'
 import type { ChatEvent, ChatMetadata, MessageEvent } from '@/lib/schemas/types'
 import type { ConversationChunk } from '@/lib/schemas/scriptorium.types'
+import type { ConversationChunkVector } from '@/lib/database/repositories/conversation-chunks.repository'
+import { getErrorMessage } from '@/lib/error-utils'
+import { yieldToEventLoop } from '@/lib/utils/sleep'
 
 const logger = createServiceLogger('ConversationSearch')
+
+/** How many texts one statement reads when a phrase has to be looked for in every one. */
+const TEXTS_PER_WALK = 50
 
 export interface ConversationSearchResult {
   chunkId: string
@@ -54,7 +61,8 @@ export interface ConversationSearchOptions {
    * When true and the trimmed query is ≥ LITERAL_BOOST_MIN_PHRASE_LENGTH
    * characters, items whose chunk content contains the query verbatim
    * (case-insensitive) get their cosine score boosted halfway to 1.0
-   * before minScore filtering and slicing.
+   * before minScore filtering and slicing. Which chunks to look at is
+   * `phraseCandidates`' to say.
    */
   applyLiteralPhraseBoost?: boolean
   /**
@@ -81,14 +89,21 @@ export interface ConversationSearchOptions {
  * Search conversation chunks by semantic similarity.
  *
  * Scoped to conversations the given character participates in.
- * Loads embedded chunks for those conversations, computes cosine similarity
- * against the query embedding, and returns ranked results with conversation titles.
+ * Scores the vectors of those conversations' chunks against the query embedding,
+ * then reads the text of the best ones, a group at a time, until the limit is
+ * filled (`selectHits`), and returns ranked results with conversation titles.
+ * The event loop gets a turn between two batches and two groups, so a chunk may
+ * be rewritten or deleted in the meantime.
  *
  * The stored chunk text is the operator's view of a chat, whispers included;
  * its embedding is the room's view, untargeted messages only (#698), so no
  * whisper moves a chunk's score. A character's search returns each hit as the
- * character's seat heard it (`selectHeardHits`); the operator-wide search
- * returns them as stored.
+ * character's seat heard it (`seatJudge`); the operator-wide search returns
+ * them as stored.
+ *
+ * @throws when the chunks, or the messages that say what the seat heard, cannot
+ * be read. The list of chats is an ordinary read: one that fails answers no
+ * chats, and so no hits.
  */
 export async function searchConversationChunks(
   queryEmbedding: Float32Array,
@@ -120,88 +135,250 @@ export async function searchConversationChunks(
     return []
   }
 
-  // Load the embedded chunks of the in-scope chats only
-  const allChunks = await repos.conversationChunks.findWithEmbeddingsForChats([...characterChatIds])
-
-  if (allChunks.length === 0) {
-    return []
-  }
-
-  // Compute cosine similarity for each chunk. If literal-boost is on, lift
-  // the score of any chunk whose content contains the trimmed query verbatim
-  // *before* minScore filtering and the limit slice — that way a buried
-  // exact-phrase match can't be silently outranked or sliced off.
+  const chatIds = [...characterChatIds]
   const literalPhrase = options.applyLiteralPhraseBoost
     ? getLiteralPhrase(options.query)
     : null
+  const phrase = literalPhrase
+    ? await phraseCandidates(literalPhrase, chatIds, characterChats)
+    : null
 
-  const scoredAll: Candidate[] = allChunks.map(chunk => {
-    const rawScore = cosineSimilarity(queryEmbedding, chunk.embedding!)
-    const literalHit = literalPhrase
-      ? containsLiteralPhrase(chunk.content, literalPhrase)
-      : false
-    return {
-      chunk,
-      rawScore,
-      score: literalHit ? applyLiteralBoost(rawScore) : rawScore,
-      literalHit,
+  // Score by the vectors alone. A chunk that may hold the phrase is ranked as
+  // if it did, so that a buried exact match is not cut off by minScore or the
+  // limit; `selectHits` looks at its text before it takes a slot.
+  const ranked: Candidate[] = []
+  let scored = 0
+  for await (const batch of repos.conversationChunks.readVectorsForChats(chatIds)) {
+    for (const vector of batch) {
+      const rawScore = cosineSimilarity(queryEmbedding, vector.embedding)
+      const mayHoldPhrase = phrase?.mayHold(vector) ?? false
+      const score = mayHoldPhrase ? applyLiteralBoost(rawScore) : rawScore
+      if (score >= minScore) ranked.push({ chunkId: vector.id, rawScore, score, mayHoldPhrase })
     }
-  })
-
-  const ranked = scoredAll
-    .filter(item => item.score >= minScore)
-    .sort((a, b) => b.score - a.score)
+    scored += batch.length
+    await yieldToEventLoop()
+  }
+  ranked.sort((a, b) => b.score - a.score)
 
   // A character reads its chats as its own seat heard them (#692): the stored
   // chunks are the operator's view, whispers included, so each candidate is
   // checked — and rebuilt or passed over — before it takes a slot.
-  const scored = options.characterId
-    ? await selectHeardHits(ranked, characterChats, options.characterId, limit, minScore, literalPhrase, options.seatHears)
-    : ranked.slice(0, limit)
+  const hits = await selectHits(ranked, {
+    limit,
+    minScore,
+    literalPhrase,
+    textsPerRead: phrase && !phrase.indexed ? Math.max(limit, TEXTS_PER_WALK) : limit,
+    judge: options.characterId
+      ? seatJudge(characterChats, options.characterId, options.seatHears)
+      : async ({ chunk }) => chunk.content,
+  })
+  logger.debug('Conversation search finished', {
+    chats: chatIds.length,
+    scored,
+    candidates: ranked.length,
+    hits: hits.length,
+    phraseIndexed: phrase?.indexed ?? null,
+  })
 
-  // Build title map from already-loaded character chats
-  const chatTitles = new Map<string, string>()
-  for (const chat of characterChats) {
-    chatTitles.set(chat.id, chat.title)
-  }
-
-  const results: ConversationSearchResult[] = scored.map(({ chunk, content, score }) => ({
+  const chatTitles = new Map(characterChats.map(chat => [chat.id, chat.title]))
+  return hits.map(({ chunk, content, score }) => ({
     chunkId: chunk.id,
     chatId: chunk.chatId,
     conversationTitle: chatTitles.get(chunk.chatId) || 'Untitled',
     interchangeIndex: chunk.interchangeIndex,
-    content: content ?? chunk.content,
+    content,
     participantNames: chunk.participantNames,
     score,
   }))
-
-  return results
 }
 
 type ChatForRender = Pick<ChatMetadata, 'id' | 'title' | 'createdAt' | 'updatedAt' | 'participants'>
   & Partial<Pick<ChatMetadata, 'summaryAnchorMessageIds'>>
 
+/** A scored chunk whose text has not been looked at, or has been given up again. */
 interface Candidate {
-  chunk: ConversationChunk
+  chunkId: string
   /** Cosine similarity before any literal-phrase boost. */
   rawScore: number
+  /** What it is ranked by: boosted while it may hold the phrase. */
   score: number
-  literalHit: boolean
-  /** The text the caller may see, when it differs from the stored chunk. */
-  content?: string
+  mayHoldPhrase: boolean
+  /** Set once the text was judged: what the caller may see. */
+  hit?: { chunk: ConversationChunk; content: string }
+}
+
+interface Hit {
+  chunk: ConversationChunk
+  content: string
+  score: number
+}
+
+/** A chunk's text, and in which group of `selectHits` it was read. */
+interface ChunkText {
+  chunk: ConversationChunk
+  group: number
+}
+
+/**
+ * Which chunks may hold the phrase. The answer is always "may": the text
+ * decides, and a chunk that is let through too many costs one read of it.
+ *
+ * What was said is looked up in the message index. A chunk's headings are not
+ * in the index, so the names of its speakers and, for a chat's first chunk, the
+ * chat's title are compared here. Not found: a phrase that only a post of
+ * Quilltap's staff or an inserted announcement holds, both of which the index
+ * leaves out; one that stands only in the rest of a chunk's headings (their fixed
+ * wording, the dates, the numbers, the conversation id, and the first chunk's
+ * list of everybody who speaks in the chat); and one that begins inside a word.
+ * A chunk that holds one of those is still found by its meaning, and a speaker's
+ * name still finds the chunks where that person speaks.
+ *
+ * When the index cannot serve the phrase, or cannot be read, every chunk may
+ * hold it, and the texts are walked.
+ */
+async function phraseCandidates(
+  phrase: string,
+  chatIds: string[],
+  chats: ChatForRender[],
+): Promise<{ indexed: boolean; mayHold: (vector: ConversationChunkVector) => boolean }> {
+  const repos = getRepositories()
+  let messageIds: string[] | null = null
+  try {
+    messageIds = await repos.chats.findMessageIdsByPhrase(chatIds, phrase)
+  } catch (error) {
+    // Not an empty answer: the texts are read instead, which is only slower.
+    logger.warn('The message index could not be read; looking for the phrase in every chunk', {
+      error: getErrorMessage(error),
+    })
+  }
+  if (messageIds === null) return { indexed: false, mayHold: () => true }
+
+  const saidIn = await repos.conversationChunks.findIdsMadeFromMessages(chatIds, messageIds)
+  const titled = new Set(chats.filter(chat => containsLiteralPhrase(chat.title, phrase)).map(chat => chat.id))
+  return {
+    indexed: true,
+    mayHold: ({ id, chatId, interchangeIndex, participantNames }) =>
+      saidIn.has(id)
+      || participantNames.some(name => containsLiteralPhrase(name, phrase))
+      || (interchangeIndex === 0 && titled.has(chatId)),
+  }
+}
+
+/**
+ * Fill up to `limit` hits, walking the ranked candidates in order and reading
+ * their texts `textsPerRead` at a time.
+ *
+ * A candidate that was ranked by a phrase its text turns out not to hold goes
+ * back into the queue at its own score. So does one that loses the phrase when
+ * `judge` rebuilds it for its reader (a phrase found only in a whisper earns
+ * nothing). `judge` is asked last, when the candidate is about to take a slot,
+ * because it may have to read a transcript. It answers what the reader may
+ * see, or null for nothing.
+ */
+async function selectHits(
+  ranked: Candidate[],
+  { limit, minScore, literalPhrase, textsPerRead, judge }: {
+    limit: number
+    minScore: number
+    literalPhrase: string | null
+    textsPerRead: number
+    judge: (text: ChunkText) => Promise<string | null>
+  },
+): Promise<Hit[]> {
+  const repos = getRepositories()
+  const queue = [...ranked]
+  const texts = new Map<string, ChunkText>()
+  const hits: Hit[] = []
+  let next = 0
+  let group = 0
+  let textsRead = 0
+  let passedOver = 0
+
+  /** The texts of the candidates from `from` on, as many as one group holds. */
+  const readGroup = async (from: number): Promise<void> => {
+    const ids: string[] = []
+    for (let i = from; i < queue.length && ids.length < textsPerRead; i++) {
+      if (!queue[i].hit && !texts.has(queue[i].chunkId)) ids.push(queue[i].chunkId)
+    }
+    if (group > 0) await yieldToEventLoop()
+    const chunks = await repos.conversationChunks.findByIds(ids)
+    group++
+    textsRead += chunks.length
+    for (const chunk of chunks) texts.set(chunk.id, { chunk, group })
+  }
+
+  /** Back into the queue, behind everything with the same score. */
+  const requeue = (candidate: Candidate): void => {
+    if (candidate.score < minScore) {
+      passedOver++
+      return
+    }
+    let low = next
+    let high = queue.length
+    while (low < high) {
+      const middle = (low + high) >> 1
+      if (queue[middle].score < candidate.score) high = middle
+      else low = middle + 1
+    }
+    queue.splice(low, 0, candidate)
+  }
+
+  while (next < queue.length && hits.length < limit) {
+    const candidate = queue[next]
+    if (candidate.hit) {
+      next++
+      hits.push({ ...candidate.hit, score: candidate.score })
+      continue
+    }
+    if (!texts.has(candidate.chunkId)) await readGroup(next)
+    next++
+    const text = texts.get(candidate.chunkId)
+    texts.delete(candidate.chunkId)
+    if (!text) {
+      // Deleted since it was scored.
+      passedOver++
+      continue
+    }
+    const holdsPhrase = (content: string) => literalPhrase !== null && containsLiteralPhrase(content, literalPhrase)
+    if (candidate.mayHoldPhrase && !holdsPhrase(text.chunk.content)) {
+      requeue({ ...candidate, mayHoldPhrase: false, score: candidate.rawScore })
+      continue
+    }
+
+    const content = await judge(text)
+    if (!content) {
+      passedOver++
+      continue
+    }
+    const score = holdsPhrase(content) ? applyLiteralBoost(candidate.rawScore) : candidate.rawScore
+    const hit = { chunk: text.chunk, content }
+    if (score < candidate.score) requeue({ ...candidate, score, hit })
+    else hits.push({ ...hit, score })
+  }
+
+  logger.debug('Conversation search: hits selected', {
+    candidates: ranked.length,
+    textsRead,
+    returned: hits.length,
+    passedOver,
+  })
+  // A phrase that `phraseCandidates` does not look for can raise a score here.
+  return hits.sort((a, b) => b.score - a.score)
 }
 
 /** Per chat: what the searching seat heard, and which messages it did not. */
 interface SeatView {
   chat: ChatForRender
   heard: (message: MessageEvent) => boolean
+  messageIds: ReadonlySet<string>
   hiddenMessageIds: ReadonlySet<string>
+  /** The newest group of texts that had been read when this view was taken. */
+  group: number
 }
 
 /**
- * Fill up to `limit` hits a character may see, walking the ranked candidates
- * in order. Visibility is `seatHears` (the caller's `heardBySeat`)
- * for the character's seat in the hit's chat — the same rule
+ * What a character may see of a chunk. Visibility is `seatHears` (the caller's
+ * `heardBySeat`) for the character's seat in the hit's chat — the same rule
  * `read_conversation` renders by — so:
  *
  *  - a chunk none of whose messages are hidden is returned as stored;
@@ -209,116 +386,76 @@ interface SeatView {
  *    candidate takes its slot;
  *  - a chunk with some hidden messages is rebuilt from
  *    `renderChatConversation(chat, { heard })`, limited to the chunk's own
- *    messages. Its literal-phrase boost is worked out again on the rebuilt
- *    text (a phrase found only in a whisper earns nothing), and if its score
- *    falls it goes back into the queue at its new place.
+ *    messages.
+ *
+ * A message the chunk names and the chat does not have (deleted since the chunk
+ * was made, or its row is damaged) counts as hidden: it may have been a whisper,
+ * and nobody can tell any more.
  *
  * Messages are loaded once per hit chat, and a rebuild renders only for an
- * affected hit.
+ * affected hit. A chunk read after the chat's view was taken may hold a message
+ * posted since, perhaps a whisper, that the view knows nothing about: the view
+ * is then taken again.
  */
-async function selectHeardHits(
-  ranked: Candidate[],
+function seatJudge(
   chats: ChatForRender[],
   characterId: string,
-  limit: number,
-  minScore: number,
-  literalPhrase: string | null,
   seatHears: ConversationSearchOptions['seatHears'],
-): Promise<Candidate[]> {
+): (text: ChunkText) => Promise<string | null> {
   const repos = getRepositories()
   const chatsById = new Map(chats.map(c => [c.id, c]))
-  const views = new Map<string, SeatView | null>()
+  const views = new Map<string, SeatView>()
 
-  const viewFor = async (chatId: string): Promise<SeatView | null> => {
-    if (views.has(chatId)) return views.get(chatId) ?? null
-    const chat = chatsById.get(chatId)
-    let view: SeatView | null = null
-    if (chat) {
-      // A character with no seat in the chat hears only the room.
-      const seatId = chat.participants.find(p => p.characterId === characterId)?.id ?? ''
-      const events = await repos.chats.getMessages(chatId)
-      const heard = seatHears?.(chat, seatId, events)
-        ?? ((message: MessageEvent) => !hasWhisperTargets(message))
-      const hiddenMessageIds = new Set(
-        events
-          .filter((e): e is MessageEvent => e.type === 'message' && !heard(e))
-          .map(e => e.id),
-      )
-      view = { chat, heard, hiddenMessageIds }
-      logger.debug('Conversation search: seat view loaded', {
-        chatId,
-        characterId,
-        seatId: seatId || null,
-        hidden: hiddenMessageIds.size,
-      })
-    }
-    views.set(chatId, view)
+  const takeView = async (chat: ChatForRender, group: number): Promise<SeatView> => {
+    // A character with no seat in the chat hears only the room.
+    const seatId = chat.participants.find(p => p.characterId === characterId)?.id ?? ''
+    // Strict: with no messages nothing would count as hidden, and a chunk
+    // would be shown as stored, whispers included.
+    const events = await withStrictRepositoryFailures(() => repos.chats.getMessages(chat.id))
+    const heard = seatHears?.(chat, seatId, events)
+      ?? ((message: MessageEvent) => !hasWhisperTargets(message))
+    const hiddenMessageIds = new Set(
+      events
+        .filter((e): e is MessageEvent => e.type === 'message' && !heard(e))
+        .map(e => e.id),
+    )
+    const view = { chat, heard, messageIds: new Set(events.map(e => e.id)), hiddenMessageIds, group }
+    views.set(chat.id, view)
+    logger.debug('Conversation search: seat view loaded', {
+      chatId: chat.id,
+      characterId,
+      seatId: seatId || null,
+      hidden: hiddenMessageIds.size,
+    })
     return view
   }
 
-  const pending = [...ranked]
-  const checked = new Set<Candidate>()
-  const accepted: Candidate[] = []
-  let passedOver = 0
-  let rebuilt = 0
-
-  while (pending.length > 0 && accepted.length < limit) {
-    const candidate = pending.shift()!
-    if (checked.has(candidate)) {
-      accepted.push(candidate)
-      continue
+  return async ({ chunk, group }) => {
+    const chat = chatsById.get(chunk.chatId)
+    if (!chat) return null
+    const ids = chunk.messageIds ?? []
+    let view = views.get(chat.id) ?? await takeView(chat, group)
+    if (view.group < group && (ids.length === 0 || ids.some(id => !view.messageIds.has(id)))) {
+      view = await takeView(chat, group)
     }
-    checked.add(candidate)
-
-    const view = await viewFor(candidate.chunk.chatId)
-    if (!view) {
-      passedOver++
-      continue
-    }
-    const ids = candidate.chunk.messageIds ?? []
     if (ids.length === 0) {
       // A chunk that names no messages cannot be checked line by line: shown
       // only when the seat heard everything in the chat.
-      if (view.hiddenMessageIds.size === 0) accepted.push(candidate)
-      else passedOver++
-      continue
+      return view.hiddenMessageIds.size === 0 ? chunk.content : null
     }
-    const hiddenHere = ids.filter(id => view.hiddenMessageIds.has(id))
-    if (hiddenHere.length === 0) {
-      accepted.push(candidate)
-      continue
+    const missing = ids.filter(id => !view.messageIds.has(id))
+    if (missing.length > 0) {
+      logger.debug('Conversation search: a chunk names messages the chat no longer has', {
+        chatId: chat.id,
+        chunkId: chunk.id,
+        missing: missing.length,
+      })
     }
-    if (hiddenHere.length === ids.length) {
-      passedOver++
-      continue
-    }
-
-    const content = await renderChunkAsHeard(view.chat, candidate.chunk, view.heard)
-    if (!content) {
-      passedOver++
-      continue
-    }
-    rebuilt++
-    const literalHit = literalPhrase ? containsLiteralPhrase(content, literalPhrase) : false
-    const score = literalHit ? applyLiteralBoost(candidate.rawScore) : candidate.rawScore
-    const revised: Candidate = { ...candidate, content, literalHit, score }
-    if (score < minScore) {
-      passedOver++
-      continue
-    }
-    checked.add(revised)
-    // Back into the queue at its (possibly lower) place.
-    const at = pending.findIndex(p => p.score < score)
-    if (at === -1) pending.push(revised)
-    else pending.splice(at, 0, revised)
+    const notHeard = missing.length + ids.filter(id => view.hiddenMessageIds.has(id)).length
+    if (notHeard === 0) return chunk.content
+    if (notHeard === ids.length) return null
+    // Strict here too: the render reads the transcript again, and a failed read
+    // would leave nothing of the chunk, as if the seat had heard none of it.
+    return (await withStrictRepositoryFailures(() => renderChunkAsHeard(view.chat, chunk, view.heard))) || null
   }
-
-  logger.debug('Conversation search: seat visibility applied', {
-    characterId,
-    candidates: ranked.length,
-    returned: accepted.length,
-    passedOver,
-    rebuilt,
-  })
-  return accepted
 }
