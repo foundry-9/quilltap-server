@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 82 of 543 rows have landed; the last is S2.P25 (2026-12-28). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 88 of 543 rows have landed; the last is S4.P7 (2026-12-28). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -143,7 +143,7 @@ One comment stripper, one helper for a fence and the gate over the gates; a chea
 | S17.P9 | Fences for the doors that have none | S17.P5 |  |  |  | |
 | S17.P10 | A real instance from a template |  |  |  |  | 2026-12-28 |
 | S17.P11 | fakeRepositories |  |  |  |  | 2026-12-28 |
-| S17.P12 | The ratchet on repository mocks | S17.P11 |  |  |  | |
+| S17.P12 | The ratchet on repository mocks | S17.P11 |  |  |  | 2026-12-28 |
 | S17.P21 | A path rule must be earned |  |  |  |  | 2026-12-28 |
 | S16.P5 | The gates see the CLI | S17.P1, S17.P5 |  |  |  | 2026-12-28 |
 | S13.P13 | The log says when the event loop was held |  | n |  |  | 2026-12-28 |
@@ -166,7 +166,7 @@ The other high faults that can be fixed now, held out of stage 1 because they ca
 | S7.P32 | The replay loops let the server breathe | S13.P3 | B |  |  | 2026-12-28 |
 | S14.P3 | An imported chat keeps its dates and can be searched |  | B |  | #1208 (L268), #1209 (L280) | 2026-12-28 |
 | S7.P11 | The replay door, for restore and .qtap import | S7.P32, S13.P3, S14.P3 | B ! | deferrable | #1228 (L116) | 2026-12-28 |
-| S7.P12 | The replay door, for SillyTavern and Continue Elsewhere | S7.P11, S14.P3 | B |  | L114 | |
+| S7.P12 | The replay door, for SillyTavern and Continue Elsewhere | S7.P11, S14.P3 | B |  | #1315 (L114) | 2026-12-28 |
 | S14.P15 | A repair says whether a restore must run it |  | B |  | #1306 (L281) | 2026-12-28 |
 | S14.P17 | SillyTavern chats that are already here | S14.P2, S14.P3, S14.P15 | B M C | deferrable |  | |
 
@@ -179,7 +179,7 @@ Medium and low faults in document stores and their index. S11.P6 comes first, so
 | S11.P6 | Remove and atomically are one option |  | B |  | #1229 (L203) | 2026-12-28 |
 | S8.P5 | The portrait and the summary | S8.P4, S11.P6 | B |  |  | 2026-12-28 |
 | S8.P1 | Which files are in a folder |  | B |  | #1236 (L160), #1237 (L169) | 2026-12-28 |
-| S8.P6 | Sync names twins in the store |  | B |  | L165 | |
+| S8.P6 | Sync names twins in the store |  | B |  | #1307 (L165) | 2026-12-28 |
 | S8.P7 | One path is a file or a folder | S8.P1 | B |  | L161 | |
 | S8.P8 | A broken link can be deleted |  | B |  | L170 | |
 | S8.P9 | Album saves ask the guard |  | B |  | L171 | |
@@ -236,7 +236,7 @@ Faults in lines, seats, the Courier, disguises, room pauses and the consoles, wh
 | S7.P9 | After a round, after a reply |  | B |  | L118, L154 | |
 | S7.P10 | The model a by-hand job uses | S5.P2 | B |  | L125, L126, L150 | |
 | S3.P2 | An Inform is stored before its record is posted |  | B |  | L055 | |
-| S5.P5 | One empty picture does not lose the batch |  | B W |  | L094 | |
+| S5.P5 | One empty picture does not lose the batch |  | B W |  | #1308 (L094) | 2026-12-28 |
 | S5.P7 | The Console asks about the run before it reads the messages |  | B W |  | L093 | |
 
 ### Stage 5b: fixes in place: replies, the copies a turn reads, and recall
@@ -283,7 +283,7 @@ The remaining faults in settings, request bodies, jobs and deletes, with the sma
 | S4.P4 | Confirmed text is tried again | S4.P3 | B |  | L065 | |
 | S4.P5 | Status sets with names | S5.P2 | B |  | #1232 (L076) | 2026-12-28 |
 | S4.P6 | A verdict whose switch failed is applied later |  | B |  | L077 | |
-| S4.P7 | What was paid for is recorded, and the buffer is sealed | S4.P3 | B |  | L062, L072 | |
+| S4.P7 | What was paid for is recorded, and the buffer is sealed | S4.P3 | B |  | #1316 (L062), #1317 (L072) | 2026-12-28 |
 | S4.P8 | The staged-file path goes |  |  |  |  | |
 | S17.P6 | Lists of compliant files become searches | S17.P5, S5.P6 |  |  |  | |
 | S17.P8 | Stale allowances, second half | S17.P5 | C |  |  | |
@@ -799,7 +799,7 @@ Rows added during the run. Each gathers cases that landed rows left behind and t
 | S17.P38 | Cases left by S17.P11, S17.P5, S17.P10, S17.P3 | S17.P11, S17.P5, S17.P10, S17.P3 |  |  |  | 2026-12-28 |
 | S13.P31 | Cases left by S13.P6, S13.P3, S13.P1, S13.P13 | S13.P6, S13.P3, S13.P1, S13.P13 | B |  | L370, L371, L372 |  |
 | S13.P32 | Cases left by S13.P13 | S13.P13 |  |  |  |  |
-| S14.P29 | Cases left by S14.P1, S14.P3, S14.P2 | S14.P1, S14.P3, S14.P2 | B |  | L373, L374 |  |
+| S14.P29 | Cases left by S14.P1, S14.P3, S14.P2 | S14.P1, S14.P3, S14.P2 | B |  | #1299 (L373), #1300 (L374) | 2026-12-28 |
 | S15.P20 | Cases left by S15.P2, S15.P1 | S15.P2, S15.P1 | B |  | L375 |  |
 | S12.P41 | Cases left by S12.P2, S12.P36, S12.P4, S12.P1, S12.P5 | S12.P2, S12.P36, S12.P4, S12.P1, S12.P5 | B |  | L376, L377, L378, L379 |  |
 | S8.P35 | Cases left by S8.P4, S8.P1 | S8.P4, S8.P1 | B |  | L380, L381, L382 |  |
