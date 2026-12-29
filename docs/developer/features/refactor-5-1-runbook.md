@@ -156,7 +156,7 @@ The other high faults that can be fixed now, held out of stage 1 because they ca
 |---|---|---|---|---|---|---|
 | S1.P2 | Who uses a picture is asked of the row | S1.P1 | B |  | #1203 (L008), #1204 (L011), #1205 (L014), #1206 (L023) | 2026-12-28 |
 | S6.P3 | Which messages use a file is read from the messages | S1.P2 | B |  | #1215 (L110) | 2026-12-28 |
-| S11.P1 | A character delete takes only its own pictures | S1.P2, S6.P3 | B W ! |  | L198, L199, L207 | |
+| S11.P1 | A character delete takes only its own pictures | S1.P2, S6.P3 | B W ! |  | #1309 (L198; fixed by pull request 1357 on 2026-12-29 and the row builds on it), #1310 (L199), #1311 (L207) | |
 | S13.P4 | A chat's pictures are listed in one query and deleted in batches | S1.P2, S6.P3, S11.P1 | B |  | L252, L254 | |
 | S12.P5 | OpenRouter errors are errors, and Ollama always closes its stream |  | B P |  | #1223 (L220) | 2026-12-28 |
 | S15.P2 | One source list for the server and the CLI |  | B C |  | #1207 (L282) | 2026-12-28 |
