@@ -17,7 +17,7 @@
 
 import { createInstanceSettingHandlers } from '@/lib/api/instance-setting-handlers';
 import {
-  getWebSearchSettings,
+  readSettingForEdit,
   setWebSearchSettings,
   WebSearchSettingsSchema,
 } from '@/lib/instance-settings';
@@ -39,7 +39,7 @@ const WebSearchSettingsWriteSchema = patchSchemaOf(
 
 export const { GET, PUT } = createInstanceSettingHandlers({
   label: 'web-search',
-  get: getWebSearchSettings,
+  read: () => readSettingForEdit('webSearch'),
   patch: async (body) => setWebSearchSettings(WebSearchSettingsWriteSchema.parse(body)),
   logSummary: (settings) => ({ providerName: settings.providerName ?? null }),
   extras: async () => ({ providers: await listWebSearchProviders() }),

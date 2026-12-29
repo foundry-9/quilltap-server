@@ -139,3 +139,24 @@ describe('handleGetState — new cascade fields', () => {
     expect(body.state).toEqual({});
   });
 });
+
+describe('handleGetState — tiers that could not be read', () => {
+  const chat = { id: 'chat-1', projectId: 'proj-1', state: { hp: 10 }, participants: [] };
+  const get = async () => (await handleGetState('chat-1', makeCtx(chat))).json();
+
+  it('L346: names a project tier whose store cannot be read', async () => {
+    setupFactory({ projectFindById: async () => { throw new ProjectStoreUnavailableError('proj-1', null, 'properties.json missing'); } });
+    expect(await get()).toMatchObject({ state: { hp: 10 }, unreadableTiers: ['project'] });
+  });
+
+  it('L346: names the general tier', async () => {
+    setupFactory();
+    jest.mocked(readGeneralStateTier).mockResolvedValue({ state: {}, readable: false });
+    expect(await get()).toMatchObject({ unreadableTiers: ['general'] });
+  });
+
+  it('leaves the list out when every tier could be read, an empty one included', async () => {
+    setupFactory({ projectFindById: async () => ({ id: 'proj-1', state: {} }) });
+    expect(await get()).not.toHaveProperty('unreadableTiers');
+  });
+});

@@ -37,16 +37,16 @@ jest.mock('@/lib/instance-settings', () => {
   const actual = jest.requireActual('@/lib/instance-settings');
   return {
     ...actual,
-    getDataRetentionSettings: jest.fn(actual.getDataRetentionSettings),
+    readSettingForEdit: jest.fn(actual.readSettingForEdit),
     setDataRetentionSettings: jest.fn(actual.setDataRetentionSettings),
   };
 });
 
 import { GET, PUT } from '@/server/routes/v1/settings/data-retention/route';
-import { getDataRetentionSettings, setDataRetentionSettings } from '@/lib/instance-settings';
+import { readSettingForEdit, setDataRetentionSettings } from '@/lib/instance-settings';
 import { openInstanceSettingsTable, type InstanceSettingsTable } from '../../../../../../helpers/instance-settings-table';
 
-const getSettings = getDataRetentionSettings as jest.MockedFunction<typeof getDataRetentionSettings>;
+const readSetting = readSettingForEdit as jest.MockedFunction<typeof readSettingForEdit>;
 const setSettings = setDataRetentionSettings as jest.MockedFunction<typeof setDataRetentionSettings>;
 
 function req(body?: unknown) {
@@ -60,7 +60,7 @@ const stored = () => table.stored('dataRetention');
 
 beforeEach(() => {
   jest.clearAllMocks();
-  getSettings.mockImplementation(actual.getDataRetentionSettings);
+  readSetting.mockImplementation(actual.readSettingForEdit);
   setSettings.mockImplementation(actual.setDataRetentionSettings);
   table = openInstanceSettingsTable();
   table.store('dataRetention', STORED);
@@ -77,7 +77,7 @@ describe('GET', () => {
   });
 
   it('500s when the accessor throws', async () => {
-    getSettings.mockRejectedValue(new Error('settings db unreadable'));
+    readSetting.mockRejectedValue(new Error('settings db unreadable'));
 
     const res = await GET({} as never);
 
@@ -88,11 +88,43 @@ describe('GET', () => {
   });
 
   it('500s when the accessor rejects with a non-Error', async () => {
-    getSettings.mockRejectedValue('unreadable');
+    readSetting.mockRejectedValue('unreadable');
 
     const res = await GET({} as never);
 
     expect(res.status).toBe(500);
+  });
+});
+
+describe('GET, over a damaged row (L348)', () => {
+  const get = async () => (await GET({} as never)).json();
+
+  it.each([
+    ['a value out of range', '{"staleChatDays":0}'],
+    ['text that is not JSON', '{"staleChatDays":'],
+  ])('L348: says that %s was damaged, and shows what a save would keep', async (_what, text) => {
+    table.storeText('dataRetention', text);
+    expect(await get()).toEqual({ staleChatDays: 30, damaged: true });
+    expect(table.text('dataRetention')).toBe(text);
+  });
+
+  it('carries no sign for a healthy row, or one that was never written', async () => {
+    table.store('dataRetention', { staleChatDays: 45 });
+    expect(await get()).toEqual({ staleChatDays: 45 });
+    table.db.exec('DELETE FROM "instance_settings"');
+    expect(await get()).toEqual({ staleChatDays: 30 });
+  });
+
+  it('is an error, and not the default, when the row cannot be read', async () => {
+    table.failNextReads(1);
+    expect((await GET({} as never)).status).toBe(500);
+  });
+
+  it('is mended by a save of the value shown, whose answer has no sign, and which never stores one', async () => {
+    table.storeText('dataRetention', '{"staleChatDays":0}');
+    const res = await PUT(req(await get()));
+    expect(await res.json()).toEqual({ staleChatDays: 30 });
+    expect(stored()).toEqual({ staleChatDays: 30 });
   });
 });
 

@@ -14,13 +14,13 @@
 
 import { createInstanceSettingHandlers } from '@/lib/api/instance-setting-handlers';
 import {
-  getBrahmaConsoleSettings,
+  readSettingForEdit,
   setBrahmaConsoleSettings,
 } from '@/lib/instance-settings';
 
 export const { GET, PUT } = createInstanceSettingHandlers({
   label: 'brahma-console',
-  get: getBrahmaConsoleSettings,
+  read: () => readSettingForEdit('brahmaConsole'),
   patch: setBrahmaConsoleSettings,
   logSummary: (settings) => ({
     maxAgentTurns: settings.maxAgentTurns,

@@ -45,7 +45,7 @@ export async function getPhotoLinkSummaryBySha256(
   repos: ReturnType<typeof getRepositories> = getRepositories()
 ): Promise<PhotoLinkSummary> {
   try {
-    return await resolveLinkSummary(sha256, repos, async () => undefined);
+    return await resolveLinkSummary(sha256, repos, { strict: false, onNoStore: async () => undefined });
   } catch (error) {
     logger.warn('[photo-link-summary] Failed to resolve link summary', {
       sha256,
@@ -60,25 +60,29 @@ export async function getPhotoLinkSummaryBySha256(
  * stale-chat sweep, before it deletes): the summary names every link, or this
  * throws.
  *
- * @throws when the links or their stores cannot be read, or a store that holds
- *   one is there and its row does not validate
+ * @throws when the links or their stores cannot be read, a store that holds
+ *   one is there and its row does not validate, or the disk does not say where
+ *   the album of a store kept in a folder is (`linkedAlbumFolder`)
  */
 export async function readPhotoLinkSummaryBySha256(
   sha256: string,
   repos: ReturnType<typeof getRepositories> = getRepositories()
 ): Promise<PhotoLinkSummary> {
-  return withStrictRepositoryFailures(() => resolveLinkSummary(sha256, repos, async (mountPointId) => {
+  return withStrictRepositoryFailures(() => resolveLinkSummary(sha256, repos, { strict: true, onNoStore: async (mountPointId) => {
     const existing = await repos.docMountPoints.findExistingIds([mountPointId]);
     if (existing?.has(mountPointId) === false) return;
     throw new Error(`Store ${mountPointId} holds the picture and could not be read`);
-  }));
+  } }));
 }
 
-/** The links to these bytes. `onNoStore` is told of a link whose store was not found; the link is then left out. */
+/**
+ * The links to these bytes. `onNoStore` is told of a link whose store was not
+ * found; the link is then left out. `strict` is `albumPathTester`'s.
+ */
 async function resolveLinkSummary(
   sha256: string,
   repos: ReturnType<typeof getRepositories>,
-  onNoStore: (mountPointId: string) => Promise<void>,
+  { strict, onNoStore }: { strict: boolean; onNoStore: (mountPointId: string) => Promise<void> },
 ): Promise<PhotoLinkSummary> {
   if (!sha256) return EMPTY_SUMMARY;
 
@@ -101,7 +105,7 @@ async function resolveLinkSummary(
         await onNoStore(link.mountPointId);
         continue;
       }
-      mp = { name: row.name, storeType: row.storeType, isInAlbum: await albumPathTester(row) };
+      mp = { name: row.name, storeType: row.storeType, isInAlbum: await albumPathTester(row, { strict }) };
       mountPointCache.set(link.mountPointId, mp);
     }
 

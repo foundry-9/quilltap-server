@@ -38,16 +38,16 @@ jest.mock('@/lib/instance-settings', () => {
   const actual = jest.requireActual('@/lib/instance-settings');
   return {
     ...actual,
-    getTabooSettings: jest.fn(actual.getTabooSettings),
+    readSettingForEdit: jest.fn(actual.readSettingForEdit),
     setTabooSettings: jest.fn(actual.setTabooSettings),
   };
 });
 
 import { GET, PUT } from '@/server/routes/v1/settings/taboo/route';
-import { getTabooSettings, setTabooSettings } from '@/lib/instance-settings';
+import { readSettingForEdit, setTabooSettings } from '@/lib/instance-settings';
 import { openInstanceSettingsTable, type InstanceSettingsTable } from '../../../../../../helpers/instance-settings-table';
 
-const getSettings = getTabooSettings as jest.MockedFunction<typeof getTabooSettings>;
+const readSetting = readSettingForEdit as jest.MockedFunction<typeof readSettingForEdit>;
 const setSettings = setTabooSettings as jest.MockedFunction<typeof setTabooSettings>;
 
 function req(body?: unknown) {
@@ -61,7 +61,7 @@ const stored = () => table.stored('taboo');
 
 beforeEach(() => {
   jest.clearAllMocks();
-  getSettings.mockImplementation(actual.getTabooSettings);
+  readSetting.mockImplementation(actual.readSettingForEdit);
   setSettings.mockImplementation(actual.setTabooSettings);
   table = openInstanceSettingsTable();
   table.store('taboo', STORED);
@@ -79,7 +79,7 @@ describe('GET', () => {
   });
 
   it('returns the stored list', async () => {
-    getSettings.mockResolvedValue({ phrases: ["that's not nothing"] });
+    table.store('taboo', { phrases: ["that's not nothing"] });
 
     const res = await GET({} as never);
 
@@ -88,7 +88,7 @@ describe('GET', () => {
   });
 
   it('500s when the accessor throws', async () => {
-    getSettings.mockRejectedValue(new Error('settings db unreadable'));
+    readSetting.mockRejectedValue(new Error('settings db unreadable'));
 
     const res = await GET({} as never);
 
@@ -97,7 +97,7 @@ describe('GET', () => {
   });
 
   it('500s when the accessor rejects with a non-Error', async () => {
-    getSettings.mockRejectedValue('unreadable');
+    readSetting.mockRejectedValue('unreadable');
 
     const res = await GET({} as never);
 

@@ -23,6 +23,7 @@ import path from 'path';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { SceneStateSchema } from '@/lib/schemas/chat.types';
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
 import { emitDocumentWritten } from '@/lib/mount-index/db-store-events';
@@ -128,14 +129,22 @@ export class SaveImageToAlbumError extends Error {
   }
 }
 
+/**
+ * The link the album already holds the picture by, or null.
+ *
+ * @throws when the store's links or the place of its album cannot be read: the
+ *   picture would be saved a second time
+ */
 async function findExistingPhotosLink(
   mountPointId: string,
   hashes: readonly string[],
   leavingLinkIds: readonly string[]
 ): Promise<{ id: string; relativePath: string; createdAt: string } | null> {
   const repos = getRepositories();
-  const links = await repos.docMountFileLinks.findByMountPointId(mountPointId);
-  const isInAlbum = await albumPathTester(await repos.docMountPoints.findById(mountPointId));
+  const [links, isInAlbum] = await withStrictRepositoryFailures(async () => [
+    await repos.docMountFileLinks.findByMountPointId(mountPointId),
+    await albumPathTester(await repos.docMountPoints.findById(mountPointId), { strict: true }),
+  ] as const);
   const copies = links.filter(l => hashes.includes(l.sha256) && isInAlbum(l.relativePath));
   const collision = copies.find(l => !leavingLinkIds.includes(l.id));
   if (copies.length > 0 && !collision) {

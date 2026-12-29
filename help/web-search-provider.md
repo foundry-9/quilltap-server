@@ -53,6 +53,10 @@ Some connection profiles (a saved choice of provider, model and options) have **
 
 **The character says web search is not configured.** No provider can run. The **Search Web** tool is only offered when at least one provider has a key, and when the connection profile has **Allow web search tool** turned on. See [Connection Profiles](connection-profiles.md).
 
+**A list says that the list of providers could not be loaded.** Quilltap could not read its settings, so it cannot tell which providers can run. Your saved choice has not changed. Reload the page to try again.
+
+**The card says the saved value was damaged.** Until it is saved again, the setting counts as **Automatic**. Click **Save as shown**, or choose a provider.
+
 ## In-Chat Navigation
 
 Characters with help tools enabled can navigate directly to this page:

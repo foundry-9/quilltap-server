@@ -11,10 +11,10 @@
  *   - mount index (`quilltap-mount-index.db`) → `getRawMountIndexDatabase()`
  *   - llm logs (`quilltap-llm-logs.db`)  → the repository's aggregate methods
  *
- * Every helper here is *soft*: a failure returns the caller's fallback and logs
- * a warning. A diagnostic report that refuses to render because one of its own
- * queries threw is worse than useless — the section that matters is usually the
- * one next to the broken one.
+ * Every helper here but {@link mainRowsOrFail} is *soft*: a failure returns the
+ * caller's fallback and logs a warning. A diagnostic report that refuses to
+ * render because one of its own queries threw is worse than useless — the
+ * section that matters is usually the one next to the broken one.
  *
  * @module lib/tools/almanack/db
  */
@@ -36,6 +36,16 @@ import {
 
 const moduleLogger = logger.child({ module: 'almanack:db' });
 
+/**
+ * Run a SELECT against the MAIN database and throw when it fails: for a figure
+ * the report can print as "could not be counted". The caller catches it.
+ */
+export async function mainRowsOrFail<R>(sql: string, params: unknown[] = []): Promise<R[]> {
+  const rows = await rawQuery<R[]>(sql, params);
+  if (!Array.isArray(rows)) throw new Error('The query answered no rows');
+  return rows;
+}
+
 /** Run a SELECT against the MAIN database, returning `fallback` on any failure. */
 export async function mainRows<R>(
   sql: string,
@@ -44,8 +54,7 @@ export async function mainRows<R>(
   fallback: R[] = [],
 ): Promise<R[]> {
   try {
-    const rows = await rawQuery<R[]>(sql, params);
-    return Array.isArray(rows) ? rows : fallback;
+    return await mainRowsOrFail<R>(sql, params);
   } catch (error) {
     moduleLogger.warn('Almanack main-DB query failed', { context, error: getErrorMessage(error) });
     return fallback;

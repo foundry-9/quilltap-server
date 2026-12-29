@@ -12,11 +12,11 @@
  */
 
 import { createInstanceSettingHandlers } from '@/lib/api/instance-setting-handlers';
-import { getCalliopeSettings, setCalliopeSettings } from '@/lib/instance-settings';
+import { readSettingForEdit, setCalliopeSettings } from '@/lib/instance-settings';
 
 export const { GET, PUT } = createInstanceSettingHandlers({
   label: 'calliope',
-  get: getCalliopeSettings,
+  read: () => readSettingForEdit('calliope'),
   patch: setCalliopeSettings,
   logSummary: (settings) => ({
     maxAgentTurns: settings.maxAgentTurns,

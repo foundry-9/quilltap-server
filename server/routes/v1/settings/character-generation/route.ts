@@ -13,13 +13,13 @@
 
 import { createInstanceSettingHandlers } from '@/lib/api/instance-setting-handlers';
 import {
-  getCharacterGenerationSettings,
+  readSettingForEdit,
   setCharacterGenerationSettings,
 } from '@/lib/instance-settings';
 
 export const { GET, PUT } = createInstanceSettingHandlers({
   label: 'character-generation',
-  get: getCharacterGenerationSettings,
+  read: () => readSettingForEdit('characterGeneration'),
   patch: setCharacterGenerationSettings,
   logSummary: (settings) => ({ maxParallelCalls: settings.maxParallelCalls }),
 });

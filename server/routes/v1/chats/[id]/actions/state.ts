@@ -28,7 +28,9 @@ const STATE_CFG = {
 /**
  * Get the merged cascade state for a chat, plus each tier and the group-tier
  * status. Empty tiers are omitted (the "undefined when empty" convention) so
- * the response stays compatible with the previous chat/project-only shape.
+ * the response stays compatible with the previous chat/project-only shape. An
+ * inherited tier that could not be read is omitted too, and named in
+ * `unreadableTiers`: `state` is then without what it holds.
  */
 export async function handleGetState(
   chatId: string,
@@ -45,6 +47,12 @@ export async function handleGetState(
       groupScope: { kind: 'participants-union' },
     });
 
+    logger.debug('[Chats v1] Resolved state for the editor', {
+      chatId,
+      groupTier: cascade.groupTier.status,
+      unreadableTiers: cascade.unreadableTiers,
+    });
+
     return Response.json({
       success: true,
       state: cascade.merged,
@@ -54,6 +62,7 @@ export async function handleGetState(
       generalState: Object.keys(cascade.generalState).length > 0 ? cascade.generalState : undefined,
       groupTier: cascade.groupTier,
       projectId: cascade.projectId,
+      unreadableTiers: cascade.unreadableTiers.length > 0 ? cascade.unreadableTiers : undefined,
     });
   } catch (error) {
     logger.error('[Chats v1] Error getting state', { chatId }, toError(error));

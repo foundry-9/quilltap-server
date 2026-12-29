@@ -88,6 +88,16 @@ export interface ResolveInsideOptions {
   allowBase?: boolean;
 }
 
+/** The options of the asynchronous forms. */
+export interface ResolveInsideAsyncOptions extends ResolveInsideOptions {
+  /**
+   * With `realpath`: throw the disk's error when a name along the path could
+   * not be looked at (default false: it counts as missing). For a caller that
+   * decides something on where the path leads.
+   */
+  strict?: boolean;
+}
+
 export interface ResolvedInside {
   /** `path.resolve(base, rel)` — the lexical absolute path. */
   absolutePath: string;
@@ -134,9 +144,18 @@ function enoent(p: string): NodeJS.ErrnoException {
   return err;
 }
 
-/** Symlink hops left for one path, shared by every link met while resolving it. */
+/** One path's walk through its links: shared by every link met while resolving it. */
 interface HopBudget {
+  /** Symlink hops left. */
   left: number;
+  /** Throw when the disk does not answer, and do not take the name for one that is not there. */
+  strict?: boolean;
+}
+
+/** Whether a look at a path failed because of what is (not) there, and not because the disk did not answer. */
+function saysWhatIsThere(err: unknown): boolean {
+  const code = (err as NodeJS.ErrnoException | null)?.code;
+  return code === 'ENOENT' || code === 'ENOTDIR' || code === 'ELOOP';
 }
 
 function spendHop(budget: HopBudget, link: string): void {
@@ -189,16 +208,24 @@ function followLinkTextSync(realFolder: string, linkText: string, budget: HopBud
  * re-attached to the real path of their deepest existing ancestor; a dangling
  * symlink is followed to its (possibly missing) target, as the disk would
  * follow it ({@link followLinkText}).
+ *
+ * A name the disk could not be asked about (an I/O error, no permission) counts
+ * as missing, so the answer can be the path as typed, unless the budget is
+ * `strict`; then the disk's error is thrown.
  */
 export async function realpathDeepest(p: string, budget: HopBudget = { left: MAX_SYMLINK_HOPS }): Promise<string> {
   const abs = path.resolve(p);
   try {
     return await fsp.realpath(abs);
-  } catch {
+  } catch (err) {
+    if (budget.strict && !saysWhatIsThere(err)) throw err;
     // Fall through: the path (or a link along it) does not resolve.
   }
   const parent = path.dirname(abs);
-  const st = await fsp.lstat(abs).catch(() => null);
+  const st = await fsp.lstat(abs).catch((err: unknown) => {
+    if (budget.strict && !saysWhatIsThere(err)) throw err;
+    return null;
+  });
   if (st?.isSymbolicLink()) {
     spendHop(budget, abs);
     const target = await fsp.readlink(abs);
@@ -273,7 +300,7 @@ function refuseReal(base: string, rel: string, realBase: string, realPath: strin
 export async function resolveInsideDetailed(
   base: string,
   rel: string,
-  options: ResolveInsideOptions = {}
+  options: ResolveInsideAsyncOptions = {}
 ): Promise<ResolvedInside> {
   const allowBase = options.allowBase ?? true;
   let lexical: ReturnType<typeof lexicalCheck>;
@@ -288,7 +315,8 @@ export async function resolveInsideDetailed(
   let realBase = absBase;
   let realPath = absolutePath;
   if (options.realpath) {
-    [realBase, realPath] = await Promise.all([realpathDeepest(absBase), realpathDeepest(absolutePath)]);
+    [realBase, realPath] = await Promise.all([absBase, absolutePath].map((p) =>
+      realpathDeepest(p, { left: MAX_SYMLINK_HOPS, strict: options.strict })));
     if (!isInside(realBase, realPath, allowBase)) refuseReal(base, rel, realBase, realPath);
   }
 
@@ -338,7 +366,7 @@ export function resolveInsideDetailedSync(
 export async function resolveInside(
   base: string,
   rel: string,
-  options: ResolveInsideOptions = {}
+  options: ResolveInsideAsyncOptions = {}
 ): Promise<string> {
   return (await resolveInsideDetailed(base, rel, options)).absolutePath;
 }

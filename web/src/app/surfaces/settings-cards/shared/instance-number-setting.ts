@@ -18,9 +18,11 @@ type Document = Record<string, unknown>;
  *
  * It commits on blur or Enter. An entry left blank, out of bounds or not a
  * number goes back without comment (the bounds are in the copy; a blank is
- * never a 0); an unchanged one is tidied ("30.7" to "30") and nothing is sent;
- * a changed one is saved, and a refused save shows the server's sentence inline
- * and as a toast, then goes back.
+ * never a 0); an unchanged one is tidied ("30.7" to "30") and nothing is sent,
+ * unless the number on show is not known to be what is stored: the GET said
+ * `damaged`, or gave no answer; then it is saved, as a changed one is. A
+ * refused save shows the server's sentence inline and as a toast, then the
+ * entry goes back.
  *
  * Projected: `[intro]`, the paragraph above; `[footnote]`, the small print
  * beneath. A warning for the value in the field is a template passed as
@@ -68,6 +70,12 @@ type Document = Record<string, unknown>;
           </div>
           <p class="qt-text-xs qt-text-secondary mt-1"><ng-content select="[footnote]" /></p>
         </div>
+
+        @if (damaged()) {
+          <p class="qt-text-small qt-text-warning" role="status">
+            The saved value was damaged. This is what could be salvaged of it: enter a number, this one or another, and it is saved afresh.
+          </p>
+        }
 
         @if (warning(); as shown) {
           <ng-container [ngTemplateOutlet]="shown" />
@@ -123,6 +131,10 @@ export class InstanceNumberSetting {
     return typeof value === 'number' ? value : this.fallback();
   });
   protected readonly storedText = computed(() => String(this.stored()));
+  /** What is stored is damaged, and what is shown is the server's repair of it. */
+  protected readonly damaged = computed(() => this.query.data()?.['damaged'] === true);
+  /** Whether the number on show is the one that is stored. */
+  private readonly known = computed(() => this.query.data() !== undefined && !this.damaged());
 
   protected readonly saving = injectMutation(() => ({
     mutationFn: (value: number) =>
@@ -171,7 +183,8 @@ export class InstanceNumberSetting {
   protected commit(): void {
     const value = Math.floor(this.entered());
     const max = this.max();
-    if (!Number.isFinite(value) || value < this.min() || (max !== undefined && value > max) || value === this.stored()) {
+    const nothingNew = this.draft() === null || (value === this.stored() && this.known());
+    if (nothingNew || !Number.isFinite(value) || value < this.min() || (max !== undefined && value > max)) {
       this.draft.set(null);
       return;
     }

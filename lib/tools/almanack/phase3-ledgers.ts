@@ -15,6 +15,7 @@
 
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import {
   getDataRetentionSettings,
   getMaxConcurrentJobs,
@@ -50,7 +51,7 @@ import { resolveStaleChatDays, retentionCutoff } from '@/lib/background-jobs/mai
 import { isStale } from '@/lib/background-jobs/maintenance/collapse-stale-chat-assets';
 import { getErrorMessage } from '@/lib/error-utils';
 import { readConciergeSettings } from '@/lib/concierge/resolver';
-import { EMBEDDING_WIDTH_SQL, mainCount, mainRow, mainRows, mountRows, num } from './db';
+import { EMBEDDING_WIDTH_SQL, mainCount, mainRow, mainRows, mainRowsOrFail, mountRows, num } from './db';
 import type {
   AutonomousRoomInfo,
   BackgroundJobInfo,
@@ -243,7 +244,8 @@ export function emptyCharacterBreakdown(): CharacterBreakdownInfo {
 /**
  * Instance settings as they read with no rows written — the same defaults
  * the settings readers fall back to, so a failed collector still reports
- * what an unconfigured instance genuinely looks like.
+ * what an unconfigured instance genuinely looks like. The one figure that is
+ * counted and not configured is null: nothing was counted.
  */
 export function defaultInstanceSettings(): InstanceSettingsInfo {
   const consolidation = MemoryConsolidationSettingsSchema.parse({});
@@ -251,7 +253,7 @@ export function defaultInstanceSettings(): InstanceSettingsInfo {
   const history = HistorySettingsSchema.parse({});
   return {
     staleChatDays: 30,
-    chatsEligibleForNextSweep: 0,
+    chatsEligibleForNextSweep: null,
     maxConcurrentJobs: 4,
     memoryRecall: {
       scopePolicy: 'down-weight',
@@ -1266,20 +1268,21 @@ export async function collectInstanceSettings(userId: string): Promise<InstanceS
     if (staleChatDays !== null) {
       const cutoffMs = retentionCutoff(staleChatDays).getTime();
       const repos = getRepositories();
-      const candidates = await mainRows<{ id: string; updatedAt: string }>(
+      const candidates = await mainRowsOrFail<{ id: string; updatedAt: string }>(
         `SELECT "id", "updatedAt" FROM "chats"
          WHERE "userId" = ? AND "updatedAt" < ?`,
         [userId, new Date(cutoffMs).toISOString()],
-        'ledgers.staleChatCandidates',
       );
-      let stale = 0;
-      for (const candidate of candidates) {
-        if (await isStale(candidate, cutoffMs, repos)) stale++;
-      }
-      eligible = stale;
+      eligible = await withStrictRepositoryFailures(async () => {
+        let stale = 0;
+        for (const candidate of candidates) {
+          if (await isStale(candidate, cutoffMs, repos)) stale++;
+        }
+        return stale;
+      });
     }
   } catch (error) {
-    moduleLogger.debug('Failed to compute stale-chat eligibility', {
+    moduleLogger.warn('The chats eligible for the next sweep could not be counted', {
       error: getErrorMessage(error),
     });
   }

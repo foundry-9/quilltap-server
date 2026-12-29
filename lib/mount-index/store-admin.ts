@@ -631,8 +631,9 @@ export async function convertStoreToDatabase(
     const { openDocumentsBeforeMove, sweepChatDocumentsAfterConversion } = await import('@/lib/documents/core');
     const before = await openDocumentsBeforeMove({ scope: 'document_store', mountPoint: id, mountPointId: id, folderPath: '' });
     // Likewise where the album really is: `photos` may be a link, and the
-    // database has no links (#1158).
-    const linkedAlbum = await linkedAlbumFolder(mountPoint);
+    // database has no links (#1158). Read strictly: once the store is in the
+    // database nothing says which folder the link led to.
+    const linkedAlbum = await linkedAlbumFolder(mountPoint, { strict: true });
     const convertResult = await convertMountPointToDatabase(mountPoint);
     await repos.docMountPoints.update(id, { mountType: 'database', basePath: '' });
     // None can have started while the store was marked as converting. Asked

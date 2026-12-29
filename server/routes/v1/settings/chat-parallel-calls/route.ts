@@ -19,14 +19,14 @@
 
 import { createInstanceSettingHandlers } from '@/lib/api/instance-setting-handlers';
 import {
-  getChatParallelCallsSettings,
+  readSettingForEdit,
   setChatParallelCallsSettings,
 } from '@/lib/instance-settings';
 import { resolveDefaultBackgroundRoute } from '@/lib/llm/local-parallel-calls';
 
 export const { GET, PUT } = createInstanceSettingHandlers({
   label: 'chat-parallel-calls',
-  get: getChatParallelCallsSettings,
+  read: () => readSettingForEdit('chatParallelCalls'),
   patch: setChatParallelCallsSettings,
   logSummary: (settings) => ({ maxParallelCalls: settings.maxParallelCalls }),
   extras: async () => ({ backgroundRoute: await resolveDefaultBackgroundRoute() }),

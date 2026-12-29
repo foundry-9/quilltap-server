@@ -739,7 +739,7 @@ On `DELETE /api/v1/files/[id]`, `force=true` also means `dissociate=true`, and f
 
 - Groups are instance-global (existence check only). `GET /api/v1/groups/[id]?action=get-state` returns the group's own state with no parent tier; the cascade merge happens on the chat.
 - The group, project and General (`GET /api/v1/settings/general-state`) state reads also return `unreadable`: `null`, or `{ raw, error }` when the store's `state.json` exists but every reader treats it as `{}` (not valid JSON, or valid JSON that is not an object). `state` is then `{}`; the State dialog shows `raw` and refuses to save until it is edited (#700). A state that cannot be read at all is a `500` (a `503` for a project whose store is unavailable), never an empty `state`.
-- In the chat's `GET /api/v1/chats/[id]?action=get-state`, the cascade is chat → project → group → general, narrower tiers winning. The group tier is the union of groups across the chat's active character participants and merges only when exactly one applies: `groupTier.status` is `none`, `single` (merged, `appliedGroupId` set) or `ambiguous` (skipped from the merged view; edit per group). `projectState`, `groupState` and `generalState` are omitted when empty. `PUT ?action=set-state` on the chat replaces only the chat tier.
+- In the chat's `GET /api/v1/chats/[id]?action=get-state`, the cascade is chat → project → group → general, narrower tiers winning. The group tier is the union of groups across the chat's active character participants and merges only when exactly one applies: `groupTier.status` is `none`, `single` (merged, `appliedGroupId` set) or `ambiguous` (skipped from the merged view; edit per group). `projectState`, `groupState` and `generalState` are omitted when empty. `PUT ?action=set-state` on the chat replaces only the chat tier. An inherited tier that could not be read is left out like an empty one and named in `unreadableTiers` (`project`, `group`, `general`; the field is left out when all were read).
 
 #### Listing and membership
 
@@ -1205,7 +1205,7 @@ Scenarios are Markdown files with frontmatter (`name`, `description`, `isDefault
 
 #### Instance-wide settings
 
-Every route under `/api/v1/settings/` except `chat`, `general-state` and `text-replacements` reads and writes one key of `instance_settings`, not a `chat_settings` column. Each `PUT` merges the body over the stored value before validating, so a partial body is a partial update (`{}` is a no-op).
+Every route under `/api/v1/settings/` except `chat`, `general-state` and `text-replacements` reads and writes one key of `instance_settings`, not a `chat_settings` column. Each `PUT` merges the body over the stored value before validating, so a partial body is a partial update (`{}` is a no-op). A `GET` answers `500` when the row cannot be read, never the defaults. When the stored value is damaged, it answers what a save would keep of it, with `damaged: true` beside it; the field is left out otherwise, is never stored, and is ignored in a `PUT` body.
 
 - `data-retention`: `staleChatDays`, integer 1–3650. Drives the daily maintenance sweep's cache collapse and generated-image collapse (`resolveStaleChatDays`).
 - `character-log`: `retentionDays`, integer 0–3650; `0` (the default) keeps every line. The daily cleanup scheduler prunes `log_entries` by it whether or not LLM logging is on.

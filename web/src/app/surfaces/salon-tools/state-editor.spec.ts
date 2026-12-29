@@ -130,6 +130,26 @@ describe('the state editor', () => {
     expect(sent()).toEqual([]);
   });
 
+  it('L346: names each layer a chat inherits that could not be read, and still saves the chat’s own', async () => {
+    const { until, sent } = await open('chat', {
+      [`GET ${CHAT}get-state`]: { state: { lamp: 'lit' }, chatState: { lamp: 'lit' }, unreadableTiers: ['project', 'general'] },
+      [`PUT ${CHAT}set-state`]: {},
+    });
+    expect(words(dialog())).toContain('could not be read just now: project, general.');
+    press('Edit', dialog());
+    await until(() => expect(text().readOnly).toBe(false));
+    fill(text(), '{"lamp": "out"}');
+    await until(() => expect(button(dialog(), 'Save').disabled).toBe(false));
+    press('Save', dialog());
+    await until(() => expect(sent()).toMatchObject([{ body: { state: { lamp: 'out' } } }]));
+  });
+
+  it('says nothing of unread layers when all were read', async () => {
+    await open('chat', { [`GET ${CHAT}get-state`]: { state: { lamp: 'lit' }, chatState: {}, projectState: { lamp: 'lit' } } });
+    expect(words(dialog())).toContain('Inherited from project: lamp');
+    expect(dialog().querySelector('.qt-alert-warning')).toBeNull();
+  });
+
   it('does not write over a file that has since become unreadable', async () => {
     let answer: object = { state: { lamp: 'lit' } };
     const { until, sent, toasts } = await open('project', { [`GET ${PROJECT}get-state`]: () => answer });

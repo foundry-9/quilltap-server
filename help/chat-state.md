@@ -39,7 +39,7 @@ The same editor opens for every tier. The button is in a different place for eac
 2. In the **Chat Sidebar** on the right, expand the **Organize** drawer.
 3. Press **State…**.
 
-The chat's editor also shows a note listing any keys inherited from the project, group or general tiers.
+The chat's editor also shows a note listing any keys inherited from the project, group or general tiers. If one of those tiers cannot be read, a warning names it. What it holds is then missing from the merged state shown, which does not mean that the tier is empty. You can still edit and save the chat's own state. To see what is wrong, open that tier's own editor.
 
 ### Project state
 

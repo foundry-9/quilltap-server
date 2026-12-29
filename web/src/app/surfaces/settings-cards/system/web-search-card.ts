@@ -3,6 +3,7 @@ import { ChangeDetectionStrategy, Component, computed } from '@angular/core';
 import { getErrorMessage } from '@/lib/error-utils';
 import { queryKeys } from '@/lib/query/keys';
 
+import { DamagedSettingNotice } from '../shared/damaged-setting-notice';
 import { fieldId } from '../shared/field-id';
 import { injectInstanceSetting } from '../shared/instance-setting';
 import { SettingsCardPart } from '../shared/settings-card-part';
@@ -11,6 +12,8 @@ import { SettingsCardPart } from '../shared/settings-card-part';
 interface WebSearchSettings {
   providerName?: string | null;
   providers?: { providerName: string; ready: boolean }[];
+  /** Sent when the stored choice is damaged, and this is what could be kept of it. */
+  damaged?: boolean;
 }
 
 /**
@@ -21,7 +24,7 @@ interface WebSearchSettings {
 @Component({
   selector: 'qt-web-search-card',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [SettingsCardPart],
+  imports: [DamagedSettingNotice, SettingsCardPart],
   host: { class: 'block' },
   template: `
     @if (setting.isLoading()) {
@@ -33,6 +36,9 @@ interface WebSearchSettings {
         <p class="qt-text-small qt-text-muted">
           When a character reaches for the <code>search_web</code> tool, some wire service must carry the query out into the world. Name the one you favour here. A project may name another for its own chats, and a chat for itself &mdash; the nearer choice wins. Should the chosen service be missing its key or come back empty-handed, Quilltap quietly tries the next in line rather than leave the character in the lurch.
         </p>
+        @if (damaged()) {
+          <qt-damaged-setting-notice [saving]="setting.saving()" (save)="choose(chosen())">Until then, this setting counts as Automatic.</qt-damaged-setting-notice>
+        }
         <label class="qt-text-label block" [attr.for]="id">Web search provider</label>
         <qt-settings-card-part
           part="webSearchProviderSelect"
@@ -66,9 +72,11 @@ export class WebSearchCard {
   });
   protected readonly providers = computed(() => this.setting.data()?.providers ?? []);
   protected readonly anyReady = computed(() => this.providers().some((provider) => provider.ready));
+  protected readonly damaged = computed(() => this.setting.data()?.damaged === true);
+  protected readonly chosen = computed(() => this.setting.data()?.providerName ?? null);
   protected readonly select = computed(() => ({
     selectId: this.id,
-    value: this.setting.data()?.providerName ?? null,
+    value: this.chosen(),
     inheritLabel: 'Automatic (the first one with a key)',
     disabled: this.setting.saving(),
   }));

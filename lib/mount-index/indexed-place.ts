@@ -53,7 +53,7 @@ async function runsThroughLink(basePath: string, relativePath: string): Promise<
 }
 
 /** Whether a path failed to resolve because it leaves the store, or because its links go round in a circle. */
-function leadsNowhere(err: unknown): boolean {
+export function leadsNowhere(err: unknown): boolean {
   return err instanceof PathOutsideBaseError || (err as NodeJS.ErrnoException | null)?.code === 'ELOOP';
 }
 
@@ -102,12 +102,18 @@ export async function indexedPlaceOf(
 /**
  * A path of a folder-backed store as the disk has it: every symbolic link
  * followed, and spelled the way the disk spells it. For a question about the
- * file a path leads to, such as whether characters may read it.
+ * file a path leads to, such as whether characters may read it. A name the disk
+ * could not be asked about counts as missing, unless `strict` is set.
  *
  * @throws PathOutsideBaseError when the path leaves the store
+ * @throws the disk's error, with `strict`
  */
-export async function diskPathOf(store: Pick<DocMountPoint, 'basePath'>, relativePath: string): Promise<string> {
-  const { realBase, realPath } = await resolveInsideDetailed(store.basePath, relativePath, { realpath: true });
+export async function diskPathOf(
+  store: Pick<DocMountPoint, 'basePath'>,
+  relativePath: string,
+  { strict = false }: { strict?: boolean } = {},
+): Promise<string> {
+  const { realBase, realPath } = await resolveInsideDetailed(store.basePath, relativePath, { realpath: true, strict });
   return relativeTo(realBase, realPath);
 }
 

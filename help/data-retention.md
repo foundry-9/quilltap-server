@@ -29,7 +29,7 @@ Once a chat passes the threshold, the nightly sweep clears:
 
 - **Regenerable caches**: the compression cache, pre-rendered message text, and the precompiled character introductions Quilltap builds for each chat. All are rebuilt automatically when next needed.
 - **Model scratch work** on old messages: the raw provider replies, the thinking or reasoning traces, and memory-extraction debug logs. The messages themselves are untouched.
-- **Superseded generated images**: old story backgrounds and outfit avatars the chat no longer uses. The current ones always stay, and so does anything you saved to a gallery or made a character's avatar.
+- **Superseded generated images**: old story backgrounds and outfit avatars the chat no longer uses. The current ones always stay, and so does anything you saved to a gallery or made a character's avatar. A picture also stays while Quilltap cannot tell whether a gallery holds it, for example because a document store's folder is on a drive that is not connected.
 
 ## What is never cleared
 
@@ -87,7 +87,7 @@ That is the cleared caches being rebuilt. Later turns are fast again.
 No. It only clears rebuildable working data.
 
 **The setting looks right, but old chats are not tidied.**
-Quilltap tidies nothing when it cannot read this setting or the saved value is damaged. It tries again the next day, and the server log says so. If it goes on, change the number of days, which saves the setting afresh. A damaged setting shows as 30. If 30 is the number you want, enter another number first and then 30.
+Quilltap tidies nothing when it cannot read this setting or the saved value is damaged. It tries again the next day, and the server log says so. If the saved value is damaged, the card says so, and shows 30. Enter the number of days you want, which can be 30, and the setting is saved afresh.
 
 **Can I turn it off?**
 Set a very long window, up to 3650 days (about ten years).

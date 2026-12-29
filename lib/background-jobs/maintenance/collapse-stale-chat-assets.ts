@@ -218,7 +218,7 @@ async function skipReason(
   }
 
   // The link itself is an album picture: never a superseded leftover.
-  if (await isInAlbum(record.link, repos)) return 'album-link';
+  if (await isInAlbum(record.link, repos, { strict: true })) return 'album-link';
 
   // Promoted to a character default or used as an avatar override (possibly in
   // another, still-active chat): character-level content, out of scope.

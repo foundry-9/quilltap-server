@@ -6,11 +6,14 @@ import { queryKeys } from '@/lib/query/keys';
 import { Icon } from '../../../ui/icon';
 import { ToastService } from '../../../ui/toast.service';
 import { CONTROLLED } from '../shared/controlled';
+import { DamagedSettingNotice } from '../shared/damaged-setting-notice';
 import { QueryClient, injectMutation, injectQuery } from '@tanstack/angular-query';
 
 /** The server's `TabooSettingsSchema` (`lib/schemas/settings.types.ts`). */
 interface TabooList {
   phrases: string[];
+  /** Sent when the stored list is damaged, and these are the phrases that could be kept. */
+  damaged?: boolean;
 }
 
 const TABOO_URL = '/api/v1/settings/taboo';
@@ -25,7 +28,7 @@ const MAX_PHRASES = 500;
 @Component({
   selector: 'qt-taboo-card',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [CONTROLLED, Icon],
+  imports: [CONTROLLED, DamagedSettingNotice, Icon],
   host: { class: 'block' },
   template: `
     @if (query.isLoading()) {
@@ -37,6 +40,10 @@ const MAX_PHRASES = 500;
         <p class="qt-text-small qt-text-muted">
           Phrases the household has agreed never to utter &mdash; strike the tired ones from every tongue in the establishment. Each entry is forbidden outright: not merely word for word, but in every inflection, rewording, and near-variant of the same weary formula. Characters are told to say what they actually mean instead, in plain and particular words, and are under strict instruction never to mention the list itself.
         </p>
+
+        @if (damaged()) {
+          <qt-damaged-setting-notice [saving]="saver.isPending()" (save)="saveAsShown()">Until then, no phrase is forbidden.</qt-damaged-setting-notice>
+        }
 
         <form class="qt-settings-shell space-y-3" aria-label="Add a forbidden phrase" (submit)="submit($event)">
           <div class="qt-settings-section-heading">Add a phrase</div>
@@ -109,13 +116,16 @@ export class TabooCard {
     queryFn: ({ signal: abort }: { signal: AbortSignal }) => apiFetch<TabooList>(TABOO_URL, { signal: abort }),
   }));
   protected readonly phrases = computed(() => this.query.data()?.phrases ?? []);
+  protected readonly damaged = computed(() => this.query.data()?.damaged === true);
   protected readonly loadFailure = computed(() => {
     const error = this.query.error();
     return error ? apiErrorMessage(error, 'Failed to load the Taboo list') : null;
   });
   protected readonly tally = computed(() => {
     const count = this.phrases().length;
-    return `${count} phrase${count === 1 ? '' : 's'} forbidden, in the order you placed them. Applies to every character’s conversational replies across the whole establishment.`;
+    const phrases = `${count} phrase${count === 1 ? '' : 's'}`;
+    if (this.damaged()) return `${phrases} salvaged, and not yet in force.`;
+    return `${phrases} forbidden, in the order you placed them. Applies to every character’s conversational replies across the whole establishment.`;
   });
 
   protected readonly saver = injectMutation(() => ({
@@ -162,6 +172,17 @@ export class TabooCard {
       this.toasts.success('Phrase struck from the record');
     } catch {
       // Reported by the mutation; the draft stays for another try.
+    }
+  }
+
+  /** Store the salvaged list, which is what puts it in force again. */
+  protected async saveAsShown(): Promise<void> {
+    this.refusal.set(null);
+    try {
+      await this.saver.mutateAsync(this.phrases());
+      this.toasts.success('The Taboo list is in force once more');
+    } catch {
+      // Reported by the mutation.
     }
   }
 

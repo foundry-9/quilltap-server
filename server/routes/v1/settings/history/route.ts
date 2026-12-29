@@ -12,11 +12,11 @@
  */
 
 import { createInstanceSettingHandlers } from '@/lib/api/instance-setting-handlers';
-import { getHistorySettings, setHistorySettings } from '@/lib/instance-settings';
+import { readSettingForEdit, setHistorySettings } from '@/lib/instance-settings';
 
 export const { GET, PUT } = createInstanceSettingHandlers({
   label: 'history',
-  get: getHistorySettings,
+  read: () => readSettingForEdit('history'),
   patch: setHistorySettings,
   logSummary: (settings) => ({
     profileId: settings.profileId ?? null,

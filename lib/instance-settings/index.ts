@@ -224,6 +224,51 @@ async function readJsonSettingOrThrow<T>(
   }
 }
 
+/** The settings that a route built by `createInstanceSettingHandlers` serves to its card. */
+interface EditableSettings {
+  dataRetention: DataRetentionSettings;
+  brahmaConsole: BrahmaConsoleSettings;
+  calliope: CalliopeSettings;
+  history: HistorySettings;
+  taboo: TabooSettings;
+  characterGeneration: CharacterGenerationSettings;
+  chatParallelCalls: ChatParallelCallsSettings;
+  webSearch: WebSearchSettings;
+  characterLog: CharacterLogSettings;
+}
+
+/** A setting as its card shows it. */
+export interface SettingForEdit<T> {
+  value: T;
+  /** The stored value is one its schema refuses, and `value` is what a save would keep of it. */
+  damaged: boolean;
+}
+
+/**
+ * Read a setting for the card that edits it. A failed read throws, so a card
+ * never shows defaults in place of what it could not read. A damaged value
+ * comes back repaired as a save repairs it ({@link salvageSetting}), and says
+ * so: until it is saved, the code that requires the setting refuses it.
+ */
+export async function readSettingForEdit<K extends keyof EditableSettings>(
+  key: K,
+): Promise<SettingForEdit<EditableSettings[K]>> {
+  const schema = INSTANCE_SETTING_KEYS[key].schema as z.ZodType<EditableSettings[K]>;
+  const defaults = INSTANCE_SETTING_KEYS[key].default as EditableSettings[K];
+  const raw = await readSettingOrThrow(key);
+  if (raw === null) return { value: structuredClone(defaults), damaged: false };
+  let stored: ReturnType<typeof schema.safeParse> | null;
+  try {
+    stored = schema.safeParse(JSON.parse(raw));
+  } catch {
+    // Not JSON. The parser's message quotes the text, so it is not logged.
+    stored = null;
+  }
+  logger.debug('[InstanceSettings] Read a setting for its card', { key, damaged: !stored?.success });
+  if (stored?.success) return { value: stored.data, damaged: false };
+  return { value: salvageSetting(key, schema, defaults, raw), damaged: true };
+}
+
 /**
  * Validate `value` against `schema` and write it as JSON on the connection of
  * the transaction it is part of. Returns the validated value: what the row now

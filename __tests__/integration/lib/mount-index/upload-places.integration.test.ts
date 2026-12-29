@@ -17,6 +17,7 @@ import { promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';
 
+import { failDiskReadsOf } from '../../../helpers/disk-fault';
 import { startRealInstance, type RealInstance } from '../../../helpers/real-instance';
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
@@ -333,6 +334,34 @@ afterAll(async () => {
       const { linkers } = await getPhotoLinkSummaryBySha256(saved.sha256, repos);
       expect(linkers.find((linker) => linker.linkId === saved.linkId)).toMatchObject({ isPhotoAlbum: true });
       expect(await removeFromUserGallery({ linkId: saved.linkId, userId: 'user-1', repos })).toMatchObject({ deleted: true });
+    });
+
+    // One look fails, as in a moment's trouble with the drive: the looks after it, for a place to file the picture, succeed.
+    it('L345: is not saved a second time when the link could not be read to see what is there', async () => {
+      await fs.symlink('maps', inShelf('photos'));
+      const quay = await picture('quay', 140);
+      const saved = await save(quay, 'The quay');
+      failDiskReadsOf(inShelf('photos'), { times: 1 });
+      try {
+        await expect(save(quay, 'The quay again')).rejects.toMatchObject({ code: 'EIO' });
+      } finally {
+        jest.restoreAllMocks();
+      }
+      expect((await paths()).filter((p) => p !== 'tide.md')).toEqual([saved.relativePath]);
+      await expect(save(quay, 'The quay again')).rejects.toMatchObject({ code: 'ALREADY_SAVED' });
+    });
+
+    it("refuses a save in the store's own words while its folder is away", async () => {
+      await fs.symlink('maps', inShelf('photos'));
+      const quay = await picture('quay', 150);
+      await fs.rename(shelfDir, `${shelfDir}-away`);
+      try {
+        await expect(save(quay, 'The quay')).rejects.toMatchObject({
+          name: 'FileOpError', code: 'CONFLICT', message: expect.stringContaining("The store's folder"),
+        });
+      } finally {
+        await fs.rename(`${shelfDir}-away`, shelfDir);
+      }
     });
 
     it('is known for an album picture by the clean-up, the gallery search, the chat gallery and the research tool', async () => {

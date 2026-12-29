@@ -37,16 +37,16 @@ jest.mock('@/lib/instance-settings', () => {
   const actual = jest.requireActual('@/lib/instance-settings');
   return {
     ...actual,
-    getBrahmaConsoleSettings: jest.fn(actual.getBrahmaConsoleSettings),
+    readSettingForEdit: jest.fn(actual.readSettingForEdit),
     setBrahmaConsoleSettings: jest.fn(actual.setBrahmaConsoleSettings),
   };
 });
 
 import { GET, PUT } from '@/server/routes/v1/settings/brahma-console/route';
-import { getBrahmaConsoleSettings, setBrahmaConsoleSettings } from '@/lib/instance-settings';
+import { readSettingForEdit, setBrahmaConsoleSettings } from '@/lib/instance-settings';
 import { openInstanceSettingsTable, type InstanceSettingsTable } from '../../../../../../helpers/instance-settings-table';
 
-const getSettings = getBrahmaConsoleSettings as jest.MockedFunction<typeof getBrahmaConsoleSettings>;
+const readSetting = readSettingForEdit as jest.MockedFunction<typeof readSettingForEdit>;
 const setSettings = setBrahmaConsoleSettings as jest.MockedFunction<typeof setBrahmaConsoleSettings>;
 
 function req(body?: unknown) {
@@ -60,7 +60,7 @@ const stored = () => table.stored('brahmaConsole');
 
 beforeEach(() => {
   jest.clearAllMocks();
-  getSettings.mockImplementation(actual.getBrahmaConsoleSettings);
+  readSetting.mockImplementation(actual.readSettingForEdit);
   setSettings.mockImplementation(actual.setBrahmaConsoleSettings);
   table = openInstanceSettingsTable();
   table.store('brahmaConsole', STORED);
@@ -77,7 +77,7 @@ describe('GET', () => {
   });
 
   it('500s when the accessor throws', async () => {
-    getSettings.mockRejectedValue(new Error('settings db unreadable'));
+    readSetting.mockRejectedValue(new Error('settings db unreadable'));
 
     const res = await GET({} as never);
 

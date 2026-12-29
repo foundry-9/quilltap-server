@@ -68,6 +68,8 @@ Keep the list short and specific. Every entry is text read by every character on
 
 **Nothing happens when I press Add.** The button stays disabled until you type something. If you see an error under the box, the phrase is too long, already present, or the list is full at 500.
 
+**The card says the saved value was damaged.** Quilltap could not read the whole list, so it shows the phrases it could keep. No phrase is forbidden until the list is saved again. Click **Save as shown** to keep the phrases you see, or add or remove one, which also saves the list.
+
 ## In-Chat Navigation
 
 Characters with help tools enabled can navigate directly to this setting:

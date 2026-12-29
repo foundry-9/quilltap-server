@@ -3,6 +3,7 @@ import { ChangeDetectionStrategy, Component, computed, input, output } from '@an
 import { takenChoice } from '../../../ui/taken-choice';
 import { injectWebSearchSettings, type WebSearchProviderOption } from './web-search-settings';
 
+const LIST_FAILED = 'The list of search providers could not be loaded.';
 const NO_PROVIDERS: WebSearchProviderOption[] = [];
 
 /**
@@ -14,7 +15,9 @@ const NO_PROVIDERS: WebSearchProviderOption[] = [];
  * The empty value means "inherit" or "automatic"; the caller names it with
  * `inheritLabel`, which may be a function of the providers' display names (the
  * chat sidebar names the provider Inherit gives). A saved choice that can no
- * longer run is shown as passed over, which is what the server does.
+ * longer run is shown as passed over, which is what the server does. While the
+ * list of providers is not known (still loading, or it could not be loaded), the
+ * select is shut and says nothing of whether the choice can run.
  *
  * The caller supplies the accessible name: `<label [attr.for]="id">` over
  * `selectId`, or `labelledBy`.
@@ -33,13 +36,13 @@ const NO_PROVIDERS: WebSearchProviderOption[] = [];
       #choice
       [attr.id]="selectId() ?? null"
       [attr.aria-labelledby]="labelledBy() ?? null"
-      [attr.title]="title() ?? null"
+      [attr.title]="(unlisted() ? LIST_FAILED : title()) ?? null"
       [class]="selectClass()"
-      [disabled]="disabled() || settings.isLoading()"
+      [disabled]="disabled() || !settings.data()"
       (change)="chosen.emit(takenChoice(choice, selected()) || null)"
     >
       <option value="" [selected]="selected() === ''">{{ emptyLabel() }}</option>
-      @if (unusable(); as label) {
+      @if (savedLabel(); as label) {
         <option [value]="selected()" [selected]="true">{{ label }}</option>
       }
       @for (provider of ready(); track provider.providerName) {
@@ -61,15 +64,21 @@ export class WebSearchProviderSelect {
   /** A provider's name, or null for the empty choice. */
   readonly chosen = output<string | null>();
 
+  protected readonly LIST_FAILED = LIST_FAILED;
   protected readonly takenChoice = takenChoice;
   protected readonly settings = injectWebSearchSettings();
   private readonly providers = computed(() => this.settings.data()?.providers ?? NO_PROVIDERS);
   protected readonly ready = computed(() => this.providers().filter((provider) => provider.ready));
   protected readonly selected = computed(() => this.value() ?? '');
 
-  protected readonly unusable = computed(() => {
+  /** The provider list was asked for and did not come. */
+  protected readonly unlisted = computed(() => !this.settings.data() && this.settings.isError());
+
+  /** The saved choice's own option, when it is not among the providers that can run. */
+  protected readonly savedLabel = computed(() => {
     const selected = this.selected();
-    if (this.settings.isLoading() || selected === '') return null;
+    if (selected === '') return null;
+    if (!this.settings.data()) return this.unlisted() ? `${selected} — the list of providers could not be loaded` : selected;
     const provider = this.providers().find((one) => one.providerName === selected);
     if (provider?.ready) return null;
     return provider

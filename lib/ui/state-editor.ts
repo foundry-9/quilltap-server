@@ -24,6 +24,11 @@ export interface StateResponse {
   groupTier?: GroupTier
   projectId?: string
   /**
+   * Chat only: the inherited tiers that could not be read, so what they hold is
+   * missing from `state`. Left out when all were read.
+   */
+  unreadableTiers?: Array<'project' | 'group' | 'general'>
+  /**
    * Project, group and General tiers: the store's `state.json` exists but
    * reads as `{}` (not JSON, or not an object) — its raw text and why (#700).
    */

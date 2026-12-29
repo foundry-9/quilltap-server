@@ -77,6 +77,14 @@ export function applyStateEdit(own: State, shown: State, edited: State): Record<
             </div>
           }
 
+          @if (unreadTiers(); as tiers) {
+            <div class="qt-alert-warning" role="alert">
+              <p>
+                <strong>A layer of this state has gone astray.</strong> The state of these could not be read just now: {{ tiers }}. Whatever they hold is missing from the merged state below. You may edit this chat&rsquo;s own state all the same.
+              </p>
+            </div>
+          }
+
           @if (unreadable(); as file) {
             <div class="qt-alert-warning" role="alert">
               <p class="mb-1">
@@ -206,6 +214,8 @@ export class StateEditor {
       { label: 'general', keys: Object.keys(answer.generalState ?? {}) },
     ].filter((layer) => layer.keys.length > 0);
   });
+  /** The inherited tiers the server could not read, or null: a layer that is missing is not an empty one. */
+  protected readonly unreadTiers = computed(() => (this.isChat() && this.answer()?.unreadableTiers?.join(', ')) || null);
   protected readonly groupsApplying = computed(() => {
     const tier = this.isChat() ? this.answer()?.groupTier : null;
     return tier?.status === 'ambiguous' ? tier.candidates.length : 0;

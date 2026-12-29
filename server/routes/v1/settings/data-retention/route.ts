@@ -14,13 +14,13 @@
 
 import { createInstanceSettingHandlers } from '@/lib/api/instance-setting-handlers';
 import {
-  getDataRetentionSettings,
+  readSettingForEdit,
   setDataRetentionSettings,
 } from '@/lib/instance-settings';
 
 export const { GET, PUT } = createInstanceSettingHandlers({
   label: 'data-retention',
-  get: getDataRetentionSettings,
+  read: () => readSettingForEdit('dataRetention'),
   patch: setDataRetentionSettings,
   logSummary: (settings) => ({ staleChatDays: settings.staleChatDays }),
 });

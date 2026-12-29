@@ -36,6 +36,7 @@ import { DocMountFileLinksRepository } from '@/lib/database/repositories/doc-mou
 import { DocMountFilesRepository } from '@/lib/database/repositories/doc-mount-files.repository'
 import { DocMountFoldersRepository } from '@/lib/database/repositories/doc-mount-folders.repository'
 import { DocMountBlobsRepository } from '@/lib/database/repositories/doc-mount-blobs.repository'
+import { sqliteError } from '../../../helpers/sqlite-fault'
 
 const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'))
 
@@ -220,6 +221,27 @@ describe('an album holds a picture once, whatever form it is handed in', () => {
       saveToCharacterGallery({ characterId: 'c', data, filename: 'cover.png', mimeType: 'image/png', repos }),
     ).rejects.toThrow("Image already in Olive's photo album at photos/old.png")
   })
+})
+
+it('L345: a picture is not saved a second time when what the album holds could not be read', async () => {
+  const source = await putPng(STORE_A, await png(200))
+  const save = () => saveImageToAlbum({ mountPointId: VAULT, fileId: source.link.id, attribution: { name: 'Olive', id: 'c', role: 'character' } })
+  await save()
+  // The list of the store's links, once, fails as the driver fails.
+  const prepare = db.prepare.bind(db)
+  let failures = 1
+  db.prepare = (sql: string) => {
+    if (failures > 0 && /WHERE l\."?mountPointId"? = \?\s*(ORDER BY[^=]*)?$/.test(sql.trim())) {
+      failures -= 1
+      throw sqliteError('SQLITE_IOERR_READ')
+    }
+    return prepare(sql)
+  }
+
+  await expect(save()).rejects.toMatchObject({ code: 'SQLITE_IOERR_READ' })
+  expect(failures).toBe(0)
+  expect(albumRows()).toHaveLength(1)
+  await expect(save()).rejects.toMatchObject({ code: 'ALREADY_SAVED' })
 })
 
 describe('two album saves at once (#963)', () => {

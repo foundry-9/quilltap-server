@@ -4,7 +4,8 @@
  * The GET/PUT pair every instance-wide JSON setting route exposes
  * (`/api/v1/settings/brahma-console`, `data-retention`, `taboo`, …):
  *
- *   GET → read the setting → 200 with the value
+ *   GET → read the setting → 200 with the value, and `damaged: true` beside
+ *         it when the stored one is damaged and this is what can be kept of it
  *   PUT → hand the body to the setting's patch door, which lays it over the
  *         stored value, validates and stores in one transaction → 200 with
  *         what was stored
@@ -22,6 +23,7 @@
 import { z } from 'zod';
 import { createContextHandler, type RequestContext } from '@/lib/api/middleware';
 import { successResponse, serverError, validationError } from '@/lib/api/responses';
+import type { SettingForEdit } from '@/lib/instance-settings';
 import { logger } from '@/lib/logger';
 import { toError } from '@/lib/error-utils';
 
@@ -32,8 +34,11 @@ export interface InstanceSettingHandlerConfig<T extends object> {
    * lines (`<Label> settings updated (instance-wide)`).
    */
   label: string;
-  /** Typed reader from `@/lib/instance-settings`. */
-  get: () => Promise<T>;
+  /**
+   * `readSettingForEdit` from `@/lib/instance-settings`, for this setting's key.
+   * It throws when the row cannot be read, which answers 500 and not defaults.
+   */
+  read: () => Promise<SettingForEdit<T>>;
   /**
    * The setting's patch door from `@/lib/instance-settings`
    * (`setHistorySettings` and its siblings): lay the body over what is stored,
@@ -67,16 +72,18 @@ function capitalise(label: string): string {
 export function createInstanceSettingHandlers<T extends object>(
   config: InstanceSettingHandlerConfig<T>,
 ) {
-  const { label, get, patch, logSummary, extras } = config;
+  const { label, read, patch, logSummary, extras } = config;
   const withExtras = async (settings: T, context: RequestContext): Promise<T | (T & Record<string, unknown>)> =>
     extras ? { ...(await extras(context)), ...settings } : settings;
   const Label = capitalise(label);
 
   const GET = createContextHandler(async (_req, context) => {
     try {
-      const settings = await get();
-      logger.debug(`[Settings v1] ${Label} settings fetched`, logSummary(settings));
-      return successResponse(await withExtras(settings, context));
+      const { value, damaged } = await read();
+      logger.debug(`[Settings v1] ${Label} settings fetched`, { ...logSummary(value), damaged });
+      const settings = await withExtras(value, context);
+      // Read-only, as the extras are: the patch door drops it from a body.
+      return successResponse(damaged ? { ...settings, damaged: true } : settings);
     } catch (error) {
       logger.error(
         `[Settings v1] Error fetching ${label} settings`,

@@ -19,9 +19,13 @@ jest.mock('@/lib/background-jobs/maintenance/retention-constants', () => ({
 jest.mock('@/lib/mount-index/file-ops', () => ({ deleteFile: jest.fn() }))
 
 import { randomUUID } from 'crypto'
+import { promises as fs } from 'fs'
+import os from 'os'
+import path from 'path'
 import { collapseStaleChatAssets } from '@/lib/background-jobs/maintenance/collapse-stale-chat-assets'
 import { deleteFile } from '@/lib/mount-index/file-ops'
 import { characterRows } from '../../../helpers/character-rows'
+import { failDiskReadsOf } from '../../../helpers/disk-fault'
 import { useFakeRepositories, type FakeRepositories } from '../../../helpers/fake-repositories'
 
 const NOW = Date.parse('2026-12-01T00:00:00.000Z')
@@ -31,16 +35,18 @@ const PORTRAIT = randomUUID()
 const OLD_BACKDROP = randomUUID()
 const SHOWN = randomUUID()
 
-interface Picture { id: string; sha256: string; mountPointId?: string; subject?: boolean }
+interface Picture { id: string; sha256: string; mountPointId?: string; subject?: boolean; relativePath?: string }
 
 let rows: ReturnType<typeof characterRows>
 let repos: FakeRepositories
 let pictures: Picture[]
 /** The stores whose rows are there and do not validate. */
 let damagedStores: Set<string>
+/** The stores kept in a folder, and where. */
+let folders: Map<string, string>
 
-const linkOf = ({ id, sha256, mountPointId = 'mp-lantern' }: Picture) => ({
-  id, sha256, mountPointId, fileId: `content-${sha256}`, relativePath: `generated/${id}.webp`, fileName: `${id}.webp`,
+const linkOf = ({ id, sha256, mountPointId = 'mp-lantern', relativePath = `generated/${id}.webp` }: Picture) => ({
+  id, sha256, mountPointId, fileId: `content-${sha256}`, relativePath, fileName: `${id}.webp`,
   originalMimeType: 'image/webp', originalFileName: null, fileSizeBytes: 100, createdAt: LONG_AGO, extractedText: null,
 })
 const links = () => pictures.map(linkOf) as never[]
@@ -53,6 +59,7 @@ beforeEach(() => {
     ({ deleted: true, mountPointId, path: relativePath }) as never)
   pictures = [{ id: PORTRAIT, sha256: 'sha-portrait' }, { id: OLD_BACKDROP, sha256: 'sha-old' }]
   damagedStores = new Set()
+  folders = new Map()
   rows = characterRows()
   repos = useFakeRepositories({
     characters: rows.stubs,
@@ -73,7 +80,7 @@ beforeEach(() => {
     docMountPoints: {
       findById: async (id) => damagedStores.has(id)
         ? null
-        : { id, name: id, storeType: id.startsWith('vault') ? 'character' : 'documents', mountType: 'database', basePath: '' } as never,
+        : { id, name: id, storeType: id.startsWith('vault') ? 'character' : 'documents', mountType: folders.has(id) ? 'filesystem' : 'database', basePath: folders.get(id) ?? '' } as never,
       findExistingIds: async (ids) => new Set(ids),
     },
     docMountDocuments: { findManyByMountPointsAndPath: async () => [], findManyByMountPointsInFolder: async () => [] },
@@ -130,4 +137,35 @@ it('reaps nothing when the picture the chat shows cannot be read', async () => {
   repos.failReads('docMountFileLinks', 'findByIdWithContent')
   await collapseStaleChatAssets(NOW)
   expect(deleted()).toEqual([])
+})
+
+describe('an album whose photos folder is a link', () => {
+  let shelf: string
+
+  beforeEach(async () => {
+    shelf = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'sweep-album-')))
+    await fs.mkdir(path.join(shelf, 'maps'))
+    await fs.symlink('maps', path.join(shelf, 'photos'))
+    folders.set('mp-shelf', shelf)
+  })
+
+  afterEach(async () => {
+    jest.restoreAllMocks()
+    await fs.rm(shelf, { recursive: true, force: true })
+  })
+
+  it.each([
+    ['another link to its bytes is there', () => [
+      { id: PORTRAIT, sha256: 'sha-1' },
+      { id: randomUUID(), sha256: 'sha-1', mountPointId: 'mp-shelf', relativePath: 'maps/kept.webp', subject: false },
+    ]],
+    ['it is there itself', () => [{ id: PORTRAIT, sha256: 'sha-1', mountPointId: 'mp-shelf', relativePath: 'maps/kept.webp' }]],
+    // No hash, so no summary is asked: the link alone is judged.
+    ['it is there itself and has no hash', () => [{ id: PORTRAIT, sha256: '', mountPointId: 'mp-shelf', relativePath: 'maps/kept.webp' }]],
+  ])('L345: keeps a picture when the link cannot be read and %s, and goes on', async (_where, filed) => {
+    pictures = [...filed(), { id: OLD_BACKDROP, sha256: 'sha-old' }]
+    failDiskReadsOf(path.join(shelf, 'photos'))
+    await collapseStaleChatAssets(NOW)
+    expect(deleted()).toEqual([OLD_BACKDROP])
+  })
 })

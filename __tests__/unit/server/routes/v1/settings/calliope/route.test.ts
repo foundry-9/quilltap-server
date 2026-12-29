@@ -34,16 +34,16 @@ jest.mock('@/lib/instance-settings', () => {
   const actual = jest.requireActual('@/lib/instance-settings');
   return {
     ...actual,
-    getCalliopeSettings: jest.fn(actual.getCalliopeSettings),
+    readSettingForEdit: jest.fn(actual.readSettingForEdit),
     setCalliopeSettings: jest.fn(actual.setCalliopeSettings),
   };
 });
 
 import { GET, PUT } from '@/server/routes/v1/settings/calliope/route';
-import { getCalliopeSettings, setCalliopeSettings } from '@/lib/instance-settings';
+import { readSettingForEdit, setCalliopeSettings } from '@/lib/instance-settings';
 import { openInstanceSettingsTable, type InstanceSettingsTable } from '../../../../../../helpers/instance-settings-table';
 
-const getSettings = getCalliopeSettings as jest.MockedFunction<typeof getCalliopeSettings>;
+const readSetting = readSettingForEdit as jest.MockedFunction<typeof readSettingForEdit>;
 const setSettings = setCalliopeSettings as jest.MockedFunction<typeof setCalliopeSettings>;
 
 const PROFILE = '66666666-6666-4666-8666-666666666666';
@@ -59,7 +59,7 @@ const stored = () => table.stored('calliope');
 
 beforeEach(() => {
   jest.clearAllMocks();
-  getSettings.mockImplementation(actual.getCalliopeSettings);
+  readSetting.mockImplementation(actual.readSettingForEdit);
   setSettings.mockImplementation(actual.setCalliopeSettings);
   table = openInstanceSettingsTable();
   table.store('calliope', STORED);
@@ -69,14 +69,14 @@ afterEach(() => table.close());
 
 describe('GET /api/v1/settings/calliope', () => {
   it('returns the stored settings', async () => {
-    getSettings.mockResolvedValue({ maxAgentTurns: 5, connectionProfileId: PROFILE });
+    table.store('calliope', { maxAgentTurns: 5, connectionProfileId: PROFILE });
     const res = await GET({} as never);
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toEqual({ maxAgentTurns: 5, connectionProfileId: PROFILE });
   });
 
   it('500s when the accessor throws', async () => {
-    getSettings.mockRejectedValue(new Error('boom'));
+    readSetting.mockRejectedValue(new Error('boom'));
     const res = await GET({} as never);
     expect(res.status).toBe(500);
     await expect(res.json()).resolves.toEqual({ error: 'Failed to fetch calliope settings' });

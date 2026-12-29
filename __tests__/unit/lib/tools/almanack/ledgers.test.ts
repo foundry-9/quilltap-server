@@ -39,9 +39,11 @@ jest.mock('@/lib/database/manager', () => ({
 }));
 
 const mockFindDefault = jest.fn().mockResolvedValue(null);
+const mockLastPlayed = jest.fn();
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: () => ({
     embeddingProfiles: { findDefault: mockFindDefault },
+    chats: { getLastPlayedMessageAt: mockLastPlayed },
   }),
 }));
 
@@ -57,8 +59,10 @@ import {
   collectEmbeddingPipeline,
   collectHistoryRecords,
   collectInstanceSettings,
+  defaultInstanceSettings,
   emptyHistoryRecords,
 } from '@/lib/tools/almanack/phase3-ledgers';
+import { strictRepositoryFailuresActive } from '@/lib/database/repositories/strict-failures';
 
 const USER = 'user-1';
 
@@ -315,5 +319,33 @@ describe('collectInstanceSettings', () => {
     expect(await collectInstanceSettings(USER)).toMatchObject({
       staleChatDays: null, chatsEligibleForNextSweep: null, maxConcurrentJobs: 7,
     });
+  });
+
+  it('L347: says that the chats could not be counted when their query fails, and does not say 0', async () => {
+    db.exec('DROP TABLE "chats"');
+    expect(await collectInstanceSettings(USER)).toMatchObject({
+      staleChatDays: 30, chatsEligibleForNextSweep: null, maxConcurrentJobs: 7,
+    });
+  });
+
+  it('L347: says the same when the last line of one of them cannot be read', async () => {
+    db.prepare('INSERT INTO "chats" VALUES (?, ?, ?)').run('chat-1', USER, '2020-01-01T00:00:00.000Z');
+    // As the real method: a failed read throws in the strict scope, and answers null outside it.
+    mockLastPlayed.mockImplementation(async () => {
+      if (strictRepositoryFailuresActive()) throw new Error('disk I/O error');
+      return null;
+    });
+    expect(await collectInstanceSettings(USER)).toMatchObject({ chatsEligibleForNextSweep: null });
+  });
+
+  it('counts the chats no one has spoken in since the window', async () => {
+    const add = db.prepare('INSERT INTO "chats" VALUES (?, ?, ?)');
+    for (const id of ['chat-1', 'chat-2']) add.run(id, USER, '2020-01-01T00:00:00.000Z');
+    mockLastPlayed.mockResolvedValue(null);
+    expect(await collectInstanceSettings(USER)).toMatchObject({ chatsEligibleForNextSweep: 2 });
+  });
+
+  it('L347: claims no count in the section that stands in when all of this fails', () => {
+    expect(defaultInstanceSettings().chatsEligibleForNextSweep).toBeNull();
   });
 });

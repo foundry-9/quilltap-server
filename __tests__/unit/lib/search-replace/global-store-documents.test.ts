@@ -167,6 +167,23 @@ describe('storeDocumentsHandler', () => {
     expect(jest.mocked(linkedAlbumFolder).mock.calls.map(([store]) => store?.id)).toEqual(['fs-1']);
   });
 
+  it('L345: leaves an owned store alone, and says so, when where its album is cannot be read', async () => {
+    jest.mocked(classifyMount).mockImplementation(async (id: string) =>
+      (id === 'fs-1' ? { scope: 'project', ownerId: 'p-1', ownerName: 'Harbor', archived: false } : null) as never);
+    // As the real one: it throws only for a caller that asks for the strict answer.
+    jest.mocked(linkedAlbumFolder).mockImplementation(async (_store, options) => {
+      if (options?.strict) throw Object.assign(new Error("EIO: i/o error, lstat '/x/photos'"), { code: 'EIO' });
+      return null;
+    });
+    repos.docMountFileLinks.findByMountPointId.mockResolvedValue([{ relativePath: 'pictures/captions.md', fileType: 'markdown' }]);
+    jest.mocked(readDocument).mockResolvedValue({ content: 'Walked to Old Town.', mtime: 5, size: 19, source: 'document' });
+
+    const [outcome] = await storeDocumentsHandler.apply(run, wanted('documents'), noReport);
+
+    expect(writeDocument).not.toHaveBeenCalled();
+    expect(JSON.stringify(outcome)).toContain('\\"Obsidian\\" could not be read and was left alone');
+  });
+
   it('writes the store\'s current text back under its own mtime', async () => {
     repos.docMountDocuments.findByMountPointId.mockResolvedValue([
       { relativePath: 'Lore/River.md', fileType: 'markdown', content: 'The river skirts Old Town.' },

@@ -1,4 +1,5 @@
 import { clearBody } from '../../../testing/dom';
+import { jsonResponse } from '../../../testing/query-harness';
 import { WEB_SEARCH_SETTINGS_URL } from '@/lib/ui/web-search-settings';
 import { mountSettings } from '../../settings/spec-harness';
 import { WebSearchProviderSelect } from './web-search-provider-select';
@@ -47,6 +48,18 @@ describe('qt-web-search-provider-select', () => {
     const gone = await open({ value: 'TELEGRAPH' });
     expect(gone.options()).toContain('TELEGRAPH — no longer installed, so passed over');
     expect(gone.select().value).toBe('TELEGRAPH');
+  });
+
+  it('does not call a saved choice uninstalled when the list of providers could not be loaded', async () => {
+    const { element, until } = await mountSettings(WebSearchProviderSelect, {
+      routes: { [`GET ${WEB_SEARCH_SETTINGS_URL}`]: () => jsonResponse({ error: 'No.' }, 500) },
+      inputs: { inheritLabel: 'Automatic', value: 'WIRE' },
+    });
+    const select = () => element.querySelector('select')!;
+    await until(() => expect([...select().options].map((one) => one.textContent?.trim())).toContain('WIRE — the list of providers could not be loaded'));
+    expect(element.textContent).not.toContain('no longer installed');
+    expect(select().value).toBe('WIRE');
+    expect(select().disabled).toBe(true);
   });
 
   it('names what the empty choice gives, and stays shut when told to', async () => {

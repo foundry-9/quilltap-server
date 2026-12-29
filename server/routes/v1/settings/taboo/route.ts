@@ -17,7 +17,7 @@
 
 import { createInstanceSettingHandlers } from '@/lib/api/instance-setting-handlers';
 import {
-  getTabooSettings,
+  readSettingForEdit,
   setTabooSettings,
   TabooSettingsSchema,
 } from '@/lib/instance-settings';
@@ -28,7 +28,7 @@ const TabooSettingsWriteSchema = patchSchemaOf(TabooSettingsSchema);
 
 export const { GET, PUT } = createInstanceSettingHandlers({
   label: 'taboo',
-  get: getTabooSettings,
+  read: () => readSettingForEdit('taboo'),
   patch: async (body) => setTabooSettings(TabooSettingsWriteSchema.parse(body)),
   logSummary: (settings) => ({ phraseCount: settings.phrases.length }),
 });

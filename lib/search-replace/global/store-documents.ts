@@ -210,8 +210,10 @@ async function listCandidates(wanted: ReadonlySet<ReplaceTargetId>): Promise<Sto
           listing.candidates.push({ store, relativePath: doc.relativePath, classId, preloaded: doc.content ?? '' });
         }
       } else {
-        // Only a store kept in a folder can have its album behind a link.
-        const linkedAlbum = owner === null ? null : await linkedAlbumFolder(store);
+        // Only a store kept in a folder can have its album behind a link. Read
+        // strictly: a failure leaves the store alone, and does not take what
+        // is in the album for plain documents.
+        const linkedAlbum = owner === null ? null : await linkedAlbumFolder(store, { strict: true });
         for (const link of await repos.docMountFileLinks.findByMountPointId(store.id)) {
           if (!isEditableText(link.fileType)) continue;
           const classId = classifyStoreDocument(owner, link.relativePath, linkedAlbum);

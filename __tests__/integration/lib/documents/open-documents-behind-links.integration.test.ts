@@ -17,6 +17,7 @@ import { promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';
 
+import { failDiskReadsOf } from '../../../helpers/disk-fault';
 import { startRealInstance, type RealInstance } from '../../../helpers/real-instance';
 import { getRepositories } from '@/lib/repositories/factory';
 import { getServerSession } from '@/lib/auth/session';
@@ -327,6 +328,20 @@ const canLinkSymbolically = process.platform !== 'win32';
       const paths = (await repos().docMountFileLinks.findByMountPointId(shelf)).map((link) => link.relativePath).sort();
       expect(paths).toEqual(['photos/maps/pier.md', 'photos/quay.md']);
       expect((await repos().docMountPoints.findById(shelf))?.conversionStatus).toBe('idle');
+    });
+
+    it('L345: keeps the store in its folder when the photos link could not be read, so the album is not left behind', async () => {
+      await fs.symlink('kept', inShelf('photos'));
+      failDiskReadsOf(inShelf('photos'));
+      try {
+        await expect(convertStoreToDatabase(shelf)).rejects.toMatchObject({ code: 'EIO' });
+      } finally {
+        jest.restoreAllMocks();
+      }
+      expect(await repos().docMountPoints.findById(shelf)).toMatchObject({ mountType: 'filesystem', conversionStatus: 'error' });
+      await convertStoreToDatabase(shelf);
+      const paths = (await repos().docMountFileLinks.findByMountPointId(shelf)).map((link) => link.relativePath).sort();
+      expect(paths).toEqual(['photos/maps/pier.md', 'photos/quay.md']);
     });
 
     it('leaves an item folder of an owned store where it is when photos was a link to it (#1164)', async () => {

@@ -63,6 +63,46 @@ describe('a numeric dial on an instance setting', () => {
     expect(sent(requests, 'PUT', URL)).toEqual([{ staleChatDays: 60 }]);
   });
 
+  it('L348: says that the saved value was damaged, and takes an entry equal to the one shown', async () => {
+    const { element, requests, until } = await mounted(DataRetentionCard, {
+      [`GET ${URL}`]: { staleChatDays: 30, damaged: true },
+      [`PUT ${URL}`]: ({ body }: RecordedRequest) => body,
+    });
+    await until(() => expect(days().value).toBe('30'));
+    expect(element.textContent).toContain('damaged');
+    // Passing through the field is no entry.
+    days().dispatchEvent(new Event('focus'));
+    blur(days());
+    await until(() => expect(days().value).toBe('30'));
+    expect(sent(requests, 'PUT', URL)).toEqual([]);
+    type(days(), '30');
+    blur(days());
+    await until(() => expect(said()).toContain('Retention window saved'));
+    expect(sent(requests, 'PUT', URL)).toEqual([{ staleChatDays: 30 }]);
+    await until(() => expect(element.textContent).not.toContain('damaged'));
+  });
+
+  it('L348: sends an entry equal to the default it shows when the setting could not be loaded', async () => {
+    const { requests, until } = await mounted(DataRetentionCard, {
+      [`GET ${URL}`]: () => jsonResponse({ error: 'Failed to fetch data-retention settings' }, 500),
+      [`PUT ${URL}`]: ({ body }: RecordedRequest) => body,
+    });
+    await until(() => expect(days().value).toBe('30'));
+    type(days(), '30');
+    blur(days());
+    await until(() => expect(sent(requests, 'PUT', URL)).toEqual([{ staleChatDays: 30 }]));
+  });
+
+  it('sends nothing for an entry equal to a healthy value', async () => {
+    const { element, requests, until } = await mounted(DataRetentionCard, { [`GET ${URL}`]: { staleChatDays: 30 } });
+    await until(() => expect(days().value).toBe('30'));
+    expect(element.textContent).not.toContain('damaged');
+    type(days(), '30');
+    blur(days());
+    await until(() => expect(days().value).toBe('30'));
+    expect(sent(requests, 'PUT', URL)).toEqual([]);
+  });
+
   it('puts an entry out of bounds back, and tidies an unchanged one, asking nothing', async () => {
     const { requests, until } = await mounted(DataRetentionCard, { [`GET ${URL}`]: {} });
     await until(() => expect(days().value).toBe('30'));
@@ -117,7 +157,7 @@ describe('a numeric dial on an instance setting', () => {
     await until(() => expect(days().value).toBe('1'));
     expect(element.querySelector('[role="status"]')).toBeNull();
     type(days(), '3');
-    await until(() => expect(element.querySelector('[role="status"]')?.textContent).toContain('“Attic” (llama)'));
+    await until(() => expect(element.querySelector('[role="status"]')?.textContent ?? '').toContain('“Attic” (llama)'));
     blur(days());
     await until(() => expect(sent(requests, 'PUT', url)).toEqual([{ maxParallelCalls: 3 }]));
   });
@@ -187,6 +227,26 @@ describe('the Taboo card', () => {
     const { element, until } = await mounted(TabooCard, { [`GET ${URL}`]: () => jsonResponse({ error: 'No.' }, 500) });
     await until(() => expect(element.querySelector('.qt-text-destructive')).not.toBeNull());
     expect(element.textContent).not.toContain('Nothing forbidden yet');
+  });
+
+  it('says that a damaged list is not in force, and saves it as shown', async () => {
+    const { element, requests, until } = await mounted(TabooCard, {
+      [`GET ${URL}`]: { phrases: ['a', 'b'], damaged: true },
+      [`PUT ${URL}`]: ({ body }: RecordedRequest) => body,
+    });
+    await until(() => expect(element.textContent).toContain('2 phrases'));
+    expect(element.querySelector('[role="status"]')?.textContent ?? '').toContain('no phrase is forbidden');
+    expect(element.textContent).not.toContain('Applies to every');
+    button('Save as shown', element).click();
+    await until(() => expect(sent(requests, 'PUT', URL)).toEqual([{ phrases: ['a', 'b'] }]));
+    await until(() => expect(element.querySelector('[role="status"]')).toBeNull());
+    expect(element.textContent).toContain('Applies to every');
+  });
+
+  it('has no such warning over a healthy list', async () => {
+    const { element } = await taboo(['a']);
+    expect(element.querySelector('[role="status"]')).toBeNull();
+    expect(hasButton('Save as shown', element)).toBe(false);
   });
 });
 
@@ -393,6 +453,21 @@ describe('the pieces other folders own', () => {
     expect(element.textContent).toContain('None of the installed providers has an API key yet.');
     button('Automatic (the first one with a key)', element).click();
     await until(() => expect(sent(requests, 'PUT', url)).toEqual([{ providerName: 'wire' }]));
+  });
+
+  it('stand under a warning when the search setting is damaged, which saving it as shown clears', async () => {
+    const url = '/api/v1/settings/web-search';
+    const { element, requests, until } = await mountSettings(WebSearchCard, {
+      providers: [SPOKEN, { provide: SETTINGS_CARD_PARTS_MAP, useValue: { webSearchProviderSelect: async () => Piece } }],
+      routes: {
+        [`GET ${url}`]: { ...quiet[`GET ${url}`], providerName: 'wire', damaged: true },
+        [`PUT ${url}`]: ({ body }: RecordedRequest) => body,
+      },
+    });
+    await until(() => expect(element.querySelector('[role="status"]')?.textContent ?? '').toContain('damaged'));
+    button('Save as shown', element).click();
+    await until(() => expect(sent(requests, 'PUT', url)).toEqual([{ providerName: 'wire' }]));
+    await until(() => expect(element.querySelector('[role="status"]')).toBeNull());
   });
 
   it('are named by the card from the moment they are on the page', async () => {
