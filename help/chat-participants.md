@@ -294,7 +294,7 @@ Per-chat settings. Each saves when you change it.
 - **Replace**: find and replace text across the conversation.
 - **Bulk Replace**: re-attribute messages from one character to another.
 - **Re-extract Memories**: clears the memories that were extracted from this chat and reads the whole conversation again. It uses the connection profile of one of the chat's characters, or your cheap LLM profile (a low-cost model you set aside for background jobs) if none works. It reads the conversation turn by turn with a model, so a long chat on a paid provider can cost real money. Hand-written, archived and consolidated memories are not touched. If there is nothing to read or no profile available, Quilltap declines before changing anything.
-- **Delete Memories (n)**: deletes the memories extracted from this chat. The count updates by itself as memories arrive, which happens a minute or two after the conversation. The button is greyed out at zero. Hand-written, archived and consolidated memories are kept; delete those from the Commonplace Book itself.
+- **Delete Memories (n)**: deletes the memories extracted from this chat. The count updates by itself as memories arrive, which happens a minute or two after the conversation. The button is greyed out at zero. It covers every character who has memories from this chat, including one who is not in it, such as a duplicate you imported. Hand-written, archived and consolidated memories are kept; delete those from the Commonplace Book itself.
 
 ## Common Questions and Problems
 

@@ -37,9 +37,14 @@ These are never deleted by a regenerate:
 - **Keystones**, which are memories you marked "always remembered".
 - **Digests** that still have source notes behind them. A digest is a summary note that Memory Maintenance writes in place of a cluster of related notes (see [Memory Maintenance](memory-maintenance.md)). A digest whose source notes are all gone is removed.
 - **Memories of a scene you closed.** You confirmed these yourself when you closed the scene (see [Closing a Scene](scene-closing.md)). The episodes already written for the closed part of the chat also stay, and the rebuild writes new episodes only for what came after the close.
+- **Memories of a character who has no place in the chat.** The rebuild writes memories only for the characters who belong to the chat, including any you have removed from it. If you import a character as a duplicate, the copy's memories still belong to the original's chats, but the copy itself does not, so its memories stay. So do those of a character who only answered a question in the chat without joining it.
 - **Archived memories.** These are older notes that maintenance has moved out of everyday recall.
 - Memories that were never tied to a chat, such as project notes.
 - **Damaged memories that Quilltap cannot identify.** If a memory's record is so damaged that Quilltap cannot tell whether you wrote it, or whether it is archived, it stays. A digest whose list of source notes is damaged stays too, and so does an episode that may belong to a scene you closed. Other damaged memories are deleted with the rest.
+
+**Delete Memories**, which removes a chat's memories without rebuilding them, does not make all of these exceptions. It also deletes the memories of characters who have no place in the chat, and the episodes already written for the closed part of a chat. It keeps the others.
+
+The rule about a place in the chat also does not apply to a chat you have deleted. A full regenerate removes the memories left over from it for every character, including the copy of a duplicated one.
 
 To remove one of these on purpose, delete it from the character's memory list. A damaged memory may be missing from that list, and then it cannot be deleted there.
 

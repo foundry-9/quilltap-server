@@ -167,7 +167,7 @@ The **Extraction Grain** card controls how often a character writes down what it
 - **At the fold only.** Only the stretch-at-a-time notes. Nothing about others is written per turn. This is the cheapest.
 - **Every turn.** Notes about others after every turn. This is the most thorough and the most repetitive.
 
-Short chats that never reach a summary are caught up by the daily round once they have been quiet for two hours.
+Short chats that never reach a summary are caught up by the daily round once they have been quiet for two hours, as long as they were used in the last 30 days.
 
 ### Hourly limits
 

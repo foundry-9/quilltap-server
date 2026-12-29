@@ -3,7 +3,8 @@
  *
  * Wipes every memory tied to one chat (`retireChatMemories`, which spares
  * MANUAL rows, cold rows, the memories of a scene close and digests with a
- * surviving member) and rebuilds them through the extraction pipeline:
+ * surviving member, and here also the memories of a holder with no seat in the
+ * chat, which the rebuild would not write again) and rebuilds them through the extraction pipeline:
  *
  *  - one MEMORY_EXTRACTION turn job per turn (`listExtractionTurns`: one per
  *    USER opener; one per closing ASSISTANT line in an autonomous room; one
@@ -14,7 +15,7 @@
  *    now (in the `fold` / `hybrid` modes, where it owns the observations of
  *    others), and an `episode-fold` catch-up over the folded history — after
  *    the latest scene close that has memories, whose stretch the live pipeline
- *    does not read for episodes either (`planEpisodeRebuild`).
+ *    does not read for episodes either (`planMemoryRebuild`).
  *
  * Each catch-up reads its backlog in slices, advancing its cursor past each
  * and enqueuing its own successor, so the rebuilt fold-grain rows cover the
@@ -29,7 +30,7 @@ import { BackgroundJob, MessageEvent } from '@/lib/schemas/types';
 import { getRepositories } from '@/lib/repositories/factory';
 import { retireChatMemories } from '@/lib/memory/retire';
 import { listExtractionTurns, loadChatMessageEvents } from '@/lib/services/chat-message/turn-transcript';
-import { planEpisodeRebuild } from '@/lib/scene-close/regenerate';
+import { planMemoryRebuild } from '@/lib/scene-close/regenerate';
 import { getMemoryExtractionModeSettings } from '@/lib/instance-settings';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { enqueueMemoryExtraction } from '../queue-service';
@@ -86,9 +87,9 @@ export async function handleMemoryRegenerateChat(job: BackgroundJob): Promise<vo
 
   // What the wipe spares and what is rebuilt both come from these reads, so a
   // failed one must not pass for "nothing there".
-  const { messages, episodes } = await withStrictRepositoryFailures(async () => {
+  const { messages, plan } = await withStrictRepositoryFailures(async () => {
     const messages = await loadChatMessageEvents(payload.chatId);
-    return { messages, episodes: await planEpisodeRebuild(payload.chatId, messages) };
+    return { messages, plan: await planMemoryRebuild(chat, messages) };
   });
   if (messages.length === 0 && (chat.messageCount ?? 0) > 0) {
     // Lines that do not validate are left out of the read one by one.
@@ -101,16 +102,16 @@ export async function handleMemoryRegenerateChat(job: BackgroundJob): Promise<vo
       `The transcript of chat ${payload.chatId} read as empty, but the chat counts ${chat.messageCount} messages; none of its memories were removed`,
     );
   }
-  const wipeResult = await retireChatMemories(payload.chatId, { keepIds: episodes.keepIds });
+  const wipeResult = await retireChatMemories(payload.chatId, { keepIds: plan.keepIds });
   const clearedCursors = await repos.memoryExtractionCursors.clearForChat(payload.chatId);
-  if (episodes.resumeAfterMessageId) {
-    await repos.memoryExtractionCursors.setCursor(payload.chatId, 'episode-fold', episodes.resumeAfterMessageId);
+  if (plan.resumeAfterMessageId) {
+    await repos.memoryExtractionCursors.setCursor(payload.chatId, 'episode-fold', plan.resumeAfterMessageId);
   }
   logger.debug('[MemoryRegenerateChat] Cleared extraction cursors', {
     jobId: job.id,
     chatId: payload.chatId,
     clearedCursors,
-    episodesResumeAfter: episodes.resumeAfterMessageId,
+    episodesResumeAfter: plan.resumeAfterMessageId,
   });
 
   const turns = listExtractionTurns(messages, chat.chatType);

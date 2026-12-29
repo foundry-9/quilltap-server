@@ -44,6 +44,7 @@ const REPOSITORY_DIR = path.join(process.cwd(), 'lib/database/repositories');
  */
 const PARENT_ONLY_METHODS: Record<string, string> = {
   'backgroundJobs.claimNextJob': "the parent's claim loop; the child proxy forbids it by name",
+  'backgroundJobs.makeDueNow': 'enqueueWholeChatCatchups only (the SillyTavern import and queue-memories routes); returns whether the row changed',
   'backgroundJobs.pause': 'the jobs route only; returns the row it changed',
   'backgroundJobs.resume': 'the jobs route only; returns the row it changed',
   'backgroundJobs.returnToQueue': "the parent's processor, for a development restart of the job child; the child proxy forbids it by name",

@@ -202,6 +202,17 @@ describe('a request absorbed by a waiting job in a lower lane (#1010)', () => {
   });
 });
 
+it('makeDueNow lets a job queued for later be claimed, and leaves one paused meanwhile', async () => {
+  const later = new Date(Date.now() + 3_600_000).toISOString();
+  const waiting = await legacyRow({ status: 'PENDING', priority: 100, scheduledAt: later });
+  const paused = await legacyRow({ status: 'PAUSED', priority: 100, scheduledAt: later });
+  expect(await claimAll()).toEqual([]);
+  expect(await repo.makeDueNow(waiting.id)).toBe(true);
+  expect(await repo.makeDueNow(paused.id)).toBe(false);
+  expect(await claimAll()).toEqual([waiting.id]);
+  expect(await repo.findById(paused.id)).toMatchObject({ status: 'PAUSED', scheduledAt: later });
+});
+
 describe('a rewritten line whose turn has a waiting job (#1009)', () => {
   it('leaves one job that reads the turn whole, in the live lane', async () => {
     const turn = { chatId: 'salon', turnOpenerMessageId: 'u1', extractionAnchorMessageId: null, connectionProfileId: PROFILE };

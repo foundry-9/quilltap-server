@@ -93,7 +93,7 @@ export interface DryRunHooks {
 /**
  * Run the whole chat through the pipeline without writing. `ctx` must have
  * been built with `dryRun: true`. `wipeKeepIds`: rows the regenerate's wipe
- * keeps beyond the protected ones (`planEpisodeRebuild`). Turns run `concurrency` at a time; the fold
+ * keeps beyond the protected ones (`planMemoryRebuild`). Turns run `concurrency` at a time; the fold
  * passes run after every turn, as a regenerate's catch-ups do.
  */
 export async function runExtractionDryRun(

@@ -44,7 +44,7 @@ function setup(otherPass: 'turn' | 'fold' | 'hybrid', opts: { chatType?: string;
     perTurnOtherFloor: 0.75,
     foldCandidatesPerSubject: 3,
   })
-  findChat.mockResolvedValue({ id: 'chat-1', chatType: opts.chatType ?? 'salon' })
+  findChat.mockResolvedValue({ id: 'chat-1', chatType: opts.chatType ?? 'salon', participants: [] })
   findProfile.mockResolvedValue({ id: 'profile-1' })
   ;(getRepositories as jest.Mock).mockReturnValue({
     chats: {
@@ -55,6 +55,7 @@ function setup(otherPass: 'turn' | 'fold' | 'hybrid', opts: { chatType?: string;
     connections: { findById: findProfile },
     memoryExtractionCursors: { clearForChat },
     chatSceneCloses: { findByChatId: jest.fn(async () => []) },
+    memories: { findStoredRowsByChatId: jest.fn(async () => []) },
   })
 }
 

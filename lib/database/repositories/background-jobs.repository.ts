@@ -993,6 +993,30 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
   }
 
   /**
+   * Make a job queued for later due now. A compare-and-set on PENDING, so a job
+   * paused, cancelled or claimed meanwhile is left as it is. Returns whether
+   * the row changed; a failed write throws. Server process only: the caller
+   * needs the answer, and the child's repositories refuse the call.
+   */
+  async makeDueNow(id: string): Promise<boolean> {
+    return this.safeQuery(
+      async () => {
+        const collection = await this.getCollection();
+        const now = this.getCurrentTimestamp();
+        const result = await collection.updateOne(
+          { id, status: 'PENDING' } as TypedQueryFilter<BackgroundJob>,
+          { $set: { scheduledAt: now, updatedAt: now } }
+        );
+        const due = result.modifiedCount > 0;
+        logger.debug(due ? 'Made a waiting job due now' : 'Job not found or no longer waiting; its time kept', { jobId: id });
+        return due;
+      },
+      'Error making a waiting background job due',
+      { jobId: id }
+    );
+  }
+
+  /**
    * Release a job held for its chat's next turn: HELD becomes PENDING,
    * scheduled now, so the claimer takes it. A compare-and-set on HELD, so a
    * job cancelled (or already released) since the caller read it is left as

@@ -1,6 +1,6 @@
 # Refactor 5.1 — Data that travels: backup, restore, import, export (S14)
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Landed: P1, P2, P3, P15, P28. Part of the 5.1 backend refactor: the index is [refactor-5-1.md](refactor-5-1.md), the order of the rows is in the [runbook](refactor-5-1-runbook.md). A backup or export that could not read something says so or fails. What a row must satisfy when it arrives is written once for each kind of row, and import and restore both use it.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Landed: P1, P2, P3, P15, P28, P29. Part of the 5.1 backend refactor: the index is [refactor-5-1.md](refactor-5-1.md), the order of the rows is in the [runbook](refactor-5-1-runbook.md). A backup or export that could not read something says so or fails. What a row must satisfy when it arrives is written once for each kind of row, and import and restore both use it.
 
 Counts are from the tree on 2026-12-28. Line numbers drift, so sites are named by file and symbol. Other specs are named S1 to S17.
 
@@ -106,6 +106,8 @@ All were traced in the code and confirmed by a second reading. None was run.
 | L317 (#1257) | low | An import warning about a record that does not fit shows raw error JSON | `lib/public-error-text.ts` `publicErrorMessage` | reproduced by its test | P28 |
 | L318 (#1258) | medium | An imported SillyTavern chat loses its dates when the file uses SillyTavern's own date form | `lib/sillytavern/chat.ts` `parseSendDate` | reproduced by its test | P28 |
 | L319 (#1259) | medium | After restoring a compact backup, documents stay out of search, and opening their store does not bring them back | `lib/backup/restore/restore.ts` step 22d | reproduced by its test | P28 |
+| L373 (#1299) | medium | Re-extracting a chat's memories deletes those of a duplicated character, and nothing writes them again | `lib/background-jobs/handlers/memory-regenerate-chat.ts` `handleMemoryRegenerateChat`; `lib/scene-close/regenerate.ts` | traced | P29 |
+| L374 (#1300) | medium | Analyzing an old imported SillyTavern chat can leave out what the characters learned about each other in part of it | `lib/import/sillytavern-import-service.ts` `queueMemoryExtractionJobs`; `server/routes/v1/chats/[id]/actions/memories.ts` `handleQueueMemories` | traced | P29 |
 
 ### Further candidates, not verified
 
@@ -889,3 +891,27 @@ Closes L281. Its tests failed before the fix, for a backup in both modes and for
 - The gate also sees an `UPDATE` made through a shared module of `migrations/lib/`. 81 migrations in 79 files wait for P16.
 
 **Left.** The migrations of the baseline are not judged, so a restore does not make their corrections: P16. An instance that restored an old backup before this lists the repairs as made, although the rows it took in then were not mended, and nothing looks at them again. The gate reads `UPDATE` statements only: a migration that changes carried rows by other SQL, or through a repository, is not seen.
+
+### S14.P29 — 2026-12-28
+
+Closes L373 and L374. Their tests failed before the fix: L373 for the re-extraction, for the dry run, and for a dry run that cannot read the memories; L374 for the SillyTavern import and for `queue-memories`. Nothing was struck.
+
+**What landed.**
+
+- `planMemoryRebuild(chat, messages)` (`lib/scene-close/regenerate.ts`) says what a regenerate keeps: the automatic episodes a close stands in for, and every memory whose holder has no seat of any status in the chat. The regenerate job and the extraction dry run both call it, and `planEpisodeRebuild` is private to the file. The test is `__tests__/integration/lib/memory/regenerate-spares-unseated-holders.integration.test.ts`.
+- `enqueueWholeChatCatchups` (`lib/background-jobs/maintenance/fold-catchup.ts`) queues, after the turns of a chat read by hand, one `other-fold` catch-up (unless `otherPass` is `turn`) and one `episode-fold` catch-up. The SillyTavern import and `queue-memories` call it. The counts shown stay counts of turns. The import wizard always asks for a title too, and that starts a summary fold whose two memory passes read from the same cursors. So while a fold of the chat runs in the server process, the jobs are queued an hour ahead and made due when the fold ends (`whenContextSummaryFoldsSettled` in `lib/chat/context-summary.ts`, `makeDueNow` in the jobs repository, which runs in the server process only and is listed so in the method classification guard). They then read only what the fold left: for observations the last five turns, what lies past four slices, or everything when the fold failed; for episodes the folded lines past four slices, or past where the fold stopped: at a slice lost to a timeout, or, since S12.P37, after too many answers that were not whole. The rows are in the queue at once, so a restart does not lose them and a second request adds no second ones. The test is `__tests__/integration/lib/import/sillytavern-observations.integration.test.ts`.
+- `help/chats.md` says how undated messages at the start of a SillyTavern file are dated.
+
+**Decided.** Delete Memories does not spare the memories of holders without a seat. It rebuilds nothing, so "would not be written again" is true of all it takes, and the person asked for the chat's memories to go. `help/memory-regenerate.md` and `help/chat-participants.md` say so.
+
+**Departures.**
+
+- The dry run now reads in the strict scope, as the regenerate does. A failed read refuses it, where it would have shown a wrong preview.
+- The rule also keeps the memories of a character who answered a question in the chat without a seat. A rebuild never wrote those again either.
+- A catch-up that failed and waits for its retry counts as one in flight (`QUEUED_OR_RUNNING`). The sweep's own list still leaves it out; S4.P13 decides that one.
+- S4.P30 landed while this row was being built: a waiting extraction takes the connection profile of the latest request. A catch-up that is already queued does so too, through `enqueueMemoryExtraction`; a running one, or one that waits for its retry, keeps its own. Its test failed before the change.
+- The spec names the `other-fold` pass only. The `episode-fold` pass had the same gap, whatever `otherPass` is: the title fold reads four slices of it, and the daily sweep leaves out a chat quiet for more than 30 days. Both passes are queued, as `handleMemoryRegenerateChat` does. The tests for episodes failed before this was added.
+- A job that rewrites the episodes of a reopened scene (`episodeRange`) has the same pass name but does not count as a catch-up in flight, since it neither reads nor moves the cursor.
+- `enqueueWholeChatCatchups` never throws, and one pass that cannot be queued does not stop the other. The turns are queued by then, or the chat is imported, and an error would have the person ask again and get both twice. It is logged as an error.
+
+**Left.** The catch-ups do not see a summary fold that runs in the job child (`CONTEXT_SUMMARY`, an autonomous room's turn), one that starts after they were queued, or one that takes more than an hour. The catch-ups a regenerate queues do not wait for a fold at all. In each case both may read the same lines from one cursor. An episode catch-up that runs before such a fold has stored its summary finds nothing to read, so what the fold leaves waits for the chat's next fold, or for the sweep when the chat is not older than 30 days. Nor does anything here fold a chat: one whose title fold failed gets its episodes when it is next folded. An edit or a new version of a line still retires the memories a duplicated character has from that turn, and the turn's rereading does not write them again (`findSourcedMemoryIds`, `lib/services/chat-message/message-edit-impact.ts`). Whether they should outlive the old text is not decided here. A regenerate still takes the memories that a seated character formed as an answerer (`CARINA_MEMORY_EXTRACTION`), which no turn job writes, and those of a seated character whose vault cannot be read at that moment.

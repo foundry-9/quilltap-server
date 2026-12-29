@@ -3,14 +3,16 @@
  *
  * - queue-memories: enqueues one MEMORY_EXTRACTION turn job for every turn of
  *   the chat (`listExtractionTurns`). Each job rebuilds its turn transcript at
- *   execution time and runs the turn passes. Nothing is wiped (the import
- *   wizard's first extraction).
+ *   execution time and runs the turn passes. Up to two more jobs read the
+ *   chat for what the characters learned about each other and for the episodes
+ *   of its folded part (`enqueueWholeChatCatchups`); the answer does not count them. Nothing is
+ *   wiped (the import wizard's first extraction).
  *
  * - reextract-memories: the "Re-extract memories" buttons (#242). Checks the
  *   extraction profile and the turns first and refuses before touching
  *   anything; only then enqueues MEMORY_REGENERATE_CHAT, which wipes the
  *   chat's extracted rows (`retireChatMemories`, sparing manual, cold,
- *   scene-close and digest rows), clears the fold cursors and re-enqueues every turn.
+ *   scene-close and digest rows and what `planMemoryRebuild` keeps), clears the fold cursors and re-enqueues every turn.
  *
  * - extract-memories-dry-run: runs the chat through the extraction pipeline
  *   with `dryRun: true` (`runExtractionDryRun`) — every turn, then both fold
@@ -33,7 +35,9 @@ import {
   toExtractedCandidate,
 } from '@/lib/memory/extraction';
 import { listExtractionTurns, loadChatMessageEvents } from '@/lib/services/chat-message/turn-transcript';
-import { planEpisodeRebuild } from '@/lib/scene-close/regenerate';
+import { planMemoryRebuild } from '@/lib/scene-close/regenerate';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
+import { enqueueWholeChatCatchups } from '@/lib/background-jobs/maintenance/fold-catchup';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata, MessageEvent } from '@/lib/schemas/types';
 import { toError } from '@/lib/error-utils';
@@ -55,7 +59,13 @@ async function prepareExtraction(
   chat: ChatMetadata,
   ctx: RequestContext,
 ): Promise<
-  | { ok: true; connectionProfileId: string; turns: ReturnType<typeof listExtractionTurns> }
+  | {
+      ok: true;
+      connectionProfileId: string;
+      turns: ReturnType<typeof listExtractionTurns>;
+      /** The end of the transcript the turns were listed from. */
+      lastMessageId: string | null;
+    }
   | { ok: false; response: ApiResponse }
 > {
   const connectionProfileId = await resolveExtractionProfileId(chat, ctx);
@@ -80,7 +90,7 @@ async function prepareExtraction(
     };
   }
 
-  return { ok: true, connectionProfileId, turns };
+  return { ok: true, connectionProfileId, turns, lastMessageId: messages.at(-1)?.id ?? null };
 }
 
 /**
@@ -138,7 +148,7 @@ export async function handleQueueMemories(
 ): Promise<ApiResponse> {
   const prepared = await prepareExtraction(chatId, chat, ctx);
   if (!prepared.ok) return prepared.response;
-  const { connectionProfileId, turns: batchEntries } = prepared;
+  const { connectionProfileId, turns: batchEntries, lastMessageId } = prepared;
 
   logger.info('[Chats v1] Queueing per-turn memory extraction jobs', {
     chatId,
@@ -151,6 +161,7 @@ export async function handleQueueMemories(
     connectionProfileId,
     batchEntries,
   );
+  await enqueueWholeChatCatchups({ chatId, connectionProfileId, lastMessageId });
 
   ensureProcessorRunning();
 
@@ -212,8 +223,9 @@ export async function handleExtractMemoriesDryRun(
 
   // The live pipeline's own context, in dry-run mode: same profile, same
   // route, same clock, same project and summary, autonomous rooms included.
-  // A regenerate leaves closed scenes alone, so the dry run does too.
-  const episodes = await planEpisodeRebuild(chatId, await loadChatMessageEvents(chatId));
+  // It keeps what a regenerate keeps, from the same reads: a failed one stops it.
+  const plan = await withStrictRepositoryFailures(async () =>
+    planMemoryRebuild(chat, await loadChatMessageEvents(chatId)));
   let extraction;
   try {
     extraction = await buildExtractionContext(chatId, user.id, {
@@ -222,7 +234,7 @@ export async function handleExtractMemoriesDryRun(
       summaryReaders,
       dryRun: true,
       backfill: true,
-      cursors: memoryCursorStore(chatId, episodes.resumeAfterMessageId ? { 'episode-fold': episodes.resumeAfterMessageId } : {}),
+      cursors: memoryCursorStore(chatId, plan.resumeAfterMessageId ? { 'episode-fold': plan.resumeAfterMessageId } : {}),
     });
   } catch (error) {
     if (error instanceof ExtractionContextError) return badRequest(error.message);
@@ -270,7 +282,7 @@ export async function handleExtractMemoriesDryRun(
         const { candidates } = await runStoppable('memory-dry-run', async (stopSignal) => {
           const result = await runExtractionDryRun(extraction, {
             concurrency,
-            wipeKeepIds: episodes.keepIds,
+            wipeKeepIds: plan.keepIds,
             hooks: {
               isCancelled: () => closed || stopSignal.aborted,
               onStart: (count) => {

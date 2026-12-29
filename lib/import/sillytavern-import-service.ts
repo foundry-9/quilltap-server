@@ -8,6 +8,7 @@ import { chosenSwipeIndex, importedSwipeIndexes, swipeExtra, importSTChat, stCha
 import { logger } from '@/lib/logger'
 import { generateContextSummaryAsync } from '@/lib/chat/context-summary'
 import { enqueueMemoryExtractionBatch, ensureProcessorRunning } from '@/lib/background-jobs'
+import { enqueueWholeChatCatchups } from '@/lib/background-jobs/maintenance/fold-catchup'
 import type { ChatMetadata, ChatParticipantBase, Character, MessageEvent } from '@/lib/schemas/types'
 import { listExtractionTurns, loadChatMessageEvents } from '@/lib/services/chat-message/turn-transcript'
 import type { SpeakerMapping } from '@/lib/sillytavern/multi-char-parser'
@@ -717,6 +718,11 @@ async function queueMemoryExtractionJobs(
     profileSource.connectionProfileId,
     turns,
   )
+  await enqueueWholeChatCatchups({
+    chatId,
+    connectionProfileId: profileSource.connectionProfileId,
+    lastMessageId: allImportedMessages.at(-1)?.id ?? null,
+  })
 
   ensureProcessorRunning()
   return jobIds.length

@@ -640,7 +640,8 @@ async function chatWipeIds(chatId: string, keepIds: readonly string[]): Promise<
  * decision 4). The per-row delete remains the way to purge any of them.
  *
  * `keepIds`: rows the caller's rebuild would not write again
- * (`planEpisodeRebuild`), left in place.
+ * (`planMemoryRebuild`), left in place. Without them, as when a person asks
+ * for the deletion alone, the wipe takes every holder's rows, seated or not.
  */
 export async function retireChatMemories(chatId: string, options: { keepIds?: readonly string[] } = {}): Promise<RetireReport> {
   const ids = await chatWipeIds(chatId, options.keepIds ?? [])

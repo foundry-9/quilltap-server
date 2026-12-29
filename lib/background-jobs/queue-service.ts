@@ -156,7 +156,7 @@ export interface MemoryExtractionPayload {
    * it. The job always reads the live cursor.
    */
   cursor?: string | null;
-  /** Catch-ups: run even if the chat is not idle (a regenerate wants it now). */
+  /** Catch-ups: run even if the chat is not idle (a regenerate or a whole chat read by hand wants it now). */
   ignoreIdle?: boolean;
   /** `pass: 'scene-close'`: the close whose confirmed items the pass admits (no model call). */
   sceneCloseId?: string | null;

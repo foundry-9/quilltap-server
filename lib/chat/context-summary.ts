@@ -451,6 +451,13 @@ export function isContextSummaryFoldInFlight(chatId: string): boolean {
   return folds.peek(chatId) !== undefined
 }
 
+/** Resolves once no fold for this chat is running in this process, however the last one ended. */
+export async function whenContextSummaryFoldsSettled(chatId: string): Promise<void> {
+  for (let fold = folds.peek(chatId); fold; fold = folds.peek(chatId)) {
+    await fold.catch(() => undefined)
+  }
+}
+
 /**
  * Generate or update a context summary for a chat using the rolling-window
  * fold cadence. Caller is expected to have run the gate (or to set
