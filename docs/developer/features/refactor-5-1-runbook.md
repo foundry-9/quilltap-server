@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 119 of 543 rows have landed; the last is S4.P4 (2026-12-29). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 122 of 543 rows have landed; the last is S4.P10 (2026-12-29). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -259,8 +259,8 @@ Faults in tool loops and one-answer services, in the copies a turn reads, and in
 | S6.P6 | The job child drops its frozen archive |  | B |  | L099 | |
 | S6.P7 | Whole-instance writes and theme changes are announced |  | B W |  | L103, L113 | |
 | S13.P5 | The console and help lists count in SQL |  | B |  | #1349 (L256) | 2026-12-29 |
-| S13.P7 | Recall counts and scores by id |  | B | deferrable | L257 | |
-| S13.P8 | A conversation search scores before it reads |  | B |  | L255 | |
+| S13.P7 | Recall counts and scores by id |  | B | deferrable | #1361 (L257) | 2026-12-29 |
+| S13.P8 | A conversation search scores before it reads |  | B |  | #1363 (L255) | 2026-12-29 |
 | S13.P9 | The Conversations tab asks the index |  | B |  | L253 | |
 | S13.P10 | No request without a limit |  | B |  | L261 | |
 
@@ -394,7 +394,7 @@ One definition for each type, a commit under the claim, one job of a subject at 
 | Row | Phase | Needs | Flags | Live | Closes | Done |
 |---|---|---|---|---|---|---|
 | S4.P9 | One definition per type | S4.P1, S4.P5 | n |  |  | 2026-12-29 |
-| S4.P10 | No claim, no writes | S4.P8, S3.P1 | B ! |  | L073 | |
+| S4.P10 | No claim, no writes | S4.P8, S3.P1 | B ! |  | #1365 (L073) | 2026-12-29 |
 | S4.P11 | One job of a subject at a time | S4.P9, S4.P10 | B |  | L063, L067, L075 | |
 | S4.P12 | A host call names its job, and a rebuild replaces the last one | S4.P5, S4.P10 | B |  | L064, L078 | |
 | S4.P13 | Duplicates are decided at commit | S4.P9, S4.P10, S4.P11, S3.P15 | B |  | L074 | |
@@ -1035,6 +1035,7 @@ Two more faults came out of these passes, each with a follow-up row: a backup le
 
 - **S13.P29** — No pass is required, but on the next scratch-instance pass search for a very common word and check that **Messages** reads `100+` and the end of its list says there are more.
 - **S5.P6** — On the scratch instance, replace a picture in the Library under the same name, reload the page, and check that the tile, the viewer and the download all give the new picture.
+- **S13.P7** — Run `quilltap recall-replay` on the scratch instance over the same turns, at the commit before this row and after it; the delivered memories should be the same, or each difference explained in section 9.
 
 ## 8. Log
 
