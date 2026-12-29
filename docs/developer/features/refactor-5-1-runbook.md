@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 143 of 543 rows have landed; the last is S14.P14 (2026-12-29). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 144 of 543 rows have landed; the last is S1.P15 (2026-12-29). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -339,7 +339,7 @@ One vocabulary for failure, writes that say so, an update that writes the named 
 | S1.P12 | Message and store-file writes throw | S1.P9 | B |  | L010, L013 | |
 | S1.P13 | No write hides its failure, and a job sees it | S1.P11, S1.P12, S4.P7 | B ! | deferrable | L009 | |
 | S1.P14 | Settings keys and store pointers throw | S1.P5, S1.P9, S2.P1 | B |  |  | 2026-12-29 |
-| S1.P15 | Preferences throw | S1.P14 | B |  |  | |
+| S1.P15 | Preferences throw | S1.P14 | B |  |  | 2026-12-29 |
 | S1.P16 | Vault documents and blobs throw | S1.P9 | B |  | #1372 (L005), #1373 (L006), #1374 (L022), #1375 (L025) | 2026-12-29 |
 | S1.P17 | Reach says what it could not read | S1.P14, S1.P16 | B | deferrable | #1409 (L021) | 2026-12-29 |
 
