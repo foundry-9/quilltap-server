@@ -11,7 +11,6 @@
 
 // Queue service - enqueueing jobs
 export {
-  enqueueJob,
   enqueueOperatorJob,
   enqueueMemoryExtraction,
   enqueueContextSummary,

@@ -22,6 +22,7 @@
 
 import type { MemoryCandidateInput } from '@/lib/memory/candidate'
 import { memoryDateStamp } from '@/lib/memory/time/clock'
+import type { DisguiseRevealMemoriesPayload } from '@/lib/schemas/job-payloads'
 
 /** Importance of a learned unmasking: a settled fact about someone the holder knows. */
 export const DISGUISE_REVEAL_MEMORY_IMPORTANCE = 0.75
@@ -66,14 +67,7 @@ export function revealMemoryCandidate(input: {
 }
 
 /** What the job that admits an unmasking needs: who learned what, and about whom. */
-export interface RevealMemoryRequest {
-  chatId: string
-  wearerId: string
-  /** The sentence, written once, so that every attempt admits the same words. */
-  text: string
-  /** The characters that learned it, each once. */
-  learnerIds: string[]
-}
+export type RevealMemoryRequest = DisguiseRevealMemoriesPayload
 
 /**
  * The request for one unmasking, or null when nobody forms a memory of it. The

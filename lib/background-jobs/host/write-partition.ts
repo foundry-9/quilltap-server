@@ -30,6 +30,7 @@
  * @module lib/background-jobs/host/write-partition
  */
 
+import { definitionOf } from '../definitions';
 import type { ChildWritePayload } from '../ipc-types';
 import type { RepositoryDbTarget } from '@/lib/database/repositories/base.repository';
 
@@ -122,10 +123,11 @@ export function partitionWrites(writes: ChildWritePayload[]): PartitionedWrites 
 }
 
 /**
- * Job types whose **main-DB** writes (the assistant message + run-state
+ * True for a job type whose **main-DB** writes (the assistant message + run-state
  * transition) must survive a failure in a *secondary* database's writes.
  *
- * These handlers are NOT idempotent under retry — re-running one to recover a
+ * Which types they are is `mainPrimary` in their definitions. These handlers
+ * are NOT idempotent under retry — re-running one to recover a
  * dropped secondary (doc-store) write would duplicate the chat turn. So for
  * these the applier commits the main partition first and authoritatively, then
  * applies secondary partitions best-effort: a secondary failure is rolled back
@@ -135,13 +137,8 @@ export function partitionWrites(writes: ChildWritePayload[]): PartitionedWrites 
  *
  * Decision recorded 2026-06-05 (see project_autonomous_turn_poison_write memory).
  */
-export const MAIN_PRIMARY_JOB_TYPES: ReadonlySet<string> = new Set([
-  'AUTONOMOUS_ROOM_TURN',
-]);
-
-/** True when a job's main-DB writes take priority over secondary-DB writes. */
 export function isMainPrimaryJobType(jobType: string | undefined): boolean {
-  return jobType !== undefined && MAIN_PRIMARY_JOB_TYPES.has(jobType);
+  return definitionOf(jobType)?.mainPrimary === true;
 }
 
 /**

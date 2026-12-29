@@ -27,6 +27,7 @@
  * @module lib/background-jobs/job-lanes
  */
 
+import type { MemoryExtractionPass } from '@/lib/schemas/job-payloads';
 import type { BackgroundJob, BackgroundJobType } from '@/lib/schemas/job.types';
 
 /** The lanes, in claim order. */
@@ -45,8 +46,7 @@ export const LANE_PRIORITY: Record<JobLane, number> = {
   backfill: 100,
 };
 
-/** The grain a MEMORY_EXTRACTION job runs at. */
-export type MemoryExtractionPass = 'turn' | 'other-fold' | 'episode-fold' | 'scene-close';
+export type { MemoryExtractionPass };
 
 /** A payload's grain, reading the pre-Phase-D flags of rows still in the queue. */
 export function memoryExtractionPassOf(payload: {
@@ -77,7 +77,7 @@ export function isOpenEndedTurnExtraction(payload: Parameters<typeof memoryExtra
     && !payload.extractAfterMessageId;
 }
 
-type LaneRule = JobLane | ((payload: Record<string, unknown>) => JobLane);
+export type LaneRule = JobLane | ((payload: Record<string, unknown>) => JobLane);
 
 /**
  * A live turn's extraction waits with the room turns; a rebuild of history or

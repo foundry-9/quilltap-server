@@ -32,6 +32,7 @@ import type { BackgroundJob } from '@/lib/schemas/types';
 import type { ChildAlwaysWriteMessage, ChildJobResultMessage, ChildWritePayload } from '../ipc-types';
 import { travelsAtOnce } from '@/lib/repositories/method-classification';
 import { bufferedLinkDocumentKey } from '../buffered-link-id';
+import { definitionOf, type AfterCommitHookName, type TerminalFailureHookName } from '../definitions';
 import { sendToChild, notifyChild } from './processor-host';
 import { memoryIdsNeedingOwnerLookup, vectorStoreKeysForWrites } from './vector-store-invalidation';
 import {
@@ -398,7 +399,7 @@ export async function handleChildJobResult(msg: ChildJobResultMessage): Promise<
     const errorMessage = msg.error?.message ?? 'Unknown handler error';
     log.warn('Job failed in child', { jobId: msg.jobId, type: job?.type, error: errorMessage });
     await inQueueTurn('fail', () => repos.backgroundJobs.markFailed(msg.jobId, errorMessage, claimedAttempts));
-    await reconcileFailedAutonomousTurnIfNeeded(job, errorMessage);
+    await runTerminalFailureHooks(job, errorMessage);
     publishRealtime('jobs');
     pumpClaim().catch(err => log.error('Post-fail claim error', { error: getErrorMessage(err) }));
     return;
@@ -422,13 +423,15 @@ export async function handleChildJobResult(msg: ChildJobResultMessage): Promise<
     }
     // Off the result path, but tracked: they write (the vault mirror, the
     // ledger), so the shutdown drain waits for them.
-    trackPostCommit('frozen archives', () => invalidateFrozenArchivesForCompletedJob(job));
+    if (job) {
+      for (const name of definitionOf(job.type)?.hooks?.afterCommit ?? []) {
+        const hook = AFTER_COMMIT_HOOKS[name];
+        trackPostCommit(hook.what, () => hook.run(job, msg.result));
+      }
+    }
     // Maintenance watermark: the counts must see the rows this batch just
-    // committed, so it runs here.
+    // committed, so it runs here. For every type: it goes by the writes.
     trackPostCommit('maintenance watermark', () => checkMaintenanceWatermarkAfterCommit(job, msg.writes));
-    // A maintenance run's outcome goes into the parent's ledger only once its
-    // writes have landed.
-    trackPostCommit('maintenance ledger', () => recordMaintenanceAfterCommit(job, msg.result));
   } catch (err) {
     const errorMessage = getErrorMessage(err);
     log.error('Failed to apply child writes; marking job failed', {
@@ -437,15 +440,41 @@ export async function handleChildJobResult(msg: ChildJobResultMessage): Promise<
       error: errorMessage,
     });
     await inQueueTurn('fail', () => repos.backgroundJobs.markFailed(msg.jobId, errorMessage, claimedAttempts));
-    await reconcileFailedAutonomousTurnIfNeeded(job, errorMessage);
+    await runTerminalFailureHooks(job, errorMessage);
     publishRealtime('jobs');
   }
 
   pumpClaim().catch(e => log.error('Post-complete claim error', { error: getErrorMessage(e) }));
 }
 
+/** What each name in a definition's `hooks.afterCommit` runs, once the job's writes have landed. */
+const AFTER_COMMIT_HOOKS: Record<
+  AfterCommitHookName,
+  { what: string; run: (job: BackgroundJob, result: unknown) => Promise<void> }
+> = {
+  'invalidate-frozen-archive': { what: 'frozen archives', run: job => invalidateFrozenArchivesForCompletedJob(job) },
+  'record-maintenance-outcome': { what: 'maintenance ledger', run: recordMaintenanceAfterCommit },
+};
+
+/** What each name in a definition's `hooks.onTerminalFailure` runs. */
+const TERMINAL_FAILURE_HOOKS: Record<TerminalFailureHookName, (job: BackgroundJob, reason: string) => Promise<void>> = {
+  'pause-room-of-failed-turn': pauseRoomOfFailedTurn,
+};
+
 /**
- * On terminal failure of an AUTONOMOUS_ROOM_TURN job, nudge its room out of a
+ * Run the hooks a type names for a job that has failed for good. Asked after
+ * every failed attempt: the one type that names a hook has a single attempt.
+ */
+async function runTerminalFailureHooks(job: BackgroundJob | undefined, failureReason: string): Promise<void> {
+  if (!job) return;
+  for (const name of definitionOf(job.type)?.hooks?.onTerminalFailure ?? []) {
+    log.debug('Running a hook for a failed job', { jobId: job.id, type: job.type, hook: name });
+    await TERMINAL_FAILURE_HOOKS[name](job, failureReason);
+  }
+}
+
+/**
+ * On terminal failure of an autonomous room's turn, nudge its room out of a
  * silent `running` wedge. When a turn's buffered write-batch is rejected at
  * apply time (a tool write hits a constraint), the whole batch rolls back —
  * including the run-state transition the handler tried to write — and the
@@ -456,11 +485,7 @@ export async function handleChildJobResult(msg: ChildJobResultMessage): Promise<
  * pulls in) out of the dispatcher's static import graph, avoiding a cycle.
  * Best-effort and self-contained — never throws back into result handling.
  */
-async function reconcileFailedAutonomousTurnIfNeeded(
-  job: BackgroundJob | undefined,
-  failureReason: string,
-): Promise<void> {
-  if (job?.type !== 'AUTONOMOUS_ROOM_TURN') return;
+async function pauseRoomOfFailedTurn(job: BackgroundJob, failureReason: string): Promise<void> {
   try {
     const { reconcileFailedAutonomousTurn } = await import(
       '@/lib/services/chat-message/autonomous-room.service'
@@ -2369,16 +2394,6 @@ async function applyFolderCreateIdempotent(
 }
 
 /**
- * Corpus-wide memory jobs change what a character's frozen memory archive
- * should hold. The archive cache lives here in the parent (the context builder
- * runs here), so a sweep that ran in the child is announced at this, its
- * commit moment. Ordinary per-turn memory writes deliberately do NOT
- * invalidate — that would rebuild the archive every turn and defeat the
- * prefix cache it exists for.
- */
-const JOBS_INVALIDATING_FROZEN_ARCHIVE = new Set<string>(['MEMORY_MAINTENANCE']);
-
-/**
  * After a batch commits, let the maintenance watermark look at every character
  * the batch created memories for. Best-effort and off the result path: the
  * helper reads the settings and returns at once when maintenance and
@@ -2404,8 +2419,8 @@ async function checkMaintenanceWatermarkAfterCommit(
  * handed back in the parent's ledger (the archive invalidation, the realtime
  * hints and the mirror have their own hooks). Best-effort.
  */
-async function recordMaintenanceAfterCommit(job: BackgroundJob | undefined, result: unknown): Promise<void> {
-  if (job?.type !== 'MEMORY_MAINTENANCE' || !result || typeof result !== 'object') return;
+async function recordMaintenanceAfterCommit(job: BackgroundJob, result: unknown): Promise<void> {
+  if (!result || typeof result !== 'object') return;
   try {
     const mod = await import('@/lib/memory/maintenance/ledger');
     mod.recordMaintenanceOutcome(result as Parameters<typeof mod.recordMaintenanceOutcome>[0]);
@@ -2452,8 +2467,17 @@ async function mirrorDeletedDigestsAfterCommit(
   }
 }
 
+/**
+ * Corpus-wide memory jobs change what a character's frozen memory archive
+ * should hold. The archive cache lives here in the parent (the context builder
+ * runs here), so a sweep that ran in the child is announced at this, its
+ * commit moment. Ordinary per-turn memory writes deliberately do NOT
+ * invalidate — that would rebuild the archive every turn and defeat the
+ * prefix cache it exists for — and neither does any type whose definition does
+ * not name this hook.
+ */
 export async function invalidateFrozenArchivesForCompletedJob(job: BackgroundJob | undefined): Promise<void> {
-  if (!job || !JOBS_INVALIDATING_FROZEN_ARCHIVE.has(job.type)) return;
+  if (!job || !definitionOf(job.type)?.hooks?.afterCommit?.includes('invalidate-frozen-archive')) return;
   const payload = job.payload as Record<string, unknown> | undefined;
   if (payload?.dryRun === true) return;
   try {
@@ -2670,7 +2694,7 @@ export async function abandonInFlightJobs(reason: string, onlyIds?: Iterable<str
         error: getErrorMessage(err),
       });
     }
-    await reconcileFailedAutonomousTurnIfNeeded(job, reason);
+    await runTerminalFailureHooks(job, reason);
   }
   publishRealtime('jobs');
   return jobs.length;

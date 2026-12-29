@@ -8,13 +8,11 @@
  * @module memory/maintenance/types
  */
 
-import type { MemoryConsolidationSettings } from '@/lib/schemas/settings.types'
+import type { MaintenanceRunSettings } from '@/lib/schemas/job-payloads'
+import { MAINTENANCE_PHASES, type MaintenancePhase, type MaintenanceReason } from '@/lib/schemas/maintenance-phases'
 import type { ConsolidationReport } from '../consolidation.types'
 
-/** The phases, in the order they always run. */
-export const MAINTENANCE_PHASES = ['fold-near-duplicates', 'consolidate', 'demote', 'retire', 'mirror'] as const
-
-export type MaintenancePhase = (typeof MAINTENANCE_PHASES)[number]
+export { MAINTENANCE_PHASES, type MaintenancePhase, type MaintenanceReason, type MaintenanceRunSettings }
 
 /**
  * A hand-asked phase list with what it implies: the Commonplace mirror always
@@ -26,9 +24,6 @@ export function withImpliedPhases(phases: readonly MaintenancePhase[]): Maintena
   if (asked.has('consolidate')) asked.add('mirror')
   return MAINTENANCE_PHASES.filter((phase) => asked.has(phase))
 }
-
-/** Why a run was asked for (for the ledger and logs; exemption is per phase, `exemptPhases`). */
-export type MaintenanceReason = 'scheduled' | 'watermark' | 'manual'
 
 export interface MaintenanceRequest {
   characterId: string
@@ -46,16 +41,6 @@ export interface MaintenanceRequest {
   dryRun?: boolean
   /** Per-run overrides. */
   settings?: MaintenanceRunSettings
-}
-
-/** What a single run may override. */
-export interface MaintenanceRunSettings {
-  /** Consolidation knobs for this run (a dry run's tuning; bug 223's threshold). */
-  consolidation?: Partial<MemoryConsolidationSettings>
-  /** Most clusters consolidated in this run. */
-  maxClustersPerRun?: number
-  /** The demotable-row cap for this run; otherwise the character's own (override → global). */
-  cap?: number
 }
 
 /** Ambient context for a run: who pays for embeddings and model calls, and the clock. */

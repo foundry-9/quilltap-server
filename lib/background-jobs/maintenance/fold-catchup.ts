@@ -23,6 +23,7 @@
  */
 
 import { logger } from '@/lib/logger';
+import { combineExtractions } from '../definitions/memory';
 import { isProcessorRunning, wakeProcessor } from '../processor';
 import { enqueueMemoryExtraction, memoryExtractionPassOf, type MemoryExtractionPayload } from '../queue-service';
 import { getRepositories } from '@/lib/repositories/factory';
@@ -188,24 +189,25 @@ async function enqueueWholeChatCatchup(pass: FoldCursorPass, chat: WholeChat): P
     const readByTurns = pass === 'other-fold' && (await getMemoryExtractionModeSettings()).otherPass === 'turn';
     const inFlight = readByTurns || !lastMessageId ? null : await catchupInFlight(pass, chatId);
     const waiting = inFlight?.status === 'PENDING' ? inFlight.payload as unknown as MemoryExtractionPayload : null;
-    if (readByTurns || !lastMessageId || (inFlight && (!waiting || waiting.connectionProfileId === connectionProfileId))) {
+    const asked = { connectionProfileId, ignoreIdle: true, backfill: true };
+    // Asked for with its own payload, the waiting one is the job the enqueue
+    // merges this into: a continuation's key is its cursor.
+    const joining = waiting && { ...waiting, ...asked };
+    const gains = waiting && joining && combineExtractions(joining, waiting);
+    if (readByTurns || !lastMessageId || (inFlight && !gains)) {
       moduleLogger.debug('No catch-up queued with the turns of a chat', { pass, chatId, readByTurns, lastMessageId, inFlight: inFlight?.id });
       return;
     }
     const foldRunning = isContextSummaryFoldInFlight(chatId);
-    // Asked for with its own payload, the waiting one is the job the enqueue
-    // merges this into: a continuation's key is its cursor.
-    const jobId = await enqueueMemoryExtraction(waiting ? { ...waiting, connectionProfileId } : {
+    const jobId = await enqueueMemoryExtraction(joining ?? {
       chatId,
       turnOpenerMessageId: null,
       extractionAnchorMessageId: lastMessageId,
-      connectionProfileId,
       pass,
-      ignoreIdle: true,
-      backfill: true,
+      ...asked,
     }, foldRunning ? { scheduledAt: new Date(Date.now() + FOLD_WAIT_MS) } : undefined);
     if (foldRunning) makeDueAfterFold(jobId, pass, chatId);
-    moduleLogger.debug('Enqueued a catch-up with the turns of a chat', { pass, chatId, anchor: lastMessageId, jobId, foldRunning, tookProfile: !!waiting });
+    moduleLogger.debug('Enqueued a catch-up with the turns of a chat', { pass, chatId, anchor: lastMessageId, jobId, foldRunning, joinedWaiting: !!waiting });
   } catch (error) {
     moduleLogger.error('Could not queue a catch-up of a chat; its turns are queued without it', { pass, chatId }, toError(error));
   }
@@ -225,12 +227,13 @@ async function enqueueWholeChatCatchup(pass: FoldCursorPass, chat: WholeChat): P
  * that has never been folded gets none from here: its job finds nothing to do.
  *
  * No second chain starts beside a queued or running one of the same pass: that
- * one reads on from the same cursor to the chat's end, or leaves the rest to
- * the fold when the chat is in use again. Asking again once it is done starts a
- * new one, which reads what is past the cursor. A queued one takes this
- * request's connection profile, since the latest request wins
- * (`enqueueMemoryExtraction`); a running one, or one that waits for its retry,
- * keeps its own.
+ * one reads on from the same cursor. Asking again once it is done starts a new
+ * one, which reads what is past the cursor. A queued one takes this request's
+ * connection profile, since the latest request wins, and `ignoreIdle` and
+ * `backfill` if it is the sweep's and has neither (`combineExtractions`), so it
+ * reads to the chat's end. A running one, or one that waits for its retry, keeps
+ * its own payload: the sweep's then leaves the rest to the fold when the chat is
+ * in use again.
  *
  * A summary fold of the chat reads from those cursors too, and says how far
  * episodes may go only once it has stored its summary. While one runs in this

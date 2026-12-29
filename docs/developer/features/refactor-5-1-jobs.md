@@ -1,6 +1,6 @@
 # Refactor 5.1: Jobs — where they run and how they commit
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S4.P27, S4.P2, S4.P3, S4.P1, S4.P5, S4.P28, S4.P29, S4.P30, S4.P7 and S4.P8 have landed (§9). Part of the 5.1 backend refactor set, as S4: the [index](refactor-5-1.md) lists the set and the [runbook](refactor-5-1-runbook.md) gives the order. Autonomous-room turns, history sweeps and item pictures move to the server process, and the job child stops writing documents and memories. Every job type gets one definition. A job's completion, its writes and the jobs it queues commit together or not at all.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S4.P27, S4.P2, S4.P3, S4.P1, S4.P5, S4.P28, S4.P29, S4.P30, S4.P7, S4.P8 and S4.P9 have landed (§9). Part of the 5.1 backend refactor set, as S4: the [index](refactor-5-1.md) lists the set and the [runbook](refactor-5-1-runbook.md) gives the order. Autonomous-room turns, history sweeps and item pictures move to the server process, and the job child stops writing documents and memories. Every job type gets one definition. A job's completion, its writes and the jobs it queues commit together or not at all.
 
 Line counts were measured on HEAD and will drift. Find each site by file and symbol before editing.
 
@@ -136,23 +136,27 @@ export interface JobDefinition<P extends object> {
   payload: z.ZodType<P>
   lane: LaneRule
   maxAttempts: number
-  /** What a waiting job does with a second request; 'never-merged' names why. */
+  /** What a waiting job does with a second request; 'neverMerged' says why. */
   merge: MergeRule<P> | { neverMerged: string }
-  /** Jobs with the same key never run at once. Null: any number may. */
-  serialKey: ((payload: P) => string | null) | null
-  /** How a merge treats each payload field. Total over the payload's keys. */
-  fields: Record<keyof Required<P>, 'key' | 'replaced' | 'looked-up-when-run' | 'note'>
-  hooks?: { afterCommit?: readonly JobHookName[]; onTerminalFailure?: readonly JobHookName[] }
+  /** Jobs with the same key never run at once. Null: any number may. Read from P11 on. */
+  serialKey: ((payload: P) => string) | null
+  /** How a merge treats each payload field. Total over the payload's keys; only for a type that merges. */
+  fields: { [F in keyof Required<P>]: 'key' | 'replaced' | 'note' | { kept: string } }
+  /** Its main-database writes stand when a sibling database refuses its own. Until P19. */
+  mainPrimary?: true
+  hooks?: { afterCommit?: readonly AfterCommitHookName[]; onTerminalFailure?: readonly TerminalFailureHookName[] }
 }
 
 export interface MergeRule<P> {
   key(payload: P): string
-  scope?: 'chatId' | 'entityId'
+  scope?: 'chatId' | 'entityId' | 'characterId'
   /** Which jobs may take the request in: one still waiting, or a running one too. */
-  absorbs: 'waiting' | 'waiting-or-running' | 'held'
+  absorbs: 'pending' | 'active' | ((payload: P) => 'pending' | 'active')
   /** What the waiting job is to run instead of its own payload; null leaves it as it is. */
   combine?(incoming: P, waiting: P): P | null
-  /** A waiting job of the key covers a failed one, which is then not retried. */
+  /** The same for a request made from a job's own, older payload (`keepWaitingPayload`). Absent, nothing is taken. */
+  combineOlder?(incoming: P, waiting: P): P | null
+  /** A waiting job of the key covers a failed one, which is then not retried. Added by P11, which reads it. */
   coversFailed?: boolean
 }
 
@@ -162,7 +166,7 @@ export const JOB_DEFINITIONS: { readonly [T in BackgroundJobType]: JobDefinition
 - `JobPayloads` is inferred from the schemas. The payload interfaces in `queue-service.ts` go, as the operator jobs' did.
 - `lane` is read from `JOB_TYPE_LANE`, which stays in `job-lanes.ts` because that file is client-safe and a browser bundle imports it. So does `JOB_TYPE_ACTIVITY`. Both are already total records.
 - `fields` is what would have caught #901 and L071: a field the handler reads from the payload and no rule replaces is visible in the table. `coversFailed` and `combine` replace the `replaces` / `replacement` pair.
-- The hooks are names, not functions, looked up in `lib/background-jobs/host/job-hooks.ts`, so the table does not import the services they call. `MAIN_PRIMARY_JOB_TYPES`, `JOBS_INVALIDATING_FROZEN_ARCHIVE` and the type test in `reconcileFailedAutonomousTurnIfNeeded` become entries.
+- The hooks are names, not functions, looked up in `lib/background-jobs/host/job-dispatcher.ts`, so the table does not import the services they call. `MAIN_PRIMARY_JOB_TYPES`, `JOBS_INVALIDATING_FROZEN_ARCHIVE` and the type test in `reconcileFailedAutonomousTurnIfNeeded` become entries.
 - `enqueue(type, payload, options)` in `queue-service.ts` is the one way in. The named `enqueueX` functions stay as thin callers, so no call site changes.
 - A payload that does not parse when the job is claimed, or a row of a type this build does not know, is given up with the reason. It is not retried, and the claim goes on to the next row (P11).
 
@@ -527,7 +531,7 @@ Each phase is one commit that leaves lint, `npx tsc`, `npm run typecheck:tests` 
 - Docs: BACKGROUND_JOBS_CHILD.md, `rules/document-stores.md`.
 
 **S4.P19 — The parent's document replay goes.** Flags none. Closes nothing. Size large, risk medium.
-- What: §5.13, the dispatcher's part, with `write-partition.ts`'s folder remap and `MAIN_PRIMARY_JOB_TYPES`, and the Librarian's two notes. The notes already in old chats still render.
+- What: §5.13, the dispatcher's part, with `write-partition.ts`'s folder remap and `mainPrimary` (`isMainPrimaryJobType` and the definitions' field), and the Librarian's two notes. The notes already in old chats still render.
 - Needs: S4.P18, with its measurement recorded in §9.
 - Gate: P18's. `architecture/baseline.json` loses the dispatcher's edges that go.
 - Docs: `rules/document-stores.md`, BACKGROUND_JOBS_CHILD.md.
@@ -742,6 +746,36 @@ Live passes on V4test: P2 (a replace restore with jobs waiting), P16, P17 and P2
 22. **The two store-backed updates left in the child become host calls; their handlers stay there** (before P18). Each makes one write after a long model call, which is the shape the child is for.
 
 ## 9. Outcome
+
+### S4.P9 — 2026-12-28
+
+Landed as §5.1: `lib/schemas/job-payloads.ts` with a schema for each of the 26 types and `JobPayloads`; `lib/background-jobs/definitions/` with a definition for each; `enqueue` as the one way in, which the named functions call; and the gate `job-definitions.test.ts`, which changes every payload field of every merging type and compares what the merge does with what `fields` says. It also fails on a call of `enqueueJob` or `enqueueDeduped` outside `queue-service.ts`. It closes no ledger item, and nothing was struck.
+
+**What had been left for this row:**
+
+- **`scope`** takes `characterId`, and §5.1 says so.
+- **`EMBEDDING_GENERATE`'s `profileId`** is `{ kept: '<reason>' }`, a value of `fields` that carries its reason. It replaces `'looked-up-when-run'`, which no field needed.
+- **`DISGUISE_REVEAL_MEMORIES`** has its definition, and its payload type moved. `RevealMemoryRequest` is now another name for it.
+- **A fold's flags.** This is a fault, and its test failed first. A regenerate's continuation that met a waiting continuation of the daily sweep at the same cursor was absorbed by it and lost `ignoreIdle` and `backfill`. A waiting fold catch-up now gains either flag from any request for the same stretch, one made with `keepWaitingPayload` too, and never loses one. A waiting turn keeps its own `backfill`. `keepWaitingPayload` still holds back the profile. `combineOlder` is how the rule says so. The test is `fold-continuation-keeps-its-flags.integration.test.ts`.
+- **The same fault in the other request made by hand**, `enqueueWholeChatCatchups` (the SillyTavern import and `queue-memories`). It asked for a waiting catch-up again with that job's own payload and a new profile only, or not at all when the profile was the same, so the merge rule never saw the flags. It now asks with both flags, and leaves the waiting job alone only when the rule says it would gain nothing. Its tests failed first. They are in `sillytavern-observations.integration.test.ts`, where one expectation also changed: it held the old behaviour, a waiting job that took the profile and not `ignoreIdle`. That is why a row flagged n edits that test.
+- **`MEMORY_REGENERATE_CHAT`** gives the whole reason for the fan-out's `keepWaitingPayload`.
+
+What the flags do to other requests: a sweep's own catch-up that has gained them reads on although the chat is in use, as the person asked. A request without the flags is absorbed as before.
+
+Departures from §5.1, which is corrected where it gave another shape:
+
+- **`absorbs`** keeps the names `'pending'` and `'active'`, which the code, the rules and the tests use, and can depend on the payload, as it does for an extraction and an embedding. `'held'` is not in the table: a request written `HELD` is taken in only by a held job, whatever its type, and `enqueueDeduped` decides that.
+- **`fields`** is asked only of a type that merges. For one that never does, `neverMerged` covers the whole payload.
+- **`coversFailed`** waits for P11. `serialKey` is there with the values of §5.3 and is not read yet; an extraction's stays null until P26.
+- **The hook functions stay in `job-dispatcher.ts`** and there is no `job-hooks.ts`. The pause of a failed turn's room goes through `inQueueTurn`, which a fence keeps inside the dispatcher. The two tables there are total over the hooks' names.
+- **`mainPrimary`** is a field of its own, since it is not a hook.
+- **The payload types are still exported from `queue-service.ts`** as well, so no importer changed. The interfaces are gone.
+- **The attempts** come from the table in `enqueue`. `newJobRow` still has 3 when it is given no number, which a recorded snapshot holds; only the batches of embeddings and extractions reach it without one, and a test holds them to their definitions.
+- **Five keys now name the chat** that `scope` already narrowed the read to (a portrait, an item's picture, an outfit's announcement, the Carina memories and the established-fact memories), so that the key says all of what makes two jobs the same. Nothing merges differently.
+- `enqueueJob` is no longer exported from `lib/background-jobs/index.ts`; nothing imported it there.
+- The schemas have no reader outside the gate until P11.
+
+Left: a continuation with the flags that meets a **running** catch-up at the same cursor still loses them, because a running job is never given a payload. P12 ends the case for a regenerate: it removes the chat's unfinished extractions first, and a job whose row is gone is refused. For a whole chat read by hand the case stays: a catch-up of the sweep's that is **running**, or has failed and **waits for its retry**, keeps its own payload. P13 takes it, since it settles there what a failed job does with a request.
 
 ### S4.P8 — 2026-12-28
 

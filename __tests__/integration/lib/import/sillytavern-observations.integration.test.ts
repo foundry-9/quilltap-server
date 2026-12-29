@@ -184,7 +184,7 @@ it.each(['PENDING', 'FAILED'] as const)('starts no second chain beside a %s one 
   expect(second.episodes).toHaveLength(1);
 });
 
-it.each([['PENDING', true], ['PROCESSING', false]] as const)('a %s one takes the connection profile of a later request: %s', async (status, takes) => {
+it.each([['PENDING', true], ['PROCESSING', false]] as const)('a %s one takes the connection profile and the flags of a later request: %s', async (status, takes) => {
   const { chat } = await importOldChat(false);
   const cursor = (await repos().chats.getMessages(chat.id))[0].id;
   const payload = {
@@ -198,7 +198,31 @@ it.each([['PENDING', true], ['PROCESSING', false]] as const)('a %s one takes the
 
   const { others } = await jobsOf(chat.id);
   expect(others.map((job) => job.id)).toEqual([chain]);
-  expect(others[0].payload).toEqual(takes ? { ...payload, connectionProfileId: profileId } : payload);
+  expect(others[0].payload).toEqual(takes ? { ...payload, connectionProfileId: profileId, ignoreIdle: true } : payload);
+});
+
+it.each(['the same', 'another'])('the daily sweep\'s waiting catch-ups, with %s profile, read on as the person asked: in a chat in use, and outside the hourly limit', async (which) => {
+  const { chat } = await importOldChat(false);
+  const { chat: untouched } = await importOldChat(false);
+  // As `enqueueFoldCatchups` queues them, without either flag.
+  const sweeps = async (chatId: string, pass: 'other-fold' | 'episode-fold') => {
+    const payload = {
+      chatId, pass, turnOpenerMessageId: null, extractionAnchorMessageId: (await repos().chats.getMessages(chatId))[1].id,
+      connectionProfileId: which === 'the same' ? profileId : '5b0f6c52-3f0e-4c55-9d5e-2f6f7f0c1a11',
+    };
+    return { id: await enqueueMemoryExtraction(payload), payload };
+  };
+  const other = await sweeps(chat.id, 'other-fold');
+  const episode = await sweeps(chat.id, 'episode-fold');
+  const elsewhere = await sweeps(untouched.id, 'other-fold');
+
+  await queueMemories(chat.id);
+
+  const { others, episodes } = await jobsOf(chat.id);
+  const asked = { connectionProfileId: profileId, ignoreIdle: true, backfill: true };
+  expect(others.map(({ id, payload }) => ({ id, payload }))).toEqual([{ id: other.id, payload: { ...other.payload, ...asked } }]);
+  expect(episodes.map(({ id, payload }) => ({ id, payload }))).toEqual([{ id: episode.id, payload: { ...episode.payload, ...asked } }]);
+  expect((await jobsOf(untouched.id)).others[0].payload).toEqual(elsewhere.payload);
 });
 
 it('is queued when the running jobs cannot be listed', async () => {

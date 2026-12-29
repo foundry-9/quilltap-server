@@ -9,6 +9,7 @@
 
 import type { Database as DatabaseType } from 'better-sqlite3';
 import { BackgroundJob, BackgroundJobType, BackgroundJobStatus } from '@/lib/schemas/types';
+import type { JoinedTurn } from '@/lib/schemas/job-payloads';
 import { CLAIMABLE, RUNNING, UNFINISHED, WAITING } from '@/lib/schemas/job-status-sets';
 import { AbstractBaseRepository, CreateOptions } from './base.repository';
 import { QueryFilter, TypedQueryFilter } from '../interfaces';
@@ -55,17 +56,6 @@ function claimedFilter(id: string, attempts?: number): TypedQueryFilter<Backgrou
     status: 'PROCESSING',
     ...(attempts !== undefined ? { attempts } : {}),
   } as TypedQueryFilter<BackgroundJob>;
-}
-
-/**
- * Written onto a turn's extraction jobs when the user message that opened it is
- * deleted and some of its lines stay ({@link noteTurnJoined}, #1130).
- */
-export interface JoinedTurn {
-  /** The user message that opens the turn those lines are in now; null for the greeting. */
-  turnOpenerMessageId: string | null;
-  /** The characters' lines that stayed. */
-  lineIds: string[];
 }
 
 /** A turn extraction's payload, as far as finding its turn needs it. */
@@ -934,7 +924,7 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
 
   /**
    * Replace the payload of a job that has not started, for an enqueue whose
-   * newer request supersedes the waiting one (`DedupeRule.replaces`). A
+   * newer request supersedes the waiting one (`MergeRule.combine`). A
    * compare-and-set on the status the caller read, so a job claimed, released
    * or cancelled since is left as it is. Returns whether the row changed; a
    * failed write throws, and in the job child the write is buffered and the
