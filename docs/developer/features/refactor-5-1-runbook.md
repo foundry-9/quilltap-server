@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 100 of 543 rows have landed; the last is S5.P1 (2026-12-28). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 106 of 543 rows have landed; the last is S5.P3 (2026-12-28). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -186,7 +186,7 @@ Medium and low faults in document stores and their index. S11.P6 comes first, so
 | S8.P10 | A hard link is one or it fails |  | B |  | L172 | |
 | S8.P11 | A folder move is one transaction | S8.P1 | B |  | L166 | |
 | S10.P8 | An archived vault takes nothing new | S8.P9 | B |  | L196 | |
-| S14.P9 | An overwrite never empties a store for nothing |  | B |  | L275 | |
+| S14.P9 | An overwrite never empties a store for nothing |  | B |  | #1333 (L275) | 2026-12-28 |
 | S11.P8 | A store overwrite swaps at the end | S11.P6, S14.P9 | B ! |  | L205 | |
 | S9.P4 | Three small rules of the links repository |  | B C |  | L183, L184, L185 | |
 | S9.P5 | A caption reaches the album |  | B |  | L181 | |
@@ -275,7 +275,7 @@ The remaining faults in settings, request bodies, jobs and deletes, with the sma
 | S2.P2 | A door for changing one store file; the mailbox and the shared wardrobe move | S10.P2 | B |  | L047, L052 | |
 | S2.P3 | Scenario updates change what they name | S2.P2 | B W |  | L045, L051 | |
 | S5.P1 | An unreadable body is a 400 |  | B |  | #1327 (L083), #1328 (L087), #1329 (L088) | 2026-12-28 |
-| S5.P3 | A failure says what failed |  | B |  | L091, L092 | |
+| S5.P3 | A failure says what failed |  | B |  | #1340 (L091), #1341 (L092) | 2026-12-28 |
 | S5.P4 | Key import goes through the key store |  | B |  | L086 | |
 | S5.P6 | Stored bytes are always checked for freshness |  | B | deferrable | #1318 (L084) | 2026-12-28 |
 | S5.P35 | A loopback-bound server answers only to the addresses it was told about |  | B |  |  | |
@@ -356,7 +356,7 @@ The table registry, the table layer and one unit of work; the primitives S2 buil
 | S3.P8 | The migration for the indexes only use created |  | M | deferrable |  | |
 | S11.P25 | No line without its chat | S11.P2 | B M ! | deferrable |  | |
 | S3.P9 | No table is made on the main database at run time | S3.P7, S3.P8 |  | deferrable |  | |
-| S3.P10 | The table layer and the unit of work | S3.P5, S1.P9 | n |  |  | |
+| S3.P10 | The table layer and the unit of work | S3.P5, S1.P9 | n |  |  | 2026-12-28 |
 | S3.P11 | The old collection stands on the new SQL and codecs | S3.P7, S3.P10 | n |  |  | |
 | S3.P12 | Raw transactions on the main database use the unit of work | S3.P10 |  |  |  | |
 | S3.P13 | The same for the mount-index and LLM-logs repositories | S3.P10 | n |  |  | |
@@ -826,11 +826,11 @@ Rows added during the run. Each gathers cases that landed rows left behind and t
 | S2.P28 | Cases left by S2.P24 | S2.P24 | B |  | L402 |  |
 | S10.P29 | Cases left by S10.P26 | S10.P26 | B |  | L403 |  |
 | S17.P40 | Cases left by S17.P36 | S17.P36 | B |  | L404 |  |
-| S13.P34 | Cases left by S13.P29 | S13.P29 | B |  | L405 |  |
+| S13.P34 | Cases left by S13.P29 | S13.P29 | B |  | #1332 (L405) | 2026-12-28 |
 | S8.P39 | Cases left by S8.P33 | S8.P33 | B |  | L406, L407 |  |
 | S1.P33 | Cases left by S1.P29 | S1.P29 |  |  |  |  |
 | S4.P35 | Cases left by S4.P30 | S4.P30 | B |  | L408 |  |
-| S12.P42 | Cases left by S12.P38 | S12.P38 | B |  | L409, L410, L411, L412, L413, L414 |  |
+| S12.P42 | Cases left by S12.P38 | S12.P38 | B |  | #1334 (L409), #1335 (L410), #1336 (L411), #1337 (L412), #1338 (L413), #1339 (L414) | 2026-12-28 |
 | S12.P43 | Cases left by S12.P39, S12.P38 | S12.P39, S12.P38 | B |  | L415 |  |
 | S9.P27 | Cases left by S9.P24 | S9.P24 | B |  | L416, L417 |  |
 | S15.P21 | Cases left by S15.P19 | S15.P19 | B |  | L418 |  |
@@ -847,7 +847,7 @@ Rows added during the run. Each gathers cases that landed rows left behind and t
 | S14.P31 | Cases left by S14.P28 | S14.P28 | B |  | L435, L436 |  |
 | S3.P29 | Cases left by S3.P24 | S3.P24 |  |  |  |  |
 | S17.P42 | Cases left by S17.P37, S17.P38 | S17.P37, S17.P38 |  |  |  |  |
-| S7.P37 | Cases left by S7.P33 | S7.P33 | B |  | L437 |  |
+| S7.P37 | Cases left by S7.P33 | S7.P33 | B |  | #1330 (L437) | 2026-12-28 |
 
 ## 5. Stops for the owner
 
