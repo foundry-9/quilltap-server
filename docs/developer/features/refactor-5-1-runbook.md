@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 58 of 518 rows have landed; the last is S4.P28 (2026-12-28). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 64 of 518 rows have landed; the last is S3.P24 (2026-12-28). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -771,21 +771,21 @@ Rows added during the run. Each gathers cases that landed rows left behind and t
 | S1.P29 | Cases left by S1.P3 | S1.P3 | B |  | #1246 (L305), #1247 (L306) | 2026-12-28 |
 | S2.P24 | Cases left by S2.P22 | S2.P22 | B |  | #1239 (L307) | 2026-12-28 |
 | S4.P28 | Cases left by S4.P3, S4.P27, S4.P2 | S4.P3, S4.P27, S4.P2 | B |  | #1249 (L308) | 2026-12-28 |
-| S4.P29 | Cases left by S4.P3 | S4.P3 |  |  |  |  |
-| S3.P24 | Cases left by S3.P1 | S3.P1 |  |  |  |  |
+| S4.P29 | Cases left by S4.P3 | S4.P3 |  |  |  | 2026-12-28 |
+| S3.P24 | Cases left by S3.P1 | S3.P1 |  |  |  | 2026-12-28 |
 | S8.P33 | Cases left by S8.P2, S8.P3 | S8.P2, S8.P3 | B |  | #1242 (L309), #1243 (L310) | 2026-12-28 |
 | S10.P26 | Cases left by S10.P1 | S10.P1 | B |  | #1240 (L311), #1241 (L312) | 2026-12-28 |
 | S17.P36 | Cases left by S17.P1, S17.P11 | S17.P1, S17.P11 | B |  | #1248 (L313) | 2026-12-28 |
 | S17.P37 | Cases left by S17.P1, S17.P5, S17.P10 | S17.P1, S17.P5, S17.P10 |  |  |  |  |
 | S13.P29 | Cases left by S13.P6, S13.P13 | S13.P6, S13.P13 | B |  | #1244 (L314), #1245 (L315) | 2026-12-28 |
-| S13.P30 | Cases left by S13.P13, S13.P3 | S13.P13, S13.P3 |  |  |  |  |
+| S13.P30 | Cases left by S13.P13, S13.P3 | S13.P13, S13.P3 |  |  |  | 2026-12-28 |
 | S14.P28 | Cases left by S14.P1, S14.P2, S14.P3 | S14.P1, S14.P2, S14.P3 | B |  | L316, L317, L318, L319 |  |
 | S15.P19 | Cases left by S15.P1, S15.P2 | S15.P1, S15.P2 | B |  | L320, L321, L322 |  |
-| S12.P38 | Cases left by S12.P1, S12.P2 | S12.P1, S12.P2 | B |  | L323, L324, L325, L326, L327, L328 |  |
+| S12.P38 | Cases left by S12.P1, S12.P2 | S12.P1, S12.P2 | B |  | #1260 (L323), #1261 (L324), #1262 (L325), #1263 (L326), #1264 (L327), #1265 (L328), #1266 (L329) | 2026-12-28 |
 | S12.P39 | Cases left by S12.P2, S12.P4, S12.P5 | S12.P2, S12.P4, S12.P5 | B |  | L329, L330, L331, L332, L333, L334 |  |
 | S12.P40 | Cases left by S12.P5, S12.P2 | S12.P5, S12.P2 | B |  | L335, L336 |  |
-| S8.P34 | Cases left by S8.P4, S8.P1 | S8.P4, S8.P1 | B |  | L337, L338, L339, L340, L341 |  |
-| S9.P24 | Cases left by S9.P3 | S9.P3 | B |  | L342, L343, L344 |  |
+| S8.P34 | Cases left by S8.P4, S8.P1 | S8.P4, S8.P1 | B |  | #1267 (L337), #1268 (L338), #1269 (L339), #1270 (L340), #1271 (L341) | 2026-12-28 |
+| S9.P24 | Cases left by S9.P3 | S9.P3 | B |  | #1250 (L342), #1251 (L343), #1252 (L344) | 2026-12-28 |
 | S1.P30 | Cases left by S1.P2, S1.P5 | S1.P2, S1.P5 | B |  | L345, L346, L347, L348 |  |
 | S11.P26 | Cases left by S11.P12, S11.P6 | S11.P12, S11.P6 | B |  | L349, L350, L351, L352 |  |
 | S7.P33 | Cases left by S7.P32, S7.P11 | S7.P32, S7.P11 | B |  | L353, L354, L355, L356 |  |
