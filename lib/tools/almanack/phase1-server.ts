@@ -37,7 +37,7 @@ export function emptyServerInfo(): ServerInfo {
     jobChild: { running: false, crashed: false, inFlight: 0 },
     liveConnections: 0,
     sqliteVersion: null,
-    heldLoop: { measured: false, longest: null },
+    heldLoop: { measured: false, longest: null, longestWait: null },
   };
 }
 
@@ -81,6 +81,7 @@ export async function collectServerInfo(): Promise<ServerInfo> {
     jobChildRunning: info.jobChild.running,
     liveConnections: info.liveConnections,
     longestHoldMs: info.heldLoop.longest?.heldMs ?? null,
+    longestWaitMs: info.heldLoop.longestWait?.heldMs ?? null,
   });
   return info;
 }

@@ -1454,6 +1454,7 @@ Built-in tools come from `BUILT_IN_TOOL_PICKER` (`lib/tools/tool-picker.ts`): ev
 
 - `q` needs at least 2 characters (`400` otherwise). `types` is comma-separated from `chats`, `characters`, `documents`, `tags`, `messages`, `memories`; unknown names are ignored and an empty list searches all. `perType` defaults to 5, clamped to 1–50. `offset` is allowed only when exactly one type is searched; otherwise any `offset` is `400`.
 - `groups` has one entry per type with at least one match, in the fixed order above (`ALL_SEARCH_TYPES`). Each group's `results` hold at most `perType` from `offset`; `total` counts every match of that type and `hasMore` says more follow. `totalCount` and `countsByType` count the whole match set.
+- Of `messages` (the newest) and `documents`, a search reads 100 matches. When more match, the group has `capped: true` (absent otherwise): its `total` is 100, `hasMore` is `false` on the page that reaches it, and that type's entry in `countsByType`, and `totalCount`, are at least that many. The rest cannot be paged to.
 - `matchPriority`: `0` a name or title equal to the query, `1` a name or title containing it, `2` a body (description, message, memory summary, document text) containing it, `3` a body matched by token only, or a memory whose content holds the query and whose summary does not. A document's relative path ranks `1` with its name. Within a group, results sort by `matchPriority`, then `updatedAt` descending.
 
 Type notes:

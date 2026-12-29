@@ -8,8 +8,13 @@
  * through: an API request (`route()` in `server/app.ts`), a run the lock can
  * stop, which every response stream and every piece of detached work is
  * (`lib/process/stoppable-runs.ts`), a scheduler's run and each maintenance
- * sweep (`lib/background-jobs/`), and a start-up phase
- * (`lib/startup/phases/runner.ts`).
+ * sweep (`lib/background-jobs/`), a start-up phase
+ * (`lib/startup/phases/runner.ts`), what the server does for the job child
+ * (applying a job's writes, the work after its commit and answering its
+ * requests: `lib/background-jobs/host/`), the folder watchers and the follow-up
+ * to changes in a database store (`lib/mount-index/watcher.ts`,
+ * `lib/files/recursive-watcher.ts`), and a periodic WAL checkpoint
+ * (`database-protection.ts`). Work that waits for its turn is not open.
  *
  * A label is a fixed name: a method and a route pattern, a job type, a phase
  * id. Never put an id, a path, a query string or anything a person wrote in

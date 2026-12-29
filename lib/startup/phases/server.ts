@@ -615,26 +615,28 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
           const { initializePlugins: awaitPluginLoad } = await import('@/lib/startup/plugin-initialization');
           await awaitPluginLoad();
 
-          const { getInstalledPlugins } = await import('@/lib/plugins/installer');
-          const npmPlugins = await getInstalledPlugins('site');
-          if (npmPlugins.length === 0) {
-            logger.debug('No npm-installed plugins; skipping the update check', {
+          await inBackground('plugin-updates', (async () => {
+            const { getInstalledPlugins } = await import('@/lib/plugins/installer');
+            const npmPlugins = await getInstalledPlugins('site');
+            if (npmPlugins.length === 0) {
+              logger.debug('No npm-installed plugins; skipping the update check', {
+                context: SERVER_STARTUP_LOG_CONTEXT,
+              });
+              startupState.clearPluginUpdateCheckPending();
+              return;
+            }
+
+            const { checkForUpdates, summarizeUpdateCheck } = await import('@/lib/plugins/version-checker');
+            const check = summarizeUpdateCheck(await checkForUpdates());
+            startupState.setPluginUpdateCheck(check);
+
+            logger.info('Plugin update check complete', {
               context: SERVER_STARTUP_LOG_CONTEXT,
+              checked: npmPlugins.length,
+              available: check.available.map(u => `${u.packageName}@${u.currentVersion} -> ${u.latestVersion}`),
+              needsNewerQuilltap: check.needsNewerQuilltap.map(u => `${u.packageName}@${u.latestVersion} (${u.needsQuilltapVersion})`),
             });
-            startupState.clearPluginUpdateCheckPending();
-            return;
-          }
-
-          const { checkForUpdates, summarizeUpdateCheck } = await import('@/lib/plugins/version-checker');
-          const check = summarizeUpdateCheck(await checkForUpdates());
-          startupState.setPluginUpdateCheck(check);
-
-          logger.info('Plugin update check complete', {
-            context: SERVER_STARTUP_LOG_CONTEXT,
-            checked: npmPlugins.length,
-            available: check.available.map(u => `${u.packageName}@${u.currentVersion} -> ${u.latestVersion}`),
-            needsNewerQuilltap: check.needsNewerQuilltap.map(u => `${u.packageName}@${u.latestVersion} (${u.needsQuilltapVersion})`),
-          });
+          })());
         } catch (pluginUpdateError) {
           startupState.clearPluginUpdateCheckPending();
           logger.warn('Plugin update check failed; nothing was changed', {

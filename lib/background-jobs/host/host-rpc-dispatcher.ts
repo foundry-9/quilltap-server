@@ -81,6 +81,7 @@
 
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
+import { runOperation } from '@/lib/process/open-operations';
 import type {
   ChildHostRpcRequestMessage,
   ParentHostRpcResponseMessage,
@@ -92,7 +93,7 @@ export async function dispatchHostRpc(
   msg: ChildHostRpcRequestMessage,
 ): Promise<ParentHostRpcResponseMessage> {
   try {
-    const result = await runMethod(msg.method, msg.args);
+    const result = await runOperation(`job request: ${msg.method}`, () => runMethod(msg.method, msg.args));
     return {
       type: 'host-rpc-response',
       requestId: msg.requestId,

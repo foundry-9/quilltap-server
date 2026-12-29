@@ -32,6 +32,7 @@ import '@/lib/mount-index/watcher';
 import { onDocumentWritten, onDocumentDeleted } from '@/lib/mount-index/db-store-events';
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
 import { getRepositories } from '@/lib/repositories/factory';
+import { operationsOpenSince } from '@/lib/process/open-operations';
 
 type Listener = (event: { mountPointId: string; relativePath: string }) => void;
 
@@ -51,6 +52,17 @@ describe('database-backed store follow-up (#395)', () => {
 
   afterEach(() => {
     jest.useRealTimers();
+  });
+
+  it('is marked open while it counts and enqueues, a failure included (S13.P29)', async () => {
+    const seen: string[][] = [];
+    const look = async () => { seen.push(operationsOpenSince(performance.now())); throw new Error('deliberate'); };
+    refreshStats.mockImplementationOnce(look);
+    jest.mocked(enqueueEmbeddingJobsForMountPoint).mockImplementationOnce(look);
+    written({ mountPointId: 'vault-9', relativePath: 'a.md' });
+    await jest.runAllTimersAsync();
+    expect(seen).toEqual([['document store: count and embed'], ['document store: count and embed']]);
+    expect(operationsOpenSince(performance.now())).toEqual([]);
   });
 
   it('refreshes stats once per burst of writes, per store', async () => {

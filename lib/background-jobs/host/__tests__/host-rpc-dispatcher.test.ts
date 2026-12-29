@@ -16,6 +16,7 @@ import { writeLanternBackgroundToMountStore } from '@/lib/file-storage/lantern-s
 import { writeDocToolBlob } from '@/lib/file-storage/doc-tool-blob-bridge';
 import { saveImageToAlbumOnHost } from '../../album-save-bridge';
 import { remirrorContextSummaryOnHost, storeFoldedSummaryOnHost } from '@/lib/chat/context-summary';
+import { operationsOpenSince } from '@/lib/process/open-operations';
 import type { ChildHostRpcRequestMessage } from '../../ipc-types';
 
 // Not among the bridges jest.setup.ts mocks.
@@ -43,6 +44,17 @@ beforeEach(() => {
 });
 
 describe('dispatchHostRpc', () => {
+  it('is open under the method\'s name while it works, and not after a failure (S13.P29)', async () => {
+    const open = () => operationsOpenSince(performance.now());
+    let during: string[] = [];
+    mockUpload.mockImplementationOnce(async () => { during = open(); throw new Error('disk full'); });
+
+    expect(await dispatchHostRpc(req('uploadFile', { filename: 'letter to Odile.png' }))).toMatchObject({ ok: false });
+
+    expect(during).toEqual(['job request: uploadFile']);
+    expect(open()).toEqual([]);
+  });
+
   it('routes uploadFile to FileStorageManager.uploadFile', async () => {
     const params = {
       filename: 'a.png',

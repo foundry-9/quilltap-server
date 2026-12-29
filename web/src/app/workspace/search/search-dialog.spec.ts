@@ -322,6 +322,37 @@ describe('qt-search-dialog', () => {
     expect(requests).toHaveLength(3);
   });
 
+  it('does not call a cut list the whole of it, beside its filter or at its end', async () => {
+    const results = Array.from({ length: 20 }, (_, i) => character(`c${i}`, `Keeper ${i}`));
+    await start(
+      {
+        'GET /api/v1/ui/search?q=lamp&types=documents&perType=20&offset=0': response(
+          [{ type: 'documents', total: 100, results, hasMore: true, capped: true }],
+          { documents: 100 },
+        ),
+        'GET /api/v1/ui/search?q=lamp&types=documents&perType=20&offset=20': response(
+          [{ type: 'documents', total: 100, results: [character('c20', 'Keeper 20')], hasMore: false, capped: true }],
+          { documents: 100 },
+        ),
+      },
+      (h) => {
+        h.initialQuery.set('lamp');
+        h.initialTypes.set(['documents']);
+        h.open.set(true);
+      },
+    );
+    await advance(0);
+    expect(chip('Documents').textContent?.trim()).toBe('Documents (100+)');
+
+    listbox().dispatchEvent(new Event('scroll'));
+    await advance(0);
+    expect(options()).toHaveLength(21);
+    expect(document.body.textContent).not.toContain('Showing all');
+    expect(
+      byText('Showing the first 100 results. There are more: type more words to narrow the search.'),
+    ).toBeTruthy();
+  });
+
   it('opens on the term and types it is given, and searches at once', async () => {
     await start(
       {

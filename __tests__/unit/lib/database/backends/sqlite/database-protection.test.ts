@@ -17,6 +17,7 @@ import * as mainProtection from '@/lib/database/backends/sqlite/protection';
 import * as mountIndexProtection from '@/lib/database/backends/sqlite/mount-index-protection';
 import * as llmLogsProtection from '@/lib/database/backends/sqlite/llm-logs-protection';
 import { logger } from '@/lib/logger';
+import { operationsOpenSince } from '@/lib/process/open-operations';
 
 jest.mock('@/lib/logger', () => {
   const mockChildren: Record<string, Record<string, jest.Mock>> = {};
@@ -291,6 +292,23 @@ describe.each(CASES)('database protection — $name', (c) => {
 
       jest.advanceTimersByTime(FIVE_MINUTES_MS);
       expect(db.checkpoint).toHaveBeenCalledTimes(2);
+    });
+
+    it('is marked open under its database\'s name while it runs, and not after, a failure included (S13.P29)', () => {
+      const open = () => operationsOpenSince(performance.now());
+      const seen: string[][] = [];
+      const db = mockDb();
+      db.checkpoint
+        .mockImplementationOnce(() => { seen.push(open()); return []; })
+        .mockImplementationOnce(() => { seen.push(open()); throw new Error('database is locked'); });
+      c.startPeriodicCheckpoints(db as never);
+
+      for (let tick = 0; tick < 2; tick++) {
+        jest.advanceTimersByTime(FIVE_MINUTES_MS);
+        expect(open()).toEqual([]);
+      }
+      const label = { 'main database': '', 'mount index': 'mount index ', 'LLM logs': 'LLM logs ' }[c.name];
+      expect(seen).toEqual([[`${label}WAL checkpoint`], [`${label}WAL checkpoint`]]);
     });
 
     it('logs a failed tick and keeps ticking', () => {

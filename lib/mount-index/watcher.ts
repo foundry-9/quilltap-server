@@ -77,6 +77,7 @@ import {
   type PolledFile,
   type RecursiveWatcher,
 } from '@/lib/files/recursive-watcher';
+import { runOperation } from '@/lib/process/open-operations';
 import { isJobChild } from '@/lib/process/runtime';
 import { getErrorMessage } from '@/lib/error-utils';
 
@@ -204,26 +205,31 @@ function scheduleDatabaseStoreFollowUp(mountPointId: string): void {
     state!.timer = null;
     if (!state!.pending) return;
     state!.pending = false;
-    if (!isJobChild()) {
-      try {
-        await getRepositories().docMountPoints.refreshStats(mountPointId);
-        logger.debug('Refreshed database-backed store stats after changes', { mountPointId });
-      } catch (err) {
-        logger.warn('Failed to refresh stats for database-backed store', {
-          mountPointId,
-          error: getErrorMessage(err),
-        });
-      }
-    }
+    await runOperation('document store: count and embed', () => followUpDatabaseStore(mountPointId));
+  }, EMBEDDING_DEBOUNCE_MS);
+}
+
+/** What a burst of changes to a database-backed store is followed by. Never throws. */
+async function followUpDatabaseStore(mountPointId: string): Promise<void> {
+  if (!isJobChild()) {
     try {
-      const enqueued = await enqueueEmbeddingJobsForMountPoint(mountPointId);
+      await getRepositories().docMountPoints.refreshStats(mountPointId);
+      logger.debug('Refreshed database-backed store stats after changes', { mountPointId });
     } catch (err) {
-      logger.warn('Failed to enqueue embedding jobs for database-backed store', {
+      logger.warn('Failed to refresh stats for database-backed store', {
         mountPointId,
         error: getErrorMessage(err),
       });
     }
-  }, EMBEDDING_DEBOUNCE_MS);
+  }
+  try {
+    const enqueued = await enqueueEmbeddingJobsForMountPoint(mountPointId);
+  } catch (err) {
+    logger.warn('Failed to enqueue embedding jobs for database-backed store', {
+      mountPointId,
+      error: getErrorMessage(err),
+    });
+  }
 }
 
 // Subscribe once per process, whichever bundle loads this module first: the
@@ -251,7 +257,10 @@ function scheduleEmbedding(watcher: MountWatcher): void {
     if (!watcher.pendingEmbedding) return;
     watcher.pendingEmbedding = false;
     try {
-      const enqueued = await enqueueEmbeddingJobsForMountPoint(watcher.mountPointId);
+      const enqueued = await runOperation(
+        'folder watcher: embed',
+        () => enqueueEmbeddingJobsForMountPoint(watcher.mountPointId),
+      );
     } catch (err) {
       logger.warn('Failed to enqueue embedding jobs after watcher changes', {
         mountPointId: watcher.mountPointId,
@@ -294,15 +303,15 @@ async function watchedStore(watcher: MountWatcher): Promise<DocMountPoint | null
   return null;
 }
 
-/** Run a handler on the store as it is now, and count it as running until it ends. */
+/** Run a handler on the store as it is now, and count it as running (and mark it open) until it ends. */
 function handle(watcher: MountWatcher, work: (store: DocMountPoint) => Promise<void>): Promise<void> {
   const { mountPointId } = watcher;
   const running = runningHandlers.get(mountPointId) ?? new Set<Promise<void>>();
   runningHandlers.set(mountPointId, running);
-  const run = (async () => {
+  const run = runOperation('folder watcher: index', async () => {
     const store = await watchedStore(watcher);
     if (store) await work(store);
-  })();
+  });
   running.add(run);
   return run.finally(() => {
     running.delete(run);

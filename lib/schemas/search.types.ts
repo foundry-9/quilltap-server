@@ -119,12 +119,18 @@ export type SearchResult = ChatSearchResult | CharacterSearchResult | TagSearchR
 /** One type's share of a search: its best results and how many there are. */
 export interface SearchGroup {
   type: SearchType
-  /** Every match of this type, before the per-type bound and the offset. */
+  /** Every match of this type, before the per-type bound and the offset; of a `capped` type, those that were read. */
   total: number
   /** At most `perType` results, best first. */
   results: SearchResult[]
   /** More results of this type follow this page. */
   hasMore: boolean
+  /**
+   * Set when more matched than the search reads of this type (messages and
+   * documents). `total` is then a floor, and the matches beyond it cannot be
+   * paged to: never show it as the whole count (`matchCount`, `lib/ui/search.ts`).
+   */
+  capped?: true
 }
 
 /** `GET /api/v1/ui/search`. */
@@ -132,9 +138,9 @@ export interface SearchResponse {
   query: string
   /** Types with at least one match, in {@link ALL_SEARCH_TYPES} order. */
   groups: SearchGroup[]
-  /** Matches across every searched type. */
+  /** Matches across every searched type; at least this many when a group is `capped`. */
   totalCount: number
-  /** Matches per searched type, before the per-type bound. */
+  /** Matches per searched type, before the per-type bound; each is its group's `total`. */
   countsByType: Partial<Record<SearchType, number>>
 }
 

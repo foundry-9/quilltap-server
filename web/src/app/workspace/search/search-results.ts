@@ -7,6 +7,8 @@ import type {
   SearchType,
 } from '@/lib/schemas/search.types';
 
+import { matchCount } from '@/lib/ui/search';
+
 import { HighlightedText } from './highlighted-text';
 import { injectOpenDocumentFromSearch } from './open-document-from-search';
 import { searchOptionId } from './result-navigation';
@@ -28,6 +30,9 @@ import { TYPE_ICONS, TYPE_LABELS, TYPE_LABELS_PLURAL } from './types';
  * `data-workspace-in-place` (`WORKSPACE_IN_PLACE_ATTR`) so the interceptor,
  * which would otherwise hand the standalone address to the router, leaves the
  * click to that handler.
+ *
+ * A `capped` group matched more than the search read: its count is "N+", and
+ * its row "Show the first N".
  *
  * A group's "Show all N" row is drawn only when `showAllOffered` (the dialog's
  * one-type view pages instead).
@@ -57,7 +62,7 @@ import { TYPE_ICONS, TYPE_LABELS, TYPE_LABELS_PLURAL } from './types';
               class="px-3 py-1 qt-text-xs font-semibold uppercase tracking-wider flex items-center gap-1"
             >
               <span>{{ icons[group.type] }} {{ pluralLabels[group.type] }}</span>
-              <span>({{ group.total }})</span>
+              <span>({{ matchCount(group) }})</span>
             </div>
             <div class="space-y-1">
               <!-- Composite key, so a row is unique across types. -->
@@ -328,7 +333,7 @@ import { TYPE_ICONS, TYPE_LABELS, TYPE_LABELS_PLURAL } from './types';
                   (click)="showAll.emit(group.type)"
                   class="block px-3 py-2 qt-text-small qt-text-brand qt-hover-accent rounded-lg transition-colors cursor-pointer"
                 >
-                  Show all {{ group.total }} {{ pluralLabels[group.type].toLowerCase() }} →
+                  Show {{ group.capped ? 'the first' : 'all' }} {{ group.total }} {{ pluralLabels[group.type].toLowerCase() }} →
                 </div>
               }
             </div>
@@ -358,6 +363,7 @@ export class SearchResults {
   protected readonly icons = TYPE_ICONS;
   protected readonly labels = TYPE_LABELS;
   protected readonly pluralLabels = TYPE_LABELS_PLURAL;
+  protected readonly matchCount = matchCount;
 
   private readonly openDocument = injectOpenDocumentFromSearch();
 

@@ -47,9 +47,11 @@ export function makeAlmanackFixture(
         measured: true,
         longest: {
           heldMs: 1240,
+          cpuMs: 1180,
           operations: ['scheduled run: jobs.maintenanceScheduler', 'GET /api/v1/characters/[id]'],
           at: '2026-07-28T10:15:00.000Z',
         },
+        longestWait: null,
       },
     },
     databaseSecurity: {

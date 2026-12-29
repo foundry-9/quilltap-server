@@ -347,6 +347,39 @@ describe('runStartupPhases', () => {
     expect(seen).toEqual([['start-up: a'], ['start-up: b'], []])
   })
 
+  it('marks the plugin update check open while it asks, and not while it waits for the plugin load (S13.P29)', async () => {
+    const open = () => operationsOpenSince(performance.now())
+    const LABEL = 'start-up, in the background: plugin-updates'
+    const turn = () => new Promise<void>((resolve) => { setImmediate(resolve) })
+    let loaded: () => void = () => undefined
+    let answered: () => void = () => undefined
+    const checkForUpdates = jest.fn(() => new Promise<unknown[]>((_, reject) => { answered = () => reject(new Error('offline')) }))
+    const initializePlugins = jest.fn(() => new Promise<void>((resolve) => { loaded = resolve }))
+    jest.doMock('@/lib/startup/plugin-initialization', () => ({ initializePlugins }))
+    jest.doMock('@/lib/plugins/installer', () => ({ getInstalledPlugins: async () => [{ name: 'qtap-plugin-lamp' }] }))
+    jest.doMock('@/lib/plugins/version-checker', () => ({ checkForUpdates, summarizeUpdateCheck: jest.fn() }))
+    try {
+      const clearPluginUpdateCheckPending = jest.fn()
+      const { ctx, logger } = mockedContext()
+      Object.assign(ctx.startupState!, { markPluginUpdateCheckStarted: jest.fn(), clearPluginUpdateCheckPending })
+      await phase('plugin-updates').run(ctx)
+      while (initializePlugins.mock.calls.length === 0) await turn()
+      expect(open()).toEqual([])
+
+      loaded()
+      while (checkForUpdates.mock.calls.length === 0) await turn()
+      expect(open()).toEqual([LABEL])
+
+      answered()
+      await turn()
+      expect(open()).toEqual([])
+      expect(clearPluginUpdateCheckPending).toHaveBeenCalledTimes(1)
+      expect(logger.warn).toHaveBeenCalledWith('Plugin update check failed; nothing was changed', expect.objectContaining({ error: 'offline' }))
+    } finally {
+      for (const id of ['@/lib/startup/plugin-initialization', '@/lib/plugins/installer', '@/lib/plugins/version-checker']) jest.dontMock(id)
+    }
+  })
+
   it("stops at 'halt' and resolves", async () => {
     const later = jest.fn(async () => undefined)
     const { ctx, startupState } = mockedContext()

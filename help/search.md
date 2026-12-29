@@ -42,9 +42,9 @@ Search is not case-sensitive: "alice" finds "Alice". It matches words and phrase
 
 ## Read the results
 
-Results are grouped by category, always in the same order: **Chats**, **Characters**, **Documents**, **Tags**, **Messages**, **Memories**. Things you open by name come first, so a chat whose title matches is never pushed out of sight by dozens of memories that mention the same word. A category with no matches is left out. Each category's heading shows how many matches it has.
+Results are grouped by category, always in the same order: **Chats**, **Characters**, **Documents**, **Tags**, **Messages**, **Memories**. Things you open by name come first, so a chat whose title matches is never pushed out of sight by dozens of memories that mention the same word. A category with no matches is left out. Each category's heading shows how many matches it has. A count such as `100+` means that more messages or documents match than the search reads: only the first 100 can be listed.
 
-The dropdown shows up to 5 results in each category. When a category has more, its last line reads **Show all** with the count, for example **Show all 56 memories →**. Choose it to open the search dialog with only that category.
+The dropdown shows up to 5 results in each category. When a category has more, its last line reads **Show all** with the count, for example **Show all 56 memories →**, or **Show the first 100 messages →** when more than 100 match. Choose it to open the search dialog with only that category.
 
 Within a category, the best matches come first:
 
@@ -61,7 +61,7 @@ Chat and message results also name the characters in the chat, for example "with
 
 Choose **See all results →** at the bottom of the dropdown to open the full search dialog. It shows up to 5 results in each category, with the same **Show all** lines.
 
-The dialog has a chip for each category. A chip that is on shows how many matches its category has. Click a chip to turn that category off or on, so you search only where you want. When only one category is on, the dialog lists all of its results, 20 at a time, and loads more as you scroll. Choosing a **Show all** line turns on only that category and turns off **This conversation**.
+The dialog has a chip for each category. A chip that is on shows how many matches its category has. Click a chip to turn that category off or on, so you search only where you want. When only one category is on, the dialog lists its results, 20 at a time, and loads more as you scroll. The end of the list says whether that was all of them. Choosing a **Show all** line turns on only that category and turns off **This conversation**.
 
 Click a result to open it:
 
@@ -106,7 +106,7 @@ Clicking a **Document** result opens it in Document Mode. Where it opens depends
 - A new file's text may not be searchable for a moment while it is being read.
 - Character vaults (the document store Quilltap keeps for each character) are searched, but archived characters' vaults are not.
 - Documents marked as hidden from characters (`character_read: false` in the file's frontmatter) are still found by you.
-- Up to 100 document matches are returned.
+- Up to 100 documents are listed. When more match, the count reads `100+`; type more words to narrow the search.
 
 ## How message search treats your words
 
@@ -117,7 +117,7 @@ The Messages category uses a fast word index. It behaves in these ways:
 - **Punctuation is ignored.** `Mr. Smith` and `Ms. Havisham (née Anybody)` work as you would expect.
 - **A query made only of punctuation or single letters**, such as `C++`, is searched letter by letter instead. It is slower but exact.
 - **Word order matters.** Two words are searched together, in the order you typed them.
-- **Newest first**, up to 100 messages.
+- **The newest 100 matches** are listed. When more match, the count reads `100+`; type more words to narrow the search.
 
 Only what was said is indexed: your messages and your characters' messages. Announcements, system events, tool results and the Staff's own notes (including the whispered reminders from the Commonplace Book) are not.
 
@@ -144,7 +144,7 @@ Documents in the vault of an archived character are not searched.
 On macOS the shortcut is **Cmd+K**, not **Ctrl+K**. It also waits while a dialog is open; close the dialog first.
 
 **I searched for a word and the chat I wanted is not in the list.**
-Look under **Chats**, the first category. Only chat titles are searched there. If the word is in the chat's messages but not its title, look under **Messages**, and choose **Show all** if the message is not among the first 5.
+Look under **Chats**, the first category. Only chat titles are searched there. If the word is in the chat's messages but not its title, look under **Messages**, and choose **Show all** (or **Show the first 100**) if the message is not among the first 5.
 
 **Clicking a message result did not highlight the right place.**
 The highlight is on the top of the message. For a long message, scroll down to the passage.

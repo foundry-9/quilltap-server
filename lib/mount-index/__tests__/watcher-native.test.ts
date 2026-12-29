@@ -82,6 +82,8 @@ import { reindexLinkGroupSiblings } from '@/lib/mount-index/link-groups';
 import { getRepositories } from '@/lib/repositories/factory';
 import { publishMountChange } from '@/lib/mount-index/realtime';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
+import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
+import { operationsOpenSince } from '@/lib/process/open-operations';
 
 const mockWatch = watch as unknown as jest.Mock;
 const mockLstat = fs.lstat as jest.Mock;
@@ -167,6 +169,54 @@ async function attachTracked(mp: DocMountPoint): Promise<Listener> {
   attached.push(mp.id);
   return attach(mp);
 }
+
+describe('what a report of a held event loop can name (S13.P29)', () => {
+  const open = () => operationsOpenSince(performance.now());
+
+  it('marks a changed file, a vanished path and a folder that arrived while each is handled', async () => {
+    const listener = await attachTracked(makeMountPoint());
+    const seen: string[][] = [];
+    const look = <T>(answer: T) => async () => { seen.push(open()); return answer; };
+
+    mockLstat.mockResolvedValue(fileStat);
+    mockProcess.mockImplementationOnce(look({ status: 'unchanged' }));
+    listener('change', 'Notes/plan.md');
+    await jest.advanceTimersByTimeAsync(800);
+
+    mockLstat.mockRejectedValue(enoent);
+    mockRemove.mockImplementationOnce(look(false));
+    listener('rename', 'Notes/old.md');
+    await jest.advanceTimersByTimeAsync(800);
+
+    mockLstat.mockResolvedValue(dirStat);
+    mockWalk.mockImplementationOnce(look([]));
+    listener('rename', 'Letters');
+    await jest.advanceTimersByTimeAsync(800);
+
+    expect(seen).toEqual(Array(3).fill(['folder watcher: index']));
+    expect(open()).toEqual([]);
+  });
+
+  it('marks nothing after a handler that failed, and marks the embedding that follows a change', async () => {
+    const listener = await attachTracked(makeMountPoint());
+    mockLstat.mockResolvedValue(fileStat);
+    mockProcess.mockRejectedValueOnce(new Error('EIO'));
+    listener('change', 'Notes/plan.md');
+    await jest.advanceTimersByTimeAsync(800);
+    expect(open()).toEqual([]);
+
+    let during: string[] = [];
+    jest.mocked(enqueueEmbeddingJobsForMountPoint).mockImplementationOnce(async () => {
+      during = open();
+      throw new Error('no profile');
+    });
+    mockProcess.mockResolvedValueOnce({ status: 'new', chunksCreated: 1 });
+    listener('change', 'Notes/plan.md');
+    await jest.advanceTimersByTimeAsync(800 + 2000);
+    expect(during).toEqual(['folder watcher: embed']);
+    expect(open()).toEqual([]);
+  });
+});
 
 describe('document-store watcher domain', () => {
   it('indexes a file that was changed, once per burst', async () => {

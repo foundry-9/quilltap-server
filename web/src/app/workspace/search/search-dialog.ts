@@ -19,7 +19,7 @@ import { apiFetch } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
 import { ALL_SEARCH_TYPES } from '@/lib/schemas/search.types';
 import type { SearchGroup, SearchResponse, SearchResult, SearchType } from '@/lib/schemas/search.types';
-import { resultListHasOptions, searchUrl } from '@/lib/ui/search';
+import { matchCount, resultListHasOptions, searchUrl } from '@/lib/ui/search';
 
 import { Icon } from '../../ui/icon';
 import { Modal, ModalTitle } from '../../ui/modal';
@@ -161,7 +161,11 @@ const NO_GROUPS: SearchGroup[] = [];
           <!-- End of results indicator -->
           @if (singleType() && !isLoading() && !isLoadingMore() && groups().length > 0 && !hasMore()) {
             <div class="p-3 text-center qt-text-xs qt-text-secondary border-t qt-border-default">
-              Showing all {{ groups()[0].total }} results
+              @if (groups()[0].capped) {
+                Showing the first {{ groups()[0].total }} results. There are more: type more words to narrow the search.
+              } @else {
+                Showing all {{ groups()[0].total }} results
+              }
             </div>
           }
         } @else {
@@ -274,7 +278,10 @@ export class SearchDialog {
     }
     const last = pages[pages.length - 1].groups?.[0];
     const total = last?.total ?? pages[0].groups?.[0]?.total ?? 0;
-    return total > 0 ? [{ type: singleType, total, results, hasMore: last?.hasMore ?? false }] : NO_GROUPS;
+    const capped = (last ?? pages[0].groups?.[0])?.capped;
+    return total > 0
+      ? [{ type: singleType, total, results, hasMore: last?.hasMore ?? false, ...(capped ? { capped } : {}) }]
+      : NO_GROUPS;
   });
 
   /** Whether the list holds an option: it is a listbox only then (an empty one has no valid children). */
@@ -376,7 +383,9 @@ export class SearchDialog {
   /** The count beside a type's chip, once a search has counted it. */
   protected countLabel(type: SearchType): string {
     const count = this.countsByType()[type];
-    return count !== undefined ? ` (${count})` : '';
+    if (count === undefined) return '';
+    const capped = this.groups().find((group) => group.type === type)?.capped;
+    return ` (${matchCount({ total: count, capped })})`;
   }
 
   /** Typing searches after a pause of 300 ms. */

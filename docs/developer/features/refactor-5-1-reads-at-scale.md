@@ -1,6 +1,6 @@
 # Refactor 5.1 — Reads at scale on one thread
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S13.P1, S13.P3, S13.P6 and S13.P13 have landed (§9). Spec S13 of the 5.1 backend refactor. Lets a read name the columns it needs, gives the transcript and the chat list narrow readers, makes a loop over many rows give the event loop a turn, reports it when something holds the loop, and puts a limit on the last waits that have none.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S13.P1, S13.P3, S13.P6, S13.P13 and S13.P29 have landed (§9). Spec S13 of the 5.1 backend refactor. Lets a read name the columns it needs, gives the transcript and the chat list narrow readers, makes a loop over many rows give the event loop a turn, reports it when something holds the loop, and puts a limit on the last waits that have none.
 
 Line numbers drift, so sites are named by file and symbol. The other specs are S1 to S17; §3 says what each owns. The set is listed in the [index](refactor-5-1.md), and the order of work in the [runbook](refactor-5-1-runbook.md).
 
@@ -113,6 +113,8 @@ Also left out, with the reason:
 | L261 | low | Two outbound requests have no time limit | `lib/tools/handlers/web-search-handler.ts` `executeSerperFallback`; `server/routes/v1/plugins/route.ts` `searchNpm` | traced | S13.P10 |
 | L262 | low | Listing a message's memories reads every chat until it finds the message | `server/routes/v1/memories/route.ts` `getMemoriesByMessage` | traced; no caller in `web/` or the CLI | S13.P11 |
 | L263 | low | A chat's LLM log list reports 500 as the total and has no second page | `server/routes/v1/llm-logs/route.ts` `GET` | traced | S13.P12 |
+| L314 (#1244) | low | Search says it is showing all 100 results when more messages or documents match | `server/routes/v1/ui/search/route.ts` `GET` | traced | S13.P29 |
+| L315 (#1245) | low | The Almanack can report a computer's short sleep as Quilltap's longest pause | `lib/process/event-loop-delay.ts` | traced | S13.P29 |
 
 ### Further candidates, not verified
 
@@ -675,10 +677,10 @@ Each gate uses `__tests__/helpers/source-tree.ts`, strips comments with its `str
 - **Departure: `watchEventLoopDelay` does not wrap `monitorEventLoopDelay`.** That one counts from its first tick and drops the time since its last. In a trial, a job that held the thread for 300 ms from start to end read as 0. Ours is a 10 ms timer over a `createHistogram()`, and counts a hold still going at `stop()`. It gives lateness, so an idle loop reads near 0 and not near the sampling interval.
 - **Departure: the register also keeps what closed since the last look**, while the reports run. A request that holds the loop and then answers closes before any timer can fire, so the open ones alone would never list it.
 - **The number left out** is written in one more line when the ten seconds are over, or at the stop. Otherwise a count would be lost whenever no third hold came. A debug line does not hold back a warning.
-- A timer that fires a minute or more late in a process that used almost no CPU is a computer that slept. It is an information line and not a hold.
+- A timer that fires a minute or more late in a process that used almost no CPU is taken for a computer that slept. It is an information line and not a hold. S13.P29 deals with a shorter one.
 - A hold is measured by how late the timer is, so it can be up to 100 ms longer than the line says, and one just over 250 ms may be logged at debug.
 - **Added: the doors where more work already goes.** A streamed reply does its work after its request has answered, so `route()` alone would not name a Salon turn. Every stream and all detached work are runs the lock can stop, and `stoppable-runs.ts` now marks them open under their labels. All the interval schedulers are marked, not only maintenance, and so is what a fire-and-forget start-up phase leaves running. A job in the child is marked with its type.
-- Not marked yet: what the server does for the job child (applying a job's writes, answering its requests), the folder watchers and the WebSocket handlers. A hold there is reported with nothing open. S4.P15 marks the jobs that run in the server.
+- Marked since, by S13.P29: what the server does for the job child, the folder watchers and the WAL checkpoints. The WebSocket handlers stay unmarked, with the reason in `platform.md`. S4.P15 marks the jobs that run in the server.
 - Items struck: none.
 
 **S13.P1, 2026-12-28. Counts come from one query.** L250 and L260 are closed. On the old code the character list ran 30 statements on `chats` for 30 characters, each reading every column of the chats it found. It now runs one, over `participants` alone. The chats picker read every column of every memory, once per character, and compared each memory with each chat. It now runs one grouped count, whatever the number of chats.
@@ -704,4 +706,14 @@ Each gate uses `__tests__/helpers/source-tree.ts`, strips comments with its `str
 - `GET /tags` and `GET /tags/[id]` still load every chat and character to count what carries a tag. S13.P20 converts callers of `chats.findAll`, and `countByTagIds` is there for it.
 - Both raw reads give a NULL in a nullable column the schema's default, as a read through the collection does: a chat's `messageCount`, and a memory's `importance` and `source`. Without that, a chat with no stored count was left out with all its messages. A memory of importance 0 is now shown as 0; the route used to send 5.
 - Left for S13.P7 or S13.P28: `memories.searchByContentAboutCharacter`. It has the shape of `searchByContent` (every column with the vector decoded, no limit, an empty list when the read fails). Neither phase names it. Its callers are two reads in `lib/services/character-optimizer.service.ts`.
+- Items struck: none.
+
+**S13.P29, 2026-12-28. Cases left by S13.P6 and S13.P13.** L314 and L315 are closed, and items 3 to 6 are built.
+
+- **L314.** A group of messages or documents of which more than 100 match has `capped: true`. The route asks for 101 messages, and compares the document search's `totalCount` with what it returned; that count is bounded by the scan cap of 200, which is above the route's 100. The counts in the bar and the dialog read `100+`, the row reads "Show the first 100", and the end of the list says that there are more. A count in SQL was not chosen: it would decode every message in the fallback scan, and the matches beyond 100 would still not be readable. The 100 did not change.
+- **L315.** `HeldLoop` has `cpuMs`, and `heldLoopRecord()` answers `longestWait` beside `longest`. A hold with less than 1% CPU time is a wait. One under a minute is still logged as a hold; the Almanack shows it after the longest pause, as a wait, when it was the longer. One of a minute or more is an information line, which now names what was open and allows for a disk.
+- **Changed test.** `event-loop-delay.test.ts` asserted that a jump of 20 seconds with no CPU time was the longest pause. That was the fault.
+- **Marks.** `apply job writes: <type>`, `after a job: …` (four), `job request: <method>`, `folder watcher: index`, `embed` and `poll`, `document store: count and embed`, `WAL checkpoint` with the database's name before it, and `start-up, in the background: plugin-updates`. Item 3 of S13.P30 is settled here. It asked to mark the WebSocket handlers too; they stay unmarked, and `platform.md` says why.
+- **Departure: the mark of the polling walk is in `lib/files/recursive-watcher.ts`** and not around `snapshotStore`. After the walk, that module compares every file with the walk before, in one synchronous loop, so one mark covers both. Its handling of a single event is one `lstat` before the store's handler, and has no mark.
+- **Departure: a database store's follow-up is not called a folder watcher**, since it has no folder. A job with no writes is marked by the caller of `applyWritesAtomically`, inside the queue's turn.
 - Items struck: none.

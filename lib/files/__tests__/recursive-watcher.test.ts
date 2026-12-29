@@ -17,6 +17,7 @@ jest.mock('fs/promises', () => ({
 
 import { watch } from 'fs';
 import { lstat } from 'fs/promises';
+import { operationsOpenSince } from '@/lib/process/open-operations';
 import {
   createRecursiveWatcher,
   type PolledFile,
@@ -247,6 +248,31 @@ describe('native recursive watch', () => {
 });
 
 describe('polling and fallback', () => {
+  it('is marked open while it walks and compares, and not between walks or after a failed one (S13.P29)', async () => {
+    process.env.QUILLTAP_WATCHER_POLLING = '1';
+    const open = () => operationsOpenSince(performance.now());
+    const seen: string[][] = [];
+    const walk = async () => { await Promise.resolve(); seen.push(open()); return snap({ 'a.md': seen.length }); };
+    snapshot.mockImplementation(walk);
+    // Asked while the walk's answer is compared with the one before.
+    const comparing: string[][] = [];
+    snapshot.mockImplementationOnce(walk).mockImplementationOnce(async () => {
+      const answer = await walk();
+      const entries = answer.entries.bind(answer);
+      answer[Symbol.iterator] = () => { comparing.push(open()); return entries(); };
+      return answer;
+    }).mockImplementationOnce(async () => { seen.push(open()); throw new Error('EIO'); });
+    start();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(open()).toEqual([]);
+    await jest.advanceTimersByTimeAsync(2000);
+    await jest.advanceTimersByTimeAsync(2000);
+
+    expect(seen).toEqual(Array(3).fill(['folder watcher: poll']));
+    expect(comparing).toEqual([['folder watcher: poll']]);
+    expect(open()).toEqual([]);
+  });
+
   it('polls the snapshot when QUILLTAP_WATCHER_POLLING=1', async () => {
     process.env.QUILLTAP_WATCHER_POLLING = '1';
 

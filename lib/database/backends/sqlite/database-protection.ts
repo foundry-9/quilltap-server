@@ -27,6 +27,7 @@
 import type { Database as DatabaseType } from 'better-sqlite3';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
+import { openOperation } from '@/lib/process/open-operations';
 
 // ============================================================================
 // HMR-Safe Global State
@@ -202,6 +203,8 @@ export function createDatabaseProtection(spec: DatabaseProtectionSpec): Database
       });
 
       const interval = setInterval(() => {
+        // Its own mark: a tick is inside no request and no run (a report of a held event loop names it).
+        const close = openOperation(named('WAL checkpoint'));
         try {
           log.debug(`Running ${named('periodic WAL checkpoint (PASSIVE)')}`);
           const result = db.pragma('wal_checkpoint(PASSIVE)');
@@ -210,6 +213,8 @@ export function createDatabaseProtection(spec: DatabaseProtectionSpec): Database
           log.error(line('periodic WAL checkpoint failed'), {
             error: getErrorMessage(error),
           });
+        } finally {
+          close();
         }
       }, CHECKPOINT_INTERVAL_MS);
 

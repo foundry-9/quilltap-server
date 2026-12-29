@@ -68,6 +68,8 @@ import { MemoriesRepository } from '@/lib/database/repositories/memories.reposit
 import { ChatsRepository } from '@/lib/database/repositories/chats.repository';
 import { CharactersRepository } from '@/lib/database/repositories/characters.repository';
 import { CharacterRowSchema, ChatMetadataBaseSchema, MemorySchema } from '@/lib/schemas/types';
+import { ensureChatMessageFtsSchema } from '@/lib/database/backends/sqlite/chat-message-fts';
+import { registerTextCodecFunction } from '@/lib/database/backends/sqlite/text-codec-function';
 import type { SearchGroup, SearchResponse, SearchType } from '@/lib/schemas/search.types';
 
 /** The handler as the middleware mock exposes it: `(req, ctx)`. */
@@ -383,6 +385,32 @@ describe('groups', () => {
     );
     expect(group(second, 'documents').results.map((r) => r.id)).toEqual(['c']);
     expect(group(second, 'documents').hasMore).toBe(false);
+  });
+});
+
+describe('a type of which only the first matches are read (L314)', () => {
+  /** What the real `searchDocumentText` answers when `found` documents match. */
+  const documentsFound = (found: number) =>
+    documentSearch.mockImplementation(async (_query, opts) => ({
+      results: Array.from({ length: found }, (_, i) => documentMatch({ linkId: `link-${i}` })).slice(0, opts?.limit),
+      totalCount: found,
+    }));
+  const lastPage = async () =>
+    group(
+      await body(await GET(req({ q: 'manifesto', types: 'documents', perType: '50', offset: '50' }), makeCtx().ctx)),
+      'documents',
+    );
+
+  it('says that a cut list of documents is not the whole, on its last page too', async () => {
+    documentsFound(150);
+    expect(await lastPage()).toMatchObject({ total: 100, hasMore: false, capped: true });
+  });
+
+  it('gives a plain total when exactly as many documents match as are read', async () => {
+    documentsFound(100);
+    const documents = await lastPage();
+    expect(documents).toMatchObject({ total: 100, hasMore: false });
+    expect(documents.capped).toBeUndefined();
   });
 });
 
@@ -816,6 +844,42 @@ describe('what a search reads', () => {
       const res = await GET(req({ q: 'lighthouse', types: 'memories' }), ctx);
 
       expect(res.status).toBe(500);
+    });
+  });
+
+  describe('messages (L314)', () => {
+    /** `count` messages holding the word, message n said at minute n, with the index the search uses. */
+    function seedMessages(count: number) {
+      registerTextCodecFunction(mockDb);
+      mockDb.exec(`
+        CREATE TABLE "chat_messages" (
+          "id" TEXT PRIMARY KEY, "chatId" TEXT NOT NULL, "type" TEXT DEFAULT 'message', "role" TEXT,
+          "participantId" TEXT, "content" TEXT, "systemSender" TEXT, "customAnnouncer" TEXT, "createdAt" TEXT NOT NULL
+        )`);
+      ensureChatMessageFtsSchema(mockDb);
+      addChat(1);
+      for (let n = 1; n <= count; n++) {
+        insert('chat_messages', {
+          id: uuid(6, n), chatId: uuid(3, 1), role: 'USER', content: `The lighthouse, line ${n}`, createdAt: at(n),
+        });
+      }
+    }
+    const lastPage = async () =>
+      body(await GET(req({ q: 'lighthouse', types: 'messages', perType: '50', offset: '50' }), realCtx().ctx));
+
+    it('says that a cut list of messages is not the whole, on its last page too', async () => {
+      seedMessages(150);
+      const messages = group(await lastPage(), 'messages');
+      expect(messages).toMatchObject({ total: 100, hasMore: false, capped: true });
+      // The newest hundred are the ones read: the last of them is line 51.
+      expect(messages.results.at(-1)).toMatchObject({ messageId: uuid(6, 51) });
+    });
+
+    it('gives a plain total when exactly as many messages match as are read', async () => {
+      seedMessages(100);
+      const messages = group(await lastPage(), 'messages');
+      expect(messages).toMatchObject({ total: 100, hasMore: false });
+      expect(messages.capped).toBeUndefined();
     });
   });
 

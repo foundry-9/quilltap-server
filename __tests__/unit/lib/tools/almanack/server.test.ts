@@ -63,7 +63,7 @@ beforeEach(() => {
     childCrashed: false,
   })
   mockRealtimeListenerCount.mockReturnValue(0)
-  mockHeldLoopRecord.mockReturnValue({ measured: true, longest: null })
+  mockHeldLoopRecord.mockReturnValue({ measured: true, longest: null, longestWait: null })
   mockMainRow.mockResolvedValue({ version: '3.50.4' })
 })
 
@@ -121,7 +121,8 @@ describe('collectServerInfo', () => {
   it('carries the longest hold of the event loop', async () => {
     const record = {
       measured: true,
-      longest: { heldMs: 640, operations: ['POST /api/v1/ui/search'], at: '2026-07-28T10:15:00.000Z' },
+      longest: { heldMs: 640, cpuMs: 610, operations: ['POST /api/v1/ui/search'], at: '2026-07-28T10:15:00.000Z' },
+      longestWait: { heldMs: 40_000, cpuMs: 12, operations: [], at: '2026-07-28T11:15:00.000Z' },
     }
     mockHeldLoopRecord.mockReturnValue(record)
     expect((await collectServerInfo()).heldLoop).toEqual(record)
@@ -143,7 +144,7 @@ describe('emptyServerInfo', () => {
       jobChild: { running: false, crashed: false, inFlight: 0 },
       liveConnections: 0,
       sqliteVersion: null,
-      heldLoop: { measured: false, longest: null },
+      heldLoop: { measured: false, longest: null, longestWait: null },
     })
   })
 })

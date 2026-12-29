@@ -1,7 +1,7 @@
 /**
  * The search bar's and the search dialog's pure pieces: the labels and icons
- * of each result type, an option's DOM id, a match's date, the dialog's
- * request URL and the modified-click test.
+ * of each result type, an option's DOM id, a match's date, a group's count,
+ * the dialog's request URL and the modified-click test.
  *
  * Framework-free and client-safe.
  *
@@ -9,7 +9,7 @@
  */
 
 import { SEARCH_PER_TYPE_PAGE, SEARCH_PER_TYPE_PREVIEW } from '@/lib/schemas/search.types'
-import type { SearchType } from '@/lib/schemas/search.types'
+import type { SearchGroup, SearchType } from '@/lib/schemas/search.types'
 
 // Type icons for display
 export const TYPE_ICONS: Record<SearchType, string> = {
@@ -70,6 +70,11 @@ export function isModifiedClick(
   event: Pick<MouseEvent, 'button' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'>,
 ): boolean {
   return event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey
+}
+
+/** How many matched, as text: `100+` when more matched than were read. */
+export function matchCount(group: Pick<SearchGroup, 'total' | 'capped'>): string {
+  return group.capped ? `${group.total}+` : String(group.total)
 }
 
 /** Whether a result list holds an option. */

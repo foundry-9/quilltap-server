@@ -28,6 +28,7 @@ import path from 'path';
 import { watch as fsWatch, type Stats } from 'fs';
 import { lstat } from 'fs/promises';
 import { getErrorMessage } from '@/lib/error-utils';
+import { runOperation } from '@/lib/process/open-operations';
 import { isEvictedCloudPlaceholder } from './cloud-placeholder';
 
 /** Per-path debounce — coalesces an editor's save cycle into one event. */
@@ -211,7 +212,9 @@ export function createRecursiveWatcher(spec: RecursiveWatcherSpec): RecursiveWat
   /**
    * The first walk is the baseline (the startup scan covers it); every later
    * walk diffs against the one before. A path that left goes down as a
-   * rename, so the domain hears it as one that vanished.
+   * rename, so the domain hears it as one that vanished. The walk and the
+   * comparison are marked open for a report of a held event loop; what a
+   * difference leads to is the domain's, and so is its mark.
    */
   function startPolling(): () => void {
     const intervalMs = spec.polling.intervalMs ?? POLL_INTERVAL_MS;
@@ -220,7 +223,7 @@ export function createRecursiveWatcher(spec: RecursiveWatcherSpec): RecursiveWat
     /** Set while walks fail, so a folder away for hours is logged once and not every interval. */
     let failing = false;
 
-    const tick = async (): Promise<void> => {
+    const walkAndCompare = async (): Promise<void> => {
       try {
         const current = await spec.polling.snapshot();
         if (closed) return;
@@ -243,6 +246,9 @@ export function createRecursiveWatcher(spec: RecursiveWatcherSpec): RecursiveWat
         else log.error('Watcher polling walk failed', fields);
         failing = true;
       }
+    };
+    const tick = async (): Promise<void> => {
+      await runOperation('folder watcher: poll', walkAndCompare);
       if (!closed) timer = setTimeout(tick, intervalMs);
     };
     void tick();

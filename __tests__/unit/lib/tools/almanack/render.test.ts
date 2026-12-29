@@ -359,12 +359,25 @@ describe('renderAlmanackMarkdown', () => {
           .split('\n')
           .find((l) => l.startsWith('- **Longest Pause of the Server**'))
       const at = '2026-07-28T10:15:00.000Z'
-      expect(line({ measured: true, longest: { heldMs: 640, operations: ['GET /api/v1/a', 'import'], at } }))
+      const held = (heldMs: number, operations: string[], cpuMs = heldMs) => ({ heldMs, cpuMs, operations, at })
+      const longestWait = null
+      expect(line({ measured: true, longest: held(640, ['GET /api/v1/a', 'import']), longestWait }))
         .toMatch(/: 640 ms on .+ \(at work then: GET \/api\/v1\/a, import\)$/)
-      expect(line({ measured: true, longest: { heldMs: 640, operations: [], at } }))
+      expect(line({ measured: true, longest: held(640, []), longestWait }))
         .toContain('(at work then: nothing that has a name)')
-      expect(line({ measured: true, longest: null })).toContain(': never held for a tenth of a second')
-      expect(line({ measured: false, longest: null })).toContain(': not measured')
+      expect(line({ measured: true, longest: null, longestWait })).toContain(': never held for a tenth of a second')
+      expect(line({ measured: false, longest: null, longestWait })).toContain(': not measured')
+
+      // A wait is not an ordinary pause (L315), and is told only when it was the longer of the two.
+      const wait = held(40_000, ['import'], 12)
+      const told = /40\.00 s on .+ waiting and not working: for a disk, or because the computer was asleep or Quilltap was paused \(open then: import\)$/
+      const both = line({ measured: true, longest: held(640, ['sums']), longestWait: wait })
+      expect(both).toMatch(/: 640 ms on .+ \(at work then: sums\)\. It also stood still for /)
+      expect(both).toMatch(told)
+      const alone = line({ measured: true, longest: null, longestWait: wait })
+      expect(alone).toMatch(/: never held by work for a tenth of a second\. It stood still for /)
+      expect(alone).toMatch(told)
+      expect(line({ measured: true, longest: held(640, ['sums']), longestWait: held(300, [], 1) })).not.toContain('stood still')
     })
 
     it('says a loopback address is this machine only, and brackets an IPv6 address', () => {

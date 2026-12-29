@@ -104,12 +104,24 @@ function formatMs(ms: number | null): string {
   return `${(ms / 1000).toFixed(2)} s`;
 }
 
-/** The longest hold of the event loop, and the labels open at the time (fixed names, never anything a person wrote). */
-function formatHeldLoop({ measured, longest }: AlmanackReportData['server']['heldLoop']): string {
+/**
+ * The longest hold of the event loop, and the labels open at the time (fixed
+ * names, never anything a person wrote). A longer hold in which Quilltap only
+ * waited follows it, as what it is: it may be no more than a computer asleep.
+ */
+function formatHeldLoop({ measured, longest, longestWait }: AlmanackReportData['server']['heldLoop']): string {
   if (!measured) return 'not measured';
-  if (!longest) return 'never held for a tenth of a second';
-  const open = longest.operations.length > 0 ? longest.operations.join(', ') : 'nothing that has a name';
-  return `${formatMs(longest.heldMs)} on ${formatDateTime(longest.at)} (at work then: ${open})`;
+  const open = (hold: { operations: string[] }) =>
+    hold.operations.length > 0 ? hold.operations.join(', ') : 'nothing that has a name';
+  const worked = longest
+    ? `${formatMs(longest.heldMs)} on ${formatDateTime(longest.at)} (at work then: ${open(longest)})`
+    : `never held ${longestWait ? 'by work ' : ''}for a tenth of a second`;
+  if (!longestWait || longestWait.heldMs <= (longest?.heldMs ?? 0)) return worked;
+  return (
+    `${worked}. It ${longest ? 'also ' : ''}stood still for ${formatMs(longestWait.heldMs)} on ${formatDateTime(longestWait.at)}, ` +
+    'waiting and not working: for a disk, or because the computer was asleep or Quilltap was paused ' +
+    `(open then: ${open(longestWait)})`
+  );
 }
 
 function percent(value: number): string {

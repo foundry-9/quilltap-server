@@ -380,6 +380,14 @@ describe('qt-search-results', () => {
     expect(fixture.componentInstance.shownAll()).toBe('characters');
   });
 
+  it('does not call a cut count the whole, in the heading or in the row that opens the list', async () => {
+    const { fixture, element } = start();
+    fixture.componentInstance.groups.set([{ ...group('messages', [MESSAGE], 100), capped: true }]);
+    await settle(fixture);
+    expect(document.getElementById('box-heading-messages')?.textContent?.replace(/\s+/g, ' ').trim()).toContain('(100+)');
+    expect(element.querySelector('[id^="box-show-all-"]')?.textContent?.trim()).toBe('Show the first 100 messages →');
+  });
+
   it('draws no "Show all" row when it is not offered', async () => {
     const { fixture, element } = start();
     fixture.componentInstance.showAllOffered.set(false);

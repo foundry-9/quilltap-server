@@ -22,6 +22,7 @@ import { logger } from '@/lib/logger';
 import { holdRealtimeWhile, publishRealtime } from '@/lib/realtime/bus';
 import { topicsForCompletedJob, topicsForWriteBatch } from '@/lib/realtime/job-topics';
 import { getErrorMessage } from '@/lib/error-utils';
+import { runOperation } from '@/lib/process/open-operations';
 import { nextEventLoopTurn, outsideConnectionTurn, withConnectionTurn } from '@/lib/database/connection-turn';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
@@ -138,11 +139,12 @@ function getState(): DispatcherState {
  * Start best-effort post-commit work and keep it tracked until it settles. It
  * does real I/O, so it holds no turn on the connection; it begins in an
  * event-loop turn of its own instead, and so never between two awaits of
- * another job's apply.
+ * another job's apply. `what` is a fixed name: it marks the work open, once it
+ * has begun, for a report of a held event loop.
  */
-function trackPostCommit(start: () => Promise<unknown>): void {
+function trackPostCommit(what: string, start: () => Promise<unknown>): void {
   const pending = getState().postCommitWork!;
-  const work = nextEventLoopTurn().then(start);
+  const work = nextEventLoopTurn().then(() => runOperation(`after a job: ${what}`, start));
   pending.add(work);
   work.finally(() => pending.delete(work)).catch(() => {
     // Each hook logs its own failure; this chain only untracks it.
@@ -176,6 +178,9 @@ export async function settlePostCommitWork(): Promise<void> {
 function inQueueTurn<R>(who: string, work: () => Promise<R>): Promise<R> {
   return outsideConnectionTurn(() => withConnectionTurn('main', `job queue: ${who}`, work));
 }
+
+/** The name applying a job's writes is marked open under: the job's type, and never its id. */
+const applyLabel = (jobType: string | undefined): string => `apply job writes: ${jobType ?? 'unknown'}`;
 
 // ============================================================================
 // Lifecycle
@@ -397,7 +402,10 @@ export async function handleChildJobResult(msg: ChildJobResultMessage): Promise<
   try {
     await applyWritesAtomically(
       msg.jobId, msg.writes, job?.type, chatIdOf(job),
-      () => inQueueTurn('complete', () => repos.backgroundJobs.markCompleted(msg.jobId, claimedAttempts)),
+      () => inQueueTurn('complete', () => runOperation(
+        applyLabel(job?.type),
+        () => repos.backgroundJobs.markCompleted(msg.jobId, claimedAttempts),
+      )),
     );
     log.info('Job completed', { jobId: msg.jobId, type: job?.type, writeCount: msg.writes.length });
     publishRealtime('jobs');
@@ -409,13 +417,13 @@ export async function handleChildJobResult(msg: ChildJobResultMessage): Promise<
     }
     // Off the result path, but tracked: they write (the vault mirror, the
     // ledger), so the shutdown drain waits for them.
-    trackPostCommit(() => invalidateFrozenArchivesForCompletedJob(job));
+    trackPostCommit('frozen archives', () => invalidateFrozenArchivesForCompletedJob(job));
     // Maintenance watermark: the counts must see the rows this batch just
     // committed, so it runs here.
-    trackPostCommit(() => checkMaintenanceWatermarkAfterCommit(job, msg.writes));
+    trackPostCommit('maintenance watermark', () => checkMaintenanceWatermarkAfterCommit(job, msg.writes));
     // A maintenance run's outcome goes into the parent's ledger only once its
     // writes have landed.
-    trackPostCommit(() => recordMaintenanceAfterCommit(job, msg.result));
+    trackPostCommit('maintenance ledger', () => recordMaintenanceAfterCommit(job, msg.result));
   } catch (err) {
     const errorMessage = getErrorMessage(err);
     log.error('Failed to apply child writes; marking job failed', {
@@ -492,6 +500,7 @@ async function applyWritesAtomically(
   complete: () => Promise<unknown>,
 ): Promise<void> {
   if (writes.length === 0) {
+    // Marked by the caller, inside the queue's turn: until then it only waits.
     await complete();
     return;
   }
@@ -509,8 +518,11 @@ async function applyWritesAtomically(
   try { await prev; } catch { /* previous apply's error was already handled */ }
 
   try {
-    await applyWritesUnsafe(jobId, writes, jobType, chatId);
-    await complete();
+    // Marked from here and not before: an apply that waits for another does nothing.
+    await runOperation(applyLabel(jobType), async () => {
+      await applyWritesUnsafe(jobId, writes, jobType, chatId);
+      await complete();
+    });
   } finally {
     release();
   }
@@ -596,7 +608,7 @@ export async function applyWritesUnsafe(
   // safe even when a best-effort secondary partition was dropped.
   cleanupStagingDirs(writes, jobId);
   dispatchInvalidations(writes, memoryOwners);
-  trackPostCommit(() => mirrorDeletedDigestsAfterCommit(deletedDigestBuckets, jobId));
+  trackPostCommit('digest mirror', () => mirrorDeletedDigestsAfterCommit(deletedDigestBuckets, jobId));
 
   // The Concierge's refusal ledger: a child can buffer an increment but can
   // neither read the resulting count nor act on it, so the auto-switch check

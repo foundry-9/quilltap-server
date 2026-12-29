@@ -39,6 +39,12 @@ function lines(level: 'debug' | 'info' | 'warn', message: string): Fields[] {
   return mockLog[level].mock.calls.filter(([m]) => m === message).map(([, fields]) => fields as Fields)
 }
 
+/** Keep this thread computing, where `sleepSync` keeps it waiting. */
+function spin(ms: number): void {
+  const until = performance.now() + ms
+  while (performance.now() < until) { /* work */ }
+}
+
 let jumpedMs = 0
 let stop: () => void = () => undefined
 
@@ -176,22 +182,43 @@ describe('startHeldLoopReports', () => {
     expect(lines('debug', HELD).map((l) => l.openWhileHeld)).toEqual([['MEMORY_EXTRACTION']])
   })
 
-  it('remembers the longest hold for the Almanack, and takes a computer that slept for none', async () => {
+  it('keeps a short sleep apart from the longest pause, and a later working hold is not lost behind it (L315)', async () => {
+    const before = heldLoopRecord()
     stop = startHeldLoopReports(OFTEN)
     await sleep(20)
-    // Longer than any other hold this file makes, so it is the record.
-    jumpedMs += 20_000
+    // Longer than any other hold this file makes, with almost no CPU time.
+    jumpedMs += 40_000
     await sleep(30)
-    const { measured, longest } = heldLoopRecord()
-    expect(measured).toBe(true)
-    expect(longest!.heldMs).toBeGreaterThanOrEqual(19_900)
+    const slept = heldLoopRecord()
+    expect(slept.measured).toBe(true)
+    expect(slept.longest).toEqual(before.longest)
+    expect(slept.longestWait!.heldMs).toBeGreaterThanOrEqual(39_900)
+    expect(slept.longestWait!.cpuMs).toBeLessThan(400)
 
-    mockLog.warn.mockClear()
+    await runOperation('sums', async () => { spin(600) })
+    await sleep(30)
+    const worked = heldLoopRecord()
+    expect(worked.longest!.heldMs).toBeGreaterThanOrEqual(580)
+    expect(worked.longest!.heldMs).toBeLessThan(39_000)
+    expect(worked.longest!.operations).toEqual(['sums'])
+    expect(worked.longest!.cpuMs).toBeGreaterThan(100)
+    expect(worked.longestWait).toEqual(slept.longestWait)
+  })
+
+  it('counts a minute or more without work for no pause, and names what was open', async () => {
+    stop = startHeldLoopReports(OFTEN)
+    const end = openOperation('GET /api/v1/files/[id]')
+    await sleep(20)
+    const record = heldLoopRecord()
     jumpedMs += 8 * 3_600_000
     await sleep(30)
+    end()
     expect(mockLog.warn).not.toHaveBeenCalled()
-    expect(mockLog.info).toHaveBeenCalledTimes(1)
-    expect(heldLoopRecord().longest).toEqual(longest)
+    expect(mockLog.info.mock.calls).toEqual([[
+      'The process did not run for a while: the computer was probably asleep, or a disk did not answer',
+      { forMs: expect.any(Number), cpuMs: expect.any(Number), openWhileHeld: ['GET /api/v1/files/[id]'] },
+    ]])
+    expect(heldLoopRecord()).toEqual(record)
   })
 
   it('does not keep the process alive, runs once in a process, and stops', async () => {

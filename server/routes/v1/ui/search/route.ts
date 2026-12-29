@@ -15,7 +15,8 @@
  * with at least one match, in ALL_SEARCH_TYPES order, each holding its best
  * `perType` results (name and title hits before body hits, then newest
  * first), its total and whether more follow; plus `totalCount` and
- * `countsByType` over the whole match set.
+ * `countsByType` over the whole match set. Of messages and documents only the
+ * first hundred matches are read; the group then says it is `capped`.
  */
 
 import { truncateText } from '@/lib/utils/truncate-text'
@@ -45,9 +46,11 @@ import { requestUrl } from '@/lib/api/request-url';
 const VALID_TYPES: SearchType[] = ALL_SEARCH_TYPES;
 
 /**
- * Documents matched before the scan short-circuits. Matches the message
- * branch's cap; the route paginates over the merged result set.
+ * How many messages and how many documents a search reads; the route pages over
+ * those. When more match, the type's group is `capped` and its total a floor.
+ * Below the document search's own scan cap, so its `totalCount` always tells.
  */
+const MESSAGE_SEARCH_LIMIT = 100;
 const DOCUMENT_SEARCH_LIMIT = 100;
 
 /**
@@ -147,6 +150,8 @@ export const GET = createContextHandler(async (req, context) => {
     // Every match of the types matched here in JS. Memories are paged in SQL.
     const allResults: SearchResult[] = [];
     let memoryPage: { results: SearchResult[]; total: number } = { results: [], total: 0 };
+    /** The types of which more matched than were read. */
+    const cappedTypes = new Set<SearchType>();
     const lowerQuery = query.toLowerCase();
 
     // Search characters (if requested). Only this type reads whole characters,
@@ -193,9 +198,12 @@ export const GET = createContextHandler(async (req, context) => {
     const matchingChats = requestedTypes.includes('chats')
       ? chats.filter((c) => c.title.toLowerCase().includes(lowerQuery))
       : [];
-    const messageMatches = requestedTypes.includes('messages')
-      ? await repos.chats.searchMessagesGlobal(chats.map(c => c.id), query, 100)
+    // One more than is used, to know whether there are more.
+    const messagesFound = requestedTypes.includes('messages')
+      ? await repos.chats.searchMessagesGlobal(chats.map(c => c.id), query, MESSAGE_SEARCH_LIMIT + 1)
       : [];
+    const messageMatches = messagesFound.slice(0, MESSAGE_SEARCH_LIMIT);
+    if (messagesFound.length > messageMatches.length) cappedTypes.add('messages');
 
     // Names for the chats that will be shown, in one read.
     const shownChats = new Set([
@@ -298,9 +306,10 @@ export const GET = createContextHandler(async (req, context) => {
 
     // Search documents across every enabled document store (if requested)
     if (requestedTypes.includes('documents')) {
-      const { results: documentMatches } = await searchDocumentText(query, {
+      const { results: documentMatches, totalCount: documentsFound } = await searchDocumentText(query, {
         limit: DOCUMENT_SEARCH_LIMIT,
       });
+      if (documentsFound > documentMatches.length) cappedTypes.add('documents');
 
       for (const doc of documentMatches) {
         // The standalone deep link is the safe default: a middle-click or a
@@ -382,7 +391,13 @@ export const GET = createContextHandler(async (req, context) => {
       const { results, total } = pageOf(type);
       if (total === 0) continue;
       countsByType[type] = total;
-      groups.push({ type, total, results, hasMore: offset + results.length < total });
+      groups.push({
+        type,
+        total,
+        results,
+        hasMore: offset + results.length < total,
+        ...(cappedTypes.has(type) ? { capped: true as const } : {}),
+      });
     }
     const totalCount = allResults.length + memoryPage.total;
 
@@ -393,6 +408,7 @@ export const GET = createContextHandler(async (req, context) => {
       offset,
       returnedCount: groups.reduce((n, g) => n + g.results.length, 0),
       countsByType,
+      cappedTypes: [...cappedTypes],
     });
 
     const response: SearchResponse = { query, groups, totalCount, countsByType };

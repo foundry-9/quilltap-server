@@ -96,22 +96,35 @@ const NOTICE_MS = 100
 const CHECK_EVERY_MS = 100
 /** The same operations are reported at most once in this long. */
 const REPEAT_WINDOW_MS = 10_000
-/** A timer this late, in a process that hardly ran meanwhile, is a computer that slept. */
+/**
+ * A hold in which the process used less than this share of the time was a wait
+ * and not work: for a disk, or a computer that was asleep, or a container that
+ * was paused. A timer cannot tell these apart, so nothing here claims to.
+ */
+const WAIT_MAX_CPU_SHARE = 0.01
+/** A wait this long is taken for sleep: an information line, and not a hold. */
 const SLEEP_MIN_MS = 60_000
-const SLEEP_MAX_CPU_SHARE = 0.01
 
 /** One time the loop was held, and what was open then, longest open first. */
 export interface HeldLoop {
   heldMs: number
+  /** The CPU time the process used meanwhile, on all its threads. */
+  cpuMs: number
   operations: string[]
   at: string
 }
 
 /** What {@link heldLoopRecord} answers. */
 export interface HeldLoopRecord {
-  /** False when the reports have not run in this process, so `longest` says nothing. */
+  /** False when the reports have not run in this process, so the other two say nothing. */
   measured: boolean
+  /** The longest hold in which the process worked. */
   longest: HeldLoop | null
+  /**
+   * The longest hold in which it hardly ran, when under a minute. Apart from
+   * `longest`, so that a short sleep neither passes for work nor hides it.
+   */
+  longestWait: HeldLoop | null
 }
 
 /** One set of operations already reported at one level, and what has been left out since. */
@@ -127,11 +140,12 @@ const reports = processSingleton('process.heldLoopReports', () => ({
   stop: null as (() => void) | null,
   measured: false,
   longest: null as HeldLoop | null,
+  longestWait: null as HeldLoop | null,
 }))
 
-/** The longest hold since the process started. For the Almanack. */
+/** The longest hold and the longest wait since the process started. For the Almanack. */
 export function heldLoopRecord(): HeldLoopRecord {
-  return { measured: reports.measured, longest: reports.longest }
+  return { measured: reports.measured, longest: reports.longest, longestWait: reports.longestWait }
 }
 
 function cpuMs(): number {
@@ -175,14 +189,18 @@ export function startHeldLoopReports(options: { warnMs?: number; everyMs?: numbe
   }
 
   const report = (now: number, heldMs: number, busyMs: number, operations: string[]): void => {
-    if (heldMs >= SLEEP_MIN_MS && busyMs < heldMs * SLEEP_MAX_CPU_SHARE) {
-      log.info('The process did not run for a while; the computer was probably asleep', {
+    const waited = busyMs < heldMs * WAIT_MAX_CPU_SHARE
+    if (waited && heldMs >= SLEEP_MIN_MS) {
+      log.info('The process did not run for a while: the computer was probably asleep, or a disk did not answer', {
         forMs: Math.round(heldMs),
+        cpuMs: Math.round(busyMs),
+        openWhileHeld: operations,
       })
       return
     }
-    if (heldMs > (reports.longest?.heldMs ?? 0)) {
-      reports.longest = { heldMs, operations, at: new Date().toISOString() }
+    const kind = waited ? 'longestWait' : 'longest'
+    if (heldMs > (reports[kind]?.heldMs ?? 0)) {
+      reports[kind] = { heldMs, cpuMs: busyMs, operations, at: new Date().toISOString() }
     }
     const level = heldMs >= warnMs ? 'warn' : 'debug'
     const key = JSON.stringify([level, operations])
@@ -195,7 +213,7 @@ export function startHeldLoopReports(options: { warnMs?: number; everyMs?: numbe
     windows.set(key, { level, operations, until: now + REPEAT_WINDOW_MS, leftOut: 0, longestMs: 0 })
     log[level]('Event loop held: nothing else ran meanwhile', {
       heldMs: Math.round(heldMs),
-      // Well under heldMs, the thread was waiting (for a disk, usually) and not computing.
+      // Well under heldMs, the thread was waiting (for a disk, or asleep with the computer) and not computing.
       cpuMs: Math.round(busyMs),
       openWhileHeld: operations,
     })
