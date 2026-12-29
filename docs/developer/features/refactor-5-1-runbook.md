@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 154 of 543 rows have landed; the last is S14.P13 (2026-12-29). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 155 of 543 rows have landed; the last is S16.P1 (2026-12-29). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -210,7 +210,7 @@ Medium and low faults in the document tools, in what they read, and in the CLI.
 | S11.P9 | Items: the file first, then what names it |  | B |  | L214, L215 | |
 | S11.P10 | A private fix |  | B C |  | L210 | |
 | S14.P11 | A restored disguise keeps its portrait |  | B |  | L279 | |
-| S16.P1 | Store lookups use the server's path rules |  | B C |  | L292, L298, L300 | |
+| S16.P1 | Store lookups use the server's path rules |  | B C |  | #1436 (L292), #1437 (L298), #1438 (L300) | 2026-12-29 |
 | S16.P2 | maintenance run leaves the server's sweep time alone, and says when a sweep failed |  | B C |  | #1428 (L293), #1429 (L297) | 2026-12-29 |
 | S16.P3 | db sql says what else would change |  | B C |  | L295 | |
 | S16.P4 | A backup beside a running server is made by the server |  | B C | deferrable | L294 | |
