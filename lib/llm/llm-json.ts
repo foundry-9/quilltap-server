@@ -6,7 +6,8 @@
  * characters inside string literals, output truncated at the maxTokens
  * boundary, and the looser slips `jsonrepair` mends (unquoted keys, single
  * quotes, trailing commas). `parseLLMJson` is the front door,
- * `parseLLMJsonDetailed` also says which stage read the text, and
+ * `parseLLMJsonDetailed` also says which stage read the text and whether the
+ * text was cut off (`truncated`), and
  * `parseLLMJsonObject` digs an object out of prose first. The other exports
  * are the stages, individually testable.
  *
@@ -25,6 +26,10 @@
  *
  * When nothing reads the text, the error of the `closed` stage is thrown, as
  * before the `repaired` stage existed.
+ *
+ * Both late stages close the brackets a cut-off text left open, so a value that
+ * was read is not yet a whole answer: `truncated` says so, and
+ * `finishedItemsOf` gives a cut-off list without the item it broke off in.
  *
  * Client-safe: no logger here (the AI wizard imports it). A server caller that
  * wants a debug line when a stage past `strict` was needed passes
@@ -242,6 +247,61 @@ function isRepairable(text: string): boolean {
 }
 
 /**
+ * Walk a JSON text to where its outermost value closes. `closed` is false when
+ * it never does. `lastItemEnd` is the position just past the last object or
+ * array that was finished directly inside that value, or -1.
+ *
+ * It reads single-quoted strings too, since `jsonrepair` does. A quote opens a
+ * string only where a key or value may begin (or right after another string,
+ * when the comma is missing), and closes one only where a key or value may end.
+ * So an apostrophe or an inch mark that nobody escaped is neither, as
+ * `jsonrepair` reads it. In valid JSON every quote passes both tests.
+ */
+function scanOutermostValue(text: string): { closed: boolean; lastItemEnd: number } {
+  let quote: string | null = null;
+  let escaped = false;
+  let depth = 0;
+  let lastItemEnd = -1;
+  let previous = '';
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (quote !== null) {
+      if (ch === '\\') escaped = true;
+      else if (ch === quote && /^\s*(?:[,:\]}]|$)/.test(text.slice(i + 1, i + 40))) {
+        quote = null;
+        previous = ch;
+      }
+      continue;
+    }
+    if ((ch === '"' || ch === "'") && (previous === '' || `[{,:"'`.includes(previous))) quote = ch;
+    else if (ch === '{' || ch === '[') depth++;
+    else if (ch === '}' || ch === ']') {
+      depth--;
+      if (depth === 1) lastItemEnd = i + 1;
+      if (depth === 0) return { closed: true, lastItemEnd };
+    }
+    if (ch.trim() !== '') previous = ch;
+  }
+  return { closed: depth === 0 && quote === null, lastItemEnd };
+}
+
+/**
+ * The text of a list that was cut off, ended after the last object or array it
+ * finished: what was being written when the answer broke off is left out. `[]`
+ * when it finished none, or when the text is not a list.
+ */
+export function finishedItemsOf(text: string): string {
+  const cleaned = stripCodeFences(text);
+  if (!cleaned.startsWith('[')) return '[]';
+  const { lastItemEnd } = scanOutermostValue(cleaned);
+  return lastItemEnd === -1 ? '[]' : `${cleaned.slice(0, lastItemEnd)}]`;
+}
+
+/**
  * The `repaired` stage: `jsonrepair`, gated as the module doc says. Returns
  * `undefined` when the gate refuses the text or the result, or `jsonrepair`
  * throws.
@@ -264,38 +324,51 @@ function tryRepaired(text: string, gated: boolean): { value: unknown } | undefin
 function rescued<T>(
   value: unknown,
   stage: LLMJsonStage,
+  truncated: boolean,
   options: ParseLLMJsonOptions | undefined,
-): { value: T; stage: LLMJsonStage } {
+): ParsedLLMJson<T> {
   options?.onRescue?.('[LLMJson] Model JSON read past the strict stage', {
     stage,
     context: options?.context,
   });
-  return { value: value as T, stage };
+  return { value: value as T, stage, truncated };
+}
+
+/** What {@link parseLLMJsonDetailed} read, and how. */
+export interface ParsedLLMJson<T> {
+  value: T;
+  stage: LLMJsonStage;
+  /**
+   * The outermost value never closed: the answer was cut off, and `value` holds
+   * what there was of it, the last part perhaps half-written. True whichever
+   * stage read it, since `jsonrepair` closes brackets too.
+   */
+  truncated: boolean;
 }
 
 /**
  * Parse JSON from LLM output through the stages in order, and say which one
- * read it. Throws when none does.
+ * read it and whether the text was cut off. Throws when none does.
  */
 export function parseLLMJsonDetailed<T>(
   text: string,
   options?: ParseLLMJsonOptions,
-): { value: T; stage: LLMJsonStage } {
+): ParsedLLMJson<T> {
   if (options?.toolCallPayload) {
     let strictValue: unknown;
     try {
       strictValue = JSON.parse(text);
     } catch (strictError) {
       const repaired = tryRepaired(text, false);
-      if (repaired) return rescued<T>(repaired.value, 'repaired', options);
+      if (repaired) return rescued<T>(repaired.value, 'repaired', !scanOutermostValue(text).closed, options);
       throw strictError;
     }
-    return { value: strictValue as T, stage: 'strict' };
+    return { value: strictValue as T, stage: 'strict', truncated: false };
   }
 
   const cleaned = stripCodeFences(text);
   try {
-    return { value: JSON.parse(cleaned) as T, stage: 'strict' };
+    return { value: JSON.parse(cleaned) as T, stage: 'strict', truncated: false };
   } catch {
     // LLMs commonly emit raw control characters inside string literals and/or
     // truncate output at the maxTokens boundary. Escape control chars first,
@@ -311,12 +384,12 @@ export function parseLLMJsonDetailed<T>(
       closedValue = JSON.parse(repairTruncatedJson(escaped));
     } catch (closedError) {
       const repaired = tryRepaired(cleaned, true);
-      if (repaired) return rescued<T>(repaired.value, 'repaired', options);
+      if (repaired) return rescued<T>(repaired.value, 'repaired', !scanOutermostValue(cleaned).closed, options);
       throw closedError;
     }
-    return rescued<T>(closedValue, 'closed', options);
+    return rescued<T>(closedValue, 'closed', !scanOutermostValue(cleaned).closed, options);
   }
-  return rescued<T>(escapedValue, 'escaped', options);
+  return rescued<T>(escapedValue, 'escaped', false, options);
 }
 
 /**

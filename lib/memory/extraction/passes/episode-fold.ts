@@ -129,15 +129,16 @@ export function episodeFoldPass(options: EpisodeFoldPassOptions = {}): Extractio
         label: 'episode memory',
         holders: readers,
         messages: buildEpisodeFoldMessages({ stretch: part.rendered, clock: clockAt(ctx, part.nowIso) }),
-        parse: raw => {
-          const drafts = parseEpisodeDrafts(raw, FOLD_EPISODE_CAP)
-          return drafts.map(draft => ({
+        parse: (raw, notes) => {
+          const { drafts, whole } = parseEpisodeDrafts(raw, FOLD_EPISODE_CAP, notes)
+          const batches = drafts.map(draft => ({
             holders: readers,
             about: null,
             drafts: [draft],
             source: { messageId: sourceMessageId, createdAt: part.nowIso },
             anchors: { referenceIso: part.nowIso, fallbackIso: part.startIso },
           }))
+          return { batches, whole }
         },
       }))
     },

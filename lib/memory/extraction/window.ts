@@ -30,7 +30,7 @@
 
 import { truncateText } from '@/lib/utils/truncate-text'
 import type { ChatMetadata, ChatParticipantBase, MessageEvent } from '@/lib/schemas/types'
-import type { TurnTranscript } from '@/lib/services/chat-message/turn-transcript'
+import { opensTurn, type TurnTranscript } from '@/lib/services/chat-message/turn-transcript'
 import { speakerLabel, type SpeakerNames } from '@/lib/chat/speaker-names'
 import { framedEstablishedFactBody, isEstablishedFact } from '@/lib/chat/established-fact'
 import { formatNameWithPronouns } from '../format-utils'
@@ -448,6 +448,28 @@ export function sliceFoldWindow<T extends { id: string }>(
     })
   }
   return slices
+}
+
+/**
+ * A slice as two, for one whose answer could not be read whole: parted at the
+ * start of the turn nearest its middle, so that no line loses the line it
+ * answers. Without a user's line in it, as in a room of characters, every line
+ * is a turn. Null when the slice is a single turn.
+ */
+export function halveFoldSlice(slice: FoldWindowSlice<MessageEvent>): [FoldWindowSlice<MessageEvent>, FoldWindowSlice<MessageEvent>] | null {
+  const { messages } = slice
+  const everyLine = !messages.some(opensTurn)
+  const middle = messages.length / 2
+  let at = 0
+  for (let i = 1; i < messages.length; i++) {
+    if (!everyLine && !opensTurn(messages[i])) continue
+    if (at === 0 || Math.abs(i - middle) < Math.abs(at - middle)) at = i
+  }
+  if (at === 0) return null
+  return [
+    { messages: messages.slice(0, at), coverThroughMessageId: messages[at - 1].id },
+    { messages: messages.slice(at), coverThroughMessageId: slice.coverThroughMessageId },
+  ]
 }
 
 /** What a fold pass should read this run: everything past its cursor through the end of the window it was handed. */

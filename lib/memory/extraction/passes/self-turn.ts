@@ -69,13 +69,17 @@ export function selfTurnPass(candidatePass: 'self-turn' | 'carina' = 'self-turn'
           holders: [holder],
           messages,
           logCharacterId: holder.characterId,
-          parse: raw => [{
-            holders: [holder],
-            about: null,
-            drafts: parseSelfDrafts(raw, cap, { statedSlot: statedParticulars !== null }),
-            source: { messageId: sourceMessageId, createdAt: sourceTime },
-            anchors: { referenceIso: sourceTime ?? window.nowIso, fallbackIso: sourceTime ?? window.nowIso },
-          }],
+          parse: (raw, notes) => {
+            const { drafts, whole } = parseSelfDrafts(raw, cap, { statedSlot: statedParticulars !== null }, notes)
+            const batch = {
+              holders: [holder],
+              about: null,
+              drafts,
+              source: { messageId: sourceMessageId, createdAt: sourceTime },
+              anchors: { referenceIso: sourceTime ?? window.nowIso, fallbackIso: sourceTime ?? window.nowIso },
+            }
+            return { batches: [batch], whole }
+          },
         })
       }
       return calls

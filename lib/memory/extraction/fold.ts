@@ -16,6 +16,13 @@
  *     run asks all of its calls again without forming any memory twice. So does
  *     one whose memories could not be embedded for a passing reason. A dry
  *     run stops there too, but keeps the candidates of the answered calls.
+ *     A slice with an answer that was not whole (cut off, of another shape,
+ *     empty) admits nothing either, but does not stop the run, since the same
+ *     question would most likely fare the same: it is read again in halves,
+ *     down to one turn (`halveFoldSlice`). A turn that still gets no whole
+ *     answer keeps the items the answer finished, is taken as read and is
+ *     logged, so that one turn never holds back everything after it. A run
+ *     halves at most {@link FOLD_MAX_HALVINGS_PER_JOB} times.
  *     The chat's real cursor moves in the parent at once, with the slice's
  *     memories, even from the job child (`cursors.ts`, #1119).
  *
@@ -28,8 +35,8 @@ import type { MessageEvent } from '@/lib/schemas/types'
 import type { FoldCursorPass } from '@/lib/schemas/memory-extraction-cursor.types'
 import { logger } from '@/lib/logger'
 import type { ExtractionContext } from './context'
-import { emptyPassResult, lostWork, mergePassResult, runPass, type ExtractionPass, type PassResult } from './run'
-import { foldPassRange, isFoldEligibleMessage, sliceFoldWindow, stretchWindow } from './window'
+import { emptyPassResult, lostWork, mergePassResult, runPass, withoutLoss, type ExtractionPass, type PassResult } from './run'
+import { foldPassRange, halveFoldSlice, isFoldEligibleMessage, sliceFoldWindow, stretchWindow } from './window'
 import { otherFoldPass } from './passes/other-fold'
 import { episodeFoldPass } from './passes/episode-fold'
 import { getErrorMessage } from '@/lib/error-utils'
@@ -39,6 +46,13 @@ export const FOLD_MAX_WINDOW_MESSAGES = 60
 
 /** One run reads at most this many slices by default; a longer backlog continues from the advanced cursor. */
 export const FOLD_MAX_SLICES_PER_JOB = 4
+
+/**
+ * Once a run has halved slices this often, the next slice that would have to be
+ * halved is left, with the rest, for the next fold or catch-up. The run has
+ * then always read something, so the backlog shrinks however the model answers.
+ */
+export const FOLD_MAX_HALVINGS_PER_JOB = 12
 
 export interface RunFoldInput {
   /** The stretch the fold (or catch-up) hands over: chronological, any rows (ineligible ones are skipped). */
@@ -73,7 +87,7 @@ export interface FoldResult extends PassResult {
   skippedReason?: string
   /** Slices read. */
   slices: number
-  /** Slices left unread because the run hit `maxSlices`. */
+  /** Slices left unread because the run hit `maxSlices` or {@link FOLD_MAX_HALVINGS_PER_JOB}. */
   slicesDeferred: number
   /**
    * Where the cursor stood after this run's last advance. That can be earlier
@@ -186,15 +200,60 @@ export async function runFoldPass(
 
     const pass = passFor(passName, input)
     let slicesWithNoCalls = 0
+    let halvings = 0
+    // `slices` grows as a slice is parted; the run ends at its end.
     for (let i = 0; i < slices.length; i++) {
       const slice = slices[i]
+      // A dry run's findings are booked as it goes, so it reads nothing twice.
+      const halves = ctx.dryRun ? null : halveFoldSlice(slice)
       const sliceResult = await runPass(
         pass,
         ctx,
         stretchWindow(slice.messages, ctx.speakerNames, slice.coverThroughMessageId),
-        { deferOnRateLimit: true, ...(input.admitAfter ? { admitAfter: input.admitAfter } : {}) },
+        {
+          deferOnRateLimit: true,
+          keepWholeItems: !halves,
+          ...(input.admitAfter ? { admitAfter: input.admitAfter } : {}),
+        },
       )
-      mergePassResult(result, sliceResult)
+      const onlyNotWhole = sliceResult.notWhole > 0 && sliceResult.timedOut === 0 && sliceResult.embeddingsLost === 0
+      // What such a slice lost, its halves make good; a single turn is done with.
+      mergePassResult(result, onlyNotWhole ? withoutLoss(sliceResult) : sliceResult)
+      if (onlyNotWhole && halves) {
+        if (halvings >= FOLD_MAX_HALVINGS_PER_JOB && result.slices > 0) {
+          result.slicesDeferred += slices.length - i
+          unread = 0
+          logger.warn('[Memory] Fold run stopped after too many answers that were not whole; the rest waits for the next fold or catch-up', {
+            chatId,
+            pass: passName,
+            halvings,
+            slicesRead: result.slices,
+            slicesDeferred: result.slicesDeferred,
+          })
+          break
+        }
+        halvings++
+        unread++
+        slices.splice(i, 1, ...halves)
+        i--
+        logger.info('[Memory] A fold slice got an answer that was not whole; reading it in halves', {
+          chatId,
+          pass: passName,
+          lines: slice.messages.length,
+          halves: halves.map(h => h.messages.length),
+        })
+        continue
+      }
+      if (onlyNotWhole) {
+        logger.warn('[Memory] No whole answer over a stretch that will not be read again; kept what the answer finished', {
+          chatId,
+          pass: passName,
+          lines: slice.messages.length,
+          throughMessageId: slice.coverThroughMessageId,
+          candidates: sliceResult.admitted.length,
+          dryRun: ctx.dryRun,
+        })
+      }
       if (sliceResult.rateDeferred) {
         // Not read: the cursor stays before this slice, and the next fold or
         // catch-up reads it once the hour has passed.
@@ -212,13 +271,14 @@ export async function runFoldPass(
       result.slices++
       unread--
       if (sliceResult.calls === 0 && sliceResult.timedOut === 0) slicesWithNoCalls++
-      if (lostWork(sliceResult)) {
+      if (!onlyNotWhole && lostWork(sliceResult)) {
         logger.warn('[Memory] Fold slice lost to a timeout or an embedding outage; cursor not advanced past it', {
           chatId,
           pass: passName,
           slice: i + 1,
           slices: slices.length,
           timedOut: sliceResult.timedOut,
+          notWhole: sliceResult.notWhole,
           embeddingsLost: sliceResult.embeddingsLost,
         })
         break

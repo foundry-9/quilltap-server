@@ -62,11 +62,11 @@ function otherSystem(opts?: OrientingContext): string {
 }
 
 function parseSelf(raw: string): MemoryDraft[] {
-  return parseSelfDrafts(raw, CAP);
+  return parseSelfDrafts(raw, CAP).drafts;
 }
 
 function parseOther(raw: string): Map<string, MemoryDraft[]> {
-  return parseOtherDraftsBySubject(raw, SUBJECTS.map((s) => s.id), CAP);
+  return parseOtherDraftsBySubject(raw, SUBJECTS.map((s) => s.id), CAP).drafts;
 }
 
 describe('SELF tag normalization → targeting (never keywords)', () => {

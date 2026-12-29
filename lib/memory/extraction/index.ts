@@ -49,7 +49,7 @@ export {
   type TurnExtractionResult,
   type TurnLocator,
 } from './turn'
-export { runFoldPass, FOLD_MAX_WINDOW_MESSAGES, FOLD_MAX_SLICES_PER_JOB, type FoldResult, type RunFoldInput } from './fold'
+export { runFoldPass, FOLD_MAX_WINDOW_MESSAGES, FOLD_MAX_SLICES_PER_JOB, FOLD_MAX_HALVINGS_PER_JOB, type FoldResult, type RunFoldInput } from './fold'
 export {
   runFoldCatchup,
   findFoldCatchupCandidates,

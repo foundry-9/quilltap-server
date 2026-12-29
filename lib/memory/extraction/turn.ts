@@ -47,7 +47,8 @@ export interface TurnLocator {
   /**
    * This is the turn's last reading (its job has no attempt left): should a
    * call be lost, what the others answered is saved all the same (#1113),
-   * and should the embedder fail, what it did embed.
+   * and should the embedder fail, what it did embed. Of an answer that is not
+   * whole the finished items are saved, and the turn is taken as read.
    */
   lastAttempt?: boolean
 }
@@ -93,7 +94,8 @@ export async function turnTranscriptFor(ctx: ExtractionContext, locator: TurnLoc
  *
  * The turn is read whole or not at all: a lost call fails the job, whose retry
  * asks every call of the turn again, so nothing of either pass is admitted
- * (#1113). So too when a candidate of either pass meets an embedding outage.
+ * (#1113). An answer that was cut off, had another shape or was empty is a lost
+ * call. So too when a candidate of either pass meets an embedding outage.
  * With `keepPartial`, or in a dry run, no reading follows, and what
  * was answered is kept.
  */
@@ -155,6 +157,7 @@ export async function runTurnPasses(
     created: result.createdIds.length,
     reinforced: result.reinforcedIds.length,
     timedOut: result.timedOut,
+    notWhole: result.notWhole,
     embeddingsLost: result.embeddingsLost,
     withheld: result.withheld,
   })

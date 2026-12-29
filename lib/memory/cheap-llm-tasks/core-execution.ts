@@ -19,7 +19,7 @@ import { logger } from '@/lib/logger'
 import { withTimeout } from '@/lib/promise-timeout'
 import { logLLMCall } from '@/lib/services/llm-logging.service'
 import type { LLMLogType } from '@/lib/schemas/llm-log.types'
-import type { CheapLLMTaskResult, UncensoredFallbackOptions } from './types'
+import type { AnswerNotes, CheapLLMTaskResult, UncensoredFallbackOptions } from './types'
 import { classifyFallbackTrigger } from '@/lib/llm/fallback'
 import { buildCheapFallbackSelections } from './fallback'
 import { trackActivity } from '@/lib/background-jobs/activity-registry'
@@ -703,7 +703,7 @@ export async function executeCheapLLMTask<T>(
   selection: CheapLLMSelection,
   messages: LLMMessage[],
   userId: string,
-  parseResponse: (content: string) => T,
+  parseResponse: (content: string, notes?: AnswerNotes) => T,
   taskType?: string,
   chatId?: string,
   messageId?: string,
@@ -729,11 +729,25 @@ export async function executeCheapLLMTask<T>(
   )
 }
 
+/**
+ * What the routes of one task said when they gave no text. An empty body is no
+ * answer (`unanswered` on the result) unless one of them stated a refusal.
+ */
+interface EmptyAnswers {
+  empty: boolean
+  refused: boolean
+}
+
+function noteEmptyBody(noted: EmptyAnswers, verdict: RefusalVerdict): void {
+  noted.empty = true
+  if (verdict.refused) noted.refused = true
+}
+
 async function runCheapLLMTask<T>(
   selection: CheapLLMSelection,
   messages: LLMMessage[],
   userId: string,
-  parseResponse: (content: string) => T,
+  parseResponse: (content: string, notes?: AnswerNotes) => T,
   taskType?: string,
   chatId?: string,
   messageId?: string,
@@ -755,6 +769,8 @@ async function runCheapLLMTask<T>(
       taskType,
       { chatId, characterId, provider: route.provider, model: route.modelName }
     )
+
+  const emptyAnswers: EmptyAnswers = { empty: false, refused: false }
 
   try {
     let response: ProviderResponse
@@ -806,6 +822,7 @@ async function runCheapLLMTask<T>(
     const emptyVerdict: RefusalVerdict | null = response.content.trim() === ''
       ? classifyRefusal({ finishReason: response.finishReason, emptyBody: true })
       : null
+    if (emptyVerdict) noteEmptyBody(emptyAnswers, emptyVerdict)
     const recordCheapRefusal = async (rerouted: boolean): Promise<void> => {
       if (!chatId || !emptyVerdict?.refused) return
       const profile = selection.connectionProfileId
@@ -846,6 +863,7 @@ async function runCheapLLMTask<T>(
 
       if (retryResponse.content.trim() === '') {
         await recordCheapRefusal(false)
+        noteEmptyBody(emptyAnswers, classifyRefusal({ finishReason: retryResponse.finishReason, emptyBody: true }))
         throw new Error(`Empty response from both safe provider (${selection.provider}/${selection.modelName}) and uncensored provider (${uncensoredSelection.provider}/${uncensoredSelection.modelName})`)
       }
 
@@ -859,11 +877,14 @@ async function runCheapLLMTask<T>(
 
       await recordCheapRefusal(true)
       response = retryResponse
+      emptyAnswers.empty = false
     } else {
       await recordCheapRefusal(false)
     }
 
-    const result = parseResponse(response.content)
+    const result = parseResponse(response.content, {
+      refused: response.content.trim() === '' && emptyVerdict?.refused === true,
+    })
 
     return {
       success: true,
@@ -888,18 +909,35 @@ async function runCheapLLMTask<T>(
 
     const fallbackResult = await attemptCheapFallbackChain(
       selection, messages, userId, parseResponse, error,
-      { taskType, chatId, messageId, maxTokens, characterId, uncensoredFallback, latency, temperature }
+      { taskType, chatId, messageId, maxTokens, characterId, uncensoredFallback, latency, temperature },
+      emptyAnswers
     )
     if (fallbackResult) return fallbackResult
 
-    // Say *how* it was lost, not just that it was. A refusal or a parse
-    // failure is a finished pass with a disappointing answer; a timeout is
-    // work that never happened, and a caller that treats the two alike reports
-    // a clean finish over a hole in the data (bug 107).
+    // Say *how* it was lost, not just that it was. A stated refusal is a
+    // finished pass with a disappointing answer; a timeout is work that never
+    // happened, and a caller that treats the two alike reports a clean finish
+    // over a hole in the data (bug 107). `unanswered` marks an empty body from
+    // any route of the task, whatever then became of the routes after it,
+    // unless one of them stated a refusal. A timeout stays a timeout and is
+    // never both. A parser that throws over a body that was not empty lands
+    // here with neither flag, as a finished pass. Memory extraction's parsers
+    // do not throw: they judge the answer themselves and say whether it was
+    // `whole`.
+    const timedOut = isTimeoutFailure(error)
+    const unanswered = !timedOut && emptyAnswers.empty && !emptyAnswers.refused && !classifyRefusal({ error }).refused
+    if (unanswered) {
+      logger.debug('[CheapLLM] A route answered with an empty body and gave no reason; nothing was answered', {
+        taskType,
+        chatId,
+        characterId,
+      })
+    }
     return {
       success: false,
       error: getErrorMessage(error),
-      timedOut: isTimeoutFailure(error),
+      timedOut,
+      ...(unanswered ? { unanswered: true } : {}),
     }
   }
 }
@@ -914,14 +952,15 @@ async function runCheapLLMTask<T>(
  * uncensored empty-response fallback above already does.
  *
  * Returns null when nothing was attempted or nothing worked, leaving the
- * caller to fail exactly as it did before this feature existed. Background
+ * caller to fail exactly as it did before this feature existed; a stand-in's
+ * empty body is noted in `emptyAnswers`. Background
  * work never toasts — the job logs its attempt trail and moves on.
  */
 async function attemptCheapFallbackChain<T>(
   selection: CheapLLMSelection,
   messages: LLMMessage[],
   userId: string,
-  parseResponse: (content: string) => T,
+  parseResponse: (content: string, notes?: AnswerNotes) => T,
   error: unknown,
   meta: {
     taskType?: string
@@ -932,7 +971,8 @@ async function attemptCheapFallbackChain<T>(
     uncensoredFallback?: UncensoredFallbackOptions
     latency: CheapLLMLatencyClass
     temperature: number
-  }
+  },
+  emptyAnswers: EmptyAnswers
 ): Promise<CheapLLMTaskResult<T> | null> {
   const { taskType, chatId, messageId, maxTokens, characterId, uncensoredFallback, latency, temperature } = meta
 
@@ -993,6 +1033,7 @@ async function attemptCheapFallbackChain<T>(
       )
 
       if (response.content.trim() === '') {
+        noteEmptyBody(emptyAnswers, classifyRefusal({ finishReason: response.finishReason, emptyBody: true }))
         logger.warn('[CheapLLM] Stand-in returned an empty response', {
           taskType,
           chatId,
@@ -1014,6 +1055,7 @@ async function attemptCheapFallbackChain<T>(
 
       return { success: true, result, usage: response.usage }
     } catch (standInError) {
+      if (classifyRefusal({ error: standInError }).refused) emptyAnswers.refused = true
       logger.warn('[CheapLLM] Stand-in also failed', {
         taskType,
         chatId,
@@ -1037,14 +1079,15 @@ async function attemptCheapFallbackChain<T>(
 }
 
 /**
- * Raised when a cheap-LLM pass was lost to a timeout and its caller cannot do
- * its job without it. Carries the task type so the job's `lastError` names the
- * pass rather than the provider.
+ * Raised when a cheap-LLM pass was lost and its caller cannot do its job
+ * without it: to a timeout, or, for a caller that counts it (`how`), to an
+ * answer that was not a whole one. Carries the task type so the job's
+ * `lastError` names the pass rather than the provider.
  */
 export class CheapLLMTaskLostError extends Error {
-  constructor(taskType: string, providerError?: string) {
+  constructor(taskType: string, providerError?: string, how = 'timed out and was not retried successfully') {
     super(
-      `Cheap LLM task "${taskType}" timed out and was not retried successfully${providerError ? `: ${providerError}` : ''}`
+      `Cheap LLM task "${taskType}" ${how}${providerError ? `: ${providerError}` : ''}`
     )
     this.name = 'CheapLLMTaskLostError'
   }

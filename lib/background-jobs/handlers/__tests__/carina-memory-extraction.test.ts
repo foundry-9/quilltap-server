@@ -110,6 +110,7 @@ beforeEach(() => {
     rateDeferred: false,
     calls: 1,
     timedOut: 0,
+    notWhole: 0,
     failed: 0,
     embeddingsLost: 0,
     embeddingError: null,
@@ -128,6 +129,17 @@ beforeEach(() => {
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 describe('handleCarinaMemoryExtraction', () => {
+  it('fails for a retry when no answer was whole, and completes once the last attempt kept what it could', async () => {
+    const result = (await jest.mocked(runCarinaExtraction)({} as never, {} as never, ''))!;
+    jest.mocked(runCarinaExtraction).mockResolvedValue({ ...result, notWhole: 1, withheld: true });
+    await expect(handleCarinaMemoryExtraction(JOB)).rejects.toThrow('carina-memory-extraction');
+    expect(repos.chats.updateMessage).not.toHaveBeenCalled();
+
+    jest.mocked(runCarinaExtraction).mockResolvedValue({ ...result, notWhole: 1 });
+    await handleCarinaMemoryExtraction(JOB);
+    expect(repos.chats.updateMessage).toHaveBeenCalledTimes(1);
+  });
+
   it('hydrates the answerer into the one context and extracts from the carina message', async () => {
     await handleCarinaMemoryExtraction(JOB);
 

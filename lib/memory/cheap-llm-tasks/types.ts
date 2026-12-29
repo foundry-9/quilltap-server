@@ -81,6 +81,15 @@ export interface Attachment {
   data?: string
 }
 
+/** What the executor knows of an answer beyond its text, handed to the task's parser. */
+export interface AnswerNotes {
+  /**
+   * The body is empty and the provider said why: it refused. Without this an
+   * empty body is no answer at all, which a parser may have to tell apart.
+   */
+  refused?: boolean
+}
+
 /**
  * Result of a cheap LLM task
  */
@@ -101,6 +110,14 @@ export interface CheapLLMTaskResult<T> {
    * should surface it — see `throwIfLostToTimeout`.
    */
   timedOut?: boolean
+  /**
+   * True when a route of the failed task (the first, the uncensored one after
+   * it, or a stand-in) answered with an empty body, and none of them stated a
+   * refusal: no answer was given, even when another route then failed with an
+   * error. Never set beside `timedOut`. Memory extraction does not count such a
+   * stretch as read.
+   */
+  unanswered?: boolean
   /** Token usage for cost tracking */
   usage?: {
     promptTokens: number

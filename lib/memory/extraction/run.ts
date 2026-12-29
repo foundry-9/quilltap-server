@@ -26,6 +26,13 @@
  * again nothing is admitted and the window stays unread. A dry run writes
  * nothing that could be formed twice, so it keeps what the others answered.
  *
+ * An answer that is not whole (it broke off, has another shape, or is empty;
+ * `parse.ts`) is a lost call too: what it left out is not known, so its window
+ * has not been read. It is not made once more here, as the same request would
+ * most likely end the same way: a turn's job asks again, and a fold asks over
+ * less at a time (`fold.ts`). Where nothing will read the window again, the
+ * items the answer finished are kept.
+ *
  * A memory is admitted only with its vector, so an embedding outage loses work
  * just as a lost call does. Every candidate of the window is therefore embedded
  * before the first is admitted ({@link admitOrWithhold}), and when one fails for
@@ -38,7 +45,7 @@
 import type { LLMMessage } from '@/lib/llm/base'
 import { logger } from '@/lib/logger'
 import { executeCheapLLMTask } from '../cheap-llm-tasks/core-execution'
-import type { CheapLLMTaskResult, MemoryDraft } from '../cheap-llm-tasks/types'
+import type { AnswerNotes, CheapLLMTaskResult, MemoryDraft } from '../cheap-llm-tasks/types'
 import {
   admissionInserted,
   admitPreparedCandidate,
@@ -75,6 +82,13 @@ export interface DraftBatch {
   anchors: { referenceIso: string | null; fallbackIso: string | null }
 }
 
+/** One answer as a pass reads it. */
+export interface ParsedAnswer {
+  batches: DraftBatch[]
+  /** False when the answer broke off, had another shape or was empty: the batches hold only the items it finished. */
+  whole: boolean
+}
+
 /** One cheap-LLM call a pass makes. */
 export interface PassCall {
   /** For logs and debug lines (`SELF memory for Amy`). */
@@ -85,7 +99,7 @@ export interface PassCall {
   /** Attribution for the LLM log. */
   logCharacterId?: string
   /** Read the answer into draft batches (the pass's cap applied). */
-  parse(raw: string): DraftBatch[]
+  parse(raw: string, notes?: AnswerNotes): ParsedAnswer
 }
 
 export interface ExtractionPass {
@@ -123,7 +137,12 @@ export interface PassResult {
   calls: number
   /** Calls lost to a cheap-LLM timeout — work that never happened (bug 107). */
   timedOut: number
-  /** Calls that failed otherwise (a refusal, an unparseable answer). */
+  /**
+   * Calls whose answer was not whole: cut off, of another shape, or empty. What
+   * it left out is not known, so the window is as unread as after a timeout.
+   */
+  notWhole: number
+  /** Calls that failed otherwise (a refusal, a provider error). */
   failed: number
   /** Candidates that met an embedding outage: not formed, and not refused either. */
   embeddingsLost: number
@@ -166,11 +185,17 @@ export interface RunPassOptions {
    * together.
    */
   admitAfter?: Promise<unknown>
+  /**
+   * An answer that is not whole is as good as this window's will get (a fold's
+   * single turn): keep the items it finished and take the window as read. A
+   * call that timed out still leaves it unread.
+   */
+  keepWholeItems?: boolean
 }
 
 /** What became of one call that was made. */
 type CallOutcome =
-  | { kind: 'answered'; answer: CheapLLMTaskResult<DraftBatch[]> }
+  | { kind: 'answered'; answer: CheapLLMTaskResult<ParsedAnswer> }
   /** The call threw (never a model failure, which is an unsuccessful answer). */
   | { kind: 'threw'; error: unknown }
 
@@ -223,6 +248,7 @@ export function emptyPassResult(pass: ExtractionPassName): PassResult {
     pass,
     calls: 0,
     timedOut: 0,
+    notWhole: 0,
     failed: 0,
     embeddingsLost: 0,
     embeddingError: null,
@@ -240,6 +266,7 @@ export function emptyPassResult(pass: ExtractionPassName): PassResult {
 export function mergePassResult(into: PassResult, next: PassResult): PassResult {
   into.calls += next.calls
   into.timedOut += next.timedOut
+  into.notWhole += next.notWhole
   into.failed += next.failed
   into.embeddingsLost += next.embeddingsLost
   into.embeddingError = next.embeddingError ?? into.embeddingError
@@ -256,17 +283,19 @@ export function mergePassResult(into: PassResult, next: PassResult): PassResult 
 }
 
 /**
- * Whether part of what a result covers was lost to a model timeout or an
- * embedding outage. After a fold slice that lost anything the cursor stays put
- * and the run stops; a dry run's does too, though it keeps what it has.
+ * Whether part of what a result covers was lost to a model timeout, an answer
+ * that was not whole, or an embedding outage. After a fold slice that lost a
+ * call or an embedding the cursor stays put and the run stops; a dry run's does
+ * too, though it keeps what it has. One whose answers were only not whole is
+ * read again in halves.
  */
-export function lostWork(result: Pick<PassResult, 'timedOut' | 'embeddingsLost'>): boolean {
-  return result.timedOut > 0 || result.embeddingsLost > 0
+export function lostWork(result: Pick<PassResult, 'timedOut' | 'notWhole' | 'embeddingsLost'>): boolean {
+  return result.timedOut > 0 || result.notWhole > 0 || result.embeddingsLost > 0
 }
 
 /** A result whose loss is a successor job's to make good: what this one read stands. */
 export function withoutLoss<T extends PassResult>(result: T): T {
-  return { ...result, timedOut: 0, embeddingsLost: 0, embeddingError: null, withheld: false }
+  return { ...result, timedOut: 0, notWhole: 0, embeddingsLost: 0, embeddingError: null, withheld: false }
 }
 
 function describeLimit(member: CastMember, rl: RateLimitDecision): string | null {
@@ -355,7 +384,7 @@ function issueCall(pass: ExtractionPass, ctx: ExtractionContext, call: PassCall)
       ctx.route.cheapLLM,
       call.messages,
       ctx.userId,
-      (raw: string) => call.parse(raw),
+      (raw, notes) => call.parse(raw, notes),
       pass.taskType,
       ctx.chat.id,
       undefined,
@@ -390,9 +419,14 @@ export function sendPass(planned: PlannedPass, ctx: ExtractionContext): CalledPa
   return { ...planned, sent }
 }
 
-/** Whether a call's work never happened: it timed out, or it threw. */
+/** Whether a call came to an answer that is not a whole one: cut off, of another shape, or empty. */
+function wasNotWhole(answer: CheapLLMTaskResult<ParsedAnswer>): boolean {
+  return answer.success ? answer.result?.whole === false : answer.unanswered === true
+}
+
+/** Whether a call's work never happened: it timed out, it threw, or its answer was not whole. */
 function wasLost(outcome: CallOutcome): boolean {
-  return outcome.kind === 'threw' || (!outcome.answer.success && outcome.answer.timedOut === true)
+  return outcome.kind === 'threw' || (!outcome.answer.success && outcome.answer.timedOut === true) || wasNotWhole(outcome.answer)
 }
 
 /**
@@ -404,14 +438,17 @@ function wasLost(outcome: CallOutcome): boolean {
  * A call that timed out is made once more when another call answered: a call
  * that fails every time must not hold back the rest without a second chance.
  * When none answered the provider is down, and the next run is that chance.
+ * An answer that was not whole is not asked for again here (see the module doc).
  *
- * `whole` is false when a call was still lost. {@link admitOrWithhold} takes it
+ * `whole` is false when a call was still lost; with `keepWholeItems`, only when
+ * one was lost to a timeout or a throw. {@link admitOrWithhold} takes it
  * from there: it admits none of the passes, unless nothing will read the window
  * again.
  */
 export async function settlePasses(
   called: readonly CalledPass[],
   ctx: ExtractionContext,
+  opts: Pick<RunPassOptions, 'keepWholeItems'> = {},
 ): Promise<{ passes: SettledPass[]; whole: boolean }> {
   const passes: SettledPass[] = []
   for (const { sent, ...planned } of called) {
@@ -431,10 +468,13 @@ export async function settlePasses(
     const call = p.calls[i]
     if (await isCallCapped(call, ctx)) {
       // Nobody could have used its answer, so nothing is missing without it.
-      p.outcomes[i] = null
+      // One that did answer keeps its place, for the tokens it cost.
+      p.outcomes[i] = outcome.kind === 'answered' && outcome.answer.success
+        ? { kind: 'answered', answer: { ...outcome.answer, result: { batches: [], whole: true } } }
+        : null
       return
     }
-    if (outcome.kind === 'threw' || !anyAnswered) return
+    if (outcome.kind === 'threw' || !anyAnswered || wasNotWhole(outcome.answer)) return
     logger.info('[Memory] Extraction call timed out while others answered; making it once more', {
       chatId: ctx.chat.id,
       pass: p.pass.name,
@@ -443,14 +483,17 @@ export async function settlePasses(
     p.outcomes[i] = await issueCall(p.pass, ctx, call)
   })))
 
-  const lost = passes.reduce((n, p) => n + p.outcomes.filter(o => o && wasLost(o)).length, 0)
+  const all = passes.flatMap(p => p.outcomes).filter((o): o is CallOutcome => o !== null)
+  const notWhole = all.filter(o => o.kind === 'answered' && wasNotWhole(o.answer)).length
+  const lost = all.filter(wasLost).length
   logger.debug('[Memory] Every call of the window has settled', {
     chatId: ctx.chat.id,
     passes: passes.map(p => p.pass.name),
-    calls: passes.reduce((n, p) => n + p.outcomes.filter(Boolean).length, 0),
+    calls: all.length,
     lost,
+    notWhole,
   })
-  return { passes, whole: lost === 0 }
+  return { passes, whole: lost - (opts.keepWholeItems ? notWhole : 0) === 0 }
 }
 
 /** Count a call that did not succeed, and say so. */
@@ -461,6 +504,7 @@ function noteFailedCall(
   answer: Extract<CallOutcome, { kind: 'answered' }>['answer'],
 ): void {
   if (answer.timedOut) result.timedOut++
+  else if (wasNotWhole(answer)) result.notWhole++
   else result.failed++
   result.debugLogs.push(
     `[Memory] ${call.label} ${answer.timedOut ? 'was LOST to a timeout, not refused' : 'failed'}: ${answer.error}`,
@@ -471,6 +515,21 @@ function noteFailedCall(
     call: call.label,
     timedOut: answer.timedOut === true,
     error: answer.error,
+  })
+}
+
+/** Count an answer that was not whole, and say so. */
+function noteAnswerNotWhole(result: PassResult, ctx: ExtractionContext, call: PassCall, answer: ParsedAnswer): void {
+  const finished = answer.batches.reduce((n, b) => n + b.drafts.length, 0)
+  result.notWhole++
+  result.debugLogs.push(
+    `[Memory] ${call.label} gave an answer that was cut off, empty or not in the asked form (${finished} finished candidate(s) in it)`,
+  )
+  logger.warn('[Memory] Extraction answer was not whole', {
+    chatId: ctx.chat.id,
+    pass: result.pass,
+    call: call.label,
+    finishedCandidates: finished,
   })
 }
 
@@ -488,6 +547,9 @@ function withholdPass(settled: SettledPass, ctx: ExtractionContext, prepared?: P
     result.calls++
     addUsage(result, outcome.answer)
     if (!outcome.answer.success) noteFailedCall(result, ctx, settled.calls[i], outcome.answer)
+    else if (outcome.answer.result && wasNotWhole(outcome.answer)) {
+      noteAnswerNotWhole(result, ctx, settled.calls[i], outcome.answer.result)
+    }
   })
   result.withheld = true
   if (prepared) noteEmbeddingLoss(result, prepared)
@@ -501,6 +563,7 @@ function withholdPass(settled: SettledPass, ctx: ExtractionContext, prepared?: P
     pass: settled.pass.name,
     calls: result.calls,
     timedOut: result.timedOut,
+    notWhole: result.notWhole,
     embeddingsLost: result.embeddingsLost,
     embeddingError: result.embeddingError,
   })
@@ -595,7 +658,7 @@ async function preparePass(
     const outcome = settled.outcomes[i]
     if (outcome?.kind !== 'answered' || !outcome.answer.success) continue
     const limits = await limitsFor(settled.calls[i], ctx)
-    for (const batch of outcome.answer.result ?? []) {
+    for (const batch of outcome.answer.result?.batches ?? []) {
       const ofBatch = new Map<string, PreparedDraft | null>()
       prepared.drafts.set(batch, ofBatch)
       const drafts = aboveBatchFloor(batch)
@@ -669,7 +732,9 @@ async function admitPass(prepared: PreparedPass, ctx: ExtractionContext): Promis
       continue
     }
 
-    for (const batch of answer.result ?? []) {
+    if (answer.result && wasNotWhole(answer)) noteAnswerNotWhole(result, ctx, call, answer.result)
+
+    for (const batch of answer.result?.batches ?? []) {
       const admitted = await admitBatch(prepared, ctx, batch, limits, call.label, result)
       if (pass.afterBatch && admitted.length > 0) await pass.afterBatch(ctx, window, admitted)
     }
@@ -685,6 +750,7 @@ async function admitPass(prepared: PreparedPass, ctx: ExtractionContext): Promis
     dryRun: ctx.dryRun,
     calls: result.calls,
     timedOut: result.timedOut,
+    notWhole: result.notWhole,
     candidates: result.admitted.length,
     created: result.createdIds.length,
     reinforced: result.reinforcedIds.length,
@@ -692,7 +758,7 @@ async function admitPass(prepared: PreparedPass, ctx: ExtractionContext): Promis
   return result
 }
 
-function addUsage(result: PassResult, answer: CheapLLMTaskResult<DraftBatch[]>): void {
+function addUsage(result: PassResult, answer: CheapLLMTaskResult<ParsedAnswer>): void {
   if (!answer.usage) return
   result.usage.promptTokens += answer.usage.promptTokens
   result.usage.completionTokens += answer.usage.completionTokens
@@ -702,10 +768,11 @@ function addUsage(result: PassResult, answer: CheapLLMTaskResult<DraftBatch[]>):
 /**
  * Run one pass over one window: extract → cap → floor → admit (or decide only,
  * in a dry run). Never throws for a model failure. A call lost to a timeout is
- * counted in `timedOut` and a candidate that met an embedding outage in
- * `embeddingsLost`; either way the pass admitted nothing ({@link lostWork}): the
+ * counted in `timedOut`, an answer that was not whole in `notWhole`, and a
+ * candidate that met an embedding outage in `embeddingsLost`; each way the pass admitted nothing ({@link lostWork}): the
  * window is unread, and the caller must leave its cursor before it or fail its
  * job. A dry run counts them too, but reports the candidates it could decide on.
+ * With `keepWholeItems`, `notWhole` answers do not hold the pass back.
  */
 export async function runPass(
   pass: ExtractionPass,
@@ -735,7 +802,7 @@ export async function runPass(
     }
   }
 
-  const { passes: [settled], whole } = await settlePasses([called], ctx)
+  const { passes: [settled], whole } = await settlePasses([called], ctx, { keepWholeItems: opts.keepWholeItems })
   if (!whole && ctx.dryRun) {
     logger.debug('[Memory] A call over the window was lost in a dry run; keeping what was answered', {
       chatId: ctx.chat.id,

@@ -80,7 +80,7 @@ describe('proposal-no-reply fixture', () => {
   });
 
   it('documents that the parser does not filter invented assent — the prompt is the control', () => {
-    const bySubject = parseOtherDraftsBySubject(INVENTED_ASSENT_RESPONSE, fridaySubjects.map((s) => s.id), CAP);
+    const { drafts: bySubject } = parseOtherDraftsBySubject(INVENTED_ASSENT_RESPONSE, fridaySubjects.map((s) => s.id), CAP);
     const aboutOwen = bySubject.get(OWEN_ID) ?? [];
     expect(aboutOwen.map((c) => c.content)).toEqual([
       'Owen agreed that nothing fires without the household hearing it first',

@@ -95,9 +95,9 @@ export function otherTurnPass(): ExtractionPass {
             orienting: await ctx.orientingFor(observer.characterId),
             clock,
           }),
-          parse: raw => {
-            const bySubject = parseOtherDraftsBySubject(raw, subjects.map(s => s.member.characterId), cap)
-            return subjects.map(s => ({
+          parse: (raw, notes) => {
+            const { drafts: bySubject, whole } = parseOtherDraftsBySubject(raw, subjects.map(s => s.member.characterId), cap, notes)
+            const batches = subjects.map(s => ({
               holders: [observer],
               about: s.member,
               drafts: bySubject.get(s.member.characterId) ?? [],
@@ -105,6 +105,7 @@ export function otherTurnPass(): ExtractionPass {
               source: { messageId: sourceMessageId, createdAt: sourceTime },
               anchors: { referenceIso: sourceTime ?? window.nowIso, fallbackIso: sourceTime ?? window.nowIso },
             }))
+            return { batches, whole }
           },
         })
       }

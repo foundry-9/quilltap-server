@@ -3,8 +3,15 @@
  *
  * Each parser turns a cheap model's raw answer into `MemoryDraft`s — the
  * model's half of a `MemoryCandidate` (`lib/memory/candidate.ts`), which the
- * pass runner completes with subject and provenance. A malformed answer yields
- * nothing; a malformed item is skipped alone.
+ * pass runner completes with subject and provenance. A malformed item is
+ * skipped alone.
+ *
+ * Each also says whether the answer was read `whole`. One that broke off, that
+ * is neither a list nor an item, or that is empty is not: the stretch it was
+ * asked about has not been read, and the pass runner treats the call as lost
+ * (`wasLost`, `run.ts`). `[]` is a whole answer, and so is an empty body that
+ * the provider stated to be a refusal ({@link AnswerNotes}). Of a list that
+ * broke off, the items it finished are kept and the one it broke off in is not.
  *
  * Caps are one rule per pass ({@link passCap}): the pass's own base, clamped by
  * the call's output budget. The SELF and OTHER prompts promise one slot beyond
@@ -15,11 +22,11 @@
  */
 
 import { truncateText } from '@/lib/utils/truncate-text'
-import { parseLLMJson } from '@/lib/llm/llm-json'
+import { finishedItemsOf, parseLLMJson, parseLLMJsonDetailed } from '@/lib/llm/llm-json'
 import { llmJsonDebug } from '@/lib/llm/llm-json-log'
 import { coerceImportance, normaliseTargeting, type TargetingTags } from '../candidate'
 import { AUTOMATIC_EPISODE_KEYWORD } from '../origin-keywords'
-import type { MemoryDraft } from '../cheap-llm-tasks/types'
+import type { AnswerNotes, MemoryDraft } from '../cheap-llm-tasks/types'
 
 /**
  * Hard ceiling on candidates from one per-turn call (per subject, for OTHER),
@@ -61,14 +68,38 @@ export function capWithEventSlot(drafts: MemoryDraft[], cap: number): MemoryDraf
   return drafts.slice(0, cap)
 }
 
-function parseJsonItems(raw: string): unknown[] | null {
-  try {
-    const parsed = parseLLMJson<unknown>(raw, llmJsonDebug('memory-extraction'))
-    return Array.isArray(parsed) ? parsed : [parsed]
-  } catch {
-    return null
-  }
+/** What a parser made of one answer, and whether the answer was a whole one (see the module doc). */
+export interface ParsedDrafts<T = MemoryDraft[]> {
+  drafts: T
+  whole: boolean
 }
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/**
+ * The items of an answer. `isItem` says whether an object that came without its
+ * list is one of the pass's items, or something else altogether.
+ */
+function parseJsonItems(
+  raw: string,
+  isItem: (item: Record<string, unknown>) => boolean,
+  notes: AnswerNotes,
+): { items: unknown[]; whole: boolean } {
+  if (notes.refused && raw.trim() === '') return { items: [], whole: true }
+  try {
+    const { value, truncated } = parseLLMJsonDetailed<unknown>(raw, llmJsonDebug('memory-extraction'))
+    if (truncated) return { items: parseLLMJson<unknown[]>(finishedItemsOf(raw)), whole: false }
+    if (Array.isArray(value)) return { items: value, whole: true }
+    if (isRecord(value) && isItem(value)) return { items: [value], whole: true }
+  } catch {
+    // Prose, or nothing at all.
+  }
+  return { items: [], whole: false }
+}
+
+const isDraftItem = (item: Record<string, unknown>): boolean => coerceMemoryDraft(item) !== null
 
 function strings(value: unknown, cap: number): string[] {
   return Array.isArray(value)
@@ -139,9 +170,13 @@ export interface ParseSelfDraftsOptions {
  * The SELF parser: a flat array, capped with the event slot — plus, when the
  * call asked for them, one stated-particulars memory in a slot of its own.
  */
-export function parseSelfDrafts(raw: string, cap: number, options: ParseSelfDraftsOptions = {}): MemoryDraft[] {
-  const items = parseJsonItems(raw)
-  if (!items) return []
+export function parseSelfDrafts(
+  raw: string,
+  cap: number,
+  options: ParseSelfDraftsOptions = {},
+  notes: AnswerNotes = {},
+): ParsedDrafts {
+  const { items, whole } = parseJsonItems(raw, isDraftItem, notes)
   const ordinary: MemoryDraft[] = []
   const stated: MemoryDraft[] = []
   for (const item of items) {
@@ -156,7 +191,10 @@ export function parseSelfDrafts(raw: string, cap: number, options: ParseSelfDraf
       ordinary.push(draft)
     }
   }
-  return [...capWithEventSlot(ordinary, cap), ...stated.slice(0, STATED_PARTICULARS_EXTRA_SLOT)]
+  return {
+    drafts: [...capWithEventSlot(ordinary, cap), ...stated.slice(0, STATED_PARTICULARS_EXTRA_SLOT)],
+    whole,
+  }
 }
 
 /**
@@ -169,12 +207,12 @@ export function parseOtherDraftsBySubject(
   raw: string,
   subjectIds: ReadonlyArray<string>,
   cap: number,
-): Map<string, MemoryDraft[]> {
+  notes: AnswerNotes = {},
+): ParsedDrafts<Map<string, MemoryDraft[]>> {
   const result = new Map<string, MemoryDraft[]>()
   for (const id of subjectIds) result.set(id, [])
-  if (subjectIds.length === 0) return result
-  const items = parseJsonItems(raw)
-  if (!items) return result
+  if (subjectIds.length === 0) return { drafts: result, whole: true }
+  const { items, whole } = parseJsonItems(raw, isDraftItem, notes)
 
   const collectCap = cap + EVENT_EXTRA_SLOT
   for (const rawItem of items) {
@@ -188,7 +226,7 @@ export function parseOtherDraftsBySubject(
     if (draft) bucket.push(draft)
   }
   for (const id of subjectIds) result.set(id, capWithEventSlot(result.get(id) ?? [], cap))
-  return result
+  return { drafts: result, whole }
 }
 
 export { AUTOMATIC_EPISODE_KEYWORD }
@@ -207,9 +245,8 @@ const EPISODE_IMPORTANCE = { min: 0.2, max: 1, default: 0.6 } as const
  * beside {@link AUTOMATIC_EPISODE_KEYWORD}. No event slot — the episode prompt
  * promises none.
  */
-export function parseEpisodeDrafts(raw: string, cap: number): MemoryDraft[] {
-  const items = parseJsonItems(raw)
-  if (!items) return []
+export function parseEpisodeDrafts(raw: string, cap: number, notes: AnswerNotes = {}): ParsedDrafts {
+  const { items, whole } = parseJsonItems(raw, item => optionalString(item.narrative) !== undefined, notes)
   const drafts: MemoryDraft[] = []
   for (const rawItem of items) {
     if (drafts.length >= cap) break
@@ -232,5 +269,5 @@ export function parseEpisodeDrafts(raw: string, cap: number): MemoryDraft[] {
       entities,
     })
   }
-  return drafts
+  return { drafts, whole }
 }

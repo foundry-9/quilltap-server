@@ -96,7 +96,7 @@ async function otherAbout(observerId: string, transcript: TurnTranscript, subjec
   })
   const res = await executeCheapLLMTask(
     SELECTION, messages, 'eval-user',
-    (raw: string) => parseOtherDraftsBySubject(raw, subjects.map((s) => s.id), CAP),
+    (raw: string) => parseOtherDraftsBySubject(raw, subjects.map((s) => s.id), CAP).drafts,
     'memory-extraction-other', 'eval-chat', undefined, undefined, 16000, observerId,
   )
   return res.result ?? new Map<string, MemoryDraft[]>()
@@ -107,7 +107,7 @@ async function selfOf(holderId: string, transcript: TurnTranscript, canonBlock: 
   if (!messages) return []
   const res = await executeCheapLLMTask(
     SELECTION, messages, 'eval-user',
-    (raw: string) => parseSelfDrafts(raw, CAP),
+    (raw: string) => parseSelfDrafts(raw, CAP).drafts,
     'memory-extraction-self', 'eval-chat', undefined, undefined, 16000, holderId,
   )
   return res.result ?? []

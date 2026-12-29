@@ -1,6 +1,6 @@
 # Refactor 5.1: How a reply ended, and one tool loop (S12)
 
-**Status:** In progress. Proposed 2026-12-28, written against `HEAD` abc30168f (5.1.0-dev.0). S12.P1, S12.P2, S12.P4, S12.P5, S12.P36, S12.P38 and S12.P39 have landed (§9). Part of the 5.1 backend refactor: the index is [refactor-5-1.md](refactor-5-1.md) and the order of the work is in [refactor-5-1-runbook.md](refactor-5-1-runbook.md). Every model answer says how it ended, and its text cannot be used as a whole answer until that has been judged. Model JSON is read against a schema. The five tool loops become one. Every tool call is parsed and refused in one place, and a tool can say "done, but a later step failed". An autonomous room's limits are counted from usage accounting instead of the optional LLM log.
+**Status:** In progress. Proposed 2026-12-28, written against `HEAD` abc30168f (5.1.0-dev.0). S12.P1, S12.P2, S12.P4, S12.P5, S12.P36, S12.P37, S12.P38 and S12.P39 have landed (§9). Part of the 5.1 backend refactor: the index is [refactor-5-1.md](refactor-5-1.md) and the order of the work is in [refactor-5-1-runbook.md](refactor-5-1-runbook.md). Every model answer says how it ended, and its text cannot be used as a whole answer until that has been judged. Model JSON is read against a schema. The five tool loops become one. Every tool call is parsed and refused in one place, and a tool can say "done, but a later step failed". An autonomous room's limits are counted from usage accounting instead of the optional LLM log.
 
 Line numbers drift, so this spec names files and symbols. Find each site by name before editing. Counts were taken on 2026-12-28 with `ggrep` over `lib` and `server`, leaving out `__tests__`; the pattern is given beside each.
 
@@ -92,7 +92,7 @@ Severity is after the second reading. "Traced" means read end to end, not run in
 | Id | Sev. | Title | Site | State | Phase |
 |---|---|---|---|---|---|
 | L218 (#1185) | high | A document tool call with invalid arguments runs anyway | `lib/tools/handlers/doc-edit-handler.ts` `executeDocEditTool` | traced; the pure functions were run | P1 |
-| L219 | high | Memory extraction treats a cut-off or unreadable answer as a finished pass | `lib/memory/extraction/parse.ts` `parseJsonItems`; `run.ts` `wasLost` | traced | P37 |
+| L219 (#1305) | high | Memory extraction treats a cut-off or unreadable answer as a finished pass | `lib/memory/extraction/parse.ts` `parseJsonItems`; `run.ts` `wasLost` | traced | P37 |
 | L220 (#1223) | high | OpenRouter: an error sent partway through a reply is ignored | `plugins/dist/qtap-plugin-openrouter/provider.ts` `streamViaChatCompletions`, `sendViaChatCompletions` | traced | P5 |
 | L221 (#1212) | high | A room's token, spend and daily limits never apply while the LLM log is off or unreadable | `lib/background-jobs/handlers/autonomous-room-turn.ts` | traced | P36 |
 | L222 (#1216) | high | A help chat fails on Anthropic after a silent tool call, and most providers lose earlier tool results | `lib/services/help-chat/orchestrator.service.ts`, history built from `getMessages` | traced; the provider's refusal not tested | P4 |
@@ -234,7 +234,7 @@ What each important task does when its answer is lost:
 |---|---|
 | Running summary fold | the earlier summary stays, the anchors do not move, and the job retries; the next fold covers both stretches |
 | History compression | the earlier entry stays; a turn waiting on it sends its history uncompressed and lets the request-fitting door shorten it |
-| Memory extraction, turn | the pass admits nothing and the job retries; the last attempt keeps the whole items of a cut-off list, under the declared condition |
+| Memory extraction, turn | the pass admits nothing and the job retries; the last attempt keeps the whole items of a cut-off list, under the declared condition, and completes, so that the turn is marked read (S12.P37, §9) |
 | Memory extraction, fold | the cursor stays; a slice still cut off with more room is read again in halves, down to one turn; one turn that still does not fit is a last attempt: it keeps its whole items, is marked read and is logged |
 | History sweep, scene close | the slice is halved, as for an empty answer today; at the smallest slice the chat stops there for this run and its cursor stays |
 | Answer confirmation | the reply stands and is marked unverified, as for any failed check |
@@ -1081,6 +1081,30 @@ Departures and choices:
 - The recorded fixture `http-error.json` and three assertions that held the old wording changed.
 
 Left for S12.P40 item 2 (L336): an HTTP 408 or 5xx whose words say that the prompt was too long is now `NETWORK`, like the same error inside a 200, so the too-long recovery does not see it. The words were read before. Its fix in `errorFromWire` covers both.
+
+### S12.P37 — 2026-12-28
+
+L219 was reproduced, for a turn and for both fold passes, and is fixed. Nothing was struck.
+
+Landed as planned: `truncated` on `parseLLMJsonDetailed`; drafts and `whole` from the three parsers; the stated refusal handed to the parser; `wasLost` counting an answer that is not whole; the halving of a fold slice down to one turn, which keeps its whole items, is marked read and is logged.
+
+Departures and choices:
+
+- **An empty body counts too when the task then fails.** When a route answers with an empty body and the uncensored route after it is empty as well, or fails with an error such as a rejected key, the executor throws and the parser is never asked, so the plan's rule would not have reached it. The same goes for a stand-in that comes back empty after the first route failed. The result says `unanswered` in all of these, unless one of the routes stated a refusal, in its finish reason or in its error, or the task timed out, which stays a timeout. P17's `empty` loss replaces the flag.
+- **An unescaped quote in a string does not make a list look cut off.** The scan behind `truncated` and `finishedItemsOf` takes a quote for the start or end of a string only where a key or value may begin or end, as `jsonrepair` does, so a whole list with an inch mark in it keeps all its items.
+- **A limit on the halving.** A run halves at most 12 times (`FOLD_MAX_HALVINGS_PER_JOB`) and leaves the rest to the next fold or catch-up. The plan had none, and a model that never answers in the right shape would have made one job read a slice of 60 lines up to 119 times. The run has always read something by then, so the backlog shrinks.
+- **One turn** is a user's line and what follows it, so that a reply is not read without the line it answers. A stretch with no user's line, as in an autonomous room, is parted between any two lines.
+- An answer that is not whole is not asked again within the same attempt, as a call that timed out is. It costs each call once per attempt of the job.
+- **The last attempt of a turn's job completes.** When its answers were only not whole, it keeps the whole items, marks the turn read and logs a warning, as a fold does with its single turn. The plan left open whether it fails. If it failed, its buffered cursor write would be dropped. A bad shape or a low output limit lasts, so in an autonomous room, whose jobs have no lower bound but the cursor, every speaker's job would then read the room from its start and form the same memories again. A Carina answer's job goes the same way. After a timeout the last attempt still fails, as before.
+- Until the first of such jobs has had its last attempt, about three minutes, the jobs of the room's next lines read from the same cursor and admit nothing. After that each reads its own line.
+- A fold's dry run keeps the whole items and goes on without halving. Its finds are booked as it goes, so a second reading would count them twice.
+- An object without its list counts as an answer only when it is one of the pass's items. `{"memories": [...]}` and `{}` are not whole.
+- `finishedItemsOf` (`lib/llm/llm-json.ts`) gives a cut-off list without the item it broke off in. P16's `wholeItems` can use it.
+- The help page does not advise raising Max Tokens. The form's box writes `parameters.max_tokens`, and extraction's budget is `resolveMaxTokens` of the chat's profile, which reads the `maxTokens` column and then the model class. The page names Auto-Configure, which sets the class, and the column too when it is run on a stored profile through its route.
+- P18 folds `PassResult.notWhole`, beside `timedOut`, into `lost`. It must keep the two apart on a turn's last attempt: only a timeout fails the job there.
+- `BACKGROUND_JOBS_CHILD.md` is updated too. The phase named only `memory.md`, but that page said that no unparseable answer fails a job.
+
+Left as they were: a call that failed for another reason (a provider error, no key), with no empty answer from any route, still counts as a finished pass, as §5.2 says of `failed` and `no-route`.
 
 **High-severity items and early guards.** L218, L222 and L223 (P1, P4, P2) and L220 (P5) need nothing built. L219 and L221 were behind larger phases and were split: P37 and P36 are the guards, and P18 and P8 keep the rest. No high item of this spec waits for a foundation.
 

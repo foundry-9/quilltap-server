@@ -58,7 +58,7 @@ function runOtherTurnCall(
     selection,
     messages,
     userId,
-    (raw: string) => parseOtherDraftsBySubject(raw, subjects.map(s => s.id), cap),
+    (raw: string) => parseOtherDraftsBySubject(raw, subjects.map(s => s.id), cap).drafts,
     'memory-extraction-other',
     undefined,
     undefined,
@@ -451,7 +451,7 @@ describe('Cheap LLM Tasks Service', () => {
     })
 
     it('the multi-subject parser yields an empty map for an empty subject list', () => {
-      expect(parseOtherDraftsBySubject('[{"subjectIndex":1,"content":"x"}]', [], 2).size).toBe(0)
+      expect(parseOtherDraftsBySubject('[{"subjectIndex":1,"content":"x"}]', [], 2).drafts.size).toBe(0)
     })
 
     it('caps candidates per subject when the LLM overshoots', async () => {

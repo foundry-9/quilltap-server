@@ -5,6 +5,7 @@
  */
 
 import {
+  finishedItemsOf,
   parseLLMJson,
   parseLLMJsonDetailed,
   parseLLMJsonObject,
@@ -87,7 +88,7 @@ describe('parseLLMJsonDetailed — every earlier fixture keeps its stage', () =>
 
 describe('parseLLMJsonDetailed — new cases', () => {
   it('strips an upper-case ```JSON fence at the strict stage', () => {
-    expect(parseLLMJsonDetailed('```JSON\n{"a": 1}\n```')).toEqual({ value: { a: 1 }, stage: 'strict' })
+    expect(parseLLMJsonDetailed('```JSON\n{"a": 1}\n```')).toEqual({ value: { a: 1 }, stage: 'strict', truncated: false })
     expect(stripCodeFences('```Json\n[1]\n```')).toBe('[1]')
   })
 
@@ -98,13 +99,14 @@ describe('parseLLMJsonDetailed — new cases', () => {
   })
 
   it('reads a reply only jsonrepair can mend at the repaired stage', () => {
-    expect(parseLLMJsonDetailed('{a:1}')).toEqual({ value: { a: 1 }, stage: 'repaired' })
+    expect(parseLLMJsonDetailed('{a:1}')).toEqual({ value: { a: 1 }, stage: 'repaired', truncated: false })
     expect(parseLLMJsonDetailed("{'name': 'Odile', 'tags': ['brass', 'steam',],}")).toEqual({
       value: { name: 'Odile', tags: ['brass', 'steam'] },
       stage: 'repaired',
+      truncated: false,
     })
-    expect(parseLLMJsonDetailed("['brass', 'steam']")).toEqual({ value: ['brass', 'steam'], stage: 'repaired' })
-    expect(parseLLMJsonDetailed("```json\n{name: 'Odile'}\n```")).toEqual({ value: { name: 'Odile' }, stage: 'repaired' })
+    expect(parseLLMJsonDetailed("['brass', 'steam']")).toEqual({ value: ['brass', 'steam'], stage: 'repaired', truncated: false })
+    expect(parseLLMJsonDetailed("```json\n{name: 'Odile'}\n```")).toEqual({ value: { name: 'Odile' }, stage: 'repaired', truncated: false })
   })
 
   describe('the repaired stage never turns prose into data', () => {
@@ -147,27 +149,68 @@ describe('parseLLMJsonDetailed — new cases', () => {
     const mode = { toolCallPayload: true }
 
     it('reads valid JSON strictly', () => {
-      expect(parseLLMJsonDetailed('{"name": "rng"}', mode)).toEqual({ value: { name: 'rng' }, stage: 'strict' })
+      expect(parseLLMJsonDetailed('{"name": "rng"}', mode)).toEqual({ value: { name: 'rng' }, stage: 'strict', truncated: false })
     })
 
     it('goes straight to jsonrepair: a dangling key reads as null, not dropped', () => {
       expect(parseLLMJsonDetailed('{"name":"x","arguments":{"a":1,"b":', mode)).toEqual({
         value: { name: 'x', arguments: { a: 1, b: null } },
         stage: 'repaired',
+        truncated: true,
       })
       // The default mode's closer drops the dangling key instead.
       expect(parseLLMJsonDetailed('{"name":"x","arguments":{"a":1,"b":')).toEqual({
         value: { name: 'x', arguments: { a: 1 } },
         stage: 'closed',
+        truncated: true,
       })
     })
 
     it('does not strip a fence first, so a fenced body is a jsonrepair read', () => {
-      expect(parseLLMJsonDetailed('```json\n{"name":"x"}\n```', mode)).toEqual({ value: { name: 'x' }, stage: 'repaired' })
+      expect(parseLLMJsonDetailed('```json\n{"name":"x"}\n```', mode)).toEqual({ value: { name: 'x' }, stage: 'repaired', truncated: false })
     })
 
     it('has no gate: prose comes back as jsonrepair reads it', () => {
-      expect(parseLLMJsonDetailed('not json at all', mode)).toEqual({ value: 'not json at all', stage: 'repaired' })
+      expect(parseLLMJsonDetailed('not json at all', mode)).toEqual({ value: 'not json at all', stage: 'repaired', truncated: false })
     })
+  })
+})
+
+describe('parseLLMJsonDetailed says whether the text was cut off', () => {
+  const cases: Array<[string, string, LLMJsonStage, boolean]> = [
+    ['a whole list', '[{"a": 1}]', 'strict', false],
+    ['a whole list with a raw newline', '[{"a": "x\ny"}]', 'escaped', false],
+    ['a whole list with a comma after it', '[{"a": 1}],', 'closed', false],
+    ['a whole list in single quotes', "[{'a': 'don\\'t \"stop\" [here'}]", 'repaired', false],
+    ['an apostrophe in a single-quoted string', "[{'a': 'the captain's hat', 'b': 1}]", 'repaired', false],
+    ['a cut string', '[{"a": "half a', 'closed', true],
+    ['a cut number', '[{"a": 1}, {"a": 2', 'closed', true],
+    ['a list cut between items', '[{"a": 1},', 'closed', true],
+    ['a cut list with a bracket in its last string', '[{"a": "see [note] }]', 'closed', true],
+    ['a cut list only jsonrepair can mend', "[{a: 'one'}, {a: 'tw", 'repaired', true],
+    ['a whole list with an inch mark in a string', '[{"a": "He is 5" tall", "b": "x"}, {"a": "y", "b": "z"}]', 'repaired', false],
+    ['a whole list with an inch mark in its last string', '[{"a": "y"}, {"a": "He is 5" tall"}]', 'repaired', false],
+    ['a whole list with quoted words in a string', '[{"a": "the "old" pier"}, {"a": "y"}]', 'repaired', false],
+    ['a whole list with a comma missing', '[{"a": "x" "b": "y"}, {"a": "}"}]', 'repaired', false],
+    ['a cut list with an inch mark in a string', '[{"a": "He is 5" tall"}, {"a": "She is 6" t', 'repaired', true],
+    ['a cut list in a fence', '```json\n[{"a": 1}, {"a"', 'repaired', true],
+  ]
+  it.each(cases)('%s', (_label, input, stage, truncated) => {
+    expect(parseLLMJsonDetailed(input)).toMatchObject({ stage, truncated })
+  })
+})
+
+describe('finishedItemsOf', () => {
+  it.each<[string, string, unknown[]]>([
+    ['a cut last item is left out', '[{"a": 1}, {"a": {"b": [2]}}, {"a": "thr', [{ a: 1 }, { a: { b: [2] } }]],
+    ['a cut between items loses none', '[{"a": 1}, {"a": 2},', [{ a: 1 }, { a: 2 }]],
+    ['brackets in a string end nothing', '[{"a": "}] ["}, {"a": "}', [{ a: '}] [' }]],
+    ['a cut first item leaves nothing', '[{"a": "on', []],
+    ['an object is not a list', '{"a": [1], "b"', []],
+    ['nothing', '', []],
+    ['a fence', '```json\n[{"a": 1}, {"a', [{ a: 1 }]],
+    ['an inch mark in a finished item', '[{"a": "He is 5" tall"}, {"a": "She is 6" t', [{ a: 'He is 5" tall' }]],
+  ])('%s', (_label, input, items) => {
+    expect(parseLLMJson(finishedItemsOf(input))).toEqual(items)
   })
 })

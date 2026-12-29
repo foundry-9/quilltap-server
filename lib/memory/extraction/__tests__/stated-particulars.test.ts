@@ -143,17 +143,17 @@ describe('parseSelfDrafts with the stated slot', () => {
   const raw = (items: unknown[]) => JSON.stringify(items);
 
   it('keeps one marked item beside a full cap', () => {
-    const drafts = parseSelfDrafts(raw([item('hinge'), item('told', { stated: true })]), 1, { statedSlot: true });
+    const { drafts } = parseSelfDrafts(raw([item('hinge'), item('told', { stated: true })]), 1, { statedSlot: true });
     expect(drafts.map((d) => d.content)).toEqual(['hinge', 'told']);
   });
 
   it('keeps a marked item even when it comes first', () => {
-    const drafts = parseSelfDrafts(raw([item('told', { stated: true }), item('hinge'), item('extra')]), 1, { statedSlot: true });
+    const { drafts } = parseSelfDrafts(raw([item('told', { stated: true }), item('hinge'), item('extra')]), 1, { statedSlot: true });
     expect(drafts.map((d) => d.content)).toEqual(['hinge', 'told']);
   });
 
   it('drops marked items past the slot instead of letting them into the cap', () => {
-    const drafts = parseSelfDrafts(
+    const { drafts } = parseSelfDrafts(
       raw([item('told one', { stated: true }), item('told two', { stated: true }), item('told three', { stated: true })]),
       2,
       { statedSlot: true },
@@ -164,17 +164,17 @@ describe('parseSelfDrafts with the stated slot', () => {
 
   it('treats a marked item as an ordinary candidate when the call did not ask', () => {
     const items = [item('hinge'), item('told', { stated: true })];
-    expect(parseSelfDrafts(raw(items), 1).map((d) => d.content)).toEqual(['hinge']);
-    expect(parseSelfDrafts(raw(items), 2).map((d) => d.content)).toEqual(['hinge', 'told']);
+    expect(parseSelfDrafts(raw(items), 1).drafts.map((d) => d.content)).toEqual(['hinge']);
+    expect(parseSelfDrafts(raw(items), 2).drafts.map((d) => d.content)).toEqual(['hinge', 'told']);
   });
 
   it('only a literal true is a mark', () => {
-    const drafts = parseSelfDrafts(raw([item('hinge'), item('told', { stated: 'true' })]), 1, { statedSlot: true });
+    const { drafts } = parseSelfDrafts(raw([item('hinge'), item('told', { stated: 'true' })]), 1, { statedSlot: true });
     expect(drafts.map((d) => d.content)).toEqual(['hinge']);
   });
 
   it('stores the mark as the reserved keyword and nothing else', () => {
-    const [draft] = parseSelfDrafts(
+    const { drafts: [draft] } = parseSelfDrafts(
       raw([item('told', { stated: true, keywords: ['deed', STATED_PARTICULARS_KEYWORD] })]),
       1,
       { statedSlot: true },
@@ -184,7 +184,7 @@ describe('parseSelfDrafts with the stated slot', () => {
   });
 
   it('gives an unmarked item no keyword', () => {
-    const [draft] = parseSelfDrafts(raw([item('hinge')]), 1, { statedSlot: true });
+    const { drafts: [draft] } = parseSelfDrafts(raw([item('hinge')]), 1, { statedSlot: true });
     expect(draft.keywords).not.toContain(STATED_PARTICULARS_KEYWORD);
   });
 });

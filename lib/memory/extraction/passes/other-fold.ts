@@ -89,9 +89,9 @@ export function otherFoldPass(): ExtractionPass {
             orienting: await ctx.orientingFor(observer.characterId),
             clock: clockAt(ctx, heard.nowIso),
           }),
-          parse: raw => {
-            const bySubject = parseOtherDraftsBySubject(raw, subjects.map(s => s.member.characterId), cap)
-            return subjects.map(s => ({
+          parse: (raw, notes) => {
+            const { drafts: bySubject, whole } = parseOtherDraftsBySubject(raw, subjects.map(s => s.member.characterId), cap, notes)
+            const batches = subjects.map(s => ({
               holders: [observer],
               about: s.member,
               // Marked, so an edit of the line it is stamped with leaves it be.
@@ -104,6 +104,7 @@ export function otherFoldPass(): ExtractionPass {
               // time its row is stamped with — not the stretch's end (bug 238).
               anchors: { referenceIso: sourceTime ?? heard.nowIso, fallbackIso: sourceTime ?? heard.nowIso },
             }))
+            return { batches, whole }
           },
         })
       }

@@ -24,15 +24,20 @@
  *
  * A pass lost to a cheap-LLM timeout is work that never happened, and nothing
  * else re-queues it, so the job fails for a retry rather than reporting a
- * clean finish over the hole (bug 107). So is a window whose memories met an
+ * clean finish over the hole (bug 107). So is a turn with an answer that was cut
+ * off, had another shape or was empty; a fold reads such a slice again itself,
+ * in halves (`fold.ts`). So is a window whose memories met an
  * embedding outage. Admission commits in the parent at
  * once while the job's own writes are dropped when it fails (the `turn` cursor
  * among them; a fold pass's cursor commits with its memories, #1119), so a job
  * fails only when it admitted nothing (#1113): a window that lost anything is
  * not admitted, and a fold job that read a slice before the lost one completes
  * and leaves the rest to its successor. The exception is a turn job's last
- * attempt, which keeps what was answered because no retry follows. One that
- * kept what the embedder managed then completes.
+ * attempt, which keeps what was answered because no retry follows. After a
+ * timeout it still fails. One whose answers were only not whole, or that kept
+ * what the embedder managed, completes, so that its cursor lands: a model that
+ * never answers in the asked form would otherwise have every later job of an
+ * autonomous room read the whole room again.
  */
 
 import { runRemovedStretchEpisodes, runSceneClosePass } from '@/lib/scene-close/pass';
@@ -72,8 +77,9 @@ import { getErrorMessage } from '@/lib/error-utils';
 
 /**
  * What every extraction job does after its passes: fail for a retry when a
- * pass was lost to a timeout or its memories to an embedding outage, keep the
- * debug lines on the message they describe, and book the cheap-LLM tokens.
+ * pass was lost to a timeout, or when nothing was admitted because an answer
+ * was not whole or the embedder was out; keep the debug lines on the message
+ * they describe; and book the cheap-LLM tokens.
  */
 export async function finishExtractionJob(
   job: BackgroundJob,
@@ -91,6 +97,19 @@ export async function finishExtractionJob(
     });
     throw new CheapLLMTaskLostError(opts.taskLabel, `${result.timedOut} pass(es) timed out`);
   }
+  if (result.notWhole > 0 && result.withheld) {
+    logger.error('[MemoryExtraction] Extraction answers were cut off, empty or not in the asked form; failing the job for retry', {
+      jobId: job.id,
+      chatId,
+      task: opts.taskLabel,
+      answersNotWhole: result.notWhole,
+    });
+    throw new CheapLLMTaskLostError(
+      opts.taskLabel,
+      `${result.notWhole} answer(s)`,
+      'got an answer that was cut off, empty or not in the form it asked for',
+    );
+  }
   if (result.withheld) {
     logger.error('[MemoryExtraction] New memories could not be embedded; failing the job for retry', {
       jobId: job.id,
@@ -101,6 +120,15 @@ export async function finishExtractionJob(
     throw new EmbeddingError(
       `New memories (${opts.taskLabel}) could not be embedded, so none were saved: ${result.embeddingError ?? 'no reason given'}`,
     );
+  }
+  if (result.notWhole > 0) {
+    logger.warn('[MemoryExtraction] No whole answer on the last attempt either; kept what the answers finished and took the text as read', {
+      jobId: job.id,
+      chatId,
+      task: opts.taskLabel,
+      answersNotWhole: result.notWhole,
+      candidates: result.admitted.length,
+    });
   }
   if (result.embeddingsLost > 0) {
     logger.warn('[MemoryExtraction] Some memories could not be embedded on the last attempt; the rest were kept', {
@@ -232,6 +260,7 @@ export async function handleMemoryExtraction(job: BackgroundJob): Promise<void> 
       cursorAdvancedTo: result.cursorAdvancedTo,
       slicesDeferred: result.slicesDeferred,
       timedOut: result.timedOut,
+      notWhole: result.notWhole,
       embeddingsLost: result.embeddingsLost,
     });
     // The slices read stand, memories and cursor alike (#1119), so once a
@@ -261,6 +290,7 @@ export async function handleMemoryExtraction(job: BackgroundJob): Promise<void> 
         from: readThrough,
         slicesDeferred: result.slicesDeferred,
         timedOut: result.timedOut,
+        notWhole: result.notWhole,
         embeddingsLost: result.embeddingsLost,
       });
     }
@@ -404,6 +434,7 @@ async function handleRemovedStretchEpisodes(
     readThrough: result.cursorAdvancedTo,
     slicesDeferred: result.slicesDeferred,
     timedOut: result.timedOut,
+    notWhole: result.notWhole,
     embeddingsLost: result.embeddingsLost,
   });
   const readThrough = result.cursorAdvancedTo;
@@ -429,6 +460,7 @@ async function handleRemovedStretchEpisodes(
     from: readThrough,
     slicesDeferred: result.slicesDeferred,
     timedOut: result.timedOut,
+    notWhole: result.notWhole,
     embeddingsLost: result.embeddingsLost,
   });
   // The successor reads what was lost; this job's reads stand, so it does not fail.
