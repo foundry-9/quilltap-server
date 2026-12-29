@@ -6,6 +6,12 @@
  * another way. A real instance, real folders and real symbolic links.
  */
 
+// Started and not waited for by a write, and it would outlive the suite.
+jest.mock('@/lib/mount-index/embedding-scheduler', () => ({
+  ...jest.requireActual('@/lib/mount-index/embedding-scheduler'),
+  enqueueEmbeddingJobsForMountPoint: jest.fn(async () => 0),
+}));
+
 import '../../../helpers/real-instance-mocks';
 import { randomBytes, randomUUID } from 'crypto';
 import { promises as fs } from 'fs';

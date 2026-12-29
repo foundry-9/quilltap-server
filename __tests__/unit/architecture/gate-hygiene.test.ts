@@ -61,8 +61,12 @@ const PRIVATE_STRIPPER: readonly RegExp[] = [
   /\.replace(?:All)?\(\s*\/[^\n]{0,30}?\\\/\\\/(?:\.|\[\^\\n\])\*/,
   // A test of how a line begins: /^\s*(\*|\/\/|\/\*)/
   /\^\\s\*\((?:\?:)?[^)\n]*\\\/(?:\\\/|\\\*)[^)\n]*\)/,
+  // The same with no group: /^\s*\/\//, /^\s*\/\*/ or /^\s*\/?\*/
+  /\^\\s\*\\\/(?:\\\/|\??\\\*)/,
   // The same with startsWith: line.startsWith('//') or line.startsWith('/*')
   /\.startsWith\(\s*(['"`])\/[/*]\1/,
+  // A cut at the two slashes: line.split('//')[0]
+  /\.split\(\s*(['"`])\/\/\1/,
 ]
 
 const stripsByItself = (text: string): boolean => {
@@ -108,6 +112,11 @@ describe('a test or a script removes comments through source-tree.ts', () => {
     ['a line comment, spelled another way', String.raw`const code = text.replace(/\/\/[^\n]*/g, '')`],
     ['a filter of lines', String.raw`lines.filter((line) => !/^\s*(\*|\/\/|\/\*)/.test(line))`],
     ['a filter of lines by startsWith', `lines.filter((line) => !line.trim().startsWith('//'))`],
+    ['a filter of lines, with no group', String.raw`lines.filter((l) => !/^\s*\/\//.test(l))`],
+    ['a filter of the lines of a block comment, with no group', String.raw`lines.filter((l) => !/^\s*\/?\*/.test(l))`],
+    ['a filter of the lines that open a block comment, with no group', String.raw`lines.filter((l) => !/^\s*\/\*/.test(l))`],
+    ['a cut at the two slashes', `const code = line.split('//')[0]`],
+    ['a cut at the two slashes, in other quotes', 'const [code] = line.split("//")'],
   ])('catches %s', (_what, source) => {
     expect(stripsByItself(source)).toBe(true)
   })
@@ -117,6 +126,8 @@ describe('a test or a script removes comments through source-tree.ts', () => {
     ['an expression quoted in a comment', String.raw`// not .replace(/\/\*[\s\S]*?\*\//g, '')`],
     ['a glob in an expression', String.raw`expect(sh).toMatch(/rm -rf plugins\/dist\/\*\/node_modules/)`],
     ['an address', String.raw`url.replace(/^https?:\/\//, '')`],
+    ['an address cut at its scheme', "const [scheme] = url.split('://')"],
+    ['a line that begins with a path', String.raw`/^\s*\/api\/v1/.test(line)`],
     ['a path that starts at the root', "rel.startsWith('/')"],
   ])('passes %s', (_what, source) => {
     expect(stripsByItself(source)).toBe(false)

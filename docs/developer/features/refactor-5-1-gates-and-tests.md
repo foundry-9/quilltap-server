@@ -395,6 +395,21 @@ Each phase names its size and risk beside its flags. A Need names the exact phas
 - What: the same for `database`, `mount-index`, `plugins`, `process`, `server/`, `web-gates/` and `packages/quilltap/lib/__tests__/cli-chokepoints.test.js`.
 - Needs: P5. S16.P5 gives the CLI its own gates and lands earlier; they are converted here if they are not on the helper. Gate: as P7.
 
+**S17.P40 — The gates still outside the helper: plugins and the CLI.** Flags: C (test files). Closes nothing. Size medium, risk low.
+- What: every entry of `architecture/gate-hygiene.json` that is left under `__tests__/unit/plugins`, `__tests__/unit/lib/plugins`, `__tests__/unit/lib/cli-core`, `__tests__/unit/cli`, `__tests__/integration/lib/plugins` and `packages/quilltap/lib/__tests__` (25 entries on 2026-12-28, some of which P8 takes). Each is one of three things. A search for a forbidden form moves onto `defineFence`, with its `catches` and `passes` samples. A test that is no fence goes to `OTHER_FORM` in `gate-hygiene.test.ts` with its reason. A test that only checks one file's text becomes a behavior test, or goes. Each leaves the list.
+- Also: `fence.ts` exports `lineAt`, and the private `lineOf` copies in tests use it. On 2026-12-28 they are in `error-body-chokepoint`, `web-standard-handlers`, `destructive-confirmation-chokepoint`, `runtime-chokepoint`, `thinking-blocks-chokepoint`, `utility-chokepoints` and `vite-only-syntax-guard`; one whose test has moved onto the helper by then is gone already.
+- Needs: P7, P8. A live violation that a converted fence finds is a bug of its own, by the rule of §5.2.
+- Gate: no entry of these folders is left. Docs: none beyond the records.
+
+**S17.P41 — The gates still outside the helper: server, build and pages.** Flags: none. Closes nothing. Size medium, risk low.
+- What: the same for what is left under `__tests__/unit/` in `architecture`, `background-jobs`, `config`, `migrations`, `scripts`, `server`, `styles` and `web-gates`, and under `__tests__/unit/lib/` in `background-jobs`, `database`, `instance-settings`, `process`, `repositories` and `schemas` (37 entries on 2026-12-28, some of which P2 and P8 take).
+- Needs: P2, P8, P40 (`lineAt`). Gate: as P40.
+
+**S17.P42 — The gates still outside the helper: the rest of `lib`.** Flags: none. Closes nothing. Size medium, risk low.
+- What: the same for every entry then left: the other folders of `__tests__/unit/lib/`, the three tests at its top, and `lib/research/__tests__` (69 entries on 2026-12-28, about 30 of them in folders that P6, P7 and P8 visit). S17.P38 can add entries, because it makes rule 2 see more.
+- Needs: P6, P7, P8, P38, P41. If the diff is too large to review, it is split by folder.
+- Gate: `gate-hygiene.json` is empty, or says in its comment why each entry left stays. If it is empty, the file goes, and rule 2 is a ban. Docs: `TESTING_GUIDE.md` "Grep-tests" and the row in `rules/workflow.md`, which name the list.
+
 **S17.P9 — Fences for the doors that have none.** Flags: none. Closes nothing. Size small, risk low.
 - What: §5.8. The timers in `job-dispatcher.ts` and `temporary-storage.ts` are judged: converted, or allowed with the reason.
 - Needs: P5. The third fence starts with a baseline of four (§5.8 says who takes each off).
@@ -713,3 +728,9 @@ Departures from the plan, and corrections to it:
 - **Rule 1 of `gate-hygiene.test.ts` also reads `scripts/` and `web/scripts/`.** It failed on `check-css-vars.mjs` before the change. Two files there match and strip nothing, `scripts/sync-wiki.ts` and `web/scripts/lib/e2e-selectors.ts`, and are allowed with a reason. `child-bundle-import-meta` no longer matches and is off the list.
 - **The blind spot that S17.P1 left in `stripComments` is closed.** Over every tracked code file and a fresh server bundle, the new function gives the same text as the old one and agrees with the TypeScript parser's comments, in the same time.
 - **`child-bundle-import-meta` no longer takes a name in a comment at the end of a line for a use.**
+
+**S17.P37 — Cases left by S17.P1, S17.P5, S17.P10 (2026-12-28).** Landed: items 1, 3 and 4. Item 2 was settled by S17.P36, and `check-css-vars.mjs` does use the shared strippers. The row closes no ledger item, so none is struck.
+
+- **Item 1.** Rule 1 of `gate-hygiene.test.ts` has two more patterns: a line-start expression with no group, and `split('//')` in any quotes. The three samples of the item and two more failed before the change. The wider rule matches no test and no script in the tree, so nothing moved. Two more samples must pass: `split('://')`, and a line that begins with a path.
+- **Item 3.** The row to add is three, S17.P40 to S17.P42 in §6, split by folder, because 131 entries are too many for one review. S17.P40 also takes `lineAt`. No entry of `architecture/gate-hygiene.json` is converted here.
+- **Item 4.** `folder-store-paths.integration.test.ts` stands in for `enqueueEmbeddingJobsForMountPoint`. Run alone, it printed the message in four runs of four before the change and in none of four after it, and its 34 cases pass. The other real-instance suites without the stand-in were run twice one by one and twice together with three workers, with `--forceExit`: none printed the message, so none is changed. `TESTING_GUIDE.md`, "A real instance", says what to do when one does.
