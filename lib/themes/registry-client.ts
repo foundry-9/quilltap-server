@@ -21,12 +21,13 @@ import { compareVersions, parseVersion } from '@/lib/utils/semver';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { installThemeBundle, readIndex, writeIndex } from '@/lib/themes/bundle-loader';
 import { CURRENT_THEME_FORMAT_VERSION, type RefusedTheme } from '@/lib/themes/refused';
-import { OFFICIAL_REGISTRY_PUBLIC_KEY, OFFICIAL_REGISTRY_URL } from '@/lib/themes/crypto';
+import { OFFICIAL_REGISTRY_PUBLIC_KEY } from '@/lib/themes/crypto';
 import { assessRegistryIndex, checkBundleSignature, RegistryVerificationError } from '@/lib/themes/registry-trust';
 import {
   addThemeSource,
   markThemeSourcesFetched,
   removeThemeSource,
+  startingThemeSources,
   themeSourcesStore,
   unusableSourceName,
   type ThemeSources,
@@ -105,23 +106,9 @@ export function isOfferableRegistryTheme(theme: RegistryTheme): boolean {
 // SOURCE MANAGEMENT
 // ============================================================================
 
-/** The official registry's row, or null when no official public key is configured. */
-function officialSource(): RegistrySource | null {
-  if (!OFFICIAL_REGISTRY_PUBLIC_KEY) return null;
-  return {
-    name: 'Quilltap Official',
-    url: OFFICIAL_REGISTRY_URL,
-    enabled: true,
-    publicKey: OFFICIAL_REGISTRY_PUBLIC_KEY,
-    trusted: true,
-    addedAt: new Date().toISOString(),
-    lastFetched: null,
-  };
-}
-
-/** This instance's list of registries. While there is no file, it holds `official`. */
-function sourcesStore(official: RegistrySource | null = officialSource()): ThemeSourcesStore {
-  return themeSourcesStore(getThemesDir(), official ? [official] : []);
+/** This instance's list of registries. While there is no file, it holds `starting`. */
+function sourcesStore(starting = startingThemeSources(OFFICIAL_REGISTRY_PUBLIC_KEY)): ThemeSourcesStore {
+  return themeSourcesStore(getThemesDir(), starting);
 }
 
 /**
@@ -130,12 +117,13 @@ function sourcesStore(official: RegistrySource | null = officialSource()): Theme
  * one, so the CLI finds it too.
  */
 async function readSources(): Promise<ThemeSources> {
-  const official = officialSource();
-  const store = sourcesStore(official);
+  const starting = startingThemeSources(OFFICIAL_REGISTRY_PUBLIC_KEY);
+  const official = starting[0];
+  const store = sourcesStore(starting);
   let list = await store.read();
   if (official && list.sources.includes(official)) {
     list = await store.update((now) => ({ next: now.sources.includes(official) ? now : null, result: now }));
-    registryLogger.info('Bootstrapped official registry source', { url: OFFICIAL_REGISTRY_URL });
+    registryLogger.info('Bootstrapped official registry source', { url: official.url });
   }
   if (list.unusable.length > 0) {
     registryLogger.warn('Theme registries that cannot be used are left out', {

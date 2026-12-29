@@ -161,6 +161,19 @@ describe('qt-scriptorium-view', () => {
     expect(toasts()).toEqual(['Document store deleted successfully!']);
   });
 
+  it('passes on what the server says about a store it could not make again', async () => {
+    const rows = [store({ name: 'Quilltap General', mountType: 'database', basePath: '' })];
+    const warning = 'The built-in document stores could not all be made.';
+    const { until, toasts } = await show({
+      routes: server(rows, { 'DELETE /api/v1/mount-points/s1': () => (rows.splice(0, 1), { message: 'Mount point deleted successfully', warning }) }),
+    });
+    button('Delete document store').click();
+    await until(() => expect(dialog()).toBeTruthy());
+    button('Delete document store', dialog()!).click();
+    await until(() => expect(toasts()).toEqual([warning]));
+    expect(card('Quilltap General')).toBeFalsy();
+  });
+
   it('marks a store while it is scanned, then says what was found', async () => {
     const { until, toasts } = await show({
       routes: server([store()], { 'POST /api/v1/mount-points/s1?action=scan': { scanResult: { filesScanned: 3 }, embeddingJobsEnqueued: 2 } }),

@@ -67,6 +67,29 @@ export function themeSourcesStore(themesDir: string, starting: readonly Registry
   });
 }
 
+const OFFICIAL_REGISTRY_URL = 'https://themes.quilltap.ai/registry.json';
+
+/**
+ * What a new list starts with: the official registry, trusted, when its public
+ * key is configured, else nothing. The server and the CLI both pass it to
+ * {@link themeSourcesStore} as `starting`, because whichever makes the file
+ * first decides: the row is not added to a list that is there, so one a person
+ * removed stays away.
+ */
+export function startingThemeSources(officialPublicKey: string | undefined): RegistrySource[] {
+  const publicKey = officialPublicKey?.trim();
+  if (!publicKey) return [];
+  return [{
+    name: 'Quilltap Official',
+    url: OFFICIAL_REGISTRY_URL,
+    enabled: true,
+    publicKey,
+    trusted: true,
+    addedAt: new Date().toISOString(),
+    lastFetched: null,
+  }];
+}
+
 /** The name an unusable row gives itself, or null when it has none. */
 export function unusableSourceName(row: unknown): string | null {
   const name = (row as { name?: unknown } | null | undefined)?.name;

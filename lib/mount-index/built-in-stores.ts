@@ -6,7 +6,8 @@
  * wipe removes every store and leaves the pointers, and a restore can bring
  * back an archive that has no such store. {@link ensureBuiltInStores} is the
  * one place outside those migrations that makes them (refactor 5.1, S15.P1).
- * It runs at every start, at the end of Delete All Data, and in a restore once
+ * It runs at every start, at the end of Delete All Data, after a person deletes
+ * one of the three ({@link replaceDeletedBuiltInStore}), and in a restore once
  * its settings are written; never between a restore's wipe and its rows, where
  * a new store would take the name the archive's own needs.
  *
@@ -150,4 +151,23 @@ export async function ensureBuiltInStoresOrWarning(): Promise<string | null> {
     logger.warn('The built-in stores could not be put back; the next start tries again', { error: getErrorMessage(error) });
     return `Quilltap's built-in document stores could not all be made. It tries again at the next start. ${publicErrorMessage(error)}`;
   }
+}
+
+/**
+ * After a person has deleted the store `deletedId`: when it was a built-in one,
+ * put it back, empty, at once. Until then what is saved for it would be
+ * refused. Null when it was no built-in store or is back, else one sentence for
+ * the person.
+ */
+export async function replaceDeletedBuiltInStore(deletedId: string): Promise<string | null> {
+  let wasBuiltIn: boolean;
+  try {
+    wasBuiltIn = BUILT_IN_STORES.some(({ pointer }) => readInstanceSettingTextSync(pointer) === deletedId);
+  } catch (error) {
+    // It may have been one: the pass below keeps what is there, or says what failed.
+    logger.warn('Could not read whether a deleted store was a built-in one', { deletedId, error: getErrorMessage(error) });
+    wasBuiltIn = true;
+  }
+  logger.debug('A store was deleted', { deletedId, wasBuiltIn });
+  return wasBuiltIn ? ensureBuiltInStoresOrWarning() : null;
 }

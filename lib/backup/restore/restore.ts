@@ -1227,8 +1227,8 @@ async function restoreArchive(
   const restoreWardrobeItem = async (item: NonNullable<typeof data.wardrobeItems>[number]): Promise<void> => {
     const { id, createdAt, updatedAt, ...itemData } = item;
     await restoreRow(wardrobeItemTally, 'wardrobe item', item.title, item.id, async () => {
-      // `wardrobe.create` takes General's pointer at its word, and an item
-      // written under the id of a store that is gone is lost without an error.
+      // `wardrobe.create` refuses when General is gone, but not when it is
+      // kept in a folder, where the item would be lost without an error.
       if (item.characterId == null && !(await resolveInstanceStore(getGeneralMountPointId, 'Quilltap General'))) {
         throw new Error('Quilltap General is not there');
       }

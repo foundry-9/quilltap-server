@@ -46,6 +46,7 @@ import { foldDiskPath, isAnotherFileOnDisk } from './same-disk-file';
 import { constants as fsConstants, promises as fs } from 'fs';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { AtomicWriteChecksumError, writeFileAtomic } from '@/lib/files/atomic-write';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
@@ -114,9 +115,10 @@ export type MoveOpts = Omit<CopyOpts, 'force'>;
 // `normaliseRelativePath` lives in `./path-utils`, shared with the canonical
 // write pipeline.
 
+/** The store an operation names. One whose row cannot be read throws the read's error: it is not a missing store. */
 async function loadMount(mountPointId: string): Promise<DocMountPoint> {
   const repos = getRepositories();
-  const mp = await repos.docMountPoints.findById(mountPointId);
+  const mp = await withStrictRepositoryFailures(() => repos.docMountPoints.findById(mountPointId));
   if (!mp) {
     throw new FileOpError(`Mount point not found: ${mountPointId}`, 'MOUNT_NOT_FOUND');
   }

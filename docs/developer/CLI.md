@@ -425,7 +425,10 @@ registries (`themes/sources.json`). `registry list`, `add`, `remove` and `refres
 instance's themes folder, and the server uses it through `registry-client.ts`. A list that cannot be
 read fails the command (exit 1) with a message that names the file, and the file is not changed. An
 entry that does not fit is left where it is; `registry list` names it in an `UNUSABLE_REGISTRY` warning.
-`registry add` refuses what the list could not read back (`BAD_VALUE`, exit 2).
+`registry add` refuses what the list could not read back (`BAD_VALUE`, exit 2). With no list yet, the CLI
+starts it as the server does: with the official registry when `QTAP_OFFICIAL_REGISTRY_PUBLIC_KEY` (or its
+`QUILLTAP_` fallback) is in the CLI's own environment. `install` and `validate` take a file and refuse an
+http(s) address (`BAD_VALUE`, exit 2).
 
 Never edit the generated file. After any change to what it bundles, run
 `npm run build:cli-theme-engine`; `npm run lint` runs the build with `--check` and fails while the

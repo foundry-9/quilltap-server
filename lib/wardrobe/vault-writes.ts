@@ -70,8 +70,8 @@ function runSerialized<T>(mountPointId: string, fn: () => Promise<T>): Promise<T
 
 /**
  * Resolve the folder for a character id, or Quilltap General for `null`.
- * Returns null when no mount is available (no linked vault, General not yet
- * provisioned). Throws `CharacterArchivedError` for an archived character: a
+ * Returns null when no mount is available (no linked vault, General not
+ * there). Throws `CharacterArchivedError` for an archived character: a
  * pruned vault is still live, so refusing here is what keeps the tombstone.
  * A delegate over the shared `resolveVaultFolderMount`.
  */

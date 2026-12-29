@@ -57,6 +57,7 @@ export interface UnlinkFromGroupResult {
  * member dissolves. Open browsers of every store the change touched are told.
  *
  * @returns null when there is no file at that path
+ * @throws FileOpError('MOUNT_NOT_FOUND') when there is no such store
  * @throws FileOpError('INVALID_PATH') for an empty or traversing path
  * @throws FileOpError('CONFLICT') when the store is being converted or is
  *   disabled (`guardStoreWriteById`)

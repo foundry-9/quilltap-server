@@ -153,8 +153,8 @@ export const PATCH = createContextParamsHandler<IdParams>(
 export const DELETE = createContextParamsHandler<IdParams>(
   async (_req: Request, _ctx: RequestContext, { id }) => {
     try {
-      await deleteStore(id);
-      return successResponse({ message: 'Mount point deleted successfully' });
+      const { warning } = await deleteStore(id);
+      return successResponse({ message: 'Mount point deleted successfully', ...(warning ? { warning } : {}) });
     } catch (error) {
       return storeAdminFailure(error, 'delete mount point', { mountPointId: id });
     }

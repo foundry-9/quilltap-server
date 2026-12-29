@@ -34,6 +34,9 @@ function bodyOf(source: string, name: string): string {
 
 const GUARD = /\bguard(StoreWrite|StoreWriteById|DatabaseStoreWrite|DocumentWrite)\s*\(/
 
+/** Asks only that the store is there: for a folder made beneath a guarded door, or for a store in use by a conversion. */
+const STORE_IS_THERE = /\bloadStoreForWrite\s*\(/
+
 /** file → the functions in it that change a store and must ask first. */
 const GUARDED: Record<string, string[]> = {
   'lib/mount-index/file-ops.ts': [
@@ -97,6 +100,10 @@ describe('the writers\' guard', () => {
 
   it.each(GUARDED_ROUTES)('%s asks before it changes anything', (file) => {
     expect(read(file)).toMatch(GUARD)
+  })
+
+  it('a folder is made only in a store that is there', () => {
+    expect(bodyOf(read('lib/mount-index/folder-paths.ts'), 'ensureFolder')).toMatch(STORE_IS_THERE)
   })
 
   it('the published file operations are the guarded ones and nothing else', () => {

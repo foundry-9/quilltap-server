@@ -56,6 +56,7 @@ import { DatabaseStoreError, writeDatabaseDocument } from './database-store';
 import { reindexSingleFile } from '@/lib/doc-edit/reindex-file';
 import { enqueueEmbeddingJobsForMountPoint } from './embedding-scheduler';
 import { reserveUniquePath, writeAtFreePath, type PathReservation } from './unique-path-reservation';
+import { missingStoreError } from './capabilities';
 import { guardStoreWrite } from './store-write-guard';
 import { reindexLinkGroupSiblings } from './link-groups';
 import { isJobChild } from '@/lib/process/runtime';
@@ -451,10 +452,8 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
   }
 
   const repos = getRepositories();
-  const mp = await repos.docMountPoints.findById(input.mountPointId);
-  if (!mp) {
-    throw new FileOpError(`Mount point not found: ${input.mountPointId}`, 'MOUNT_NOT_FOUND');
-  }
+  const mp = await withStrictRepositoryFailures(() => repos.docMountPoints.findById(input.mountPointId));
+  if (!mp) throw missingStoreError('write');
 
   const rel = normaliseRelativePath(input.relativePath);
   // Before anything is read, transcoded or deleted: a store that is being

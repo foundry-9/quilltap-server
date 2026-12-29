@@ -26,6 +26,7 @@ export { THEME_MANIFEST_SCHEMA_URL, THEME_TOKENS_SCHEMA_URL } from '../schemas';
 export { blankThemeBundle, themeIdFromName, BLANK_THEME_MANIFEST_FILE } from '../blank-bundle';
 export {
   themeSourcesStore,
+  startingThemeSources,
   addThemeSource,
   removeThemeSource,
   markThemeSourcesFetched,

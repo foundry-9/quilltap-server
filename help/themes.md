@@ -183,7 +183,7 @@ To check your work, run `npx quilltap themes validate ./my-theme`. Then zip the 
 ```bash
 npx quilltap themes list                         # installed themes
 npx quilltap themes validate my-theme.qtap-theme # or a folder; installs nothing
-npx quilltap themes install my-theme.qtap-theme  # or an https:// address
+npx quilltap themes install my-theme.qtap-theme  # a file on this computer
 npx quilltap themes uninstall my-theme
 npx quilltap themes export earl-grey --output ./my-export.qtap-theme
 npx quilltap themes create sunset                # writes ./sunset/
@@ -191,7 +191,7 @@ npx quilltap themes create sunset                # writes ./sunset/
 
 `list`, `install`, `uninstall`, `export` and the registry commands work in one instance's `themes/` folder. Choose the instance with `--instance <name>` or `--data-dir <path>`. Without either, they use the same instance as every other `quilltap` command: `QUILLTAP_DATA_DIR` if it is set, then your registered default instance, then the standard location. See [Managing Instances with quilltap instances](cli-instances.md). `validate` and `create` work on the paths you give them and do not use an instance.
 
-`validate` runs the same checks the app runs on install and reports each problem with its file and line. A bundle in the old format is refused here too. Installing from an address fetches only from public http(s) addresses and within size limits.
+`validate` runs the same checks the app runs on install and reports each problem with its file and line. A bundle in the old format is refused here too. `install` and `validate` do not take a web address. If the theme is on a website, download the `.qtap-theme` file first, then give its path.
 
 ### Registries from the command line
 

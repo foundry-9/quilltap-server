@@ -206,3 +206,68 @@ describe('a field a later version added to a row', () => {
     expect(readFile().sources[0].mirror).toBe('https://mirror.example.com')
   })
 })
+
+/**
+ * L322: the CLI made the first list without the official registry, and the
+ * server adds it only while there is no list.
+ */
+describe('the official registry, when its public key is set', () => {
+  const VARIABLES = ['QTAP_OFFICIAL_REGISTRY_PUBLIC_KEY', 'QUILLTAP_OFFICIAL_REGISTRY_PUBLIC_KEY'] as const
+  const before = VARIABLES.map((name) => process.env[name])
+  const OFFICIAL = 'Quilltap Official'
+
+  /** The server reads the key once, as it starts: here it starts now. */
+  const server = () => {
+    let started!: typeof import('@/lib/themes/registry-client')
+    jest.isolateModules(() => {
+      started = require('@/lib/themes/registry-client')
+    })
+    return started
+  }
+  const listed = async () => (await server().getSources()).map((s) => s.name)
+
+  beforeEach(() => VARIABLES.forEach((name) => delete process.env[name]))
+  afterAll(() => {
+    VARIABLES.forEach((name, at) => {
+      if (before[at] === undefined) delete process.env[name]
+      else process.env[name] = before[at]
+    })
+  })
+
+  it.each(VARIABLES)('is in a list the CLI made first (%s)', async (name) => {
+    process.env[name] = ' ed25519:OFFICIAL '
+    expect((await cli('add', urlOf('mine'), '--name', 'mine')).code).toBe(0)
+
+    expect(await server().getSources()).toEqual([
+      expect.objectContaining({ name: OFFICIAL, publicKey: 'ed25519:OFFICIAL', trusted: true, enabled: true }),
+      expect.objectContaining({ name: 'mine' }),
+    ])
+  })
+
+  it('is listed by the CLI before there is a list, and reading makes no file', async () => {
+    process.env.QTAP_OFFICIAL_REGISTRY_PUBLIC_KEY = 'ed25519:OFFICIAL'
+    expect((await cli('list', '--json')).json.data.map((s: any) => s.name)).toEqual([OFFICIAL])
+    expect(fs.existsSync(sourcesFile())).toBe(false)
+  })
+
+  it('does not come back once a person removed it, from either side', async () => {
+    process.env.QTAP_OFFICIAL_REGISTRY_PUBLIC_KEY = 'ed25519:OFFICIAL'
+    expect(await listed()).toEqual([OFFICIAL])
+    expect((await cli('remove', OFFICIAL)).code).toBe(0)
+    expect(await listed()).toEqual([])
+    await cli('add', urlOf('mine'), '--name', 'mine')
+    expect(await listed()).toEqual(['mine'])
+  })
+
+  it('can be removed with the CLI before there is a list, and stays away', async () => {
+    process.env.QTAP_OFFICIAL_REGISTRY_PUBLIC_KEY = 'ed25519:OFFICIAL'
+    expect((await cli('remove', OFFICIAL)).code).toBe(0)
+    expect(await listed()).toEqual([])
+  })
+
+  it.each([undefined, '', '  '])('is not added with no key (%j)', async (key) => {
+    if (key !== undefined) process.env.QTAP_OFFICIAL_REGISTRY_PUBLIC_KEY = key
+    await cli('add', urlOf('mine'), '--name', 'mine')
+    expect(await listed()).toEqual(['mine'])
+  })
+})

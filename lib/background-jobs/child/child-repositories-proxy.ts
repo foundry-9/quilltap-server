@@ -28,6 +28,7 @@ import { classifyRepositoryMethod, syntheticWriteResult } from '@/lib/repositori
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { ChildWritePayload } from '../ipc-types';
 import { logger } from '@/lib/logger';
+import { noteStoreMadeInJob, runWithStoresMadeInJob } from '@/lib/mount-index/stores-made-in-job';
 import { getJobFolderEnsureCache, runWithJobFolderCache } from './job-folder-cache';
 import { bufferedLinkId } from '../buffered-link-id';
 import { cloneEquippedSlots } from '@/lib/schemas/wardrobe.types';
@@ -256,7 +257,7 @@ export function runWithJobScope<T>(jobId: string, fn: () => Promise<T>, jobType?
   // getJobFolderEnsureCache without importing this heavy proxy (and the
   // repositories barrel it pulls in). See job-folder-cache.ts.
   return jobScopeStore.run(scope, () => runWithJobFolderCache(
-    fn,
+    () => runWithStoresMadeInJob(fn),
     (mountPointId, folderId, folderPath) => filledFolder(scope, mountPointId, folderId, folderPath),
   ));
 }
@@ -2006,6 +2007,11 @@ function wrapRepo<T extends object>(repoKey: string, instance: T): T {
           if (scope) recordBufferedWholeObjectWrite(scope, repoKey, key, args);
           if (scope && repoKey === 'docMountFileLinks') recordBufferedDocumentWrite(scope, `${repoKey}.${key}`, args);
           if (scope && repoKey === 'docMountFolders') recordBufferedFolderWrite(scope, key, args, result);
+          if (scope && repoKey === 'docMountPoints' && key === 'create') {
+            const storeId = (result as { id?: unknown } | undefined)?.id;
+            if (typeof storeId === 'string') noteStoreMadeInJob(storeId);
+            log.debug('Noted a document store this job made', { jobId: scope.jobId, mountPointId: storeId });
+          }
           if (scope && repoKey === 'memories') recordBufferedMemoryWrite(scope, key, args, result);
           if (scope && repoKey === 'backgroundJobs' && key === 'create') recordBufferedJobCreate(scope, result);
           if (scope && repoKey === 'chatDocuments') {

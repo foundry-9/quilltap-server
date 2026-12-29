@@ -167,7 +167,7 @@ Use an IANA name, not an abbreviation — `America/Chicago`, not `CDT`. ICU can'
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `QTAP_OFFICIAL_REGISTRY_PUBLIC_KEY` | Ed25519 public key for the official theme registry; when set, a fresh install adds that registry as a trusted source. `QUILLTAP_OFFICIAL_REGISTRY_PUBLIC_KEY` is read as a fallback name | (empty: the official registry is not added as a source on first run) |
+| `QTAP_OFFICIAL_REGISTRY_PUBLIC_KEY` | Ed25519 public key for the official theme registry; when set, that registry is a trusted source in a new list of registries. It is added when the list is first made, by the server or by `quilltap themes registry`, if the process that makes it has the key. It is never added to a list that is already there, so set the variable for the CLI too if you use it first. `QUILLTAP_OFFICIAL_REGISTRY_PUBLIC_KEY` is read as a fallback name | (empty: the official registry is not added as a source on first run) |
 
 ### Development
 

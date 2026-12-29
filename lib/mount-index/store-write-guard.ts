@@ -1,6 +1,6 @@
 /**
- * The writers' guard: no write into a store that is being converted or is
- * disabled (#424).
+ * The writers' guard: no write into a store that is being converted, is
+ * disabled (#424) or is not there.
  *
  * The rule is `assertStoreWritable` (`capabilities.ts`, pure, derived from
  * `deriveMountCapabilities`). This module is how server code asks it: it
@@ -34,8 +34,10 @@
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/locator';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
-import { assertStoreWritable, type StoreWritableOptions, type StoreWriteVerb } from './capabilities';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
+import { assertStoreWritable, missingStoreError, type StoreWritableOptions, type StoreWriteVerb } from './capabilities';
 import { getErrorMessage } from '@/lib/error-utils';
+import { isStoreMadeInJob } from './stores-made-in-job';
 
 const LOG_CONTEXT = 'mount-index.store-write-guard';
 
@@ -69,26 +71,50 @@ export function guardStoreWrite(mp: DocMountPoint, verb: StoreWriteVerb, ctx: St
   }
 }
 
+/** The verbs that put something into a store. The other two find nothing to take from one that is gone. */
+const PUTS_IN: ReadonlySet<StoreWriteVerb> = new Set<StoreWriteVerb>(['write', 'createFolder', 'moveIn']);
+
+/**
+ * The store a write is for. One that is not there takes nothing in
+ * (`FileOpError('MOUNT_NOT_FOUND')`): a file or folder saved under its id is in
+ * no list, and a later clean-up deletes it. Null for a delete or a move out,
+ * whose door then finds nothing to remove, and for a store the running job made
+ * itself, whose row no read shows until the job commits.
+ *
+ * A store that could not be read is neither: the read's own error is thrown.
+ */
+export async function loadStoreForWrite(
+  mountPointId: string,
+  verb: StoreWriteVerb,
+  ctx: Pick<StoreWriteGuardContext, 'door' | 'relativePath'>,
+): Promise<DocMountPoint | null> {
+  const mp = await withStrictRepositoryFailures(() => getRepositories().docMountPoints.findById(mountPointId));
+  if (mp) return mp;
+  const madeInJob = isStoreMadeInJob(mountPointId);
+  const refused = PUTS_IN.has(verb) && !madeInJob;
+  logger.debug('No store row for a write', {
+    context: LOG_CONTEXT,
+    door: ctx.door,
+    verb,
+    mountPointId,
+    relativePath: ctx.relativePath,
+    madeInJob,
+    refused,
+  });
+  if (refused) throw missingStoreError(verb);
+  return null;
+}
+
 /**
  * {@link guardStoreWrite} for a door that holds only the store's id. Answers
- * the store, or null when there is no such store: the door's own "not found"
- * handling follows, as it did before.
+ * the store, or null where {@link loadStoreForWrite} does.
  */
 export async function guardStoreWriteById(
   mountPointId: string,
   verb: StoreWriteVerb,
   ctx: StoreWriteGuardContext,
 ): Promise<DocMountPoint | null> {
-  const mp = await getRepositories().docMountPoints.findById(mountPointId);
-  if (!mp) {
-    logger.debug('No store row to check before a write; leaving it to the door', {
-      context: LOG_CONTEXT,
-      door: ctx.door,
-      verb,
-      mountPointId,
-    });
-    return null;
-  }
-  guardStoreWrite(mp, verb, ctx);
+  const mp = await loadStoreForWrite(mountPointId, verb, ctx);
+  if (mp) guardStoreWrite(mp, verb, ctx);
   return mp;
 }

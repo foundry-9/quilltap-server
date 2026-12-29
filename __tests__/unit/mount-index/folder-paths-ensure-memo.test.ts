@@ -43,6 +43,7 @@ describe('ensureFolderPath job-scoped idempotency', () => {
       updatedAt: '',
     }));
     jest.mocked(getRepositories).mockReturnValue({
+      docMountPoints: { findById: async (id: string) => ({ id }) },
       docMountFolders: { findByMountPointAndPath, create },
     } as unknown as ReturnType<typeof getRepositories>);
   });

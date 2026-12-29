@@ -17,6 +17,7 @@ import { assertNoUploadAlong, indexedEntryPathAt } from '@/lib/mount-index/index
 import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { isSafeRelativePath, normaliseRelativePath } from '@/lib/mount-index/path-utils';
 import { guardStoreWrite } from '@/lib/mount-index/store-write-guard';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { createFolderSchema } from '@/lib/api/contract/schemas/mount-points';
 import type { MountFolderCreatedResponse } from '@/lib/api/contract/responses/mount-points';
 
@@ -41,7 +42,7 @@ export const POST = createContextParamsHandler<{ id: string }>(
         return badRequest('Folder path contains invalid characters or segments');
       }
 
-      const mountPoint = await repos.docMountPoints.findById(id);
+      const mountPoint = await withStrictRepositoryFailures(() => repos.docMountPoints.findById(id));
       if (!mountPoint) {
         return notFound('Mount point');
       }

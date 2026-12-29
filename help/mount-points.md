@@ -86,6 +86,8 @@ Quilltap refuses to delete a store in two cases, and tells you why:
 - **The store is being converted or scanned.** Wait for that to finish, then delete it. This includes a scan or conversion that starts while the delete is getting ready.
 - **The store is a character's vault.** The character reads their details from it. Delete the character and the vault goes with them. See [Character Management](character-management.md).
 
+You can delete **Quilltap General**, **Quilltap Uploads** and **Lantern Backgrounds** like any other database-backed store, and everything in them is deleted. Quilltap needs these three, so it makes the store again at once, empty and under its original name. If it cannot, a message says so, and it tries again the next time it starts. Until then, new shared items, uploads or backgrounds that belong in that store may not be saved.
+
 ## Supported file types
 
 Filesystem and Obsidian stores index four kinds of file:

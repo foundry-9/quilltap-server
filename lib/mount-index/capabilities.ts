@@ -141,6 +141,14 @@ export function storeWriteRefusal(
 }
 
 /**
+ * The refusal for a store that is not there: a `FileOpError('MOUNT_NOT_FOUND')`
+ * (a 404 at a route, a plain error from a tool).
+ */
+export function missingStoreError(verb: StoreWriteVerb): FileOpError {
+  return new FileOpError(`Cannot ${VERB_PHRASE[verb]} this document store: it no longer exists.`, 'MOUNT_NOT_FOUND');
+}
+
+/**
  * Refuse a write the store's present state forbids: a
  * `FileOpError('CONFLICT')` (a 409 at a route, a plain error from a tool) when
  * the store is mid-conversion or disabled. Server writers call it through

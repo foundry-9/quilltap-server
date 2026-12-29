@@ -22,6 +22,7 @@ import { MountPointNameTakenError } from '@/lib/database/repositories/doc-mount-
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { checkBasePathAvailability } from './base-path-availability';
+import { replaceDeletedBuiltInStore } from './built-in-stores';
 import { deriveMountCapabilities } from './capabilities';
 import {
   adoptDiskAsSource,
@@ -359,8 +360,13 @@ export async function updateStore(id: string, patch: StoreUpdate): Promise<DocMo
  * writing links and content for a store that is no longer there), and for a
  * live character vault (its character reads through it; delete the character
  * to delete the vault).
+ *
+ * Quilltap General, Quilltap Uploads and Lantern Backgrounds come back empty at
+ * once. When one could not be made again, `warning` says so; the delete stands.
  */
-export async function deleteStore(id: string): Promise<{ name: string; deleted: StoreCascadeDeleteCounts }> {
+export async function deleteStore(
+  id: string,
+): Promise<{ name: string; deleted: StoreCascadeDeleteCounts; warning?: string }> {
   const repos = getRepositories();
   const existing = await loadStore(id);
 
@@ -407,7 +413,8 @@ export async function deleteStore(id: string): Promise<{ name: string; deleted: 
     throw err;
   }
   logger.info('Mount point deleted', { mountPointId: id, name: existing.name, ...deleted });
-  return { name: existing.name, deleted };
+  const warning = await replaceDeletedBuiltInStore(id);
+  return { name: existing.name, deleted, ...(warning ? { warning } : {}) };
 }
 
 // ============================================================================

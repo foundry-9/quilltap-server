@@ -242,6 +242,19 @@ describe('--json: the envelope and the exit-code table', () => {
     expect(checkSchema(schemas.ThemeValidation, res.json.error.details)).toEqual([]);
   });
 
+  // L321: the help page offered an address, which was looked up as a path under the current folder.
+  it.each([
+    ['install', 'https://example.com/a.qtap-theme'],
+    ['install', 'HTTP://example.com/a.qtap-theme'],
+    ['validate', 'https://example.com/a.qtap-theme'],
+  ])('%s refuses the address %s and asks for a file', async (command, address) => {
+    const res = await run([command, address, '--json']);
+    expect(res.code).toBe(2);
+    expect(res.json.error).toMatchObject({ code: 'BAD_VALUE', message: expect.stringMatching(/takes a \.qtap-theme file, not a web address/) });
+    expect(res.output).not.toContain(process.cwd());
+    expect(fs.existsSync(themesDir())).toBe(false);
+  });
+
   it('an unknown theme is NOT_FOUND', async () => {
     const res = await run(['uninstall', 'no-such-theme', '--json']);
     expect(res.code).toBe(3);

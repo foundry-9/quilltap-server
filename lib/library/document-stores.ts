@@ -151,7 +151,7 @@ export function updateDocumentStore<T = DocumentStore>(id: string, data: UpdateD
 }
 
 export function deleteDocumentStore(id: string) {
-  return apiFetch(storeUrl(id), { method: 'DELETE' })
+  return apiFetch<{ warning?: string }>(storeUrl(id), { method: 'DELETE' })
 }
 
 export function scanDocumentStore(id: string) {

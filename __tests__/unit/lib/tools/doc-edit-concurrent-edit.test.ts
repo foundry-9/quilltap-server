@@ -92,7 +92,7 @@ jest.mock('@/lib/repositories/factory', () => {
   const characters = { findById: jest.fn(), findByStorePointerRaw: jest.fn().mockResolvedValue(null) };
   const chats = { findById: jest.fn() };
   const docMountBlobs = { create: jest.fn(), findByMountPointAndPath: jest.fn() };
-  const docMountPoints = { findById: jest.fn(), refreshStats: jest.fn().mockResolvedValue(undefined) };
+  const docMountPoints = { findById: jest.fn(async (id: string) => ({ id, name: 'Lore', mountType: 'database', enabled: true, scanStatus: 'idle', conversionStatus: 'idle' })), refreshStats: jest.fn().mockResolvedValue(undefined) };
   const docMountFileLinks = {
     findByMountPointAndPath: jest.fn().mockResolvedValue(null),
     findByMountPointId: jest.fn().mockResolvedValue([]),

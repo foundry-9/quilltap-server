@@ -39,6 +39,7 @@ const getRepositoriesMock = jest.requireMock('@/lib/repositories/factory').getRe
 const MOUNT_ID = 'mount-001';
 
 interface MockRepos {
+  docMountPoints: { findById: jest.Mock };
   docMountFolders: {
     findByMountPointAndPath: jest.Mock;
     findById: jest.Mock;
@@ -58,6 +59,7 @@ interface MockRepos {
 
 function createMockRepos(): MockRepos {
   return {
+    docMountPoints: { findById: jest.fn(async (id: string) => ({ id })) },
     docMountFolders: {
       findByMountPointAndPath: jest.fn().mockResolvedValue(null),
       findById: jest.fn().mockResolvedValue(null),

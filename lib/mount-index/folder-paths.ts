@@ -17,6 +17,7 @@ import { getJobFolderEnsureCache, jobFilledFolder, type EnsuredFolderMemo } from
 import { getErrorMessage } from '@/lib/error-utils';
 import { isJobChild } from '@/lib/process/runtime';
 import { foldStorePath } from './store-path-fold';
+import { loadStoreForWrite } from './store-write-guard';
 
 /**
  * Idempotently create all missing folder segments along a path.
@@ -32,6 +33,8 @@ import { foldStorePath } from './store-path-fold';
  * @param folderPath The directory path ('' for root; e.g. 'foo/bar')
  * @param made Takes the ids of the folders that had to be made, outermost first
  * @returns The leaf folder ID, or null for root
+ * @throws FileOpError('MOUNT_NOT_FOUND') when a folder has to be made and the
+ *   store is not there, and the read's error when that could not be read
  */
 export async function ensureFolderPath(
   mountPointId: string,
@@ -83,6 +86,7 @@ export async function ensureFolder(
   // the canonical prefix) so newly-created deeper segments get consistent
   // `path` values.
   let current: EnsuredFolderMemo | null = null;
+  let storeIsThere = false;
 
   for (const segment of segments) {
     // Build the path for this segment (canonical prefix + requested leaf)
@@ -109,6 +113,10 @@ export async function ensureFolder(
     let folder = await repos.docMountFolders.findByMountPointAndPath(mountPointId, requestedPath);
 
     if (!folder) {
+      if (!storeIsThere) {
+        await loadStoreForWrite(mountPointId, 'createFolder', { door: 'folder-paths.ensureFolder', relativePath: normalized });
+        storeIsThere = true;
+      }
       // Create it if it doesn't exist
       try {
         folder = await repos.docMountFolders.create({

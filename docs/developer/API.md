@@ -989,7 +989,7 @@ Create, `PATCH`, `scan`, `convert` and `deconvert` go through `lib/mount-index/s
 
 - Create: `basePath` is required for `filesystem` and `obsidian`, ignored for `database`. The answer may carry `warning` when `basePath` is not reachable now. Watchers attach asynchronously. A character-scoped database store gets a preset folder layout.
 - `PATCH /api/v1/mount-points/[id]`: `mountType` cannot cross between `database` and a folder type (`409 CONFLICT`; use `convert` / `deconvert`). `filesystem` ↔ `obsidian` is allowed. Flipping a database store's `storeType` to `character` scaffolds missing preset folders. A new `name` must be free case-insensitively (`409`), and a live character vault cannot be renamed here (rename the character). A rename keeps the old name in `formerNames` (read-only) so addresses written under it still resolve until another store takes the name, and publishes a `mountPoints` realtime hint.
-- `DELETE /api/v1/mount-points/[id]` detaches the watcher and deletes chunks, files, database documents and blobs, and project links. It is refused (`409 CONFLICT`) while a conversion or scan holds the store (checked again inside the deleting transaction) and for a live character vault.
+- `DELETE /api/v1/mount-points/[id]` detaches the watcher and deletes chunks, files, database documents and blobs, and project links. It is refused (`409 CONFLICT`) while a conversion or scan holds the store (checked again inside the deleting transaction) and for a live character vault. Deleting Quilltap General, Quilltap Uploads or Lantern Backgrounds makes that store again at once, empty and with a new id. If that fails, the store is still deleted and the answer has a `warning` that says so.
 
 #### Capabilities and the write guard
 

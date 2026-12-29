@@ -37,7 +37,7 @@ When the project's default is selected and the character also has a default of i
 
 ## The scenario files
 
-General scenarios are Markdown files in the `Scenarios/` folder of a document store called **Quilltap General**. This store exists in every Quilltap instance and is shared by all chats. Quilltap creates it at startup. If the store or its `Scenarios/` folder is ever deleted, they are recreated at the next start. Files you deleted do not come back.
+General scenarios are Markdown files in the `Scenarios/` folder of a document store called **Quilltap General**. This store exists in every Quilltap instance and is shared by all chats. Quilltap creates it at startup. If you delete the store, Quilltap makes it again at once, empty, with a new `Scenarios/` folder. If you delete only the `Scenarios/` folder, Quilltap makes it again at the next start. Files you deleted do not come back.
 
 A scenario file looks like this:
 

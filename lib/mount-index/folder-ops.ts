@@ -84,9 +84,10 @@ function isFilesystemMount(mp: DocMountPoint): boolean {
   return mp.mountType === 'filesystem' || mp.mountType === 'obsidian';
 }
 
+/** The store an operation names. One whose row cannot be read throws the read's error: it is not a missing store. */
 async function loadMount(mountPointId: string): Promise<DocMountPoint> {
   const repos = getRepositories();
-  const mp = await repos.docMountPoints.findById(mountPointId);
+  const mp = await withStrictRepositoryFailures(() => repos.docMountPoints.findById(mountPointId));
   if (!mp) throw new FileOpError(`Mount point not found: ${mountPointId}`, 'MOUNT_NOT_FOUND');
   return mp;
 }

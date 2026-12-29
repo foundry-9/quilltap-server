@@ -113,10 +113,11 @@ export function injectScriptoriumStores(): ScriptoriumStores {
 
     deleteStore: (id) =>
       attempt('delete', id, 'Failed to delete document store', async () => {
-        await deleteDocumentStore(id);
+        const result = await deleteDocumentStore(id);
         setStores((previous) => previous.filter((store) => store.id !== id));
         await queryClient.invalidateQueries({ queryKey: queryKeys.mountPoints.all });
-        toasts.success('Document store deleted successfully!');
+        if (result.warning) toasts.error(result.warning);
+        else toasts.success('Document store deleted successfully!');
       }),
 
     scanStore: (id) =>

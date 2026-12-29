@@ -19,7 +19,8 @@
 import { logger } from '@/lib/logger';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import { getRepositories } from '@/lib/repositories/locator';
-import { getGeneralMountPointId } from '@/lib/instance-settings';
+import { getGeneralMountPointIdOrThrow } from '@/lib/instance-settings';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { CharacterArchivedError } from '@/lib/characters/archive-guard';
 import {
   folderName,
@@ -105,8 +106,9 @@ export function chainKey(rules: ItemFolderRules, mountPointId: string): string {
 
 /**
  * Resolve the vault-folder mount for a character id, or Quilltap General for
- * `null`. Returns null when no mount is available (no linked vault, General
- * not yet provisioned). Throws `CharacterArchivedError` for an archived
+ * `null`. Returns null when no mount is available (no linked vault; General
+ * not yet provisioned, or its pointer names a store that is gone). General's
+ * pointer or store that cannot be read throws. Throws `CharacterArchivedError` for an archived
  * character: a pruned vault is still live, so refusing here is what keeps the
  * tombstone. The mount is the same whatever folder is wanted; each tier
  * names its own folder through its rules.
@@ -115,8 +117,16 @@ export async function resolveVaultFolderMount(
   characterId: string | null | undefined,
 ): Promise<VaultFolderMount | null> {
   if (characterId == null) {
-    const mountPointId = await getGeneralMountPointId();
+    const mountPointId = await getGeneralMountPointIdOrThrow();
     if (!mountPointId) return null;
+    const store = await withStrictRepositoryFailures(() => getRepositories().docMountPoints.findById(mountPointId));
+    if (!store) {
+      logger.warn('Quilltap General is not there; its item folders cannot be used', {
+        mountPointId,
+        context: 'item-folder-ops.resolveVaultFolderMount',
+      });
+      return null;
+    }
     return { mountPointId, scope: 'general', characterId: null };
   }
   const character = await getRepositories().characters.findByIdRaw(characterId);

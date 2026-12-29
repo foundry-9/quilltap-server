@@ -358,8 +358,3 @@ export const OFFICIAL_REGISTRY_PUBLIC_KEY = (
   ?? process.env.QUILLTAP_OFFICIAL_REGISTRY_PUBLIC_KEY
   ?? ''
 ).trim();
-
-/**
- * Official registry URL
- */
-export const OFFICIAL_REGISTRY_URL = 'https://themes.quilltap.ai/registry.json';

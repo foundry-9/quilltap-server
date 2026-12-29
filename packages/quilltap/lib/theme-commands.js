@@ -86,6 +86,17 @@ function installPathFor(themeId, dataDir) {
   return path.join(getThemesDir(dataDir), themeId);
 }
 
+/**
+ * The bundle a person named, as an absolute path. A web address is refused:
+ * resolved as a path, it would be looked for under the current folder.
+ */
+function localPath(source, command) {
+  if (/^https?:\/\//i.test(source)) {
+    throw new CliUsageError('BAD_VALUE', `${command} takes a .qtap-theme file, not a web address. Download the file first, then give its path.`);
+  }
+  return path.resolve(source);
+}
+
 /** Whether anything is at `p`. */
 async function exists(p) {
   try {
@@ -257,7 +268,7 @@ async function listThemes(dataDir) {
  */
 async function validateTheme(filePath) {
   const o = out();
-  const resolvedPath = path.resolve(filePath);
+  const resolvedPath = localPath(filePath, 'themes validate');
 
   const result = await validateSource(resolvedPath);
   const data = { path: resolvedPath, ...validationData(result) };
@@ -305,7 +316,7 @@ async function validateTheme(filePath) {
  */
 async function installTheme(source, dataDir) {
   const o = out();
-  const resolvedSource = path.resolve(source);
+  const resolvedSource = localPath(source, 'themes install');
 
   o.line(`\n${c.bold}Installing theme from:${c.reset} ${resolvedSource}\n`);
 
@@ -411,15 +422,20 @@ function getCacheDir(dataDir) {
   return path.join(getThemesDir(dataDir), '.cache');
 }
 
+/** The official registry's public key, from the variables the server reads it from (lib/themes/crypto.ts). */
+function officialRegistryKey() {
+  return process.env.QTAP_OFFICIAL_REGISTRY_PUBLIC_KEY ?? process.env.QUILLTAP_OFFICIAL_REGISTRY_PUBLIC_KEY;
+}
+
 /**
  * Run `work` on the instance's list of registries (`sources.json`), which the
  * engine reads and writes for the CLI as it does for the server. A list that
  * cannot be read or saved is an error that names the file; it is never taken
- * for an empty one.
+ * for an empty one. While there is no list yet, it starts as the server's does.
  */
 async function withSources(dataDir, work) {
   try {
-    return await work(engine.themeSourcesStore(getThemesDir(dataDir)));
+    return await work(engine.themeSourcesStore(getThemesDir(dataDir), engine.startingThemeSources(officialRegistryKey())));
   } catch (err) {
     if (!(err instanceof engine.JsonStoreError)) throw err;
     throw new CliError(err.code === 'CONTENDED' ? 'CONFLICT' : 'ERROR', err.message, { hint: `The file is ${err.path}` });
