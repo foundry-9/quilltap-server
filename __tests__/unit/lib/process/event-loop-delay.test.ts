@@ -9,12 +9,14 @@
  */
 
 import {
+  type HeldLoopRecord,
   heldLoopRecord,
   runOperation,
   startHeldLoopReports,
   watchEventLoopDelay,
 } from '@/lib/process/event-loop-delay'
 import { forgetClosedOperations, openOperation, operationsOpenSince } from '@/lib/process/open-operations'
+import { processSingleton } from '@/lib/utils/process-singleton'
 import { sleep, sleepSync } from '@/lib/utils/sleep'
 
 const mockLog = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }
@@ -45,12 +47,18 @@ function spin(ms: number): void {
   while (performance.now() < until) { /* work */ }
 }
 
+/** The one record of the process, which every case here writes. The module keeps this object, so it is emptied and not replaced. */
+const record = processSingleton<HeldLoopRecord>('process.heldLoopReports', () => {
+  throw new Error('lib/process/event-loop-delay.ts keeps its record under another key')
+})
+
 let jumpedMs = 0
 let stop: () => void = () => undefined
 
 beforeEach(() => {
   jest.clearAllMocks()
   jumpedMs = 0
+  Object.assign(record, { measured: false, longest: null, longestWait: null })
   const real = performance.now.bind(performance)
   jest.spyOn(performance, 'now').mockImplementation(() => real() + jumpedMs)
 })
@@ -183,15 +191,16 @@ describe('startHeldLoopReports', () => {
   })
 
   it('keeps a short sleep apart from the longest pause, and a later working hold is not lost behind it (L315)', async () => {
-    const before = heldLoopRecord()
+    expect(heldLoopRecord()).toEqual({ measured: false, longest: null, longestWait: null })
     stop = startHeldLoopReports(OFTEN)
     await sleep(20)
-    // Longer than any other hold this file makes, with almost no CPU time.
+    // With almost no CPU time.
     jumpedMs += 40_000
     await sleep(30)
     const slept = heldLoopRecord()
     expect(slept.measured).toBe(true)
-    expect(slept.longest).toEqual(before.longest)
+    // Not `null`: a loaded machine can hold the loop for a moment of its own.
+    expect(slept.longest?.heldMs ?? 0).toBeLessThan(39_000)
     expect(slept.longestWait!.heldMs).toBeGreaterThanOrEqual(39_900)
     expect(slept.longestWait!.cpuMs).toBeLessThan(400)
 
@@ -209,7 +218,6 @@ describe('startHeldLoopReports', () => {
     stop = startHeldLoopReports(OFTEN)
     const end = openOperation('GET /api/v1/files/[id]')
     await sleep(20)
-    const record = heldLoopRecord()
     jumpedMs += 8 * 3_600_000
     await sleep(30)
     end()
@@ -218,7 +226,9 @@ describe('startHeldLoopReports', () => {
       'The process did not run for a while: the computer was probably asleep, or a disk did not answer',
       { forMs: expect.any(Number), cpuMs: expect.any(Number), openWhileHeld: ['GET /api/v1/files/[id]'] },
     ]])
-    expect(heldLoopRecord()).toEqual(record)
+    const { longest, longestWait } = heldLoopRecord()
+    expect(longest?.heldMs ?? 0).toBeLessThan(60_000)
+    expect(longestWait?.heldMs ?? 0).toBeLessThan(60_000)
   })
 
   it('does not keep the process alive, runs once in a process, and stops', async () => {

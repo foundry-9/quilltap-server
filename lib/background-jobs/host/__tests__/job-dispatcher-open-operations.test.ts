@@ -22,6 +22,16 @@ jest.mock('@/lib/database/backends/sqlite/llm-logs-client', () => ({ getRawLLMLo
 jest.mock('../processor-host', () => ({ sendToChild: jest.fn(() => true), notifyChild: jest.fn() }));
 jest.mock('@/lib/realtime/bus', () => ({ publishRealtime: jest.fn() }));
 
+/** While set, an event-loop turn that is asked for does not come before it settles. */
+let mockTurnsHeldBy: Promise<void> | null = null;
+jest.mock('@/lib/database/connection-turn', () => {
+  const actual = jest.requireActual<typeof import('@/lib/database/connection-turn')>('@/lib/database/connection-turn');
+  return {
+    ...actual,
+    nextEventLoopTurn: () => (mockTurnsHeldBy ? mockTurnsHeldBy.then(actual.nextEventLoopTurn) : actual.nextEventLoopTurn()),
+  };
+});
+
 const open = () => operationsOpenSince(performance.now());
 /** What was open when each hook after a commit ran. */
 const seen: Record<string, string[]> = {};
@@ -92,6 +102,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   gates.splice(0).forEach((letGo) => letGo());
+  mockTurnsHeldBy = null;
   await flush();
   await settlePostCommitWork();
   expect(open()).toEqual([]);
@@ -154,17 +165,34 @@ describe('applying a finished job\'s writes', () => {
 });
 
 describe('what follows a commit', () => {
+  /** A result that all four hooks have work for. */
+  const resultForAllFour = () => result('job-a', [
+    { method: 'memories.delete', args: ['digest-1'] },
+    { method: 'memories.create', args: [{ id: 'm9', characterId: 'holder-1' }] },
+  ], { result: { characterId: 'holder-1', reason: 'manual', dryRun: false, phases: [] } });
+  const eachUnderItsName = {
+    archives: ['after a job: frozen archives'],
+    watermark: expect.arrayContaining(['after a job: maintenance watermark']),
+    ledger: expect.arrayContaining(['after a job: maintenance ledger']),
+    mirror: expect.arrayContaining(['after a job: digest mirror']),
+  };
+
   it('is open under a name of its own for each of the four', async () => {
-    await result('job-a', [
-      { method: 'memories.delete', args: ['digest-1'] },
-      { method: 'memories.create', args: [{ id: 'm9', characterId: 'holder-1' }] },
-    ], { result: { characterId: 'holder-1', reason: 'manual', dryRun: false, phases: [] } });
+    await resultForAllFour();
     await settlePostCommitWork();
-    expect(seen).toEqual({
-      archives: ['after a job: frozen archives'],
-      watermark: expect.arrayContaining(['after a job: maintenance watermark']),
-      ledger: expect.arrayContaining(['after a job: maintenance ledger']),
-      mirror: expect.arrayContaining(['after a job: digest mirror']),
-    });
+    expect(seen).toEqual(eachUnderItsName);
+  });
+
+  it('is not open while it waits for its turn of the event loop', async () => {
+    const turn = gate();
+    mockTurnsHeldBy = turn.wait;
+    await resultForAllFour();
+    await flush();
+    expect(seen).toEqual({});
+    expect(open()).toEqual([]);
+
+    turn.letGo();
+    await settlePostCommitWork();
+    expect(seen).toEqual(eachUnderItsName);
   });
 });
