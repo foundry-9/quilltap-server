@@ -268,5 +268,8 @@
     "lib/services/chat-message/answer-confirmation.service.ts": 1,
     "lib/tools/handlers/brahma-lookup-handler.ts": 5
   },
-  "swept": []
+  "swept": [
+    "lib/api",
+    "server/routes"
+  ]
 }

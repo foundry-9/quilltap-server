@@ -135,6 +135,15 @@ export function isDatabaseUnavailableError(error: unknown): error is DatabaseUna
 }
 
 /**
+ * True when the database could not answer, so nothing is known about the row
+ * asked for and asking again may do. Code that passes over one row it cannot
+ * use (a broken vault, a damaged row) throws this on: it is about every row.
+ */
+export function isReadFailure(error: unknown): boolean {
+  return isDatabaseUnavailableError(error) || (isUnreadableError(error) && hasCode(error, 'READ_FAILED'));
+}
+
+/**
  * True when a schema refused a value handed to it: a `ZodError`, told by its
  * name because this module imports nothing. A stored row that does not fit is
  * an {@link InvalidRowError} and not one of these.

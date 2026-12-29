@@ -38,6 +38,7 @@ import { getErrorMessage, toError } from '@/lib/error-utils';
 import { runStoppable } from '@/lib/process/stoppable-runs';
 import { publicErrorMessage, withPublicErrors } from '@/lib/public-error-text';
 import { stillThere } from '@/lib/database/repository-errors';
+import { readOr } from '@/lib/database/repositories/read-or';
 
 // ============================================================================
 // Action List
@@ -75,6 +76,30 @@ async function handleResetBuiltins(_req: Request, context: RequestContext) {
       preservedIds,
     });
 
+    const seedImport = getSeedImports().find(entry => entry.filename === 'lorian-and-riya.qtap');
+    if (!seedImport) {
+      logger.error('[Characters v1] Built-in seed import missing', { context: actionContext });
+      return badRequest('Built-in character seed data is unavailable');
+    }
+
+    // Planned before anything is deleted: a read that failed after the delete
+    // would end the reset with the built-ins gone and not yet imported.
+    //
+    // Each built-in comes back under the id it had, so the chats and links
+    // that named it keep resolving. The importer keeps a bundle's ids only
+    // under `preserveIds`, and then refuses on any id already taken — the plan
+    // rewrites every id the bundle claims so that cannot happen.
+    const plan = await planBuiltinReset(
+      seedImport.data,
+      preservedIds,
+      async (id) => Boolean(await getRepositories().characters.findByIdRaw(id))
+    );
+    logger.debug('[Characters v1] Reset built-ins id plan', {
+      context: actionContext,
+      characterIds: plan.characterIds,
+      remappedIdCount: plan.remappedIdCount,
+    });
+
     const deletedCharacters: string[] = [];
 
     for (const characterName of BUILTIN_CHARACTER_NAMES) {
@@ -100,27 +125,6 @@ async function handleResetBuiltins(_req: Request, context: RequestContext) {
       deletedCharacters.push(existingCharacter.id);
     }
 
-    const seedImport = getSeedImports().find(entry => entry.filename === 'lorian-and-riya.qtap');
-    if (!seedImport) {
-      logger.error('[Characters v1] Built-in seed import missing', { context: actionContext });
-      return badRequest('Built-in character seed data is unavailable');
-    }
-
-    // Each built-in comes back under the id it had, so the chats and links
-    // that named it keep resolving. The importer keeps a bundle's ids only
-    // under `preserveIds`, and then refuses on any id already taken — the plan
-    // rewrites every id the bundle claims so that cannot happen.
-    const plan = await planBuiltinReset(
-      seedImport.data,
-      preservedIds,
-      async (id) => Boolean(await getRepositories().characters.findByIdRaw(id))
-    );
-    logger.debug('[Characters v1] Reset built-ins id plan', {
-      context: actionContext,
-      characterIds: plan.characterIds,
-      remappedIdCount: plan.remappedIdCount,
-    });
-
     const importResult = await executeImport(user.id, plan.data, {
       conflictStrategy: 'skip',
       includeMemories: true,
@@ -140,11 +144,11 @@ async function handleResetBuiltins(_req: Request, context: RequestContext) {
 
     await reseedAvatarsForCharacters([...BUILTIN_CHARACTER_NAMES], actionContext);
 
-    const refreshedCharacters = await repos.characters.findAll();
-    const postResetIds: Record<string, string | null> = {
-      Lorian: refreshedCharacters.find(character => character.name.toLowerCase() === 'lorian')?.id ?? null,
-      Riya: refreshedCharacters.find(character => character.name.toLowerCase() === 'riya')?.id ?? null,
-    };
+    const refreshedCharacters = await readOr(null, () => repos.characters.findAll(), 'the reset is answered with the ids it planned');
+    const idAfterReset = (name: string): string | null => (refreshedCharacters
+      ? refreshedCharacters.find(character => character.name.toLowerCase() === name.toLowerCase())?.id
+      : plan.characterIds[name]) ?? null;
+    const postResetIds: Record<string, string | null> = { Lorian: idAfterReset('Lorian'), Riya: idAfterReset('Riya') };
 
     logger.info('[Characters v1] Reset built-ins completed', {
       context: actionContext,

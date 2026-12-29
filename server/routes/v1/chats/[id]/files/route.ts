@@ -32,6 +32,7 @@ import { AttachMountFileSchema } from '@/lib/api/contract/schemas/chats';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { buildMountBlobUrl, buildMountFileItemUrl } from '@/lib/files/mount-file-url';
+import { readOr } from '@/lib/database/repositories/read-or';
 
 /**
  * POST /api/v1/chats/[id]/files - Upload a file or attach a store file
@@ -549,13 +550,9 @@ export const GET = createContextParamsHandler<{ id: string }>(
       // A message read that fails costs the mount-file attachments and nothing
       // else; the linked files are already in hand and are the better half of
       // the answer. This listing has always degraded rather than 500'd here.
-      const events = await repos.chats.getMessages(chatId).catch((err: unknown) => {
-        logger.warn('[Chats v1 Files] Failed to read messages for attachment walk', {
-          chatId,
-          error: getErrorMessage(err),
-        });
-        return [];
-      });
+      const events = await readOr(
+        [], () => repos.chats.getMessages(chatId), 'the files of the chat are listed without those only a message carries',
+      );
       const mountAttachments = await resolveMessageAttachmentEntries(events, repos, {
         skipIds: seenIds,
       });

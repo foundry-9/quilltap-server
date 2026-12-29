@@ -17,7 +17,7 @@ import {
 } from '@/lib/api/contract/schemas/chats';
 import { enrichParticipant, handleAddParticipant, handleParticipantUpdate, handleRemoveParticipant, resolveParticipantCharacterName, resolveSeatNameInForce, validateParticipantUpdate } from '../helpers';
 import type { RequestContext } from '@/lib/api/middleware';
-import type { ChatMetadata } from '@/lib/schemas/types';
+import type { ChatMetadata, ChatParticipantBase } from '@/lib/schemas/types';
 import { isParticipantPresent } from '@/lib/schemas/types';
 import {
   postHostRemoveAnnouncement,
@@ -35,6 +35,7 @@ import { openNarrationStream } from '@/lib/chat/opening/narrator-frames';
 import { sseStreamResponse } from '@/lib/services/chat-message';
 import { getErrorMessage } from '@/lib/error-utils';
 import { stillThere } from '@/lib/database/repository-errors';
+import { readOr } from '@/lib/database/repositories/read-or';
 
 /**
  * Answer an add-participant request with the Green Room's narration of the
@@ -109,6 +110,17 @@ function refuseSeat(chatId: string, characterId: string, refusal: SeatRefusal): 
 }
 
 /**
+ * A seat's details for the answer, read once the seat is saved. Null when they
+ * cannot be read: the change stands, and a new seat has yet to arrive.
+ */
+const enrichSavedSeat = (seat: ChatParticipantBase, repos: RequestContext['repos']) =>
+  readOr(null, () => enrichParticipant(seat, repos), 'the answer goes without the details of the seat that was saved');
+
+/** A seat's name for the answer and the log, once the change to it is saved. */
+const nameOfSavedSeat = (seat: ChatParticipantBase, repos: RequestContext['repos']) =>
+  readOr('Unknown', () => resolveParticipantCharacterName(seat, repos), 'the change is saved and its answer goes without a name');
+
+/**
  * Start impersonating a participant
  */
 export async function handleImpersonate(
@@ -127,6 +139,8 @@ export async function handleImpersonate(
   if (!isParticipantPresent(participant.status)) {
     return badRequest('Participant is not active or silent');
   }
+  // Read before the gate, which converts a room for good and is announced by name.
+  const characterName = await resolveParticipantCharacterName(participant, repos);
   const gate = await gateSeatInAutonomousRoom(chat, convertToSalon, 'impersonate');
   if ('refusal' in gate) return gate.refusal;
 
@@ -142,8 +156,6 @@ export async function handleImpersonate(
   if (!updatedChat) {
     return notFound('Chat');
   }
-
-  const characterName = await resolveParticipantCharacterName(participant, repos);
 
   logger.info('[Chats v1] Impersonation started', { chatId, participantId, characterName });
   if (gate.converted) await announceRoomConverted(updatedChat, participantId, characterName);
@@ -213,7 +225,7 @@ export async function handleStopImpersonate(
     if (!updatedChat) return notFound('Participant');
   }
 
-  const characterName = await resolveParticipantCharacterName(participant, repos);
+  const characterName = await nameOfSavedSeat(participant, repos);
 
   logger.info('[Chats v1] Impersonation stopped', { chatId, participantId, characterName });
 
@@ -263,7 +275,7 @@ export async function handleSetActiveSpeaker(
     return serverError('Failed to set active speaker');
   }
 
-  const characterName = await resolveParticipantCharacterName(participant, repos);
+  const characterName = await nameOfSavedSeat(participant, repos);
 
   logger.info('[Chats v1] Active speaker set', { chatId, participantId, characterName });
 
@@ -347,7 +359,7 @@ export async function handleAddParticipantAction(
       }
 
       const reactivatedParticipant = updatedChat.participants.find(p => p.id === removedParticipant.id);
-      const enrichedParticipant = reactivatedParticipant ? await enrichParticipant(reactivatedParticipant, repos) : null;
+      const enrichedParticipant = reactivatedParticipant ? await enrichSavedSeat(reactivatedParticipant, repos) : null;
 
       logger.info('[Chats v1] Participant reactivated', {
         chatId, participantId: removedParticipant.id, characterName: character.name,
@@ -414,7 +426,7 @@ export async function handleAddParticipantAction(
     (p) => p.characterId === validatedData.characterId
   );
 
-  const enrichedParticipant = newParticipant ? await enrichParticipant(newParticipant, repos) : null;
+  const enrichedParticipant = newParticipant ? await enrichSavedSeat(newParticipant, repos) : null;
 
   logger.info('[Chats v1] Participant added', {
     chatId, participantId: newParticipant?.id, characterName: character.name,
@@ -492,7 +504,7 @@ export async function handleRebuildSystemPromptAction(
 
   logger.info('[Chats v1] System prompt rebuilt manually', { chatId, participantId, characterName });
 
-  const refreshedChat = await repos.chats.findById(chatId);
+  const refreshedChat = await readOr(null, () => repos.chats.findById(chatId), 'the answer shows the chat as it was before the rebuild');
   return Response.json({ ok: true, chat: refreshedChat ?? chat });
 }
 
@@ -549,7 +561,7 @@ export async function handleUpdateParticipantAction(
   }
 
   const updatedParticipant = result.chat.participants.find((p) => p.id === validatedData.participantId);
-  const enrichedParticipant = updatedParticipant ? await enrichParticipant(updatedParticipant, repos) : null;
+  const enrichedParticipant = updatedParticipant ? await enrichSavedSeat(updatedParticipant, repos) : null;
   const postStatus = updatedParticipant?.status || 'unknown';
 
   logger.info('[Chats v1] Participant updated', {
@@ -594,6 +606,11 @@ export async function handleRemoveParticipantAction(
     });
     return badRequest('Cannot remove the last character from the chat');
   }
+
+  // The Host's notice names the seat; read before it goes, since a second try would find it gone.
+  const seatName = characterName === 'Unknown'
+    ? null
+    : await resolveSeatNameInForce(chat, validatedData.participantId, characterName);
 
   const result = await handleRemoveParticipant(chatId, validatedData.participantId, repos);
 
@@ -647,10 +664,10 @@ export async function handleRemoveParticipantAction(
     previousStatus,
   });
 
-  if (characterName !== 'Unknown') {
+  if (seatName !== null) {
     await postHostRemoveAnnouncement({
       chatId,
-      characterName: await resolveSeatNameInForce(chat, validatedData.participantId, characterName),
+      characterName: seatName,
       participantId: validatedData.participantId,
     });
   }

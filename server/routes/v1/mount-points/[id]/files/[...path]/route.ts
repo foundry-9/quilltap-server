@@ -51,6 +51,7 @@ import { compareTitles } from '@/lib/utils/title-sort';
 import { API } from '@/lib/api/contract';
 import { patchBodySchema, readQuerySchema } from '@/lib/api/contract/schemas/mount-points';
 import type { MountFileWrittenResponse } from '@/lib/api/contract/responses/mount-points';
+import { readOr } from '@/lib/database/repositories/read-or';
 
 type Params = { id: string; path: string[] };
 
@@ -127,7 +128,7 @@ async function handleLinks(ctx: RequestContext, id: string, path: string[]): Pro
     const byId = new Map([...siblings, ...grouped].map((l) => [l.id, l]));
     const names = new Map<string, string>();
     for (const mountPointId of new Set(Array.from(byId.values()).map((l) => l.mountPointId))) {
-      const mp = await repos.docMountPoints.findById(mountPointId);
+      const mp = await readOr(null, () => repos.docMountPoints.findById(mountPointId), 'the location is listed as in an unknown store');
       names.set(mountPointId, mp?.name ?? 'Unknown store');
     }
     const locations: DocMountLinkLocation[] = Array.from(byId.values())

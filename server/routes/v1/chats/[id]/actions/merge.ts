@@ -16,6 +16,7 @@ import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata } from '@/lib/schemas/types';
 import { applyChatMerge } from '@/lib/chat/apply-chat-merge';
 import { getErrorMessage } from '@/lib/error-utils';
+import { readOr } from '@/lib/database/repositories/read-or';
 
 export async function handleMergeConversation(
   req: Request,
@@ -60,7 +61,7 @@ export async function handleMergeConversation(
       return badRequest(`None of the chosen characters could be merged in (${why}).`);
     }
 
-    const refreshed = await repos.chats.findById(chatId);
+    const refreshed = await readOr(null, () => repos.chats.findById(chatId), 'the answer shows the chat as it was before the merge');
     logger.info('[Chats v1] Conversation merged', {
       chatId,
       sourceChatId,

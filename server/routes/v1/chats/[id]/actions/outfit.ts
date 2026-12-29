@@ -33,6 +33,7 @@ import { rollbackWardrobe } from '@/lib/wardrobe/history/rollback';
 import { changedByLabel, resolveHistorySlots, summarizeHistorySlots } from '@/lib/wardrobe/history/describe-entry';
 import { operatorWardrobeProvenance } from '@/lib/wardrobe/history/operator-provenance';
 import { toError } from '@/lib/error-utils';
+import { readOr } from '@/lib/database/repositories/read-or';
 
 /**
  * GET ?action=outfit — Return the full equipped outfit state for this chat
@@ -107,6 +108,9 @@ export async function handleEquipSlot(
     const body = await req.json();
     const { characterId, mode, slot, itemId, slots: bodySlots, wornBundleIds } = equipBodySchema.parse(body);
 
+    // Who changed the clothes, for the notice; read before they are changed.
+    const chat = await repos.chats.findById(chatId);
+
     let updatedSlots: EquippedSlots;
 
     if (mode === 'remove_from_slot' || mode === 'clear_slot') {
@@ -142,7 +146,6 @@ export async function handleEquipSlot(
       }
     }
 
-    const chat = await repos.chats.findById(chatId);
     await notifyWardrobeChanged(
       repos,
       {
@@ -190,11 +193,8 @@ export async function handleGetWardrobeHistory(
     const names = new Map<string, string | null>();
     const nameOf = async (id: string): Promise<string | null> => {
       if (!names.has(id)) {
-        try {
-          names.set(id, (await repos.characters.findByIdRaw(id))?.name ?? null);
-        } catch {
-          names.set(id, null);
-        }
+        const row = await readOr(null, () => repos.characters.findByIdRaw(id), 'the outfit history goes without the name of who changed it');
+        names.set(id, row?.name ?? null);
       }
       return names.get(id) ?? null;
     };

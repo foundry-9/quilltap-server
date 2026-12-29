@@ -15,6 +15,7 @@ import type { StoredContentMatch, StoredContentMatchesResponse } from '@/lib/api
 import { findStoredFilesBySha256 } from '@/lib/files/stored-file-records';
 import { logger } from '@/lib/logger';
 import { toError } from '@/lib/error-utils';
+import { readOr } from '@/lib/database/repositories/read-or';
 
 export async function handleFindBySha256(request: Request, ctx: RequestContext): Promise<ApiResponse> {
   const parsed = findBySha256Query.safeParse({ sha256: requestUrl(request).searchParams.get('sha256') ?? '' });
@@ -26,7 +27,7 @@ export async function handleFindBySha256(request: Request, ctx: RequestContext):
     const records = await findStoredFilesBySha256(sha256, ctx.repos);
     const storeNames = new Map<string, string | null>();
     for (const mountPointId of new Set(records.map((record) => record.link.mountPointId))) {
-      const store = await ctx.repos.docMountPoints.findById(mountPointId);
+      const store = await readOr(null, () => ctx.repos.docMountPoints.findById(mountPointId), 'the copy is listed without the name of its store');
       storeNames.set(mountPointId, store?.name ?? null);
     }
     const matches: StoredContentMatch[] = records.map(({ linkId, link, meta }) => ({

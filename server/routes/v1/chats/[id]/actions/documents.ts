@@ -69,6 +69,7 @@ import { recordedMountPoint, storeNameLookup } from '@/lib/chat-documents/store-
 import type { ChatDocument } from '@/lib/schemas/chat-document.types';
 import path from 'path';
 import { closeDocumentSchema, renameDocumentSchema } from '@/lib/api/contract/schemas/chats';
+import { readOr } from '@/lib/database/repositories/read-or';
 
 export type {
   AccessibleStoreKind,
@@ -240,8 +241,10 @@ export async function handleAccessibleStores(
     const generalLibrary = await resolveGeneralLibrary(repos);
     if (generalLibrary) seen.add(generalLibrary.mountPointId);
     let projectLibrary: LibraryTarget | null = null;
-    if (chat.projectId) {
-      const project = await repos.projects.findById(chat.projectId);
+    const { projectId } = chat;
+    if (projectId) {
+      // The row has the pointer, and the library is where a damaged file is mended.
+      const project = await readOr(null, () => repos.projects.findByIdRaw(projectId), 'the library of the project is listed as an ordinary linked store');
       if (project?.officialMountPointId) {
         seen.add(project.officialMountPointId);
         const officialMp = await repos.docMountPoints.findById(project.officialMountPointId);
@@ -280,7 +283,7 @@ export async function handleAccessibleStores(
         if (seen.has(mountPointId)) continue;
         const mp = await repos.docMountPoints.findById(mountPointId);
         if (!mp) continue;
-        const character = await repos.characters.findById(characterId);
+        const character = await readOr(null, () => repos.characters.findById(characterId), 'the vault is listed without the name of its character');
         stores.push(storeOptionFor(mp, 'character', {
           owner: { id: characterId, name: character?.name },
         }));

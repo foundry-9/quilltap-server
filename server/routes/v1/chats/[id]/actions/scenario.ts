@@ -37,6 +37,7 @@ import type { RequestContext } from '@/lib/api/middleware';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { ChatMetadata } from '@/lib/schemas/chat.types';
 import { getErrorMessage } from '@/lib/error-utils';
+import { isUnreadableError } from '@/lib/database/repository-errors';
 
 /**
  * Find which of the room's characters owns a given character-scenario id.
@@ -44,14 +45,17 @@ import { getErrorMessage } from '@/lib/error-utils';
  * At creation there is one "primary character" to look the id up on; an
  * established chat may hold several, and the picker only offers character
  * scenarios when exactly one LLM character is present. Searching the whole
- * active cast keeps the lookup honest either way. A character whose vault is
- * unavailable is skipped rather than allowed to fail the whole change.
+ * active cast keeps the lookup honest either way. A character that cannot be
+ * read is skipped while another owns the scenario. When none does, the one that
+ * could not be read may, and its error is thrown: "nobody owns it" would clear
+ * the scene the chat has.
  */
 async function findCharacterOwningScenario(
   chat: ChatMetadata,
   scenarioId: string,
   repos: RepositoryContainer,
 ): Promise<string | null> {
+  let unread: unknown = null;
   for (const participant of chat.participants) {
     if (participant.type !== 'CHARACTER' || !participant.characterId) continue;
     if (participant.status === 'removed') continue;
@@ -61,6 +65,7 @@ async function findCharacterOwningScenario(
         return character.id;
       }
     } catch (error) {
+      if (isUnreadableError(error)) unread ??= error;
       logger.debug('[Chats v1] Skipping character while resolving scenarioId', {
         chatId: chat.id,
         characterId: participant.characterId,
@@ -68,6 +73,7 @@ async function findCharacterOwningScenario(
       });
     }
   }
+  if (unread) throw unread;
   return null;
 }
 

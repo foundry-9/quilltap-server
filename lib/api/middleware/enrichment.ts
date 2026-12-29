@@ -8,6 +8,7 @@
 
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { Tag } from '@/lib/schemas/types';
+import { readOr } from '@/lib/database/repositories/read-or';
 import { resolveStoredFileImage } from '@/lib/files/stored-file-ref';
 
 /**
@@ -54,7 +55,8 @@ export async function enrichWithApiKey(
     return null;
   }
 
-  const key = await repos.connections.findApiKeyById(apiKeyId);
+  // Also asked once the profile is saved: the save stands either way.
+  const key = await readOr(null, () => repos.connections.findApiKeyById(apiKeyId), 'the profile is shown without its API key');
 
   if (!key) {
     return null;
@@ -184,7 +186,7 @@ export async function enrichWithDefaultImage(
   }
 
   // A link id, or a `files.id` not yet rewritten (resolved through its link).
-  const resolved = await resolveStoredFileImage(imageId, repos);
+  const resolved = await readOr(null, () => resolveStoredFileImage(imageId, repos), 'the entry is shown without its picture');
 
   if (!resolved) {
     return null;

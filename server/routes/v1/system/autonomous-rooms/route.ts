@@ -16,6 +16,7 @@ import { successResponse, serverError } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import type { AutonomousRoomListResponse, AutonomousRoomRow } from '@/lib/api/contract/responses/system';
 import { getErrorMessage, toError } from '@/lib/error-utils';
+import { readOr } from '@/lib/database/repositories/read-or';
 
 const HANDLER = 'api.v1.system.autonomous-rooms';
 
@@ -34,7 +35,7 @@ export const GET = createContextHandler(
       );
       const projectNameById = new Map<string, string>();
       for (const projectId of projectIds) {
-        const project = await ctx.repos.projects.findById(projectId);
+        const project = await readOr(null, () => ctx.repos.projects.findById(projectId), 'the rooms are listed without the name of a project');
         if (project) projectNameById.set(projectId, project.name);
       }
 

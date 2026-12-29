@@ -33,6 +33,8 @@ import {
 import { getErrorMessage, toError } from '@/lib/error-utils';
 import { isWhisperableChat } from '@/lib/chat/turn-manager';
 import { toolRoomRecordsFor } from '@/lib/tools/tool-room-record';
+import { readOr } from '@/lib/database/repositories/read-or';
+import { isUnreadableError } from '@/lib/database/repository-errors';
 
 /**
  * GET /api/v1/tools
@@ -76,8 +78,9 @@ export const GET = createContextHandler(async (req: Request, { user, repos }) =>
           // Check if connection profile allows web search
           let allowsWebSearch = false;
           if (characterParticipant?.connectionProfileId) {
-            const connectionProfile = await repos.connections.findById(
-              characterParticipant.connectionProfileId
+            const { connectionProfileId } = characterParticipant;
+            const connectionProfile = await readOr(
+              null, () => repos.connections.findById(connectionProfileId), 'web search is listed as not allowed by the profile',
             );
             allowsWebSearch = !!connectionProfile?.allowWebSearch;
           }
@@ -91,31 +94,26 @@ export const GET = createContextHandler(async (req: Request, { user, repos }) =>
           let canManageInventory = true;
           let canEditMemories = false;
           if (characterParticipant?.characterId) {
-            try {
-              const character = await repos.characters.findById(characterParticipant.characterId);
-              if (character) {
-                canDressThemselves = character.canDressThemselves !== false;
-                canCreateOutfits = character.canCreateOutfits !== false;
-                canManageInventory = character.canManageInventory !== false;
-                canEditMemories = character.canEditMemories === true;
-              }
-            } catch (charError) {
-              logger.warn('[Tools v1] Failed to load character for wardrobe check', {
-                characterId: characterParticipant.characterId,
-                error: getErrorMessage(charError),
-              });
+            const { characterId } = characterParticipant;
+            const character = await readOr(
+              null, () => repos.characters.findById(characterId), 'the tools are listed with the default permissions of a character',
+            );
+            if (character) {
+              canDressThemselves = character.canDressThemselves !== false;
+              canCreateOutfits = character.canCreateOutfits !== false;
+              canManageInventory = character.canManageInventory !== false;
+              canEditMemories = character.canEditMemories === true;
             }
           }
 
           // Check if project has linked document stores
           let hasDocumentStores = false;
-          if (hasProject && chat.projectId) {
-            try {
-              const mountLinks = await repos.projectDocMountLinks.findByProjectId(chat.projectId);
-              hasDocumentStores = mountLinks.length > 0;
-            } catch {
-              // Non-critical, default to false
-            }
+          const { projectId } = chat;
+          if (projectId) {
+            const mountLinks = await readOr(
+              [], () => repos.projectDocMountLinks.findByProjectId(projectId), 'the document tools are listed as having no stores',
+            );
+            hasDocumentStores = mountLinks.length > 0;
           }
 
           chatContext = {
@@ -132,6 +130,8 @@ export const GET = createContextHandler(async (req: Request, { user, repos }) =>
           };
         }
       } catch (chatError) {
+        // Without the chat every tool would be listed as available in it.
+        if (isUnreadableError(chatError)) throw chatError;
         logger.warn('[Tools v1] Failed to load chat for availability check', {
           chatId,
           error: getErrorMessage(chatError),

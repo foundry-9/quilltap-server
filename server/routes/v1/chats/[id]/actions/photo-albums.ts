@@ -23,6 +23,7 @@ import { getGeneralMountPointId } from '@/lib/instance-settings';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { PhotoAlbumOption } from '@/lib/photos/photo-album-options';
 import { toError } from '@/lib/error-utils';
+import { readOr } from '@/lib/database/repositories/read-or';
 
 export type { PhotoAlbumKind, PhotoAlbumOption } from '@/lib/photos/photo-album-options';
 
@@ -47,7 +48,8 @@ export async function handleGetPhotoAlbums(
       if (!vault) continue;
       if (seenMountIds.has(vault.mountPointId)) continue;
 
-      const character = await repos.characters.findById(participant.characterId);
+      const { characterId } = participant;
+      const character = await readOr(null, () => repos.characters.findById(characterId), 'the album is listed under the name of its store');
       const displayName = character?.name ?? vault.mountPointName;
       options.push({
         mountPointId: vault.mountPointId,
@@ -62,8 +64,10 @@ export async function handleGetPhotoAlbums(
 
     // 2. Project album (officialMountPointId).
     let project = null;
-    if (chat.projectId) {
-      project = await repos.projects.findById(chat.projectId);
+    const { projectId } = chat;
+    if (projectId) {
+      // The row has the pointer; a store with a damaged file is still a place to save to.
+      project = await readOr(null, () => repos.projects.findByIdRaw(projectId), 'the album of the project is listed as an ordinary linked store');
       if (project?.officialMountPointId && !seenMountIds.has(project.officialMountPointId)) {
         const mp = await repos.docMountPoints.findById(project.officialMountPointId);
         if (mp) {

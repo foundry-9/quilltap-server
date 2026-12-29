@@ -75,8 +75,10 @@ export interface BuiltinResetPlan<T> {
  * Rewrite the seed bundle so a `preserveIds` import lands each built-in on the
  * id it should keep and cannot collide with a row that survived the delete.
  *
- * Call it after the existing built-ins have been deleted: `isCharacterIdTaken`
- * is asked only about a seed id for a built-in that had no row to preserve.
+ * Call it before the existing built-ins are deleted, so that a failed read stops
+ * the reset while they are still there. `isCharacterIdTaken` is asked only about
+ * a seed id for a built-in that has no row to preserve, so their own rows do not
+ * count as taken.
  */
 export async function planBuiltinReset<T>(
   seedImportData: T,

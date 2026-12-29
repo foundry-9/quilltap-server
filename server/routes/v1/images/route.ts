@@ -254,14 +254,12 @@ async function handleGenerateImage(request: Request, user: { id: string }, repos
   // Concierge settings, resolved WITH the chat when one asked, so a chat's own
   // Concierge state (Locked, Unmoderated) governs its pictures too.
   // Fail safe, like the classification below: a settings read that fails
-  // leaves the Concierge at its defaults rather than failing the picture.
+  // leaves the Concierge at its defaults rather than failing the picture. The
+  // chat's own state is no default: when it cannot be read, no picture is made.
+  const chatForConcierge = chatId ? await repos.chats.findById(chatId) : null;
   let chatSettings = null;
-  let chatForConcierge = null;
   try {
     chatSettings = await getInstanceSettings();
-    if (chatId) {
-      chatForConcierge = await repos.chats.findById(chatId);
-    }
   } catch (error) {
     logger.warn('[Images v1] Could not load Concierge settings; using defaults', {
       chatId: chatId ?? null,

@@ -29,6 +29,7 @@ import { streamAgentRun } from '@/lib/api/agent-run-stream'
 import { profileAllowsTools } from '@/lib/services/console-engine/tool-profile'
 import { API } from '@/lib/api/contract';
 import { getErrorMessage } from '@/lib/error-utils'
+import { isReadFailure } from '@/lib/database/repository-errors'
 
 const logger = rootLogger.child({ context: 'ScenarioBuilder' })
 
@@ -73,6 +74,9 @@ async function handleBuild(req: Request, context: RequestContext): Promise<ApiRe
       const character = await repos.characters.findById(id)
       if (character) characterIds.push(id)
     } catch (error) {
+      // One broken vault costs that character. A database that does not answer
+      // would cost the whole cast, unsaid.
+      if (isReadFailure(error)) throw error
       logger.warn('Scenario Builder dropped an unreadable cast id', {
         characterId: id,
         error: getErrorMessage(error),
@@ -93,6 +97,7 @@ async function handleBuild(req: Request, context: RequestContext): Promise<ApiRe
       const group = await repos.groups.findByIdRaw(id)
       if (group) groupIds.push(id)
     } catch (error) {
+      if (isReadFailure(error)) throw error
       logger.warn('Scenario Builder dropped an unreadable group id', {
         groupId: id,
         error: getErrorMessage(error),

@@ -45,6 +45,7 @@ import { API } from '@/lib/api/contract';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { toError } from '@/lib/error-utils';
 import { toGroupBadge } from '@/lib/groups/group-badge.types';
+import { readOr } from '@/lib/database/repositories/read-or';
 
 
 /** The GET actions that answer from the hydrated character. */
@@ -248,7 +249,7 @@ function hydratedGetHandlers(
 
         const projectMap = new Map<string, { id: string; name: string }>();
         for (const projectId of projectIds) {
-          const project = await repos.projects.findById(projectId);
+          const project = await readOr(null, () => repos.projects.findById(projectId), 'the chats are listed without the name of a project');
           if (project) {
             projectMap.set(projectId, { id: project.id, name: project.name });
           }
@@ -263,7 +264,7 @@ function hydratedGetHandlers(
           paginatedChats.map(async ({ chat, messages, lastMessageAt }) => {
             const tagData = await Promise.all(
               (chat.tags || []).map(async (tagId) => {
-                const tag = await repos.tags.findById(tagId);
+                const tag = await readOr(null, () => repos.tags.findById(tagId), 'the chat is listed without one of its tags');
                 return tag ? { tag: { id: tag.id, name: tag.name } } : null;
               })
             );
@@ -288,7 +289,8 @@ function hydratedGetHandlers(
             if (chat.storyBackgroundImageId) {
               // A link, a `files.id` through its link, or a legacy row no
               // store holds (served from the row until Phase 4 files it).
-              const bg = await resolveStoredFileImage(chat.storyBackgroundImageId, repos);
+              const { storyBackgroundImageId } = chat;
+              const bg = await readOr(null, () => resolveStoredFileImage(storyBackgroundImageId, repos), 'the chat is listed without its backdrop');
               if (bg) {
                 storyBackground = {
                   id: chat.storyBackgroundImageId,

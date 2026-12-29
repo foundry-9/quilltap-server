@@ -14,6 +14,7 @@ import { loadAvatarTimeline } from '@/lib/chat/salon-avatar-loader';
 import { clearChatAvatar, setChatAvatar } from '@/lib/chat/chat-avatar';
 import type { RequestContext } from '@/lib/api/middleware';
 import { toError } from '@/lib/error-utils';
+import { readOr } from '@/lib/database/repositories/read-or';
 
 /**
  * Get all avatar overrides for a chat
@@ -38,7 +39,7 @@ export async function handleGetAvatars(
         (character.avatarOverrides || [])
           .filter(override => override.chatId === chatId)
           .map(async (override) => {
-            const resolved = await resolveStoredFileImage(override.imageId, repos);
+            const resolved = await readOr(null, () => resolveStoredFileImage(override.imageId, repos), 'the chat avatar is listed without its picture');
             const linkSummary = resolved?.sha256
               ? await getPhotoLinkSummaryBySha256(resolved.sha256, repos)
               : null;

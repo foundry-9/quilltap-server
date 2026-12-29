@@ -1038,3 +1038,43 @@ Left for later rows:
 - S1.P16: `resolveAesthetic`, and the catch around it and the depiction guidelines in `image-generation-handler.ts`.
 - S1.P17: `unread` for the two mount pools, and the catch in `createSharedTierLoader`, which now meets only mistakes in our own code.
 - S10.P13: `resolveGeneralStoreMount` still answers null for a failed read, so `doc_list_files` with the `general` scope lists nothing and does not say why.
+
+### S1.P18 — 2026-12-29
+
+The row closes no ledger item, so nothing was struck. All 420 soft calls that a scan with the type checker found in `server/routes` and `lib/api` were read, with every catch in the two directories that neither throws nor answers an error, and the reads that follow a write. Most stay as they are: a throw is right, and the middleware or the route's own catch answers it.
+
+What changed falls under three rules:
+
+- **A name or a picture beside a row costs that detail and not the list.** 32 calls in 18 files are now `readOr`, counted in `architecture/read-or.json`. Where only the pointer to a project's store is wanted (the album list, the document picker), the row is read without its store (`findByIdRaw`), so the store stays under its own heading and the damaged file in it can be reached.
+- **"Could not be read" is not "nobody".** The scenario owner's lookup, the cast of the Scenario Builder, the perspectives of a custom tool and the availability of a chat's tools caught every error of a read, and an image request took a chat it could not read for one with the default Concierge settings. Those catches let a failed read through now. `isReadFailure` (`repository-errors.ts`) tells it from one broken vault, which is still passed over; the middleware's 503 arm uses it too.
+- **A read made for a notice or an answer does not report a saved change as failed.** What a notice says is read before the change (a seat's name and profiles in `handleParticipantUpdate`, the seat that is removed, there and in `processChatUpdates`, the chat of a clothing change, the profile of a Courier reply). What only the answer shows is read after it, through `readOr`: in a chat update, the chat after its turn mode or Concierge state is set, and the details of each seat. The reset of the built-in characters plans its import before it deletes them.
+
+The spec calls the sweeps neutral, and with the finders still soft most of this is. Six things differ today, because a character or project whose store is broken throws already. Each was reproduced in `failed-reads-in-routes.integration.test.ts` before it was changed, and is in the CHANGELOG:
+
+- one such project failed a character's list of chats, the list of autonomous rooms, the album list and the document picker (#1370);
+- a Courier reply for such a character was saved and answered as failed (#1367);
+- so was every update of a chat with such a character in it (`PUT /api/v1/chats/[id]`), a new title for one (#1366);
+- the same held for starting and stopping to play such a character (#1369);
+- a scenario that no readable character owned cleared the chat's scene, though such a character may own it (#1371);
+- a custom tool asked for as such a character answered that the character is not in the chat (#1368).
+
+An issue is filed for each (§6.3).
+
+The other tests run the routes in the strict scope over a damaged table, which is how a repository behaves once it is on `'throw'`.
+
+Departures:
+
+- `lib/database/repository-errors.ts` and a comment in `lib/characters/builtin-reset.ts` are outside the two directories.
+- `handleParticipantUpdate` recompiles the identity stacks from the row its last write answered when the chat cannot be read again. It skipped them.
+- A character's vault that cannot be read does not refuse a Courier reply; a database that does not answer does, before anything is saved.
+- Neither directory had a `.catch(() => <literal>)` left. Both are in the ratchet's `swept` list, which keeps it so.
+
+What the guards do to an ordinary request: nothing, while the database answers. A change of clothes, a Courier reply and a change of seat read a row or two earlier than before.
+
+Left for later rows:
+
+- The project roster, the members of a group and the store pickers read each entry with a single-row read. Once those throw, one damaged character or store row fails the whole list, where §8 item 1 wants it left out. They were not wrapped, because `readOr` would also show an empty list when the database does not answer. They need a read by several ids that skips and names a damaged row: S1.P24 for the stores, S1.P26 for the characters.
+- After a help chat is created, its participants are described by `enrichParticipantSummary`, and after a character arrives in a chat, the join note reads the name in force. Both are in `lib/services` and `lib/chat`: S1.P20.
+- `GET /api/v1/chats/[id]` still answers 500 when the vault of one of the chat's characters cannot be read, because `enrichParticipantDetail` (`lib/services/chat-enrichment.service.ts`) reads the character whole. Such a chat cannot be opened in the Salon, so the acts above that now succeed there are reached only from a page loaded earlier. Letting it open means deciding what the Salon shows for a seat without a name: its participant card is drawn only for a seat that has a character. S1.P20 owns the service; when its enrichment goes on without a detail, `enrichSavedSeat` in `handlers/put.ts` can go.
+- `processChatUpdates` closes the open storyteller round after the turn mode is saved, and `abandonStorytellerRound` reads the rounds first. Once that read throws, the mode is saved and the round stays open, and a second try no longer sees the change of mode. S1.P20 has `lib/storyteller`.
+- An image request goes on with the default Concierge settings when the instance's settings cannot be read. S1.P15 decides what it requires.

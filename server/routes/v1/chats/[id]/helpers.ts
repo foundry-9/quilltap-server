@@ -12,6 +12,7 @@ import { diagramStyleOrDefault } from '@/lib/markdown/diagrams';
 import type { ChatMetadata, ChatParticipantBase, ParticipantStatus } from '@/lib/schemas/types';
 import { seatRemovalRefusal } from '@/lib/schemas/participant-seats';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
+import { readOr } from '@/lib/database/repositories/read-or';
 import {
   updateParticipantSchema,
   addParticipantSchema,
@@ -196,30 +197,43 @@ export async function handleParticipantUpdate(
 
   const oldParticipant = chat.participants.find((p) => p.id === participantId);
   const oldConnectionProfileId = oldParticipant?.connectionProfileId ?? null;
+  const oldStatus = oldParticipant?.status || (oldParticipant?.isActive ? 'active' : (oldParticipant?.removedAt ? 'removed' : 'absent'));
+
+  // What the announcements below say is read before the first write. The room
+  // hears of a change from them, and a second try finds nothing changed to
+  // announce, so a read that fails has to stop the change itself.
+  const profileChanged = participantData.connectionProfileId !== undefined
+    && participantData.connectionProfileId !== oldConnectionProfileId;
+  const presenceChanged = participantData.status
+    ? participantData.status !== oldStatus
+    : participantData.isActive !== undefined && participantData.isActive !== oldParticipant?.isActive;
+  const character = (profileChanged || presenceChanged) && oldParticipant?.characterId
+    ? await repos.characters.findById(oldParticipant.characterId)
+    : null;
+  const seatName = character ? await resolveSeatNameInForce(chat, participantId, character.name) : null;
+  const profileLabel = async (id: string | null | undefined) =>
+    (id ? (await repos.connections.findById(id))?.name : null) ?? null;
+  const profileLabels = profileChanged && seatName !== null
+    ? {
+        // A damaged profile must not hold on to the seat that is leaving it.
+        oldProfileLabel: await readOr(null, () => profileLabel(oldConnectionProfileId), 'the notice does not name the profile the seat had'),
+        newProfileLabel: await profileLabel(participantData.connectionProfileId),
+      }
+    : null;
+  logger.debug('[Chats v1] Participant update read what it will announce', {
+    chatId, participantId, profileChanged, presenceChanged, named: seatName !== null,
+  });
 
   const result = await repos.chats.updateParticipant(chatId, participantId, participantData);
   if (!result) {
     return { error: 'Participant not found', status: 404 };
   }
 
-  if (
-    participantData.connectionProfileId !== undefined &&
-    participantData.connectionProfileId !== oldConnectionProfileId &&
-    oldParticipant?.characterId
-  ) {
-    const character = await repos.characters.findById(oldParticipant.characterId);
-    if (character) {
-      const oldProfile = oldConnectionProfileId
-        ? await repos.connections.findById(oldConnectionProfileId)
-        : null;
-      const newProfile = await repos.connections.findById(participantData.connectionProfileId);
-      await postProsperoConnectionProfileChangeAnnouncement({
-        chatId,
-        characterName: await resolveSeatNameInForce(chat, participantId, character.name),
-        oldProfileLabel: oldProfile?.name ?? null,
-        newProfileLabel: newProfile?.name ?? null,
-      });
-    }
+  /** The chat as the last write here left it, should the re-read below fail. */
+  let written = result;
+
+  if (seatName !== null && profileLabels) {
+    await postProsperoConnectionProfileChangeAnnouncement({ chatId, characterName: seatName, ...profileLabels });
   }
 
   if (participantData.controlledBy !== undefined) {
@@ -233,6 +247,7 @@ export async function handleParticipantUpdate(
         ...(result.activeTypingParticipantId ? {} : { activeTypingParticipantId: participantId }),
       });
       if (!updated) return CHAT_NOT_FOUND;
+      written = updated;
     } else if (participantData.controlledBy === 'llm' && isCurrentlyImpersonating) {
       const newImpersonating = currentImpersonating.filter((id) => id !== participantId);
       const updateData: Partial<ChatMetadata> = { impersonatingParticipantIds: newImpersonating };
@@ -241,7 +256,9 @@ export async function handleParticipantUpdate(
         updateData.activeTypingParticipantId = newImpersonating[0] || null;
       }
 
-      if (!(await repos.chats.update(chatId, updateData))) return CHAT_NOT_FOUND;
+      const updated = await repos.chats.update(chatId, updateData);
+      if (!updated) return CHAT_NOT_FOUND;
+      written = updated;
     }
     // Fall through to the shared tail: the status/isActive back-compat sync and
     // the identity-stack recompile below must run for a controlledBy patch too.
@@ -250,8 +267,6 @@ export async function handleParticipantUpdate(
 
   // If status was explicitly set, sync isActive and have the Host announce the change
   if (participantData.status) {
-    const participant = chat.participants.find(p => p.id === participantId);
-    const oldStatus = participant?.status || (participant?.isActive ? 'active' : (participant?.removedAt ? 'removed' : 'absent'));
     const newStatus = participantData.status;
 
     const isActive = newStatus === 'active' || newStatus === 'silent';
@@ -260,74 +275,69 @@ export async function handleParticipantUpdate(
       removedAt: newStatus === 'removed' ? new Date().toISOString() : null,
     });
     if (!updated) return CHAT_NOT_FOUND;
+    written = updated;
 
     // The Host's announcement is how the other characters hear of it
-    if (oldStatus !== newStatus && participant?.characterId) {
-      const character = await repos.characters.findById(participant.characterId);
-      if (character) {
-        const seatName = await resolveSeatNameInForce(chat, participantId, character.name);
-        if (newStatus === 'removed') {
-          await postHostRemoveAnnouncement({ chatId, characterName: seatName, participantId });
-        } else if (
-          (oldStatus === 'active' || oldStatus === 'silent' || oldStatus === 'absent') &&
-          (newStatus === 'active' || newStatus === 'silent' || newStatus === 'absent')
-        ) {
-          await postHostStatusChangeAnnouncement({
+    if (seatName !== null && presenceChanged) {
+      if (newStatus === 'removed') {
+        await postHostRemoveAnnouncement({ chatId, characterName: seatName, participantId });
+      } else if (
+        (oldStatus === 'active' || oldStatus === 'silent' || oldStatus === 'absent') &&
+        (newStatus === 'active' || newStatus === 'silent' || newStatus === 'absent')
+      ) {
+        await postHostStatusChangeAnnouncement({
+          chatId,
+          characterName: seatName,
+          participantId,
+          oldStatus: oldStatus as ParticipantStatus,
+          newStatus,
+        });
+
+        // Silent-mode whispers carry the full silent-mode rule directly to
+        // the affected character (private). Replaces the per-turn system
+        // prompt block.
+        if (newStatus === 'silent' && oldStatus !== 'silent') {
+          await postHostSilentModeAnnouncement({
             chatId,
             characterName: seatName,
-            participantId,
-            oldStatus: oldStatus as ParticipantStatus,
-            newStatus,
+            targetParticipantId: participantId,
+            transition: 'enter',
           });
-
-          // Silent-mode whispers carry the full silent-mode rule directly to
-          // the affected character (private). Replaces the per-turn system
-          // prompt block.
-          if (newStatus === 'silent' && oldStatus !== 'silent') {
-            await postHostSilentModeAnnouncement({
-              chatId,
-              characterName: seatName,
-              targetParticipantId: participantId,
-              transition: 'enter',
-            });
-          } else if (oldStatus === 'silent' && newStatus !== 'silent') {
-            await postHostSilentModeAnnouncement({
-              chatId,
-              characterName: seatName,
-              targetParticipantId: participantId,
-              transition: 'exit',
-            });
-          }
+        } else if (oldStatus === 'silent' && newStatus !== 'silent') {
+          await postHostSilentModeAnnouncement({
+            chatId,
+            characterName: seatName,
+            targetParticipantId: participantId,
+            transition: 'exit',
+          });
         }
       }
     }
   }
   // Backward compat: if isActive was set without status, derive status
   if (participantData.isActive !== undefined && !participantData.status) {
-    const participant = chat.participants.find(p => p.id === participantId);
-    const oldIsActive = participant?.isActive;
     const newStatus = participantData.isActive ? 'active' : 'absent';
-    if (!(await repos.chats.updateParticipant(chatId, participantId, { status: newStatus }))) return CHAT_NOT_FOUND;
+    const updated = await repos.chats.updateParticipant(chatId, participantId, { status: newStatus });
+    if (!updated) return CHAT_NOT_FOUND;
+    written = updated;
 
     // The Host's announcement is how the other characters hear of it
-    if (oldIsActive !== participantData.isActive && participant?.characterId) {
-      const oldStatus = oldIsActive ? 'active' : 'absent';
-      const character = await repos.characters.findById(participant.characterId);
-      if (character) {
-        const seatName = await resolveSeatNameInForce(chat, participantId, character.name);
-        await postHostStatusChangeAnnouncement({
-          chatId,
-          characterName: seatName,
-          participantId,
-          oldStatus: oldStatus as ParticipantStatus,
-          newStatus: newStatus as ParticipantStatus,
-        });
-      }
+    if (seatName !== null && presenceChanged) {
+      await postHostStatusChangeAnnouncement({
+        chatId,
+        characterName: seatName,
+        participantId,
+        oldStatus: oldParticipant?.isActive ? 'active' : 'absent',
+        newStatus: newStatus as ParticipantStatus,
+      });
     }
   }
 
-  // Re-fetch to get the latest state after all updates
-  const finalChat = await repos.chats.findById(chatId);
+  // Re-fetch to get the latest state after all updates. They are saved and
+  // announced, so a failed read is no reason to report them as failed.
+  const finalChat = await readOr<ChatMetadata | null>(
+    written, () => repos.chats.findById(chatId), 'the answer shows the chat as the update itself left it',
+  );
 
   // Phase H: invalidate the precompiled identity stack when the participant's
   // selected system prompt changes — that's a direct input to the stack
@@ -502,6 +512,16 @@ export async function processChatUpdates(
     return refusal;
   }
 
+  // The Host's notice names the seat that goes. Read before the first write, so
+  // that a name that cannot be read stops the update while nothing is saved.
+  const leaving = validatedData.removeParticipantId
+    ? existingChat.participants.find((p) => p.id === validatedData.removeParticipantId)
+    : undefined;
+  const leavingCharacter = leaving?.characterId ? await repos.characters.findById(leaving.characterId) : null;
+  const leavingName = leaving && leavingCharacter
+    ? await resolveSeatNameInForce(existingChat, leaving.id, leavingCharacter.name)
+    : null;
+
   // `chat.scenarioText` feeds the {{scenario}} template variable in the
   // identity stack, so a change to it requires recompiling all stacks.
   // `updateChatSchema` deliberately does not expose the field — scenario
@@ -532,8 +552,8 @@ export async function processChatUpdates(
       const { abandonStorytellerRound } = await import('@/lib/storyteller/round.service');
       await abandonStorytellerRound(chatId, 'abandoned');
     }
-    const refetched = await repos.chats.findById(chatId);
-    if (refetched) updatedChat = refetched;
+    const refetched = await readOr(null, () => repos.chats.findById(chatId), 'the answer shows the chat as it was, with its new turn mode');
+    updatedChat = refetched ?? { ...updatedChat, turnMode: validatedData.turnMode };
     logger.info('[Chats v1] Turn mode set', { chatId, from: before, to: validatedData.turnMode });
   }
 
@@ -543,29 +563,26 @@ export async function processChatUpdates(
   if (validatedData.conciergeState) {
     const flipResult = await applyConciergeFlip(chatId, validatedData.conciergeState, updatedChat);
     if (flipResult.changed) {
-      const refetched = await repos.chats.findById(chatId);
-      if (refetched) updatedChat = refetched;
+      const refetched = await readOr(null, () => repos.chats.findById(chatId), 'the answer shows the chat as it was, with its new Concierge state');
+      const moderated = flipResult.newState === 'moderated';
+      updatedChat = refetched ?? {
+        ...updatedChat,
+        conciergeMode: flipResult.newState,
+        conciergeModeSetBy: moderated ? null : 'operator',
+        conciergeModeReason: moderated ? null : 'manual',
+      };
     }
   }
 
   if (validatedData.removeParticipantId) {
-    const removedParticipant = updatedChat.participants.find((p) => p.id === validatedData.removeParticipantId);
-    let removedCharacterName: string | null = null;
-    if (removedParticipant?.characterId) {
-      const character = await repos.characters.findById(removedParticipant.characterId);
-      if (character) {
-        removedCharacterName = await resolveSeatNameInForce(updatedChat, removedParticipant.id, character.name);
-      }
-    }
-
     const result = await handleRemoveParticipant(chatId, validatedData.removeParticipantId, repos);
     if ('error' in result) return result;
     updatedChat = result.chat;
 
-    if (removedCharacterName) {
+    if (leavingName) {
       await postHostRemoveAnnouncement({
         chatId,
-        characterName: removedCharacterName,
+        characterName: leavingName,
         participantId: validatedData.removeParticipantId,
       });
     }

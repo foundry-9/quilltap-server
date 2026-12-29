@@ -17,6 +17,7 @@ import { byChatActivityDesc } from '@/lib/chat/chat-activity';
 import { getConciergeProvenance, getConciergeReason, getConciergeState } from '@/lib/concierge/chat-override';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { toError } from '@/lib/error-utils';
+import { readOr } from '@/lib/database/repositories/read-or';
 
 /**
  * List chats associated with project (paginated)
@@ -57,7 +58,7 @@ export async function handleListChats(
           chat.participants.map(async (p: any) => {
             if (p.characterId) {
               // The row is enough: an unreadable vault must not fail the whole list.
-              const char = await repos.characters.findByIdRaw(p.characterId);
+              const char = await readOr(null, () => repos.characters.findByIdRaw(p.characterId), 'the chat is listed without one of its characters');
               if (!char) return null;
 
               // Fetch defaultImage if character has one
@@ -87,7 +88,8 @@ export async function handleListChats(
         if (chat.storyBackgroundImageId) {
           // A link, a `files.id` through its link, or a legacy row no store
           // holds (served from the row until Phase 4 files it).
-          const bg = await resolveStoredFileImage(chat.storyBackgroundImageId, repos);
+          const { storyBackgroundImageId } = chat;
+          const bg = await readOr(null, () => resolveStoredFileImage(storyBackgroundImageId, repos), 'the chat is listed without its backdrop');
           if (bg) {
             storyBackground = {
               id: chat.storyBackgroundImageId,

@@ -80,6 +80,7 @@ import {
 } from './interventions';
 import { API } from '@/lib/api/contract';
 import { customToolRunSchema } from '@/lib/api/contract/schemas/chats';
+import { isReadFailure, isUnreadableError } from '@/lib/database/repository-errors';
 
 const HANDLER = 'api.v1.chats.custom-tools';
 
@@ -133,12 +134,15 @@ interface Perspective {
  *
  * A character whose vault is unreachable is dropped rather than fatal: one
  * broken vault must not take the whole popup down, matching how `findAll`
- * treats the same failure.
+ * treats the same failure. A database that does not answer is about all of
+ * them, and is thrown. A request made as one character (`requiredId`) is told
+ * why that one cannot be read, and not that it is absent.
  */
 async function loadPerspectives(
   ctx: RequestContext,
   chatId: string,
   participants: Array<{ type: string; characterId: string; isActive?: boolean }>,
+  requiredId?: string | null,
 ): Promise<Perspective[]> {
   const perspectives: Perspective[] = [];
 
@@ -157,6 +161,7 @@ async function loadPerspectives(
         metadata: character.metadata ?? {},
       });
     } catch (error) {
+      if (isReadFailure(error) || (isUnreadableError(error) && participant.characterId === requiredId)) throw error;
       logger.warn('Custom-tool perspective dropped — character unreadable', {
         context: HANDLER,
         chatId,
@@ -393,7 +398,7 @@ async function handlePresets(
   const chat = await ctx.repos.chats.findById(id);
   if (!chat) return notFound('Chat');
 
-  const perspectives = await loadPerspectives(ctx, id, chat.participants);
+  const perspectives = await loadPerspectives(ctx, id, chat.participants, asCharacterId);
   // The same choice POST makes, so the presets listed are the ones the run
   // they fill in will be made from.
   const perspective = asCharacterId
@@ -447,7 +452,7 @@ async function handleRun(
   const chat = await ctx.repos.chats.findById(id);
   if (!chat) return notFound('Chat');
 
-  const perspectives = await loadPerspectives(ctx, id, chat.participants);
+  const perspectives = await loadPerspectives(ctx, id, chat.participants, body.asCharacterId);
   if (perspectives.length === 0) {
     return badRequest('This chat has no character whose perspective a custom tool could be run from');
   }

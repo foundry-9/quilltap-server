@@ -25,6 +25,8 @@ import { classifyContent } from '@/lib/services/dangerous-content/gatekeeper.ser
 import { generateImageWithConciergeFailover } from '@/lib/services/dangerous-content/image-failover'
 import { getInstanceSettings } from '@/lib/instance-settings'
 import { createMockRepositoryContainer, setupAuthMocks } from '@/__tests__/unit/lib/fixtures/mock-repositories'
+import { fakeRepositories } from '@/__tests__/helpers/fake-repositories'
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
 
 jest.mock('@/lib/profiles/resolve-api-key', () => ({
   resolveProfileApiKey: jest.fn(),
@@ -203,6 +205,20 @@ describe('POST /api/v1/images?action=generate — image profiles (#634)', () => 
     expect(call?.options.primaryVia).toBe('primary')
     const body = await response.json()
     expect(body.metadata).toEqual(expect.objectContaining({ provider: 'OPENAI', model: 'gpt-image-1' }))
+  })
+
+  // A Locked chat's pictures are not handed to another desk, and the defaults do not know that it is Locked.
+  it('draws nothing when the chat it is for cannot be read', async () => {
+    const repos = fakeRepositories()
+    repos.failReads('chats', 'findById')
+    ;(mockRepos as any).chats = repos.container.chats
+
+    // The strict scope: a repository whose reads throw, as they all will.
+    const response = await withStrictRepositoryFailures(() =>
+      POST(request({ prompt: 'a lighthouse at dusk', profileId: PROFILE_ID, chatId: CHAT_ID })))
+
+    expect(response.status).toBe(503)
+    expect(generateImageWithConciergeFailover).not.toHaveBeenCalled()
   })
 
   it('sends a keyless image provider through with an empty key', async () => {

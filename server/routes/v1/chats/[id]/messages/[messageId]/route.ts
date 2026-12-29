@@ -49,6 +49,7 @@ import { getErrorMessage, toError } from '@/lib/error-utils';
 import { runDetached } from '@/lib/process/stoppable-runs';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { markMailAlertsDelivered } from '@/lib/post-office/mailbox';
+import { isReadFailure, isUnreadableError } from '@/lib/database/repository-errors';
 
 /**
  * Handle overriding danger flags on a message
@@ -151,6 +152,19 @@ async function spendCourierDelivery(
   }
 }
 
+/** A character's default connection profile; null when it has none or its vault cannot be read. */
+async function defaultProfileOf(characterId: string, repos: RequestContext['repos']): Promise<string | null> {
+  try {
+    return (await repos.characters.findById(characterId))?.defaultConnectionProfileId ?? null;
+  } catch (error) {
+    if (!isUnreadableError(error) || isReadFailure(error)) throw error;
+    logger.warn('[Courier] The character of a resolved turn cannot be read; going on without its default profile', {
+      characterId, error: error.message,
+    });
+    return null;
+  }
+}
+
 /**
  * Resolve a Courier (manual / clipboard) placeholder turn.
  * Clears the pending fields, attaches the pasted reply as the message
@@ -186,6 +200,23 @@ async function handleResolveExternalTurn(
     if (message.role !== 'ASSISTANT') {
       return badRequest('Only assistant placeholder messages can be resolved');
     }
+
+    // The profile the after-reply triggers run on; without one (deleted in the
+    // meantime, say) they are skipped. Read before the reply is saved, since a
+    // turn takes its reply only once. A character whose vault cannot be read
+    // has no default to offer, which is no reason to refuse the reply.
+    let connectionProfile = null;
+    if (message.participantId) {
+      const participant = chat.participants.find((p) => p.id === message.participantId);
+      if (participant?.characterId) {
+        const profileId = participant.connectionProfileId
+          || await defaultProfileOf(participant.characterId, repos);
+        if (profileId) {
+          connectionProfile = await repos.connections.findById(profileId);
+        }
+      }
+    }
+    const chatSettings = await getInstanceSettings();
 
     const replyContent = parsed.data.replyContent;
     const nowIso = new Date().toISOString();
@@ -227,23 +258,6 @@ async function handleResolveExternalTurn(
     }
     if ((await repos.chats.update(id, chatUpdate)) === null) return notFound('Chat');
 
-    // Resolve connection profile to thread through the per-turn triggers.
-    // If the original Courier profile has been deleted in the meantime, fall
-    // through to user defaults — these triggers only use it to record where
-    // the turn was authored.
-    let connectionProfile = null;
-    if (message.participantId) {
-      const participant = chat.participants.find((p) => p.id === message.participantId);
-      if (participant?.characterId) {
-        const character = await repos.characters.findById(participant.characterId);
-        const profileId = participant.connectionProfileId || character?.defaultConnectionProfileId;
-        if (profileId) {
-          connectionProfile = await repos.connections.findById(profileId);
-        }
-      }
-    }
-
-    const chatSettings = await getInstanceSettings();
     const memoryChatSettings: MemoryChatSettings = {
       cheapLLMSettings: chatSettings?.cheapLLMSettings,
     };

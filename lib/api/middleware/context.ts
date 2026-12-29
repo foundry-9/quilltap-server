@@ -20,7 +20,7 @@ import { CharacterArchivedError } from '@/lib/characters/archive-guard';
 import { FixedPathOccupiedError, FIXED_PATH_OCCUPIED_CODE } from '@/lib/mount-index/fixed-path-occupied-error';
 import { refuseUndeclaredAction } from './actions';
 import { getErrorMessage, toError } from '@/lib/error-utils';
-import { isDatabaseUnavailableError, isInvalidRowError, isRowGoneError, isUnreadableError } from '@/lib/database/repository-errors';
+import { isInvalidRowError, isReadFailure, isRowGoneError } from '@/lib/database/repository-errors';
 import { runStoppable, RunStoppedError, wasCurrentRunInterrupted } from '@/lib/process/stoppable-runs';
 
 const contextLogger = logger.child({ module: 'api-context-middleware' });
@@ -411,7 +411,7 @@ async function handleRouteError(
     }
     // The database could not answer (locked, damaged, not open). Asking again
     // may do, and the answer says so; the driver's words stay in the log.
-    if (isDatabaseUnavailableError(error) || (isUnreadableError(error) && error.code === 'READ_FAILED')) {
+    if (isReadFailure(error)) {
       contextLogger.error(`[${method} ${url}] A read failed`, { error: getErrorMessage(error) });
       return errorResponse(
         'The archives declined to open just now, and so the answer could not be read. Kindly try again in a moment.',

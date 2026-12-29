@@ -23,6 +23,7 @@ import { badRequest, created, notFound, serverError } from '@/lib/api/responses'
 import { storeMountFile } from '@/lib/mount-index/store-file';
 import { fileOpFailure } from '@/lib/api/file-op-failure';
 import { toError } from '@/lib/error-utils';
+import { readOr } from '@/lib/database/repositories/read-or';
 
 export const GET = createContextParamsHandler<{ id: string }>(
   async (req: Request, { repos }: RequestContext, { id }) => {
@@ -114,7 +115,9 @@ export const POST = createContextParamsHandler<{ id: string }>(
       }
 
       // Blob path — return the joined blob+link view the previous handler did.
-      const blob = await repos.docMountBlobs.findByMountPointAndPath(id, result.relativePath);
+      const blob = await readOr(
+        null, () => repos.docMountBlobs.findByMountPointAndPath(id, result.relativePath), 'the upload is stored and answered without its details',
+      );
       logger.info('[Mount Points v1] Uploaded blob', {
         mountPointId: id,
         relativePath: result.relativePath,

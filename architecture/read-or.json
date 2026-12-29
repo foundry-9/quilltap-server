@@ -1,6 +1,7 @@
 {
   "$comment": "How many readOr calls (lib/database/repositories/read-or.ts) each file makes: reads whose failure the caller shows as an empty answer. Read by __tests__/unit/lib/database/read-or-chokepoint.test.ts. A new call raises its file's number here, so it shows in the diff.",
   "calls": {
+    "lib/api/middleware/enrichment.ts": 2,
     "lib/chat/context-summary.ts": 1,
     "lib/chat/context/standing-facts.ts": 1,
     "lib/chat/context/turn-recall.ts": 1,
@@ -17,6 +18,23 @@
     "lib/tools/almanack/phase3-ledgers.ts": 1,
     "lib/tools/almanack/phase4-scriptorium.ts": 1,
     "lib/wardrobe/wardrobe-instructions.ts": 1,
-    "server/routes/v1/session/route.ts": 1
+    "server/routes/v1/characters/[id]/handlers/get.ts": 3,
+    "server/routes/v1/characters/handlers/post.ts": 1,
+    "server/routes/v1/chats/[id]/actions/avatars.ts": 1,
+    "server/routes/v1/chats/[id]/actions/documents.ts": 2,
+    "server/routes/v1/chats/[id]/actions/merge.ts": 1,
+    "server/routes/v1/chats/[id]/actions/outfit.ts": 1,
+    "server/routes/v1/chats/[id]/actions/participants.ts": 3,
+    "server/routes/v1/chats/[id]/actions/photo-albums.ts": 2,
+    "server/routes/v1/chats/[id]/files/route.ts": 1,
+    "server/routes/v1/chats/[id]/handlers/put.ts": 2,
+    "server/routes/v1/chats/[id]/helpers.ts": 4,
+    "server/routes/v1/files/actions/find-by-sha256.ts": 1,
+    "server/routes/v1/mount-points/[id]/blobs/route.ts": 1,
+    "server/routes/v1/mount-points/[id]/files/[...path]/route.ts": 1,
+    "server/routes/v1/projects/[id]/actions/chats.ts": 2,
+    "server/routes/v1/session/route.ts": 1,
+    "server/routes/v1/system/autonomous-rooms/route.ts": 1,
+    "server/routes/v1/tools/route.ts": 3
   }
 }
