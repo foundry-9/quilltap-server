@@ -10,6 +10,7 @@
  * @module scene-close/stretch
  */
 
+import { DomainError } from '@/lib/domain-error'
 import { getRepositories } from '@/lib/repositories/factory'
 import { loadChatMessageEvents } from '@/lib/services/chat-message/turn-transcript'
 import { heardByEachMessage, type PresenceSeat } from '@/lib/memory/extraction/window'
@@ -17,9 +18,9 @@ import type { ChatMetadata, MessageEvent } from '@/lib/schemas/types'
 import type { ChatSceneClose } from '@/lib/schemas/history.types'
 
 /** A refusal the operator can act on. */
-export class SceneCloseError extends Error {
+export class SceneCloseError extends DomainError {
   constructor(message: string, readonly status: 400 | 404 | 409 = 400) {
-    super(message)
+    super(message, { status, code: null })
     this.name = 'SceneCloseError'
   }
 }

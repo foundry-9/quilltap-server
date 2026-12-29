@@ -8,6 +8,7 @@
  */
 
 import { logger } from '@/lib/logger'
+import { DomainError } from '@/lib/domain-error'
 import { getErrorMessage } from '@/lib/error-utils'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
 import type { ChatMetadataBase, ChatParticipantBase } from '@/lib/schemas/chat.types'
@@ -39,14 +40,14 @@ export type WearRefusalCode =
   | 'RECORD_FAILED'
 
 /** A "no" the dialog can word. */
-export class WearRefusal extends Error {
+export class WearRefusal extends DomainError {
   constructor(
     readonly code: WearRefusalCode,
     message: string,
     readonly status: 400 | 404 | 409 | 500 = 409,
     readonly details: Record<string, unknown> = {},
   ) {
-    super(message)
+    super(message, { status, code, details })
     this.name = 'WearRefusal'
   }
 }

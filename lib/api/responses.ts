@@ -7,6 +7,7 @@
 
 import { z } from 'zod';
 import type { ErrorResponse } from '@/lib/api/contract/errors';
+import type { DomainError } from '@/lib/domain-error';
 import { GlyphSvgError } from '@/lib/glyph/svg';
 import { mapStrings, systemErrorCode, withoutDiskPaths, withoutKnownPaths } from '@/lib/public-error-text';
 
@@ -250,15 +251,29 @@ export function badRequest(
 }
 
 /**
- * The 400 for a glyph SVG the sanitiser refused (not an `<svg>`, or over the
- * cap once cleaned), with `INVALID_SVG` in `details.code` so an editor can
- * show the message under the SVG box. Null for any other error. Every route
- * that writes a glyph answers through this — the route middleware maps it for
- * every handler, and the item routes' own error mapping (the Inventory's,
- * the Atlas's) asks it first.
+ * The answer a refusal carries: its status, sentence, code, details and other
+ * keys. The middleware answers with it for every {@link DomainError} that
+ * leaves a handler (`mapRouteError`); a route with a mapper of its own uses it
+ * until that mapper goes.
+ *
+ * @param typed - Paths the operator typed in this request (see {@link ErrorResponseOptions})
+ */
+export function refusalResponse(error: DomainError, typed?: readonly string[]): ApiResponse<ErrorResponse> {
+  const { status, code, details, extra } = error.refusal;
+  return errorResponse(error.sentence, status, {
+    ...(code !== null && { code }),
+    ...(details !== undefined && { details }),
+    ...(extra && { extra: extra as ErrorResponseOptions['extra'] }),
+    typed,
+  });
+}
+
+/**
+ * The 400 for a glyph SVG the sanitiser refused, and null for any other error:
+ * for the Inventory's own mapping, which asks it first.
  */
 export function glyphSvgErrorResponse(error: unknown): ApiResponse<ErrorResponse> | null {
-  return error instanceof GlyphSvgError ? badRequest(error.message, { code: 'INVALID_SVG' }) : null;
+  return error instanceof GlyphSvgError ? refusalResponse(error) : null;
 }
 
 /**

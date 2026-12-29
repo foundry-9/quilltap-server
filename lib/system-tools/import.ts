@@ -16,12 +16,12 @@ import {
   type QuilltapExport,
   type ConflictStrategy,
 } from '@/lib/import/quilltap-import-service';
-import { ExportManifestError } from '@/lib/import/quilltap-import/manifest';
 import { peekFormat, readNdjsonLines, collectLegacyJson } from '@/lib/import/ndjson-reader';
 import { assembleExportFromStream } from '@/lib/import/quilltap-import-stream';
 import { getErrorMessage, toError } from '@/lib/error-utils';
 import { runStoppable } from '@/lib/process/stoppable-runs';
 import { publicErrorMessage } from '@/lib/public-error-text';
+import { isDomainError } from '@/lib/domain-error';
 
 // ============================================================================
 // Schemas
@@ -145,7 +145,7 @@ export async function handleImportPreview(req: Request, context: RequestContext)
     return successResponse(preview);
   } catch (error) {
     if (error instanceof z.ZodError) throw error;
-    if (error instanceof ExportManifestError) return badRequest(error.message);
+    if (isDomainError(error)) throw error;
     logger.error(
       '[System Tools v1] Import preview failed',
       { userId: user.id },
@@ -235,7 +235,7 @@ export async function handleImportExecute(req: Request, context: RequestContext)
     return successResponse(result);
   } catch (error) {
     if (error instanceof z.ZodError) throw error;
-    if (error instanceof ExportManifestError) return badRequest(error.message);
+    if (isDomainError(error)) throw error;
     logger.error(
       '[System Tools v1] Import execution failed',
       { userId: user.id },

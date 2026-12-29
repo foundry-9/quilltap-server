@@ -5,22 +5,15 @@
  * Ensures server readiness before processing requests.
  */
 
-import { z } from 'zod';
 import { getServerSession, type ExtendedSession } from '@/lib/auth/session';
 import { getRepositoriesSafe, type RepositoryContainer } from '@/lib/repositories/factory';
 import { startupState, type StartupStop } from '@/lib/startup/startup-state';
 import { logger } from '@/lib/logger';
-import { validationError, serverError, badRequest, errorResponse, glyphSvgErrorResponse, type ApiResponse } from '@/lib/api/responses';
-import { guardRequestBodyParsers, RequestBodyParseError, unreadableBodyOf } from '@/lib/api/request-body';
+import { serverError, errorResponse, type ApiResponse } from '@/lib/api/responses';
+import { guardRequestBodyParsers, unreadableBodyOf } from '@/lib/api/request-body';
 import type { User } from '@/lib/schemas/types';
-import { ProjectStoreUnavailableError } from '@/lib/projects/project-store/schema';
-import { GroupStoreUnavailableError } from '@/lib/groups/group-store/schema';
-import { CharacterVaultUnavailableError } from '@/lib/characters/vault/layout';
-import { CharacterArchivedError } from '@/lib/characters/archive-guard';
-import { FixedPathOccupiedError, FIXED_PATH_OCCUPIED_CODE } from '@/lib/mount-index/fixed-path-occupied-error';
 import { refuseUndeclaredAction } from './actions';
-import { getErrorMessage, toError } from '@/lib/error-utils';
-import { isInvalidRowError, isReadFailure, isRowGoneError } from '@/lib/database/repository-errors';
+import { lockedResponse, mapRouteError, pathOf } from './map-error';
 import { runStoppable, RunStoppedError, wasCurrentRunInterrupted } from '@/lib/process/stoppable-runs';
 
 const contextLogger = logger.child({ module: 'api-context-middleware' });
@@ -145,11 +138,6 @@ export interface RequestContext {
 // ============================================================================
 
 type ContextBuildResult = { context: RequestContext } | { response: ApiResponse };
-
-/** The answer to a request a locked instance will not serve, or a lock cut short. */
-function lockedResponse(): ApiResponse {
-  return errorResponse('Locked', 423, { extra: { unlockUrl: '/unlock', pepperState: 'needs-passphrase' } });
-}
 
 /**
  * Serve a request that has passed the readiness gate as a run the lock can stop
@@ -324,22 +312,9 @@ async function serveWithContext(
   });
 }
 
-/** The request's path for a log line, without its query. */
-function pathOf(request: Request): string {
-  return request.url?.split('?')[0].replace(/^[a-z]+:\/\/[^/]+/i, '') ?? '';
-}
-
-/** The 400 for a body that could not be read. */
-function unreadableBodyResponse(request: Request, error: RequestBodyParseError): ApiResponse {
-  contextLogger.debug(`[${request.method} ${pathOf(request)}] Unparseable request body`, { kind: error.kind });
-  return badRequest(error.message);
-}
-
 /**
- * Catch handler errors and return appropriate responses.
- * ZodErrors and unparseable request bodies become 400s, a read that failed a
- * 503 and a damaged stored row a 500, each with a code; a record that went
- * before it was written a 404; everything else becomes 500.
+ * Run a handler and turn what it throws into its answer, through the one
+ * mapping (`mapRouteError`).
  */
 async function handleRouteError(
   request: Request,
@@ -353,93 +328,9 @@ async function handleRouteError(
     // A handler whose own catch answered a server error, when what failed was
     // reading the caller's body: the answer is the same 400.
     const unreadable = response?.status >= 500 ? unreadableBodyOf(request) : null;
-    return unreadable ? unreadableBodyResponse(request, unreadable) : response;
+    return unreadable ? mapRouteError(unreadable, request) : response;
   } catch (error) {
-    if (error instanceof RunStoppedError) return lockedResponse();
-    if (error instanceof z.ZodError) {
-      return validationError(error);
-    }
-    if (error instanceof RequestBodyParseError) {
-      return unreadableBodyResponse(request, error);
-    }
-    // A glyph SVG the sanitiser refused, from any surface's write.
-    const glyphRefusal = glyphSvgErrorResponse(error);
-    if (glyphRefusal) return glyphRefusal;
-    const method = request.method;
-    const url = new URL(request.url).pathname;
-    // A project/group/character whose backing document store (or character vault)
-    // is missing is a broken invariant: the store-only read overlay throws rather
-    // than silently returning a hollow entity. Map each to a deliberate, contextful
-    // 503 instead of an opaque 500 so callers and logs can tell store degradation
-    // apart from a generic crash.
-    if (error instanceof ProjectStoreUnavailableError) {
-      contextLogger.error(`[${method} ${url}] Project document store unavailable`, {
-        projectId: error.projectId,
-        officialMountPointId: error.officialMountPointId,
-      });
-      return errorResponse('Project document store unavailable', 503, { extra: { projectId: error.projectId } });
-    }
-    if (error instanceof GroupStoreUnavailableError) {
-      contextLogger.error(`[${method} ${url}] Group document store unavailable`, {
-        groupId: error.groupId,
-        officialMountPointId: error.officialMountPointId,
-      });
-      return errorResponse('Group document store unavailable', 503, { extra: { groupId: error.groupId } });
-    }
-    if (error instanceof CharacterVaultUnavailableError) {
-      contextLogger.error(`[${method} ${url}] Character vault unavailable`, {
-        characterId: error.characterId,
-        characterDocumentMountPointId: error.characterDocumentMountPointId,
-      });
-      return errorResponse('Character vault unavailable', 503, { extra: { characterId: error.characterId } });
-    }
-    // A write that reached an archived character (the tombstone guard) is the
-    // caller's conflict, not a crash.
-    if (error instanceof CharacterArchivedError) {
-      contextLogger.warn(`[${method} ${url}] Write refused: character is archived`, { error: error.message });
-      return errorResponse('This character is archived; rehydrate it to make changes.', 409);
-    }
-    // A save or a clear of a file Quilltap keeps at a fixed path, where an
-    // upload that is not a document sits: the message names the file, so the
-    // user can rename it (#1033).
-    if (error instanceof FixedPathOccupiedError) {
-      contextLogger.warn(`[${method} ${url}] Write refused: an upload holds the file's path`, {
-        mountPointId: error.mountPointId,
-        relativePath: error.relativePath,
-      });
-      return errorResponse(error.message, 409, { code: FIXED_PATH_OCCUPIED_CODE });
-    }
-    // The database could not answer (locked, damaged, not open). Asking again
-    // may do, and the answer says so; the driver's words stay in the log.
-    if (isReadFailure(error)) {
-      contextLogger.error(`[${method} ${url}] A read failed`, { error: getErrorMessage(error) });
-      return errorResponse(
-        'The archives declined to open just now, and so the answer could not be read. Kindly try again in a moment.',
-        503,
-        { code: 'READ_FAILED' },
-      );
-    }
-    // A row is there and does not fit its schema. Nobody's request is at fault,
-    // and asking again will not mend it: the answer names the row.
-    if (isInvalidRowError(error)) {
-      contextLogger.error(`[${method} ${url}] A stored row is damaged`, {
-        table: error.collection,
-        id: error.id,
-        issues: error.issues,
-      });
-      return errorResponse(
-        'The record is in the archives, but it has suffered some calamity and can no longer be read.',
-        500,
-        { code: 'INVALID_ROW', details: { table: error.collection, id: error.id } },
-      );
-    }
-    // The record went between the route's own look at it and the write.
-    if (isRowGoneError(error)) {
-      contextLogger.debug(`[${method} ${url}] The record went before it was written`, { what: error.what });
-      return errorResponse(error.message, 404);
-    }
-    contextLogger.error(`[${method} ${url}] Unhandled route error`, {}, toError(error));
-    return serverError('Internal server error');
+    return mapRouteError(error, request);
   }
 }
 
@@ -449,7 +340,7 @@ async function handleRouteError(
  * Creates a complete route handler that can be directly exported.
  * An `?action=` the API registry does not declare for this route and verb is a
  * 400 before anything else, the start-up wait included (`refuseUndeclaredAction`).
- * Automatically catches ZodErrors (returning 400) and unhandled errors (returning 500).
+ * What the handler throws is answered by `mapRouteError`.
  */
 export function createContextHandler(
   handler: (

@@ -7,6 +7,7 @@
  * @module history/manage
  */
 
+import { DomainError } from '@/lib/domain-error'
 import { getRepositories } from '@/lib/repositories/factory'
 import { enqueueHistorySweep, isHistorySweepInFlight } from '@/lib/background-jobs/queue-service'
 import { readOr } from '@/lib/database/repositories/read-or'
@@ -31,9 +32,9 @@ import type { HistoryFilingView, HistoryView } from './view-types'
 const moduleLogger = logger.child({ module: 'history.manage' })
 
 /** A refusal the operator can act on. */
-export class HistoryActionError extends Error {
+export class HistoryActionError extends DomainError {
   constructor(message: string, readonly status: 400 | 404 | 409 = 400) {
-    super(message)
+    super(message, { status, code: null })
     this.name = 'HistoryActionError'
   }
 }

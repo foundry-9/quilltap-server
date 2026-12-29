@@ -15,15 +15,17 @@
  * @module lib/mount-index/item-refusals
  */
 
-/** The base of every item family's refusal. */
-export class ItemRefusal<C extends string = string> extends Error {
+import { DomainError } from '@/lib/domain-error';
+
+/** The base of every item family's refusal. Its code travels inside `details`, where the app reads it. */
+export class ItemRefusal<C extends string = string> extends DomainError {
   constructor(
     readonly code: C,
     message: string,
     readonly status: 400 | 409 = 409,
     readonly details: Record<string, unknown> = {},
   ) {
-    super(message);
+    super(message, { status, code: null, details: { code, ...details } });
     this.name = 'ItemRefusal';
   }
 }

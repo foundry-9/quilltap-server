@@ -2,8 +2,8 @@
  * The one HTTP answer for a failed document-store file operation.
  *
  * A `FileOpError` / `DatabaseStoreError` is a refusal the caller can act on:
- * it is returned as `{ error, code }` under the status `fileOpStatus` maps the
- * code to. So is an `InventoryRefusal`, under its own status: a store-browser
+ * it is returned as `{ error, code }` under the status its class gives the
+ * code. So is an `InventoryRefusal`, under its own status: a store-browser
  * delete, move or copy of an Inventory or Tools file meets the title lint the
  * document tools do (#399). A request body that could not be read is the 400
  * the middleware gives it. Anything else is a fault: logged, and answered with
@@ -15,11 +15,10 @@
  */
 
 import { logger } from '@/lib/logger';
-import { badRequest, errorResponse, serverError, type ApiResponse } from '@/lib/api/responses';
+import { badRequest, errorResponse, refusalResponse, serverError, type ApiResponse } from '@/lib/api/responses';
 import { RequestBodyParseError } from '@/lib/api/request-body';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { DatabaseStoreError } from '@/lib/mount-index/database-store';
-import { fileOpStatus } from '@/lib/mount-index/file-op-status';
 import { InventoryRefusal } from '@/lib/inventory/errors';
 import { toError } from '@/lib/error-utils';
 
@@ -35,7 +34,7 @@ export function fileOpFailure(
 ): ApiResponse {
   if (err instanceof FileOpError || err instanceof DatabaseStoreError) {
     logger.debug(`[Mount Points v1] Refused to ${label}`, { ...ctx, code: err.code });
-    return errorResponse(err.message, fileOpStatus(err), { code: err.code });
+    return refusalResponse(err);
   }
   if (err instanceof InventoryRefusal) {
     logger.debug(`[Mount Points v1] The Inventory refused to ${label}`, { ...ctx, code: err.code });

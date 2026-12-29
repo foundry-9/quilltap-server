@@ -1,8 +1,8 @@
 /**
  * `fileOpFailure` is the one HTTP answer for a failed document-store file
  * operation: a `FileOpError` / `DatabaseStoreError` keeps its message and code
- * under the mapped status; anything else is logged and answered with a 500
- * that says nothing about the fault. A grep holds the mount-point routes to it.
+ * under the status its class gives the code; anything else is logged and
+ * answered with a 500 that says nothing about the fault.
  */
 
 jest.mock('@/lib/logger', () => {
@@ -11,17 +11,6 @@ jest.mock('@/lib/logger', () => {
   return { logger: mock }
 })
 
-jest.mock('@/lib/mount-index/database-store', () => {
-  class DatabaseStoreError extends Error {
-    constructor(message: string, public code: string) {
-      super(message)
-      this.name = 'DatabaseStoreError'
-    }
-  }
-  return { DatabaseStoreError }
-})
-
-import { readSourceFiles } from '../../../helpers/source-tree'
 import { fileOpFailure } from '@/lib/api/file-op-failure'
 import { FileOpError } from '@/lib/mount-index/file-op-error'
 import { DatabaseStoreError } from '@/lib/mount-index/database-store'
@@ -65,17 +54,5 @@ describe('fileOpFailure', () => {
       { mountPointId: 'm1' },
       fault
     )
-  })
-
-  it('is the only place a mount-point route maps a file-op error', () => {
-    const routes = readSourceFiles({
-      roots: ['server/routes/v1/mount-points'],
-      extensions: ['.ts'],
-      includeTests: true,
-    }).filter(({ rel }) => rel.endsWith('route.ts'))
-    expect(routes.length).toBeGreaterThan(3)
-    for (const { rel, text } of routes) {
-      expect({ rel, handRolled: /fileOpStatus\(/.test(text) }).toEqual({ rel, handRolled: false })
-    }
   })
 })

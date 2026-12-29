@@ -12,6 +12,7 @@
 
 import YAML from 'yaml';
 import { createServiceLogger } from '@/lib/logging/create-logger';
+import { DomainError } from '@/lib/domain-error';
 import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('DocEdit:MarkdownParser');
@@ -126,8 +127,8 @@ export function describeBrokenFrontmatter(read: BrokenFrontmatter): string {
   return line === null ? problem : `${problem} (line ${line})`;
 }
 
-/** A write was refused because the file's frontmatter is there and cannot be read. Nothing was changed. */
-export class FrontmatterUnreadableError extends Error {
+/** A write was refused because the file's frontmatter is there and cannot be read. Nothing was changed. A 409. */
+export class FrontmatterUnreadableError extends DomainError {
   readonly problem: string;
   /** The line of the file, counted from 1, when it is known. */
   readonly line: number | null;
@@ -137,6 +138,7 @@ export class FrontmatterUnreadableError extends Error {
       'The front matter (the block that a `---` line opens at the top of the file) cannot be read. '
       + `${describeBrokenFrontmatter(read)}. Nothing was changed. Correct the block in the text of the file and try again. `
       + 'If it is not meant to hold properties, start the file with another line.',
+      { status: 409, code: null },
     );
     this.name = 'FrontmatterUnreadableError';
     ({ problem: this.problem, line: this.line } = problemOf(read));

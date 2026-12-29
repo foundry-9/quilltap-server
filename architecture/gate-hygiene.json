@@ -15,7 +15,6 @@
     "__tests__/unit/lib/api/content-disposition-chokepoint.test.ts",
     "__tests__/unit/lib/api/contract/client-action-literals.test.ts",
     "__tests__/unit/lib/api/error-body-chokepoint.test.ts",
-    "__tests__/unit/lib/api/file-op-failure.test.ts",
     "__tests__/unit/lib/api/middleware/readiness-gate.test.ts",
     "__tests__/unit/lib/api/raw-error-text.test.ts",
     "__tests__/unit/lib/api/web-standard-handlers.test.ts",

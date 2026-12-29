@@ -63,6 +63,14 @@ describe('saving a picture', () => {
     button(dialog()!, 'Save image').click();
     await until(says('That picture is already in this album.'));
   });
+
+  it('says why a store refused the picture, and not that the album has it', async () => {
+    const refusal = 'The folder of "Harbor Papers" cannot be reached.';
+    const { until } = await open({ [save]: () => jsonResponse({ error: refusal, code: 'CONFLICT' }, 409) });
+    button(dialog()!, 'Save image').click();
+    await until(says(refusal));
+    expect(dialog()!.textContent).not.toContain('already in this album');
+  });
 });
 
 describe('looking at a picture', () => {

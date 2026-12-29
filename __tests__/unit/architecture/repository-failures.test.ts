@@ -130,7 +130,7 @@ defineFence({
   allowed: {
     'lib/database/repositories/stored-row.ts': { matches: 3, reason: 'makes the InvalidRowError out of it, or says that the patch is at fault' },
     'lib/env.ts': { matches: 1, reason: 'the process environment, parsed in the same try' },
-    'lib/api/middleware/context.ts': { matches: 1, reason: 'the 400 for a request body; the damaged row has an arm below it' },
+    'lib/api/middleware/map-error.ts': { matches: 1, reason: 'the 400 for a request body; the damaged row has an arm below it' },
     'lib/api/responses.ts': { matches: 1, reason: 'the 400 for the input of a wrapped handler' },
     'lib/api/instance-setting-handlers.ts': { matches: 1, reason: 'the patch in the request body' },
     'lib/mount-index/scenario-item-route-factory.ts': { matches: 1, reason: 'the scenario in the request body' },

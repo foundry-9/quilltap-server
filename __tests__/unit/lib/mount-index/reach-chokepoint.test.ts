@@ -54,9 +54,9 @@ const PROJECT_LINK_SANCTIONED = new Set([
  */
 const OFFICIAL_POINTER_SANCTIONED = new Set([
   // Persistence: the store-backed overlay that hydrates a project or group from
-  // its store, and the middleware that reports that overlay's error.
+  // its store, and the mapping that reports that overlay's error.
   'lib/database/document-store-overlay.ts',
-  'lib/api/middleware/context.ts',
+  'lib/api/middleware/map-error.ts',
   // Backup restore and import carry the pointer across instances.
   'lib/backup/restore/restore.ts',
   'lib/import/quilltap-import/execute.ts',

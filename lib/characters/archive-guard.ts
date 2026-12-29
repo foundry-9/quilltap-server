@@ -6,12 +6,15 @@
  * @module characters/archive-guard
  */
 
+import { DomainError } from '@/lib/domain-error';
 import type { Character, CharacterRow } from '@/lib/schemas/character.types';
 
-export class CharacterArchivedError extends Error {
+/** A write reached an archived character. A 409: the person can bring the character back and try again. */
+export class CharacterArchivedError extends DomainError {
   constructor(characterId: string, message = 'this character is archived; rehydrate it to continue') {
-    super(message);
+    super('This character is archived; rehydrate it to make changes.', { status: 409, code: null });
     this.name = 'CharacterArchivedError';
+    // For the log and for a model, which know the character by its id.
     this.message = `Character ${characterId} is archived: ${message}`;
   }
 }

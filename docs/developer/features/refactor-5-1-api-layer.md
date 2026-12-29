@@ -107,7 +107,7 @@ A fact that limits several items: SQLite calls are synchronous here. Two request
 | L087 (#1328) | low | A malformed request is a server error in the import, text replacement and scenario routes | `R/characters/handlers/post.ts` `handleImport`; `R/chats/route.ts`; `R/settings/text-replacements/route.ts` and `[id]/route.ts`; `scenarioErrorResponse` in `lib/mount-index/scenario-item-route-factory.ts` | traced | S5.P1 |
 | L088 (#1329) | low | An unreadable delete request deletes the chat's earliest-opened document, not the one named | `R/chats/[id]/actions/documents.ts` `handleDeleteDocument`, `resolveTargetDocument` | traced | S5.P1 |
 | L089 (#1221) | low | A refused update has already saved part of itself | `R/characters/[id]/handlers/put.ts` `handleUpdateCharacter`; `R/chats/[id]/helpers.ts` `processChatUpdates` | traced | S5.P2 |
-| L090 | low | A damaged stored row is reported as the person's invalid input | `lib/api/middleware/context.ts` `handleRouteError` | traced | S5.P8 |
+| L090 (#1376) | low | A damaged stored row is reported as the person's invalid input | `lib/api/middleware/context.ts` `handleRouteError` | traced | S5.P8 |
 | L091 (#1340) | low | A provider failure in document semantic search is a general server error, not an embedding failure | `lib/embedding/embedding-service.ts` `generateEmbedding` | traced | S5.P3 |
 | L092 (#1341) | low | Favorite, control and Carina switches on an archived character give a server error | `R/characters/[id]/handlers/post.ts` `favorite`, `toggle-controlled-by`, `toggle-carina` | traced | S5.P3 |
 | L093 (#1314) | low | The Console can open without the reply that finished while its page loaded | `R/brahma-console/[id]/route.ts` `handleGet`; `R/brahma-console/[id]/messages/route.ts` `handleGetMessages` | traced; only while the realtime socket cannot connect | S5.P7 |
@@ -838,3 +838,27 @@ Departures:
 - Two cases in `console.spec.ts` gave `runOpen` on the conversation. They now give it on the messages.
 
 The other readers of `isRunOpen` (the chat GET, the transcript read, Calliope, Help) already ask first and take the value from the answer that holds the messages.
+
+### S5.P8 — 2026-12-29
+
+L090 is closed. Its test fails on `lib/` as it was before S1.P9 (a 400 "Validation error" that names the row's field) and passes since: S1.P9's arms had already changed the answer. This phase moves them into the one mapping. Nothing was struck.
+
+Landed as planned: `lib/domain-error.ts` (`DomainError`, `NotFoundError`, `missing`), `lib/api/middleware/map-error.ts` (`mapRouteError`), which `handleRouteError` calls, and the listed classes on the new base. The code-to-status tables stand beside `FileOpError`, `DatabaseStoreError` and `StoreAdminError`. `lib/mount-index/file-op-status.ts` and `lib/api/embedding-failure.ts` are gone. `domain-error.test.ts` holds each refusal to its recorded status and body.
+
+Departures:
+
+- `refusal.code` may be `null`. Thirteen of the classes answer without a top-level code today, and their bodies stay as they are (decision 8). It must be written, so a new refusal has to decide.
+- `DomainError` keeps the `sentence` apart from the message. `CharacterArchivedError` and `ScenarioNotFoundError` put an id or a path in the message, for the log, and answer another sentence.
+- `isDomainError` looks at the shape and not at the class, as `isUnreadableError` does.
+- `mapRouteError` takes the error and the request. The operation, for its `failure` sentence, and `RequestValidationError` come with `serve` in S5.P9: `OperationSpec` has no `failure` yet. An unexpected error is still "Internal server error".
+- `ChangedElsewhereError` is left to S5.P22, whose entry builds it with its body.
+- `FrontmatterUnreadableError` is one of the scenario errors, since `scenarioErrorResponse` answers it (409).
+- `NoProfileToRegenerateWithError` and `ExportManifestError` (S5.P2) are on the base. The regenerate route catches only a damaged memory setting, for the 409 of S1.P14. The two import handlers let a `DomainError` through and keep their general 500 until S5.P10.
+- `lib/wardrobe/routes/transfer.ts` lets a `DomainError` through its catch now, and does not wait for S5.P16.
+- The CLI's core bundle takes in `lib/domain-error.ts`, because `FileOpError` extends it. It is listed in `lib/cli-core/inputs.json`, and `packages/quilltap/lib/cli-core.generated.js` is rebuilt. The file stays without imports for that reason too.
+
+The fence asks that a class which keeps a numeric status of its own extends `DomainError` itself. It does not follow a chain of classes: a class further down hands its status up and keeps none.
+
+Left: a refusal inside a route whose own catch answers a 500 is still hidden, which the sweeps end (S5.P10 to S5.P19). `createContextFreeHandler` maps nothing until `serveFree` (S5.P9). A refused delete of the last item of a shelf never reaches the mapping: with no item left to write, `projectArrayIntoVaultFolder` only logs the refusal, and the four families' deletes, and a move's delete at the source, answer success while the file stays. `refactor-5-1-ownership-and-deletes.md` has the change that makes them throw.
+
+The window for saving a picture (`save-image-dialog.ts`) read every 409 as "already in this album". A store whose folder is away now answers 409 `CONFLICT` through the mapping, so the window goes by the code `ALREADY_SAVED` and shows the sentence of any other refusal. Its test in `own-dialogs.spec.ts` failed before.

@@ -9,6 +9,11 @@ import type { RequestContext } from '@/lib/api/middleware/context';
 // Mock dependencies before importing
 jest.mock('@/lib/auth/session');
 jest.mock('@/lib/repositories/factory');
+jest.mock('@/lib/logger', () => {
+  const mock: Record<string, unknown> = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() };
+  mock.child = jest.fn(() => mock);
+  return { logger: mock };
+});
 jest.mock('@/lib/startup/startup-state', () => ({
   startupState: {
     isReady: jest.fn().mockReturnValue(true),
@@ -156,6 +161,40 @@ describe('API Context Middleware', () => {
         const { status, body } = await answerTo(invalidRowError('chats', 'chat-1', ['title: Too small']));
         expect(status).toBe(500);
         expect(body).toEqual({ error: expect.any(String), code: 'INVALID_ROW', details: { table: 'chats', id: 'chat-1' } });
+      });
+
+      // The real repository over a row whose config is not an object, reached by
+      // a request that is itself correct (L090).
+      it('blames the stored row, and not the request, when a handler reaches a damaged one', async () => {
+        const { getDatabaseAsync } = require('@/lib/database/manager');
+        const { PluginConfigRepository } = require('@/lib/database/repositories/plugin-config.repository');
+        const { logger } = require('@/lib/logger');
+        const damaged = {
+          id: '11111111-1111-4111-8111-111111111111',
+          pluginName: 'qtap-plugin-alpha',
+          config: 'a private setting',
+          createdAt: '2026-12-10T00:00:00.000Z',
+          updatedAt: '2026-12-10T00:00:00.000Z',
+        };
+        jest.mocked(getDatabaseAsync).mockResolvedValue({
+          getCollection: () => ({ findOne: async () => damaged, find: async () => [damaged] }),
+        } as never);
+
+        const save = createContextHandler(async () =>
+          Response.json(await new PluginConfigRepository().upsertForPlugin('qtap-plugin-alpha', { endpoint: 'x' })));
+        const response = await save(new Request('http://localhost/api/v1/plugins/qtap-plugin-alpha'));
+
+        const body = await response.json();
+        expect({ status: response.status, code: body.code, details: body.details }).toEqual({
+          status: 500,
+          code: 'INVALID_ROW',
+          details: { table: 'plugin_configs', id: damaged.id },
+        });
+        expect(JSON.stringify(body)).not.toContain('a private setting');
+        expect(logger.error).toHaveBeenCalledWith(
+          expect.stringContaining('/api/v1/plugins/qtap-plugin-alpha'),
+          expect.objectContaining({ table: 'plugin_configs', id: damaged.id }),
+        );
       });
 
       it('keeps the 503 of a character without a vault', async () => {

@@ -5,14 +5,14 @@
  * text replacements (Layer 1.5 of the composer spellcheck/autocorrect plan).
  *
  * Single-user model — no userId scoping. Conflict detection on
- * `(fromText, caseSensitive)` happens here; the route translates the typed
- * error to a 409.
+ * `(fromText, caseSensitive)` happens here, and the typed error is a 409.
  *
  * The rules are a settings read (`queryKeys.settings.textReplacements`), so
  * every write that changes them publishes the `settings` realtime topic
  * (#1064).
  */
 
+import { DomainError } from '@/lib/domain-error';
 import { logger } from '@/lib/logger';
 import {
   TextReplacementRule,
@@ -27,13 +27,14 @@ import { textReplacementRules } from '../tables/settings';
 
 /**
  * Thrown when a create or update would produce a duplicate `(fromText,
- * caseSensitive)` pair. The route maps this to HTTP 409.
+ * caseSensitive)` pair (a 409).
  */
-export class TextReplacementRuleConflictError extends Error {
+export class TextReplacementRuleConflictError extends DomainError {
   constructor(public readonly fromText: string, public readonly caseSensitive: boolean) {
     super(
       `A ${caseSensitive ? 'case-sensitive' : 'case-insensitive'} rule for ` +
         `"${fromText}" already exists`,
+      { status: 409, code: null },
     );
     this.name = 'TextReplacementRuleConflictError';
   }

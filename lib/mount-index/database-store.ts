@@ -36,6 +36,7 @@ import type { InventoryDocumentChange } from '@/lib/inventory/title-lint-documen
 import { guardStoreWriteById } from './store-write-guard';
 import { ensureFolder, ensureFolderPath, folderHasContents } from './folder-paths';
 import type { StoreWriteVerb } from './capabilities';
+import { DomainError, type RefusalStatus } from '@/lib/domain-error';
 import { getErrorMessage } from '@/lib/error-utils';
 import { isJobChild } from '@/lib/process/runtime';
 import { yieldToEventLoop } from '@/lib/utils/sleep';
@@ -90,9 +91,22 @@ function normaliseRelativePath(relativePath: string): string {
   return normaliseSharedRelativePath(relativePath, { allowRoot: true });
 }
 
-export class DatabaseStoreError extends Error {
-  constructor(message: string, public code: 'NOT_FOUND' | 'UNSUPPORTED' | 'CONFLICT' | 'INVALID' | 'NOT_EMPTY' | 'PATH_TAKEN') {
-    super(message);
+export type DatabaseStoreErrorCode = 'NOT_FOUND' | 'UNSUPPORTED' | 'CONFLICT' | 'INVALID' | 'NOT_EMPTY' | 'PATH_TAKEN';
+
+const REFUSAL_STATUS: Record<DatabaseStoreErrorCode, RefusalStatus> = {
+  NOT_FOUND: 404,
+  UNSUPPORTED: 400,
+  CONFLICT: 409,
+  INVALID: 400,
+  NOT_EMPTY: 409,
+  // For the caller that asked for a create only, which takes another name.
+  // One that lets it out has a fault of its own.
+  PATH_TAKEN: 500,
+};
+
+export class DatabaseStoreError extends DomainError {
+  constructor(message: string, public readonly code: DatabaseStoreErrorCode) {
+    super(message, { status: REFUSAL_STATUS[code], code });
     this.name = 'DatabaseStoreError';
   }
 }

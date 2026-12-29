@@ -28,6 +28,7 @@
  */
 
 import { createHash } from 'crypto';
+import { DomainError } from '@/lib/domain-error';
 import { logger } from '@/lib/logger';
 import { combineScenarioText } from '@/lib/chat/scenario-text';
 import {
@@ -81,9 +82,9 @@ export interface ResolvedScenario {
 }
 
 /** A `scenarioRef` that can never resolve: a bad path, or a mount that holds no scenarios. */
-export class ScenarioRefRefusedError extends Error {
+export class ScenarioRefRefusedError extends DomainError {
   constructor(reason: string) {
-    super(`Invalid scenarioRef: ${reason}`);
+    super(`Invalid scenarioRef: ${reason}`, { status: 400, code: null });
     this.name = 'ScenarioRefRefusedError';
   }
 }

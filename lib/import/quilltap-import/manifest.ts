@@ -9,15 +9,16 @@
  * @module import/quilltap-import/manifest
  */
 
+import { DomainError } from '@/lib/domain-error';
 import type { QuilltapExport } from '@/lib/export/types';
 import { logger } from '@/lib/logger';
 
 const moduleLogger = logger.child({ module: 'import:manifest' });
 
 /** The document is not a Quilltap export this build reads. Nothing was imported. */
-export class ExportManifestError extends Error {
+export class ExportManifestError extends DomainError {
   constructor() {
-    super('Invalid export file format. Expected quilltap-export v1.0 format.');
+    super('Invalid export file format. Expected quilltap-export v1.0 format.', { status: 400, code: null });
     this.name = 'ExportManifestError';
   }
 }

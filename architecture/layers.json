@@ -26,6 +26,7 @@
       "cli-core",
       "constants",
       "doc-references",
+      "domain-error.ts",
       "encryption.ts",
       "env.ts",
       "error-utils.ts",

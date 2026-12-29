@@ -48,6 +48,7 @@ import {
   rewriteMainDbReferences,
   type HolderRewriteResult,
 } from '@/lib/files/retarget-references';
+import { DomainError } from '@/lib/domain-error';
 import { isPhotosRelativePath } from '@/lib/photos/photos-paths';
 import { rewriteStoreHeldReferences, type StoreHeldRewriteResult } from '@/lib/startup/settle-legacy-file-references';
 import type {
@@ -61,12 +62,12 @@ const logger = createServiceLogger('Backup:RelinkFromBackup');
 const MATCH_LIST_LIMIT = 500;
 
 /** Why a relink could not run at all. */
-export class RelinkFromBackupError extends Error {
+export class RelinkFromBackupError extends DomainError {
   constructor(
     message: string,
     readonly status: 503,
   ) {
-    super(message);
+    super(message, { status, code: 'RELINK_UNAVAILABLE' });
     this.name = 'RelinkFromBackupError';
   }
 }

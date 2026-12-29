@@ -538,7 +538,7 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
     }
     const text = input.data.toString('utf-8');
     // writeDatabaseDocument upserts + enforces the expectedMtime check (throws
-    // DatabaseStoreError 'CONFLICT' → 409 via fileOpStatus), chunks what it
+    // DatabaseStoreError 'CONFLICT', a 409), chunks what it
     // wrote and emits the event.
     // An SVG is a picture as well as text: it keeps the caption, name and type
     // it came with, as it would as a blob. As there, an omitted one is "no

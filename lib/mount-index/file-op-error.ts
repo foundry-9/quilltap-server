@@ -1,14 +1,16 @@
 /**
  * Shared error type for mount-point file operations.
  *
- * Lives in its own leaf module (no other imports) so the canonical write
- * pipeline (`store-file.ts`), the path utilities (`path-utils.ts`), the
- * cross-mount operations (`file-ops.ts`), and the HTTP status mapper
- * (`file-op-status.ts`) can all share one error class without an import cycle.
+ * Lives in its own leaf module (it imports only the base of every refusal,
+ * which imports nothing) so the canonical write pipeline (`store-file.ts`), the
+ * path utilities (`path-utils.ts`) and the cross-mount operations
+ * (`file-ops.ts`) can all share one error class without an import cycle.
  * `file-ops.ts` re-exports `FileOpError` so existing
  * `import { FileOpError } from '@/lib/mount-index/file-ops'` call sites keep
  * working.
  */
+
+import { DomainError, type RefusalStatus } from '@/lib/domain-error';
 
 export type FileOpErrorCode =
   | 'SOURCE_NOT_FOUND'
@@ -19,12 +21,22 @@ export type FileOpErrorCode =
   | 'VERIFY_FAILED'
   | 'CONFLICT';
 
-export class FileOpError extends Error {
+const STATUS: Record<FileOpErrorCode, RefusalStatus> = {
+  SOURCE_NOT_FOUND: 404,
+  DEST_EXISTS: 409,
+  MOUNT_NOT_FOUND: 404,
+  INVALID_PATH: 400,
+  UNSUPPORTED: 400,
+  VERIFY_FAILED: 500,
+  CONFLICT: 409,
+};
+
+export class FileOpError extends DomainError {
   constructor(
     message: string,
-    public code: FileOpErrorCode
+    public readonly code: FileOpErrorCode
   ) {
-    super(message);
+    super(message, { status: STATUS[code], code });
     this.name = 'FileOpError';
   }
 }

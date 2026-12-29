@@ -16,6 +16,7 @@
   "lib/database/repositories/like-escape.ts",
   "lib/database/text-compression.ts",
   "lib/doc-edit/qtap-uri.ts",
+  "lib/domain-error.ts",
   "lib/error-utils.ts",
   "lib/files/atomic-write-core.ts",
   "lib/mount-index/file-op-error.ts",

@@ -26,7 +26,6 @@ import {
 } from '@/lib/mount-index/document-file-search';
 import { getUserUploadsMountPointId } from '@/lib/instance-settings';
 import { settleStrayFiles, StrayFilesNotReadyError, surveyStrayFiles } from '@/lib/files/stray-files';
-import { embeddingFailureResponse } from '@/lib/api/embedding-failure';
 import {
   generateEmbeddingForUser,
   EmbeddingDimensionMismatchError,
@@ -190,14 +189,8 @@ async function handleSemanticSearch(req: Request) {
   }
   const { query, mountPointIds, projectId, pathPrefix, top, threshold } = parsed.data;
 
-  let embedding;
-  try {
-    embedding = await generateEmbeddingForUser(query, undefined, { priority: 'interactive' });
-  } catch (err) {
-    const failed = embeddingFailureResponse(err, 'the document search');
-    if (failed) return failed;
-    throw err;
-  }
+  // An `EmbeddingError` says why the query could not be embedded: the middleware's 400.
+  const embedding = await generateEmbeddingForUser(query, undefined, { priority: 'interactive' });
 
   try {
     const results = await searchDocumentChunks(embedding.embedding, {

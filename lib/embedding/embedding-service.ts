@@ -17,6 +17,7 @@ import { trackActivity } from '@/lib/background-jobs/activity-registry'
 import { processSingleton } from '@/lib/utils/process-singleton'
 import { QUERY_STOP_WORDS } from '@/lib/text/stop-words'
 import { getErrorMessage, toError } from '@/lib/error-utils'
+import { DomainError } from '@/lib/domain-error'
 import { isDatabaseUnavailableError, isUnreadableError } from '@/lib/database/repository-errors'
 
 /**
@@ -50,15 +51,17 @@ export interface FallbackSearchResult {
 }
 
 /**
- * Error thrown when embedding fails
+ * The text could not be embedded: no profile, no key, or a provider that
+ * refused or did not answer. The message says which, and the person can act on
+ * it, so it is a 400. A failed read of the database is never one of these.
  */
-export class EmbeddingError extends Error {
+export class EmbeddingError extends DomainError {
   constructor(
     message: string,
     public readonly provider?: string,
     public readonly originalError?: Error
   ) {
-    super(message)
+    super(message, { status: 400, code: 'EMBEDDING_FAILED' })
     this.name = 'EmbeddingError'
   }
 }

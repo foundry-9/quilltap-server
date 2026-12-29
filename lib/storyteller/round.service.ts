@@ -40,6 +40,7 @@ import { cardFromOutcome } from './cards';
 import { biddableSeats, chooseInvitees, type StorytellerSeat } from './invite';
 import { runWithStorytellerRoundId } from './round-context';
 import type { StorytellerBidCallOutcome, StorytellerTurnContext } from './types';
+import { DomainError, type RefusalStatus } from '@/lib/domain-error';
 import { getErrorMessage } from '@/lib/error-utils';
 
 const CONTEXT = 'storyteller.round';
@@ -267,10 +268,10 @@ export async function letStorytellerRoundLie(params: { chatId: string; roundId: 
   logger.info('Storyteller round let lie', { context: CONTEXT, chatId: params.chatId, roundId: round.id });
 }
 
-export class StorytellerRoundError extends Error {
+export class StorytellerRoundError extends DomainError {
   /** `code` is the answer's stable machine code, where the refusal has one. */
-  constructor(message: string, readonly status: number, readonly code?: string) {
-    super(message);
+  constructor(message: string, readonly status: RefusalStatus, readonly code?: string) {
+    super(message, { status, code: code ?? null });
     this.name = 'StorytellerRoundError';
   }
 }

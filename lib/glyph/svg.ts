@@ -25,12 +25,17 @@
  * @module lib/glyph/svg
  */
 
+import { DomainError } from '@/lib/domain-error';
 import { GLYPH_SVG_MAX_BYTES } from '@/lib/schemas/glyph.types';
 
-/** The glyph is not an SVG, or is too large once cleaned (a 400 at the route). */
-export class GlyphSvgError extends Error {
+/**
+ * The glyph is not an SVG, or is too large once cleaned: a 400, with
+ * `INVALID_SVG` in `details.code` so an editor can show the message under the
+ * SVG box.
+ */
+export class GlyphSvgError extends DomainError {
   constructor(message: string) {
-    super(message);
+    super(message, { status: 400, code: null, details: { code: 'INVALID_SVG' } });
     this.name = 'GlyphSvgError';
   }
 }

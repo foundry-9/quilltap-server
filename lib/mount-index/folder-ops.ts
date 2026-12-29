@@ -272,7 +272,7 @@ async function deleteEmptyFolder(input: {
   const rel = normaliseRelativePath(input.relativePath);
 
   if (!isFilesystemMount(mp)) {
-    // Throws DatabaseStoreError NOT_FOUND / NOT_EMPTY → mapped by fileOpStatus.
+    // Throws DatabaseStoreError NOT_FOUND (a 404) or NOT_EMPTY (a 409).
     await deleteDatabaseFolder(mp.id, rel);
     return { mountPointId: mp.id, path: rel };
   }

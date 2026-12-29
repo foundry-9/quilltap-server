@@ -41,6 +41,7 @@ import { deleteStoreCascade, StoreBusyError, type StoreCascadeDeleteCounts } fro
 import { enqueueEmbeddingJobsForMountPoint } from './embedding-scheduler';
 import { scanMountPoint, type ScanResult } from './scanner';
 import { attachMountPoint, detachMountPoint, refreshMountPoint, WatcherStillWorkingError } from './watcher';
+import { DomainError, type RefusalStatus } from '@/lib/domain-error';
 import { getErrorMessage } from '@/lib/error-utils';
 import { linkedAlbumFolder } from '@/lib/photos/album-places';
 import { PHOTOS_FOLDER } from '@/lib/photos/photos-paths';
@@ -61,13 +62,23 @@ const logger = createServiceLogger('MountIndex:StoreAdmin');
  */
 export type StoreAdminErrorCode = 'NOT_FOUND' | 'INVALID' | 'CONFLICT' | 'UNAVAILABLE' | 'INCOMPLETE';
 
+const REFUSAL_STATUS: Record<StoreAdminErrorCode, RefusalStatus> = {
+  NOT_FOUND: 404,
+  INVALID: 400,
+  CONFLICT: 409,
+  UNAVAILABLE: 409,
+  // The store is whole and the request was well-formed, but the server could
+  // not carry it out (a disk that would not take every file).
+  INCOMPLETE: 500,
+};
+
 /** A store operation the operator can act on; anything else thrown here is a fault. */
-export class StoreAdminError extends Error {
+export class StoreAdminError extends DomainError {
   constructor(
     message: string,
     public readonly code: StoreAdminErrorCode,
   ) {
-    super(message);
+    super(message, { status: REFUSAL_STATUS[code], code });
     this.name = 'StoreAdminError';
   }
 }

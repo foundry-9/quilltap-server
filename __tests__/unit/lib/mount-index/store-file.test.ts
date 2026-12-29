@@ -35,8 +35,6 @@ jest.mock('@/lib/mount-index/folder-paths', () => ({ ensureFolderPath: jest.fn()
 jest.mock('@/lib/mount-index/db-store-events', () => ({ emitDocumentWritten: jest.fn() }));
 jest.mock('@/lib/mount-index/database-store', () => ({
   writeDatabaseDocument: jest.fn(),
-  // file-op-status.ts (transitively imported nowhere here) would need this, but
-  // store-file only imports the function above.
   DatabaseStoreError: class DatabaseStoreError extends Error {},
 }));
 jest.mock('@/lib/doc-edit/reindex-file', () => ({ reindexSingleFile: jest.fn().mockResolvedValue(undefined) }));

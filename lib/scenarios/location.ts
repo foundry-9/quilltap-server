@@ -29,6 +29,7 @@
  */
 
 import { z } from 'zod';
+import { DomainError } from '@/lib/domain-error';
 import { logger } from '@/lib/logger';
 import { classifyMount, resolveOwnerStore } from '@/lib/mount-index/reach';
 import {
@@ -72,25 +73,27 @@ export type UpdateScenarioInput = z.infer<typeof updateScenarioSchema>;
 export const GENERAL_OWNER_NAME = 'Quilltap General';
 
 /** A create or rename would land on a file that already exists. */
-export class ScenarioConflictError extends Error {
+export class ScenarioConflictError extends DomainError {
   constructor(public readonly filename: string) {
-    super(`A scenario named "${filename}" already exists`);
+    super(`A scenario named "${filename}" already exists`, { status: 400, code: null });
     this.name = 'ScenarioConflictError';
   }
 }
 
 /** The scenario named by a path is not in this location. */
-export class ScenarioNotFoundError extends Error {
+export class ScenarioNotFoundError extends DomainError {
   constructor(public readonly path: string) {
-    super(`Scenario not found: ${path}`);
+    super('Scenario not found', { status: 404, code: null });
     this.name = 'ScenarioNotFoundError';
+    // The path is for the log.
+    this.message = `Scenario not found: ${path}`;
   }
 }
 
 /** A filename that sanitises to nothing. */
-export class ScenarioFilenameError extends Error {
+export class ScenarioFilenameError extends DomainError {
   constructor(message: string) {
-    super(message);
+    super(message, { status: 400, code: null });
     this.name = 'ScenarioFilenameError';
   }
 }

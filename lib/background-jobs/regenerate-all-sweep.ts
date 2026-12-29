@@ -11,6 +11,7 @@
  * @module background-jobs/regenerate-all-sweep
  */
 
+import { DomainError } from '@/lib/domain-error';
 import { getRepositories } from '@/lib/repositories/factory';
 import { getInstanceSettingsOrThrow } from '@/lib/instance-settings';
 import { readConciergeSettings } from '@/lib/concierge/resolver';
@@ -20,9 +21,9 @@ import { UNFINISHED } from '@/lib/schemas/job-status-sets';
 import { enqueueMemoryRegenerateAll, type MemoryRegenerateAllPayload } from './queue-service';
 
 /** There is no connection profile to regenerate with. Nothing was cleared. */
-export class NoProfileToRegenerateWithError extends Error {
+export class NoProfileToRegenerateWithError extends DomainError {
   constructor() {
-    super('No connection profiles found. Add at least one provider connection before regenerating memories.');
+    super('No connection profiles found. Add at least one provider connection before regenerating memories.', { status: 400, code: null });
     this.name = 'NoProfileToRegenerateWithError';
   }
 }

@@ -55,7 +55,7 @@ import { MemoryCandidateSchema, MEMORY_ENTITY_CAP } from '@/lib/memory/candidate
 import { MemoryConsolidationSettingsSchema, MemoryMaintenanceCapSchema } from '@/lib/schemas/settings.types';
 import { scheduleRefit } from '@/lib/embedding/embedding-job-scheduler';
 import { enqueueMemoryMaintenance, enqueueMemoryMaintenanceForUser } from '@/lib/background-jobs/queue-service';
-import { NoProfileToRegenerateWithError, startRegenerateAll } from '@/lib/background-jobs/regenerate-all-sweep';
+import { startRegenerateAll } from '@/lib/background-jobs/regenerate-all-sweep';
 import {
   readSettingForEdit,
   setMemoryMaintenanceSettings,
@@ -1215,7 +1215,6 @@ async function handleRegenerateAll(): Promise<ApiResponse> {
   try {
     started = await startRegenerateAll();
   } catch (error) {
-    if (error instanceof NoProfileToRegenerateWithError) return badRequest(error.message);
     const refusal = damagedMemorySettingRefusal(error);
     if (refusal) return errorResponse(refusal, 409);
     throw error;

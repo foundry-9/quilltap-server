@@ -69,12 +69,15 @@ describe('checkServerReadiness', () => {
 
   it('is the one gate: the context builder and the plugin-routes route call it, and neither copies it', () => {
     const [context] = readSourceFiles({ roots: ['lib/api/middleware/context.ts'] });
+    const [mapping] = readSourceFiles({ roots: ['lib/api/middleware/map-error.ts'] });
     const [pluginRoutes] = readSourceFiles({ roots: ['server/routes/plugin-routes/[...path]/route.ts'] });
     const contextText = stripComments(context.text);
     const builder = contextText.slice(contextText.indexOf('async function serveWithContext'));
 
     expect(builder).toMatch(/^async function serveWithContext\([\s\S]*?\): Promise<ApiResponse> \{\s*const notReady = await checkServerReadiness\(\);/);
-    expect(contextText.match(/unlockUrl: '\/unlock'/g)).toHaveLength(1);
+    // The 423 is `lockedResponse`, beside the mapping, which answers it for a request a lock cut short.
+    expect(contextText).not.toMatch(/unlockUrl/);
+    expect(stripComments(mapping.text).match(/unlockUrl: '\/unlock'/g)).toHaveLength(1);
     expect(stripComments(pluginRoutes.text)).toMatch(/await checkServerReadiness\(\)/);
     expect(stripComments(pluginRoutes.text)).not.toMatch(/ensureServerReady|PepperNotReadyError|unlockUrl/);
   });

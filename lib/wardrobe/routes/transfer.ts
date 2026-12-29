@@ -11,6 +11,7 @@
 import { z } from 'zod'
 import type { RequestContext } from '@/lib/api/middleware'
 import { successResponse, badRequest, conflict, errorResponse, notFound, serverError } from '@/lib/api/responses'
+import { isDomainError } from '@/lib/domain-error'
 import { ItemRefusal } from '@/lib/mount-index/item-refusals'
 import { CharacterArchivedError } from '@/lib/database/repositories/characters.repository'
 import { logger } from '@/lib/logger'
@@ -50,6 +51,8 @@ export function handleWardrobeTransfer(mode: 'move' | 'copy') {
       if (error instanceof CharacterArchivedError) {
         return conflict('An archived character\'s wardrobe cannot be changed')
       }
+      // Any other refusal (a store that is gone, or being converted) has its own answer.
+      if (isDomainError(error)) throw error
       logger.error('[WardrobeTransfers v1] Failed to transfer item', {}, toError(error))
       return serverError('Failed to transfer wardrobe item')
     }

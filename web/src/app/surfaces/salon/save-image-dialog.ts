@@ -267,8 +267,9 @@ export class SaveImageDialog {
   private refusal(err: unknown): string {
     if (!(err instanceof ApiFetchError)) return getErrorMessage(err);
     const body = (err.info ?? {}) as { code?: string; keptAt?: string };
-    // The album already holds these bytes: an answer, not a failure.
-    if (err.status === 409 || body.code === 'ALREADY_SAVED') {
+    // The album already holds these bytes: an answer, not a failure. The code
+    // says so and not the status: a store that cannot be written is a 409 too.
+    if (body.code === 'ALREADY_SAVED') {
       return body.keptAt
         ? `That picture is already in this album — it was filed there on ${new Date(body.keptAt).toLocaleDateString()}.`
         : 'That picture is already in this album.';
