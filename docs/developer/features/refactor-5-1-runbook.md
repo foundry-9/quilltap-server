@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 140 of 543 rows have landed; the last is S1.P10 (2026-12-29). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 142 of 543 rows have landed; the last is S13.P15 (2026-12-29). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -366,7 +366,7 @@ The table registry, the table layer and one unit of work; the primitives S2 buil
 | S3.P16 | Chat rows, messages and outfits join | S3.P15, S11.P2, S13.P3 | B |  |  | |
 | S3.P17 | The overwriting import is one unit of work | S3.P16, S7.P11, S11.P6 | ! | deferrable |  | |
 | S13.P14 | One walker | S13.P8 | n |  |  | 2026-12-29 |
-| S13.P15 | Reads name their columns | S1.P9, S1.P10, S3.P5, S3.P10, S13.P5, S13.P6, S13.P7, S13.P8 | n |  |  | |
+| S13.P15 | Reads name their columns | S1.P9, S1.P10, S3.P5, S3.P10, S13.P5, S13.P6, S13.P7, S13.P8 | n |  | #1415 (L371) | 2026-12-29 |
 | S5.P8 | Domain errors and one mapping | S1.P9, S1.P11 | B |  | #1376 (L090) | 2026-12-29 |
 
 ### Stage 9: reads throw everywhere
