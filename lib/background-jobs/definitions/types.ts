@@ -80,8 +80,13 @@ export type AfterCommitHookName = 'invalidate-frozen-archive' | 'record-maintena
 /** What the parent does for a type when a job of it has failed for good. */
 export type TerminalFailureHookName = 'pause-room-of-failed-turn';
 
-interface JobDefinitionBase<P extends object> {
-  runsIn: JobProcess;
+interface JobDefinitionBase<P extends object, R extends JobProcess> {
+  /**
+   * A type whose `runsIn` is `'server'` needs a `serialKey`: a handler there
+   * cannot be killed, so the key is what keeps the retry of a job that was
+   * handed back from running beside the handler that has not ended.
+   */
+  runsIn: R;
   payload: z.ZodType<P>;
   /** The type's own entry of `JOB_TYPE_LANE`, which the browser reads too. */
   lane: LaneRule;
@@ -105,22 +110,27 @@ interface JobDefinitionBase<P extends object> {
   };
 }
 
-/** A type whose second request can join a queued job. `fields` is total over the payload's keys. */
-export interface MergedJobDefinition<P extends object> extends JobDefinitionBase<P> {
+/**
+ * A type whose second request can join a queued job. `fields` is total over the payload's keys.
+ *
+ * `R` is the process. The handler registries are typed by it (`HandlersFor`,
+ * `../handlers/registry.ts`), so a type of the server's says `'server'` here too.
+ */
+export interface MergedJobDefinition<P extends object, R extends JobProcess = 'child'> extends JobDefinitionBase<P, R> {
   merge: MergeRule<P>;
   fields: { readonly [F in keyof Required<P>]: FieldRule };
 }
 
 /** A type whose every request gets a job of its own, with the reason. */
-export interface UnmergedJobDefinition<P extends object> extends JobDefinitionBase<P> {
+export interface UnmergedJobDefinition<P extends object, R extends JobProcess = 'child'> extends JobDefinitionBase<P, R> {
   merge: { readonly neverMerged: string };
   fields?: never;
 }
 
-export type JobDefinition<P extends object> = MergedJobDefinition<P> | UnmergedJobDefinition<P>;
+export type JobDefinition<P extends object, R extends JobProcess = JobProcess> = MergedJobDefinition<P, R> | UnmergedJobDefinition<P, R>;
 
 /** Whether a type's requests can join a queued job. */
-export function isMergedJob<P extends object>(definition: JobDefinition<P>): definition is MergedJobDefinition<P> {
+export function isMergedJob<P extends object>(definition: JobDefinition<P>): definition is MergedJobDefinition<P, JobProcess> {
   return !('neverMerged' in definition.merge);
 }
 

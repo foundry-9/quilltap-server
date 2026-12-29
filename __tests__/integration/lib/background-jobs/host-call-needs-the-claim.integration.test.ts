@@ -80,7 +80,7 @@ jest.mock('@/lib/background-jobs/child/plugin-readiness', () => ({
   whenPluginsReady: jest.fn(async () => undefined),
 }));
 jest.mock('@/lib/background-jobs/child/crash-containment', () => ({ installChildCrashContainment: jest.fn() }));
-jest.mock('@/lib/background-jobs/handlers', () => ({ getHandler: (type: string) => mockHandlerFor(type) }));
+jest.mock('@/lib/background-jobs/handlers/child-handlers', () => ({ getHandler: (type: string) => mockHandlerFor(type) }));
 
 import { EventEmitter } from 'events';
 

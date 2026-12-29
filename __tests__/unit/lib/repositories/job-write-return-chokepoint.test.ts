@@ -317,7 +317,7 @@ defineFence({
   roots: [...childModules()].filter((rel) => /\.tsx?$/.test(rel)).sort(),
   sees: [
     'lib/background-jobs/child/child-entry.ts',
-    'lib/background-jobs/handlers/index.ts',
+    'lib/background-jobs/handlers/child-handlers.ts',
     'lib/tools/handlers/inventory-archive-handler.ts',
     'lib/inventory/equip.ts',
   ],

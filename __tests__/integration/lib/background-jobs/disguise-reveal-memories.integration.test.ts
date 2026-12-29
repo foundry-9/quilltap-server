@@ -31,7 +31,7 @@ import { callHost } from '@/lib/background-jobs/child/host-rpc-client';
 import {
   __resetProxyCacheForTesting, flushPendingWrites, getChildRepositoriesProxy, runWithJobScope,
 } from '@/lib/background-jobs/child/child-repositories-proxy';
-import { getHandler } from '@/lib/background-jobs/handlers';
+import { getHandler } from '@/lib/background-jobs/handlers/child-handlers';
 import { dispatchHostRpcUnsafe } from '@/lib/background-jobs/host/host-rpc-dispatcher';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { BackgroundJobsRepository } from '@/lib/database/repositories/background-jobs.repository';

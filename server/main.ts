@@ -49,6 +49,9 @@ import { resolveBindAddress } from '../lib/net/bind-address';
 import { raiseConnectAttemptTimeout } from '../lib/net/connect-attempt-timeout';
 import { resolveListeningPort } from '../lib/net/listening-port';
 import { registerInstanceDiskRoots } from '../lib/paths/disk-roots';
+import { provideServerHandlers } from '../lib/background-jobs/handlers/registry';
+// Loaded before any request: what it keeps is the async context of this moment.
+import '../lib/process/clean-context';
 import { runServerStartup } from '../lib/startup/run-phases';
 import type { NodeRequestListener } from './app';
 import type { PagesSource } from './http/pages';
@@ -134,6 +137,8 @@ async function main(): Promise<void> {
   logBindAddress();
   raiseConnectAttemptTimeout();
   registerInstanceDiskRoots();
+  // Asked for again by every job, so a saved handler is the one that runs next.
+  provideServerHandlers(() => import('../lib/background-jobs/handlers/server-handlers'));
 
   // Every request: the bridge turns it into a `Request` for handleRequest,
   // whose pages handler answers non-API paths with the Angular app. What the

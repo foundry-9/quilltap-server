@@ -23,6 +23,7 @@ import {
   type MergedJobDefinition,
 } from '@/lib/background-jobs/definitions';
 import { JOB_TYPE_LANE } from '@/lib/background-jobs/job-lanes';
+import type { HandlersFor, JobHandler } from '@/lib/background-jobs/handlers/registry';
 import { enqueue, enqueueEmbeddingGenerateMany, enqueueMemoryExtractionBatch } from '@/lib/background-jobs/queue-service';
 import { isMainPrimaryJobType } from '@/lib/background-jobs/host/write-partition';
 import { JOB_PAYLOAD_SCHEMAS, type JobPayloads } from '@/lib/schemas/job-payloads';
@@ -249,13 +250,30 @@ describe('a definition is its own type\'s', () => {
     expect(TYPES.filter(isMainPrimaryJobType)).toEqual(['AUTONOMOUS_ROOM_TURN']);
   });
 
-  // The job child is the only process that runs handlers. The runner in the
-  // server brings its own registry, and this case then asks each for its types.
-  it('every type runs in the job child, which has a handler for it', async () => {
-    expect(TYPES.filter(type => definition(type).runsIn !== 'child')).toEqual([]);
-    const { getHandler } = await import('@/lib/background-jobs/handlers');
-    for (const type of TYPES) expect(getHandler(type)).toBeInstanceOf(Function);
+  it('every type has a handler in the process that runs it, and none in the other', async () => {
+    const { getHandler } = await import('@/lib/background-jobs/handlers/child-handlers');
+    const { getServerHandler } = await import('@/lib/background-jobs/handlers/server-handlers');
+    for (const type of TYPES) {
+      const [here, elsewhere] = definition(type).runsIn === 'child' ? [getHandler, getServerHandler] : [getServerHandler, getHandler];
+      expect(here(type)).toBeInstanceOf(Function);
+      expect(() => elsewhere(type)).toThrow(`No handler registered for job type: ${type}`);
+    }
   }, 120_000);
+
+  it('a handler in the wrong registry does not compile', () => {
+    const run: JobHandler = async () => undefined;
+    // @ts-expect-error -- a type of the job child's has no place among the server's
+    const misplaced: HandlersFor<'server'> = { TITLE_UPDATE: run };
+    // @ts-expect-error -- and the child's registry is short of a type
+    const short: HandlersFor<'child'> = { TITLE_UPDATE: run };
+    expect([misplaced, short]).toHaveLength(2);
+  });
+
+  // A handler there cannot be killed. Without a key, the retry of a job that was
+  // handed back would run beside the handler that did not stop.
+  it('a type that runs in the server has a serial key', () => {
+    expect(TYPES.filter(type => definition(type).runsIn === 'server' && definition(type).serialKey === null)).toEqual([]);
+  });
 });
 
 describe('payload schemas', () => {

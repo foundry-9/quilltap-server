@@ -29,7 +29,7 @@ import { callHost } from '@/lib/background-jobs/child/host-rpc-client';
 import {
   __resetProxyCacheForTesting, flushPendingWrites, getChildRepositoriesProxy, runWithJobScope,
 } from '@/lib/background-jobs/child/child-repositories-proxy';
-import { getHandler } from '@/lib/background-jobs/handlers';
+import { getHandler } from '@/lib/background-jobs/handlers/child-handlers';
 import { dispatchHostRpcUnsafe } from '@/lib/background-jobs/host/host-rpc-dispatcher';
 import { enqueueEstablishedFactMemories } from '@/lib/background-jobs/queue-service';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';

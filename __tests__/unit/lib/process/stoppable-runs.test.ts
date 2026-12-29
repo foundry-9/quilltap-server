@@ -198,3 +198,54 @@ describe('the name of a run in a report of a held event loop', () => {
     expect(open()).toEqual([])
   })
 })
+
+describe('a run with a stop of its own', () => {
+  const opened = (stop: AbortController, body: (signal: AbortSignal) => Promise<unknown>, onStop = jest.fn()) =>
+    ({ onStop, ended: runStoppable('job', body, { stopOn: stop.signal, onStop }) })
+
+  it('is stopped by it, and the lock does not tell it again', async () => {
+    const stop = new AbortController()
+    let finish!: () => void
+    const { onStop, ended } = opened(stop, () => new Promise<void>((resolve) => { finish = resolve }))
+    const other = runStoppable('reply', (signal) => new Promise((resolve) => signal.addEventListener('abort', resolve)))
+    let otherStopped = false
+    void other.then(() => { otherStopped = true })
+
+    stop.abort()
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(onStop).toHaveBeenCalledTimes(1)
+    expect(otherStopped).toBe(false)
+
+    const locking = stopRunsForLock()
+    finish()
+    await Promise.all([ended, other, locking])
+    expect(onStop).toHaveBeenCalledTimes(1)
+  })
+
+  it('stops what was begun inside it, begins nothing more, and names the stop', async () => {
+    const stop = new AbortController()
+    const inner = jest.fn()
+    const late = jest.fn(async () => undefined)
+    const { ended } = opened(stop, async () => {
+      await expect(runStoppable('reply', () => untilRunStopped(never), { onStop: inner })).rejects.toThrow('background job')
+      await runStoppable('second reply', late)
+    })
+    await new Promise((resolve) => setImmediate(resolve))
+    stop.abort()
+    await expect(ended).rejects.toBeInstanceOf(RunStoppedError)
+    expect(inner).toHaveBeenCalledTimes(1)
+    expect(late).not.toHaveBeenCalled()
+  })
+
+  it('leaves detached work and a run that has ended alone', async () => {
+    const stop = new AbortController()
+    let detached: AbortSignal | undefined
+    const { onStop, ended } = opened(stop, async () => {
+      runDetached('fold', async () => { detached = currentRunStopSignal(); await new Promise((resolve) => setImmediate(resolve)) })
+    })
+    await ended
+    stop.abort()
+    expect(detached?.aborted).toBe(false)
+    expect(onStop).not.toHaveBeenCalled()
+  })
+})

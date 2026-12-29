@@ -279,18 +279,20 @@ This removes `recordBufferedJobCreate` and `applyCreatedJobsOverlay`, the rule "
 `lib/background-jobs/host/server-runner.ts`:
 
 ```ts
-export function startServerJob(job: BackgroundJob): void
-export function drainServerJobs(purpose: 'shutdown' | 'stop' | 'suspend'): Promise<void>
+export function startServerJob(job: BackgroundJob, queue: ServerJobQueue): void
+export function drainServerJobs(purpose: 'shutdown' | 'stop' | 'suspend'): Promise<boolean>
 ```
 
-- **The same queue.** `dispatchJob` branches on `runsIn`. The in-flight map holds `{ job, runsIn }`. A child crash (`abandonInFlightJobs`), a code restart (`getInFlightJobIds`) and the child's drain look only at child jobs. The stuck sweep skips both kinds.
+`queue` is what the dispatcher does for the runner: it records an end, hands jobs back and is woken for a free slot. The answer of a drain is whether every handler has ended.
+
+- **The same queue.** `dispatchJob` branches on `runsIn`. The jobs in the server are kept in the runner's own state, and the in-flight map holds the child's jobs only. So a child crash (`abandonInFlightJobs`), a code restart (`getInFlightJobIds`) and the child's drain look only at child jobs. The stuck sweep skips both kinds.
 - **Its own caps.** `SERVER_JOB_CAPS = { room: 2, other: 1 }`, beside the child's `maxConcurrentJobs`. Room turns have two places to themselves (D5). History sweeps and item pictures share one place. A pool that is full leaves its types out of `ClaimFilter.types`, so neither pool holds up the other, and a server job never takes a child slot.
-- **A clean context.** `startServerJob` runs the handler through an `AsyncLocalStorage.snapshot()` taken when the dispatcher starts, so it never inherits the stop signal, run id, dry scope or held hints of whoever happened to enqueue it.
-- **Stoppable.** The handler runs under `runStoppable('job:<type>')`. A lock aborts it. A drain waits `CHILD_DRAIN_TIMEOUT_MS`, aborts, waits briefly and hands back what is left through the ordinary failure path, as for the child. A room is left Paused and can be resumed.
+- **A clean context.** `startServerJob` runs the handler through `runInCleanContext` (`lib/process/clean-context.ts`), an `AsyncLocalStorage.snapshot()` taken as `server/main.ts` loads, so it never inherits the stop signal, run id, dry scope or held hints of whoever happened to enqueue it.
+- **Stoppable.** The handler runs under `runStoppable('job:<type>')`. A lock aborts it. A drain waits `CHILD_DRAIN_TIMEOUT_MS`, aborts, waits briefly and hands back what is left through the ordinary failure path, as for the child. A room is left Paused and can be resumed. A handler that runs on keeps its slot and its subject until it ends, and no wipe begins.
 - **Effects stand.** There is no batch. What a handler wrote before it failed is written, as in the Salon and as already in a folder-backed store. Completion is a compare-and-set of its own.
 - **Measured.** Each server run logs the event-loop delay while it ran (p50, p99, longest) at debug, with `watchEventLoopDelay` from S13.P13's `lib/process/event-loop-delay.ts` (core). The handler runs under `runOperation` with its type as the label, so a held loop names it.
 
-The handler registry splits: `handlers/child-handlers.ts` and `handlers/server-handlers.ts`, each typed as a total record over the types its process runs, so a handler in the wrong one does not compile. `child-entry.ts` imports only the first.
+The handler registry splits: `handlers/child-handlers.ts` and `handlers/server-handlers.ts`, each typed as a total record over the types its process runs, so a handler in the wrong one does not compile. `child-entry.ts` imports only the first. The second is given to the runner by `server/main.ts` (`provideServerHandlers`), since the queue's modules are in the child's graph too.
 
 **What changes for a room.**
 
@@ -771,6 +773,34 @@ Left:
 
 - **A conversation chunk or a document chunk is still marked embedded when its vector was refused.** Their writes are conditional too, but buffered, so the handler cannot know. The new text of such a chunk has a job of its own, which marks it rightly when it ends.
 - **A fold that changes a memory's text and then cannot embed it** leaves the old vector under the new text, and queues nothing. An embedding job refused because of such a fold leaves it so too. P23 makes the fold's re-embed a job.
+
+### S4.P15 — 2026-12-29
+
+Landed as §5.8, without moving a type: `server-runner.ts`, the two registries, the two caps, the three drains, the clean context and the loop-delay line. It closes no ledger item, and nothing was struck. The tests are in `server-runner.integration.test.ts`, where a room's turn and a history's sweep are borrowed as test-only server types, one for each pool.
+
+To move a type (P16, P17): write `MergedJobDefinition<…, 'server'>` and `runsIn: 'server'` in its definition and move its line from `child-handlers.ts` to `server-handlers.ts`. Until all three are done it does not compile. Moving a turn back is the same three edits and not one word.
+
+Departures, with §5.8 corrected where it said otherwise:
+
+- **The jobs in the server are in the runner's own state** (`processSingleton`), and the in-flight map keeps holding the child's jobs only. Nothing that is done for a lost or restarted child had to learn the difference. The module-state allowlist is unchanged.
+- **The clean context is taken when `server/main.ts` loads**, not when the dispatcher starts. The dispatcher is started by whatever asks first, which can be a reply, the unlock request or a job's enqueue, so its snapshot would hold that caller's scopes. A test starts it inside a run id.
+- **A handler that does not stop keeps its slot and its subject**, and `suspendProcessor` answers false for it, so a wipe is refused. The spec only handed its job back. In the child it would have been killed; here its writes would have gone on beside the retry, or into the new data. This is why `job-definitions.test.ts` requires a `serialKey` of every type in the server.
+- **Nothing is claimed for the server while the instance is locking.** The claim would spend an attempt on a job that may not begin, and a turn has only one. A lock that comes between the claim and the start puts the job back as it was.
+- **A drain waits for a claim that is being made**, and a start that is asked for in mid-drain waits for the drain, so its jobs are not told to stop with the old ones.
+- **A handler that caught a stop and returned has failed**, when a call of its run was cut short (`wasCurrentRunInterrupted`).
+- **`runStoppable` has a new option, `stopOn`**, which a drain fires. A run begun inside such a run is stopped with it. So a room's turn, which is a run of its own inside the job, hears a drain.
+- **The runner does not import the dispatcher**, which would have been a new import cycle: it is given a `ServerJobQueue`. The limits and reasons of a stop are in `stop-limits.ts`, for both processes.
+- **The server's handlers are provided and not imported** (`handlers/registry.ts`). The child's graph reaches the dispatcher through the queue service, and a lazy import would have put them back in it, which P18's gate forbids.
+- **`handlers/index.ts` is gone**, so six existing tests changed: five name the new path, and `job-definitions.test.ts` has the split's cases. No other expectation changed.
+- **The notices of calls skipped for size** are posted after a job here as in the child. One that fails is logged and does not fail the job.
+
+From the coordinator's notes: the delay is measured with `watchEventLoopDelay`; the handler is marked open once, under its bare type (`operation: false` on the run); no read was made strict, so no count changed.
+
+Left, for the rows that move a type:
+
+- **P17:** a stop is noted on the innermost run. A turn's stream is a run of its own, so the job's run does not learn that the stream was cut short, and a turn that returns normally after a lock or a drain is recorded as completed. P17 has to leave its room Paused.
+- **P16 and P17:** deleting the row of a job that runs in the server does not stop it. Its end is then recorded nowhere, and what it wrote stands.
+- **While there is no job child, nothing is claimed for the server either**: for the five seconds before a crashed child is started again, and for good once it has crashed too often. That is as it was for a room, whose turns ran in the child.
 
 ### S4.P21 — 2026-12-29
 

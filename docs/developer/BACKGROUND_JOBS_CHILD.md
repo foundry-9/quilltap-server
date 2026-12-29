@@ -4,7 +4,7 @@ The background-job processor runs in a forked child process (`child_process.fork
 
 ## Why a child process
 
-Twenty-five background-job handlers (registered in `lib/background-jobs/handlers/index.ts`) run in the child. Before the split, the job processor was a `setInterval` polling loop on the same Node thread that serves HTTP. Heavy handlers — most notably `MEMORY_HOUSEKEEPING` on a character with tens of thousands of memories — pinned the event loop and blocked HTTP responses for minutes. The `Promise.race` timeout in `executeJob` could not fire because its `setTimeout` was starved on the same loop.
+Twenty-five background-job handlers (registered in `lib/background-jobs/handlers/child-handlers.ts`) run in the child. Before the split, the job processor was a `setInterval` polling loop on the same Node thread that serves HTTP. Heavy handlers — most notably `MEMORY_HOUSEKEEPING` on a character with tens of thousands of memories — pinned the event loop and blocked HTTP responses for minutes. The `Promise.race` timeout in `executeJob` could not fire because its `setTimeout` was starved on the same loop.
 
 Moving the processor into a child process means the HTTP event loop is free regardless of what handlers are doing. Native modules (`better-sqlite3-multiple-ciphers`, `sharp`) load cleanly in a forked Node process, crash isolation is total (a SIGSEGV in `sharp` only kills the child), and `child_process.fork` has less surface area against the packaged Electron shell than `worker_threads` would.
 
@@ -76,11 +76,21 @@ Child → parent:
 
 ## What each type is
 
-`lib/background-jobs/definitions/` has one definition for every job type: which process runs it (`runsIn`, today `'child'` for all), its payload schema, lane and attempts, what a queued job does with a second request, and the hooks the parent runs once it has ended. `enqueue` and the dispatcher read it. The hooks are names there, and the functions are in `host/job-dispatcher.ts`, so that the child can load the table without them: `MEMORY_MAINTENANCE` drops the character's frozen memory archive and records its outcome after its commit, and a failed `AUTONOMOUS_ROOM_TURN` pauses its room. How to add a type, and the rules for a merge: [data-and-jobs.md](rules/data-and-jobs.md#background-jobs).
+`lib/background-jobs/definitions/` has one definition for every job type: which process runs it (`runsIn`, today `'child'` for all; see [Jobs in the server](#jobs-in-the-server)), its payload schema, lane and attempts, what a queued job does with a second request, and the hooks the parent runs once it has ended. `enqueue` and the dispatcher read it. The hooks are names there, and the functions are in `host/job-dispatcher.ts`, so that the child can load the table without them: `MEMORY_MAINTENANCE` drops the character's frozen memory archive and records its outcome after its commit, and a failed `AUTONOMOUS_ROOM_TURN` pauses its room. How to add a type, and the rules for a merge: [data-and-jobs.md](rules/data-and-jobs.md#background-jobs).
+
+## Jobs in the server
+
+A type whose definition says `runsIn: 'server'` is claimed by the same loop and run by `host/server-runner.ts` in the server process. No type does yet. Its handler is in `handlers/server-handlers.ts`, which `server/main.ts` gives to the runner (`provideServerHandlers`), so that the child never loads it.
+
+- **Slots.** Rooms have two and all other types share one (`SERVER_JOB_CAPS`), beside the child's cap. A process or pool that is full leaves its types out of the claim, so neither holds up the other.
+- **End.** There is no batch: a write lands as it is made, and stands when the handler then throws. The dispatcher completes or fails the row, and runs the hooks, as for a child's job.
+- **Stopping.** The handler runs under `runStoppable('job:<type>')`, so a lock stops it. Shutdown, Stop Queue and a wipe call `drainServerJobs`: it waits `CHILD_DRAIN_TIMEOUT_MS`, tells the jobs to stop, waits a moment more, and hands back what is left through the failure path. A handler cannot be killed. One that runs on keeps its slot and its subject until it ends, and `suspendProcessor` answers false meanwhile, so a wipe is refused.
+- **The child's troubles are not theirs.** A crash of the child, or its restart for a code change, leaves these jobs running. But nothing new is claimed for either process while there is no child.
+- **While the instance is locking** nothing is claimed for the server. A job claimed just before goes back with its attempt.
 
 ## Concurrency
 
-A single global cap on in-flight jobs of any type, enforced in the dispatcher (`host/job-dispatcher.ts`). This replaced the old per-type caps. The cap is read live from the `maxConcurrentJobs` instance setting (via `getMaxConcurrentJobs()`); `DEFAULT_MAX_IN_FLIGHT = 4` is only the fallback when the setting is unreadable. (The earlier `chatSettings.memoryExtractionConcurrency` per-type slider is gone; a single instance-wide knob took its place.)
+A single global cap on the child's in-flight jobs of any type, enforced in the dispatcher (`host/job-dispatcher.ts`). This replaced the old per-type caps. The cap is read live from the `maxConcurrentJobs` instance setting (via `getMaxConcurrentJobs()`); `DEFAULT_MAX_IN_FLIGHT = 4` is only the fallback when the setting is unreadable. (The earlier `chatSettings.memoryExtractionConcurrency` per-type slider is gone; a single instance-wide knob took its place.)
 
 ### Priority lanes
 
@@ -393,7 +403,7 @@ Locking the instance (`POST /api/v1/system/unlock?action=lock`) calls `suspendPr
 
 A replace restore and Delete All Data hold the processor in the same way, through `withJobsSuspended` (`lib/background-jobs/suspension.ts`), which holds the interval schedulers too. Each hold has its own name (`SuspensionHolder`: `lock`, or `restore:` or `delete-data:` and an id), and the processor starts again only when the last holder has let go. It starts then if it was running when the first of them stopped it (or was waiting out a crash's backoff), or if a start was asked for meanwhile, as every enqueue does; a queue that was stopped with Stop Queue, before the hold or during it, stays stopped, unless a start or an enqueue comes after it. Inside the hold the wipe deletes every `background_jobs` row first, so neither a job from before nor its result reaches the new data, and the child that starts afterwards has nothing of the old data in its caches.
 
-`suspendProcessor` answers whether every child has closed (`openChildren` in the host's state). It is false when a killed child has not closed after the extra second, and stays false on later calls until it has: what that child had sent could still be read. A late result applies nothing, but a write that travels at once and a host call are still carried out. A wipe is refused then: `withJobsSuspended` throws `JobsStillRunningError` before it calls its work, releases its holds, and the route answers `409` `JOBS_STILL_RUNNING` with nothing deleted. A lock goes on as it is. A start asked for while such a child lingers, as the release does, forks nothing beside it; the processor starts when it exits.
+`suspendProcessor` answers whether every child has closed (`openChildren` in the host's state) and every job in the server has ended. It is false when a killed child has not closed after the extra second, and stays false on later calls until it has: what that child had sent could still be read. A late result applies nothing, but a write that travels at once and a host call are still carried out. A wipe is refused then: `withJobsSuspended` throws `JobsStillRunningError` before it calls its work, releases its holds, and the route answers `409` `JOBS_STILL_RUNNING` with nothing deleted. A lock goes on as it is. A start asked for while such a child lingers, as the release does, forks nothing beside it; the processor starts when it exits.
 
 ## Crash and restart policy
 

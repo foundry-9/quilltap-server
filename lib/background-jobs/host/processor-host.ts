@@ -17,6 +17,9 @@
  *   - drain it the same way for a deliberate stop (the Tasks Queue's Stop
  *     Queue), which is neither a crash nor a reason to respawn, and for a
  *     lock or a wipe, which also hold it stopped
+ *   - let the jobs that run in this process end at the same moments
+ *     (`server-runner.ts`); a crash or a code restart of the child leaves
+ *     them alone
  *
  * The live `ChildProcess` and the dispatcher state are on `globalThis`, so
  * one child serves the process however many copies of this module there are:
@@ -50,6 +53,10 @@ import {
   settlePostCommitWork,
 } from './job-dispatcher';
 import { dispatchHostRpc } from './host-rpc-dispatcher';
+import { drainServerJobs, hasServerJobs, serverJobs } from './server-runner';
+import {
+  CHILD_DRAIN_TIMEOUT_MS, CHILD_KILL_GRACE_MS, CHILD_SHUTDOWN_KILL_GRACE_MS, settlesWithin, STOP_REASONS,
+} from './stop-limits';
 import { nextEventLoopTurn } from '@/lib/database/connection-turn';
 import { applyChildActivityDelta, resetChildActivity } from '../activity-registry';
 import type { SuspensionHolder } from '../interval-scheduler';
@@ -59,6 +66,8 @@ import { startupState } from '@/lib/startup/startup-state';
 import { isJobChild, jobChildEnvironment } from '@/lib/process/runtime';
 
 const log = logger.child({ module: 'jobs:processor-host' });
+
+export { CHILD_DRAIN_TIMEOUT_MS };
 
 // ============================================================================
 // HMR-safe global state
@@ -91,6 +100,8 @@ interface HostState {
   openChildren?: Set<ChildProcess>;
   /** The deliberate stop in progress, if any. */
   stopping?: Promise<void> | null;
+  /** The wait of a deliberate stop for the jobs in this process, if one is on. */
+  stoppingServerJobs?: Promise<boolean> | null;
   /**
    * Who holds the processor stopped (`suspendProcessor`: a lock, a wipe).
    * Unlike a plain stop, no start reaches it until the last of them has let
@@ -429,36 +440,6 @@ function replayLogRecord(record: { level: string; message: string; timestamp: st
 // ============================================================================
 
 /**
- * How long the child may take to finish its in-flight jobs before it is
- * killed. Under the process lifecycle's whole drain window
- * (`SHUTDOWN_DRAIN_TIMEOUT_MS`, five seconds), so a job that finishes just in
- * time still has its writes applied before the databases close.
- */
-export const CHILD_DRAIN_TIMEOUT_MS = 4_000;
-
-/** Resolve true when `promise` settles within `ms`, false when time runs out first. */
-function settlesWithin(promise: Promise<unknown>, ms: number): Promise<boolean> {
-  return new Promise<boolean>(resolve => {
-    const timer = setTimeout(() => resolve(false), ms);
-    promise.then(
-      () => { clearTimeout(timer); resolve(true); },
-      () => { clearTimeout(timer); resolve(true); },
-    );
-  });
-}
-
-/** How long a stop waits for a child it had to kill to close. */
-const CHILD_KILL_GRACE_MS = 1_000;
-
-/**
- * How long the shutdown drain waits for a child it had to kill to close.
- * Shorter than {@link CHILD_KILL_GRACE_MS}: it must fit, with the abandon of
- * the child's jobs, in what is left of the lifecycle's drain window after
- * {@link CHILD_DRAIN_TIMEOUT_MS}.
- */
-const CHILD_SHUTDOWN_KILL_GRACE_MS = 400;
-
-/**
  * Ask `child` to finish its in-flight jobs and wait for `closed` — 'close',
  * not 'exit': it fires once the process has exited AND its IPC channel has
  * closed, so every `job-result` the child sent has been read and its apply is
@@ -507,14 +488,21 @@ async function settleParentWork(): Promise<void> {
  * finish its in-flight jobs, wait for it to exit (killing it after
  * {@link CHILD_DRAIN_TIMEOUT_MS}), then wait for the parent to finish
  * applying what the child sent back and for the post-commit hooks those
- * applies started. Resolves only once nothing here will touch a database
- * again, which is what lets the teardown close them.
+ * applies started. The jobs in this process are let end in the same time.
+ * Resolves only once nothing here will touch a database again, which is what
+ * lets the teardown close them. The one exception is a handler in this process
+ * that did not stop when told to: its job has been handed back.
  */
 export async function drainJobChildForShutdown(): Promise<void> {
-  const state = getState();
-  state.shuttingDown = true;
+  getState().shuttingDown = true;
   stopDispatcher();
+  await Promise.all([drainChildForShutdown(), drainServerJobs('shutdown')]);
+  await settleParentWork();
+  log.debug('Background-job child drained for shutdown');
+}
 
+async function drainChildForShutdown(): Promise<void> {
+  const state = getState();
   const child = state.child;
   if (child && !child.killed) {
     const closed = childClosed(child);
@@ -534,9 +522,7 @@ export async function drainJobChildForShutdown(): Promise<void> {
   // Hand back whatever the child did not finish, as a stop and a crash do.
   // Left PROCESSING, the next start's orphan reset would mark it DEAD and it
   // would never be retried (#436).
-  await abandonInFlightJobs('Quilltap shut down before the job finished');
-  await settleParentWork();
-  log.debug('Background-job child drained for shutdown');
+  await abandonInFlightJobs(STOP_REASONS.shutdown);
 }
 
 function registerChildShutdownDrain(): void {
@@ -574,10 +560,11 @@ export function ensureProcessorRunning(): void {
     return;
   }
   // A stop still draining: start again once it has finished.
-  if (state.stopping) {
+  const stopping = state.stopping ?? state.stoppingServerJobs;
+  if (stopping) {
     log.debug('Processor start requested while a stop is draining; starting once it finishes');
     const startAgain = () => ensureProcessorRunning();
-    void state.stopping.then(startAgain, startAgain);
+    void stopping.then(startAgain, startAgain);
     return;
   }
   if (state.stopped) {
@@ -607,23 +594,39 @@ export function ensureProcessorRunning(): void {
 /**
  * Stop the processor on request (the Tasks Queue's Stop Queue): stop
  * claiming, let the child finish its in-flight jobs the way the shutdown drain
- * does, and hand back through the ordinary failure path whatever it did not
+ * does, and the server its own, and hand back through the ordinary failure path whatever it did not
  * finish. The stop lasts until the processor is started again
  * (`ensureProcessorRunning`); its exit neither respawns the child nor counts
  * against the crash budget. While something holds the processor
  * ({@link suspendProcessor}), it also cancels the start due at the release.
- * Resolves once the child is gone, or has been killed and given a moment to go.
+ * Resolves once the child is gone, or has been killed and given a moment to go,
+ * and the jobs in this process have ended or been handed back.
  */
-export function stopProcessor(): Promise<void> {
+export async function stopProcessor(): Promise<void> {
   const holders = getHolders();
   if (holders.size > 0 && !isJobChild()) {
     log.debug('Processor stopped on request while it is held; it stays stopped after the release', { holders: [...holders] });
     getState().startWhenReleased = false;
   }
-  return stopChild(
-    () => abandonInFlightJobs('The Tasks Queue was stopped before the job finished'),
-    'Processor stopped on request',
-  );
+  await Promise.all([
+    stopChild(() => abandonInFlightJobs(STOP_REASONS.stop), 'Processor stopped on request'),
+    stopServerJobs('stop'),
+  ]);
+}
+
+/**
+ * Let the jobs in this process end for a deliberate stop. Call it after
+ * {@link stopChild}, which stops the claim loop. No start gets through until it
+ * resolves: a job claimed meanwhile would be told to stop with the others.
+ */
+function stopServerJobs(purpose: 'stop' | 'suspend'): Promise<boolean> {
+  if (isJobChild() || !hasServerJobs()) return Promise.resolve(true);
+  const state = getState();
+  const stopping = drainServerJobs(purpose).finally(() => {
+    if (state.stoppingServerJobs === stopping) state.stoppingServerJobs = null;
+  });
+  state.stoppingServerJobs = stopping;
+  return stopping;
 }
 
 /**
@@ -778,7 +781,8 @@ async function restartIdleChildForCodeChange(changedFiles: string): Promise<void
  * Resolves true once no child is left and nothing here will touch a database
  * again. Resolves false when a child is still there although it was killed:
  * it can then still ask for a host call or send a write that travels at once,
- * which this process would carry out. The hold is in place either way. A wipe
+ * which this process would carry out. Also when a job in this process runs on
+ * although it was told to stop, since its writes land at once. The hold is in place either way. A wipe
  * must not begin on false; a lock goes on.
  *
  * Unlike a plain stop, no start gets through until every holder has called
@@ -799,10 +803,10 @@ export async function suspendProcessor(holder: SuspensionHolder): Promise<boolea
   holders.add(holder);
   log.info('Suspending the background-job processor', { holder, startWhenReleased: state.startWhenReleased });
   // Not `stopProcessor`: that is Stop Queue, which cancels the start at the release.
-  await stopChild(
-    () => abandonInFlightJobs('Background jobs were stopped before the job finished'),
-    'Processor stopped for a suspension',
-  );
+  await Promise.all([
+    stopChild(() => abandonInFlightJobs(STOP_REASONS.suspend), 'Processor stopped for a suspension'),
+    stopServerJobs('suspend'),
+  ]);
   // Asked before the wait: what a child sent before it closed is in
   // `pendingParentWork` by then, so the wait covers it. One that closes during
   // the wait needs another.
@@ -812,9 +816,10 @@ export async function suspendProcessor(holder: SuspensionHolder): Promise<boolea
     childGone = true;
     await settleParentWork();
   }
-  if (childGone) log.info('Background-job processor suspended', { holder });
-  else log.warn('Background-job processor held, but its child has not gone', { holder });
-  return childGone;
+  const jobsEnded = !hasServerJobs();
+  if (childGone && jobsEnded) log.info('Background-job processor suspended', { holder });
+  else log.warn('Background-job processor held, but not everything it ran has gone', { holder, childGone, jobsEnded });
+  return childGone && jobsEnded;
 }
 
 /**
@@ -856,11 +861,11 @@ export function getProcessorStatus(): {
     return { running: false, processing: false, inFlight: 0, childCrashed: false };
   }
   const state = getState();
-  const snapshot = getDispatcherSnapshot();
+  const inFlight = getDispatcherSnapshot().inFlight + serverJobs().length;
   return {
     running: isProcessorRunning(),
-    processing: snapshot.inFlight > 0,
-    inFlight: snapshot.inFlight,
+    processing: inFlight > 0,
+    inFlight,
     childCrashed: state.childCrashed,
   };
 }

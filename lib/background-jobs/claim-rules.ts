@@ -10,8 +10,8 @@
  */
 
 import type { ClaimFilter } from '@/lib/database/repositories/background-jobs.repository';
-import { BackgroundJobTypeEnum, type BackgroundJob } from '@/lib/schemas/job.types';
-import { definitionOf, isMergedJob, type JobDefinition, type JobProcess } from './definitions';
+import type { BackgroundJob, BackgroundJobType } from '@/lib/schemas/job.types';
+import { definitionOf, isMergedJob, type JobDefinition } from './definitions';
 
 type AnyPayload = Record<string, unknown>;
 
@@ -24,17 +24,18 @@ export function serialKeyOf(job: Pick<BackgroundJob, 'type' | 'payload'>): strin
 }
 
 /**
- * The rules for one claim. `running` are the jobs that hold their subject: the
- * ones in the process, and the ones whose result is still to be applied.
+ * The rules for one claim. `types` are the ones whose process has a free slot,
+ * and `running` the jobs that hold their subject: the ones in either process,
+ * and the ones whose result is still to be applied.
  */
-export function claimRules(process: JobProcess, running: Iterable<BackgroundJob>, onGivenUp: () => void): ClaimFilter {
+export function claimRules(types: readonly BackgroundJobType[], running: Iterable<BackgroundJob>, onGivenUp: () => void): ClaimFilter {
   const busyKeys = new Set<string>();
   for (const job of running) {
     const key = serialKeyOf(job);
     if (key !== null) busyKeys.add(key);
   }
   return {
-    types: BackgroundJobTypeEnum.options.filter(type => definitionOf(type)?.runsIn === process),
+    types,
     busyKeys,
     serialKeyOf,
     payloadFaults(job) {

@@ -1,7 +1,6 @@
 /**
- * Background Job Handler Registry
- *
- * Maps job types to their handler functions.
+ * The handlers that run in the job child (`runsIn: 'child'`). Those of the
+ * server are in `server-handlers.ts`.
  */
 
 import { BackgroundJobType } from '@/lib/schemas/types';
@@ -31,16 +30,9 @@ import { handleDisguiseRevealMemories } from './disguise-reveal-memories';
 import { handleCharacterHeadShouldersBackfill } from './character-headshoulders-backfill';
 import { handleRegenerateConversationSummaries } from './regenerate-conversation-summaries';
 import { handleHistorySweep } from './history-sweep';
+import { handlerFrom, type HandlersFor, type JobHandler } from './registry';
 
-/**
- * Job handler function type
- */
-export type JobHandler = (job: import('@/lib/schemas/types').BackgroundJob) => Promise<void>;
-
-/**
- * Handler registry
- */
-const handlers: Record<BackgroundJobType, JobHandler> = {
+const handlers: HandlersFor<'child'> = {
   MEMORY_EXTRACTION: handleMemoryExtraction,
   CONTEXT_SUMMARY: handleContextSummary,
   TITLE_UPDATE: handleTitleUpdate,
@@ -69,39 +61,7 @@ const handlers: Record<BackgroundJobType, JobHandler> = {
   HISTORY_SWEEP: handleHistorySweep,
 };
 
-/**
- * Get the handler for a job type
- */
+/** The handler of a type that runs in the job child. */
 export function getHandler(type: BackgroundJobType): JobHandler {
-  const handler = handlers[type];
-  if (!handler) {
-    throw new Error(`No handler registered for job type: ${type}`);
-  }
-  return handler;
+  return handlerFrom(handlers, type);
 }
-
-// Re-export handlers
-export { handleMemoryExtraction };
-export { handleContextSummary };
-export { handleTitleUpdate };
-export { handleLLMLogCleanup };
-export { handleEmbeddingGenerate };
-export { handleEmbeddingRefit };
-export { handleEmbeddingReindexAll };
-export { handleEmbeddingReapplyProfile };
-export { handleStoryBackgroundGeneration };
-export { handleChatDangerClassification };
-export { handleSceneStateTracking };
-export { handleCharacterAvatarGeneration };
-export { handleConversationRender };
-export { handleMemoryMaintenance };
-export { handleMemoryRegenerateChat };
-export { handleMemoryRegenerateAll };
-export { handleWardrobeOutfitAnnouncement };
-export { handleAutonomousRoomTurn };
-export { handleAutonomousRoomScheduleTick };
-export { handleCarinaMemoryExtraction };
-export { handleEstablishedFactMemories };
-export { handleDisguiseRevealMemories };
-export { handleCharacterHeadShouldersBackfill };
-export { handleRegenerateConversationSummaries };

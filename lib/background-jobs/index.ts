@@ -46,7 +46,7 @@ export {
 } from './processor';
 
 // Handler types
-export type { JobHandler } from './handlers';
+export type { JobHandler } from './handlers/registry';
 
 // Every interval scheduler, held for a lock or a wipe and resumed after it
 export { suspendIntervalSchedulers, resumeIntervalSchedulers } from './interval-scheduler';

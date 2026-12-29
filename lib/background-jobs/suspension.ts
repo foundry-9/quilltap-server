@@ -26,7 +26,7 @@ import {
 
 const log = logger.child({ module: 'jobs:suspension' });
 
-/** A wipe was refused before it began: the job child could not be stopped. */
+/** A wipe was refused before it began: the job child, or a job in this process, could not be stopped. */
 export class JobsStillRunningError extends Error {
   readonly code = 'JOBS_STILL_RUNNING';
 
@@ -46,7 +46,8 @@ export class JobsStillRunningError extends Error {
  * ends however `fn` does.
  *
  * `fn` is not called if the child is still there after it was killed: it could
- * yet send a result, to be written into the new data. That throws
+ * yet send a result, to be written into the new data. Nor if a job in this
+ * process runs on after it was told to stop. That throws
  * {@link JobsStillRunningError}.
  */
 export async function withJobsSuspended<T>(
@@ -57,7 +58,7 @@ export async function withJobsSuspended<T>(
   log.debug('Stopping background work around a wipe', { holder });
   try {
     if (!(await suspendProcessor(holder))) {
-      log.warn('Refusing a wipe: the job child could not be stopped', { holder });
+      log.warn('Refusing a wipe: a background job could not be stopped', { holder });
       throw new JobsStillRunningError();
     }
     await suspendIntervalSchedulers(holder);

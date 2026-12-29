@@ -83,7 +83,7 @@ jest.mock('@/lib/background-jobs/child/plugin-readiness', () => ({
   whenPluginsReady: jest.fn(async () => undefined),
 }));
 jest.mock('@/lib/background-jobs/child/crash-containment', () => ({ installChildCrashContainment: jest.fn() }));
-jest.mock('@/lib/background-jobs/handlers', () => ({ getHandler: () => mockHandler }));
+jest.mock('@/lib/background-jobs/handlers/child-handlers', () => ({ getHandler: () => mockHandler }));
 jest.mock('@/lib/services/cost-estimation.service', () => ({
   ...jest.requireActual('@/lib/services/cost-estimation.service'),
   estimateCallCost: jest.fn(async () => ({ cost: 0.25, source: 'registry' })),

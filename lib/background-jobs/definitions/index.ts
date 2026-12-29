@@ -42,9 +42,9 @@ import {
   MEMORY_REGENERATE_CHAT,
 } from './memory';
 import { AUTONOMOUS_ROOM_SCHEDULE_TICK, AUTONOMOUS_ROOM_TURN, HISTORY_SWEEP } from './rooms';
-import type { JobDefinition } from './types';
+import type { JobDefinition, JobProcess } from './types';
 
-export const JOB_DEFINITIONS: { readonly [T in BackgroundJobType]: JobDefinition<JobPayloads[T]> } = {
+const DEFINITIONS = {
   MEMORY_EXTRACTION,
   CONTEXT_SUMMARY,
   TITLE_UPDATE,
@@ -72,6 +72,13 @@ export const JOB_DEFINITIONS: { readonly [T in BackgroundJobType]: JobDefinition
   REGENERATE_CONVERSATION_SUMMARIES,
   HISTORY_SWEEP,
 };
+
+export const JOB_DEFINITIONS: { readonly [T in BackgroundJobType]: JobDefinition<JobPayloads[T]> } = DEFINITIONS;
+
+/** The types whose handlers run in the process `R`, as the definitions say. */
+export type JobTypesRunIn<R extends JobProcess> = {
+  [T in BackgroundJobType]: (typeof DEFINITIONS)[T]['runsIn'] extends R ? T : never;
+}[BackgroundJobType];
 
 /** A type's definition; undefined for a stored type this build does not know. */
 export function definitionOf(type: string | undefined): JobDefinition<never> | undefined {

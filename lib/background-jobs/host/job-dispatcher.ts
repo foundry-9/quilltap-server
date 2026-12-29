@@ -6,9 +6,11 @@
  * the forked child. When the child returns a `job-result`, mark the job
  * COMPLETED and apply its writes in one transaction on the main database: a
  * job that no longer holds its row has nothing applied. A failure undoes the
- * completion as well, and the job is marked FAILED.
+ * completion as well, and the job is marked FAILED. A job of a type that runs
+ * in the server is claimed by the same loop and handed to `server-runner.ts`.
  *
- * Concurrency: a single global cap on the number of in-flight jobs of any
+ * Concurrency: jobs in the server have caps of their own (`SERVER_JOB_CAPS`).
+ * For those in the child there is a single global cap on the number of in-flight jobs of any
  * type, user-configurable via the `maxConcurrentJobs` instance setting
  * (default 4, range 1–32; read fresh each claim cycle, so changes apply within
  * ~2 s without a restart). This replaces the previous per-type caps — the
@@ -24,6 +26,7 @@ import { holdRealtimeWhile, publishRealtime } from '@/lib/realtime/bus';
 import { topicsForCompletedJob, topicsForWriteBatch } from '@/lib/realtime/job-topics';
 import { getErrorMessage } from '@/lib/error-utils';
 import { runOperation } from '@/lib/process/open-operations';
+import { mayRunsBegin } from '@/lib/process/stoppable-runs';
 import { whileDigestsChange, type OweCommonplaceFiles } from '@/lib/memory/commonplace-owed';
 import { withAsyncTransaction } from '@/lib/database/async-transaction';
 import { nextEventLoopTurn, outsideConnectionTurn, withConnectionTurn } from '@/lib/database/connection-turn';
@@ -31,13 +34,14 @@ import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
 import { getRawLLMLogsDatabase } from '@/lib/database/backends/sqlite/llm-logs-client';
 import { DatabaseUnavailableError } from '@/lib/database/repository-errors';
-import type { BackgroundJob } from '@/lib/schemas/types';
+import type { BackgroundJob, BackgroundJobType } from '@/lib/schemas/types';
 import type { ChildAlwaysWriteMessage, ChildJobResultMessage, ChildWritePayload } from '../ipc-types';
 import { travelsAtOnce } from '@/lib/repositories/method-classification';
 import { bufferedLinkDocumentKey } from '../buffered-link-id';
 import { claimRules } from '../claim-rules';
-import { definitionOf, type AfterCommitHookName, type TerminalFailureHookName } from '../definitions';
+import { definitionOf, JOB_DEFINITIONS, type AfterCommitHookName, type TerminalFailureHookName } from '../definitions';
 import { sendToChild, notifyChild } from './processor-host';
+import { beginServerClaim, claimableServerTypes, serverJobs, startServerJob, type ServerJobEnd, type ServerJobQueue } from './server-runner';
 import { memoryIdsNeedingOwnerLookup, vectorStoreKeysForWrites } from './vector-store-invalidation';
 import {
   classifyWriteTarget,
@@ -84,6 +88,7 @@ interface DispatcherState {
   pollTimer: ReturnType<typeof setInterval> | null;
   stuckCheckTimer: ReturnType<typeof setInterval> | null;
   wakeTimer: ReturnType<typeof setTimeout> | null;
+  /** The jobs the child runs. Those of the server are `server-runner.ts`'s, so nothing that is done for a lost child reaches them. */
   inFlight: Map<string, BackgroundJob>;
   /**
    * The jobs whose result has arrived and whose outcome is not recorded yet:
@@ -312,12 +317,19 @@ function mayClaim(state: DispatcherState): boolean {
 }
 
 /**
- * The jobs whose subject is taken: those the child runs, and those whose result
- * is not recorded yet. The next job of the subject must see what they wrote, and
+ * The jobs whose subject is taken: those either process runs, and those whose
+ * result is not recorded yet. The next job of the subject must see what they wrote, and
  * must be applied after them.
  */
 function subjectHolders(state: DispatcherState): BackgroundJob[] {
-  return [...state.inFlight.values(), ...state.settling!.values()];
+  return [...state.inFlight.values(), ...state.settling!.values(), ...serverJobs()];
+}
+
+const CHILD_TYPES = (Object.keys(JOB_DEFINITIONS) as BackgroundJobType[]).filter(type => JOB_DEFINITIONS[type].runsIn === 'child');
+
+/** The types a job may be claimed of now: those whose process, or whose pool in the server, has a free slot. */
+function claimableTypes(state: DispatcherState): BackgroundJobType[] {
+  return [...(state.inFlight.size < state.maxInFlight ? CHILD_TYPES : []), ...claimableServerTypes()];
 }
 
 async function pumpClaim(): Promise<void> {
@@ -349,40 +361,56 @@ async function pumpClaim(): Promise<void> {
       });
     }
 
-    while (state.inFlight.size < state.maxInFlight) {
+    while (claimableTypes(state).length > 0) {
       const repos = getRepositories();
-      // The turn may have to wait for a job's writes to be applied, and the
-      // dispatcher may be stopped meanwhile: a claim made then would find no child.
-      // The rules are made inside it for the same reason: a job may have ended,
-      // or been handed back, while this waited.
-      const job = await inQueueTurn('claim', async () => (mayClaim(state)
-        ? repos.backgroundJobs.claimNextJob(claimRules('child', subjectHolders(state), () => publishRealtime('jobs')))
-        : null));
-      if (!job && !mayClaim(state)) {
-        log.debug('Dispatcher stopped, or its child gone, before the next claim; nothing claimed', { running: state.running });
-        return;
-      }
-      if (job) {
-        // PENDING -> PROCESSING: the chips and the tasks queue both read this
-        // transition, so it earns a hint of its own.
-        publishRealtime('jobs');
-      }
-      if (!job) {
-        // Nothing may run now — schedule a wake-up if a future retry is due.
-        if (state.inFlight.size === 0) {
-          const next = await repos.backgroundJobs.findNextScheduledAt();
-          if (next && state.running) armWakeTimer(next);
+      let claimIsOver = () => {};
+      try {
+        // The turn may have to wait for a job's writes to be applied, and the
+        // dispatcher may be stopped meanwhile: a claim made then would find no child.
+        // The rules are made inside it for the same reason: a job may have ended,
+        // or been handed back, while this waited.
+        const job = await inQueueTurn('claim', async () => {
+          const types = mayClaim(state) ? claimableTypes(state) : [];
+          if (types.length === 0) return null;
+          if (types.some(type => JOB_DEFINITIONS[type].runsIn === 'server')) claimIsOver = beginServerClaim();
+          return repos.backgroundJobs.claimNextJob(claimRules(types, subjectHolders(state), () => publishRealtime('jobs')));
+        });
+        if (!job && !mayClaim(state)) {
+          log.debug('Dispatcher stopped, or its child gone, before the next claim; nothing claimed', { running: state.running });
+          return;
         }
-        return;
+        if (job) {
+          // PENDING -> PROCESSING: the chips and the tasks queue both read this
+          // transition, so it earns a hint of its own.
+          publishRealtime('jobs');
+        }
+        if (!job) {
+          // Nothing may run now — schedule a wake-up if a future retry is due.
+          // Not while a job runs in either process, nor while a lock lets none
+          // begin: one that is due and has to wait would be woken for again and again.
+          if (state.inFlight.size === 0 && serverJobs().length === 0 && mayRunsBegin()) {
+            const next = await repos.backgroundJobs.findNextScheduledAt();
+            if (next && state.running) armWakeTimer(next);
+          }
+          return;
+        }
+        dispatchJob(job);
+      } finally {
+        claimIsOver();
       }
-      dispatchJob(job);
     }
   } finally {
     state.claiming = false;
   }
 }
 
+const SERVER_JOB_QUEUE: ServerJobQueue = { recordEnd: recordServerJobEnd, fail: failServerJobs, wake: dispatcherWake };
+
 function dispatchJob(job: BackgroundJob): void {
+  if (definitionOf(job.type)?.runsIn === 'server') {
+    startServerJob(job, SERVER_JOB_QUEUE);
+    return;
+  }
   const state = getState();
   state.inFlight.set(job.id, job);
   log.info('Dispatching job to child', { jobId: job.id, type: job.type, attempts: job.attempts });
@@ -459,7 +487,7 @@ export async function handleChildJobResult(msg: ChildJobResultMessage): Promise<
   state.inFlight.delete(msg.jobId);
   if (job) state.settling!.set(msg.jobId, job);
   try {
-    await settleChildJobResult(msg, job, claimedAttempts);
+    await settleJobResult(msg, job, claimedAttempts);
   } finally {
     if (job) state.settling!.delete(msg.jobId);
   }
@@ -467,9 +495,27 @@ export async function handleChildJobResult(msg: ChildJobResultMessage): Promise<
   pumpClaim().catch(err => log.error('Claim error after a job ended', { error: getErrorMessage(err) }));
 }
 
+/**
+ * Record how a job in the server ended. Its writes have landed already, so
+ * there is no batch. One that never began goes back as it was, with its attempt.
+ */
+async function recordServerJobEnd(job: BackgroundJob, end: ServerJobEnd): Promise<void> {
+  if (end.kind === 'not-begun') {
+    log.info('Returning a job to the queue: the instance was locked before it began', { jobId: job.id, type: job.type });
+    await putBack([job]);
+    return;
+  }
+  await settleJobResult({
+    jobId: job.id,
+    ok: end.kind === 'done',
+    writes: [],
+    ...(end.kind === 'failed' ? { error: { message: end.error } } : {}),
+  }, job, job.attempts);
+}
+
 /** Record how a job ended, on the attempt it was claimed with, and apply what it wrote. */
-async function settleChildJobResult(
-  msg: ChildJobResultMessage,
+async function settleJobResult(
+  msg: Omit<ChildJobResultMessage, 'type'>,
   job: BackgroundJob | undefined,
   claimedAttempts: number,
 ): Promise<void> {
@@ -477,7 +523,7 @@ async function settleChildJobResult(
 
   if (!msg.ok) {
     const errorMessage = msg.error?.message ?? 'Unknown handler error';
-    log.warn('Job failed in child', { jobId: msg.jobId, type: job?.type, error: errorMessage });
+    log.warn('Job failed', { jobId: msg.jobId, type: job?.type, error: errorMessage });
     await inQueueTurn('fail', () => repos.backgroundJobs.markFailed(msg.jobId, errorMessage, claimedAttempts));
     await runTerminalFailureHooks(job, errorMessage);
     publishRealtime('jobs');
@@ -2825,6 +2871,21 @@ export async function abandonInFlightJobs(reason: string, onlyIds?: Iterable<str
     reason,
     jobs: jobs.map(job => ({ jobId: job.id, type: job.type, attempts: job.attempts })),
   });
+  await failJobs(jobs, reason);
+  return jobs.length;
+}
+
+/** Hand back jobs the server was running and could not wait for ({@link abandonInFlightJobs} is the child's). */
+async function failServerJobs(jobs: readonly BackgroundJob[], reason: string): Promise<void> {
+  log.warn('Handing back jobs that did not finish in the server', {
+    reason,
+    jobs: jobs.map(job => ({ jobId: job.id, type: job.type, attempts: job.attempts })),
+  });
+  await failJobs(jobs, reason);
+}
+
+/** Fail jobs nobody will report on, each on the attempt it was claimed with. */
+async function failJobs(jobs: readonly BackgroundJob[], reason: string): Promise<void> {
   const repos = getRepositories();
   // One turn for all of them, asked for now: a result that comes after this
   // finds every one of the rows handed back, and applies nothing.
@@ -2842,7 +2903,6 @@ export async function abandonInFlightJobs(reason: string, onlyIds?: Iterable<str
   });
   for (const job of jobs) await runTerminalFailureHooks(job, reason);
   publishRealtime('jobs');
-  return jobs.length;
 }
 
 /**
@@ -2866,8 +2926,14 @@ export async function returnInFlightJobsToQueue(reason: string): Promise<number>
     reason,
     jobs: jobs.map(job => ({ jobId: job.id, type: job.type, attempts: job.attempts })),
   });
+  await putBack(jobs);
+  return jobs.length;
+}
+
+/** Put claimed jobs back as they were before their claim. */
+async function putBack(jobs: readonly BackgroundJob[]): Promise<void> {
   const repos = getRepositories();
-  // One turn for all of them, as in `abandonInFlightJobs`.
+  // One turn for all of them, as in `failJobs`.
   await inQueueTurn('hand back', async () => {
     for (const job of jobs) {
       try {
@@ -2881,7 +2947,6 @@ export async function returnInFlightJobsToQueue(reason: string): Promise<number>
     }
   });
   publishRealtime('jobs');
-  return jobs.length;
 }
 
 async function resetOrphanedJobs(): Promise<void> {
@@ -2894,8 +2959,8 @@ async function resetOrphanedJobs(): Promise<void> {
 
 /**
  * The 5-minute sweep for PROCESSING rows older than `timeoutMinutes`, except
- * the ones the dispatcher still tracks and the ones whose result it is
- * handling. Exported for the processor shim.
+ * the ones the dispatcher still tracks, the ones whose result it is handling and
+ * the ones that run in the server. Exported for the processor shim.
  */
 export async function resetStuckJobs(timeoutMinutes: number = 10): Promise<number> {
   const repos = getRepositories();
@@ -2906,7 +2971,7 @@ export async function resetStuckJobs(timeoutMinutes: number = 10): Promise<numbe
   // Asked inside the turn, since a job may be claimed while this waits for it.
   let aliveIds: string[] = [];
   const count = await inQueueTurn('reset stuck jobs', () => {
-    aliveIds = [...getInFlightJobIds(), ...getState().settling!.keys()];
+    aliveIds = [...getInFlightJobIds(), ...getState().settling!.keys(), ...serverJobs().map(job => job.id)];
     return repos.backgroundJobs.resetStuckJobs(timeoutMinutes, aliveIds);
   });
   if (count > 0) {
