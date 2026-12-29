@@ -256,6 +256,54 @@ describe('startHeldLoopReports', () => {
   })
 })
 
+describe('the CPU time of the interval before a hold (L405)', () => {
+  /** As the server has it: up to 100 ms of ordinary work comes before a hold. */
+  const AS_THE_SERVER = { everyMs: 100 }
+
+  /** Use this much CPU time, however long a busy machine takes to give it. */
+  function burn(ms: number): void {
+    const before = process.cpuUsage()
+    for (;;) {
+      const { user, system } = process.cpuUsage(before)
+      if ((user + system) / 1000 >= ms) return
+    }
+  }
+
+  it('does not make work of a short sleep, on a server that was busy just before it', async () => {
+    stop = startHeldLoopReports(AS_THE_SERVER)
+    const end = openOperation('GET /api/v1/things')
+    burn(75)
+    jumpedMs += 5_000
+    await sleep(150)
+    end()
+    const { longest, longestWait } = heldLoopRecord()
+    expect(longest).toBeNull()
+    expect(longestWait!.heldMs).toBeGreaterThanOrEqual(4_900)
+    // More than 1% of the hold: the share alone calls it work.
+    expect(longestWait!.cpuMs).toBeGreaterThanOrEqual(longestWait!.heldMs * 0.01)
+  })
+
+  it('still counts a second of work as work', async () => {
+    stop = startHeldLoopReports(AS_THE_SERVER)
+    await runOperation('sums', async () => { spin(1_300) })
+    await sleep(150)
+    const { longest, longestWait } = heldLoopRecord()
+    expect(longest!.heldMs).toBeGreaterThanOrEqual(1_000)
+    expect(longest!.operations).toEqual(['sums'])
+    expect(longestWait).toBeNull()
+  })
+
+  it('makes no allowance on a hold under a second, where it could hide work', async () => {
+    stop = startHeldLoopReports(AS_THE_SERVER)
+    burn(75)
+    jumpedMs += 400
+    await sleep(150)
+    const { longest, longestWait } = heldLoopRecord()
+    expect(longest!.heldMs).toBeGreaterThanOrEqual(300)
+    expect(longestWait).toBeNull()
+  })
+})
+
 describe('watchEventLoopDelay', () => {
   it('counts a hold that fills the whole of what it watched', () => {
     // No timer fires between the start and the stop.

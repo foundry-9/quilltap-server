@@ -1,6 +1,6 @@
 # Refactor 5.1 — Reads at scale on one thread
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S13.P1, S13.P3, S13.P6, S13.P13, S13.P29, S13.P30, S13.P32 and S13.P33 have landed (§9). Spec S13 of the 5.1 backend refactor. Lets a read name the columns it needs, gives the transcript and the chat list narrow readers, makes a loop over many rows give the event loop a turn, reports it when something holds the loop, and puts a limit on the last waits that have none.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S13.P1, S13.P3, S13.P6, S13.P13, S13.P29, S13.P30, S13.P32, S13.P33 and S13.P34 have landed (§9). Spec S13 of the 5.1 backend refactor. Lets a read name the columns it needs, gives the transcript and the chat list narrow readers, makes a loop over many rows give the event loop a turn, reports it when something holds the loop, and puts a limit on the last waits that have none.
 
 Line numbers drift, so sites are named by file and symbol. The other specs are S1 to S17; §3 says what each owns. The set is listed in the [index](refactor-5-1.md), and the order of work in the [runbook](refactor-5-1-runbook.md).
 
@@ -115,6 +115,7 @@ Also left out, with the reason:
 | L263 | low | A chat's LLM log list reports 500 as the total and has no second page | `server/routes/v1/llm-logs/route.ts` `GET` | traced | S13.P12 |
 | L314 (#1244) | low | Search says it is showing all 100 results when more messages or documents match | `server/routes/v1/ui/search/route.ts` `GET` | traced | S13.P29 |
 | L315 (#1245) | low | The Almanack can report a computer's short sleep as Quilltap's longest pause | `lib/process/event-loop-delay.ts` | traced | S13.P29 |
+| L405 (#1332) | low | The Almanack can still report a computer's short sleep as Quilltap's longest pause when the server was busy just before it | `lib/process/event-loop-delay.ts` `startHeldLoopReports` | traced | S13.P34 |
 
 ### Further candidates, not verified
 
@@ -762,4 +763,13 @@ Each gate uses `__tests__/helpers/source-tree.ts`, strips comments with its `str
 - **Departure: the L315 case does not expect `longest` to be `null` after the sleep.** It expects no hold as long as the sleep. The case for a minute or more does the same, instead of comparing the whole record with the one before. With an empty record, a moment in which a loaded machine holds the loop for 100 ms would be written there and fail an exact comparison; before, an earlier case had usually left a longer one, which hid it.
 - **Item 2.** A new case of `job-dispatcher-open-operations.test.ts` holds back the event loop's turn and finds none of the four `after a job: …` labels open until it comes, and each open when its hook runs. It fails with the wait moved inside the mark.
 - **§6 says that no test held this order. Three did, by accident:** with the wait inside the mark, three older cases of the same file also find a label too many. None of them says what the rule is, and none looks at all four labels before their turn.
+- Items struck: none.
+
+**S13.P34, 2026-12-28. Cases left by S13.P29.** L405 is closed.
+
+- **L405.** On a hold of a second or more, a wait is now one with less CPU time than 1% of the hold and one interval of the timer (100 ms in the server). The CPU time is counted from the timer's last run, so it includes that interval. On the old code the test (75 ms of CPU, then a jump of 5 seconds) recorded the jump as `longest`, with the open request named as at work.
+- The two other tests passed before the fix and are regression tests: 1.3 seconds of work is still work, and a hold under a second gets no allowance.
+- **The fault was narrower than item 1 says.** One busy thread uses at most about 100 ms in the interval, which is 1% of ten seconds, so it bites on a sleep of one to ten seconds. A longer one, or a sleep of just over a minute, was misjudged only when several threads were at work before it. Those can still pass the allowance, and a sleep under a second beside a few milliseconds of CPU is still `longest`. `platform.md` and the comment on `longestWait` say so.
+- The tests start from the empty record that S13.P33's reset gives each case of the file.
+- `HeldLoop.cpuMs` said that it was the CPU time used during the hold. Its comment now names the interval before it too.
 - Items struck: none.

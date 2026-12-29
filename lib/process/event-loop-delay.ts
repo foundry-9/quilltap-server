@@ -100,15 +100,22 @@ const REPEAT_WINDOW_MS = 10_000
  * A hold in which the process used less than this share of the time was a wait
  * and not work: for a disk, or a computer that was asleep, or a container that
  * was paused. A timer cannot tell these apart, so nothing here claims to.
+ *
+ * The CPU time is counted from the timer's last run, so it has in it what the
+ * process did in the interval before the timer was due. On a hold of
+ * {@link ALLOWANCE_FROM_MS} or more, one interval is allowed on top of the
+ * share. Without that, a busy server makes work of a sleep of a few seconds.
  */
 const WAIT_MAX_CPU_SHARE = 0.01
+/** Shorter holds get no allowance: beside them an interval is long enough to hide work. */
+const ALLOWANCE_FROM_MS = 1000
 /** A wait this long is taken for sleep: an information line, and not a hold. */
 const SLEEP_MIN_MS = 60_000
 
 /** One time the loop was held, and what was open then, longest open first. */
 export interface HeldLoop {
   heldMs: number
-  /** The CPU time the process used meanwhile, on all its threads. */
+  /** The CPU time the process used meanwhile and in the interval before, on all its threads. */
   cpuMs: number
   operations: string[]
   at: string
@@ -123,8 +130,9 @@ export interface HeldLoopRecord {
   /**
    * The longest hold in which it hardly ran, when under a minute. Apart from
    * `longest`, so that a short sleep does not usually pass for work or hide it.
-   * The 1% CPU rule is a guess, though: a sleep of a few seconds in which the
-   * process used some tens of milliseconds of CPU, before it or on waking, is
+   * The CPU rule is a guess, though ({@link WAIT_MAX_CPU_SHARE}): a sleep under
+   * a second beside a few milliseconds of CPU, or a longer one beside more than
+   * the rule allows (several threads at work before it, or work on waking), is
    * still recorded as `longest`.
    */
   longestWait: HeldLoop | null
@@ -196,7 +204,8 @@ export function startHeldLoopReports(options: { warnMs?: number; everyMs?: numbe
   }
 
   const report = (now: number, heldMs: number, busyMs: number, operations: string[]): void => {
-    const waited = busyMs < heldMs * WAIT_MAX_CPU_SHARE
+    const allowance = heldMs >= ALLOWANCE_FROM_MS ? everyMs : 0
+    const waited = busyMs < heldMs * WAIT_MAX_CPU_SHARE + allowance
     if (waited && heldMs >= SLEEP_MIN_MS) {
       log.info('The process did not run for a while: the computer was probably asleep, or a disk did not answer', {
         forMs: Math.round(heldMs),
