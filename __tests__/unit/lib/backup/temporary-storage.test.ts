@@ -4,6 +4,7 @@
  * temporary folder.
  */
 
+import { randomUUID } from 'crypto'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -24,7 +25,6 @@ const body = (...chunks: string[]) => new ReadableStream<Uint8Array>({
     controller.close()
   },
 })
-const uploadsOnDisk = () => fs.readdirSync(os.tmpdir()).filter((name) => /^quilltap-restore-.*\.zip$/.test(name))
 
 function backupOnDisk(): string {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'quilltap-backup-'))
@@ -71,15 +71,30 @@ it('leaves alone a backup somebody is already downloading', async () => {
 })
 
 it('leaves nothing of an upload that a lock fell in', async () => {
-  const before = uploadsOnDisk()
+  // Only the file this upload opens: the system's temporary folder is shared,
+  // and another suite's uploads come and go in it.
+  const open = jest.spyOn(fs.promises, 'open')
+  const somebodyElses = path.join(os.tmpdir(), `quilltap-restore-${randomUUID()}.zip`)
   const endless = new ReadableStream<Uint8Array>({
     start: (controller) => controller.enqueue(new TextEncoder().encode('half of it')),
   })
   const receiving = expect(runStoppable('request', () => receiveRestoreUpload(endless))).rejects.toThrow('locked')
-  while (uploadsOnDisk().length === before.length) await new Promise((resolve) => setImmediate(resolve))
-  await stopRunsForLock()
-  await receiving
-  expect(uploadsOnDisk()).toEqual(before)
+  try {
+    while (open.mock.calls.length === 0) await new Promise((resolve) => setImmediate(resolve))
+    const upload = String(open.mock.calls[0][0])
+    expect(path.basename(upload)).toMatch(/^quilltap-restore-.*\.zip$/)
+    while (!fs.existsSync(upload) || fs.statSync(upload).size === 0) await new Promise((resolve) => setImmediate(resolve))
+    fs.writeFileSync(somebodyElses, 'zip')
+
+    await stopRunsForLock()
+    await receiving
+    expect(open).toHaveBeenCalledTimes(1)
+    expect(fs.existsSync(upload)).toBe(false)
+  } finally {
+    for (const [file] of open.mock.calls) fs.rmSync(String(file), { force: true })
+    open.mockRestore()
+    fs.rmSync(somebodyElses, { force: true })
+  }
 })
 
 it('keeps an upload whose restore failed for another try, and deletes it once one succeeds (#854)', async () => {

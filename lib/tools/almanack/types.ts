@@ -51,7 +51,7 @@ export interface ServerInfo {
   liveConnections: number;
   /** `sqlite_version()` of the encrypted driver; null when it could not be asked. */
   sqliteVersion: string | null;
-  /** The longest time something held the server's one thread since it started. */
+  /** The longest hold of the server's one thread, and the longest wait, since its background services started. */
   heldLoop: HeldLoopRecord;
 }
 

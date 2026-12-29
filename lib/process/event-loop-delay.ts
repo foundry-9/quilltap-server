@@ -143,7 +143,11 @@ const reports = processSingleton('process.heldLoopReports', () => ({
   longestWait: null as HeldLoop | null,
 }))
 
-/** The longest hold and the longest wait since the process started. For the Almanack. */
+/**
+ * The longest hold and the longest wait since the reports started. For the
+ * Almanack. In the server that is when its background services start, so one
+ * during an earlier start-up step, such as a data migration, is not in it.
+ */
 export function heldLoopRecord(): HeldLoopRecord {
   return { measured: reports.measured, longest: reports.longest, longestWait: reports.longestWait }
 }

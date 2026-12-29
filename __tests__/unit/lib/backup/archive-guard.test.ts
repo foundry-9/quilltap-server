@@ -88,10 +88,25 @@ describe('inspectBackupArchive', () => {
       },
       ['-r', '--symlinks']
     )
-    const before = fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('quilltap-restore-')).length
-    await expect(parseBackupZip(zipPath)).rejects.toThrow(/symbolic link/)
-    const after = fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('quilltap-restore-')).length
-    expect(after).toBeLessThanOrEqual(before)
+    // The folder this call makes, and no other: the system's temporary folder
+    // is shared, and another suite may extract a backup into it meanwhile.
+    const made: string[] = []
+    const others: string[] = []
+    const mkdtemp = fs.promises.mkdtemp
+    const spy = jest.spyOn(fs.promises, 'mkdtemp').mockImplementation((async (prefix: string) => {
+      others.push(fs.mkdtempSync(path.join(os.tmpdir(), 'quilltap-restore-')))
+      const dir = await mkdtemp(prefix)
+      made.push(dir)
+      return dir
+    }) as typeof fs.promises.mkdtemp)
+    try {
+      await expect(parseBackupZip(zipPath)).rejects.toThrow(/symbolic link/)
+      expect(made).toEqual([expect.stringContaining('quilltap-restore-')])
+      expect(fs.existsSync(made[0])).toBe(false)
+    } finally {
+      spy.mockRestore()
+      for (const dir of [...others, ...made]) fs.rmSync(dir, { recursive: true, force: true })
+    }
   })
 })
 

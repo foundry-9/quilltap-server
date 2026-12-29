@@ -51,9 +51,13 @@ function warn(message: string) {
  * name, for a report of a held event loop: the runner's own mark ends when the
  * phase returns. Around the work itself and never around a wait for another
  * phase's.
+ *
+ * It takes a function, so that the mark is open from the work's first line and
+ * counts what runs before the first wait. A throw there rejects the returned
+ * promise, so a caller's `.catch` goes on that.
  */
-function inBackground<T>(id: string, work: Promise<T>): Promise<T> {
-  return runOperation(`start-up, in the background: ${id}`, () => work);
+function inBackground<T>(id: string, work: () => Promise<T>): Promise<T> {
+  return runOperation(`start-up, in the background: ${id}`, work);
 }
 
 export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
@@ -615,7 +619,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
           const { initializePlugins: awaitPluginLoad } = await import('@/lib/startup/plugin-initialization');
           await awaitPluginLoad();
 
-          await inBackground('plugin-updates', (async () => {
+          await inBackground('plugin-updates', async () => {
             const { getInstalledPlugins } = await import('@/lib/plugins/installer');
             const npmPlugins = await getInstalledPlugins('site');
             if (npmPlugins.length === 0) {
@@ -636,7 +640,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
               available: check.available.map(u => `${u.packageName}@${u.currentVersion} -> ${u.latestVersion}`),
               needsNewerQuilltap: check.needsNewerQuilltap.map(u => `${u.packageName}@${u.latestVersion} (${u.needsQuilltapVersion})`),
             });
-          })());
+          });
         } catch (pluginUpdateError) {
           startupState.clearPluginUpdateCheckPending();
           logger.warn('Plugin update check failed; nothing was changed', {
@@ -785,7 +789,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
     async run(ctx) {
       const { logger } = booted(ctx);
       const { backfillCharacterVaults } = await import('@/lib/startup/backfill-character-vaults');
-      ctx.vaultBackfillSettled = inBackground('character-vault-backfill', backfillCharacterVaults()
+      ctx.vaultBackfillSettled = inBackground('character-vault-backfill', () => backfillCharacterVaults()
         .then(async () => {
           // Store names: one case-insensitive namespace, each live vault
           // named after its character, every unlinked vault retired to
@@ -855,13 +859,13 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
             '@/lib/startup/enqueue-headshoulders-backfill'
           );
           await enqueueHeadShouldersBackfill();
-        })
+        }))
         .catch((backfillError) => {
           logger.warn('Error during character vault backfill or physical-file migration', {
             context: SERVER_STARTUP_LOG_CONTEXT,
             error: getErrorMessage(backfillError),
           });
-        }));
+        });
     },
   },
 
@@ -884,7 +888,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
     async run(ctx) {
       const { logger } = booted(ctx);
       const { scanAllMountPoints } = await import('@/lib/mount-index/scan-runner');
-      const mountScanSettled = inBackground('mount-point-scan', scanAllMountPoints({ only: 'database' }))
+      const mountScanSettled = inBackground('mount-point-scan', () => scanAllMountPoints({ only: 'database' }))
         .catch((scanError) => {
           logger.warn('Document mount point scan failed', {
             context: SERVER_STARTUP_LOG_CONTEXT,
@@ -895,7 +899,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
         // what new uploads get at ingest. A no-op once they all have it.
         .then(async () => {
           const { backfillUploadBlobText } = await import('@/lib/startup/backfill-upload-blob-text');
-          await inBackground('mount-point-scan', backfillUploadBlobText());
+          await inBackground('mount-point-scan', backfillUploadBlobText);
         })
         .catch((backfillError) => {
           logger.warn('Uploaded-blob text backfill could not start', {
@@ -909,7 +913,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
       void mountScanSettled
         .then(() => inBackground(
           'mount-point-scan',
-          scanAllMountPoints({ only: 'filesystem', reportStartupProgress: false }),
+          () => scanAllMountPoints({ only: 'filesystem', reportStartupProgress: false }),
         ))
         .catch((scanError) => {
           logger.warn('Filesystem document store scan failed', {
@@ -1077,7 +1081,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
       ctx.fileReferencesSettled = Promise.allSettled([ctx.vaultBackfillSettled, ctx.mountScanSettled])
         .then(async () => {
           const { settleLegacyFileReferences } = await import('@/lib/startup/settle-legacy-file-references');
-          await inBackground('settle-legacy-file-references', settleLegacyFileReferences());
+          await inBackground('settle-legacy-file-references', settleLegacyFileReferences);
         })
         .catch(async (settleError) => {
           logger.warn('Error settling legacy file references; it runs again next boot', {
@@ -1192,7 +1196,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
       const { reconcileConversationRendering } = await import(
         '@/lib/startup/reconcile-conversation-rendering'
       );
-      inBackground('reconcile-conversation-rendering', reconcileConversationRendering()).catch((reconcileError) => {
+      inBackground('reconcile-conversation-rendering', reconcileConversationRendering).catch((reconcileError) => {
         logger.warn('Conversation render reconciliation failed', {
           context: SERVER_STARTUP_LOG_CONTEXT,
           error: getErrorMessage(reconcileError),
@@ -1258,7 +1262,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
       const { reconcileEmbeddingDimensions } = await import(
         '@/lib/startup/reconcile-embedding-dimensions'
       );
-      inBackground('reconcile-embedding-dimensions', reconcileEmbeddingDimensions()).catch((dimReconcileError) => {
+      inBackground('reconcile-embedding-dimensions', reconcileEmbeddingDimensions).catch((dimReconcileError) => {
         logger.warn('Embedding dimension reconciliation failed', {
           context: SERVER_STARTUP_LOG_CONTEXT,
           error: getErrorMessage(dimReconcileError),
@@ -1277,7 +1281,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
     onError: warn('Failed to import the embedding status prune'),
     async run() {
       const { pruneEmbeddingStatus } = await import('@/lib/embedding/prune-embedding-status');
-      void inBackground('prune-embedding-status', pruneEmbeddingStatus());
+      void inBackground('prune-embedding-status', pruneEmbeddingStatus);
     },
   },
 
@@ -1294,7 +1298,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
     onError: warn('Failed to import the TF-IDF refit check'),
     async run() {
       const { checkBuiltinRefit } = await import('@/lib/embedding/builtin-refit-policy');
-      void inBackground('builtin-refit-check', checkBuiltinRefit());
+      void inBackground('builtin-refit-check', checkBuiltinRefit);
     },
   },
 
@@ -1313,7 +1317,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
       const { logger } = booted(ctx);
       const { rewriteCommonplaceMirrorsOnce } = await import('@/lib/startup/rewrite-commonplace-mirrors');
       void Promise.allSettled([ctx.vaultBackfillSettled])
-        .then(() => inBackground('rewrite-commonplace-mirrors', rewriteCommonplaceMirrorsOnce()))
+        .then(() => inBackground('rewrite-commonplace-mirrors', rewriteCommonplaceMirrorsOnce))
         .catch((rewriteError) => {
           logger.warn('Commonplace mirror rewrite failed; it runs again next boot', {
             context: SERVER_STARTUP_LOG_CONTEXT,

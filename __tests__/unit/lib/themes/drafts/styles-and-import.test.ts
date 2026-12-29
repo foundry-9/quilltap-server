@@ -5,6 +5,7 @@
  * real registry, loader and archive checks.
  */
 
+import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -408,13 +409,18 @@ describe('import', () => {
   });
 
   it('removes its temporary directory whatever happens', async () => {
-    const before = new Set((await fs.readdir(os.tmpdir())).filter((n) => n.startsWith('qtap-theme-import-')));
+    // The folders these imports make, and no other: the system's temporary
+    // folder is shared, and another suite may import a theme meanwhile.
+    const mkdtemp = jest.spyOn(fs, 'mkdtemp');
     const archive = path.join(work, 'v2-sample.qtap-theme');
     await packThemeDirectory(FIXTURE, archive);
     await importDraft(await upload(archive));
     await importDraft({ fileName: 'junk.qtap-theme', bytes: Buffer.from('not a zip') }).catch(() => undefined);
-    const after = (await fs.readdir(os.tmpdir())).filter((n) => n.startsWith('qtap-theme-import-') && !before.has(n));
-    expect(after).toEqual([]);
+    const calls = mkdtemp.mock.calls.map(([prefix]) => path.basename(String(prefix)));
+    const made = await Promise.all(mkdtemp.mock.results.map((result) => result.value as Promise<string>));
+    mkdtemp.mockRestore();
+    expect(calls.filter((prefix) => prefix === 'qtap-theme-import-')).toHaveLength(2);
+    expect(made.filter((dir) => existsSync(dir))).toEqual([]);
   });
 });
 

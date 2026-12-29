@@ -380,6 +380,62 @@ describe('runStartupPhases', () => {
     }
   })
 
+  // Every fire-and-forget step the table starts: the phase, and the functions
+  // it calls in the background, with how often.
+  it.each([
+    ['character-vault-backfill', '@/lib/startup/backfill-character-vaults', 'backfillCharacterVaults', 1],
+    ['mount-point-scan', '@/lib/mount-index/scan-runner', 'scanAllMountPoints', 2],
+    ['mount-point-scan', '@/lib/startup/backfill-upload-blob-text', 'backfillUploadBlobText', 1],
+    ['settle-legacy-file-references', '@/lib/startup/settle-legacy-file-references', 'settleLegacyFileReferences', 1],
+    ['reconcile-conversation-rendering', '@/lib/startup/reconcile-conversation-rendering', 'reconcileConversationRendering', 1],
+    ['reconcile-embedding-dimensions', '@/lib/startup/reconcile-embedding-dimensions', 'reconcileEmbeddingDimensions', 1],
+    ['prune-embedding-status', '@/lib/embedding/prune-embedding-status', 'pruneEmbeddingStatus', 1],
+    ['builtin-refit-check', '@/lib/embedding/builtin-refit-policy', 'checkBuiltinRefit', 1],
+    ['rewrite-commonplace-mirrors', '@/lib/startup/rewrite-commonplace-mirrors', 'rewriteCommonplaceMirrorsOnce', 1],
+  ])('marks the background work of %s open from its first line: %s %s', async (id, module, name, times) => {
+    const seen: string[][] = []
+    const look = () => { seen.push(operationsOpenSince(performance.now())) }
+    const mocks: Record<string, Record<string, unknown>> = {
+      '@/lib/mount-index/scan-runner': { scanAllMountPoints: async () => [] },
+      '@/lib/startup/backfill-upload-blob-text': { backfillUploadBlobText: async () => undefined },
+    }
+    // The vault backfill leads a chain of real steps, so it fails, which ends the chain.
+    const fails = id === 'character-vault-backfill'
+    mocks[module] = { [name]: async () => { look(); if (fails) throw new Error('no vaults today') } }
+    for (const [path, exports] of Object.entries(mocks)) jest.doMock(path, () => exports)
+    try {
+      const { ctx, logger } = mockedContext()
+      await phase(id).run(ctx)
+      for (let i = 0; i < 10; i++) await new Promise<void>((resolve) => { setImmediate(resolve) })
+      expect(seen).toEqual(Array(times).fill([`start-up, in the background: ${id}`]))
+      expect(operationsOpenSince(performance.now())).toEqual([])
+      expect(logger.warn.mock.calls).toEqual(fails
+        ? [['Error during character vault backfill or physical-file migration', expect.objectContaining({ error: 'no vaults today' })]]
+        : [])
+    } finally {
+      for (const path of Object.keys(mocks)) jest.dontMock(path)
+      jest.resetModules()
+    }
+  })
+
+  it('logs a vault backfill that throws before its first wait, and still settles', async () => {
+    jest.doMock('@/lib/startup/backfill-character-vaults', () => ({
+      backfillCharacterVaults: () => { throw new Error('no vaults today') },
+    }))
+    try {
+      const { ctx, logger } = mockedContext()
+      await phase('character-vault-backfill').run(ctx)
+      await expect(ctx.vaultBackfillSettled).resolves.toBeUndefined()
+      expect(logger.warn).toHaveBeenCalledWith(
+        'Error during character vault backfill or physical-file migration',
+        expect.objectContaining({ error: 'no vaults today' }),
+      )
+    } finally {
+      jest.dontMock('@/lib/startup/backfill-character-vaults')
+      jest.resetModules()
+    }
+  })
+
   it("stops at 'halt' and resolves", async () => {
     const later = jest.fn(async () => undefined)
     const { ctx, startupState } = mockedContext()
