@@ -18,10 +18,6 @@ jest.mock('@/lib/logger', () => ({
   },
 }));
 
-jest.mock('@/lib/database/repositories', () => ({
-  getRepositories: jest.fn(),
-}));
-
 jest.mock('@/first-startup', () => ({
   getSeedCharacters: jest.fn(() => []),
   prepareSeedCharacter: jest.fn(),
@@ -51,7 +47,7 @@ jest.mock('@/lib/files/stored-file-ref', () => ({
 const { logger } = jest.requireMock('@/lib/logger') as {
   logger: { info: jest.Mock; warn: jest.Mock; error: jest.Mock; debug: jest.Mock };
 };
-const { getRepositories } = jest.requireMock('@/lib/database/repositories') as {
+const { getRepositories } = jest.requireMock('@/lib/repositories/factory') as {
   getRepositories: jest.Mock;
 };
 

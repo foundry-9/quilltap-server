@@ -38,7 +38,7 @@ import {
   getRawMountIndexDatabase,
   isMountIndexDegraded,
 } from '@/lib/database/backends/sqlite/mount-index-client';
-import { TextReplacementRuleConflictError } from '@/lib/database/repositories';
+import { TextReplacementRuleConflictError } from '@/lib/database/repositories/text-replacement-rules.repository';
 import { archivedPluginData } from '@/lib/database/repositories/character-plugin-data-codec';
 import { PROFILE_KINDS, type ProfileKind } from '@/lib/profiles/kinds';
 import { profileKindBase } from '@/lib/profiles/kind-descriptors';

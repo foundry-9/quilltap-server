@@ -10,8 +10,6 @@ import { getServerSession } from '@/lib/auth/session'
 import { TextReplacementRuleConflictError } from '@/lib/database/repositories/text-replacement-rules.repository'
 import { getRepositories, getRepositoriesSafe } from '@/lib/repositories/factory'
 
-jest.mock('@/lib/database/repositories', () => ({ getRepositories: () => jest.requireMock<typeof import('@/lib/repositories/factory')>('@/lib/repositories/factory').getRepositories() }))
-
 const rules = { create: jest.fn(), bulkReplace: jest.fn(), update: jest.fn(), delete: jest.fn() }
 const URL_ = 'http://localhost/api/v1/settings/text-replacements'
 const send = (method: string, url: string, body?: unknown) =>

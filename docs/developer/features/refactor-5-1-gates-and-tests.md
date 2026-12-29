@@ -97,7 +97,7 @@ All are traced, not run.
 | L301 (#1190) | medium | Four of the tests that guard shared rules cannot see about 1,000 lines of the code they check | `delete-path-chokepoint.test.ts`, `containment-chokepoint.test.ts`, `store-ref-chokepoint.test.ts`: `code`; `deletes-close-open-documents.test.ts`: `codeOf` | S17.P1 |
 | L302 (#1356) | low | The test that deletes close open documents compares counts, not pairs | `deletes-close-open-documents.test.ts`: `closesEach`, `watchesEach`, `followsEach` | S17.P2 |
 | L303 (#1230) | low | The test on using a job write's return value misses wrapped writes and all code outside two folders | `job-write-return-chokepoint.test.ts`: `ROOTS`, `writeCallName` | S17.P3 |
-| L304 | low | Nothing refuses direct use of the raw repository container outside the factory | `repository-locator.test.ts` | S17.P4 |
+| L304 (#1430) | low | Nothing refuses direct use of the raw repository container outside the factory | `repository-locator.test.ts` | S17.P4 |
 | L313 (#1248) | low | A theme value with a comment marker inside a quoted string is shown with that part missing | `lib/themes/snapshot/var-substitute.ts`: `normaliseValue` | S17.P36 |
 
 ### Further candidates, unverified
@@ -803,3 +803,9 @@ Departures from the plan:
 - **The separate test for `syncMountPoint` is part of the delete fence.**
 
 What the test cannot see: whether a closing or a sweep is given the path that the call deletes or moves, and whether an early `return` between the two is one on which nothing was deleted or moved.
+
+**S17.P4 — One way to the container (2026-12-29).** Landed: rule 3 in `repository-locator.test.ts`, with a stale check. The run-time imports of `lib/database/repositories/index.ts` are the factory's, the child proxy's and the lazy one in `doc-mount-points.repository.ts`. On the old code the case names the four files of §6 and no other, so L304 is not struck. The two text-replacement routes and `seed-initial-data.ts` import the factory, and `restore.ts` imports the error class from its own file. The suites of the routes and of the seeding no longer mock the index, and `architecture/repository-mocks.json` counts two mocks fewer.
+
+Nothing departs from the plan.
+
+What the test cannot see: a computed `import()`, `createRequire`, a specifier that ends in `.js`, and `first-startup/`, which is not among its roots and imports no repository today.

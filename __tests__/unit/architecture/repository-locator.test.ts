@@ -1,6 +1,7 @@
 /**
- * The repository locator's two rules ("Repositories" in
- * docs/developer/rules/data-and-jobs.md; refactor-4-17-layering.md §5.3).
+ * The repository locator's three rules ("Repositories" in
+ * docs/developer/rules/data-and-jobs.md; refactor-4-17-layering.md §5.3;
+ * refactor-5-1-gates-and-tests.md S17.P4).
  *
  * `lib/repositories/locator.ts` hands out the container; the factory
  * (`lib/repositories/factory.ts`) registers the builder when it loads. So:
@@ -12,10 +13,15 @@
  *     the factory in that closure too, or the locator would throw
  *     `RepositoriesNotComposedError` in that bundle. A module loaded only by a
  *     lazy import counts as covered when every unit that can load it is.
+ *  3. Only the factory, the job child's proxy, and one lazy import inside
+ *     `doc-mount-points.repository.ts` load `lib/database/repositories/index.ts`
+ *     at run time. Everything else gets the container from the factory and a
+ *     class from the file that defines it.
  *
  * Jest maps the locator to a shim over the factory, so no other test sees a
- * break in either rule. The graph is read as the compiler emits each file: an
- * import used only for types loads nothing.
+ * break in rules 1 or 2, and nothing else refuses the raw index. The graph is
+ * read as the compiler emits each file: an import used only for types loads
+ * nothing.
  */
 
 import path from 'node:path'
@@ -24,6 +30,21 @@ import { buildImportGraph, type ImportGraph, reachableFrom } from '../../helpers
 
 const LOCATOR = 'lib/repositories/locator.ts'
 const FACTORY = 'lib/repositories/factory.ts'
+const RAW_INDEX = 'lib/database/repositories/index.ts'
+
+/**
+ * The files that may load `lib/database/repositories/index.ts` at run time,
+ * mapped to the kind of import each may use.
+ */
+const RAW_INDEX_IMPORTERS: Record<string, 'static' | 'lazy'> = {
+  // The factory composes the container.
+  [FACTORY]: 'static',
+  // The job child's proxy wraps the raw container.
+  'lib/background-jobs/child/child-repositories-proxy.ts': 'static',
+  // The store repository counts its files and chunks through its sibling
+  // repositories, and loads the index lazily because the index imports it.
+  'lib/database/repositories/doc-mount-points.repository.ts': 'lazy',
+}
 
 const ROOTS = [
   'lib',
@@ -202,6 +223,38 @@ describe('the repository locator', () => {
     const stale = [...LOCATOR_IMPORTERS]
       .filter((f) => !present.has(f))
       .map((f) => `${f} no longer imports the locator: delete it from LOCATOR_IMPORTERS`)
+    expect(stale).toEqual([])
+  })
+
+  // Not seen: a computed `import()`, `createRequire`, a specifier that ends in `.js`, and `first-startup/`, which is not in ROOTS.
+  it('loads the raw repository index only from the factory, the job child proxy, and doc-mount-points', () => {
+    const outside = [
+      ...new Set(
+        graph.edges
+          .filter(
+            (e) =>
+              e.to === RAW_INDEX &&
+              e.kind !== 'type' &&
+              (!Object.hasOwn(RAW_INDEX_IMPORTERS, e.from) || RAW_INDEX_IMPORTERS[e.from] !== e.kind),
+          )
+          .map((e) => e.from),
+      ),
+    ]
+      .sort()
+      .map(
+        (f) =>
+          `${f} loads ${RAW_INDEX} at run time; import getRepositories from @/lib/repositories/factory, or import a class from its own file`,
+      )
+    expect(outside).toEqual([])
+  })
+
+  it('has no allowlisted raw-index importer that no longer loads it that way', () => {
+    const stale = Object.entries(RAW_INDEX_IMPORTERS)
+      .filter(([file, kind]) => !graph.edges.some((e) => e.from === file && e.to === RAW_INDEX && e.kind === kind))
+      .map(
+        ([file, kind]) =>
+          `${file} no longer loads ${RAW_INDEX} as a ${kind} import: delete it from RAW_INDEX_IMPORTERS`,
+      )
     expect(stale).toEqual([])
   })
 

@@ -13,7 +13,7 @@ import { createContextHandler } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { successResponse, badRequest, serverError, conflict, created } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
-import { getRepositories } from '@/lib/database/repositories';
+import { getRepositories } from '@/lib/repositories/factory';
 import {
   TextReplacementRuleInputSchema,
   type TextReplacementRuleInput,

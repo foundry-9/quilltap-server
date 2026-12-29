@@ -10,7 +10,7 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getRepositories } from '@/lib/database/repositories';
+import { getRepositories } from '@/lib/repositories/factory';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user';
 import {
   getSeedCharacters,

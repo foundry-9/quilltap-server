@@ -15,7 +15,7 @@ import {
   noContent,
 } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
-import { getRepositories } from '@/lib/database/repositories';
+import { getRepositories } from '@/lib/repositories/factory';
 import { TextReplacementRulePatchSchema } from '@/lib/schemas/text-replacement.types';
 import { TextReplacementRuleConflictError } from '@/lib/database/repositories/text-replacement-rules.repository';
 import { toError } from '@/lib/error-utils';
