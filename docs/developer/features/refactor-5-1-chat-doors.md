@@ -1,6 +1,6 @@
 # Refactor 5.1 — Chat doors: lines, seats, turns and the chat row
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S7.P32, S7.P11, S7.P33, S7.P34, S7.P12, S7.P35 and S7.P36 have landed (§9). Spec S7 of the [5.1 refactor set](refactor-5-1.md); the order of work is in the [runbook](refactor-5-1-runbook.md). It gives four things one owner each: a stored line of the transcript, a seat, the record of whose turn it is, and the chat row. Fixes 44 bugs (§4).
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S7.P32, S7.P11, S7.P33, S7.P34, S7.P12, S7.P35, S7.P36 and S7.P37 have landed (§9). Spec S7 of the [5.1 refactor set](refactor-5-1.md); the order of work is in the [runbook](refactor-5-1-runbook.md). It gives four things one owner each: a stored line of the transcript, a seat, the record of whose turn it is, and the chat row. Fixes 44 bugs (§4).
 
 Names, not line numbers, say where things are. Find each site by name before editing.
 
@@ -129,6 +129,7 @@ Facts the design rests on, checked on HEAD:
 | L354 (#1273) | low | A chat deleted while an import is filling it is still reported as imported, and the import goes on writing for it | `lib/import/quilltap-import/import-entities.ts` `importChats`; `lib/backup/restore/restore.ts` | reproduced | S7.P33 |
 | L355 (#1274) | low | A tab still open on a deleted chat stays on the old messages after a restore brings that chat back | `web/src/app/surfaces/salon/chat-data.ts` `SalonChatData` | reproduced | S7.P33 |
 | L356 (#1275) | low | A chat left open in a tab stops updating after the chat is deleted and a later Replace restore brings it back | `lib/database/repositories/chats-transcript.ops.ts` `settleChatRow` | reproduced | S7.P33 |
+| L437 (#1330) | low | A chat deleted during a restore, after its own messages are in, still leaves its open documents behind and a warning for each attached row | `lib/backup/restore/restore.ts` `restoreArchive` | reproduced | S7.P37 |
 
 ### Further candidates, not verified
 
@@ -852,3 +853,10 @@ Live checks on the scratch instance: P11 (restore a backup with a long chat whil
 - **Departure: the opening messages are named before the outfits**, the other way round from the plan's example, because `OPENING_PHASES` runs in that order. They are called system messages, because a continued chat gets no opening line.
 - **Departure: the bullet no longer says that nobody is arriving for the first time.** A continued chat can have new characters. You speak first because the greeting phase is for a fresh Salon chat only.
 - Items struck: none; the row closes none.
+
+**S7.P37, 2026-12-28. Cases left by S7.P33.** L437 failed before the fix and is closed. `restore` asks which chats are here every time (`withoutRowsOfAbsentChats`), and no longer only when a chat of the backup did not come in. The test is beside the restore case of S7.P33: two chats of 300 lines, and the first is deleted while the second is filling.
+
+- The deleted chat is still counted in the summary, because it did come in. It gets no warning: the person who deleted it knows.
+- Two unit tests of the restore now give their stand-in chats a `findExistingIds`, because it is asked in every restore. The words in `absent-chats.ts` and its log line say "not here" where they said "did not come back".
+- Left for S11.P25, as before: a chat deleted after the check. Its rows are still tried. A foreign key refuses most kinds, with a warning each, and the key that phase adds to `chat_documents` refuses the open document. The rules file says so. A `.qtap` import has the same gap, for a chat deleted between its lines and its attached rows.
+- Items struck: none.

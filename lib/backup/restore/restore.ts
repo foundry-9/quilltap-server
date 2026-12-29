@@ -493,8 +493,9 @@ async function restoreArchive(
     });
   }
   // The rows attached to a chat come much later; those of one that is not here
-  // are left out now.
-  if (chatTally.failed > 0) data = await withoutRowsOfAbsentChats(data, repos.chats);
+  // are left out now. Asked every time: a chat deleted after its own lines went
+  // in, while those of the next were going in, is not among the failed.
+  data = await withoutRowsOfAbsentChats(data, repos.chats);
   moduleLogger.debug('Restored chat transcripts', { messages: messagesRestored, systemEvents: systemEventsRestored });
 
   // 9. Memories

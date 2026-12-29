@@ -255,6 +255,7 @@ function buildRepoMocks() {
     Promise.resolve({ ...data, id: opts?.id ?? 'generated-chat-id' })
   )
   const insertTranscript = insertTranscriptOver(undefined, { validate: false })
+  const findExistingIds = jest.fn().mockImplementation((ids: string[]) => Promise.resolve(new Set(ids)))
   const memoriesCreate = jest.fn().mockImplementation((data: Record<string, unknown>, opts?: { id?: string }) =>
     Promise.resolve({ ...data, id: opts?.id ?? 'generated-memory-id' })
   )
@@ -276,7 +277,7 @@ function buildRepoMocks() {
   const userRepos = new Proxy({} as Record<string, unknown>, {
     get(_t, prop: string) {
       if (prop === 'chats')
-        return repoStub({ create: chatsCreate, insertTranscript })
+        return repoStub({ create: chatsCreate, insertTranscript, findExistingIds })
       if (prop === 'connections') return repoStub({ create: connectionsCreate, findAll: jest.fn().mockResolvedValue([]) })
       if (prop === 'imageProfiles') return repoStub({ create: imageProfilesCreate })
       if (prop === 'embeddingProfiles') return repoStub({ create: embeddingProfilesCreate })

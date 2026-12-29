@@ -4,7 +4,8 @@
  * callers went on: they counted the chat as brought in, wrote its attached rows
  * for a chat that was gone, and pointed its memories at it. The SillyTavern
  * imports went on adding lines to it one by one, and reported a chat (S7.P12).
- * A real instance.
+ * L437 (S7.P37): a chat deleted once its own lines are in, while a restore is
+ * still putting in the lines of another. A real instance.
  */
 
 // A chat that is imported or restored is queued for search: no real job child runs it.
@@ -64,17 +65,24 @@ async function chatWithRows(title: string, count: number) {
   return { id, ids };
 }
 
-/** Delete the chat of this title on the first turn that finds some of its lines in and some not. */
-function deleteWhileFilling() {
-  const filling = db().prepare(
-    'SELECT c.id AS id, COUNT(*) AS n FROM chats c JOIN chat_messages m ON m.chatId = c.id WHERE c.title = ? GROUP BY c.id',
+type Filled = { id: string; title: string; n: number };
+/** The chat of `TITLE`, once some of its lines are in and some not. */
+const theOneBeingFilled = (chats: Filled[]) => chats.find((chat) => chat.title === TITLE && chat.n < LONG);
+/** The chat whose lines are all in, once another has some of its lines in and some not. */
+const theOneBeforeIt = (chats: Filled[]) =>
+  chats.some((chat) => chat.n < LONG) ? chats.find((chat) => chat.n === LONG) : undefined;
+
+/** Delete the chat that `pick` names, on the first turn that it names one. */
+function deleteWhileFilling(pick = theOneBeingFilled) {
+  const filled = db().prepare(
+    'SELECT c.id AS id, c.title AS title, COUNT(*) AS n FROM chats c JOIN chat_messages m ON m.chatId = c.id GROUP BY c.id',
   );
   let deleted: Promise<boolean> | undefined;
   let stopped = false;
   const look = () => {
     if (stopped || deleted) return;
-    const row = filling.get(TITLE) as { id: string; n: number } | undefined;
-    if (row && row.n < LONG) deleted = repos().chats.delete(row.id);
+    const chat = pick(filled.all() as Filled[]);
+    if (chat) deleted = repos().chats.delete(chat.id);
     else setImmediate(look);
   };
   return {
@@ -142,6 +150,31 @@ describe('L354: a chat deleted while its lines go in', () => {
     expect(about(summary.warnings)).toEqual([expect.stringMatching(/The Demolished Gallery.*deleted while/)]);
     expect(summary).toMatchObject({ chats: 1, messages: 2, chatDocuments: 1, conversationAnnotations: 1 });
     expect((await repos().chatDocuments.findByChatId(stays.id))).toHaveLength(1);
+  }, 240_000);
+});
+
+describe('L437: a chat deleted during a restore, after its own lines are in', () => {
+  it('leaves no row behind and gives no warning, though every chat came in', async () => {
+    await chatWithRows(TITLE, LONG);
+    await chatWithRows('The Standing Gallery', LONG);
+    const { zipPath } = await createBackup(SINGLE_USER_ID);
+    let summary;
+    try {
+      for (const chat of await repos().chats.findAll()) await repos().chats.delete(chat.id);
+      const demolition = deleteWhileFilling(theOneBeforeIt);
+      demolition.watch();
+      summary = await restore(zipPath, { mode: 'replace' });
+      await demolition.done();
+    } finally {
+      fs.rmSync(zipPath, { force: true });
+    }
+
+    expect({ strays: strays(), warnings: about(summary.warnings) }).toEqual({ strays: {}, warnings: [] });
+    // Both came in, so both are counted; the rows are those of the one that is still here.
+    expect(summary).toMatchObject({ chats: 2, messages: 2 * LONG, chatDocuments: 1, conversationAnnotations: 1 });
+    const [stays, ...others] = await repos().chats.findAll();
+    expect(others).toEqual([]);
+    expect(await repos().chatDocuments.findByChatId(stays.id)).toHaveLength(1);
   }, 240_000);
 });
 

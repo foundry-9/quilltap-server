@@ -1,4 +1,4 @@
-/** What a restore leaves out for a chat that did not come back (refactor 5.1, S7.P33, L354). */
+/** What a restore leaves out for a chat that is not here (refactor 5.1, S7.P33, L354). */
 
 import { ID_FIELDS } from '@/lib/backup/id-fields';
 import { ROWS_OF_A_CHAT, withoutRowsOfAbsentChats } from '@/lib/backup/restore/absent-chats';

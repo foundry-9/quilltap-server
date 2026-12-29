@@ -146,6 +146,7 @@ describe('restore — a backup carrying a retired context-summary row', () => {
 
     const chats = methodStub({
       findById: jest.fn(async () => null),
+      findExistingIds: jest.fn(async (ids: string[]) => new Set(ids)),
       create: jest.fn(async (data: Record<string, unknown>, opts?: { id?: string }) => ({ ...data, id: opts?.id ?? CHAT_ID })),
       insertTranscript: insertTranscriptOver((_chatId, message) => {
         inserted.push(message as unknown as Record<string, unknown>);

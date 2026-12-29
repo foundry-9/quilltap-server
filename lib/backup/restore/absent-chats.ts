@@ -1,7 +1,8 @@
 /**
- * The rows of a backup that belong to a chat which did not come back.
+ * The rows of a backup that belong to a chat which is not here.
  *
- * A chat can be deleted while a restore is putting its lines in, or be refused.
+ * A chat can be refused, or be deleted while a restore is putting in its lines
+ * or those of a later chat.
  * Its open documents, annotations, informs, chunks and timelines are restored
  * many steps later. Written then, each would be refused by its foreign key with
  * a warning of its own, or, where there is no key (`chat_documents`), be stored
@@ -58,6 +59,6 @@ export async function withoutRowsOfAbsentChats(
     dropped[key] = rows.length - left.length;
   };
   for (const key of Object.values(ROWS_OF_A_CHAT)) keep(key);
-  moduleLogger.warn('Left out the rows of chats that did not come back', { chats: [...absent], dropped });
+  moduleLogger.warn('Left out the rows of chats that are not here', { chats: [...absent], dropped });
   return kept;
 }
