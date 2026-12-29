@@ -522,7 +522,7 @@ export interface EmbeddingPipelineInfo {
     status: string;
     count: number;
   }>;
-  /** Rows in the FAILED terminal state — permanent for the current embedding profile. */
+  /** FAILED rows: a text that cannot be embedded, or one whose every attempt failed. The latter may still be embedded later. */
   failed: number;
   conversationChunks: { total: number; unembedded: number };
   helpDocs: { total: number; unembedded: number };

@@ -193,13 +193,13 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
   let mountChunksSkipped = 0;
   let failedSkipped = 0;
 
-  // In mismatched-dim scope, deterministically-failed entities are excluded
-  // per entity type. Loaded lazily so 'all' scope pays nothing.
+  // In mismatched-dim scope, entities that can never be embedded are excluded
+  // per entity type; one that failed for a passing reason is tried again. Loaded lazily so 'all' scope pays nothing.
   const failedIdsFor = async (
     entityType: 'MEMORY' | 'CONVERSATION_CHUNK' | 'HELP_DOC' | 'MOUNT_CHUNK',
   ): Promise<Set<string>> =>
     scope === 'mismatched-dim'
-      ? repos.embeddingStatus.listFailedEntityIds(entityType, payload.profileId)
+      ? repos.embeddingStatus.listUnembeddableEntityIds(entityType, payload.profileId)
       : new Set<string>();
 
   /**

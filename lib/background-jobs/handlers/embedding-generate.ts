@@ -36,6 +36,34 @@ function wouldFailAgain(message: string): boolean {
 }
 
 /**
+ * Mark the entity as failed when this job will not try it again: at once for a
+ * failure that would come back, and on the last attempt of one that might not.
+ * An earlier attempt leaves the row as it is, since its retry is on the way.
+ * The start-up repairs tell the two kinds apart by the stored error, and take
+ * up the second again (`listUnembeddableIds`).
+ */
+async function markIfFinal(
+  entityType: EmbeddingEntityType,
+  payload: EmbeddingGeneratePayload,
+  job: BackgroundJob,
+  repos: ReturnType<typeof getRepositories>,
+  errorMessage: string,
+): Promise<void> {
+  if (!wouldFailAgain(errorMessage) && job.attempts < job.maxAttempts) {
+    logger.debug('[EmbeddingGenerate] Not marked as failed: the job has attempts left', {
+      context: 'handleEmbeddingGenerate',
+      jobId: job.id,
+      entityType,
+      entityId: payload.entityId,
+      attempt: job.attempts,
+      maxAttempts: job.maxAttempts,
+    });
+    return;
+  }
+  await repos.embeddingStatus.markAsFailed(entityType, payload.entityId, payload.profileId, errorMessage);
+}
+
+/**
  * Guard against content that can never be embedded successfully — either
  * empty/whitespace-only (which makes some models, notably Ollama's
  * qwen3-embedding, emit NaN vectors and 500) or oversize. Returns true if the
@@ -233,8 +261,7 @@ export async function handleEmbeddingGenerate(job: BackgroundJob): Promise<void>
   } catch (error) {
     const errorMessage = getErrorMessage(error);
 
-    // Mark status as failed
-    await repos.embeddingStatus.markAsFailed('MEMORY', payload.entityId, payload.profileId, errorMessage);
+    await markIfFinal('MEMORY', payload, job, repos, errorMessage);
 
     if (wouldFailAgain(errorMessage)) {
       logger.warn('[EmbeddingGenerate] Permanent embedding error — marked failed, skipping retry', {
@@ -333,7 +360,7 @@ async function handleConversationChunkEmbedding(
   } catch (error) {
     const errorMessage = getErrorMessage(error);
 
-    await repos.embeddingStatus.markAsFailed('CONVERSATION_CHUNK', payload.entityId, payload.profileId, errorMessage);
+    await markIfFinal('CONVERSATION_CHUNK', payload, job, repos, errorMessage);
 
     if (wouldFailAgain(errorMessage)) {
       logger.warn('[EmbeddingGenerate] Permanent embedding error — marked failed, skipping retry', {
@@ -607,7 +634,7 @@ async function handleHelpDocEmbedding(
   } catch (error) {
     const errorMessage = getErrorMessage(error);
 
-    await repos.embeddingStatus.markAsFailed('HELP_DOC', payload.entityId, payload.profileId, errorMessage);
+    await markIfFinal('HELP_DOC', payload, job, repos, errorMessage);
 
     if (wouldFailAgain(errorMessage)) {
       logger.warn('[EmbeddingGenerate] Permanent embedding error — marked failed, skipping retry', {
@@ -641,8 +668,9 @@ async function handleMountChunkEmbedding(
   repos: ReturnType<typeof getRepositories>
 ): Promise<void> {
   // `findById` answers null on a read failure as well as on absence. With the
-  // mount index unopened or degraded, "not found" would mark a live chunk
-  // FAILED, which no reconcile retries; throw instead so the job is retried.
+  // mount index unopened or degraded, "not found" would drop a live chunk's
+  // status row and complete the job without embedding it; throw instead so the
+  // job is retried.
   requireMountIndexDb();
   const chunk = await repos.docMountChunks.findById(payload.entityId);
   if (!chunk) {
@@ -691,7 +719,7 @@ async function handleMountChunkEmbedding(
   } catch (error) {
     const errorMessage = getErrorMessage(error);
 
-    await repos.embeddingStatus.markAsFailed('MOUNT_CHUNK', payload.entityId, payload.profileId, errorMessage);
+    await markIfFinal('MOUNT_CHUNK', payload, job, repos, errorMessage);
 
     if (wouldFailAgain(errorMessage)) {
       logger.warn('[EmbeddingGenerate] Permanent embedding error — marked failed, skipping retry', {

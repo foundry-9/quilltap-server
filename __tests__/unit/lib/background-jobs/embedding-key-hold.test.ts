@@ -164,7 +164,7 @@ beforeEach(() => {
       markAsEmbedded: jest.fn(async () => undefined),
       markAsFailed: jest.fn(async () => undefined),
       markAllPendingByProfileId: jest.fn(async () => 0),
-      listFailedEntityIds: jest.fn(async () => new Set<string>()),
+      listUnembeddableEntityIds: jest.fn(async () => new Set<string>()),
     },
     backgroundJobs: {
       findAbsorbers: jest.fn(async (

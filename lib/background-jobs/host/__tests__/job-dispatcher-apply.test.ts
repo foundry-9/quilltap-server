@@ -17,12 +17,12 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { applyWritesUnsafe, documentsWrittenIn } from '../job-dispatcher';
+import { applyAlwaysWrite, applyWritesUnsafe, documentsWrittenIn } from '../job-dispatcher';
 import { getRepositories } from '@/lib/repositories/factory';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
 import { getRawLLMLogsDatabase } from '@/lib/database/backends/sqlite/llm-logs-client';
-import type { ChildWritePayload } from '../../ipc-types';
+import type { ChildAlwaysWriteMessage, ChildWritePayload } from '../../ipc-types';
 
 // `@/lib/repositories/factory` is already mocked globally in jest.setup.ts.
 jest.mock('@/lib/database/backends/sqlite/client', () => ({ getRawDatabase: jest.fn() }));
@@ -274,58 +274,59 @@ jest.mock('@/lib/services/dangerous-content/refusal-ledger', () => ({
   maybeAutoSwitchAfterRefusal: jest.fn(async () => ({ switched: false })),
 }));
 
-describe('applyWritesUnsafe — refusal-ledger commit hook', () => {
+describe('applyAlwaysWrite — a write that travels at once', () => {
   // Imported lazily so the mock above is the module the dispatcher's dynamic
   // import resolves to.
   let maybeAutoSwitchAfterRefusal: jest.Mock;
+  let incrementModerationRefusalCount: jest.Mock;
+  let calls: ReturnType<typeof makeRepos>['calls'];
+  const refusal = (...args: unknown[]): ChildAlwaysWriteMessage => ({
+    type: 'always-write', jobId: 'job-ledger', write: { method: 'chats.incrementModerationRefusalCount', args },
+  });
 
   beforeEach(async () => {
     jest.clearAllMocks();
     jest.mocked(getRawDatabase).mockReturnValue(fakeDb() as never);
     jest.mocked(getRawMountIndexDatabase).mockReturnValue(fakeDb() as never);
     jest.mocked(getRawLLMLogsDatabase).mockReturnValue(fakeDb() as never);
-    const { repos } = makeRepos();
-    const incrementModerationRefusalCount = jest.fn().mockResolvedValue(1);
+    const made = makeRepos();
+    calls = made.calls;
+    incrementModerationRefusalCount = jest.fn().mockResolvedValue(1);
     jest.mocked(getRepositories).mockReturnValue({
-      ...repos,
-      chats: { ...repos.chats, incrementModerationRefusalCount },
+      ...made.repos,
+      chats: { ...made.repos.chats, incrementModerationRefusalCount },
     } as never);
     ({ maybeAutoSwitchAfterRefusal } = jest.requireMock('@/lib/services/dangerous-content/refusal-ledger'));
   });
 
-  it('runs the auto-switch check once per chat whose ledger the batch incremented, after commit', async () => {
-    const writes: ChildWritePayload[] = [
-      { method: 'chats.incrementModerationRefusalCount', args: ['c1', '2026-09-25T00:00:00Z', { provider: 'GOOGLE', modelName: 'a' }] },
-      { method: 'chats.update', args: ['c1', { title: 'x' }] },
-      { method: 'chats.incrementModerationRefusalCount', args: ['c1', '2026-09-25T00:00:01Z', { provider: 'OPENAI', modelName: 'b' }] },
-      { method: 'chats.incrementModerationRefusalCount', args: ['c2', '2026-09-25T00:00:02Z'] },
-    ];
+  it('runs the auto-switch check where the increment lands, with who refused', async () => {
+    maybeAutoSwitchAfterRefusal.mockImplementationOnce(async () => {
+      expect(incrementModerationRefusalCount).toHaveBeenCalledTimes(1);
+      return { switched: false };
+    });
+    await applyAlwaysWrite(refusal('c1', '2026-09-25T00:00:00Z', { provider: 'GOOGLE', modelName: 'a' }));
+    await applyAlwaysWrite(refusal('c2', '2026-09-25T00:00:02Z'));
 
-    await applyWritesUnsafe('job-ledger', writes, 'STORY_BACKGROUND_GENERATION');
-
-    expect(maybeAutoSwitchAfterRefusal).toHaveBeenCalledTimes(2);
-    expect(maybeAutoSwitchAfterRefusal).toHaveBeenCalledWith('c1', { provider: 'OPENAI', modelName: 'b' });
-    expect(maybeAutoSwitchAfterRefusal).toHaveBeenCalledWith('c2', null);
+    expect(maybeAutoSwitchAfterRefusal.mock.calls).toEqual([
+      ['c1', { provider: 'GOOGLE', modelName: 'a' }],
+      ['c2', null],
+    ]);
   });
 
-  it('does not run for a batch that recorded no refusal', async () => {
-    await applyWritesUnsafe('job-plain', [{ method: 'chats.update', args: ['c1', {}] }], 'TITLE_UPDATE');
+  it('makes no check when the increment failed, and does not throw', async () => {
+    incrementModerationRefusalCount.mockRejectedValueOnce(new Error('disk I/O error'));
+    await expect(applyAlwaysWrite(refusal('c1', '2026-09-25T00:00:00Z'))).resolves.toBeUndefined();
     expect(maybeAutoSwitchAfterRefusal).not.toHaveBeenCalled();
   });
 
-  it('does not run when the main partition fails to commit', async () => {
-    jest.mocked(getRawDatabase).mockReturnValue(fakeDb({ failCommit: 'main boom' }) as never);
-    await expect(applyWritesUnsafe('job-fail', [
-      { method: 'chats.incrementModerationRefusalCount', args: ['c1', '2026-09-25T00:00:00Z'] },
-    ], 'STORY_BACKGROUND_GENERATION')).rejects.toThrow('main boom');
-    expect(maybeAutoSwitchAfterRefusal).not.toHaveBeenCalled();
-  });
-
-  it('a failing check never fails the committed job', async () => {
+  it('a failing check does not throw either', async () => {
     maybeAutoSwitchAfterRefusal.mockRejectedValueOnce(new Error('flip failed'));
-    await expect(applyWritesUnsafe('job-flip-fails', [
-      { method: 'chats.incrementModerationRefusalCount', args: ['c1', '2026-09-25T00:00:00Z'] },
-    ], 'STORY_BACKGROUND_GENERATION')).resolves.toBeUndefined();
+    await expect(applyAlwaysWrite(refusal('c1', '2026-09-25T00:00:00Z'))).resolves.toBeUndefined();
+  });
+
+  it('refuses a write that belongs in a batch', async () => {
+    await applyAlwaysWrite({ type: 'always-write', jobId: 'job-1', write: { method: 'chats.update', args: ['c1', {}] } });
+    expect(calls).toEqual([]);
   });
 });
 

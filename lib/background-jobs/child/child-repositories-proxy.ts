@@ -10,7 +10,9 @@
  *   - **Write methods** push a `{ method, args }` payload into the
  *     per-job AsyncLocalStorage buffer and return a synthetic result
  *     synchronously. The real write never touches the readonly DB; the
- *     parent applies the batch later in a single transaction.
+ *     parent applies the batch later in a single transaction. The few that
+ *     `SPECIAL_WRITES` says travel at once are sent to the parent as they are
+ *     made instead, and are never in the batch.
  *   - **Unknown methods** throw, so a new repository method that doesn't
  *     fit either pattern surfaces loudly instead of silently corrupting
  *     state.
@@ -24,7 +26,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { processSingleton } from '@/lib/utils/process-singleton';
 import crypto from 'node:crypto';
 import { getRepositories as getRealRepositories } from '@/lib/database/repositories';
-import { classifyRepositoryMethod, syntheticWriteResult } from '@/lib/repositories/method-classification';
+import { classifyRepositoryMethod, syntheticWriteResult, travelsAtOnce } from '@/lib/repositories/method-classification';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { ChildWritePayload } from '../ipc-types';
 import { logger } from '@/lib/logger';
@@ -60,6 +62,14 @@ interface JobScope {
    */
   jobType?: BackgroundJobType;
   writes: ChildWritePayload[];
+  /** Sends a write that travels at once to the parent. */
+  sendAtOnce?: SendAtOnce;
+  /**
+   * Set once the buffer is sealed, since nobody will take what is put in it:
+   * `flushed` when its writes have been handed over, `failed` when the handler
+   * threw and they were dropped.
+   */
+  sealed?: 'flushed' | 'failed';
   /**
    * Set of repo.method strings appended during this job. Used to surface
    * read-your-writes regressions: if a read lands on a table already written
@@ -227,11 +237,20 @@ interface MemoryOverlayEntry {
 // scope entered through one copy must be visible to every other copy.
 const jobScopeStore = processSingleton('jobs.child.repositoriesProxy.jobScope', () => new AsyncLocalStorage<JobScope>());
 
-export function runWithJobScope<T>(jobId: string, fn: () => Promise<T>, jobType?: BackgroundJobType): Promise<T> {
+/** Hands the parent one write that travels at once (`travelsAtOnce`). */
+export type SendAtOnce = (write: ChildWritePayload) => void;
+
+export async function runWithJobScope<T>(
+  jobId: string,
+  fn: () => Promise<T>,
+  jobType?: BackgroundJobType,
+  sendAtOnce?: SendAtOnce,
+): Promise<T> {
   const scope: JobScope = {
     jobId,
     jobType,
     writes: [],
+    sendAtOnce,
     recentlyWrittenKeys: new Set(),
     warnedReads: new Set(),
     sanitizedArgs: 0,
@@ -256,10 +275,15 @@ export function runWithJobScope<T>(jobId: string, fn: () => Promise<T>, jobType?
   // dependency-free module so lib/mount-index/folder-paths can read it via
   // getJobFolderEnsureCache without importing this heavy proxy (and the
   // repositories barrel it pulls in). See job-folder-cache.ts.
-  return jobScopeStore.run(scope, () => runWithJobFolderCache(
-    () => runWithStoresMadeInJob(fn),
-    (mountPointId, folderId, folderPath) => filledFolder(scope, mountPointId, folderId, folderPath),
-  ));
+  try {
+    return await jobScopeStore.run(scope, () => runWithJobFolderCache(
+      () => runWithStoresMadeInJob(fn),
+      (mountPointId, folderId, folderPath) => filledFolder(scope, mountPointId, folderId, folderPath),
+    ));
+  } catch (error) {
+    scope.sealed = 'failed';
+    throw error;
+  }
 }
 
 /**
@@ -291,9 +315,14 @@ export function takeJobResult(): unknown {
   return jobScopeStore.getStore()?.result;
 }
 
+/**
+ * Take the job's buffered writes, and seal the buffer: a write made later would
+ * be in no batch, so {@link appendWrite} reports it.
+ */
 export function flushPendingWrites(): ChildWritePayload[] {
   const scope = jobScopeStore.getStore();
   if (!scope) return [];
+  scope.sealed = 'flushed';
   const writes = scope.writes.slice();
   if (scope.sanitizedArgs > 0) {
     log.debug('Down-converted Float32Array write args for IPC transport', {
@@ -361,10 +390,29 @@ function sanitizeForIpc(value: unknown, depth = 0): unknown {
   return value;
 }
 
-export function appendWrite(method: string, args: unknown[]): void {
+/**
+ * Put a write in the running job's buffer. False when the buffer is sealed, so
+ * that the write was dropped. After a flush that is a fault of the handler,
+ * which did not wait for its own work: it is logged as an error, and thrown in
+ * a test. After a failed handler it is no fault, as none of its writes are kept.
+ */
+export function appendWrite(method: string, args: unknown[]): boolean {
   const scope = jobScopeStore.getStore();
   if (!scope) {
     throw new Error(`Cannot append write "${method}" outside of a job scope`);
+  }
+  if (scope.sealed === 'failed') {
+    log.debug('Dropped a late write of a job that failed', { jobId: scope.jobId, jobType: scope.jobType, method });
+    return false;
+  }
+  if (scope.sealed) {
+    log.error('A job made a write after its writes were handed over; the write is lost', {
+      jobId: scope.jobId, jobType: scope.jobType, method,
+    });
+    if (process.env.NODE_ENV === 'test') {
+      throw new Error(`"${method}" was written after the writes of job ${scope.jobId} were flushed: the handler must wait for it`);
+    }
+    return false;
   }
   const safeArgs = args.map((a) => {
     const sanitized = sanitizeForIpc(a);
@@ -373,6 +421,20 @@ export function appendWrite(method: string, args: unknown[]): void {
   });
   scope.writes.push({ method, args: safeArgs });
   scope.recentlyWrittenKeys.add(method);
+  return true;
+}
+
+/**
+ * Send a write that travels at once. The seal does not hold it back: a record
+ * nobody waited for is still kept when it is made after the job is done.
+ */
+function sendWriteAtOnce(method: string, args: unknown[]): void {
+  const scope = jobScopeStore.getStore();
+  if (!scope?.sendAtOnce) {
+    throw new Error(`Cannot send write "${method}": ${scope ? 'the job scope was given no way to' : 'it was made outside of a job scope'}`);
+  }
+  log.debug('Sending a write at once, outside the batch', { jobId: scope.jobId, jobType: scope.jobType, method });
+  scope.sendAtOnce({ method, args: args.map((a) => sanitizeForIpc(a)) });
 }
 
 // ============================================================================
@@ -1773,9 +1835,8 @@ const FORBIDDEN_METHODS: Set<string> = new Set([
  * writes, and its grouping key decides what counts as "the same data". The
  * repository object is the wrong granularity for a repo spanning several
  * tables: `connections` owns both `connection_profiles` and `api_keys`, so
- * every `AUTONOMOUS_ROOM_TURN` produced a warning pairing the buffered
- * `connections.incrementUsage` (a counter bump on `connection_profiles`)
- * with a later `connections.findApiKeyById` (a `SELECT` from
+ * every `AUTONOMOUS_ROOM_TURN` produced a warning pairing a buffered write to
+ * `connection_profiles` with a later `connections.findApiKeyById` (a `SELECT` from
  * `api_keys`) — two tables that cannot stale each other. One line per turn,
  * forever, for a condition that does not exist.
  *
@@ -1791,22 +1852,6 @@ const TABLE_GROUP_RESOLVERS: Record<string, (methodName: string) => string> = {
   // operates on connection_profiles.
   connections: (methodName) => (/ApiKey/.test(methodName) ? 'api_keys' : 'connection_profiles'),
 };
-
-/**
- * Buffered writes the read-your-writes heuristic ignores (#461): counters and
- * accumulators bumped as a side effect of an LLM call (usage counts, token and
- * cost totals) and the append-only LLM log. Nothing a job reads afterwards
- * depends on their new values — `chats.findById` after `chats.addCallUsage`
- * wants the chat, not the running token total — so pairing them with a read
- * on the same table only ever produced false alarms. A real write on the same
- * table (an update, a create) still triggers the warning.
- */
-const SIDE_EFFECT_COUNTER_WRITES: ReadonlySet<string> = new Set([
-  'connections.incrementUsage',
-  'chats.addCallUsage',
-  'chats.addEstimatedCost',
-  'llmLogs.create',
-]);
 
 /**
  * Buffered writes an overlay answers for a read (#647), keyed by the read.
@@ -1835,7 +1880,6 @@ const OVERLAY_ANSWERED_WRITES: Readonly<Record<string, ReadonlySet<string>>> = {
  * matching the read `readKey` against the job's buffered writes.
  */
 function readIgnoresBufferedWrite(readKey: string, writtenKey: string): boolean {
-  if (SIDE_EFFECT_COUNTER_WRITES.has(writtenKey)) return true;
   return OVERLAY_ANSWERED_WRITES[readKey]?.has(writtenKey) ?? false;
 }
 
@@ -1928,8 +1972,9 @@ function wrapRepo<T extends object>(repoKey: string, instance: T): T {
             const readKey = `${repoKey}.${key}`;
             if (!scope.warnedReads.has(readKey)) {
               const readGroup = tableGroup(repoKey, key);
-              // Counter bumps and writes an overlay answers for this read are
-              // left out (readIgnoresBufferedWrite).
+              // Writes an overlay answers for this read are left out
+              // (readIgnoresBufferedWrite). Counter bumps and log rows are
+              // not buffered at all (`travelsAtOnce`).
               for (const writtenKey of scope.recentlyWrittenKeys) {
                 if (tableGroupForWriteKey(writtenKey) !== readGroup) continue;
                 if (readIgnoresBufferedWrite(readKey, writtenKey)) continue;
@@ -2000,7 +2045,11 @@ function wrapRepo<T extends object>(repoKey: string, instance: T): T {
           // buffered write the parent applies uses the same ID the
           // caller now has.
           const result = syntheticWriteResult(key, args);
-          appendWrite(`${repoKey}.${key}`, args);
+          if (travelsAtOnce(`${repoKey}.${key}`)) {
+            sendWriteAtOnce(`${repoKey}.${key}`, args);
+            return Promise.resolve(result);
+          }
+          if (!appendWrite(`${repoKey}.${key}`, args)) return Promise.resolve(result);
           const scope = jobScopeStore.getStore();
           if (scope) recordBufferedOutfitWrite(scope, `${repoKey}.${key}`, args);
           if (scope && repoKey === 'chats') recordBufferedInventoryWrite(scope, `${repoKey}.${key}`, args);

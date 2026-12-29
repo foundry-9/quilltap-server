@@ -892,7 +892,7 @@ function renderLedgers(push: Push, data: AlmanackReportData): void {
   );
   push(
     `- **Failed rows**: ${data.embeddingPipeline.failed} ` +
-      '_(permanent for the current profile)_',
+      '_(cannot be embedded, or every attempt failed)_',
   );
   push(
     `- **Active profile dimensions**: ${data.embeddingPipeline.activeProfileDimensions ?? 'Not configured'}`,

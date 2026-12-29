@@ -1468,8 +1468,9 @@ export async function collectEmbeddingPipeline(userId: string): Promise<Embeddin
 
   // `EmbeddingStatusEnum` only holds PENDING / EMBEDDED / FAILED — the old
   // 'PERMANENTLY_FAILED' filter matched nothing and the cell was structurally
-  // always 0. FAILED is "permanent for the current profile": a maintenance
-  // sweep can drain it when the active embedding profile changes.
+  // always 0. FAILED is a failure that will come back, or the last attempt of
+  // one that may not, such as a timeout; the stored error tells them apart
+  // (`embeddingFailureKind`). This counts both.
   const failed = statusRows
     .filter(r => r.status === 'FAILED')
     .reduce((sum, r) => sum + num(r.count), 0);

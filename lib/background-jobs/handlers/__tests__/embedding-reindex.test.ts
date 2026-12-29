@@ -105,7 +105,7 @@ function makeRepos(overrides: RepoOverrides = {}) {
     },
     embeddingStatus: {
       markAllPendingByProfileId: jest.fn(async () => 0),
-      listFailedEntityIds: jest.fn(
+      listUnembeddableEntityIds: jest.fn(
         async (entityType: string) => overrides.failedIds?.[entityType] ?? new Set<string>()
       ),
     },
@@ -206,7 +206,7 @@ describe('handleEmbeddingReindexAll', () => {
     expect(ids).toContain('cc-stale-old'); // stale chats are not cold-tiered
   });
 
-  it('mismatched-dim scope: excludes entities marked FAILED for the profile', async () => {
+  it('mismatched-dim scope: excludes entities that can never be embedded under the profile', async () => {
     const { repos, createBatch } = makeRepos({
       failedIds: {
         MEMORY: new Set(['mem-old']),
@@ -220,7 +220,7 @@ describe('handleEmbeddingReindexAll', () => {
     expect(ids).not.toContain('mem-old');
     expect(ids).not.toContain('mc-old');
     expect(ids).toContain('mem-vaultless');
-    expect(repos.embeddingStatus.listFailedEntityIds).toHaveBeenCalledWith('MEMORY', PROFILE_ID);
+    expect(repos.embeddingStatus.listUnembeddableEntityIds).toHaveBeenCalledWith('MEMORY', PROFILE_ID);
   });
 
   it('all scope: leaves the memory index to the per-character commits and enqueues every memory-holding character (vaults not consulted)', async () => {
@@ -239,6 +239,6 @@ describe('handleEmbeddingReindexAll', () => {
     expect(ids).toContain('mc-good');
     expect(ids).toContain('cc-stale-old');
     // FAILED lookups are a mismatched-dim concern only.
-    expect(repos.embeddingStatus.listFailedEntityIds).not.toHaveBeenCalled();
+    expect(repos.embeddingStatus.listUnembeddableEntityIds).not.toHaveBeenCalled();
   });
 });

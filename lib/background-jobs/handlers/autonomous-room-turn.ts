@@ -159,7 +159,7 @@ export const MIN_AUTONOMOUS_CONTEXT_TOKENS = 16_000;
  *
  * The slice is `remaining / turnsLeft`:
  *   - `remaining` = `budgetMaxTokens − runTokensConsumed`, read off the local
- *     chat snapshot (0 at run start, one turn behind thereafter — the same
+ *     chat snapshot (0 at run start, as of the turn before thereafter — the same
  *     basis the budget gate uses, so the cap never diverges from it; the lag
  *     only makes the early-run cap marginally generous and self-corrects).
  *   - `turnsLeft` = `budgetMaxTurns − runTurnsConsumed` when a turn budget is
@@ -813,9 +813,10 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
   // This isolates the run's own turn spend — conversational turns plus their
   // agent-mode sub-calls — and excludes overlapping chat activity and
   // fire-and-forget auxiliary jobs (memory/scene/danger/title/summary), which
-  // the old timestamp-window sum wrongly folded in. The sum still runs one
-  // turn behind because this turn's rows are buffered in the job child until
-  // it flushes; Math.max keeps the counter monotonic so a transient
+  // the old timestamp-window sum wrongly folded in. This turn's rows were sent
+  // to the parent as they were made, and nothing waited for them to be written,
+  // so the sum may still miss the last of them; the next turn's sum has them.
+  // Math.max keeps the counter monotonic so a transient
   // read-zero can't un-exhaust the run.
   //
   // Cache-read (prompt-cache hit) tokens are excluded from this sum by default:
@@ -846,7 +847,7 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
 
   // Spend accounting, only for a room with a spend cap (pricing the run's
   // calls is work no other room needs). Same shape as the token count: summed
-  // by run id, so it converges one turn behind, and floored on the local
+  // by run id, so it may miss this turn's last calls, and floored on the local
   // `chat` snapshot so a transient low read can't un-exhaust the run.
   let newSpendUSD = chat.runSpendUSD ?? 0;
   let postDailySpent = 0;

@@ -61,6 +61,10 @@ function makeDb(rows: IncompleteChatRow[]) {
   return { db: { prepare }, prepare, all };
 }
 
+/** The scan itself, whichever statement was prepared before it. */
+const scanSql = (prepare: jest.Mock): string =>
+  prepare.mock.calls.map(([sql]) => sql as string).find((sql) => sql.includes('cc0')) ?? '';
+
 describe('reconcileConversationRendering', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -94,10 +98,10 @@ describe('reconcileConversationRendering', () => {
 
     expect(result.incompleteChats).toBe(0);
     expect(result.enqueued).toBe(0);
-    // The scan binds the size cap (oversized-chunk exclusion), the default
-    // profile id (permanently-FAILED-chunk exclusion), then arm (C)'s
+    // The scan binds the size cap (oversized-chunk exclusion), the ids of the
+    // chunks that can never be embedded, then arm (C)'s
     // over-budget bound for the sub-chunk heal (no upper bound, #699).
-    expect(all).toHaveBeenCalledWith(131072, 'profile-default', 24000);
+    expect(all).toHaveBeenCalledWith(131072, '[]', 24000);
     // Arm (D)'s FAILED-chunk read is scoped to the default profile.
     expect(all).toHaveBeenCalledWith('profile-default');
     expect(enqueueConversationRender).not.toHaveBeenCalled();
@@ -112,20 +116,23 @@ describe('reconcileConversationRendering', () => {
     );
     await reconcileConversationRendering();
 
-    const sql = prepare.mock.calls[0][0];
+    const sql = scanSql(prepare);
     expect(sql).not.toContain('renderedMarkdown');
     expect(sql).toContain('NOT EXISTS');
     expect(sql).toContain('"conversation_chunks" cc0');
     expect(sql).toContain(`m."role" IN ('USER', 'ASSISTANT')`);
   });
 
-  it('excludes chunks with a FAILED embedding_status for the default profile in the scan SQL', async () => {
+  it('excludes chunks that can never be embedded under the default profile from the scan', async () => {
     // Regression: the length guard alone counted >8k-token chunks (permanently
     // unembeddable, marked FAILED by the embedder) as "recoverable", so their
-    // chats re-rendered and re-failed on every boot. The SQL must carry a
-    // NOT EXISTS over embedding_status scoped to the profile a re-embed would
-    // actually use.
-    const { db, prepare } = makeDb([]);
+    // chats re-rendered and re-failed on every boot. The scan leaves them out,
+    // for the profile a re-embed would actually use.
+    const { db, prepare, all } = makeDb([]);
+    all.mockReturnValueOnce([
+      { entityId: 'c-never', error: 'input exceeds the context length' },
+      { entityId: 'c-timeout', error: 'the request timed out' },
+    ] as never);
     getRawDatabase.mockReturnValue(db);
 
     const { reconcileConversationRendering } = await import(
@@ -133,14 +140,13 @@ describe('reconcileConversationRendering', () => {
     );
     await reconcileConversationRendering();
 
-    const sql = prepare.mock.calls[0][0];
-    expect(sql).toContain('NOT EXISTS');
-    expect(sql).toContain('"embedding_status"');
-    expect(sql).toContain(`"status" = 'FAILED'`);
-    expect(sql).toContain(`"entityType" = 'CONVERSATION_CHUNK'`);
+    expect(all).toHaveBeenCalledWith('CONVERSATION_CHUNK', 'profile-default');
+    expect(scanSql(prepare)).toContain('cc."id" NOT IN (SELECT value FROM json_each(?))');
+    // Only the one whose error says that it can never be embedded is left out.
+    expect(all).toHaveBeenCalledWith(131072, '["c-never"]', 24000);
   });
 
-  it('binds a matches-nothing sentinel when no embedding profile exists', async () => {
+  it('excludes nothing when no embedding profile exists', async () => {
     const { getRepositories } = jest.requireMock('@/lib/repositories/factory') as {
       getRepositories: jest.Mock;
     };
@@ -157,7 +163,7 @@ describe('reconcileConversationRendering', () => {
     const result = await reconcileConversationRendering();
 
     expect(result.incompleteChats).toBe(0);
-    expect(all).toHaveBeenCalledWith(131072, '', 24000);
+    expect(all).toHaveBeenCalledWith(131072, '[]', 24000);
     // No profile, no FAILED status to judge: arm (D) is not read.
     expect(all).toHaveBeenCalledTimes(1);
   });
@@ -175,7 +181,7 @@ describe('reconcileConversationRendering', () => {
     );
     await reconcileConversationRendering();
 
-    const sql = prepare.mock.calls[0][0];
+    const sql = scanSql(prepare);
     // Arm (C): over CHUNK_CHAR_BUDGET, with no upper bound (#699: the old
     // transport-cap bound skipped the chunks that most needed a split).
     // qt_text() is load-bearing — `content` is a compressed-text column, so a
@@ -202,7 +208,7 @@ describe('reconcileConversationRendering', () => {
     );
     const result = await reconcileConversationRendering();
 
-    expect(all).toHaveBeenCalledWith(131072, '', 24000);
+    expect(all).toHaveBeenCalledWith(131072, '[]', 24000);
     expect(result.enqueued).toBe(1);
   });
 

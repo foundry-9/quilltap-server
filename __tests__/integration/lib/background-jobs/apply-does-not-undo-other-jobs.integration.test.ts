@@ -24,6 +24,7 @@ import { randomUUID } from 'crypto';
 import { startRealInstance, type RealInstance } from '@/__tests__/helpers/real-instance';
 import { priorityForLane } from '@/lib/background-jobs/job-lanes';
 import {
+  applyAlwaysWrite,
   dispatcherWake,
   handleChildJobResult,
   settlePostCommitWork,
@@ -163,6 +164,23 @@ describe('a job whose writes fail undoes nothing of another job', () => {
     expect(await rowOf(b)).toBe('FAILED/1');
     // Nothing of B's is left, and A's own write stands.
     expect((await getRepositories().chats.findById(chatId))?.title).toBe('from A');
+  });
+
+  it.each([1, 6, 25])('a cost sent meanwhile outside every batch stands (%i writes before the failure)', async writes => {
+    const cost = (jobId: string) => applyAlwaysWrite({
+      type: 'always-write', jobId, write: { method: 'chats.addEstimatedCost', args: [chatId, 0.25] },
+    });
+    await Promise.all([
+      cost(b.id),
+      handleChildJobResult(succeeded(b, batch(writes, true))),
+      cost(b.id),
+      cost(a.id),
+    ]);
+    await settle();
+
+    expect(await rowOf(b)).toBe('FAILED/1');
+    const chat = await getRepositories().chats.findById(chatId);
+    expect(chat).toMatchObject({ title: 'untouched', estimatedCostUSD: 0.75 });
   });
 
   it.each([1, 6, 25])('and when both batches land (%i writes)', async writes => {

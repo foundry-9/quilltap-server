@@ -1,12 +1,12 @@
 /**
  * The refusal ledger in the forked job child.
  *
- * A child cannot read back its own buffered write, and two jobs for the same
- * chat can race, so the child must only *buffer* the increment and never run
- * the auto-switch check. The parent's commit hook (`chatsWithRecordedRefusals`
- * → `maybeAutoSwitchAfterRefusal`, covered in job-dispatcher-apply.test.ts)
- * then finds the chat in the committed batch. This test drives the child half
- * through the real proxy and hands its batch to the parent's pure selector.
+ * A child cannot read back what it wrote, and two jobs for the same chat can
+ * race, so the child must only *send* the increment and never run the
+ * auto-switch check. The increment travels at once, outside the job's batch,
+ * and the parent makes the check where it lands (`applyAlwaysWrite` →
+ * `maybeAutoSwitchAfterRefusal`, covered in job-dispatcher-apply.test.ts). This
+ * test drives the child half through the real proxy.
  */
 
 jest.mock('@/lib/database/repositories', () => ({
@@ -50,7 +50,8 @@ import {
   __resetProxyCacheForTesting,
 } from '@/lib/background-jobs/child/child-repositories-proxy';
 import { classifyWriteTarget } from '@/lib/background-jobs/host/write-partition';
-import { chatsWithDangerVerdicts, chatsWithRecordedRefusals } from '@/lib/background-jobs/host/job-dispatcher';
+import { chatsWithDangerVerdicts } from '@/lib/background-jobs/host/job-dispatcher';
+import type { ChildWritePayload } from '@/lib/background-jobs/ipc-types';
 import { recordModerationRefusal } from '@/lib/services/dangerous-content/refusal-ledger';
 
 const mockedRepoSource = mockedRealRepositories as jest.MockedFunction<typeof mockedRealRepositories>;
@@ -66,7 +67,7 @@ afterAll(() => {
 });
 
 describe('child proxy — the refusal ledger', () => {
-  it('buffers the increment, decides nothing, and leaves the chat for the parent hook', async () => {
+  it('sends the increment at once, decides nothing, and leaves the check to the parent', async () => {
     const repos = {
       chats: {
         incrementModerationRefusalCount: jest.fn().mockResolvedValue(99),
@@ -76,7 +77,8 @@ describe('child proxy — the refusal ledger', () => {
     };
     mockedRepoSource.mockReturnValue(repos as never);
 
-    const writes = await runWithJobScope('job-ledger', async () => {
+    const sent: ChildWritePayload[] = [];
+    const batch = await runWithJobScope('job-ledger', async () => {
       const result = await recordModerationRefusal({
         chatId: 'chat-7',
         kind: 'image',
@@ -90,21 +92,20 @@ describe('child proxy — the refusal ledger', () => {
       });
       expect(result).toEqual({ count: null, switched: false });
       return flushPendingWrites();
-    });
+    }, undefined, (write) => sent.push(write));
 
-    // Buffered, never run on the readonly child connection; no switch check read anything.
+    // Sent, never run on the readonly child connection; no switch check read anything.
     expect(repos.chats.incrementModerationRefusalCount).not.toHaveBeenCalled();
     expect(repos.chats.findById).not.toHaveBeenCalled();
     expect(repos.chats.update).not.toHaveBeenCalled();
 
-    expect(writes).toHaveLength(1);
-    expect(writes[0].method).toBe('chats.incrementModerationRefusalCount');
-    expect(classifyWriteTarget(writes[0].method)).toBe('main');
-
-    // The parent's commit hook finds exactly this chat, and who refused.
-    expect([...chatsWithRecordedRefusals(writes)]).toEqual([
-      ['chat-7', { provider: 'GOOGLE', modelName: 'gemini-2.5-flash-image' }],
-    ]);
+    // Not in the batch, so a job that then fails does not lose it.
+    expect(batch).toEqual([]);
+    expect(sent).toEqual([{
+      method: 'chats.incrementModerationRefusalCount',
+      args: ['chat-7', expect.any(String), { provider: 'GOOGLE', modelName: 'gemini-2.5-flash-image' }],
+    }]);
+    expect(classifyWriteTarget(sent[0].method)).toBe('main');
   });
 
   it("buffers the classifier's verdict as telemetry and leaves the switch to the parent hook", async () => {

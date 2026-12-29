@@ -152,6 +152,38 @@ export const METHOD_OVERRIDES: Record<string, 'read' | 'write'> = {
   'docMountChunks.replaceForLink': 'write',
 };
 
+// ============================================================================
+// Special writes
+// ============================================================================
+
+/** What is particular to one repository write. */
+export interface SpecialWrite {
+  /**
+   * The job child sends the write to the parent as it is made, outside the
+   * job's batch, and the parent applies it by itself. So it is kept when the
+   * handler throws, when the batch is rolled back and when the child is killed.
+   * For a record of something that has happened whatever becomes of the job,
+   * and never for a write that must land together with others of its job.
+   */
+  travelsAtOnce: boolean;
+}
+
+/** The one list of writes with a rule of their own, by `<repoKey>.<methodName>`. */
+export const SPECIAL_WRITES: Readonly<Record<string, SpecialWrite>> = {
+  'llmLogs.create': { travelsAtOnce: true },
+  'connections.incrementUsage': { travelsAtOnce: true },
+  'connections.recordApiKeyUsage': { travelsAtOnce: true },
+  'chats.addCallUsage': { travelsAtOnce: true },
+  'chats.addEstimatedCost': { travelsAtOnce: true },
+  'chats.incrementModerationRefusalCount': { travelsAtOnce: true },
+  'embeddingStatus.markAsFailed': { travelsAtOnce: true },
+};
+
+/** Whether the job child sends this write (`<repoKey>.<methodName>`) at once and not with the batch. */
+export function travelsAtOnce(fqn: string): boolean {
+  return Object.hasOwn(SPECIAL_WRITES, fqn) && SPECIAL_WRITES[fqn].travelsAtOnce;
+}
+
 /**
  * Classify `<repoKey>.<methodName>` by override, then lifecycle names, then
  * prefix. 'unknown' means no rule matched.

@@ -9,7 +9,9 @@
  *      `memory-index-patch`, `plugins-changed` and `shutdown` messages
  *   5. for each job: runs the registered handler inside an
  *      AsyncLocalStorage scope that buffers repository write payloads,
- *      then posts a `job-result` message back with the buffered writes
+ *      then posts a `job-result` message back with the buffered writes. A
+ *      record of what has happened however the job ends (an LLM call, its
+ *      usage) is posted as it is made instead (`always-write`)
  *
  * No DB writes happen in the child. The parent applies the batched
  * writes in a single `db.transaction(...)`.
@@ -23,7 +25,9 @@ import { getHandler } from '../handlers';
 import { runWithJobScope, flushPendingWrites, takeJobResult, getChildRepositoriesProxy } from './child-repositories-proxy';
 import {
   ParentToChildMessage,
+  ChildAlwaysWriteMessage,
   ChildShutdownAckMessage,
+  ChildWritePayload,
   isParentToChildMessage,
   describeIpcMessage,
 } from '../ipc-types';
@@ -238,7 +242,7 @@ async function runJob(job: BackgroundJob): Promise<void> {
       }
       const writes = flushPendingWrites();
       sendJobResult(job, true, writes, undefined, undefined, takeJobResult());
-    }, job.type);
+    }, job.type, (write) => sendAtOnce(job, write));
   } catch (err) {
     const errorMessage = getErrorMessage(err);
     const stack = err instanceof Error ? err.stack : undefined;
@@ -249,6 +253,14 @@ async function runJob(job: BackgroundJob): Promise<void> {
     if (state.shuttingDown && state.inFlight === 0 && !state.shutdownAckSent) {
       finalizeShutdown();
     }
+  }
+}
+
+/** Send the parent a write of `job` that does not wait for its result. */
+function sendAtOnce(job: BackgroundJob, write: ChildWritePayload): void {
+  const msg: ChildAlwaysWriteMessage = { type: 'always-write', jobId: job.id, write };
+  if (!trySend(msg)) {
+    log.error('A record could not be sent to the parent and is lost', { jobId: job.id, type: job.type, method: write.method });
   }
 }
 
@@ -376,14 +388,17 @@ installChildCrashContainment();
 // Helpers
 // ============================================================================
 
-function trySend(msg: unknown): void {
-  if (!hasParentChannel()) return;
+/** False when the message could not be posted. */
+function trySend(msg: unknown): boolean {
+  if (!hasParentChannel()) return false;
   try {
     process.send!(msg);
+    return true;
   } catch (err) {
     log.warn('Failed to post IPC message', {
       type: (msg as { type?: unknown })?.type,
       error: getErrorMessage(err),
     });
+    return false;
   }
 }

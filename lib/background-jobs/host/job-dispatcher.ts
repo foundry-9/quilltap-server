@@ -28,11 +28,13 @@ import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
 import { getRawLLMLogsDatabase } from '@/lib/database/backends/sqlite/llm-logs-client';
 import type { BackgroundJob } from '@/lib/schemas/types';
-import type { ChildJobResultMessage, ChildWritePayload } from '../ipc-types';
+import type { ChildAlwaysWriteMessage, ChildJobResultMessage, ChildWritePayload } from '../ipc-types';
+import { travelsAtOnce } from '@/lib/repositories/method-classification';
 import { bufferedLinkDocumentKey } from '../buffered-link-id';
 import { sendToChild, notifyChild } from './processor-host';
 import { memoryIdsNeedingOwnerLookup, vectorStoreKeysForWrites } from './vector-store-invalidation';
 import {
+  classifyWriteTarget,
   partitionWrites,
   isMainPrimaryJobType,
   rewriteFolderRefs,
@@ -496,7 +498,57 @@ function chatIdOf(job: BackgroundJob | undefined): string | undefined {
 // time; the dispatcher's claim loop still runs jobs in the child up to the
 // global concurrency cap, but the parent's transaction boundary is single-file.
 // The chain lives in the dispatcher's global state (`applyChain`). `complete`
-// records the job's completion before the next apply may begin.
+// records the job's completion before the next apply may begin. A write that
+// travels at once joins the same chain, by itself.
+
+/**
+ * Run `work` when every apply that was asked for before it has finished. The
+ * place in the line is taken as this is called, before anything is awaited. A
+ * failure is the caller's own and never reaches the next in line.
+ */
+async function inApplyChain<R>(work: () => Promise<R>): Promise<R> {
+  const state = getState();
+  const prev = state.applyChain;
+  let release: () => void = () => {};
+  state.applyChain = new Promise<void>(resolve => { release = resolve; });
+  try { await prev; } catch { /* previous apply's error was already handled */ }
+  try {
+    return await work();
+  } finally {
+    release();
+  }
+}
+
+/**
+ * Apply a write the child sent as it was made (`travelsAtOnce`): a model call's
+ * log row and usage, a recorded refusal, an embedding marked as failed. It is
+ * in no batch and no transaction but its own, so it stands whatever becomes of
+ * the job, and it holds the connection's turn, so another job's rollback cannot
+ * undo it. It is applied for a job that is no longer tracked too, because what
+ * it records did happen. Never throws: a write that fails is logged and undoes
+ * nothing.
+ */
+export async function applyAlwaysWrite({ jobId, write }: ChildAlwaysWriteMessage): Promise<void> {
+  const { method } = write;
+  if (!travelsAtOnce(method)) {
+    log.error('Refused a write sent outside its batch: only the ones listed as such may be', { jobId, method });
+    return;
+  }
+  await inApplyChain(() => runOperation(`apply at once: ${method}`, async () => {
+    try {
+      const target = classifyWriteTarget(method);
+      await outsideConnectionTurn(() =>
+        withConnectionTurn(target, `apply at once: ${method}`, async () => applyRepositoryWrite(write)));
+    } catch (err) {
+      log.error('A record sent by a job could not be written', { jobId, method, error: getErrorMessage(err) });
+      return;
+    }
+    log.debug('Applied a write outside its batch', { jobId, method });
+    dispatchInvalidations([write]);
+    // Inside the chain and after the turn, as the checks after a batch are.
+    if (method === REFUSAL_LEDGER_INCREMENT) await runRefusalLedgerCheck(write, jobId);
+  }));
+}
 
 async function applyWritesAtomically(
   jobId: string,
@@ -517,21 +569,12 @@ async function applyWritesAtomically(
   // job created is fully committed and visible before this job's mount-index
   // transaction begins. Failures in the previous apply must not poison this
   // one, so swallow them — the dispatcher already marks each job's outcome.
-  const state = getState();
-  const prev = state.applyChain;
-  let release: () => void = () => {};
-  state.applyChain = new Promise<void>(resolve => { release = resolve; });
-  try { await prev; } catch { /* previous apply's error was already handled */ }
-
-  try {
+  await inApplyChain(() =>
     // Marked from here and not before: an apply that waits for another does nothing.
-    await runOperation(applyLabel(jobType), async () => {
+    runOperation(applyLabel(jobType), async () => {
       await applyWritesUnsafe(jobId, writes, jobType, chatId);
       await complete();
-    });
-  } finally {
-    release();
-  }
+    }));
 }
 
 /**
@@ -616,11 +659,10 @@ export async function applyWritesUnsafe(
   dispatchInvalidations(writes, memoryOwners);
   trackPostCommit('digest mirror', () => mirrorDeletedDigestsAfterCommit(deletedDigestBuckets, jobId));
 
-  // The Concierge's refusal ledger: a child can buffer an increment but can
-  // neither read the resulting count nor act on it, so the auto-switch check
-  // runs here, where the count is authoritative. Still inside the apply chain,
-  // so the flip's own writes cannot land in another job's open transaction.
-  await runRefusalLedgerChecks(writes, jobId);
+  // Whether a dangerous verdict moves its chat is decided here, on the chat as
+  // it stands. Still inside the apply chain, so the flip's own writes cannot
+  // land in another job's open transaction. (A recorded refusal is not in the
+  // batch: `applyAlwaysWrite` makes its check.)
   await runClassifierSwitchChecks(writes, jobId);
 
   // Search chunks for the database documents the batch wrote: the child
@@ -1862,54 +1904,33 @@ async function reportRefusedDocumentWrites(
   }
 }
 
-/** The buffered write that records a moderation refusal on a chat. */
-export const REFUSAL_LEDGER_INCREMENT = 'chats.incrementModerationRefusalCount';
+/** The write that records a moderation refusal on a chat. It travels at once. */
+const REFUSAL_LEDGER_INCREMENT = 'chats.incrementModerationRefusalCount';
 
 /**
- * Every chat whose refusal ledger this batch incremented, once each, with the
- * last refusing provider the batch named for it (the increment's optional
- * third argument). Pure; exported for tests.
+ * Ask whether the refusal just recorded moves its chat to Unmoderated: the
+ * child can send the increment but can neither read the count nor act on it.
+ * The increment's optional third argument says who refused. Best-effort: the
+ * increment stands, so a failure here is logged. The ledger module is imported
+ * dynamically to keep the Concierge's service graph out of the dispatcher's
+ * static imports.
  */
-export function chatsWithRecordedRefusals(
-  writes: ChildWritePayload[],
-): Map<string, { provider: string; modelName?: string | null } | null> {
-  const chats = new Map<string, { provider: string; modelName?: string | null } | null>();
-  for (const w of writes) {
-    if (w.method !== REFUSAL_LEDGER_INCREMENT) continue;
-    const [chatId, , refusedBy] = w.args as [unknown, unknown, unknown];
-    if (typeof chatId !== 'string' || !chatId) continue;
-    const who = refusedBy && typeof refusedBy === 'object' && typeof (refusedBy as { provider?: unknown }).provider === 'string'
-      ? refusedBy as { provider: string; modelName?: string | null }
-      : null;
-    // Later increments overwrite earlier ones: the announcement names the last.
-    chats.set(chatId, who ?? chats.get(chatId) ?? null);
-  }
-  return chats;
-}
-
-/**
- * Run the auto-switch check once per chat whose ledger a committed child batch
- * changed. Best-effort: the writes are already committed, so a failure here is
- * logged and never fails the job. The ledger module is imported dynamically to
- * keep the Concierge's service graph out of the dispatcher's static imports.
- */
-async function runRefusalLedgerChecks(writes: ChildWritePayload[], jobId: string): Promise<void> {
-  const chats = chatsWithRecordedRefusals(writes);
-  if (chats.size === 0) return;
-  log.debug('Child batch recorded moderation refusals; running the auto-switch check', {
-    jobId,
-    chatIds: [...chats.keys()],
-  });
+async function runRefusalLedgerCheck(write: ChildWritePayload, jobId: string): Promise<void> {
+  const [chatId, , refusedBy] = write.args as [unknown, unknown, unknown];
+  if (typeof chatId !== 'string' || !chatId) return;
+  const lastRefusal = refusedBy && typeof refusedBy === 'object' && typeof (refusedBy as { provider?: unknown }).provider === 'string'
+    ? refusedBy as { provider: string; modelName?: string | null }
+    : null;
+  log.debug('A job recorded a moderation refusal; running the auto-switch check', { jobId, chatId });
   try {
     const { maybeAutoSwitchAfterRefusal } = await import(
       '@/lib/services/dangerous-content/refusal-ledger'
     );
-    for (const [chatId, lastRefusal] of chats) {
-      await maybeAutoSwitchAfterRefusal(chatId, lastRefusal);
-    }
+    await maybeAutoSwitchAfterRefusal(chatId, lastRefusal);
   } catch (err) {
-    log.error('Refusal-ledger auto-switch check failed after a committed batch', {
+    log.error('Refusal-ledger auto-switch check failed after a recorded refusal', {
       jobId,
+      chatId,
       error: getErrorMessage(err),
     });
   }
@@ -1942,7 +1963,7 @@ export function chatsWithDangerVerdicts(
 /**
  * Ask whether each chat a committed child batch classified dangerous should
  * move to Unmoderated — decided here, in the parent, against the chat as it
- * stands now. Best-effort like the refusal-ledger check: the batch is already
+ * stands now. Best-effort like {@link runRefusalLedgerCheck}: the batch is already
  * committed, so a failure is logged and never fails the job.
  */
 async function runClassifierSwitchChecks(writes: ChildWritePayload[], jobId: string): Promise<void> {

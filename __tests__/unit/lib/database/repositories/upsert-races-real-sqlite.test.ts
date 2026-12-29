@@ -46,6 +46,8 @@ jest.mock('@/lib/database/manager', () => {
   };
 });
 
+import { defineFence } from '@/__tests__/helpers/fence';
+import { listUnembeddableIds } from '@/lib/embedding/unembeddable';
 import { EmbeddingStatusRepository } from '@/lib/database/repositories/embedding-status.repository';
 
 const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'));
@@ -122,4 +124,44 @@ describe('embedding_status stats', () => {
     expect(await repo.getStatsByProfileId(OTHER_PROFILE)).toEqual({ total: 1, pending: 1, embedded: 0, failed: 0 });
     expect(await repo.getStatsByProfileId('55555555-5555-4555-8555-555555555555')).toEqual({ total: 0, pending: 0, embedded: 0, failed: 0 });
   });
+});
+
+describe('listUnembeddableEntityIds (L072)', () => {
+  it('answers only the failures that will come back, for the type and the profile asked for', async () => {
+    const repo = new EmbeddingStatusRepository();
+    const id = (n: number) => `22222222-2222-4222-8222-22222222222${n}`;
+    await repo.markAsFailed('MEMORY', id(0), PROFILE, 'Oversize: 200000 chars exceeds 131072-char cap');
+    await repo.markAsFailed('MEMORY', id(1), PROFILE, 'the request timed out');
+    await repo.markAsFailed('MEMORY', id(2), PROFILE, 'no api key found for the profile');
+    await repo.markAsEmbedded('MEMORY', id(3), PROFILE);
+    await repo.markAsFailed('MOUNT_CHUNK', id(4), PROFILE, 'Empty input — nothing to embed');
+    await repo.markAsFailed('MEMORY', id(5), ENTITY, 'the model answered with NaN');
+
+    expect([...await repo.listUnembeddableEntityIds('MEMORY', PROFILE)]).toEqual([id(0)]);
+    expect(listUnembeddableIds(mockDb, 'MEMORY', PROFILE)).toEqual([id(0)]);
+    // The Settings figure counts both kinds.
+    expect(await repo.getStatsByProfileId(PROFILE)).toMatchObject({ failed: 4, embedded: 1 });
+  });
+});
+
+// The status alone does not say that an entity can never be embedded.
+defineFence({
+  name: 'which FAILED embeddings are for good is asked in one place',
+  door: '`listUnembeddableIds` (lib/embedding/unembeddable.ts), or the repository\'s `listUnembeddableEntityIds`, which read the stored error',
+  roots: ['lib', 'server'],
+  sees: ['lib/startup/reconcile-embedding-dimensions.ts', 'lib/startup/reconcile-conversation-rendering.ts'],
+  find: ({ code }) => (/\bembedding_status\b/.test(code)
+    ? [...code.matchAll(/\bstatus"?:?\s*={0,3}\s*'FAILED'/g)].map((match) => ({
+      line: code.slice(0, match.index).split('\n').length,
+      text: match[0],
+    }))
+    : []),
+  allowed: {
+    'lib/embedding/unembeddable.ts': 'the door for the start-up repairs',
+    'lib/database/repositories/embedding-status.repository.ts': 'the door for callers with a repository, the mark itself, and the count of both kinds',
+    'lib/tools/almanack/phase3-ledgers.ts': 'the Almanack reports how many failed, of both kinds',
+    'lib/startup/reconcile-conversation-rendering.ts': 'arm (D) reads the stored error of each row, and takes rows in rather than leaving them out',
+  },
+  catches: ['SELECT 1 FROM "embedding_status" es WHERE es."status" = \'FAILED\''],
+  passes: ["SELECT status, COUNT(*) FROM embedding_status GROUP BY status", "SELECT id FROM background_jobs WHERE status = 'FAILED'"],
 });

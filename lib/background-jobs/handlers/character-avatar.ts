@@ -148,8 +148,8 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
   }
 
   // What Aurora's announcement needs, read before this job writes the chat:
-  // in the job child a `chats` read after its own buffered writes (the image
-  // call's usage, the avatar binding) sees the pre-job snapshot and trips the
+  // in the job child a `chats` read after its own buffered writes (the avatar
+  // binding) sees the pre-job snapshot and trips the
   // read-your-writes warning (#693).
   const lanternAlertEnabled = await readLanternImageAlert(chat);
 

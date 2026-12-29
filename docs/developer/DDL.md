@@ -2042,7 +2042,7 @@ CREATE TABLE "embedding_status" (
   "entityType" TEXT NOT NULL,
   "entityId" TEXT NOT NULL,
   "profileId" TEXT NOT NULL,
-  "status" TEXT DEFAULT 'PENDING',
+  "status" TEXT DEFAULT 'PENDING',  -- 'PENDING' | 'EMBEDDED' | 'FAILED'. FAILED is a failure that will come back, or the last attempt of one that may not (a timeout); "error" tells which, by embeddingFailureKind
   "embeddedAt" TEXT,
   "error" TEXT,
   "createdAt" TEXT NOT NULL,

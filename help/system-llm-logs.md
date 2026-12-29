@@ -21,7 +21,7 @@ For each call, a log entry holds:
 - The model's reply, or the error if it failed.
 - Token counts (prompt, completion and total), and cache counts when the provider reports them.
 
-Quilltap logs the calls it makes for a chat, including ones that fail, stall, are stopped by you or are abandoned partway. A refused reply is logged next to the retry that replaced it. The logs also include background work such as memory extraction, summaries, titles and image prompts.
+Quilltap logs the calls it makes for a chat, including ones that fail, stall, are stopped by you or are abandoned partway. A refused reply is logged next to the retry that replaced it. The logs also include background work such as memory extraction, summaries, titles and image prompts. If a background task fails and is tried again, the calls of each try are listed.
 
 Logs do not show a price. To see estimated cost, turn on the options in the **Token Display** card in **Composer & Display** settings, or see the [Almanack](the-almanack.md), Quilltap's system report, for usage figures.
 

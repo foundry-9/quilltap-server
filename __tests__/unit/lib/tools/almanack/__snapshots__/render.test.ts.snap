@@ -529,7 +529,7 @@ Cast sizes:
 - **Help docs**: 120 (0 unembedded)
 - **Help doc sections**: 1,400 (3 unembedded)
 - **TF-IDF vocabularies**: 1 (largest 48,000 terms)
-- **Failed rows**: 156 _(permanent for the current profile)_
+- **Failed rows**: 156 _(cannot be embedded, or every attempt failed)_
 - **Active profile dimensions**: 1536
 
 | Table | Dimensions | Vectors |

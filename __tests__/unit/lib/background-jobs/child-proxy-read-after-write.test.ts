@@ -275,7 +275,7 @@ describe('chats.findById after the title event (TITLE_UPDATE)', () => {
       });
       flushPendingWrites();
       return result;
-    }, 'TITLE_UPDATE');
+    }, 'TITLE_UPDATE', () => undefined);
 
     expect(outcome).toBe('applied');
     expect(readAfterWriteWarnings()).toEqual([
@@ -299,9 +299,10 @@ describe('chats.findById after the title event (TITLE_UPDATE)', () => {
       });
       await createTitleGenerationEvent(CHAT_ID, usage, 'openai', 'gpt-mini', 0.0001);
       return flushPendingWrites().map((write) => write.method);
-    }, 'TITLE_UPDATE');
+    }, 'TITLE_UPDATE', () => undefined);
 
-    expect(methods).toEqual(['chats.addCallUsage', 'chats.update', 'chats.addMessage']);
+    // The usage is not among them: it travels at once.
+    expect(methods).toEqual(['chats.update', 'chats.addMessage']);
     expect(readAfterWriteWarnings()).toEqual([]);
   });
 });

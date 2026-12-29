@@ -354,6 +354,57 @@ describe('child repository proxy — Float32Array IPC sanitization', () => {
   });
 });
 
+describe('child repository proxy — the sealed buffer', () => {
+  const failures = () => (logger.error as jest.Mock).mock.calls;
+
+  it('a write made after the job was flushed is an error that names the method and the job', async () => {
+    mockedFactory.mockReturnValue(makeFakeRepos() as never);
+    const proxied = getChildRepositoriesProxy();
+
+    await runWithJobScope('job-late', async () => {
+      await proxied.chats.update('c-1', { title: 'in time' });
+      expect(flushPendingWrites()).toHaveLength(1);
+      expect(() => proxied.chats.update('c-1', { title: 'too late' })).toThrow(/chats\.update.*job-late/);
+      expect(flushPendingWrites()).toEqual([]);
+    });
+
+    expect(failures()).toEqual([[expect.any(String), expect.objectContaining({ jobId: 'job-late', method: 'chats.update' })]]);
+  });
+
+  it('outside a test it is logged, dropped and not thrown', async () => {
+    mockedFactory.mockReturnValue(makeFakeRepos() as never);
+    const proxied = getChildRepositoriesProxy();
+    const env = process.env as Record<string, string | undefined>;
+    const saved = env.NODE_ENV;
+
+    await runWithJobScope('job-late', async () => {
+      flushPendingWrites();
+      env.NODE_ENV = 'production';
+      try {
+        await expect(proxied.chats.update('c-1', { title: 'too late' })).resolves.toBeUndefined();
+      } finally {
+        env.NODE_ENV = saved;
+      }
+    });
+
+    expect(failures()).toHaveLength(1);
+  });
+
+  it('a late write of a job that failed is not an error: all its writes were dropped', async () => {
+    mockedFactory.mockReturnValue(makeFakeRepos() as never);
+    const proxied = getChildRepositoriesProxy();
+    let late: Promise<unknown> = Promise.resolve();
+
+    await expect(runWithJobScope('job-failed', async () => {
+      late = new Promise(resolve => setTimeout(resolve, 5)).then(() => proxied.chats.update('c-1', { title: 'late' }));
+      throw new Error('the handler threw');
+    })).rejects.toThrow('the handler threw');
+
+    await expect(late).resolves.toBeUndefined();
+    expect(failures()).toEqual([]);
+  });
+});
+
 describe('child repository proxy — read-your-writes detector', () => {
   const warn = logger.warn as jest.Mock;
 
@@ -379,12 +430,12 @@ describe('child repository proxy — read-your-writes detector', () => {
         .findApiKeyById('k-1' as never);
       expect(key).toEqual({ id: 'k-1', key: 'sk-x' });
       flushPendingWrites();
-    });
+    }, undefined, () => undefined);
 
     expect(readYourWritesWarnings()).toEqual([]);
   });
 
-  it('stays quiet when the only buffered write on the table is a usage counter (#461)', async () => {
+  it('stays quiet after a usage counter, which is not buffered at all (#461)', async () => {
     const repos = makeFakeRepos();
     mockedFactory.mockReturnValue(repos as never);
     const proxied = getChildRepositoriesProxy();
@@ -395,7 +446,7 @@ describe('child repository proxy — read-your-writes detector', () => {
       );
       await (proxied.connections as unknown as typeof repos.connections).findById('p-1' as never);
       flushPendingWrites();
-    });
+    }, undefined, () => undefined);
 
     expect(readYourWritesWarnings()).toEqual([]);
   });
@@ -412,7 +463,7 @@ describe('child repository proxy — read-your-writes detector', () => {
       await (proxied.connections as unknown as typeof repos.connections).update('p-1' as never, { name: 'Renamed' } as never);
       await (proxied.connections as unknown as typeof repos.connections).findById('p-1' as never);
       flushPendingWrites();
-    });
+    }, undefined, () => undefined);
 
     const warnings = readYourWritesWarnings();
     expect(warnings).toHaveLength(1);

@@ -65,6 +65,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { enqueueConversationRender } from '@/lib/background-jobs/queue-service';
 import { EMBEDDING_MAX_CHARS } from '@/lib/embedding/embedding-service';
+import { listUnembeddableIds } from '@/lib/embedding/unembeddable';
 import { CHUNK_CHAR_BUDGET, exceedsChunkBudget } from '@/lib/scriptorium/chunk-measure';
 import { getRepositories } from '@/lib/repositories/factory';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -73,17 +74,19 @@ const logger = createServiceLogger('Startup:ConversationRenderReconcile');
 
 /**
  * Chats that are not fully rendered + embedded, excluding chunks that can never
- * embed. The first `?` binds {@link EMBEDDING_MAX_CHARS}; the second binds the
- * current default embedding profile's id (or a sentinel matching nothing when
- * no profile exists).
+ * embed. The first `?` binds {@link EMBEDDING_MAX_CHARS}; the second binds, as a
+ * JSON array, the ids of the chunks that can never be embedded under the current
+ * default embedding profile ({@link listUnembeddableIds}; empty when there is no
+ * such profile).
  *
  * The length guard alone is not enough: a chunk can sit under the 131,072-char
  * transport cap yet exceed the embedding model's token context (e.g. >8,192
  * tokens ≈ ~31k chars for text-embedding-3-large). Those fail deterministically
  * (`embeddingFailureKind` answers `permanent`, and the job marks them FAILED
- * without retry), so any chunk with a FAILED embedding_status for the profile
- * the re-embed would actually use is excluded from arm (B), or its chat would re-render and re-fail on
- * every boot.
+ * without retry), so any chunk marked so for the profile the re-embed would
+ * actually use is excluded from arm (B), or its chat would re-render and re-fail
+ * on every boot. A chunk FAILED for a passing reason is not: its job ran out of
+ * attempts while the provider was down, and the re-render gives it a new one.
  *
  * Arm (C) is the exception that DOES pull oversize chunks back in, now that
  * the renderer sub-chunks them (Bug 17): any chunk over the per-chunk budget,
@@ -107,8 +110,8 @@ const SELECT_INCOMPLETE_CHATS = `
     )
   ) OR EXISTS (
     -- (B) At least one recoverable un-embedded interchange chunk
-    --     (non-empty, within the embedder's size cap, and not already
-    --     permanently FAILED for the current default profile).
+    --     (non-empty, within the embedder's size cap, and not known to
+    --     be unembeddable under the current default profile).
     SELECT 1 FROM "conversation_chunks" cc
     WHERE cc."chatId" = c."id"
       AND cc."embedding" IS NULL
@@ -116,13 +119,7 @@ const SELECT_INCOMPLETE_CHATS = `
       -- CHARACTERS of the rendered chunk, not bytes of its brotli blob.
       -- See lib/database/backends/sqlite/text-codec-function.ts.
       AND LENGTH(qt_text(cc."content")) BETWEEN 1 AND ?
-      AND NOT EXISTS (
-        SELECT 1 FROM "embedding_status" es
-        WHERE es."entityType" = 'CONVERSATION_CHUNK'
-          AND es."entityId" = cc."id"
-          AND es."profileId" = ?
-          AND es."status" = 'FAILED'
-      )
+      AND cc."id" NOT IN (SELECT value FROM json_each(?))
   ) OR EXISTS (
     -- (C) A sub-chunkable oversize chunk (Bug 17): un-embedded and over the
     --     per-chunk budget, however long. Re-rendering splits it into
@@ -191,7 +188,7 @@ export async function findIncompleteConversationChats(): Promise<string[]> {
   // render handler makes (the marked default). FAILED statuses are only
   // meaningful per profile: a chunk that failed under one profile may embed
   // fine under another, so the exclusion is scoped to this id. No profile →
-  // bind a sentinel that matches no rows (the exclusion becomes a no-op).
+  // nothing is excluded.
   let defaultProfileId = '';
   try {
     // Match the enqueue sites: only the marked default counts. A profiles[0]
@@ -205,11 +202,12 @@ export async function findIncompleteConversationChats(): Promise<string[]> {
     });
   }
 
+  const unembeddable = defaultProfileId ? listUnembeddableIds(db, 'CONVERSATION_CHUNK', defaultProfileId) : [];
   const rows = db
     .prepare(SELECT_INCOMPLETE_CHATS)
     .all(
       EMBEDDING_MAX_CHARS, // arm (B) size cap
-      defaultProfileId, // arm (B) FAILED-status profile scope
+      JSON.stringify(unembeddable), // arm (B) chunks that can never be embedded
       CHUNK_CHAR_BUDGET, // arm (C) over the per-chunk budget
     ) as IncompleteChatRow[];
   const chatIds = new Set(rows.map(row => row.chatId));

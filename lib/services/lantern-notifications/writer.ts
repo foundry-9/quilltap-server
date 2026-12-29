@@ -253,8 +253,7 @@ interface PostRefusalParams {
   routeTrail?: RouteAttempt[] | null;
   /**
    * The caller already loaded the chat (a job handler, before its writes):
-   * skip the existence read, which in the job child would follow the image
-   * call's buffered `chats` usage writes (#693).
+   * skip the existence read, which would only load it again.
    */
   chatLoaded?: boolean;
 }

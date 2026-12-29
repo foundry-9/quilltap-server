@@ -6,7 +6,7 @@
  * default profile because switching WHICH profile is default never triggered
  * a re-embed. The reconcile must count the recoverable non-conforming rows
  * (stale chats included — conversation-chunk embeddings are never
- * cold-tiered) and enqueue a mismatched-dim reindex — while excluding FAILED rows and orphans
+ * cold-tiered) and enqueue a mismatched-dim reindex — while excluding rows that can never be embedded and orphans
  * that would re-trigger the sweep on every boot with no progress. Memories
  * are the only copy of a memory's vector since the vector_entries mirror was
  * retired, so no mirror table is touched here.
@@ -92,7 +92,7 @@ function createMainDb(): any {
     CREATE TABLE memories (id TEXT PRIMARY KEY, characterId TEXT, embedding BLOB);
     CREATE TABLE help_docs (id TEXT PRIMARY KEY, embedding BLOB);
     CREATE TABLE embedding_status (
-      id TEXT PRIMARY KEY, entityType TEXT, entityId TEXT, profileId TEXT, status TEXT
+      id TEXT PRIMARY KEY, entityType TEXT, entityId TEXT, profileId TEXT, status TEXT, error TEXT
     );
   `);
   return db;
@@ -165,7 +165,7 @@ describe('reconcileEmbeddingDimensions', () => {
     expect(result.reindexEnqueued).toBe(false);
   });
 
-  it('counts non-conforming and NULL memories, excludes FAILED rows, and enqueues a mismatched-dim reindex', async () => {
+  it('counts non-conforming and NULL memories, excludes rows that can never be embedded, and enqueues a mismatched-dim reindex', async () => {
     insertDefaultProfile(mainDb);
     const ins = mainDb.prepare('INSERT INTO memories (id, characterId, embedding) VALUES (?, ?, ?)');
     ins.run('m-old', 'char-1', rawBlob(OLD_DIM));
@@ -174,8 +174,8 @@ describe('reconcileEmbeddingDimensions', () => {
     ins.run('m-failed', 'char-1', rawBlob(OLD_DIM));
     ins.run('m-orphan', null, rawBlob(OLD_DIM));
     mainDb.prepare(
-      `INSERT INTO embedding_status (id, entityType, entityId, profileId, status)
-       VALUES ('s1', 'MEMORY', 'm-failed', ?, 'FAILED')`
+      `INSERT INTO embedding_status (id, entityType, entityId, profileId, status, error)
+       VALUES ('s1', 'MEMORY', 'm-failed', ?, 'FAILED', 'Oversize: 200000 chars exceeds 131072-char cap')`
     ).run(PROFILE_ID);
 
     const result = await reconcileEmbeddingDimensions();
@@ -226,6 +226,29 @@ describe('reconcileEmbeddingDimensions', () => {
 
     expect(result.mismatched.mountChunks).toBe(1);
     expect(result.reindexEnqueued).toBe(true);
+  });
+
+  it('counts a row whose last failure may pass (a timeout), in every store (L072)', async () => {
+    insertDefaultProfile(mainDb);
+    mainDb.prepare(`INSERT INTO chats (id) VALUES ('chat-1')`).run();
+    mountDb.prepare(`INSERT INTO doc_mount_points (id, enabled) VALUES ('mp-on', 1)`).run();
+    const failed = mainDb.prepare(
+      `INSERT INTO embedding_status (id, entityType, entityId, profileId, status, error) VALUES (?, ?, ?, ?, 'FAILED', ?)`
+    );
+    for (const [suffix, error] of [['late', 'the request timed out'], ['never', 'input exceeds the context length']]) {
+      mainDb.prepare('INSERT INTO memories (id, characterId, embedding) VALUES (?, ?, ?)').run(`m-${suffix}`, 'char-1', null);
+      mainDb.prepare('INSERT INTO help_docs (id, embedding) VALUES (?, ?)').run(`h-${suffix}`, null);
+      mainDb.prepare('INSERT INTO conversation_chunks (id, chatId, embedding) VALUES (?, ?, ?)').run(`cc-${suffix}`, 'chat-1', rawBlob(OLD_DIM));
+      mountDb.prepare('INSERT INTO doc_mount_chunks (id, mountPointId, embedding) VALUES (?, ?, ?)').run(`mc-${suffix}`, 'mp-on', rawBlob(OLD_DIM));
+      failed.run(`s-m-${suffix}`, 'MEMORY', `m-${suffix}`, PROFILE_ID, error);
+      failed.run(`s-h-${suffix}`, 'HELP_DOC', `h-${suffix}`, PROFILE_ID, error);
+      failed.run(`s-cc-${suffix}`, 'CONVERSATION_CHUNK', `cc-${suffix}`, PROFILE_ID, error);
+      failed.run(`s-mc-${suffix}`, 'MOUNT_CHUNK', `mc-${suffix}`, PROFILE_ID, error);
+    }
+
+    const result = await reconcileEmbeddingDimensions();
+
+    expect(result.mismatched).toEqual({ memories: 1, conversationChunks: 1, helpDocs: 1, mountChunks: 1 });
   });
 
   it('does not stack a second reindex while one is already pending', async () => {

@@ -43,6 +43,7 @@ import {
   dispatcherWake,
   getDispatcherSnapshot,
   handleChildJobResult,
+  applyAlwaysWrite,
   abandonInFlightJobs,
   returnInFlightJobsToQueue,
   getInFlightJobIds,
@@ -352,6 +353,18 @@ function handleChildMessage(raw: unknown): void {
         handleChildJobResult(msg).catch(err => {
           log.error('Failed to apply child job result', {
             jobId: msg.jobId,
+            error: getErrorMessage(err),
+          });
+        }),
+      );
+      break;
+    case 'always-write':
+      // Tracked like a result, so that a shutdown and a wipe wait for it.
+      trackParentWork(
+        applyAlwaysWrite(msg).catch(err => {
+          log.error('Failed to apply a write sent at once', {
+            jobId: msg.jobId,
+            method: msg.write.method,
             error: getErrorMessage(err),
           });
         }),

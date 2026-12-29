@@ -1,6 +1,6 @@
 # Refactor 5.1: Jobs — where they run and how they commit
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S4.P27, S4.P2, S4.P3, S4.P1, S4.P5, S4.P28, S4.P29 and S4.P30 have landed (§9). Part of the 5.1 backend refactor set, as S4: the [index](refactor-5-1.md) lists the set and the [runbook](refactor-5-1-runbook.md) gives the order. Autonomous-room turns, history sweeps and item pictures move to the server process, and the job child stops writing documents and memories. Every job type gets one definition. A job's completion, its writes and the jobs it queues commit together or not at all.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S4.P27, S4.P2, S4.P3, S4.P1, S4.P5, S4.P28, S4.P29, S4.P30 and S4.P7 have landed (§9). Part of the 5.1 backend refactor set, as S4: the [index](refactor-5-1.md) lists the set and the [runbook](refactor-5-1-runbook.md) gives the order. Autonomous-room turns, history sweeps and item pictures move to the server process, and the job child stops writing documents and memories. Every job type gets one definition. A job's completion, its writes and the jobs it queues commit together or not at all.
 
 Line counts were measured on HEAD and will drift. Find each site by file and symbol before editing.
 
@@ -85,7 +85,7 @@ All are traced by reading unless the last column says otherwise. The Bug issue f
 | L059 (#1179) | high | A passing embedding outage loses every memory formed while it lasts | `lib/memory/admission/admit.ts` `admitRow`; `extraction/run.ts` `admitDraft` | traced | P3 |
 | L060 | medium | In a room, listings and document search miss files the character made or rewrote earlier in the turn | `child-repositories-proxy.ts` `overlayWholeStoreRead` | traced | P17 |
 | L061 | medium | A document written in a room's turn is lost when its store is deconverted meanwhile | `job-dispatcher.ts` `applyDocumentWrite` | traced | P17 |
-| L062 | medium | Model calls made by a failed attempt never reach the LLM log or the usage totals | `child-entry.ts` `runJob` | traced | P7 |
+| L062 (#1316) | medium | Model calls made by a failed attempt never reach the LLM log or the usage totals | `child-entry.ts` `runJob` | traced | P7 |
 | L063 | medium | An older portrait or backdrop job that finishes late replaces the newer picture | `handlers/character-avatar.ts` `bindAvatarToChat`; `handlers/story-background.ts` | traced | P11 |
 | L064 | medium | Re-extracting a chat's memories twice extracts every turn twice | `handlers/memory-regenerate-chat.ts` | traced | P12 |
 | L065 | medium | A scene close's memory or an established fact is never retried after an embedding failure | `handlers/established-fact-memories.ts`; `lib/scene-close/pass.ts` `runSceneClosePass` | traced | P4 |
@@ -95,7 +95,7 @@ All are traced by reading unless the last column says otherwise. The Bug issue f
 | L069 | low | In a room, a fact-sheet edit made with a document tool is not seen by a custom tool run after it | `lib/pascal/side-effects.ts` | traced | P17 |
 | L070 | low | A failed read while writes are applied makes a file look deleted, and its move is dropped | `job-dispatcher.ts` `applyPartition`, `refuseLostMove` | traced | P18 |
 | L071 (#1219) | low | A character's archive refresh becomes a plain render when one is already waiting | `queue-service.ts` `enqueueConversationRender` | traced | P1 |
-| L072 | low | A passing embedding failure is never recorded as failed | `handlers/embedding-generate.ts`, four `markAsFailed` then `throw` | traced | P7 |
+| L072 (#1317) | low | A passing embedding failure is never recorded as failed | `handlers/embedding-generate.ts`, four `markAsFailed` then `throw` | traced | P7 |
 | L073 | low | A late result of a job already handed back is still applied | `job-dispatcher.ts` `handleChildJobResult` | traced; the missing check is certain, the timing unproven | P10 |
 | L074 | low | Work requested by a job can be lost when the waiting job it was merged into runs first | `queue-service.ts` `enqueueDeduped` | traced | P13 |
 | L075 | low | An older scene-state job that finishes late puts the scene back | `handlers/scene-state-tracking.ts` | traced | P11 |
@@ -742,6 +742,31 @@ Live passes on V4test: P2 (a replace restore with jobs waiting), P16, P17 and P2
 22. **The two store-backed updates left in the child become host calls; their handlers stay there** (before P18). Each makes one write after a long model call, which is the shape the child is for.
 
 ## 9. Outcome
+
+### S4.P7 — 2026-12-28
+
+L062 and L072 were reproduced and are fixed. Nothing was struck.
+
+**L062, what was paid for.** `SPECIAL_WRITES` has the seven writes of §5.6 with its first fact, as `Record<'<repoKey>.<methodName>', SpecialWrite>`; S1.P13 adds a field to `SpecialWrite` and its three rows. `child-entry.ts` gives `runWithJobScope` the way to send (`SendAtOnce`), so a scope that was given none throws rather than lose the write. The parent's half is `applyAlwaysWrite`, in the apply chain and under a turn on the write's own database. It takes its place in the chain as the message is read, so a job's records land before its batch. It refuses a method that is not in the table. The refusal check runs once for each refusal, where it lands, and not once for each batch.
+
+**L072, the marks.** `markIfFinal` in `embedding-generate.ts` is the one place of the four that decides. `listUnembeddableEntityIds` reads the stored error.
+
+**The seal** is as written. After a handler that threw, a late write is a debug line and no error, since none of that job's buffered writes are kept.
+
+Departures:
+
+- **The start-up repairs do not use `listFailedEntityIds`.** `reconcile-embedding-dimensions.ts` and `reconcile-conversation-rendering.ts` leave FAILED rows out in SQL of their own. With the marks landing, neither would have repaired a passing failure again. They now ask `listUnembeddableIds` (`lib/embedding/unembeddable.ts`), and a fence fails on the next query that goes by the status. `failure-kind.ts` is a core file in the layer map, because the repository reads it.
+- **The test with real databases is an integration suite**, `always-writes.integration.test.ts`. It runs the real child entry, processor host and dispatcher in one process. The gate on names is `__tests__/unit/background-jobs/always-writes.test.ts`, and takes usage, cost and refusal methods as well as `mark…Failed`.
+- The Almanack's **Failed rows** line said that each was permanent for the current profile. It now says that a failed row cannot be embedded, or had every attempt fail.
+- `SIDE_EFFECT_COUNTER_WRITES` is gone: what it left out of the read-after-write warning is no longer buffered.
+- An autonomous room's sums usually include the turn that has just ended, because its log rows no longer wait for the job. Nothing waits for them, so the last call can still be missing until the next turn.
+
+What the seal does to other writes: a write that travels at once is not held back by it.
+
+Left:
+
+- A document-store chunk whose embedding failed on every attempt is marked, but no start-up repair queues it again: the dimension repair counts only chunks with a vector, and the boot scan queues a store only when it made new chunks. It waits for the store's next embedding pass. This was so before this row. Counting such chunks in `countNonconformingMountChunks` would not do as it stands: the reindex it asks for queues chunks of `embed: false` documents too. A repair should run `enqueueEmbeddingJobsForMountPoint` for the stores that hold one, which leaves those out.
+- An embedding job that ends DEAD without its handler reaching the mark leaves its status row as it was: the child died in the last attempt, the batch of a last attempt could not be applied, or a read before the embedding failed. It is for P14, whose `endClaim` runs on every way a claim can end badly: give `EMBEDDING_GENERATE` an `onTerminalFailure` that marks the row.
 
 ### S4.P30 — 2026-12-28
 

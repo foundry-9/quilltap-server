@@ -26,10 +26,13 @@
  * Cheap when clean: one COUNT per table (format-aware SQL on the blob
  * header), no rows hydrated. When non-conforming vectors ARE found, the
  * repair work is enqueued as a `mismatched-dim` EMBEDDING_REINDEX_ALL rather
- * than run inline, so a big backlog can't block the loading screen. Rows
- * marked FAILED for the default profile are excluded from the "needs work"
- * count — they are deterministic failures and would otherwise re-enqueue a
- * reindex on every boot with no progress.
+ * than run inline, so a big backlog can't block the loading screen. Rows that
+ * can never be embedded under the default profile are excluded from the "needs
+ * work" count: they would otherwise re-enqueue a reindex on every boot with no
+ * progress. A row that failed for a passing reason, such as a provider that was
+ * down, is counted and tried again (`listUnembeddableIds`). A document-store
+ * chunk with no vector is never counted, failed or not: its store's next
+ * embedding pass queues it (`lib/mount-index/embedding-scheduler.ts`).
  *
  * Skipped entirely for BUILTIN (TF-IDF) defaults: their dimension is the
  * fitted vocabulary size, which the refit pipeline owns.
@@ -42,6 +45,8 @@
 import type { Database as DatabaseType } from 'better-sqlite3'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { EMBEDDING_DIM_SQL } from '@/lib/embedding/float32-conversion'
+import { listUnembeddableIds } from '@/lib/embedding/unembeddable'
+import type { EmbeddableEntityType } from '@/lib/schemas/types'
 import { tableExists } from '@/lib/database/backends/sqlite/introspection'
 import { getErrorMessage } from '@/lib/error-utils'
 
@@ -72,23 +77,21 @@ const EMPTY_RESULT: Omit<EmbeddingDimensionReconcileResult, 'targetDimensions' |
 const NONCONFORMING = `embedding IS NOT NULL AND ${EMBEDDING_DIM_SQL} != ?`
 
 /**
- * Exclusion fragment for rows already marked FAILED for the default profile —
- * deterministic failures (oversize, over-context) that must not keep
- * re-triggering reindexes. `?` binds entityType then profileId.
+ * Exclusion fragment for rows that can never be embedded (oversize,
+ * over-context), which must not keep re-triggering reindexes. `?` binds their
+ * ids, from {@link unembeddable}.
  */
-const NOT_FAILED = (table: string) => `NOT EXISTS (
-  SELECT 1 FROM "embedding_status" es
-  WHERE es."entityType" = ?
-    AND es."entityId" = "${table}"."id"
-    AND es."profileId" = ?
-    AND es."status" = 'FAILED'
-)`
+const NOT_UNEMBEDDABLE = `"id" NOT IN (SELECT value FROM json_each(?))`
+
+/** The bind for {@link NOT_UNEMBEDDABLE}: a JSON array. `mainDb` holds `embedding_status`. */
+const unembeddable = (mainDb: DatabaseType, entityType: EmbeddableEntityType, profileId: string): string =>
+  JSON.stringify(listUnembeddableIds(mainDb, entityType, profileId))
 
 function countNonconforming(
   db: DatabaseType,
   table: string,
   targetDim: number,
-  entityType: string,
+  entityType: EmbeddableEntityType,
   profileId: string,
   opts: { includeNull?: boolean } = {},
 ): number {
@@ -100,8 +103,8 @@ function countNonconforming(
   // that gap. Mount chunks' NULLs belong to the mount scan pipeline.
   const where = opts.includeNull ? `(embedding IS NULL OR ${NONCONFORMING})` : NONCONFORMING
   const row = db
-    .prepare(`SELECT COUNT(*) AS n FROM "${table}" WHERE ${where} AND ${NOT_FAILED(table)}`)
-    .get(targetDim, entityType, profileId) as { n: number }
+    .prepare(`SELECT COUNT(*) AS n FROM "${table}" WHERE ${where} AND ${NOT_UNEMBEDDABLE}`)
+    .get(targetDim, unembeddable(db, entityType, profileId)) as { n: number }
   return row.n
 }
 
@@ -177,9 +180,9 @@ async function runReconcile(): Promise<EmbeddingDimensionReconcileResult> {
         `SELECT COUNT(*) AS n FROM "memories"
          WHERE (embedding IS NULL OR ${NONCONFORMING})
            AND "characterId" IS NOT NULL
-           AND ${NOT_FAILED('memories')}`,
+           AND ${NOT_UNEMBEDDABLE}`,
       )
-      .get(targetDim, 'MEMORY', profile.id) as { n: number }
+      .get(targetDim, unembeddable(db, 'MEMORY', profile.id)) as { n: number }
     result.mismatched.memories = row.n
   }
   if (tableExists(db, 'conversation_chunks') && tableExists(db, 'chats')) {
@@ -240,9 +243,9 @@ async function countNonconformingChunks(
       `SELECT COUNT(*) AS n FROM "conversation_chunks"
        WHERE ${NONCONFORMING}
          AND "chatId" IN (SELECT "id" FROM "chats")
-         AND ${NOT_FAILED('conversation_chunks')}`,
+         AND ${NOT_UNEMBEDDABLE}`,
     )
-    .get(targetDim, 'CONVERSATION_CHUNK', profileId) as { n: number }
+    .get(targetDim, unembeddable(db, 'CONVERSATION_CHUNK', profileId)) as { n: number }
   return row.n
 }
 
@@ -250,8 +253,9 @@ async function countNonconformingChunks(
  * Count non-conforming chunks in the mount index DB, limited to ENABLED
  * mount points. Both `doc_mount_points` (config) and `doc_mount_chunks` are
  * mount-index tables, so the ENABLED filter and the chunk scan both run against
- * the mount-index handle. Only the FAILED-status exclusion set lives in the
- * main DB (`embedding_status`), so `mainDb` is still consulted for that alone.
+ * the mount-index handle. Only the set of chunks that can never be embedded comes
+ * from the main DB (`embedding_status`), so `mainDb` is still consulted for that
+ * alone.
  */
 async function countNonconformingMountChunks(
   mainDb: DatabaseType,
@@ -274,28 +278,15 @@ async function countNonconformingMountChunks(
 
     if (!tableExists(mountDb, 'doc_mount_chunks')) return 0
 
-    // FAILED-status rows live in the main DB, so pull that exclusion set out
-    // and apply it in memory (it is small: only deterministic failures).
-    const failedIds = new Set(
-      (
-        mainDb
-          .prepare(
-            `SELECT entityId FROM embedding_status
-             WHERE entityType = 'MOUNT_CHUNK' AND profileId = ? AND status = 'FAILED'`,
-          )
-          .all(profileId) as Array<{ entityId: string }>
-      ).map((r) => r.entityId),
-    )
-
     const placeholders = enabledIds.map(() => '?').join(', ')
-    const rows = mountDb
+    const row = mountDb
       .prepare(
-        `SELECT id FROM "doc_mount_chunks"
-         WHERE ${NONCONFORMING} AND "mountPointId" IN (${placeholders})`,
+        `SELECT COUNT(*) AS n FROM "doc_mount_chunks"
+         WHERE ${NONCONFORMING} AND "mountPointId" IN (${placeholders}) AND ${NOT_UNEMBEDDABLE}`,
       )
-      .all(targetDim, ...enabledIds) as Array<{ id: string }>
+      .get(targetDim, ...enabledIds, unembeddable(mainDb, 'MOUNT_CHUNK', profileId)) as { n: number }
 
-    return rows.filter((r) => !failedIds.has(r.id)).length
+    return row.n
   } catch (error) {
     logger.warn('Mount-chunk dimension check skipped', {
       error: getErrorMessage(error),

@@ -8,6 +8,7 @@
     { "glob": "lib/cli-core/index.ts", "layer": "orchestration", "reason": "The CLI core's entry re-exports from every layer its bundle draws on; the rest of the directory is core." },
     { "glob": "lib/profiles/names.ts", "layer": "core", "reason": "Imports nothing, and the repositories and the owner re-home (data) check names by it." },
     { "glob": "lib/profiles/kinds.ts", "layer": "core", "reason": "Imports nothing, and the API contract's profile family (data) reads it." },
+    { "glob": "lib/embedding/failure-kind.ts", "layer": "core", "reason": "Pure, and the embedding-status repository (data) tells a failure for good from one that may pass by it." },
     { "glob": "lib/chat/swipe-variants.ts", "layer": "core", "reason": "Imports nothing, and repositories and domains read a chat's transcript through it." },
     { "glob": "lib/realtime/client.ts", "layer": "ui", "reason": "The browser's one realtime socket; the rest of the directory is the server's half and the shared topics." },
     { "glob": "lib/query/refresh-unless-realtime.ts", "layer": "ui", "reason": "Asks the browser's realtime socket (ui) whether it is connected." },

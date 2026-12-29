@@ -15,6 +15,7 @@ import { AbstractBaseRepository, CreateOptions } from './base.repository';
 import { isUniqueConstraintError } from '../sqlite-errors';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import { rawQuery } from '../manager';
+import { embeddingFailureKind } from '@/lib/embedding/failure-kind';
 
 const upsertChain = createKeyedLock('embedding-status.upsert');
 
@@ -63,14 +64,17 @@ export class EmbeddingStatusRepository extends AbstractBaseRepository<EmbeddingS
   }
 
   /**
-   * Entity ids of a given type marked FAILED for a profile, as a Set.
+   * Entity ids of a given type that can never be embedded under a profile, as
+   * a Set: marked FAILED with an error `embeddingFailureKind` calls permanent
+   * (oversize, over-context, NaN).
    *
-   * Used by the mismatched-dim reindex scope and the startup dimension
-   * reconcile to exclude deterministically-unembeddable rows (oversize,
-   * over-context, NaN inputs) — without this, every boot would re-enqueue
-   * and re-pay for the same guaranteed failures.
+   * The mismatched-dim reindex leaves them out — without this, every boot
+   * would re-enqueue and re-pay for the same guaranteed failures. An entity
+   * FAILED for a reason that may pass (a provider that was down through every
+   * attempt) is not listed, so that the reindex tries it again. The start-up
+   * repairs read the same answer with `listUnembeddableIds`.
    */
-  async listFailedEntityIds(
+  async listUnembeddableEntityIds(
     entityType: EmbeddableEntityType,
     profileId: string
   ): Promise<Set<string>> {
@@ -82,9 +86,17 @@ export class EmbeddingStatusRepository extends AbstractBaseRepository<EmbeddingS
           profileId,
           status: 'FAILED',
         });
-        return new Set(rows.map((r) => r.entityId));
+        const unembeddable = rows.filter((r) => embeddingFailureKind(r.error) === 'permanent');
+        logger.debug('Listed entities that can never be embedded', {
+          context: 'EmbeddingStatusRepository.listUnembeddableEntityIds',
+          entityType,
+          profileId,
+          failed: rows.length,
+          unembeddable: unembeddable.length,
+        });
+        return new Set(unembeddable.map((r) => r.entityId));
       },
-      'Error listing FAILED embedding-status entity ids',
+      'Error listing unembeddable embedding-status entity ids',
       { entityType, profileId },
       new Set<string>()
     );
@@ -173,7 +185,10 @@ export class EmbeddingStatusRepository extends AbstractBaseRepository<EmbeddingS
   }
 
   /**
-   * Mark entity as failed.
+   * Mark entity as failed: for good, or after the last attempt of a failure
+   * that may pass. The stored `error` tells which (`embeddingFailureKind`).
+   * From the job child it travels at once, since the job that makes the second
+   * kind fails (`SPECIAL_WRITES`).
    *
    * Upserts for the same reason as {@link markAsEmbedded} — a permanent
    * embedding failure must land a FAILED row even when no PENDING row was ever

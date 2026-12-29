@@ -15,12 +15,13 @@
  *     the pre-flight classifier had already flagged: evidence of a flag, and
  *     the flag came from a guess. Counting it would let the guess promote the
  *     chat.
- *   - **The parent decides.** The increment is atomic in SQL; in the forked
- *     job child it is a buffered write like any other, which the child can
- *     neither read back nor act on. The parent's write applier calls
- *     {@link maybeAutoSwitchAfterRefusal} once per chat whose ledger a child
- *     batch changed (`lib/background-jobs/host/job-dispatcher.ts`), so the
- *     rule has one function and two entry points, and the child never decides.
+ *   - **The parent decides.** The increment is atomic in SQL; from the forked
+ *     job child it is sent to the parent at once, outside the job's batch, so a
+ *     job that then fails does not lose it. The child can neither read it back
+ *     nor act on it. The parent calls {@link maybeAutoSwitchAfterRefusal} where
+ *     the increment lands (`applyAlwaysWrite`,
+ *     `lib/background-jobs/host/job-dispatcher.ts`), so the rule has one
+ *     function and two entry points, and the child never decides.
  *
  * `recordModerationRefusal` is the only writer of the ledger's increment;
  * `applyConciergeFlip` is the only one that resets it.
@@ -63,7 +64,7 @@ export interface RefusalRecord {
 export interface RecordRefusalResult {
   /**
    * The chat's count after this refusal. `null` when nothing was recorded, or
-   * when the increment was buffered in the job child and cannot be read back.
+   * when the increment was sent from the job child and cannot be read back.
    */
   count: number | null
   /** Whether this refusal switched the chat to Unmoderated. Always false in the child. */
@@ -133,7 +134,7 @@ export async function recordModerationRefusal(rec: RefusalRecord): Promise<Recor
     const count = await repos.chats.incrementModerationRefusalCount(rec.chatId, at, refusedBy)
 
     if (isJobChild()) {
-      logger.info('Moderation refusal recorded (buffered; the parent decides on the auto-switch)', logContext)
+      logger.info('Moderation refusal recorded (sent to the parent, which decides on the auto-switch)', logContext)
       return { count: null, switched: false }
     }
 
@@ -153,8 +154,8 @@ export async function recordModerationRefusal(rec: RefusalRecord): Promise<Recor
  * Switch a Moderated chat to Unmoderated if its ledger has reached the threshold.
  *
  * Parent process only. Called by {@link recordModerationRefusal} right after
- * an in-parent increment, and by the job dispatcher after it commits a child
- * batch that incremented this chat's ledger. Idempotent: a chat that is not
+ * an in-parent increment, and by the job dispatcher after it applies an
+ * increment a job sent. Idempotent: a chat that is not
  * Moderated (Unmoderated already, or Locked) is left alone, and `applyConciergeFlip` is a no-op on a match.
  * Never throws.
  */

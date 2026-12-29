@@ -71,9 +71,10 @@ export function tallyOfCall(call: Pick<AccountableCall, 'usage' | 'cacheUsage'>)
  * Count one provider call against its profile and its chat. Never throws:
  * accounting is a side ledger, and a failure here must not fail the call.
  *
- * The token writes go first, before any await on pricing: in the job child a
- * write issued after the job's batch has shipped is lost, and only the cost
- * should ever be at the mercy of a slow price lookup.
+ * The token writes go first, before any await on pricing, so that only the cost
+ * is ever at the mercy of a slow price lookup. In the job child each of these
+ * writes is sent to the parent as it is made (`SPECIAL_WRITES`), so it is kept
+ * when the job fails or is done before the lookup is.
  */
 export async function accountLLMCall(call: AccountableCall): Promise<void> {
   const tally = tallyOfCall(call)

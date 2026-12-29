@@ -979,12 +979,12 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
    * `moderationRefusalCount + 1` and a fresh `lastModerationRefusalAt`.
    * Returns the new count (0 when the chat does not exist).
    *
-   * In the forked job child this is a buffered write (`increment*` prefix)
-   * and returns nothing there; the parent replays it, and its commit hook
-   * runs the auto-switch check for the chat.
+   * In the forked job child this is sent to the parent at once
+   * (`SPECIAL_WRITES`) and returns nothing there; the parent applies it and
+   * then runs the auto-switch check for the chat.
    *
-   * @param refusedBy Who refused, for the log line and for the parent's
-   *   commit hook, which names them in the Concierge's announcement. Not stored.
+   * @param refusedBy Who refused, for the log line and for that check, which
+   *   names them in the Concierge's announcement. Not stored.
    */
   async incrementModerationRefusalCount(
     chatId: string,

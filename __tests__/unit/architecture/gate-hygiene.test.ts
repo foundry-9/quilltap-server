@@ -487,6 +487,7 @@ function instanceMocksFault(text: string): string | null {
 
 /** Suites that need another stand-in for one of the shared modules, and which. */
 const OWN_INSTANCE_MOCKS: Readonly<Record<string, string>> = {
+  '__tests__/integration/lib/background-jobs/always-writes.integration.test.ts': "a factory that answers the job child's proxy inside a job",
   '__tests__/integration/lib/memory/cursor-follows-its-message.integration.test.ts': "a factory that answers the job child's proxy inside a job",
   '__tests__/integration/lib/memory/fold-cursor-commits.integration.test.ts': "a factory that answers the job child's proxy inside a job",
   '__tests__/integration/lib/memory/scene-close-cursor.integration.test.ts': "a factory that answers the job child's proxy inside a job",

@@ -41,11 +41,12 @@ export interface FakeRepositories {
   /** Make one write fail with the driver's error (a disk I/O error unless `code` says another). */
   failWrite<K extends keyof RepositoryContainer>(key: K, method: keyof PublicMethods<RepositoryContainer[K]>, code?: SqliteErrorCode): void
   /**
-   * Run `work` with this container behind the real job-child proxy. Answers the buffered writes.
+   * Run `work` with this container behind the real job-child proxy. Answers the buffered
+   * writes, and in `atOnce` those the child sends outside the batch (`travelsAtOnce`).
    * It is the proxy only: `isJobChild()` still answers for the test's process,
    * so a suite whose subject asks it sets `QUILLTAP_JOB_CHILD` itself.
    */
-  inJobChild<T>(work: () => Promise<T>): Promise<{ result: T; writes: ChildWritePayload[] }>
+  inJobChild<T>(work: () => Promise<T>): Promise<{ result: T; writes: ChildWritePayload[]; atOnce: ChildWritePayload[] }>
 }
 
 /** A method was called that the test gave no stub. */
@@ -347,10 +348,11 @@ export function fakeRepositories(stubs: Stubs = {}): FakeRepositories {
         typeof import('@/lib/background-jobs/child/child-repositories-proxy')
       >('@/lib/background-jobs/child/child-repositories-proxy')
       const proxied = wrapForJobChild(mocks as unknown as RepositoryContainer)
+      const atOnce: ChildWritePayload[] = []
       return runWithJobScope('fake-job', async () => {
         const result = await jobChild.run(proxied, work)
-        return { result, writes: flushPendingWrites() }
-      })
+        return { result, writes: flushPendingWrites(), atOnce }
+      }, undefined, (write) => { atOnce.push(write) })
     },
   }
   // The one cast: everything above goes by names read from the live container.

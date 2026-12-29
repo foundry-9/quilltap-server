@@ -20,6 +20,9 @@ jest.mock('@/lib/logging/create-logger', () => ({
 
 jest.mock('@/lib/database/backends/sqlite/client', () => ({ getRawDatabase: jest.fn() }));
 
+// The setup file's stand-in has no size cap, and arm (B) would match nothing without one.
+jest.mock('@/lib/embedding/embedding-service', () => ({ EMBEDDING_MAX_CHARS: 131072 }));
+
 jest.mock('@/lib/background-jobs/queue-service', () => ({ enqueueConversationRender: jest.fn() }));
 
 jest.mock('@/lib/repositories/factory', () => ({
@@ -113,6 +116,14 @@ describe('findIncompleteConversationChats (real SQL)', () => {
       failed: "This model's maximum context length is 8192 tokens",
     });
     expect(await scan(db)).toEqual(['chat-dense']);
+  });
+
+  it('selects a chat whose chunk failed for a passing reason, and not one that can never be embedded (L072)', async () => {
+    addChat(db, 'chat-timeout');
+    addChunk(db, 'chat-timeout', 'c-timeout', prose(2_000), { failed: 'the request timed out' });
+    addChat(db, 'chat-never');
+    addChunk(db, 'chat-never', 'c-never', prose(2_000), { failed: 'the model answered with NaN' });
+    expect(await scan(db)).toEqual(['chat-timeout']);
   });
 
   it('leaves a FAILED chunk whose chat is gone to the orphan sweep', async () => {

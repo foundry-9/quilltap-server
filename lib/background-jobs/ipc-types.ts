@@ -5,7 +5,7 @@
  * handlers. The parent owns the only RW SQLCipher connection and the
  * instance lock; the child opens a readonly SQLCipher connection and
  * accumulates write payloads in a per-job buffer that ships back in the
- * `job-result` message. The parent then applies the batch, partitioned by
+ * `job-result` message. A few records travel at once instead (`always-write`). The parent then applies the batch, partitioned by
  * target database (main / mount-index / llm-logs), each partition in its own
  * transaction — see `host/write-partition.ts` and `host/job-dispatcher.ts`.
  */
@@ -101,6 +101,18 @@ export type ParentToChildMessage =
 export interface ChildWritePayload {
   method: string;
   args: unknown[];
+}
+
+/**
+ * One write that does not wait for the job's result: a record of something that
+ * has happened however the job ends, such as a model call that was paid for
+ * (`travelsAtOnce` in `SPECIAL_WRITES`, `lib/repositories/method-classification.ts`).
+ * The parent applies it by itself. Nothing is answered.
+ */
+export interface ChildAlwaysWriteMessage {
+  type: 'always-write';
+  jobId: string;
+  write: ChildWritePayload;
 }
 
 /**
@@ -288,6 +300,7 @@ export type ChildAgentRunMessage =
 
 export type ChildToParentMessage =
   | ChildJobResultMessage
+  | ChildAlwaysWriteMessage
   | ChildLogMessage
   | ChildShutdownAckMessage
   | ChildHostRpcRequestMessage
@@ -310,7 +323,7 @@ export function isChildToParentMessage(value: unknown): value is ChildToParentMe
   const t = (value as { type?: unknown }).type;
   return (
     t === 'job-result' || t === 'log' || t === 'shutdown-ack' || t === 'host-rpc' ||
-    t === 'activity' || t === 'agent-run'
+    t === 'activity' || t === 'agent-run' || t === 'always-write'
   );
 }
 

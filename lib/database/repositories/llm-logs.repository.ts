@@ -313,11 +313,11 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
    * conversational turns plus their agent-mode tool sub-calls.
    *
    * Summing by run id, rather than over a timestamp window, isolates exactly this
-   * run's spend regardless of any overlapping chat activity, and is robust to
-   * the forked-job child's buffered-write timing. The current turn's own
-   * log row is still buffered when the handler
-   * reads this, so the sum converges one turn behind — acceptable for a budget
-   * gate that only needs to trip within a turn of crossing the cap.
+   * run's spend regardless of any overlapping chat activity. The job child
+   * sends each log row to the parent as it is made and does not wait for it to
+   * be written, so a read just after a call may still miss that call's row —
+   * acceptable for a budget gate that only needs to trip within a turn of
+   * crossing the cap.
    *
    * Cache-read (prompt-cache hit) tokens are excluded from `usage.totalTokens`
    * by the provider plugins at the source, so by default this sum counts only

@@ -18,7 +18,7 @@ import {
   ensureProcessorRunning,
 } from '../processor-host';
 import { dispatchHostRpc } from '../host-rpc-dispatcher';
-import { abandonInFlightJobs, stopDispatcher, handleChildJobResult, settlePostCommitWork } from '../job-dispatcher';
+import { abandonInFlightJobs, applyAlwaysWrite, stopDispatcher, handleChildJobResult, settlePostCommitWork } from '../job-dispatcher';
 
 const mockFork = jest.fn();
 jest.mock('child_process', () => ({
@@ -30,6 +30,7 @@ jest.mock('../job-dispatcher', () => ({
   dispatcherWake: jest.fn(),
   getDispatcherSnapshot: jest.fn(() => ({ inFlight: 1 })),
   handleChildJobResult: jest.fn(),
+  applyAlwaysWrite: jest.fn(async () => undefined),
   abandonInFlightJobs: jest.fn(async () => 0),
   getInFlightJobIds: jest.fn(() => []),
   settlePostCommitWork: jest.fn(async () => undefined),
@@ -142,6 +143,21 @@ describe('processor host: the shutdown drain', () => {
     expect(dispatchHostRpc).toHaveBeenCalledTimes(1);
     expect(await isSettled(drained)).toBe(false);
     answer();
+    await drained;
+  });
+
+  it('hands on a write the child sent outside its batch, and waits for it', async () => {
+    let finishApplying!: () => void;
+    jest.mocked(applyAlwaysWrite).mockImplementationOnce(() => new Promise<void>(resolve => { finishApplying = resolve; }));
+    const message = { type: 'always-write', jobId: 'job-1', write: { method: 'llmLogs.create', args: [{}] } };
+    ensureProcessorRunning();
+    child.emit('message', message);
+    expect(applyAlwaysWrite).toHaveBeenCalledWith(message);
+
+    const drained = drainJobChildForShutdown();
+    childGoesAway(child);
+    expect(await isSettled(drained)).toBe(false);
+    finishApplying();
     await drained;
   });
 

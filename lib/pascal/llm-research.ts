@@ -34,8 +34,8 @@
  *   or to the Workbench for a bench trial — so its lookups and reasoning can
  *   be read wherever the run was started.
  *
- * Job-child safe: the loop only reads, its LLM log rows are buffered like any
- * other write, and its agent run is mirrored to the parent.
+ * Job-child safe: the loop only reads, its LLM log rows are sent to the parent
+ * as they are made (`SPECIAL_WRITES`), and its agent run is mirrored there.
  *
  * Design of record: docs/developer/features/complete/pascal-researched-consult.md.
  *

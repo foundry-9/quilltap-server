@@ -52,7 +52,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
     throw new Error(`Chat not found: ${payload.chatId}`);
   }
   // What the Lantern's announcement needs, read now: in the job child a read
-  // of `chats` after this job's own writes (the image call's usage, the
+  // of `chats` after this job's own buffered writes (the
   // backdrop binding) sees the pre-job snapshot and trips the read-your-writes
   // warning (#693).
   const lanternAlertEnabled = await readLanternImageAlert(chat);

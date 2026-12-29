@@ -51,6 +51,12 @@ describe('renderAlmanackMarkdown', () => {
     expect(ALMANACK_PHASES).toHaveLength(7)
   })
 
+  it('does not call every failed embedding permanent: the last attempt of a timeout fails one too (L072)', () => {
+    const line = renderAlmanackMarkdown(makeAlmanackFixture()).split('\n').find(l => l.startsWith('- **Failed rows**'))
+    expect(line).toContain('cannot be embedded, or every attempt failed')
+    expect(line).not.toContain('permanent')
+  })
+
   it('says that the stale-chat window could not be read, and prints no default for it', () => {
     const fixture = makeAlmanackFixture()
     const md = renderAlmanackMarkdown({
