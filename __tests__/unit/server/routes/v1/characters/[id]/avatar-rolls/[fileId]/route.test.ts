@@ -19,6 +19,7 @@ import {
   setAvatarRollAsPortrait,
   deleteAvatarRoll,
 } from '@/lib/photos/avatar-rolls-service'
+import { CharacterArchivedError } from '@/lib/characters/archive-guard'
 
 const save = saveAvatarRollToAlbum as jest.Mock
 const setAv = setAvatarRollAsPortrait as jest.Mock
@@ -87,6 +88,12 @@ describe('POST ?action=set-avatar', () => {
   it('404 for an unknown roll', async () => {
     setAv.mockRejectedValue(new Error('Avatar roll not found'))
     expect((await post('?action=set-avatar')).status).toBe(404)
+  })
+
+  it('leaves the refusal of an archived character to the middleware, which answers the 409', async () => {
+    const refusal = new CharacterArchivedError('c1')
+    setAv.mockRejectedValue(refusal)
+    await expect(post('?action=set-avatar')).rejects.toBe(refusal)
   })
 
   it('404 for an unknown character', async () => {

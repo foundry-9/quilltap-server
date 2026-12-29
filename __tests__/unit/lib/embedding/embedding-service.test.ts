@@ -25,8 +25,11 @@ import { getRepositories } from '@/lib/repositories/factory'
 import { providerRegistry } from '@/lib/plugins/provider-registry'
 import { isLocalEmbeddingProvider } from '@quilltap/plugin-sdk'
 import type { EmbeddingProfile } from '@/lib/schemas/types'
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
+import { useFakeRepositories } from '../../../helpers/fake-repositories'
 
 const {
+  EmbeddingError,
   getDefaultEmbeddingProfile,
   getEmbeddingProfile,
   generateEmbedding,
@@ -148,6 +151,42 @@ describe('embedding service', () => {
     } as any)
 
     await expect(generateEmbedding('missing key', profile)).rejects.toThrow('No API key found')
+  })
+
+  it.each([
+    ['an Error', new Error('connect ECONNREFUSED 127.0.0.1:11434'), 'connect ECONNREFUSED 127.0.0.1:11434'],
+    ['a plain value', { message: 'model not found' }, 'model not found'],
+  ])('names a provider that rejects with %s as an embedding failure', async (_what, thrown, reason) => {
+    const profile = makeProfile({ provider: 'OLLAMA', apiKeyId: null })
+    mockCreateEmbeddingProvider.mockReturnValue({ generateEmbedding: jest.fn().mockRejectedValue(thrown) } as any)
+    mockGetProvider.mockReturnValue({ config: { requiresApiKey: false } } as any)
+
+    const failure = await generateEmbedding('text', profile).catch((error) => error)
+
+    expect(failure).toBeInstanceOf(EmbeddingError)
+    expect(failure.provider).toBe('OLLAMA')
+    expect(failure.message).toBe(`Embedding failed for provider OLLAMA: ${reason}`)
+    expect(failure.originalError.message).toBe(reason)
+  })
+
+  it('names a provider that is not there as an embedding failure', async () => {
+    mockCreateEmbeddingProvider.mockImplementation(() => {
+      throw new Error("Embedding provider 'GONE' not found")
+    })
+
+    await expect(generateEmbedding('text', makeProfile({ provider: 'GONE' }))).rejects.toBeInstanceOf(EmbeddingError)
+  })
+
+  it.each(['OPENAI', 'BUILTIN'])('leaves a failed read of the database what it is (%s)', async (provider) => {
+    const repos = useFakeRepositories({})
+    repos.failReads('connections', 'findApiKeyById')
+    repos.failReads('tfidfVocabularies', 'findByProfileId')
+    mockCreateEmbeddingProvider.mockReturnValue(createMockEmbeddingProvider([1, 0]) as any)
+    mockGetProvider.mockReturnValue({ config: { requiresApiKey: true } } as any)
+
+    // The strict scope memory admission embeds in.
+    await expect(withStrictRepositoryFailures(() => generateEmbedding('text', makeProfile({ provider }))))
+      .rejects.toMatchObject({ name: 'RepositoryReadError', code: 'READ_FAILED' })
   })
 
   it('selects explicit profile IDs before using defaults', async () => {

@@ -221,17 +221,12 @@ function hydratedPostHandlers(
 
   return {
     favorite: async () => {
-      try {
-        const updatedCharacter = await repos.characters.setFavorite(id, !character.isFavorite);
-        logger.info('[Characters v1] Favorite toggled', {
-          characterId: id,
-          isFavorite: updatedCharacter?.isFavorite,
-        });
-        return Response.json({ character: updatedCharacter });
-      } catch (error) {
-        logger.error('[Characters v1] Error toggling favorite', { characterId: id }, toError(error));
-        return serverError('Failed to toggle favorite');
-      }
+      const updatedCharacter = await repos.characters.setFavorite(id, !character.isFavorite);
+      logger.info('[Characters v1] Favorite toggled', {
+        characterId: id,
+        isFavorite: updatedCharacter?.isFavorite,
+      });
+      return Response.json({ character: updatedCharacter });
     },
 
     avatar: async () => {
@@ -312,32 +307,24 @@ function hydratedPostHandlers(
     },
 
     'toggle-controlled-by': async () => {
-      try {
-        // Toggle the controlledBy property
-        const newControlledBy = character.controlledBy === 'user' ? 'llm' : 'user';
-        const updatedCharacter = await repos.characters.setControlledBy(id, newControlledBy);
+      // Toggle the controlledBy property
+      const newControlledBy = character.controlledBy === 'user' ? 'llm' : 'user';
+      const updatedCharacter = await repos.characters.setControlledBy(id, newControlledBy);
 
-        logger.info('[Characters v1] ControlledBy toggled', { characterId: id, controlledBy: newControlledBy });
+      logger.info('[Characters v1] ControlledBy toggled', { characterId: id, controlledBy: newControlledBy });
 
-        return Response.json({ character: updatedCharacter });
-      } catch (error) {
-        logger.error('[Characters v1] Error toggling controlledBy', { characterId: id }, toError(error));
-        return serverError('Failed to toggle controlled-by');
-      }
+      return Response.json({ character: updatedCharacter });
     },
 
     'toggle-carina': async () => {
-      try {
-        // Flip Carina (inline @-query answerer) eligibility. canBeCarina is
-        // nullable/optional, so a null/undefined current value coerces to true.
-        const newCanBeCarina = !character.canBeCarina;
-        const updatedCharacter = await repos.characters.setCanBeCarina(id, newCanBeCarina);
+      // Flip Carina (inline @-query answerer) eligibility. canBeCarina is
+      // nullable/optional, so a null/undefined current value coerces to true.
+      const newCanBeCarina = !character.canBeCarina;
+      const updatedCharacter = await repos.characters.setCanBeCarina(id, newCanBeCarina);
 
-        return Response.json({ character: updatedCharacter });
-      } catch (error) {
-        logger.error('[Characters v1] Error toggling Carina eligibility', { characterId: id }, toError(error));
-        return serverError('Failed to toggle Carina eligibility');
-      }
+      logger.debug('[Characters v1] Carina eligibility toggled', { characterId: id, canBeCarina: newCanBeCarina });
+
+      return Response.json({ character: updatedCharacter });
     },
 
     'set-default-partner': async () => {
@@ -530,8 +517,8 @@ function hydratedPostHandlers(
         logger.error('[Characters v1] Error processing rename', { characterId: id }, toError(error));
         // The character's fields are written first, so a run that failed later may have renamed it.
         if (!dryRun) announceCharacterChange(id, 'rename');
-        // An upload holds one of her vault files' paths: the middleware answers the 409.
-        if (error instanceof FixedPathOccupiedError) throw error;
+        // An upload holds one of her vault files' paths, or she is archived: the middleware answers the 409.
+        if (error instanceof FixedPathOccupiedError || error instanceof CharacterArchivedError) throw error;
         return serverError('Failed to process rename request');
       }
     },

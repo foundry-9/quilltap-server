@@ -22,6 +22,7 @@ import {
   listUserGallery,
 } from '@/lib/photos/user-gallery-service';
 import { API } from '@/lib/api/contract';
+import { embeddingFailureResponse } from '@/lib/api/embedding-failure';
 import { storeRefusalResponse } from '@/lib/api/stored-file-delete';
 import { saveSchema } from '@/lib/api/contract/schemas/photos';
 import { toError } from '@/lib/error-utils';
@@ -69,6 +70,8 @@ async function handleListGallery(req: Request, { user, repos }: RequestContext):
     if (error instanceof Error && error.message.startsWith('Album not found')) {
       return notFound('Album');
     }
+    const failed = embeddingFailureResponse(error, 'the photo search');
+    if (failed) return failed;
     logger.error('[Photos v1] Error listing user gallery', { userId: user.id }, toError(error));
     return serverError('Failed to list gallery');
   }

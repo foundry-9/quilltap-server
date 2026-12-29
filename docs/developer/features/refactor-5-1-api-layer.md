@@ -1,6 +1,6 @@
 # Refactor 5.1 — The API layer: thin routes over shared operations
 
-**Status:** In progress. S5.P1, S5.P2, S5.P5 and S5.P6 have landed (§9). Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Spec S5 of the 5.1 backend refactor ([index](refactor-5-1.md), [runbook](refactor-5-1-runbook.md)). The request wrapper parses the body from the contract, one place turns errors into answers, a save says what it was made from, a create can be repeated safely, and a route handler holds parse, call and answer and nothing else.
+**Status:** In progress. S5.P1, S5.P2, S5.P3, S5.P5 and S5.P6 have landed (§9). Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Spec S5 of the 5.1 backend refactor ([index](refactor-5-1.md), [runbook](refactor-5-1-runbook.md)). The request wrapper parses the body from the contract, one place turns errors into answers, a save says what it was made from, a create can be repeated safely, and a route handler holds parse, call and answer and nothing else.
 
 Line numbers drift. Every site below is named by file and symbol. `R/` stands for `server/routes/v1/`.
 
@@ -108,8 +108,8 @@ A fact that limits several items: SQLite calls are synchronous here. Two request
 | L088 (#1329) | low | An unreadable delete request deletes the chat's earliest-opened document, not the one named | `R/chats/[id]/actions/documents.ts` `handleDeleteDocument`, `resolveTargetDocument` | traced | S5.P1 |
 | L089 (#1221) | low | A refused update has already saved part of itself | `R/characters/[id]/handlers/put.ts` `handleUpdateCharacter`; `R/chats/[id]/helpers.ts` `processChatUpdates` | traced | S5.P2 |
 | L090 | low | A damaged stored row is reported as the person's invalid input | `lib/api/middleware/context.ts` `handleRouteError` | traced | S5.P8 |
-| L091 | low | A provider failure in document semantic search is a general server error, not an embedding failure | `lib/embedding/embedding-service.ts` `generateEmbedding` | traced | S5.P3 |
-| L092 | low | Favorite, control and Carina switches on an archived character give a server error | `R/characters/[id]/handlers/post.ts` `favorite`, `toggle-controlled-by`, `toggle-carina` | traced | S5.P3 |
+| L091 (#1340) | low | A provider failure in document semantic search is a general server error, not an embedding failure | `lib/embedding/embedding-service.ts` `generateEmbedding` | traced | S5.P3 |
+| L092 (#1341) | low | Favorite, control and Carina switches on an archived character give a server error | `R/characters/[id]/handlers/post.ts` `favorite`, `toggle-controlled-by`, `toggle-carina` | traced | S5.P3 |
 | L093 | low | The Console can open without the reply that finished while its page loaded | `R/brahma-console/[id]/route.ts` `handleGet`; `R/brahma-console/[id]/messages/route.ts` `handleGetMessages` | traced; only while the realtime socket cannot connect | S5.P7 |
 | L094 (#1308) | low | One empty picture in a batch reports the whole paid batch as failed | `R/images/route.ts` `handleGenerateImage`; `lib/tools/handlers/image-generation-handler.ts` | traced | S5.P5 |
 | L095 (#1222) | low | Running an import skips the format check that its preview makes | `lib/system-tools/import.ts` `handleImportExecute` | traced | S5.P2 |
@@ -736,6 +736,28 @@ Beyond the plan, in the same class:
 - A chat PUT that sends no field of the row no longer writes the row.
 
 Left: the removal on the chat PUT is still a second write after the fields, so a seat that leaves in between can refuse it after they are saved. The repository checks again. S7 moves the removal to its own operation.
+
+### S5.P3 — 2026-12-28
+
+L091 and L092 were reproduced and are fixed. Nothing was struck.
+
+Landed as planned: `generateEmbedding` awaits both calls inside its `try`, so whatever a provider's plugin throws is an `EmbeddingError`. `favorite`, `toggle-controlled-by` and `toggle-carina` have no catch, and the middleware answers the 409.
+
+Departures:
+
+- `generateEmbedding` lets a failed read of the database through as it is. With the `await` alone, a key or a vocabulary that could not be read would have become a 400 `EMBEDDING_FAILED` in place of the 503 `READ_FAILED`. S5.P8 must keep the two apart.
+- A failure of one of the three switches that nobody maps is now the middleware's general 500, not "Failed to toggle favorite". S5.P14 gives each operation its `failure` sentence.
+
+The same rules at the siblings:
+
+- `GET /photos?q=` hid the embedding failure behind its own catch ("Failed to list gallery"). It and the store search answer through `embeddingFailureResponse` (`lib/api/embedding-failure.ts`), which S5.P8's mapping replaces.
+- `rename`, and `set-avatar` on an avatar roll, hid the refusal of an archived character. Both let it through.
+
+Left:
+
+- A failed read of the default profile or of its key still answers null outside a strict scope, so the search says that no profile or no key is set up. It becomes a 503 when S1 turns those repositories to throwing.
+- `set-avatar` copies the roll into the album before the refusal, so an archived character's album keeps the copy (S10.P8).
+- The My Photos page never draws the error of its list, so a failed search looks like an empty album.
 
 ### S5.P5 — 2026-12-28
 

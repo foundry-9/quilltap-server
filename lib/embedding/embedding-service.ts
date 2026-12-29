@@ -17,6 +17,7 @@ import { trackActivity } from '@/lib/background-jobs/activity-registry'
 import { processSingleton } from '@/lib/utils/process-singleton'
 import { QUERY_STOP_WORDS } from '@/lib/text/stop-words'
 import { getErrorMessage, toError } from '@/lib/error-utils'
+import { isDatabaseUnavailableError, isUnreadableError } from '@/lib/database/repository-errors'
 
 /**
  * Result of an embedding operation.
@@ -293,7 +294,11 @@ async function generateBuiltinEmbedding(
 }
 
 /**
- * Generate an embedding for text using the specified profile
+ * Generate an embedding for text using the specified profile.
+ *
+ * Whatever goes wrong with the provider or its plugin is an
+ * {@link EmbeddingError}. A failed read of the database (the key, the
+ * vocabulary) is not: it keeps its own class, which the API answers as a 503.
  */
 export async function generateEmbedding(
   text: string,
@@ -303,15 +308,21 @@ export async function generateEmbedding(
   try {
     // Built-in provider has special handling for vocabulary state
     if (profile.provider === 'BUILTIN') {
-      return generateBuiltinEmbedding(text, profile, opts.lexicalText)
+      return await generateBuiltinEmbedding(text, profile, opts.lexicalText)
     }
 
     // All other providers use the API-based flow
-    return generateApiEmbedding(text, profile, opts.resolvedApiKey)
+    return await generateApiEmbedding(text, profile, opts.resolvedApiKey)
   } catch (error) {
-    if (error instanceof EmbeddingError) {
+    if (error instanceof EmbeddingError || isUnreadableError(error) || isDatabaseUnavailableError(error)) {
       throw error
     }
+    logger.debug('[Embedding] The embedding provider failed', {
+      context: 'generateEmbedding',
+      provider: profile.provider,
+      profileId: profile.id,
+      error: getErrorMessage(error),
+    })
     throw new EmbeddingError(
       `Embedding failed for provider ${profile.provider}: ${getErrorMessage(error)}`,
       profile.provider,

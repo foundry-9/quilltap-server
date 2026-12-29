@@ -280,7 +280,7 @@ Routes: [`characters`](#characters).
 
 - `PUT /api/v1/characters/[id]` is strict (`updateCharacterSchema`, `lib/characters/api-schemas.ts`): an unknown key is a 400 naming it. Server-owned fields (`id`, timestamps, the archive tombstone, `characterDocumentMountPointId`, `defaultImageId`, `tags`, `partnerLinks`, `avatarOverrides`) and the sub-collections (`systemPrompts`, `scenarios`) are refused; use the per-item routes and actions. `physicalDescription: null` clears it. `defaultSystemPromptId` goes through `setDefaultSystemPrompt`: an id that is not one of the character's prompts is a 400 and nothing is saved; if the prompt is deleted while the save runs, the answer is a 409 that says the other fields were saved. An empty profile select (`''`) clears it. Publishes the `characters` realtime topic.
 - `PUT ?action=patch-metadata` merges `set` / `unset` into the fact sheet under the character's write chain, leaving every other key alone, e.g. `{ "set": { "faction": "Example Guild" }, "unset": ["oldKey"] }`. 409 when `metadata.json` exists but is not a JSON object.
-- Most character-returning actions (`favorite`, `avatar`, `toggle-controlled-by`, `toggle-carina`, `PUT`) answer `{ character }`. `toggle-controlled-by` turns `user` into `llm` and anything else into `user`. `toggle-carina` treats an unset `canBeCarina` as off.
+- Most character-returning actions (`favorite`, `avatar`, `toggle-controlled-by`, `toggle-carina`, `PUT`) answer `{ character }`. `toggle-controlled-by` turns `user` into `llm` and anything else into `user`. `toggle-carina` treats an unset `canBeCarina` as off. Each is a 409 for an archived character, as is a `rename` that changes the character's own fields.
 - `set-default-partner`: 404 when the partner does not exist; 400 when it is not user-controlled or is the character itself.
 
 #### Vault health and repair
@@ -1045,7 +1045,7 @@ The `[id]` actions share the error mapping in `lib/mount-index/file-op-status.ts
 Routes: [`photos`](#photos). Service: `lib/photos/user-gallery-service.ts`.
 
 - The gallery is a roll-up of the `photos/` folder in every enabled non-character store, deduped by SHA-256. Saves land in `<userUploadsMountPointId>/photos/`. Character vaults are left out; each is its character's own album.
-- `GET /api/v1/photos` with `album=<mountPointId>` lists that one store's `photos/` folder instead, character vaults included; 404 for an unknown or disabled album. `?action=albums` leaves out archived character vaults.
+- `GET /api/v1/photos` with `album=<mountPointId>` lists that one store's `photos/` folder instead, character vaults included; 404 for an unknown or disabled album. With `q` the photos are ranked by meaning; an embedding failure is `400` with `code: "EMBEDDING_FAILED"`. `?action=albums` leaves out archived character vaults.
 - `POST /api/v1/photos` takes `linkId`, a stored file's link id; any other id is a 400 naming `linkId`, and a `fileId` field is a 400 naming `fileId`. Saving the same bytes twice is refused.
 - `[id]` is a `doc_mount_file_links.id` (the `linkId` from list or save). DELETE refuses a link in a character vault; use `DELETE /api/v1/characters/[id]/photos/[linkId]`. It cascades to chunks, and garbage collection drops the file row when this was its last link.
 

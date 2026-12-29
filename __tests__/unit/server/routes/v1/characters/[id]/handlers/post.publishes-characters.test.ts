@@ -121,7 +121,8 @@ describe('POST /api/v1/characters/[id]: what is announced (#874)', () => {
     expect((await act('add-tag', { tagId: OTHER_ID })).status).toBe(404)
     expect((await act('set-default-partner', { partnerId: CHAR_ID })).status).toBe(400)
     characters.setFavorite.mockRejectedValue(new Error('disk on fire'))
-    expect((await act('favorite')).status).toBe(500)
+    // The middleware answers it.
+    await expect(act('favorite')).rejects.toThrow('disk on fire')
     expect(publishRealtime).not.toHaveBeenCalled()
   })
 

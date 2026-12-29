@@ -28,6 +28,7 @@ import {
   setAvatarRollAsPortrait,
   deleteAvatarRoll,
 } from '@/lib/photos/avatar-rolls-service';
+import { CharacterArchivedError } from '@/lib/characters/archive-guard';
 import type { RequestContext } from '@/lib/api/middleware';
 import { API } from '@/lib/api/contract';
 import { closingOpenDocuments } from '@/lib/services/librarian-notifications/deleted-open-documents';
@@ -48,6 +49,8 @@ function respondToError(
   params: Params,
   fallback: string
 ): ApiResponse {
+  // The middleware answers it, as it does for every write to an archived character.
+  if (error instanceof CharacterArchivedError) throw error;
   const message = publicErrorMessage(error, fallback);
   if (message.startsWith('Character not found')) {
     return notFound('Character');

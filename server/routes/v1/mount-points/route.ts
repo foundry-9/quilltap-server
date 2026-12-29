@@ -26,10 +26,10 @@ import {
 } from '@/lib/mount-index/document-file-search';
 import { getUserUploadsMountPointId } from '@/lib/instance-settings';
 import { settleStrayFiles, StrayFilesNotReadyError, surveyStrayFiles } from '@/lib/files/stray-files';
+import { embeddingFailureResponse } from '@/lib/api/embedding-failure';
 import {
   generateEmbeddingForUser,
   EmbeddingDimensionMismatchError,
-  EmbeddingError,
 } from '@/lib/embedding/embedding-service';
 import { API } from '@/lib/api/contract';
 import {
@@ -194,10 +194,8 @@ async function handleSemanticSearch(req: Request) {
   try {
     embedding = await generateEmbeddingForUser(query, undefined, { priority: 'interactive' });
   } catch (err) {
-    if (err instanceof EmbeddingError) {
-      logger.warn('[Mount Points v1] Embedding failed for semantic search', { message: err.message });
-      return errorResponse(err.message, 400, { code: 'EMBEDDING_FAILED' });
-    }
+    const failed = embeddingFailureResponse(err, 'the document search');
+    if (failed) return failed;
     throw err;
   }
 
