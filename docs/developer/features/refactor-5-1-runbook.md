@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 50 of 463 rows have landed; the last is S8.P1 (2026-12-28). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 56 of 506 rows have landed; the last is S17.P36 (2026-12-28). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -769,15 +769,15 @@ Rows added during the run. Each gathers cases that landed rows left behind and t
 | Row | Phase | Needs | Flags | Live | Closes | Done |
 |---|---|---|---|---|---|---|
 | S1.P29 | Cases left by S1.P3 | S1.P3 | B |  | L305, L306 |  |
-| S2.P24 | Cases left by S2.P22 | S2.P22 | B |  | L307 |  |
+| S2.P24 | Cases left by S2.P22 | S2.P22 | B |  | #1239 (L307) | 2026-12-28 |
 | S4.P28 | Cases left by S4.P3, S4.P27, S4.P2 | S4.P3, S4.P27, S4.P2 | B |  | L308 |  |
 | S4.P29 | Cases left by S4.P3 | S4.P3 |  |  |  |  |
 | S3.P24 | Cases left by S3.P1 | S3.P1 |  |  |  |  |
-| S8.P33 | Cases left by S8.P2, S8.P3 | S8.P2, S8.P3 | B |  | L309, L310 |  |
-| S10.P26 | Cases left by S10.P1 | S10.P1 | B |  | L311, L312 |  |
-| S17.P36 | Cases left by S17.P1, S17.P11 | S17.P1, S17.P11 | B |  | L313 |  |
+| S8.P33 | Cases left by S8.P2, S8.P3 | S8.P2, S8.P3 | B |  | #1242 (L309), #1243 (L310) | 2026-12-28 |
+| S10.P26 | Cases left by S10.P1 | S10.P1 | B |  | #1240 (L311), #1241 (L312) | 2026-12-28 |
+| S17.P36 | Cases left by S17.P1, S17.P11 | S17.P1, S17.P11 | B |  | #1248 (L313) | 2026-12-28 |
 | S17.P37 | Cases left by S17.P1, S17.P5, S17.P10 | S17.P1, S17.P5, S17.P10 |  |  |  |  |
-| S13.P29 | Cases left by S13.P6, S13.P13 | S13.P6, S13.P13 | B |  | L314, L315 |  |
+| S13.P29 | Cases left by S13.P6, S13.P13 | S13.P6, S13.P13 | B |  | #1244 (L314), #1245 (L315) | 2026-12-28 |
 | S13.P30 | Cases left by S13.P13, S13.P3 | S13.P13, S13.P3 |  |  |  |  |
 | S14.P28 | Cases left by S14.P1, S14.P2, S14.P3 | S14.P1, S14.P2, S14.P3 | B |  | L316, L317, L318, L319 |  |
 | S15.P19 | Cases left by S15.P1, S15.P2 | S15.P1, S15.P2 | B |  | L320, L321, L322 |  |
@@ -803,7 +803,7 @@ Rows added during the run. Each gathers cases that landed rows left behind and t
 | S15.P20 | Cases left by S15.P2, S15.P1 | S15.P2, S15.P1 | B |  | L375 |  |
 | S12.P41 | Cases left by S12.P2, S12.P36, S12.P4, S12.P1, S12.P5 | S12.P2, S12.P36, S12.P4, S12.P1, S12.P5 | B |  | L376, L377, L378, L379 |  |
 | S8.P35 | Cases left by S8.P4, S8.P1 | S8.P4, S8.P1 | B |  | L380, L381, L382 |  |
-| S9.P25 | Cases left by S9.P3 | S9.P3 | B |  | L383 |  |
+| S9.P25 | Cases left by S9.P3 | S9.P3 | B |  | #1238 (L383) | 2026-12-28 |
 | S1.P31 | Cases left by S1.P2, S1.P5 | S1.P2, S1.P5 | B |  | L384, L385 |  |
 | S11.P27 | Cases left by S11.P12 | S11.P12 | B |  | L386 |  |
 | S7.P35 | Cases left by S7.P11 | S7.P11 |  |  |  |  |
@@ -989,6 +989,7 @@ A deferred live pass goes here, with its row, what to check and what is ready fo
 - **S8.P4** — On the scratch instance, replace a picture that two chats show. Check that both chats show the new one.
 - **S13.P13** — No pass of its own is required, but on the next scratch-instance pass check that a slow action writes an "Event loop held" line naming its route or run, and that a new Almanack shows "Longest Pause of the Server".
 - **S7.P11** — On the scratch instance, keep a chat open in one tab, overwrite it by a `.qtap` import and then by a **Replace** restore from another window, and check that the first tab shows the replaced chat and the next line posted.
+- **S13.P29** — No pass is required, but on the next scratch-instance pass search for a very common word and check that **Messages** reads `100+` and the end of its list says there are more.
 
 ## 8. Log
 
