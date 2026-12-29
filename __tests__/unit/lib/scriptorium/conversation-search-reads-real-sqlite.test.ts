@@ -64,6 +64,7 @@ import { ChatMetadataBaseSchema, type ChatEvent } from '@/lib/schemas/types'
 import { searchConversationChunks, type ConversationSearchOptions } from '@/lib/scriptorium/conversation-search'
 import { useFakeRepositories, type FakeRepositories } from '../../../helpers/fake-repositories'
 import { sqliteError } from '../../../helpers/sqlite-fault'
+import { slowRowsInEachTest } from '../../../helpers/slow-rows'
 
 // The jest moduleNameMapper mocks bare `better-sqlite3`; the real binding by absolute path.
 const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'))
@@ -278,19 +279,32 @@ describe('what the search finds by its words', () => {
 })
 
 describe('the search shares the thread', () => {
+  slowRowsInEachTest()
   it('gives the event loop a turn while it scores and while it walks the texts', async () => {
     for (let n = 1; n <= 700; n++) addChunk(n, 0.9)
-    const turnsDuring = async (work: () => Promise<unknown>) => {
+    // The turns there had been as each group of texts was read. All the vectors
+    // are scored before the first group, so the two walks are told apart by it.
+    const turnsAtEachGroup = async (work: () => Promise<unknown>) => {
+      const atGroup: number[] = []
+      const readTexts = repos.mocks.conversationChunks.findByIds.getMockImplementation()!
+      repos.mocks.conversationChunks.findByIds.mockImplementation((ids) => {
+        atGroup.push(turns)
+        return readTexts(ids)
+      })
       let turns = 0
       let done = false
       const tick = () => { if (!done) { turns++; setImmediate(tick) } }
       setImmediate(tick)
       await work()
       done = true
-      return turns
+      repos.mocks.conversationChunks.findByIds.mockImplementation(readTexts)
+      return atGroup
     }
-    expect(await turnsDuring(() => asAda())).toBeGreaterThanOrEqual(3)
-    expect(await turnsDuring(() => asAda(forPhrase('a+b-c*d/e')))).toBeGreaterThanOrEqual(10)
+    const [whileScoring] = await turnsAtEachGroup(() => asAda())
+    expect(whileScoring).toBeGreaterThanOrEqual(3)
+    const groups = await turnsAtEachGroup(() => asAda(forPhrase('a+b-c*d/e')))
+    expect(groups.length).toBeGreaterThan(2)
+    expect(groups.at(-1)! - groups[0]).toBeGreaterThanOrEqual(10)
   })
 
   it('passes over a chunk deleted while it was scoring', async () => {

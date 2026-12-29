@@ -10,8 +10,8 @@
  *
  * `scan` writes nothing. `apply` rewrites through the class's own write door
  * and never throws for one bad record: it records the failure and goes on.
- * It checks `run.stopRequested()` before each record and, once it is true,
- * returns its tallies as they stand.
+ * It walks its records with `forEachRow(untilStopped(records, run.stopRequested), …)`
+ * and returns its tallies as they stand once a stop has been asked for.
  *
  * @module search-replace/global/handler
  */

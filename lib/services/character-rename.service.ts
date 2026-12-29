@@ -35,7 +35,6 @@ import type { ChatEvent, Memory, MessageEvent } from '@/lib/schemas/types';
 import { planMemoryRewrite } from '@/lib/search-replace/memory-plan';
 import { embeddingStopNote, rewriteMemories } from '@/lib/search-replace/memory-rewrite';
 import {
-  MESSAGES_PER_TURN,
   PartialMessageReplaceError,
   partialReplaceNote,
   planMessageReplacement,
@@ -53,7 +52,7 @@ import {
 } from '@/lib/search-replace/character-plan';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
-import { yieldToEventLoop } from '@/lib/utils/sleep';
+import { forEachRow } from '@/lib/utils/for-each-row';
 
 type Repos = RequestContext['repos'];
 
@@ -101,9 +100,6 @@ export interface RenamePreviewResponse {
 
 /** A rename rewrites only what was spoken; Staff lines are left to the Search & Replace tool. */
 const RENAME_MESSAGE_CLASSES: readonly MessageReplaceClass[] = ['spoken'];
-
-/** Planning a memory is a little CPU and no I/O: the scan gives the server a turn once per this many. */
-const MEMORIES_PER_YIELD = 200;
 
 /** A short snippet of surrounding text for the preview table. */
 function getContext(text: string, searchTerm: string): string {
@@ -172,10 +168,10 @@ function rewriteField(
  * `request.dryRun` is false. The returned shape matches what the Rename/Replace
  * tab renders.
  *
- * Every read and write here is a synchronous SQLite call, so the loops yield to
- * the event loop between records (#966). Records can therefore be edited while
- * the run is going: the commit re-reads each one and rewrites its text as it
- * stands then, never the text the scan saw.
+ * Every read and write here is a synchronous SQLite call, so the loops are walks
+ * that give the event loop its turns (`forEachRow`, #966). Records can therefore
+ * be edited while the run is going: the commit re-reads each one and rewrites its
+ * text as it stands then, never the text the scan saw.
  *
  * @param character The overlay-resolved character (vault fields rehydrated).
  */
@@ -228,8 +224,7 @@ export async function runCharacterRename(
   // as the execution below rewrites them — so a keyword-only match counts too.
   const memories = await repos.memories.findByCharacterId(characterId);
   let memoriesToChange = 0;
-  for (const [index, memory] of memories.entries()) {
-    if (index % MEMORIES_PER_YIELD === 0) await yieldToEventLoop();
+  await forEachRow(memories, (memory) => {
     let current: Pick<Memory, 'content' | 'summary' | 'keywords'> = memory;
     const memLocation = `Memory: ${memory.id.slice(0, 8)}...`;
     let changed = false;
@@ -251,7 +246,7 @@ export async function runCharacterRename(
       current = { ...current, ...plan.patch };
     }
     if (changed) memoriesToChange++;
-  }
+  });
 
   // ── 7. Chats (title + message bodies) ───────────────────────────────────
   // Which rows a replace may touch is `planMessageReplacement`'s rule: only
@@ -260,8 +255,7 @@ export async function runCharacterRename(
   // to the Search & Replace tool.
   const chats = await repos.chats.findByCharacterId(characterId);
   const chatUpdates: Array<{ chatId: string; titleMatched: boolean; messagesToChange: number }> = [];
-  for (const chat of chats) {
-    await yieldToEventLoop();
+  await forEachRow(chats, async (chat) => {
     const chatLocation = `Chat: ${chat.title}`;
     const titleRes = rewriteField(chat.title, matchers, 'chat.title', chatLocation, replacements);
     const titleMatched = titleRes.matches > 0;
@@ -269,9 +263,8 @@ export async function runCharacterRename(
 
     let messagesToChange = 0;
     const messages = await repos.chats.getMessages(chat.id);
-    for (const [i, message] of messages.entries()) {
-      // One very large chat would otherwise hold the server until it is read (#1077).
-      if (i > 0 && i % MESSAGES_PER_TURN === 0) await yieldToEventLoop();
+    // A walk of its own: one very large chat would otherwise hold the server until it is read (#1077).
+    await forEachRow(messages, (message) => {
       let current: ChatEvent = message;
       let changed = false;
       for (const matcher of matchers) {
@@ -283,12 +276,12 @@ export async function runCharacterRename(
         current = { ...current, ...plan.patch } as ChatEvent;
       }
       if (changed) messagesToChange++;
-    }
+    });
 
     if (titleMatched || messagesToChange > 0) {
       chatUpdates.push({ chatId: chat.id, titleMatched, messagesToChange });
     }
-  }
+  });
   logger.debug('[CharacterRename] Scan finished', {
     characterId,
     dryRun,
@@ -368,8 +361,7 @@ export async function runCharacterRename(
       // Chats: the title on the row; message bodies through the shared door,
       // which validates every rewrite before writing any, announces the
       // transcript change and queues the archive render.
-      for (const { chatId, titleMatched, messagesToChange } of chatUpdates) {
-        await yieldToEventLoop();
+      await forEachRow(chatUpdates, async ({ chatId, titleMatched, messagesToChange }) => {
         if (titleMatched) {
           // Read again: the chat may have been renamed or deleted since the scan.
           const currentChat = await repos.chats.findById(chatId);
@@ -377,13 +369,13 @@ export async function runCharacterRename(
           if (typeof title.value === 'string' && title.occurrences > 0) {
             if ((await repos.chats.update(chatId, { title: title.value })) === null) {
               logger.debug('[CharacterRename] The chat went before its title was rewritten', { characterId, chatId });
-              continue;
+              return;
             }
           } else {
             logger.debug('[CharacterRename] Chat title no longer matches; left as it is', { characterId, chatId, found: !!currentChat });
           }
         }
-        if (messagesToChange === 0) continue;
+        if (messagesToChange === 0) return;
         for (const matcher of matchers) {
           try {
             const outcome = await replaceInChatMessages(chatId, matcher, RENAME_MESSAGE_CLASSES);
@@ -404,7 +396,7 @@ export async function runCharacterRename(
             errors.push(`Failed to update messages in chat ${chatId}: ${publicErrorMessage(err)}${partialReplaceNote(err)}`);
           }
         }
-      }
+      });
 
       logger.info('[CharacterRename] Completed', {
         characterId,

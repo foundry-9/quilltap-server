@@ -8,7 +8,7 @@
 import { getRepositories } from '@/lib/repositories/factory';
 import type { MemoryEditPatch } from '@/lib/memory/admission';
 import { logger } from '@/lib/logger';
-import { yieldToEventLoop } from '@/lib/utils/sleep';
+import { forEachRow } from '@/lib/utils/for-each-row';
 import { createTextMatcher } from './text-matcher';
 import { planMemoryRewrite } from './memory-plan';
 import { embeddingStopNote, rewriteMemories } from './memory-rewrite';
@@ -103,15 +103,13 @@ export async function getSearchReplacePreview(
     // Count message matches
     if (request.includeMessages) {
       const chatIds = await getChatIdsForScope(request.scope);
-      for (const chatId of chatIds) {
-        // Synchronous SQLite reads: let the server answer others between chats.
-        await yieldToEventLoop();
+      await forEachRow(chatIds, async (chatId) => {
         const count = await repos.chats.countMessagesWithText(chatId, request.searchText);
         if (count > 0) {
           messageMatches += count;
           affectedChats++;
         }
-      }
+      });
     }
 
     // Count memory matches: the rows the replacement will change. The read is
@@ -124,9 +122,10 @@ export async function getSearchReplacePreview(
         memoryQuery.chatId,
         request.searchText
       );
-      const count = candidates.filter(
-        (memory: Memory) => planMemoryReplacement(memory, request.searchText, request.replaceText) !== null
-      ).length;
+      let count = 0;
+      await forEachRow(candidates, (memory: Memory) => {
+        if (planMemoryReplacement(memory, request.searchText, request.replaceText) !== null) count++;
+      });
       logger.debug('Search/replace preview counted memories', {
         candidates: candidates.length,
         willChange: count,
@@ -188,11 +187,8 @@ async function runScopedReplace(
     // Process messages
     if (request.includeMessages) {
       const chatIds = await getChatIdsForScope(request.scope);
-      for (let i = 0; i < chatIds.length; i++) {
-        const chatId = chatIds[i];
+      await forEachRow(chatIds, async (chatId, i) => {
         onProgress?.('Updating messages', i + 1, chatIds.length);
-        // Synchronous SQLite writes: let the server answer others between chats.
-        await yieldToEventLoop();
 
         try {
           // The shared door: rewrites the rows and queues the archive render
@@ -212,7 +208,7 @@ async function runScopedReplace(
           logger.error('Failed to update messages in a chat', { chatId, messagesUpdated: updated, error: getErrorMessage(error) });
           errors.push(`Failed to update messages in chat ${chatId}: ${publicErrorMessage(error)}${partialReplaceNote(error)}`);
         }
-      }
+      });
     }
 
     // Process memories

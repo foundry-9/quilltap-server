@@ -12,9 +12,8 @@
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import type { ChatMetadata } from '@/lib/schemas/types';
-import { yieldToEventLoop } from '@/lib/utils/sleep';
+import { forEachRow } from '@/lib/utils/for-each-row';
 import {
-  MESSAGES_PER_TURN,
   PartialMessageReplaceError,
   partialReplaceNote,
   planMessageReplacement,
@@ -25,6 +24,7 @@ import { publicErrorMessage } from '@/lib/public-error-text';
 import { replaceInChatMessages } from '../replace-chat-messages';
 import type { ReplaceTargetId } from '../targets';
 import type { TargetOutcome, TargetPreview } from '../types';
+import { untilStopped } from '../until-stopped';
 import { chatLabel, listReplaceableChats } from './chats';
 import {
   errorText,
@@ -81,24 +81,20 @@ export const messagesHandler: ReplaceTargetHandler<MessageTargetId> = {
     const tallies = new Map(ids.map((id) => [id, new PreviewTally(id)]));
     const repos = getRepositories();
 
-    for (const chat of await candidateChats(run)) {
-      // Every read here is a synchronous SQLite call: let the server answer others between chats.
-      await yieldToEventLoop();
+    await forEachRow(await candidateChats(run), async (chat) => {
       const location = chatLabel(chat);
       const events = await repos.chats.getMessages(chat.id);
-      for (const [i, event] of events.entries()) {
-        // And within a very large one.
-        if (i > 0 && i % MESSAGES_PER_TURN === 0) await yieldToEventLoop();
+      await forEachRow(events, (event) => {
         const plan = planMessageReplacement(event, run.matcher, classes, 1);
-        if (!plan) continue;
+        if (!plan) return;
         const tally = tallies.get(TARGET_OF[plan.class]);
-        if (!tally) continue;
+        if (!tally) return;
         tally.add(
           plan.occurrences,
           tally.samplesWanted > 0 ? plan.excerpts.map((excerpt) => ({ location, excerpt })) : [],
         );
-      }
-    }
+      });
+    });
     return ids.map((id) => tallies.get(id)!.done());
   },
 
@@ -122,16 +118,7 @@ export const messagesHandler: ReplaceTargetHandler<MessageTargetId> = {
       }
     };
 
-    for (let i = 0; i < chats.length; i++) {
-      // A chat's read and writes are synchronous SQLite calls, so without this
-      // the whole pass runs in microtasks: the server answers nobody, and a
-      // Stop request cannot arrive, until it ends.
-      await yieldToEventLoop();
-      if (run.stopRequested()) {
-        log.debug('Stopped before the next chat', { done: i, chats: chats.length });
-        break;
-      }
-      const chat = chats[i];
+    const done = await forEachRow(untilStopped(chats, run.stopRequested), async (chat, i) => {
       try {
         credit(await replaceInChatMessages(chat.id, run.matcher, classes));
       } catch (error) {
@@ -147,7 +134,8 @@ export const messagesHandler: ReplaceTargetHandler<MessageTargetId> = {
         for (const id of ids) tallies.get(id)!.fail(message);
       }
       report(ids[0], i + 1, chats.length);
-    }
+    });
+    if (done < chats.length) log.debug('Stopped before the next chat', { done, chats: chats.length });
     return ids.map((id) => tallies.get(id)!.done());
   },
 };

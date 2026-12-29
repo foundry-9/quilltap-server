@@ -27,11 +27,10 @@ export function sleepSync(ms: number): void {
 export const MESSAGES_PER_TURN = 50
 
 /**
- * Let the event loop turn once before going on. A loop whose every `await`
- * is a synchronous SQLite call resolves in microtasks alone and never gives
- * timers, I/O or other requests a turn: a long one starves the server (a
- * Stop request cannot arrive, log lines and IPC pile up unsent). Await this
- * between records in such a loop.
+ * Let the event loop turn once before going on. Work whose every `await` is a
+ * synchronous SQLite call resolves in microtasks alone and never gives timers,
+ * I/O or other requests a turn. A loop over rows does not call this: it is a
+ * `forEachRow` (`lib/utils/for-each-row.ts`), which calls it by time.
  */
 export function yieldToEventLoop(): Promise<void> {
   return new Promise((resolve) => setImmediate(resolve))

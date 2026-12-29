@@ -69,6 +69,7 @@ import { listUnembeddableIds } from '@/lib/embedding/unembeddable';
 import { CHUNK_CHAR_BUDGET, exceedsChunkBudget } from '@/lib/scriptorium/chunk-measure';
 import { getRepositories } from '@/lib/repositories/factory';
 import { getErrorMessage } from '@/lib/error-utils';
+import { forEachRow } from '@/lib/utils/for-each-row';
 
 const logger = createServiceLogger('Startup:ConversationRenderReconcile');
 
@@ -283,7 +284,7 @@ export async function reconcileConversationRendering(): Promise<ConversationRend
     count: chatIds.length,
   });
 
-  for (const chatId of chatIds) {
+  await forEachRow(chatIds, async (chatId) => {
     try {
       const { isNew } = await enqueueConversationRender({ chatId }, { lane: 'backfill' });
       if (isNew) {
@@ -298,11 +299,7 @@ export async function reconcileConversationRendering(): Promise<ConversationRend
         error: getErrorMessage(err),
       });
     }
-
-    // Yield between enqueues so a large backlog can't hog the event loop while
-    // the rest of startup is still settling.
-    await new Promise(resolve => setImmediate(resolve));
-  }
+  });
 
   logger.info('Conversation render reconciliation complete', {
     incompleteChats: result.incompleteChats,

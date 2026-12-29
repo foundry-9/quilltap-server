@@ -23,6 +23,7 @@ import { readInstanceSettingTextSync, writeInstanceSettingTextSync } from '@/lib
 import { enqueueCharacterHeadShouldersBackfill } from '@/lib/background-jobs/queue-service';
 import { hasPhysicalDescription, isHumanoid } from '@/lib/characters/physical-description';
 import { getErrorMessage } from '@/lib/error-utils';
+import { forEachRow } from '@/lib/utils/for-each-row';
 
 const logger = createServiceLogger('Startup:HeadShouldersBackfill');
 
@@ -56,27 +57,27 @@ export async function enqueueHeadShouldersBackfill(): Promise<HeadShouldersBackf
 
   logger.info('Head-and-shoulders backfill scanning', { total: characters.length });
 
-  for (const character of characters) {
+  await forEachRow(characters, async (character) => {
     // No vault → nowhere to persist the field (the job child cannot provision
     // one). Vault backfill ran earlier in the startup chain.
     if (!character.characterDocumentMountPointId) {
       result.skipped++;
-      continue;
+      return;
     }
     const pd = character.physicalDescription;
     if (!pd) {
       result.skipped++;
-      continue;
+      return;
     }
     // No head and shoulders to describe on a non-humanoid character.
     if (!isHumanoid(pd) || (pd.headAndShouldersPrompt && pd.headAndShouldersPrompt.trim())) {
       result.skipped++;
-      continue;
+      return;
     }
     const hasSeed = hasPhysicalDescription(pd, 'scene');
     if (!hasSeed) {
       result.skipped++;
-      continue;
+      return;
     }
 
     try {
@@ -94,10 +95,7 @@ export async function enqueueHeadShouldersBackfill(): Promise<HeadShouldersBackf
         error: getErrorMessage(err),
       });
     }
-
-    // Yield so a large library doesn't hog the event loop during startup.
-    await new Promise(resolve => setImmediate(resolve));
-  }
+  });
 
   // Record the flag even if zero were enqueued, so steady-state startups no-op.
   markRun();

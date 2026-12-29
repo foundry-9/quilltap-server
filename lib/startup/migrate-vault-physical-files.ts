@@ -36,6 +36,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { deleteDatabaseDocument } from '@/lib/mount-index/database-store';
 import { getErrorMessage } from '@/lib/error-utils';
+import { forEachRow } from '@/lib/utils/for-each-row';
 
 const logger = createServiceLogger('Startup:VaultPhysicalFileMigration');
 
@@ -69,10 +70,10 @@ export async function migrateVaultPhysicalFiles(): Promise<VaultPhysicalMigratio
 
   logger.info('Vault physical-file migration scanning', { total: characters.length });
 
-  for (const character of characters) {
+  await forEachRow(characters, async (character) => {
     if (!character.characterDocumentMountPointId) {
       result.skipped++;
-      continue;
+      return;
     }
 
     const mountPointId = character.characterDocumentMountPointId;
@@ -97,7 +98,7 @@ export async function migrateVaultPhysicalFiles(): Promise<VaultPhysicalMigratio
       );
       if (existingPrompts) {
         result.alreadyCurrent++;
-        continue;
+        return;
       }
 
       // Seed what is absent; never overwrite. The raw row carries no physical
@@ -118,11 +119,7 @@ export async function migrateVaultPhysicalFiles(): Promise<VaultPhysicalMigratio
         stack: err instanceof Error ? err.stack : undefined,
       });
     }
-
-    // Yield to the event loop between vaults so the migration does not hog
-    // the main thread on large rosters.
-    await new Promise<void>((resolve) => setImmediate(resolve));
-  }
+  });
 
   try {
     const renamed = await repos.chatDocuments.renameFilePath(

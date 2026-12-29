@@ -68,6 +68,7 @@ jest.mock('@/lib/documents/core', () => ({
 }));
 
 import { syncConversationSummaryTitles } from '@/lib/startup/sync-conversation-summary-titles';
+import { everyRowTakes } from '../../../helpers/slow-rows';
 
 const CHAT_A = 'aaaaaaaa-1111-2222-3333-444444444444';
 const CHAT_B = 'bbbbbbbb-1111-2222-3333-444444444444';
@@ -118,6 +119,34 @@ describe('syncConversationSummaryTitles', () => {
       oldFilePath: 'Conversation Summaries/Arrival.md',
       newFilePath: 'Conversation Summaries/The Midnight Train.md',
     });
+  });
+
+  it('lets waiting work in between the summaries of one vault', async () => {
+    mockChats.set(CHAT_A, { id: CHAT_A, title: 'Arrival' });
+    addVault('char-1', 'mp-1', Object.fromEntries(
+      [1, 2, 3].map((n) => [`Conversation Summaries/Draft ${n}.md`, summaryFile(CHAT_A, 'Draft')])));
+    const slow = everyRowTakes();
+    let writtenWhenServed = -1;
+    setImmediate(() => { writtenWhenServed = mockWrite.mock.calls.length; });
+    await syncConversationSummaryTitles();
+    slow.mockRestore();
+    expect(mockWrite).toHaveBeenCalledTimes(3);
+    expect(writtenWhenServed).toBeGreaterThanOrEqual(0);
+    expect(writtenWhenServed).toBeLessThan(3);
+  });
+
+  it('lets waiting work in between two vaults', async () => {
+    mockChats.set(CHAT_A, { id: CHAT_A, title: 'Arrival' });
+    // Nothing to walk in the first vault, so the turn before the second is the outer walk's.
+    addVault('char-1', 'mp-1', {});
+    addVault('char-2', 'mp-2', { 'Conversation Summaries/Draft.md': summaryFile(CHAT_A, 'Draft') });
+    const slow = everyRowTakes();
+    let writtenWhenServed = -1;
+    setImmediate(() => { writtenWhenServed = mockWrite.mock.calls.length; });
+    await syncConversationSummaryTitles();
+    slow.mockRestore();
+    expect(mockWrite).toHaveBeenCalledTimes(1);
+    expect(writtenWhenServed).toBe(0);
   });
 
   it('touches nothing when name and title already match', async () => {

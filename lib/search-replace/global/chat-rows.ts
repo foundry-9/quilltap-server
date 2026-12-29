@@ -13,9 +13,10 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { rewriteContextSummary } from '@/lib/chat/context-summary';
 import { isScenarioSeededSummary } from '@/lib/chat/scenario-seeded-summary';
 import { logger } from '@/lib/logger';
-import { yieldToEventLoop } from '@/lib/utils/sleep';
+import { forEachRow } from '@/lib/utils/for-each-row';
 import type { ReplaceTargetId } from '../targets';
 import type { TargetOutcome, TargetPreview } from '../types';
+import { untilStopped } from '../until-stopped';
 import { chatLabel, listReplaceableChats } from './chats';
 import {
   errorText,
@@ -44,8 +45,7 @@ export const chatRowsHandler: ReplaceTargetHandler<ChatRowTargetId> = {
     const titles = new PreviewTally('chat-titles');
     const summaries = new PreviewTally('summaries');
 
-    for (const chat of await listReplaceableChats()) {
-      await yieldToEventLoop();
+    await forEachRow(await listReplaceableChats(), (chat) => {
       const location = chatLabel(chat);
       if (wanted.has('chat-titles')) {
         const count = run.matcher.count(chat.title);
@@ -62,7 +62,7 @@ export const chatRowsHandler: ReplaceTargetHandler<ChatRowTargetId> = {
           );
         }
       }
-    }
+    });
     return ids.map((id) => (id === 'chat-titles' ? titles : summaries).done());
   },
 
@@ -73,16 +73,7 @@ export const chatRowsHandler: ReplaceTargetHandler<ChatRowTargetId> = {
     const repos = getRepositories();
     const chats = await listReplaceableChats();
 
-    for (let i = 0; i < chats.length; i++) {
-      // As in the messages pass: synchronous writes, so give the server a turn
-      // (and a Stop request a way in) before each chat.
-      await yieldToEventLoop();
-      if (run.stopRequested()) {
-        log.debug('Stopped before the next chat', { done: i, chats: chats.length });
-        break;
-      }
-      const chat = chats[i];
-
+    const done = await forEachRow(untilStopped(chats, run.stopRequested), async (chat, i) => {
       // The title first: the summary's copy in each vault is filed under it.
       if (wanted.has('chat-titles') && run.matcher.count(chat.title ?? '') > 0) {
         try {
@@ -116,7 +107,8 @@ export const chatRowsHandler: ReplaceTargetHandler<ChatRowTargetId> = {
       }
 
       report(ids[0], i + 1, chats.length);
-    }
+    });
+    if (done < chats.length) log.debug('Stopped before the next chat', { done, chats: chats.length });
     return ids.map((id) => (id === 'chat-titles' ? titles : summaries).done());
   },
 };

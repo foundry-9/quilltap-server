@@ -35,7 +35,7 @@
 
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
-import { yieldToEventLoop } from '@/lib/utils/sleep';
+import { forEachRow } from '@/lib/utils/for-each-row';
 import { readDocument, writeDocument, DocumentConflictError } from '@/lib/documents/core';
 import { resolveOperatorDocPathInStore } from '@/lib/documents/operator-doc-actions';
 import { resolveSearchableStores } from '@/lib/mount-index/searchable-stores';
@@ -61,6 +61,7 @@ import { EDITABLE_TEXT_FILE_TYPES, type DocMountPoint } from '@/lib/schemas/moun
 import { rewriteDocumentText } from '../structured-text';
 import type { ReplaceTargetId } from '../targets';
 import type { TargetOutcome, TargetPreview } from '../types';
+import { untilStopped } from '../until-stopped';
 import {
   errorText,
   OutcomeTally,
@@ -190,36 +191,36 @@ async function listCandidates(wanted: ReadonlySet<ReplaceTargetId>): Promise<Sto
   const { stores } = await resolveSearchableStores();
   const listing: StoreListing = { candidates: [], notes: [] };
 
-  for (const store of stores) {
+  await forEachRow(stores, async (store) => {
     // A store that is being converted takes no write. Say so once, rather
     // than failing every document in it.
     const refusal = storeWriteRefusal(store, 'write');
     if (refusal) {
       listing.notes.push(`"${store.name}" was left alone: it is being converted.`);
       log.debug('Skipping a store that would refuse a write', { mountPointId: store.id, refusal });
-      continue;
+      return;
     }
 
     try {
       const owner = (await classifyMount(store.id))?.scope ?? null;
       if (store.mountType === 'database') {
-        for (const doc of await repos.docMountDocuments.findByMountPointId(store.id)) {
-          if (!isEditableText(doc.fileType)) continue;
+        await forEachRow(await repos.docMountDocuments.findByMountPointId(store.id), (doc) => {
+          if (!isEditableText(doc.fileType)) return;
           const classId = classifyStoreDocument(owner, doc.relativePath);
-          if (!classId || !wanted.has(classId)) continue;
+          if (!classId || !wanted.has(classId)) return;
           listing.candidates.push({ store, relativePath: doc.relativePath, classId, preloaded: doc.content ?? '' });
-        }
+        });
       } else {
         // Only a store kept in a folder can have its album behind a link. Read
         // strictly: a failure leaves the store alone, and does not take what
         // is in the album for plain documents.
         const linkedAlbum = owner === null ? null : await linkedAlbumFolder(store, { strict: true });
-        for (const link of await repos.docMountFileLinks.findByMountPointId(store.id)) {
-          if (!isEditableText(link.fileType)) continue;
+        await forEachRow(await repos.docMountFileLinks.findByMountPointId(store.id), (link) => {
+          if (!isEditableText(link.fileType)) return;
           const classId = classifyStoreDocument(owner, link.relativePath, linkedAlbum);
-          if (!classId || !wanted.has(classId)) continue;
+          if (!classId || !wanted.has(classId)) return;
           listing.candidates.push({ store, relativePath: link.relativePath, classId });
-        }
+        });
       }
     } catch (error) {
       listing.notes.push(`"${store.name}" could not be read and was left alone (${errorText(error)}).`);
@@ -228,7 +229,7 @@ async function listCandidates(wanted: ReadonlySet<ReplaceTargetId>): Promise<Sto
         error: errorText(error),
       });
     }
-  }
+  });
   log.debug('Listed store documents for search and replace', {
     stores: stores.length,
     candidates: listing.candidates.length,
@@ -283,12 +284,12 @@ export const storeDocumentsHandler: ReplaceTargetHandler<StoreDocumentTargetId> 
     const notUtf8 = new Map<StoreDocumentTargetId, number>();
     const listing = await listCandidates(wanted);
 
-    for (const candidate of listing.candidates) {
+    await forEachRow(listing.candidates, async (candidate) => {
       const tally = tallies.get(candidate.classId);
-      if (!tally) continue;
+      if (!tally) return;
       try {
         const content = candidate.preloaded ?? (await readThroughCore(candidate))?.content;
-        if (content === undefined) continue;
+        if (content === undefined) return;
         const rewrite = rewriteDocumentText(
           candidate.relativePath,
           content,
@@ -297,18 +298,18 @@ export const storeDocumentsHandler: ReplaceTargetHandler<StoreDocumentTargetId> 
         );
         if (!rewrite.ok) {
           unparseable.set(candidate.classId, (unparseable.get(candidate.classId) ?? 0) + 1);
-          continue;
+          return;
         }
         if (rewrite.frontMatterSkipped) {
           badFrontMatter.set(candidate.classId, (badFrontMatter.get(candidate.classId) ?? 0) + 1);
         }
-        if (rewrite.count === 0) continue;
+        if (rewrite.count === 0) return;
         const location = documentLabel(candidate);
         tally.add(rewrite.count, rewrite.excerpts.map((excerpt) => ({ location, excerpt })));
       } catch (error) {
         if (error instanceof NotUtf8Error) {
           notUtf8.set(candidate.classId, (notUtf8.get(candidate.classId) ?? 0) + 1);
-          continue;
+          return;
         }
         tally.note(`${documentLabel(candidate)} could not be read (${errorText(error)}).`);
         log.warn('Could not read a document for the search-and-replace preview', {
@@ -317,7 +318,7 @@ export const storeDocumentsHandler: ReplaceTargetHandler<StoreDocumentTargetId> 
           error: errorText(error),
         });
       }
-    }
+    });
 
     return ids.map((id) => {
       const tally = tallies.get(id)!;
@@ -340,23 +341,19 @@ export const storeDocumentsHandler: ReplaceTargetHandler<StoreDocumentTargetId> 
     // A database store's text came with its listing, so only the documents
     // that hold the term need the trip through the core. A folder store's
     // files are read as they are reached.
-    const toVisit = listing.candidates.filter((candidate) => {
-      if (candidate.preloaded === undefined) return true;
-      const rewrite = rewriteDocumentText(candidate.relativePath, candidate.preloaded, run.matcher);
-      return !rewrite.ok || rewrite.count > 0 || rewrite.frontMatterSkipped;
+    const toVisit: Candidate[] = [];
+    await forEachRow(listing.candidates, (candidate) => {
+      if (candidate.preloaded !== undefined) {
+        const rewrite = rewriteDocumentText(candidate.relativePath, candidate.preloaded, run.matcher);
+        if (rewrite.ok && rewrite.count === 0 && !rewrite.frontMatterSkipped) return;
+      }
+      toVisit.push(candidate);
     });
     // The loop below reads each document afresh, so the listing's copies of
     // every store's text are let go here rather than held to the end (#442).
     for (const candidate of listing.candidates) candidate.preloaded = undefined;
 
-    for (let i = 0; i < toVisit.length; i++) {
-      // A database store's read and write are synchronous SQLite calls, so
-      // without this the whole sweep runs in microtasks: no Stop request,
-      // progress event, log line or job message gets through until it ends,
-      // and everything they hold piles up in the meantime.
-      await yieldToEventLoop();
-      if (run.stopRequested()) break;
-      const candidate = toVisit[i];
+    const done = await forEachRow(untilStopped(toVisit, run.stopRequested), async (candidate, i) => {
       const tally = tallies.get(candidate.classId);
       if (tally) {
         try {
@@ -408,7 +405,8 @@ export const storeDocumentsHandler: ReplaceTargetHandler<StoreDocumentTargetId> 
         }
       }
       report(ids[0], i + 1, toVisit.length);
-    }
+    });
+    if (done < toVisit.length) log.debug('Stopped before the next document', { done, documents: toVisit.length });
 
     return ids.map((id) => {
       const tally = tallies.get(id)!;

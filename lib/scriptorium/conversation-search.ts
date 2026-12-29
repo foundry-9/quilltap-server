@@ -21,7 +21,7 @@ import type { ChatEvent, ChatMetadata, MessageEvent } from '@/lib/schemas/types'
 import type { ConversationChunk } from '@/lib/schemas/scriptorium.types'
 import type { ConversationChunkVector } from '@/lib/database/repositories/conversation-chunks.repository'
 import { getErrorMessage } from '@/lib/error-utils'
-import { yieldToEventLoop } from '@/lib/utils/sleep'
+import { forEachRow } from '@/lib/utils/for-each-row'
 
 const logger = createServiceLogger('ConversationSearch')
 
@@ -147,17 +147,12 @@ export async function searchConversationChunks(
   // if it did, so that a buried exact match is not cut off by minScore or the
   // limit; `selectHits` looks at its text before it takes a slot.
   const ranked: Candidate[] = []
-  let scored = 0
-  for await (const batch of repos.conversationChunks.readVectorsForChats(chatIds)) {
-    for (const vector of batch) {
-      const rawScore = cosineSimilarity(queryEmbedding, vector.embedding)
-      const mayHoldPhrase = phrase?.mayHold(vector) ?? false
-      const score = mayHoldPhrase ? applyLiteralBoost(rawScore) : rawScore
-      if (score >= minScore) ranked.push({ chunkId: vector.id, rawScore, score, mayHoldPhrase })
-    }
-    scored += batch.length
-    await yieldToEventLoop()
-  }
+  const scored = await forEachRow(repos.conversationChunks.readVectorsForChats(chatIds), (vector) => {
+    const rawScore = cosineSimilarity(queryEmbedding, vector.embedding)
+    const mayHoldPhrase = phrase?.mayHold(vector) ?? false
+    const score = mayHoldPhrase ? applyLiteralBoost(rawScore) : rawScore
+    if (score >= minScore) ranked.push({ chunkId: vector.id, rawScore, score, mayHoldPhrase })
+  })
   ranked.sort((a, b) => b.score - a.score)
 
   // A character reads its chats as its own seat heard them (#692): the stored
@@ -300,7 +295,6 @@ async function selectHits(
     for (let i = from; i < queue.length && ids.length < textsPerRead; i++) {
       if (!queue[i].hit && !texts.has(queue[i].chunkId)) ids.push(queue[i].chunkId)
     }
-    if (group > 0) await yieldToEventLoop()
     const chunks = await repos.conversationChunks.findByIds(ids)
     group++
     textsRead += chunks.length
@@ -323,38 +317,40 @@ async function selectHits(
     queue.splice(low, 0, candidate)
   }
 
-  while (next < queue.length && hits.length < limit) {
-    const candidate = queue[next]
+  /** The queue as it stands when each is asked for: a candidate may have been put back into it. */
+  function* upNext(): Generator<Candidate, void, undefined> {
+    while (next < queue.length && hits.length < limit) yield queue[next++]
+  }
+
+  await forEachRow(upNext(), async (candidate) => {
     if (candidate.hit) {
-      next++
       hits.push({ ...candidate.hit, score: candidate.score })
-      continue
+      return
     }
-    if (!texts.has(candidate.chunkId)) await readGroup(next)
-    next++
+    if (!texts.has(candidate.chunkId)) await readGroup(next - 1)
     const text = texts.get(candidate.chunkId)
     texts.delete(candidate.chunkId)
     if (!text) {
       // Deleted since it was scored.
       passedOver++
-      continue
+      return
     }
     const holdsPhrase = (content: string) => literalPhrase !== null && containsLiteralPhrase(content, literalPhrase)
     if (candidate.mayHoldPhrase && !holdsPhrase(text.chunk.content)) {
       requeue({ ...candidate, mayHoldPhrase: false, score: candidate.rawScore })
-      continue
+      return
     }
 
     const content = await judge(text)
     if (!content) {
       passedOver++
-      continue
+      return
     }
     const score = holdsPhrase(content) ? applyLiteralBoost(candidate.rawScore) : candidate.rawScore
     const hit = { chunk: text.chunk, content }
     if (score < candidate.score) requeue({ ...candidate, score, hit })
     else hits.push({ ...hit, score })
-  }
+  })
 
   logger.debug('Conversation search: hits selected', {
     candidates: ranked.length,

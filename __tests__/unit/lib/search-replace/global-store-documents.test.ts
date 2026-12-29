@@ -13,6 +13,7 @@ import { resolveSearchableStores } from '@/lib/mount-index/searchable-stores';
 import { classifyMount } from '@/lib/mount-index/reach';
 import { linkedAlbumFolder } from '@/lib/photos/album-places';
 import type { ReplaceTargetId } from '@/lib/search-replace/targets';
+import { slowRowsInEachTest } from '../../../helpers/slow-rows';
 
 jest.mock('@/lib/logger', () => {
   const make = (): Record<string, unknown> => ({
@@ -267,5 +268,100 @@ describe('storeDocumentsHandler', () => {
     const [preview] = await storeDocumentsHandler.scan(run, wanted('inventory'));
     expect(preview.records).toBe(0);
     expect(preview.notes[0]).toContain('1 file holds the term but could not be read as the JSON');
+  });
+
+  // Every read here is a synchronous SQLite call, or none at all. A pass is
+  // several walks one after another, so each case queues its work inside the
+  // walk it is about, and looks at how far that walk had come when it was served.
+  describe('giving the server a turn', () => {
+    slowRowsInEachTest();
+    const NAMES = ['a', 'b', 'c'];
+    const inFolder = NAMES.map((name) => ({ relativePath: `${name}.md`, fileType: 'markdown' }));
+    const inDatabase = inFolder.map((file) => ({ ...file, content: 'Old Town' }));
+
+    it('lets waiting work in between the stores it lists', async () => {
+      let served = false;
+      setImmediate(() => { served = true; });
+      await storeDocumentsHandler.scan(run, wanted('documents'));
+      expect(served).toBe(true);
+    });
+
+    it.each([
+      ['a database store', 'docMountDocuments', inDatabase],
+      ['a folder store', 'docMountFileLinks', inFolder],
+    ] as const)('lets waiting work in between the files it lists of %s', async (_what, source, files) => {
+      let reached = 0;
+      let reachedWhenServed = -1;
+      const listed = files.map((file, i) => Object.defineProperty({ ...file }, 'fileType', {
+        get: () => { reached = i + 1; return 'markdown'; },
+      }));
+      repos[source].findByMountPointId.mockImplementation(async () => {
+        setImmediate(() => { reachedWhenServed = reached; });
+        return listed;
+      });
+      jest.mocked(readDocument).mockResolvedValue({ content: 'Old Town', mtime: 1, size: 8, source: 'document' });
+      await storeDocumentsHandler.scan(run, wanted('documents'));
+      expect(reachedWhenServed).toBeGreaterThan(0);
+      expect(reachedWhenServed).toBeLessThan(files.length);
+    });
+
+    it('lets waiting work in between the documents of a preview', async () => {
+      repos.docMountFileLinks.findByMountPointId.mockResolvedValue(inFolder);
+      let readWhenServed = -1;
+      jest.mocked(readDocument).mockImplementation(async () => {
+        if (readWhenServed < 0) {
+          readWhenServed = 0;
+          setImmediate(() => { readWhenServed = jest.mocked(readDocument).mock.calls.length; });
+        }
+        return { content: 'Old Town', mtime: 1, size: 8, source: 'document' };
+      });
+      const [preview] = await storeDocumentsHandler.scan(run, wanted('documents'));
+      expect(preview.records).toBe(NAMES.length);
+      expect(readWhenServed).toBeGreaterThan(0);
+      expect(readWhenServed).toBeLessThan(NAMES.length);
+    });
+
+    it('lets waiting work in while it works out which documents to rewrite', async () => {
+      // None holds the term, so the matcher is asked in this walk alone.
+      repos.docMountDocuments.findByMountPointId.mockResolvedValue(
+        inFolder.map((file) => ({ ...file, content: 'Nothing of note.' })));
+      let looks = 0;
+      let looksWhenServed = -1;
+      const look = () => {
+        if (looks++ === 0) setImmediate(() => { looksWhenServed = looks; });
+      };
+      const matcher: typeof run.matcher = {
+        ...run.matcher,
+        count: (text) => { look(); return run.matcher.count(text); },
+        replace: (text) => { look(); return run.matcher.replace(text); },
+      };
+      await storeDocumentsHandler.apply({ ...run, matcher }, wanted('documents'), noReport);
+      expect(looksWhenServed).toBeGreaterThan(0);
+      expect(looksWhenServed).toBeLessThan(looks);
+    });
+
+    it('hears a stop that arrives during the first write', async () => {
+      repos.docMountFileLinks.findByMountPointId.mockResolvedValue(inFolder);
+      jest.mocked(readDocument).mockResolvedValue({ content: 'Old Town', mtime: 1, size: 8, source: 'document' });
+      let stop = false;
+      jest.mocked(writeDocument).mockImplementationOnce(async () => {
+        setImmediate(() => { stop = true; });
+        return { mtime: 2 };
+      });
+      const [outcome] = await storeDocumentsHandler.apply({ ...run, stopRequested: () => stop }, wanted('documents'), noReport);
+      expect(writeDocument).toHaveBeenCalledTimes(1);
+      expect(outcome.recordsChanged).toBe(1);
+    });
+  });
+
+  it('hears a stop that is asked for while the stores are listed', async () => {
+    let stop = false;
+    repos.docMountDocuments.findByMountPointId.mockImplementation(async () => {
+      setImmediate(() => { stop = true; });
+      return [{ relativePath: 'a.md', fileType: 'markdown', content: 'Old Town' }];
+    });
+    const [outcome] = await storeDocumentsHandler.apply({ ...run, stopRequested: () => stop }, wanted('documents'), noReport);
+    expect(writeDocument).not.toHaveBeenCalled();
+    expect(outcome.recordsChanged).toBe(0);
   });
 });

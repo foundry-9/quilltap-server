@@ -96,6 +96,7 @@ import {
 import type { UncensoredFallbackOptions } from './cheap-llm-tasks/types'
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 import { getErrorMessage } from '@/lib/error-utils'
+import { forEachRow } from '@/lib/utils/for-each-row'
 import type {
   ConsolidationBucketRef,
   ConsolidationClusterReport,
@@ -188,10 +189,6 @@ export function createConsolidationStats(): ConsolidationStats {
     budgetExhausted: false,
     durationMs: 0,
   }
-}
-
-function yieldToEventLoop(): Promise<void> {
-  return new Promise((resolve) => setImmediate(resolve))
 }
 
 export function hasEmbedding(memory: Memory): memory is Memory & { embedding: Float32Array } {
@@ -524,8 +521,8 @@ export async function consolidate(
   // ── 2. Cluster ────────────────────────────────────────────────────────────
   const itemsById = new Map<string, ClusterItem>()
   const allClusters: TaggedCluster[] = []
-  for (const bucket of buckets.values()) {
-    if (bucket.rows.length === 0) continue
+  await forEachRow(buckets.values(), (bucket) => {
+    if (bucket.rows.length === 0) return
     stats.bucketsScanned++
     const items = [...bucket.digests, ...bucket.rows]
       .filter(hasEmbedding)
@@ -543,8 +540,7 @@ export async function consolidate(
       digests: bucket.digests.length,
       clusters: clusters.length,
     })
-    await yieldToEventLoop()
-  }
+  })
   stats.clustersFound = allClusters.length
 
   // The answer would replace the whole digest, so one too long to rewrite

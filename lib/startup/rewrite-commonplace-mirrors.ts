@@ -40,6 +40,7 @@ import {
 import { rewriteCommonplaceMirror } from '@/lib/memory/commonplace-mirror';
 import { COMMONPLACE_FILES_OWED, owedCommonplaceFiles } from '@/lib/memory/commonplace-owed';
 import { runDetached, throwIfRunStopped } from '@/lib/process/stoppable-runs';
+import { forEachRow } from '@/lib/utils/for-each-row';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import { processSingleton } from '@/lib/utils/process-singleton';
 
@@ -108,13 +109,12 @@ async function writeOwedFiles(): Promise<void> {
   const owed = owedCommonplaceFiles();
   if (owed.size === 0) return;
   const result = { holders: owed.size, written: 0, failed: 0 };
-  for (const [holderId, subjects] of owed) {
+  await forEachRow(owed, async ([holderId, subjects]) => {
     throwIfRunStopped();
     const { written, failed } = await rewriteCommonplaceMirror(holderId, subjects);
     result.written += written;
     result.failed += failed;
-    await new Promise<void>((resolve) => setImmediate(resolve));
-  }
+  });
   logger.info('Wrote the Commonplace files that were owed', result);
 }
 
@@ -134,15 +134,14 @@ async function runPass(): Promise<CommonplaceMirrorRewriteResult> {
   }
 
   const updatedAt = new Date().toISOString();
-  for (const [holderId, subjects] of subjectsByHolder) {
+  // The server is answering requests by now, and the vault writes are synchronous.
+  await forEachRow(subjectsByHolder, async ([holderId, subjects]) => {
     throwIfRunStopped();
     const { written, failed } = await rewriteCommonplaceMirror(holderId, subjects, updatedAt);
     result.holders++;
     result.written += written;
     result.failed += failed;
-    // The server is answering requests by now; the vault writes are synchronous.
-    await new Promise<void>((resolve) => setImmediate(resolve));
-  }
+  });
 
   // A file that could not be written leaves the flag unset: the next start
   // tries again. So does a restore that landed meanwhile: its files are not

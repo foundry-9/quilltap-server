@@ -13,6 +13,7 @@ import { rewriteMemories } from '@/lib/search-replace/memory-rewrite';
 import { PartialMessageReplaceError } from '@/lib/search-replace/message-plan';
 import { replaceInChatMessages } from '@/lib/search-replace/replace-chat-messages';
 import { createTextMatcher } from '@/lib/search-replace/text-matcher';
+import { slowRowsInEachTest } from '../../../helpers/slow-rows';
 
 jest.mock('@/lib/logger', () => {
   const logger: Record<string, jest.Mock> = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() };
@@ -186,6 +187,7 @@ describe('rewriteMemories — a stop (#441)', () => {
 // #966: a keywords-only change embeds nothing, so without a yield the loop runs
 // in microtasks alone and nothing else in the process is served until it ends.
 describe('rewriteMemories — giving the server a turn', () => {
+  slowRowsInEachTest();
   const many = Array.from({ length: 4 }, (_, i) => ({ ...laura, id: `mem-${i}` }));
   const matcher = createTextMatcher('Laura', 'Lauren');
 
@@ -194,6 +196,23 @@ describe('rewriteMemories — giving the server a turn', () => {
     mockRepos.mockReturnValue({ memories: memoryRepo(many) });
     mockEdit.mockReset();
     mockEdit.mockResolvedValue({ ok: true, memory: {} });
+  });
+
+  it('lets waiting work in while it looks for the memories to rewrite', async () => {
+    let served = false;
+    // Three turns on: the one before the first rewrite is not enough.
+    setImmediate(() => setImmediate(() => setImmediate(() => { served = true; })));
+    const run = await rewriteMemories(many as never, createTextMatcher('Ophelia', 'X'), 'u1', jest.fn());
+    expect(run.planned).toBe(0);
+    expect(served).toBe(true);
+  });
+
+  it('lets waiting work in while a preview counts the memories', async () => {
+    let served = false;
+    setImmediate(() => { served = true; });
+    const preview = await getSearchReplacePreview(request);
+    expect(preview.memoryMatches).toBe(4);
+    expect(served).toBe(true);
   });
 
   it('hears a stop that arrives during the first write', async () => {

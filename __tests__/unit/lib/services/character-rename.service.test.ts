@@ -26,6 +26,7 @@ import {
   createMockMemory,
   createMockMessage,
 } from '../fixtures/test-factories'
+import { clockByHand, slowRowsInEachTest } from '../../../helpers/slow-rows'
 
 jest.mock('@/lib/background-jobs/queue-service', () => ({
   enqueueConversationRender: jest.fn(),
@@ -304,6 +305,7 @@ describe('runCharacterRename — execute', () => {
 // #966: every read and write is a synchronous SQLite call, so without a yield
 // the whole run resolves in microtasks and the server answers nothing else.
 describe('runCharacterRename — giving the server a turn', () => {
+  slowRowsInEachTest()
   const character = createMockCharacter({ id: 'char-1', name: 'Daciana', description: 'Daciana the brave' })
   const chats = ['chat-1', 'chat-2', 'chat-3'].map((id) => createMockChat({ id, title: `Daciana in ${id}` }))
   const messagesByChat = Object.fromEntries(
@@ -312,6 +314,13 @@ describe('runCharacterRename — giving the server a turn', () => {
 
   it('lets waiting work in between the chats of a preview', async () => {
     const { repos } = buildRepos({ character, chats, messagesByChat })
+    // Time passes only as a chat is read, before the walk over its messages
+    // begins, so only the walk over the chats owes a turn.
+    const clock = clockByHand()
+    jest.mocked(repos.chats.getMessages).mockImplementation(async (chatId) => {
+      clock.pass()
+      return messagesByChat[chatId] as never
+    })
     let chatsReadWhenServed = -1
     setImmediate(() => {
       chatsReadWhenServed = jest.mocked(repos.chats.getMessages).mock.calls.length
@@ -339,18 +348,24 @@ describe('runCharacterRename — giving the server a turn', () => {
   })
 
   it('lets waiting work in while it scans one very large chat (#1077)', async () => {
-    const messages = Array.from({ length: 300 }, (_unused, i) => createMockMessage({ id: `m-${i}`, content: 'Hi Daciana' }))
+    let messagesReached = 0
+    const messages = Array.from({ length: 300 }, (_unused, i) =>
+      Object.defineProperty(createMockMessage({ id: `m-${i}` }), 'content', {
+        enumerable: true,
+        get: () => { messagesReached = i + 1; return 'Hi Daciana' },
+      }))
     const { repos } = buildRepos({ character, chats: [chats[0]] })
-    let served = false
-    // Queued as the chat is read, after the yield before it, so only a yield among its messages serves it.
+    let reachedWhenServed = -1
+    // The walk over the chats gives a turn too, once all 300 have been read.
     jest.mocked(repos.chats.getMessages).mockImplementationOnce(async () => {
-      setImmediate(() => { served = true })
+      setImmediate(() => { reachedWhenServed = messagesReached })
       return messages as never
     })
 
     const result = await runCharacterRename(character, renameDaciana(), 'user-1', repos)
 
-    expect(served).toBe(true)
+    expect(reachedWhenServed).toBeGreaterThan(0)
+    expect(reachedWhenServed).toBeLessThan(300)
     expect(result.summary.chatMessages).toBe(300)
   })
 

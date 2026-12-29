@@ -1,7 +1,7 @@
 /**
  * A character's corpus, read once per maintenance run.
  *
- * {@link loadCorpus} is the one paged, yielding read of a character's memories
+ * {@link loadCorpus} is the one paged read of a character's memories
  * (it replaces housekeeping's and consolidation's two load-and-yield loops).
  * {@link MaintenanceCorpus} holds what it read and is kept in step with every
  * phase's plan as the run goes — dry run and live alike — so a later phase
@@ -16,6 +16,7 @@
 import type { Memory } from '@/lib/schemas/types'
 import { getRepositories } from '@/lib/repositories/factory'
 import { logger } from '@/lib/logger'
+import { forEachRow } from '@/lib/utils/for-each-row'
 
 const log = logger.child({ module: 'memory:maintenance:corpus' })
 
@@ -33,17 +34,13 @@ export interface LoadCorpusOptions {
   pageSize?: number
 }
 
-function yieldToEventLoop(): Promise<void> {
-  return new Promise((resolve) => setImmediate(resolve))
-}
-
 export function tierOf(memory: Pick<Memory, 'tier'>): MemoryTierName {
   return memory.tier === 'cold' ? 'cold' : 'hot'
 }
 
 /**
- * Page through a character's memories, yielding to the event loop between
- * pages. Filters apply per page; a page may come back empty.
+ * Page through a character's memories: a source for `forEachRow`, which gives
+ * the event loop its turns. Filters apply per page; a page may come back empty.
  */
 export async function* loadCorpus(
   characterId: string,
@@ -56,7 +53,6 @@ export async function* loadCorpus(
     yield page.filter(
       (m) => (!tiers || tiers.has(tierOf(m))) && (!sources || sources.has((m.source ?? 'AUTO') as MemorySourceName)),
     )
-    await yieldToEventLoop()
   }
 }
 
@@ -71,9 +67,7 @@ export class MaintenanceCorpus {
   /** Read the whole corpus (both tiers, every source). */
   static async load(characterId: string): Promise<MaintenanceCorpus> {
     const corpus = new MaintenanceCorpus(characterId)
-    for await (const page of loadCorpus(characterId)) {
-      for (const row of page) corpus.rows.set(row.id, row)
-    }
+    await forEachRow(loadCorpus(characterId), (row) => corpus.put(row))
     log.debug('Maintenance corpus loaded', { characterId, rows: corpus.rows.size })
     return corpus
   }

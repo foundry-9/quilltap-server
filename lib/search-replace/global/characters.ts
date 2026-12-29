@@ -15,9 +15,10 @@
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import type { Character } from '@/lib/schemas/character.types';
-import { yieldToEventLoop } from '@/lib/utils/sleep';
+import { forEachRow } from '@/lib/utils/for-each-row';
 import { applyCharacterRewrite, characterRewriteIsEmpty, planCharacterRewrite } from '../character-plan';
 import type { TargetOutcome, TargetPreview } from '../types';
+import { untilStopped } from '../until-stopped';
 import {
   errorText,
   OutcomeTally,
@@ -41,10 +42,9 @@ export const charactersHandler: ReplaceTargetHandler<'characters'> = {
 
   async scan(run: ReplaceRun): Promise<TargetPreview[]> {
     const tally = new PreviewTally('characters');
-    for (const character of await liveCharacters()) {
-      await yieldToEventLoop();
+    await forEachRow(await liveCharacters(), (character) => {
       const plan = planCharacterRewrite(character, [run.matcher]);
-      if (characterRewriteIsEmpty(plan)) continue;
+      if (characterRewriteIsEmpty(plan)) return;
       const owner = `Character: ${character.name}`;
       tally.add(
         plan.fieldOccurrences + plan.physicalOccurrences,
@@ -57,7 +57,7 @@ export const charactersHandler: ReplaceTargetHandler<'characters'> = {
           })),
         ),
       );
-    }
+    });
     return [tally.done()];
   },
 
@@ -66,15 +66,7 @@ export const charactersHandler: ReplaceTargetHandler<'characters'> = {
     const repos = getRepositories();
     const characters = await liveCharacters();
 
-    for (let i = 0; i < characters.length; i++) {
-      // As in the messages pass: synchronous writes, so give the server a turn
-      // (and a Stop request a way in) before each character.
-      await yieldToEventLoop();
-      if (run.stopRequested()) {
-        log.debug('Stopped before the next character', { done: i, characters: characters.length });
-        break;
-      }
-      const character = characters[i];
+    const done = await forEachRow(untilStopped(characters, run.stopRequested), async (character, i) => {
       if (!characterRewriteIsEmpty(planCharacterRewrite(character, [run.matcher]))) {
         try {
           // Read again: the character may have been edited, archived or
@@ -100,7 +92,8 @@ export const charactersHandler: ReplaceTargetHandler<'characters'> = {
         }
       }
       report('characters', i + 1, characters.length);
-    }
+    });
+    if (done < characters.length) log.debug('Stopped before the next character', { done, characters: characters.length });
     return [tally.done()];
   },
 };

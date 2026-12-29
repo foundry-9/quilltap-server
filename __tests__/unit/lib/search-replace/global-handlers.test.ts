@@ -17,6 +17,7 @@ import { rewriteContextSummary } from '@/lib/chat/context-summary';
 import { updateMemory, type MemoryEditPlanner } from '@/lib/memory/admission';
 import { getRepositories } from '@/lib/repositories/factory';
 import type { ReplaceTargetId } from '@/lib/search-replace/targets';
+import { clockByHand, everyRowTakes, slowRowsInEachTest } from '../../../helpers/slow-rows';
 
 jest.mock('@/lib/logger', () => {
   const make = (): Record<string, unknown> => ({
@@ -120,6 +121,23 @@ describe('messages', () => {
       ['staff-messages', 1, 1],
     ]);
     expect(previews[0].samples[0].location).toBe('Chat: Chat a');
+  });
+
+  it('lets waiting work in between the chats of a preview', async () => {
+    repos.chats.findChatIdsWithMessageText.mockResolvedValue(['a', 'b']);
+    // Time passes only as a chat is read, before the walk over its lines
+    // begins, so only the walk over the chats owes a turn.
+    const clock = clockByHand();
+    repos.chats.getMessages.mockImplementation(async () => {
+      clock.pass();
+      return [line('m1', 'Old Town at night.')];
+    });
+    let chatsReadWhenServed = -1;
+    setImmediate(() => { chatsReadWhenServed = repos.chats.getMessages.mock.calls.length; });
+    const [preview] = await messagesHandler.scan(run, wanted('messages'));
+    clock.mockRestore();
+    expect(preview.records).toBe(2);
+    expect(chatsReadWhenServed).toBe(1);
   });
 
   it('counts only the class that was asked for', async () => {
@@ -253,6 +271,17 @@ describe('memories', () => {
     expect(preview.records).toBe(1);
     expect(preview.occurrences).toBe(3);
     expect(preview.samples[0]).toMatchObject({ location: 'Memory of Ada', field: 'content' });
+  });
+
+  it('lets waiting work in while a preview goes through them', async () => {
+    repos.memories.findMemoriesWithText.mockResolvedValue([memory('m1'), memory('m2'), memory('m3')]);
+    const slow = everyRowTakes();
+    let served = false;
+    setImmediate(() => { served = true; });
+    const [preview] = await memoriesHandler.scan(run, wanted('memories'));
+    slow.mockRestore();
+    expect(preview.records).toBe(3);
+    expect(served).toBe(true);
   });
 
   it('writes through updateMemory and counts a re-embed only when the embedded text changed', async () => {
@@ -448,6 +477,7 @@ describe('characters', () => {
 // #966: these passes await only synchronous SQLite calls, so without a yield
 // nothing else in the process runs (a Stop request included) until they end.
 describe('the character and owner-record passes give the server a turn', () => {
+  slowRowsInEachTest();
   const cast = ['c1', 'c2', 'c3'].map((id) => ({
     id, name: `${id} of Old Town`, aliases: [], scenarios: [], systemPrompts: [], physicalDescription: null,
   }));

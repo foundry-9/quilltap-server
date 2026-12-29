@@ -42,6 +42,7 @@ import {
   readGroupStoreProperties,
 } from '@/lib/groups/group-store/write-overlay';
 import { getErrorMessage } from '@/lib/error-utils';
+import { forEachRow } from '@/lib/utils/for-each-row';
 
 const logger = createServiceLogger('Startup:GroupStoreBackfill');
 
@@ -73,11 +74,9 @@ export async function backfillGroupStores(): Promise<GroupStoreBackfillResult> {
 
   logger.info('Group store backfill scanning', { total: groups.length });
 
-  let index = 0;
-  for (const group of groups) {
-    index++;
+  await forEachRow(groups, async (group, index) => {
     startupProgress.setSubProgress([
-      { current: index, total: groups.length, unit: 'groups' },
+      { current: index + 1, total: groups.length, unit: 'groups' },
     ]);
     try {
       const ensured = await ensureOwnerOfficialStore('group', group.id, group.name);
@@ -87,7 +86,7 @@ export async function backfillGroupStores(): Promise<GroupStoreBackfillResult> {
           groupId: group.id,
           name: group.name,
         });
-        continue;
+        return;
       }
       if (ensured.created) {
         result.storesCreated++;
@@ -118,11 +117,7 @@ export async function backfillGroupStores(): Promise<GroupStoreBackfillResult> {
         stack: err instanceof Error ? err.stack : undefined,
       });
     }
-
-    // Yield to the event loop between groups so a large group count doesn't
-    // hog the main thread (each group is a handful of sync SQLCipher writes).
-    await new Promise<void>((resolve) => setImmediate(resolve));
-  }
+  });
 
   logger.info('Group store backfill complete', result);
   startupProgress.publish({

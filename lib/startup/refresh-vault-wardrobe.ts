@@ -38,6 +38,7 @@ import { readCharacterVaultWardrobe } from '@/lib/wardrobe/vault-readers';
 import { hasAnyLegacyWardrobeRows, readLegacyWardrobeRows } from '@/migrations/lib/legacy-wardrobe-rows';
 import { PROJECTED_CHARACTERS_KEY, readProjectedCharacterIds } from '@/migrations/lib/wardrobe-projection-evidence';
 import { getErrorMessage } from '@/lib/error-utils';
+import { forEachRow } from '@/lib/utils/for-each-row';
 
 const logger = createServiceLogger('Startup:VaultWardrobeRefresh');
 
@@ -89,10 +90,10 @@ export async function refreshVaultWardrobe(): Promise<VaultWardrobeRefreshResult
 
   logger.info('Vault wardrobe refresh scanning', { total: characters.length });
 
-  for (const character of characters) {
+  await forEachRow(characters, async (character) => {
     if (!character.characterDocumentMountPointId) {
       result.skipped++;
-      continue;
+      return;
     }
 
     const mountPointId = character.characterDocumentMountPointId;
@@ -116,9 +117,7 @@ export async function refreshVaultWardrobe(): Promise<VaultWardrobeRefreshResult
         stack: err instanceof Error ? err.stack : undefined,
       });
     }
-
-    await new Promise<void>((resolve) => setImmediate(resolve));
-  }
+  });
 
   // Mark complete only if no per-character failures — otherwise leave the
   // flag unset so the next startup retries the characters that errored. The
@@ -161,13 +160,13 @@ async function catchUpLateVaults(result: VaultWardrobeRefreshResult): Promise<vo
   const charactersById = new Map((await repos.characters.findAllRaw()).map((c) => [c.id, c]));
   let changed = false;
 
-  for (const characterId of owners) {
+  await forEachRow(owners, async (characterId) => {
     const mountPointId = charactersById.get(characterId)?.characterDocumentMountPointId;
     if (!mountPointId) {
       // Still no vault (or the character is gone): the drop keeps waiting on
       // a living one, and a later start tries again.
       result.skipped++;
-      continue;
+      return;
     }
     result.scanned++;
     try {
@@ -203,9 +202,7 @@ async function catchUpLateVaults(result: VaultWardrobeRefreshResult): Promise<vo
         stack: err instanceof Error ? err.stack : undefined,
       });
     }
-
-    await new Promise<void>((resolve) => setImmediate(resolve));
-  }
+  });
 
   if (changed) recordProjected(recorded);
   logger.info('Vault wardrobe catch-up complete', result);

@@ -12,6 +12,7 @@
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import type { Memory } from '@/lib/schemas/types';
+import { forEachRow } from '@/lib/utils/for-each-row';
 import { planMemoryRewrite } from '../memory-plan';
 import { embeddingStopNote, rewriteMemories } from '../memory-rewrite';
 import type { TargetOutcome, TargetPreview } from '../types';
@@ -73,12 +74,12 @@ export const memoriesHandler: ReplaceTargetHandler<'memories'> = {
   async scan(run: ReplaceRun): Promise<TargetPreview[]> {
     const tally = new PreviewTally('memories');
     const { memories, names } = await candidateMemories(run);
-    for (const memory of memories) {
+    await forEachRow(memories, (memory) => {
       const plan = planMemoryRewrite(memory, run.matcher, tally.samplesWanted > 0 ? 1 : 0);
-      if (!plan) continue;
+      if (!plan) return;
       const location = memoryLabel(memory, names);
       tally.add(plan.occurrences, plan.excerpts.map(({ field, excerpt }) => ({ location, field, excerpt })));
-    }
+    });
     return [tally.done()];
   },
 

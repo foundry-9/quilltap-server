@@ -50,11 +50,9 @@ import type { MaintenanceCorpus } from './corpus'
 import type { NearDuplicateGroup } from './types'
 import { isJobChild } from '@/lib/process/runtime'
 import { getErrorMessage } from '@/lib/error-utils'
+import { forEachRow } from '@/lib/utils/for-each-row'
 
 const log = logger.child({ module: 'memory:maintenance:fold' })
-
-/** Survivors visited between event-loop yields. */
-const YIELD_EVERY = 200
 
 /**
  * Most rows compared per bucket in one run (the comparison is quadratic). A
@@ -98,10 +96,9 @@ export async function planNearDuplicateFolds(
   }
 
   const groups: NearDuplicateGroup[] = []
-  let visited = 0
   let deferred = 0
-  for (const all of buckets.values()) {
-    if (all.length < 2) continue
+  await forEachRow(buckets.values(), async (all) => {
+    if (all.length < 2) return
     let list = all
     if (all.length > FOLD_MAX_BUCKET_ROWS) {
       list = [...all].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)).slice(0, FOLD_MAX_BUCKET_ROWS)
@@ -113,9 +110,8 @@ export async function planNearDuplicateFolds(
       .sort((a, b) => b.score - a.score || Date.parse(a.m.createdAt) - Date.parse(b.m.createdAt))
       .map((x) => x.m)
     const claimed = new Set<string>()
-    for (let i = 0; i < ordered.length; i++) {
-      const survivor = ordered[i]
-      if (claimed.has(survivor.id)) continue
+    await forEachRow(ordered, (survivor, i) => {
+      if (claimed.has(survivor.id)) return
       const absorbedIds: string[] = []
       let minCosine = 1
       for (let j = i + 1; j < ordered.length; j++) {
@@ -133,9 +129,8 @@ export async function planNearDuplicateFolds(
         for (const id of absorbedIds) claimed.add(id)
         groups.push({ survivorId: survivor.id, absorbedIds, minCosine })
       }
-      if (++visited % YIELD_EVERY === 0) await new Promise<void>((resolve) => setImmediate(resolve))
-    }
-  }
+    })
+  })
   return { eligible, deferred, groups }
 }
 

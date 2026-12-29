@@ -54,6 +54,7 @@ import { tableExists } from '@/lib/database/backends/sqlite/introspection'
 import type { EmbeddingProfile } from '@/lib/schemas/types'
 import { isJobChild } from '@/lib/process/runtime'
 import { createKeyedLock } from '@/lib/utils/keyed-lock'
+import { forEachRow } from '@/lib/utils/for-each-row'
 import { getErrorMessage } from '@/lib/error-utils'
 
 /** Rows read, rewritten and committed per step; the event loop gets a turn between steps. */
@@ -72,10 +73,6 @@ export interface ReapplyEmbeddingProfileRequest {
 
 function pause(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
-}
-
-function yieldToEventLoop(): Promise<void> {
-  return new Promise((resolve) => setImmediate(resolve))
 }
 
 /**
@@ -202,8 +199,8 @@ function vacuumIntoBackup(db: DatabaseType, srcPath: string): string {
 /**
  * Walk one table and rewrite any embedding BLOBs longer than `targetDim`, a
  * page of rows at a time in id order. Each page is read and computed outside
- * a transaction and written in one of its own, and the event loop gets a turn
- * between pages so the parent keeps serving requests.
+ * a transaction and written in one of its own, and the event loop gets its turns
+ * between pages (`forEachRow`) so the parent keeps serving requests.
  */
 async function reapplyTable(
   db: DatabaseType,
@@ -227,12 +224,18 @@ async function reapplyTable(
     for (const item of items) update.run(item.blob, item.id)
   })
 
-  let afterId = ''
-  for (;;) {
-    const rows = page.all(afterId, PAGE_SIZE) as { id: string; embedding: Buffer | string | null }[]
-    if (rows.length === 0) break
-    afterId = rows[rows.length - 1].id
+  type StoredVector = { id: string; embedding: Buffer | string | null }
+  function* pages(): Generator<StoredVector[], void, undefined> {
+    let afterId = ''
+    for (;;) {
+      const rows = page.all(afterId, PAGE_SIZE) as StoredVector[]
+      if (rows.length > 0) yield rows
+      if (rows.length < PAGE_SIZE) return
+      afterId = rows[rows.length - 1].id
+    }
+  }
 
+  await forEachRow(pages(), async (rows) => {
     const batch: { id: string; blob: Buffer }[] = []
     for (const row of rows) {
       if (!row.embedding || typeof row.embedding === 'string') continue
@@ -264,9 +267,7 @@ async function reapplyTable(
       result.truncated += batch.length
       logger.debug('[ReapplyProfile] Page rewritten', { table, rows: batch.length, truncated: result.truncated })
     }
-    if (rows.length < PAGE_SIZE) break
-    await yieldToEventLoop()
-  }
+  })
 
   return result
 }

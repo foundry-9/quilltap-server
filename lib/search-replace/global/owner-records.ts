@@ -18,10 +18,11 @@
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import { readOwnedGroups, readOwnedProjects } from '@/lib/backup/owned-rows';
-import { yieldToEventLoop } from '@/lib/utils/sleep';
+import { forEachRow } from '@/lib/utils/for-each-row';
 import type { TextMatcher } from '../text-matcher';
 import type { ReplaceTargetId } from '../targets';
 import type { ReplaceSample, TargetOutcome, TargetPreview } from '../types';
+import { untilStopped } from '../until-stopped';
 import {
   errorText,
   OutcomeTally,
@@ -140,11 +141,10 @@ export const ownerRecordsHandler: ReplaceTargetHandler<OwnerTargetId> = {
     for (const kind of wantedKinds(wanted)) {
       const tally = new PreviewTally(kind.id);
       const { records, unreadable } = await kind.list();
-      for (const record of records) {
-        await yieldToEventLoop();
+      await forEachRow(records, (record) => {
         const rewrite = planOwnerRewrite(record, run.matcher, `${kind.noun}: ${record.name}`, tally.samplesWanted);
         if (rewrite) tally.add(rewrite.occurrences, rewrite.samples);
-      }
+      });
       if (unreadable.length > 0) tally.note(unreadableNote(kind.noun, unreadable.length));
       previews.push(tally.done());
     }
@@ -161,15 +161,7 @@ export const ownerRecordsHandler: ReplaceTargetHandler<OwnerTargetId> = {
         tally.fail(`${kind.noun} "${record.name}": its store could not be read, so it was left unchanged`);
         log.warn('Owner record left out of a replace: its store could not be read', { kind: kind.id, id: record.id });
       }
-      for (let i = 0; i < records.length; i++) {
-        // As in the messages pass: synchronous writes, so give the server a
-        // turn (and a Stop request a way in) before each record.
-        await yieldToEventLoop();
-        if (run.stopRequested()) {
-          log.debug('Stopped before the next owner record', { kind: kind.id, done: i, records: records.length });
-          break;
-        }
-        const record = records[i];
+      const done = await forEachRow(untilStopped(records, run.stopRequested), async (record, i) => {
         const label = `${kind.noun} "${record.name}"`;
         if (planOwnerRewrite(record, run.matcher, label, 0)) {
           try {
@@ -200,7 +192,8 @@ export const ownerRecordsHandler: ReplaceTargetHandler<OwnerTargetId> = {
           }
         }
         report(kind.id, i + 1, records.length);
-      }
+      });
+      if (done < records.length) log.debug('Stopped before the next owner record', { kind: kind.id, done, records: records.length });
       outcomes.push(tally.done());
     }
     return outcomes;

@@ -42,6 +42,7 @@ import {
   readProjectStoreProperties,
 } from '@/lib/projects/project-store/write-overlay';
 import { getErrorMessage } from '@/lib/error-utils';
+import { forEachRow } from '@/lib/utils/for-each-row';
 
 const logger = createServiceLogger('Startup:ProjectStoreBackfill');
 
@@ -73,11 +74,9 @@ export async function backfillProjectStores(): Promise<ProjectStoreBackfillResul
 
   logger.info('Project store backfill scanning', { total: projects.length });
 
-  let index = 0;
-  for (const project of projects) {
-    index++;
+  await forEachRow(projects, async (project, index) => {
     startupProgress.setSubProgress([
-      { current: index, total: projects.length, unit: 'projects' },
+      { current: index + 1, total: projects.length, unit: 'projects' },
     ]);
     try {
       const ensured = await ensureOwnerOfficialStore('project', project.id, project.name);
@@ -87,7 +86,7 @@ export async function backfillProjectStores(): Promise<ProjectStoreBackfillResul
           projectId: project.id,
           name: project.name,
         });
-        continue;
+        return;
       }
       if (ensured.created) {
         result.storesCreated++;
@@ -118,11 +117,7 @@ export async function backfillProjectStores(): Promise<ProjectStoreBackfillResul
         stack: err instanceof Error ? err.stack : undefined,
       });
     }
-
-    // Yield to the event loop between projects so a large project count doesn't
-    // hog the main thread (each project is a handful of sync SQLCipher writes).
-    await new Promise<void>((resolve) => setImmediate(resolve));
-  }
+  });
 
   logger.info('Project store backfill complete', result);
   startupProgress.publish({

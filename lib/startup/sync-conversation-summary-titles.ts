@@ -60,6 +60,7 @@ import {
 import { sweepChatDocumentsAfterMove } from '@/lib/documents/core';
 import { FrontmatterUnreadableError, isBrokenFrontmatter, readFrontmatter, updateFrontmatterInContent } from '@/lib/doc-edit/markdown-parser';
 import { getErrorMessage } from '@/lib/error-utils';
+import { forEachRow } from '@/lib/utils/for-each-row';
 
 const logger = createServiceLogger('Startup:ConversationSummaryTitleSync');
 
@@ -141,13 +142,13 @@ export async function syncConversationSummaryTitles(): Promise<ConversationSumma
     }
   };
 
-  for (const character of characters) {
-    if (character.archivedAt || !character.characterDocumentMountPointId) continue;
+  await forEachRow(characters, async (character) => {
+    if (character.archivedAt || !character.characterDocumentMountPointId) return;
 
     let mountPointId: string;
     try {
       const mp = await repos.docMountPoints.findById(character.characterDocumentMountPointId);
-      if (!mp || mp.mountType !== 'database' || mp.storeType !== 'character') continue;
+      if (!mp || mp.mountType !== 'database' || mp.storeType !== 'character') return;
       mountPointId = mp.id;
     } catch (error) {
       result.errors++;
@@ -155,7 +156,7 @@ export async function syncConversationSummaryTitles(): Promise<ConversationSumma
         characterId: character.id,
         error: getErrorMessage(error),
       });
-      continue;
+      return;
     }
 
     let entries;
@@ -168,16 +169,16 @@ export async function syncConversationSummaryTitles(): Promise<ConversationSumma
         mountPointId,
         error: getErrorMessage(error),
       });
-      continue;
+      return;
     }
 
     const files = entries.filter(
       (e) => e.kind !== 'folder' && e.relativePath.toLowerCase().endsWith('.md'),
     );
-    if (files.length === 0) continue;
+    if (files.length === 0) return;
     result.vaults++;
 
-    for (const entry of files) {
+    await forEachRow(files, async (entry) => {
       result.files++;
       try {
         await oneChangePerVault(mountPointId, async () => {
@@ -247,10 +248,8 @@ export async function syncConversationSummaryTitles(): Promise<ConversationSumma
           error: getErrorMessage(error),
         });
       }
-    }
-
-    await new Promise<void>((resolve) => setImmediate(resolve));
-  }
+    });
+  });
 
   logger.info('Conversation summary title sync complete', { ...result });
   return result;

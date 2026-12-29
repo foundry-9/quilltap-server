@@ -67,7 +67,7 @@ import { getErrorMessage } from '@/lib/error-utils';
 import { liveSwipeVariantIds } from '@/lib/chat/swipe-variants';
 import { isAutonomousTurnAnchor, opensTurn } from '@/lib/services/chat-message/turn-transcript';
 import { embeddingProfilesAwaitingKey } from './embedding-key-hold';
-import { yieldToEventLoop } from '@/lib/utils/sleep';
+import { mapRows } from '@/lib/utils/for-each-row';
 
 /**
  * Options for creating a job
@@ -781,9 +781,6 @@ export async function enqueueMemoryMaintenance(
   return jobId;
 }
 
-/** Characters queued between two turns of the event loop. */
-const MAINTENANCE_ENQUEUES_PER_TURN = 50;
-
 /**
  * One maintenance job per listed character, each deduped per character.
  * Returns every job id, new or widened, without duplicates.
@@ -797,12 +794,8 @@ export async function enqueueMemoryMaintenanceMany(
   payload: Omit<MemoryMaintenancePayload, 'characterId'>,
   options?: EnqueueJobOptions
 ): Promise<string[]> {
-  const ids = new Set<string>();
-  for (const [i, characterId] of characterIds.entries()) {
-    if (i > 0 && i % MAINTENANCE_ENQUEUES_PER_TURN === 0) await yieldToEventLoop();
-    ids.add(await enqueueMemoryMaintenance({ ...payload, characterId }, options));
-  }
-  return [...ids];
+  const ids = await mapRows(characterIds, (characterId) => enqueueMemoryMaintenance({ ...payload, characterId }, options));
+  return [...new Set(ids)];
 }
 
 /**

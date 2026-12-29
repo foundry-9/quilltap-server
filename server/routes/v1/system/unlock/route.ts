@@ -32,6 +32,7 @@ import { allowRunsAfterUnlock, holdRunsForLock, runStoppable, stopRunsForLock } 
 import { holdRealtime, releaseRealtime } from '@/lib/realtime/bus';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
+import { yieldToEventLoop } from '@/lib/utils/sleep';
 
 const unlockLogger = logger.child({ module: 'api-unlock' });
 
@@ -463,7 +464,7 @@ async function handleUnlock(passphrase: string): Promise<ApiResponse> {
     // lock now would close the databases under the migrations. It is registered
     // here, before this answer lets a lock in.
     void runStoppable('start-up', async () => {
-      await new Promise<void>((resolve) => setImmediate(resolve));
+      await yieldToEventLoop();
       try {
         const { runServerStartup } = await import('@/lib/startup/run-phases');
         unlockLogger.debug('Running start-up after the unlock');

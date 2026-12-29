@@ -53,7 +53,7 @@ More than four in five of those issues fall under the five questions below, and 
 - **Zero and nothing.** A post with no text (#1071, #1094), a cleared number field (#898), an empty `PORT` (#945), a change that changes nothing (#1016).
 - **Two of what is usually one.** Two pictures in one reply (#931), two characters with one name (#1017), two providers in the wizard (#991), two windows.
 - **One thing under two names.** Compare by id, never by display name, and compare a path or a name through its one normalizer and nowhere else (#938, #961, #1034, #1087). A symbolic or hard link is a second path to the same file (#1036, #1126, #1134).
-- **Huge.** The server is one thread and SQLite calls are synchronous. A loop over rows whose number the user controls yields (`yieldToEventLoop`, `MESSAGES_PER_TURN`), reads only the columns it needs and looks things up in one pass and not once per row, or it runs as a job (#965, #966, #976, #1031, #1077).
+- **Huge.** The server is one thread and SQLite calls are synchronous. A loop over rows whose number the user controls is a `forEachRow` ([data-and-jobs.md](data-and-jobs.md#many-rows)), which gives other work a turn. It reads only the columns it needs and looks things up in one pass and not once per row, or it runs as a job (#965, #966, #976, #1031, #1077).
 - **Slow, or never.** Every wait on a provider, an upload or another process has a limit and a way out for the person (#1026, #1088). The limit is on silence and not on length: a slow model is not a dead one (#1065).
 - **Elsewhere.** A Windows path (#888), a Linux host with an `/app` folder (#944), a case-sensitive disk, forced colors (#1044).
 

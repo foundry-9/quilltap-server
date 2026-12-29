@@ -9,6 +9,7 @@ jest.mock('@/lib/background-jobs/processor', () => ({ ensureProcessorRunning: je
 
 import '../../../helpers/real-instance-mocks';
 import { startRealInstance, type RealInstance } from '../../../helpers/real-instance';
+import { slowRowsInEachTest } from '../../../helpers/slow-rows';
 import { getRepositories } from '@/lib/repositories/factory';
 import { chatRowsHandler } from '@/lib/search-replace/global/chat-rows';
 import { messagesHandler } from '@/lib/search-replace/global/messages';
@@ -18,6 +19,9 @@ import { createTextMatcher } from '@/lib/search-replace/text-matcher';
 const CHATS = 12;
 const PER_CHAT = 5;
 let instance: RealInstance;
+
+// A turn is given by time, and the few rows of a test take none.
+slowRowsInEachTest();
 let characterId: string;
 
 /** Counts the event loop's turns while `work` runs, and reports the count as it goes. */

@@ -13,13 +13,13 @@
  * run: each attempt waits out a provider timeout, and thousands of them would
  * hold the run for hours.
  *
- * The loop yields to the event loop before each memory (a keywords-only change,
- * or an embedder that runs in this process, awaits nothing that would), and
- * reads the memory again before rewriting it: a long run is planned from a list
- * read at its start, and that text may have been edited since (#966). The text
- * can also change while the rewrite is being embedded, so `updateMemory` is
- * handed the plan as a function and calls it on the row it is about to write
- * (#1076).
+ * The loop is a `forEachRow`, which gives the event loop its turns (a
+ * keywords-only change, or an embedder that runs in this process, awaits nothing
+ * that would), and it reads each memory again before rewriting it: a long run is
+ * planned from a list read at its start, and that text may have been edited since
+ * (#966). The text can also change while the rewrite is being embedded, so
+ * `updateMemory` is handed the plan as a function and calls it on the row it is
+ * about to write (#1076).
  *
  * @module search-replace/memory-rewrite
  */
@@ -30,8 +30,9 @@ import { getRepositories } from '@/lib/repositories/factory';
 import type { Memory } from '@/lib/schemas/types';
 import { planMemoryRewrite, type MemoryRewrite } from './memory-plan';
 import type { TextMatcher } from './text-matcher';
+import { untilStopped } from './until-stopped';
 import { getErrorMessage } from '@/lib/error-utils';
-import { yieldToEventLoop } from '@/lib/utils/sleep';
+import { forEachRow } from '@/lib/utils/for-each-row';
 
 const log = logger.child({ module: 'search-replace:memory-rewrite' });
 
@@ -72,17 +73,14 @@ export async function rewriteMemories(
   onEvent: (event: MemoryRewriteEvent, position: number, planned: number) => void,
   stopRequested: () => boolean = () => false,
 ): Promise<MemoryRewriteRun> {
-  const planned = memories.filter((memory) => planMemoryRewrite(memory, matcher) !== null);
+  const planned: Memory[] = [];
+  await forEachRow(memories, (memory) => {
+    if (planMemoryRewrite(memory, matcher) !== null) planned.push(memory);
+  });
 
   let embeddingFailuresInARow = 0;
-  for (let i = 0; i < planned.length; i++) {
-    // Before the stop check, so a Stop request has a way in.
-    await yieldToEventLoop();
-    if (stopRequested()) {
-      log.info('Stopped replacing in memories on request', { attempted: i, remaining: planned.length - i });
-      return { planned: planned.length, attempted: i, stoppedForEmbedding: false };
-    }
-    const memory = planned[i];
+  const providerIsDown = () => embeddingFailuresInARow >= EMBEDDING_FAILURE_LIMIT;
+  const attempted = await forEachRow(untilStopped(planned, () => providerIsDown() || stopRequested()), async (memory, i) => {
     let event: MemoryRewriteEvent;
     try {
       const current = await getRepositories().memories.findByIdForCharacter(memory.characterId, memory.id);
@@ -130,16 +128,15 @@ export async function rewriteMemories(
 
     embeddingFailuresInARow = event.kind === 'embedding-failed' ? embeddingFailuresInARow + 1 : 0;
     onEvent(event, i + 1, planned.length);
+  });
 
-    if (embeddingFailuresInARow >= EMBEDDING_FAILURE_LIMIT) {
-      log.warn('Stopped replacing in memories: the embedding provider is not answering', {
-        attempted: i + 1,
-        remaining: planned.length - (i + 1),
-      });
-      return { planned: planned.length, attempted: i + 1, stoppedForEmbedding: true };
-    }
+  const remaining = planned.length - attempted;
+  if (providerIsDown()) {
+    log.warn('Stopped replacing in memories: the embedding provider is not answering', { attempted, remaining });
+  } else if (remaining > 0) {
+    log.info('Stopped replacing in memories on request', { attempted, remaining });
   }
-  return { planned: planned.length, attempted: planned.length, stoppedForEmbedding: false };
+  return { planned: planned.length, attempted, stoppedForEmbedding: providerIsDown() };
 }
 
 /** The line a result carries when a run stopped for the embedding provider. */

@@ -20,6 +20,7 @@ import { ensureCharacterVault } from '@/lib/mount-index/character-vault';
 import { ensureCharacterMetadataFile, ensureCharacterPropertiesFile } from '@/lib/characters/vault/scaffold';
 import { readCharacterVaultPropertiesForWrite } from '@/lib/characters/vault/readers';
 import { getErrorMessage } from '@/lib/error-utils';
+import { forEachRow } from '@/lib/utils/for-each-row';
 
 const logger = createServiceLogger('Startup:CharacterVaultBackfill');
 
@@ -80,19 +81,11 @@ export async function backfillCharacterVaults(): Promise<BackfillResult> {
 
   logger.info('Character vault backfill scanning', { total: characters.length });
 
-  let index = 0;
-  for (const character of characters) {
-    if (character.archivedAt) {
-      index++;
-      startupProgress.setSubProgress([
-        { current: index, total: characters.length, unit: 'characters' },
-      ]);
-      continue;
-    }
-    index++;
+  await forEachRow(characters, async (character, index) => {
     startupProgress.setSubProgress([
-      { current: index, total: characters.length, unit: 'characters' },
+      { current: index + 1, total: characters.length, unit: 'characters' },
     ]);
+    if (character.archivedAt) return;
     try {
       const outcome = await ensureCharacterVault(character);
       if (outcome.created) {
@@ -151,11 +144,7 @@ export async function backfillCharacterVaults(): Promise<BackfillResult> {
         stack: err instanceof Error ? err.stack : undefined,
       });
     }
-
-    // Yield to the event loop between characters so backfilling a large roster
-    // doesn't hog the main thread (each character is ~20-30 sync SQLCipher writes).
-    await new Promise<void>(resolve => setImmediate(resolve));
-  }
+  });
 
   lastRun.result = result;
   logger.info('Character vault backfill complete', result);
