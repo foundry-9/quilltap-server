@@ -165,15 +165,21 @@ export async function settlePostCommitWork(): Promise<void> {
 }
 
 /**
- * The one door for what the dispatcher itself writes to the main database: a
- * claim, a completion, a failure, a hand-back, a sweep. Each takes the main
- * connection's turn, so none lands in the transaction another job's writes are
- * being applied in and is undone with it: a claim undone that way was made
- * again while the child was running the job, which then ran twice. A write that
- * has to wait is made late, never left out.
+ * The one door for the dispatcher's own changes to the job queue (a claim, a
+ * completion, a failure, a hand-back, a sweep, the re-ranking at start-up) and
+ * for the pause of a room whose turn failed. Each takes the main connection's
+ * turn, so none lands in the transaction another job's writes are being applied
+ * in and is undone with it: a claim undone that way was made again while the
+ * child was running the job, which then ran twice. A write that has to wait is
+ * made late, never left out.
  *
  * It never joins a turn its caller holds. A replayed write can wake the claim
  * loop from inside an open partition, and that claim has to wait too.
+ *
+ * What {@link applyWritesUnsafe} writes after its partitions have committed
+ * takes no turn. It is kept out of another job's transaction by the apply
+ * chain, which is released only after it: such a write stays inside the chain,
+ * or takes a turn.
  */
 function inQueueTurn<R>(who: string, work: () => Promise<R>): Promise<R> {
   return outsideConnectionTurn(() => withConnectionTurn('main', `job queue: ${who}`, work));

@@ -231,6 +231,7 @@ afterAll(async () => { await instance?.stop() })
 - **`real-instance-mocks` has the mocks an instance needs:** the real driver, manager and factory, and stand-ins for the logger, the checkpoint timers and the instance lock. It throws when a source module was loaded before it. Mocks of other modules go beside it as usual. Do not mock one of its own modules: Jest runs the suite's mock first, and the shared one replaces it. A suite that needs another stand-in for one of them copies the block and is listed, with its reason, in `gate-hygiene.test.ts`, which fails on any other.
 - **`instance.breakTable(name)`** damages a table, so that every read and write of it is a real `SQLITE_CORRUPT` on every connection, while the other tables work. It returns a function that mends it. A dropped table is no substitute: a repository that ensures its table makes it again and finds it empty.
 - **`instance.closeDatabase('main' | 'mountIndex' | 'llmLogs')`** shuts one database's handle and leaves it in place, so that every statement on it fails until the instance stops.
+- **`instance.stop()`** stops the job processor with its child, and waits for the hooks that applied job writes left running (`settlePostCommitWork`), before it closes the databases, when the suite used them. Queueing a job starts a real job child, which works on the suite's rows. A suite that is not about the child mocks `ensureProcessorRunning` of `@/lib/background-jobs/processor`.
 - One instance is connected at a time. Stop it before starting the next.
 
 ### Testing with Repositories

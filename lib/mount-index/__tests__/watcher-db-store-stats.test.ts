@@ -98,4 +98,17 @@ describe('database-backed store follow-up (#395)', () => {
     expect(refreshStats).not.toHaveBeenCalled();
     expect(enqueueEmbeddingJobsForMountPoint).toHaveBeenCalledWith('vault-4');
   });
+
+  it('does not keep the process open while it waits', () => {
+    jest.useRealTimers();
+    const setTimer = jest.spyOn(globalThis, 'setTimeout');
+    written({ mountPointId: 'vault-5', relativePath: 'a.md' });
+    const timer = setTimer.mock.results[0].value as NodeJS.Timeout;
+    try {
+      expect(timer.hasRef()).toBe(false);
+    } finally {
+      clearTimeout(timer);
+      setTimer.mockRestore();
+    }
+  });
 });

@@ -207,6 +207,9 @@ function scheduleDatabaseStoreFollowUp(mountPointId: string): void {
     state!.pending = false;
     await runOperation('document store: count and embed', () => followUpDatabaseStore(mountPointId));
   }, EMBEDDING_DEBOUNCE_MS);
+  // The server runs on for reasons of its own. A process that has finished (a
+  // Jest worker) is not to be kept for two seconds by this.
+  state.timer.unref?.();
 }
 
 /** What a burst of changes to a database-backed store is followed by. Never throws. */

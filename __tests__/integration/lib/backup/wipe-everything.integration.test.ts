@@ -24,6 +24,8 @@ jest.mock('@/lib/realtime/bus', () => ({
 }));
 const mockPtyManager = { disposeAllSessions: jest.fn(() => 0), disposeChatSessions: jest.fn(() => 0) };
 jest.mock('@/lib/terminal/pty-manager', () => ({ ptyManager: mockPtyManager }));
+// A restore queues work, and the job child that then starts would run it on this suite's rows.
+jest.mock('@/lib/background-jobs/processor', () => ({ ensureProcessorRunning: jest.fn() }));
 
 import fs from 'fs';
 import path from 'path';

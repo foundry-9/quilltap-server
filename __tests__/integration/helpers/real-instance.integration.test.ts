@@ -4,12 +4,21 @@
  * way a damaged database does.
  */
 
+const mockFork = jest.fn();
+jest.mock('child_process', () => ({
+  ...jest.requireActual('child_process'),
+  fork: (...args: unknown[]) => mockFork(...args),
+}));
+
 import '../../helpers/real-instance-mocks';
 
+import { EventEmitter } from 'events';
 import fs from 'fs';
 import path from 'path';
 import type { Database } from 'better-sqlite3';
 import { startRealInstance, type RealInstance } from '../../helpers/real-instance';
+import { applyWritesUnsafe, settlePostCommitWork } from '@/lib/background-jobs/host/job-dispatcher';
+import { ensureProcessorRunning, isProcessorRunning, stopProcessor } from '@/lib/background-jobs/host/processor-host';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { getRawLLMLogsDatabase } from '@/lib/database/backends/sqlite/llm-logs-client';
 import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
@@ -108,6 +117,60 @@ describe('an instance from the template', () => {
     await stop();
     expect([process.env.QUILLTAP_DATA_DIR, process.env.SQLITE_SYNCHRONOUS]).toEqual(before);
     expect(fs.existsSync(baseDir)).toBe(false);
+  }, 60_000);
+});
+
+describe('stop', () => {
+  it("waits for the work a job's writes left behind, while the databases are open", async () => {
+    await fromTemplate();
+    await makeTag('Fog');
+    await applyWritesUnsafe('job-1', []);
+    const pending = globalThis.__quilltapJobDispatcher!.postCommitWork!;
+    expect(pending.size).toBe(1);
+    // A hook with more to do than an empty batch gives it.
+    let found: string[] | undefined;
+    const hook: Promise<void> = new Promise<void>((resolve) => { setTimeout(resolve, 50); })
+      .then(async () => { found = await tagNames(); })
+      .finally(() => { pending.delete(hook); });
+    pending.add(hook);
+
+    try {
+      await stop();
+      expect(found).toEqual(['Fog']);
+      expect(pending.size).toBe(0);
+    } finally {
+      await settlePostCommitWork();
+    }
+  }, 60_000);
+});
+
+describe('stop, when the suite started the job processor', () => {
+  it('waits for the job child to go, while the databases are open', async () => {
+    await fromTemplate();
+    await makeTag('Fog');
+    // The child: it goes a moment after it is asked to, as the real one does.
+    const child = Object.assign(new EventEmitter(), { killed: false, kill: jest.fn(), send: jest.fn() });
+    let found: string[] | undefined;
+    child.send.mockImplementation((message: { type: string }) => {
+      if (message.type !== 'shutdown') return true;
+      setTimeout(async () => {
+        found = await tagNames();
+        child.emit('exit', 0, null);
+        child.emit('close', 0, null);
+      }, 50);
+      return true;
+    });
+    mockFork.mockReturnValueOnce(child);
+    ensureProcessorRunning();
+    expect(isProcessorRunning()).toBe(true);
+
+    try {
+      await stop();
+      expect(isProcessorRunning()).toBe(false);
+      expect(found).toEqual(['Fog']);
+    } finally {
+      await stopProcessor();
+    }
   }, 60_000);
 });
 

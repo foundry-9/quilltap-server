@@ -160,13 +160,34 @@ describe('withConnectionTurn', () => {
 
 // The claim, the outcomes and the sweeps are the dispatcher's alone, and it
 // makes each in a turn: made bare, one can be undone with another job's writes.
-const QUEUE_WRITES = new Set([
+// No other class has methods of these names, so whose they are is not asked.
+const QUEUE_METHODS = new Set([
   'claimNextJob', 'markCompleted', 'markFailed', 'returnToQueue', 'resetAllProcessingJobs', 'resetStuckJobs',
 ]);
+/** The functions elsewhere that write for the dispatcher. To declare, import or export one is not a write. */
+const QUEUE_FUNCTIONS = new Set(['normalizeJobPriorities', 'reconcileFailedAutonomousTurn']);
+const QUEUE_WRITES = [...QUEUE_METHODS, ...QUEUE_FUNCTIONS];
 
-/** Each queue write on a `backgroundJobs` repository that is not inside `inQueueTurn(…)`. */
+/** The queue write that `node` reaches for, called at once or taken for later. */
+function queueWriteAt(node: ts.Node): boolean {
+  // `jobs.markFailed`, `m.normalizeJobPriorities`
+  if (ts.isPropertyAccessExpression(node)) return QUEUE_WRITES.includes(node.name.text);
+  // `jobs['markFailed']`
+  if (ts.isElementAccessExpression(node)) {
+    return ts.isStringLiteralLike(node.argumentExpression) && QUEUE_WRITES.includes(node.argumentExpression.text);
+  }
+  // `const { markFailed } = jobs`, renamed or not
+  if (ts.isBindingElement(node)) {
+    const name = node.propertyName ?? node.name;
+    return (ts.isIdentifier(name) || ts.isStringLiteralLike(name)) && QUEUE_METHODS.has(name.text);
+  }
+  // `normalizeJobPriorities()`
+  return ts.isCallExpression(node) && ts.isIdentifier(node.expression) && QUEUE_FUNCTIONS.has(node.expression.text);
+}
+
+/** Each queue write that is not inside `inQueueTurn(…)`. */
 function bareQueueWrites(file: FenceFile): Hit[] {
-  if (!file.code.includes('backgroundJobs')) return [];
+  if (!QUEUE_WRITES.some(name => file.text.includes(name))) return [];
   const source = file.ast();
   const found: Hit[] = [];
   const inTurn = (node: ts.Node): boolean => {
@@ -176,12 +197,7 @@ function bareQueueWrites(file: FenceFile): Hit[] {
     return false;
   };
   const visit = (node: ts.Node): void => {
-    if (
-      ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)
-      && QUEUE_WRITES.has(node.expression.name.text)
-      && /\bbackgroundJobs$/.test(node.expression.expression.getText(source))
-      && !inTurn(node)
-    ) {
+    if (queueWriteAt(node) && !inTurn(node)) {
       const at = node.getStart(source);
       found.push({ ...hitAt(file, at, node.end - at), within: enclosingFunction(file, at) });
     }
@@ -195,10 +211,35 @@ defineFence({
   name: 'queue writes outside a turn',
   door: 'inQueueTurn (lib/background-jobs/host/job-dispatcher.ts)',
   roots: ['lib', 'server'],
-  sees: ['lib/background-jobs/host/job-dispatcher.ts', 'server/main.ts'],
+  sees: [
+    'lib/background-jobs/host/job-dispatcher.ts',
+    'lib/background-jobs/queue-service.ts',
+    'lib/services/chat-message/autonomous-room.service.ts',
+    'server/main.ts',
+  ],
   find: bareQueueWrites,
-  catches: ['await repos.backgroundJobs.claimNextJob()'],
-  passes: ["await inQueueTurn('claim', () => repos.backgroundJobs.claimNextJob())"],
+  allowed: {
+    'lib/database/repositories/background-jobs.repository.ts': 'the class that has them; its orphan reset calls its own markFailed',
+  },
+  catches: [
+    'await repos.backgroundJobs.claimNextJob()',
+    'const jobs = repos.backgroundJobs; jobs.markFailed(id)',
+    'const { markFailed } = repos.backgroundJobs; markFailed(id)',
+    'const { markFailed: fail } = repos.backgroundJobs; fail(id)',
+    "await repos.backgroundJobs['returnToQueue'](id, 1)",
+    'run(jobs.resetAllProcessingJobs)',
+    'await normalizeJobPriorities()',
+    "import('../queue-service').then(m => m.normalizeJobPriorities())",
+    'await reconcileFailedAutonomousTurn(payload, reason)',
+  ],
+  passes: [
+    "await inQueueTurn('claim', () => repos.backgroundJobs.claimNextJob())",
+    "await inQueueTurn('re-rank waiting jobs', () => m.normalizeJobPriorities())",
+    'export async function normalizeJobPriorities(): Promise<number> { return 0 }',
+    "const { reconcileFailedAutonomousTurn } = await import('./autonomous-room.service')",
+    "const PARENT_ONLY = ['backgroundJobs.markFailed']",
+    'await resetStuckJobs()',
+  ],
 });
 
 defineFence({

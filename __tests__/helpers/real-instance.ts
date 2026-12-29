@@ -58,7 +58,11 @@ export interface RealInstance {
    * on it fails until the instance stops.
    */
   closeDatabase(name: InstanceDatabase): void;
-  /** Close the databases, restore the environment and delete the directory. */
+  /**
+   * Stop the job processor, its child and its dispatcher, and wait for the work
+   * their last batches left behind, if the suite used them; then close the
+   * databases, restore the environment and delete the directory.
+   */
   stop(): Promise<void>;
 }
 
@@ -180,6 +184,7 @@ async function connect(
 
   return {
     async disconnect() {
+      await finishJobWork();
       await closeDatabase();
       // A suite that read the ledger (`loadMigrationState`) reopened the
       // migration connection; left open, the next instance in this process
@@ -204,6 +209,25 @@ async function connect(
       (globalThis as { __quilltapProcessLifecycle?: unknown }).__quilltapProcessLifecycle = undefined;
     },
   };
+}
+
+/**
+ * Applying a job's writes starts hooks that nobody waits for, and they use the
+ * databases. A job child is a process of its own, which keeps Jest from
+ * exiting. The state of the processor and of the dispatcher is there only in a
+ * suite that used them; one that did not is spared loading the modules.
+ */
+async function finishJobWork(): Promise<void> {
+  if (globalThis.__quilltapJobHost) {
+    const { stopProcessor } = await import('@/lib/background-jobs/host/processor-host');
+    await stopProcessor();
+    // What the child sent before it went.
+    await Promise.allSettled([...globalThis.__quilltapJobHost.pendingParentWork]);
+  }
+  if (!globalThis.__quilltapJobDispatcher) return;
+  const { settlePostCommitWork, stopDispatcher } = await import('@/lib/background-jobs/host/job-dispatcher');
+  stopDispatcher();
+  await settlePostCommitWork();
 }
 
 async function migrate(baseDir: string, options: RealInstanceOptions): Promise<void> {
