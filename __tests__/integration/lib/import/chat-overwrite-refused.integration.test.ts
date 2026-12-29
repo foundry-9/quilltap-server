@@ -298,8 +298,12 @@ describe('a write that fails after the removal (#1020)', () => {
 
   it('puts the chat back when its old messages cannot be deleted', async () => {
     const { chat, file, before } = await annotatedChat('The Walnut Telegraph');
-    jest.spyOn(repos().conversationAnnotations, 'deleteAllForChat').mockRejectedValue(new Error('disk I/O error'));
-    await expectKept(chat.id, 'The Walnut Telegraph', file, before);
+    getRawDatabase()!.exec(`CREATE TEMP TRIGGER refuse_messages BEFORE DELETE ON main."chat_messages" BEGIN SELECT RAISE(ABORT, 'refused'); END`);
+    try {
+      await expectKept(chat.id, 'The Walnut Telegraph', file, before);
+    } finally {
+      getRawDatabase()!.exec('DROP TRIGGER refuse_messages');
+    }
   });
 
   it('puts the chat back when every message id belongs to another chat', async () => {

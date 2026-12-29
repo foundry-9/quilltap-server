@@ -23,7 +23,6 @@ import {
   getPendingJobsForChat,
   cleanupFinishedJobs,
   releaseHeldAvatarRefreshes,
-  cancelHeldAvatarRefreshes,
 } from '@/lib/background-jobs/queue-service';
 import * as queueService from '@/lib/background-jobs/queue-service';
 import { getRepositories } from '@/lib/repositories/factory';
@@ -358,13 +357,6 @@ describe('held avatar refreshes', () => {
   it('never throws on a failed read', async () => {
     backgroundJobs.findAbsorbers.mockRejectedValueOnce(new Error('db down'));
     await expect(releaseHeldAvatarRefreshes('chat-1')).resolves.toBe(0);
-  });
-
-  it('cancels held refreshes when the chat is deleted', async () => {
-    queued = [heldJob('held-a', 'char-a'), { ...heldJob('released', 'char-b'), status: 'PENDING' }];
-    expect(await cancelHeldAvatarRefreshes('chat-1')).toBe(1);
-    expect(backgroundJobs.cancel).toHaveBeenCalledWith('held-a');
-    expect(backgroundJobs.cancel).toHaveBeenCalledTimes(1);
   });
 });
 

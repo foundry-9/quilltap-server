@@ -24,7 +24,7 @@ import { badRequest, conflict, errorResponse, notFound, serverError, successResp
 import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { resolveConsoleContext, dedupeContextRefs } from '@/lib/brahma-console/writing-context';
 import { WRITING_OUTPUT_KIND } from '@/lib/brahma-console/writing-output';
-import { deleteConsoleAttachmentsForChat } from '@/lib/brahma-console/attachments';
+import { deleteConsoleAttachments, readConsoleAttachmentIds } from '@/lib/brahma-console/attachments';
 import { sanitizeLeafName } from '@/lib/file-storage/bridge-path-helpers';
 import { resolveInsideSync } from '@/lib/paths/resolve-inside';
 import { resolveOperatorDocPath, STANDALONE_ACCESS_CONTEXT } from '@/lib/documents/operator-doc-actions';
@@ -325,14 +325,16 @@ async function handleDelete(
   if (result instanceof Response) return result;
 
   // Attachments still under Brahma/ in General go with the conversation;
-  // moved ones are kept. (`chats.delete` sweeps too, for every other path
-  // that deletes a Brahma chat; by then this has left it nothing to do.)
-  const attachments = await deleteConsoleAttachmentsForChat(repos, id);
+  // moved ones are kept. They go last, so a conversation that could not be
+  // deleted keeps its files. (`chats.delete` discards them on every other path
+  // that deletes a Brahma chat; here the answer counts them.)
+  const attachmentIds = await readConsoleAttachmentIds(repos, id);
 
-  const deleted = await repos.chats.delete(id);
+  const deleted = await repos.chats.delete(id, { discardAttachments: false });
   if (!deleted) {
     return serverError('Failed to delete Brahma Console chat');
   }
+  const attachments = await deleteConsoleAttachments(repos, id, attachmentIds);
 
   logger.info('Brahma Console chat deleted', { chatId: id, attachmentsDeleted: attachments.deleted, attachmentsKept: attachments.kept });
 

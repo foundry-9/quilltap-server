@@ -16,7 +16,7 @@
 import type { getRepositories } from '@/lib/repositories/factory'
 import {
   CONSOLE_ATTACHMENT_FOLDERS,
-  deleteConsoleAttachmentsForChat as deleteForChat,
+  deleteConsoleAttachments as deleteInFolder,
   discardConsoleAttachment as discardInFolder,
   findConsoleAttachmentLink as findInFolder,
   storeConsoleAttachment as storeInFolder,
@@ -29,6 +29,7 @@ export {
   describeConsoleAttachments,
   freeAttachmentName,
   pastedAttachmentName,
+  readConsoleAttachmentIds,
   sanitizeAttachmentName,
   type ConsoleAttachment,
   type ConsoleAttachmentView,
@@ -60,7 +61,7 @@ export function discardConsoleAttachment(linkId: string, repos?: Repos): Promise
   return discardInFolder(BRAHMA_ATTACHMENT_FOLDER, linkId, repos)
 }
 
-/** Delete every attachment of a Brahma chat that still lives directly under `Brahma/`. */
-export function deleteConsoleAttachmentsForChat(repos: Repos, chatId: string): Promise<{ deleted: number; kept: number }> {
-  return deleteForChat(BRAHMA_ATTACHMENT_FOLDER, repos, chatId)
+/** Delete those of a deleted Brahma chat's attachments that still live directly under `Brahma/`. */
+export function deleteConsoleAttachments(repos: Repos, chatId: string, ids: readonly string[]): Promise<{ deleted: number; kept: number }> {
+  return deleteInFolder(BRAHMA_ATTACHMENT_FOLDER, repos, chatId, ids)
 }

@@ -25,6 +25,12 @@ jest.mock('@/lib/terminal/pty-manager', () => ({
   ptyManager: { disposeChatSessions: jest.fn() },
 }));
 
+let mockRemoved: Record<string, number> | null;
+jest.mock('@/lib/database/repositories/main-db', () => ({
+  ...jest.requireActual('@/lib/database/repositories/main-db'),
+  runAtomicallyOnMainDb: () => mockRemoved,
+}));
+
 import { ChatsRepository } from '@/lib/database/repositories/chats.repository';
 import { ProjectsRepository } from '@/lib/database/repositories/projects.repository';
 import { AbstractStoreBackedRepository } from '@/lib/database/repositories/store-backed.repository';
@@ -53,7 +59,8 @@ function chatsRepo(existing: Record<string, unknown> | null) {
   repo.findById = jest.fn().mockResolvedValue(existing);
   repo._create = jest.fn(async (data: Record<string, unknown>) => ({ id: CHAT, ...data }));
   repo._update = jest.fn(async (_id: string, data: Record<string, unknown>) => ({ ...existing, ...data }));
-  repo._delete = jest.fn().mockResolvedValue(true);
+  repo.getCollection = jest.fn();
+  mockRemoved = { messages: 1, annotations: 0, documents: 0, waitingJobs: 0 };
   return repo;
 }
 
@@ -119,9 +126,18 @@ describe('ChatsRepository realtime hints (#866)', () => {
     expect(mockPublishRealtime.mock.calls).toEqual([['chatLists']]);
   });
 
+  it('reaches the queue and the open documents when some of them went with the chat', async () => {
+    const repo = chatsRepo(null);
+    mockRemoved = { messages: 1, annotations: 0, documents: 2, waitingJobs: 1 };
+
+    await repo.delete(CHAT, { syncVaults: false });
+
+    expect(mockPublishRealtime.mock.calls).toEqual([['chatLists'], ['chatDocuments', CHAT], ['jobs']]);
+  });
+
   it('publishes nothing when there was no chat to delete', async () => {
     const repo = chatsRepo(null);
-    repo._delete.mockResolvedValue(false);
+    mockRemoved = null;
 
     await expect(repo.delete(CHAT, { syncVaults: false })).resolves.toBe(false);
 

@@ -31,7 +31,8 @@ jest.mock('@/lib/brahma-console/attachments', () => ({
   discardConsoleAttachment: jest.fn(),
   findConsoleAttachmentLink: jest.fn(),
   describeConsoleAttachments: jest.fn(async () => new Map()),
-  deleteConsoleAttachmentsForChat: jest.fn(async () => ({ deleted: 2, kept: 1 })),
+  readConsoleAttachmentIds: jest.fn(async () => ['file-1', 'file-2', 'file-3']),
+  deleteConsoleAttachments: jest.fn(async () => ({ deleted: 2, kept: 1 })),
 }))
 
 jest.mock('@/lib/brahma-console/writing-context', () => {
@@ -69,7 +70,7 @@ import {
   storeConsoleAttachment,
   discardConsoleAttachment,
   findConsoleAttachmentLink,
-  deleteConsoleAttachmentsForChat,
+  deleteConsoleAttachments,
 } from '@/lib/brahma-console/attachments'
 import { ensureDocument, writeDocument } from '@/lib/documents/core'
 import { handleBrahmaConsoleMessage } from '@/lib/services/brahma-console/orchestrator.service'
@@ -342,8 +343,14 @@ describe('DELETE', () => {
   it('removes the attachments with the conversation and reports them', async () => {
     const res = await itemDELETE(jsonReq(`/api/v1/brahma-console/${CHAT}`, 'DELETE'), params(CHAT))
     expect(res.status).toBe(200)
-    expect(deleteConsoleAttachmentsForChat).toHaveBeenCalledWith(repos, CHAT)
-    expect(repos.chats.delete).toHaveBeenCalledWith(CHAT)
+    expect(deleteConsoleAttachments).toHaveBeenCalledWith(repos, CHAT, ['file-1', 'file-2', 'file-3'])
+    expect(repos.chats.delete).toHaveBeenCalledWith(CHAT, { discardAttachments: false })
     await expect(res.json()).resolves.toMatchObject({ attachmentsDeleted: 2, attachmentsKept: 1 })
+  })
+
+  it('keeps the attachments when the delete throws', async () => {
+    repos.chats.delete.mockRejectedValueOnce(new Error('database is locked'))
+    await expect(itemDELETE(jsonReq(`/api/v1/brahma-console/${CHAT}`, 'DELETE'), params(CHAT))).rejects.toThrow('database is locked')
+    expect(deleteConsoleAttachments).not.toHaveBeenCalled()
   })
 })

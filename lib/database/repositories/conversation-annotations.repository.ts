@@ -136,16 +136,4 @@ export class ConversationAnnotationsRepository extends AbstractBaseRepository<Co
     });
     return row;
   }
-
-  /**
-   * Delete all annotations for a chat
-   * @param chatId The chat ID
-   */
-  async deleteAllForChat(chatId: string): Promise<void> {
-    await this.safeQuery(
-      () => this.deleteMany({ chatId } as TypedQueryFilter<ConversationAnnotation>),
-      'Error deleting all annotations for chat',
-      { chatId }
-    );
-  }
 }

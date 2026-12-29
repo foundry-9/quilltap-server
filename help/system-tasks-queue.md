@@ -97,7 +97,9 @@ Each row has small icon buttons.
 
 Deleting a task discards the work it would have done. For example, deleting a memory task means that batch of messages does not produce memories unless you regenerate them later. See [Memory Maintenance](memory-maintenance.md) and [Memory Regeneration](memory-regenerate.md).
 
-Some avatar-refresh tasks are held until a chat's next turn. Those show **Waiting for the next turn** instead of a time and as their status in **Job Details**. This is normal. A held task is counted in **Active Jobs** but not in **pending**, and it has no Pause button. Delete it if you do not want the new portrait. Deleting the chat removes its held tasks.
+Some avatar-refresh tasks are held until a chat's next turn. Those show **Waiting for the next turn** instead of a time and as their status in **Job Details**. This is normal. A held task is counted in **Active Jobs** but not in **pending**, and it has no Pause button. Delete it if you do not want the new portrait.
+
+Deleting a chat also deletes its tasks that have not started, including held and paused ones. A task that is already running is left to end.
 
 Embedding tasks (the ones that build search data) are held when their embedding profile's provider needs an API key and the profile has none. This happens most often after restoring a backup on another computer, because backups do not include keys. Those tasks show **Waiting for an API key**. They do not run, fail or use up their attempts. Add a key for the provider on the **API Keys** page in **Settings**, or choose a key in the embedding profile, and they start on their own. See [Backup & Restore](system-backup-restore.md).
 

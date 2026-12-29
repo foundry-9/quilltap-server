@@ -12,7 +12,6 @@ import { logger } from '@/lib/logger';
 import { notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { handleResetState, handleStopImpersonate } from '../actions';
 import type { RequestContext } from '@/lib/api/middleware';
-import { cancelHeldAvatarRefreshes } from '@/lib/background-jobs/queue-service';
 import { API } from '@/lib/api/contract';
 import { toError } from '@/lib/error-utils';
 
@@ -56,8 +55,6 @@ async function handleDeleteChat(chatId: string, { repos }: RequestContext): Prom
     }
 
     await repos.chats.delete(chatId);
-    // A held avatar refresh waits for a turn this chat will never take.
-    await cancelHeldAvatarRefreshes(chatId);
 
     logger.info('[Chats v1] Chat deleted', { chatId });
 

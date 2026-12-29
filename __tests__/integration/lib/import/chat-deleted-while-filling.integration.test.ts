@@ -61,12 +61,6 @@ async function chatWithRows(title: string, count: number) {
   return { id, ids };
 }
 
-/** Take a chat out before the test begins, with the open documents its delete leaves behind (no foreign key takes them). */
-async function clear(id: string) {
-  await repos().chatDocuments.deleteByChatId(id);
-  await repos().chats.delete(id);
-}
-
 /** Delete the chat of this title on the first turn that finds some of its lines in and some not. */
 function deleteWhileFilling() {
   const filling = db().prepare(
@@ -95,7 +89,7 @@ const exportOf = async (ids: string[]): Promise<any> => assembleExportFromStream
 })() as any);
 
 beforeAll(async () => { instance = await startRealInstance('chat-deleted-while-filling', { template: true }); }, 240_000);
-beforeEach(async () => { for (const chat of await repos().chats.findAll()) await clear(chat.id); });
+beforeEach(async () => { for (const chat of await repos().chats.findAll()) await repos().chats.delete(chat.id); });
 afterAll(async () => { await instance?.stop(); });
 
 describe('L354: a chat deleted while its lines go in', () => {
@@ -109,7 +103,7 @@ describe('L354: a chat deleted while its lines go in', () => {
       id: crypto.randomUUID(), characterId: holder, content: 'The gallery had a skylight.', summary: 'A skylight.',
       keywords: [], tags: [], importance: 0.5, source: 'AUTO', chatId: gone.id, sourceMessageId: gone.ids[1], createdAt: now, updatedAt: now,
     }];
-    for (const { id } of [gone, stays]) await clear(id);
+    for (const { id } of [gone, stays]) await repos().chats.delete(id);
 
     const demolition = deleteWhileFilling();
     demolition.watch();

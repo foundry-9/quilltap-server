@@ -2162,36 +2162,6 @@ export async function releaseHeldAvatarRefreshes(chatId: string): Promise<number
 }
 
 /**
- * The chat is going away: cancel the avatar refreshes held for a turn that
- * will never come. Returns how many were cancelled. Never throws.
- */
-export async function cancelHeldAvatarRefreshes(chatId: string): Promise<number> {
-  try {
-    const held = await findHeldAvatarRefreshes(chatId);
-    let cancelled = 0;
-    for (const job of held) {
-      if (await getRepositories().backgroundJobs.cancel(job.id)) cancelled++;
-    }
-    if (cancelled > 0) {
-      logger.info('[CharacterAvatar] Cancelled held avatar refreshes for a deleted chat', {
-        context: 'background-jobs.queue',
-        chatId,
-        cancelled,
-      });
-      publishRealtime('jobs');
-    }
-    return cancelled;
-  } catch (error) {
-    logger.warn('[CharacterAvatar] Failed to cancel held avatar refreshes', {
-      context: 'background-jobs.queue',
-      chatId,
-      error: getErrorMessage(error),
-    });
-    return 0;
-  }
-}
-
-/**
  * Enqueue a picture of one wardrobe item, on behalf of a wardrobe tool.
  * Collapses against a still-PENDING job for the same item (`'pending'`): the
  * handler reads the item when it runs, so one queued job already covers any

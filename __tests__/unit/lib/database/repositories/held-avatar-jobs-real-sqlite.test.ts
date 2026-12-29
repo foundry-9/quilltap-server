@@ -1,6 +1,6 @@
 /**
  * Held avatar refreshes (#598) against a real in-memory SQLite database: the
- * real enqueue, release and cancel helpers write the rows, and the real
+ * real enqueue and release helpers and the chat delete write the rows, and the real
  * repository SQL claims, counts and sweeps them. Same harness as
  * job-lanes-real-sqlite.test.ts.
  *
@@ -54,9 +54,8 @@ jest.mock('@/lib/realtime/bus', () => ({
   publishRealtime: jest.fn(),
 }));
 
-import { BackgroundJobsRepository } from '@/lib/database/repositories/background-jobs.repository';
+import { BackgroundJobsRepository, deleteWaitingJobsOfChat } from '@/lib/database/repositories/background-jobs.repository';
 import {
-  cancelHeldAvatarRefreshes,
   enqueueCharacterAvatarGeneration,
   enqueueTitleUpdate,
   normalizeJobPriorities,
@@ -226,19 +225,17 @@ describe('release', () => {
   });
 });
 
-describe('cancel', () => {
-  it("cancels the chat's held jobs when the chat is deleted, and nothing else", async () => {
+describe('cancel and chat delete', () => {
+  it("a chat's held and pending jobs go when the chat is deleted, and nothing else", async () => {
     const held = await holdRefresh();
     const elsewhere = await holdRefresh({ chatId: OTHER_CHAT });
     const manual = (await enqueueCharacterAvatarGeneration(avatar({ force: true }))).jobId;
 
-    expect(await cancelHeldAvatarRefreshes(CHAT)).toBe(1);
+    expect(deleteWaitingJobsOfChat(mockDb, CHAT)).toBe(2);
 
-    const row = await repo.findById(held);
-    expect(row?.status).toBe('DEAD');
-    expect(row?.completedAt).toBeTruthy();
+    expect(await repo.findById(held)).toBeNull();
+    expect(await repo.findById(manual)).toBeNull();
     expect(await statusOf(elsewhere)).toBe('HELD');
-    expect(await statusOf(manual)).toBe('PENDING');
   });
 
   it('the generic cancel accepts a HELD job', async () => {

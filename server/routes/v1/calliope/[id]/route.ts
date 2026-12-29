@@ -23,7 +23,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger';
 import type { ChatEvent, ChatMetadata } from '@/lib/schemas/types';
 import { handleStopConversation } from '@/lib/api/stop-conversation';
 import { badRequest, conflict, notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
-import { deleteConsoleAttachmentsForChat } from '@/lib/console-engine/attachments';
+import { deleteConsoleAttachments, readConsoleAttachmentIds } from '@/lib/console-engine/attachments';
 import { CALLIOPE_ATTACHMENT_FOLDER, CALLIOPE_PERSONA } from '@/lib/services/calliope/persona';
 import { resolveConsolePinnedProfile } from '@/lib/services/console-engine/engine';
 import { readStoredProposal, recordProposalDecision, viewProposal, type StoredProposal } from '@/lib/calliope/proposals';
@@ -199,10 +199,13 @@ async function handleDelete(_req: Request, context: RequestContext, id: string):
   if (result instanceof Response) return result;
 
   // Attachments still under Calliope/ go with the conversation; moved ones are
-  // kept. (`chats.delete` sweeps too, for every other path that deletes one.)
-  const attachments = await deleteConsoleAttachmentsForChat(CALLIOPE_ATTACHMENT_FOLDER, repos, id);
-  const deleted = await repos.chats.delete(id);
+  // kept. They go last, so a conversation that could not be deleted keeps its
+  // files. (`chats.delete` discards them on every other path; here the answer
+  // counts them.)
+  const attachmentIds = await readConsoleAttachmentIds(repos, id);
+  const deleted = await repos.chats.delete(id, { discardAttachments: false });
   if (!deleted) return serverError('Failed to delete the conversation');
+  const attachments = await deleteConsoleAttachments(CALLIOPE_ATTACHMENT_FOLDER, repos, id, attachmentIds);
 
   logger.info('Calliope conversation deleted', { chatId: id, attachmentsDeleted: attachments.deleted, attachmentsKept: attachments.kept });
   return successResponse({ deleted: true, attachmentsDeleted: attachments.deleted, attachmentsKept: attachments.kept });

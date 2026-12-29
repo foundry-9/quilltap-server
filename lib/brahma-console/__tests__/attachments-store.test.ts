@@ -15,7 +15,7 @@ jest.mock('@/lib/documents/operator-doc-actions', () => ({
 jest.mock('@/lib/doc-edit/uri-producers', () => ({ docStoreUriFor: jest.fn() }))
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
 
-import { storeConsoleAttachment, discardConsoleAttachment, deleteConsoleAttachmentsForChat } from '../attachments'
+import { storeConsoleAttachment, discardConsoleAttachment, deleteConsoleAttachments, readConsoleAttachmentIds } from '../attachments'
 import { resolveOwnerStore } from '@/lib/mount-index/reach'
 import { storeMountFile } from '@/lib/mount-index/store-file'
 import { getGeneralMountPointId, recordConsoleUpload } from '@/lib/instance-settings'
@@ -143,15 +143,15 @@ describe('discardConsoleAttachment', () => {
   })
 })
 
-describe('deleteConsoleAttachmentsForChat', () => {
+describe('deleteConsoleAttachments', () => {
   it('deletes what is still under Brahma/ and spares the rest', async () => {
-    const out = await deleteConsoleAttachmentsForChat(repos as never, 'chat-1')
+    const out = await deleteConsoleAttachments(repos as never, 'chat-1', await readConsoleAttachmentIds(repos as never, 'chat-1'))
     expect(out).toEqual({ deleted: 1, kept: 2 })
     expect(deleteDocument).toHaveBeenCalledTimes(1)
   })
 
   it('never throws when a delete fails', async () => {
     jest.mocked(deleteDocument).mockRejectedValue(new Error('disk on fire'))
-    await expect(deleteConsoleAttachmentsForChat(repos as never, 'chat-1')).resolves.toEqual({ deleted: 0, kept: 3 })
+    await expect(deleteConsoleAttachments(repos as never, 'chat-1', await readConsoleAttachmentIds(repos as never, 'chat-1'))).resolves.toEqual({ deleted: 0, kept: 3 })
   })
 })

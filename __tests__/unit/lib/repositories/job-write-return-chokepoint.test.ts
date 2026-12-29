@@ -237,8 +237,6 @@ const ALLOWED: Readonly<Record<string, string>> = {
     "server only: the dispatcher's own timer, and the child's proxy refuses backgroundJobs.resetStuckJobs",
   'lib/background-jobs/queue-service.ts#cancelJob':
     'server only: its one caller is convertAutonomousRoomForOperator, which only the participants route calls',
-  'lib/background-jobs/queue-service.ts#cancelHeldAvatarRefreshes':
-    'server only: called by the chat delete route and lib/cascade-delete.ts, which the child does not load',
   'lib/chat/opening/run.ts#reconcileStaleOpeningsAtStartup':
     'server only: a start-up phase (lib/startup/phases/server.ts), which the child does not load',
   'lib/database/repositories/wardrobe-wear.repository.ts#commitEquippedOutfit':

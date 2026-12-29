@@ -25,7 +25,7 @@ import { getServerSession } from '@/lib/auth/session';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { startupState } from '@/lib/startup/startup-state';
 import {
-  deleteConsoleAttachmentsForChat, discardConsoleAttachment, findConsoleAttachmentLink, storeConsoleAttachment,
+  deleteConsoleAttachments, discardConsoleAttachment, findConsoleAttachmentLink, storeConsoleAttachment,
 } from '@/lib/console-engine/attachments';
 import { getGeneralMountPointId } from '@/lib/instance-settings';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
@@ -269,8 +269,7 @@ afterAll(async () => {
       expect(second.filename).toBe('tides-2.txt');
 
       expect(await discardConsoleAttachment('Brahma', attachment.id)).toBe('deleted');
-      const repos = { ...getRepositories(), chats: { getMessages: async () => [{ type: 'message', attachments: [second.id] }] } };
-      expect(await deleteConsoleAttachmentsForChat('Brahma', repos as never, randomUUID())).toEqual({ deleted: 1, kept: 0 });
+      expect(await deleteConsoleAttachments('Brahma', getRepositories(), randomUUID(), [second.id])).toEqual({ deleted: 1, kept: 0 });
       expect(await paths()).toEqual([]);
     });
 

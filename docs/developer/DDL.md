@@ -987,6 +987,8 @@ CREATE INDEX "idx_chat_documents_chatId" ON "chat_documents" ("chatId");
 CREATE UNIQUE INDEX "idx_chat_documents_identity" ON "chat_documents" ("chatId", "filePath", "scope", COALESCE("mountPoint", '')); -- 4.16 (collapse-duplicate-chat-documents-v1), replacing idx_chat_documents_unique
 ```
 
+**No foreign key on `chatId`.** `ChatsRepository.delete` removes a chat's rows in the transaction that deletes the chat.
+
 **One row per document per chat.** The unique index compares the store through `COALESCE`: `mountPoint` is NULL for the project and general scopes, and the index it replaced (`idx_chat_documents_unique`, on the bare column) let SQLite treat those NULLs as distinct, so two opens at once could each insert a row (#414). `collapse-duplicate-chat-documents-v1` kept one row per document (the open one, else the most recently touched; a missing display title taken from a duplicate) before building the index. Every open goes through `ChatDocumentsRepository.openDocument` (`upsertByKey`: a strict read, opens of one document serialized, a lost race resolved to the winning row), and an `update` that moves a row onto a path its chat already has a row for removes that older row first, so a rename or move cannot trip the index.
 
 Tracks which documents are open in each chat's Document Mode. `isActive = 1`
@@ -1998,7 +2000,7 @@ CREATE INDEX "idx_background_jobs_userId" ON "background_jobs" ("userId");
 
 `priority` is a lane value, written into a new row only by `newJobRow` (`lib/background-jobs/queue-service.ts`). A waiting (`PENDING` or `HELD`) job that absorbs a request of a higher lane is raised to that lane by `enqueueDeduped`, through `updateQueuedPriority`, and is never lowered (#1010). The claimer orders by `priority DESC, createdAt ASC`. The column default of 0 is never used by an insert; a queued row holding any value that is not a lane (one an older build wrote) is re-ranked when the dispatcher starts.
 
-`status`: the claimer takes `PENDING` and `FAILED` (with attempts left) whose `scheduledAt` has come. `PAUSED` waits for the operator; `HELD` waits for its chat's next turn (today only `CHARACTER_AVATAR_GENERATION` with `payload.awaitingTurn: true`), with an ordinary `scheduledAt`, and is moved to `PENDING` when the turn starts or cancelled to `DEAD` when the chat is deleted. Until 4.17 a held job was a `PENDING` row scheduled at `9999-12-31T23:59:59.999Z`; the migration `convert-held-avatar-jobs-to-held-status-v1` (4.17.0) gave those rows `HELD` and their `createdAt` as `scheduledAt` (#598). The column has no `CHECK`, so the new value needed no table change.
+`status`: the claimer takes `PENDING` and `FAILED` (with attempts left) whose `scheduledAt` has come. `PAUSED` waits for the operator; `HELD` waits for its chat's next turn (today only `CHARACTER_AVATAR_GENERATION` with `payload.awaitingTurn: true`), with an ordinary `scheduledAt`, and is moved to `PENDING` when the turn starts. Deleting a chat deletes its `PENDING`, `FAILED`, `HELD` and `PAUSED` jobs (those whose `payload.chatId` names it) in the same transaction. Until 4.17 a held job was a `PENDING` row scheduled at `9999-12-31T23:59:59.999Z`; the migration `convert-held-avatar-jobs-to-held-status-v1` (4.17.0) gave those rows `HELD` and their `createdAt` as `scheduledAt` (#598). The column has no `CHECK`, so the new value needed no table change.
 
 ### embedding_profiles
 

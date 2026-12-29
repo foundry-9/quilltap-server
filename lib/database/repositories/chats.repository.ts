@@ -22,10 +22,12 @@
  * - ChatSearchReplaceOps: text search and replace in messages
  */
 
+import type { Database as DatabaseType } from 'better-sqlite3';
 import type { ChatTurnMode } from '@/lib/schemas/storyteller.types';
 import type { ChatType } from '@/lib/schemas/chat.types';
 import { TaggableBaseRepository, CreateOptions } from './base.repository';
-import { strictRepositoryFailuresActive } from './strict-failures';
+import { deleteWaitingJobsOfChat } from './background-jobs.repository';
+import { runAtomicallyOnMainDb } from './main-db';
 import {
   ChatMetadata,
   ChatMetadataBaseSchema,
@@ -39,6 +41,7 @@ import { logger } from '@/lib/logger';
 import { TypedQueryFilter, QueryFilter, DatabaseCollection } from '../interfaces';
 import { getDatabaseAsync, ensureCollection, rawQuery } from '../manager';
 import { sqlInList } from '../backends/sqlite/in-list';
+import { tableExists } from '../backends/sqlite/introspection';
 import type { EquippedSlots, EquippedOutfitState } from '@/lib/schemas/wardrobe.types';
 import { WARDROBE_SLOT_TYPES, normalizeEquippedSlots } from '@/lib/schemas/wardrobe.types';
 import type { ChatOpsContext, ChatMessageRow } from './chats-ops-context';
@@ -156,6 +159,38 @@ function publishChatListChanged(
   for (const projectId of new Set(projectIds)) {
     if (projectId) publishRealtime('projects', projectId);
   }
+}
+
+/** How many rows of each kind went with a chat ({@link deleteChatRows}). */
+interface DeletedChatRows {
+  messages: number;
+  annotations: number;
+  documents: number;
+  waitingJobs: number;
+}
+
+/**
+ * Delete a chat's row and every main-database row that means nothing without
+ * it and has no foreign key to take it: the messages, the annotations (a key
+ * only on newer instances), the open documents and the waiting jobs. Null, with
+ * nothing deleted, when there is no such chat. By value, so a row that does not
+ * validate goes too.
+ *
+ * Synchronous on the raw connection: it runs inside one transaction, so the
+ * chat and its rows go together or not at all.
+ */
+function deleteChatRows(db: DatabaseType, chatId: string): DeletedChatRows | null {
+  if (db.prepare('DELETE FROM "chats" WHERE "id" = ?').run(chatId).changes === 0) return null;
+  // A repository makes its table on first use, so one may not be there yet.
+  const deleteFrom = (table: string) => (
+    tableExists(db, table) ? db.prepare(`DELETE FROM "${table}" WHERE "chatId" = ?`).run(chatId).changes : 0
+  );
+  return {
+    messages: deleteFrom('chat_messages'),
+    annotations: deleteFrom('conversation_annotations'),
+    documents: deleteFrom('chat_documents'),
+    waitingJobs: deleteWaitingJobsOfChat(db, chatId),
+  };
 }
 
 /**
@@ -432,7 +467,10 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
   }
 
   /**
-   * Delete a chat (removes both metadata and messages).
+   * Delete a chat. Its row, messages, annotations, open documents and waiting
+   * jobs go in one transaction ({@link deleteChatRows}). What cannot be rolled
+   * back follows once they have gone, and a step of it that fails is logged:
+   * the shells, a console conversation's attachments, the vault summaries.
    *
    * @param options.syncVaults When true (default), sweep this conversation's
    *   summary file out of every participant character's vault. Bulk callers
@@ -442,10 +480,15 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
    *   ends them once it has committed: a killed shell cannot be rolled back,
    *   and loading the terminal module would let another request's writes into
    *   the transaction.
-   * @throws when the messages or annotations cannot be deleted, under
-   *   `withStrictRepositoryFailures` only; otherwise that is logged
+   * @param options.discardAttachments When true (default), a console
+   *   conversation's attachments are discarded with it. A route that reports
+   *   how many went passes `false` and discards them itself, after this.
+   * @throws when any of the rows cannot be deleted; the chat is then as it was
    */
-  async delete(id: string, options?: { syncVaults?: boolean; endTerminals?: boolean }): Promise<boolean> {
+  async delete(
+    id: string,
+    options?: { syncVaults?: boolean; endTerminals?: boolean; discardAttachments?: boolean },
+  ): Promise<boolean> {
     const syncVaults = options?.syncVaults ?? true;
     return this.safeQuery(
       async () => {
@@ -455,6 +498,12 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
         // The chat's project, whose own chat list loses a row. Unknown to a
         // bulk caller, which reads nothing first.
         let projectId: string | null | undefined;
+        // A console conversation (Brahma, Calliope) takes its attachments with
+        // it: only those still directly under its folder in Quilltap General.
+        // Named here, before the messages go, and discarded once they have.
+        // Bulk callers (restore, import) pass `syncVaults: false` and manage
+        // stores wholesale.
+        let discardFiles: (() => Promise<unknown>) | null = null;
         if (syncVaults) {
           try {
             const chat = await this.findById(id);
@@ -463,34 +512,37 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
               participantCharacterIds = Array.from(
                 new Set(chat.participants.map(p => p.characterId))
               );
-              // A console conversation (Brahma, Calliope) takes its attachments
-              // with it — only those still directly under its folder in
-              // Quilltap General. Read before the messages go. Bulk callers
-              // (restore, import) pass `syncVaults: false` and manage stores
-              // wholesale.
-              // Lazy: keeps the console engine out of everything that loads repositories, and a static import would close a cycle (lazyCycleDodges).
-              const { consoleAttachmentFolderFor, deleteConsoleAttachmentsForChat } = await import('@/lib/console-engine/attachments');
-              const attachmentFolder = consoleAttachmentFolderFor(chat.chatType);
-              if (attachmentFolder) {
-                await deleteConsoleAttachmentsForChat(attachmentFolder, getRepositories(), id);
+              if (options?.discardAttachments ?? true) {
+                // Lazy: keeps the console engine out of everything that loads repositories, and a static import would close a cycle (lazyCycleDodges).
+                const { consoleAttachmentFolderFor, readConsoleAttachmentIds, deleteConsoleAttachments } = await import('@/lib/console-engine/attachments');
+                const folder = consoleAttachmentFolderFor(chat.chatType);
+                if (folder) {
+                  const ids = await readConsoleAttachmentIds(getRepositories(), id);
+                  discardFiles = () => deleteConsoleAttachments(folder, getRepositories(), id, ids);
+                }
               }
             }
           } catch (error) {
             // best-effort — proceed with the delete regardless
-            logger.warn('Pre-delete sweep failed; deleting the chat anyway', {
+            logger.warn('Could not read what a chat leaves behind; deleting the chat anyway', {
               chatId: id,
               error: getErrorMessage(error),
             });
           }
         }
 
-        const result = await this._delete(id);
-
-        if (!result) {
+        // Ensures the table exists before the raw write.
+        await this.getCollection();
+        const removed = runAtomicallyOnMainDb('Chat delete', (db) => deleteChatRows(db, id));
+        if (!removed) {
+          logger.warn('Chat not found for deletion', { chatId: id });
           return false;
         }
+        logger.debug('Deleted a chat\'s rows in one transaction', { chatId: id, ...removed });
 
         publishChatListChanged('deleted', id, [projectId]);
+        if (removed.documents > 0) publishRealtime('chatDocuments', id);
+        if (removed.waitingJobs > 0) publishRealtime('jobs');
 
         // End the chat's live terminals. The FK cascade has removed their
         // `terminal_sessions` rows, so a shell left running would keep writing
@@ -508,30 +560,15 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
           }
         }
 
-        // Delete messages
-        try {
-          const messagesCollection = await this.getMessagesCollection();
-          await messagesCollection.deleteMany({ chatId: id } as QueryFilter);
-        } catch (error) {
-          logger.warn('Failed to delete chat messages', {
-            chatId: id,
-            error: getErrorMessage(error),
-          });
-          if (strictRepositoryFailuresActive()) throw error;
-        }
-
-        // Sweep this conversation's per-message annotations. They live on no
-        // FK cascade, so without this a deleted chat leaks its annotation rows
-        // — and a later restore of a migrated instance collides on the
-        // UNIQUE(chatId, messageIndex, characterName) constraint (Bug 10).
-        try {
-          await getRepositories().conversationAnnotations.deleteAllForChat(id);
-        } catch (error) {
-          logger.warn('Failed to delete conversation annotations for chat', {
-            chatId: id,
-            error: getErrorMessage(error),
-          });
-          if (strictRepositoryFailuresActive()) throw error;
+        if (discardFiles) {
+          try {
+            await discardFiles();
+          } catch (error) {
+            logger.warn('Failed to discard the attachments of a deleted conversation', {
+              chatId: id,
+              error: getErrorMessage(error),
+            });
+          }
         }
 
         // Sweep the conversation's summary file out of each participant vault.

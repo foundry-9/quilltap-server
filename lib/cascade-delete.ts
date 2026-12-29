@@ -7,7 +7,6 @@
 
 import { logger } from '@/lib/logger'
 import { getRepositories } from '@/lib/repositories/factory'
-import { cancelHeldAvatarRefreshes } from '@/lib/background-jobs/queue-service'
 import { retireMemories } from '@/lib/memory/retire'
 import { memoryIndex } from '@/lib/memory/index-store'
 import { resolveStoredFile, resolveStoredFiles } from '@/lib/files/stored-file-ref'
@@ -337,7 +336,6 @@ export async function executeCascadeDelete(
     for (const { chat } of preview.exclusiveChats) {
       try {
         await repos.chats.delete(chat.id)
-        await cancelHeldAvatarRefreshes(chat.id)
         deletedChats++
       } catch (err) {
         logger.error(`Failed to delete chat ${chat.id}`, { context: { chatId: chat.id } }, toError(err))

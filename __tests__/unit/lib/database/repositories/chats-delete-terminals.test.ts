@@ -14,19 +14,18 @@ const disposeChatSessions = jest.fn();
 jest.mock('@/lib/terminal/pty-manager', () => ({
   ptyManager: { disposeChatSessions: (...a: unknown[]) => disposeChatSessions(...a) },
 }));
-jest.mock('@/lib/repositories/factory', () => ({
-  getRepositories: () => ({ conversationAnnotations: { deleteAllForChat: jest.fn() } }),
+let mockRemoved: Record<string, number> | null;
+jest.mock('@/lib/database/repositories/main-db', () => ({
+  ...jest.requireActual('@/lib/database/repositories/main-db'),
+  runAtomicallyOnMainDb: () => mockRemoved,
 }));
 
 import { ChatsRepository } from '@/lib/database/repositories/chats.repository';
 
 function repoWith(deleted: boolean) {
   const repo = new ChatsRepository();
-  (repo as any)._delete = jest.fn().mockResolvedValue(deleted);
-  (repo as any).getMessagesCollection = jest.fn().mockResolvedValue({
-    deleteMany: jest.fn(),
-    deleteOne: jest.fn(),
-  });
+  (repo as any).getCollection = jest.fn();
+  mockRemoved = deleted ? { messages: 1, annotations: 0, documents: 0, waitingJobs: 0 } : null;
   return repo;
 }
 

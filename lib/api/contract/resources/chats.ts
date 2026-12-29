@@ -203,7 +203,7 @@ export const chats = defineResource({
         },
       },
       DELETE: {
-        default: destructive('Delete the chat and cancel its held avatar refreshes'),
+        default: destructive('Delete the chat, its messages and its waiting jobs in one transaction'),
         actions: {
           'reset-state': destructive("Clear the chat's own state; answers with what it held"),
           'scene-close': destructive('Remove the chat\'s latest scene close and retire the memories it wrote; filed documents stay', { query: sceneCloseQuery }),

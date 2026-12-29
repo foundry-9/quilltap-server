@@ -507,15 +507,14 @@ export async function importChats(
         // terminals and the cursors wait until after it.
         atomically: (work) => withTransaction(() => work()),
         // An overwrite replaces the transcript, so the chat is removed (its
-        // messages, annotations, informs and timelines with it) and created
-        // again under its own id. Document Mode pane state has no cascade.
+        // messages, annotations, open documents, waiting jobs, informs and
+        // timelines with it) and created again under its own id.
         // The new row goes on from the old one's transcript version, or a tab
         // that has the chat open would drop everything it is sent afterwards. A
         // version that cannot be read is not 0: the chat is then not replaced.
         remove: async (existing) => {
           versionFloor = await withStrictRepositoryFailures(() => repos.chats.getTranscriptVersion(existing.id));
           await repos.chats.delete(existing.id, { syncVaults: false, endTerminals: false });
-          await getRepositories().chatDocuments.deleteByChatId(existing.id);
         },
       },
       create: async ({ id, duplicate, replacing }) => {

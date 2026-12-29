@@ -1,6 +1,6 @@
 # Refactor 5.1 — Ownership, cascades and replaces (S11)
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S11.P12, S11.P6 and S11.P26 have landed (§9). Part of the 5.1 backend refactor. It gives every reference to a row an answer to "what happens when that row is deleted", puts every delete of an owner behind one function, makes every replace build the new thing before the old one goes, and lets a failed replace restore put the old data back. The index of the specs is [refactor-5-1.md](refactor-5-1.md), and the order of the phases is in the [runbook](refactor-5-1-runbook.md).
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S11.P12, S11.P6, S11.P26 and S11.P2 have landed (§9). Part of the 5.1 backend refactor. It gives every reference to a row an answer to "what happens when that row is deleted", puts every delete of an owner behind one function, makes every replace build the new thing before the old one goes, and lets a failed replace restore put the old data back. The index of the specs is [refactor-5-1.md](refactor-5-1.md), and the order of the phases is in the [runbook](refactor-5-1-runbook.md).
 
 Counts are from the tree on 2026-12-28. Line numbers drift, so sites are named by file and symbol.
 
@@ -88,8 +88,8 @@ All were traced in the code and confirmed by a second reading. None was run.
 | L198 | high | A character delete with its exclusive images can delete pictures others use | `findExclusiveImagesForCharacter`, `findExclusiveImagesForChats`, `lib/cascade-delete.ts`. A character whose vault cannot be read is dropped from the lookup, so no failed read is needed | traced | P1 |
 | L199 | high | The same option deletes original Library files attached to the chats | `findExclusiveImagesForChats`: no type or store check, and a link with no subject counts as exclusive | traced | P1 |
 | L207 | medium | The same option leaves the pictures uploaded and generated in the chats | `findExclusiveImagesForChats`: a message id among the subjects reads as another owner | traced | P1 |
-| L200 | medium | A chat delete reports success and leaves its messages for good | `delete`, `lib/database/repositories/chats.repository.ts` | traced | P2 |
-| L211 | low | A chat delete leaves its waiting jobs to fail and retry | `executeCascadeDelete`; `handleDeleteChat`, `server/routes/v1/chats/[id]/handlers/delete.ts` | traced | P2 |
+| L200 (#1301) | medium | A chat delete reports success and leaves its messages for good | `delete`, `lib/database/repositories/chats.repository.ts` | traced | P2 |
+| L211 (#1302) | low | A chat delete leaves its waiting jobs to fail and retry | `executeCascadeDelete`; `handleDeleteChat`, `server/routes/v1/chats/[id]/handlers/delete.ts` | traced | P2 |
 | L202 | medium | A project or group whose store cannot be read cannot be deleted | `handleDeleteProject`; `handleDeleteGroup`, `server/routes/v1/groups/[id]/actions/group-crud.ts` | traced | P3 |
 | L209 | low | A project delete can leave chats pointing at it | `handleDeleteProject`: `findByProjectId` answers `[]` on failure and drops invalid rows | traced | P3 |
 | L216 | low | A project or group delete that fails late leaves it stripped | `handleDeleteProject`, `handleDeleteGroup` | traced | P3 |
@@ -117,7 +117,7 @@ Each gets a failing test first, in the phase named. One that passes on HEAD is s
 
 | Candidate | Site | Status | Phase |
 |---|---|---|---|
-| A chat delete leaves its `chat_documents` rows | `chats.repository.ts` `delete`; only the overwrite import clears them | unverified | P2; rows already left behind, P25 |
+| A chat delete leaves its `chat_documents` rows | `chats.repository.ts` `delete`; only the overwrite import clears them | confirmed by P2's test, and fixed there | P2; rows already left behind, P25 |
 | A forced delete of an inventory archetype detaches its instances even when the delete then fails | `deleteInventoryItem`, `lib/inventory/item-mutations.ts` | unverified | P9 |
 | A moved item can land as it was before its pictures were copied | `lib/mount-index/item-transfer.ts` | unverified | P9 |
 | A deleted tag stays on roleplay templates, prompt templates and memories | `server/routes/v1/tags/[id]/route.ts` | unverified | P14 |
@@ -816,3 +816,19 @@ What it does not do:
 - Copies imported before 5.1 beside their originals have mirrors that name the originals, who still exist. The pass gives each copy a file of its own, and the old one stays in the copy's vault. The file of a subject who was deleted, or renamed, also stays when nobody takes the path, as before.
 
 For S11.P27: `archiveBundles` is now the number deleted when the bundles go too, not the number found, so a run in which none could be deleted answers 0 with a warning.
+
+### S11.P2 — A chat delete is one transaction (2026-12-28)
+
+**Landed.** `ChatsRepository.delete` removes the row, the messages, the annotations, the open-document rows and the waiting jobs in one `runAtomicallyOnMainDb` (`deleteChatRows`; the jobs by `deleteWaitingJobsOfChat`, `background-jobs.repository.ts`). A delete that is refused throws and leaves the chat whole. The shells, a console conversation's attachments and the vault summaries come after the commit. `cancelHeldAvatarRefreshes` is gone. L200, L211 and the `chat_documents` candidate of §4 each failed in `chat-delete-whole.integration.test.ts` before the fix. Nothing was struck.
+
+**Departures.**
+
+- Paused jobs go too. A paused job of a deleted chat could only be resumed to fail.
+- The Brahma and Calliope delete routes discarded the attachments themselves, before the delete, to count them in their answer. They now read the ids first (`readConsoleAttachmentIds`), delete the chat with the new option `discardAttachments: false`, and discard after it (`deleteConsoleAttachments`). `deleteConsoleAttachmentsForChat` is gone. P18 removes the option with the other two.
+- The overwrite import no longer deletes the open-document rows itself, because the chat's delete does. `conversationAnnotations.deleteAllForChat` had no caller left and is gone. `chatDocuments.deleteByChatId` has none either, but the job child's overlay knows it by name, so it stays. The work-around in S7.P33's `chat-deleted-while-filling.integration.test.ts` is gone too: a chat's delete is all it needs.
+- The statuses come from `lib/schemas/job-status-sets.ts` (S4.P5): `UNFINISHED` without `RUNNING`.
+- The delete publishes `jobs` and `chatDocuments` hints when such rows went.
+
+**What the removal does to other work.** An overwrite import deletes the chat under its own id, so the waiting jobs of the replaced chat go with it, and come back if the import is rolled back. This includes a memory extraction still waiting for lines that the import brings back. A garment's picture queued from a chat goes with that chat, though the garment stays; it can be drawn from the wardrobe.
+
+**Left.** Lines and open-document rows left by earlier deletes are P25's. A job already running goes on until S4.P14.

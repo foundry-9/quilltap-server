@@ -22,7 +22,8 @@ jest.mock('@/lib/api/middleware', () => {
 })
 
 jest.mock('@/lib/console-engine/attachments', () => ({
-  deleteConsoleAttachmentsForChat: jest.fn(async () => ({ deleted: 2, kept: 1 })),
+  readConsoleAttachmentIds: jest.fn(async () => ['file-1', 'file-2', 'file-3']),
+  deleteConsoleAttachments: jest.fn(async () => ({ deleted: 2, kept: 1 })),
 }))
 
 jest.mock('@/lib/services/calliope/persona', () => ({
@@ -44,7 +45,7 @@ jest.mock('@/lib/themes/drafts', () => {
 })
 
 import { GET, PATCH, POST, DELETE } from '@/server/routes/v1/calliope/[id]/route'
-import { deleteConsoleAttachmentsForChat } from '@/lib/console-engine/attachments'
+import { deleteConsoleAttachments } from '@/lib/console-engine/attachments'
 import { readStoredProposal, recordProposalDecision, viewProposal } from '@/lib/calliope/proposals'
 import { previewProposal } from '@/lib/themes/assist'
 import { readDraft, ThemeDraftNotFoundError } from '@/lib/themes/drafts'
@@ -265,12 +266,19 @@ describe('DELETE', () => {
     const res = await DELETE(jsonReq(base, 'DELETE'), params())
     expect(res.status).toBe(200)
     expect(await res.json()).toEqual({ deleted: true, attachmentsDeleted: 2, attachmentsKept: 1 })
-    expect(deleteConsoleAttachmentsForChat).toHaveBeenCalledWith('Calliope', repos, CHAT)
-    expect(repos.chats.delete).toHaveBeenCalledWith(CHAT)
+    expect(deleteConsoleAttachments).toHaveBeenCalledWith('Calliope', repos, CHAT, ['file-1', 'file-2', 'file-3'])
+    expect(repos.chats.delete).toHaveBeenCalledWith(CHAT, { discardAttachments: false })
   })
 
   it('500s when delete fails', async () => {
     repos.chats.delete.mockResolvedValue(false)
     expect((await DELETE(jsonReq(base, 'DELETE'), params())).status).toBe(500)
+    expect(deleteConsoleAttachments).not.toHaveBeenCalled()
+  })
+
+  it('keeps the attachments when the delete throws', async () => {
+    repos.chats.delete.mockRejectedValue(new Error('database is locked'))
+    await expect(DELETE(jsonReq(base, 'DELETE'), params())).rejects.toThrow('database is locked')
+    expect(deleteConsoleAttachments).not.toHaveBeenCalled()
   })
 })

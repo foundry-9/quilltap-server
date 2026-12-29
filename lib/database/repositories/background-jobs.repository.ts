@@ -75,9 +75,30 @@ export function currentTurnOpener(payload: TurnJobPayload): string | null {
   return (payload.joinedTurn ? payload.joinedTurn.turnOpenerMessageId : payload.turnOpenerMessageId) ?? null;
 }
 
-/** Limits a query to one chat's extraction jobs; binds the chat id. A row with a broken payload is passed over. */
+/** Limits a query to the jobs whose payload names one chat; binds the chat id. A row with a broken payload is passed over. */
+const JOBS_OF_CHAT = `CASE WHEN json_valid("payload") THEN json_extract("payload", '$.chatId') END = ?`;
+
+/** {@link JOBS_OF_CHAT}, of the extraction jobs only. */
 const EXTRACTION_JOBS_OF_CHAT = `"type" = 'MEMORY_EXTRACTION'
-        AND CASE WHEN json_valid("payload") THEN json_extract("payload", '$.chatId') END = ?`;
+        AND ${JOBS_OF_CHAT}`;
+
+/**
+ * Delete the jobs of a chat that have not started: waiting, failed with a retry
+ * to come, held or paused. Each would run for a chat that is gone, fail, and
+ * show as a failure of something the person deleted. A running job is left to
+ * end, and a finished one to its retention. Returns how many went.
+ *
+ * Synchronous on the raw connection, for the transaction that deletes the chat.
+ */
+export function deleteWaitingJobsOfChat(db: DatabaseType, chatId: string): number {
+  if (!tableExists(db, 'background_jobs')) return 0;
+  const notStarted = UNFINISHED.filter((status) => !RUNNING.includes(status));
+  const deleted = db.prepare(
+    `DELETE FROM "background_jobs" WHERE "status" IN (${notStarted.map(() => '?').join(', ')}) AND ${JOBS_OF_CHAT}`,
+  ).run(...notStarted, chatId).changes;
+  logger.debug('Deleted the waiting jobs of a deleted chat', { chatId, deleted });
+  return deleted;
+}
 
 /**
  * Note on every extraction job of the turn `openerId` opened that the turn has

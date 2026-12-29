@@ -12,7 +12,7 @@
  * already falls through from the legacy `files` table to `doc_mount_files` by
  * that id, so no `files` row is ever made.
  *
- * Attachments leave with their conversation (`deleteConsoleAttachmentsForChat`),
+ * Attachments leave with their conversation (`deleteConsoleAttachments`),
  * but only while they still sit directly under the persona's folder in General:
  * a file the operator moved elsewhere has been claimed and is kept.
  *
@@ -476,27 +476,37 @@ export function collectAttachmentIds(
 }
 
 /**
- * Delete every attachment of a chat's messages that still lives directly
- * under `folder/` in Quilltap General. Failures are logged and counted as
- * kept; they never block the chat's own deletion.
+ * The attachments a chat's messages name. Read before the chat is deleted, for
+ * {@link deleteConsoleAttachments} after it. A transcript that cannot be read
+ * is logged and names none: it never blocks the chat's own deletion.
  */
-export async function deleteConsoleAttachmentsForChat(
-  folder: string,
-  repos: Repos,
-  chatId: string,
-): Promise<{ deleted: number; kept: number }> {
-  let deleted = 0
-  let kept = 0
-  let ids: string[] = []
+export async function readConsoleAttachmentIds(repos: Repos, chatId: string): Promise<string[]> {
   try {
-    ids = collectAttachmentIds(await repos.chats.getMessages(chatId))
+    const ids = collectAttachmentIds(await repos.chats.getMessages(chatId))
+    logger.debug('readConsoleAttachmentIds: done', { chatId, attachments: ids.length })
+    return ids
   } catch (error) {
-    logger.warn('deleteConsoleAttachmentsForChat: could not read the transcript', {
+    logger.warn('readConsoleAttachmentIds: could not read the transcript', {
       chatId,
       error: getErrorMessage(error),
     })
-    return { deleted, kept }
+    return []
   }
+}
+
+/**
+ * Delete those of a deleted chat's attachments that still live directly under
+ * `folder/` in Quilltap General. Called once the chat is gone, so that a chat
+ * whose delete failed keeps its files. Failures are logged and counted as kept.
+ */
+export async function deleteConsoleAttachments(
+  folder: string,
+  repos: Repos,
+  chatId: string,
+  ids: readonly string[],
+): Promise<{ deleted: number; kept: number }> {
+  let deleted = 0
+  let kept = 0
   for (const id of ids) {
     try {
       const outcome = await discardConsoleAttachment(folder, id, repos)
@@ -504,13 +514,13 @@ export async function deleteConsoleAttachmentsForChat(
       else if (outcome === 'kept-moved') kept++
     } catch (error) {
       kept++
-      logger.warn('deleteConsoleAttachmentsForChat: could not delete an attachment', {
+      logger.warn('deleteConsoleAttachments: could not delete an attachment', {
         chatId,
         linkId: id,
         error: getErrorMessage(error),
       })
     }
   }
-  logger.debug('deleteConsoleAttachmentsForChat: done', { folder, chatId, attachments: ids.length, deleted, kept })
+  logger.debug('deleteConsoleAttachments: done', { folder, chatId, attachments: ids.length, deleted, kept })
   return { deleted, kept }
 }
