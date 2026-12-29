@@ -40,7 +40,7 @@ it.each([
   ['no disguise to change to', { participantId: 'seat-1', op: 'change' }],
   ['nobody named to be let in', { participantId: 'seat-1', op: 'set-audience' }],
   ['an unknown operation', { participantId: 'seat-1', op: 'burn' }],
-  ['a body that is not JSON', '{'],
+  ['a body that is not an object', 'null'],
 ])('refuses %s', async (_case, body) => {
   expect((await send(body)).status).toBe(400)
   for (const op of OPS) expect(op).not.toHaveBeenCalled()

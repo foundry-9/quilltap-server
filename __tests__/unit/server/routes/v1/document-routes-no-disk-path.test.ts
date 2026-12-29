@@ -82,7 +82,10 @@ const inChat = (verb: Verb, body: { filePath?: string }): Promise<Response> => {
       chatDocuments: { findActiveForChat: async () => row, findOpenForChat: async () => [row], findByChatId: async () => [row], findById: async () => row },
     },
   } as unknown as RequestContext
-  return CHAT_HANDLERS[verb](post(`${verb}-document`, body), 'chat-1', context)
+  // Its row says which file, and these two bodies are strict.
+  const { filePath: _filePath, ...rest } = body
+  const sent = verb === 'rename' || verb === 'delete' ? rest : body
+  return CHAT_HANDLERS[verb](post(`${verb}-document`, sent), 'chat-1', context)
 }
 
 async function answered(response: Response): Promise<Answer> {

@@ -121,6 +121,7 @@ function testKey(body?: unknown) {
       if (body === undefined) throw new SyntaxError('Unexpected end of JSON input')
       return body
     },
+    text: async () => (body === undefined ? '' : JSON.stringify(body)),
   } as any
   return (POST as any)(req, { params: Promise.resolve({ id: 'key-1' }) })
 }

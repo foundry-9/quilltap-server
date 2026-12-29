@@ -222,7 +222,7 @@ export const PUT = createContextParamsHandler<Params>(
         }
         force = String(form.get('force') ?? '').toLowerCase() === 'true';
       } else {
-        const body = await req.json().catch(() => null);
+        const body = await req.json();
         const parsed = writeBodySchema.safeParse(body);
         if (!parsed.success) {
           return badRequest(`Invalid body: ${parsed.error.issues.map(i => i.message).join(', ')}`);
@@ -315,7 +315,7 @@ export const PATCH = createContextParamsHandler<Params>(
     let relativePath = path.join('/');
     try {
       relativePath = joinPath(path);
-      const body = await req.json().catch(() => null);
+      const body = await req.json();
       const parsed = patchBodySchema.safeParse(body);
       if (!parsed.success) {
         return badRequest(parsed.error.issues.map(i => i.message).join(', '));

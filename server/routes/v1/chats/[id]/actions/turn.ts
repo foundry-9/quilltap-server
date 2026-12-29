@@ -35,6 +35,7 @@ import {
 import { postHostTurnPassAnnouncement } from '@/lib/services/host-notifications/writer';
 import { turnActionSchema } from '@/lib/api/contract/schemas/chats';
 import type { RequestContext } from '@/lib/api/middleware';
+import { readJsonBody } from '@/lib/api/request-body';
 import type { TurnState } from '@/lib/chat/turn-manager';
 import type { ChatMetadata, MessageEvent } from '@/lib/schemas/types';
 import { isParticipantPresent } from '@/lib/schemas/chat.types';
@@ -61,7 +62,7 @@ export async function handleTurnAction(
   { repos }: RequestContext,
   kind: TurnActionKind,
 ): Promise<ApiResponse> {
-  const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  const body = (await readJsonBody(req, {})) as Record<string, unknown>;
   const parsed = turnActionSchema.parse({ ...body, action: kind });
   const turnAction = parsed.action;
   const participantId = 'participantId' in parsed ? parsed.participantId : undefined;

@@ -163,8 +163,8 @@ async function handleResolveExternalTurn(
   { user, repos }: RequestContext,
   { id, messageId }: { id: string; messageId: string }
 ) {
+  const body = await req.json();
   try {
-    const body = await req.json().catch(() => ({}));
     const parsed = resolveExternalTurnSchema.safeParse(body);
     if (!parsed.success) {
       return badRequest(parsed.error.issues.map((i) => i.message).join('; '));
@@ -357,8 +357,8 @@ async function handleSaveImage(
   { user, repos }: RequestContext,
   { id, messageId }: { id: string; messageId: string }
 ) {
+  const body = await req.json();
   try {
-    const body = await req.json().catch(() => ({}));
     const parsed = SaveImageRequestSchema.safeParse(body);
     if (!parsed.success) {
       return badRequest(parsed.error.issues.map((i) => i.message).join('; '));

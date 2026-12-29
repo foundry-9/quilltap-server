@@ -181,8 +181,8 @@
   },
   {
     "name": "connection POST reorder, unparseable body",
-    "status": 500,
-    "body": "{\"error\":\"Failed to reorder profiles\"}",
+    "status": 400,
+    "body": "{\"error\":\"Request body could not be parsed as JSON\"}",
     "effects": []
   },
   {
@@ -1199,8 +1199,8 @@
   },
   {
     "name": "embedding item PUT unparseable body",
-    "status": 500,
-    "body": "{\"error\":\"Failed to update embedding profile\"}",
+    "status": 400,
+    "body": "{\"error\":\"Request body could not be parsed as JSON\"}",
     "effects": []
   },
   {
@@ -1339,7 +1339,7 @@
   {
     "name": "embedding item POST reindex, bad scope",
     "status": 400,
-    "body": "{\"error\":\"Invalid scope: some. Expected 'all' or 'mismatched-dim'.\"}",
+    "body": "{\"error\":\"Validation error\",\"message\":\"scope: Invalid option: expected one of \\\"all\\\"|\\\"mismatched-dim\\\"\",\"details\":[{\"code\":\"invalid_value\",\"values\":[\"all\",\"mismatched-dim\"],\"path\":[\"scope\"],\"message\":\"Invalid option: expected one of \\\"all\\\"|\\\"mismatched-dim\\\"\"}]}",
     "effects": []
   },
   {

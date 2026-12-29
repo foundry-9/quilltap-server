@@ -51,8 +51,8 @@ export const POST = createContextHandler(async (req: Request) =>
 );
 
 async function handleCreate(req: Request) {
+  const body = await req.json();
   try {
-    const body = await req.json();
     const parsed = TextReplacementRuleInputSchema.safeParse(body);
     if (!parsed.success) {
       const message = parsed.error.issues
@@ -83,8 +83,8 @@ async function handleCreate(req: Request) {
 }
 
 async function handleBulkReplace(req: Request) {
+  const body = await req.json();
   try {
-    const body = await req.json();
     if (!body || !Array.isArray(body.rules)) {
       return badRequest('Body must include a `rules` array');
     }

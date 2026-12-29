@@ -1,6 +1,6 @@
 # Refactor 5.1 — The API layer: thin routes over shared operations
 
-**Status:** In progress. S5.P2, S5.P5 and S5.P6 have landed (§9). Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Spec S5 of the 5.1 backend refactor ([index](refactor-5-1.md), [runbook](refactor-5-1-runbook.md)). The request wrapper parses the body from the contract, one place turns errors into answers, a save says what it was made from, a create can be repeated safely, and a route handler holds parse, call and answer and nothing else.
+**Status:** In progress. S5.P1, S5.P2, S5.P5 and S5.P6 have landed (§9). Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Spec S5 of the 5.1 backend refactor ([index](refactor-5-1.md), [runbook](refactor-5-1-runbook.md)). The request wrapper parses the body from the contract, one place turns errors into answers, a save says what it was made from, a create can be repeated safely, and a route handler holds parse, call and answer and nothing else.
 
 Line numbers drift. Every site below is named by file and symbol. `R/` stands for `server/routes/v1/`.
 
@@ -100,12 +100,12 @@ A fact that limits several items: SQLite calls are synchronous here. Two request
 
 | Id | Severity | Title | Site | Basis | Phase |
 |---|---|---|---|---|---|
-| L083 | medium | A misspelled or unreadable memory maintenance or repair request runs for every character, for real | `R/memories/route.ts` `handleMaintain`, `handleRepair`, `maintainSchema`; `repairSchema` | traced | S5.P1 |
+| L083 (#1327) | medium | A misspelled or unreadable memory maintenance or repair request runs for every character, for real | `R/memories/route.ts` `handleMaintain`, `handleRepair`, `maintainSchema`; `repairSchema` | traced | S5.P1 |
 | L084 (#1318) | medium | The Library and qtap links can show and download a file's old version for up to an hour | `R/mount-points/[id]/files/[...path]/route.ts`, `R/mount-points/[id]/blobs/[...path]/route.ts`, `R/chats/[id]/qtap-target/route.ts` (GET); `serveStoredBytes` | traced | S5.P6 |
 | L085 (#1220) | medium | Regenerate all memories clears the extraction queue before it can refuse | `R/memories/route.ts` `handleRegenerateAll` | traced | S5.P2 |
 | L086 | medium | API key import stores duplicates when existing keys cannot be read, and matches providers by exact text | `R/api-keys/route.ts` `handleImport`, `handleImportPreview` | traced | S5.P4 |
-| L087 | low | A malformed request is a server error in the import, text replacement and scenario routes | `R/characters/handlers/post.ts` `handleImport`; `R/chats/route.ts`; `R/settings/text-replacements/route.ts` and `[id]/route.ts`; `scenarioErrorResponse` in `lib/mount-index/scenario-item-route-factory.ts` | traced | S5.P1 |
-| L088 | low | An unreadable delete request deletes the chat's earliest-opened document, not the one named | `R/chats/[id]/actions/documents.ts` `handleDeleteDocument`, `resolveTargetDocument` | traced | S5.P1 |
+| L087 (#1328) | low | A malformed request is a server error in the import, text replacement and scenario routes | `R/characters/handlers/post.ts` `handleImport`; `R/chats/route.ts`; `R/settings/text-replacements/route.ts` and `[id]/route.ts`; `scenarioErrorResponse` in `lib/mount-index/scenario-item-route-factory.ts` | traced | S5.P1 |
+| L088 (#1329) | low | An unreadable delete request deletes the chat's earliest-opened document, not the one named | `R/chats/[id]/actions/documents.ts` `handleDeleteDocument`, `resolveTargetDocument` | traced | S5.P1 |
 | L089 (#1221) | low | A refused update has already saved part of itself | `R/characters/[id]/handlers/put.ts` `handleUpdateCharacter`; `R/chats/[id]/helpers.ts` `processChatUpdates` | traced | S5.P2 |
 | L090 | low | A damaged stored row is reported as the person's invalid input | `lib/api/middleware/context.ts` `handleRouteError` | traced | S5.P8 |
 | L091 | low | A provider failure in document semantic search is a general server error, not an embedding failure | `lib/embedding/embedding-service.ts` `generateEmbedding` | traced | S5.P3 |
@@ -120,8 +120,8 @@ Seen by the first reader only. The phase that touches the code writes the test f
 
 | Candidate | Site | Basis | Where |
 |---|---|---|---|
-| An unreadable body to an embedding profile's `?action=reindex` re-embeds everything | `lib/profiles/routes/descriptors.ts` `handleReindex` | unverified | S5.P1 |
-| `POST /brahma-console` with malformed JSON opens a chat with the defaults | `R/brahma-console/route.ts` | unverified | S5.P1 |
+| An unreadable body to an embedding profile's `?action=reindex` re-embeds everything | `lib/profiles/routes/descriptors.ts` `handleReindex` | failed its test; fixed in S5.P1 | S5.P1 |
+| `POST /brahma-console` with malformed JSON opens a chat with the defaults | `R/brahma-console/route.ts` | failed its test; fixed in S5.P1 | S5.P1 |
 | An unknown key on most PUTs is dropped and answered 200 | §1.1 | unverified as a user fault; the 170 is counted | S5.P10 to S5.P20 |
 | Three character switches and the avatar switch flip the stored value, so a second window does the opposite of what was clicked | `R/characters/[id]/handlers/post.ts`; `R/chats/[id]/actions/toggle-avatar-generation.ts` | unverified | S5.P14, S5.P17 |
 | `update-tool-settings` with one list clears the other | `updateToolSettingsSchema` | unverified | S5.P17 |
@@ -698,6 +698,24 @@ By hand on the scratch instance: S5.P6 (replace a picture in the Library and loo
 27. **A scene close is refused whole when the standing facts it would write have changed** (before S5.P32). The person is still in the dialog and can answer. Filing the rest and naming the lost part afterwards leaves nothing to correct.
 
 ## 9. Outcome
+
+### S5.P1 — 2026-12-28
+
+L083, L087 and L088 were reproduced and are fixed, and so are the two unverified candidates of §4 (an embedding profile's `reindex`, `POST /brahma-console`). Nothing was struck.
+
+Landed as planned: every site that swallowed a failed read of its body reads it with `readJsonBody` where an empty body has a meaning, or with plain `req.json()` / `req.formData()`. `maintainSchema`, `repairSchema` and `closeDocumentSchema` are strict. The four routes of L087 read the body outside their `try`, and `scenarioErrorResponse` throws a `RequestBodyParseError` on.
+
+Departures:
+
+- `maintainSchema` is strict in `settings` and `settings.consolidation` too, since a misspelled setting ran live with the default.
+- The same rule at the siblings: `backfillStartSchema` and `renameDocumentSchema` are strict, and `reindex` parses with a new strict `reindexBodySchema`, declared as its `input`. A bad `scope` now answers the shared validation error.
+- About 40 more reads sit in a `try` whose catch answers a 500 (seen in an export, delete all data, `equip`, a profile reorder). The middleware covers them: `guardRequestBodyParsers` and `readJsonBody` remember a failed read (`unreadableBodyOf`), and `handleRouteError` answers the 400 in place of a 5xx. Such a route still logs an error of its own until its sweep takes the catch away. S5.P9's `serve` parses before the handler and needs none of this.
+- `fileOpFailure` answers a `RequestBodyParseError` with the 400 itself, for the store file routes.
+- The character import and the chat import answer 400 for JSON `null`, and the character import for a `file` that is text; each was a 500.
+
+Gate: `malformed-body.test.ts` searches the syntax tree of `server/` and `lib/` (client code in `lib/ui` left out) for a `.catch(…)` or two-handed `.then(…)` on a read of `req` or `request`, and for a `try` round one whose catch neither returns nor throws. It does not follow a request handed on under another name.
+
+Left: an empty body still means "everything" for `maintain`, `repair`, `backfill-embeddings` and `reindex`, and the earliest-opened document for the three document actions (S5.P21). Unknown keys elsewhere are still dropped (S5.P10 to S5.P20).
 
 ### S5.P2 — 2026-12-28
 

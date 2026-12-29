@@ -52,8 +52,8 @@ export async function handleSaveGalleryImage(
   ctx: RequestContext,
 ): Promise<ApiResponse> {
   const { user, repos } = ctx;
+  const body = await req.json();
   try {
-    const body = await req.json().catch(() => ({}));
     const parsed = SaveImageRequestSchema.safeParse(body);
     if (!parsed.success) {
       return badRequest(parsed.error.issues.map((i) => i.message).join('; '));

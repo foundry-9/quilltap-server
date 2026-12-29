@@ -25,7 +25,7 @@ import type { MountFolderCreatedResponse } from '@/lib/api/contract/responses/mo
 export const POST = createContextParamsHandler<{ id: string }>(
   async (req: Request, { repos }: RequestContext, { id }) => {
     try {
-      const body = await req.json().catch(() => ({}));
+      const body = await req.json();
       const parsed = createFolderSchema.safeParse(body);
       if (!parsed.success) {
         return badRequest('Folder path is required');

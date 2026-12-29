@@ -22,8 +22,8 @@ import { toError } from '@/lib/error-utils';
 
 export const PATCH = createContextParamsHandler<{ id: string }>(
   async (req: Request, _ctx, { id }) => {
+    const body = await req.json();
     try {
-      const body = await req.json();
       const parsed = TextReplacementRulePatchSchema.safeParse(body);
       if (!parsed.success) {
         const message = parsed.error.issues

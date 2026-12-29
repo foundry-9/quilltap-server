@@ -1,10 +1,16 @@
 /**
- * Query descriptions for the `/api/v1/embedding-profiles` routes. The routes
- * read their parameters one by one and do not parse with these; the registry
- * (`../resources/embedding-profiles.ts`) declares them so clients can learn
- * the names. Data layer: imports only `zod`.
+ * Request schemas for the `/api/v1/embedding-profiles` routes, declared by the
+ * registry (`../resources/embedding-profiles.ts`). The routes parse bodies with
+ * these; the queries only describe parameters that are read one by one, so
+ * clients can learn the names. Data layer: imports only `zod`.
  */
 import { z } from 'zod';
+
+/** `?action=reindex`. Strict: a misspelled `scope` must not re-embed everything. */
+export const reindexBodySchema = z.strictObject({
+  /** Everything, or only the rows whose stored vector size differs. Omitted: everything. */
+  scope: z.enum(['all', 'mismatched-dim']).optional(),
+});
 
 /** Describes what `GET /api/v1/embedding-profiles?action=list-models` reads; the handler does not parse with it. */
 export const listEmbeddingModelsQuery = z.object({

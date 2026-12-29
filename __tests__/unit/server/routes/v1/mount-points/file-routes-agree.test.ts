@@ -51,12 +51,14 @@ jest.mock('@/lib/api/middleware', () => {
   };
   return {
     __repos: repos,
-    // The real wrapper refuses an undeclared `?action=` before the handler; the stand-in keeps that check.
+    // The real wrapper refuses an undeclared `?action=` before the handler and tags the body's parsers; the stand-in keeps both.
     createContextParamsHandler:
       (handler: (req: any, ctx: any, params: any) => Promise<any>) =>
-      async (req: any, params: any) =>
-        jest.requireActual('@/lib/api/middleware/actions').refuseUndeclaredAction(req) ??
-        handler(req, { user: { id: 'user-1' }, repos }, await params),
+      async (req: any, params: any) => {
+        jest.requireActual('@/lib/api/request-body').guardRequestBodyParsers(req);
+        return jest.requireActual('@/lib/api/middleware/actions').refuseUndeclaredAction(req) ??
+          handler(req, { user: { id: 'user-1' }, repos }, await params);
+      },
   };
 });
 

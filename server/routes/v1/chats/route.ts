@@ -167,9 +167,13 @@ async function handleCastingDefaults(req: Request, context: RequestContext) {
 async function handleImport(req: Request, context: RequestContext) {
   const { user, repos } = context;
 
-  try {
-    const body = await req.json();
+  // Read outside the try: a body that cannot be read is the middleware's 400.
+  const body = await req.json();
+  if (!body || typeof body !== 'object') {
+    return badRequest('Chat data is required');
+  }
 
+  try {
     // Detect which mode we're in based on request body
     if (body.mappings) {
       // Multi-character mode

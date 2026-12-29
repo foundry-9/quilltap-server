@@ -440,7 +440,7 @@ export async function handleRebuildSystemPromptAction(
   chatId: string,
   { repos }: RequestContext,
 ): Promise<ApiResponse> {
-  const body = await req.json().catch(() => ({}));
+  const body = await req.json();
   const participantId = typeof body?.participantId === 'string' ? body.participantId : null;
   if (!participantId) {
     return badRequest('participantId is required');

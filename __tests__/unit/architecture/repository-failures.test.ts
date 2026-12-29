@@ -117,7 +117,6 @@ defineFence({
     'lib/wardrobe/routes/preview-avatar.ts': { matches: 1, reason: 'the request body, parsed alone in its try' },
     'lib/wardrobe/routes/transfer.ts': { matches: 1, reason: 'the transfer in the request body' },
     'server/routes/v1/api-keys/[id]/route.ts': { matches: 2, reason: 'the request bodies, for the middleware to answer' },
-    'server/routes/v1/chats/[id]/actions/documents.ts': { matches: 1, reason: 'the request body, for the middleware to answer' },
     'server/routes/v1/chats/[id]/actions/outfit.ts': { matches: 2, reason: 'the request bodies of equip and rollback' },
     'server/routes/v1/chats/[id]/actions/regenerate-avatar.ts': { matches: 1, reason: 'the request body of a regeneration' },
     'server/routes/v1/chats/[id]/actions/storyteller.ts': { matches: 1, reason: 'the request bodies of a round' },

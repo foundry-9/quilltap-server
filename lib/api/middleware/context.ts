@@ -11,7 +11,7 @@ import { getRepositoriesSafe, type RepositoryContainer } from '@/lib/repositorie
 import { startupState, type StartupStop } from '@/lib/startup/startup-state';
 import { logger } from '@/lib/logger';
 import { validationError, serverError, badRequest, errorResponse, glyphSvgErrorResponse, type ApiResponse } from '@/lib/api/responses';
-import { guardRequestBodyParsers, RequestBodyParseError } from '@/lib/api/request-body';
+import { guardRequestBodyParsers, RequestBodyParseError, unreadableBodyOf } from '@/lib/api/request-body';
 import type { User } from '@/lib/schemas/types';
 import { ProjectStoreUnavailableError } from '@/lib/projects/project-store/schema';
 import { GroupStoreUnavailableError } from '@/lib/groups/group-store/schema';
@@ -329,6 +329,12 @@ function pathOf(request: Request): string {
   return request.url?.split('?')[0].replace(/^[a-z]+:\/\/[^/]+/i, '') ?? '';
 }
 
+/** The 400 for a body that could not be read. */
+function unreadableBodyResponse(request: Request, error: RequestBodyParseError): ApiResponse {
+  contextLogger.debug(`[${request.method} ${pathOf(request)}] Unparseable request body`, { kind: error.kind });
+  return badRequest(error.message);
+}
+
 /**
  * Catch handler errors and return appropriate responses.
  * ZodErrors and unparseable request bodies become 400s, a read that failed a
@@ -343,17 +349,18 @@ async function handleRouteError(
   // from any other SyntaxError the handler might raise (#221).
   guardRequestBodyParsers(request);
   try {
-    return await handlerFn();
+    const response = await handlerFn();
+    // A handler whose own catch answered a server error, when what failed was
+    // reading the caller's body: the answer is the same 400.
+    const unreadable = response?.status >= 500 ? unreadableBodyOf(request) : null;
+    return unreadable ? unreadableBodyResponse(request, unreadable) : response;
   } catch (error) {
     if (error instanceof RunStoppedError) return lockedResponse();
     if (error instanceof z.ZodError) {
       return validationError(error);
     }
     if (error instanceof RequestBodyParseError) {
-      contextLogger.debug(`[${request.method} ${new URL(request.url).pathname}] Unparseable request body`, {
-        kind: error.kind,
-      });
-      return badRequest(error.message);
+      return unreadableBodyResponse(request, error);
     }
     // A glyph SVG the sanitiser refused, from any surface's write.
     const glyphRefusal = glyphSvgErrorResponse(error);

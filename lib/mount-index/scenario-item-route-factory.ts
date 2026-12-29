@@ -23,6 +23,7 @@
 import { createContextParamsHandler, dispatchAction } from '@/lib/api/middleware';
 import type { ScenarioItemRoute } from '@/lib/api/contract/families/scenarios';
 import type { RequestContext } from '@/lib/api/middleware/context';
+import { RequestBodyParseError } from '@/lib/api/request-body';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { badRequest, conflict, created, notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
@@ -69,8 +70,10 @@ type ItemParams = Record<string, string> & { scenarioPath: string };
 
 /**
  * Map a location error onto its response, or null when it isn't one of ours.
+ * A body that could not be read is thrown on, for the middleware's 400.
  */
 export function scenarioErrorResponse(error: unknown): ApiResponse | null {
+  if (error instanceof RequestBodyParseError) throw error;
   if (error instanceof ScenarioNotFoundError) return notFound('Scenario');
   if (error instanceof ScenarioConflictError || error instanceof ScenarioFilenameError) {
     return badRequest(error.message);

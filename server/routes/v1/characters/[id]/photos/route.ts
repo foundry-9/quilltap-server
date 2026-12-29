@@ -111,11 +111,7 @@ export const POST = createContextParamsHandler<{ id: string }>(
         return created<CharacterPhotoSavedResponse>(result);
       }
 
-      const formData = await req.formData().catch(() => null);
-      if (!formData) {
-        return badRequest('Request body must be multipart/form-data or JSON with fileId');
-      }
-
+      const formData = await req.formData();
       const fileField = formData.get('file');
       if (!(fileField instanceof File)) {
         return badRequest('Missing "file" field in upload');

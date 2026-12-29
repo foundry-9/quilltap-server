@@ -582,7 +582,7 @@ Only the chat actions for wardrobe-adjacent families and the operator's seat are
 - `scope` is `project` (default), `document_store` or `general` (Quilltap General); `project` with no `filePath` on a chat with no project falls back to `general`. `mountPoint` may be the store's id, its name or a former name (`matchStoreRef`).
 - Open documents are `chat_documents` rows that record the store by id, so they survive a store rename. A returned `document` has `mountPoint` (the store id, to send back) and `mountPointName` (current name, for display), both null outside a store.
 - An unknown chat is `400 Chat not found`. Mutating actions post a Librarian announcement and return it as `librarianMessage` (or null).
-- `open-document` with no `filePath` creates a blank document in `targetFolder`; a missing named file is a 404. It sets the chat's `documentMode` (default `split`); `close-document` without an id closes the earliest-opened, and `documentMode` returns to `normal` when the last one closes. `delete-document` deletes the file itself.
+- `open-document` with no `filePath` creates a blank document in `targetFolder`; a missing named file is a 404. It sets the chat's `documentMode` (default `split`); `close-document` without an id closes the earliest-opened, and `documentMode` returns to `normal` when the last one closes. `delete-document` deletes the file itself. These two and `rename-document` answer `400` for a field they do not know.
 - `write-document`: a stale `mtime` is a 409; with `createOnly: true` the write makes a new file (`mtime` is not read) and a name anything holds is a 409 with nothing written; a read-only file, or a path the store refuses (a traversal, a link out of the store, a path under a file), is a 400 with the reason; a store being converted is a 423 with the reason in `error` (also for `open-document` creating a file, `rename-document` and `delete-document`). `diffContent` makes the Librarian announce the save.
 - Every document action answers a path the store refuses with a 400 and a plain reason (`Could not read notes.md/a.md: part of that path is a file, not a folder`), and an unexpected failure with a 500 that carries at most the system's error code (`Failed to read document (EACCES)`). Neither names a place on the server's disk; the server's log has the whole error.
 - `rename-document`: `newTitle` is the new basename in the same directory (old extension kept when omitted; separators rejected). Other chats' recent-document rows follow the rename. In a folder-backed store it is also a 423, with the reason in `error` and nothing moved, when the file was saved again, or another file was saved at the new name, while the rename was under way (#1109).
@@ -696,7 +696,7 @@ Names are unique among embedding profiles, ignoring case and surrounding spaces 
 - `PUT /api/v1/embedding-profiles/[id]` invalidates all embeddings and enqueues `EMBEDDING_REINDEX_ALL` when the change alters what the default profile produces (the profile becomes the default, or a default profile's provider, model or dimensions change). A `BUILTIN` profile goes through refit. Changing only `truncateToDimensions` enqueues the local Matryoshka re-apply when narrowing and a full reindex when widening. `reembeddingTriggered` in the response reports whether anything was queued.
 - `?action=refit` is for `BUILTIN` profiles only (other providers get `400`). A full reindex follows it if the profile is still the default when the refit ends; for a profile that is not the default, only the vocabulary is rebuilt, and `message` says so.
 - `?action=reindex` and `?action=reapply` answer `400` for a profile that is not the default, as do `EMBEDDING_REINDEX_ALL` and `EMBEDDING_REAPPLY_PROFILE` on `POST /api/v1/system/jobs`. Such a job ends without changing anything if its profile has stopped being the default by the time it runs.
-- `?action=reindex` takes optional `scope`: `all` (default; invalidates every embedding status row first) or `mismatched-dim` (only rows whose stored dimension differs from `truncateToDimensions`, or `dimensions` when unset; `400` if neither is set).
+- `?action=reindex` takes optional `scope`: `all` (default; invalidates every embedding status row first) or `mismatched-dim` (only rows whose stored dimension differs from `truncateToDimensions`, or `dimensions` when unset; `400` if neither is set). A field it does not know is a `400`.
 - `?action=reapply` slices and renormalizes stored vectors to `truncateToDimensions` without calling the provider, backing up each affected database first. `400` if `truncateToDimensions` is unset.
 
 #### Test and model lists
@@ -882,10 +882,10 @@ Routes: [`memories`](#memories). Rules: [memory.md](rules/memory.md).
 
 #### Maintenance
 
-- `?action=maintain` runs one `MEMORY_MAINTENANCE` per character, phases always in the order `fold-near-duplicates` → `consolidate` → `demote` → `retire` → `mirror`. Naming `consolidate` brings `mirror` (`withImpliedPhases`). Phases a manual request names run regardless of the enable switches and per-phase toggles (recorded as `exemptPhases`); scheduled or watermark phases obey them, even when merged into the same waiting job. `retire` always needs `coldRetentionDays`.
+- `?action=maintain` runs one `MEMORY_MAINTENANCE` per character, phases always in the order `fold-near-duplicates` → `consolidate` → `demote` → `retire` → `mirror`. Naming `consolidate` brings `mirror` (`withImpliedPhases`). Phases a manual request names run regardless of the enable switches and per-phase toggles (recorded as `exemptPhases`); scheduled or watermark phases obey them, even when merged into the same waiting job. `retire` always needs `coldRetentionDays`. Omitted `characterId` means every character; a field it does not know, in `settings` too, is a `400`.
 - `dryRun: true` runs in-process and writes nothing (`maxClustersPerRun` default 10, at most 40; 120 s budget); with `characterId` it answers `{ report }`, without it `{ reports }` (one per live character) and is allowed only when no phase calls a model (no `consolidate`, else 400). Otherwise it enqueues one job per character, deduped: a waiting job widens to the phases asked for; a running job never absorbs a request, so a new one waits. Answers `{ jobId, jobIds }`.
 - `settings.consolidation` is a patch over the stored knobs; its `clusterThreshold` applies to dry and real runs.
-- `?action=repair` (`repairMemoryGraph`, `lib/memory/repair.ts`; behind `quilltap memories validate --repair`) finds links to missing rows in `relatedMemoryIds`, `consolidatedFrom` and `supersededById`, and rows with no embedding. A live run scrubs the links (`scrubDanglingMemoryLinks`), retires a digest whose members are all gone, and queues up to 2,000 `EMBEDDING_GENERATE` jobs (rows with a pending job are skipped). Omitted `characterId` means every memory in the instance. A failed scan is a 500, never an empty report.
+- `?action=repair` (`repairMemoryGraph`, `lib/memory/repair.ts`; behind `quilltap memories validate --repair`) finds links to missing rows in `relatedMemoryIds`, `consolidatedFrom` and `supersededById`, and rows with no embedding. A live run scrubs the links (`scrubDanglingMemoryLinks`), retires a digest whose members are all gone, and queues up to 2,000 `EMBEDDING_GENERATE` jobs (rows with a pending job are skipped). Omitted `characterId` means every memory in the instance; a field it does not know is a `400`. A failed scan is a 500, never an empty report.
 - `?action=maintenance-status` reads a ledger kept in server memory, seeded once per process from recent `MEMORY_MAINTENANCE` job rows.
 - `?action=character-memory-counts` sorts by `demotable` descending. `demotable` is hot AUTO rows, the only number the cap is measured against; `protected` (hot MANUAL rows and digests) never counts.
 
@@ -1542,7 +1542,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `5ea3b0659e91a14d574bc51ffb83870d592cf46ec1eec0dbbfd2493fcee5c2f4`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `ec84012b9c2ed7a119c6e43a6b50c0452e1b4da849caebf69503fd00feff8954`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -2506,6 +2506,7 @@ Embedding profiles: the provider and model that turn memories, documents and hel
 | DELETE | — | destructive | Delete an embedding profile |  | json |
 
 - `GET` response: `EmbeddingProfileResponse`
+- `POST ?action=reindex` body: `scope` 'all' | 'mismatched-dim'
 - `PUT` response: `EmbeddingProfileUpdatedResponse`
 - `DELETE` response: `ProfileDeletedMessageResponse`
 

@@ -425,6 +425,35 @@ describe('API Context Middleware', () => {
     });
   });
 
+  describe('a body that cannot be read, in a handler with a catch of its own', () => {
+    const post = (body: string) => new Request('http://localhost/api/v1/things', { method: 'POST', body });
+    const answering = (status: number) => createContextHandler(async (request: Request) => {
+      try {
+        await request.json();
+        throw new Error('the work itself failed');
+      } catch {
+        return Response.json({ error: 'Failed to save the thing' }, { status });
+      }
+    });
+
+    it('answers 400 where the handler answered a server error', async () => {
+      const response = await answering(500)(post('{"a":'));
+      expect(response.status).toBe(400);
+      expect((await response.json()).error).toBe('Request body could not be parsed as JSON');
+    });
+
+    it('leaves a server error alone when the body was read', async () => {
+      const response = await answering(500)(post('{"a":1}'));
+      expect(response.status).toBe(500);
+      expect((await response.json()).error).toBe('Failed to save the thing');
+    });
+
+    it('leaves an answer the handler chose for the caller alone', async () => {
+      const response = await answering(422)(post('{"a":'));
+      expect(response.status).toBe(422);
+    });
+  });
+
   describe('the undeclared-action 400 at the wrapper', () => {
     it('createContextHandler refuses an undeclared action before building any context', async () => {
       const handler = jest.fn();

@@ -40,6 +40,7 @@
 
 import { createContextParamsHandler, withActionDispatch } from '@/lib/api/middleware';
 import type { RequestContext } from '@/lib/api/middleware/context';
+import { readJsonBody } from '@/lib/api/request-body';
 import { logger } from '@/lib/logger';
 import { badRequest, conflict, created, notFound, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { readIncludeArchived } from '@/lib/api/query-params';
@@ -373,7 +374,7 @@ export function createWardrobeCollectionHandlers<
    * (never provisions); applying writes to the tier's store.
    */
   async function handleOptimize(req: Request, ctx: RequestContext, params: P) {
-    const body = await req.json().catch(() => ({}));
+    const body = await readJsonBody(req, {});
     const probed = await probe(ctx, params);
     if (!probed.ok) return probed.response;
     return handleOptimizeImagePrompts(body, ctx, probed.location);

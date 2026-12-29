@@ -27,6 +27,7 @@ function jsonRequest(url: string, method: string, body: unknown) {
     method,
     headers: new Headers({ 'content-type': 'application/json' }),
     json: async () => body,
+    text: async () => JSON.stringify(body),
   } as any
 }
 

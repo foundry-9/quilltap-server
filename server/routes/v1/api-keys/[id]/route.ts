@@ -9,6 +9,7 @@
 
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
+import { readJsonBody } from '@/lib/api/request-body';
 import { maskApiKey } from '@/lib/encryption';
 import { Provider } from '@/lib/schemas/types';
 import { providerRegistry } from '@/lib/plugins/provider-registry';
@@ -201,6 +202,9 @@ async function handleTestKey(
   { repos }: RequestContext,
   id: string
 ): Promise<ApiResponse> {
+    // The body is optional; a present one must be well-formed.
+    const { baseUrl } = ApiKeyTestSchema.parse(await readJsonBody(req, {}));
+
     try {
 
       // Get the API key
@@ -212,10 +216,6 @@ async function handleTestKey(
 
       // Get the API key value
       const decryptedKey = apiKey.key_value;
-
-      // Get optional baseUrl from request body
-      // The body is optional; a present one must be well-formed.
-      const { baseUrl } = ApiKeyTestSchema.parse(await req.json().catch(() => ({})));
 
       // Test the key
       const result = await testProviderApiKey(

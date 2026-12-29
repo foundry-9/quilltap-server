@@ -9,8 +9,9 @@
  * (`guardRequestBodyParsers`): a failure there becomes a
  * `RequestBodyParseError`, which the middleware answers with a 400 (#221).
  *
- * Handlers that need to tell an empty body from a malformed one use
- * `readJsonBody` (#220).
+ * Where an empty body has a meaning, a handler reads it with `readJsonBody`
+ * (#220). No handler catches a failed read and goes on without the body:
+ * `malformed-body.test.ts` fails on one.
  */
 
 import { logger } from '@/lib/logger';
@@ -33,6 +34,26 @@ export class RequestBodyParseError extends Error {
   }
 }
 
+/** Where a request carries the failed read of its body: {@link unreadableBodyOf}. */
+const UNREADABLE = Symbol.for('quilltap.requestBodyUnreadable');
+
+/** A `RequestBodyParseError`, remembered on its request. */
+function bodyParseFailure(request: Request, kind: 'json' | 'form-data', cause: unknown): RequestBodyParseError {
+  const failure = new RequestBodyParseError(kind, cause);
+  // Quietly refused by a request that takes no new property.
+  Reflect.defineProperty(request, UNREADABLE, { configurable: true, value: failure });
+  return failure;
+}
+
+/**
+ * Why this request's body could not be read, or null when no read of it has
+ * failed. The middleware asks when a handler's own catch has answered a server
+ * error, which an unreadable body is not.
+ */
+export function unreadableBodyOf(request: Request): RequestBodyParseError | null {
+  return (request as Request & { [UNREADABLE]?: RequestBodyParseError })[UNREADABLE] ?? null;
+}
+
 const GUARDED = Symbol.for('quilltap.requestBodyGuarded');
 
 /**
@@ -52,7 +73,7 @@ export function guardRequestBodyParsers(request: Request): void {
         writable: true,
         value: () =>
           json().catch((error: unknown) => {
-            throw new RequestBodyParseError('json', error);
+            throw bodyParseFailure(request, 'json', error);
           }),
       });
     }
@@ -62,7 +83,7 @@ export function guardRequestBodyParsers(request: Request): void {
         writable: true,
         value: () =>
           formData().catch((error: unknown) => {
-            throw new RequestBodyParseError('form-data', error);
+            throw bodyParseFailure(request, 'form-data', error);
           }),
       });
     }
@@ -84,7 +105,7 @@ export async function readJsonBody<T = unknown>(request: Request, emptyValue: T)
   try {
     text = await request.text();
   } catch (error) {
-    throw new RequestBodyParseError('json', error);
+    throw bodyParseFailure(request, 'json', error);
   }
   if (text.trim() === '') {
     bodyLogger.debug('Empty JSON body; using default');
@@ -94,6 +115,6 @@ export async function readJsonBody<T = unknown>(request: Request, emptyValue: T)
     return JSON.parse(text);
   } catch (error) {
     bodyLogger.debug('Malformed JSON body', { length: text.length });
-    throw new RequestBodyParseError('json', error);
+    throw bodyParseFailure(request, 'json', error);
   }
 }

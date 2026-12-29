@@ -5,6 +5,7 @@
  */
 
 import { createContextHandler } from '@/lib/api/middleware';
+import { readJsonBody } from '@/lib/api/request-body';
 import { createBackup } from '@/lib/backup/backup-service';
 import { storeTemporaryBackup } from '@/lib/backup/temporary-storage';
 import { logger } from '@/lib/logger';
@@ -17,14 +18,13 @@ import { runStoppable } from '@/lib/process/stoppable-runs';
  * POST /api/v1/system/backup - Create a new backup
  */
 export const POST = createContextHandler(async (req, { user }) => {
-  try {
-    // `{ compact?: boolean }` — omit or send `false` for a full-fidelity
-    // backup, which is the default. A body is optional; a malformed one is
-    // treated as absent rather than rejected, matching how this route has
-    // always behaved.
-    const body = await req.json().catch(() => ({} as Record<string, unknown>));
-    const compact = (body as { compact?: unknown }).compact === true;
+  // `{ compact?: boolean }` — omit or send `false` for a full-fidelity
+  // backup, which is the default. A body is optional; a malformed one is the
+  // middleware's 400.
+  const body = await readJsonBody(req, {});
+  const compact = (body as { compact?: unknown } | null)?.compact === true;
 
+  try {
     logger.info('[System Backup v1] Creating backup', {
       userId: user.id,
       compact,

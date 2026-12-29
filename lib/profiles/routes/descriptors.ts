@@ -31,8 +31,10 @@
 import { requestUrl } from '@/lib/api/request-url';
 import { z } from 'zod';
 import { resolveEditorTags, type RequestContext } from '@/lib/api/middleware';
+import { readJsonBody } from '@/lib/api/request-body';
 import { API } from '@/lib/api/contract';
 import { autoConfigureSchema, testConnectionSchema, testMessageSchema, addTagSchema, removeTagSchema } from '@/lib/api/contract/schemas/connection-profiles';
+import { reindexBodySchema } from '@/lib/api/contract/schemas/embedding-profiles';
 import { badRequest, created, errorResponse, notFound, serverError, successResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import { getErrorMessage, toError } from '@/lib/error-utils';
@@ -1072,28 +1074,13 @@ async function handleRefit(_req: Request, { repos }: RequestContext, id: string)
  * not the default.
  */
 async function handleReindex(req: Request, { repos }: RequestContext, id: string) {
+  // The older callers POST with no body, which means 'all'.
+  const { scope = 'all' } = reindexBodySchema.parse(await readJsonBody(req, {}));
+
   try {
     const profile = await repos.embeddingProfiles.findById(id);
     if (!profile) {
       return notFound('Embedding profile');
-    }
-
-    // The older callers POST with no body, which req.json() rejects — so
-    // guard the parse and default to 'all'.
-    let scope: 'all' | 'mismatched-dim' = 'all';
-    try {
-      const body = await req.json();
-      if (body && typeof body === 'object' && body.scope !== undefined) {
-        if (body.scope === 'all' || body.scope === 'mismatched-dim') {
-          scope = body.scope;
-        } else {
-          return badRequest(
-            `Invalid scope: ${String(body.scope)}. Expected 'all' or 'mismatched-dim'.`,
-          );
-        }
-      }
-    } catch {
-      // Empty body — keep default scope.
     }
 
     // Partial scope needs a target size: refuse early so the caller sees the

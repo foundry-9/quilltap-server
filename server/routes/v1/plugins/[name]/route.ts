@@ -311,7 +311,7 @@ export const PUT = createContextParamsHandler<{ name: string }>(
     const { user } = context;
 
     // A malformed body is the middleware's 400.
-    const { enabled } = SetEnabledSchema.parse(await req.json().catch(() => ({})));
+    const { enabled } = SetEnabledSchema.parse(await req.json());
 
     try {
 

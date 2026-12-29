@@ -98,7 +98,8 @@ async function bodyOf(res: any): Promise<any> {
 function req(body?: unknown, search = ''): any {
   return {
     url: `http://localhost/api/test?${new URLSearchParams(search)}`,
-    json: async () => body,
+    json: async () => (typeof body === 'string' ? JSON.parse(body) : body),
+    text: async () => (body === undefined ? '' : typeof body === 'string' ? body : JSON.stringify(body)),
   }
 }
 
@@ -317,6 +318,40 @@ describe('POST ?action=maintain', () => {
     mockAction = 'maintain'
     const res: any = await POST(req({ characterId: CHAR_ID, phases: ['tidy-up'] }))
     expect(res.status).toBe(400)
+  })
+})
+
+/** A script's slip must not turn a rehearsal for one character into a live run for all of them (L083). */
+describe.each(['maintain', 'repair'])('POST ?action=%s with a body that does not say what was meant', (action) => {
+  beforeEach(() => { mockAction = action })
+
+  const nothingRan = () => {
+    for (const act of [mockEnqueue, mockSweep, mockRunMaintenance, mockRepair]) expect(act).not.toHaveBeenCalled()
+  }
+
+  it('leaves an unreadable body to the middleware, whose answer is a 400, and does nothing', async () => {
+    const outcome = await POST(req('{"characterId": ')).catch((error: unknown) => error)
+    nothingRan()
+    expect(outcome).toMatchObject({ name: 'RequestBodyParseError' })
+  })
+
+  it.each([
+    ['dryrun for dryRun', { dryrun: true }],
+    ['characterID for characterId', { characterID: CHAR_ID, dryRun: false }],
+  ])('refuses %s', async (_what, body) => {
+    expect((await POST(req(body)) as any).status).toBe(400)
+    nothingRan()
+  })
+})
+
+describe('POST ?action=maintain, a misspelled setting', () => {
+  it.each([
+    ['beside the others', { characterId: CHAR_ID, settings: { maxClusters: 5 } }],
+    ['of the consolidation', { characterId: CHAR_ID, settings: { consolidation: { clusterTreshold: 0.9 } } }],
+  ])('%s is refused', async (_where, body) => {
+    mockAction = 'maintain'
+    expect((await POST(req(body)) as any).status).toBe(400)
+    expect(mockEnqueue).not.toHaveBeenCalled()
   })
 })
 

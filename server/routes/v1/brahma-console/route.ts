@@ -18,6 +18,7 @@
  */
 
 import { createContextHandler, withCollectionActionDispatch, type RequestContext } from '@/lib/api/middleware';
+import { readJsonBody } from '@/lib/api/request-body';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { badRequest, created, serverError, successResponse } from '@/lib/api/responses';
 import { byChatActivityDesc } from '@/lib/chat/chat-activity';
@@ -80,7 +81,7 @@ async function handleList(_req: Request, context: RequestContext) {
 async function handleCreate(req: Request, context: RequestContext) {
   const { user, repos } = context;
 
-  const body = await req.json().catch(() => ({}));
+  const body = await readJsonBody(req, {});
   const validatedData = createBrahmaChatSchema.parse(body ?? {});
 
   if (validatedData.context && validatedData.mode !== 'writing') {

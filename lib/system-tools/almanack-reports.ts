@@ -17,6 +17,7 @@
 import { requestUrl } from '@/lib/api/request-url';
 import { z } from 'zod';
 import type { RequestContext } from '@/lib/api/middleware';
+import { readJsonBody } from '@/lib/api/request-body';
 import { buildContentDisposition } from '@/lib/api/content-disposition';
 import { storeRefusalResponse } from '@/lib/api/stored-file-delete';
 import { badRequest, notFound, serverError, successResponse } from '@/lib/api/responses';
@@ -111,15 +112,7 @@ export async function handleCapabilitiesReportGenerate(req: Request, context: Re
 
   // Optional correlation id for the progress side-channel. Mirrors the
   // chat-creation flow; absent means the run is simply untracked.
-  const text = await req.text().catch(() => '');
-  let rawBody: unknown = {};
-  if (text.trim()) {
-    try {
-      rawBody = JSON.parse(text);
-    } catch {
-      return badRequest('Invalid JSON body');
-    }
-  }
+  const rawBody = await readJsonBody(req, {});
   const progressId = almanackGenerateBodySchema.parse(rawBody ?? {}).progressId ?? null;
 
   try {

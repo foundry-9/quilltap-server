@@ -19,6 +19,7 @@
  */
 
 import type { RequestContext } from '@/lib/api/middleware/context';
+import { readJsonBody } from '@/lib/api/request-body';
 import { logger } from '@/lib/logger';
 import { notFound, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { importCardLorebookSchema } from '@/lib/api/contract/schemas/item-families';
@@ -49,7 +50,7 @@ export async function handleCardLorebookSummary(_req: Request, ctx: RequestConte
 /** POST `?action=import-card-lorebook`. */
 export const handleImportCardLorebook = withAtlasErrors(
   async (req: Request, ctx: RequestContext, params: Params): Promise<ApiResponse> => {
-    const body = importCardLorebookSchema.parse(await req.json().catch(() => ({})));
+    const body = importCardLorebookSchema.parse(await readJsonBody(req, {}));
     const character = await ctx.repos.characters.findById(params.id);
     if (!character) return notFound('Character');
     const book = cardLorebookOf(character);

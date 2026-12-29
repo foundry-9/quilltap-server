@@ -30,7 +30,7 @@ export async function handleDisguise(
   chatId: string,
   { user }: RequestContext,
 ): Promise<ApiResponse> {
-  const parsed = disguiseActionSchema.safeParse(await req.json().catch(() => null));
+  const parsed = disguiseActionSchema.safeParse(await req.json());
   if (!parsed.success) return badRequest(parsed.error.issues.map((i) => i.message).join('; '));
   const body = parsed.data;
   const base = { userId: user.id, chatId, participantId: body.participantId };

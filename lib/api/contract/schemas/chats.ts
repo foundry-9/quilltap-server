@@ -557,14 +557,15 @@ export const rollbackBodySchema = z.object({
 
 // `actions/documents.ts`
 
-export const renameDocumentSchema = z.object({
+export const renameDocumentSchema = z.strictObject({
   newTitle: z.string().min(1),
   /** Row id of the specific open document to rename. Omitted by the legacy
    * single-pane route, which renames the earliest-opened active document. */
   chatDocumentId: z.string().optional(),
 });
 
-export const closeDocumentSchema = z.object({
+/** Strict, as `renameDocumentSchema` is: a misspelled `chatDocumentId` must not fall back to another document. */
+export const closeDocumentSchema = z.strictObject({
   /** Row id of the specific open document to close. Omitted by the legacy
    * single-pane route, which closes the earliest-opened active document. */
   chatDocumentId: z.string().optional(),

@@ -18,6 +18,7 @@ function req(url: string, method: string, body?: unknown) {
   return {
     url, method, headers: new Headers(),
     json: async () => { if (body === undefined) throw new SyntaxError('no body'); return body },
+    text: async () => (body === undefined ? '' : JSON.stringify(body)),
   } as any
 }
 const params = (id: string) => ({ params: Promise.resolve({ id }) })

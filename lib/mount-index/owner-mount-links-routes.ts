@@ -22,6 +22,7 @@
 
 import { requestUrl } from '@/lib/api/request-url';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
+import { readJsonBody } from '@/lib/api/request-body';
 import { badRequest, created, notFound, successResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import { linkMountPointSchema } from '@/lib/api/contract/schemas/item-families';
@@ -52,7 +53,7 @@ async function readUnlinkTarget(req: Request, label: string, ownerId: string): P
   if (fromQuery !== null) {
     return linkMountPointSchema.parse({ mountPointId: fromQuery }).mountPointId;
   }
-  const body = await req.json().catch(() => ({}));
+  const body = await readJsonBody(req, {});
   logger.warn(`[${label} mount points] DELETE with a JSON body is deprecated; use ?mountPointId=`, { ownerId });
   return linkMountPointSchema.parse(body).mountPointId;
 }

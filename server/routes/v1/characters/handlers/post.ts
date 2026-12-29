@@ -268,19 +268,21 @@ async function handleQuickCreate(req: Request, context: RequestContext) {
 async function handleImport(req: Request, context: RequestContext) {
   const { user, repos } = context;
 
-  try {
-    const contentType = req.headers.get('content-type');
+  // Read outside the try: a body that cannot be read is the middleware's 400.
+  const contentType = req.headers.get('content-type');
+  const formData = contentType?.includes('multipart/form-data') ? await req.formData() : null;
+  const body = !formData && contentType?.includes('application/json') ? await req.json() : undefined;
 
+  try {
     let characterData: STCharacterV2 | null = null;
     // A PNG card is also the character's portrait, and a CharX archive carries
     // one; keep the bytes so we can land them in the new vault as the avatar.
     let importedAvatar: ParsedSTCharacterFile['avatar'] = null;
 
-    if (contentType?.includes('multipart/form-data')) {
-      const formData = await req.formData();
-      const file = formData.get('file') as File;
+    if (formData) {
+      const file = formData.get('file');
 
-      if (!file) {
+      if (!file || typeof file === 'string') {
         return badRequest('No file provided');
       }
 
@@ -299,9 +301,8 @@ async function handleImport(req: Request, context: RequestContext) {
         logger.debug('[Characters v1] Character file could not be read', { error: getErrorMessage(parseError) });
         return badRequest(publicErrorMessage(parseError));
       }
-    } else if (contentType?.includes('application/json')) {
-      const body = await req.json();
-      const raw = body.characterData || body;
+    } else if (body !== undefined) {
+      const raw = body?.characterData || body;
 
       if (!raw) {
         return badRequest('Character data is required');

@@ -319,9 +319,7 @@ export async function handleJobConcurrency(_req: Request, context: RequestContex
 
 export async function handleJobConcurrencyControl(req: Request, context: RequestContext) {
   const { user } = context;
-  // A missing or malformed body is an absent cap, which the schema refuses.
-  const body: unknown = await req.json().catch(() => ({}));
-  const { concurrency } = jobConcurrencyBodySchema.parse(body);
+  const { concurrency } = jobConcurrencyBodySchema.parse(await req.json());
 
   try {
     await setMaxConcurrentJobs(concurrency);

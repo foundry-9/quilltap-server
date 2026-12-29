@@ -40,7 +40,10 @@
  * POST reindex" cases that queued a job, and "embedding item POST reapply",
  * name a profile that is not the default and are refused since the 5.1 row
  * S4.P30 (L364); what they answer for the default is in
- * `starting-over-clears-unfinished-jobs.integration.test.ts`.
+ * `starting-over-clears-unfinished-jobs.integration.test.ts`. The 5.1 row
+ * S5.P1 (L087) changed three: "connection POST reorder, unparseable body" and
+ * "embedding item PUT unparseable body" answer 400 where they had answered
+ * 500, and "embedding item POST reindex, bad scope" is refused by its schema.
  *
  * The plugins are fakes in the real provider registry; the provider door,
  * auto-configure, image generation and the HuggingFace lookup are stubs with
@@ -244,6 +247,7 @@ function makeRunner() {
         if (body === NO_BODY) throw new SyntaxError('Unexpected end of JSON input')
         return body
       },
+      text: async () => (body === INVALID_JSON ? '<' : body === NO_BODY ? '' : JSON.stringify(body)),
     }
     const response = await handler(request, { params: Promise.resolve(params) })
     const parsed = await response.json()

@@ -6,7 +6,7 @@
  */
 import { defineResource, destructive, read, write } from '../define';
 import { profileRoutes } from '../families/profiles';
-import { fetchEmbeddingModelsQuery, listEmbeddingModelsQuery } from '../schemas/embedding-profiles';
+import { fetchEmbeddingModelsQuery, listEmbeddingModelsQuery, reindexBodySchema } from '../schemas/embedding-profiles';
 
 export const embeddingProfiles = defineResource({
   name: 'embedding-profiles',
@@ -28,7 +28,7 @@ export const embeddingProfiles = defineResource({
       item: {
         POST: {
           refit: write('Queue a vocabulary refit and re-embedding for a built-in (TF-IDF) profile'),
-          reindex: write('Queue re-embedding of everything, or only rows whose stored dimension differs; the jobs call the embedding provider'),
+          reindex: write('Queue re-embedding of everything, or only rows whose stored dimension differs; the jobs call the embedding provider', { input: reindexBodySchema }),
           reapply: destructive('Queue slicing and renormalising stored vectors to the profile\'s truncated dimension; backs up each database first'),
         },
       },

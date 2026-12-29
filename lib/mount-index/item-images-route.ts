@@ -335,7 +335,7 @@ export function createItemImagesRoute<H extends { item: { imageFileId?: string |
 
   // POST ?action=save-to-store — file a copy of one of the item's pictures in a store's photos/
   const handleSaveToStore: ItemImagesAction<H> = async (req, ctx, found, itemId) => {
-    const parsed = SaveImageRequestSchema.safeParse(await req.json().catch(() => ({})));
+    const parsed = SaveImageRequestSchema.safeParse(await req.json());
     if (!parsed.success) return badRequest(parsed.error.issues.map((i) => i.message).join('; '));
     const { fileId, mountPointId, caption, tags } = parsed.data;
     const meta = metaOf(itemId, found, { fileId, mountPointId });

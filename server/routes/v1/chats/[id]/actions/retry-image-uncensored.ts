@@ -66,7 +66,7 @@ export async function handleRetryImageUncensored(
   ctx: RequestContext
 ): Promise<ApiResponse> {
   const { user, repos } = ctx;
-  const parsed = retryImageSchema.safeParse(await req.json().catch(() => ({})));
+  const parsed = retryImageSchema.safeParse(await req.json());
   if (!parsed.success) {
     return badRequest('Expected { toolMessageId } or { kind: "background" }');
   }

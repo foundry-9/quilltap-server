@@ -24,8 +24,8 @@ export const searchMemorySchema = z.object({
   source: z.enum(['AUTO', 'MANUAL', 'CONSOLIDATED']).optional(),
 });
 
-/** `?action=repair`. */
-export const repairSchema = z.object({
+/** `?action=repair`. Strict: a misspelled `characterId` or `dryRun` must not widen a live run. */
+export const repairSchema = z.strictObject({
   /** One character; omitted, every memory in the instance. */
   characterId: z.uuid().optional(),
   dryRun: z.boolean().optional(),
@@ -64,7 +64,8 @@ export const consolidationConfigSchema = patchSchemaOf(MemoryConsolidationSettin
 
 export const extractionModeConfigSchema = patchSchemaOf(MemoryExtractionModeSettingsSchema);
 
-export const backfillStartSchema = z.object({
+/** `?action=backfill-embeddings`. Strict: a misspelled `characterId` must not widen the run. */
+export const backfillStartSchema = z.strictObject({
   /** Restrict backfill to one character; omit to backfill all of user's characters. */
   characterId: z.uuid().optional(),
   /** Batch size per call (caller may poll repeatedly for large backlogs). */

@@ -35,6 +35,7 @@
 
 import { requestUrl } from '@/lib/api/request-url';
 import { createContextHandler, dispatchAction, type RequestContext } from '@/lib/api/middleware';
+import { readJsonBody } from '@/lib/api/request-body';
 import { searchMemories } from '@/lib/memory/recall/search';
 import { generateMissingEmbeddings, rebuildVectorIndex, enqueueMissingEmbeddings } from '@/lib/memory/index-store/backfill';
 import { admitCandidate, admissionInserted, updateMemory } from '@/lib/memory/admission';
@@ -127,15 +128,15 @@ const createMemorySchema = z.object({
 });
 
 
-/** `?action=maintain`. */
-const maintainSchema = z.object({
+/** `?action=maintain`. Strict all the way down: a misspelled key must not widen a live run. */
+const maintainSchema = z.strictObject({
   /** One character; omitted, every character the user owns (not for a dry run). */
   characterId: z.uuid().optional(),
   phases: z.array(z.enum(MAINTENANCE_PHASES)).min(1).optional(),
   dryRun: z.boolean().optional(),
   settings: z
-    .object({
-      consolidation: patchSchemaOf(MemoryConsolidationSettingsSchema).optional(),
+    .strictObject({
+      consolidation: patchSchemaOf(MemoryConsolidationSettingsSchema).strict().optional(),
       maxClustersPerRun: z.number().int().min(1).max(1000).optional(),
       cap: MemoryMaintenanceCapSchema.optional(),
     })
@@ -654,7 +655,7 @@ async function handleAnchorGateProbe(
   req: Request,
   { user, repos }: { user: { id: string }; repos: any }
 ) {
-  const body = await req.json().catch(() => ({}));
+  const body = await req.json();
   const parsed = anchorGateProbeSchema.safeParse(body);
   if (!parsed.success) {
     return validationError(parsed.error);
@@ -694,7 +695,7 @@ async function handleMaintain(
   req: Request,
   { user, repos }: { user: { id: string }; repos: any }
 ) {
-  const body = await req.json().catch(() => ({}));
+  const body = await readJsonBody(req, {});
   const parsed = maintainSchema.safeParse(body);
   if (!parsed.success) {
     return validationError(parsed.error);
@@ -793,7 +794,7 @@ async function handleRepair(
   req: Request,
   { user, repos }: { user: { id: string }; repos: any }
 ) {
-  const body = await req.json().catch(() => ({}));
+  const body = await readJsonBody(req, {});
   const parsed = repairSchema.safeParse(body);
   if (!parsed.success) {
     return validationError(parsed.error);
@@ -1022,7 +1023,7 @@ async function handleBackfillStart(
   req: Request,
   { user, repos }: { user: { id: string }; repos: any }
 ) {
-  const body = await req.json().catch(() => ({}));
+  const body = await readJsonBody(req, {});
   const parsed = backfillStartSchema.safeParse(body);
   if (!parsed.success) {
     return validationError(parsed.error);
@@ -1075,7 +1076,7 @@ async function handleGenerateEmbeddings(
   req: Request,
   { user, repos }: { user: { id: string }; repos: any }
 ) {
-  const body = await req.json().catch(() => ({}));
+  const body = await req.json();
   const { characterId } = generateEmbeddingsSchema.parse(body);
 
   // Verify character ownership

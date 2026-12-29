@@ -20,6 +20,7 @@ import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { successResponse, badRequest, notFound, serverError, errorResponse, type ApiResponse } from '@/lib/api/responses';
 import type { RequestContext } from '@/lib/api/middleware';
+import { readJsonBody } from '@/lib/api/request-body';
 import type { DocEditScope } from '@/lib/doc-edit';
 import { resolveCastPool } from '@/lib/mount-index/reach';
 import {
@@ -442,10 +443,9 @@ export async function handleCloseDocument(
   chatId: string,
   { repos }: RequestContext
 ): Promise<ApiResponse> {
-  try {
-    const body = await req.json().catch(() => ({}));
-    const { chatDocumentId } = closeDocumentSchema.parse(body ?? {});
+  const { chatDocumentId } = closeDocumentSchema.parse((await readJsonBody(req, {})) ?? {});
 
+  try {
     await changeOpenDocuments(async () => {
       if (chatDocumentId) {
         await repos.chatDocuments.closeDocumentById(chatId, chatDocumentId);
@@ -457,8 +457,6 @@ export async function handleCloseDocument(
 
     return successResponse({ success: true });
   } catch (error) {
-    // A validation failure is the middleware's 400, not a 500 (#166).
-    if (error instanceof z.ZodError) throw error;
     logger.error('Failed to close document', {
       chatId,
       error: getErrorMessage(error),
@@ -744,8 +742,7 @@ export async function handleDeleteDocument(
   chatId: string,
   context: RequestContext
 ): Promise<ApiResponse> {
-  const body = await req.json().catch(() => ({}));
-  const { chatDocumentId } = closeDocumentSchema.parse(body ?? {});
+  const { chatDocumentId } = closeDocumentSchema.parse((await readJsonBody(req, {})) ?? {});
 
   const { repos } = context;
   const doc = await resolveTargetDocument(repos, chatId, chatDocumentId);

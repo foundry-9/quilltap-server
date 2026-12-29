@@ -16,6 +16,7 @@ import { setHandRaised, stopActiveTurns } from '@/lib/chat/turn-control';
 import { pauseForStop } from '@/lib/services/chat-message/stop-pause';
 import { raiseHandSchema } from '@/lib/api/contract/schemas/chats';
 import type { RequestContext } from '@/lib/api/middleware';
+import { readJsonBody } from '@/lib/api/request-body';
 import type { ChatMetadata } from '@/lib/schemas/types';
 
 /**
@@ -51,7 +52,7 @@ export async function handleRaiseHand(
   req: Request,
   chatId: string,
 ): Promise<ApiResponse> {
-  const { raised } = raiseHandSchema.parse(await req.json().catch(() => ({})));
+  const { raised } = raiseHandSchema.parse(await readJsonBody(req, {}));
   const streams = setHandRaised(chatId, raised);
   logger.info('[Interrupt] Hand state changed', { chatId, raised, streams });
   return successResponse({ raised: raised && streams > 0, active: streams > 0 });

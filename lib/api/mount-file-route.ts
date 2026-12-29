@@ -34,14 +34,14 @@ export function joinMountPath(parts: string[]): string {
 }
 
 /**
- * Read a JSON `{ description }` body. A body that is not JSON, lacks
- * `description`, or carries a non-string or over-long one is a 400; the
+ * Read a JSON `{ description }` body. One that is not JSON is thrown on, for
+ * `fileOpFailure`'s 400; one that lacks `description`, or carries a non-string or over-long one is a 400; the
  * caption is never defaulted to an empty string.
  */
 export async function parseDescriptionBody(
   req: Request
 ): Promise<{ ok: true; description: string } | { ok: false; response: ApiResponse }> {
-  const body = await req.json().catch(() => null);
+  const body = await req.json();
   const parsed = descriptionBodySchema.safeParse(body);
   if (!parsed.success) {
     logger.debug('[Mount Points v1] Rejected a caption body', {

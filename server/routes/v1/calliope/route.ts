@@ -99,7 +99,7 @@ async function handlePictureRoute(req: Request, context: RequestContext) {
 async function handleCreate(req: Request, context: RequestContext) {
   const { repos } = context;
 
-  const body = await req.json().catch(() => ({}));
+  const body = await req.json();
   const validated = createCalliopeChatSchema.parse(body ?? {});
 
   try {
