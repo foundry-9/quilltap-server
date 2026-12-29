@@ -15,7 +15,9 @@
  * states a reason on every message it finishes.
  *
  * Only a reply the provider reports as cut off, or one that gives no finish
- * reason at all, should be read this way: the caller checks first.
+ * reason at all, should be read this way: the caller checks first. In a reply
+ * that finished, the same broken arguments are the model's own mistake, and
+ * `findUnreadableToolCalls` finds them.
  *
  * @module llm/incomplete-tool-calls
  */
@@ -76,26 +78,40 @@ function namedCalls(raw: unknown): Array<{ name: string; args: string; callId?: 
   return calls
 }
 
-/** The calls of an Anthropic message that ended with no `stop_reason`. */
-function unfinishedAnthropicCalls(raw: unknown): IncompleteToolCall[] {
-  if (!raw || typeof raw !== 'object') return []
-  const message = raw as { type?: unknown; stop_reason?: unknown; content?: unknown }
-  if (message.type !== 'message' || message.stop_reason !== null || !Array.isArray(message.content)) return []
+/** The calls of an Anthropic message: all of them, or those its plugin marked `input_unreadable`. */
+function anthropicCalls(raw: unknown, which: 'all' | 'unreadable'): IncompleteToolCall[] {
+  const message = (raw ?? {}) as { type?: unknown; content?: unknown }
+  if (message.type !== 'message' || !Array.isArray(message.content)) return []
   const calls: IncompleteToolCall[] = []
   for (const entry of message.content) {
-    const block = entry as { type?: unknown; id?: unknown; name?: unknown } | null
+    const block = entry as { type?: unknown; id?: unknown; name?: unknown; input_unreadable?: unknown } | null
     if (block?.type !== 'tool_use' || typeof block.name !== 'string' || !block.name) continue
+    if (which === 'unreadable' && block.input_unreadable !== true) continue
     calls.push({ name: block.name, arguments: {}, callId: typeof block.id === 'string' && block.id ? block.id : undefined })
   }
   return calls
 }
 
-/** The named function calls in a raw response that were cut off. */
-export function findIncompleteToolCalls(raw: unknown): IncompleteToolCall[] {
-  const halfWritten = namedCalls(raw)
+/** The named function calls whose arguments text is not a whole JSON object. */
+function callsWithBrokenArguments(raw: unknown): IncompleteToolCall[] {
+  return namedCalls(raw)
     .filter((call) => !isWholeArguments(call.args))
     .map(({ name, callId }) => ({ name, arguments: {}, callId }))
-  return [...halfWritten, ...unfinishedAnthropicCalls(raw)]
+}
+
+/** The named function calls in a raw response that were cut off. */
+export function findIncompleteToolCalls(raw: unknown): IncompleteToolCall[] {
+  const unfinishedMessage = (raw as { stop_reason?: unknown } | null | undefined)?.stop_reason === null
+  return [...callsWithBrokenArguments(raw), ...(unfinishedMessage ? anthropicCalls(raw, 'all') : [])]
+}
+
+/**
+ * The calls of a finished reply whose arguments are not valid JSON. The
+ * OpenAI-shaped parser skips such a call. Anthropic's plugin hands it over with
+ * empty arguments and the mark `input_unreadable` on its `tool_use` block.
+ */
+export function findUnreadableToolCalls(raw: unknown): IncompleteToolCall[] {
+  return [...callsWithBrokenArguments(raw), ...anthropicCalls(raw, 'unreadable')]
 }
 
 /**

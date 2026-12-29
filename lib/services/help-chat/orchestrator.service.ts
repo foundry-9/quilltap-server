@@ -35,7 +35,7 @@ import {
   saveToolMessages,
   createToolContext,
 } from '@/lib/services/chat-message/tool-execution.service'
-import { cutOffToolResults, readRequestedTextBlockCalls, readRequestedToolCalls, type RequestedTextToolCall, type ToolCallCutOff } from '@/lib/services/chat-message/requested-tool-calls'
+import { allArgumentsUnreadable, cutOffToolResults, readRequestedTextBlockCalls, readRequestedToolCalls, type RequestedToolCall, type ToolCallCutOff } from '@/lib/services/chat-message/requested-tool-calls'
 import {
   buildAssistantToolCallMessage,
   buildToolResultMessages,
@@ -399,7 +399,7 @@ async function processHelpResponse(
   // Whether calls sent beside the final answer were run.
   let ranCallsBesideAnswer = false
 
-  const runTools = (toolCalls: RequestedTextToolCall[]) => {
+  const runTools = (toolCalls: RequestedToolCall[]) => {
     const toolContext = createToolContext(
       chatId,
       userId,
@@ -497,7 +497,7 @@ async function processHelpResponse(
 
     // Check for tool calls
     let hasToolCalls = false
-    let toolCallsToProcess: Array<{ name: string; arguments: Record<string, unknown>; callId?: string }> | null = null
+    let toolCallsToProcess: RequestedToolCall[] | null = null
     // Set to the cause when calls came in a reply that was cut off and a
     // turn is left to ask again: none of them runs, and a submit_final_response
     // among them is not taken as the answer (#1083). On the last turn nothing
@@ -506,7 +506,7 @@ async function processHelpResponse(
     lastReplyCutOff = isTruncatedFinishReason(extractFinishReason(rawResponse))
     lastReplyUnexplained = endedWithoutFinishReason(rawResponse, connectionProfile.provider)
 
-    let requested: { toolCalls: RequestedTextToolCall[]; cutOff: ToolCallCutOff | null } | null = null
+    let requested: { toolCalls: RequestedToolCall[]; cutOff: ToolCallCutOff | null } | null = null
     if (modelSupportsNativeTools && !useTextBlockTools) {
       requested = readRequestedToolCalls(rawResponse, connectionProfile.provider)
     } else if (useTextBlockTools) {
@@ -530,9 +530,11 @@ async function processHelpResponse(
       }
     }
 
-    // Check for submit_final_response (agent mode completion)
+    // Check for submit_final_response (agent mode completion). One whose
+    // arguments cannot be read is refused with a turn left, like a cut-off one;
+    // on the last turn the prose stands.
     let isSubmitFinal = !retryCutOffCalls && (toolCallsToProcess?.some((tc) =>
-      tc.name === 'submit_final_response'
+      tc.name === 'submit_final_response' && (!tc.argumentsUnreadable || agentTurnCount >= maxAgentTurns)
     ) ?? false)
 
     if (isSubmitFinal && toolCallsToProcess) {
@@ -592,12 +594,13 @@ async function processHelpResponse(
     }
 
     if (hasToolCalls && !isSubmitFinal && toolCallsToProcess && agentTurnCount < maxAgentTurns) {
-      // Detect repeated identical tool calls (stuck agent loop). Cut-off calls
-      // are left out: they all carry empty arguments, so they would read as
-      // repeats of calls that were answered. The turn limit bounds them.
+      // Detect repeated identical tool calls (stuck agent loop). Cut-off and
+      // unreadable calls are left out: they all carry empty arguments, so they
+      // would read as repeats of calls that were answered. The turn limit bounds them.
+      const nothingRuns = retryCutOffCalls !== null || allArgumentsUnreadable(toolCallsToProcess)
       const callSignature = JSON.stringify(toolCallsToProcess.map(tc => ({ name: tc.name, arguments: tc.arguments })))
-      const duplicateCount = retryCutOffCalls ? 0 : toolCallHistory.filter(sig => sig === callSignature).length
-      if (!retryCutOffCalls) toolCallHistory.push(callSignature)
+      const duplicateCount = nothingRuns ? 0 : toolCallHistory.filter(sig => sig === callSignature).length
+      if (!nothingRuns) toolCallHistory.push(callSignature)
 
       if (duplicateCount >= MAX_DUPLICATE_TOOL_CALLS) {
         logger.warn('Agent stuck in tool call loop, forcing final response', {
@@ -687,8 +690,8 @@ async function processHelpResponse(
         }))
         const resultMessages = buildToolResultMessages(threadedResults)
         conversationMessages.push(...resultMessages)
-        // A cut-off notice is not data the stuck-loop nudge may offer back.
-        if (!retryCutOffCalls) {
+        // A notice that nothing ran is not data the stuck-loop nudge may offer back.
+        if (!nothingRuns) {
           lastToolResultContent = resultMessages[resultMessages.length - 1]?.content ?? null
         }
 

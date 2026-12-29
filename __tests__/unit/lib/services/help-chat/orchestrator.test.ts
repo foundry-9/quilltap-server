@@ -543,6 +543,23 @@ describe('handleHelpChatMessage', () => {
       expect(saved.at(-1)).toEqual(['ASSISTANT', 'Under Appearance.'])
     })
 
+    it('hands on a call with unreadable arguments marked, and does not take such an answer as the answer (L327)', async () => {
+      const finished = (...toolCalls: unknown[]) => ({ choices: [{ finish_reason: 'tool_calls', message: { tool_calls: toolCalls } }] })
+      const { saved } = await run({ text: 'Let me see.', raw: finished(HALF_SUBMIT) }, ANSWER)
+      expect(mockProcessToolCalls.mock.calls[0][0]).toEqual([
+        { name: 'submit_final_response', arguments: {}, callId: 'call-submit', argumentsUnreadable: true },
+      ])
+      expect(mockStreamMessage).toHaveBeenCalledTimes(2)
+      expect(saved.at(-1)).toEqual(['ASSISTANT', 'Under Appearance.'])
+    })
+
+    it('runs no call of a reply that a content filter ended (L325)', async () => {
+      const { sent } = await run(
+        { raw: { choices: [{ finish_reason: 'content_filter', message: { tool_calls: [WHOLE] } }] }, calls: [WHOLE_READ] }, ANSWER)
+      expect(mockProcessToolCalls).not.toHaveBeenCalled()
+      expect(toolRows(sent[1])[0].content).toContain('content filter')
+    })
+
     it('does not run a text-block call from a cut-off reply, and saves no open marker', async () => {
       mockCheckShouldUseTextBlockTools.mockReturnValueOnce(true)
       const { sent, saved } = await run(

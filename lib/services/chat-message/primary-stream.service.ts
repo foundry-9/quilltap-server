@@ -25,9 +25,10 @@
  *
  * `makePreservePartialOnError` builds the idempotent partial-preserver that
  * every streamMessage callsite in the orchestrator (and its extracted
- * siblings) shares. The closure preserves `streaming.fullResponse` (with an
- * OOC marker explaining the abrupt end) to the DB exactly once across the
- * whole turn — subsequent callers no-op.
+ * siblings) shares. The closure preserves the prose of `streaming.fullResponse`
+ * (its tool-call markers taken out, an OOC marker explaining the abrupt end
+ * added) to the DB exactly once across the whole turn — subsequent callers
+ * no-op. With no prose left, the rows of the tools that ran are kept alone.
  */
 
 import type { SeatNameTerms } from '@/lib/characters/outward/seat-names'
@@ -43,6 +44,8 @@ import {
   type StreamOptions,
 } from './streaming.service'
 import { saveAssistantMessage } from './message-finalizer.service'
+import { stripBrokenReplyMarkers } from './text-tool-strategies'
+import { saveToolMessages, type ToolWhisperContext } from './tool-execution.service'
 import { buildRouteTrail } from './route-trail'
 import { attemptRequestLimitRecovery } from './recovery.service'
 import { attemptHardErrorFailover } from './provider-failover.service'
@@ -78,6 +81,10 @@ export interface MakePreservePartialOnErrorOptions {
   characterParticipant: { id: string }
   streaming: StreamingState
   preGeneratedAssistantMessageId: string
+  /** The turn's tool mode as it is when the stream breaks off: a turn that is rebuilt can change it. */
+  resolvedToolMode: () => TurnToolMode
+  /** Who may read the results of the tools that ran (`toolWhisperContextFor`). */
+  toolWhisperContext: () => Promise<ToolWhisperContext>
   /**
    * This turn's inform rows (`BuiltContext.informRowIds`). A preserved partial
    * IS a persisted assistant message, and the passage was delivered — the
@@ -100,32 +107,76 @@ export interface MakePreservePartialOnErrorOptions {
 }
 
 /**
+ * Keeps what a broken-off turn had. `brokenFrom` is where the response that
+ * broke off begins in `streaming.fullResponse`; what is before it came from
+ * responses that had finished.
+ */
+export type PreservePartialOnError = (error: unknown, brokenFrom?: number) => Promise<void>
+
+/**
  * Build the per-turn partial-response preserver. The returned closure is
  * idempotent across all callsites for the lifetime of the turn — the first
- * call that finds streamed content writes it to the DB with an OOC marker;
+ * call that finds streamed content, or tools that ran, writes it to the DB;
  * subsequent calls early-return so the original error still propagates.
  */
-export function makePreservePartialOnError(
-  opts: MakePreservePartialOnErrorOptions
-): (error: unknown) => Promise<void> {
+export function makePreservePartialOnError(opts: MakePreservePartialOnErrorOptions): PreservePartialOnError {
   const {
     repos, chatId, character, characterParticipant, streaming, preGeneratedAssistantMessageId,
     informRowIds, mailAlertsOwed, getToolArtifacts,
   } = opts
   let partialPreserved = false
 
-  return async function preservePartialOnError(error: unknown): Promise<void> {
+  /**
+   * No prose is left, so there is no reply to save; the tools that ran took
+   * effect, and their rows are kept as a tools-only turn's are. The informs stay
+   * pending, as on such a turn, because no line was spoken.
+   */
+  async function keepToolRowsAlone(
+    toolMessages: ToolMessage[],
+    generatedImagePaths: GeneratedImage[],
+    errorReason: string,
+  ): Promise<void> {
+    const ids = { chatId, characterId: character.id, toolMessageCount: toolMessages.length, error: errorReason }
+    if (toolMessages.length === 0) {
+      logger.debug('Nothing to keep of a reply that broke off inside a tool call', ids)
+      return
+    }
+    try {
+      await saveToolMessages(
+        repos, chatId, toolMessages, generatedImagePaths, character.id, characterParticipant.id, await opts.toolWhisperContext(),
+      )
+      await markMailAlertsDelivered(mailAlertsOwed, { chatId, via: 'preserved-partial' })
+      logger.info('Kept the tool results of a reply that broke off with no prose', ids)
+    } catch (persistError) {
+      logger.error('Failed to persist the tool results of a reply that broke off', {
+        ...ids,
+        persistError: getErrorMessage(persistError),
+      })
+    }
+  }
+
+  return async function preservePartialOnError(error: unknown, brokenFrom = 0): Promise<void> {
     if (partialPreserved) return
-    // Gated on prose alone. `hasStartedStreaming` is set by the primary stream
-    // only, so a native tool loop continuation after a silent tool call — the
-    // prose the user has already seen — used to be dropped on a stall.
-    if (streaming.fullResponse.length === 0) {
+    const { toolMessages, generatedImagePaths } = getToolArtifacts?.() ?? { toolMessages: [], generatedImagePaths: [] }
+    // Gated on what there is to keep. `hasStartedStreaming` is set by the
+    // primary stream only, so a native tool loop continuation after a silent
+    // tool call — the prose the user has already seen — used to be dropped on a
+    // stall.
+    if (streaming.fullResponse.length === 0 && toolMessages.length === 0) {
       return
     }
     partialPreserved = true
-    const { toolMessages, generatedImagePaths } = getToolArtifacts?.() ?? { toolMessages: [], generatedImagePaths: [] }
     const errorReason = getErrorMessage(error)
-    const normalizedPartial = normalizeContentBlockFormat(streaming.fullResponse)
+    const prose = stripBrokenReplyMarkers(streaming.fullResponse, {
+      resolvedToolMode: opts.resolvedToolMode(),
+      profile: streaming.effectiveProfile,
+      brokenFrom,
+    })
+    if (!prose.trim()) {
+      await keepToolRowsAlone(toolMessages, generatedImagePaths, errorReason)
+      return
+    }
+    const normalizedPartial = normalizeContentBlockFormat(prose)
     const cleanedPartial = opts.seatNames
       ? stripCharacterNamePrefix(normalizedPartial, opts.seatNames.ownTerms[0], opts.seatNames.ownTerms.slice(1))
       : stripCharacterNamePrefix(normalizedPartial, character.name, character.aliases)
@@ -146,7 +197,7 @@ export function makePreservePartialOnError(
         preGeneratedAssistantMessageId,
         streaming.effectiveProfile.provider,
         streaming.effectiveProfile.modelName,
-        undefined,
+        await opts.toolWhisperContext(),
         streaming.reasoningContent,
         streaming.reasoningSegments,
         undefined,
@@ -230,7 +281,7 @@ export interface RunPrimaryStreamOptions {
   streaming: StreamingState
   controller: ReadableStreamDefaultController<Uint8Array>
   encoder: TextEncoder
-  preservePartialOnError: (error: unknown) => Promise<void>
+  preservePartialOnError: PreservePartialOnError
 }
 
 export interface PrimaryStreamResult {

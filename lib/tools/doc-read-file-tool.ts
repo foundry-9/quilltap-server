@@ -7,7 +7,7 @@
 import type { ToolEffectSpec } from './effect-types';
 import { z } from 'zod';
 import { zodToOpenAISchema } from './zod-to-openai-schema';
-import { llmNumber } from './llm-number';
+import { llmNumber, zeroAsLeftOut } from './llm-number';
 
 /**
  * Zod schema for the doc-read-file tool's input.
@@ -42,12 +42,14 @@ export const docReadFileToolInputSchema = z.object({
     )
   )
     .optional(),
-  limit: llmNumber(
-    z
-      .number()
-      .int()
-      .min(1)
-      .describe('Maximum number of lines to return. Default returns all lines.')
+  limit: zeroAsLeftOut(
+    llmNumber(
+      z
+        .number()
+        .int()
+        .min(1)
+        .describe('Maximum number of lines to return. Default returns all lines.')
+    ).optional()
   )
     .optional(),
 }).refine((d) => Boolean(d.uri || d.path), 'Provide either a `uri` or a `path`.');

@@ -48,14 +48,10 @@ jest.mock('@/lib/post-office/mailbox', () => ({
   markMailAlertsDelivered: (...args: unknown[]) => mockMarkMailAlertsDelivered(...args),
 }))
 
-jest.mock('@/lib/logging/create-logger', () => ({
-  createServiceLogger: jest.fn(() => ({
-    debug: jest.fn(),
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn(),
-  })),
-}))
+jest.mock('@/lib/logging/create-logger', () => {
+  const create = () => ({ debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() })
+  return { createServiceLogger: create, createLogger: create }
+})
 
 jest.mock('@/lib/services/chat-message/streaming.service', () => ({
   streamMessage: (opts: Record<string, unknown>) => mockStreamMessageImpl(opts),
@@ -93,6 +89,9 @@ jest.mock('@/lib/services/chat-message/provider-failover.service', () => ({
   attemptHardErrorFailover: (...args: any[]) => mockAttemptHardErrorFailover(...(args as [])),
 }))
 
+const mockGetProvider = jest.fn<(name: string) => unknown>()
+jest.mock('@/lib/plugins/provider-registry', () => ({ getProvider: (name: string) => mockGetProvider(name) }))
+
 const mockRecordNativeToolRefusal = jest.fn()
 jest.mock('@/lib/llm/model-catalog', () => ({
   recordNativeToolRefusal: (...args: unknown[]) => mockRecordNativeToolRefusal(...args),
@@ -110,10 +109,25 @@ jest.mock('@/lib/chat/turn-control', () => ({
   currentTurnStopSignal: () => undefined,
 }))
 
+const mockSaveToolMessages = jest.fn<(...args: any[]) => Promise<unknown>>()
+jest.mock('@/lib/services/chat-message/tool-execution.service', () => ({
+  saveToolMessages: (...args: any[]) => mockSaveToolMessages(...args),
+}))
+
 const {
   runPrimaryStream,
-  makePreservePartialOnError,
+  makePreservePartialOnError: makePreserve,
 } = require('@/lib/services/chat-message/primary-stream.service') as typeof import('@/lib/services/chat-message/primary-stream.service')
+
+type PreserveOptions = Parameters<typeof makePreserve>[0]
+/** A native turn's preserver, unless the case says otherwise. */
+const makePreservePartialOnError = (
+  opts: Omit<PreserveOptions, 'resolvedToolMode' | 'toolWhisperContext'> & Partial<PreserveOptions>,
+) => makePreserve({
+  resolvedToolMode: () => 'native',
+  toolWhisperContext: async () => ({ userParticipantId: 'up-1', allowCrossCharacterVaultReads: false }),
+  ...opts,
+})
 
 function makeStreaming(overrides: Partial<Record<string, unknown>> = {}) {
   return {
@@ -163,6 +177,7 @@ describe('primary-stream.service', () => {
     jest.clearAllMocks()
     streamMessageCalls.length = 0
     mockTurnStopped = false
+    mockGetProvider.mockReturnValue(undefined)
     nextStreamMessageScripts = []
     nextStreamMessageBehaviours = []
     nextStreamMessageErrors = []
@@ -217,6 +232,107 @@ describe('primary-stream.service', () => {
       // The tool that ran took effect; its row is kept beside the partial.
       expect(args[8]).toBe(generatedImagePaths)
       expect(args[9]).toBe(toolMessages)
+    })
+
+    // Half a call can hold the words of a whisper; none of it is the reply (L326).
+    describe('tool-call markers in what is kept', () => {
+      const base = (streaming: unknown, more: object = {}) => ({
+        repos: {} as any,
+        chatId: 'c',
+        character: { id: 'ch', name: 'Alice', aliases: [] } as any,
+        characterParticipant: { id: 'cp' },
+        streaming: streaming as any,
+        preGeneratedAssistantMessageId: 'pre',
+        ...more,
+      })
+      const saved = () => mockSaveAssistantMessage.mock.calls.map((args) => (args as unknown[])[4])
+      const OOC = '\n\n{{OOC: stream ended abruptly (boom)}}'
+
+      it.each([
+        ['text-block', 'an open block', 'She nods. [[WHISPER to="Ada"]]Meet me at the do', 'She nods.'],
+        ['text-block', 'an opening tag', 'She nods. [[whisper message="Meet me at', 'She nods.'],
+        ['text-block', 'a closed block and an open one', 'She nods. [[rng type="d6" /]] And waits. [[whisper to="Ada"]]Meet', 'She nods. And waits.'],
+        ['simple-json', 'an open object', 'She nods. <tool_call>{"name":"whisper","arguments":{"message":"Meet me at the do', 'She nods.'],
+        ['simple-json', 'an open object in a code fence', 'She nods. <tool_call>\n```json\n{"name":"whisper","arguments":{"message":"Meet', 'She nods.'],
+        ['simple-json', 'an open array', 'She nods. <tool_call>[{"name":"whisper","arguments":{"message":"Meet', 'She nods.'],
+        ['simple-json', 'a tag and nothing after it', 'She nods. <tool_call>', 'She nods.'],
+        ['simple-json', 'a whole call and prose after it', 'She nods. <tool_call>{"name":"rng","arguments":{}} And waits.', 'She nods.  And waits.'],
+        ['simple-json', 'no call, and two spaces, which are prose', 'One.  Two', 'One.  Two'],
+        ['native', 'a closed block', 'She nods. [[whisper to="Ada"]]Meet me.[[/whisper]] She waits.', 'She nods. She waits.'],
+        ['native', 'a wiki link, which is prose', 'See [[Harbor]] for the map, and', 'See [[Harbor]] for the map, and'],
+        ['native', 'two spaces, which are prose', 'One.  Two', 'One.  Two'],
+      ] as const)('%s, %s: saves only the prose when the first stream throws', async (mode, _label, text, prose) => {
+        const streaming = makeStreaming()
+        nextStreamMessageScripts = [[{ content: text }]]
+        nextStreamMessageBehaviours = ['throw']
+        nextStreamMessageErrors = [new Error('boom')]
+        await expect(runPrimaryStream(makeBaseOpts({
+          streaming,
+          preservePartialOnError: makePreservePartialOnError(base(streaming, { resolvedToolMode: () => mode })),
+        }) as any)).rejects.toThrow('boom')
+        expect(saved()).toEqual([prose + OOC])
+      })
+
+      it('takes out the provider\'s own markup, finished and not', async () => {
+        const sdk = jest.requireActual('@quilltap/plugin-sdk/runtime') as typeof import('@quilltap/plugin-sdk/runtime')
+        mockGetProvider.mockReturnValue({ text: { tools: {
+          hasTextToolMarkers: sdk.hasAnyXMLToolMarkers,
+          parseTextToolCalls: sdk.parseAllXMLAsToolCalls,
+          stripTextToolMarkers: sdk.stripAllXMLToolMarkers,
+        } } })
+        const streaming = makeStreaming({
+          fullResponse: 'She <em>nods</em>. <invoke name="rng"><parameter name="type">d6</parameter></invoke> And waits. '
+            + '<function_calls><invoke name="whisper"><parameter name="message">Meet me at',
+        })
+        await makePreservePartialOnError(base(streaming))(new Error('boom'))
+        expect(saved()).toEqual(['She <em>nods</em>. And waits.' + OOC])
+      })
+
+      it('cuts nothing from the responses that had finished before the one that broke off', async () => {
+        const finished = 'She writes [[whisper to="Ada"]] on the slate, to show how.'
+        const streaming = makeStreaming({ fullResponse: `${finished}\n\nThen she turns. [[whisper to="Ada"]]Meet` })
+        await makePreservePartialOnError(base(streaming, { resolvedToolMode: () => 'text-block' }))(new Error('boom'), finished.length)
+        expect(saved()).toEqual([`${finished}\n\nThen she turns.` + OOC])
+      })
+
+      it('saves no message made only of markers, and keeps the rows of the tools that ran, for the seats that may read them', async () => {
+        const toolMessages = [{ toolName: 'search', content: 'found', success: true }]
+        for (const fullResponse of ['[[whisper to="Ada"]]Meet me at', '']) {
+          mockSaveToolMessages.mockClear()
+          const mailAlertsOwed = { id: 'owed' }
+          await makePreservePartialOnError(base(makeStreaming({ fullResponse }), {
+            resolvedToolMode: () => 'text-block',
+            mailAlertsOwed,
+            getToolArtifacts: () => ({ toolMessages, generatedImagePaths: [] }),
+          }))(new Error('boom'))
+          expect(mockSaveAssistantMessage).not.toHaveBeenCalled()
+          expect(mockSaveToolMessages).toHaveBeenCalledTimes(1)
+          const args = mockSaveToolMessages.mock.calls[0]
+          expect(args[2]).toBe(toolMessages)
+          expect(args.slice(4)).toEqual(['ch', 'cp', { userParticipantId: 'up-1', allowCrossCharacterVaultReads: false }])
+          expect(mockMarkMailAlertsDelivered).toHaveBeenCalledWith(mailAlertsOwed, expect.anything())
+        }
+      })
+
+      it.each(['<tool_call>', '<tool_call>\n```json\n{"name":"whis'])('saves no message made only of %j', async (fullResponse) => {
+        await makePreservePartialOnError(base(makeStreaming({ fullResponse }), { resolvedToolMode: () => 'simple-json' }))(new Error('boom'))
+        expect(mockSaveAssistantMessage).not.toHaveBeenCalled()
+      })
+
+      it('saves nothing at all when only half a call had arrived, and leaves the informs pending', async () => {
+        const markConsumed = jest.fn()
+        await makePreservePartialOnError(base(makeStreaming({ fullResponse: '[[whisper to="Ada"]]Meet me at' }), {
+          resolvedToolMode: () => 'text-block', informRowIds: ['row-1'], repos: { chatInforms: { markConsumed } },
+        }))(new Error('boom'))
+        expect(mockSaveAssistantMessage).not.toHaveBeenCalled()
+        expect(mockSaveToolMessages).not.toHaveBeenCalled()
+        expect(markConsumed).not.toHaveBeenCalled()
+      })
+
+      it('saves the tool rows beside the prose for the seats that may read them', async () => {
+        await makePreservePartialOnError(base(makeStreaming({ fullResponse: 'She nods.' })))(new Error('boom'))
+        expect((mockSaveAssistantMessage.mock.calls[0] as unknown[])[13]).toEqual({ userParticipantId: 'up-1', allowCrossCharacterVaultReads: false })
+      })
     })
 
     it('A3: reads the tool results at preservation time, not when the preserver was made', async () => {

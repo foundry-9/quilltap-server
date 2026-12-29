@@ -702,6 +702,35 @@ describe('native-tool-loop.service', () => {
     expect(opts.toolMessages[0]?.content).toContain('cut off')
   })
 
+  it('does not take a submit_final_response with unreadable arguments as the answer, and asks again (L327)', async () => {
+    mockDetectToolCalls
+      .mockReturnValueOnce([{ name: 'submit_final_response', arguments: {}, callId: 'tc-f' }])
+      .mockReturnValueOnce([])
+    mockProcessToolCalls.mockResolvedValue({
+      toolMessages: [{ toolName: 'submit_final_response', success: false, content: 'Rejected', callId: 'tc-f' }],
+      generatedImagePaths: [],
+    })
+    nextStreamMessageScripts = [[{ content: 'The answer is nine.' }, { done: true, rawResponse: { stop_reason: 'end_turn' } }]]
+    const opts = makeBaseOpts({
+      agentMode: { enabled: true, maxTurns: 5, enabledSource: 'chat', flavor: 'research' } as any,
+      streaming: makeStreaming({
+        fullResponse: 'One moment. ',
+        rawResponse: {
+          type: 'message',
+          stop_reason: 'tool_use',
+          content: [{ type: 'tool_use', id: 'tc-f', name: 'submit_final_response', input: {}, input_unreadable: true }],
+        },
+      }),
+    })
+    await runNativeToolLoop(opts as any)
+
+    expect(mockProcessToolCalls.mock.calls[0][0]).toEqual([
+      { name: 'submit_final_response', arguments: {}, callId: 'tc-f', argumentsUnreadable: true },
+    ])
+    expect(streamMessageCalls).toHaveLength(1)
+    expect(opts.streaming.fullResponse).toBe('One moment. The answer is nine.')
+  })
+
   it('on follow-up stream error: preservePartialOnError is called and the error re-throws', async () => {
     mockDetectToolCalls.mockReturnValueOnce([{ name: 'doc_open_file', arguments: {}, callId: 'tc-1' }])
     mockProcessToolCalls.mockResolvedValueOnce({

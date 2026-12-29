@@ -265,4 +265,22 @@ describe('a document tool call that does not fit its schema', () => {
       expect(res.formattedText).toContain('[L1] one');
     }
   });
+
+  // A model that fills in the numbers it does not use writes 0 (L323).
+  it.each([0, '0'])('reads the whole file for a limit of %p, and refuses a negative one', async (limit) => {
+    fileHolds('one\ntwo\nthree');
+    const res = await executeDocEditTool('doc_read_file', { ...AT, path: 'Notes.md', offset: 0, limit }, context);
+    expect(res.error).toBeUndefined();
+    expect((res.result as { content: string }).content).toBe('one\ntwo\nthree');
+    expectRefused(
+      await executeDocEditTool('doc_read_file', { ...AT, path: 'Notes.md', limit: -1 }, context), 'doc_read_file', 'limit');
+  });
+
+  it.each(['doc_read_heading', 'doc_update_heading'])('%s takes a level of 0 for no level given', async (tool) => {
+    fileHolds('## One\nold\n## Two\nkeep\n');
+    const res = await executeDocEditTool(
+      tool, { ...AT, path: 'Notes.md', heading: 'One', level: 0, content: 'new\n' }, context);
+    expect(res.error).toBeUndefined();
+    expect(res.success).toBe(true);
+  });
 });

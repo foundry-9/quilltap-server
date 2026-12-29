@@ -54,7 +54,7 @@ import {
 import { detectToolCallsInResponse, processToolCalls } from './tool-execution.service'
 import { buildAssistantToolCallMessage, buildToolResultMessages } from './tool-call-threading'
 import { buildForceFinalMessage, generateIterationSummary, type ResolvedAgentMode } from './agent-mode-resolver.service'
-import { cutOffToolResults, readRequestedToolCalls } from './requested-tool-calls'
+import { allArgumentsUnreadable, cutOffToolResults, readRequestedToolCalls } from './requested-tool-calls'
 import { submitFinalResponseText } from '@/lib/services/agent-loop/submit-final-response'
 
 import type { getRepositories } from '@/lib/repositories/factory'
@@ -86,7 +86,7 @@ export interface RunNativeToolLoopOptions {
   generatedImagePaths: GeneratedImage[]
   controller: ReadableStreamDefaultController<Uint8Array>
   encoder: TextEncoder
-  preservePartialOnError: (error: unknown) => Promise<void>
+  preservePartialOnError: (error: unknown, brokenFrom?: number) => Promise<void>
 }
 
 const GHOST_WRAP_REJECTION_MESSAGE =
@@ -187,8 +187,9 @@ export async function runNativeToolLoop(opts: RunNativeToolLoopOptions): Promise
     // each resulting tool message so the Salon UI can splice the block back in.
     const batchAnchor = streaming.fullResponse.length
 
+    // An answer that cannot be read is no answer: the model is told, and asked again.
     const submitFinalCall = submitOffered
-      ? toolCalls.find(tc => tc.name === 'submit_final_response')
+      ? toolCalls.find(tc => tc.name === 'submit_final_response' && !tc.argumentsUnreadable)
       : undefined
     const nonSubmitToolCalls = submitFinalCall
       ? toolCalls.filter(tc => tc.name !== 'submit_final_response')
@@ -324,8 +325,8 @@ export async function runNativeToolLoop(opts: RunNativeToolLoopOptions): Promise
       // Any non-ghost-wrap iteration that reaches this branch processed
       // non-`submit_final_response` tool calls (we'd be in the submit-accept
       // branch above otherwise). Count it as real work for the prose-
-      // preservation gate.
-      realWorkIterations++
+      // preservation gate. A batch nobody could read ran nothing.
+      if (!allArgumentsUnreadable(toolCalls)) realWorkIterations++
     }
     flushReasoningSegment(streaming)
     const batchSeq = nextTurnSeq(streaming)
@@ -363,6 +364,7 @@ export async function runNativeToolLoop(opts: RunNativeToolLoopOptions): Promise
     currentRawResponse = null
 
     let emittedStreamingStatus = false
+    const continuationFrom = streaming.fullResponse.length
     try {
       for await (const chunk of streamMessage({
         messages: currentMessages,
@@ -407,7 +409,7 @@ export async function runNativeToolLoop(opts: RunNativeToolLoopOptions): Promise
         }
       }
     } catch (toolLoopStreamError) {
-      await preservePartialOnError(toolLoopStreamError)
+      await preservePartialOnError(toolLoopStreamError, continuationFrom)
       throw toolLoopStreamError
     }
 
@@ -456,6 +458,7 @@ export async function runNativeToolLoop(opts: RunNativeToolLoopOptions): Promise
         characterId: character.id,
       }))
 
+      const finalFrom = streaming.fullResponse.length
       const forceFinalMessage = buildForceFinalMessage(agentMode.flavor)
       currentMessages = [
         ...currentMessages,
@@ -514,7 +517,7 @@ export async function runNativeToolLoop(opts: RunNativeToolLoopOptions): Promise
           }
         }
       } catch (forceFinalStreamError) {
-        await preservePartialOnError(forceFinalStreamError)
+        await preservePartialOnError(forceFinalStreamError, finalFrom)
         throw forceFinalStreamError
       }
     } else {

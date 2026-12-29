@@ -359,6 +359,27 @@ describe('hasTextBlockMarkers', () => {
   it('returns true for blocks without params', () => {
     expect(hasTextBlockMarkers('[[SEARCH]]food[[/SEARCH]]')).toBe(true)
   })
+
+  // The Salon asks this before it parses, so a "no" here is a call ignored (L328).
+  it.each([
+    ['a comma', '[[search query="storms, 1968" /]]'],
+    ['a hyphen and a period', '[[whisper to="Mary-Ann St. Clair"]]Nine o\'clock.[[/whisper]]'],
+    ['a single bracket', '[[search query="the [north] wall" /]]'],
+    ['escaped quotes', '[[search query="the \\"Gull\\", moored" /]]'],
+    ['a line break', '[[create_note title="Dock,\nnine" /]]'],
+  ])('says yes to a call the parser reads, with %s in a parameter', (_label, response) => {
+    expect(parseTextBlockCalls(response)).toHaveLength(1)
+    expect(hasTextBlockMarkers(response)).toBe(true)
+  })
+
+  it.each([
+    ['a wiki link of several words', 'the [[North Wall]] beyond'],
+    ['a wiki link with a label', 'the [[Harbor|old harbor]]'],
+    ['an opening tag that never ends', 'She leans in. [[whisper to="Ada, dear'],
+  ])('says no to %s', (_label, response) => {
+    expect(parseTextBlockCalls(response)).toHaveLength(0)
+    expect(hasTextBlockMarkers(response)).toBe(false)
+  })
 })
 
 describe('findUnfinishedTextBlock, the call a cut-off reply was still writing', () => {
@@ -399,5 +420,50 @@ describe('findUnfinishedTextBlock, the call a cut-off reply was still writing', 
     expect(findUnfinishedTextBlock('[[a b="'.repeat(5000))).not.toBeNull()
     expect(findUnfinishedTextBlock('[[Harbor]] '.repeat(20000))).toBeNull()
     expect(Date.now() - started).toBeLessThan(2000)
+  })
+})
+
+describe('quotes the model escaped with a backslash', () => {
+  it('reads each parameter by itself', () => {
+    const [call] = parseTextBlockCalls('[[whisper to=\\"Ada\\" message=\\"Meet me, at nine.\\" /]]')
+    expect(call.params).toEqual({ to: 'Ada', message: 'Meet me, at nine.' })
+    const quoting = parseTextBlockCalls('[[whisper to=\\"Ada\\" message=\\"He said \\"nine\\", I think.\\" /]]')
+    expect(quoting[0].params).toEqual({ to: 'Ada', message: 'He said "nine", I think.' })
+  })
+
+  it('keeps escaped quotes inside a plainly quoted value, and takes one that ends the tag for its closing quote', () => {
+    expect(parseTextBlockCalls('[[search query="the \\"Gull\\" at sea" /]]')[0].params).toEqual({ query: 'the "Gull" at sea' })
+    expect(parseTextBlockCalls('[[search query="notes\\" /]]')[0].params).toEqual({ query: 'notes' })
+  })
+
+  it.each([
+    ['[[whisper to="Ada\\" message="Meet me" /]]', { to: 'Ada', message: 'Meet me' }],
+    ["[[whisper to=\"Ada\\\" message='Meet me' /]]", { to: 'Ada', message: 'Meet me' }],
+    ['[[whisper to="Ada\\" message="Say \\"nine\\" now" /]]', { to: 'Ada', message: 'Say "nine" now' }],
+    ['[[search query="C:\\dir\\" limit="3" /]]', { query: 'C:dir', limit: '3' }],
+  ])('takes an escaped quote for the closing one where another parameter follows: %s', (response, params) => {
+    expect(hasTextBlockMarkers(response)).toBe(true)
+    expect(parseTextBlockCalls(response).map((call) => call.params)).toEqual([params])
+    expect(stripTextBlockMarkers(`She nods. ${response}`)).toBe('She nods.')
+  })
+
+  it.each([
+    ['[[search query="say \\"x\\" y=2" /]]', 'say "x" y=2'],
+    ['[[search query="say \\"x\\" y=\\"z\\"" /]]', 'say "x" y="z"'],
+    ['[[search query="say \\"x\\" y=\'z\'" /]]', 'say "x" y=\'z\''],
+    ['[[search query="say \\"x\\" y=" /]]', 'say "x" y='],
+  ])('keeps an escaped quote that only looks as if a parameter followed: %s', (response, query) => {
+    expect(parseTextBlockCalls(response).map((call) => call.params)).toEqual([{ query }])
+  })
+
+  // Reading one quote in two ways doubles the work for each parameter (L329).
+  it.each([' a=\\"b\\"', ' a="b\\"', ' a="b \\"c\\" d="e"', ' a="b\\" d=\'e'])('gives up on an unclosed tag at once, however many parameters like %s it has', (parameter) => {
+    const response = `She leans in. [[whisper${parameter.repeat(400)} and then the line broke off`
+    const started = Date.now()
+    expect(parseTextBlockCalls(response)).toEqual([])
+    expect(hasTextBlockMarkers(response)).toBe(false)
+    expect(stripTextBlockMarkers(response)).toBe(response)
+    expect(findUnfinishedTextBlock(response)?.name).toBe('whisper')
+    expect(Date.now() - started).toBeLessThan(500)
   })
 })

@@ -557,7 +557,9 @@ The AI Wizard, Summon from Lore and the Character Optimizer do not use such an a
 
 ### A reply stops partway and ends with "stream ended abruptly"
 
-The provider reported an error after it had started the reply. Quilltap keeps the text that had arrived and adds the provider's reason in brackets at the end, for example `{{OOC: stream ended abruptly (OpenRouter API error: 502 - Provider returned error)}}`. OOC means "out of character": the line is a note and not part of the story. No fallback is tried, because you have already seen part of the reply. Regenerate the reply to try again (see [Message Actions](chat-message-actions.md)).
+The provider reported an error after it had started the reply. Quilltap keeps the text that had arrived, without the tool calls that were written in it, and adds the provider's reason in brackets at the end, for example `{{OOC: stream ended abruptly (OpenRouter API error: 502 - Provider returned error)}}`. OOC means "out of character": the line is a note and not part of the story. No fallback is tried, because you have already seen part of the reply. Regenerate the reply to try again (see [Message Actions](chat-message-actions.md)).
+
+One thing can still be left in the text. If the character uses native tool calling and wrote an unfinished block in double square brackets, such as `[[whisper to="Ada"]]`, Quilltap keeps it, because it may be a link.
 
 With OpenRouter this usually means that the company serving the model failed. If it keeps happening, try another model.
 
@@ -575,7 +577,13 @@ Check that **Allow tool use** is ticked, that the profile does not show **No Too
 
 ### A tool call failed because it was cut off
 
-The model reached its output limit, or the connection closed, while it was still writing the call. Quilltap does not run half a call, or any other call in the same reply. It tells the model what happened and lets it try again. If this keeps happening, raise **Max Tokens** or empty the box to use the provider's own limit.
+The model reached its output limit, the connection closed, or the provider's content filter ended the reply while the model was still writing the call. Quilltap does not run half a call, or any other call in the same reply. It tells the model what happened and lets it try again. If the output limit keeps being reached, raise **Max Tokens** or empty the box to use the provider's own limit.
+
+There is one exception. DeepSeek, NanoGPT, Z.AI and OpenAI-compatible servers may leave out why a reply ended. If the connection closes after a call that is complete, and the server gave no reason, Quilltap cannot tell that the reply was cut off, and the complete call runs.
+
+### A tool call was rejected because its arguments were not valid JSON
+
+The model finished its reply but made a mistake in the way it wrote the call. Quilltap does not run that call. It tells the model, which can make the call again. Other calls in the same reply still run.
 
 ### A profile I deleted is still in a chat
 

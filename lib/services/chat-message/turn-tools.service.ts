@@ -27,22 +27,14 @@ import {
   determineTextBlockToolOptions,
   logSimpleJsonToolUsage,
   logTextBlockToolUsage,
-  formatSimpleJsonToolResult,
-  hasSimpleJsonInResponse,
-  parseSimpleJsonFromResponse,
-  parseTextBlocksFromResponse,
   SIMPLE_JSON_STOP,
-  stripSimpleJsonFromResponse,
-  stripTextBlockMarkersFromResponse,
 } from './pseudo-tool.service'
 import { buildTools, toolNameOf, type BuildToolsOptions } from './streaming.service'
 import { createToolContext } from './tool-execution.service'
 import { effectiveToolLoopCall } from './native-tool-loop.service'
-import { runTextToolPass, type RunTextToolPassOptions, type TextToolStrategy } from './text-tool-loop.service'
-import { getProvider } from '@/lib/plugins/provider-registry'
-import { hasTextBlockMarkers } from '@/lib/tools'
-import { stripUnfinishedTextBlock } from '@/lib/tools/legacy/text-block-parser'
-import { unfinishedTextBlockCalls } from './requested-tool-calls'
+import { dropRejectionsOfSilentTurn } from './requested-tool-calls'
+import { runTextToolPass, type RunTextToolPassOptions } from './text-tool-loop.service'
+import { textToolStrategies } from './text-tool-strategies'
 import { characterKindPolicy } from '@/lib/characters/kind'
 import type { FormatToolsFor, ProfileToolFormat } from './types'
 import type { InstanceSettings } from '@/lib/instance-settings'
@@ -480,9 +472,6 @@ export type TurnTextToolPassesOptions = Omit<
   useNativeWebSearch: boolean
 }
 
-/** Text-block and provider-marker results are framed the same way. */
-const formatBracketedToolResult = (toolName: string, content: string) => `[Tool Result: ${toolName}]\n${content}`
-
 /**
  * Both text passes a Salon turn runs after its native tool loop, in order:
  *
@@ -503,48 +492,23 @@ export async function runTurnTextToolPasses(opts: TurnTextToolPassesOptions): Pr
   const { actualTools, useNativeWebSearch, formattedMessages, modelParams } = effectiveToolLoopCall(opts)
   const shared = { ...rest, formattedMessages, modelParams }
 
-  const toolHooks = getProvider(opts.streaming.effectiveProfile.provider)?.text?.tools
-  if (toolHooks?.hasTextToolMarkers && toolHooks.parseTextToolCalls && toolHooks.stripTextToolMarkers) {
+  const { providerMarkers, taught } = textToolStrategies(resolvedToolMode, opts.streaming.effectiveProfile)
+  if (providerMarkers) {
     await runTextToolPass({
       ...shared,
-      strategy: {
-        name: 'provider-text-markers',
-        hasMarkers: toolHooks.hasTextToolMarkers,
-        parse: toolHooks.parseTextToolCalls,
-        strip: toolHooks.stripTextToolMarkers,
-        formatToolResult: formatBracketedToolResult,
-      },
+      strategy: providerMarkers,
       continuationTools: actualTools,
       continuationUseNativeWebSearch: useNativeWebSearch,
     })
   }
 
-  const strategy: TextToolStrategy = resolvedToolMode === 'simple-json'
-    ? {
-        name: 'simple-json',
-        hasMarkers: hasSimpleJsonInResponse,
-        parse: (response) => parseSimpleJsonFromResponse(response, {
-          provider: opts.streaming.effectiveProfile.provider,
-          model: opts.streaming.effectiveProfile.modelName,
-        }),
-        strip: stripSimpleJsonFromResponse,
-        formatToolResult: formatSimpleJsonToolResult,
-        stopSequences: SIMPLE_JSON_STOP,
-      }
-    : {
-        name: 'text-block',
-        hasMarkers: hasTextBlockMarkers,
-        parse: parseTextBlocksFromResponse,
-        strip: stripTextBlockMarkersFromResponse,
-        parseUnfinished: unfinishedTextBlockCalls,
-        stripUnfinished: stripUnfinishedTextBlock,
-        formatToolResult: formatBracketedToolResult,
-      }
-
   await runTextToolPass({
     ...shared,
-    strategy,
+    strategy: taught,
     continuationTools: useTextBlockTools ? [] : actualTools,
     continuationUseNativeWebSearch: useNativeWebSearch && !useTextBlockTools,
   })
+
+  // The last of the turn's tool loops: what follows asks whether it was silent.
+  dropRejectionsOfSilentTurn(opts.streaming, opts.toolMessages)
 }

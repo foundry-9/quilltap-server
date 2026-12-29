@@ -158,6 +158,13 @@ export interface AttachedFile {
 }
 
 /**
+ * Why a reply's calls cannot be trusted: it reached the output-token limit, the
+ * provider's content filter ended it, or it ended partway through a call and
+ * the provider never said why (#1091).
+ */
+export type ToolCallCutOff = 'output-limit' | 'refused' | 'no-finish-reason'
+
+/**
  * Tool message saved to the chat
  */
 export interface ToolMessage {
@@ -167,6 +174,11 @@ export interface ToolMessage {
   arguments?: Record<string, unknown>
   /** Provider-assigned call ID for native tool result formatting */
   callId?: string
+  /**
+   * Why the call was answered without being run: its reply was cut off, or its
+   * arguments were not valid JSON. Read by `dropRejectionsOfSilentTurn`; not saved.
+   */
+  rejected?: ToolCallCutOff | 'unreadable'
   /**
    * Character offset into the assistant turn's prose at which this tool call
    * fired — i.e. the length of the accumulated response text emitted before

@@ -14,12 +14,17 @@
  * every text pass asks `textToolCallCutOff` about the ending first. A Text-block
  * loop reads its calls through `readRequestedTextBlockCalls`.
  *
+ * A reply that finished can hold a call whose arguments are not valid JSON. That
+ * one call is marked `argumentsUnreadable`, and `processToolCalls` answers it
+ * with a refusal; the others run.
+ *
  * @module services/chat-message/requested-tool-calls
  */
 
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { closedBeforeFinishing, endedWithoutFinishReason, extractFinishReason, isTruncatedFinishReason } from '@/lib/llm/extract-finish-reason'
-import { findIncompleteToolCalls, hasCallWithNoArgumentText } from '@/lib/llm/incomplete-tool-calls'
+import { findIncompleteToolCalls, findUnreadableToolCalls, hasCallWithNoArgumentText } from '@/lib/llm/incomplete-tool-calls'
+import { isModerationFinishReason } from '@/lib/llm/moderation-finish-reason'
 import {
   convertTextBlockToToolCallRequest,
   findUnfinishedTextBlock,
@@ -28,21 +33,19 @@ import {
   stripUnfinishedTextBlock,
 } from '@/lib/tools/legacy/text-block-parser'
 import { detectToolCallsInResponse } from './tool-execution.service'
-import type { ToolProcessingResult } from './types'
+import type { StreamingState, ToolCallCutOff, ToolMessage, ToolProcessingResult } from './types'
+
+export type { ToolCallCutOff }
 
 const logger = createServiceLogger('RequestedToolCalls')
 
-/**
- * Why a reply's calls cannot be trusted: it reached the output-token limit, or
- * it ended partway through a call and the provider never said why (#1091).
- */
-export type ToolCallCutOff = 'output-limit' | 'no-finish-reason'
-
-/** A tool call read from a reply's text, which has no call id. */
-export interface RequestedTextToolCall {
+/** A tool call read from a reply. One written in its text has no call id. */
+export interface RequestedToolCall {
   name: string
   arguments: Record<string, unknown>
   callId?: string
+  /** Its arguments were not valid JSON: it must be answered, and never run. */
+  argumentsUnreadable?: true
 }
 
 /**
@@ -55,13 +58,23 @@ function buildToolTruncationMessage(toolName: string, cause: ToolCallCutOff): st
   if (cause === 'no-finish-reason') {
     return `Rejected: this ${toolName} call came in a response that ended before its tool calls finished generating, so the call was NOT executed. The connection to the model was probably closed partway. Make the call again.`
   }
+  if (cause === 'refused') {
+    return `Rejected: this ${toolName} call came in a response that the provider's content filter ended before its tool calls were finished, so the call was NOT executed. The same content will probably be stopped again. Change it, or go on without this call.`
+  }
   return `Rejected: this ${toolName} call was cut off because the response reached the output token limit before the tool arguments finished generating. The arguments are incomplete, so the call was NOT executed. Retry with a smaller call — for file writes, write less content at once or use doc_str_replace for a targeted edit instead of rewriting the whole file — or ask the user to raise the output token limit (max_tokens) on this connection profile.`
+}
+
+/** The cause a reply states for having ended early: a limit, or the provider's filter. */
+function statedCutOff(finishReason: string | null): ToolCallCutOff | null {
+  if (isTruncatedFinishReason(finishReason)) return 'output-limit'
+  return isModerationFinishReason(finishReason) ? 'refused' : null
 }
 
 /** Why `rawResponse`'s calls were cut off, or null when they can be run. */
 function cutOffCause(rawResponse: unknown, provider: string, incompleteCalls: number): ToolCallCutOff | null {
   const finishReason = extractFinishReason(rawResponse)
-  if (isTruncatedFinishReason(finishReason)) return 'output-limit'
+  const stated = statedCutOff(finishReason)
+  if (stated) return stated
   // Some servers never give a reason, so its absence alone condemns nothing:
   // calls that are whole still run. A half-written one shows where it stopped.
   if (finishReason !== null) return null
@@ -78,13 +91,17 @@ function cutOffCause(rawResponse: unknown, provider: string, incompleteCalls: nu
  * when they were not). The provider's parser skips a call whose arguments are
  * not whole JSON, so in a cut-off response the skipped ones are added back: the
  * model did ask for them, and must be told they did not run. Anthropic's parser
- * skips none, so a call it already gave is not added twice.
+ * skips none, so a call it already gave is not added twice. In a response that
+ * was not cut off, a call with broken arguments is marked `argumentsUnreadable`.
  */
-export function readRequestedToolCalls(rawResponse: unknown, provider: string) {
+export function readRequestedToolCalls(
+  rawResponse: unknown,
+  provider: string,
+): { toolCalls: RequestedToolCall[]; cutOff: ToolCallCutOff | null } {
   const toolCalls = detectToolCallsInResponse(rawResponse, provider)
   const unfinished = findIncompleteToolCalls(rawResponse)
   const cutOff = cutOffCause(rawResponse, provider, unfinished.length)
-  if (!cutOff) return { toolCalls, cutOff }
+  if (!cutOff) return { toolCalls: withUnreadableCalls(toolCalls, rawResponse, provider), cutOff }
 
   const read = new Set(toolCalls.map(tc => tc.callId).filter(Boolean))
   const incomplete = unfinished.filter(tc => !tc.callId || !read.has(tc.callId))
@@ -98,22 +115,63 @@ export function readRequestedToolCalls(rawResponse: unknown, provider: string) {
   return { toolCalls: [...toolCalls, ...incomplete], cutOff }
 }
 
+/** A finished response's calls, the ones nobody can read marked, or added where the parser skipped them. */
+function withUnreadableCalls(toolCalls: RequestedToolCall[], rawResponse: unknown, provider: string): RequestedToolCall[] {
+  const unreadable = findUnreadableToolCalls(rawResponse).map((tc) => ({ ...tc, argumentsUnreadable: true as const }))
+  if (unreadable.length === 0) return toolCalls
+
+  logger.warn('Tool call arguments were not valid JSON; those calls will not run', {
+    provider,
+    toolCalls: toolCalls.length,
+    unreadableToolCalls: unreadable.map((tc) => tc.name),
+  })
+  const byId = new Map(unreadable.filter((tc) => tc.callId).map((tc) => [tc.callId, tc]))
+  const given = new Set(toolCalls.map((tc) => tc.callId).filter(Boolean))
+  return [
+    ...toolCalls.map((tc) => byId.get(tc.callId) ?? tc),
+    ...unreadable.filter((tc) => !tc.callId || !given.has(tc.callId)),
+  ]
+}
+
+/** Whether no call of a non-empty batch can run, so that the step is no repeat and no work. */
+export function allArgumentsUnreadable(toolCalls: ReadonlyArray<{ argumentsUnreadable?: true }>): boolean {
+  return toolCalls.length > 0 && toolCalls.every((tc) => tc.argumentsUnreadable)
+}
+
+/**
+ * Whether a reply's calls are something a turn can go on from: one of them can
+ * run, or the reply was cut off and the rejections stay in the turn. The calls
+ * of a filtered reply, and the ones nobody could read, are the rejections that
+ * `dropRejectionsOfSilentTurn` drops, so with nothing beside them the reply
+ * counts as an empty one.
+ */
+export function callsCanBeActedOn(
+  toolCalls: ReadonlyArray<{ argumentsUnreadable?: true }>,
+  cutOff: ToolCallCutOff | null,
+): boolean {
+  if (cutOff) return cutOff !== 'refused' && toolCalls.length > 0
+  return toolCalls.some((tc) => !tc.argumentsUnreadable)
+}
+
 /**
  * Why the calls written in a reply's text cannot be trusted, or null when they
- * can be run: the reply reached a limit, its stream closed before the model had
- * finished, or it gave no reason and `response` ends inside a `[[TOOL …]]`
- * block. For a protocol other than Text-block pass an empty `response`: only
- * the ending can tell there.
+ * can be run: the reply reached a limit, the provider's filter ended it, its
+ * stream closed before the model had finished, or it gave no reason and its
+ * text ends inside a call. `endsInsideCall` answers the last for the caller's
+ * protocol; it is asked only when nothing else tells.
  */
-export function textToolCallCutOff(rawResponse: unknown, provider: string, response: string): ToolCallCutOff | null {
+export function textToolCallCutOff(
+  rawResponse: unknown,
+  provider: string,
+  endsInsideCall: () => boolean,
+): ToolCallCutOff | null {
   const finishReason = extractFinishReason(rawResponse)
-  if (isTruncatedFinishReason(finishReason)) return 'output-limit'
-  if (finishReason !== null) return null
-  return closedBeforeFinishing(rawResponse, provider) || findUnfinishedTextBlock(response) ? 'no-finish-reason' : null
+  if (finishReason !== null) return statedCutOff(finishReason)
+  return closedBeforeFinishing(rawResponse, provider) || endsInsideCall() ? 'no-finish-reason' : null
 }
 
 /** The call a cut-off reply was still writing as a text block: none, or one. */
-export function unfinishedTextBlockCalls(response: string): RequestedTextToolCall[] {
+export function unfinishedTextBlockCalls(response: string): RequestedToolCall[] {
   const unfinished = findUnfinishedTextBlock(response)
   return unfinished ? [{ name: unfinished.name, arguments: {} }] : []
 }
@@ -129,8 +187,8 @@ export function readRequestedTextBlockCalls(
   rawResponse: unknown,
   provider: string,
   response: string,
-): { toolCalls: RequestedTextToolCall[]; cutOff: ToolCallCutOff | null; prose: string } {
-  const cutOff = textToolCallCutOff(rawResponse, provider, response)
+): { toolCalls: RequestedToolCall[]; cutOff: ToolCallCutOff | null; prose: string } {
+  const cutOff = textToolCallCutOff(rawResponse, provider, () => findUnfinishedTextBlock(response) !== null)
   const whole = parseTextBlockCalls(response).map(convertTextBlockToToolCallRequest)
   const unfinished = cutOff ? unfinishedTextBlockCalls(response) : []
   const toolCalls = [...whole, ...unfinished]
@@ -161,7 +219,29 @@ export function cutOffToolResults(
       content: buildToolTruncationMessage(tc.name, cause),
       callId: tc.callId,
       arguments: tc.arguments,
+      rejected: cause,
     })),
     generatedImagePaths: [],
   }
+}
+
+/**
+ * Forget the rejected calls of a turn that has nothing else: no prose, no tool
+ * that ran, and only calls that the provider's filter ended or that nobody
+ * could read. Left in, they would pass for work done. The empty-response
+ * recovery would not run, so no other provider would be asked, and the turn
+ * would close without saying that this one had refused. A call cut off at a
+ * limit stays: its row tells the person what to change.
+ */
+export function dropRejectionsOfSilentTurn(
+  streaming: Pick<StreamingState, 'fullResponse' | 'effectiveProfile'>,
+  toolMessages: ToolMessage[],
+): void {
+  if (toolMessages.length === 0 || streaming.fullResponse.trim().length > 0) return
+  if (!toolMessages.every(({ rejected }) => rejected === 'refused' || rejected === 'unreadable')) return
+  logger.info('Dropping the rejected tool calls of a turn with nothing else; it counts as an empty reply', {
+    provider: streaming.effectiveProfile.provider,
+    rejected: toolMessages.map(({ toolName, rejected }) => ({ toolName, rejected })),
+  })
+  toolMessages.length = 0
 }

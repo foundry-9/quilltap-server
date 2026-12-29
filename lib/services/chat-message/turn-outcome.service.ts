@@ -19,7 +19,6 @@
  */
 
 import type { SeatNameTerms } from '@/lib/characters/outward/seat-names'
-import { disguisedVaultTargets } from '@/lib/disguises/vault-privacy'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import {
   computeCycleOrderAfterSkip,
@@ -43,6 +42,7 @@ import type { ResolvedConciergePolicy } from '@/lib/concierge/resolver'
 import { getEmptyResponseReason, type EmptyResponseRecoveryFlags } from './provider-failover.service'
 import { encodeHandAnsweredEvent, encodeHostAnnouncementEvent, encodeTurnDoneEvent, safeEnqueue } from './streaming.service'
 import { saveToolMessages } from './tool-execution.service'
+import { toolWhisperContextFor } from './tool-whisper-context'
 import type { GeneratedImage, ProcessMessageResult, StreamingState, ToolMessage } from './types'
 import { getErrorMessage } from '@/lib/error-utils'
 
@@ -453,17 +453,7 @@ async function closeToolsOnly(params: SettleTurnParams): Promise<ProcessMessageR
     params.generatedImagePaths,
     params.character.id,
     characterParticipant.id,
-    {
-      userParticipantId: params.userParticipantId,
-      allowCrossCharacterVaultReads: params.chat.allowCrossCharacterVaultReads === true,
-      disguisedVaultTargets: 'participants' in params.chat && Array.isArray(params.chat.participants)
-        ? await disguisedVaultTargets(
-            { id: chatId, participants: params.chat.participants },
-            characterParticipant.id,
-            params.userParticipantId,
-          )
-        : null,
-    }
+    await toolWhisperContextFor({ ...params.chat, id: chatId }, characterParticipant.id, params.userParticipantId)
   )
 
   // The model read this turn's mail and acted (tools ran); the turn is kept.

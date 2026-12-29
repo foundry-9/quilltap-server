@@ -130,6 +130,11 @@ export interface StreamController {
   enqueue: (data: Uint8Array) => void
 }
 
+/** The answer to a call whose arguments were not valid JSON, which is never run. */
+function unreadableArgumentsMessage(toolName: string): string {
+  return `Rejected: the arguments of this ${toolName} call were not valid JSON, so the call was NOT executed. Make the call again with all its arguments in one valid JSON object.`
+}
+
 /** What one call of a response came to: its row for the model and any pictures it made. */
 interface ToolCallOutcome {
   message: ToolMessage
@@ -146,9 +151,12 @@ interface ToolCallOutcome {
  * Whatever order the calls finish in, `toolMessages` and `generatedImagePaths`
  * come back in call order, and each `toolResult` frame carries its call's
  * position, so every reader pairs a result with its call.
+ *
+ * A call marked `argumentsUnreadable` (`readRequestedToolCalls`) is answered in
+ * its place with a refusal and never reaches the executor.
  */
 export async function processToolCalls(
-  toolCalls: Array<{ name: string; arguments: Record<string, unknown>; callId?: string }>,
+  toolCalls: Array<{ name: string; arguments: Record<string, unknown>; callId?: string; argumentsUnreadable?: true }>,
   toolContext: ToolExecutionContext,
   controller: StreamController,
   encoder: TextEncoder,
@@ -174,6 +182,27 @@ export async function processToolCalls(
 
   const runCall = async (toolIndex: number): Promise<void> => {
     const toolCall = toolCalls[toolIndex]
+
+    if (toolCall.argumentsUnreadable) {
+      const content = unreadableArgumentsMessage(toolCall.name)
+      logger.debug('Not running a tool call whose arguments were not valid JSON', {
+        chatId: toolContext.chatId,
+        toolName: toolCall.name,
+      })
+      outcomes[toolIndex] = {
+        message: { toolName: toolCall.name, success: false, content, arguments: toolCall.arguments, callId: toolCall.callId, rejected: 'unreadable' },
+        images: [],
+      }
+      safeEnqueue(controller, encodeFrame(encoder, {
+        kind: 'toolResult',
+        index: toolIndex,
+        name: toolCall.name,
+        success: false,
+        result: null,
+        error: content,
+      }))
+      return
+    }
 
     // Update status for each tool as it starts executing
     if (statusContext) {

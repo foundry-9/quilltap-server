@@ -37,7 +37,7 @@ import {
   processToolCalls,
   type StreamController,
 } from '@/lib/services/chat-message/tool-execution.service'
-import { cutOffToolResults, readRequestedTextBlockCalls, readRequestedToolCalls, type ToolCallCutOff } from '@/lib/services/chat-message/requested-tool-calls'
+import { allArgumentsUnreadable, cutOffToolResults, readRequestedTextBlockCalls, readRequestedToolCalls, type RequestedToolCall, type ToolCallCutOff } from '@/lib/services/chat-message/requested-tool-calls'
 import {
   buildAssistantToolCallMessage,
   buildToolResultMessages,
@@ -66,7 +66,7 @@ const logger = createServiceLogger('ToolLoopCore')
 export const MAX_DUPLICATE_TOOL_CALLS = 2
 
 /** A tool call as the loop handles it (native, or parsed from text blocks). */
-export type LoopToolCall = { name: string; arguments: Record<string, unknown>; callId?: string }
+export type LoopToolCall = RequestedToolCall
 
 /** One model call's token usage, as the provider reported it (last chunk wins). */
 export type LoopTurnUsage = { promptTokens?: number; completionTokens?: number; totalTokens?: number }
@@ -438,8 +438,10 @@ export async function runToolLoopCore(opts: ToolLoopCoreOptions): Promise<ToolLo
       }
     }
 
-    // submit_final_response (agent-mode completion).
-    let isSubmitFinal = toolCallsToProcess?.some((tc) => tc.name === 'submit_final_response') ?? false
+    // submit_final_response (agent-mode completion). One whose arguments cannot
+    // be read is refused with a turn left; on the last turn the prose stands.
+    let isSubmitFinal = toolCallsToProcess?.some((tc) =>
+      tc.name === 'submit_final_response' && (!tc.argumentsUnreadable || agentTurnCount >= maxAgentTurns)) ?? false
     if (isSubmitFinal && toolCallsToProcess) {
       const submitCall = toolCallsToProcess.find((tc) => tc.name === 'submit_final_response')
       const finalContent = submitFinalResponseText(submitCall?.arguments?.response, currentResponse)
@@ -490,8 +492,11 @@ export async function runToolLoopCore(opts: ToolLoopCoreOptions): Promise<ToolLo
     }
 
     if (hasToolCalls && !isSubmitFinal && toolCallsToProcess && agentTurnCount < maxAgentTurns) {
-      const verdict = stuck.check(toolCallsToProcess)
-      if (verdict.stuck) {
+      // Calls nobody could read all carry empty arguments, and would read as
+      // repeats of each other; the turn budget bounds them, as for a cut-off step.
+      const nothingRuns = allArgumentsUnreadable(toolCallsToProcess)
+      const verdict = nothingRuns ? null : stuck.check(toolCallsToProcess)
+      if (verdict?.stuck) {
         hooks.onStuck?.({
           turn: agentTurnCount,
           duplicateCount: verdict.duplicateCount + 1,
@@ -530,7 +535,7 @@ export async function runToolLoopCore(opts: ToolLoopCoreOptions): Promise<ToolLo
         opts.encoder,
         opts.statusContext,
       )
-      toolsExecuted += toolCallsToProcess.length
+      toolsExecuted += toolCallsToProcess.filter((tc) => !tc.argumentsUnreadable).length
       researchGuard?.afterToolStep({
         thinking: `${turnReasoning}\n${currentResponse}`,
         callCount: toolCallsToProcess.length,
@@ -542,7 +547,7 @@ export async function runToolLoopCore(opts: ToolLoopCoreOptions): Promise<ToolLo
         // Pair each result back to its call (native `tool` role + toolCallId,
         // or `[Tool Result: …]` user text when the provider has no call IDs).
         messages.push(...buildToolResultMessages(toolResult.toolMessages))
-        stuck.recordResults(toolResult.toolMessages)
+        if (!nothingRuns) stuck.recordResults(toolResult.toolMessages)
       }
 
       continue

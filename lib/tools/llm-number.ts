@@ -45,3 +45,19 @@ export function llmNumber<T extends z.ZodType>(inner: T) {
     return Number.isFinite(parsed) ? parsed : value;
   }, inner);
 }
+
+/**
+ * For an optional number that is never 0: a 0 counts as the field left out.
+ * Models fill in the numbers they are not using, and write 0.
+ *
+ * Give it an `inner` that itself accepts `undefined` (`.optional()`, or
+ * `.default(n)`). An `.optional()` around the result does not do it: it looks
+ * at what the model sent, which was 0.
+ *
+ * ```ts
+ * limit: zeroAsLeftOut(llmNumber(z.number().int().min(1)).optional()).optional()
+ * ```
+ */
+export function zeroAsLeftOut<T extends z.ZodType>(inner: T) {
+  return z.preprocess((value) => (value === 0 || value === '0' ? undefined : value), inner);
+}

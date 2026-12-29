@@ -41,7 +41,7 @@ import {
   type StreamOptions,
 } from './streaming.service'
 import { processToolCalls } from './tool-execution.service'
-import { cutOffToolResults, textToolCallCutOff } from './requested-tool-calls'
+import { allArgumentsUnreadable, cutOffToolResults, textToolCallCutOff } from './requested-tool-calls'
 
 import type { ToolExecutionContext } from '@/lib/chat/tool-executor'
 import type { GeneratedImage, StreamingState, ToolMessage } from './types'
@@ -52,6 +52,10 @@ export interface ParsedTextToolCall {
   name: string
   arguments: Record<string, unknown>
   callId?: string
+  /** The reply's text ends inside this call, and the parser mended it. */
+  truncated?: true
+  /** Its body was not JSON: `processToolCalls` answers it, and never runs it. */
+  argumentsUnreadable?: true
 }
 
 export interface TextToolStrategy {
@@ -108,7 +112,7 @@ export interface RunTextToolPassOptions {
   controller: ReadableStreamDefaultController<Uint8Array>
   encoder: TextEncoder
   /** Idempotent partial-response preserver from the orchestrator. */
-  preservePartialOnError: (error: unknown) => Promise<void>
+  preservePartialOnError: (error: unknown, brokenFrom?: number) => Promise<void>
 }
 
 /**
@@ -183,6 +187,14 @@ export async function runTextToolPass(opts: RunTextToolPassOptions): Promise<voi
   const pendingAnchors: Array<{ toolMessages: ToolMessage[]; segmentIndex: number }> = []
   let iterations = 0
 
+  // The last response broke off; the ones before it had finished, and what
+  // they left open is prose.
+  const preserveBrokenContinuation = async (error: unknown): Promise<void> => {
+    const { text, segmentEndOffsets } = assembleStrippedWithOffsets(strategy, rawResponses, providerResponses, provider)
+    streaming.fullResponse = text
+    await preservePartialOnError(error, segmentEndOffsets[rawResponses.length - 2] ?? 0)
+  }
+
   while (iterations < MAX_TEXT_TOOL_ITERATIONS) {
     // The operator's hard stop: a tool block that streamed before the stop is
     // left unexecuted, and no continuation is asked for.
@@ -197,7 +209,7 @@ export async function runTextToolPass(opts: RunTextToolPassOptions): Promise<voi
     if (!requested.found) break
 
     const { cutOff } = requested
-    const parsedToolCalls = requested.calls()
+    const parsedToolCalls = requested.calls
     if (parsedToolCalls.length === 0) break
 
     const callSignature = JSON.stringify(
@@ -259,14 +271,14 @@ export async function runTextToolPass(opts: RunTextToolPassOptions): Promise<voi
           providerResponses,
         })
       } catch (nudgeError) {
-        streaming.fullResponse = assembleStripped(strategy, rawResponses, providerResponses, provider)
-        await preservePartialOnError(nudgeError)
+        await preserveBrokenContinuation(nudgeError)
         throw nudgeError
       }
       break
     }
 
-    if (!cutOff) toolCallHistory.push(callSignature)
+    // Nor is one nobody could read: its next form may be a different mistake.
+    if (!cutOff && !allArgumentsUnreadable(parsedToolCalls)) toolCallHistory.push(callSignature)
     iterations++
 
     logger.info(
@@ -348,8 +360,7 @@ export async function runTextToolPass(opts: RunTextToolPassOptions): Promise<voi
         providerResponses,
       })
     } catch (continuationError) {
-      streaming.fullResponse = assembleStripped(strategy, rawResponses, providerResponses, provider)
-      await preservePartialOnError(continuationError)
+      await preserveBrokenContinuation(continuationError)
       throw continuationError
     }
   }
@@ -375,21 +386,28 @@ export async function runTextToolPass(opts: RunTextToolPassOptions): Promise<voi
   }
 }
 
-/** Why a reply's calls cannot be trusted; for Text-block its text can show it too. */
-function cutOffOf(strategy: TextToolStrategy, response: string, providerResponse: unknown, provider: string) {
-  return textToolCallCutOff(providerResponse, provider, strategy.parseUnfinished ? response : '')
+/**
+ * The calls a reply asks for in this strategy's format, and why they cannot be
+ * trusted. The failover asks it too, to tell an answer from a reply whose
+ * calls this loop would refuse.
+ */
+export function readTextCalls(strategy: TextToolStrategy, response: string, providerResponse: unknown, provider: string) {
+  const hasMarkers = strategy.hasMarkers(response)
+  const parsed = hasMarkers ? strategy.parse(response) : []
+  // The text shows a half-written call as a block that never closed
+  // (Text-block) or as an object that never closed (Simple JSON).
+  const cutOff = textToolCallCutOff(
+    providerResponse,
+    provider,
+    () => parsed.some((call) => call.truncated) || (strategy.parseUnfinished?.(response) ?? []).length > 0,
+  )
+  const unfinished = cutOff ? strategy.parseUnfinished?.(response) ?? [] : []
+  return { cutOff, found: hasMarkers || unfinished.length > 0, calls: [...parsed, ...unfinished] }
 }
 
-/** Whether a reply asks for a tool in this strategy's format, and whether it was cut off. */
-function readTextCalls(strategy: TextToolStrategy, response: string, providerResponse: unknown, provider: string) {
-  const cutOff = cutOffOf(strategy, response, providerResponse, provider)
-  const hasMarkers = strategy.hasMarkers(response)
-  const unfinished = cutOff ? strategy.parseUnfinished?.(response) ?? [] : []
-  return {
-    cutOff,
-    found: hasMarkers || unfinished.length > 0,
-    calls: () => [...(hasMarkers ? strategy.parse(response) : []), ...unfinished],
-  }
+/** A reply without this strategy's calls; a cut-off one also loses the call it was still writing. */
+export function stripTextCalls(strategy: TextToolStrategy, response: string, cutOff: boolean): string {
+  return strategy.strip(cutOff && strategy.stripUnfinished ? strategy.stripUnfinished(response) : response)
 }
 
 interface StreamContinuationArgs {
@@ -486,15 +504,6 @@ async function streamContinuation(args: StreamContinuationArgs): Promise<void> {
   }
 }
 
-function assembleStripped(
-  strategy: TextToolStrategy,
-  rawResponses: string[],
-  providerResponses: unknown[],
-  provider: string,
-): string {
-  return assembleStrippedWithOffsets(strategy, rawResponses, providerResponses, provider).text
-}
-
 /**
  * Strip every raw response once, join the non-empty results with `\n\n`, and
  * record — for each original `rawResponses` index — the character offset at
@@ -514,10 +523,10 @@ function assembleStrippedWithOffsets(
   const kept: string[] = []
   let runningLen = 0
   for (let i = 0; i < rawResponses.length; i++) {
-    const cutOff = cutOffOf(strategy, rawResponses[i], providerResponses[i], provider)
-    const stripped = strategy.strip(
-      cutOff && strategy.stripUnfinished ? strategy.stripUnfinished(rawResponses[i]) : rawResponses[i],
-    )
+    const cutOff = strategy.stripUnfinished !== undefined && textToolCallCutOff(
+      providerResponses[i], provider, () => (strategy.parseUnfinished?.(rawResponses[i]) ?? []).length > 0,
+    ) !== null
+    const stripped = stripTextCalls(strategy, rawResponses[i], cutOff)
     if (stripped.trim().length > 0) {
       if (kept.length > 0) runningLen += 2 // the '\n\n' separator before this segment
       runningLen += stripped.length

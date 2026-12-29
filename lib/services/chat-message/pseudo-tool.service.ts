@@ -288,7 +288,7 @@ export function buildSimpleJsonSystemInstructions(
 export function parseSimpleJsonFromResponse(
   response: string,
   context?: { provider?: string; model?: string }
-): Array<{ name: string; arguments: Record<string, unknown> }> {
+): Array<{ name: string; arguments: Record<string, unknown>; truncated?: true; argumentsUnreadable?: true }> {
   const parsedCalls = parseSimpleJsonCalls(response)
 
   if (parsedCalls.length > 0) {
@@ -296,6 +296,7 @@ export function parseSimpleJsonFromResponse(
     logger.info('Detected simple-json tool call in response', {
       toolName: first.toolName,
       parserTier: first.parserTier,
+      truncated: first.truncated === true,
       responseLength: response.length,
       provider: context?.provider,
       model: context?.model,

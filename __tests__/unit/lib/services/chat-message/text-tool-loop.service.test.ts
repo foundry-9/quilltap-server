@@ -69,6 +69,20 @@ jest.mock('@/lib/services/chat-message/streaming.service', () => ({
 
 jest.mock('@/lib/services/chat-message/tool-execution.service', () => ({
   processToolCalls: (...args: Parameters<typeof mockProcessToolCalls>) => mockProcessToolCalls(...args),
+  detectToolCallsInResponse: () => [],
+}))
+jest.mock('@/lib/services/dangerous-content/understudy', () => ({
+  resolveUncensoredTextUnderstudy: async () => ({
+    profile: { id: 'p-uncensored', name: 'Frank Desk', provider: 'OPENAI_COMPATIBLE', modelName: 'frank', parameters: {} },
+    apiKey: 'k2',
+  }),
+}))
+jest.mock('@/lib/services/dangerous-content/current-state', () => ({
+  readCurrentConciergeState: async () => 'moderated',
+  readCurrentConciergeOnDuty: async () => true,
+}))
+jest.mock('@/lib/services/dangerous-content/refusal-ledger', () => ({
+  recordModerationRefusal: async () => ({ count: 1, switched: false }),
 }))
 
 const {
@@ -137,7 +151,7 @@ function makeBaseOpts(overrides: Partial<Record<string, unknown>> = {}) {
     generatedImagePaths: [] as any[],
     controller: { enqueue: jest.fn() } as any,
     encoder: new TextEncoder(),
-    preservePartialOnError: jest.fn(async () => undefined),
+    preservePartialOnError: jest.fn(async (_error: unknown, _brokenFrom?: number) => undefined),
     ...overrides,
   }
 }
@@ -570,11 +584,155 @@ describe('text-tool-loop.service', () => {
       expect(mockProcessToolCalls).not.toHaveBeenCalled()
     })
 
+    // With the rejections left in, the turn would close as one whose tools ran:
+    // no other provider asked, and nobody told that this one had refused (L325).
+    it.each([
+      ['only calls the filter ended', [{ rejected: 'refused' }], '', 0],
+      ['only calls nobody could read', [{ rejected: 'unreadable' }, { rejected: 'refused' }], '', 0],
+      ['a tool that ran too', [{ success: true }, { rejected: 'refused' }], '', 2],
+      ['a call cut off at the output limit, whose row says what to change', [{ rejected: 'output-limit' }], '', 1],
+      ['prose', [{ rejected: 'refused' }], 'She nods.', 1],
+    ])('after the passes, a silent turn drops its rejections and a turn with something to keep does not: %s', async (_label, rows, fullResponse, left) => {
+      const { runTurnTextToolPasses } = require('@/lib/services/chat-message/turn-tools.service') as typeof import('@/lib/services/chat-message/turn-tools.service')
+      const toolMessages = rows.map((row) => ({ toolName: 'whisper', success: false, content: '', ...row }))
+      await runTurnTextToolPasses({
+        ...makeBaseOpts({ streaming: makeStreaming({ fullResponse, rawResponse: ended('content_filter') }), toolMessages }),
+        resolvedToolMode: 'native',
+        useTextBlockTools: false,
+        actualTools: [],
+        useNativeWebSearch: false,
+      } as any)
+      expect(toolMessages).toHaveLength(left)
+    })
+
+    // The dropped rows are only half of it: the retry is filtered too, and must
+    // not pass for an answer, or the profiles after it are never asked (L325).
+    it.each([
+      ['simple-json', HALF_WHISPER.slice(HALF_WHISPER.indexOf('<'))],
+      ['text-block', '[[whisper to="Ada"]]Meet me at the do'],
+    ] as const)('a silent turn filtered at every try goes on to the uncensored profile, in %s', async (mode, half) => {
+      const { runTurnTextToolPasses } = require('@/lib/services/chat-message/turn-tools.service') as typeof import('@/lib/services/chat-message/turn-tools.service')
+      const { attemptEmptyResponseRecovery } = require('@/lib/services/chat-message/provider-failover.service') as typeof import('@/lib/services/chat-message/provider-failover.service')
+      const profile = { id: 'p-primary', name: 'Primary', provider: 'OPENAI_COMPATIBLE', modelName: 'local', parameters: {} }
+      const streaming = makeStreaming({ fullResponse: half, rawResponse: ended('content_filter'), effectiveProfile: profile, routeFailures: [], routeVia: 'primary' })
+      const turn = {
+        ...makeBaseOpts({ streaming }),
+        resolvedToolMode: mode, useTextBlockTools: true, actualTools: [], useNativeWebSearch: false,
+      }
+      nextStreamMessageChunks = [{ content: half }, { done: true, rawResponse: ended('content_filter') }]
+      await runTurnTextToolPasses(turn as any)
+      expect(turn.toolMessages).toEqual([])
+      expect(streaming.fullResponse).toBe('')
+
+      const roundsOfTheLoop = streamMessageCalls.length
+      streamMessageChunkQueue = [nextStreamMessageChunks, ANSWER]
+      const recovery = await attemptEmptyResponseRecovery({
+        ...turn,
+        state: streaming,
+        toolMessagesLength: turn.toolMessages.length,
+        contentWasFlaggedDangerous: false,
+        conciergePolicy: { failoverAllowed: true, onDuty: true },
+        formatToolsFor: async () => ({ actualTools: [], resolvedToolMode: mode, useTextBlockTools: true, useNativeWebSearch: false }),
+      } as any)
+
+      expect(streamMessageCalls.slice(roundsOfTheLoop).map((c) => (c.connectionProfile as { id: string }).id)).toEqual(['p-primary', 'p-uncensored'])
+      expect(recovery).toMatchObject({ recovered: true, uncensoredRetryAttempted: true })
+      expect(streaming.fullResponse).toBe('She waits.')
+    })
+
+    it('answers a finished Simple JSON call that no parser can read, and does not run it (L327)', async () => {
+      nextStreamMessageChunks = ANSWER
+      mockProcessToolCalls.mockResolvedValue({
+        toolMessages: [{ toolName: 'doc_write_file', success: false, content: 'not valid JSON', rejected: 'unreadable' }],
+        generatedImagePaths: [],
+      })
+      const opts = await run(simpleJsonStrategy(), 'She writes. <tool_call>{"name":"doc_write_file","arguments":{"x":"she said "hi" {ok"}}</tool_call>', ended('stop'))
+      expect(mockProcessToolCalls.mock.calls[0][0]).toEqual([{ name: 'doc_write_file', arguments: {}, argumentsUnreadable: true }])
+      expect(sentMessages(0)[2].content).toContain('not valid JSON')
+      expect(opts.streaming.fullResponse).toBe('She writes.\n\nShe waits.')
+    })
+
+    const HALF_WRITE = '<tool_call>{"name":"doc_write_file","arguments":{"path":"a.md","content":"Half a sen'
+
+    it('does not run half a Simple JSON call from a server that gave no reason, and tells the model (L324)', async () => {
+      nextStreamMessageChunks = ANSWER
+      const opts = await run(simpleJsonStrategy(), `She writes. ${HALF_WRITE}`, ended(null))
+      expect(mockProcessToolCalls).not.toHaveBeenCalled()
+      expect(sentMessages(0)[2].content).toContain('<tool_result name="doc_write_file">')
+      expect(sentMessages(0)[2].content).toContain('NOT executed')
+      expect(opts.streaming.fullResponse).toBe('She writes.\n\nShe waits.')
+    })
+
+    it.each([
+      ['loose syntax that closes', "<tool_call>{name: 'rng', arguments: {type: 'd6',}}"],
+      ['an apostrophe between curly quotes', '<tool_call>{“name”: “rng”, “arguments”: {“note”: “it\'s late”}}'],
+      ['a missing brace before the closing tag', '<tool_call>{"name":"rng","arguments":{"type":"d6"}</tool_call>'],
+    ])('still runs a call with %s when no reason was given', async (_label, text) => {
+      nextStreamMessageChunks = ANSWER
+      await run(simpleJsonStrategy(), text, ended(null))
+      expect(mockProcessToolCalls).toHaveBeenCalledTimes(1)
+    })
+
+    it('still mends a call that never closed in a reply with a stated normal ending', async () => {
+      nextStreamMessageChunks = ANSWER
+      await run(simpleJsonStrategy(), '<tool_call>{"name":"rng","arguments":{"type":"d6"}', ended('stop'))
+      expect(mockProcessToolCalls).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([
+      ['content_filter', 'OPENAI_COMPATIBLE', { choices: [{ finish_reason: 'content_filter' }] }],
+      ['SAFETY', 'GOOGLE', { candidates: [{ finishReason: 'SAFETY' }] }],
+    ])('does not run a Simple JSON call that a filter ended with %s, and says so (L325)', async (_reason, provider, raw) => {
+      nextStreamMessageChunks = ANSWER
+      const opts = await run(simpleJsonStrategy(), `She writes. ${HALF_WRITE}`, raw, provider)
+      expect(mockProcessToolCalls).not.toHaveBeenCalled()
+      expect(sentMessages(0)[2].content).toContain('NOT executed')
+      expect(sentMessages(0)[2].content).toContain('filter')
+      expect(opts.toolMessages).toEqual([expect.objectContaining({ toolName: 'doc_write_file', success: false })])
+    })
+
+    it('reports a half-written text block in a filtered reply, and leaves a filtered reply with no call alone', async () => {
+      nextStreamMessageChunks = ANSWER
+      const opts = await run(textBlockStrategy(), 'She leans in. [[whisper to="Ada"]]Meet me at the do', ended('content_filter'))
+      expect(opts.toolMessages).toEqual([expect.objectContaining({ toolName: 'whisper', success: false })])
+      expect(opts.streaming.fullResponse).toBe('She leans in.\n\nShe waits.')
+
+      streamMessageCalls.length = 0
+      const prose = await run(textBlockStrategy(), 'She leans in.', ended('content_filter'))
+      expect(streamMessageCalls).toHaveLength(0)
+      expect(prose.streaming.fullResponse).toBe('She leans in.')
+    })
+
+    it('says where the response that broke off begins, so that a finished one is not cut again (L326)', async () => {
+      nextStreamMessageBehaviour = 'throw'
+      nextStreamMessageThrowAfter = 1
+      nextStreamMessageChunks = [{ content: 'Then [[whisper to="Ada"]]Meet me at' }]
+      const first = 'Write [[whisper to="Ada"]] to whisper. [[rng type="d6" /]]'
+      const opts = makeBaseOpts({ strategy: textBlockStrategy(), streaming: makeStreaming({ fullResponse: first, rawResponse: ended('stop') }) })
+      await expect(runTextToolPass(opts as any)).rejects.toThrow('stream-broke-mid-continuation')
+      const kept = 'Write [[whisper to="Ada"]] to whisper.'
+      expect(opts.streaming.fullResponse).toBe(`${kept}\n\nThen`)
+      expect(opts.preservePartialOnError).toHaveBeenCalledWith(expect.any(Error), kept.length)
+    })
+
     it('leaves a finished reply with an unclosed marker as it was written', async () => {
       const text = 'See [[Harbor]] for the map, and [[whisper to="Ada"]] too.'
       const opts = await run(textBlockStrategy(), text, ended('stop'))
       expect(streamMessageCalls).toHaveLength(0)
       expect(opts.streaming.fullResponse).toBe(text)
+    })
+
+    it('runs a text block whose parameter holds a comma, and takes its marker out (L328)', async () => {
+      const { runTurnTextToolPasses } = require('@/lib/services/chat-message/turn-tools.service') as typeof import('@/lib/services/chat-message/turn-tools.service')
+      nextStreamMessageChunks = ANSWER
+      const opts = makeBaseOpts({
+        streaming: makeStreaming({ fullResponse: 'She looks it up. [[search query="storms, 1968" /]]', rawResponse: ended('stop') }),
+      })
+      await runTurnTextToolPasses({
+        ...opts, resolvedToolMode: 'text-block', useTextBlockTools: true, actualTools: [], useNativeWebSearch: false,
+      } as any)
+      expect(mockProcessToolCalls.mock.calls.map(([calls]) => calls)).toEqual([[{ name: 'search', arguments: { query: 'storms, 1968' } }]])
+      expect(opts.streaming.fullResponse).toBe('She looks it up.\n\nShe waits.')
     })
   })
 })

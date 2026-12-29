@@ -13,11 +13,10 @@ const mockStreamMessageImpl = jest.fn<(opts: Record<string, unknown>) => AsyncGe
 const mockSafeEnqueue = jest.fn()
 const mockEncodeStatusEvent = jest.fn((_e: unknown, payload: unknown) => payload)
 
-jest.mock('@/lib/logging/create-logger', () => ({
-  createServiceLogger: jest.fn(() => ({
-    debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(),
-  })),
-}))
+jest.mock('@/lib/logging/create-logger', () => {
+  const create = () => ({ debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() })
+  return { createServiceLogger: create, createLogger: create }
+})
 
 // The answer predicate's tool-call half: a stub raw response names its calls.
 jest.mock('@/lib/services/chat-message/tool-execution.service', () => ({

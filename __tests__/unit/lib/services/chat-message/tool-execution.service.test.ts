@@ -628,6 +628,22 @@ describe('tool-execution.service', () => {
 
       expect(JSON.parse(out.toolMessages[0].content)).toEqual({ formattedText: 'x', value: 3 })
     })
+
+    it('refuses a call whose arguments could not be read, in its place, and runs the others (L327)', async () => {
+      mockedExecute.mockClear()
+      mockedExecute.mockResolvedValue({ toolName: 'state', success: true, result: { value: 3 } } as Awaited<ReturnType<typeof toolExecutor.executeToolCallWithContext>>)
+
+      const out = await processToolCalls([
+        { name: 'doc_write_file', arguments: {}, callId: 'c1', argumentsUnreadable: true },
+        { name: 'state', arguments: {}, callId: 'c2' },
+      ], context, controller, new TextEncoder())
+
+      expect(mockedExecute.mock.calls.map(([call]) => call.name)).toEqual(['state'])
+      expect(out.toolMessages.map((m) => [m.callId, m.success])).toEqual([['c1', false], ['c2', true]])
+      expect(out.toolMessages[0].rejected).toBe('unreadable')
+      expect(out.toolMessages[0].content).toContain('not valid JSON')
+      expect(out.toolMessages[0].content).toContain('NOT executed')
+    })
   })
 })
 

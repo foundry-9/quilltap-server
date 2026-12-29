@@ -83,6 +83,7 @@ import { isContextWindowKnown, learnContextWindow } from '@/lib/llm/model-contex
 import { profileParams } from '@/lib/llm/cheap-llm'
 import { runPreContextPreCompute } from './pre-compute.service'
 import { makePreservePartialOnError, runPrimaryStream } from './primary-stream.service'
+import { toolWhisperContextFor } from './tool-whisper-context'
 import { runNativeToolLoop } from './native-tool-loop.service'
 import { resolveAgentModeSetting } from './agent-mode-resolver.service'
 import { resolveUserIdentity } from './user-identity-resolver.service'
@@ -1265,6 +1266,8 @@ async function processMessage(
     mailAlertsOwed: builtContext.mailAlertsOwed,
     seatNames: builtContext.seatNames,
     getToolArtifacts: () => ({ toolMessages, generatedImagePaths }),
+    resolvedToolMode: () => slate.resolvedToolMode,
+    toolWhisperContext: () => toolWhisperContextFor(chat, characterParticipant.id, userParticipantId),
   })
 
   const runPrimary = () => runPrimaryStream({

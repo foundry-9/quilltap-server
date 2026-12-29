@@ -40925,7 +40925,13 @@ var AnthropicProvider = class _AnthropicProvider {
           return { type: "redacted_thinking", data: b.data || "" };
         }
         if (b.type === "tool_use") {
-          return { type: "tool_use", id: b.id, name: b.name, input: b.input };
+          return {
+            type: "tool_use",
+            id: b.id,
+            name: b.name,
+            input: b.input,
+            ...b.inputUnreadable ? { input_unreadable: true } : {}
+          };
         }
         return { type: "text", text: b.text || "" };
       }) : [{ type: "text", text: fullContent }];
@@ -41022,8 +41028,13 @@ var AnthropicProvider = class _AnthropicProvider {
         const block = contentBlocks[blockIndex];
         if (block && block.type === "tool_use" && block.partialJson) {
           try {
-            block.input = JSON.parse(block.partialJson);
+            const input = JSON.parse(block.partialJson);
+            if (!input || typeof input !== "object" || Array.isArray(input)) {
+              throw new Error("The tool input is not a JSON object");
+            }
+            block.input = input;
           } catch (e) {
+            block.inputUnreadable = true;
             logger.error("Failed to parse tool use input JSON", {
               context: "AnthropicProvider.streamMessage",
               index: blockIndex,

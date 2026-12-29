@@ -244,4 +244,22 @@ describe('doc_grep over a diagram document', () => {
     expect(text).toContain('diagrams/flow.mmd');
     expect(text).not.toContain('notes.md');
   });
+
+  it.each([0, '0'])('takes max_results %p for the option left out, and refuses a negative one', async (max_results) => {
+    (getAccessibleMountPoints as jest.Mock).mockResolvedValue([
+      { id: 'mp-db', name: 'Notes', formerNames: [], basePath: '', mountType: 'database' },
+    ]);
+    ((repos as unknown as { docMountDocuments: { findByMountPointId: jest.Mock } }).docMountDocuments.findByMountPointId).mockResolvedValue([
+      { relativePath: 'kettles.md', content: 'Kettle\n'.repeat(150) },
+    ]);
+    const { listDatabaseBlobTexts } = jest.requireMock('@/lib/mount-index/database-store') as { listDatabaseBlobTexts: jest.Mock };
+    listDatabaseBlobTexts.mockResolvedValue([]);
+
+    const res = await executeDocEditTool('doc_grep', { query: 'Kettle', max_results }, context);
+    expect(res.error).toBeUndefined();
+    expect((res.result as { matches: unknown[] }).matches).toHaveLength(100);
+
+    const refused = await executeDocEditTool('doc_grep', { query: 'Kettle', max_results: -1 }, context);
+    expect(refused.error).toContain('"max_results"');
+  });
 });

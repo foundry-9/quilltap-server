@@ -14,7 +14,7 @@
  * and nothing else. It owns everything that depends on which profile is being
  * called: the tools in that provider's shape and tool mode (#181), the image
  * transport budget, the model params, the stream, and the one "did it answer"
- * predicate (prose, or tool calls — #182). The three sites differ only in how
+ * predicate (prose, or tool calls the loops can act on — #182). The three sites differ only in how
  * they pick the candidate and how they record the attempt.
  *
  * On an answer, `state.effectiveProfile` / `effectiveApiKey` / `effectiveCall`
@@ -28,7 +28,8 @@
  * rather than asking the next stand-in, whose answer would either replace the
  * text the client showed or be glued onto it (#691). The partial is what gets
  * saved — by `preservePartialOnError` on the hard-error path, by the ordinary
- * finalizer on the empty-response path.
+ * finalizer on the empty-response path. Neither text pass nor finalizer strips
+ * it there, so `callSubstitute` takes the tool calls written in it out first.
  */
 
 import type { SeatNameTerms } from '@/lib/characters/outward/seat-names'
@@ -81,7 +82,9 @@ import {
   applyReasoningChunk,
   flushReasoningSegment,
 } from './streaming.service'
-import { detectToolCallsInResponse } from './tool-execution.service'
+import { callsCanBeActedOn, readRequestedToolCalls } from './requested-tool-calls'
+import { readTextCalls, stripTextCalls } from './text-tool-loop.service'
+import { stripBrokenReplyMarkers, textToolStrategies } from './text-tool-strategies'
 import type {
   EffectiveCall,
   FormatToolsFor,
@@ -161,7 +164,7 @@ export interface SubstituteCandidate {
 }
 
 export interface SubstituteResult {
-  /** It answered — with prose or with tool calls. */
+  /** It answered — with prose or with tool calls that can be acted on. */
   answered: boolean
   /**
    * `skipped`: never called — its resolved tool mode differs from the turn's,
@@ -174,21 +177,40 @@ export interface SubstituteResult {
   error?: unknown
   /**
    * `error` only: the stand-in streamed prose to the client before it failed.
-   * That partial is left in the buffers and its profile installed on the
-   * state; the caller must stop rather than call anyone else (#691).
+   * That partial, without the tool calls written in it, is left in the buffers
+   * (empty when there was nothing else) and its profile installed on the state;
+   * the caller must stop rather than call anyone else (#691).
    */
   partialKept?: boolean
 }
 
 /**
  * The one "did it answer" predicate. A response is an answer if it carries
- * prose, or a native tool call — a tool-call-only response goes to the tool
- * loop like the primary's would, never to the next stand-in (#182).
+ * prose, or a tool call the loops can act on: a tool-call-only response goes to
+ * them like the primary's would, never to the next stand-in (#182).
+ *
+ * It reads the calls as the loops do, in the reply's text and beside it. They
+ * would refuse every call of a reply that the provider's filter ended, and a
+ * call nobody can read, and then drop them from a turn with nothing else
+ * (`dropRejectionsOfSilentTurn`). Taken for an answer here, such a reply would
+ * end the walk and close the turn empty.
  */
-export function responseAnswered(state: StreamingState, provider: string): boolean {
-  if (state.fullResponse.trim().length > 0) return true
-  if (!state.rawResponse) return false
-  return detectToolCallsInResponse(state.rawResponse, provider).length > 0
+function responseAnswered(state: StreamingState, profile: ConnectionProfile, toolMode: TurnToolMode): boolean {
+  const { rawResponse } = state
+  if (rawResponse) {
+    const { toolCalls, cutOff } = readRequestedToolCalls(rawResponse, profile.provider)
+    if (callsCanBeActedOn(toolCalls, cutOff)) return true
+  }
+
+  let prose = state.fullResponse
+  const { providerMarkers, taught } = textToolStrategies(toolMode, profile)
+  for (const strategy of providerMarkers ? [providerMarkers, taught] : [taught]) {
+    const read = readTextCalls(strategy, prose, rawResponse, profile.provider)
+    if (!read.found) continue
+    if (callsCanBeActedOn(read.calls, read.cutOff)) return true
+    prose = stripTextCalls(strategy, prose, read.cutOff !== null)
+  }
+  return prose.trim().length > 0
 }
 
 /**
@@ -290,6 +312,7 @@ export async function callSubstitute(
   }
 
   if (candidate.replace) resetStreamingBuffersForSwap(state)
+  const brokenFrom = state.fullResponse.length
 
   try {
     await restreamInto(state, {
@@ -311,6 +334,13 @@ export async function callSubstitute(
       state.effectiveProfile = candidate.profile
       state.effectiveApiKey = candidate.apiKey
       state.effectiveCall = call
+      // Half a call can hold the words of a whisper. With no prose beside it
+      // nothing is left, and the turn closes as an empty one.
+      state.fullResponse = stripBrokenReplyMarkers(state.fullResponse, {
+        resolvedToolMode: call.toolMode,
+        profile: candidate.profile,
+        brokenFrom,
+      })
       logger.warn('[Failover] Substitute failed after streaming prose; keeping its partial', {
         chatId: turn.chatId,
         profileId: candidate.profile.id,
@@ -324,18 +354,30 @@ export async function callSubstitute(
     return { answered: false, outcome: 'error', error }
   }
 
-  // A stream cut short by Stop ends quietly, like an empty one; it is the
-  // operator's doing, not the stand-in's failure.
-  if (isCurrentTurnStopped() && !responseAnswered(state, candidate.profile.provider)) {
-    logger.info('[Failover] The operator stopped the turn mid-substitute; stopping', {
-      chatId: turn.chatId,
-      profileId: candidate.profile.id,
-      partialLength: state.fullResponse.length,
-    })
-    return { answered: false, outcome: 'stopped' }
-  }
-
-  if (!responseAnswered(state, candidate.profile.provider)) {
+  if (!responseAnswered(state, candidate.profile, call.toolMode)) {
+    if (state.fullResponse.length > brokenFrom) {
+      logger.info('[Failover] Substitute wrote nothing but tool calls that cannot run; taking it for an empty reply', {
+        chatId: turn.chatId,
+        profileId: candidate.profile.id,
+        provider: candidate.profile.provider,
+        kind: candidate.kind,
+        toolMode: call.toolMode,
+        finishReason: extractFinishReason(state.rawResponse),
+        droppedLength: state.fullResponse.length - brokenFrom,
+      })
+      // The next stand-in may append. `rawResponse` stays: it says why.
+      state.fullResponse = state.fullResponse.slice(0, brokenFrom)
+    }
+    // A stream cut short by Stop ends quietly, like an empty one; it is the
+    // operator's doing, not the stand-in's failure.
+    if (isCurrentTurnStopped()) {
+      logger.info('[Failover] The operator stopped the turn mid-substitute; stopping', {
+        chatId: turn.chatId,
+        profileId: candidate.profile.id,
+        partialLength: state.fullResponse.length,
+      })
+      return { answered: false, outcome: 'stopped' }
+    }
     return { answered: false, outcome: 'empty' }
   }
 

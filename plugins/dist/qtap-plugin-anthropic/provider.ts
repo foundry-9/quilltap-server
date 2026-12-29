@@ -984,6 +984,8 @@ export class AnthropicProvider implements TextProvider {
       name?: string
       input?: Record<string, unknown>
       partialJson?: string
+      /** The arguments that arrived are not a JSON object, so the call must not run. */
+      inputUnreadable?: true
     }> = []
 
     let doneSent = false
@@ -1011,7 +1013,16 @@ export class AnthropicProvider implements TextProvider {
               return { type: 'redacted_thinking' as const, data: b.data || '' }
             }
             if (b.type === 'tool_use') {
-              return { type: 'tool_use' as const, id: b.id, name: b.name, input: b.input }
+              // `input_unreadable` is this plugin's word to the host, which refuses
+              // the call. It never goes back to Anthropic: a request's tool_use
+              // blocks are built anew (see `assistantToolCallContent`).
+              return {
+                type: 'tool_use' as const,
+                id: b.id,
+                name: b.name,
+                input: b.input,
+                ...(b.inputUnreadable ? { input_unreadable: true as const } : {}),
+              }
             }
             return { type: 'text' as const, text: b.text || '' }
           })
@@ -1134,9 +1145,13 @@ export class AnthropicProvider implements TextProvider {
         // Parse accumulated JSON for tool_use blocks
         if (block && block.type === 'tool_use' && block.partialJson) {
           try {
-            block.input = JSON.parse(block.partialJson)
-
+            const input: unknown = JSON.parse(block.partialJson)
+            if (!input || typeof input !== 'object' || Array.isArray(input)) {
+              throw new Error('The tool input is not a JSON object')
+            }
+            block.input = input as Record<string, unknown>
           } catch (e) {
+            block.inputUnreadable = true
             logger.error('Failed to parse tool use input JSON', {
               context: 'AnthropicProvider.streamMessage',
               index: blockIndex,

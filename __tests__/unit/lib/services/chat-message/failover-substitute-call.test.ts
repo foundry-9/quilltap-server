@@ -43,11 +43,10 @@ const mockSafeEnqueue = jest.fn((controller: { enqueue: (chunk: unknown) => void
   }
 })
 
-jest.mock('@/lib/logging/create-logger', () => ({
-  createServiceLogger: jest.fn(() => ({
-    debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(),
-  })),
-}))
+jest.mock('@/lib/logging/create-logger', () => {
+  const create = () => ({ debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() })
+  return { createServiceLogger: create, createLogger: create }
+})
 
 jest.mock('@/lib/services/chat-message/tool-execution.service', () => ({
   detectToolCallsInResponse: (raw: unknown) => ((raw as { toolCalls?: unknown[] } | null)?.toolCalls ?? []),

@@ -4,7 +4,7 @@
  * with no finish reason runs none if a call in it was left unfinished (#1091).
  */
 
-import { cutOffToolResults, readRequestedToolCalls } from '@/lib/services/chat-message/requested-tool-calls'
+import { cutOffToolResults, readRequestedToolCalls, textToolCallCutOff } from '@/lib/services/chat-message/requested-tool-calls'
 import { detectToolCallsInResponse } from '@/lib/services/chat-message/tool-execution.service'
 import { parseAnthropicToolCalls, parseOpenAIToolCalls } from '@quilltap/plugin-sdk/runtime'
 
@@ -49,8 +49,33 @@ describe('readRequestedToolCalls', () => {
     expect(read(reply('tool_calls', BARE)).cutOff).toBeNull()
   })
 
-  it('does not call a reply cut off that gave another reason', () => {
-    expect(read(reply('tool_calls', WHOLE, HALF))).toEqual({ ids: ['c1'], cutOff: null })
+  it('refuses only the unreadable call of a reply that finished, and lets the whole one run (L327)', () => {
+    const { toolCalls, cutOff } = readRequestedToolCalls(reply('tool_calls', HALF, WHOLE), 'OPENROUTER')
+    expect(cutOff).toBeNull()
+    expect(toolCalls).toEqual([
+      { name: 'roll_dice', arguments: { sides: 20 }, callId: 'c1' },
+      { name: 'roll_dice', arguments: {}, callId: 'c2', argumentsUnreadable: true },
+    ])
+  })
+
+  it('runs none of the calls of a reply that a provider\'s filter ended, the half-written one included (L325)', () => {
+    expect(read(reply('content_filter', WHOLE, HALF))).toEqual({ ids: ['c1', 'c2'], cutOff: 'refused' })
+    jest.mocked(detectToolCallsInResponse).mockReturnValue([{ name: 'roll_dice', arguments: {}, callId: 'g1' }])
+    expect(read({ candidates: [{ finishReason: 'SAFETY' }] }, 'GOOGLE')).toEqual({ ids: ['g1'], cutOff: 'refused' })
+  })
+
+  it('does so for the shape OpenRouter\'s stream hands over (L325)', () => {
+    const raw = (finish: string) => ({ choices: [{ finish_reason: finish, finishReason: finish, delta: { toolCalls: [WHOLE, HALF, BARE] } }] })
+    expect(read(raw('content_filter'))).toEqual({ ids: ['c1', 'c3', 'c2'], cutOff: 'refused' })
+  })
+})
+
+describe('textToolCallCutOff', () => {
+  it.each([
+    ['OPENAI_COMPATIBLE', { choices: [{ finish_reason: 'content_filter' }] }],
+    ['GOOGLE', { candidates: [{ finishReason: 'SAFETY' }] }],
+  ])('names the filter of a %s reply (L325)', (provider, raw) => {
+    expect(textToolCallCutOff(raw, provider, () => false)).toBe('refused')
   })
 })
 
@@ -77,6 +102,17 @@ describe('readRequestedToolCalls, an Anthropic message', () => {
     expect(read(message('model_context_window_exceeded', HALF_USE), 'ANTHROPIC')).toEqual({ ids: ['toolu-1'], cutOff: 'output-limit' })
   })
 
+  it('refuses a call that the plugin marked unreadable, though the message says why it ended, once and in its place (L327)', () => {
+    const raw = message('tool_use', { ...HALF_USE, input_unreadable: true }, WHOLE_USE)
+    expect(readRequestedToolCalls(raw, 'ANTHROPIC')).toEqual({
+      cutOff: null,
+      toolCalls: [
+        { name: 'doc_write_file', arguments: {}, callId: 'toolu-1', argumentsUnreadable: true },
+        { name: 'roll_dice', arguments: { sides: 20 }, callId: 'toolu-0' },
+      ],
+    })
+  })
+
   it('runs a call with no arguments from a finished message, and finds nothing in one that asks for no tool', () => {
     expect(read(message('tool_use', HALF_USE), 'ANTHROPIC')).toEqual({ ids: ['toolu-1'], cutOff: null })
     expect(read(message(null, { type: 'text', text: 'Once' }), 'ANTHROPIC')).toEqual({ ids: [], cutOff: null })
@@ -92,5 +128,9 @@ describe('cutOffToolResults', () => {
     expect(limit).toMatchObject({ success: false, callId: 'c2', content: expect.stringContaining('output token limit') })
     expect(unstated).toMatchObject({ success: false, callId: 'c2', content: expect.stringContaining('NOT executed') })
     expect(unstated.content).not.toContain('token limit')
+    const refused = cutOffToolResults(calls, 'refused').toolMessages[0]
+    expect(refused).toMatchObject({ success: false, callId: 'c2', content: expect.stringContaining('content filter') })
+    expect(refused.content).toContain('NOT executed')
+    expect([limit, unstated, refused].map((tm) => tm.rejected)).toEqual(['output-limit', 'no-finish-reason', 'refused'])
   })
 })

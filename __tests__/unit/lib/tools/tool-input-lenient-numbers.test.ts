@@ -78,7 +78,8 @@ const cases: NumericFieldCase[] = [
     base: { query: 'nimue' },
     quoted: '50',
     expected: 50,
-    outOfBounds: '0',
+    // 0 counts as the field left out (`zeroAsLeftOut`).
+    outOfBounds: '-1',
   },
   {
     name: 'doc_read_file.offset',
@@ -97,7 +98,8 @@ const cases: NumericFieldCase[] = [
     base: { path: 'Notes/today.md' },
     quoted: '10',
     expected: 10,
-    outOfBounds: '0',
+    // 0 counts as the field left out (`zeroAsLeftOut`).
+    outOfBounds: '-1',
   },
   {
     name: 'doc_read_heading.level',
@@ -115,7 +117,8 @@ const cases: NumericFieldCase[] = [
     base: { path: 'Notes/today.md', heading: 'Backstory', content: 'New text' },
     quoted: '3',
     expected: 3,
-    outOfBounds: '0',
+    // 0 counts as the field left out (`zeroAsLeftOut`).
+    outOfBounds: '-1',
   },
   {
     name: 'doc_write_file.expected_mtime',

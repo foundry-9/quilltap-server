@@ -284,3 +284,42 @@ describe('the empty-response recovery', () => {
     expect(state.effectiveProfile.id).toBe('p-a')
   })
 })
+
+// Half a call can hold the words of a whisper. The finalizer saves this text as
+// it stands, so the markers have to be out before the recovery hands it back (L326).
+describe('tool-call markers in a kept partial', () => {
+  const primary = makeProfile({ fallbackProfileId: 'p-a' })
+  const standInA = makeProfile({ id: 'p-a', name: 'Stand-in A', provider: 'OPENAI', pseudoToolMode: 'text-block' })
+  const uncensored = makeProfile({ id: 'p-unc', name: 'Uncensored', provider: 'OPENAI', isDangerousCompatible: true, pseudoToolMode: 'text-block' })
+  const HALF = 'She nods. [[whisper to="Ada"]]Meet me at the do'
+  const conciergePolicy = resolveConciergeSettings({ conciergeSettings: { enabled: true, uncensoredTextProfileId: 'p-unc' } } as any)
+
+  it.each([
+    ['the same-profile retry', () => { streamScripts = [streamsThenDies(HALF)] }, {}, ['p-primary']],
+    ['the uncensored understudy', () => {
+      uncensoredUnderstudy = { profile: uncensored, apiKey: 'unc-key' }
+      streamScripts = [emptyQuietly(), streamsThenDies(HALF)]
+    }, { conciergePolicy }, ['p-primary', 'p-unc']],
+    ['a chain stand-in', () => { streamScripts = [emptyQuietly(), streamsThenDies(HALF)] }, {}, ['p-primary', 'p-a']],
+  ])('takes them out when %s breaks off inside a call', async (_label, script, more, called) => {
+    script()
+    const state = makeState(primary)
+    const recovery = await attemptEmptyResponseRecovery(emptyRecoveryOpts(
+      state, [primary, standInA, uncensored], { enqueue: jest.fn() }, { resolvedToolMode: 'text-block', ...more },
+    ) as any)
+    expect(calledIds()).toEqual(called)
+    expect(recovery.recovered).toBe(false)
+    expect(state.fullResponse).toBe('She nods.')
+  })
+
+  it('leaves no text at all when only half a call had arrived, so that no message is made of it', async () => {
+    streamScripts = [streamsThenDies('<tool_call>{"name":"whisper","arguments":{"message":"Meet me')]
+    const state = makeState(primary)
+    const recovery = await attemptEmptyResponseRecovery(emptyRecoveryOpts(
+      state, [primary, standInA], { enqueue: jest.fn() }, { resolvedToolMode: 'simple-json' },
+    ) as any)
+    expect(calledIds()).toEqual(['p-primary'])
+    expect(recovery.recovered).toBe(false)
+    expect(state.fullResponse).toBe('')
+  })
+})

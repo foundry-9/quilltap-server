@@ -471,6 +471,16 @@ describe('llama.cpp provider', () => {
       expect((await provider.sendMessage(baseParams, '')).finishReason).toBe('tool_calls')
     })
 
+    it('keeps content_filter beside tool calls, streamed and not (L325)', async () => {
+      const calls = [{ index: 0, id: 'a1', type: 'function', function: { name: 'roll_dice', arguments: '{"si' } }]
+      fetchMock.mockResolvedValue(sseResponse([delta({ tool_calls: calls }), delta({}, 'content_filter'), '[DONE]']))
+      const chunks = await collect()
+      expect((chunks[chunks.length - 1].rawResponse as any).choices[0].finish_reason).toBe('content_filter')
+
+      fetchMock.mockResolvedValue(jsonResponse({ choices: [{ finish_reason: 'content_filter', message: { role: 'assistant', content: null, tool_calls: calls } }] }))
+      expect((await provider.sendMessage(baseParams, '')).finishReason).toBe('content_filter')
+    })
+
     it.each([
       ['prose', { content: 'The ledger reads the' }],
       ['a tool call', { tool_calls: [{ index: 0, id: 'a1', type: 'function', function: { name: 'roll_dice', arguments: '{"si' } }] }],

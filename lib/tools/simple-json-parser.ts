@@ -25,9 +25,11 @@
  * must match the opening tag's exact form; a missing closing tag is recoverable
  * via tier 3.
  *
- * If all three tiers fail the parser logs at `warn` with the payload's length and
- * returns an empty array. The strategy then degrades gracefully — the user
- * sees the assistant's prose, the tool simply didn't fire.
+ * If all three tiers fail the parser logs at `warn` with the payload's length.
+ * A body that names its tool first, as the format asks, is still handed over,
+ * marked `argumentsUnreadable`, so that the model is told the call did not run.
+ * Any other returns an empty array: the user sees the assistant's prose, and
+ * the tool simply didn't fire.
  *
  * Only the first block in a response is honoured (one tool call per turn).
  */
@@ -54,12 +56,27 @@ export interface ParsedSimpleJsonCall {
   endIndex: number
   /** Which tier produced the parse. */
   parserTier: SimpleJsonParserTier
+  /**
+   * The text ends inside the call: its outermost object never closed, and no
+   * closing tag followed it. The repair closed it, so its last value may be
+   * half of what the model meant. Whether to run it depends on how the reply
+   * ended, which only the caller knows (`textToolCallCutOff`).
+   */
+  truncated?: true
+  /** No tier could read the body. It must be answered, and never run. */
+  argumentsUnreadable?: true
 }
 
 interface ToolCallRequest {
   name: string
   arguments: Record<string, unknown>
+  truncated?: true
+  argumentsUnreadable?: true
 }
+
+/** The tool a body names first, bare, in a code fence or in an array, when the rest of it is not JSON. */
+const LEADING_TOOL_NAME =
+  /^\s*(?:```\w*\s*)?(?:\[\s*)?\{\s*["'\u201C\u201D]?name["'\u201C\u201D]?\s*:\s*["'\u201C\u201D]([\w.:-]+)["'\u201C\u201D]/
 
 /**
  * Opening-tag aliases accepted by the parser. Order matters only for
@@ -149,7 +166,7 @@ export function mapSimpleJsonToolName(name: string): string {
  * picks up the slack.
  */
 const TAG_PATTERN = new RegExp(
-  `<(${OPENING_TAG_ALIASES.join('|')})\\s*>([\\s\\S]*?)(?:<\\/\\1\\s*>|$)`,
+  `<(${OPENING_TAG_ALIASES.join('|')})\\s*>([\\s\\S]*?)(<\\/\\1\\s*>|$)`,
   'i',
 )
 
@@ -167,34 +184,33 @@ export function hasSimpleJsonMarkers(response: string): boolean {
  * Walk `text` starting at `startIdx` (which should point at `{`) and return
  * the index immediately after the matching closing `}`. Respects string
  * literals and `\\` escapes. Returns -1 if no balanced object can be found.
+ *
+ * Strings are read as loosely as the repair reads them: curly double quotes
+ * count, and a `'` opens a string only where a key or a value may begin, so
+ * that an apostrophe does not.
  */
 function findBalancedBraceEnd(text: string, startIdx: number): number {
   if (text[startIdx] !== '{') return -1
 
   let depth = 0
-  let inString = false
-  let stringQuote: '"' | "'" | null = null
+  /** The characters that end the string being read, or null outside one. */
+  let closers: string | null = null
+  /** The last character outside a string that was not a space. */
+  let before = ''
 
   for (let i = startIdx; i < text.length; i++) {
     const ch = text[i]
 
-    if (inString) {
-      if (ch === '\\') {
-        i++
-        continue
-      }
-      if (ch === stringQuote) {
-        inString = false
-        stringQuote = null
-      }
+    if (closers) {
+      if (ch === '\\') i++
+      else if (closers.includes(ch)) closers = null
       continue
     }
 
-    if (ch === '"' || ch === "'") {
-      inString = true
-      stringQuote = ch as '"' | "'"
-      continue
-    }
+    if (ch === '"' || (ch === "'" && '{[,:'.includes(before))) closers = ch
+    else if (ch === '\u201C' || ch === '\u201D') closers = '"\u201C\u201D'
+    if (ch.trim()) before = ch
+    if (closers) continue
 
     if (ch === '{') {
       depth++
@@ -269,16 +285,32 @@ export function parseSimpleJsonCalls(response: string): ParsedSimpleJsonCall[] {
   }
 
   const tier1Body = match[2] ?? ''
+  const closingTag = match[3]
   const fullMatch = match[0]
   const startIndex = match.index
   const endIndex = startIndex + fullMatch.length
 
   const parsed = parseLenient(tier1Body, fullMatch)
+  const endsInsideObject = (!parsed || parsed.tier === 'repaired') && !closingTag
+    && findBalancedBraceEnd(tier1Body, tier1Body.indexOf('{')) === -1
+
   if (!parsed) {
-    logger.warn('[SimpleJsonParser] All parser tiers failed; dropping tool call', {
+    const toolName = LEADING_TOOL_NAME.exec(tier1Body)?.[1]
+    logger.warn('[SimpleJsonParser] All parser tiers failed; the tool call will not run', {
       tagLength: fullMatch.length,
+      toolName,
     })
-    return []
+    if (!toolName) return []
+    return [{
+      toolName,
+      arguments: {},
+      fullMatch,
+      startIndex,
+      endIndex,
+      parserTier: 'fail',
+      ...(endsInsideObject ? { truncated: true as const } : {}),
+      argumentsUnreadable: true,
+    }]
   }
 
   const nameRaw = parsed.object.name
@@ -304,6 +336,7 @@ export function parseSimpleJsonCalls(response: string): ParsedSimpleJsonCall[] {
       startIndex,
       endIndex,
       parserTier: parsed.tier,
+      ...(endsInsideObject ? { truncated: true as const } : {}),
     },
   ]
 }
@@ -313,6 +346,8 @@ export function convertSimpleJsonToToolCallRequest(parsed: ParsedSimpleJsonCall)
   return {
     name: mapSimpleJsonToolName(parsed.toolName),
     arguments: parsed.arguments,
+    ...(parsed.truncated ? { truncated: parsed.truncated } : {}),
+    ...(parsed.argumentsUnreadable ? { argumentsUnreadable: parsed.argumentsUnreadable } : {}),
   }
 }
 
@@ -331,9 +366,10 @@ export function stripSimpleJsonMarkers(response: string): string {
     stripped = stripped.replace(closed, '')
   }
 
-  // Remove dangling opening tags + the JSON object that follows (tier-3-shaped).
+  // Remove dangling opening tags + the JSON object that follows (tier-3-shaped),
+  // bare, in a code fence or in an array: the parser runs all three.
   for (const tag of OPENING_TAG_ALIASES) {
-    const openOnly = new RegExp(`<${tag}\\s*>\\s*\\{[\\s\\S]*$`, 'gi')
+    const openOnly = new RegExp(`<${tag}\\s*>\\s*(?:\`\`\`\\w*\\s*)?(?:\\[\\s*)?\\{[\\s\\S]*$`, 'gi')
     stripped = stripped.replace(openOnly, (open) => {
       // Try to truncate at the matching brace if we can; otherwise drop the
       // whole tail.
@@ -344,11 +380,28 @@ export function stripSimpleJsonMarkers(response: string): string {
       // Keep whatever comes AFTER the balanced object — usually empty under
       // a stop sequence, but if the model snuck content past the brace, we
       // surface it rather than swallow it.
-      return open.slice(braceEnd)
+      const after = open.slice(braceEnd)
+      const wrapped = /^[^{]*[`[]/.test(open)
+      return wrapped ? after.replace(/^\s*\]?\s*(?:```)?/, '') : after
     })
   }
 
   return stripped.replace(/\n{3,}/g, '\n\n').trim()
+}
+
+const ANY_OPENING_TAG = new RegExp(`<(?:${OPENING_TAG_ALIASES.join('|')})\\s*>`, 'i')
+
+/**
+ * A cut-off reply without its calls, the one it was still writing included:
+ * once the whole calls are out, everything from the first opening tag that is
+ * left. What follows such a tag may be half a call in any shape, so it is not
+ * inspected. Ask only about a reply that was cut off, as for a text block.
+ */
+export function stripUnfinishedSimpleJson(response: string): string {
+  if (!ANY_OPENING_TAG.test(response)) return response
+  const stripped = stripSimpleJsonMarkers(response)
+  const open = stripped.search(ANY_OPENING_TAG)
+  return open === -1 ? stripped : stripped.slice(0, open).trimEnd()
 }
 
 /**

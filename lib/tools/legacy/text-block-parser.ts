@@ -269,18 +269,40 @@ export function mapTextBlockToolName(name: string): string {
   return TEXT_BLOCK_TOOL_NAME_MAP[normalized] || normalized
 }
 
+/** What follows a value that is the tag's last, and one that may not be. */
+const TAG_ENDS = String.raw`\s*(?:\/?\]\]|$)`
+const VALUE_ENDS = String.raw`(?:\s+\w+\s*=|${TAG_ENDS})`
+/** The same after a value that a plain `"` opened: a parameter there has plain quotes too, or it is inside the value. */
+const PLAIN_VALUE_ENDS = String.raw`(?:\s+\w+\s*=\s*(?:"(?!${TAG_ENDS})|'[^']*'${VALUE_ENDS})|${TAG_ENDS})`
+
 /**
- * Parse named parameters from a tag's attribute string.
- * Supports both double and single quotes: param="value" or param='value'
- * Also handles backslash-escaped quotes: param=\"value\" (common LLM artifact)
+ * A parameter's value, in each way it can be quoted: `\"value\"` (a common LLM
+ * artifact), `"value"` and `'value'`. `group` opens the group around the text
+ * between the quotes.
+ *
+ * No text can be read in two ways, here or in {@link PARAMS}. Were a `\"` both
+ * a closing quote and an escaped one, an unclosed tag would be tried in twice
+ * as many ways for every parameter in it. So what follows a `\"` decides: it
+ * closes a value that a `\"` opened where another parameter or the tag's end
+ * comes next, and one that a plain `"` opened where a plainly quoted parameter
+ * or the tag's end does.
  */
+const paramValue = (group: '(' | '(?:'): string => [
+  String.raw`\\"${group}(?:[^"\\]|\\(?!"${VALUE_ENDS}).)*)(?:"|\\"(?=${VALUE_ENDS}))`,
+  String.raw`"${group}(?:[^"\\]|\\(?!"${PLAIN_VALUE_ENDS}).)*)(?:"|\\"(?=${PLAIN_VALUE_ENDS}))`,
+  String.raw`'${group}[^']*)'`,
+].join('|')
+
+/** The parameters of an opening tag: the one pattern every reader here is built from. */
+const PARAMS = String.raw`(?:\s+\w+\s*=\s*(?:${paramValue('(?:')}))*`
+
+/** Parse named parameters from a tag's attribute string. */
 function parseTagParams(attrString: string): Record<string, string> {
   const params: Record<string, string> = {}
-  // Match param="value", param='value', or param=\"value\" (backslash-escaped quotes)
-  const paramPattern = /(\w+)\s*=\s*(?:\\?"([^"\\]*(?:\\.[^"\\]*)*)\\?"|'([^']*)')/g
+  const paramPattern = new RegExp(String.raw`(\w+)\s*=\s*(?:${paramValue('(')})`, 'g')
   let match
   while ((match = paramPattern.exec(attrString)) !== null) {
-    const value = match[2] ?? match[3]
+    const value = match[2] ?? match[3] ?? match[4]
     // Unescape any remaining backslash-escaped characters
     params[match[1]] = value ? value.replace(/\\(.)/g, '$1') : value
   }
@@ -303,8 +325,7 @@ export function parseTextBlockCalls(response: string): ParsedTextBlock[] {
   // Content form: [[TOOL_NAME params]]content[[/TOOL_NAME]]
   // Tool name: word characters (letters, digits, underscore)
   // Non-greedy content match to prevent spanning across blocks
-  // Supports both normal quotes and backslash-escaped quotes (LLM artifact)
-  const contentPattern = /\[\[(\w+)((?:\s+\w+\s*=\s*(?:\\?"[^"\\]*(?:\\.[^"\\]*)*\\?"|'[^']*'))*)\s*\]\]([\s\S]*?)\[\[\/\1\]\]/gi
+  const contentPattern = new RegExp(String.raw`\[\[(\w+)(${PARAMS})\s*\]\]([\s\S]*?)\[\[\/\1\]\]`, 'gi')
   let match
   while ((match = contentPattern.exec(response)) !== null) {
     const toolName = match[1]
@@ -322,7 +343,7 @@ export function parseTextBlockCalls(response: string): ParsedTextBlock[] {
   }
 
   // Self-closing form: [[TOOL_NAME params /]]
-  const selfClosingPattern = /\[\[(\w+)((?:\s+\w+\s*=\s*(?:\\?"[^"\\]*(?:\\.[^"\\]*)*\\?"|'[^']*'))*)\s*\/\]\]/gi
+  const selfClosingPattern = new RegExp(String.raw`\[\[(\w+)(${PARAMS})\s*\/\]\]`, 'gi')
   while ((match = selfClosingPattern.exec(response)) !== null) {
     // Skip if this overlaps with a content-form match
     const startIdx = match.index
@@ -463,6 +484,12 @@ export function convertTextBlockToToolCallRequest(parsed: ParsedTextBlock): Tool
   }
 }
 
+const CONTENT_BLOCK = new RegExp(String.raw`\[\[\w+${PARAMS}\s*\]\][\s\S]*?\[\[\/\w+\]\]`, 'gi')
+const SELF_CLOSING_BLOCK = new RegExp(String.raw`\[\[\w+${PARAMS}\s*\/\]\]`, 'gi')
+
+/** A whole opening tag, of either form: exactly those `parseTextBlockCalls` reads. */
+const ANY_OPENING_TAG = new RegExp(String.raw`\[\[\w+${PARAMS}\s*\/?\]\]`)
+
 /**
  * Strip all text-block markers from response text for display.
  *
@@ -472,11 +499,11 @@ export function convertTextBlockToToolCallRequest(parsed: ParsedTextBlock): Tool
 export function stripTextBlockMarkers(response: string): string {
   let stripped = response
 
-  // Remove content-form blocks: [[TOOL]]content[[/TOOL]] (including backslash-escaped quotes)
-  stripped = stripped.replace(/\[\[\w+(?:\s+\w+\s*=\s*(?:\\?"[^"\\]*(?:\\.[^"\\]*)*\\?"|'[^']*'))*\s*\]\][\s\S]*?\[\[\/\w+\]\]/gi, '')
+  // Remove content-form blocks: [[TOOL]]content[[/TOOL]]
+  stripped = stripped.replace(CONTENT_BLOCK, '')
 
-  // Remove self-closing blocks: [[TOOL params /]] (including backslash-escaped quotes)
-  stripped = stripped.replace(/\[\[\w+(?:\s+\w+\s*=\s*(?:\\?"[^"\\]*(?:\\.[^"\\]*)*\\?"|'[^']*'))*\s*\/\]\]/gi, '')
+  // Remove self-closing blocks: [[TOOL params /]]
+  stripped = stripped.replace(SELF_CLOSING_BLOCK, '')
 
   // Clean up whitespace artifacts
   stripped = stripped
@@ -488,21 +515,19 @@ export function stripTextBlockMarkers(response: string): string {
 }
 
 /**
- * Check if a response contains any text-block markers.
- * Quick check before doing full parsing.
+ * Whether a response holds an opening tag that {@link parseTextBlockCalls}
+ * would read. The Salon asks this before it parses: a tag missed here is a call
+ * that never runs and stays in the reply.
  */
 export function hasTextBlockMarkers(response: string): boolean {
-  // Look for opening text-block tags: [[WORD with optional params]]
-  // Must contain word chars (not just any bracket content) to avoid false positives
-  // Also matches backslash-escaped quotes: [[WORD param=\"value\"]]
-  return /\[\[\w+[\s\w="'\\\/]*\]\]/i.test(response)
+  return ANY_OPENING_TAG.test(response)
 }
 
 /** Every tool name the markers map to. */
 const TEXT_BLOCK_TOOL_NAMES: ReadonlySet<string> = new Set(Object.values(TEXT_BLOCK_TOOL_NAME_MAP))
 
 /** A whole opening tag at the start of the text. */
-const OPENING_TAG = /^\[\[\w+((?:\s+\w+\s*=\s*(?:\\?"[^"\\]*(?:\\.[^"\\]*)*\\?"|'[^']*'))*)\s*\]\]/
+const OPENING_TAG = new RegExp(String.raw`^\[\[\w+(${PARAMS})\s*\]\]`)
 
 /** An opening tag the text ends inside of: in its parameters, or before any. */
 const OPENING_TAG_IN_PARAMS = /^\[\[\w+\s+\w+\s*=/

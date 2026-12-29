@@ -114,6 +114,11 @@ describe('anthropic stream fixes since the recording', () => {
     return result.stream.chunks as Array<Record<string, any>>
   }
 
+  it('marks a tool call whose arguments were broken JSON, which used to look like one with none', async () => {
+    const done = (await streamed('tool-call')).find((c) => c.done)
+    expect(done?.rawResponse.content.at(-1)).toMatchObject({ id: 'toolu_b3', input: {}, input_unreadable: true })
+  })
+
   it('keeps a streamed redacted_thinking block, with its data, on the final raw response (#548)', async () => {
     const done = (await streamed('streamed-thinking')).find((c) => c.done)
     expect(done?.rawResponse.content).toContainEqual({ type: 'redacted_thinking', data: 'opaque-bytes' })

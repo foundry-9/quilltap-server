@@ -12,15 +12,17 @@ const mockStreamMessageImpl = jest.fn<(opts: Record<string, unknown>) => AsyncGe
 const mockResolveUnderstudy = jest.fn<(lookup: Record<string, unknown>) => Promise<unknown>>()
 const mockAnnounce = jest.fn<(params: Record<string, unknown>) => Promise<null>>(async () => null)
 
-jest.mock('@/lib/logging/create-logger', () => ({
-  createServiceLogger: jest.fn(() => ({
-    debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(),
-  })),
-}))
+jest.mock('@/lib/logging/create-logger', () => {
+  const create = () => ({ debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() })
+  return { createServiceLogger: create, createLogger: create }
+})
 
-// The answer predicate's tool-call half: a stub raw response names its calls.
+// The answer predicate's tool-call half, read by the SDK's own parsers.
 jest.mock('@/lib/services/chat-message/tool-execution.service', () => ({
-  detectToolCallsInResponse: (raw: unknown) => ((raw as { toolCalls?: unknown[] } | null)?.toolCalls ?? []),
+  detectToolCallsInResponse: (raw: unknown, provider: string) => {
+    const sdk = jest.requireActual('@quilltap/plugin-sdk/runtime') as typeof import('@quilltap/plugin-sdk/runtime')
+    return provider === 'ANTHROPIC' ? sdk.parseAnthropicToolCalls(raw) : sdk.parseOpenAIToolCalls(raw)
+  },
 }))
 
 jest.mock('@/lib/services/chat-message/streaming.service', () => ({
@@ -47,7 +49,7 @@ jest.mock('@/lib/services/concierge-notifications/writer', () => ({
   postConciergeRefusalAnnouncement: (params: Record<string, unknown>) => mockAnnounce(params),
 }))
 
-const { attemptHardErrorFailover } =
+const { attemptEmptyResponseRecovery, attemptHardErrorFailover } =
   require('@/lib/services/chat-message/provider-failover.service') as typeof import('@/lib/services/chat-message/provider-failover.service')
 const { buildRouteTrail } =
   require('@/lib/services/chat-message/route-trail') as typeof import('@/lib/services/chat-message/route-trail')
@@ -249,5 +251,121 @@ describe('attemptHardErrorFailover — thrown refusals', () => {
       details: expect.objectContaining({ purpose: 'text', reason: 'locked' }),
     }))
     expect(state.routeFailures[0]).toMatchObject({ outcome: 'refused', trigger: 'moderation-refusal' })
+  })
+})
+
+// The tool loops refuse every call of a reply that a filter ended, and a call
+// nobody can read. Such a reply with no prose is no answer from a stand-in
+// either: taken for one, it ends the walk, and the turn closes empty (L325).
+describe('a stand-in whose reply holds nothing but calls that will be refused', () => {
+  const HALF_JSON = '<tool_call>{"name":"whisper","arguments":{"message":"Meet me at the do'
+  const HALF_BLOCK = '[[whisper to="Ada"]]Meet me at the do'
+  type Reply = { text?: string; raw: unknown }
+
+  const openAICall = (args: string) => ({ id: 'c1', type: 'function', function: { name: 'whisper', arguments: args } })
+  const openAI = (finish: string | null, ...tool_calls: unknown[]) => ({ choices: [{ finish_reason: finish, message: { tool_calls } }] })
+  const anthropic = (stop_reason: string, block: Record<string, unknown>) => ({
+    type: 'message', stop_reason, content: [{ type: 'tool_use', id: 't1', name: 'whisper', input: {}, ...block }],
+  })
+  const filtered = openAI('content_filter')
+
+  function script(...replies: Reply[]) {
+    let call = 0
+    mockStreamMessageImpl.mockImplementation((() => {
+      const reply = replies[call++]
+      return (async function* () {
+        if (reply.text) yield { content: reply.text }
+        yield { done: true, rawResponse: reply.raw }
+      })()
+    }) as never)
+  }
+  const called = () => mockStreamMessageImpl.mock.calls.map(([o]) => (o.connectionProfile as ConnectionProfile).id)
+
+  function setUp(mode: 'native' | 'simple-json' | 'text-block', provider: string) {
+    const shape = { provider, pseudoToolMode: mode === 'native' ? 'auto' : mode } as Partial<ConnectionProfile>
+    const primary = makeProfile({ ...shape, fallbackProfileId: 'p-understudy' })
+    const uncensored = makeProfile({ ...shape, id: 'p-uncensored', name: 'Frank Desk', isDangerousCompatible: true })
+    const understudy = makeProfile({ ...shape, id: 'p-understudy', name: 'Understudy' })
+    const state = makeState(primary)
+    state.rawResponse = filtered
+    mockResolveUnderstudy.mockResolvedValue({ profile: uncensored, apiKey: 'sk-frank' })
+    const base = { ...opts(state, [primary, uncensored, understudy], policyError(), autoRoute), resolvedToolMode: mode }
+    const recover = () => attemptEmptyResponseRecovery({
+      ...base, toolMessagesLength: 0, contentWasFlaggedDangerous: false, connectionProfile: primary,
+      userId: 'u1', conciergePolicy: autoRoute,
+      fallbackContext: { dangerous: false, needsVision: false, needsTools: false },
+    } as any)
+    return { state, base, recover }
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+  })
+
+  it.each<[string, 'native' | 'simple-json' | 'text-block', string, Reply]>([
+    ['half a Simple JSON call', 'simple-json', 'OPENAI', { text: HALF_JSON, raw: filtered }],
+    ['half a text block', 'text-block', 'OPENAI', { text: HALF_BLOCK, raw: filtered }],
+    ['half a text block in a native turn', 'native', 'OPENAI', { text: HALF_BLOCK, raw: filtered }],
+    ['a whole native call', 'native', 'OPENAI', { raw: openAI('content_filter', openAICall('{"message":"Meet me"}')) }],
+    ['an Anthropic call cut short', 'native', 'ANTHROPIC', { raw: anthropic('refusal', {}) }],
+    ['an Anthropic call nobody can read', 'native', 'ANTHROPIC', { raw: anthropic('tool_use', { input_unreadable: true }) }],
+  ])('asks the uncensored profile and then the chain when each reply is %s', async (_label, mode, provider, reply) => {
+    const { state, recover } = setUp(mode, provider)
+    script(reply, reply, { text: 'She nods.', raw: openAI('stop') })
+
+    const recovery = await recover()
+
+    expect(called()).toEqual(['p-primary', 'p-uncensored', 'p-understudy'])
+    expect(recovery).toMatchObject({ recovered: true, uncensoredRetryAttempted: true, chainFallbackAttempted: true })
+    expect(state.fullResponse).toBe('She nods.')
+  })
+
+  it('leaves none of the refused text in front of the next stand-in\'s answer, and records each refusal', async () => {
+    const { state, recover } = setUp('simple-json', 'OPENAI')
+    script({ text: HALF_JSON, raw: filtered }, { text: 'She nods.', raw: openAI('stop') })
+
+    expect((await recover()).recovered).toBe(true)
+    expect(state.fullResponse).toBe('She nods.')
+    expect(buildRouteTrail(state)!.map((a) => [a.profileName, a.via, a.outcome])).toEqual([
+      ['Primary', 'primary', 'refused'],
+      ['Primary', 'retry', 'refused'],
+      ['Frank Desk', 'concierge', 'answered'],
+    ])
+  })
+
+  it('leaves nothing when every one of them is filtered', async () => {
+    const { state, recover } = setUp('text-block', 'OPENAI')
+    const reply = { text: HALF_BLOCK, raw: filtered }
+    script(reply, reply, reply)
+
+    expect((await recover()).recovered).toBe(false)
+    expect(called()).toEqual(['p-primary', 'p-uncensored', 'p-understudy'])
+    expect(state.fullResponse).toBe('')
+  })
+
+  it('does the same after a thrown refusal', async () => {
+    const { state, base } = setUp('simple-json', 'OPENAI')
+    const reply = { text: HALF_JSON, raw: filtered }
+    script(reply, reply)
+
+    const result = await attemptHardErrorFailover(base as any)
+    expect(called()).toEqual(['p-uncensored', 'p-understudy'])
+    expect(result.recovered).toBe(false)
+    expect(state.fullResponse).toBe('')
+  })
+
+  it.each<[string, 'native' | 'simple-json' | 'text-block', Reply]>([
+    ['prose beside a filtered call', 'simple-json', { text: `She nods. ${HALF_JSON}`, raw: filtered }],
+    ['a finished Simple JSON call', 'simple-json', { text: '<tool_call>{"name":"rng","arguments":{}}', raw: openAI('stop') }],
+    ['a finished text block', 'text-block', { text: '[[rng type="d6"/]]', raw: openAI('stop') }],
+    ['one readable native call beside a broken one', 'native', { raw: openAI('tool_calls', openAICall('{"me'), { ...openAICall('{}'), id: 'c2' }) }],
+    ['a call cut off at the output limit, which the loop answers', 'native', { raw: openAI('length', openAICall('{"me')) }],
+  ])('still takes %s for an answer', async (_label, mode, reply) => {
+    const { state, recover } = setUp(mode, 'OPENAI')
+    script(reply)
+
+    expect((await recover()).recovered).toBe(true)
+    expect(called()).toEqual(['p-primary'])
+    expect(state.fullResponse).toBe(reply.text ?? '')
   })
 })

@@ -29,7 +29,7 @@ In the Salon (Quilltap's chat screen), open the right-hand sidebar, open the **C
 
 | Tool | What it does |
 |---|---|
-| `doc_read_file` | Reads a file. Takes `offset` (first line, counting from 1) and `limit` (number of lines) for long files |
+| `doc_read_file` | Reads a file. Takes `offset` (first line, counting from 1) and `limit` (number of lines) for long files. A `limit` of 0 reads the whole file |
 | `doc_list_files` | Lists files. Can filter by folder, by a glob pattern and by scope |
 | `doc_grep` | Searches inside files for text or a regular expression. Shows matching lines with their file paths and line numbers |
 | `doc_read_frontmatter` | Reads the YAML block at the top of a Markdown file (its front matter). Can ask for specific keys |
@@ -40,7 +40,7 @@ Details that matter:
 - `doc_list_files` patterns are globs, and capital letters do not matter. `*.md` or a bare `CHANGELOG.md` matches that name in any folder. `drafts/*.md` stays in one folder. `**/` crosses any number of folders, so `**/CHANGELOG.md` also finds a file at the top. `*.{md,txt}` matches either extension.
 - Without a `mount_point`, `doc_list_files` and `doc_grep` look in every store the character can reach. `doc_list_files` also takes `folder` (list one folder) and `recursive` (on by default; set it to false to skip subfolders).
 - `doc_list_files` leaves out clutter by default: hidden system files such as `.DS_Store`, and the automatic images Quilltap generates in `character-avatars` and `story-backgrounds` folders. Pass `includeAutomaticImages: true` to include them. Images a character saved on purpose to an album are always listed.
-- `doc_grep` ignores case by default (`case_sensitive`), matches literal text unless `is_regex` is true, can show `context_lines` lines around each match, and returns at most 100 matching lines unless `max_results` says otherwise. Searching for plain words also ignores the difference between curly and straight quotes.
+- `doc_grep` ignores case by default (`case_sensitive`), matches literal text unless `is_regex` is true, can show `context_lines` lines around each match, and returns at most 100 matching lines unless `max_results` says otherwise (0 counts as not given). Searching for plain words also ignores the difference between curly and straight quotes.
 - `doc_read_heading` takes the heading text without the `#` marks. If the same heading text appears at more than one level, `level` (1 to 6) chooses which. `doc_update_heading` finds its heading the same way. A line that starts with `#` inside the front matter or a code block is not a heading.
 - A file you attached to a chat is readable and searchable too, by `doc_read_file` and `doc_grep` alike. A Markdown, text or JSON upload is returned as it arrived. For a PDF or Word document, the tool returns the text extracted when it was uploaded, with a short note saying so. A Markdown or text upload can also be edited like any other document, and the first edit files it as an ordinary document. In a store kept in a folder on your computer, that edit saves it into the folder. Such a store can also hold uploads that are kept in the database and not in the folder. The tools list, search and read those as they do the files in the folder. If the folder has a file at the same path as such an upload, the tools use the file in the folder.
 

@@ -238,6 +238,15 @@ describe('parseSimpleJsonCalls — failure modes', () => {
     expect(parseSimpleJsonCalls(response)).toEqual([])
   })
 
+  it('hands over a named call that no tier can read, marked, and with no arguments (L327)', () => {
+    const broken = '<tool_call>{"name":"a","arguments":{"x":"she said "hi" {ok"}}'
+    for (const response of [broken, `${broken}</tool_call>`]) {
+      expect(parseSimpleJsonCalls(response).map(convertSimpleJsonToToolCallRequest)).toEqual([
+        { name: 'a', arguments: {}, argumentsUnreadable: true },
+      ])
+    }
+  })
+
   it('returns empty array when `name` is missing', () => {
     const response = '<tool_call>{"arguments":{"query":"x"}}</tool_call>'
     expect(parseSimpleJsonCalls(response)).toEqual([])
@@ -351,6 +360,16 @@ describe('stripSimpleJsonMarkers', () => {
     expect(stripped).not.toContain('{"name"')
     expect(stripped).toContain('prose')
     expect(stripped).toContain('trailing')
+  })
+
+  // The parser runs these, so the strip has to take them out (L326).
+  it.each([
+    ['in a code fence', '```json\n{"name":"whisper","arguments":{"message":"Meet me"}}\n```'],
+    ['in an array', '[{"name":"whisper","arguments":{"message":"Meet me"}}]'],
+  ])('removes a whole call %s that lacks its closing tag', (_label, body) => {
+    const response = `She nods. <tool_call>\n${body}`
+    expect(parseSimpleJsonCalls(response)).toHaveLength(1)
+    expect(stripSimpleJsonMarkers(response)).toBe('She nods.')
   })
 
   it('collapses excess blank lines', () => {

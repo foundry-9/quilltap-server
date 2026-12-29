@@ -404,6 +404,31 @@ describe('OpenRouterProvider.streamMessage — one Chat Completions path (#145)'
     ])
   })
 
+  it('keeps content_filter when the filter ended the reply in its second call (L325)', async () => {
+    fetchMock.mockResolvedValue(sseResponse([
+      { choices: [{ delta: { tool_calls: [{ index: 0, id: 'call_1', function: { name: 'roll', arguments: '{"sides":6}' } }] } }] },
+      { choices: [{ delta: { tool_calls: [{ index: 1, id: 'call_2', function: { name: 'roll', arguments: '{"si' } }] } }] },
+      { choices: [{ delta: {}, finish_reason: 'content_filter' }] },
+    ]))
+    const chunks = await collect(provider.streamMessage({
+      model: 'openai/gpt-4o',
+      messages: [{ role: 'user', content: 'roll' }],
+      tools: [{ type: 'function', function: { name: 'roll', parameters: { type: 'object' } } }],
+    } as unknown as LLMParams, 'sk-test'))
+    const raw = chunks[chunks.length - 1].rawResponse
+    expect(raw.choices[0].finish_reason).toBe('content_filter')
+    expect(raw.choices[0].finishReason).toBe('content_filter')
+    expect(raw.choices[0].delta.toolCalls).toHaveLength(2)
+  })
+
+  it('reads a plain stop with tool calls as tool_calls', async () => {
+    fetchMock.mockResolvedValue(sseResponse([
+      { choices: [{ delta: { tool_calls: [{ index: 0, id: 'call_1', function: { name: 'roll', arguments: '{}' } }] }, finish_reason: 'stop' }] },
+    ]))
+    const chunks = await collect(provider.streamMessage({ model: 'openai/gpt-4o', messages: [{ role: 'user', content: 'roll' }] } as unknown as LLMParams, 'sk-test'))
+    expect(chunks[chunks.length - 1].rawResponse.choices[0].finish_reason).toBe('tool_calls')
+  })
+
   it('reports length, not tool_calls, when the reply was cut off in its second call (#949)', async () => {
     const params = {
       model: 'openai/gpt-4o',

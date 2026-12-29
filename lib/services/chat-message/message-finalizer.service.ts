@@ -5,7 +5,6 @@
  * assistant-side RNG auto-detection, and background memory/summary triggers.
  */
 
-import { disguisedVaultTargets } from '@/lib/disguises/vault-privacy'
 import { markMailAlertsDelivered } from '@/lib/post-office/mailbox'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { isCurrentTurnStopped } from '@/lib/chat/turn-control'
@@ -29,6 +28,7 @@ import type { getRepositories } from '@/lib/repositories/factory'
 import type { ChatMetadataBase, Character, ConnectionProfile, MessageEvent } from '@/lib/schemas/types'
 import type { GeneratedImage, NextSpeakerInfo, ProcessMessageResult, StreamingState, CompressionContext, TriggerContext, ToolMessage, ReasoningSegment } from './types'
 import { saveToolMessages, type ToolWhisperContext } from './tool-execution.service'
+import { toolWhisperContextFor } from './tool-whisper-context'
 import { encodeDoneEvent, encodeCarinaAnswerEvent, encodePascalResultEvent, encodeStatusEvent, encodeConfirmationResultEvent, safeEnqueue } from './streaming.service'
 import { maybeConfirmAnswer } from './answer-confirmation.service'
 import {
@@ -259,11 +259,7 @@ export async function finalizeMessageResponse({
     }
   }
 
-  const whisperContext: ToolWhisperContext = {
-    userParticipantId,
-    allowCrossCharacterVaultReads: chat.allowCrossCharacterVaultReads === true,
-    disguisedVaultTargets: await disguisedVaultTargets(chat, characterParticipant.id, userParticipantId),
-  }
+  const whisperContext = await toolWhisperContextFor(chat, characterParticipant.id, userParticipantId)
 
   // The call sheet for this turn: null unless something stepped aside. Composed
   // here, at the one place that knows the turn is over and who answered.

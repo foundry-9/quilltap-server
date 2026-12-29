@@ -391,6 +391,47 @@ describe('runToolLoopCore — a reply cut off at the output limit (#1082)', () =
     expect(result).toMatchObject({ response: 'As far as I got.', turns: 1, toolsExecuted: 0, finishReason: 'length' })
   })
 
+  // A reply that finished, with a call whose arguments are not valid JSON (L327).
+  describe('arguments that cannot be read, in a reply that finished', () => {
+    const finished = (...toolCalls: unknown[]) => ({ choices: [{ finish_reason: 'tool_calls', message: { tool_calls: toolCalls } }] })
+
+    it('hands the marked call on beside the whole one, and goes round again', async () => {
+      replies({ raw: finished(WHOLE, HALF), calls: [WHOLE_READ] })
+      const result = await runToolLoopCore(baseOpts())
+      expect(jest.mocked(processToolCalls).mock.calls[0][0]).toEqual([
+        WHOLE_READ,
+        { name: 'doc_write_file', arguments: {}, callId: 'call-half', argumentsUnreadable: true },
+      ])
+      expect(result).toMatchObject({ response: 'Answer.', turns: 2, toolsExecuted: 1 })
+    })
+
+    it('does not take such a submit_final_response as the answer, nor repeated ones for a stuck loop', async () => {
+      const again = { text: 'Nearly.', raw: finished(HALF_SUBMIT) }
+      replies(again, again, again, again)
+      const onStuck = jest.fn()
+      const result = await runToolLoopCore(baseOpts({ hooks: { onStuck } }))
+      expect(onStuck).not.toHaveBeenCalled()
+      expect(result).toMatchObject({ response: 'Answer.', turns: 5, toolsExecuted: 0 })
+    })
+
+    it('keeps the prose when the last turn ends with one', async () => {
+      replies({ text: 'As far as I got.', raw: finished(HALF_SUBMIT) })
+      const result = await runToolLoopCore(baseOpts({ maxAgentTurns: 1 }))
+      expect(processToolCalls).not.toHaveBeenCalled()
+      expect(result).toMatchObject({ response: 'As far as I got.', turns: 1 })
+    })
+  })
+
+  it('asks again when a content filter ended the reply mid-call (L325)', async () => {
+    replies({ raw: { choices: [{ finish_reason: 'content_filter', message: { tool_calls: [WHOLE, HALF] } }] }, calls: [WHOLE_READ] })
+    const opts = baseOpts()
+    await runToolLoopCore(opts)
+    expect(processToolCalls).not.toHaveBeenCalled()
+    const rows = toolRows(opts.messages)
+    expect(rows).toHaveLength(2)
+    for (const row of rows) expect(row.content).toContain('content filter')
+  })
+
   it('leaves a cut-off reply that asked for no tool as an ordinary ending', async () => {
     replies({ text: 'A long tale', raw: cutOff() })
     const result = await runToolLoopCore(baseOpts())
