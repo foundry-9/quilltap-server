@@ -25,8 +25,12 @@
  * template's `style` or `[style.x]`, and Tailwind arbitrary values such as
  * `accent-[var(--x)]`, which is how `var(--muted)` and `var(--primary)` left
  * swatches blank and checkboxes unthemed (#270). `--also <file>` (repeatable)
- * reads one more file as if it were one of those; the gate's self-test plants a
- * violation with it.
+ * reads one more file as if it were one of those, a stylesheet when its name
+ * ends in `.css`; the gate's self-test plants a violation with it.
+ *
+ * Comments are left out, by the strippers the tests use
+ * (`__tests__/helpers/source-tree.ts`): a marker inside a string, such as
+ * `'image/*'`, opens no comment.
  *
  * Fallbacks are checked even when the property is defined: a fallback that
  * names nothing is a safety net with a hole in it.
@@ -36,14 +40,16 @@
  *
  * Escape hatch: a line containing `css-var-exception` is skipped.
  *
- * Run standalone with `node scripts/check-css-vars.mjs`; `npm run lint` runs
- * it alongside the other repo-wide guards.
+ * Run standalone with `npx tsx scripts/check-css-vars.mjs` (it imports a
+ * TypeScript module); `npm run lint` runs it alongside the other repo-wide
+ * guards.
  */
 
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { stripComments, stripCssComments } from '../__tests__/helpers/source-tree.ts'
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -66,19 +72,6 @@ function tracked(args) {
     .filter((f) => existsSync(path.join(REPO_ROOT, f)))
 }
 
-/** Replace comments with blanks, keeping newlines so line numbers survive. */
-function stripComments(css) {
-  return css.replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' '))
-}
-
-/**
- * Blank `/* *\/` and `//` comments in TS source, keeping newlines. A `//`
- * inside a string (a URL) is left alone by requiring it not follow `:`.
- */
-function stripTsComments(src) {
-  return stripComments(src).replace(/(^|[^:'"`])\/\/[^\n]*/g, (c, lead) => lead + c.slice(lead.length).replace(/[^\n]/g, ' '))
-}
-
 function definedProperties() {
   const defined = new Set(TAILWIND_BUILTINS)
 
@@ -86,7 +79,7 @@ function definedProperties() {
     (f) => f.startsWith('web/src/') || f.startsWith('themes/'),
   )
   for (const file of cssSources) {
-    const css = stripComments(readFileSync(path.join(REPO_ROOT, file), 'utf8'))
+    const css = stripCssComments(readFileSync(path.join(REPO_ROOT, file), 'utf8'))
     for (const m of css.matchAll(/(--[A-Za-z0-9_-]+)\s*:/g)) defined.add(m[1])
   }
 
@@ -179,51 +172,40 @@ function describe(failure) {
   return `${failure.name} (undefined; fallback ${failure.nested.map(describe).join(', ')})`
 }
 
-function main() {
-  const defined = definedProperties()
+/** The problems of one file, `{ line, message }`, with the lines that carry the escape hatch left out. */
+function problemsIn(file, defined) {
+  const raw = readFileSync(path.resolve(REPO_ROOT, file), 'utf8')
+  const isCss = file.endsWith('.css')
+  if (!isCss && !raw.includes('var(')) return []
+  const text = isCss ? stripCssComments(raw) : stripComments(raw)
   const problems = []
-
-  for (const file of tracked(['web/src/*.css'])) {
-    const raw = readFileSync(path.join(REPO_ROOT, file), 'utf8')
-    const rawLines = raw.split('\n')
-    const css = stripComments(raw)
-    const skip = (line) => rawLines[line - 1]?.includes('css-var-exception')
-
-    for (const failure of unresolved(css, defined)) {
-      const line = lineOf(css, failure.offset)
-      if (!skip(line)) problems.push(`${file}:${line}  ${describe(failure)}`)
-    }
-
-    css.split('\n').forEach((text, i) => {
-      if (COMPLETE_COLOUR_TOKEN.test(text) && !skip(i + 1)) {
-        problems.push(
-          `${file}:${i + 1}  hsl() wrapped around a --color-*/--theme-* token, which is already a full colour`,
-        )
+  for (const failure of unresolved(text, defined)) {
+    // A template-built name (`var(--theme-${key})`) cannot be checked.
+    if (!isCss && (failure.name.includes('$') || !failure.name.startsWith('--'))) continue
+    problems.push({ line: lineOf(text, failure.offset), message: describe(failure) })
+  }
+  if (isCss) {
+    text.split('\n').forEach((line, i) => {
+      if (COMPLETE_COLOUR_TOKEN.test(line)) {
+        problems.push({ line: i + 1, message: 'hsl() wrapped around a --color-*/--theme-* token, which is already a full colour' })
       }
     })
   }
+  const rawLines = raw.split('\n')
+  return problems.filter(({ line }) => !rawLines[line - 1]?.includes('css-var-exception'))
+}
+
+function main() {
+  const defined = definedProperties()
 
   // Inline styles and Tailwind arbitrary values in templates
-  // (`[style.color]="'var(--x)'"`, `accent-[var(--x)]`) are just as invisible when they name
-  // nothing (#270). Comments are blanked; a template-built name
-  // (`var(--theme-${key})`) cannot be checked and is skipped.
-  const tsSources = tracked(['web/src/*.ts']).filter((f) => !/\.spec\.ts$/.test(f))
-  const also = []
+  // (`[style.color]="'var(--x)'"`, `accent-[var(--x)]`) are just as invisible
+  // when they name nothing (#270).
+  const files = [...tracked(['web/src/*.css']), ...tracked(['web/src/*.ts']).filter((f) => !/\.spec\.ts$/.test(f))]
   for (let i = 2; i < process.argv.length; i++) {
-    if (process.argv[i] === '--also' && process.argv[i + 1]) also.push(path.resolve(process.argv[++i]))
+    if (process.argv[i] === '--also' && process.argv[i + 1]) files.push(path.resolve(process.argv[++i]))
   }
-  for (const file of [...tsSources, ...also]) {
-    const raw = readFileSync(path.isAbsolute(file) ? file : path.join(REPO_ROOT, file), 'utf8')
-    if (!raw.includes('var(')) continue
-    const rawLines = raw.split('\n')
-    const src = stripTsComments(raw)
-    const skip = (line) => rawLines[line - 1]?.includes('css-var-exception')
-    for (const failure of unresolved(src, defined)) {
-      if (failure.name.includes('$') || !failure.name.startsWith('--')) continue
-      const line = lineOf(src, failure.offset)
-      if (!skip(line)) problems.push(`${file}:${line}  ${describe(failure)}`)
-    }
-  }
+  const problems = files.flatMap((file) => problemsIn(file, defined).map(({ line, message }) => `${file}:${line}  ${message}`))
 
   if (problems.length > 0) {
     console.error(

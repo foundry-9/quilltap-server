@@ -97,6 +97,9 @@ const REGEX_PRECEDERS = '(,=:[!&|?{};+-*%<>~^'
 /** A keyword that does the same, at the end of the text before the `/`. */
 const KEYWORD_BEFORE_REGEX = /(?<![\w$.])(?:return|typeof|case|in|of|do|else|void|delete|throw|new|await|yield|instanceof)\s*$/
 
+/** A keyword whose parentheses are followed by a statement, at the end of the text before the `(`. */
+const KEYWORD_BEFORE_CONDITION = /(?<![\w$.])(?:if|while|for(?:\s+await)?|with)\s*$/
+
 /**
  * Removes `//` and block comments outside string, template and regular-expression
  * literals, replacing each with spaces and keeping newlines, so a failure can still
@@ -131,6 +134,10 @@ function stripCommentsUncached(text: string): string {
   const templates: number[] = []
   let braceDepth = 0
   let lastSignificant = ''
+  // For each open parenthesis, whether it holds the condition of a statement, and
+  // the same of the last one closed: after `if (x)` a `/` begins an expression.
+  const conditions: boolean[] = []
+  let closedCondition = false
 
   const blankTo = (end: number) => {
     parts.push(text.slice(copiedTo, i), text.slice(i, end).replace(/[^\n]/g, ' '))
@@ -182,6 +189,15 @@ function stripCommentsUncached(text: string): string {
       lastSignificant = '`'
       continue
     }
+    if (c === '(') {
+      // The last letter of each keyword; it spares nearly every other parenthesis the expression.
+      conditions.push(
+        lastSignificant !== '' &&
+          'erfth'.includes(lastSignificant) &&
+          KEYWORD_BEFORE_CONDITION.test(text.slice(Math.max(0, i - 20), i)),
+      )
+    }
+    if (c === ')') closedCondition = conditions.pop() ?? false
     if (c === '{') braceDepth++
     if (c === '}') {
       braceDepth--
@@ -209,6 +225,7 @@ function stripCommentsUncached(text: string): string {
       c === '/' &&
       (lastSignificant === '' ||
         REGEX_PRECEDERS.includes(lastSignificant) ||
+        (lastSignificant === ')' && closedCondition) ||
         KEYWORD_BEFORE_REGEX.test(text.slice(Math.max(0, i - 20), i)))
     ) {
       // A regular-expression literal: skip it whole so quotes inside it do not open a string.

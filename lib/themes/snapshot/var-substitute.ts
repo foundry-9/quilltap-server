@@ -10,9 +10,25 @@
 
 export class InvalidValue extends Error {}
 
-/** Normalise whitespace and drop comments, as the snapshot stores values. */
+/**
+ * What a comment marker or white space may stand in without being one: a quoted
+ * string, an escaped character, an address with no quotes. Then a run of
+ * comments and white space, the only part a normalised value changes. A quote
+ * that is never closed matches nothing here and is a plain character.
+ */
+const LITERAL_OR_GAP =
+  /"[^"\\]*(?:\\[\s\S][^"\\]*)*"|'[^'\\]*(?:\\[\s\S][^'\\]*)*'|\\[\s\S]|\burl\(\s*[^\s"')][^)]*\)|(?:\s|\/\*[\s\S]*?\*\/)+/gi;
+
+/**
+ * Normalise whitespace and drop comments, as the snapshot stores values. A
+ * quoted string is part of the value and is copied as it stands.
+ */
 export function normaliseValue(value: string): string {
-  return value.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, ' ').trim();
+  return value.replace(LITERAL_OR_GAP, (found, offset: number) => {
+    if (!/^(?:\s|\/\*)/.test(found)) return found;
+    const atEdge = offset === 0 || offset + found.length === value.length;
+    return !atEdge && /\s/.test(found.replace(/\/\*[\s\S]*?\*\//g, '')) ? ' ' : '';
+  });
 }
 
 export interface VarCall {

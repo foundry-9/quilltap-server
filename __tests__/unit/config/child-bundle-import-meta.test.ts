@@ -24,6 +24,8 @@ import os from 'os'
 import path from 'path'
 import { pathToFileURL } from 'url'
 
+import { stripComments } from '../../helpers/source-tree'
+
 const REPO_ROOT = path.join(__dirname, '..', '..', '..')
 
 /**
@@ -38,7 +40,7 @@ const ALLOWED: { line: RegExp; why: string }[] = [
   },
 ]
 
-const LOCATION = /\bimport\.meta\.(?:url|dirname|filename)\b|\b__dirname\b|\b__filename\b/g
+const LOCATION = /\bimport\.meta\.(?:url|dirname|filename)\b|\b__dirname\b|\b__filename\b/
 /** Rolldown's own lines: the `require` it defines for CommonJS code, and `__dirname` from `import.meta.dirname`. */
 const ROLLDOWN_SHIM = /createRequire(?:\s+as\s+\w+)?\s*\(import\.meta\.url\)|var __dirname = import\.meta\.dirname;|var __filename = import\.meta\.filename;/
 
@@ -64,7 +66,25 @@ interface Use {
   text: string
 }
 
-/** Every use of a location name, attributed to the source module the bundle says it came from. */
+/**
+ * Every use of a location name in one bundled file, attributed to the source
+ * module the bundle says it came from. The module's name is in a comment, so it
+ * is read from the line as written, and the use from the line without comments.
+ */
+function locationUsesIn(text: string): Omit<Use, 'file'>[] {
+  const uses: Omit<Use, 'file'>[] = []
+  const code = stripComments(text).split('\n')
+  let source = '(bundle)'
+  text.split('\n').forEach((line, i) => {
+    const region = /^\/\/(?:#region)?\s+((?:node_modules|lib|server|migrations|packages|plugins)\/\S+)/.exec(line.trim())
+    if (region) source = region[1]
+    const trimmed = code[i].trim()
+    if (!ROLLDOWN_SHIM.test(trimmed) && LOCATION.test(trimmed)) uses.push({ module: source, text: trimmed.slice(0, 160) })
+  })
+  return uses
+}
+
+/** The uses in every bundled file under `dir`. */
 function locationUses(dir: string): Use[] {
   const uses: Use[] = []
   const walk = (d: string): void => {
@@ -72,33 +92,29 @@ function locationUses(dir: string): Use[] {
       const full = path.join(d, entry.name)
       if (entry.isDirectory()) walk(full)
       else if (entry.name.endsWith('.mjs')) {
-        let source = '(bundle)'
-        let inComment = false
-        for (const line of fs.readFileSync(full, 'utf8').split('\n')) {
-          const trimmed = line.trim()
-          const region = /^\/\/(?:#region)?\s+((?:node_modules|lib|server|migrations|packages|plugins)\/\S+)/.exec(trimmed)
-          if (region) {
-            source = region[1]
-            continue
-          }
-          if (inComment) {
-            if (trimmed.includes('*/')) inComment = false
-            continue
-          }
-          if (trimmed.startsWith('/*') && !trimmed.includes('*/')) {
-            inComment = true
-            continue
-          }
-          if (trimmed.startsWith('//') || trimmed.startsWith('*') || ROLLDOWN_SHIM.test(trimmed)) continue
-          if (LOCATION.test(trimmed)) uses.push({ file: path.relative(dir, full), module: source, text: trimmed.slice(0, 160) })
-          LOCATION.lastIndex = 0
-        }
+        uses.push(...locationUsesIn(fs.readFileSync(full, 'utf8')).map((use) => ({ file: path.relative(dir, full), ...use })))
       }
     }
   }
   walk(dir)
   return uses
 }
+
+describe('the scan of a bundled file', () => {
+  it.each([
+    ['after the end of a block comment', '/**\n * A lamp.\n */ const a = import.meta.url', 'const a = import.meta.url'],
+    ['on a line that begins with a multiplication', 'const a = 2\n  * sizeOf(__dirname)', '* sizeOf(__dirname)'],
+    ['after a comment on its own line', '/* a lamp */ const a = __filename', 'const a = __filename'],
+  ])('finds a use %s', (_where, text, at) => {
+    const uses = locationUsesIn(`//#region node_modules/lamp/index.js\n${text}\n//#endregion`)
+    expect(uses).toEqual([{ module: 'node_modules/lamp/index.js', text: at }])
+  })
+
+  it('finds nothing in a comment or in the lines Rolldown writes', () => {
+    const text = '// import.meta.url\n/* __dirname */\n/**\n * __filename\n */\nconst a = 1 // __dirname\nvar __dirname = import.meta.dirname;'
+    expect(locationUsesIn(text)).toEqual([])
+  })
+})
 
 describe('server and job-child bundles — a bundled package never locates itself', () => {
   let outDir: string

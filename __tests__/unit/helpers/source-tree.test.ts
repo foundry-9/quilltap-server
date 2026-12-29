@@ -155,6 +155,25 @@ describe('stripComments', () => {
     expect(stripped).not.toContain('gone')
   })
 
+  it.each([
+    ['an address', String.raw`if (x) /https?:\/\//.test(y); code()`],
+    ['a marker in a character class', 'if (x) /[/*]/.test(y); code()'],
+    ['a condition with parentheses of its own', String.raw`while (f(x) && (y)) /\/\//.test(z) && code()`],
+    ['a loop that waits', String.raw`for await (const x of xs) /\/\//.test(x) && code()`],
+  ])('takes a slash after the condition of a statement for a regular expression: %s', (_what, source) => {
+    expect(stripComments(`${source} // gone`)).toBe(`${source}        `)
+  })
+
+  it.each([
+    ['a sum', '(a + b) / c '],
+    ['a call', 'f(x) / 2 '],
+    ['a call inside a condition', 'if (f(x) / 2 > 1) code() '],
+    ['a method named like a keyword', 'list.for(x) / 2 '],
+    ['a name that ends like a keyword', 'notif(x) / 2 '],
+  ])('takes a slash after any other parenthesis for a division: %s', (_what, source) => {
+    expect(stripComments(`${source}// note`)).toBe(`${source}       `)
+  })
+
   it('strips a comment inside a template expression', () => {
     expect(stripComments('const t = `x ${/* hidden */ y} z`')).not.toContain('hidden')
   })

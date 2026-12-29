@@ -196,6 +196,40 @@ describe('qt-* classes and CSS variables in Angular markup', () => {
       },
     )
   })
+
+  it.each([
+    ['a component', 'planted.ts', `const accept = 'image/*'\nconst color = 'var(--qt-no-such-token-anywhere)'\n/* a later comment */\n`],
+    ['a stylesheet', 'planted.css', '.a::after { content: "/*" }\n.b { color: var(--qt-no-such-token-anywhere) }\n/* a later comment */\n'],
+  ])('check-css-vars sees past a comment marker in a string of %s', (_what, name, text) => {
+    withPlantedFiles({ [name]: text }, (root) => {
+      const bad = runGate('scripts/check-css-vars.mjs', ['--also', path.join(root, name)])
+      expect(bad.status).toBe(1)
+      expect(bad.output).toContain(`${name}:2  --qt-no-such-token-anywhere (undefined, no fallback)`)
+    })
+  })
+
+  it('check-css-vars reads a stylesheet given to it as one', () => {
+    withPlantedFiles(
+      {
+        // An address is no comment in CSS, and `//` opens none.
+        'address.css': '.a { background: url(//example.test/a.png); color: var(--qt-no-such-token-anywhere) }\n',
+        'wrapped.css': '.a { color: hsl(var(--color-foreground)) }\n',
+        'good.css': '/* var(--qt-no-such-token-anywhere) */\n.a { color: var(--color-foreground) }\n',
+      },
+      (root) => {
+        const run = (name: string) => runGate('scripts/check-css-vars.mjs', ['--also', path.join(root, name)])
+        expect(run('address.css').output).toContain('address.css:1  --qt-no-such-token-anywhere')
+        expect(run('wrapped.css').output).toContain('wrapped.css:1  hsl() wrapped around')
+        expect(run('good.css').status).toBe(0)
+      },
+    )
+  })
+
+  it('check-css-vars still blanks the comments of code', () => {
+    withPlantedFiles({ 'quiet.ts': "// var(--qt-no-such-token-anywhere)\n/* var(--qt-no-such-token-anywhere) */\nexport const a = 'https://example.test' // var(--qt-no-such-token-anywhere)\n" }, (root) => {
+      expect(runGate('scripts/check-css-vars.mjs', ['--also', path.join(root, 'quiet.ts')]).status).toBe(0)
+    })
+  })
 })
 
 describe('accessible names in Angular templates', () => {

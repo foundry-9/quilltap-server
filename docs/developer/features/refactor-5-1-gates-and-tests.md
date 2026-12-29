@@ -90,7 +90,7 @@ Counted on HEAD on 2026-12-28. "Script" means a throwaway script outside the rep
 
 ### Items
 
-All four are traced, not run.
+All are traced, not run.
 
 | Id | Severity | Title | Site | Phase |
 |---|---|---|---|---|
@@ -98,6 +98,7 @@ All four are traced, not run.
 | L302 | low | The test that deletes close open documents compares counts, not pairs | `deletes-close-open-documents.test.ts`: `closesEach`, `watchesEach`, `followsEach` | S17.P2 |
 | L303 (#1230) | low | The test on using a job write's return value misses wrapped writes and all code outside two folders | `job-write-return-chokepoint.test.ts`: `ROOTS`, `writeCallName` | S17.P3 |
 | L304 | low | Nothing refuses direct use of the raw repository container outside the factory | `repository-locator.test.ts` | S17.P4 |
+| L313 (#1248) | low | A theme value with a comment marker inside a quoted string is shown with that part missing | `lib/themes/snapshot/var-substitute.ts`: `normaliseValue` | S17.P36 |
 
 ### Further candidates, unverified
 
@@ -410,7 +411,7 @@ Each phase names its size and risk beside its flags. A Need names the exact phas
 **S17.P11 — `fakeRepositories`.** Flags: none. Closes nothing. Size medium, risk low.
 - What: §5.5: `__tests__/helpers/sqlite-fault.ts` as S1 §7 describes it, the helper, `useFakeRepositories`, and `wrapForJobChild` in `child-repositories-proxy.ts`. This phase owns `sqlite-fault.ts`; S1.P9 needs this phase and extends the file.
 - Needs: nothing.
-- Tests: `__tests__/unit/helpers/fake-repositories.test.ts`: over every read of every repository, `failReads` gives what the same method gives on a real instance with that table broken; an unstubbed call throws its name; an update in `inJobChild` answers `undefined` and is in the buffer; a stub of a missing method is a type error (`@ts-expect-error`, allowed in this one file).
+- Tests: `__tests__/unit/helpers/fake-repositories.test.ts`: over every read of every repository, `failReads` gives what the same method gives on a real instance with that table broken; an unstubbed call throws its name; an update in `inJobChild` answers `undefined` and is in the buffer; a stub of a missing method is a type error (`@ts-expect-error`, which a test may use only where its point is that a line does not compile).
 - Docs: `TESTING_GUIDE.md`: the table of §5.6, and the old helpers marked as retired.
 
 **S17.P12 — The ratchet on repository mocks.** Flags: none. Closes nothing. Size medium, risk low.
@@ -550,7 +551,7 @@ These are cases that rows already landed left behind, found by their own reports
 
 1. From S17.P1. In PRIVATE_STRIPPER (rule 1), the pattern for how a line begins needs a parenthesised group straight after ^\s*. Add a pattern for a line-start expression with no group (^\s* followed directly by \/\/, \/\* or \/?\*) and one for split('//') with any quote. First add the three samples to the 'catches' table, where they must fail on HEAD: !/^\s*\/\//.test(l), !/^\s*\/?\*/.test(l) and line.split('//')[0]. Keep every 'passes' sample passing, 'an address' above all. If the wider rule finds a test in the tree, move it to stripComments.
 
-2. From S17.P1. stripComments and stripTsComments in scripts/check-css-vars.mjs take a '/*' inside a string (a glob such as 'Tools/*.tool.json') for the start of a comment and blank the code up to the next real end of one, so an undefined var() there is not reported. Use the shared strippers of __tests__/helpers/source-tree.ts (stripComments for TypeScript, stripCssComments for stylesheets), or move those two functions to a module that both the tests and the scripts import. The lint then runs under tsx, as check-qt-classes.mjs does, so change its command in package.json and check how runGate starts it. Test first, in the check-css-vars case of __tests__/unit/web-gates/markup-gates.test.ts: a planted file with a glob string, then a var() that names nothing, then a later block comment must fail the lint; on HEAD it passes.
+2. **Settled by S17.P36 (2026-12-28).** From S17.P1. stripComments and stripTsComments in scripts/check-css-vars.mjs take a '/*' inside a string (a glob such as 'Tools/*.tool.json') for the start of a comment and blank the code up to the next real end of one, so an undefined var() there is not reported. Use the shared strippers of __tests__/helpers/source-tree.ts (stripComments for TypeScript, stripCssComments for stylesheets), or move those two functions to a module that both the tests and the scripts import. The lint then runs under tsx, as check-qt-classes.mjs does, so change its command in package.json and check how runGate starts it. Test first, in the check-css-vars case of __tests__/unit/web-gates/markup-gates.test.ts: a planted file with a glob string, then a var() that names nothing, then a later block comment must fail the lint; on HEAD it passes.
 
 3. From S17.P5. The list has 131 entries now. S17.P7 and S17.P8 take only the gates with an allowlist and no stale check, in the folders they name, and S17.P6 takes a few by name. About 78 entries lie outside the P7 and P8 folders, among them __tests__/unit/plugins (13), lib/memory, lib/services, lib/files, lib/tools, lib/net, lib/profiles, lib/workspace, config, background-jobs, styles, migrations and five CLI tests under packages/quilltap/lib/__tests__. Add a row after S17.P8 that goes through every entry then left: a search for a forbidden form moves onto defineFence with its catches and passes samples; a test that is no fence goes to OTHER_FORM in gate-hygiene.test.ts with its reason; a test that only checks one file's text becomes a behavior test or goes. Take each off the list, and split the row by folder if it is too large to review. In the same row, export lineAt from __tests__/helpers/fence.ts and use it in place of the private lineOf copies, utility-chokepoints.test.ts included (a case that was dropped). The gate is gate-hygiene.test.ts with an empty or explained list. A live violation that a converted fence finds is a bug of its own.
 
@@ -690,3 +691,13 @@ Departures from the plan:
 - **`dropCarriedEverywhere` no longer counts a chat of `alsoChatIds` that its read did not find.** Such a chat still gets the write. In the server the read finds it when it carries the object.
 - **What the detector does not follow** is wider than a named function: a destructured result, a result assigned to an existing variable, a result chosen by `?:`, and a repository held in a variable of its own. All such places in today's set were read; none decides wrongly in the child. P33 may teach it these forms.
 - **The warning about a large neighbour set moved** from `retireMemories` to `MemoriesRepository.removeRelatedMemoryIdsEverywhere`, which the parent runs for a job as well. It names the ids asked for and the rows changed; the reason for the retirement is on the debug line of `retireMemories`. The new case in `child-proxy-memory-housekeeping.test.ts` failed before the move.
+
+**S17.P36 — Cases left by S17.P1, S17.P11 (2026-12-28).** Landed: all six items. The tests of L313 failed on HEAD, so it is not struck. `normaliseValue` copies a quoted string as it stands. `check-css-vars.mjs` now imports `stripComments` and `stripCssComments` from `__tests__/helpers/source-tree.ts` and runs under `tsx`; its `--also` reads a `.css` file as a stylesheet. No undefined property showed up. `stripComments` knows the condition of `if`, `while`, `for` and `with`, so a `/` after it starts an expression. `child-bundle-import-meta` searches the bundle's lines without their comments, and `readsOf` in `fake-repositories.test.ts` names a read that has no declaration in the source; there is none. Item 2 of S17.P37 is the same case as item 6 here and is settled.
+
+Departures from the plan, and corrections to it:
+
+- **L313 did reach what a theme saves.** `detachToLiteral` in `lib/themes/editor-model.ts` writes the resolved literal into the draft when a token stops following a reference, so the changed name was saved and then emitted. A test in `editor-model.test.ts` covers it. The CSS emitted for a value nobody detached was never affected.
+- **An address with no quotes and an escaped character are copied too,** by the rule `stripCssComments` has: `url(img/*.png)` lost its end. A quote that is never closed is a plain character, as before.
+- **Rule 1 of `gate-hygiene.test.ts` also reads `scripts/` and `web/scripts/`.** It failed on `check-css-vars.mjs` before the change. Two files there match and strip nothing, `scripts/sync-wiki.ts` and `web/scripts/lib/e2e-selectors.ts`, and are allowed with a reason. `child-bundle-import-meta` no longer matches and is off the list.
+- **The blind spot that S17.P1 left in `stripComments` is closed.** Over every tracked code file and a fresh server bundle, the new function gives the same text as the old one and agrees with the TypeScript parser's comments, in the same time.
+- **`child-bundle-import-meta` no longer takes a name in a comment at the end of a line for a use.**

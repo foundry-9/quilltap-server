@@ -2,7 +2,8 @@
  * The gate over the gates. A test that reads source is only as good as what it
  * can see of it.
  *
- * Rule 1: no test removes comments by itself. `stripComments` (code) and
+ * Rule 1: no test, and no script under `scripts/` or `web/scripts/` (the lint
+ * gates are there), removes comments by itself. `stripComments` (code) and
  * `stripCssComments` (stylesheets) in `__tests__/helpers/source-tree.ts` are the
  * two ways. A private expression takes the `/*` in a string such as
  * `'Tools/*.tool.json'`, or in a line comment, for the start of a comment and
@@ -43,6 +44,9 @@ const FILES = readSourceFiles({
   exclude: ['web', '__tests__/helpers/source-tree.ts'],
 }).filter(({ rel }) => isTest(rel) || rel.startsWith('__tests__/helpers/'))
 
+/** The scripts, which rule 1 reads too: most lint gates are among them. */
+const SCRIPTS = readSourceFiles({ roots: ['scripts', 'web/scripts'], extensions: ['.ts', '.mts', '.js', '.mjs', '.cjs'] })
+
 function isTest(rel: string): boolean {
   return /\.test\.[cm]?[jt]sx?$/.test(rel)
 }
@@ -66,14 +70,15 @@ const stripsByItself = (text: string): boolean => {
   return PRIVATE_STRIPPER.some((pattern) => pattern.test(code))
 }
 
-/** Tests that match and may, and why. */
+/** Tests and scripts that match and may, and why. */
 const STRIPPER_ALLOWED: Readonly<Record<string, string>> = {
   [SELF]: 'holds the samples below',
-  '__tests__/unit/config/child-bundle-import-meta.test.ts': 'reads the built bundle, where a comment names the module that follows',
+  'scripts/sync-wiki.ts': 'asks whether a link names another host, and strips nothing',
+  'web/scripts/lib/e2e-selectors.ts': 'tells an XPath selector from a CSS one, and strips nothing',
 }
 
-describe('a test removes comments through source-tree.ts', () => {
-  const found = FILES.filter(({ text }) => stripsByItself(text)).map(({ rel }) => rel)
+describe('a test or a script removes comments through source-tree.ts', () => {
+  const found = [...FILES, ...SCRIPTS].filter(({ text }) => stripsByItself(text)).map(({ rel }) => rel)
 
   it('reads the tests of the server, the packages and the shared helpers', () => {
     expect(FILES.length).toBeGreaterThan(2000)
@@ -84,11 +89,15 @@ describe('a test removes comments through source-tree.ts', () => {
     ]))
   })
 
-  it('no test has a comment stripper of its own', () => {
+  it('reads the scripts of the repository and of the Angular app', () => {
+    expect(SCRIPTS.map(({ rel }) => rel)).toEqual(expect.arrayContaining(['scripts/check-css-vars.mjs', 'web/scripts/check-a11y-names.ts']))
+  })
+
+  it('no test and no script has a comment stripper of its own', () => {
     expect(found.filter((rel) => !(rel in STRIPPER_ALLOWED))).toEqual([])
   })
 
-  it('every allowed test still needs its place', () => {
+  it('every allowed file still needs its place', () => {
     expect(Object.keys(STRIPPER_ALLOWED).filter((rel) => !found.includes(rel))).toEqual([])
   })
 

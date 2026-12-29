@@ -118,6 +118,16 @@ describe('following', () => {
     expect(detached.tokens['--theme-card']).toBe('#112233')
   })
 
+  it('gives a value of its own with its quoted names whole', () => {
+    const face = '"Old  Harbor /* Display */", serif'
+    const doc: ThemeTokensDocument = { ...EMPTY, primitives: { face: { type: 'font-family', value: face } } }
+    const following = followPrimitive(doc, '--qt-heading-font', 'light', 'face')
+    const { resolved } = analyse(following)
+    expect(rowModeView(resolved, '--qt-heading-font', 'light').literal).toBe(face)
+    expect(firstFamilyInForce(resolved, 'light', '--qt-heading-font')).toBe('Old  Harbor /* Display */')
+    expect(detachToLiteral(following, resolved, '--qt-heading-font', 'light').tokens['--qt-heading-font']).toBe(face)
+  })
+
   it('leaves a value that follows nothing alone', () => {
     const doc = setTokenValue(EMPTY, '--theme-card', 'light', '#abcdef')
     expect(detachToLiteral(doc, analyse(doc).resolved, '--theme-card', 'light')).toBe(doc)

@@ -126,8 +126,11 @@ function argumentFor(type: string): unknown {
 
 interface Read { key: keyof RepositoryContainer; name: string; fqn: string; args: unknown[] }
 
-function everyRead(): Read[] {
-  const classes = new Map<string, Map<string, { isPublic: boolean; args: unknown[] }>>()
+/** The methods of each class in the source, by the class's name. */
+type ParsedClasses = Map<string, Map<string, { isPublic: boolean; args: unknown[] }>>
+
+function parsedClasses(): ParsedClasses {
+  const classes: ParsedClasses = new Map()
   for (const { abs, text } of readSourceFiles({ roots: ['lib/database/repositories'], extensions: ['.ts'] })) {
     const source = ts.createSourceFile(abs, text, ts.ScriptTarget.Latest, true)
     const visit = (node: ts.Node): void => {
@@ -148,22 +151,38 @@ function everyRead(): Read[] {
     }
     visit(source)
   }
+  return classes
+}
 
+/**
+ * Every public read of the repositories, and the reads this walk cannot call
+ * because the source gives no declaration for them: a method of a class that
+ * was not parsed, and a function held in a property of the object.
+ */
+function readsOf(classes: ParsedClasses, repositories: Record<string, object>): { reads: Read[]; unseen: string[] } {
   const reads: Read[] = []
-  for (const [key, repo] of Object.entries(createRepositories())) {
+  const unseen: string[] = []
+  for (const [key, repo] of Object.entries(repositories)) {
+    for (const [name, value] of Object.entries(repo)) {
+      if (typeof value === 'function' && classifyRepositoryMethod(key, name) === 'read') {
+        unseen.push(`${key}: ${repo.constructor.name}.${name} (a property)`)
+      }
+    }
     const seen = new Set<string>()
     for (let proto = Object.getPrototypeOf(repo); proto !== Object.prototype; proto = Object.getPrototypeOf(proto)) {
       for (const name of Object.getOwnPropertyNames(proto)) {
         if (name === 'constructor' || seen.has(name)) continue
         seen.add(name)
+        if (classifyRepositoryMethod(key, name) !== 'read') continue
         const method = classes.get(proto.constructor.name)?.get(name)
-        if (!method?.isPublic || classifyRepositoryMethod(key, name) !== 'read') continue
+        if (!method) unseen.push(`${key}: ${proto.constructor.name}.${name}`)
+        if (!method?.isPublic) continue
         const fqn = `${key}.${name}`
         reads.push({ key: key as keyof RepositoryContainer, name, fqn, args: ARGUMENTS[fqn] ?? method.args })
       }
     }
   }
-  return reads
+  return { reads, unseen }
 }
 
 /** What a call gave: its value, all its batches, or which error. */
@@ -216,7 +235,7 @@ function damageTables(db: Database): () => void {
 }
 
 describe('failReads', () => {
-  const reads = everyRead()
+  const { reads, unseen } = readsOf(parsedClasses(), createRepositories() as unknown as Record<string, object>)
   const onRealInstance = new Map<string, unknown>()
 
   beforeAll(async () => {
@@ -240,6 +259,31 @@ describe('failReads', () => {
       mockRealIsUp = false
     }
   }, 120_000)
+
+  it('sees every read of every repository', () => {
+    expect(unseen).toEqual([])
+  })
+
+  it('names a read that the source has no declaration for', () => {
+    class Lamps {
+      findLit() { return [] }
+      findOne() { return null }
+      update() { return null }
+    }
+    class Buoys {
+      findAdrift = async () => []
+      findLimit = 5
+      update = async () => null
+    }
+    const parsed: ParsedClasses = new Map([
+      ['Lamps', new Map([['findOne', { isPublic: false, args: [] }]])],
+      ['Buoys', new Map()],
+    ])
+    expect(readsOf(parsed, { lamps: new Lamps(), buoys: new Buoys() })).toEqual({
+      reads: [],
+      unseen: ['lamps: Lamps.findLit', 'buoys: Buoys.findAdrift (a property)'],
+    })
+  })
 
   it('gives, for every read of every repository, what the real one gives with its tables damaged', async () => {
     expect(reads.length).toBeGreaterThan(400)

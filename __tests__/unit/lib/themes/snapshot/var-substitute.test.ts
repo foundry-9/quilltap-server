@@ -10,6 +10,43 @@ describe('normaliseValue', () => {
     expect(normaliseValue('  1px /* c */\n  solid\t red ')).toBe('1px solid red');
     expect(normaliseValue('a/* x\ny */b')).toBe('ab');
   });
+
+  it('keeps a comment marker in a quoted string', () => {
+    expect(normaliseValue('"a /* b */ c" /* d */ x')).toBe('"a /* b */ c" x');
+    expect(normaliseValue("'a /* b */ c'")).toBe("'a /* b */ c'");
+  });
+
+  it('keeps the white space of a quoted string', () => {
+    expect(normaliseValue('  "Two  Spaces" ,\n  serif ')).toBe('"Two  Spaces" , serif');
+    expect(normaliseValue('" "')).toBe('" "');
+  });
+
+  it('knows an escaped quote, inside a string and outside one', () => {
+    expect(normaliseValue(String.raw`"a\"  /* b */" /* c */`)).toBe(String.raw`"a\"  /* b */"`);
+    expect(normaliseValue(String.raw`it\'s  /* a */  Bob\'s`)).toBe(String.raw`it\'s Bob\'s`);
+  });
+
+  it('keeps a comment marker in an address with no quotes', () => {
+    expect(normaliseValue('url(img/*.png)  /* c */ url(b/*.png)')).toBe('url(img/*.png) url(b/*.png)');
+  });
+
+  it('takes a quote in a comment for part of the comment', () => {
+    expect(normaliseValue('a /* it\'s */  b /* isn\'t */')).toBe('a b');
+  });
+
+  it('treats a quote that is never closed as a plain character', () => {
+    expect(normaliseValue('"a  /* b */  c ')).toBe('"a c');
+  });
+
+  it('gives nothing for nothing', () => {
+    expect(normaliseValue('')).toBe('');
+    expect(normaliseValue(' /* a */ ')).toBe('');
+  });
+
+  it('reads a very long string', () => {
+    const long = `"${'a  '.repeat(400_000)}"`;
+    expect(normaliseValue(` ${long} `) === long).toBe(true);
+  });
 });
 
 describe('findVarCall', () => {
@@ -96,6 +133,12 @@ describe('substituteVars', () => {
   it('resolves vars within a fallback', () => {
     expect(substituteVars('var(--x, var(--y, 4px))', lookupOf({ '--y': '5px' }))).toBe('5px');
     expect(substituteVars('var(--x, var(--y, 4px))', lookupOf({}))).toBe('4px');
+  });
+
+  it('keeps a quoted string that came through a var()', () => {
+    const lookup = lookupOf({ '--font': 'var(--face), serif', '--face': '"Two  Spaces /* and */ a Mark"' });
+    expect(substituteVars('var(--font)', lookup)).toBe('"Two  Spaces /* and */ a Mark", serif');
+    expect(substituteVars('var(--none, "a  /* b */")', lookup)).toBe('"a  /* b */"');
   });
 
   it('returns null with no value and no fallback', () => {
