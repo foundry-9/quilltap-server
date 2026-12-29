@@ -929,3 +929,20 @@ Added to the plan:
 - **A gate for what comes later.** The case that allowed missing `createdAt` indexes was the only one that let the main database gain something from first use. Now a migration that creates a main table with a `createdAt` and leaves out its index fails that test. `rules/data-and-jobs.md` says so.
 
 `upgrade-from-last-release.integration.test.ts` says little about this migration: it starts from the released snapshot, which has every index, so there is nothing to do. The start from a real earlier database is taken with S3.P9's.
+
+### S3.P13 — 2026-12-29
+
+Every transaction in the `doc-mount-*`, `owner-doc-mount-links` and `group-character-members` repositories is a `unitOfWork` on the mount index, and the LLM-logs half of `migrateUserId` is one on the LLM logs. `link` is `upsertByKey`. The phase closes no item, and nothing was struck. It landed after S3.P4 and S3.P12, and the baseline of `transaction-door.test.ts` lost its nine lines for these files.
+
+Departures:
+
+- **The batch writer in `lib/files/link-meta-backfill.ts` moved into its migration, and is not a unit of work.** Its one caller, `copy-file-metadata-beside-links-v1`, opens the mount index itself, and `unitOfWork` has only the server's connection (§5.9, question 4). `writeLinkMetaRows` is now a private function of that migration, with the same statements; the migration's id and its `run` are as they were. The restore uses only the planner, which stays.
+- **Two allowances of `chunk-count-chokepoint.test.ts` have new names.** The transactions of `linkBlobContent` and `linkDocumentContent` are the local functions `writeBlob` and `writeDocument`, and the fence names a statement by the innermost named function. Each allowance covers the same statements as before.
+- **Two suites were edited.** The one that stubs the base finders (`shared-repository-bases.test.ts`) and the race in `owner-doc-mount-links-unique.test.ts` stubbed the lenient finder, and `upsertByKey` reads with the strict one. In the second, the race would have passed without being run.
+- **The LLM logs are left alone when they are degraded**, with the warning that was there for logs that are not open. It no longer says that the rows move at the next start: `rehome-retired-user-rows-v1` does not run again once it is recorded. The door refuses a degraded database, and by then the user has moved, so a throw would report a failure after its effect.
+
+What changes for a caller: a write is refused in a dry scope, where only the repository container refused it before, and a transaction begins `IMMEDIATE`. `link` fails when the pair cannot be read. Two calls for one pair wait for each other, and calls for other pairs do not.
+
+A unique index that is missing is made on a table's first access, in a unit of work, which a dry scope refuses. The start-up check (`verifyStructuralTables`) makes that access for every table before any dry run. If it failed there, a read in a dry scope fails or answers empty until the next access outside one.
+
+Left as it is: the cached chunks of a store are dropped after the unit returns, and not in `afterCommit`. While this was written, a callback inside a job's transaction would have run at the same moment, with a warning. Since S3.P4 holds such callbacks until the commit, the drops can move there.

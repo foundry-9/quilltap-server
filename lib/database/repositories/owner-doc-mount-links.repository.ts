@@ -14,9 +14,8 @@
  * getCollection() throws and the safeQuery fallbacks kick in: finders return
  * empty arrays and the rest of the app continues normally.
  *
- * One link per (owner, store). `link()` reads before it inserts, which two
- * callers can do at once, so a unique index on the pair backs it and the
- * loser of a race resolves to the row that won. The index is ensured here, on
+ * One link per (owner, store): `link()` is `upsertByKey` on the pair, and a
+ * unique index on it is the backstop. The index is ensured here, on
  * first table access, because the migrations that also create it do not run
  * on every install: the schema translator emits no unique index, and on a
  * fresh instance the project table's migration has nothing to convert.
@@ -28,7 +27,7 @@ import { AbstractDedicatedDbRepository, type DedicatedTableDefinition } from './
 import type { EveryRow } from './every-row';
 import { BaseEntity, TypedQueryFilter } from '../interfaces';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
-import { isUniqueConstraintError } from '../sqlite-errors';
+import { unitOfWork } from '../unit-of-work';
 import { isReadOnlyHandle } from './mount-index-case-repair';
 
 /** A link row: an owner column (named by the subclass) and the store it points at. */
@@ -89,7 +88,7 @@ export abstract class OwnerDocMountLinksRepository<
     ).get(this.uniquePairIndex) !== undefined;
 
     if (!hasUniqueIndex) {
-      const removed = db.transaction(() => {
+      const removed = unitOfWork('mountIndex', 'Owner link index', ({ db }) => {
         const duplicates = db.prepare(
           `DELETE FROM "${table}"
             WHERE EXISTS (
@@ -105,7 +104,7 @@ export abstract class OwnerDocMountLinksRepository<
           `ON "${table}" ("${this.ownerKey}", "mountPointId")`
         );
         return duplicates;
-      })();
+      });
       if (removed > 0) {
         logger.warn('Removed duplicate owner-to-store links before indexing the pair', { table, removed });
       }
@@ -169,45 +168,19 @@ export abstract class OwnerDocMountLinksRepository<
 
   /**
    * Link an owner to a store. An existing link is returned as it stands, so
-   * linking twice never makes a second row.
+   * linking twice, or from two callers at once, never makes a second row.
    *
-   * The read and the insert are not atomic. When another caller's insert
-   * lands between them, this one takes a unique-constraint violation on the
-   * pair index and resolves to the row that won rather than failing or adding
-   * a second.
+   * @throws when the pair cannot be read or written; a link is never made on a
+   *   failed read
    */
   async link(ownerId: string, mountPointId: string): Promise<T> {
-    const pair = this.ownerFilter(ownerId, mountPointId);
-    const context = { [this.ownerKey]: ownerId, mountPointId };
-    const existing = await this.safeWrite(
-      () => this.findOneByFilter(pair),
-      `Error linking ${this.ownerNoun} to mount point`,
-      context
-    );
-    if (existing) {
-      return existing;
-    }
-
-    try {
-      return await this._create(
-        { [this.ownerKey]: ownerId, mountPointId } as unknown as Omit<T, 'id' | 'createdAt' | 'updatedAt'>
-      );
-    } catch (error) {
-      if (!isUniqueConstraintError(error)) {
-        throw error;
-      }
-      // The winner is committed and visible; resolve to it.
-      const winner = await this.findOneByFilter(pair);
-      if (!winner) {
-        // A unique conflict with nothing to resolve to: surface it.
-        throw error;
-      }
-      logger.debug(`Resolved a concurrent ${this.ownerNoun} link to the row that won`, {
-        ...context,
-        linkId: winner.id,
-      });
-      return winner;
-    }
+    const pair = { [this.ownerKey]: ownerId, mountPointId };
+    const { row, created } = await this.upsertByKey({
+      key: pair,
+      create: () => pair as unknown as Omit<T, 'id' | 'createdAt' | 'updatedAt'>,
+    });
+    logger.debug(`Ensured the ${this.ownerNoun} link to a store`, { ...pair, linkId: row.id, created });
+    return row;
   }
 
   /**

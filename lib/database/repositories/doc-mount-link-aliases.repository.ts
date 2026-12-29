@@ -34,6 +34,7 @@
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { safeQuery } from './safe-query';
+import { unitOfWork } from '../unit-of-work';
 import {
   DocMountLinkAliasSchema,
   type DocMountLinkAlias,
@@ -219,14 +220,14 @@ export class DocMountLinkAliasesRepository {
     const validated = aliases.map(alias =>
       DocMountLinkAliasSchema.parse({ ...alias, createdAt: alias.createdAt ?? now }),
     );
-    const db = this.db();
-    const insert = db.prepare(DOC_MOUNT_LINK_ALIASES_INSERT_SQL);
-    const added = db.transaction(() =>
-      validated.reduce(
+    this.db();
+    const added = unitOfWork('mountIndex', 'Link aliases', ({ db }) => {
+      const insert = db.prepare(DOC_MOUNT_LINK_ALIASES_INSERT_SQL);
+      return validated.reduce(
         (sum, alias) => sum + insert.run(alias.legacyFileId, alias.linkId, alias.matchedBy, alias.createdAt).changes,
         0,
-      ),
-    )();
+      );
+    });
     logger.debug('Link aliases written', { context: LOG_CONTEXT, offered: aliases.length, added });
     return added;
   }

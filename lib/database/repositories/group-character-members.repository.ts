@@ -22,6 +22,7 @@ import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
 import type { EveryRow } from './every-row';
 import { TypedQueryFilter } from '../interfaces';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
+import { unitOfWork } from '../unit-of-work';
 import { logger } from '@/lib/logger';
 import { groupCharacterMembers } from '../tables/mount-index';
 
@@ -55,7 +56,7 @@ export class GroupCharacterMembersRepository extends AbstractDedicatedDbReposito
     ).get(uniqueIndex) !== undefined;
 
     if (!hasUniqueIndex) {
-      const removed = db.transaction(() => {
+      const removed = unitOfWork('mountIndex', 'Group membership index', ({ db }) => {
         const duplicates = db.prepare(
           `DELETE FROM "${table}"
             WHERE EXISTS (
@@ -70,7 +71,7 @@ export class GroupCharacterMembersRepository extends AbstractDedicatedDbReposito
           `CREATE UNIQUE INDEX IF NOT EXISTS "${uniqueIndex}" ON "${table}" ("groupId", "characterId")`
         );
         return duplicates;
-      })();
+      });
       if (removed > 0) {
         logger.warn('Removed duplicate group memberships before indexing the pair', { table, removed });
       }

@@ -23,20 +23,10 @@ defineFence({
     'lib/database/unit-of-work.ts': { matches: 1, reason: 'the door itself' },
     'lib/tools/handlers/run-sql-handler.ts': { matches: 4, reason: 'the words a query of a character may not hold; it runs none of them' },
   },
-  // Only shrinks. S3.P13 takes the mount-index and LLM-logs repositories',
-  // S9.P10 to S9.P12 those of `lib/mount-index`, and S3.P18
+  // Only shrinks. S9.P10 to S9.P12 take those of `lib/mount-index`, and S3.P18
   // `async-transaction.ts`.
   baseline: {
     'lib/database/async-transaction.ts': 3,
-    'lib/database/repositories/doc-mount-chunks.repository.ts': 1,
-    'lib/database/repositories/doc-mount-file-links.repository.ts': 10,
-    'lib/database/repositories/doc-mount-link-aliases.repository.ts': 1,
-    'lib/database/repositories/doc-mount-link-meta.repository.ts': 4,
-    'lib/database/repositories/doc-mount-points.repository.ts': 2,
-    'lib/database/repositories/group-character-members.repository.ts': 1,
-    'lib/database/repositories/owner-doc-mount-links.repository.ts': 1,
-    'lib/database/repositories/users.repository.ts': 1,
-    'lib/files/link-meta-backfill.ts': 2,
     'lib/mount-index/delete-store-cascade.ts': 2,
     'lib/mount-index/orphan-store-reaper.ts': 1,
   },

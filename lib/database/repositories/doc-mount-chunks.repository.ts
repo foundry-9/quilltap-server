@@ -22,6 +22,7 @@ import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
 import type { EveryRow } from './every-row';
 import { TypedQueryFilter } from '../interfaces';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
+import { unitOfWork } from '../unit-of-work';
 import { resetLinkChunksTx } from './doc-mount-file-links.repository';
 import { invalidateMountPoint } from '@/lib/mount-index/mount-chunk-cache';
 import { LIKE_ESCAPE_CHAR, likeContainsPattern } from './like-escape';
@@ -370,7 +371,7 @@ export class DocMountChunksRepository extends AbstractDedicatedDbRepository<DocM
     mountPointId: string,
     chunks: ReadonlyArray<Pick<DocMountChunk, 'chunkIndex' | 'content' | 'tokenCount' | 'headingContext'>>,
   ): Promise<number> {
-    const db = await this.ensureRawDb();
+    await this.ensureRawDb();
     const now = this.getCurrentTimestamp();
     // Validated before the transaction opens, so a bad row refuses the whole
     // replace without anything having been dropped.
@@ -387,16 +388,15 @@ export class DocMountChunksRepository extends AbstractDedicatedDbRepository<DocM
       updatedAt: now,
     }));
 
-    const insert = db.prepare(
-      `INSERT INTO doc_mount_chunks
-         (id, linkId, mountPointId, chunkIndex, content, tokenCount, headingContext, embedding, createdAt, updatedAt)
-       VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`
-    );
-    const formerStores = db.prepare(
-      'SELECT DISTINCT mountPointId FROM doc_mount_chunks WHERE linkId = ?'
-    );
-
-    const { dropped, touched } = db.transaction(() => {
+    const { dropped, touched } = unitOfWork('mountIndex', 'Chunk replacement', ({ db }) => {
+      const insert = db.prepare(
+        `INSERT INTO doc_mount_chunks
+           (id, linkId, mountPointId, chunkIndex, content, tokenCount, headingContext, embedding, createdAt, updatedAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`
+      );
+      const formerStores = db.prepare(
+        'SELECT DISTINCT mountPointId FROM doc_mount_chunks WHERE linkId = ?'
+      );
       const stores = (formerStores.all(linkId) as { mountPointId: string }[]).map(r => r.mountPointId);
       const gone = resetLinkChunksTx(db, linkId, rows.length);
       for (const row of rows) {
@@ -406,7 +406,7 @@ export class DocMountChunksRepository extends AbstractDedicatedDbRepository<DocM
         );
       }
       return { dropped: gone, touched: new Set([...stores, mountPointId]) };
-    })();
+    });
 
     // After the commit: a cached copy dropped earlier could be refilled from
     // the rows being replaced.

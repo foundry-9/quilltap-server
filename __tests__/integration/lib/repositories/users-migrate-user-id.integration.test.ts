@@ -17,6 +17,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { requireMainDb } from '@/lib/database/repositories/main-db';
 import { getRawLLMLogsDatabase } from '@/lib/database/backends/sqlite/llm-logs-client';
+import { LLM_LOGS_DATABASE, setSiblingDegraded } from '@/lib/database/backends/sqlite/sibling-database';
 
 const LEGACY_USER_ID = '3c4d5e6f-0000-4000-8000-0000000001e9';
 
@@ -99,4 +100,26 @@ it('moves every covered owner table, settling collisions, and then the user id',
   expect(ownerOf('llm_logs', log.id)).toBe(SINGLE_USER_ID);
   expect(await repos.users.findById(SINGLE_USER_ID)).toEqual(expect.objectContaining({ name: 'Legacy' }));
   expect(await repos.users.findById(LEGACY_USER_ID)).toBeNull();
+});
+
+it('moves the user when the LLM logs are degraded, and leaves their rows', async () => {
+  const repos = getRepositories();
+  const olderId = '3c4d5e6f-0000-4000-8000-0000000001ea';
+  const newId = '3c4d5e6f-0000-4000-8000-0000000001eb';
+  await repos.users.create({ username: 'older', email: 'older@localhost.localdomain', name: 'Older' } as never, { id: olderId });
+  const log = await repos.llmLogs.create({
+    type: 'TITLE_GENERATION', provider: 'OPENAI', modelName: 'gpt-4o-mini',
+    request: { messageCount: 0, messages: [], toolCount: 0 }, response: { content: '', contentLength: 0 },
+  } as never);
+  setOwner('llm_logs', log.id, olderId);
+
+  setSiblingDegraded(LLM_LOGS_DATABASE, true);
+  try {
+    await repos.users.migrateUserId(olderId, newId);
+  } finally {
+    setSiblingDegraded(LLM_LOGS_DATABASE, false);
+  }
+
+  expect(await repos.users.findById(newId)).toEqual(expect.objectContaining({ name: 'Older' }));
+  expect(ownerOf('llm_logs', log.id)).toBe(olderId);
 });

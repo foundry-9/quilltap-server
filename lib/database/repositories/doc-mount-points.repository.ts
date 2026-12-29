@@ -21,6 +21,7 @@ import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
 import { skippedIds } from './every-row';
 import { TypedQueryFilter } from '../interfaces';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
+import { unitOfWork } from '../unit-of-work';
 import { ensureMountPointNameUniqueIndex } from './mount-index-case-repair';
 import { cleanFormerNames, foldStoreName, planFormerNames } from '@/lib/mount-index/store-names';
 import { createKeyedCoalescer } from '@/lib/utils/coalesce-by-key';
@@ -231,14 +232,15 @@ export class DocMountPointsRepository extends AbstractDedicatedDbRepository<DocM
    * in `store-names.ts`, which is how the reconcile repairs rows that drifted.
    */
   async renameStores(renames: ReadonlyArray<MountPointRename>): Promise<void> {
-    this.renameStoresOn(await this.ensureRawDb(), renames);
+    await this.ensureRawDb();
+    this.renameStoresInUnit(renames);
   }
 
-  /** {@link renameStores} on an open connection; within a transaction, a part of it. */
-  private renameStoresOn(db: DatabaseType, renames: ReadonlyArray<MountPointRename>): void {
+  /** {@link renameStores} once the table is there; inside another unit of work, a part of it. */
+  private renameStoresInUnit(renames: ReadonlyArray<MountPointRename>): void {
     const now = this.getCurrentTimestamp();
 
-    db.transaction(() => {
+    unitOfWork('mountIndex', 'Store rename', ({ db }) => {
       const rows = db.prepare(`SELECT "id", "name", "formerNames" FROM "${this.collectionName}"`).all() as Array<{
         id: string;
         name: string;
@@ -291,7 +293,7 @@ export class DocMountPointsRepository extends AbstractDedicatedDbRepository<DocM
         skipped: renames.length - applicable.length,
         formerNameListsChanged: former.size,
       });
-    })();
+    });
   }
 
   /** The store, other than `exceptId`, that holds this name (ignoring case), if any. */
@@ -411,8 +413,8 @@ export class DocMountPointsRepository extends AbstractDedicatedDbRepository<DocM
     if (settings.storeType !== undefined) columns.push(['storeType', settings.storeType]);
     const { name } = settings;
 
-    const db = await this.ensureRawDb();
-    const written = db.transaction(() => {
+    await this.ensureRawDb();
+    const written = unitOfWork('mountIndex', 'Store settings', ({ db }) => {
       const info = db
         .prepare(
           `UPDATE "${this.collectionName}"
@@ -427,9 +429,9 @@ export class DocMountPointsRepository extends AbstractDedicatedDbRepository<DocM
       if (info.changes === 0) return false;
       const row = db.prepare(`SELECT "name" FROM "${this.collectionName}" WHERE "id" = ?`).get(id) as { name: string };
       // A name that is taken throws, and takes the settings above back with it.
-      if (name !== undefined && name !== row.name) this.renameStoresOn(db, [{ id, to: name }]);
+      if (name !== undefined && name !== row.name) this.renameStoresInUnit([{ id, to: name }]);
       return true;
-    })();
+    });
     logger.debug('Settings change on a document store', {
       mountPointId: id, settings: columns.map(([column]) => column), named: name !== undefined, written,
     });

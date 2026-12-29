@@ -43,6 +43,7 @@ import { parseJsonOr } from '@/lib/utils/safe-json';
 import { CreateOptions } from './base.repository';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
+import { unitOfWork } from '../unit-of-work';
 import { normalizeLinkBlobImage } from '@/lib/mount-index/normalize-blob-image';
 import { invalidateAll, invalidateMountPoint } from '@/lib/mount-index/mount-chunk-cache';
 import { ensureLinkNocaseUniqueIndex, ensureLinkGroupColumn } from './mount-index-case-repair';
@@ -405,7 +406,7 @@ function removeLinksWithCounts(
  * group left with one member, and collects the content row with its
  * document/blob payload when no link is left (`gcOrphanedFileRow`).
  *
- * Synchronous; runs inside the caller's `db.transaction(...)`. Invalidating
+ * Synchronous; runs inside the caller's unit of work. Invalidating
  * the mount-chunk cache (and any delete event) is the caller's, after the
  * transaction commits. Returns null when no such link exists.
  */
@@ -481,7 +482,7 @@ export function removeMountLinksTx(db: SyncDb, mountPointId: string): RemovedLin
  * Bytes, not content rows: a member moved onto another row holding the same
  * bytes (a store converted between disk and database) keeps what it derived.
  *
- * Runs synchronously inside the caller's `db.transaction(...)`.
+ * Runs synchronously inside the caller's unit of work.
  *
  * @returns `siblings`: the members that were repointed (excluding
  *   `excludeLinkId`); `retired`: the blob members whose derived state was
@@ -577,7 +578,7 @@ function fanOutGroupFileId(
  * when `folderPath` is empty / `.` / `/`).
  *
  * Runs inline against the raw mount-index DB handle so it can be invoked
- * inside the `db.transaction(...)` blocks below without crossing an async
+ * inside the units of work below without crossing an async
  * boundary — folder creation participates in the same transaction as the
  * link write, so a failed link insert rolls the folder rows back too.
  *
@@ -1834,7 +1835,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       null,
       async (db) => {
         const now = new Date().toISOString();
-        const tx = db.transaction(() => {
+        const groupId = unitOfWork('mountIndex', 'Hard-link group', ({ db }) => {
           const source = db.prepare(
             'SELECT id, linkGroupId FROM doc_mount_file_links WHERE id = ?'
           ).get(sourceLinkId) as { id: string; linkGroupId: string | null } | undefined;
@@ -1852,8 +1853,6 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
           closeGroupMembersByText(db, destLinkId);
           return groupId;
         });
-
-        const groupId = tx();
         if (groupId) {
           logger.debug('Bound links into hard-link group', { sourceLinkId, destLinkId, groupId });
         }
@@ -1936,10 +1935,9 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
   async clearLinkGroup(linkId: string): Promise<{ groupId: string | null; dissolved: boolean }> {
     return this.withRawDb(
       { groupId: null, dissolved: false },
-      (db) => {
-        const tx = db.transaction(() =>
+      () => {
+        const result = unitOfWork('mountIndex', 'Hard-link group leave', ({ db }) =>
           leaveLinkGroupTx(db, linkId, new Date().toISOString()) ?? { groupId: null, dissolved: false });
-        const result = tx();
         logger.debug('Cleared hard-link group from link', { linkId, ...result });
         return result;
       },
@@ -2028,10 +2026,10 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
     if (!dest.relativePath || !dest.fileName) {
       throw new Error(`moveLink: a destination needs a path and a file name (link ${linkId})`);
     }
-    const db = await this.ensureRawDb();
+    await this.ensureRawDb();
 
     const moved = await this.safeWrite(
-      async () => db.transaction(() => {
+      async () => unitOfWork('mountIndex', 'File link move', ({ db }) => {
         const before = db.prepare(
           'SELECT mountPointId, relativePath FROM doc_mount_file_links WHERE id = ?'
         ).get(linkId) as { mountPointId: string; relativePath: string } | undefined;
@@ -2065,7 +2063,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
             ).run(dest.mountPointId, linkId, dest.mountPointId).changes
           : 0;
         return { fromMountPointId: before.mountPointId, chunks, repoliced };
-      })(),
+      }),
       'Error moving file link',
       { linkId, toMountPointId: dest.mountPointId, toRelativePath: dest.relativePath },
     );
@@ -2124,7 +2122,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
     const now = new Date().toISOString();
 
     const inserted = await this.safeWrite(
-      async () => db.transaction(() => {
+      async () => unitOfWork('mountIndex', 'File link copy', ({ db }) => {
         const changes = db.prepare(
         `INSERT INTO doc_mount_file_links (
            id, fileId, mountPointId, relativePath, fileName, folderId,
@@ -2151,7 +2149,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
           ? db.prepare(DOC_MOUNT_LINK_META_COPY_SQL).run(linkId, now, now, sourceLinkId).changes
           : 0;
         return { changes, metaCopied };
-      })(),
+      }),
       'Error adding a link to existing content',
       { sourceLinkId, toMountPointId: dest.mountPointId, toRelativePath: dest.relativePath },
     );
@@ -2203,14 +2201,14 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
   async deleteWithGC(linkId: string, origin?: RemovedFileOrigin, { onlyIf }: { onlyIf?: ReadOfLinkAt } = {}): Promise<DeletedLink> {
     return this.withRawDb<DeletedLink>(
       { fileId: null, fileGC: false },
-      async (db) => {
-        const removed = db.transaction(() => {
+      async () => {
+        const removed = unitOfWork('mountIndex', 'File link delete', ({ db }) => {
           if (onlyIf) {
             const stands = db.prepare('SELECT 1 FROM doc_mount_file_links WHERE id = ?').get(linkId) !== undefined;
             if (stands && !isAsRead(db, linkId, onlyIf)) return 'changed' as const;
           }
           return removeLinkTx(db, linkId);
-        })();
+        });
         if (removed === 'changed') {
           logger.debug('deleteWithGC: the file, its caption or its place changed after it was read; kept', { linkId });
           return { fileId: null, fileGC: false, changed: true };
@@ -2318,7 +2316,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
     const conversionStatus =
       input.conversionStatus ?? (fileType === 'blob' ? 'skipped' : 'pending');
 
-    const tx = db.transaction(() => {
+    const writeBlob = () => unitOfWork('mountIndex', 'Blob write', ({ db }) => {
       // Derive folderId from relativePath as the single source of truth.
       // Any caller-supplied input.folderId is informational and ignored —
       // the relativePath wins, and missing folder rows are created here so
@@ -2523,9 +2521,9 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       return { fileRow: fileRow!, blobId, linkId, groupSiblings, derivedRetired, retiredSiblings, replacedLinkId: replacedLink?.linkId };
     });
 
-    let written: ReturnType<typeof tx>;
+    let written: ReturnType<typeof writeBlob>;
     try {
-      written = tx();
+      written = writeBlob();
     } catch (error) {
       if (error instanceof PathTakenRollback) {
         logger.debug('linkBlobContent: create-only write found the path held; nothing written', {
@@ -2603,9 +2601,9 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
    * Answers false when there is no such link.
    */
   async updateReplacedFile(linkId: string, filedAs: RefiledAs): Promise<boolean> {
-    const db = await this.ensureRawDb();
+    await this.ensureRawDb();
     const now = new Date().toISOString();
-    const link = db.transaction(() => {
+    const link = unitOfWork('mountIndex', 'Replaced file', ({ db }) => {
       const row = db.prepare('SELECT mountPointId, relativePath, conversionStatus FROM doc_mount_file_links WHERE id = ?').get(linkId) as
         Pick<DocMountFileLink, 'mountPointId' | 'relativePath' | 'conversionStatus'> | undefined;
       if (!row) return null;
@@ -2613,7 +2611,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       if (!isExtractableBlobPath(row.relativePath)) retireDerivedBlobState(db, [linkId], row.conversionStatus);
       refileReplacedLinkTx(db, linkId, [], filedAs, now);
       return row;
-    })();
+    });
     if (link) invalidateMountPoint(link.mountPointId);
     logger.debug('updateReplacedFile: re-filed a file replaced on disk', { linkId, found: link !== null });
     return link !== null;
@@ -2650,7 +2648,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
     // blob's row or a file on disk that happens to hold the same bytes.
     let fileRow = findContentRow(db, input.contentSha256, 'database', input.fileType);
 
-    const tx = db.transaction(() => {
+    const writeDocument = () => unitOfWork('mountIndex', 'Document write', ({ db }) => {
       if (!fileRow) {
         const id = input.fileId ?? randomUUID();
         db.prepare(
@@ -2832,9 +2830,9 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       return { fileRow: fileRow!, documentId, linkId, groupSiblings, chunksDropped: contentChanged };
     });
 
-    let written: ReturnType<typeof tx>;
+    let written: ReturnType<typeof writeDocument>;
     try {
-      written = tx();
+      written = writeDocument();
     } catch (error) {
       if (error instanceof PathTakenRollback) {
         logger.debug('linkDocumentContent: create-only write found the path held; nothing written', {
@@ -2945,7 +2943,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
     const source: FileSource = input.source ?? 'filesystem';
     let fileRow = findContentRow(db, input.sha256, source, input.fileType);
 
-    const tx = db.transaction(() => {
+    const linkId = unitOfWork('mountIndex', 'Scanned file', ({ db }) => {
       if (!fileRow) {
         const id = randomUUID();
         db.prepare(
@@ -3047,8 +3045,6 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
 
       return linkId;
     });
-
-    const linkId = tx();
     const link = await this.findByIdWithContent(linkId);
     if (!link) {
       throw new Error(`Link disappeared immediately after upsert: ${linkId}`);
@@ -3072,9 +3068,9 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
           `SELECT id FROM doc_mount_files
            WHERE id NOT IN (SELECT DISTINCT fileId FROM doc_mount_file_links)`
         ).all() as { id: string }[]).map(r => r.id);
-        const swept = db.transaction(() =>
+        const swept = unitOfWork('mountIndex', 'Orphaned file sweep', ({ db }) =>
           orphans.reduce((n, fileId) => n + (gcOrphanedFileRow(db, fileId)?.files ?? 0), 0)
-        )();
+        );
         if (swept > 0) {
           logger.info('Swept orphaned doc_mount_files rows', { count: swept });
         } else {

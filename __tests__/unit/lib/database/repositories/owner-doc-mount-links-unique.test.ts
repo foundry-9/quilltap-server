@@ -2,10 +2,10 @@
  * One link per (owner, store) in the owner-link tables
  * (`project_doc_mount_links`, `group_doc_mount_links`).
  *
- * `link()` reads before it inserts, which is not atomic, and the unique index
- * that backs it used to exist only where a migration had created it: a fresh
- * install's project table had none. The shared base now ensures the index on
- * first table access (removing exact duplicate pairs first, oldest kept) and
+ * `link()` is `upsertByKey` on the pair, and the unique index that backs it
+ * used to exist only where a migration had created it: a fresh install's
+ * project table had none. The shared base now ensures the index on first table
+ * access (removing exact duplicate pairs first, oldest kept) and
  * `link()` resolves a constraint violation to the row that won.
  *
  * Real SQLite. The tables are minted by the repositories from their Zod
@@ -172,12 +172,25 @@ describe.each(BINDINGS)('$table', (b) => {
       await touch(repo);
       const winner = insertRow(db, b, OWNER, STORE, '2026-01-01T00:00:00.000Z');
       // This caller read before the winner committed, so its read finds nothing.
-      jest.spyOn(repo as unknown as { findOneByFilter: () => Promise<unknown> }, 'findOneByFilter')
+      const read = jest.spyOn(repo as unknown as { findOneByFilterOrThrow: () => Promise<unknown> }, 'findOneByFilterOrThrow')
         .mockResolvedValueOnce(null);
 
       const linked = await link(repo, OWNER, STORE);
 
       expect(linked.id).toBe(winner);
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(rowCount(db, b.table)).toBe(1);
+    });
+
+    it('made twice at once makes one row, and neither insert is refused', async () => {
+      const repo = b.make();
+      await touch(repo);
+      const create = jest.spyOn(repo as unknown as { _create: () => Promise<unknown> }, '_create');
+
+      const [one, other] = await Promise.all([link(repo, OWNER, STORE), link(repo, OWNER, STORE)]);
+
+      expect(other.id).toBe(one.id);
+      expect(create).toHaveBeenCalledTimes(1);
       expect(rowCount(db, b.table)).toBe(1);
     });
   });

@@ -12,7 +12,7 @@ import { logger } from '@/lib/logger';
 import { User } from '@/lib/schemas/types';
 import { AbstractBaseRepository, CreateOptions } from './base.repository';
 import { unitOfWork } from '../unit-of-work';
-import { getRawLLMLogsDatabase } from '../backends/sqlite/llm-logs-client';
+import { getRawLLMLogsDatabase, isLLMLogsDegraded } from '../backends/sqlite/llm-logs-client';
 import {
   REHOMED_MAIN_OWNER_TABLES,
   REHOMED_LLM_LOGS_OWNER_TABLES,
@@ -173,8 +173,9 @@ export class UsersRepository extends AbstractBaseRepository<User> {
    * default profile cleared), and the user's own primary key last, all in one
    * transaction on the main database. (`chat_settings`, which moved here until
    * 4.18, was dropped by `drop-chat-settings-table-v1`.) The LLM logs live in their own database
-   * and move after it in a transaction of their own; if that database is not
-   * open, `rehome-retired-user-rows-v1` moves them at the next start.
+   * and move after it in a transaction of their own. If that database is not
+   * open, or is degraded, they keep the old id: nothing reads it, and only a
+   * `rehome-retired-user-rows-v1` that has not run yet would still move them.
    */
   async migrateUserId(oldId: string, newId: string): Promise<void> {
     return this.safeWrite(
@@ -191,15 +192,16 @@ export class UsersRepository extends AbstractBaseRepository<User> {
           return rehomed;
         });
 
-        const logsDb = getRawLLMLogsDatabase();
-        if (logsDb) {
+        // The user has moved by now, so a logs database that cannot be used
+        // must not fail this.
+        if (getRawLLMLogsDatabase() && !isLLMLogsDegraded()) {
           moved.push(
-            ...logsDb.transaction(() =>
-              rehomeOwnerRows(logsDb, { tables: REHOMED_LLM_LOGS_OWNER_TABLES, source, toUserId: newId, log }),
-            )(),
+            ...unitOfWork('llmLogs', 'User id migration', ({ db }) =>
+              rehomeOwnerRows(db, { tables: REHOMED_LLM_LOGS_OWNER_TABLES, source, toUserId: newId, log }),
+            ),
           );
         } else {
-          logger.warn('LLM-logs database is not open; its rows move at the next start', {
+          logger.warn('LLM-logs database is not open, or is degraded; its rows keep the old user id', {
             context: 'UsersRepository.migrateUserId',
           });
         }

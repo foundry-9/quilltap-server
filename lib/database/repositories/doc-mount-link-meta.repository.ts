@@ -54,6 +54,7 @@ import { parseJsonOr } from '@/lib/utils/safe-json';
 import { safeQuery } from './safe-query';
 import { keepSound } from './stored-row';
 import type { EveryRow } from './every-row';
+import { unitOfWork } from '../unit-of-work';
 import {
   DocMountLinkMetaSchema,
   DocMountLinkSubjectSchema,
@@ -603,8 +604,8 @@ export class DocMountLinkMetaRepository {
    * than a link that silently lost its provenance.
    */
   async upsertLinkMeta(linkId: string, input: { meta?: LinkMetaInput; subjects?: readonly string[] }): Promise<void> {
-    const db = this.db();
-    db.transaction(() => writeLinkMetaTx(db, linkId, input, new Date().toISOString()))();
+    this.db();
+    unitOfWork('mountIndex', 'Link meta', ({ db }) => writeLinkMetaTx(db, linkId, input, new Date().toISOString()));
   }
 
   /**
@@ -636,11 +637,11 @@ export class DocMountLinkMetaRepository {
     const now = new Date().toISOString();
     const subjects = validSubjects(linkId, subjectIds, now);
     if (subjects.length === 0) return 0;
-    const db = this.db();
-    const insert = db.prepare(DOC_MOUNT_LINK_SUBJECT_INSERT_SQL);
-    const added = db.transaction(() =>
-      subjects.reduce((sum, s) => sum + insert.run(s.linkId, s.subjectId, s.createdAt, s.linkId).changes, 0),
-    )();
+    this.db();
+    const added = unitOfWork('mountIndex', 'Link subjects', ({ db }) => {
+      const insert = db.prepare(DOC_MOUNT_LINK_SUBJECT_INSERT_SQL);
+      return subjects.reduce((sum, s) => sum + insert.run(s.linkId, s.subjectId, s.createdAt, s.linkId).changes, 0);
+    });
     logger.debug('Link subjects added', { context: LOG_CONTEXT, linkId, offered: subjects.length, added });
     return added;
   }
@@ -684,13 +685,15 @@ export class DocMountLinkMetaRepository {
     subjects: readonly DocMountLinkSubject[],
   ): Promise<{ meta: number; subjects: number }> {
     if (meta.length === 0 && subjects.length === 0) return { meta: 0, subjects: 0 };
-    const db = this.db();
-    const insertMeta = db.prepare(DOC_MOUNT_LINK_META_INSERT_OR_IGNORE_SQL);
-    const insertSubject = db.prepare(DOC_MOUNT_LINK_SUBJECT_INSERT_SQL);
-    const added = db.transaction(() => ({
-      meta: meta.reduce((sum, row) => sum + insertMeta.run(...linkMetaRowParams(row)).changes, 0),
-      subjects: subjects.reduce((sum, row) => sum + insertSubject.run(row.linkId, row.subjectId, row.createdAt, row.linkId).changes, 0),
-    }))();
+    this.db();
+    const added = unitOfWork('mountIndex', 'Link meta rows', ({ db }) => {
+      const insertMeta = db.prepare(DOC_MOUNT_LINK_META_INSERT_OR_IGNORE_SQL);
+      const insertSubject = db.prepare(DOC_MOUNT_LINK_SUBJECT_INSERT_SQL);
+      return {
+        meta: meta.reduce((sum, row) => sum + insertMeta.run(...linkMetaRowParams(row)).changes, 0),
+        subjects: subjects.reduce((sum, row) => sum + insertSubject.run(row.linkId, row.subjectId, row.createdAt, row.linkId).changes, 0),
+      };
+    });
     logger.debug('Link meta rows written', { context: LOG_CONTEXT, offered: { meta: meta.length, subjects: subjects.length }, added });
     return added;
   }
@@ -705,8 +708,8 @@ export class DocMountLinkMetaRepository {
     verb: 'add' | 'remove',
     tagId: string,
   ): Promise<boolean> {
-    const db = this.db();
-    const changed = db.transaction(() => {
+    this.db();
+    const changed = unitOfWork('mountIndex', 'Link tags', ({ db }) => {
       const row = db.prepare(`SELECT "tags" FROM "${META}" WHERE "linkId" = ?`).get(linkId) as { tags: string } | undefined;
       if (!row) return null;
       const tags = parseJsonOr<unknown[]>(row.tags, [], Array.isArray).filter((t): t is string => typeof t === 'string');
@@ -715,7 +718,7 @@ export class DocMountLinkMetaRepository {
       db.prepare(`UPDATE "${META}" SET "tags" = ?, "updatedAt" = ? WHERE "linkId" = ?`)
         .run(JSON.stringify(next), new Date().toISOString(), linkId);
       return true;
-    })();
+    });
     logger.debug('Link meta tag edit', { context: LOG_CONTEXT, linkId, verb, tagId, hasMeta: changed !== null, changed: !!changed });
     return !!changed;
   }

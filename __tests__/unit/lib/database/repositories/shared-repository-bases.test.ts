@@ -176,14 +176,14 @@ describe('OwnerDocMountLinksRepository', () => {
     it('links once: an existing link is returned and nothing is created', async () => {
       const repo = make()
       const db = stub(repo, PRIMITIVES)
-      db.findOneByFilter.mockResolvedValueOnce(null)
+      db.findOneByFilterOrThrow.mockResolvedValueOnce(null)
       db._create.mockResolvedValue({ id: 'new' })
 
       expect(await repo.link('o1', 'm1')).toEqual({ id: 'new' })
-      expect(db.findOneByFilter).toHaveBeenCalledWith({ [ownerKey]: 'o1', mountPointId: 'm1' })
-      expect(db._create).toHaveBeenCalledWith({ [ownerKey]: 'o1', mountPointId: 'm1' })
+      expect(db.findOneByFilterOrThrow).toHaveBeenCalledWith({ [ownerKey]: 'o1', mountPointId: 'm1' })
+      expect(db._create.mock.calls[0][0]).toEqual({ [ownerKey]: 'o1', mountPointId: 'm1' })
 
-      db.findOneByFilter.mockResolvedValueOnce({ id: 'new' })
+      db.findOneByFilterOrThrow.mockResolvedValueOnce({ id: 'new' })
       expect(await repo.link('o1', 'm1')).toEqual({ id: 'new' })
       expect(db._create).toHaveBeenCalledTimes(1)
     })

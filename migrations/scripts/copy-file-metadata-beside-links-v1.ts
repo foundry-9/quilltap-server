@@ -22,8 +22,9 @@
  *      skipped: a character's archive bundle and a backup archive are never a
  *      file in a store.
  *   2. Each matched row's meta and its `linkedTo` subjects are written to its
- *      link (`planLinkMetaForFileRows` / `writeLinkMetaRows`,
- *      `lib/files/link-meta-backfill.ts`, which restore shares). A recorded
+ *      link: planned by `planLinkMetaForFileRows`
+ *      (`lib/files/link-meta-backfill.ts`, which restore shares), written by
+ *      `writeLinkMetaRows` below. A recorded
  *      row is written before an aliased one, and every write is
  *      `INSERT OR IGNORE`: when several rows share a link, the first row's
  *      meta stands and the link's subjects are all their `linkedTo` together;
@@ -54,11 +55,64 @@ import {
   openMountIndexDbIfPresent,
 } from '../lib/database-utils';
 import { readAliases, readLinkIndex } from '../../lib/files/legacy-row-aliases';
-import { planLinkMetaForFileRows, writeLinkMetaRows } from '../../lib/files/link-meta-backfill';
+import {
+  DOC_MOUNT_LINK_META_INSERT_OR_IGNORE_SQL,
+  DOC_MOUNT_LINK_SUBJECT_INSERT_SQL,
+  ensureDocMountLinkMetaTables,
+  linkMetaRowParams,
+} from '../../lib/database/backends/sqlite/doc-mount-link-meta-ddl';
+import {
+  planLinkMetaForFileRows,
+  type LinkMetaPlan,
+  type LinkMetaProgress,
+} from '../../lib/files/link-meta-backfill';
 import { readFileRowsForLinkMeta } from '../lib/legacy-file-rows';
 
 const MIGRATION_ID = 'copy-file-metadata-beside-links-v1';
 const LOG_CONTEXT = `migration.${MIGRATION_ID}`;
+
+/** Rows written per transaction by {@link writeLinkMetaRows}. */
+const WRITE_BATCH = 500;
+
+/**
+ * Write a plan's rows with `INSERT OR IGNORE` (a row already there is kept;
+ * a row whose link has gone is not written), in transactions of
+ * {@link WRITE_BATCH} rows, reporting progress after each. Creates the
+ * tables when absent. Here and not in `lib/`, because this pass has a
+ * connection of its own and `unitOfWork` has none but the server's; code with
+ * the repositories uses `docMountLinkMeta.addRows`.
+ * Returns how many rows of each were new.
+ */
+function writeLinkMetaRows(
+  mountDb: DatabaseType,
+  plan: Pick<LinkMetaPlan, 'meta' | 'subjects'>,
+  options: { onProgress?: LinkMetaProgress } = {},
+): { meta: number; subjects: number } {
+  ensureDocMountLinkMetaTables(mountDb);
+  const insertMeta = mountDb.prepare(DOC_MOUNT_LINK_META_INSERT_OR_IGNORE_SQL);
+  const insertSubject = mountDb.prepare(DOC_MOUNT_LINK_SUBJECT_INSERT_SQL);
+  const total = plan.meta.length + plan.subjects.length;
+  const written = { meta: 0, subjects: 0 };
+  let done = 0;
+  for (let i = 0; i < plan.meta.length; i += WRITE_BATCH) {
+    const batch = plan.meta.slice(i, i + WRITE_BATCH);
+    written.meta += mountDb.transaction(() =>
+      batch.reduce((sum, row) => sum + insertMeta.run(...linkMetaRowParams(row)).changes, 0),
+    )();
+    done += batch.length;
+    options.onProgress?.(done, total);
+  }
+  for (let i = 0; i < plan.subjects.length; i += WRITE_BATCH) {
+    const batch = plan.subjects.slice(i, i + WRITE_BATCH);
+    written.subjects += mountDb.transaction(() =>
+      batch.reduce((sum, row) => sum + insertSubject.run(row.linkId, row.subjectId, row.createdAt, row.linkId).changes, 0),
+    )();
+    done += batch.length;
+    options.onProgress?.(done, total);
+  }
+  logger.debug('Wrote link meta rows', { context: LOG_CONTEXT, offered: { meta: plan.meta.length, subjects: plan.subjects.length }, written });
+  return written;
+}
 
 export const copyFileMetadataBesideLinksMigration: Migration = {
   id: MIGRATION_ID,
