@@ -1,6 +1,6 @@
 # Refactor 5.1 — Chat doors: lines, seats, turns and the chat row
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S7.P32, S7.P11, S7.P33, S7.P34, S7.P12 and S7.P35 have landed (§9). Spec S7 of the [5.1 refactor set](refactor-5-1.md); the order of work is in the [runbook](refactor-5-1-runbook.md). It gives four things one owner each: a stored line of the transcript, a seat, the record of whose turn it is, and the chat row. Fixes 44 bugs (§4).
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S7.P32, S7.P11, S7.P33, S7.P34, S7.P12, S7.P35 and S7.P36 have landed (§9). Spec S7 of the [5.1 refactor set](refactor-5-1.md); the order of work is in the [runbook](refactor-5-1-runbook.md). It gives four things one owner each: a stored line of the transcript, a seat, the record of whose turn it is, and the chat row. Fixes 44 bugs (§4).
 
 Names, not line numbers, say where things are. Find each site by name before editing.
 
@@ -845,4 +845,10 @@ Live checks on the scratch instance: P11 (restore a backup with a long chat whil
 
 - **Departure: a taken ID is named only where it can happen.** A new chat from a `.qtap` file gets fresh message IDs (`remintChatMessageIds`), so the item on a new chat speaks of damaged messages only. An import that replaces a chat keeps the file's IDs, as a restore does, so the paragraph on overwriting names both.
 - **Departure: the S7.P11 line of the CHANGELOG is not edited in the lane.** Lanes only add lines to that file. The corrected text of that line and of S7.P34's line is in the row's report, to be applied on `main` when the row lands.
+- Items struck: none; the row closes none.
+
+**S7.P36, 2026-12-28. Cases left by S7.P33.** Words only. `help/chats.md` now says in plain words what Continue Elsewhere does once the copy is in, in the section on continuing a chat and in the Green Room's bullet.
+
+- **Departure: the opening messages are named before the outfits**, the other way round from the plan's example, because `OPENING_PHASES` runs in that order. They are called system messages, because a continued chat gets no opening line.
+- **Departure: the bullet no longer says that nobody is arriving for the first time.** A continued chat can have new characters. You speak first because the greeting phase is for a fresh Salon chat only.
 - Items struck: none; the row closes none.

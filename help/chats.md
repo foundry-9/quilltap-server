@@ -146,7 +146,7 @@ If the opening line cannot be written, for example because the provider is down 
 - **Stop works here too.** If you press **Stop** during the opening, what has been put on and packed stays, and the chat begins with your first message.
 - **You can type at any time.** Your message waits until the opening finishes.
 - **You can close the tab.** The setup continues on the server. If it was interrupted, it resumes from the step it reached the next time you open the chat.
-- **Continue Elsewhere** (see below) shows the old history at once. The Green Room then dresses the cast, by default as they were, and you speak first, because nobody is arriving for the first time. Autonomous rooms do the same preparations quietly.
+- **Continue Elsewhere** (see below) shows the old history at once. The Green Room then sets the characters' outfits. By default, characters from the old chat wear what they had on there. No opening line is written, so you speak first. Autonomous rooms do the same preparations quietly.
 
 ## The message area
 
@@ -338,7 +338,7 @@ Quilltap then:
 
 The old chat is not deleted. The new chat becomes the main thread.
 
-A long conversation can appear in your chat list before all of its messages are copied, so wait for the copy to finish before you open it there or write in it. If you do open it early, Quilltap waits for the copy before it dresses the cast and sets the scene. If you delete the new chat before the copy is done, the copy stops, you get a message that says so, and the old chat gets no notice about it.
+A long conversation can appear in your chat list before all of its messages are copied, so wait for the copy to finish before you open it there or write in it. If you do open it early, Quilltap waits for the copy to finish before it adds the opening system messages and sets the characters' outfits. If you delete the new chat before the copy is done, the copy stops, you get a message that says so, and the old chat gets no notice about it.
 
 Quilltap indexes the copied messages for search in the background, even if nobody says anything in the new chat.
 
