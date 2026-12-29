@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 142 of 543 rows have landed; the last is S13.P15 (2026-12-29). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 143 of 543 rows have landed; the last is S14.P14 (2026-12-29). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -333,7 +333,7 @@ One vocabulary for failure, writes that say so, an update that writes the named 
 | S1.P9 | One vocabulary for failure | S1.P1, S3.P3, S17.P11 | B |  |  | 2026-12-28 |
 | S1.P10 | Every row, and what was skipped | S1.P9 |  |  | #1410 (L030), #1411 (S1.P10-refit-partial-corpus), #1412 (S1.P10-reembed-leaves-out), #1413 (S1.P10-status-of-damaged-profile), #1414 (S1.P10-loose-file-loses-project) | 2026-12-29 |
 | S14.P13 | A backup names every gap | S14.P12, S1.P10 | B | deferrable | L265 | |
-| S14.P14 | An export is whole or it fails | S14.P12, S1.P1, S1.P9, S1.P10 | B | deferrable | L264, L269 | |
+| S14.P14 | An export is whole or it fails | S14.P12, S1.P1, S1.P9, S1.P10 | B | deferrable | #1416 (L264), #1417 (L269) | 2026-12-29 |
 | S1.P11 | An update that cannot be made says so | S1.P9 | B ! |  | #1351 (L015) | 2026-12-29 |
 | S2.P4 | The base update writes the named columns | S1.P11 | B ! |  | struck (L041) | 2026-12-29 |
 | S1.P12 | Message and store-file writes throw | S1.P9 | B |  | L010, L013 | |
@@ -1037,6 +1037,7 @@ Two more faults came out of these passes, each with a follow-up row: a backup le
 - **S5.P6** — On the scratch instance, replace a picture in the Library under the same name, reload the page, and check that the tile, the viewer and the download all give the new picture.
 - **S13.P7** — Run `quilltap recall-replay` on the scratch instance over the same turns, at the commit before this row and after it; the delivered memories should be the same, or each difference explained in section 9.
 - **S1.P17** — A pass on the scratch instance is still owed: a chat turn, an autonomous turn, a document edit and delete, a settings save, and a start with the mount index moved aside.
+- **S14.P14** — On the scratch instance, make a `.qtap` export of each type and import one back.
 
 ## 8. Log
 
