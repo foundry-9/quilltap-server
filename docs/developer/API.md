@@ -298,8 +298,8 @@ Routes: [`characters`](#characters).
 
 #### Delete and cascade preview
 
-- `GET ?action=cascade-preview` counts what a delete would take. `exclusiveChats` are chats where this is the only LLM-controlled character (user-controlled seats do not count); image counts are images linked only to the character or only to those chats. Pass `cascadeChats=true` / `cascadeImages=true` to `DELETE` to remove them.
-- `DELETE /api/v1/characters/[id]` takes no `?action=` (any is a 400). It answers `{ success, deletedChats, deletedImages, deletedMemories }`; 500 when the cascade fails. A character with a broken vault can still be deleted (the check reads the raw row).
+- `GET ?action=cascade-preview` counts what a delete would take. `exclusiveChats` are chats where this is the only LLM-controlled character (user-controlled seats do not count); `exclusiveCharacterImageCount` is the character's own pictures that nothing else uses; `exclusiveChatImageCount` is the pictures that go only when those chats go too, a portrait that such a chat also uses among them. Both are 0 when what uses the pictures cannot be read. It also answers for a character with a broken vault, or whose row does not validate; a missing character is a 404. Pass `cascadeChats=true` / `cascadeImages=true` to `DELETE` to remove them.
+- `DELETE /api/v1/characters/[id]` takes no `?action=` (any is a 400). It answers `{ success, deletedChats, deletedImages, deletedMemories }`; 404 when there is no such character, or another delete took it while this one ran; 500 when the cascade fails. A character with a broken vault, or whose row does not validate, can still be deleted (`findForDelete` reads the columns it needs and nothing else). `deletedImages` can be lower than the preview's count: the uses are read again before the pictures go.
 - `GET ?action=export` is a 400 for an archived character: a tombstone export would carry only the pruned vault. Rehydrate first, or use `quilltap characters export`.
 
 #### Archive and rehydrate

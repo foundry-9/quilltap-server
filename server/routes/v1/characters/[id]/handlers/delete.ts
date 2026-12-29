@@ -36,8 +36,9 @@ export async function handleDelete(
       deleteExclusiveImages: cascadeImages,
     });
 
+    // Another delete took the character while this one ran.
     if (!result.success) {
-      return serverError('Failed to delete character');
+      return notFound('Character');
     }
 
     logger.info('[Characters v1] Character deleted', {

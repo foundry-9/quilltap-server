@@ -77,6 +77,16 @@ describe('Cascade Delete Utilities', () => {
     }
   }
 
+  /** What `findForDelete` answers for that character. */
+  function rowForDelete(character: { id: string; name: string; defaultImageId: string | null; avatarOverrides: Array<{ imageId: string; chatId?: string }> }) {
+    return {
+      id: character.id,
+      name: character.name,
+      pictureIds: [character.defaultImageId, ...character.avatarOverrides.map((override) => override.imageId)].filter(Boolean),
+      picturesUnreadable: false,
+    }
+  }
+
   // Helper function to create mock chat
   function createMockChat(
     id: string = 'chat-1',
@@ -304,7 +314,7 @@ describe('Cascade Delete Utilities', () => {
   describe('findExclusiveImagesForCharacter', () => {
     it('should return empty array when character not found', async () => {
       const charsRepo = {
-        findByIdRaw: jest.fn().mockResolvedValue(null),
+        findForDelete: jest.fn().mockResolvedValue(null),
       }
 
       mockGetRepositories.mockReturnValue({
@@ -314,14 +324,14 @@ describe('Cascade Delete Utilities', () => {
       const result = await findExclusiveImagesForCharacter('nonexistent-char')
 
       expect(result).toEqual([])
-      expect(charsRepo.findByIdRaw).toHaveBeenCalledWith('nonexistent-char')
+      expect(charsRepo.findForDelete).toHaveBeenCalledWith('nonexistent-char')
     })
 
     it('should return empty array when character has no images', async () => {
       const character = { ...createMockCharacter('char-1'), defaultImageId: null, avatarOverrides: [] }
 
       const charsRepo = {
-        findByIdRaw: jest.fn().mockResolvedValue(character),
+        findForDelete: jest.fn().mockResolvedValue(rowForDelete(character)),
         findPictureUsers: jest.fn().mockResolvedValue([]),
       }
 
@@ -338,12 +348,11 @@ describe('Cascade Delete Utilities', () => {
       const character = createMockCharacter('char-1')
 
       const charsRepo = {
-        findByIdRaw: jest.fn().mockResolvedValue(character),
+        findForDelete: jest.fn().mockResolvedValue(rowForDelete(character)),
         findPictureUsers: jest.fn().mockResolvedValue([]),
       }
 
       const docMountFileLinksRepo = {
-        findByIdWithContent: jest.fn().mockResolvedValue(null),
         findByIdsWithContent: jest.fn().mockResolvedValue([]),
       }
 
@@ -364,11 +373,10 @@ describe('Cascade Delete Utilities', () => {
 
       mockGetRepositories.mockReturnValue({
         characters: {
-          findByIdRaw: jest.fn().mockResolvedValue({ ...character, avatarOverrides: [{ chatId: 'chat-9', imageId: 'disk-shared' }] }),
+          findForDelete: jest.fn().mockResolvedValue(rowForDelete({ ...character, avatarOverrides: [{ chatId: 'chat-9', imageId: 'disk-shared' }] })),
           findPictureUsers: jest.fn().mockResolvedValue([]),
         },
         docMountFileLinks: {
-          findByIdWithContent: jest.fn().mockResolvedValue(null),
           findByIdsWithContent: jest.fn().mockResolvedValue([]),
         },
         docMountBlobs: { findById: jest.fn().mockResolvedValue(null) },
@@ -426,7 +434,11 @@ describe('Cascade Delete Utilities', () => {
       mockGetRepositories.mockReturnValue({
         chats: {
           getMessages: jest.fn().mockResolvedValue([createMockMessage('msg-1', ['link-new', 'link-shared'])]),
+          findAttachmentUses: jest.fn(async (ids: readonly string[]) =>
+            ids.map((fileId) => ({ fileId, chatId: 'chat-1', messageId: 'msg-1' }))),
+          findShownPictures: jest.fn(async () => []),
         },
+        projects: { readEvery: jest.fn(async () => ({ rows: [], skipped: [] })) },
         docMountFileLinks: {
           findByIdsWithContent: jest.fn(async (ids: string[]) => ids.map((id) => ({ id, mountPointId: 'uploads', relativePath: `chat/${id}.webp` }))),
         },
@@ -457,7 +469,7 @@ describe('Cascade Delete Utilities', () => {
   describe('getCascadeDeletePreview', () => {
     it('should return null when character not found', async () => {
       const charsRepo = {
-        findByIdRaw: jest.fn().mockResolvedValue(null),
+        findForDelete: jest.fn().mockResolvedValue(null),
       }
 
       mockGetRepositories.mockReturnValue({
@@ -478,7 +490,7 @@ describe('Cascade Delete Utilities', () => {
       }
 
       const charsRepo = {
-        findByIdRaw: jest.fn().mockResolvedValue(character),
+        findForDelete: jest.fn().mockResolvedValue(rowForDelete(character)),
         findPictureUsers: jest.fn().mockResolvedValue([]),
       }
 
@@ -487,7 +499,7 @@ describe('Cascade Delete Utilities', () => {
       }
 
       const docMountFileLinksRepo = {
-        findByIdWithContent: jest.fn().mockResolvedValue(null),
+        findByIdsWithContent: jest.fn().mockResolvedValue([]),
       }
 
       mockGetRepositories.mockReturnValue({
@@ -515,7 +527,7 @@ describe('Cascade Delete Utilities', () => {
       }
 
       const charsRepo = {
-        findByIdRaw: jest.fn().mockResolvedValue(character),
+        findForDelete: jest.fn().mockResolvedValue(rowForDelete(character)),
         findPictureUsers: jest.fn().mockResolvedValue([]),
       }
 
@@ -524,7 +536,7 @@ describe('Cascade Delete Utilities', () => {
       }
 
       const docMountFileLinksRepo = {
-        findByIdWithContent: jest.fn().mockResolvedValue(null),
+        findByIdsWithContent: jest.fn().mockResolvedValue([]),
       }
 
       mockGetRepositories.mockReturnValue({
@@ -543,7 +555,7 @@ describe('Cascade Delete Utilities', () => {
   describe('executeCascadeDelete', () => {
     it('should return failure when character not found', async () => {
       const charsRepo = {
-        findByIdRaw: jest.fn().mockResolvedValue(null),
+        findForDelete: jest.fn().mockResolvedValue(null),
       }
 
       mockGetRepositories.mockReturnValue({
@@ -574,7 +586,7 @@ describe('Cascade Delete Utilities', () => {
       }
 
       const charsRepo = {
-        findByIdRaw: jest.fn().mockResolvedValue(character),
+        findForDelete: jest.fn().mockResolvedValue(rowForDelete(character)),
         findPictureUsers: jest.fn().mockResolvedValue([]),
         delete: jest.fn().mockResolvedValue(true),
       }
@@ -585,7 +597,7 @@ describe('Cascade Delete Utilities', () => {
       }
 
       const docMountFileLinksRepo = {
-        findByIdWithContent: jest.fn().mockResolvedValue(null),
+        findByIdsWithContent: jest.fn().mockResolvedValue([]),
       }
 
       mockGetRepositories.mockReturnValue({
@@ -619,7 +631,7 @@ describe('Cascade Delete Utilities', () => {
       }
 
       const charsRepo = {
-        findByIdRaw: jest.fn().mockResolvedValue(character),
+        findForDelete: jest.fn().mockResolvedValue(rowForDelete(character)),
         findPictureUsers: jest.fn().mockResolvedValue([]),
         delete: jest.fn().mockResolvedValue(true),
       }
@@ -630,7 +642,7 @@ describe('Cascade Delete Utilities', () => {
       }
 
       const docMountFileLinksRepo = {
-        findByIdWithContent: jest.fn().mockResolvedValue(null),
+        findByIdsWithContent: jest.fn().mockResolvedValue([]),
       }
 
       mockGetRepositories.mockReturnValue({
@@ -648,10 +660,10 @@ describe('Cascade Delete Utilities', () => {
       expect(charsRepo.delete).toHaveBeenCalledWith('char-1')
     })
 
-    function minimalReposFor(character: unknown, wardrobeWear: unknown, order?: string[]) {
+    function minimalReposFor(character: ReturnType<typeof createMockCharacter>, wardrobeWear: unknown, order?: string[]) {
       return {
         characters: {
-          findByIdRaw: jest.fn().mockResolvedValue(character),
+          findForDelete: jest.fn().mockResolvedValue(rowForDelete(character)),
           findPictureUsers: jest.fn().mockResolvedValue([]),
           delete: jest.fn().mockImplementation(async () => {
             order?.push('delete-character')
@@ -666,7 +678,7 @@ describe('Cascade Delete Utilities', () => {
           countByCharacterId: jest.fn().mockResolvedValue(0),
           findByCharacterId: jest.fn().mockResolvedValue([]),
         },
-        docMountFileLinks: { findByIdWithContent: jest.fn().mockResolvedValue(null) },
+        docMountFileLinks: { findByIdsWithContent: jest.fn().mockResolvedValue([]) },
         characterPluginData: { deleteByCharacterId: jest.fn().mockResolvedValue(0) },
         wardrobeWear,
         wardrobeHistory: {

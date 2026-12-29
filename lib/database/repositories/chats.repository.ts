@@ -64,6 +64,9 @@ import { getErrorMessage } from '@/lib/error-utils';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { lightColumns, type HeavyColumn } from '../heavy-columns';
 import { chatMessages, chats } from '../tables/chats';
+import { loggedUnreadable } from '../log-unreadable';
+import { InvalidRowError } from '../repository-errors';
+import { parseJsonOr } from '@/lib/utils/safe-json';
 
 /** A chat as a list reads it: without the heavy columns. */
 export type ChatListRow = Omit<ChatMetadata, HeavyColumn<'chats'>>;
@@ -96,6 +99,29 @@ function readOpeningPlan(value: unknown): unknown {
   } catch {
     return null;
   }
+}
+
+/**
+ * The pictures a stored `characterAvatars` names, each once. An entry is an
+ * object with an `imageId`; one that is the bare id is read as that id. A list
+ * is read by its entries, like the map it should be.
+ *
+ * @throws InvalidRowError when it is not JSON, or holds no entries: which
+ *   pictures the chat shows is not known then, and none can be called unused
+ */
+function shownPortraitIds(row: { id: string; characterAvatars: string | null }): Set<string> {
+  const stored = row.characterAvatars ? parseJsonOr<unknown>(row.characterAvatars, undefined) : null;
+  if (stored === null) return new Set();
+  if (typeof stored !== 'object') {
+    throw loggedUnreadable(
+      new InvalidRowError('chats', row.id, ['characterAvatars: the portraits shown in the chat are not a JSON object']),
+      'A chat\'s list of portraits is damaged, so the pictures in use cannot be told',
+      { chatId: row.id },
+    );
+  }
+  const ids = Object.values(stored)
+    .map((entry) => (typeof entry === 'string' ? entry : (entry as { imageId?: unknown } | null)?.imageId));
+  return new Set(ids.filter((id): id is string => typeof id === 'string'));
 }
 
 /**
@@ -714,53 +740,37 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
     return this.messagesOps.findAttachmentUses(ids);
   }
 
-  /** Images displayed directly by chats or projects, even when no message names them. */
-  async findShownPictures(ids: readonly string[]): Promise<Array<{ fileId: string; chatId: string | null }>> {
-    const wanted = [...new Set(ids.filter(Boolean))];
-    if (wanted.length === 0) return [];
+  /**
+   * Which chats show these pictures, as the backdrop or as a character's
+   * portrait there, whether or not a message names them: one entry for each
+   * picture and chat.
+   *
+   * It runs on the server's one thread, so what it does is bounded: one pass
+   * over the chats that show anything, however many pictures are asked about,
+   * reading two short columns. `characterAvatars` holds one entry for each
+   * character with a portrait in that chat, and each entry is one set lookup.
+   *
+   * @throws when the chats cannot be read, and an `InvalidRowError` for one
+   *   whose portraits do not parse: any picture may be among them, and a
+   *   picture nothing shows is deleted
+   */
+  async findShownPictures(ids: readonly string[]): Promise<Array<{ fileId: string; chatId: string }>> {
+    const wanted = new Set(ids.filter(Boolean));
+    if (wanted.size === 0) return [];
     return this.safeQuery(async () => {
-      return rawQuery<Array<{ fileId: string; chatId: string | null }>>(
-        `WITH wanted AS (SELECT value FROM json_each(?))
-           SELECT c."storyBackgroundImageId" AS "fileId", c."id" AS "chatId"
-             FROM "chats" AS c WHERE c."storyBackgroundImageId" IN (SELECT value FROM wanted)
-           UNION
-           SELECT COALESCE(json_extract(a.value, '$.imageId'),
-                           CASE WHEN json_type(a.value) = 'text' THEN a.value END) AS "fileId",
-                  c."id" AS "chatId"
-             FROM "chats" AS c
-             JOIN json_each(CASE WHEN json_valid(c."characterAvatars") THEN c."characterAvatars" ELSE '{}' END) AS a
-             JOIN wanted AS w
-               ON w.value = COALESCE(json_extract(a.value, '$.imageId'),
-                                     CASE WHEN json_type(a.value) = 'text' THEN a.value END)
-            WHERE COALESCE(json_extract(a.value, '$.imageId'),
-                           CASE WHEN json_type(a.value) = 'text' THEN a.value END) IS NOT NULL
-           `,
-        [JSON.stringify(wanted)],
+      const rows = await rawQuery<Array<{ id: string; storyBackgroundImageId: string | null; characterAvatars: string | null }>>(
+        `SELECT "id", "storyBackgroundImageId", "characterAvatars" FROM "chats"
+          WHERE "storyBackgroundImageId" IS NOT NULL OR COALESCE("characterAvatars", '') NOT IN ('', '{}', 'null')`,
       );
-    }, 'Failed to read the pictures shown by chats and projects', { count: wanted.length });
-  }
-
-  /** Pictures shown by the selected chats, including refs with no message attachment. */
-  async findShownPicturesInChats(chatIds: readonly string[]): Promise<Array<{ fileId: string; chatId: string }>> {
-    const wanted = [...new Set(chatIds.filter(Boolean))];
-    if (wanted.length === 0) return [];
-    return this.safeQuery(async () => {
-      return rawQuery<Array<{ fileId: string; chatId: string }>>(
-        `WITH wanted AS (SELECT value FROM json_each(?))
-           SELECT c."storyBackgroundImageId" AS "fileId", c."id" AS "chatId"
-             FROM "chats" AS c
-             JOIN wanted AS w ON w.value = c."id"
-            WHERE c."storyBackgroundImageId" IS NOT NULL
-           UNION
-           SELECT json_extract(a.value, '$.imageId') AS "fileId", c."id" AS "chatId"
-             FROM "chats" AS c
-             JOIN wanted AS w ON w.value = c."id"
-             JOIN json_each(CASE WHEN json_valid(c."characterAvatars") THEN c."characterAvatars" ELSE '{}' END) AS a
-            WHERE json_extract(a.value, '$.imageId') IS NOT NULL
-           `,
-        [JSON.stringify(wanted)],
-      );
-    }, 'Failed to read pictures shown by selected chats', { count: wanted.length });
+      const shown: Array<{ fileId: string; chatId: string }> = [];
+      for (const row of rows) {
+        const named = shownPortraitIds(row);
+        if (row.storyBackgroundImageId) named.add(row.storyBackgroundImageId);
+        for (const fileId of named) if (wanted.has(fileId)) shown.push({ fileId, chatId: row.id });
+      }
+      logger.debug('Chats showing some pictures', { asked: wanted.size, chats: rows.length, shown: shown.length });
+      return shown;
+    }, 'Failed to find which chats show some pictures', { count: wanted.size });
   }
 
   async getLastPlayedMessageAt(chatId: string): Promise<string | null> {

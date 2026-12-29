@@ -99,6 +99,13 @@ async function handleCascadePreview(id: string): Promise<ApiResponse> {
   try {
     const preview = await getCascadeDeletePreview(id);
     if (!preview) return notFound('Character');
+    logger.debug('[Characters v1] Cascade delete preview read', {
+      characterId: id,
+      exclusiveChats: preview.exclusiveChats.length,
+      exclusiveCharacterImages: preview.exclusiveCharacterImages.length,
+      exclusiveChatImages: preview.exclusiveChatImages.length,
+      memories: preview.memoryCount,
+    });
     return Response.json({
       characterId: preview.characterId,
       characterName: preview.characterName,

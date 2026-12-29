@@ -77,9 +77,38 @@ function preview(id: string) {
     { params: Promise.resolve({ id }) });
 }
 
-function remove(id: string) {
-  return DELETE(new Request(`http://localhost/api/v1/characters/${id}?cascadeChats=true&cascadeImages=true`,
+function remove(id: string, cascadeChats = true) {
+  return DELETE(new Request(`http://localhost/api/v1/characters/${id}?cascadeChats=${cascadeChats}&cascadeImages=true`,
     { method: 'DELETE' }), { params: Promise.resolve({ id }) });
+}
+
+const isThere = async (linkId: string) => !!(await getRepositories().docMountFileLinks.findByIdWithContent(linkId));
+
+async function showIn(chatId: string, characterId: string, shown: { background?: string; portrait?: string }) {
+  const { chats } = getRepositories();
+  if (shown.background) expect(await chats.update(chatId, { storyBackgroundImageId: shown.background })).not.toBeNull();
+  if (shown.portrait) {
+    expect(await chats.setCharacterAvatar(chatId, characterId, {
+      imageId: shown.portrait, generatedAt: new Date().toISOString(), afterMessageCount: 0,
+    })).toBe(true);
+  }
+}
+
+const storeAvatars = (chatId: string, text: string) =>
+  rawQuery('UPDATE "chats" SET "characterAvatars" = ? WHERE "id" = ?', [text, chatId]);
+
+/** Through both routes: what the preview offers, and how many pictures the delete then takes. */
+async function expectOutcome(
+  characterId: string,
+  { offered, deletedImages, cascadeChats = true }: { offered: Record<string, number>; deletedImages: number; cascadeChats?: boolean },
+) {
+  const before = await preview(characterId);
+  expect(before.status).toBe(200);
+  expect(await before.json()).toMatchObject(offered);
+  const deleted = await remove(characterId, cascadeChats);
+  expect(deleted.status).toBe(200);
+  expect(await deleted.json()).toMatchObject({ success: true, deletedImages });
+  expect(await getRepositories().characters.findForDelete(characterId)).toBeNull();
 }
 
 it('keeps a picture carried into another transcript and deletes an exclusive one', async () => {
@@ -128,29 +157,17 @@ it('keeps a background and a portrait shown in a surviving chat without message 
   expect(await repos.docMountFileLinks.findByIdWithContent(portrait)).not.toBeNull();
 });
 
-it('previews and deletes pictures held only by the deleted chat background and avatar', async () => {
+it('keeps a picture the deleted chat only shows: it may belong to an album, the Library or a store', async () => {
   const repos = getRepositories();
   const character = await repos.characters.create({ name: 'Orla' });
   const source = await chat('Original', character.id);
   const background = await picture('#445566');
   const portrait = await picture('#778899');
-  expect(await repos.chats.update(source.id, { storyBackgroundImageId: background }))
-    .toMatchObject({ storyBackgroundImageId: background });
-  expect(await repos.chats.setCharacterAvatar(source.id, character.id, {
-    imageId: portrait, generatedAt: new Date().toISOString(), afterMessageCount: 0,
-  })).toBe(true);
+  await showIn(source.id, character.id, { background, portrait });
 
-  const before = await preview(character.id);
-  expect(before.status).toBe(200);
-  expect(await before.json()).toMatchObject({
-    exclusiveChatImageCount: 2,
-    totalExclusiveImageCount: 2,
-  });
-  const deleted = await remove(character.id);
-  expect(deleted.status).toBe(200);
-  expect(await deleted.json()).toMatchObject({ deletedChats: 1, deletedImages: 2 });
-  expect(await repos.docMountFileLinks.findByIdWithContent(background)).toBeNull();
-  expect(await repos.docMountFileLinks.findByIdWithContent(portrait)).toBeNull();
+  await expectOutcome(character.id, { offered: { exclusiveChatImageCount: 0, totalExclusiveImageCount: 0 }, deletedImages: 0 });
+  expect(await isThere(background)).toBe(true);
+  expect(await isThere(portrait)).toBe(true);
 });
 
 it('keeps both project background fields when they reference different pictures', async () => {
@@ -187,4 +204,106 @@ it('previews and deletes an existing character with a malformed avatar list', as
   const deleted = await remove(character.id);
   expect(deleted.status).toBe(200);
   expect(await repos.characters.findForDelete(character.id)).toBeNull();
+});
+
+it('takes no picture of a character whose avatar list is damaged', async () => {
+  const repos = getRepositories();
+  const portrait = await picture('#102030');
+  const attached = await picture('#203040');
+  const character = await repos.characters.create({ name: 'Ione', defaultImageId: portrait });
+  await attach((await chat('Original', character.id)).id, [attached]);
+  await rawQuery('UPDATE "characters" SET "avatarOverrides" = ? WHERE "id" = ?', ['{', character.id]);
+  expect(await repos.characters.findForDelete(character.id)).toEqual({
+    id: character.id, name: 'Ione', pictureIds: [portrait], picturesUnreadable: true,
+  });
+
+  await expectOutcome(character.id, { offered: { totalExclusiveImageCount: 0 }, deletedImages: 0 });
+  expect(await isThere(portrait)).toBe(true);
+  expect(await isThere(attached)).toBe(true);
+});
+
+it('keeps every picture while the store of a project cannot be read', async () => {
+  const repos = getRepositories();
+  const character = await repos.characters.create({ name: 'Maren' });
+  const background = await picture('#304050');
+  await attach((await chat('Original', character.id)).id, [background]);
+  const project = await repos.projects.create({ name: 'A store gone' } as never);
+  await repos.projects.update(project.id, { storyBackgroundImageId: background });
+  const { officialMountPointId } = (await repos.projects.findByIdRaw(project.id))!;
+  await rawQuery('UPDATE "projects" SET "officialMountPointId" = NULL WHERE "id" = ?', [project.id]);
+
+  try {
+    await expectOutcome(character.id, { offered: { totalExclusiveImageCount: 0 }, deletedImages: 0 });
+    expect(await isThere(background)).toBe(true);
+  } finally {
+    await rawQuery('UPDATE "projects" SET "officialMountPointId" = ? WHERE "id" = ?', [officialMountPointId, project.id]);
+  }
+});
+
+describe('a portrait that a chat of its own uses as well', () => {
+  async function portraits() {
+    const repos = getRepositories();
+    const [attached, shown, alone] = [await picture('#405060'), await picture('#506070'), await picture('#607080')];
+    const character = await repos.characters.create({ name: 'Petra', defaultImageId: attached });
+    await repos.characters.update(character.id, {
+      avatarOverrides: [{ chatId: randomUUID(), imageId: shown }, { chatId: randomUUID(), imageId: alone }],
+    });
+    await repos.docMountLinkMeta.addSubject(attached, character.id);
+    const source = await chat('Original', character.id);
+    await attach(source.id, [attached]);
+    await showIn(source.id, character.id, { portrait: shown });
+    return { character, attached, shown, alone };
+  }
+  const offered = { exclusiveCharacterImageCount: 1, exclusiveChatImageCount: 2, totalExclusiveImageCount: 3 };
+
+  it('goes when the chats go too', async () => {
+    const { character, attached, shown, alone } = await portraits();
+    await expectOutcome(character.id, { offered, deletedImages: 3 });
+    expect([await isThere(attached), await isThere(shown), await isThere(alone)]).toEqual([false, false, false]);
+  });
+
+  it('stays when the chats stay', async () => {
+    const { character, attached, shown, alone } = await portraits();
+    await expectOutcome(character.id, { offered, deletedImages: 1, cascadeChats: false });
+    expect([await isThere(attached), await isThere(shown), await isThere(alone)]).toEqual([true, true, false]);
+  });
+});
+
+it('keeps every picture while the portraits of a chat are damaged', async () => {
+  const repos = getRepositories();
+  const character = await repos.characters.create({ name: 'Sabine' });
+  const named = await picture('#708090');
+  await attach((await chat('Original', character.id)).id, [named]);
+  const kept = await chat('Another scene');
+  const error = { name: 'InvalidRowError', message: expect.stringContaining(kept.id) };
+
+  try {
+    for (const damaged of ['"a word"', `{"${character.id}":{"imageId":"${named}"`]) {
+      await storeAvatars(kept.id, damaged);
+      await expect(repos.chats.findShownPictures([named])).rejects.toMatchObject(error);
+    }
+    await expectOutcome(character.id, { offered: { totalExclusiveImageCount: 0 }, deletedImages: 0 });
+    expect(await isThere(named)).toBe(true);
+  } finally {
+    await storeAvatars(kept.id, '{}');
+  }
+});
+
+it('reads a portrait stored as a bare id: that picture stays and another goes', async () => {
+  const character = await getRepositories().characters.create({ name: 'Tamsin' });
+  const [named, free] = [await picture('#8090a0'), await picture('#90a0b0')];
+  await attach((await chat('Original', character.id)).id, [named, free]);
+  const kept = await chat('Another scene');
+  await storeAvatars(kept.id, JSON.stringify({ [randomUUID()]: named, [randomUUID()]: null }));
+  await storeAvatars((await chat('A third scene')).id, '[]');
+
+  await expectOutcome(character.id, { offered: { totalExclusiveImageCount: 1 }, deletedImages: 1 });
+  expect(await isThere(named)).toBe(true);
+  expect(await isThere(free)).toBe(false);
+});
+
+it('answers 404 to the second of two deletes at once', async () => {
+  const character = await getRepositories().characters.create({ name: 'Willa' });
+  const answers = await Promise.all([remove(character.id), remove(character.id)]);
+  expect(answers.map((answer) => answer.status).sort()).toEqual([200, 404]);
 });

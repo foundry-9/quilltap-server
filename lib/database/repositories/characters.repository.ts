@@ -100,6 +100,24 @@ export interface CharacterPictureUse {
   usage: 'default' | 'override';
 }
 
+/** What the delete of a character needs of its row. */
+export interface CharacterForDelete {
+  id: string;
+  name: string;
+  /** The pictures its row names, as link ids: its portrait and its avatars in chats. */
+  pictureIds: string[];
+  /** Its list of chat avatars is damaged, so `pictureIds` may lack some. No picture may be deleted on such a list. */
+  picturesUnreadable: boolean;
+}
+
+/** The pictures a stored `avatarOverrides` names, each once; null when it is not a JSON list. */
+function namedOverrideImageIds(avatarOverrides: string | null): Set<string> | null {
+  const stored = avatarOverrides ? parseJsonOr<unknown>(avatarOverrides, undefined) : null;
+  if (stored === null) return new Set();
+  if (!Array.isArray(stored)) return null;
+  return new Set(stored.map((entry: { imageId?: unknown } | null) => entry?.imageId).filter((id): id is string => typeof id === 'string'));
+}
+
 /**
  * The pictures a stored `avatarOverrides` names, each once.
  *
@@ -108,16 +126,15 @@ export interface CharacterPictureUse {
  *   be called unused
  */
 function overrideImageIds(row: { id: string; avatarOverrides: string | null }): Set<string> {
-  const stored = row.avatarOverrides ? parseJsonOr<unknown>(row.avatarOverrides, undefined) : null;
-  if (stored === null) return new Set();
-  if (!Array.isArray(stored)) {
+  const named = namedOverrideImageIds(row.avatarOverrides);
+  if (!named) {
     throw loggedUnreadable(
       new InvalidRowError('characters', row.id, ['avatarOverrides: the list of chat avatars is not a JSON list']),
       'A character\'s list of chat avatars is damaged, so the pictures in use cannot be told',
       { characterId: row.id },
     );
   }
-  return new Set(stored.map((entry: { imageId?: unknown } | null) => entry?.imageId).filter((id): id is string => typeof id === 'string'));
+  return named;
 }
 
 /** A row's `avatarOverrides` as a list, whether the column arrived parsed or as JSON text. */
@@ -377,7 +394,7 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
    * @throws when the characters cannot be read, and an `InvalidRowError`
    *   for one whose list of avatars does not parse: any picture may be in it
    */
-  async findPictureUsers(linkIds: readonly string[], exceptCharacterId?: string): Promise<CharacterPictureUse[]> {
+  async findPictureUsers(linkIds: readonly string[]): Promise<CharacterPictureUse[]> {
     const wanted = new Set(linkIds.filter(Boolean));
     if (wanted.size === 0) return [];
     return this.safeQuery(
@@ -388,7 +405,6 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
         );
         const uses: CharacterPictureUse[] = [];
         for (const row of rows) {
-          if (row.id === exceptCharacterId) continue;
           const add = (linkId: string, usage: CharacterPictureUse['usage']) =>
             uses.push({ linkId, characterId: row.id, name: row.name, usage });
           if (row.defaultImageId && wanted.has(row.defaultImageId)) add(row.defaultImageId, 'default');
@@ -404,8 +420,14 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
     );
   }
 
-  /** The fields a cascade needs, even when the rest of the character cannot be read. */
-  async findForDelete(id: string): Promise<{ id: string; name: string; pictureIds: string[] } | null> {
+  /**
+   * What a delete needs of a character. Raw, from the columns alone, so that
+   * one whose vault cannot be read, or whose row does not validate, can still
+   * be previewed and deleted.
+   *
+   * @throws when the row cannot be read; null means only that there is none
+   */
+  async findForDelete(id: string): Promise<CharacterForDelete | null> {
     return this.safeQuery(async () => {
       const [row] = await rawQuery<Array<{
         id: string;
@@ -413,14 +435,15 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
         defaultImageId: string | null;
         avatarOverrides: string | null;
       }>>('SELECT "id", "name", "defaultImageId", "avatarOverrides" FROM "characters" WHERE "id" = ?', [id]);
-      if (!row) return null;
-      const pictureIds = new Set<string>();
-      if (row.defaultImageId) pictureIds.add(row.defaultImageId);
-      for (const override of parseAvatarOverrides(row.avatarOverrides)) {
-        if (typeof override?.imageId === 'string' && override.imageId) pictureIds.add(override.imageId);
-      }
-      return { id: row.id, name: row.name, pictureIds: [...pictureIds] };
-    }, 'Error reading a character for cascade deletion', { id });
+      const overrides = row ? namedOverrideImageIds(row.avatarOverrides) : null;
+      const pictureIds = new Set(overrides ?? []);
+      if (row?.defaultImageId) pictureIds.add(row.defaultImageId);
+      const picturesUnreadable = !!row && !overrides;
+      logger.debug('Read a character for its delete', {
+        characterId: id, found: !!row, pictures: pictureIds.size, picturesUnreadable,
+      });
+      return row ? { id: row.id, name: row.name, pictureIds: [...pictureIds], picturesUnreadable } : null;
+    }, 'Error reading a character for its delete', { characterId: id });
   }
 
   // ============================================================================

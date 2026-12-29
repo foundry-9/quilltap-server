@@ -5,8 +5,8 @@
  * no `files` row behind either, and both are judged the same way: by the
  * link's subjects and the characters that name the link. An exclusive one
  * goes by its link through the one delete door, `deleteStoredFile` (which
- * takes the link where it now is), with `dissociate`: the cascade's preview
- * was the confirmation.
+ * takes the link where it now is), after its owners and without `dissociate`:
+ * a file that anything names by then is refused.
  */
 
 jest.mock('@/lib/memory/retire', () => ({
@@ -28,15 +28,19 @@ import { deleteStoredFile } from '@/lib/files/delete-stored-file'
 function makeRepos(otherUsers: string[] = [], subjects: string[] = ['char-1']) {
   return {
     characters: {
-      findByIdRaw: jest.fn(async () => ({ id: 'char-1', name: 'Ottoline Vane', defaultImageId: 'link-portrait', avatarOverrides: [] })),
-      findPictureUsers: jest.fn(async (ids: readonly string[], removedCharacter?: string) => (ids.includes('link-portrait')
-        ? ['char-1', ...otherUsers]
-          .filter((characterId) => characterId !== removedCharacter)
-          .map((characterId) => ({ linkId: 'link-portrait', characterId, name: characterId, usage: 'default' }))
+      findForDelete: jest.fn(async () => ({ id: 'char-1', name: 'Ottoline Vane', pictureIds: ['link-portrait'], picturesUnreadable: false })),
+      findPictureUsers: jest.fn(async (ids: readonly string[]) => (ids.includes('link-portrait')
+        ? ['char-1', ...otherUsers].map((characterId) => ({ linkId: 'link-portrait', characterId, name: characterId, usage: 'default' }))
         : [])),
       delete: jest.fn(async () => true),
     },
-    chats: { findByCharacterId: jest.fn(async () => []), getMessages: jest.fn(async () => []) },
+    chats: {
+      findByCharacterId: jest.fn(async () => []),
+      getMessages: jest.fn(async () => []),
+      findAttachmentUses: jest.fn(async () => []),
+      findShownPictures: jest.fn(async () => []),
+    },
+    projects: { readEvery: jest.fn(async () => ({ rows: [], skipped: [] })) },
     memories: { countByCharacterId: jest.fn(async () => 0), findByCharacterId: jest.fn(async () => []) },
     docMountFileLinks: {
       findByIdWithContent: jest.fn(async (id: string) => (id === 'link-portrait' ? { id, mountPointId: 'mp-vault', relativePath: 'images/portrait.webp' } : null)),
@@ -91,7 +95,7 @@ describe('a portrait named by its link', () => {
     const result = await executeCascadeDelete('char-1', { deleteExclusiveChats: false, deleteExclusiveImages: true })
 
     expect(result.deletedImages).toBe(1)
-    // By its link, where it is now, and out of what names it first.
+    // By its link, where it is now; the door still refuses one that is named.
     expect(deleteStoredFile).toHaveBeenCalledTimes(1)
     expect(deleteStoredFile).toHaveBeenCalledWith('link-portrait', {}, repos)
     expect(removeFromCharacterGallery).not.toHaveBeenCalled()
