@@ -134,6 +134,8 @@ export interface CreateBlobInput {
   allowEmbed?: boolean;
   allowCharacterRead?: boolean;
   allowCharacterWrite?: boolean;
+  /** Forwarded to linkBlobContent: `true` leaves the hard links of a file at the path as they are. */
+  thisLinkOnly?: boolean;
 }
 
 const GENERIC_MIME_TYPE = 'application/octet-stream';
@@ -336,6 +338,7 @@ export class DocMountBlobsRepository {
       allowEmbed: input.allowEmbed,
       allowCharacterRead: input.allowCharacterRead,
       allowCharacterWrite: input.allowCharacterWrite,
+      thisLinkOnly: input.thisLinkOnly,
     });
 
     const found = await this.findByMountPointAndPath(link.mountPointId, link.relativePath);

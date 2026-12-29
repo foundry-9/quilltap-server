@@ -305,6 +305,23 @@ function dissolveGroupOfOne(db: SyncDb, groupId: string, now: string): boolean {
   return true;
 }
 
+/**
+ * Take a link out of its hard-link group, inside the caller's transaction. Null
+ * when it was in none, or is gone.
+ */
+function leaveLinkGroupTx(db: SyncDb, linkId: string, now: string): { groupId: string; dissolved: boolean } | null {
+  const link = db.prepare(
+    'SELECT linkGroupId FROM doc_mount_file_links WHERE id = ?'
+  ).get(linkId) as { linkGroupId: string | null } | undefined;
+  if (!link?.linkGroupId) return null;
+  db.prepare(
+    'UPDATE doc_mount_file_links SET linkGroupId = NULL, updatedAt = ? WHERE id = ?'
+  ).run(now, linkId);
+  const left = { groupId: link.linkGroupId, dissolved: dissolveGroupOfOne(db, link.linkGroupId, now) };
+  logger.debug('Took a link out of its hard-link group', { linkId, ...left });
+  return left;
+}
+
 /** What {@link removeLinksTx} removed for one link. */
 export interface RemovedLink {
   linkId: string;
@@ -1001,6 +1018,14 @@ interface LinkBlobInput {
   allowEmbed?: boolean;
   allowCharacterRead?: boolean;
   allowCharacterWrite?: boolean;
+  /**
+   * Write this location alone: the names it is hard-linked to, here and in other
+   * stores, keep their bytes and their dates. When the bytes are other ones the
+   * link leaves its group in the same transaction; with the same bytes it stays
+   * in it. For bytes that say what one path held, as an import's do, and not
+   * that the file was changed.
+   */
+  thisLinkOnly?: boolean;
   /**
    * Explicit row ids for `preserveIds` imports (archive/rehydrate, spec F4).
    * Honored only when the row in question is actually being *created*; an
@@ -1910,18 +1935,8 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
     return this.withRawDb(
       { groupId: null, dissolved: false },
       (db) => {
-        const tx = db.transaction(() => {
-          const link = db.prepare(
-            'SELECT linkGroupId FROM doc_mount_file_links WHERE id = ?'
-          ).get(linkId) as { linkGroupId: string | null } | undefined;
-          if (!link?.linkGroupId) return { groupId: null, dissolved: false };
-          const now = new Date().toISOString();
-          db.prepare(
-            'UPDATE doc_mount_file_links SET linkGroupId = NULL, updatedAt = ? WHERE id = ?'
-          ).run(now, linkId);
-          const dissolved = dissolveGroupOfOne(db, link.linkGroupId, now);
-          return { groupId: link.linkGroupId, dissolved };
-        });
+        const tx = db.transaction(() =>
+          leaveLinkGroupTx(db, linkId, new Date().toISOString()) ?? { groupId: null, dissolved: false });
         const result = tx();
         logger.debug('Cleared hard-link group from link', { linkId, ...result });
         return result;
@@ -2448,8 +2463,10 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
         closeAsAsked(db, linkId, input);
         // Bytes are shared, so the whole group moves; each member keeps its own
         // description, and loses only what it had derived from the old bytes.
+        const apart = input.thisLinkOnly === true;
+        if (apart && existingLink.sha256 !== fileRow.sha256) leaveLinkGroupTx(db, linkId, now);
         const fanned = fanOutGroupFileId(
-          db, existingLink.linkGroupId, linkId, fileRow, linkModified, now, null, policyAt, conversionStatus,
+          db, apart ? null : existingLink.linkGroupId, linkId, fileRow, linkModified, now, null, policyAt, conversionStatus,
         );
         groupSiblings = fanned.siblings;
         retiredSiblings = fanned.retired;

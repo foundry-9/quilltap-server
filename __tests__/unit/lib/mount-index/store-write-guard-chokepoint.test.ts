@@ -86,6 +86,8 @@ const MAY_WRITE_WHEN_DISABLED = [
   'lib/file-storage/lantern-store-bridge.ts',
   'lib/file-storage/user-uploads-bridge.ts',
   'lib/file-storage/wardrobe-image-bridge.ts',
+  // An import's uploads go into a store that is switched off, as a restore's do (S14.P9).
+  'lib/import/quilltap-import/kept-store-contents.ts',
   'lib/mount-index/database-store.ts',
   // Re-stores the older .svg blobs as documents, disabled stores included (#768, #1002).
   'lib/mount-index/svg-blob-conversion.ts',

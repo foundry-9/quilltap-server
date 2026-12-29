@@ -17,7 +17,8 @@ jest.mock('@/lib/logger', () => {
 const globalRepos = {
   docMountPoints: {
     findAll: jest.fn(),
-    update: jest.fn(),
+    findById: jest.fn(),
+    updateSettingsUnlessConverting: jest.fn(),
     create: jest.fn(),
   },
   docMountBlobs: {
@@ -85,7 +86,10 @@ const run = (mountPoints: ExportedDocumentStore[], options: ImportOptions, idMap
 
 beforeEach(() => {
   jest.clearAllMocks();
-  globalRepos.docMountPoints.update.mockResolvedValue({});
+  globalRepos.docMountPoints.findById.mockImplementation(
+    async (id: string) => (await globalRepos.docMountPoints.findAll()).find((mp: { id: string }) => mp.id === id) ?? null,
+  );
+  globalRepos.docMountPoints.updateSettingsUnlessConverting.mockResolvedValue(true);
   globalRepos.docMountPoints.create.mockImplementation(async (data, options) => ({
     id: options?.id ?? 'freshly-minted-id',
     ...data,
@@ -136,7 +140,7 @@ it('overwrites the store matched by id — even after an in-app rename — and c
   await run([store({ id: 'store-X', name: 'Lore' })], opts('overwrite'), idMaps);
 
   // Matched by id → update the renamed store, not create a stranger.
-  expect(globalRepos.docMountPoints.update).toHaveBeenCalledWith('store-X', expect.objectContaining({ name: 'Lore' }));
+  expect(globalRepos.docMountPoints.updateSettingsUnlessConverting).toHaveBeenCalledWith('store-X', expect.objectContaining({ name: 'Lore' }));
   expect(globalRepos.docMountPoints.create).not.toHaveBeenCalled();
   // Folders are cleared on overwrite (fix 1) alongside the store's links,
   // chunks and exclusive content — through the store cascade's
@@ -156,7 +160,7 @@ it('does NOT redirect an overwrite onto an unrelated store that inherited the ol
   await run([store({ id: 'store-X', name: 'Lore' })], opts('overwrite'), idMaps);
 
   // Store Y is untouched; the archive's store is created fresh (id preserved).
-  expect(globalRepos.docMountPoints.update).not.toHaveBeenCalled();
+  expect(globalRepos.docMountPoints.updateSettingsUnlessConverting).not.toHaveBeenCalled();
   expect(globalRepos.docMountPoints.create).toHaveBeenCalledTimes(1);
   const [createData, createOptions] = globalRepos.docMountPoints.create.mock.calls[0];
   expect(createOptions).toEqual({ id: 'store-X' });
@@ -383,7 +387,7 @@ it('mints a fresh id under the duplicate strategy when the archive id already ex
 
   await run([store({ id: 'store-X', name: 'Lore' })], opts('duplicate'), idMaps);
 
-  expect(globalRepos.docMountPoints.update).not.toHaveBeenCalled();
+  expect(globalRepos.docMountPoints.updateSettingsUnlessConverting).not.toHaveBeenCalled();
   const [, createOptions] = globalRepos.docMountPoints.create.mock.calls[0];
   // The archive id is taken, so create must NOT preserve it.
   expect(createOptions).toBeUndefined();
@@ -523,7 +527,7 @@ describe('host-path stores', () => {
       { id: 'store-X', name: 'Lore', mountType: 'database', basePath: '', storeType: 'documents', enabled: true },
     ]);
     await run([store({ id: 'store-X', mountType: 'filesystem', basePath: '/etc', enabled: true })], opts('overwrite'), makeIdMaps());
-    const [, patch] = globalRepos.docMountPoints.update.mock.calls[0];
+    const [, patch] = globalRepos.docMountPoints.updateSettingsUnlessConverting.mock.calls[0];
     expect(patch).not.toHaveProperty('basePath');
     expect(patch).not.toHaveProperty('mountType');
   });
@@ -533,8 +537,9 @@ describe('host-path stores', () => {
       { id: 'fs-1', name: 'Notes', mountType: 'filesystem', basePath: '/mine', storeType: 'documents', enabled: false },
     ]);
     await run([store({ id: 'fs-1', name: 'Notes', mountType: 'filesystem', basePath: '/theirs', enabled: true })], opts('overwrite'), makeIdMaps());
-    const [, patch] = globalRepos.docMountPoints.update.mock.calls[0];
-    expect(patch.enabled).toBe(false);
+    const [, patch] = globalRepos.docMountPoints.updateSettingsUnlessConverting.mock.calls[0];
+    // Not named, so not written.
+    expect(patch).not.toHaveProperty('enabled');
     expect(patch).not.toHaveProperty('basePath');
   });
 });

@@ -1,6 +1,6 @@
 # Refactor 5.1 — Data that travels: backup, restore, import, export (S14)
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Landed: P1, P2, P3, P15, P28, P29. Part of the 5.1 backend refactor: the index is [refactor-5-1.md](refactor-5-1.md), the order of the rows is in the [runbook](refactor-5-1-runbook.md). A backup or export that could not read something says so or fails. What a row must satisfy when it arrives is written once for each kind of row, and import and restore both use it.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Landed: P1, P2, P3, P9, P15, P28, P29. Part of the 5.1 backend refactor: the index is [refactor-5-1.md](refactor-5-1.md), the order of the rows is in the [runbook](refactor-5-1-runbook.md). A backup or export that could not read something says so or fails. What a row must satisfy when it arrives is written once for each kind of row, and import and restore both use it.
 
 Counts are from the tree on 2026-12-28. Line numbers drift, so sites are named by file and symbol. Other specs are named S1 to S17.
 
@@ -95,7 +95,7 @@ All were traced in the code and confirmed by a second reading. None was run.
 | L272 | medium | A chats export reads every character's whole memory table once per chat | `ndjson-writer.ts` `streamChats` | traced | P12 |
 | L273 | medium | Import as New Data drops every tag whose name is already here | `lib/backup/restore/restore.ts` step 1; the same in `importTags` | traced | P7 |
 | L274 | medium | Importing the same file again adds every memory again | `importMemories` | traced | P8 |
-| L275 | medium | Overwriting a converted store from an older bundle deletes all its documents | `lib/import/quilltap-import/import-document-stores.ts` `importDocumentStores` | traced | P9 |
+| L275 (#1333) | medium | Overwriting a converted store from an older bundle deletes all its documents | `lib/import/quilltap-import/import-document-stores.ts` `importDocumentStores` | traced | P9 |
 | L276 | medium | One invalid log row cuts all older LLM logs from a backup | `lib/backup/owned-rows.ts` `readAllLlmLogs` | traced | P12 |
 | L277 | medium | An import with Skip still adds members and stores to a group already here | `lib/import/quilltap-import/execute.ts` step 7d | traced | P6 |
 | L278 | medium | After a Duplicate import, a pending inform cannot be withdrawn in either chat | `lib/import/quilltap-import/reconcile.ts` `remapChatInform`; `handleCancelInform` | traced | P10 |
@@ -915,3 +915,24 @@ Closes L373 and L374. Their tests failed before the fix: L373 for the re-extract
 - `enqueueWholeChatCatchups` never throws, and one pass that cannot be queued does not stop the other. The turns are queued by then, or the chat is imported, and an error would have the person ask again and get both twice. It is logged as an error.
 
 **Left.** The catch-ups do not see a summary fold that runs in the job child (`CONTEXT_SUMMARY`, an autonomous room's turn), one that starts after they were queued, or one that takes more than an hour. The catch-ups a regenerate queues do not wait for a fold at all. In each case both may read the same lines from one cursor. An episode catch-up that runs before such a fold has stored its summary finds nothing to read, so what the fold leaves waits for the chat's next fold, or for the sweep when the chat is not older than 30 days. Nor does anything here fold a chat: one whose title fold failed gets its episodes when it is next folded. An edit or a new version of a line still retires the memories a duplicated character has from that turn, and the turn's rereading does not write them again (`findSourcedMemoryIds`, `lib/services/chat-message/message-edit-impact.ts`). Whether they should outlive the old text is not decided here. A regenerate still takes the memories that a seated character formed as an answerer (`CARINA_MEMORY_EXTRACTION`), which no turn job writes, and those of a seated character whose vault cannot be read at that moment.
+
+### S14.P9 — 2026-12-28
+
+Closes L275. Its tests failed before the fix. Nothing was struck.
+
+**What landed.** An overwrite in `importDocumentStores` replaces a store's contents only when the file's store and the one here are both kept in the database. In every other pairing it writes the settings, leaves the documents and folders, and warns, suggesting **Import as duplicates**. `lib/import/quilltap-import/kept-store-contents.ts` holds the warnings and `mayWriteKeptStoreUpload`, which says whether an upload the file carries may go to its path. The tests are in `__tests__/integration/lib/import/store-overwrite-kinds.integration.test.ts`.
+
+From S9.P1:
+
+- The settings are written in one step by `updateSettingsUnlessConverting`, before anything is removed. A store that a conversion holds keeps its settings and its contents, in every pairing, and a warning names it. A store whose new name was taken meanwhile keeps both too. References to a store left alone still resolve to it.
+- When the patterns of a store in a folder changed, its watcher is started again. A change of name alone does not restart it, because a restart drops the events the watcher is holding.
+
+**Departures.**
+
+- An upload is written over an upload or at a free path, and not over a document or a file on disk. The spec says only "over the same paths". An upload written over a file on disk would make the index name the wrong bytes. The ones left out are named in a warning. An upload written over takes the file's details (its meta) as well as its caption.
+- When the store's folder cannot be reached (a store that came from another computer, an unplugged drive), an upload goes by the index alone. A first import writes the uploads of such a store too, and their bytes never go to the folder.
+- An upload is written with `thisLinkOnly`, a new option of `linkBlobContent`. Its hard links, in this store and in others, keep their bytes, and the link leaves its group in the same transaction when the bytes are other ones. Before S14.P9 the store was emptied first, which had the same effect. `clearLinkGroup` and the option share `leaveLinkGroupTx`.
+- The store is read again, strictly, when its turn comes, and again before each upload. What may be replaced depends on its kind, and the list was read before the stores ahead of it were written.
+- A store whose contents were kept is not in `writtenRows`, so the pass that repoints item pictures does not rewrite its documents.
+
+**Left.** Two database stores are still emptied before the new contents are written (S11.P8), and that path does not ask whether a scan holds the store. A file that was put in an unreachable folder after its last scan is not in the index, so an upload may be filed at its path; the scan that follows when the folder is back then takes the file on disk for that entry. The documents and folders of an import are written without asking whether a conversion has begun since the settings were written (S9's lease). With **Skip existing entities**, the documents, folders and uploads in the file are still written into a store that is already here (for P6).
