@@ -126,6 +126,21 @@ describe('sweepUnsentConsoleUploads', () => {
     expect(forgotten()).toEqual(['kept']);
   });
 
+  it('keeps an upload that was sent while the sweep was settling the ones before it', async () => {
+    upload('floor-plan');
+    upload('swatch');
+    // The one read of the messages found neither. By the time the second is settled, a message carries it.
+    jest.mocked(getFileAssociations).mockImplementation(async (id) => ({
+      characters: [],
+      messages: id === 'swatch' ? [{ chatId: 'chat-1', chatName: 'Curtains', messageId: 'message-1' }] : [],
+    }));
+
+    await expect(sweepUnsentConsoleUploads(NOW)).resolves.toEqual({ due: 2, deleted: 1, kept: 1 });
+
+    expect(deletedIds()).toEqual(['floor-plan']);
+    expect(forgotten()).toEqual(['floor-plan', 'swatch']);
+  });
+
   it.each([
     ['messages', () => findNamedAttachmentIds.mockRejectedValue(new Error('no such table'))],
     ['stored files', () => findByIdsWithContentOrThrow.mockRejectedValue(new Error('index closed'))],

@@ -19,6 +19,7 @@ import { resolveStoredFile } from '@/lib/files/stored-file-ref';
 import { deleteStoredFile } from '@/lib/files/delete-stored-file';
 import { fileInUseResponse, storeRefusalResponse } from '@/lib/api/stored-file-delete';
 import { closingOpenDocuments } from '@/lib/services/librarian-notifications/deleted-open-documents';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { toError } from '@/lib/error-utils';
 
 /**
@@ -27,30 +28,49 @@ import { toError } from '@/lib/error-utils';
  * nothing here).
  */
 async function resolveChatFile(repos: RequestContext['repos'], id: string): Promise<string | null> {
-  const linkId = (await resolveStoredFile(id, repos))?.linkId ?? null;
+  // Strict: a file that could not be read is not "no such file".
+  const linkId = (await withStrictRepositoryFailures(() => resolveStoredFile(id, repos)))?.linkId ?? null;
   logger.debug('[chat-files v1] Resolved the stored file', { id, linkId });
   return linkId;
 }
 
+/** What ties a file to a chat that still exists. */
+interface FileChats {
+  /** One of the chats, for the log. */
+  chatId: string;
+  /**
+   * The chats the file was uploaded to or made in. Empty for a file that is only
+   * attached: its original belongs to a document store or an album.
+   */
+  filedForChats: string[];
+}
+
 /**
- * The chat a file belongs to: the first of its subjects that resolves to a
- * chat. Subjects (was `linkedTo`) hold message ids as well as chat ids, in no
- * promised order, so no entry can be taken for the chat by its shape (#524).
+ * The chats a file belongs to, or null when no chat that still exists has it.
+ * The subjects of its link (was `linkedTo`) name the chats it was uploaded to or
+ * made in. They hold message ids as well, in no promised order, so none can be
+ * taken for a chat by its shape (#524). A file attached from a store is filed
+ * for no chat: the messages that carry it say which chats have it
+ * (`chats.findAttachmentUses`).
+ *
+ * @throws when any of that cannot be read: "no chat has it" always means that
+ *   everything was asked and answered
  */
-async function findLinkedChat(
-  repos: RequestContext['repos'],
-  linkedTo: readonly string[],
-  fileId: string
-) {
-  for (const linkId of linkedTo) {
-    const chat = await repos.chats.findById(linkId);
-    if (chat) {
-      logger.debug('[chat-files v1] Resolved the file\'s chat', { fileId, chatId: chat.id, links: linkedTo.length });
-      return chat;
+function findFileChats(repos: RequestContext['repos'], linkId: string): Promise<FileChats | null> {
+  return withStrictRepositoryFailures(async () => {
+    const subjects = (await repos.docMountLinkMeta.findSubjectsByLinkIdsOrThrow([linkId])).get(linkId) ?? [];
+    const filedForChats = subjects.length > 0 ? (await repos.chats.findByIds(subjects)).map((chat) => chat.id) : [];
+    if (filedForChats.length > 0) {
+      logger.debug('[chat-files v1] The file is filed for a chat', { linkId, filedForChats, subjects: subjects.length });
+      return { chatId: filedForChats[0], filedForChats };
     }
-  }
-  logger.debug('[chat-files v1] No subject of the file is a chat', { fileId, links: linkedTo.length });
-  return null;
+    const carriedIn = [...new Set((await repos.chats.findAttachmentUses([linkId])).map((use) => use.chatId))];
+    const chats = carriedIn.length > 0 ? await repos.chats.findByIds(carriedIn) : [];
+    logger.debug('[chat-files v1] The file is filed for no chat; asked the messages that carry it', {
+      linkId, subjects: subjects.length, carriedIn: carriedIn.length, live: chats.length,
+    });
+    return chats.length > 0 ? { chatId: chats[0].id, filedForChats: [] } : null;
+  });
 }
 
 /**
@@ -77,7 +97,7 @@ async function handleTag(
   // The stored file, with its meta and subjects (refactor 4.17 Phase 8 part
   // 2: a chat file's record).
   const linkId = await resolveChatFile(repos, id);
-  const meta = linkId ? (await repos.docMountLinkMeta.findByLinkIds([linkId])).get(linkId) ?? null : null;
+  const meta = linkId ? (await repos.docMountLinkMeta.findByLinkIdsOrThrow([linkId])).get(linkId) ?? null : null;
   logger.debug('POST /api/v1/chat-files/[id]?action=tag - resolved the stored file', { id, linkId, hasMeta: !!meta });
 
   if (!linkId || !meta) {
@@ -85,9 +105,7 @@ async function handleTag(
   }
 
   // The file must belong to a chat that still exists
-  const subjects = (await repos.docMountLinkMeta.findSubjectsByLinkIds([linkId])).get(linkId) ?? [];
-  const chat = await findLinkedChat(repos, subjects, id);
-  if (!chat) {
+  if (!(await findFileChats(repos, linkId))) {
     return notFound('Chat');
   }
 
@@ -143,10 +161,12 @@ export const POST = createContextParamsHandler<{ id: string }>(
  *
  * Delete a chat file through `deleteStoredFile` (refactor 4.17 file identity
  * spec §5.8), by its link: `id` is the link id an attachment holds. The file
- * must belong to a chat that still exists (one of its subjects). The message
- * it is attached to is one of its uses, so without `dissociate=true` it
- * answers `FILE_HAS_ASSOCIATIONS` with the list; with it, the attachment is
- * taken off the message (which notes the deletion) before the file goes.
+ * must belong to a chat that still exists: it is filed for one, or a message of
+ * one carries it (`findFileChats`). The message it is attached to is one of its
+ * uses, so without `dissociate=true` it answers `FILE_HAS_ASSOCIATIONS` with the
+ * list and `filedForChats`; with it, the file goes and is taken off the message
+ * (which notes the deletion). For a file attached from a store that is the
+ * original, so the client says so when `filedForChats` does not name its chat.
  */
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<{ id: string }>(
@@ -161,17 +181,16 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
       }
 
       // The file must belong to a chat that still exists
-      const subjects = (await repos.docMountLinkMeta.findSubjectsByLinkIds([linkId])).get(linkId) ?? [];
-      const chat = await findLinkedChat(repos, subjects, id);
-      if (!chat) {
+      const chats = await findFileChats(repos, linkId);
+      if (!chats) {
         return notFound('Chat');
       }
 
       const result = await deleteStoredFile(linkId, { dissociate: new URL(request.url).searchParams.get('dissociate') === 'true', watchRemoval: closingOpenDocuments(repos) }, repos);
-      if (result.status === 'in-use') return fileInUseResponse(result.associations);
+      if (result.status === 'in-use') return fileInUseResponse(result.associations, chats.filedForChats);
       if (result.status === 'not-found') return notFound('File');
 
-      logger.info('DELETE /api/v1/chat-files/[id] - deleted', { id, linkId, chatId: chat.id, dissociated: result.dissociated });
+      logger.info('DELETE /api/v1/chat-files/[id] - deleted', { id, linkId, chatId: chats.chatId, filedForChats: chats.filedForChats, dissociated: result.dissociated });
       return successResponse<ChatFileDeletedResponse>({ success: true });
     } catch (error) {
       // A store that refuses the delete (disabled, being converted) is a 409 that says so.

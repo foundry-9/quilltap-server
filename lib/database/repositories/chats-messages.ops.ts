@@ -430,14 +430,17 @@ export class ChatMessagesOps {
     if (wanted.length === 0) return [];
     return safeQuery(async () => {
       const list = JSON.stringify(wanted);
-      // A sound list is unpacked and its ids looked up among the wanted ones. A
-      // damaged one cannot be, so the wanted ids are looked for in its text.
-      // The CASE keeps `json_type` and `json_each` off text that is not JSON.
+      // A sound list, an array of text and nothing else, is unpacked and its ids
+      // looked up among the wanted ones. A damaged one cannot be, so the wanted
+      // ids are looked for in its text. The CASE keeps `json_type` and
+      // `json_each` off text that is not JSON.
       const uses = await rawQuery<AttachmentUse[]>(
         `SELECT DISTINCT named.value AS "fileId", m."chatId" AS "chatId", m."id" AS "messageId"
            FROM "chat_messages" AS m
           CROSS JOIN json_each(
-            CASE WHEN CASE WHEN json_valid(m."attachments") THEN json_type(m."attachments") END = 'array'
+            CASE WHEN CASE WHEN NOT json_valid(m."attachments") THEN 0
+                           WHEN json_type(m."attachments") <> 'array' THEN 0
+                           ELSE NOT EXISTS (SELECT 1 FROM json_each(m."attachments") AS entry WHERE entry.type <> 'text') END
                  THEN m."attachments" ELSE ? END
           ) AS named
           WHERE m."type" = 'message'

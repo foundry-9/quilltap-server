@@ -272,7 +272,7 @@ export class PhotoGalleryModal {
     try {
       // A picture attached in this chat is taken off its messages without a
       // second question; one used elsewhere too is listed first.
-      const outcome = await this.deletes.request(`/api/v1/chat-files/${entry.id}`, entry.filename, { expectedUses: onlyInChat(this.chatId()) });
+      const outcome = await this.deletes.request(`/api/v1/chat-files/${entry.id}`, entry.filename, { expectedUses: onlyInChat(this.chatId()), chatId: this.chatId() ?? undefined });
       if (outcome === 'kept') return;
       this.toasts.success('Image deleted');
       this.selectedIndex.set(-1);

@@ -141,7 +141,7 @@ describe('PhotoGalleryModal', () => {
   it('deletes only what the chat owns, without asking again for its own messages', async () => {
     const requests = configure({
       ...route,
-      'DELETE /api/v1/chat-files/hat': new Response(JSON.stringify({ error: 'In use', details: { code: 'FILE_HAS_ASSOCIATIONS', associations: { characters: [], messages: [{ chatId: 'chat-1', chatName: 'Tea', messageId: 'm' }] } } }), { status: 400 }),
+      'DELETE /api/v1/chat-files/hat': new Response(JSON.stringify({ error: 'In use', details: { code: 'FILE_HAS_ASSOCIATIONS', associations: { characters: [], messages: [{ chatId: 'chat-1', chatName: 'Tea', messageId: 'm' }] }, filedForChats: ['chat-1'] } }), { status: 400 }),
       'DELETE /api/v1/chat-files/hat?dissociate=true': { success: true },
     });
     const { fixture } = mount(GalleryHost);

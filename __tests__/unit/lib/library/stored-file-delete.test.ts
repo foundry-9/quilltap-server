@@ -3,7 +3,7 @@
  * (`lib/library/stored-file-delete`).
  */
 
-import { describeStoredFileUses, requestStoredFolderDelete, withDissociate } from '@/lib/library/stored-file-delete'
+import { describeStoredFileUses, onlyInChat, requestStoredFolderDelete, withDissociate } from '@/lib/library/stored-file-delete'
 import { ApiFetchError } from '@/lib/query/fetcher'
 import type { StoredFileUses } from '@/lib/library/stored-file-delete'
 
@@ -27,6 +27,29 @@ describe('describeStoredFileUses', () => {
     expect(text).toContain('• Thaddeus’s avatar in a chat')
     expect(text).toContain('• attached to 2 messages in “The Long Night”')
     expect(text).toContain('• attached to a message in “Tea at Four”')
+  })
+})
+
+describe('a delete asked from a chat (L357)', () => {
+  const inTheChat = { characters: [], messages: USES.messages.slice(0, 2) }
+  const says = (uses: StoredFileUses, chatId?: string) => describeStoredFileUses('tea.webp', uses, chatId).includes('deletes the original')
+
+  it.each<[string, StoredFileUses, boolean]>([
+    ['its own', { ...inTheChat, filedForChats: ['ch1'] }, true],
+    ['attached from a store', { ...inTheChat, filedForChats: [] }, false],
+    ['uploaded to another chat', { ...inTheChat, filedForChats: ['ch2'] }, false],
+    ['of unknown origin', inTheChat, false],
+  ])('covers the file with its own question only when it is the chat\'s own: %s', (_what, uses, own) => {
+    expect(onlyInChat('ch1')(uses)).toBe(own)
+    expect(says(uses, 'ch1')).toBe(!own)
+  })
+
+  it('asks again for the chat\'s own file when something outside the chat uses it', () => {
+    expect(onlyInChat('ch1')({ ...USES, filedForChats: ['ch1'] })).toBe(false)
+  })
+
+  it('says nothing of the original anywhere else', () => {
+    expect(says(USES)).toBe(false)
   })
 })
 

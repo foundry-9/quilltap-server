@@ -142,6 +142,8 @@ describe('what counts as a use', () => {
     ['cut short', `["${MAP}", "`],
     ['no list', JSON.stringify({ file: { id: MAP } })],
     ['a list put in quotes', JSON.stringify(JSON.stringify([MAP]))],
+    ['a list with an entry that is an object', JSON.stringify([KEEP, { id: MAP }])],
+    ['a list with an entry that is a list', JSON.stringify([[MAP]])],
   ])('counts a message whose list is damaged when its text holds the id: %s', async (_what, attachments) => {
     const chatId = chats.addChat('The Orangery')
     const messageId = chats.addMessage(chatId, { attachments })

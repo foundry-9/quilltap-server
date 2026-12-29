@@ -15,7 +15,7 @@ export const chatFiles = defineResource({
         default: read('Answers 400: an action is required'),
         actions: { tag: write("Tag a chat file with a character", { input: tagSchema }) },
       },
-      DELETE: { default: destructive('Delete a chat file by its link id through `deleteStoredFile`; the message it is attached to is a use, so it refuses (`FILE_HAS_ASSOCIATIONS`) unless `dissociate`, which also takes it off the message', { query: deleteStoredFileQuery, response: 'ChatFileDeletedResponse' }) },
+      DELETE: { default: destructive('Delete a chat file by its link id through `deleteStoredFile`; the message it is attached to is a use, so it refuses (`FILE_HAS_ASSOCIATIONS`, with `filedForChats`) unless `dissociate`, which also takes it off the message', { query: deleteStoredFileQuery, response: 'ChatFileDeletedResponse' }) },
     },
   },
 });

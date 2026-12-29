@@ -354,7 +354,7 @@ The character tier shares the rules under [`inventory`](#notes-inventory), [`atl
 
 Routes: [`chat-files`](#chat-files).
 
-The file's chat is the first of its link's subjects (`doc_mount_link_subjects`, which also hold message ids) that resolves to a chat. Both `?action=tag` and DELETE are a 404 when the file is missing or no subject resolves to a chat (nothing is deleted then); `tag` is also a 404 for a missing character. Both take the link id a chat attachment or gallery entry holds; a retired `files.id` is a 404 (from 4.19). `tag` adds the character to the link meta's tags (from 4.18, never a `files` row); a file with no meta is a 404.
+A file belongs to a chat when one of its link's subjects (`doc_mount_link_subjects`, which also hold message ids) is a chat that still exists: it was uploaded to that chat or made in it. A file filed for no such chat belongs to the chats whose messages carry it, as one attached from a document store does. Both `?action=tag` and DELETE are a 404 when the file is missing or no chat has it (nothing is deleted then), and a 500 when that cannot be read. When DELETE refuses a file in use (see [Delete refusal](#delete-refusal)), `details.filedForChats` holds the ids of the chats the file was uploaded to or made in. If the chat the delete is asked from is not among them, the delete takes an original that is kept somewhere else, and the client says so before it sends `dissociate=true`. `tag` is also a 404 for a missing character. Both take the link id a chat attachment or gallery entry holds; a retired `files.id` is a 404 (from 4.19). `tag` adds the character to the link meta's tags (from 4.18, never a `files` row); a file with no meta is a 404.
 
 ### Notes: chats
 
@@ -1542,7 +1542,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `94c2d49e50cbb8eea36d213354e2002cb0fdc061de297c0e00f9011d58124fd9`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `6ef7ccb6058b53742e3e4f05a0e5b75ed53f1b202160fda05133347ac5fe193b`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -2093,7 +2093,7 @@ Stored files seen as chat attachments: tagging one with a character and deleting
 |---|---|---|---|---|---|
 | POST | — | read | Answers 400: an action is required |  | json |
 | POST | `tag` | write | Tag a chat file with a character |  | json |
-| DELETE | — | destructive | Delete a chat file by its link id through `deleteStoredFile`; the message it is attached to is a use, so it refuses (`FILE_HAS_ASSOCIATIONS`) unless `dissociate`, which also takes it off the message |  | json |
+| DELETE | — | destructive | Delete a chat file by its link id through `deleteStoredFile`; the message it is attached to is a use, so it refuses (`FILE_HAS_ASSOCIATIONS`, with `filedForChats`) unless `dissociate`, which also takes it off the message |  | json |
 
 - `POST ?action=tag` body: `tagType` 'CHARACTER', required; `tagId` string, required
 - `DELETE` query: `dissociate` string

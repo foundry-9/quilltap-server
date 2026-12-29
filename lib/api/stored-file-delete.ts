@@ -17,11 +17,17 @@ import type { FileAssociation } from '@/lib/files/get-file-associations';
 /** The code a delete refused for its associations carries in `details`. */
 export const FILE_HAS_ASSOCIATIONS = 'FILE_HAS_ASSOCIATIONS';
 
-/** The answer to a delete refused because the file is in use. */
-export function fileInUseResponse(associations: FileAssociation) {
+/**
+ * The answer to a delete refused because the file is in use. A route that
+ * deletes a file as a chat's own passes `filedForChats`, the live chats the file
+ * was uploaded to or made in: with none, the original is kept somewhere else,
+ * and the client says so before it asks again.
+ */
+export function fileInUseResponse(associations: FileAssociation, filedForChats?: readonly string[]) {
   return badRequest('File is linked to other items', {
     code: FILE_HAS_ASSOCIATIONS,
     associations,
+    ...(filedForChats && { filedForChats }),
   });
 }
 

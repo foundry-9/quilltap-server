@@ -10,7 +10,7 @@
  * at: the person can put a file of their own in those folders, and no message
  * names that one either. Each upload past the age limit is settled once. It is
  * deleted, or it is taken off the ledger and never looked at again:
- *  - a message in any chat names it: it was sent;
+ *  - a message in any chat names it, also one sent since the sweep began: it was sent;
  *  - it was moved, renamed or given new bytes, is filed for something, or is a
  *    character's portrait: the person made it theirs.
  *
@@ -53,7 +53,7 @@ export interface UnsentConsoleUploadSweepResult {
 
 type Repos = ReturnType<typeof getRepositories>;
 
-/** Why a due upload no message names is not the sweep's to delete; null when it is. */
+/** Why a due upload that no message named when the sweep began is not the sweep's to delete; null when it is. */
 async function reasonToKeep(
   linkId: string,
   upload: ConsoleUploadEntry,
@@ -66,8 +66,10 @@ async function reasonToKeep(
   if (link.sha256 !== upload.sha256) return 'content changed';
   const subjects = await repos.docMountLinkMeta.findSubjectsByLinkIdsOrThrow([linkId]);
   if ((subjects.get(linkId)?.length ?? 0) > 0) return 'filed for something';
-  // Strict: a failed character read must not pass for "no portrait".
+  // Strict: a failed character read must not pass for "no portrait". The last
+  // read before the delete: one sent since the sweep began is named by a message.
   const uses = await withStrictRepositoryFailures(() => getFileAssociations(linkId, repos));
+  if (uses.messages.length > 0) return 'sent while the sweep ran';
   return uses.characters.length > 0 ? 'a character portrait' : null;
 }
 

@@ -85,6 +85,61 @@ describe('looking at a picture', () => {
     expect(server.asked('DELETE', '/api/v1/chat-files/file-1')).toHaveLength(1);
   });
 
+  describe('that is in use', () => {
+    /** The refusal: what carries the picture, and the chats it was uploaded to or made in. */
+    const refuse = (filedForChats: string[]) => () => jsonResponse({ error: 'File is linked to other items', details: {
+      code: 'FILE_HAS_ASSOCIATIONS',
+      associations: { characters: [], messages: [{ chatId: CHAT_ID, chatName: 'Tea', messageId: 'm-1' }] },
+      filedForChats,
+    } }, 400);
+    const forced = 'DELETE /api/v1/chat-files/file-1?dissociate=true';
+    const open = async (answers: Record<string, unknown>) => {
+      const server = new SalonServer(lines(), {}, { [forced]: { success: true }, ...answers });
+      const salon = await openSalon(DialoguedSalon);
+      salon.host.pictures.view('/files/map.png', 'map.png', 'file-1');
+      await salon.until(() => expect(dialog()?.querySelector('img')).toBeTruthy());
+      return { ...salon, deletes: () => server.asked('DELETE', '/api/v1/chat-files/file-1').length };
+    };
+
+    it('goes on the one question when it is this chat’s own', async () => {
+      const { until, confirm, deletes } = await open({ 'DELETE /api/v1/chat-files/file-1': refuse([CHAT_ID]) });
+      button(dialog()!, 'Delete image').click();
+      await until(() => expect(dialog()).toBeNull());
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(deletes()).toBe(2);
+    });
+
+    it.each([['no chat’s own', []], ['another chat’s own', ['chat-elsewhere']]])('asks again when it is %s, and says that the original goes', async (_whose, filedForChats) => {
+      const { until, confirm, deletes } = await open({ 'DELETE /api/v1/chat-files/file-1': refuse(filedForChats) });
+      confirm.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+      button(dialog()!, 'Delete image').click();
+      await until(() => expect(confirm).toHaveBeenCalledTimes(2));
+      expect(confirm.mock.calls[1][0]).toMatchObject({ body: expect.stringContaining('deletes the original') });
+      await until(() => expect(button(dialog()!, 'Delete image').disabled).toBe(false));
+      expect(deletes()).toBe(1);
+
+      button(dialog()!, 'Delete image').click();
+      await until(() => expect(dialog()).toBeNull());
+      expect(confirm).toHaveBeenCalledTimes(4);
+      expect(deletes()).toBe(3);
+    });
+
+    it('is cleared from the chat when its bytes are missing, once the person has been told', async () => {
+      const { until, confirm, deletes } = await open({
+        'HEAD /files/map.png': () => new Response(null, { status: 404 }),
+        'DELETE /api/v1/chat-files/file-1': refuse([]),
+      });
+      dialog()!.querySelector('img')!.dispatchEvent(new Event('error'));
+      await until(says('Image Deleted'));
+      [...dialog()!.querySelectorAll('button')].find((b) => b.textContent!.trim() === 'Remove')!.click();
+      await until(() => expect(dialog()).toBeNull());
+      // The placeholder's own question, then the uses.
+      expect(confirm).toHaveBeenCalledTimes(2);
+      expect(confirm.mock.calls[1][0]).toMatchObject({ body: expect.stringContaining('deletes the original') });
+      expect(deletes()).toBe(2);
+    });
+  });
+
   it('closes a picture that turns out to be gone already when it is removed, and reads the chat again', async () => {
     const server = new SalonServer(lines(), {}, {
       'HEAD /files/map.png': () => new Response(null, { status: 404 }),

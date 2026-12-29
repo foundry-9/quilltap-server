@@ -30,7 +30,7 @@ export interface AlbumOwner {
 export interface ImageModalView extends PictureModalView {
   /** The chat file's id; without it a picture can only be looked at, taken and shared. */
   fileId?: string;
-  /** The chat the picture is shown in: its own delete takes it off that chat's messages without a second question. */
+  /** The chat the picture is shown in: a picture of its own is taken off its messages without a second question. */
   chatId?: string;
   /** The characters whose albums are offered. */
   albums?: readonly AlbumOwner[];
@@ -165,10 +165,10 @@ export class ImageModal {
     }
   }
 
-  /** The one delete door: a use outside this chat is listed in a second question first. */
+  /** The one delete door: a use outside this chat, or a file that is not this chat's own, brings a second question first. */
   private requestDelete(): Promise<'deleted' | 'kept'> {
     const { fileId, filename, chatId } = this.view();
-    return this.files.request(`/api/v1/chat-files/${fileId}`, filename, { expectedUses: onlyInChat(chatId) });
+    return this.files.request(`/api/v1/chat-files/${fileId}`, filename, { expectedUses: onlyInChat(chatId), chatId });
   }
 
   /**
@@ -176,9 +176,9 @@ export class ImageModal {
    * listed first. A file already gone leaves nothing to clear, which is what was asked for (#973).
    */
   protected readonly removeMissing = async (): Promise<'deleted' | 'kept' | void> => {
-    const { fileId, filename, deleted } = this.view();
+    const { fileId, filename, chatId, deleted } = this.view();
     if (!fileId) return;
-    const outcome = await this.files.request(`/api/v1/chat-files/${fileId}`, filename).catch((error: unknown) => {
+    const outcome = await this.files.request(`/api/v1/chat-files/${fileId}`, filename, { chatId }).catch((error: unknown) => {
       if (!fileAlreadyGone(error)) throw error;
       console.debug('[ImageModal] The missing picture was already gone', { fileId });
       return 'deleted' as const;
