@@ -248,7 +248,7 @@ A `BaseModal`, opened from the chat.
 
 **To the witnesses: memories.** The confirmed items go to a memory-extraction job as a new pass, `scene-close`, which makes no model call.
 
-- It admits one episodic memory per item, for each of the item's witnesses, through `admitCandidate`. The event time is resolved from the item's messages.
+- It admits one episodic memory per item, for each of the item's witnesses, through `admitConfirmedText`. The event time is resolved from the item's messages. (Changed in 5.1: when a witness misses out for a reason that may pass, such as the embedding provider being down, the pass fails before the steps below and its job is retried.)
 - Each memory is linked to that character's per-turn fragments from the item's range, through the fragment linking moved out of the episode pass. The memories of one close are siblings: none is linked as a fragment of another. Their shared `sceneCloseId`, a new nullable column on memories, ties them together.
 - After admitting, it retires the automatic episodes (the `episode-fold` pass's rows, marked by a reserved keyword; never the per-turn event memories) whose `sourceMessageId` lies inside the stretch, for each witness who received a close memory. One that straddles the boundary is left. Admission searches past those episodes, so a close memory never folds into one. (Changed during the 4.19.0 release checks: retiring first let a close memory fold into an episode the same job deleted, and took the episodes of witnesses who got nothing.)
 - After admitting, it moves the `episode-fold` cursor to the close's last message if the cursor is behind it, provided at least one memory was admitted. A close that admitted nothing retires nothing and leaves the cursor.

@@ -208,7 +208,7 @@ export async function handleMemoryExtraction(job: BackgroundJob): Promise<void> 
       logger.warn('[MemoryExtraction] scene-close pass without a close id; skipping', { jobId: job.id, chatId: payload.chatId });
       return;
     }
-    const result = await runSceneClosePass(payload.sceneCloseId);
+    const result = await runSceneClosePass(payload.sceneCloseId, job);
     logger.info('[MemoryExtraction] Scene-close pass processed', { jobId: job.id, chatId: payload.chatId, ...result });
     return;
   }

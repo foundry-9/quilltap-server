@@ -25,7 +25,6 @@
     "__tests__/unit/background-jobs/conversation-render.test.ts": { "byHand": 1 },
     "__tests__/unit/background-jobs/danger-scan-long-chat.test.ts": { "byHand": 1, "cast": 1 },
     "__tests__/unit/background-jobs/embedding-reapply-profile.test.ts": { "byHand": 1 },
-    "__tests__/unit/background-jobs/established-fact-memories-handler.test.ts": { "byHand": 1, "cast": 2 },
     "__tests__/unit/background-jobs/llm-log-cleanup.test.ts": { "cast": 5 },
     "__tests__/unit/background-jobs/maintenance/collapse-stale-chat-assets.test.ts": { "byHand": 1, "cast": 1 },
     "__tests__/unit/background-jobs/maintenance/collapse-stale-chat-caches.test.ts": { "byHand": 1, "cast": 1 },

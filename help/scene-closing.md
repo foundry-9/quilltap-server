@@ -49,11 +49,13 @@ Click **Next: confirm** to see a summary, then **Close the scene**.
 
 - Each item becomes a memory for each of its witnesses. A memory from a close names the scene, and the character can reopen the scene's transcript with the `read_conversation` tool's `scene` parameter. Only characters who took part in that chat can do this.
 - Each wider scope gets one entry in its history, dated by the real day you closed the scene. When the chat keeps story time, the entry also notes the story's date.
-- The automatic episode memories inside the stretch are replaced by the close's memories, for each witness who receives one. A character you took off every item's **Witnesses** keeps their automatic episodes. The memories a character formed turn by turn during the stretch are kept and linked to the close's memory. If no memory could be saved (for example, the embedding service is down), the automatic episodes are left in place. Episode memories written before Quilltap 4.19 are not replaced; they stay beside the close's memories.
+- The automatic episode memories inside the stretch are replaced by the close's memories, for each witness who receives one. A character you took off every item's **Witnesses** keeps their automatic episodes. The memories a character formed turn by turn during the stretch are kept and linked to the close's memory. If no memory could be saved (for example, no embedding profile is set), the automatic episodes are left in place. Episode memories written before Quilltap 4.19 are not replaced; they stay beside the close's memories.
 - A line from the Librarian appears in the chat naming the title and how many items went where, without the items themselves.
 - The daily sweeps skip the stretch from now on: what you kept to the witnesses stays with them.
 
 If no embedding profile is set, no memory can be saved; the close still files its entries and says that no memory was written.
+
+If your embedding provider is down or does not answer when the memories are written, the memories that could be saved are kept. The **Memory Extraction** task in the [Tasks Queue](system-tasks-queue.md) is marked **Failed** and is tried again after a delay, up to three times in all, over about three minutes. A retry saves only the memories that are missing. The automatic episodes stay until every memory has been saved. If the last try fails too, the task becomes dead: the witnesses who missed out do not get the memory, and nobody's automatic episodes are replaced.
 
 ## Dismissing a Stretch
 

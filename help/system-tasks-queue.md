@@ -136,6 +136,8 @@ A refusal that the provider reports as one (it says that its content filter stop
 
 Memory extraction handles a turn as a single unit. If one character's pass times out, or its answer cannot be used, nothing from the turn is saved and the whole turn is run again, until the last attempt, so you do not get duplicate memories. The same happens when your embedding provider is down or does not answer: nothing from the turn is saved, and the task is marked **Failed** with an error that says the new memories could not be embedded. It is retried after a delay. On its last attempt it saves the memories that could be embedded, if there are any.
 
+The memories of a closed scene and of an established fact need no cheap LLM, only your embedding provider. When it does not answer, the memories that could be saved are kept, the task is marked **Failed**, and each retry saves only the ones still missing. See [Closing a Scene](scene-closing.md) and [Deus Ex Machina](deus-ex-machina.md).
+
 Several failed tasks in a row mean that one of two providers is not keeping up. The task's last error says which:
 
 - An error that says a cheap LLM task timed out, or that it `got an answer that was cut off, empty or not in the form it asked for`, is about your cheap LLM. Check the connection profile you use for it; see [Connection Profiles](connection-profiles.md).

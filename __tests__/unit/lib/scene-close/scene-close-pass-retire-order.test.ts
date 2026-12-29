@@ -4,14 +4,15 @@
  *   - admission searches past the doomed episodes, so a close memory never
  *     folds into a row the same job deletes;
  *   - a holder who got no close memory (unticked, or archived) keeps theirs;
- *   - when nothing was admitted (the embedding provider down) nothing is
+ *   - when nothing was admitted (nothing set up to embed with) nothing is
  *     retired and the episode cursor is left.
+ *   - a close that is to be tried again retires nothing: scene-close-cursor.integration.test.ts.
  * The cursor's move against a real instance: scene-close-cursor.integration.test.ts.
  * And it never takes a per-turn EVENT memory for an episode (H3).
  */
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
 jest.mock('@/lib/memory/admission', () => ({
-  admitCandidate: jest.fn(),
+  admitConfirmedText: jest.fn(),
   admissionInserted: (outcome: { action: { kind: string } }) => outcome.action.kind === 'insert',
 }))
 jest.mock('@/lib/memory/retire', () => ({ retireMemories: jest.fn() }))
@@ -30,13 +31,15 @@ jest.mock('@/lib/logger', () => {
 
 import { runSceneClosePass } from '@/lib/scene-close/pass'
 import { getRepositories } from '@/lib/repositories/factory'
-import { admitCandidate } from '@/lib/memory/admission'
+import { admitConfirmedText } from '@/lib/memory/admission'
 import { retireMemories } from '@/lib/memory/retire'
 import { linkFragments } from '@/lib/memory/extraction/fragments'
 import { liveCursorStore } from '@/lib/memory/extraction/cursors'
 import { loadChatLedgerView } from '@/lib/scene-close/stretch'
 import { AUTOMATIC_EPISODE_KEYWORD } from '@/lib/memory/extraction/parse'
 import type { Memory } from '@/lib/schemas/types'
+
+const JOB = { id: 'job-1', attempts: 1, createdAt: '2026-12-01T10:05:00.000Z' }
 
 const mem = (id: string, extra: Partial<Memory>): Memory =>
   ({ id, kind: 'episodic', source: 'AUTO', relatedMemoryIds: [], keywords: [AUTOMATIC_EPISODE_KEYWORD], ...extra } as Memory)
@@ -64,7 +67,6 @@ describe('runSceneClosePass: admit first, then retire per holder', () => {
     jest.mocked(getRepositories).mockReturnValue({
       chatSceneCloses: { findById: jest.fn(async () => close) },
       memories: { findStoredRowsByChatId: jest.fn(async () => [episodeA, episodeB, turnEventA]) },
-      characters: { findByIdRaw: jest.fn(async (id: string) => ({ id, archivedAt: null })) },
     } as never)
     jest.mocked(retireMemories).mockImplementation(async (ids: readonly string[]) => {
       order.push('retire')
@@ -74,13 +76,13 @@ describe('runSceneClosePass: admit first, then retire per holder', () => {
   })
 
   it('admits before retiring, and admission searches past the doomed episodes', async () => {
-    jest.mocked(admitCandidate).mockImplementation(async () => {
+    jest.mocked(admitConfirmedText).mockImplementation(async () => {
       order.push('admit')
-      return { action: { kind: 'insert' }, memory: mem('new-a', { characterId: 'char-a', keywords: [] }) } as never
+      return { kind: 'admitted', outcome: { action: { kind: 'insert' } }, memory: mem('new-a', { characterId: 'char-a', keywords: [] }) } as never
     })
-    const result = await runSceneClosePass('close-1')
+    const result = await runSceneClosePass('close-1', JOB)
     expect(order).toEqual(['admit', 'retire'])
-    const opts = jest.mocked(admitCandidate).mock.calls[0][2] as { searchPast?: string[] }
+    const opts = jest.mocked(admitConfirmedText).mock.calls[0][3] as { searchPast?: string[] }
     expect(opts.searchPast).toEqual(expect.arrayContaining(['episode-a', 'episode-b']))
     expect(result.admitted).toBe(1)
     expect(retiredIds).toContain('episode-a')
@@ -91,28 +93,28 @@ describe('runSceneClosePass: admit first, then retire per holder', () => {
   })
 
   it('keeps the episodes of a holder who got no close memory', async () => {
-    jest.mocked(admitCandidate).mockResolvedValue({ action: { kind: 'insert' }, memory: mem('new-a', { characterId: 'char-a', keywords: [] }) } as never)
-    await runSceneClosePass('close-1')
+    jest.mocked(admitConfirmedText).mockResolvedValue({ kind: 'admitted', outcome: { action: { kind: 'insert' } }, memory: mem('new-a', { characterId: 'char-a', keywords: [] }) } as never)
+    await runSceneClosePass('close-1', JOB)
     expect(retiredIds).toEqual(['episode-a'])
   })
 
   it('never retires a per-turn EVENT memory inside the stretch', async () => {
-    jest.mocked(admitCandidate).mockResolvedValue({ action: { kind: 'insert' }, memory: mem('new-a', { characterId: 'char-a', keywords: [] }) } as never)
-    await runSceneClosePass('close-1')
+    jest.mocked(admitConfirmedText).mockResolvedValue({ kind: 'admitted', outcome: { action: { kind: 'insert' } }, memory: mem('new-a', { characterId: 'char-a', keywords: [] }) } as never)
+    await runSceneClosePass('close-1', JOB)
     expect(retiredIds).not.toContain('turn-event-a')
   })
 
   it('retires nothing and leaves the cursor when every admission fails', async () => {
-    jest.mocked(admitCandidate).mockResolvedValue({ action: { kind: 'reject', reason: 'embedding-failed' }, memory: null } as never)
-    const result = await runSceneClosePass('close-1')
+    jest.mocked(admitConfirmedText).mockResolvedValue({ kind: 'dropped', reason: 'No embedding profile configured' })
+    const result = await runSceneClosePass('close-1', JOB)
     expect(result.admitted).toBe(0)
     expect(retireMemories).not.toHaveBeenCalled()
     expect(advance).not.toHaveBeenCalled()
   })
 
   it('links fragments only to an inserted memory, not to a row it reinforced', async () => {
-    jest.mocked(admitCandidate).mockResolvedValue({ action: { kind: 'reinforce', targetId: 'older' }, memory: mem('older', { characterId: 'char-a', keywords: [] }) } as never)
-    await runSceneClosePass('close-1')
+    jest.mocked(admitConfirmedText).mockResolvedValue({ kind: 'admitted', outcome: { action: { kind: 'reinforce' } }, memory: mem('older', { characterId: 'char-a', keywords: [] }) } as never)
+    await runSceneClosePass('close-1', JOB)
     expect(linkFragments).not.toHaveBeenCalled()
   })
 })

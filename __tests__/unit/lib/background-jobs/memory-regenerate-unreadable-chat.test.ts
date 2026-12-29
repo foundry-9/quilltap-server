@@ -79,7 +79,7 @@ jest.mock('@/lib/background-jobs/queue-service', () => ({
 }));
 // The scene-close pass admits its memories here; what it retires is the real thing.
 jest.mock('@/lib/memory/admission', () => ({
-  admitCandidate: jest.fn(async () => ({ action: { kind: 'reinforce' }, memory: { id: 'reinforced' } })),
+  admitConfirmedText: jest.fn(async () => ({ kind: 'admitted', outcome: {}, memory: { id: 'reinforced' } })),
   admissionInserted: jest.fn(() => false),
 }));
 jest.mock('@/lib/instance-settings', () => ({
@@ -366,7 +366,7 @@ describe('a memory whose row does not validate', () => {
     await remember(chatId, { ...episode, sourceMessageId: last });
     spoilMemory(await remember(chatId, { ...episode, sourceMessageId: last }));
 
-    expect(await runSceneClosePass(sceneCloseId)).toMatchObject({ admitted: 1, episodesRetired: 2 });
+    expect(await runSceneClosePass(sceneCloseId, { id: 'job-close', attempts: 1, createdAt: new Date().toISOString() })).toMatchObject({ admitted: 1, episodesRetired: 2 });
     expect(memoryIds()).toEqual([]);
   });
 

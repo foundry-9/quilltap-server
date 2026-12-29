@@ -203,7 +203,7 @@ Everything else in `recordOperatorPost` (dice, Pascal triggers, Carina, danger f
   - `pass: 'established-fact'`: a new member of the pass enum
   - `sourceMessageId` set to the row's id
 
-  Admission's own dedup handles a repeat. A seat whose character record fails to load is skipped with a `warn`. An embedding failure is a `warn` per seat, not a job failure.
+  Admission's own dedup handles a repeat. A seat whose character is gone, archived or damaged is skipped with a `warn`. (Changed in 5.1: a passing embedding failure, or a read that failed, is a `warn` per seat, and once every seat has had its try the job fails and is retried. Before, it was never tried again.)
 - **Known gap, accepted:** an *absent* seat forms no memory of a *seat line*, because episode holders are present seats only. It still knows the fact from history and the reminder. See [Deferred](#deferred).
 
 **7. The Courier delta bundle.** `buildCourierDeltaEvents` frames fact rows through the shared function (plain voice, matching `extractVisibleConversation`). It labels a machine fact `[Established fact]` instead of `[Staff: The Host]`.

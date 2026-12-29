@@ -73,7 +73,7 @@ The reminder appears once. On the character's following turn it is gone, althoug
 
 Facts are remembered as facts. The chat summary carries them forward as settled truth, not as anyone's claim, and the memory process is told the same.
 
-- **A fact from nobody** is saved word for word into the Commonplace Book (a character's long-term memory) of every LLM-controlled character in the chat who has not been removed, including absent and silent characters. It is saved as a memory you wrote by hand, so it is never merged into a memory the system extracted, and deleting a chat's extracted memories leaves it alone.
+- **A fact from nobody** is saved word for word into the Commonplace Book (a character's long-term memory) of every LLM-controlled character in the chat who has not been removed, including absent and silent characters. It is saved as a memory you wrote by hand, so it is never merged into a memory the system extracted, and deleting a chat's extracted memories leaves it alone. If your embedding provider is down or does not answer at that moment, the characters whose memory could be saved keep it, and the task is tried again for the others, up to three times in all, over about three minutes. See [Tasks Queue](system-tasks-queue.md).
 - **Your own line** is remembered by the characters present through the ordinary memory process, which treats it as established fact.
 
 Editing or deleting a fact later changes the transcript but does not undo a memory that was already made. If a fact changes, correct the old memory yourself (see [Memory Maintenance](memory-maintenance.md)).

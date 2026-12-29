@@ -10,22 +10,23 @@
  * `source: 'MANUAL'` because the operator wrote it: it never folds into an
  * extracted row, and a chat wipe (`retireChatMemories`, `keep: 'manual'`)
  * spares it. Admission runs in the parent over the `admitMemory` host-RPC, as
- * for every memory a job forms; its own dedup handles a repeat. One seat's
- * failure (a missing character, an embedding failure) is a `warn` and never
- * stops the others.
+ * for every memory a job forms. One seat's failure never stops the others.
+ * What it means is `admitConfirmedText`'s to say: a memory that can never be
+ * formed is dropped with a `warn`; one that missed out for a reason that may
+ * pass (the embedding provider down, a read that failed) makes the job throw
+ * once every seat has had its try, and the retry admits the ones missing.
  *
  * Design of record: docs/developer/features/complete/deus-ex-machina.md.
  */
 
 import { type BackgroundJob, type MessageEvent } from '@/lib/schemas/types';
-import { admitCandidate } from '@/lib/memory/admission';
-import { MemoryCandidateSchema, type MemoryCandidateInput } from '@/lib/memory/candidate';
+import { admitConfirmedText } from '@/lib/memory/admission';
+import type { MemoryCandidateInput } from '@/lib/memory/candidate';
 import { isEstablishedFactAnnouncement } from '@/lib/chat/established-fact';
 import { getRepositories } from '@/lib/repositories/factory';
-import { getErrorMessage } from '@/lib/error-utils';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { logger } from '@/lib/logger';
 import type { EstablishedFactMemoriesPayload } from '../queue-service';
-import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 /** Importance of an established-fact memory: settled truth the operator vouched for. */
 export const ESTABLISHED_FACT_MEMORY_IMPORTANCE = 0.8;
@@ -67,13 +68,14 @@ export async function handleEstablishedFactMemories(job: BackgroundJob): Promise
   const payload = job.payload as unknown as EstablishedFactMemoriesPayload;
   const repos = getRepositories();
 
-  const chat = await repos.chats.findById(payload.chatId);
+  // Strict: a chat or a transcript that could not be read is not one that is gone.
+  const chat = await withStrictRepositoryFailures(() => repos.chats.findById(payload.chatId));
   if (!chat) {
     logger.warn('[EstablishedFactMemories] Chat not found; skipping', { jobId: job.id, chatId: payload.chatId });
     return;
   }
 
-  const messages = await repos.chats.getMessages(payload.chatId);
+  const messages = await withStrictRepositoryFailures(() => repos.chats.getMessages(payload.chatId));
   const message = messages.find(
     (m): m is MessageEvent => m.type === 'message' && m.id === payload.messageId,
   );
@@ -95,71 +97,33 @@ export async function handleEstablishedFactMemories(job: BackgroundJob): Promise
     p => p.type === 'CHARACTER' && p.controlledBy !== 'user' && p.status !== 'removed' && !!p.characterId,
   );
 
-  let admitted = 0;
-  let notAdmitted = 0;
+  const tally = { 'admitted': 0, 'already-admitted': 0, 'dropped': 0, 'missed': 0 };
+  let lastReason = '';
   for (const seat of seats) {
-    const characterId = seat.characterId as string;
-    try {
-      const character = await repos.characters.findByIdRaw(characterId);
-      if (!character || character.archivedAt) {
-        notAdmitted++;
-        logger.warn('[EstablishedFactMemories] Seat character missing or archived; skipping seat', {
-          jobId: job.id,
-          chatId: payload.chatId,
-          participantId: seat.id,
-          characterId,
-        });
-        continue;
-      }
-
-      const candidate = MemoryCandidateSchema.parse(establishedFactCandidate({
+    const result = await admitConfirmedText(
+      establishedFactCandidate({
         fact,
-        holderId: characterId,
+        holderId: seat.characterId as string,
         chatId: payload.chatId,
         projectId: chat.projectId ?? null,
         messageId: message.id,
         createdAt: message.createdAt,
-      }));
-      const outcome = await admitCandidate(candidate, { occurredAt: null, narrativeTime: null }, { userId: SINGLE_USER_ID });
-
-      if (outcome.memory) {
-        admitted++;
-        logger.debug('[EstablishedFactMemories] Seat admitted the fact', {
-          jobId: job.id,
-          chatId: payload.chatId,
-          participantId: seat.id,
-          characterId,
-          memoryId: outcome.memory.id,
-          action: outcome.action.kind,
-        });
-      } else {
-        notAdmitted++;
-        logger.warn('[EstablishedFactMemories] Seat did not admit the fact', {
-          jobId: job.id,
-          chatId: payload.chatId,
-          participantId: seat.id,
-          characterId,
-          reason: outcome.action.kind === 'reject' ? outcome.action.reason : outcome.action.kind,
-        });
-      }
-    } catch (error) {
-      notAdmitted++;
-      logger.warn('[EstablishedFactMemories] Admission failed for a seat; continuing', {
-        jobId: job.id,
-        chatId: payload.chatId,
-        participantId: seat.id,
-        characterId,
-        error: getErrorMessage(error),
-      });
-    }
+      }),
+      { occurredAt: null, narrativeTime: null },
+      job,
+    );
+    tally[result.kind]++;
+    if (result.kind === 'missed') lastReason = result.reason;
   }
 
-  logger.info('[EstablishedFactMemories] Established fact admitted to the cast', {
+  logger.info('[EstablishedFactMemories] Established fact offered to the cast', {
     jobId: job.id,
     chatId: payload.chatId,
     messageId: message.id,
     seats: seats.length,
-    admitted,
-    notAdmitted,
+    ...tally,
   });
+  if (tally.missed > 0) {
+    throw new Error(`An established fact was not saved as a memory for ${tally.missed} of ${seats.length} characters: ${lastReason}`);
+  }
 }

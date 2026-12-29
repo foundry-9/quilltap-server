@@ -21,6 +21,11 @@ export const MAX_REINFORCEMENT_FOOTNOTES = 8
 
 const FOOTNOTE_PREFIX = '[+] '
 
+/** Whether `content` is `text` as it was written, with or without footnotes added since. */
+export function isTextWithFootnotes(content: string, text: string): boolean {
+  return content === text || content.startsWith(`${text}\n${FOOTNOTE_PREFIX}`)
+}
+
 /** Number of `[+]` footnote lines already appended to a memory's content. */
 export function countReinforcementFootnotes(content: string): number {
   let count = 0

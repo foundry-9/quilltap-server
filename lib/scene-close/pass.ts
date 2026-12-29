@@ -3,11 +3,15 @@
  * their witnesses. It makes no model call.
  *
  * - One episodic memory per item, for each of the item's witnesses, through
- *   `admitCandidate`. The event time is resolved from the item's messages.
+ *   `admitConfirmedText`. The event time is resolved from the item's messages.
+ * - When a witness missed out for a reason that may pass (the embedding
+ *   provider down, a read that failed), the pass throws once every witness has
+ *   had its try, before it retires an episode or moves the cursor. The job's
+ *   retry admits the ones missing and does the rest.
  * - Each memory is linked to that character's per-turn fragments from the
  *   item's range (`linkFragments`). The memories of one close are siblings:
- *   none is linked as a fragment of another; their shared `sceneCloseId` ties
- *   them together.
+ *   none is linked as a fragment of another, whichever attempt wrote it; their
+ *   shared `sceneCloseId` ties them together.
  * - After admitting, it retires the automatic episodes (rows carrying
  *   `AUTOMATIC_EPISODE_KEYWORD`; never the per-turn EVENT memories) whose
  *   source message lies inside the stretch, for each holder that received a
@@ -20,7 +24,7 @@
  *   so a fold or catch-up that reads further meanwhile is never taken back
  *   (#1123), and the cursor stands if the job then fails: the retry retires
  *   the episodes. A close that
- *   admitted nothing (the embedding provider down, every witness archived)
+ *   admitted nothing (nothing set up to embed with, every witness archived)
  *   retires nothing and leaves the cursor, so the automatic episodes stand.
  *
  * Runs in the job child (a MEMORY_EXTRACTION job with `pass: 'scene-close'`);
@@ -35,12 +39,11 @@
  */
 
 import { getRepositories } from '@/lib/repositories/factory'
-import { admitCandidate, admissionInserted } from '@/lib/memory/admission'
-import { MemoryCandidateSchema } from '@/lib/memory/candidate'
+import { admitConfirmedText, admissionInserted, type ConfirmedTextAttempt } from '@/lib/memory/admission'
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
 import { retireMemories } from '@/lib/memory/retire'
 import { linkFragments } from '@/lib/memory/extraction/fragments'
 import { isAutomaticEpisode } from '@/lib/memory/origin-keywords'
-import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 import type { Memory } from '@/lib/schemas/types'
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
@@ -111,14 +114,21 @@ export function holdersKeepingEpisodes(
   return [...holders]
 }
 
-export async function runSceneClosePass(sceneCloseId: string): Promise<SceneClosePassResult> {
+/**
+ * Admit a close's confirmed items for `job`, the attempt that asks.
+ *
+ * @throws when a witness missed out for a reason that may pass, or the close,
+ *   its chat or the chat's memories could not be read
+ */
+export async function runSceneClosePass(sceneCloseId: string, job: ConfirmedTextAttempt): Promise<SceneClosePassResult> {
   const repos = getRepositories()
   const result: SceneClosePassResult = { sceneCloseId, admitted: 0, notAdmitted: 0, episodesRetired: 0 }
-  const close = await repos.chatSceneCloses.findById(sceneCloseId)
+  // Strict: a close that could not be read is not one that was removed.
+  const close = await withStrictRepositoryFailures(() => repos.chatSceneCloses.findById(sceneCloseId))
   if (!close) return { ...result, skippedReason: 'no-close' }
   if (close.kind === 'dismissed') return { ...result, skippedReason: 'dismissed' }
 
-  const view = await loadChatLedgerView(close.chatId)
+  const view = await withStrictRepositoryFailures(() => loadChatLedgerView(close.chatId))
   const previous = view.closes.filter(c => c.seq < close.seq).pop() ?? null
   const startIndex = closeEndIndex(view.messages, previous) + 1
   const endIndex = closeEndIndex(view.messages, close)
@@ -130,26 +140,31 @@ export async function runSceneClosePass(sceneCloseId: string): Promise<SceneClos
 
   // The automatic episodes the close's own memories replace, by holder. They
   // are retired after admission, and only for a holder that got a memory. Read
-  // raw, so that an episode whose row does not validate is replaced as well.
+  // raw, so that an episode whose row does not validate is replaced as well. A
+  // failed read throws, before anything is admitted: with no doomed episodes a
+  // close memory could fold into one, and all of them would stay.
+  const chatMemories = await repos.memories.findStoredRowsByChatId(close.chatId)
+  const holderOf = new Map(chatMemories.map(m => [m.id, m.characterId]))
   const doomedByHolder = new Map<string, string[]>()
-  try {
-    const chatMemories = await repos.memories.findStoredRowsByChatId(close.chatId)
-    const holderOf = new Map(chatMemories.map(m => [m.id, m.characterId]))
-    for (const id of episodesInsideStretch(chatMemories, stretchIds, beforeIds)) {
-      const holder = holderOf.get(id)
-      if (!holder) continue
-      doomedByHolder.set(holder, [...(doomedByHolder.get(holder) ?? []), id])
-    }
-  } catch (error) {
-    moduleLogger.warn('Could not read the automatic episodes inside the stretch; none will be retired', {
-      sceneCloseId,
-      error: getErrorMessage(error),
-    })
+  for (const id of episodesInsideStretch(chatMemories, stretchIds, beforeIds)) {
+    const holder = holderOf.get(id)
+    if (!holder) continue
+    doomedByHolder.set(holder, [...(doomedByHolder.get(holder) ?? []), id])
   }
   const doomed = [...doomedByHolder.values()].flat()
 
-  const written = new Set<string>()
+  // The close's memories so far, those of an earlier attempt included: siblings,
+  // never fragments of one another.
+  const written = new Set(chatMemories.filter(m => m.sceneCloseId === close.id).map(m => m.id))
+  moduleLogger.debug('Admitting the memories of a closed scene', {
+    sceneCloseId,
+    jobId: job.id,
+    attempt: job.attempts,
+    alreadyWritten: written.size,
+    episodesToReplace: doomed.length,
+  })
   const admittedHolders = new Set<string>()
+  const missed: string[] = []
   for (const item of close.record) {
     const lastId = item.lastMessageId ?? close.throughMessageId
     const firstIdx = item.firstMessageId ? order.get(item.firstMessageId) : undefined
@@ -161,13 +176,8 @@ export async function runSceneClosePass(sceneCloseId: string): Promise<SceneClos
     const anchorMs = Date.parse(anchorIso)
 
     for (const characterId of item.witnessCharacterIds) {
-      try {
-        const character = await repos.characters.findByIdRaw(characterId)
-        if (!character || character.archivedAt) {
-          result.notAdmitted++
-          continue
-        }
-        const candidate = MemoryCandidateSchema.parse({
+      const admission = await admitConfirmedText(
+        {
           content: item.text,
           summary: item.lead,
           keywords: [],
@@ -188,40 +198,45 @@ export async function runSceneClosePass(sceneCloseId: string): Promise<SceneClos
             pass: 'scene-close',
             sceneCloseId: close.id,
           },
-        })
-        const outcome = await admitCandidate(
-          candidate,
-          { occurredAt: Number.isFinite(anchorMs) ? new Date(anchorMs).toISOString() : null, narrativeTime: item.timePhrase ?? null },
-          { userId: SINGLE_USER_ID, searchPast: doomed },
-        )
-        if (!outcome.memory) {
-          result.notAdmitted++
-          continue
-        }
-        result.admitted++
-        admittedHolders.add(characterId)
-        written.add(outcome.memory.id)
-        // Only an inserted row is this close's memory; a reinforce or absorb
-        // names a row that already existed, perhaps one of the fragments.
-        if (!admissionInserted(outcome)) continue
-        try {
-          await linkFragments(characterId, outcome.memory.id, outcome.memory.relatedMemoryIds ?? [], rangeIds, written)
-        } catch (error) {
-          moduleLogger.warn('Could not link a close memory to its fragments', {
-            sceneCloseId,
-            characterId,
-            error: getErrorMessage(error),
-          })
-        }
-      } catch (error) {
+        },
+        { occurredAt: Number.isFinite(anchorMs) ? new Date(anchorMs).toISOString() : null, narrativeTime: item.timePhrase ?? null },
+        job,
+        { searchPast: doomed },
+      )
+      if (admission.kind === 'dropped' || admission.kind === 'missed') {
         result.notAdmitted++
-        moduleLogger.warn('A close memory could not be admitted; continuing', {
+        if (admission.kind === 'missed') missed.push(admission.reason)
+        continue
+      }
+      const { memory } = admission
+      result.admitted++
+      admittedHolders.add(characterId)
+      written.add(memory.id)
+      // Only a row this close wrote is its memory; a reinforce or absorb names
+      // one that already existed, perhaps one of the fragments.
+      const own = admission.kind === 'admitted' ? admissionInserted(admission.outcome) : memory.sceneCloseId === close.id
+      if (!own) continue
+      try {
+        await linkFragments(characterId, memory.id, memory.relatedMemoryIds ?? [], rangeIds, written)
+      } catch (error) {
+        moduleLogger.warn('Could not link a close memory to its fragments', {
           sceneCloseId,
           characterId,
           error: getErrorMessage(error),
         })
       }
     }
+  }
+
+  if (missed.length > 0) {
+    const offered = close.record.reduce((n, item) => n + item.witnessCharacterIds.length, 0)
+    moduleLogger.warn('Scene close left memories unwritten; the automatic episodes and their cursor wait for the retry', {
+      ...result,
+      jobId: job.id,
+      attempt: job.attempts,
+      missed: missed.length,
+    })
+    throw new Error(`${missed.length} of ${offered} memories of a closed scene were not saved: ${missed.at(-1)}`)
   }
 
   // Retire the automatic episodes the close's memories replaced: a holder's

@@ -89,6 +89,7 @@ import { generateEmbeddingForUser } from '@/lib/embedding/embedding-service';
 import { flushPendingWrites, runWithJobScope } from '@/lib/background-jobs/child/child-repositories-proxy';
 import { applyWritesUnsafe } from '@/lib/background-jobs/host/job-dispatcher';
 import { handleMemoryExtraction } from '@/lib/background-jobs/handlers/memory-extraction';
+import { resetAdmissionStateForTests } from '@/lib/memory/admission/admit';
 import { advanceFoldCursorOnHost } from '@/lib/memory/extraction/cursors';
 import { AUTOMATIC_EPISODE_KEYWORD } from '@/lib/memory/origin-keywords';
 import { removeLatestClose } from '@/lib/scene-close/service';
@@ -215,7 +216,7 @@ describe('a close\'s job moves the episode cursor', () => {
 
   it('not at all when it admitted no memory', async () => {
     await setCursor('m2');
-    duringAdmission = async () => { throw new Error('the embedding provider is down'); };
+    duringAdmission = async () => { throw new Error('No embedding profile configured'); };
     await apply(await attempt());
     expect(await closeMemories()).toEqual([]);
     expect(await cursor()).toBe('m2');
@@ -233,6 +234,145 @@ describe('a close\'s job moves the episode cursor', () => {
     await apply(await attempt());
     expect(await episodeStands()).toBe(false);
     expect(await cursor()).toBe('m7');
+  });
+});
+
+describe('while the embedding provider is down (L065)', () => {
+  const down = async () => { throw new Error('Request timed out.'); };
+  /** How often each witness observed the closed scene, over all their rows of it. */
+  const observed = async () => {
+    const times: Record<string, number> = {};
+    for (const m of await repos().memories.findByChatId(chatId)) {
+      if (m.id === episodeId || m.id === bramsEpisode) continue;
+      const name = m.characterId === odile ? 'odile' : 'bram';
+      times[name] = (times[name] ?? 0) + m.reinforcementCount;
+    }
+    return times;
+  };
+  let bramsEpisode: string;
+  const bramsStands = async () => (await repos().memories.findByIds([bramsEpisode])).length === 1;
+
+  /** The close has a second witness, Bram, who has an automatic episode of the stretch as well. */
+  beforeEach(async () => {
+    await setCursor('m2');
+    const bram = (await repos().characters.create({ name: 'Bram' } as any)).id;
+    const close = (await repos().chatSceneCloses.findById(closeId))!;
+    await repos().chatSceneCloses.update(closeId, { record: [{ ...close.record[0], witnessCharacterIds: [odile, bram] }] } as any);
+    const embedding = new Float32Array(256);
+    embedding[texts++] = 1;
+    bramsEpisode = (await repos().memories.create({
+      characterId: bram, aboutCharacterId: null, chatId, sourceMessageId: ids.m3, content: 'The dark came in.', summary: 'The dark came in.',
+      kind: 'episodic', keywords: [AUTOMATIC_EPISODE_KEYWORD], tags: [], importance: 0.6, reinforcedImportance: 0.6, source: 'AUTO', embedding,
+    } as any)).id;
+  });
+
+  it('nothing is admitted: the job fails, and the retry does all of it', async () => {
+    duringAdmission = down;
+    await expect(attempt()).rejects.toThrow(/2 of 2 memories.*Request timed out/);
+    expect(await cursor()).toBe('m2');
+
+    duringAdmission = async () => undefined;
+    await apply(await attempt());
+    expect(await observed()).toEqual({ odile: 1, bram: 1 });
+    expect([await episodeStands(), await bramsStands()]).toEqual([false, false]);
+    expect(await cursor()).toBe('m4');
+  });
+
+  it.each([['', false], [', also after a restart of the server', true]])(
+    'one witness misses out: the other is admitted, the episodes and the cursor stay, and the retry counts nobody twice%s', async (_case, restarted) => {
+      // Odile is embedded; Bram's two tries time out.
+      let calls = 0;
+      duringAdmission = async () => { if (++calls > 1) await down(); };
+      await expect(attempt()).rejects.toThrow(/1 of 2 memories.*Request timed out/);
+      expect(await observed()).toEqual({ odile: 1 });
+      expect([await episodeStands(), await bramsStands()]).toEqual([true, true]);
+      expect(await cursor()).toBe('m2');
+
+      if (restarted) resetAdmissionStateForTests();
+      duringAdmission = async () => undefined;
+      await apply(await attempt());
+      expect(await observed()).toEqual({ odile: 1, bram: 1 });
+      expect([await episodeStands(), await bramsStands()]).toEqual([false, false]);
+      expect(await cursor()).toBe('m4');
+    });
+
+  it.each(['chat_scene_closes', 'chats', 'characters'])('a failed read of %s fails the job, and does not end it as done', async (table) => {
+    const mend = instance.breakTable(table);
+    try {
+      await expect(attempt()).rejects.toThrow();
+    } finally {
+      mend();
+    }
+    expect(await cursor()).toBe('m2');
+    await apply(await attempt());
+    expect(await observed()).toEqual({ odile: 1, bram: 1 });
+  });
+
+  it('a failed read of the episodes to replace fails the job before anything is admitted', async () => {
+    // Only this read fails: the table is whole again before the first admission.
+    const { memories } = repos();
+    const read = memories.findStoredRowsByChatId.bind(memories);
+    const spy = jest.spyOn(memories, 'findStoredRowsByChatId').mockImplementationOnce(async (id) => {
+      const mend = instance.breakTable('memories');
+      try {
+        return await read(id);
+      } finally {
+        mend();
+      }
+    });
+    try {
+      await expect(attempt()).rejects.toThrow();
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await observed()).toEqual({});
+    expect(await cursor()).toBe('m2');
+
+    await apply(await attempt());
+    expect(await observed()).toEqual({ odile: 1, bram: 1 });
+    expect([await episodeStands(), await bramsStands()]).toEqual([false, false]);
+    expect(await cursor()).toBe('m4');
+  });
+
+  // An item added by hand has no lines of its own, so its range is the whole
+  // stretch; an established fact lies inside another item's range.
+  const STORY = 'Odile relit the lamp by hand.';
+  const BY_HAND = 'The storm broke the north window.';
+  const FACT = 'The lighthouse has two keepers.';
+  it.each([
+    ['nobody misses out', null],
+    ['the first item misses out', STORY],
+    ['the last item misses out', FACT],
+  ])('the memories of one close are never fragments of one another: %s at first', async (_case, missing) => {
+    const item = { witnessCharacterIds: [odile], lead: 'The lamp' };
+    await repos().chatSceneCloses.update(closeId, { record: [
+      { ...item, text: STORY, firstMessageId: ids.m1, lastMessageId: ids.m4 },
+      { ...item, text: BY_HAND, firstMessageId: null, lastMessageId: null },
+      { ...item, text: FACT, firstMessageId: ids.m2, lastMessageId: ids.m2 },
+    ] } as any);
+    const embedding = new Float32Array(256);
+    embedding[texts++] = 1;
+    const fragment = (await repos().memories.create({
+      characterId: odile, aboutCharacterId: null, chatId, sourceMessageId: ids.m2, content: 'Bram held the ladder.', summary: 'Bram held the ladder.',
+      keywords: [], tags: [], importance: 0.5, reinforcedImportance: 0.5, source: 'AUTO', embedding,
+    } as any)).id;
+
+    if (missing) {
+      const embed = jest.mocked(generateEmbeddingForUser).getMockImplementation()!;
+      let isDown = true;
+      jest.mocked(generateEmbeddingForUser).mockImplementation(async (...args) => {
+        if (isDown && args[0].includes(missing)) await down();
+        return embed(...args);
+      });
+      await expect(attempt()).rejects.toThrow(/1 of 3 memories/);
+      expect(await closeMemories()).toHaveLength(2);
+      isDown = false;
+    }
+    await apply(await attempt());
+
+    const links = Object.fromEntries((await closeMemories()).map((m) => [m.content, m.relatedMemoryIds]));
+    expect(links).toEqual({ [STORY]: [fragment], [BY_HAND]: [fragment], [FACT]: [fragment] });
   });
 });
 

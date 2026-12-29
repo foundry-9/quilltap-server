@@ -88,7 +88,7 @@ All are traced by reading unless the last column says otherwise. The Bug issue f
 | L062 (#1316) | medium | Model calls made by a failed attempt never reach the LLM log or the usage totals | `child-entry.ts` `runJob` | traced | P7 |
 | L063 | medium | An older portrait or backdrop job that finishes late replaces the newer picture | `handlers/character-avatar.ts` `bindAvatarToChat`; `handlers/story-background.ts` | traced | P11 |
 | L064 | medium | Re-extracting a chat's memories twice extracts every turn twice | `handlers/memory-regenerate-chat.ts` | traced | P12 |
-| L065 | medium | A scene close's memory or an established fact is never retried after an embedding failure | `handlers/established-fact-memories.ts`; `lib/scene-close/pass.ts` `runSceneClosePass` | traced | P4 |
+| L065 (#1358) | medium | A scene close's memory or an established fact is never retried after an embedding failure | `handlers/established-fact-memories.ts`; `lib/scene-close/pass.ts` `runSceneClosePass` | traced | P4 |
 | L066 | medium | A turn is read and counted twice when the app stops during the staleness review | `lib/memory/extraction/run.ts` `admitPass` | traced | P23 |
 | L067 | medium | Stop then Start during a turn leaves the new run with no turn queued | `handlers/autonomous-room-turn.ts`, the elder-sibling guard | traced | P11 |
 | L068 (#1218) | medium | A maintenance request merged into a waiting job is lost, or resets the job, if that job was just started | `queue-service.ts` `enqueueMaintenanceAgainst` | run on a scratch instance: the old payload ran in 7 of 7 tries, and in one the job ran twice | P1 |
@@ -746,6 +746,28 @@ Live passes on V4test: P2 (a replace restore with jobs waiting), P16, P17 and P2
 22. **The two store-backed updates left in the child become host calls; their handlers stay there** (before P18). Each makes one write after a long model call, which is the shape the child is for.
 
 ## 9. Outcome
+
+### S4.P4 — 2026-12-29
+
+L065 was reproduced, for an established fact and for a scene close, and is fixed. Nothing was struck.
+
+Landed as planned: both give every holder its try and then throw when one missed out for a passing reason. A close throws before it retires an episode or moves the cursor.
+
+Departures:
+
+- The rule is one function and not two copies: `admitConfirmedText` (`lib/memory/admission/confirmed-text.ts`). P28 had written it for the unmasking first, in its handler, so that handler calls the function too. A fence in `admission-confirmed-text.test.ts` refuses `admitCandidate` and its halves in the job handlers, `lib/scene-close/` and `lib/disguises/`.
+- A read or an admission that fails is a passing miss, as in P28. The fact's chat and transcript and the close, its chat and its transcript are read in the strict scope. A failed read of any of them ended the job as done, which is the same loss.
+- A holder whose row is damaged is dropped, not tried again: it would have kept a close from ever finishing. This holds for the unmasking as well, which tried it three times.
+- "Counts nobody twice" also holds after a restart of the server, which empties the parent's record. The holder's own rows are asked first, by the line and the close they are stamped with. That is asked on the first attempt too: a fact edited while its job waits for a retry gets a second job, and the two would have counted the new text twice.
+- The case on real tables for the fact is a file of its own, `established-fact-memories.integration.test.ts`.
+- The read of the chat's memories, which finds the episodes a close replaces, fails the job as well, before anything is admitted. It was a warning, and the replaced episodes then stayed beside the close's memories for good.
+- A retry leaves the memories an earlier attempt wrote for the same close out of the fragment linking. They are found by their `sceneCloseId`. A first attempt never met them, because it had not written them yet.
+
+What the change does to other requests: the same fact posted twice is still two observations. If the first try of one was counted on an older memory in other words and the server restarts before the retry, it is counted once more. A close's last attempt throws like the others, so a witness who was admitted keeps the automatic episodes beside the close's memory, the cursor stays, and the daily catch-up writes episodes of the stretch. That is more than before for the admitted, and it leaves the others with something. Three attempts take about three minutes; an outage that lasts longer still loses the memory, until P14 makes the job wait.
+
+Left: a close can be removed while its job waits for a retry, since `isSceneCloseJobInFlight` asks for pending and running jobs only. The retry then finds no close and ends. Only a retry that starts in the moment of the removal could write memories for a close that is gone. P13 decides which statuses that question counts.
+
+Also left, for P24, which changes the same pass: a failure to retire the replaced episodes, or to move the cursor after them, is still a warning, and the job completes. The episodes then stay beside the close's memories, or are written again for the stretch. A retry would now be safe, but its last attempt needs an answer: failing there drops the retirement that did succeed.
 
 ### S4.P9 — 2026-12-28
 
