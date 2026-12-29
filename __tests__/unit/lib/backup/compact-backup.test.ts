@@ -158,7 +158,7 @@ describe('createBackup — compact mode', () => {
     const userRepos = repoStub({
       characters: methodStub({ findAll: jest.fn().mockResolvedValue([{ id: 'char-1', name: 'Wexford' }]) }),
       memories: methodStub({ findByCharacterId: jest.fn().mockResolvedValue([memoryWithVector]) }),
-      llmLogs: methodStub({ findAll: jest.fn().mockResolvedValue([]) }),
+      llmLogs: methodStub({ readEveryInBatches: async function* () {} }),
     });
     for (const read of Object.values(derivedReads)) read.mockReset().mockResolvedValue([]);
     const globalRepos = repoStub({

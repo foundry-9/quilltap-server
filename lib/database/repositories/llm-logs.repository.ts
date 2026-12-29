@@ -220,6 +220,56 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
     return this.findPage({ kind: 'recent' }, limit, offset, 'Error finding recent LLM logs');
   }
 
+  /**
+   * Every log, newest first, in batches of `batchSize` stored rows, for a
+   * reader that must not miss one (a backup).
+   *
+   * - The end is decided from the stored rows and not from the valid ones: a log
+   *   that no longer validates is left out and counted in `skipped`.
+   * - A batch that cannot be read throws; it is never taken for the end.
+   * - Paged on `(createdAt, id)` and not by offset, so a log written or cleaned
+   *   up meanwhile makes no other log come twice or not at all.
+   */
+  async *readEveryInBatches(batchSize: number): AsyncGenerator<LLMLogBatch, void, unknown> {
+    if (batchSize <= 0) {
+      throw new Error('batchSize must be positive');
+    }
+    let last: Pick<LLMLog, 'createdAt' | 'id'> | null = null;
+    while (true) {
+      const after: Pick<LLMLog, 'createdAt' | 'id'> | null = last;
+      // `$lte` says nothing the `$or` does not; it lets SQLite start at the
+      // cursor in the index on `createdAt`.
+      const filter: TypedQueryFilter<LLMLog> = after === null ? {} : {
+        createdAt: { $lte: after.createdAt },
+        $or: [{ createdAt: { $lt: after.createdAt } }, { id: { $lt: after.id } }],
+      };
+      const stored: LLMLog[] = await this.safeQuery(
+        async () => {
+          const collection = await this.getCollection();
+          return collection.find(filter, { limit: batchSize, sort: { createdAt: -1, id: -1 } });
+        },
+        'Error reading a batch of LLM logs',
+        { batchSize, after: after?.id ?? null },
+      );
+      if (stored.length === 0) return;
+      last = stored[stored.length - 1];
+
+      const rows: LLMLog[] = [];
+      const skippedIds: string[] = [];
+      for (const row of stored) {
+        const validation = this.validateSafe(row);
+        if (validation.success && validation.data) rows.push(validation.data);
+        else skippedIds.push(row.id);
+      }
+      if (skippedIds.length > 0) {
+        logger.warn('LLM logs that do not validate were left out', { skipped: skippedIds.length, ids: skippedIds.slice(0, 20) });
+      }
+      logger.debug('Read a batch of LLM logs', { stored: stored.length, valid: rows.length });
+      yield { rows, skipped: skippedIds.length };
+      if (stored.length < batchSize) return;
+    }
+  }
+
   /** How many rows the matching paged listing holds in all. */
   async countByScope(scope: LLMLogListScope): Promise<number> {
     return this.count(this.scopeFilter(scope));
@@ -695,6 +745,13 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
       [],
     );
   }
+}
+
+/** One batch of {@link LLMLogsRepository.readEveryInBatches}. */
+export interface LLMLogBatch {
+  rows: LLMLog[];
+  /** How many stored rows of the batch do not validate and are not in `rows`. */
+  skipped: number;
 }
 
 /** One row of {@link LLMLogsRepository.findRecentNativeToolSamples}. */

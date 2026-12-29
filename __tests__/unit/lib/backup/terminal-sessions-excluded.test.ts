@@ -180,7 +180,7 @@ describe('createBackup — terminal sessions are left out', () => {
         findAll: jest.fn().mockResolvedValue([{ id: CHAT_ID, title: 'The Engine Room' }]),
         getMessages: jest.fn().mockResolvedValue([]),
       }),
-      llmLogs: methodStub({ findAll: jest.fn().mockResolvedValue([]) }),
+      llmLogs: methodStub({ readEveryInBatches: async function* () {} }),
       terminalSessions: methodStub(terminalSessions),
     });
     const globalRepos = repoStub({

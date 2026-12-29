@@ -32,7 +32,7 @@ import { getRawLLMLogsDatabase } from '@/lib/database/backends/sqlite/llm-logs-c
 import { runLLMLogsBackupCheckpoint } from '@/lib/database/backends/sqlite/llm-logs-protection';
 import { getRawMountIndexDatabase, isMountIndexDegraded } from '@/lib/database/backends/sqlite/mount-index-client';
 import { runMountIndexBackupCheckpoint } from '@/lib/database/backends/sqlite/mount-index-protection';
-import { DatabaseUnavailableError } from '@/lib/database/repository-errors';
+import { DatabaseUnavailableError, isUnreadableError } from '@/lib/database/repository-errors';
 import type {
   BackupManifest,
   BackupData,
@@ -42,6 +42,7 @@ import type {
   SerializedDocMountChunk,
 } from './types';
 import type { DocMountBlobMetadata } from '@/lib/schemas/mount-index.types';
+import type { LLMLog } from '@/lib/schemas/llm-log.types';
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
 import { readUnprovenLegacyWardrobe } from '@/migrations/lib/legacy-wardrobe-rows';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -79,6 +80,7 @@ function encodeEmbedding(
 
 /** What a table holds, as a warning names it. */
 const TABLE_CONTENTS: Record<string, string> = {
+  llm_logs: 'the LLM logs',
   instance_settings: 'the instance-wide settings',
   wardrobe_items: 'the wardrobe items of an older version of Quilltap that may be in no vault yet',
   doc_mount_points: 'the list of document stores',
@@ -138,6 +140,28 @@ function dumpInstanceSettings(gaps: BackupGaps): InstanceSettingRow[] {
     return dumpInstanceSettingRowsSync() ?? [];
   } catch (error) {
     noteUnreadTable('instance_settings', error, gaps);
+    return [];
+  }
+}
+
+/**
+ * Every LLM log. One that no longer validates cannot be carried, and `gaps`
+ * says how many there are. When the logs cannot be read to the end, or their
+ * database is not open, the backup is made without them and `gaps` says so.
+ */
+async function collectLlmLogs(gaps: BackupGaps): Promise<LLMLog[]> {
+  try {
+    const { rows, skipped } = await readAllLlmLogs();
+    gaps.unreadPart(unreadableRowsWarning('LLM log', skipped), {
+      kind: 'rows',
+      name: 'llm_logs',
+      count: skipped,
+      contents: `${skipped} LLM log${skipped === 1 ? '' : 's'}`,
+    });
+    return rows;
+  } catch (error) {
+    if (!isUnreadableError(error)) throw error;
+    noteUnreadTable('llm_logs', error, gaps);
     return [];
   }
 }
@@ -220,6 +244,8 @@ async function collectUserData(
     });
   }
 
+  const gaps = new BackupGaps();
+
   // Collect all entities in parallel
   const [
     ownedCharacters,
@@ -258,15 +284,14 @@ async function collectUserData(
     readOwnedProjects(),
     // Groups (hydrated from each group's official document store, like projects)
     readOwnedGroups(),
-    // Every LLM log, a page at a time — not the newest 10,000 (#202)
-    readAllLlmLogs(),
+    // Every LLM log, not the newest 10,000 (#202)
+    collectLlmLogs(gaps),
     // Get plugin configurations
     globalRepos.pluginConfigs.findAll(),
   ]);
   const characters = ownedCharacters.rows;
   const projects = ownedProjects.rows;
   const groups = ownedGroups.rows;
-  const gaps = new BackupGaps();
   for (const [name, { unreadable }] of [
     ['character', ownedCharacters],
     ['project', ownedProjects],

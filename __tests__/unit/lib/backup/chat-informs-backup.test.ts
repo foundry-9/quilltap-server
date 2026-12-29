@@ -184,7 +184,7 @@ describe('createBackup — chat informs', () => {
         findAll: jest.fn().mockResolvedValue([{ id: CHAT_ID, title: 'The Stopped Clock' }]),
         getMessages: jest.fn().mockResolvedValue([]),
       }),
-      llmLogs: methodStub({ findAll: jest.fn().mockResolvedValue([]) }),
+      llmLogs: methodStub({ readEveryInBatches: async function* () {} }),
     });
     const globalRepos = repoStub({
       chatInforms: methodStub({ findByChatId: findInformsByChatId }),

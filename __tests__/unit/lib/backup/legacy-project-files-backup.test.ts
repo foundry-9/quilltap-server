@@ -116,7 +116,8 @@ beforeEach(() => {
     findAllRaw: jest.fn().mockResolvedValue(projectRows),
     findAll: jest.fn().mockResolvedValue(projectRows),
   });
-  (getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks(repos({ projects }), repos()));
+  const llmLogs = stub({ readEveryInBatches: async function* () {} });
+  (getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks(repos({ projects, llmLogs }), repos()));
 
   mockedResolve.mockImplementation(async (projectId) => {
     if (projectId === UNREADABLE) throw new Error('store index unreadable');

@@ -1,7 +1,7 @@
 /**
  * Backup and deletion see every owned row (#202): a character, project or
- * group whose store cannot be read comes back as its raw row and is named,
- * and LLM logs are read a page at a time rather than capped.
+ * group whose store cannot be read comes back as its raw row and is named.
+ * The LLM logs are in `every-llm-log.integration.test.ts`, on a real database.
  */
 
 import { describe, it, expect, beforeEach } from '@jest/globals'
@@ -12,12 +12,11 @@ jest.mock('@/lib/logger', () => ({
 
 const rawCharacters = jest.fn()
 const hydratedCharacters = jest.fn()
-const findLogs = jest.fn()
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
 
 import { getRepositories } from '@/lib/repositories/factory'
 import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks'
-import { readOwnedCharacters, readAllLlmLogs, unreadableStoreWarning, unreadableRowsWarning } from '@/lib/backup/owned-rows'
+import { readOwnedCharacters, unreadableStoreWarning, unreadableRowsWarning } from '@/lib/backup/owned-rows'
 
 describe('owned rows', () => {
   beforeEach(() => {
@@ -26,7 +25,6 @@ describe('owned rows', () => {
       plainRepositoryMocks(
         {
           characters: { findAllRaw: () => rawCharacters() },
-          llmLogs: { findRecent: (...args: unknown[]) => findLogs(...args) },
         },
         { characters: { findAll: () => hydratedCharacters() } },
       ),
@@ -46,19 +44,6 @@ describe('owned rows', () => {
     expect(owned.unreadable).toEqual(['c-broken'])
     expect(unreadableStoreWarning('character', owned.unreadable)).toContain('c-broken')
     expect(unreadableStoreWarning('character', [])).toBeNull()
-  })
-
-  it('reads every LLM log, page by page', async () => {
-    const page = (n: number, from: number) => Array.from({ length: n }, (_, i) => ({ id: `log-${from + i}` }))
-    findLogs
-      .mockResolvedValueOnce(page(1000, 0))
-      .mockResolvedValueOnce(page(1000, 1000))
-      .mockResolvedValueOnce(page(345, 2000))
-
-    const logs = await readAllLlmLogs()
-
-    expect(logs).toHaveLength(2345)
-    expect(findLogs).toHaveBeenNthCalledWith(3, 1000, 2000)
   })
 })
 

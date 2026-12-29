@@ -9,7 +9,8 @@
  * raw and the hydrated ones laid over them: a row that hydrates comes back
  * whole, one that does not comes back as its raw row and is reported.
  *
- * LLM logs are read page by page rather than capped at the newest 10,000.
+ * LLM logs are read in batches to the last one, rather than capped at the newest
+ * 10,000.
  *
  * @module backup/owned-rows
  */
@@ -20,7 +21,7 @@ import type { Character, Project, Group, LLMLog } from '@/lib/schemas/types';
 
 const moduleLogger = logger.child({ module: 'backup:owned-rows' });
 
-const LLM_LOG_PAGE = 1000;
+const LLM_LOG_BATCH = 1000;
 
 export interface OwnedRows<T> {
   /** Every owned row: hydrated where its store reads, raw where it does not. */
@@ -85,17 +86,19 @@ export async function readOwnedGroups(options: OwnedRowsOptions = {}): Promise<O
   return overlay(raw as unknown as Group[], hydrated, 'group');
 }
 
-/** Every LLM log of the user, newest first, read a page at a time. */
-export async function readAllLlmLogs(): Promise<LLMLog[]> {
-  const repo = getRepositories().llmLogs;
-  const logs: LLMLog[] = [];
-  for (let offset = 0; ; offset += LLM_LOG_PAGE) {
-    const page = await repo.findRecent(LLM_LOG_PAGE, offset);
-    logs.push(...page);
-    if (page.length < LLM_LOG_PAGE) break;
+/**
+ * Every LLM log, newest first, and how many were left out because they no
+ * longer validate. Throws when the logs cannot be read to the end.
+ */
+export async function readAllLlmLogs(): Promise<{ rows: LLMLog[]; skipped: number }> {
+  const rows: LLMLog[] = [];
+  let skipped = 0;
+  for await (const batch of getRepositories().llmLogs.readEveryInBatches(LLM_LOG_BATCH)) {
+    rows.push(...batch.rows);
+    skipped += batch.skipped;
   }
-  moduleLogger.debug('Read every LLM log', { count: logs.length });
-  return logs;
+  moduleLogger.debug('Read every LLM log', { count: rows.length, skipped });
+  return { rows, skipped };
 }
 
 /** A manifest warning naming rows carried without their store. */

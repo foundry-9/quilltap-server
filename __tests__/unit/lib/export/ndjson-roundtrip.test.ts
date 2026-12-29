@@ -368,7 +368,7 @@ describe('NDJSON export → import round-trip — groups and document stores', (
         findByGroupId: jest.fn(async () => [{ mountPointId: 'mp-1' }]),
       },
       characters: {
-        findById: jest.fn(async (id: string) => ({ id, name: id === 'char-a' ? 'Bertie' : 'Jeeves' })),
+        findByIdRaw: jest.fn(async (id: string) => ({ id, name: id === 'char-a' ? 'Bertie' : 'Jeeves' })),
       },
     };
 

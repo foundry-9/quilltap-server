@@ -125,7 +125,7 @@ beforeEach(() => {
         connections: finder(() => current.connections),
         imageProfiles: finder(() => current.imageProfiles),
         tags: finder(() => current.tags),
-        characters: finder(() => current.characters),
+        characters: { findByIdRaw: finder(() => current.characters).findById },
       }
     )) as never)
 })

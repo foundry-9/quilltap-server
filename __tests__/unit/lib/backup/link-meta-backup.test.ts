@@ -158,7 +158,7 @@ describe('createBackup — link meta and subjects', () => {
     const userRepos = repoStub({
       characters: methodStub({ findAll: jest.fn().mockResolvedValue([]) }),
       chats: methodStub({ findAll: jest.fn().mockResolvedValue([]), getMessages: jest.fn().mockResolvedValue([]) }),
-      llmLogs: methodStub({ findAll: jest.fn().mockResolvedValue([]) }),
+      llmLogs: methodStub({ readEveryInBatches: async function* () {} }),
     });
     const globalRepos = repoStub({ textReplacementRules: methodStub({ list: jest.fn().mockResolvedValue([]) }) });
     (getRepositories as jest.Mock).mockReturnValue(plainRepositoryMocks(globalRepos, userRepos));

@@ -194,7 +194,7 @@ describe('createBackup — avatar timeline', () => {
         findAll: jest.fn().mockResolvedValue([{ id: CHAT_ID, title: 'The Portrait Gallery' }]),
         getMessages: jest.fn().mockResolvedValue([]),
       }),
-      llmLogs: methodStub({ findAll: jest.fn().mockResolvedValue([]) }),
+      llmLogs: methodStub({ readEveryInBatches: async function* () {} }),
     });
     const globalRepos = repoStub({
       avatarTimeline: methodStub({ findAll: findAllTimeline }),

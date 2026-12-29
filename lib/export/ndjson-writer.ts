@@ -323,10 +323,6 @@ async function* streamChats(
 ): AsyncGenerator<QtapRecord> {
   const repos = getRepositories();
 
-  // For chat-memory collection we filter all characters' memories by chatId.
-  // Load the character list once up front so we're not doing it per chat.
-  const allCharacters = includeMemories ? await repos.characters.findAll() : [];
-
   // The fold passes' cursors for every exported chat, in one read.
   const bundleCursors = ids.length > 1 ? await loadBundleCursors() : null;
 
@@ -340,7 +336,9 @@ async function* streamChats(
       chat.participants.map(async (p) => {
         let characterName: string | undefined;
         if (p.type === 'CHARACTER' && p.characterId) {
-          const char = await repos.characters.findById(p.characterId);
+          // The bare row: a name needs no vault, so one that cannot be read
+          // does not stop the chat.
+          const char = await repos.characters.findByIdRaw(p.characterId);
           characterName = char?.name;
         }
         return { participantId: p.id, characterName, type: p.type };
@@ -496,21 +494,17 @@ async function* streamChats(
       });
     }
 
-    // Memories scoped to this chat.
+    // Memories scoped to this chat, asked for by the chat and not through the
+    // characters: a holder that is gone, or whose vault cannot be read, does not
+    // hide them, and the preview and the picker count them the same way.
     if (includeMemories) {
-      for (const char of allCharacters) {
-        try {
-          const memories = await repos.memories.findByCharacterId(char.id);
-          for (const memory of memories) {
-            if (memory.chatId !== id) continue;
-            // Embeddings never travel (see stripEmbedding).
-            yield { kind: 'memory', data: stripEmbedding(memory) };
-            bump(counts, 'memories');
-          }
-        } catch {
-          // continue — non-fatal per character
-        }
+      const memories = await repos.memories.findByChatId(id);
+      for (const memory of memories) {
+        // Embeddings never travel (see stripEmbedding).
+        yield { kind: 'memory', data: stripEmbedding(memory) };
+        bump(counts, 'memories');
       }
+      logger.debug('Exported chat memories', { chatId: id, count: memories.length });
     }
   }
 }
@@ -610,7 +604,7 @@ async function* streamProjects(
 
     const characterRosterNames: string[] = [];
     for (const characterId of project.characterRoster ?? []) {
-      const character = await repos.characters.findById(characterId);
+      const character = await repos.characters.findByIdRaw(characterId);
       if (character) characterRosterNames.push(character.name);
     }
 
@@ -652,7 +646,7 @@ async function* streamGroups(
       const members = await repos.groupCharacterMembers.findByGroupId(id);
       for (const member of members) {
         memberCharacterIds.push(member.characterId);
-        const character = await repos.characters.findById(member.characterId);
+        const character = await repos.characters.findByIdRaw(member.characterId);
         if (character) memberNames.push(character.name);
       }
     } catch (error) {

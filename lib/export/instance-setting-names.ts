@@ -49,7 +49,8 @@ export interface InstanceSettingNameIndex {
 /**
  * Read the rows settings can name, for one user's view of the instance. Each
  * kind is read the first time it is asked about. Characters are read one id
- * at a time (`findById`) and are never looked up by name: a per-character
+ * at a time, as the bare row (a name needs no vault, and one that cannot be read
+ * must not fail the export), and are never looked up by name: a per-character
  * cap override is kept only for a character the instance has (spec §8 item
  * 11), and reading every character hydrates every vault. Inside the import's
  * strict-failure scope a failed read throws, so it is reported against the
@@ -94,7 +95,7 @@ export function createInstanceSettingNameIndex(): InstanceSettingNameIndex {
   const characterName = (id: string): Promise<string | null> => {
     let name = characters.get(id);
     if (!name) {
-      name = getRepositories().characters.findById(id).then((character) => character?.name ?? null);
+      name = getRepositories().characters.findByIdRaw(id).then((character) => character?.name ?? null);
       characters.set(id, name);
     }
     return name;

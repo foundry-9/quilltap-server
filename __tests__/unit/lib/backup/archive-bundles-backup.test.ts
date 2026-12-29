@@ -83,7 +83,7 @@ function repos() {
   const cache = new Map<string, unknown>();
   return new Proxy({} as Record<string, unknown>, {
     get(_t, prop: string) {
-      if (!cache.has(prop)) cache.set(prop, stub());
+      if (!cache.has(prop)) cache.set(prop, prop === 'llmLogs' ? stub({ readEveryInBatches: async function* () {} }) : stub());
       return cache.get(prop);
     },
   });

@@ -248,7 +248,7 @@ describe('createBackup — disguise ledger and held mail', () => {
         findAll: jest.fn().mockResolvedValue([{ id: CHAT_ID, title: 'The Masked Ball' }]),
         getMessages: jest.fn().mockResolvedValue([]),
       }),
-      llmLogs: methodStub({ findAll: jest.fn().mockResolvedValue([]) }),
+      llmLogs: methodStub({ readEveryInBatches: async function* () {} }),
     });
     const globalRepos = repoStub({
       disguiseTimeline: methodStub({ findAll: jest.fn().mockResolvedValue([ON_ROW, REVEAL_ROW]) }),

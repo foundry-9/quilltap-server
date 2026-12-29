@@ -92,11 +92,11 @@ All were traced in the code and confirmed by a second reading. None was run.
 | L269 | medium | An export can contain a chat with no messages and no warning | `ndjson-writer.ts` `streamChats` | traced | P14 |
 | L270 | medium | A SillyTavern import that fails leaves new characters and half a chat, and a retry makes them again | `sillytavern-import-service.ts` `importMultiCharacterChat` | traced | P4 |
 | L271 | medium | An imported or duplicated autonomous room starts running on its own | `importChats`; `restore` in new-account mode; read by `handleAutonomousRoomScheduleTick` and `healWedgedRuns` | traced | P5 |
-| L272 | medium | A chats export reads every character's whole memory table once per chat | `ndjson-writer.ts` `streamChats` | traced | P12 |
+| L272 (#1359) | medium | A chats export reads every character's whole memory table once per chat | `ndjson-writer.ts` `streamChats` | traced | P12 |
 | L273 | medium | Import as New Data drops every tag whose name is already here | `lib/backup/restore/restore.ts` step 1; the same in `importTags` | traced | P7 |
 | L274 | medium | Importing the same file again adds every memory again | `importMemories` | traced | P8 |
 | L275 (#1333) | medium | Overwriting a converted store from an older bundle deletes all its documents | `lib/import/quilltap-import/import-document-stores.ts` `importDocumentStores` | traced | P9 |
-| L276 | medium | One invalid log row cuts all older LLM logs from a backup | `lib/backup/owned-rows.ts` `readAllLlmLogs` | traced | P12 |
+| L276 (#1360) | medium | One invalid log row cuts all older LLM logs from a backup | `lib/backup/owned-rows.ts` `readAllLlmLogs` | traced | P12 |
 | L277 | medium | An import with Skip still adds members and stores to a group already here | `lib/import/quilltap-import/execute.ts` step 7d | traced | P6 |
 | L278 | medium | After a Duplicate import, a pending inform cannot be withdrawn in either chat | `lib/import/quilltap-import/reconcile.ts` `remapChatInform`; `handleCancelInform` | traced | P10 |
 | L279 | medium | Import as New Data leaves every disguise without its portrait | `restore.ts` steps 22f-ter and 22f-quater | traced | P11 |
@@ -974,3 +974,22 @@ Closes L419, L420, L421 and L422. Their tests failed before the fix. Nothing was
 **For later rows.** S15.P17's table names the text pass at its new place.
 
 **Left.** A digest that admission only counts again does not have its file written: the count can move it up in the file, it happens turn after turn, and each new file is a document to embed. The files of an import wait for the next start. An attempt of a re-embedding that fails because the default changed is logged as a failed attempt, though nothing is wrong. Outside the strict scope, `getCharacterVaultStore` still answers null for a failed read, so its other callers (the galleries, avatars, album saves, start-up seeding) still take that for a character with no vault; S1.P28 decides it with the default. A count of 14 digits, such as `20231116074532`, is still read as milliseconds, which gives the year 2611. The plain documents of a store that was switched off when a compact backup was restored wait for a scan or the next start, as the help says.
+
+### S14.P12 — 2026-12-29
+
+Closes L272 and L276. Their tests failed before the fix. Nothing was struck.
+
+**What landed.**
+
+- **L276.** The rule: whether a read in pages has come to its end is decided from the stored rows, and a page that could not be read is an error. `llmLogs.readEveryInBatches(size)` pages on `(createdAt, id)` of the stored row, newest first, counts the rows that do not validate and throws on a failed page. `readAllLlmLogs` uses it and answers `{ rows, skipped }`. A log written during the read no longer shifts the pages, which put one log into the backup twice. Test: `__tests__/integration/lib/backup/every-llm-log.integration.test.ts`.
+- **L272.** `streamChats` asks for a chat's memories by the chat, with `memories.findByChatId`, and no longer reads the characters for them. A memory whose holder is gone, or whose holder's vault cannot be read, travels, so the file holds as many as the picker and the preview announce. Test: `__tests__/integration/lib/export/chat-memories.integration.test.ts`.
+
+**Departures.**
+
+- `collectUserData` tells `gaps` how many logs were skipped, and that the logs are missing when they could not be read or their database is not open (`collectLlmLogs`). This is P13's, but a read that throws would otherwise have stopped the whole backup, which decision 1 rules out. It uses the kinds there are (`rows`, `table`). P13 brings `llm-logs` and moves this into the reader.
+- The name of a seat comes from the bare character row, as §5.2 asks of P14. With the vault read, a chat that seats the character with the unreadable vault could not be exported at all, and its memories with it. The other places that read a character only for its name do the same now: the roster of a project (`streamProjects`) and the limits per character in the memory settings (`createInstanceSettingNameIndex`) stopped the export, and the members of a group (`streamGroups`) were cut off after such a character, in the file and without a word. The import of settings shares that index, so a limit for a character that is here with an unreadable vault is now kept there. Test: `__tests__/integration/lib/export/unreadable-vault-names.integration.test.ts`.
+- The recorded reads of `single-user-equivalence.integration.test.ts` were taken again: `readAllLlmLogs` answers `{ rows, skipped }` where it answered the list. The logs and their order are the same, and no other entry changed.
+- The tests are integration suites on a real instance, not cases of `owned-rows.test.ts` and `ndjson-writer.test.ts`, which mock their repositories. The count of memory reads is taken at the driver, with three chats and five characters.
+- `skipped` is a number. S1.P10's `EveryRow` lists the rows; P13 changes it with the rest.
+
+**Left.** For P14: a read of a chat's memories that fails still answers none, so the export finishes without them, and a memory that does not validate is counted by the picker and the preview and is not written. For P13: The Log (`logEntries.findAllEntries`), in the same database, is still empty without a word when that database is not open. All logs are still held in memory at once (P26). Importing such a chats file where the holder is not here skips each of its memories with a warning, as before.

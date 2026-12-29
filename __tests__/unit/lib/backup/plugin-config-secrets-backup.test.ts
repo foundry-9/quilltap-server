@@ -104,7 +104,7 @@ function repoStub(overrides: Record<string, unknown> = {}) {
 it('removes secret plugin config keys from the backup and names them', async () => {
   const now = new Date().toISOString();
   const userRepos = repoStub({
-    llmLogs: methodStub({ findAll: jest.fn().mockResolvedValue([]) }),
+    llmLogs: methodStub({ readEveryInBatches: async function* () {} }),
   });
   const globalRepos = repoStub({
     textReplacementRules: methodStub({ list: jest.fn().mockResolvedValue([]) }),

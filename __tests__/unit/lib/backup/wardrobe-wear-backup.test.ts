@@ -203,7 +203,7 @@ describe('createBackup — wardrobe wear ledger', () => {
         findAll: jest.fn().mockResolvedValue([]),
         getMessages: jest.fn().mockResolvedValue([]),
       }),
-      llmLogs: methodStub({ findAll: jest.fn().mockResolvedValue([]) }),
+      llmLogs: methodStub({ readEveryInBatches: async function* () {} }),
     });
     const globalRepos = repoStub({
       wardrobeWear: methodStub({ findAll: findAllLedger }),
