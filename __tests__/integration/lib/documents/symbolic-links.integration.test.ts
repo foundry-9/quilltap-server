@@ -15,6 +15,7 @@ import os from 'os';
 import path from 'path';
 
 import { startRealInstance, type RealInstance } from '../../../helpers/real-instance';
+import { letRefreshesEnd, letStrayRefreshLand, until } from '../../helpers/background-work';
 import { getServerSession } from '@/lib/auth/session';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { startupState } from '@/lib/startup/startup-state';
@@ -59,8 +60,6 @@ const isThere = (relativePath: string) => fs.lstat(inShelf(relativePath)).then((
 const names = async (folder: string) => (await fs.readdir(inShelf(folder))).sort();
 const at = (relativePath: string) => resolveOperatorDocPathInStore(shelf, relativePath);
 const links = () => getRepositories().docMountFileLinks;
-/** A move's refresh of the index runs after it answers: let one that should not have started finish. */
-const letRefreshFinish = () => new Promise((resolve) => setTimeout(resolve, 250));
 
 const moveWithTool = (from: string, to: string) => executeDocEditTool(
   'doc_move_file',
@@ -126,7 +125,8 @@ const canLinkSymbolically = process.platform !== 'win32';
   });
 
   afterEach(async () => {
-    await letRefreshFinish();
+    await letRefreshesEnd();
+    await letStrayRefreshLand();
     for (const id of [shelf, annex]) await getRepositories().docMountPoints.update(id, { enabled: false });
     await fs.rm(root, { recursive: true, force: true });
   });
@@ -138,7 +138,7 @@ const canLinkSymbolically = process.platform !== 'win32';
   ])('moved by %s', (_door, move) => {
     it('goes to its new name, and the file it leads to stays with its index entry', async () => {
       await move('drafts/quay.md', 'drafts/other.md');
-      await letRefreshFinish();
+      await letStrayRefreshLand();
 
       expect(await read('kept/quay.md')).toBe(TEXT);
       expect(await isLink('kept/quay.md')).toBe(false);
@@ -262,10 +262,18 @@ const canLinkSymbolically = process.platform !== 'win32';
       expect(await entryAt(relativePath)).not.toBeNull();
     };
 
+    const lastLine = (text: string) => text.trim().split('\n').pop()!;
+    const quayHasText = async (text: string) => (await indexedQuay())?.sha256 === sha256OfBuffer(Buffer.from(text));
+    /** The index follows a write after it answers: wait for what `expectOnlyQuayIndexed` asserts. */
+    const untilOnlyQuayIndexed = (text: string) => until(async () =>
+      (await quayHasText(text))
+      && (await chunkText(before.id)).includes(lastLine(text))
+      && (await pathsIndexed()).join() === 'kept/quay.md');
+
     async function expectOnlyQuayIndexed(text: string) {
       const now = (await indexedQuay())!;
       expect(now).toMatchObject({ id: before.id, description: 'The harbor at dusk', sha256: sha256OfBuffer(Buffer.from(text)) });
-      expect(await chunkText(before.id)).toContain(text.trim().split('\n').pop());
+      expect(await chunkText(before.id)).toContain(lastLine(text));
       expect(await pathsIndexed()).toEqual(['kept/quay.md']);
     }
 
@@ -278,7 +286,7 @@ const canLinkSymbolically = process.platform !== 'win32';
       ['a linked folder', 'alias/quay.md'],
     ])('through %s: the file\'s own entry follows the text, and no other is made', async (_what, typed) => {
       await writeDocument(await at(typed), NEW_TEXT);
-      await letRefreshFinish();
+      await untilOnlyQuayIndexed(NEW_TEXT);
       await expectOnlyQuayIndexed(NEW_TEXT);
 
       const again = `${NEW_TEXT}\nA gull lands on the bollard.\n`;
@@ -292,7 +300,7 @@ const canLinkSymbolically = process.platform !== 'win32';
     it.each(['drafts/quay.md', 'alias/quay.md'])('drops an entry an earlier version left at %s', async (typed) => {
       await plantEntry(typed);
       await writeDocument(await at(typed), NEW_TEXT);
-      await letRefreshFinish();
+      await untilOnlyQuayIndexed(NEW_TEXT);
       await expectOnlyQuayIndexed(NEW_TEXT);
 
       await plantEntry(typed);
@@ -307,7 +315,8 @@ const canLinkSymbolically = process.platform !== 'win32';
       await fs.symlink('kept', inShelf('alias'));
 
       await writeDocument(await at('alias/quay.md'), NEW_TEXT);
-      await letRefreshFinish();
+      await until(() => quayHasText(NEW_TEXT));
+      await letStrayRefreshLand();
       expect(await entryAt('alias/quay.md')).toMatchObject({ source: 'database' });
       expect(await indexedQuay()).toMatchObject({ id: before.id, sha256: sha256OfBuffer(Buffer.from(NEW_TEXT)) });
     });
@@ -328,7 +337,7 @@ const canLinkSymbolically = process.platform !== 'win32';
 
       // The other name of a hard-linked file follows a write through the folder.
       await writeDocument(await at('alias/twin.md'), NEW_TEXT);
-      await letRefreshFinish();
+      await until(async () => (await chunkText(before.id)).includes('the lanterns are out'));
       expect(await chunkText(before.id)).toContain('the lanterns are out');
     });
 
@@ -349,7 +358,8 @@ const canLinkSymbolically = process.platform !== 'win32';
         ['by letter case only', 'alias/Quay.md', 'kept/Quay.md'],
       ])('%s', async (_where, to, indexedAt) => {
         await move('alias/quay.md', to);
-        await letRefreshFinish();
+        await until(async () => (await pathsIndexed()).join() === indexedAt);
+        await letStrayRefreshLand();
         expect(await pathsIndexed()).toEqual([indexedAt]);
         expect(await entryAt(indexedAt)).toMatchObject({ id: before.id, description: 'The harbor at dusk' });
         expect((await getRepositories().docMountChunks.findByLinkId(before.id)).map((c) => c.id).sort()).toEqual(before.chunks);
@@ -358,7 +368,8 @@ const canLinkSymbolically = process.platform !== 'win32';
       it('and its own entry goes, not one an earlier version left under the linked folder', async () => {
         await plantEntry('alias/quay.md');
         await move('alias/quay.md', 'drafts/pier.md');
-        await letRefreshFinish();
+        await until(async () => (await entryAt('drafts/pier.md'))?.id === before.id && (await entryAt('kept/quay.md')) === null);
+        await letStrayRefreshLand();
         expect(await entryAt('drafts/pier.md')).toMatchObject({ id: before.id, description: 'The harbor at dusk' });
         expect(await entryAt('kept/quay.md')).toBeNull();
       });
@@ -377,10 +388,12 @@ const canLinkSymbolically = process.platform !== 'win32';
         return chat.id;
       };
       const opened = [await openAs('kept/quay.md'), await openAs('alias/quay.md')];
+      const pathsOpenIn = async (chatId: string) => (await chatDocuments.findByChatId(chatId)).map((d) => d.filePath);
       await move();
-      await letRefreshFinish();
+      await until(async () => (await Promise.all(opened.map(pathsOpenIn))).every((paths) => paths.join() === 'drafts/pier.md'));
+      await letStrayRefreshLand();
       for (const chatId of opened) {
-        expect((await chatDocuments.findByChatId(chatId)).map((d) => d.filePath)).toEqual(['drafts/pier.md']);
+        expect(await pathsOpenIn(chatId)).toEqual(['drafts/pier.md']);
       }
     });
 
@@ -522,7 +535,10 @@ const canLinkSymbolically = process.platform !== 'win32';
       await links().update(tide.linkId!, { description: 'Low tide' } as never);
 
       await move();
-      await letRefreshFinish();
+      await until(async () => (await entryAt('kept/quay.md'))?.id === tide.linkId
+        && (await chunkText(tide.linkId!)).includes('The tide is out.')
+        && (await pathsIndexed()).join() === 'kept/quay.md');
+      await letStrayRefreshLand();
 
       expect(await entryAt('kept/quay.md')).toMatchObject({ id: tide.linkId, description: 'Low tide' });
       expect(await chunkText(tide.linkId!)).toContain('The tide is out.');
@@ -561,7 +577,8 @@ const canLinkSymbolically = process.platform !== 'win32';
       await plantEntry('drafts/log.md');
 
       await writeDocument(await at('drafts/log.md'), 'fresh');
-      await letRefreshFinish();
+      await until(async () => (await pathsIndexed()).join() === 'kept/quay.md');
+      await letStrayRefreshLand();
 
       expect(await read('private/log.md')).toBe('fresh');
       expect(await pathsIndexed()).toEqual(['kept/quay.md']);
@@ -590,7 +607,7 @@ const canLinkSymbolically = process.platform !== 'win32';
         const target = { scope: 'document_store', mount_point: shelf };
         expect(await executeDocEditTool('doc_move_file', { ...target, path: `alias/${name}.md`, new_path: `alias/${name}-moved.md` }, context))
           .toMatchObject({ success: true });
-        await letRefreshFinish();
+        await letRefreshesEnd(); // the delete is not to meet it
         expect(await executeDocEditTool('doc_delete_file', { ...target, path: `alias/${name}-moved.md` }, context)).toMatchObject({ success: true });
       }
       expect(await told()).toContain('open-moved.md');
@@ -601,7 +618,7 @@ const canLinkSymbolically = process.platform !== 'win32';
       const ignoresCase = await isThere('KEPT/QUAY.md');
       if (!ignoresCase) return;
       await writeDocument(await at('KEPT/QUAY.md'), NEW_TEXT);
-      await letRefreshFinish();
+      await until(() => quayHasText(NEW_TEXT));
       const [only, ...others] = await links().findByMountPointId(shelf);
       expect(others).toEqual([]);
       expect(only).toMatchObject({ id: before.id, sha256: sha256OfBuffer(Buffer.from(NEW_TEXT)) });
@@ -821,7 +838,8 @@ const canLinkSymbolically = process.platform !== 'win32';
 
   it('changes nothing for a regular file, one in a linked folder, or one renamed by letter case', async () => {
     expect(await moveWithTool('kept/quay.md', 'kept/pier.md')).toMatchObject({ success: true });
-    await letRefreshFinish();
+    await until(async () => (await links().findByMountPointAndPath(shelf, 'kept/pier.md'))?.id === before.id);
+    await letStrayRefreshLand();
     expect(await read('kept/pier.md')).toBe(TEXT);
     expect(await links().findByMountPointAndPath(shelf, 'kept/pier.md')).toMatchObject({ id: before.id });
 
@@ -1334,8 +1352,10 @@ const canLinkSymbolically = process.platform !== 'win32';
         executeDocEditTool('doc_write_file', { ...target(), path: 'alias/open.md', content: 'an open note' }, inChat),
       ];
       for (const answer of written) expect(await answer).toMatchObject({ success: true });
-      await letRefreshFinish();
-      const told = JSON.stringify(await getRepositories().chats.getMessages(chat.id));
+      const toldNow = async () => JSON.stringify(await getRepositories().chats.getMessages(chat.id));
+      await until(async () => (await toldNow()).includes('an open note'));
+      await letStrayRefreshLand();
+      const told = await toldNow();
       expect(told).toContain('an open note');
       expect(told).not.toMatch(/Tobias|never|mask/);
 
@@ -1368,7 +1388,7 @@ const canLinkSymbolically = process.platform !== 'win32';
       const answer = await executeDocEditTool('doc_read_file', { ...target(), path: 'alias/chart.md' } as never, operator);
       expect(answer).toMatchObject({ success: true, result: { content: 'uploaded' } });
       expect(await write({ expected_mtime: (answer.result as { mtime: number }).mtime })).toMatchObject({ success: true });
-      await letRefreshFinish();
+      await until(async () => (await links().findByMountPointAndPath(shelf, 'kept/chart.md'))?.source === 'filesystem');
       expect(await read('kept/chart.md')).toBe('a new chart');
       expect(await links().findByMountPointAndPath(shelf, 'kept/chart.md')).toMatchObject({ id: held.id, source: 'filesystem' });
     });
@@ -1506,7 +1526,7 @@ const canLinkSymbolically = process.platform !== 'win32';
 
       for (const [typed, text] of [[cased, 'coffee two'], [decomposed, 'coffee three']]) {
         await writeDocument(await at(typed), text);
-        await letRefreshFinish();
+        await until(async () => (await entries()).some((link) => link.sha256 === sha256OfBuffer(Buffer.from(text))));
         expect(await entries()).toEqual([expect.objectContaining({ id, relativePath: stored, sha256: sha256OfBuffer(Buffer.from(text)) })]);
       }
       await writeFile({ mountPointId: shelf, relativePath: cased, data: Buffer.from('coffee four'), force: true });
@@ -1517,7 +1537,8 @@ const canLinkSymbolically = process.platform !== 'win32';
       expect(await deleteStoreFileAtPath(shelf, decomposed)).toMatchObject({ status: 'in-use' });
       uses.mockRestore();
       expect(await renameDocument(await at(decomposed), await at('kept/tea.md'))).toEqual({ ok: true });
-      await letRefreshFinish();
+      await until(async () => (await entries()).map((link) => link.relativePath).join() === 'kept/tea.md');
+      await letStrayRefreshLand();
       expect(await entries()).toEqual([expect.objectContaining({ id, relativePath: 'kept/tea.md' })]);
       expect(await renameDocument(await at('kept/tea.md'), await at(stored))).toEqual({ ok: true });
       expect(await deleteStoreFileAtPath(shelf, decomposed)).toMatchObject({ status: 'deleted' });

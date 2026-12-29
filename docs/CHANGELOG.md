@@ -147,6 +147,7 @@
 
 #### Internal
 
+- Four integration suites (`symbolic-links`, `open-documents-behind-links`, `hard-link-closure` and `convert-and-settings`) now wait, with a time limit, for the background work they assert on: the refresh of the index after a write or a move, and a store's watcher. They used to sleep a fixed quarter of a second, which was not enough on a loaded machine, and one of them failed the whole gate for that reason. A shared helper, `__tests__/integration/helpers/background-work.ts`, holds the waits.
 - `failure-kind.test.ts` now holds that "No embedding returned from ..." is a passing embedding failure, because a `200` answer without any data gives it too. The descriptions of the failure kinds, and of what extraction calls to admit a memory, now match the code. No behavior changed.
 - `gate-hygiene.test.ts` now also refuses a comment stripper that tests how a line begins without a group (`/^\s*\/\//`), or that cuts a line at `'//'` with `split`. No test or script had one. `folder-store-paths.integration.test.ts` no longer leaves an embedding pass running after it ends.
 - A held event loop is now also reported by name when it was held by applying a background job's writes, by the work that follows, by answering the job process, by a folder watcher, by the follow-up to changes in a database store, by a periodic WAL checkpoint or by the plugin update check.

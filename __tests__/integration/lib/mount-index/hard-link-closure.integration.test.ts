@@ -31,6 +31,7 @@ import os from 'os';
 import path from 'path';
 
 import { startRealInstance, type RealInstance } from '../../../helpers/real-instance';
+import { letStrayRefreshLand, until } from '../../helpers/background-work';
 import { getRepositories } from '@/lib/repositories/factory';
 import { keepRenamedFilesClosed, processMountFile, removeMountFile, scanMountPoint } from '@/lib/mount-index/scanner';
 import { copyFile, deleteFile, moveFile } from '@/lib/mount-index/file-ops';
@@ -66,6 +67,10 @@ const at = (relativePath: string) => path.join(root, relativePath);
 const flagsAt = async (relativePath: string, id = store) => {
   const link = await links().findByMountPointAndPath(id, relativePath);
   return link && { read: link.allowCharacterRead, write: link.allowCharacterWrite, embed: link.allowEmbed };
+};
+const isOpenAt = async (relativePath: string, id = store) => {
+  const flags = await flagsAt(relativePath, id);
+  return !!flags && flags.read && flags.write && flags.embed;
 };
 const put = async (relativePath: string, content: string) => {
   await fs.mkdir(path.dirname(at(relativePath)), { recursive: true });
@@ -680,7 +685,8 @@ describe('the text of a closed file, put under a name that is not Markdown', () 
       if (target !== 'calm.txt') expect(await flagsAt(target, dest.id)).toEqual(CLOSED);
     }
     // A copy that closes nothing is indexed after the answer.
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    await until(() => isOpenAt('calm.txt', dest.id));
+    await letStrayRefreshLand();
     expect(await flagsAt('calm.txt', dest.id)).toEqual(OPEN);
     expect(await useTool('doc_read_file', { mount_point: dest.id, path: 'notes.txt' })).toMatchObject({ success: false, error: 'File not found: notes.txt' });
   });
@@ -696,7 +702,9 @@ describe('the text of a closed file, put under a name that is not Markdown', () 
     for (const [from, to] of [['notes.md', 'notes.txt'], ['late.md', 'late.txt'], ['Private/unindexed.md', 'unindexed.txt'], ['calm.md', 'calm.txt']]) {
       expect(await useTool('doc_move_file', { path: from, new_path: to }, true)).toMatchObject({ success: true });
     }
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    await until(() => isOpenAt('calm.txt'));
+    // None of the closed ones is opened by the refresh.
+    await letStrayRefreshLand();
     for (const _when of ['before a scan', 'after it']) {
       for (const name of ['notes.txt', 'late.txt', 'unindexed.txt']) expect([name, await flagsAt(name)]).toEqual([name, CLOSED]);
       expect(await flagsAt('calm.txt')).toEqual(OPEN);

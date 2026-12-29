@@ -19,6 +19,7 @@ import path from 'path';
 
 import { failDiskReadsOf } from '../../../helpers/disk-fault';
 import { startRealInstance, type RealInstance } from '../../../helpers/real-instance';
+import { letRefreshesEnd, letStrayRefreshLand } from '../../helpers/background-work';
 import { getRepositories } from '@/lib/repositories/factory';
 import { getServerSession } from '@/lib/auth/session';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
@@ -125,7 +126,8 @@ const canLinkSymbolically = process.platform !== 'win32';
 
   afterEach(async () => {
     // A move's refresh of the index runs after it answers.
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    await letRefreshesEnd();
+    await letStrayRefreshLand();
     await repos().docMountPoints.update(shelf, { enabled: false });
     await fs.rm(root, { recursive: true, force: true });
   });

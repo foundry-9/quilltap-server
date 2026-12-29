@@ -25,6 +25,7 @@ import os from 'os';
 import path from 'path';
 
 import { startRealInstance, type RealInstance } from '../../../helpers/real-instance';
+import { until } from '../../helpers/background-work';
 import { getRepositories } from '@/lib/repositories/factory';
 import { convertStoreToDatabase, deconvertStoreToFilesystem, updateStore } from '@/lib/mount-index/store-admin';
 import { scanMountPoint } from '@/lib/mount-index/scanner';
@@ -39,8 +40,15 @@ let counter = 0;
 
 const shelfRow = async () => (await getRepositories().docMountPoints.findById(shelf)) as DocMountPoint;
 const openWatchers = () => mockWatchers.filter((watcher) => watcher.open);
-/** Let everything that is not waiting on the test run: file calls and the promises behind them. */
+/**
+ * Let everything that is not waiting on the test run: file calls and the
+ * promises behind them. For a watcher that should not have been opened or
+ * closed: too short a wait can only let a wrong pass through. One that should be
+ * is waited for with `untilWatching`, since it is settled after the change answers.
+ */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+const untilWatching = (folder: string) => until(() => openWatchers().map((watcher) => watcher.root).join() === folder);
 
 /** Hold the first call of a file function until `release`; `reached` says it was called. */
 function holdFirst(method: 'readFile' | 'access') {
@@ -181,7 +189,7 @@ describe('the watcher outside a conversion', () => {
     expect(openWatchers()).toEqual([first]);
 
     await updateStore(shelf, { excludePatterns: ['drafts'] });
-    await settle();
+    await until(() => !first.open && openWatchers().length === 1);
     expect(first.open).toBe(false);
     expect(openWatchers()).toHaveLength(1);
   });
@@ -212,7 +220,7 @@ describe('the watcher outside a conversion', () => {
       return written;
     });
     await updateStore(shelf, { basePath: elsewhere }).catch(() => undefined);
-    await settle();
+    await untilWatching(elsewhere);
     expect((await shelfRow()).basePath).toBe(elsewhere);
     expect(openWatchers().map((watcher) => watcher.root)).toEqual([elsewhere]);
   });
@@ -225,7 +233,7 @@ describe('the watcher outside a conversion', () => {
     await fsp.rename(`${shelfDir}-away`, shelfDir);
 
     await updateStore(shelf, { enabled: true });
-    await settle();
+    await untilWatching(shelfDir);
     expect(openWatchers().map((watcher) => watcher.root)).toEqual([shelfDir]);
   });
 
@@ -233,7 +241,7 @@ describe('the watcher outside a conversion', () => {
     await convertStoreToDatabase(shelf);
     const target = path.join(root, 'out');
     await deconvertStoreToFilesystem(shelf, target);
-    await settle();
+    await untilWatching(target);
     expect(openWatchers().map((watcher) => watcher.root)).toEqual([target]);
   });
 });
