@@ -809,3 +809,16 @@ What the test cannot see: whether a closing or a sweep is given the path that th
 Nothing departs from the plan.
 
 What the test cannot see: a computed `import()`, `createRequire`, a specifier that ends in `.js`, and `first-startup/`, which is not among its roots and imports no repository today.
+
+**S17.P9 — Fences for the doors that have none (2026-12-29).** Landed: `__tests__/unit/architecture/door-fences.test.ts` with three fences (`defineFence`): periodic timers, stop signals, and a find followed by a create in a repository method. Each allowance states the number of matches it covers. The third fence starts with the four methods of §5.8 as its baseline. No production code changed. The phase closes no item, so none is struck.
+
+Both timers of §4 are judged and stay. Those in `job-dispatcher.ts` live and die with the job child, and `stopDispatcher` clears them. The one in `temporary-storage.ts` runs only while an archive waits on disk, and touches no database.
+
+Departures from the plan:
+
+- **The timer fence allows 14 functions, with 15 matches,** by `file#function`.
+- **The job child's entry is allowed beside `dev-supervisor.ts`.** It is another process too, and it ignores the three signals.
+- **A listener whose signal is not a literal counts as one for a stop signal,** because two present listeners name theirs through a constant or a loop variable.
+- **`doc-mount-points` `create` is allowed.** It reads every store to refuse a name that is taken, and never answers an existing row.
+
+What the fences cannot see: a `setTimeout` that arms itself again, or `setInterval` under another name; a listener on `process` under another name, or chained after another; and a find or a create that is moved into a helper method or made on the raw collection, as the built-in template seeders do.
