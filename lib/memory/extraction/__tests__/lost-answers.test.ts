@@ -9,7 +9,6 @@
  * down to one turn.
  */
 
-jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn(() => ({})) }))
 jest.mock('@/lib/memory/admission', () => require('../../../../__tests__/helpers/admission-mock').admissionModuleMock())
 jest.mock('@/lib/memory/extraction', () => ({
   ...jest.requireActual('@/lib/memory/extraction'),
@@ -38,7 +37,6 @@ jest.mock('@/lib/logger', () => {
   return { logger: { ...l, child: jest.fn(() => l) } }
 })
 
-import { getRepositories } from '@/lib/repositories/factory'
 import { buildExtractionContext, runFoldPass, type ExtractionContext } from '@/lib/memory/extraction'
 import { buildCheapFallbackSelections } from '@/lib/memory/cheap-llm-tasks/fallback'
 import { memoryCursorStore } from '@/lib/memory/extraction/cursors'
@@ -47,6 +45,7 @@ import { enqueueMemoryExtraction, recordTurnReadThrough } from '@/lib/background
 import type { ExtractionCursorMap } from '@/lib/schemas/memory-extraction-cursor.types'
 import type { MessageEvent } from '@/lib/schemas/types'
 import { admissionOutcome, mockAdmitRow } from '../../../../__tests__/helpers/admission-mock'
+import { useFakeRepositories } from '../../../../__tests__/helpers/fake-repositories'
 import { makeExtractionContext, seatMessage, type TestSeat } from '../../../../__tests__/helpers/extraction-context'
 
 const ODALYS: TestSeat = { characterId: 'c-odalys', name: 'Odalys', participantId: 's-odalys' }
@@ -94,11 +93,11 @@ beforeEach(() => {
   jest.mocked(buildCheapFallbackSelections).mockResolvedValue([])
   readings = []
   answerFor = wholeAnswer
-  jest.mocked(getRepositories).mockReturnValue({
-    connections: { findById: jest.fn(async () => ({ id: 'profile-1' })) },
-    chats: { updateMessage: jest.fn(async () => undefined) },
-    memories: { findByCharacterAndSourceMessageIds: jest.fn(async () => []), addRelatedMemoryIds: jest.fn(async () => []) },
-  } as never)
+  useFakeRepositories({
+    connections: { findById: async () => ({ id: 'profile-1' }) as never },
+    chats: { updateMessage: async () => null },
+    memories: { findByCharacterAndSourceMessageIds: async () => [], addRelatedMemoryIds: async () => [] },
+  })
   let id = 0
   mockAdmitRow.mockImplementation(async () => admissionOutcome('insert', { id: `mem-${++id}`, relatedMemoryIds: [] }))
 })

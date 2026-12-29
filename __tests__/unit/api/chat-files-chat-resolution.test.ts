@@ -42,8 +42,8 @@ jest.mock('@/lib/files/delete-stored-file', () => ({
   deleteStoredFile: (...args: unknown[]) => mockDeleteStoredFile(...args),
 }))
 
-import { strictRepositoryFailuresActive } from '@/lib/database/repositories/strict-failures'
 import { DELETE, POST } from '@/server/routes/v1/chat-files/[id]/route'
+import { fakeRepositories } from '../../helpers/fake-repositories'
 
 const LINK_ID = '11111111-1111-4111-8111-111111111111'
 const MESSAGE_ID = '22222222-2222-4222-8222-222222222222'
@@ -94,6 +94,13 @@ function setup(subjects: string[], tags: string[] = [], carriedIn: string[] = []
       },
     },
   }
+}
+
+/** Make reads of the route's repositories fail as the real ones do over a database that does not answer. */
+function failReads(repo: 'chats' | 'docMountFileLinks' | 'docMountLinkMeta', ...methods: string[]) {
+  const fake = fakeRepositories()
+  fake.failReads(repo, ...(methods as never[]))
+  for (const method of methods) mockCtx.repos[repo][method] = (fake.container[repo] as any)[method]
 }
 
 describe('chat-files: which subject is the chat (#524)', () => {
@@ -201,15 +208,12 @@ describe('chat-files: a file attached from a store, filed for no chat (L357)', (
   })
 
   // The repositories answer a failed read with a default unless strict failures are on.
-  it.each<[string, (repos: any, fail: any) => void]>([
-    ['its messages', (repos) => repos.chats.findAttachmentUses.mockImplementation(async () => { throw new Error('disk I/O error') })],
-    ['its chats', (repos, fail) => repos.chats.findByIds.mockImplementation(fail([]))],
-    ['the file itself', (repos, fail) => repos.docMountFileLinks.findByIdWithContent.mockImplementation(fail(null))],
-  ])('DELETE answers a 500 and deletes nothing when %s cannot be read', async (_what, breakRead) => {
-    breakRead(mockCtx.repos, (fallback: unknown) => async () => {
-      if (strictRepositoryFailuresActive()) throw new Error('disk I/O error')
-      return fallback
-    })
+  it.each([
+    ['its messages', 'chats', 'findAttachmentUses'],
+    ['its chats', 'chats', 'findByIds'],
+    ['the file itself', 'docMountFileLinks', 'findByIdWithContent'],
+  ] as const)('DELETE answers a 500 and deletes nothing when %s cannot be read', async (_what, repo, method) => {
+    failReads(repo, method)
 
     const res: any = await DELETE(request('DELETE'), routeCtx())
 
@@ -225,9 +229,8 @@ describe('chat-files: a file attached from a store, filed for no chat (L357)', (
   })
 
   it('the tag action fails, and does not say there is no such file, when the meta cannot be read', async () => {
-    // As the repository fails: the ordinary read answers empty, the strict one throws.
-    mockCtx.repos.docMountLinkMeta.findByLinkIds.mockImplementation(async () => new Map())
-    mockCtx.repos.docMountLinkMeta.findByLinkIdsOrThrow.mockImplementation(async () => { throw new Error('disk I/O error') })
+    // The ordinary read answers empty, the strict one throws.
+    failReads('docMountLinkMeta', 'findByLinkIds', 'findByLinkIdsOrThrow')
 
     // The middleware, mocked here, turns the throw into a 500.
     await expect(POST(request('POST', LINK_ID, 'tag', { tagType: 'CHARACTER', tagId: CHARACTER_ID }), routeCtx())).rejects.toThrow('disk I/O error')

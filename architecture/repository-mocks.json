@@ -157,7 +157,6 @@
     "__tests__/unit/lib/database/repositories/background-jobs-orphan-reset-real-sqlite.test.ts": { "byHand": 1 },
     "__tests__/unit/lib/database/repositories/background-jobs-stuck-sweep-real-sqlite.test.ts": { "byHand": 1 },
     "__tests__/unit/lib/database/repositories/character-scenarios-archived.test.ts": { "byHand": 1 },
-    "__tests__/unit/lib/database/repositories/chats-delete-terminals.test.ts": { "byHand": 1 },
     "__tests__/unit/lib/database/repositories/doc-mount-content-identity.test.ts": { "cast": 1 },
     "__tests__/unit/lib/database/repositories/doc-mount-move-link.test.ts": { "cast": 1 },
     "__tests__/unit/lib/database/repositories/doc-mount-remove-link.test.ts": { "cast": 1 },

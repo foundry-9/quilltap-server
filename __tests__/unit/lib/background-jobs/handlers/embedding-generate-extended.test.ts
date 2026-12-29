@@ -50,6 +50,7 @@ import { generateEmbeddingForUser } from '@/lib/embedding/embedding-service'
 import { requireMountIndexDb } from '@/lib/database/backends/sqlite/mount-index-guard'
 import type { BackgroundJob } from '@/lib/schemas/types'
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
+import { useFakeRepositories, type FakeRepositories } from '../../../../helpers/fake-repositories'
 
 const mockGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>
 const mockGenerateEmbeddingForUser = generateEmbeddingForUser as jest.MockedFunction<typeof generateEmbeddingForUser>
@@ -553,19 +554,22 @@ describe('handleEmbeddingGenerate — MOUNT_CHUNK entity type', () => {
 describe.each(['MEMORY', 'CONVERSATION_CHUNK', 'HELP_DOC', 'MOUNT_CHUNK'])(
   'handleEmbeddingGenerate — when a failed %s is marked as failed',
   (entityType) => {
-    let repos: ReturnType<typeof makeRepos>
+    let markAsFailed: FakeRepositories['mocks']['embeddingStatus']['markAsFailed']
 
     beforeEach(() => {
       jest.clearAllMocks()
-      repos = makeRepos(
-        { findById: jest.fn().mockResolvedValue({ id: 'entity-1', title: 'T', content: 'C' }) },
-        { findById: jest.fn().mockResolvedValue({ id: 'entity-1', mountPointId: 'mp-1', content: 'C' }) },
-      )
-      repos.conversationChunks.findById.mockResolvedValue({ id: 'entity-1', content: 'C', interchangeIndex: 0 })
-      repos.memories.findById.mockResolvedValue({ id: 'entity-1', characterId: 'char-1', summary: 'S', content: 'C' })
-      mockGetRepositories.mockReturnValue({
-        ...repos, chats: { getMessages: jest.fn().mockResolvedValue([]) },
-      } as unknown as ReturnType<typeof getRepositories>)
+      const { mocks } = useFakeRepositories({
+        helpDocs: { findById: async () => ({ id: 'entity-1', title: 'T', content: 'C' }) as never },
+        helpDocChunks: { findByDocId: async () => [] },
+        docMountChunks: { findById: async () => ({ id: 'entity-1', mountPointId: 'mp-1', content: 'C' }) as never },
+        conversationChunks: { findById: async () => ({ id: 'entity-1', content: 'C', interchangeIndex: 0 }) as never },
+        memories: { findById: async () => ({ id: 'entity-1', characterId: 'char-1', summary: 'S', content: 'C' }) as never },
+        chats: { getMessages: async () => [] },
+        embeddingProfiles: { findById: async () => LIVE_PROFILE as never },
+        connections: { findApiKeyById: async () => ({ id: 'key-1', key_value: 'sk-test' }) as never },
+        embeddingStatus: { markAsFailed: async () => null },
+      })
+      markAsFailed = mocks.embeddingStatus.markAsFailed
     })
 
     const onAttempt = (attempts: number) => ({ ...makeJob(entityType), attempts, maxAttempts: 3 }) as BackgroundJob
@@ -573,19 +577,19 @@ describe.each(['MEMORY', 'CONVERSATION_CHUNK', 'HELP_DOC', 'MOUNT_CHUNK'])(
     it.each([1, 2])('not on attempt %i of 3 of a failure that may pass', async (attempts) => {
       mockGenerateEmbeddingForUser.mockRejectedValue(new Error('the request timed out'))
       await expect(handleEmbeddingGenerate(onAttempt(attempts))).rejects.toThrow('the request timed out')
-      expect(repos.embeddingStatus.markAsFailed).not.toHaveBeenCalled()
+      expect(markAsFailed).not.toHaveBeenCalled()
     })
 
     it('on the last attempt of one, and the job still fails', async () => {
       mockGenerateEmbeddingForUser.mockRejectedValue(new Error('the request timed out'))
       await expect(handleEmbeddingGenerate(onAttempt(3))).rejects.toThrow('the request timed out')
-      expect(repos.embeddingStatus.markAsFailed).toHaveBeenCalledWith(entityType, 'entity-1', 'profile-1', 'the request timed out')
+      expect(markAsFailed).toHaveBeenCalledWith(entityType, 'entity-1', 'profile-1', 'the request timed out')
     })
 
     it('at once when it can never pass, and the job completes', async () => {
       mockGenerateEmbeddingForUser.mockRejectedValue(new Error('input exceeds the context length'))
       await expect(handleEmbeddingGenerate(onAttempt(1))).resolves.toBeUndefined()
-      expect(repos.embeddingStatus.markAsFailed).toHaveBeenCalledTimes(1)
+      expect(markAsFailed).toHaveBeenCalledTimes(1)
     })
   },
 )

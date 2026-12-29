@@ -23,6 +23,8 @@ jest.unmock('@/lib/auth/session');
 
 import '../../../helpers/real-instance-mocks';
 import { startRealInstance, type RealInstance } from '../../../helpers/real-instance';
+import { sqliteError } from '../../../helpers/sqlite-fault';
+import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { getRepositories } from '@/lib/repositories/factory';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { handleMemoryRegenerateChat } from '@/lib/background-jobs/handlers/memory-regenerate-chat';
@@ -128,7 +130,12 @@ it('L373: the dry run decides past the same rows', async () => {
 it('L373: neither goes on when the memories cannot be read', async () => {
   const { chatId, extracted, unseated } = await duplicated();
   const all = [...extracted, ...unseated].sort();
-  jest.spyOn(repos().memories, 'findStoredRowsByChatId').mockRejectedValue(new Error('disk I/O error'));
+  const db = getRawDatabase()!;
+  const prepare = db.prepare.bind(db);
+  jest.spyOn(db, 'prepare').mockImplementation(((sql: string) => {
+    if (/^\s*SELECT\b[\s\S]*\bFROM\s+"?memories\b/i.test(sql)) throw sqliteError('SQLITE_IOERR');
+    return prepare(sql);
+  }) as never);
   await expect(dryRunWipe(chatId)).rejects.toThrow('disk I/O error');
   expect(runExtractionDryRun).not.toHaveBeenCalled();
   await expect(regenerate(chatId)).rejects.toThrow('disk I/O error');

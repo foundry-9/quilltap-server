@@ -14,13 +14,14 @@
  */
 
 // --- Mocks (hoisted). A copy of __tests__/helpers/real-instance-mocks.ts with
-// another factory, one that answers the job child's proxy inside a job, and
-// with the real LLM logging service.
+// a logger that also takes the job child's transport, and with the real LLM
+// logging service.
 jest.mock('better-sqlite3', () => ({
   __esModule: true,
   default: jest.requireActual(`${process.cwd()}/node_modules/better-sqlite3`),
 }));
 jest.unmock('@/lib/database/manager');
+jest.unmock('@/lib/repositories/factory');
 jest.unmock('@/lib/plugins/provider-validation');
 jest.unmock('@/lib/services/llm-logging.service');
 jest.mock('@/lib/logger', () => {
@@ -55,18 +56,6 @@ jest.mock('@/lib/database/backends/sqlite/instance-lock', () => ({
   registerInstanceLockShutdownHandler: jest.fn(),
   InstanceLockError: class InstanceLockError extends Error {},
 }));
-// Loaded at the first call: the factory and the repositories import each other.
-jest.mock('@/lib/repositories/factory', () => {
-  const actual = () => jest.requireActual('@/lib/repositories/factory');
-  return {
-    getRepositories: () => require('@/lib/process/runtime').isJobChild()
-      ? require('@/lib/background-jobs/child/child-repositories-proxy').getChildRepositoriesProxy()
-      : actual().getRepositories(),
-    getRepositoriesSafe: () => actual().getRepositoriesSafe(),
-    provideChildRepositories: jest.fn(),
-    _resetRepositoriesForTesting: () => actual()._resetRepositoriesForTesting(),
-  };
-});
 
 jest.mock('child_process', () => ({
   ...jest.requireActual('child_process'),
@@ -109,6 +98,7 @@ jest.mock('@/lib/embedding/embedding-service', () => ({
 import { EventEmitter } from 'events';
 
 import { startRealInstance, type RealInstance } from '@/__tests__/helpers/real-instance';
+import { getChildRepositoriesProxy } from '@/lib/background-jobs/child/child-repositories-proxy';
 import { priorityForLane } from '@/lib/background-jobs/job-lanes';
 import { settlePostCommitWork } from '@/lib/background-jobs/host/job-dispatcher';
 import { ensureProcessorRunning, stopProcessor } from '@/lib/background-jobs/host/processor-host';
@@ -122,6 +112,8 @@ import type { BackgroundJob } from '@/lib/schemas/types';
 import { logLLMCall } from '@/lib/services/llm-logging.service';
 import { recordModerationRefusal } from '@/lib/services/dangerous-content/refusal-ledger';
 import { reconcileEmbeddingDimensions } from '@/lib/startup/reconcile-embedding-dimensions';
+// By its path: the Jest configs map the `@/` name to the factory.
+import { _resetCachedRepositoriesForTesting, provideRepositoryBuilder } from '../../../../lib/repositories/locator';
 
 const side = (runtime as unknown as { side: { run<T>(where: 'parent' | 'child', work: () => T): T } }).side;
 
@@ -162,6 +154,14 @@ const savedSend = process.send;
 beforeAll(async () => {
   instance = await startRealInstance('qt-always-writes', { template: true });
   process.env.ENCRYPTION_MASTER_PEPPER ??= 'test-pepper';
+  // The locator keeps one container for each process. Both sides are in this
+  // one, so the container it keeps asks which side is calling.
+  const real = getRepositories();
+  provideRepositoryBuilder(() => new Proxy(real, {
+    get: (parent, key) => Reflect.get(runtime.isJobChild() ? getChildRepositoriesProxy() : parent, key),
+  }));
+  _resetCachedRepositoriesForTesting();
+  getRepositories();
   // The child's half of the channel: a message is on its way once it is sent.
   process.send = ((message: unknown) => {
     const to = child;

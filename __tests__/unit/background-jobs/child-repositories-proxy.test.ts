@@ -29,6 +29,7 @@ jest.mock('@/lib/logger', () => {
 
 import { getRepositories as mockedGetRepositories } from '@/lib/database/repositories';
 import { logger } from '@/lib/logger';
+import { fakeRepositories } from '../../helpers/fake-repositories';
 import {
   runWithJobScope,
   flushPendingWrites,
@@ -358,7 +359,7 @@ describe('child repository proxy — the sealed buffer', () => {
   const failures = () => (logger.error as jest.Mock).mock.calls;
 
   it('a write made after the job was flushed is an error that names the method and the job', async () => {
-    mockedFactory.mockReturnValue(makeFakeRepos() as never);
+    mockedFactory.mockReturnValue(fakeRepositories().container);
     const proxied = getChildRepositoriesProxy();
 
     await runWithJobScope('job-late', async () => {
@@ -372,7 +373,7 @@ describe('child repository proxy — the sealed buffer', () => {
   });
 
   it('outside a test it is logged, dropped and not thrown', async () => {
-    mockedFactory.mockReturnValue(makeFakeRepos() as never);
+    mockedFactory.mockReturnValue(fakeRepositories().container);
     const proxied = getChildRepositoriesProxy();
     const env = process.env as Record<string, string | undefined>;
     const saved = env.NODE_ENV;
@@ -391,7 +392,7 @@ describe('child repository proxy — the sealed buffer', () => {
   });
 
   it('a late write of a job that failed is not an error: all its writes were dropped', async () => {
-    mockedFactory.mockReturnValue(makeFakeRepos() as never);
+    mockedFactory.mockReturnValue(fakeRepositories().container);
     const proxied = getChildRepositoriesProxy();
     let late: Promise<unknown> = Promise.resolve();
 

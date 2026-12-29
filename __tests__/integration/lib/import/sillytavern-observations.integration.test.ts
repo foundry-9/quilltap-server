@@ -22,6 +22,8 @@ jest.mock('@/lib/services/commonplace-notifications/relevant-conversations-refre
 
 import '../../../helpers/real-instance-mocks';
 import { startRealInstance, type RealInstance } from '../../../helpers/real-instance';
+import { sqliteError } from '../../../helpers/sqlite-fault';
+import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { getRepositories } from '@/lib/repositories/factory';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { LANE_PRIORITY } from '@/lib/background-jobs/job-lanes';
@@ -201,10 +203,20 @@ it.each([['PENDING', true], ['PROCESSING', false]] as const)('a %s one takes the
 
 it('is queued when the running jobs cannot be listed', async () => {
   const { chat } = await importOldChat(false);
-  const { backgroundJobs } = repos();
-  const list = backgroundJobs.findAbsorbers.bind(backgroundJobs);
-  jest.spyOn(backgroundJobs, 'findAbsorbers').mockRejectedValueOnce(new Error('database is locked')).mockImplementation(list);
+  const list = jest.spyOn(repos().backgroundJobs, 'findAbsorbers');
+  const db = getRawDatabase()!;
+  const prepare = db.prepare.bind(db);
+  let failed = false;
+  // The first listing finds the database locked; the ones after it are answered.
+  jest.spyOn(db, 'prepare').mockImplementation(((sql: string) => {
+    if (!failed && /^\s*SELECT\b[\s\S]*\bFROM\s+"?background_jobs\b/i.test(sql)) {
+      failed = true;
+      throw sqliteError('SQLITE_BUSY');
+    }
+    return prepare(sql);
+  }) as never);
   await queueMemories(chat.id);
+  await expect(list.mock.results[0].value).rejects.toThrow('database is locked');
   const { others, episodes } = await jobsOf(chat.id);
   expect(others).toHaveLength(1);
   expect(episodes).toHaveLength(1);
