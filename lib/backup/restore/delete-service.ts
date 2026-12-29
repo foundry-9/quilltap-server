@@ -15,6 +15,7 @@
  */
 
 import type { DeleteSummary } from '@/lib/backup/delete-summary';
+import { assertJobsSuspended } from '@/lib/background-jobs/suspension';
 import { logger } from '@/lib/logger';
 import { memoryIndex } from '@/lib/memory/index-store';
 import { invalidateAllFrozenArchives } from '@/lib/memory/recall/archive';
@@ -99,6 +100,7 @@ async function wipe(
   kind: WipeKind,
   options: DeleteUserDataOptions | undefined,
 ): Promise<{ counts: WipeCounts; archiveBundles: number }> {
+  assertJobsSuspended(`A wipe (${kind})`);
   const keepArchives = options?.keepArchivedCharacterBundles !== false;
   const warnings = options?.warnings ?? [];
   moduleLogger.info('Deleting existing user data', { kind, keepArchives });
@@ -166,9 +168,10 @@ async function wipe(
  * Deletes all user data before a restore (for 'replace' mode). The API keys
  * stay, because a backup holds none.
  *
- * Call it inside `withJobsSuspended` (`lib/background-jobs/suspension.ts`): a
- * job that ran through the wipe would write its result afterwards. Throws, with
- * the databases as they were, when a table cannot be cleared.
+ * Runs only inside `withJobsSuspended` (`lib/background-jobs/suspension.ts`),
+ * and throws before it deletes anything when it is not: a job that ran through
+ * the wipe would write its result afterwards. Throws too, with the databases as
+ * they were, when a table cannot be cleared.
  */
 export async function deleteUserData(
   options?: DeleteUserDataOptions
@@ -205,6 +208,7 @@ function summaryOf(counts: WipeCounts, archiveBundles: number, archiveBundlesKep
 /**
  * Deletes all user data including API keys.
  * This is a complete account reset. The counts are of the rows it deleted.
+ * Runs only inside `withJobsSuspended`, as {@link deleteUserData} does.
  */
 export async function deleteAllUserData(
   options?: Omit<DeleteUserDataOptions, 'warnings'>

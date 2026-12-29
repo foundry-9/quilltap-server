@@ -97,6 +97,11 @@ const registry = processSingleton('jobs.intervalSchedulerRegistry', () => ({
 /** Who holds the schedulers stopped. They start again when the last one lets go. */
 const suspensionHolders = processSingleton('jobs.intervalSchedulerHolders', () => new Set<SuspensionHolder>());
 
+/** Who holds the schedulers stopped at this moment. */
+export function intervalSchedulerHolders(): SuspensionHolder[] {
+  return [...suspensionHolders];
+}
+
 /** Bind one scheduler. Call at module level; the state is shared process-wide. */
 export function createIntervalScheduler(options: IntervalSchedulerOptions): IntervalScheduler {
   const { key } = options;

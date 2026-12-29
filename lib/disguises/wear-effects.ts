@@ -15,13 +15,12 @@ import {
   buildLetInNote,
   buildWearerNote,
   postDisguiseNote,
+  queueRevealMemories,
   type DisguiseChange,
 } from '@/lib/services/host-notifications/disguise-announcements'
 import { releaseHeldMail } from '@/lib/post-office/held-mail'
 import type { DisguiseLedger, Wearing } from './ledger'
-import { admitRevealMemories } from './reveal-memories'
 import type { WearRoom } from './wear-room'
-import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 
 const CONTEXT = 'disguises'
 
@@ -85,15 +84,13 @@ export async function afterChange(room: WearRoom, input: {
   // is about the one that closed.
   const learnedOf = input.change === 'take-off' ? input.previous : input.wearing
   if (learnedOf && input.newlyKnowing.length > 0) {
-    await admitRevealMemories(room.repos, {
-      userId: SINGLE_USER_ID,
+    await queueRevealMemories({
       chatId: chat.id,
-      projectId: chat.projectId ?? null,
       wearerId: wearer.id,
       wearerName: wearer.name,
       disguiseName: learnedOf.snapshot.name,
       metAt: learnedOf.from,
-      learners: input.newlyKnowing.map(p => ({ participantId: p.id, characterId: p.characterId!, controlledBy: p.controlledBy })),
+      learners: input.newlyKnowing.map(p => ({ characterId: p.characterId!, controlledBy: p.controlledBy })),
     })
   }
 

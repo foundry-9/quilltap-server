@@ -946,6 +946,7 @@ describe('lanes: every enqueue stamps the priority job-lanes.ts gives it', () =>
     ['MEMORY_EXTRACTION backfill', 100, () => q.enqueueMemoryExtraction({ ...chat, turnOpenerMessageId: 'm', backfill: true })],
     ['MEMORY_EXTRACTION fold catch-up', 100, () => q.enqueueMemoryExtraction({ ...chat, turnOpenerMessageId: null, pass: 'other-fold' })],
     ['CARINA_MEMORY_EXTRACTION', 200, () => q.enqueueCarinaMemoryExtraction({ ...chat, carinaMessageId: 'm', answererId: 'a' })],
+    ['DISGUISE_REVEAL_MEMORIES', 200, () => q.enqueueDisguiseRevealMemories({ chatId: 'chat-1', wearerId: 'w', text: 't', learnerIds: ['c'] })],
     ['ESTABLISHED_FACT_MEMORIES', 200, () => q.enqueueEstablishedFactMemories({ chatId: 'chat-1', messageId: 'm' })],
     ['MEMORY_REGENERATE_CHAT', 100, () => q.enqueueMemoryRegenerateChat(chat)],
     ['MEMORY_REGENERATE_ALL', 100, () => q.enqueueMemoryRegenerateAll({ standardProfileId: 'p', dangerousProfileId: 'p' })],

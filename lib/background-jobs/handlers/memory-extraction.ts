@@ -259,6 +259,7 @@ export async function handleMemoryExtraction(job: BackgroundJob): Promise<void> 
         from: readThrough,
         slicesDeferred: result.slicesDeferred,
         timedOut: result.timedOut,
+        embeddingsLost: result.embeddingsLost,
       });
     }
     return;
@@ -425,6 +426,7 @@ async function handleRemovedStretchEpisodes(
     from: readThrough,
     slicesDeferred: result.slicesDeferred,
     timedOut: result.timedOut,
+    embeddingsLost: result.embeddingsLost,
   });
   // The successor reads what was lost; this job's reads stand, so it does not fail.
   await finishExtractionJob(job, ctx, withoutLoss(result), { taskLabel: 'episode-fold-range' });

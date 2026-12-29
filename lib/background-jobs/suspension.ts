@@ -20,7 +20,9 @@ import { randomUUID } from 'node:crypto';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { resumeProcessor, suspendProcessor } from './host/processor-host';
-import { resumeIntervalSchedulers, suspendIntervalSchedulers, type SuspensionHolder } from './interval-scheduler';
+import {
+  intervalSchedulerHolders, resumeIntervalSchedulers, suspendIntervalSchedulers, type SuspensionHolder,
+} from './interval-scheduler';
 
 const log = logger.child({ module: 'jobs:suspension' });
 
@@ -72,4 +74,20 @@ export async function withJobsSuspended<T>(
     }
     log.debug('Background work released after a wipe', { holder });
   }
+}
+
+/**
+ * Throw unless something holds the background work for a wipe. The wipes ask
+ * this before they touch anything, so a new caller that forgets
+ * {@link withJobsSuspended} deletes nothing.
+ *
+ * It asks the schedulers' holders: the schedulers are held last, once the job
+ * child is known to be gone. The lock's hold alone does not count. It goes on
+ * when the child could not be stopped, and an unlock ends it at any moment.
+ */
+export function assertJobsSuspended(operation: string): void {
+  const holders = intervalSchedulerHolders();
+  if (holders.some((holder) => holder !== 'lock')) return;
+  log.error('Refusing a wipe that no hold on the background work covers', { operation, holders });
+  throw new Error(`${operation} must run inside withJobsSuspended; nothing has been deleted`);
 }

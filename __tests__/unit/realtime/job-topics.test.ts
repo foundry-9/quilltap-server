@@ -39,6 +39,7 @@ describe('topicsForCompletedJob', () => {
     it.each([
       'MEMORY_EXTRACTION',
       'CARINA_MEMORY_EXTRACTION',
+      'DISGUISE_REVEAL_MEMORIES',
       'MEMORY_REGENERATE_CHAT',
     ])('scopes %s to the chat its payload names', (jobType) => {
       expect(topicsForCompletedJob(jobType, { chatId: 'chat-1' })).toEqual([

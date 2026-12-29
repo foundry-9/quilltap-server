@@ -18,6 +18,7 @@
 import '../../../helpers/real-instance-mocks';
 import fs from 'fs';
 
+import { withJobsHeld } from '../../../helpers/jobs-held';
 import { startRealInstance, type RealInstance } from '../../../helpers/real-instance';
 import { getRepositories } from '@/lib/repositories/factory';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
@@ -116,7 +117,7 @@ describe('a character whose vault cannot be read', () => {
   });
 
   it('has its memories deleted by a replace-mode restore\'s delete pass', async () => {
-    await deleteUserData();
+    await withJobsHeld(() => deleteUserData());
     expect(await getRepositories().memories.findById(memoryId)).toBeNull();
     expect(await getRepositories().memories.findByCharacterId(characterId)).toEqual([]);
   });

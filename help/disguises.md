@@ -114,7 +114,7 @@ With **Slip out, stroll in** or **Not a word**, the wearer's real name belongs t
 
 Whichever you choose, the Host sends a private note to the wearer saying what just happened and what the room believes. Each character you ticked under **Who is in on it?** also gets a private note telling them who the disguise really is. These notes are labeled **Disguise (private)** and you always see them, even with whispers hidden.
 
-When a character learns the truth, through **Before their very eyes** or by being let in, Quilltap also saves one memory for them that the disguise was the wearer.
+When a character learns the truth, through **Before their very eyes** or by being let in, Quilltap also saves one memory for them that the disguise was the wearer. This happens in the background, so it can take a moment. If your embedding provider does not answer, Quilltap tries again up to two more times over the next few minutes.
 
 ## How do I change, refresh or take off a disguise?
 

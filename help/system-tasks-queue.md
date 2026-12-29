@@ -128,11 +128,14 @@ An answer that is still arriving after 10 minutes is abandoned. Quilltap does no
 
 A few of these jobs run while you wait for a reply, such as the memory recap. Those keep a fixed limit of 45 to 75 seconds and are not asked twice, so a slow model cannot hold up your chat.
 
-A model that answers with a refusal, an unreadable reply, or an authentication error is not treated this way. Those would fail the same way on every retry, so the task finishes quietly instead of retrying.
+A cheap LLM that answers with a refusal, an unreadable reply, or an authentication error is not treated this way. Those would fail the same way on every retry, so the task finishes quietly instead of retrying. This is only about the cheap LLM: when your embedding provider refuses its API key, the task that saves new memories is marked **Failed** and retried.
 
 Memory extraction handles a turn as a single unit. If one character's pass times out, the whole turn is run again, so you do not get duplicate memories. The same happens when your embedding provider is down or does not answer: nothing from the turn is saved, and the task is marked **Failed** with an error that says the new memories could not be embedded. It is retried after a delay. On its last attempt it saves the memories that could be embedded, if there are any.
 
-Several failed tasks of this kind in a row mean your cheap LLM provider is not keeping up. Check the connection profile you use for it; see [Connection Profiles](connection-profiles.md).
+Several failed tasks in a row mean that one of two providers is not keeping up. The task's last error says which:
+
+- An error that says a cheap LLM task timed out is about your cheap LLM. Check the connection profile you use for it; see [Connection Profiles](connection-profiles.md).
+- An error that says new memories could not be embedded is about your embedding provider. Check your default embedding profile; see [Embedding Profiles](embedding-profiles.md).
 
 ## How the card stays current
 

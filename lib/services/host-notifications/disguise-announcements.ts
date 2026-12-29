@@ -18,6 +18,9 @@
  * (`OPERATOR_FACING_WHISPER_KINDS`). No row sets a presence `hostEvent`: the
  * seat never left.
  *
+ * Those who learn the truth also remember it: `queueRevealMemories` queues the
+ * job that admits the memory.
+ *
  * Every row carries both voicings (`content` for the persona, `opaqueContent`
  * for an opaque room). Errors never propagate.
  *
@@ -29,6 +32,8 @@
 import type { OutwardCharacter } from '@/lib/characters/outward/types';
 import type { MessageEvent } from '@/lib/schemas/types';
 import type { DisguiseAnnouncement } from '@/lib/schemas/chat-disguise-timeline.types';
+import { revealMemoryRequest } from '@/lib/disguises/reveal-memories';
+import { getErrorMessage } from '@/lib/error-utils';
 import { logger } from '@/lib/logger';
 import {
   buildAddContent,
@@ -217,4 +222,38 @@ export async function postHostDisguiseAnnouncement(input: {
   const kind = announcement === 'reveal' ? HOST_KIND_DISGUISE_REVEAL : HOST_KIND_DISGUISE_SWAP;
   logger.debug('[HostNotification] Posting a disguise announcement', { context: 'host-notifications', chatId, kind });
   return postHostMessageWithTargets(chatId, voicings.content, voicings.opaqueContent, kind, null);
+}
+
+// ---------------------------------------------------------------------------
+// Those who learn the truth remember it
+// ---------------------------------------------------------------------------
+
+/**
+ * Queue the memory each learning character forms of who was under the disguise.
+ * A job admits it, because it has to be embedded and the provider may be down:
+ * the change of face neither waits for that nor fails by it. Never throws; a
+ * job that could not be queued is a `warn`.
+ */
+export async function queueRevealMemories(input: Parameters<typeof revealMemoryRequest>[0]): Promise<void> {
+  const request = revealMemoryRequest(input);
+  if (!request) return;
+  try {
+    // Imported lazily: the queue drags in the job processor, which nothing
+    // else here needs.
+    const { enqueueDisguiseRevealMemories } = await import('@/lib/background-jobs/queue-service');
+    const jobId = await enqueueDisguiseRevealMemories(request);
+    logger.debug('[HostNotification] Queued the memories of an unmasking', {
+      context: 'host-notifications',
+      chatId: request.chatId,
+      jobId,
+      learners: request.learnerIds.length,
+    });
+  } catch (error) {
+    logger.warn('[HostNotification] Could not queue the memories of an unmasking; the change of face stands', {
+      context: 'host-notifications',
+      chatId: request.chatId,
+      learners: request.learnerIds.length,
+      error: getErrorMessage(error),
+    });
+  }
 }

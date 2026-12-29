@@ -11,6 +11,7 @@
 import { refreshDisguise, putOnDisguise, changeDisguise, takeOffDisguise, WearRefusal } from '@/lib/disguises/wear'
 import { applyDisguiseSelections, followUpDisguisedArrivals } from '@/lib/disguises/arrival'
 import { buildDisguiseLedger, disguiseLedgerRow, knownToOf, nextEntryIndex } from '@/lib/disguises/ledger'
+import { revealMemoryRequest } from '@/lib/disguises/reveal-memories'
 import { snapshotDisguise } from '@/lib/disguises/snapshot'
 import { getRepositories } from '@/lib/repositories/factory'
 import { loadDisguiseLedger } from '@/lib/disguises/ledger-loader'
@@ -23,12 +24,12 @@ import {
   buildDisguiseSwapContent,
   postDisguiseNote,
   postHostDisguiseAnnouncement,
+  queueRevealMemories,
 } from '@/lib/services/host-notifications/disguise-announcements'
 import { releaseHeldMail } from '@/lib/post-office/held-mail'
 import { loadWearablePool } from '@/lib/wardrobe/pool'
 import { commitFitting, composeFittingFromRefs } from '@/lib/wardrobe/fitting'
 import { rollbackWardrobe } from '@/lib/wardrobe/history/rollback'
-import { admitRevealMemories } from '@/lib/disguises/reveal-memories'
 import type { ChatDisguiseTimelineRow } from '@/lib/schemas/chat-disguise-timeline.types'
 import type { DisguiseRecord } from '@/lib/schemas/disguise.types'
 import { setChatAvatar } from '@/lib/chat/chat-avatar'
@@ -42,7 +43,6 @@ jest.mock('@/lib/logger', () => {
 jest.mock('@/lib/disguises/ledger-loader', () => ({ loadDisguiseLedger: jest.fn() }))
 jest.mock('@/lib/disguises/location', () => ({ lookupDisguiseRef: jest.fn() }))
 jest.mock('@/lib/disguises/pool', () => ({ loadDisguisePool: jest.fn() }))
-jest.mock('@/lib/disguises/reveal-memories', () => ({ admitRevealMemories: jest.fn() }))
 jest.mock('@/lib/mount-index/item-folder-ops', () => ({ runSerialized: jest.fn() }))
 // turn-control is real: a wear operation is a room change that turns wait on (#452).
 jest.mock('@/lib/chat/chat-avatar', () => ({ setChatAvatar: jest.fn() }))
@@ -54,6 +54,7 @@ jest.mock('@/lib/services/host-notifications/disguise-announcements', () => ({
   buildWearerNote: jest.fn(),
   postDisguiseNote: jest.fn(),
   postHostDisguiseAnnouncement: jest.fn(),
+  queueRevealMemories: jest.fn(),
 }))
 jest.mock('@/lib/wardrobe/pool', () => ({ loadWearablePool: jest.fn() }))
 jest.mock('@/lib/wardrobe/fitting', () => ({ commitFitting: jest.fn(), composeFittingFromRefs: jest.fn() }))
@@ -188,7 +189,7 @@ describe('refreshDisguise', () => {
     })
     // Bertie already knew: no let-in note, no fresh reveal memory.
     expect(postDisguiseNote).not.toHaveBeenCalledWith(CHAT, expect.anything(), ['p-b'])
-    expect(admitRevealMemories).not.toHaveBeenCalled()
+    expect(queueRevealMemories).not.toHaveBeenCalled()
   })
 
   it('keeps "everyone" in on it through a rename', async () => {
@@ -259,6 +260,35 @@ describe('{{user}} on the Host\'s card', () => {
 
     expect(buildDisguiseSwapContent).toHaveBeenCalledWith('Olive', expect.anything(), 'The Stranger')
     expect(compileAllIdentityStacks).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('those who learn the truth remember it (L308)', () => {
+  it('a take-off before everyone hands the memory of the disguise that came off to the queue', async () => {
+    wearing('p-ai', ['p-b'])
+    await takeOffDisguise({ ...base, participantId: 'p-ai', announce: 'reveal' })
+    // Bertie knew already; the operator's seat is left out where the request is made.
+    expect(queueRevealMemories).toHaveBeenCalledTimes(1)
+    expect(queueRevealMemories).toHaveBeenCalledWith({
+      chatId: CHAT,
+      wearerId: 'c-ai',
+      wearerName: 'Agatha',
+      disguiseName: 'Count Orlov',
+      metAt: '2026-12-01T10:00:00.000Z',
+      learners: [{ characterId: 'c-op', controlledBy: 'user' }],
+    })
+  })
+
+  it('names each character that forms the memory once, and never the wearer or the operator\'s seat', () => {
+    const input = { chatId: CHAT, wearerId: 'c-ai', wearerName: 'Agatha', disguiseName: 'Count Orlov', metAt: '1970-01-01T00:00:00.000Z' }
+    const learners = [
+      { characterId: 'c-b', controlledBy: 'llm' }, { characterId: 'c-b', controlledBy: 'llm' },
+      { characterId: 'c-ai', controlledBy: 'llm' }, { characterId: 'c-op', controlledBy: 'user' },
+    ]
+    expect(revealMemoryRequest({ ...input, learners })).toEqual({
+      chatId: CHAT, wearerId: 'c-ai', text: 'Count Orlov was Agatha in disguise.', learnerIds: ['c-b'],
+    })
+    expect(revealMemoryRequest({ ...input, learners: learners.slice(2) })).toBeNull()
   })
 })
 
@@ -364,14 +394,14 @@ describe('an arrival goes through the same resolver', () => {
     await followUpDisguisedArrivals(repos, chat, result.recorded)
 
     expect(postDisguiseNote).toHaveBeenCalledWith(CHAT, undefined, ['p-ai'])
-    expect(admitRevealMemories).toHaveBeenCalledWith(repos, expect.objectContaining({
+    expect(queueRevealMemories).toHaveBeenCalledWith(expect.objectContaining({
       wearerId: 'c-ai',
       wearerName: 'Agatha',
       disguiseName: 'The Stranger',
       metAt: '1970-01-01T00:00:00.000Z',
       learners: [
-        { participantId: 'p-b', characterId: 'c-b', controlledBy: 'llm' },
-        { participantId: 'p-op', characterId: 'c-op', controlledBy: 'user' },
+        { characterId: 'c-b', controlledBy: 'llm' },
+        { characterId: 'c-op', controlledBy: 'user' },
       ],
     }))
     expect(releaseHeldMail).toHaveBeenCalledWith(STRANGER, expect.objectContaining({ id: 'c-ai' }))
@@ -385,7 +415,7 @@ describe('an arrival goes through the same resolver', () => {
     await followUpDisguisedArrivals(repos, chat, result.recorded)
 
     expect(postDisguiseNote).toHaveBeenCalledTimes(1)
-    expect(admitRevealMemories).not.toHaveBeenCalled()
+    expect(queueRevealMemories).not.toHaveBeenCalled()
     expect(releaseHeldMail).toHaveBeenCalledTimes(1)
   })
 })

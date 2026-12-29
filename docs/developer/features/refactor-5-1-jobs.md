@@ -1,6 +1,6 @@
 # Refactor 5.1: Jobs — where they run and how they commit
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S4.P27, S4.P2, S4.P3, S4.P1 and S4.P5 have landed (§9). Part of the 5.1 backend refactor set, as S4: the [index](refactor-5-1.md) lists the set and the [runbook](refactor-5-1-runbook.md) gives the order. Autonomous-room turns, history sweeps and item pictures move to the server process, and the job child stops writing documents and memories. Every job type gets one definition. A job's completion, its writes and the jobs it queues commit together or not at all.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S4.P27, S4.P2, S4.P3, S4.P1, S4.P5 and S4.P28 have landed (§9). Part of the 5.1 backend refactor set, as S4: the [index](refactor-5-1.md) lists the set and the [runbook](refactor-5-1-runbook.md) gives the order. Autonomous-room turns, history sweeps and item pictures move to the server process, and the job child stops writing documents and memories. Every job type gets one definition. A job's completion, its writes and the jobs it queues commit together or not at all.
 
 Line counts were measured on HEAD and will drift. Find each site by file and symbol before editing.
 
@@ -588,7 +588,7 @@ Flags: B. Closes L308. Needs S4.P3, S4.P27, S4.P2.
 
 These are cases that rows already landed left behind, found by their own reports, their second readers and the audit of the landed commits. Each is checked against the code as it now is before anything changes: one that a later row has since settled is recorded as settled, with the row.
 
-1. **L308** (a fault; its test fails first, and it gets an issue). From S4.P3. admitRevealMemories (lib/disguises/reveal-memories.ts, called from lib/disguises/wear-effects.ts and lib/disguises/arrival.ts) calls admitCandidate once per learning seat in the server. A passing embedding failure comes back as a rejected outcome with no memory, which is only logged at debug, and nothing tries again, so that seat never remembers the unmasking. Give the reveal memory a queued job: the wear operation and the arrival queue it and still succeed, the handler admits each learner, finishes the others, then throws when any missed out for a 'passing' reason (ask embeddingFailureKind), and a retry does not admit or count a holder that is already done. A permanent or not-set-up failure drops that one memory with a warning. S4.P4 builds the same finish-then-throw rule for established facts and scene closes, so follow it or land after it. Test that must fail first: a handler test beside established-fact-memories-handler.test.ts, with two learners and an embedder that times out for one: the other is admitted, the job fails, and the retry admits the missing one and counts nobody twice; and in __tests__/unit/lib/disguises/wear.test.ts, the wear itself succeeds during the outage. Name the new owner in section 9 of docs/developer/features/refactor-5-1-jobs.md, which now says it is in no phase.
+1. **L308** (#1249) (a fault; its test fails first, and it gets an issue). From S4.P3. admitRevealMemories (lib/disguises/reveal-memories.ts, called from lib/disguises/wear-effects.ts and lib/disguises/arrival.ts) calls admitCandidate once per learning seat in the server. A passing embedding failure comes back as a rejected outcome with no memory, which is only logged at debug, and nothing tries again, so that seat never remembers the unmasking. Give the reveal memory a queued job: the wear operation and the arrival queue it and still succeed, the handler admits each learner, finishes the others, then throws when any missed out for a 'passing' reason (ask embeddingFailureKind), and a retry does not admit or count a holder that is already done. A permanent or not-set-up failure drops that one memory with a warning. S4.P4 builds the same finish-then-throw rule for established facts and scene closes, so follow it or land after it. Test that must fail first: a handler test beside established-fact-memories-handler.test.ts, with two learners and an embedder that times out for one: the other is admitted, the job fails, and the retry admits the missing one and counts nobody twice; and in __tests__/unit/lib/disguises/wear.test.ts, the wear itself succeeds during the outage. Name the new owner in section 9 of docs/developer/features/refactor-5-1-jobs.md, which now says it is in no phase.
 
 2. From S4.P27. The suite passes but was reported to log 'require a file after the Jest environment has been torn down'. `storeMountFile` (lib/mount-index/store-file.ts) starts its follow-up without waiting (the native-text `Promise.all` with `enqueueEmbeddingJobsForMountPoint`, and `runDetached('document-reindex')`), and the pass loads modules lazily (for example `themeDraftPathTester` in lib/themes/drafts/location.ts). First run the suite alone and confirm the message and which pass causes it. Then make the suite wait for that work before `instance.stop()` in `afterAll`: pass `enqueueEmbedding: false` where the pass is not under test, or wait for the passes in one shared helper beside __tests__/helpers/real-instance.ts so that other real-instance suites can use it. Do not silence the message. Done when the suite runs repeatedly without the message, and removing the wait brings it back.
 
@@ -705,6 +705,28 @@ Live passes on V4test: P2 (a replace restore with jobs waiting), P16, P17 and P2
 
 ## 9. Outcome
 
+### S4.P28 — 2026-12-28
+
+L308 was reproduced, for a take-off before everyone and for an arrival, and is fixed. Nothing was struck.
+
+**1, the memory of an unmasking.** It belongs to a new job type, `DISGUISE_REVEAL_MEMORIES` (handler `handlers/disguise-reveal-memories.ts`, child, the conversation lane). `admitRevealMemories` is gone. The wear operations and the arrival call `queueRevealMemories`, which never throws. The handler gives each learner its try, then throws when any missed out.
+
+- `queueRevealMemories` is in `lib/services/host-notifications/disguise-announcements.ts`, beside the Host's private notes, and not in `lib/disguises/`. That directory is a domain and the queue is orchestration, so it would have been a new entry in the layering baseline; both callers already import the notes. S17.P26's port can take it down a layer.
+- The handler's tests are an integration file on `startRealInstance` (`disguise-reveal-memories.integration.test.ts`) and not a unit file beside the established facts': "counts nobody twice" is a question about the table. `wear.test.ts` holds what a wear hands over, and the integration file that the wear succeeds in an outage and when the job cannot be queued.
+- A read or an admission that fails counts as a passing miss too. The chat and the character are read in the strict scope, so one that could not be read is not taken for one that is gone.
+- The parent's record of a job's admissions is lost in a restart. A retry therefore looks for the memory itself: a hand-written memory of those words, about the wearer, written or counted since the job was queued.
+- A character with two seats now forms one memory of it and not two.
+
+What the change does to other requests: jobs of this type are never merged, since each is a change of face of its own. A second unmasking is a second observation, as before. The one exception is two unmaskings with the same words queued within one outage: a retry of the first can take the second's memory for its own, and the character then has one where it would have had two. The memory now forms a moment after the disguise comes off, so a reply that starts at once may not recall it yet; until then it goes by what the Host posted. If the chat is deleted before the job runs, no memory is formed. Three attempts take about three minutes. An outage that lasts longer still loses the memory, until P14 makes the job wait.
+
+**2, the message after the tests.** Settled by P27 itself. `blob-write-over-pending-change.integration.test.ts` has stood in for `enqueueEmbeddingJobsForMountPoint` since it landed, so the pass the message named does not run there. The message could not be brought back: the suite ran 31 times with the stand-in, 24 of them eight at a time, and 46 times without it, and printed it in none. No helper was built, since nothing shows that it would do anything. S17's list has the same stand-in for `folder-store-paths.integration.test.ts`.
+
+**3, messages without a chat.** Settled by S11.P12, whose plan clears `chat_messages`, `chat_documents` and every other table of a chat by table. The two cases were added to `wipe-everything.integration.test.ts` and pass without a change.
+
+**4, a wipe with no hold.** S11.P12 had not taken it. `deleteUserData` and `deleteAllUserData` now ask `assertJobsSuspended` (`suspension.ts`) first, and throw with nothing deleted. It asks the schedulers' holders, because the schedulers are held only once the job child is known to be gone. The lock's hold alone is not enough: the lock goes on when the child could not be stopped, and an unlock can end it during the wipe. Any other holder passes, so S11.P22's scope will. Three suites that called a wipe directly now do it through `__tests__/helpers/jobs-held.ts`.
+
+**5 and 6** landed as written.
+
 ### S4.P5 — 2026-12-28
 
 L076 was reproduced, for a FAILED and for a PAUSED job of each of the three types, and is fixed. Nothing was struck.
@@ -764,7 +786,7 @@ What the guard does to an ordinary request: while the provider is down, every at
 
 The time between a memory's embedding and its admission grew from one call to the whole window. A vocabulary refit or a change of profile in that time leaves a vector of the old kind, as it already could.
 
-Left as they are: a scene close and an established fact (L065, P4), and the memory a character forms when a disguise is seen through (`admitRevealMemories`), which runs in the server with no job to retry it and is in no phase.
+Left as they are: a scene close and an established fact (L065, P4), and the memory a character forms when a disguise is seen through (`admitRevealMemories`), which ran in the server with no job to retry it. P28 gave that one a job.
 
 ### S4.P2 — 2026-12-28
 

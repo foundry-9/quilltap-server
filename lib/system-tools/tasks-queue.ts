@@ -67,6 +67,7 @@ function estimateTokensForJob(job: BackgroundJob): number {
     case 'EMBEDDING_REFIT':
     case 'EMBEDDING_REINDEX_ALL':
     case 'CHARACTER_AVATAR_GENERATION':
+    case 'DISGUISE_REVEAL_MEMORIES':
     case 'CONVERSATION_RENDER': {
       // These jobs do not consume LLM text-generation tokens
       return 0;
@@ -93,6 +94,7 @@ function getJobTypeName(type: string): string {
     CHAT_DANGER_CLASSIFICATION: 'Danger Classification',
     SCENE_STATE_TRACKING: 'Scene State Tracking',
     HISTORY_SWEEP: 'History Sweep',
+    DISGUISE_REVEAL_MEMORIES: 'Unmasking Memories',
     CHARACTER_AVATAR_GENERATION: 'Avatar Generation',
     CONVERSATION_RENDER: 'Conversation Render',
   };

@@ -30,6 +30,7 @@ import path from 'path';
 import type { Database as DatabaseType } from 'better-sqlite3';
 
 import '../../../helpers/real-instance-mocks';
+import { withJobsHeld } from '../../../helpers/jobs-held';
 import { startRealInstance, type RealInstance } from '../../../helpers/real-instance';
 import { getRepositories } from '@/lib/repositories/factory';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
@@ -38,11 +39,19 @@ import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-i
 import { getRawLLMLogsDatabase } from '@/lib/database/backends/sqlite/llm-logs-client';
 import { createBackup } from '@/lib/backup/backup-service';
 import { restore } from '@/lib/backup/restore/restore';
-import { deleteAllUserData, deleteUserData, previewDeleteAllUserData } from '@/lib/backup/restore/delete-service';
+import * as deleteService from '@/lib/backup/restore/delete-service';
+import { previewDeleteAllUserData } from '@/lib/backup/restore/delete-service';
+import { resumeIntervalSchedulers, suspendIntervalSchedulers } from '@/lib/background-jobs/interval-scheduler';
 import { writeUserUploadToMountStore } from '@/lib/file-storage/user-uploads-bridge';
 import { memoryIndex } from '@/lib/memory/index-store';
 import { runWipe } from '@/lib/backup/restore/wipe';
 import { WIPE_PLAN } from '@/lib/backup/restore/wipe-plan';
+
+/** The two wipes as their callers run them: with no job running. */
+const deleteAllUserData = (options?: Parameters<typeof deleteService.deleteAllUserData>[0]) =>
+  withJobsHeld(() => deleteService.deleteAllUserData(options));
+const deleteUserData = (options?: Parameters<typeof deleteService.deleteUserData>[0]) =>
+  withJobsHeld(() => deleteService.deleteUserData(options));
 
 let instance: RealInstance;
 const zips: string[] = [];
@@ -162,6 +171,65 @@ it('takes rows whose owner is already gone', async () => {
   expect(count(main(), 'memories')).toBe(0);
   expect(count(main(), 'chat_messages')).toBe(0);
 }, 240_000);
+
+describe('a message whose chat is already gone', () => {
+  const found = () => (main().prepare(`SELECT COUNT(*) AS n FROM chat_messages_fts WHERE chat_messages_fts MATCH 'pendulum'`).get() as { n: number }).n;
+  /** A line stored for `chatId`, whether or not there is such a chat. */
+  const line = (chatId: string, content: string) => repos().chats.addMessage(
+    chatId, { id: crypto.randomUUID(), type: 'message', role: 'USER', content, attachments: [], createdAt: new Date().toISOString() } as never);
+
+  it('is gone after a wipe, from the search index too', async () => {
+    const { chatId } = await seed();
+    await line(chatId, 'The pendulum stopped.');
+    main().prepare('DELETE FROM "chats" WHERE "id" = ?').run(chatId);
+    expect([count(main(), 'chat_messages'), found()]).toEqual([3, 1]);
+
+    await deleteUserData();
+
+    expect([count(main(), 'chat_messages'), count(main(), 'chat_messages_fts_map'), found()]).toEqual([0, 0, 0]);
+  }, 240_000);
+
+  it('does not come back when a replace restore brings the chat back', async () => {
+    const { chatId } = await seed();
+    const { zipPath } = await createBackup(SINGLE_USER_ID);
+    zips.push(zipPath);
+    await line(chatId, 'The pendulum stopped.');
+    main().prepare('DELETE FROM "chats" WHERE "id" = ?').run(chatId);
+
+    await restore(zipPath, { mode: 'replace' });
+
+    const lines = (await repos().chats.getMessages(chatId)).map((m) => (m as { content?: string }).content);
+    expect(lines).toEqual(['The clock is slow.', 'It is not.']);
+    expect([count(main(), 'chat_messages'), found()]).toEqual([2, 0]);
+  }, 240_000);
+});
+
+describe('a wipe asked for while jobs may run', () => {
+  const wipes = [
+    ['Delete All Data', () => deleteService.deleteAllUserData()],
+    ['a replace restore', () => deleteService.deleteUserData()],
+  ] as const;
+
+  it.each(wipes)('is refused, with nothing deleted and the shells left alone (%s)', async (_which, wipe) => {
+    await seed();
+    await expect(wipe()).rejects.toThrow(/withJobsSuspended/);
+    expect([count(main(), 'characters'), count(main(), 'chats'), count(main(), 'api_keys')]).toEqual([1, 1, 1]);
+    expect(mockPtyManager.disposeAllSessions).not.toHaveBeenCalled();
+  }, 240_000);
+
+  it('is refused under the lock\'s hold alone, which may end while the wipe runs', async () => {
+    await seed();
+    await suspendIntervalSchedulers('lock');
+    try {
+      await expect(deleteService.deleteUserData()).rejects.toThrow(/withJobsSuspended/);
+      expect(count(main(), 'characters')).toBe(1);
+      await deleteUserData();
+      expect(count(main(), 'characters')).toBe(0);
+    } finally {
+      resumeIntervalSchedulers('lock');
+    }
+  }, 240_000);
+});
 
 describe('a table that cannot be cleared', () => {
   it.each([

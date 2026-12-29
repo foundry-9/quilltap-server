@@ -134,6 +134,7 @@ export const JOB_TYPE_LANE: Record<BackgroundJobType, LaneRule> = {
   MEMORY_EXTRACTION: memoryExtractionLane,
   CARINA_MEMORY_EXTRACTION: 'conversation',
   ESTABLISHED_FACT_MEMORIES: 'conversation',
+  DISGUISE_REVEAL_MEMORIES: 'conversation',
 
   // ── backfill: rebuilds, maintenance, housekeeping ────────────────────────
   MEMORY_REGENERATE_CHAT: 'backfill',

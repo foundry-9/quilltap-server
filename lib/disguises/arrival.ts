@@ -36,7 +36,7 @@ import type { RepositoryContainer } from '@/lib/repositories/factory'
 import type { ChatMetadataBase, ChatParticipantBase } from '@/lib/schemas/chat.types'
 import { isParticipantPresent } from '@/lib/schemas/chat.types'
 import type { Character } from '@/lib/schemas/types'
-import { buildWearerNote, postDisguiseNote } from '@/lib/services/host-notifications/disguise-announcements'
+import { buildWearerNote, postDisguiseNote, queueRevealMemories } from '@/lib/services/host-notifications/disguise-announcements'
 import { releaseHeldMail } from '@/lib/post-office/held-mail'
 import {
   DISGUISE_LEDGER_BASELINE_AT,
@@ -46,7 +46,6 @@ import {
 import type { DisguiseSelection, DisguiseSnapshot } from '@/lib/schemas/disguise.types'
 import { buildDisguiseLedger, disguiseLedgerRow, nextEntryIndex, type DisguiseLedger } from './ledger'
 import { loadDisguiseLedger } from './ledger-loader'
-import { admitRevealMemories } from './reveal-memories'
 import { checkRoomFor, resolveDisguiseInReach, WearRefusal } from './wear-room'
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 
@@ -215,12 +214,10 @@ export async function followUpDisguisedArrivals(
         // audience does; a seat that joins later is told by the room, not here.
         const learners = chat.participants
           .filter((p) => p.id !== participant.id && p.type === 'CHARACTER' && !!p.characterId && isParticipantPresent(p.status))
-          .map((p) => ({ participantId: p.id, characterId: p.characterId!, controlledBy: p.controlledBy }))
+          .map((p) => ({ characterId: p.characterId!, controlledBy: p.controlledBy }))
         if (learners.length > 0) {
-          await admitRevealMemories(repos, {
-            userId: SINGLE_USER_ID,
+          await queueRevealMemories({
             chatId: chat.id,
-            projectId: chat.projectId ?? null,
             wearerId: character.id,
             wearerName: character.name,
             disguiseName: row.snapshot.name,

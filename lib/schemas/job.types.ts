@@ -40,6 +40,7 @@ export const BackgroundJobTypeEnum = z.enum([
   'AUTONOMOUS_ROOM_SCHEDULE_TICK', // Singleton scan: find autonomous rooms due to run per their cron + freshness window
   'CARINA_MEMORY_EXTRACTION', // Form SELF memories for a Carina answerer from a single posted reference Q&A
   'ESTABLISHED_FACT_MEMORIES', // Admit one MANUAL memory per non-removed LLM seat for a machine-delivered established fact
+  'DISGUISE_REVEAL_MEMORIES', // Admit one MANUAL memory per character that learned who was under a disguise
   'CHARACTER_HEADSHOULDERS_BACKFILL', // Generate a head-and-shoulders portrait prompt for a character that lacks one
   'REGENERATE_CONVERSATION_SUMMARIES', // Backfill: re-mirror every summarized chat's summary into its participant character vaults
   'HISTORY_SWEEP', // Read what is new in a history's source chats and file a dated entry by its rubric

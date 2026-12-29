@@ -23,6 +23,7 @@ import type {
 import { MAINTENANCE_PHASES, type MaintenancePhase, type MaintenanceReason, type MaintenanceRunSettings } from '@/lib/memory/maintenance/types';
 import type { QueueStats } from '@/lib/database/repositories';
 import { currentTurnOpener, type JoinedTurn } from '@/lib/database/repositories/background-jobs.repository';
+import type { RevealMemoryRequest } from '@/lib/disguises/reveal-memories';
 import { ensureProcessorRunning } from './processor';
 import { ACTIVITY_KINDS, emptyActivityCounts, type ActivityKind } from './activity-kinds';
 import { getActivityCounts, getActivityStartTotals } from './activity-registry';
@@ -248,6 +249,12 @@ export interface EstablishedFactMemoriesPayload {
   /** The posted Host fact row. Its `content` is the fact. */
   messageId: string;
 }
+
+/**
+ * Payload for the memories of an unmasking: each named character admits `text`
+ * about the wearer as one MANUAL memory.
+ */
+export type DisguiseRevealMemoriesPayload = RevealMemoryRequest;
 
 /**
  * Payload for context summary job
@@ -1230,6 +1237,18 @@ export async function enqueueEstablishedFactMemories(
     label: 'EstablishedFactMemories',
   }, options);
   return jobId;
+}
+
+/**
+ * Enqueue the memories of one unmasking. Never merged: each request is a change
+ * of face of its own, so a second one for the same words is a second
+ * observation, and may name other learners.
+ */
+export async function enqueueDisguiseRevealMemories(
+  payload: DisguiseRevealMemoriesPayload,
+  options?: EnqueueJobOptions
+): Promise<string> {
+  return enqueueJob('DISGUISE_REVEAL_MEMORIES', { ...payload }, options);
 }
 
 /** Union two phase lists; `undefined` (every phase) absorbs anything. */

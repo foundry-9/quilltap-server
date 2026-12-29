@@ -18,6 +18,7 @@ import '../../../helpers/real-instance-mocks';
 import fs from 'fs';
 import path from 'path';
 
+import { withJobsHeld } from '../../../helpers/jobs-held';
 import { startRealInstance, type RealInstance } from '../../../helpers/real-instance';
 import { getRepositories } from '@/lib/repositories/factory';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
@@ -26,7 +27,7 @@ import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-i
 import { createBackup } from '@/lib/backup/backup-service';
 import { parseBackupZip } from '@/lib/backup/restore/archive';
 import { restore } from '@/lib/backup/restore/restore';
-import { deleteAllUserData, deleteUserData } from '@/lib/backup/restore/delete-service';
+import * as deleteService from '@/lib/backup/restore/delete-service';
 import { writeUserUploadToMountStore } from '@/lib/file-storage/user-uploads-bridge';
 import { SERVER_STARTUP_PHASES } from '@/lib/startup/phases/server';
 import type { StartupContext } from '@/lib/startup/phases/types';
@@ -41,6 +42,9 @@ const BUILT_IN = {
 } as const;
 type Pointer = keyof typeof BUILT_IN;
 const POINTERS = Object.keys(BUILT_IN) as Pointer[];
+
+const deleteAllUserData = () => withJobsHeld(() => deleteService.deleteAllUserData());
+const deleteUserData = () => withJobsHeld(() => deleteService.deleteUserData());
 
 let instance: RealInstance;
 const zips: string[] = [];

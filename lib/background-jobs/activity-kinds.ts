@@ -44,6 +44,7 @@ export const JOB_TYPE_ACTIVITY: Record<BackgroundJobType, ActivityKind | null> =
   MEMORY_MAINTENANCE: 'memory',
   CARINA_MEMORY_EXTRACTION: 'memory',
   ESTABLISHED_FACT_MEMORIES: 'memory',
+  DISGUISE_REVEAL_MEMORIES: 'memory',
 
   // ── Emb ──────────────────────────────────────────────────────────────────
   EMBEDDING_GENERATE: 'embedding',

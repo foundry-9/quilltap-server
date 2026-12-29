@@ -9,20 +9,19 @@
  * established-fact memories use. Earlier memories about "P" are left as they
  * were written.
  *
- * Runs in the parent (the wear operations are an HTTP request). One seat's
- * failure is a `warn` and never stops the others; nothing here throws.
+ * This module words the memory and says who forms it. The change of face does
+ * not wait for it: `queueRevealMemories`
+ * (`lib/services/host-notifications/disguise-announcements.ts`) queues a
+ * `DISGUISE_REVEAL_MEMORIES` job, which admits it and tries again when the
+ * embedding provider is down.
  *
  * Design of record: docs/developer/features/complete/disguises.md ("Memory").
  *
  * @module disguises/reveal-memories
  */
 
-import { logger } from '@/lib/logger'
-import { getErrorMessage } from '@/lib/error-utils'
-import { admitCandidate } from '@/lib/memory/admission'
-import { MemoryCandidateSchema, type MemoryCandidateInput } from '@/lib/memory/candidate'
+import type { MemoryCandidateInput } from '@/lib/memory/candidate'
 import { memoryDateStamp } from '@/lib/memory/time/clock'
-import type { RepositoryContainer } from '@/lib/repositories/factory'
 
 /** Importance of a learned unmasking: a settled fact about someone the holder knows. */
 export const DISGUISE_REVEAL_MEMORY_IMPORTANCE = 0.75
@@ -40,6 +39,8 @@ export function revealMemoryCandidate(input: {
   wearerId: string
   chatId: string
   projectId: string | null
+  /** When it was learned. */
+  learnedAtMs: number
 }): MemoryCandidateInput {
   return {
     content: input.text,
@@ -58,62 +59,48 @@ export function revealMemoryCandidate(input: {
       chatId: input.chatId,
       projectId: input.projectId,
       sourceMessageId: null,
-      anchorTimeMs: Date.now(),
+      anchorTimeMs: input.learnedAtMs,
       pass: 'established-fact',
     },
   }
 }
 
+/** What the job that admits an unmasking needs: who learned what, and about whom. */
+export interface RevealMemoryRequest {
+  chatId: string
+  wearerId: string
+  /** The sentence, written once, so that every attempt admits the same words. */
+  text: string
+  /** The characters that learned it, each once. */
+  learnerIds: string[]
+}
+
 /**
- * Admit the unmasking for each learning seat (by its real character). The
- * wearer and user-controlled seats are skipped: the operator's seat forms no
- * memories here, and the wearer always knew.
+ * The request for one unmasking, or null when nobody forms a memory of it. The
+ * wearer and user-controlled seats are left out: the operator's seat forms no
+ * memories here, and the wearer always knew. A character with two seats learns
+ * it once. Pure.
  */
-export async function admitRevealMemories(
-  repos: Pick<RepositoryContainer, 'characters'>,
-  input: {
-    userId: string
-    chatId: string
-    projectId: string | null
-    wearerId: string
-    wearerName: string
-    disguiseName: string
-    /** When the disguise was first met (the wearing's start), for the date in the sentence. */
-    metAt: string | null
-    learners: ReadonlyArray<{ participantId: string; characterId: string; controlledBy?: string | null }>
-  },
-): Promise<number> {
+export function revealMemoryRequest(input: {
+  chatId: string
+  wearerId: string
+  wearerName: string
+  disguiseName: string
+  /** When the disguise was first met (the wearing's start), for the date in the sentence. */
+  metAt: string | null
+  learners: ReadonlyArray<{ characterId: string; controlledBy?: string | null }>
+}): RevealMemoryRequest | null {
+  const learnerIds = [...new Set(
+    input.learners
+      .filter((seat) => seat.controlledBy !== 'user' && seat.characterId !== input.wearerId)
+      .map((seat) => seat.characterId),
+  )]
+  if (learnerIds.length === 0) return null
   const metOn = input.metAt && !input.metAt.startsWith('1970-') ? memoryDateStamp(input.metAt) : null
-  const text = revealMemoryText({ disguiseName: input.disguiseName, wearerName: input.wearerName, metOn })
-  let admitted = 0
-  for (const seat of input.learners) {
-    if (seat.controlledBy === 'user' || seat.characterId === input.wearerId) continue
-    try {
-      const character = await repos.characters.findByIdRaw(seat.characterId)
-      if (!character || character.archivedAt) continue
-      const candidate = MemoryCandidateSchema.parse(revealMemoryCandidate({
-        text,
-        holderId: seat.characterId,
-        wearerId: input.wearerId,
-        chatId: input.chatId,
-        projectId: input.projectId,
-      }))
-      const outcome = await admitCandidate(candidate, { occurredAt: null, narrativeTime: null }, { userId: input.userId })
-      if (outcome.memory) admitted++
-      logger.debug('[Disguises] Learning seat admitted the unmasking', {
-        context: 'disguises',
-        chatId: input.chatId,
-        participantId: seat.participantId,
-        admitted: !!outcome.memory,
-      })
-    } catch (error) {
-      logger.warn('[Disguises] Could not admit the unmasking for a seat', {
-        context: 'disguises',
-        chatId: input.chatId,
-        participantId: seat.participantId,
-        error: getErrorMessage(error),
-      })
-    }
+  return {
+    chatId: input.chatId,
+    wearerId: input.wearerId,
+    text: revealMemoryText({ disguiseName: input.disguiseName, wearerName: input.wearerName, metOn }),
+    learnerIds,
   }
-  return admitted
 }

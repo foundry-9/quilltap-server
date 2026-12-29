@@ -27,6 +27,7 @@ import { handleAutonomousRoomTurn } from './autonomous-room-turn';
 import { handleAutonomousRoomScheduleTick } from './autonomous-room-schedule-tick';
 import { handleCarinaMemoryExtraction } from './carina-memory-extraction';
 import { handleEstablishedFactMemories } from './established-fact-memories';
+import { handleDisguiseRevealMemories } from './disguise-reveal-memories';
 import { handleCharacterHeadShouldersBackfill } from './character-headshoulders-backfill';
 import { handleRegenerateConversationSummaries } from './regenerate-conversation-summaries';
 import { handleHistorySweep } from './history-sweep';
@@ -62,6 +63,7 @@ const handlers: Record<BackgroundJobType, JobHandler> = {
   AUTONOMOUS_ROOM_SCHEDULE_TICK: handleAutonomousRoomScheduleTick,
   CARINA_MEMORY_EXTRACTION: handleCarinaMemoryExtraction,
   ESTABLISHED_FACT_MEMORIES: handleEstablishedFactMemories,
+  DISGUISE_REVEAL_MEMORIES: handleDisguiseRevealMemories,
   CHARACTER_HEADSHOULDERS_BACKFILL: handleCharacterHeadShouldersBackfill,
   REGENERATE_CONVERSATION_SUMMARIES: handleRegenerateConversationSummaries,
   HISTORY_SWEEP: handleHistorySweep,
@@ -100,5 +102,6 @@ export { handleAutonomousRoomTurn };
 export { handleAutonomousRoomScheduleTick };
 export { handleCarinaMemoryExtraction };
 export { handleEstablishedFactMemories };
+export { handleDisguiseRevealMemories };
 export { handleCharacterHeadShouldersBackfill };
 export { handleRegenerateConversationSummaries };
