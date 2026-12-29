@@ -19,12 +19,18 @@ import { castChat } from '@/lib/chat/opening/cast';
 import { runOpening } from '@/lib/chat/opening/run';
 import { createChatSchema } from '@/lib/chat/opening/schema';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
+import { ROWS_PER_TRANSCRIPT_BATCH } from '@/lib/database/repositories/chats-transcript.ops';
 import { createDisguise } from '@/lib/disguises/item-mutations';
 import { resolveDisguiseLocation } from '@/lib/disguises/location';
 import { getRepositories } from '@/lib/repositories/factory';
 import type { MessageEvent } from '@/lib/schemas/types';
 
-const LINES = 300;
+/**
+ * Olive and Hesper speak in turn, and a chat without Olive gets Hesper's half
+ * alone. That half is more than two batches, so either copy gives the event
+ * loop at least two turns with some of its lines in and some not.
+ */
+const LINES = 4 * ROWS_PER_TRANSCRIPT_BATCH + 100;
 
 let instance: RealInstance | undefined;
 let sourceId: string;
@@ -44,7 +50,8 @@ const llm = (characterId: string) => ({ type: 'CHARACTER', characterId, controll
 /**
  * Continue the long chat with `request`, and call `open` for the new one on the
  * first turn of the event loop that finds some of its lines in and some not.
- * `states` is the run state seen on each such turn.
+ * `states` is the run state seen on each such turn, and for a chat that gets
+ * only part of the lines on every later one until it is cast.
  */
 async function continueAndOpen(request: object) {
   const db = getRawDatabase()!;
@@ -132,7 +139,9 @@ describe('L353: a chat opened while its history is being copied in', () => {
   }, 240_000);
 
   it('does not start an ad-hoc autonomous room before the copy is done', async () => {
-    const { chatId, states } = await continueAndOpen({ chatType: 'autonomous', participants: [llm(hesper), llm(tobiah)] });
+    const { chatId, rows, states } = await continueAndOpen({ chatType: 'autonomous', participants: [llm(hesper), llm(tobiah)] });
+    expect(rows.filter((row) => /^Line \d+$/.test(row.content))).toHaveLength(LINES / 2);
+    // Opened on the first of these turns, and not started on any later one.
     expect(states.length).toBeGreaterThan(1);
     expect(new Set(states)).toEqual(new Set(['idle']));
     // The room is opened, and started, all the same.
