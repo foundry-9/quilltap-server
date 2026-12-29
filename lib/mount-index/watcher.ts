@@ -77,6 +77,7 @@ import {
   type PolledFile,
   type RecursiveWatcher,
 } from '@/lib/files/recursive-watcher';
+import { cancelDeferredWork, deferWork } from '@/lib/process/deferred-work';
 import { runOperation } from '@/lib/process/open-operations';
 import { isJobChild } from '@/lib/process/runtime';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -105,8 +106,6 @@ interface MountWatcher {
   basePath: string;
   watch: Watch;
   instance: RecursiveWatcher | null;
-  embeddingTimer: NodeJS.Timeout | null;
-  pendingEmbedding: boolean;
   /** Debounces the realtime hint across a burst of changes. */
   publishTimer: NodeJS.Timeout | null;
 }
@@ -183,33 +182,16 @@ const PUBLISH_DEBOUNCE_MS = 250;
 // chunk here as well would delete and rebuild chunks those writers just created,
 // needlessly discarding their embeddings.
 
-interface DatabaseStoreDebouncer {
-  timer: NodeJS.Timeout | null;
-  pending: boolean;
-}
-/** One debounce per database-backed store per process, whichever copy schedules it. */
-const databaseStoreDebouncers = processSingleton(
-  'mount-index.watcher.databaseStoreDebouncers',
-  () => new Map<string, DatabaseStoreDebouncer>(),
-);
-
+/**
+ * The follow-up is deferred work, so a shutdown runs it at once and a lock
+ * finishes it before the databases close (`lib/process/deferred-work.ts`).
+ */
 function scheduleDatabaseStoreFollowUp(mountPointId: string): void {
-  let state = databaseStoreDebouncers.get(mountPointId);
-  if (!state) {
-    state = { timer: null, pending: false };
-    databaseStoreDebouncers.set(mountPointId, state);
-  }
-  state.pending = true;
-  if (state.timer) clearTimeout(state.timer);
-  state.timer = setTimeout(async () => {
-    state!.timer = null;
-    if (!state!.pending) return;
-    state!.pending = false;
-    await runOperation('document store: count and embed', () => followUpDatabaseStore(mountPointId));
-  }, EMBEDDING_DEBOUNCE_MS);
-  // The server runs on for reasons of its own. A process that has finished (a
-  // Jest worker) is not to be kept for two seconds by this.
-  state.timer.unref?.();
+  deferWork(
+    `document store follow-up:${mountPointId}`,
+    EMBEDDING_DEBOUNCE_MS,
+    () => runOperation('document store: count and embed', () => followUpDatabaseStore(mountPointId)),
+  );
 }
 
 /** What a burst of changes to a database-backed store is followed by. Never throws. */
@@ -250,27 +232,20 @@ processSingleton('mount-index.watcher.dbStoreEventBridge', () => {
 // HELPERS
 // ============================================================================
 
-function scheduleEmbedding(watcher: MountWatcher): void {
-  watcher.pendingEmbedding = true;
-  if (watcher.embeddingTimer) {
-    clearTimeout(watcher.embeddingTimer);
-  }
-  watcher.embeddingTimer = setTimeout(async () => {
-    watcher.embeddingTimer = null;
-    if (!watcher.pendingEmbedding) return;
-    watcher.pendingEmbedding = false;
+const embeddingKey = (mountPointId: string) => `folder watcher embed:${mountPointId}`;
+
+/** Deferred work of the store and not of the watcher: a restart of the watcher does not lose it. */
+function scheduleEmbedding({ mountPointId }: MountWatcher): void {
+  deferWork(embeddingKey(mountPointId), EMBEDDING_DEBOUNCE_MS, async () => {
     try {
-      const enqueued = await runOperation(
-        'folder watcher: embed',
-        () => enqueueEmbeddingJobsForMountPoint(watcher.mountPointId),
-      );
+      await runOperation('folder watcher: embed', () => enqueueEmbeddingJobsForMountPoint(mountPointId));
     } catch (err) {
       logger.warn('Failed to enqueue embedding jobs after watcher changes', {
-        mountPointId: watcher.mountPointId,
+        mountPointId,
         error: getErrorMessage(err),
       });
     }
-  }, EMBEDDING_DEBOUNCE_MS);
+  });
 }
 
 /** Tell open browsers this store changed on disk, once per burst. */
@@ -564,8 +539,6 @@ async function startWatcherFor(mountPointId: string, stopsBefore: number): Promi
     basePath: mountPoint.basePath,
     watch,
     instance: null,
-    embeddingTimer: null,
-    pendingEmbedding: false,
     publishTimer: null,
   };
 
@@ -644,7 +617,6 @@ function stopWatcherFor(mountPointId: string): void {
     return;
   }
 
-  if (watcher.embeddingTimer) clearTimeout(watcher.embeddingTimer);
   if (watcher.publishTimer) clearTimeout(watcher.publishTimer);
   watcher.instance?.close();
   watchers.delete(mountPointId);
@@ -747,7 +719,11 @@ export async function attachMountPoint(mountPointId: string): Promise<void> {
 export async function detachMountPoint(mountPointId: string): Promise<void> {
   await oneAtATime(mountPointId, async () => {
     endWatch(mountPointId);
-    await settleHandlers(mountPointId);
+    try {
+      await settleHandlers(mountPointId);
+    } finally {
+      cancelDeferredWork(embeddingKey(mountPointId));
+    }
   });
 }
 

@@ -325,6 +325,7 @@
 - Such a move no longer loses the file when its old index entry cannot be removed. Before, the original was already gone from disk, and the copy was then removed too.
 - `PUT /api/v1/mount-points/[id]/files/[...path]` now honors `expected_mtime` for uploads (pictures, PDFs and other files kept as bytes). Before, it was checked only for text documents and files on disk, so with `force` a newer upload was replaced without a warning. The answer is now `409 CONFLICT`, also for an upload that a folder store keeps in the database. The `mtime` in the answer is now the stored one for uploads too, so it can be sent back with the next write.
 - Storing, copying or moving a file into a database-backed store without asking to overwrite no longer replaces a file that took the name at the same moment. The later one is now refused with "already exists". Attachments, and pictures saved to an album, take the next free name instead.
+- A document that was saved or changed in a document store in the last two seconds before Quilltap was shut down or locked is now still queued for embedding. Before, its new text could stay out of semantic search until something else in the same store changed. The same goes for a file changed on disk while the store's folder watcher was being restarted, and for the vocabulary refit after an import.
 
 #### Internal
 

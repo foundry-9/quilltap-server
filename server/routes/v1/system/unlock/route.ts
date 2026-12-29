@@ -28,6 +28,7 @@ import { API } from '@/lib/api/contract';
 import type { UnlockStateResponse } from '@/lib/api/contract/responses/system';
 import { createContextFreeHandler } from '@/lib/api/middleware';
 import { readInstanceSettingsForEdit } from '@/lib/instance-settings';
+import { resumeDeferredWork, suspendDeferredWork } from '@/lib/process/deferred-work';
 import { allowRunsAfterUnlock, holdRunsForLock, runStoppable, stopRunsForLock } from '@/lib/process/stoppable-runs';
 import { holdRealtime, releaseRealtime } from '@/lib/realtime/bus';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -410,6 +411,8 @@ async function handleUnlock(passphrase: string): Promise<ApiResponse> {
     });
   }
 
+  resumeDeferredWork();
+
   // Terminals may be opened again; the ones the lock ended stay ended.
   try {
     const { ptyManager } = await import('@/lib/terminal/pty-manager');
@@ -689,6 +692,18 @@ async function performLock(): Promise<ApiResponse | LockHeldOff> {
     await suspendIntervalSchedulers('lock');
   } catch (stopErr) {
     unlockLogger.warn('Error holding the interval schedulers during lock', {
+      error: getErrorMessage(stopErr),
+    });
+  }
+
+  // What those left behind: a store written to in the last two seconds is still
+  // to be counted and embedded, and that would start against closed handles.
+  // It runs now; what is asked for later waits for `resumeDeferredWork` in
+  // `handleUnlock`.
+  try {
+    await suspendDeferredWork();
+  } catch (stopErr) {
+    unlockLogger.warn('Error finishing the deferred work during lock', {
       error: getErrorMessage(stopErr),
     });
   }

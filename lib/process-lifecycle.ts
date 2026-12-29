@@ -11,7 +11,8 @@
  *      job child finishes its in-flight jobs and the parent applies their
  *      writes (`processor-host.ts`); the filesystem watchers stop, so no
  *      debounce timer reaches for a closed database
- *      (`lib/startup/watcher-shutdown.ts`). The phase ends when every drain has
+ *      (`lib/startup/watcher-shutdown.ts`); work that waits for a debounce
+ *      timer runs at once (`lib/process/deferred-work.ts`). The phase ends when every drain has
  *      settled or after {@link SHUTDOWN_DRAIN_TIMEOUT_MS}, whichever is first.
  *   2. **Teardown.** The databases close in their one order and the instance
  *      lock is released: the function registered with

@@ -9,17 +9,12 @@
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import type { EmbeddableEntityType } from '@/lib/schemas/types';
+import { deferWork } from '@/lib/process/deferred-work';
 import { processSingleton } from '@/lib/utils/process-singleton';
 import { enqueueRefitIfDue } from './builtin-refit-policy';
 import { getErrorMessage } from '@/lib/error-utils';
 
-/**
- * Debounce state for refit scheduling
- * Key: `${userId}:${profileId}`
- */
-const refitDebounceTimers = processSingleton('embedding.refitDebounceTimers', () => new Map<string, NodeJS.Timeout>());
-
-/** Debounce keys whose pending refit was requested with `force`. */
+/** Debounce keys (`${userId}:${profileId}`) whose pending refit was requested with `force`. */
 const forcedRefits = processSingleton('embedding.refitForced', () => new Set<string>());
 
 /**
@@ -76,12 +71,6 @@ export async function scheduleRefit(
   const debounceKey = `${userId}:${profile.id}`;
   if (options.force) forcedRefits.add(debounceKey);
 
-  // Clear any existing timer
-  const existingTimer = refitDebounceTimers.get(debounceKey);
-  if (existingTimer) {
-    clearTimeout(existingTimer);
-  }
-
   logger.debug('[EmbeddingScheduler] Refit check scheduled (debounced)', {
     context: 'scheduleRefit',
     userId,
@@ -90,8 +79,7 @@ export async function scheduleRefit(
   });
 
   // Schedule new refit with debounce
-  const timer = setTimeout(async () => {
-    refitDebounceTimers.delete(debounceKey);
+  deferWork(`refit check:${debounceKey}`, REFIT_DEBOUNCE_MS, async () => {
     const forced = forcedRefits.delete(debounceKey);
 
     try {
@@ -118,9 +106,7 @@ export async function scheduleRefit(
         error: getErrorMessage(error),
       });
     }
-  }, REFIT_DEBOUNCE_MS);
-
-  refitDebounceTimers.set(debounceKey, timer);
+  });
 }
 
 /**

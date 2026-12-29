@@ -34,6 +34,7 @@
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { getRepositories } from '@/lib/repositories/factory'
 import { skippedIds } from '@/lib/database/repositories/every-row'
+import { deferWork } from '@/lib/process/deferred-work'
 import { createKeyedCoalescer } from '@/lib/utils/coalesce-by-key'
 import { processSingleton } from '@/lib/utils/process-singleton'
 import { getErrorMessage } from '@/lib/error-utils'
@@ -151,13 +152,11 @@ export const PRUNE_DEBOUNCE_MS = 5_000
 export const PRUNE_MAX_WAIT_MS = 60_000
 
 interface DebounceState {
-  timer: ReturnType<typeof setTimeout> | null
   /** When the first request of the waiting batch arrived, or null when none waits. */
   firstRequestAt: number | null
 }
 
 const debounce = processSingleton<DebounceState>('embedding.pruneStatus.debounce', () => ({
-  timer: null,
   firstRequestAt: null,
 }))
 
@@ -172,14 +171,11 @@ const debounce = processSingleton<DebounceState>('embedding.pruneStatus.debounce
 export function schedulePruneEmbeddingStatus(): void {
   const now = Date.now()
   if (debounce.firstRequestAt === null) debounce.firstRequestAt = now
-  if (debounce.timer) clearTimeout(debounce.timer)
   const delay = Math.max(0, Math.min(PRUNE_DEBOUNCE_MS, debounce.firstRequestAt + PRUNE_MAX_WAIT_MS - now))
   logger.debug('Embedding status prune requested; debounced', { delayMs: delay })
-  const timer = setTimeout(() => {
-    debounce.timer = null
+  // Start-up and the daily maintenance prune too, so this need not run before a shutdown.
+  deferWork('embedding status prune', delay, () => {
     debounce.firstRequestAt = null
-    void coalescePrune('all', () => pruneEmbeddingStatus())
-  }, delay)
-  timer.unref?.()
-  debounce.timer = timer
+    return coalescePrune('all', () => pruneEmbeddingStatus())
+  }, { canWait: true })
 }

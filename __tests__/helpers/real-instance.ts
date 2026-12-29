@@ -29,6 +29,7 @@ import { initializeDatabase, closeDatabase, _resetForTesting } from '@/lib/datab
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { getRawLLMLogsDatabase } from '@/lib/database/backends/sqlite/llm-logs-client';
 import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
+import { _endDeferredWorkForTesting, _reopenDeferredWorkForTesting } from '@/lib/process/deferred-work';
 import { getRepositories, _resetRepositoriesForTesting } from '@/lib/repositories/factory';
 import type { InstanceDatabase } from '@/migrations/bootstrap/schema-snapshot';
 import type { MigrationRunResult } from '@/migrations/types';
@@ -60,7 +61,8 @@ export interface RealInstance {
   closeDatabase(name: InstanceDatabase): void;
   /**
    * Stop the job processor, its child and its dispatcher, and wait for the work
-   * their last batches left behind, if the suite used them; then close the
+   * their last batches left behind, if the suite used them; drop the deferred
+   * work that waits for its timer and wait for what is running; then close the
    * databases, restore the environment and delete the directory.
    */
   stop(): Promise<void>;
@@ -179,12 +181,16 @@ async function connect(
   // A repository remembers that it has ensured its table. An instance started
   // earlier in this process must not answer for this one's databases.
   _resetRepositoriesForTesting();
+  _reopenDeferredWorkForTesting();
   await prepare();
   await initializeDatabase();
 
   return {
     async disconnect() {
       await finishJobWork();
+      // The follow-up to a write into a store, two seconds after it, would
+      // otherwise start when this database, or all of Jest, has gone.
+      await _endDeferredWorkForTesting();
       await closeDatabase();
       // A suite that read the ledger (`loadMigrationState`) reopened the
       // migration connection; left open, the next instance in this process

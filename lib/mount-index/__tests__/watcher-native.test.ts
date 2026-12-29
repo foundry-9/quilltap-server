@@ -218,6 +218,35 @@ describe('what a report of a held event loop can name (S13.P29)', () => {
   });
 });
 
+describe('the embedding that follows a change on disk', () => {
+  const embeds = jest.mocked(enqueueEmbeddingJobsForMountPoint);
+
+  async function changeAFile(store: DocMountPoint) {
+    const listener = await attachTracked(store);
+    mockLstat.mockResolvedValue(fileStat);
+    mockProcess.mockResolvedValueOnce({ status: 'new', chunksCreated: 1 });
+    listener('change', 'Notes/plan.md');
+    await jest.advanceTimersByTimeAsync(800);
+    embeds.mockClear();
+  }
+
+  it('is not lost when the watcher is restarted while it waits', async () => {
+    const store = makeMountPoint();
+    await changeAFile(store);
+    await refreshMountPoint(store.id);
+    await jest.advanceTimersByTimeAsync(2000);
+    expect(embeds.mock.calls).toEqual([[store.id]]);
+  });
+
+  it('is given up when the store is no longer to be watched', async () => {
+    const store = makeMountPoint();
+    await changeAFile(store);
+    await detachMountPoint(store.id);
+    await jest.advanceTimersByTimeAsync(2000);
+    expect(embeds).not.toHaveBeenCalled();
+  });
+});
+
 describe('document-store watcher domain', () => {
   it('indexes a file that was changed, once per burst', async () => {
     const listener = await attachTracked(makeMountPoint());

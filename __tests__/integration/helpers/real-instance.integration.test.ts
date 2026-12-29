@@ -10,6 +10,12 @@ jest.mock('child_process', () => ({
   fork: (...args: unknown[]) => mockFork(...args),
 }));
 
+const mockEmbeddingPass = jest.fn();
+jest.mock('@/lib/mount-index/embedding-scheduler', () => ({
+  ...jest.requireActual('@/lib/mount-index/embedding-scheduler'),
+  enqueueEmbeddingJobsForMountPoint: async (id: string) => { mockEmbeddingPass(id); return 0; },
+}));
+
 import '../../helpers/real-instance-mocks';
 
 import { EventEmitter } from 'events';
@@ -22,6 +28,9 @@ import { ensureProcessorRunning, isProcessorRunning, stopProcessor } from '@/lib
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { getRawLLMLogsDatabase } from '@/lib/database/backends/sqlite/llm-logs-client';
 import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
+import { getGeneralMountPointId } from '@/lib/instance-settings';
+import { writeDatabaseDocument } from '@/lib/mount-index/database-store';
+import '@/lib/mount-index/watcher';
 import { getRepositories } from '@/lib/repositories/factory';
 import { getSQLiteDatabasePath } from '@/lib/paths';
 import { describeSchema, type InstanceDatabase } from '@/migrations/bootstrap/schema-snapshot';
@@ -141,6 +150,22 @@ describe('stop', () => {
     } finally {
       await settlePostCommitWork();
     }
+  }, 60_000);
+});
+
+describe('stop, after a write into a document store', () => {
+  it('leaves nothing to start when the timer of its follow-up comes due', async () => {
+    await fromTemplate();
+    const general = await getGeneralMountPointId() ?? (await getRepositories().docMountPoints.create({
+      name: 'Harbor', basePath: '', mountType: 'database', storeType: 'documents', enabled: true,
+      includePatterns: [], excludePatterns: [],
+    } as never)).id;
+    await writeDatabaseDocument(general, 'Fog.md', 'Fog on the harbor.');
+    await stop();
+    mockEmbeddingPass.mockClear();
+    // Longer than the debounce of the follow-up (two seconds).
+    await new Promise((resolve) => { setTimeout(resolve, 2_300); });
+    expect(mockEmbeddingPass).not.toHaveBeenCalled();
   }, 60_000);
 });
 

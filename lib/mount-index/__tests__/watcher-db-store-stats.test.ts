@@ -32,6 +32,8 @@ import '@/lib/mount-index/watcher';
 import { onDocumentWritten, onDocumentDeleted } from '@/lib/mount-index/db-store-events';
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
 import { getRepositories } from '@/lib/repositories/factory';
+import { registerDatabaseTeardown, shutDownGracefully } from '@/lib/process-lifecycle';
+import { _reopenDeferredWorkForTesting } from '@/lib/process/deferred-work';
 import { operationsOpenSince } from '@/lib/process/open-operations';
 
 type Listener = (event: { mountPointId: string; relativePath: string }) => void;
@@ -97,6 +99,28 @@ describe('database-backed store follow-up (#395)', () => {
 
     expect(refreshStats).not.toHaveBeenCalled();
     expect(enqueueEmbeddingJobsForMountPoint).toHaveBeenCalledWith('vault-4');
+  });
+
+  it('runs at a shutdown without waiting for its timer, before the databases close', async () => {
+    const order: string[] = [];
+    const exit = jest.spyOn(process, 'exit').mockImplementation((() => { order.push('exit'); }) as never);
+    jest.mocked(enqueueEmbeddingJobsForMountPoint).mockImplementationOnce(async () => {
+      await Promise.resolve();
+      order.push('embedded');
+      return 1;
+    });
+    registerDatabaseTeardown(() => { order.push('closed'); });
+    written({ mountPointId: 'vault-6', relativePath: 'a.md' });
+    try {
+      await shutDownGracefully('SIGTERM');
+      expect(order).toEqual(['embedded', 'closed', 'exit']);
+      await jest.runAllTimersAsync();
+      expect(enqueueEmbeddingJobsForMountPoint).toHaveBeenCalledTimes(1);
+    } finally {
+      exit.mockRestore();
+      globalThis.__quilltapProcessLifecycle = undefined;
+      _reopenDeferredWorkForTesting();
+    }
   });
 
   it('does not keep the process open while it waits', () => {

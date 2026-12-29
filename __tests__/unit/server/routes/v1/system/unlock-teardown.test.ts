@@ -36,6 +36,7 @@ import {
 import { startupState } from '@/lib/startup/startup-state';
 import { discardTemporaryArchives } from '@/lib/backup/temporary-storage';
 import { ptyManager } from '@/lib/terminal/pty-manager';
+import { deferWork, resumeDeferredWork } from '@/lib/process/deferred-work';
 import { allowRunsAfterUnlock, runStoppable } from '@/lib/process/stoppable-runs';
 import { runServerStartup } from '@/lib/startup/run-phases';
 
@@ -131,6 +132,7 @@ describe('bug 64 — unlock route teardown wiring', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     allowRunsAfterUnlock();
+    resumeDeferredWork();
     process.env.ENCRYPTION_MASTER_PEPPER = 'dGVzdC1wZXBwZXItMzItYnl0ZXMtZm9yLXRlc3Rpbmch';
     jest.mocked(setupDbKey).mockReturnValue({ pepper: 'test-pepper-base64' } as never);
     keyState = 'resolved';
@@ -371,6 +373,22 @@ describe('bug 64 — unlock route teardown wiring', () => {
 
       expect(res.status).toBe(200);
       expect(suspendDatabase).toHaveBeenCalled();
+    });
+
+    it('finishes the deferred work before the databases close, and keeps what comes later for the unlock', async () => {
+      const waiting = jest.fn(async () => { expect(suspendDatabase).not.toHaveBeenCalled(); });
+      deferWork('test: waiting', 60_000, waiting);
+      expect((await POST(postRequest('lock'))).status).toBe(200);
+      expect(waiting).toHaveBeenCalledTimes(1);
+      expect(jest.mocked(suspendProcessor).mock.invocationCallOrder[0]).toBeLessThan(waiting.mock.invocationCallOrder[0]);
+
+      const late = jest.fn(async () => undefined);
+      deferWork('test: late', 0, late);
+      await new Promise(resolve => setTimeout(resolve, 10));
+      expect(late).not.toHaveBeenCalled();
+      await POST(postRequest('unlock', { passphrase: 'hunter2hunter2' }));
+      expect(late).toHaveBeenCalledTimes(1);
+      expect(jest.mocked(resumeDatabase).mock.invocationCallOrder[0]).toBeLessThan(late.mock.invocationCallOrder[0]);
     });
 
     it('still locks when the job child could not be stopped cleanly', async () => {

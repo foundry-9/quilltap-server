@@ -14,6 +14,7 @@ import { enqueueEmbeddingGenerate } from '@/lib/background-jobs/queue-service';
 import { isEmbeddingProfileReady } from '@/lib/embedding/profile-readiness';
 import { schedulePruneEmbeddingStatus } from '@/lib/embedding/prune-embedding-status';
 import { themeDraftPathTester } from '@/lib/themes/drafts/location';
+import { oweWhileHeld } from '@/lib/process/deferred-work';
 import { createKeyedCoalescer } from '@/lib/utils/coalesce-by-key';
 import { getErrorMessage } from '@/lib/error-utils';
 
@@ -37,9 +38,14 @@ const coalescePass = createKeyedCoalescer('mount-index.embeddingPass');
  * Finds all chunks without embeddings, determines the user's default
  * embedding profile, and enqueues an EMBEDDING_GENERATE job for each.
  *
+ * While the instance is locked the pass is kept for the unlock, and the answer is 0.
+ *
  * @param mountPointId - The mount point whose chunks need embedding
  */
 export function enqueueEmbeddingJobsForMountPoint(mountPointId: string): Promise<number> {
+  if (oweWhileHeld(`embedding pass:${mountPointId}`, () => enqueueEmbeddingJobsForMountPoint(mountPointId))) {
+    return Promise.resolve(0);
+  }
   return coalescePass(mountPointId, async () => {
     logger.debug('Store embedding pass starting', { mountPointId });
     const enqueued = await runEmbeddingPass(mountPointId);

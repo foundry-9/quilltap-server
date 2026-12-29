@@ -15,9 +15,13 @@
  * state is a {@link processSingleton}: a module evaluated once per bundle
  * must still coalesce with the other bundle's copy.
  *
+ * Every run is counted as deferred work (`lib/process/deferred-work.ts`), since
+ * its callers often do not wait for it: a shutdown and a lock do.
+ *
  * @module utils/coalesce-by-key
  */
 
+import { trackWork } from '@/lib/process/deferred-work';
 import { processSingleton } from '@/lib/utils/process-singleton';
 
 interface KeyState {
@@ -39,7 +43,7 @@ export function createKeyedCoalescer(name: string) {
     if (s.queued) return s.queued as Promise<T>;
 
     const start = (): Promise<T> => {
-      const current = run();
+      const current = trackWork(run());
       s.running = current;
       const clear = () => {
         if (s.running === current) s.running = null;
@@ -57,6 +61,6 @@ export function createKeyedCoalescer(name: string) {
       return start();
     });
     s.queued = queued;
-    return queued;
+    return trackWork(queued);
   };
 }
