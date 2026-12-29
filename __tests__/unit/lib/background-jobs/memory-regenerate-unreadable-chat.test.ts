@@ -599,7 +599,7 @@ describe('retiring a digest when its members are in doubt', () => {
   });
 
   it.each([
-    ['the digests that name a memory', /consolidatedFrom LIKE/],
+    ['the digests that name a memory', /json_each\(memories\.consolidatedFrom\)/],
     ['the members of a digest', /WHERE supersededById IN/],
   ])('writes nothing when %s cannot be listed', async (_what, sql) => {
     const { digest, members } = await newDigest(await newChat(), 2);

@@ -14,7 +14,6 @@ import type { EveryRow } from './every-row';
 import { logger } from '@/lib/logger';
 import { TypedQueryFilter, SortSpec } from '../interfaces';
 import { rawQuery } from '../manager';
-import { chunkArray } from '@/lib/utils/chunk';
 import { unitOfWork } from '../unit-of-work';
 import { requireMainDb } from './main-db';
 import { calculateReinforcedImportance } from '@/lib/memory/scoring/reinforced-importance';
@@ -1708,12 +1707,14 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
   /**
    * The given holders' digests whose `consolidatedFrom` names any of
    * `memberIds` — the delete chokepoint's digest scan. Scoped by holder (a
-   * digest and its members share one) and pre-filtered with a quoted-id LIKE
-   * per member, the same shape as the `relatedMemoryIds` neighbour scan, so it
-   * never walks every digest in the instance. The JSON is parsed here; callers
-   * still check membership exactly. A list that does not parse is null, which
-   * is not "no members". Rows carry `id`, `characterId` and
-   * `consolidatedFrom` only.
+   * digest and its members share one), running one statement per holder
+   * whatever the number of members. It gives the event loop no turn between
+   * holders: `retireMemories` deletes by what this reads, and another writer in
+   * that turn could give a digest a living member, or add a digest that names a
+   * doomed row, after its holder was read. A row whose stored list is not valid
+   * JSON is not returned; a list that is valid JSON but not an array still
+   * comes back as null, which is not "no members". No fallback: a failed read
+   * throws. Rows carry `id`, `characterId` and `consolidatedFrom` only.
    */
   async findDigestsContainingMembers(
     characterIds: readonly string[],
@@ -1724,20 +1725,24 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
         const holders = Array.from(new Set(characterIds));
         const members = Array.from(new Set(memberIds));
         if (holders.length === 0 || members.length === 0) return [];
-        const found = new Map<string, DigestMembersRow>();
-        const holderList = sqlInList(holders);
-        // Members chunked small: each contributes one LIKE term and one bind.
-        const MEMBER_CHUNK = 50;
-        for (const memberChunk of chunkArray(members, MEMBER_CHUNK)) {
+        const memberList = sqlInList(members);
+        const found: DigestMembersRow[] = [];
+        // No event-loop turn between holders: see the doc comment.
+        for (const holder of holders) {
           const rows = await rawQuery<Array<{ id: string; characterId: string; consolidatedFrom: string | null }>>(
             `SELECT id, characterId, consolidatedFrom FROM memories
-              WHERE characterId IN ${holderList.sql}
-                AND (${memberChunk.map(() => 'consolidatedFrom LIKE ?').join(' OR ')})`,
-            [...holderList.params, ...memberChunk.map((id) => `%"${id}"%`)],
+              WHERE characterId = ?
+                AND consolidatedFrom IS NOT NULL
+                AND consolidatedFrom <> '[]'
+                AND json_valid(consolidatedFrom)
+                AND EXISTS (
+                      SELECT 1 FROM json_each(memories.consolidatedFrom)
+                       WHERE value IN ${memberList.sql}
+                    )`,
+            [holder, ...memberList.params],
           );
           for (const row of rows) {
-            if (found.has(row.id)) continue;
-            found.set(row.id, {
+            found.push({
               id: row.id,
               characterId: row.characterId,
               consolidatedFrom: readStoredIdList(row.consolidatedFrom),
@@ -1747,9 +1752,9 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
         logger.debug('Found digests naming doomed members', {
           holders: holders.length,
           members: members.length,
-          digests: found.size,
+          digests: found.length,
         });
-        return Array.from(found.values());
+        return found;
       },
       'Error finding digests containing members',
       { characters: characterIds.length, members: memberIds.length },

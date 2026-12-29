@@ -6,6 +6,7 @@
 
 #### Fixes
 
+- Deleting or archiving a character with tens of thousands of memories no longer stops the server for many seconds while it looks for the digests that name them. The lookup now runs one statement per character. Before, it ran one for every 50 memories deleted.
 - In a search of memories, `GET /api/v1/ui/search` now gives a memory the `matchPriority` that it is sorted by. Before, a memory whose summary has the searched words only with an accented letter in the other case (CAFÉ for café) was marked as a match of the summary and stood among the matches of the full text.
 - A `.qtap` export that cannot read something now fails, and no file is saved. Before, it finished without the part it could not read: a document store without its folders or an upload, a character without memories, plugin data or its whole vault, a chat without its messages, a group without its members. Only two things may still be missing when they cannot be read: the name of the API key beside a profile, and the number of files on a project.
 - A chat, memory, message or other record that is damaged in the database is left out of an export and counted in the file, and importing the file shows a warning for each kind, with the chat, character, store or group it belonged to. Before, it was left out without a word. An export of selected items fails when a selected item itself is damaged.

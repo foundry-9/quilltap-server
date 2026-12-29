@@ -101,7 +101,7 @@ Also left out, with the reason:
 |---|---|---|---|---|---|
 | L250 (#1191) | high | The character list scans and loads chats once per character to show a count | `server/routes/v1/characters/handlers/get.ts` `handleGet` | traced; the query measured | S13.P1 |
 | L260 (#1192) | medium | The chats export picker compares every memory with every chat | `lib/system-tools/export.ts` `handleExportEntities` | traced | S13.P1 |
-| L258 | medium | Deleting or archiving a character with tens of thousands of memories stops the server for many seconds | `lib/database/repositories/memories.repository.ts` `findDigestsContainingMembers` | run (scratch benchmark) | S13.P2 |
+| L258 (#1432) | medium | Deleting or archiving a character with tens of thousands of memories stops the server for many seconds | `lib/database/repositories/memories.repository.ts` `findDigestsContainingMembers` | run (scratch benchmark) | S13.P2 |
 | L259 (#1211) | medium | Each posted line re-reads the whole chat, and a failed re-read stores a message count of zero | `lib/database/repositories/chats-messages.ops.ts` `addMessage`, `deleteMessagesByIds` | traced | S13.P3 |
 | L252 | high | Deleting one filed picture decodes every message of every chat | `lib/files/get-file-associations.ts` `getFileAssociations`; `lib/files/dissociate-stored-file.ts` | traced | S13.P4 |
 | L254 | medium | Opening the character delete dialog reads every one of its chats in full | `lib/cascade-delete.ts` `findExclusiveImagesForChats` | traced | S13.P4 |
@@ -320,16 +320,16 @@ listLinksWithText(mountPointId, { under? }): Promise<DocMountFileLinkWithContent
 
 ### 5.9 What the fixes do
 
-**Digests (L258).** One statement for all ids:
+**Digests (L258).** One statement per holder, for all ids:
 
 ```sql
-SELECT id, characterId, consolidatedFrom FROM memories m
- WHERE m.characterId IN (…) AND m.consolidatedFrom IS NOT NULL AND m.consolidatedFrom <> '[]'
-   AND json_valid(m.consolidatedFrom)
-   AND EXISTS (SELECT 1 FROM json_each(m.consolidatedFrom) WHERE value IN (SELECT value FROM json_each(?)))
+SELECT id, characterId, consolidatedFrom FROM memories
+ WHERE characterId = ? AND consolidatedFrom IS NOT NULL AND consolidatedFrom <> '[]'
+   AND json_valid(consolidatedFrom)
+   AND EXISTS (SELECT 1 FROM json_each(memories.consolidatedFrom) WHERE value IN (…))
 ```
 
-This is the form `removeRelatedMemoryIdsEverywhere` and `findIdsLinkingTo` use. It runs once per holder, with a yield between holders.
+This is the form `removeRelatedMemoryIdsEverywhere` and `findIdsLinkingTo` use. The list of ids goes through `sqlInList`. The lookup runs one statement per holder and does not yield between holders: `retireMemories` plans by these reads and then deletes, and the reads and the delete must see one state. In a turn between two holders a consolidation could give a digest already read as empty a living member, and the digest would be deleted, or write a new digest that names a memory about to go. One statement takes about 12 ms on 30,000 memories, so a turn would gain nothing.
 
 **Counters (L259).** `VISIBLE_MESSAGE_FILTER` sits beside `countsAsVisibleMessage`, in `lib/chat/chat-activity.ts`, and a test holds the two equal over every type and role. `addMessage` and `deleteMessagesByIds` count with it, and S7.P11's replay door uses the same constant. If the count cannot be read, `messageCount` is left out of the update and the failure is logged as an error; the line is already saved. S3.P16 later puts the line and its counters in one unit of work, and from then on a failed count undoes both. The delete also reads `lastMessageAt` strictly and leaves it alone on a failure. `conversation-render.ts` removes a chat's chunks only when a strict count of its rows says there are none. It no longer trusts the stored number.
 
@@ -370,9 +370,9 @@ Every phase leaves `npm run lint`, `npx tsc`, `npm run typecheck:tests` and the 
 - Docs: `data-and-jobs.md` (Repositories). CHANGELOG.
 
 **S13.P2 — A digest is found by one scan.** Flags B. Closes L258. Size small, risk medium.
-- What: `findDigestsContainingMembers` as in §5.9.
+- What: `findDigestsContainingMembers` as in §5.9: one statement per holder, without yielding between holders, because the planning reads of `retireMemories` and its delete must see one state.
 - Needs: nothing. S1.P3 takes this method's fallback away; the two touch different lines, and whichever is second keeps the other's.
-- Test first: a new case in `memories-repository-reads-real-sqlite.test.ts`: with 1,000 members the method runs one statement per holder (20 on HEAD). It finds the digests the old form found, over a table with an empty list, a list that does not parse, a member named twice and two holders.
+- Test first: a new case in `memories-repository-reads-real-sqlite.test.ts`: with 1,000 members the method runs one statement per holder (20 on HEAD), and with two holders no turn of the event loop falls between the two statements. It finds the digests the old form found, over a table with an empty list, a list that does not parse, a member named twice and two holders.
 - Also: `retire-memories-unlink.test.ts` passes unchanged.
 - Docs: `memory.md`. CHANGELOG.
 
@@ -856,4 +856,11 @@ Each gate uses `__tests__/helpers/source-tree.ts`, strips comments with its `str
 - **The open documents.** `LIKE` folds the letters A to Z only and the two lookups fold every letter, so the pattern leaves open whatever another letter could have been recorded as, and `rowsAtPath` and `rowsUnderFolder` decide, as they do in the job child's overlay. A test asks for every letter that has a lower case. A path written without ASCII letters can still read many rows. The overlay reads the whole table when the job has opened or moved a document, because it looks for a moved one where the job still sees it. The comments that said every store treats two spellings as one path are corrected.
 - **The gates.** `heavy-columns.test.ts`, and `count-by-length.test.ts` with `architecture/count-by-length.json`. The second also refuses a variable that is used for its length alone. It starts at 19 reads in 17 files.
 - **Changed tests:** seven suites on real SQLite, or on a stand-in of the manager, now mock `getRawDatabase` or have a logger with `child`; the base repository loads the client. `chat-documents-find-under-folder.test.ts` stubs `selectColumns` in place of `findAll`. No assertion changed.
+- Items struck: none.
+
+**S13.P2, 2026-12-29. A digest is found by one scan.** L258 is closed. `findDigestsContainingMembers` runs one statement per holder, however many members it is given.
+
+- **Departure: no yield between holders.** This spec asked for one. A consolidation that wrote in that turn could leave a digest deleted although it had just gained a living member, or a new digest that names only a deleted memory. The planning reads of `retireMemories` and its delete must see one state, and one statement takes about 12 ms on 30,000 memories. A test holds that no turn falls between two holders.
+- **What can differ from before.** A digest whose stored list is not valid JSON is no longer returned. It used to come back with a null list when its text held the id, and the cascade kept it with a warning. It is still kept, without the warning. A list that is valid JSON and not an array still comes back as null.
+- **Changed test:** `memory-regenerate-unreadable-chat.test.ts` makes this read fail by its SQL text, so its pattern follows the new statement.
 - Items struck: none.

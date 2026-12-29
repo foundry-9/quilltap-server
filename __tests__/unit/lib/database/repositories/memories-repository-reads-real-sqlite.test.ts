@@ -255,3 +255,87 @@ describe('a failed read is not an empty answer', () => {
     await expect(repo.countKeystones(CHARACTER, null)).rejects.toThrow('no such table');
   });
 });
+
+describe('findDigestsContainingMembers', () => {
+  const manager = jest.requireMock<{
+    rawQuery: jest.Mock<Promise<unknown[]>, [string, unknown[]?]>;
+  }>('@/lib/database/manager');
+  const isCountedStatement = (sql: string) =>
+    /^\s*SELECT\b/.test(sql) && sql.includes('consolidatedFrom');
+
+  it('finds digests for 1,000 members in one statement', async () => {
+    const repo = new MemoriesRepository();
+    const members = Array.from({ length: 1000 }, (_, i) => uuid(1000 + i));
+    const first = await seed(repo, { source: 'CONSOLIDATED', consolidatedFrom: [members[0]] });
+    const last = await seed(repo, { source: 'CONSOLIDATED', consolidatedFrom: [members[999]] });
+    await seed(repo, { source: 'CONSOLIDATED', consolidatedFrom: [uuid(5000)] });
+    manager.rawQuery.mockClear();
+
+    const found = await repo.findDigestsContainingMembers([CHARACTER], members);
+
+    expect(found.map((row) => row.id).sort()).toEqual([first.id, last.id].sort());
+    for (const row of found) {
+      expect(Array.isArray(row.consolidatedFrom)).toBe(true);
+    }
+    const counted = manager.rawQuery.mock.calls.filter(([sql]) => isCountedStatement(sql));
+    expect(counted).toHaveLength(1);
+  });
+
+  it('runs one statement per holder, with no event-loop turn between them', async () => {
+    const repo = new MemoriesRepository();
+    const member = uuid(1000);
+    const mine = await seed(repo, { characterId: CHARACTER, source: 'CONSOLIDATED', consolidatedFrom: [member] });
+    const theirs = await seed(repo, { characterId: OTHER, source: 'CONSOLIDATED', consolidatedFrom: [member] });
+    // retireMemories deletes by this read: a turn between holders would let another writer in.
+    const order: string[] = [];
+    const original = manager.rawQuery.getMockImplementation();
+    manager.rawQuery.mockImplementation(async (sql: string, params?: unknown[]) => {
+      if (isCountedStatement(sql)) order.push('read');
+      return original ? original(sql, params) : [];
+    });
+
+    try {
+      const turn = new Promise<void>((resolve) => setImmediate(() => {
+        order.push('turn');
+        resolve();
+      }));
+      const found = await repo.findDigestsContainingMembers([CHARACTER, OTHER], [member]);
+
+      expect(found.map((row) => row.id).sort()).toEqual([mine.id, theirs.id].sort());
+      await turn;
+      expect(order).toEqual(['read', 'read', 'turn']);
+    } finally {
+      if (original) manager.rawQuery.mockImplementation(original);
+    }
+  });
+
+  it('returns only valid-JSON digests of the given holders naming a member', async () => {
+    const repo = new MemoriesRepository();
+    const a = uuid(1000);
+    const b = uuid(1001);
+    const x = uuid(1002);
+
+    const withAX = await seed(repo, { source: 'CONSOLIDATED', consolidatedFrom: [a, x] });
+    const withAB = await seed(repo, { source: 'CONSOLIDATED', consolidatedFrom: [a, b] });
+    const withBB = await seed(repo, { source: 'CONSOLIDATED', consolidatedFrom: [b, b] });
+    await seed(repo, { source: 'CONSOLIDATED', consolidatedFrom: [] });
+    await seed(repo, { source: 'CONSOLIDATED', consolidatedFrom: [x] });
+    const emptyText = await seed(repo, { source: 'CONSOLIDATED', consolidatedFrom: [] });
+    mockDb.prepare('UPDATE memories SET consolidatedFrom = ? WHERE id = ?').run('', emptyText.id);
+    const truncated = await seed(repo, { source: 'CONSOLIDATED', consolidatedFrom: [] });
+    mockDb.prepare('UPDATE memories SET consolidatedFrom = ? WHERE id = ?').run(`["${a}","`, truncated.id);
+    const jsonObject = await seed(repo, { source: 'CONSOLIDATED', consolidatedFrom: [] });
+    mockDb.prepare('UPDATE memories SET consolidatedFrom = ? WHERE id = ?').run(`{"0":"${a}"}`, jsonObject.id);
+    await seed(repo, { characterId: OTHER, source: 'CONSOLIDATED', consolidatedFrom: [a] });
+
+    const found = await repo.findDigestsContainingMembers([CHARACTER, CHARACTER], [a, b, a]);
+
+    const byId = new Map(found.map((row) => [row.id, row]));
+    expect(found).toHaveLength(4);
+    expect([...byId.keys()].sort()).toEqual([withAX.id, withAB.id, withBB.id, jsonObject.id].sort());
+    expect(byId.get(withAX.id)).toEqual({ id: withAX.id, characterId: CHARACTER, consolidatedFrom: [a, x] });
+    expect(byId.get(withAB.id)).toEqual({ id: withAB.id, characterId: CHARACTER, consolidatedFrom: [a, b] });
+    expect(byId.get(withBB.id)).toEqual({ id: withBB.id, characterId: CHARACTER, consolidatedFrom: [b, b] });
+    expect(byId.get(jsonObject.id)).toEqual({ id: jsonObject.id, characterId: CHARACTER, consolidatedFrom: null });
+  });
+});
