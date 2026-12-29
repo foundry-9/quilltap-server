@@ -63,7 +63,7 @@ describe('runSceneClosePass: admit first, then retire per holder', () => {
     jest.mocked(loadChatLedgerView).mockResolvedValue({ chat: { id: 'chat-1', chatType: 'salon', projectId: null }, messages, closes: [close] } as never)
     jest.mocked(getRepositories).mockReturnValue({
       chatSceneCloses: { findById: jest.fn(async () => close) },
-      memories: { findByChatId: jest.fn(async () => [episodeA, episodeB, turnEventA]) },
+      memories: { findStoredRowsByChatId: jest.fn(async () => [episodeA, episodeB, turnEventA]) },
       characters: { findByIdRaw: jest.fn(async (id: string) => ({ id, archivedAt: null })) },
     } as never)
     jest.mocked(retireMemories).mockImplementation(async (ids: readonly string[]) => {

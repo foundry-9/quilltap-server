@@ -39,8 +39,9 @@ These are never deleted by a regenerate:
 - **Memories of a scene you closed.** You confirmed these yourself when you closed the scene (see [Closing a Scene](scene-closing.md)). The episodes already written for the closed part of the chat also stay, and the rebuild writes new episodes only for what came after the close.
 - **Archived memories.** These are older notes that maintenance has moved out of everyday recall.
 - Memories that were never tied to a chat, such as project notes.
+- **Damaged memories that Quilltap cannot identify.** If a memory's record is so damaged that Quilltap cannot tell whether you wrote it, or whether it is archived, it stays. A digest whose list of source notes is damaged stays too, and so does an episode that may belong to a scene you closed. Other damaged memories are deleted with the rest.
 
-To remove one of these on purpose, delete it from the character's memory list.
+To remove one of these on purpose, delete it from the character's memory list. A damaged memory may be missing from that list, and then it cannot be deleted there.
 
 ## Before you start
 
@@ -77,7 +78,9 @@ Do not use it for routine tidying. That is the job of Memory Maintenance.
 
 **The memory count is lower than before.** Rebuilding takes time, and the new rules may keep fewer notes than the old ones. The hourly rate limit does not apply to a rebuild, but Quilltap still skips near-duplicates and trivial notes.
 
-**One chat's memories were not rebuilt.** Quilltap may not have been able to read that chat. Its old memories are still there. The job for that chat gets one attempt and is not tried again. It adds to the **dead** count on the **Tasks Queue** card but is not listed there, and the reason is in Quilltap's log. If the cause was temporary, such as a busy database, run **Re-extract Memories** for that chat again. A chat whose record was already damaged when you started a full regenerate gets no job at all, and is named in Quilltap's log.
+**One chat's memories were not rebuilt.** Quilltap may not have been able to read that chat. Its old memories are still there. The job for that chat gets one attempt and is not tried again. It adds to the **dead** count on the **Tasks Queue** card but is not listed there, and the reason is in Quilltap's log. If the cause was temporary, such as a busy database, run **Re-extract Memories** for that chat again. A chat whose record was already damaged when you started a full regenerate gets no job at all. If it has memories, its ID is in Quilltap's log.
+
+**No chat was rebuilt, and the "In flight" line went back to zero at once.** Before a full regenerate starts on any chat, it reads the list of your chats and finds which chats your memories came from. If either cannot be read, for example because the database was busy, the whole run stops there. No chat is queued and no memory is deleted. The memory jobs that were waiting when you clicked are gone, and the next full regenerate covers their part of the chats. This first job also gets one attempt and is not tried again. It adds to the **dead** count on the **Tasks Queue** card, and the reason is in Quilltap's log. Once the cause is gone, click **Delete and regenerate all memories** again.
 
 **The button reports "No connection profiles found".** Add a provider and connection profile first (see [Connection Profiles](connection-profiles.md)).
 

@@ -117,7 +117,7 @@ function installRepos() {
     findIdsSupersededByAny: jest.fn((c: string[], d: string[]) => real.findIdsSupersededByAny(c, d)),
     removeConsolidatedMembers: jest.fn((c: string, d: string, m: string[]) => real.removeConsolidatedMembers(c, d, m)),
     removeRelatedMemoryIdsEverywhere: jest.fn((list: string[]) => real.removeRelatedMemoryIdsEverywhere(list)),
-    findByChatId: jest.fn(async (chatId: string) =>
+    findStoredRowsByChatId: jest.fn(async (chatId: string) =>
       (db.prepare('SELECT * FROM memories WHERE chatId = ?').all(chatId) as Record<string, unknown>[]).map(rowAsMemory)),
     updateForCharacter: jest.fn(async (_c: string, id: string, patch: Record<string, unknown>) => {
       for (const [k, v] of Object.entries(patch)) {
@@ -395,7 +395,7 @@ describe('retireMemories — the one deletion', () => {
     const report = await retireChatMemories('chat-1')
 
     expect(report.retiredIds.sort()).toEqual(['auto', 'empty-digest'])
-    expect(report.sparedBy).toEqual({ keystone: 1, manual: 1, digest: 1, cold: 1, 'scene-close': 0 })
+    expect(report.sparedBy).toEqual({ keystone: 1, manual: 1, digest: 1, cold: 1, 'scene-close': 0, unreadable: 0 })
     expect(read('keystone')).toBeDefined()
     expect(read('manual')).toBeDefined()
     expect(read('cold')).toBeDefined()

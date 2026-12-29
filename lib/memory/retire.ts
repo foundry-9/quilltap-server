@@ -41,11 +41,12 @@
  */
 
 import { getRepositories } from '@/lib/repositories/factory'
-import type { DanglingMemoryLinks } from '@/lib/database/repositories/memories.repository'
+import type { DanglingMemoryLinks, DigestMembersRow } from '@/lib/database/repositories/memories.repository'
+import { readStoredIdList } from '@/lib/database/repositories/stored-id-list'
 import { rawQuery } from '@/lib/database/manager'
-import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
 import { chunkArray, SQLITE_VARIABLE_CHUNK_SIZE } from '@/lib/utils/chunk'
 import { logger } from '@/lib/logger'
+import { MemorySourceEnum, MemoryTierEnum } from '@/lib/schemas/memory.types'
 import { publishRealtime } from '@/lib/realtime/bus'
 import { memoryIndex } from './index-store'
 import { dropChildMemoryIndex } from './index-store/child-cache'
@@ -91,7 +92,8 @@ export interface RetireOptions {
    * `'manual'`: spare what a policy path must never remove — MANUAL rows,
    * cold rows, a scene close's memories (the operator confirmed them, and
    * extraction never writes them back), and a digest while any of its members
-   * survives. Omitted, every
+   * survives. A row whose source or tier cannot be told is spared too: it may
+   * be any of these. Omitted, every
    * requested row is retired (the per-row purge, cascades of a whole owner).
    */
   keep?: 'manual'
@@ -104,7 +106,7 @@ export interface RetireReport {
   retiredIds: string[]
   /** Requested rows left in place under `keep: 'manual'`. */
   spared: number
-  sparedBy: Record<PolicyProtection | 'scene-close', number>
+  sparedBy: Record<PolicyProtection | 'scene-close' | 'unreadable', number>
   /** Digests retired because the retirement emptied their `consolidatedFrom`. */
   digestsRetiredWithLastMember: number
   vectorsRemoved: number
@@ -139,23 +141,13 @@ function emptyReport(requested: number): RetireReport {
     retired: 0,
     retiredIds: [],
     spared: 0,
-    sparedBy: { keystone: 0, manual: 0, digest: 0, cold: 0, 'scene-close': 0 },
+    sparedBy: { keystone: 0, manual: 0, digest: 0, cold: 0, 'scene-close': 0, unreadable: 0 },
     digestsRetiredWithLastMember: 0,
     vectorsRemoved: 0,
     statusRowsRemoved: 0,
     neighboursTouched: 0,
     digestLinksScrubbed: 0,
     charactersAffected: 0,
-  }
-}
-
-function parseIdList(raw: string | null): string[] {
-  if (!raw) return []
-  try {
-    const parsed = JSON.parse(raw)
-    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : []
-  } catch {
-    return []
   }
 }
 
@@ -173,8 +165,8 @@ async function resolveRows(ids: readonly string[]): Promise<RetireRow[]> {
   return rows
 }
 
-/** A digest as the digest lookups return it. */
-type DigestRef = { id: string; characterId: string; consolidatedFrom: string[] }
+/** A digest as the digest lookups return it; a null `consolidatedFrom` could not be read. */
+type DigestRef = DigestMembersRow
 
 /**
  * The one rule for "this digest is still alive": some member listed in its
@@ -184,7 +176,9 @@ type DigestRef = { id: string; characterId: string; consolidatedFrom: string[] }
  * last-member cascade ask this. Returns the ids of the living digests.
  *
  * The members are read raw ({@link resolveRows}): one whose row does not
- * validate still speaks for its digest, and a failed read throws.
+ * validate still speaks for its digest, and a failed read throws. A digest
+ * whose own list does not parse is taken for living, since what it stands for
+ * is not known; deleting it by itself still removes it.
  */
 async function digestsWithLivingMember(
   digests: readonly DigestRef[],
@@ -192,7 +186,11 @@ async function digestsWithLivingMember(
 ): Promise<Set<string>> {
   const alive = new Set<string>()
   if (digests.length === 0) return alive
-  const memberIds = [...new Set(digests.flatMap((d) => d.consolidatedFrom))].filter((id) => !doomed.has(id))
+  for (const digest of digests) if (!digest.consolidatedFrom) alive.add(digest.id)
+  if (alive.size > 0) {
+    log.warn('Digests kept: their stored list of members does not parse', { digestIds: [...alive] })
+  }
+  const memberIds = [...new Set(digests.flatMap((d) => d.consolidatedFrom ?? []))].filter((id) => !doomed.has(id))
   if (memberIds.length === 0) return alive
   const digestIds = new Set(digests.map((d) => d.id))
   for (const member of await resolveRows(memberIds)) {
@@ -216,11 +214,14 @@ async function applyKeepManual(
   const doomed: RetireRow[] = []
   const sparedDigests: RetireRow[] = []
   for (const row of rows) {
-    const protection = policyProtectionOf({
-      source: row.source as 'AUTO' | 'MANUAL' | 'CONSOLIDATED',
-      tier: row.tier === 'cold' ? 'cold' : 'hot',
-      keystone: !!row.keystone,
-    })
+    const source = MemorySourceEnum.safeParse(row.source)
+    const tier = MemoryTierEnum.safeParse(row.tier ?? 'hot')
+    if (!source.success || !tier.success) {
+      report.sparedBy.unreadable++
+      log.warn('Memory kept: its source or tier cannot be told', { memoryId: row.id, characterId: row.characterId })
+      continue
+    }
+    const protection = policyProtectionOf({ source: source.data, tier: tier.data, keystone: !!row.keystone })
     if (!protection) {
       if (row.sceneCloseId) report.sparedBy['scene-close']++
       else doomed.push(row)
@@ -233,7 +234,7 @@ async function applyKeepManual(
 
   if (sparedDigests.length > 0) {
     const alive = await digestsWithLivingMember(
-      sparedDigests.map((d) => ({ id: d.id, characterId: d.characterId, consolidatedFrom: parseIdList(d.consolidatedFrom) })),
+      sparedDigests.map((d) => ({ id: d.id, characterId: d.characterId, consolidatedFrom: readStoredIdList(d.consolidatedFrom) })),
       new Set(doomed.map((r) => r.id)),
     )
     for (const digest of sparedDigests) {
@@ -289,7 +290,7 @@ async function cascadeEmptiedDigests(
       log.debug('Digest retires with its last member', {
         digestId: row.id,
         characterId: row.characterId,
-        members: parseIdList(row.consolidatedFrom).length,
+        members: readStoredIdList(row.consolidatedFrom)?.length ?? null,
       })
     }
     if (!grew) break
@@ -621,13 +622,14 @@ export async function scrubDanglingMemoryLinks(links: DanglingMemoryLinks): Prom
 
 /**
  * The chat's memories a wipe asks for: all it sourced, less the ones the caller
- * keeps. A failed read throws: "nothing to wipe" would be reported as done, and
- * a regenerate would write every memory again beside the old one.
+ * keeps, read raw, so one whose row does not validate goes too. A failed read
+ * throws: "nothing to wipe" would be reported as done, and a regenerate would
+ * write every memory again beside the old one.
  */
 async function chatWipeIds(chatId: string, keepIds: readonly string[]): Promise<string[]> {
   const keep = new Set(keepIds)
-  const memories = await withStrictRepositoryFailures(() => getRepositories().memories.findByChatId(chatId))
-  return [...new Set(memories.map((m) => m.id))].filter((id) => !keep.has(id))
+  const memories = await getRepositories().memories.findStoredRowsByChatId(chatId)
+  return memories.map((m) => m.id).filter((id) => !keep.has(id))
 }
 
 /**
@@ -644,7 +646,7 @@ export async function retireChatMemories(chatId: string, options: { keepIds?: re
   const ids = await chatWipeIds(chatId, options.keepIds ?? [])
   const report = await retireMemories(ids, { reason: 'chat-wipe', keep: 'manual' })
   if (report.spared > 0) {
-    log.info('Chat wipe spared manual, cold, scene-close and digest rows', {
+    log.info('Chat wipe spared manual, cold, scene-close, digest and unreadable rows', {
       chatId,
       spared: report.spared,
       sparedBy: report.sparedBy,

@@ -66,9 +66,16 @@ export interface SceneClosePassResult {
 
 export { isAutomaticEpisode }
 
-/** The automatic episodes a close replaces: inside the stretch, not straddling its start. */
+/** What {@link episodesInsideStretch} reads of a memory, validated or as stored (`null` is a list that does not parse). */
+type EpisodeRow = Pick<Memory, 'id' | 'characterId' | 'kind' | 'source' | 'sceneCloseId' | 'sourceMessageId'>
+  & { keywords: readonly string[] | null; relatedMemoryIds: readonly string[] | null }
+
+/**
+ * The automatic episodes a close replaces: inside the stretch, not straddling
+ * its start. One whose links do not parse may straddle it, and is left out.
+ */
 export function episodesInsideStretch(
-  memories: readonly Memory[],
+  memories: readonly EpisodeRow[],
   stretchIds: ReadonlySet<string>,
   beforeStretchIds: ReadonlySet<string>,
 ): string[] {
@@ -76,6 +83,7 @@ export function episodesInsideStretch(
   return memories
     .filter(isAutomaticEpisode)
     .filter(m => !!m.sourceMessageId && stretchIds.has(m.sourceMessageId))
+    .filter(m => m.relatedMemoryIds !== null)
     .filter(m => !(m.relatedMemoryIds ?? []).some(id => {
       const fragment = byId.get(id)
       return !!fragment?.sourceMessageId && beforeStretchIds.has(fragment.sourceMessageId)
@@ -90,7 +98,7 @@ export function episodesInsideStretch(
  * after the close is removed these holders need no new ones.
  */
 export function holdersKeepingEpisodes(
-  memories: readonly Memory[],
+  memories: readonly EpisodeRow[],
   stretchIds: ReadonlySet<string>,
   beforeStretchIds: ReadonlySet<string>,
 ): string[] {
@@ -121,10 +129,11 @@ export async function runSceneClosePass(sceneCloseId: string): Promise<SceneClos
   const order = new Map(view.messages.map((m, i) => [m.id, i]))
 
   // The automatic episodes the close's own memories replace, by holder. They
-  // are retired after admission, and only for a holder that got a memory.
+  // are retired after admission, and only for a holder that got a memory. Read
+  // raw, so that an episode whose row does not validate is replaced as well.
   const doomedByHolder = new Map<string, string[]>()
   try {
-    const chatMemories = await repos.memories.findByChatId(close.chatId)
+    const chatMemories = await repos.memories.findStoredRowsByChatId(close.chatId)
     const holderOf = new Map(chatMemories.map(m => [m.id, m.characterId]))
     for (const id of episodesInsideStretch(chatMemories, stretchIds, beforeIds)) {
       const holder = holderOf.get(id)

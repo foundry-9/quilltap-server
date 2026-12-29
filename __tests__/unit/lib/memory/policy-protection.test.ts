@@ -162,7 +162,7 @@ describe('retireChatMemories (bug 201)', () => {
       row('digest', { source: 'CONSOLIDATED', consolidatedFrom: ['member'] }),
     ]
     const bulkDeleteUnsafe = installRepos(memories, {
-      findByChatId: jest.fn(async () => memories),
+      findStoredRowsByChatId: jest.fn(async () => memories),
     })
 
     const result = await retireChatMemories('chat-1')
@@ -181,7 +181,7 @@ describe('retireChatMemories (bug 201)', () => {
       row('digest', { source: 'CONSOLIDATED', consolidatedFrom: ['hot-member', 'moved'] }),
     ]
     const bulkDeleteUnsafe = installRepos([...inChat, moved], {
-      findByChatId: jest.fn(async () => inChat),
+      findStoredRowsByChatId: jest.fn(async () => inChat),
     })
 
     const result = await retireChatMemories('chat-1')
@@ -195,7 +195,7 @@ describe('retireChatMemories (bug 201)', () => {
       row('d1', { source: 'CONSOLIDATED', consolidatedFrom: ['a', 'b'] }),
       row('d2', { source: 'CONSOLIDATED', consolidatedFrom: ['b', 'c'] }),
     ]
-    installRepos(inChat, { findByChatId: jest.fn(async () => inChat) })
+    installRepos(inChat, { findStoredRowsByChatId: jest.fn(async () => inChat) })
 
     await retireChatMemories('chat-1')
 
@@ -206,7 +206,7 @@ describe('retireChatMemories (bug 201)', () => {
   it('wipes a digest whose members are all gone', async () => {
     const inChat = [row('digest', { source: 'CONSOLIDATED', consolidatedFrom: ['gone'] })]
     const bulkDeleteUnsafe = installRepos(inChat, {
-      findByChatId: jest.fn(async () => inChat),
+      findStoredRowsByChatId: jest.fn(async () => inChat),
     })
 
     const result = await retireChatMemories('chat-1')
@@ -218,7 +218,7 @@ describe('retireChatMemories (bug 201)', () => {
   it('deletes nothing when every row is protected', async () => {
     const inChat = [row('manual', { source: 'MANUAL' })]
     const bulkDeleteUnsafe = installRepos(inChat, {
-      findByChatId: jest.fn(async () => inChat),
+      findStoredRowsByChatId: jest.fn(async () => inChat),
     })
 
     const result = await retireChatMemories('chat-1')

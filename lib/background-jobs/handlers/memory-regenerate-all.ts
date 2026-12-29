@@ -29,9 +29,13 @@ import {
   type MemoryRegenerateChatPayload,
 } from '../queue-service';
 import { logger } from '@/lib/logger';
+import { chunkArray } from '@/lib/utils/chunk';
 import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override';
 import { getErrorMessage } from '@/lib/error-utils';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
+
+/** Every chat left alone is named in the log, this many to a line. */
+const CHAT_IDS_PER_LOG_LINE = 20;
 
 /**
  * The chats that memories name and that are gone. `listedChatIds` leaves out a
@@ -47,11 +51,11 @@ async function findOrphanChatIds(jobId: string, listedChatIds: ReadonlySet<strin
     throw new Error('Could not read which chats still exist; no memories were queued for regeneration');
   }
   const unreadable = unlisted.filter((chatId) => existing.has(chatId));
-  if (unreadable.length > 0) {
+  for (const chatIds of chunkArray(unreadable, CHAT_IDS_PER_LOG_LINE)) {
     logger.warn('[MemoryRegenerateAll] Chats that are stored but could not be read; their memories are left alone', {
       jobId,
       count: unreadable.length,
-      chatIds: unreadable.slice(0, 20),
+      chatIds,
     });
   }
   const orphans = unlisted.filter((chatId) => !existing.has(chatId));

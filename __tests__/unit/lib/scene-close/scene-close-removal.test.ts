@@ -68,7 +68,7 @@ describe('removeLatestClose', () => {
   let order: string[]
   let cursor: string | null
   let repos: {
-    memories: { findByChatId: jest.Mock }
+    memories: { findByChatId: jest.Mock; findStoredRowsByChatId: jest.Mock }
     memoryExtractionCursors: { findCursor: jest.Mock; setCursor: jest.Mock; clearCursor: jest.Mock }
     chatSceneCloses: { delete: jest.Mock }
   }
@@ -78,7 +78,10 @@ describe('removeLatestClose', () => {
     order = []
     cursor = 'm9'
     repos = {
-      memories: { findByChatId: jest.fn(async () => [closeMemoryA, keptEpisodeB, laterEpisodeA]) },
+      memories: {
+        findByChatId: jest.fn(async () => [closeMemoryA, keptEpisodeB, laterEpisodeA]),
+        findStoredRowsByChatId: jest.fn(async () => [closeMemoryA, keptEpisodeB, laterEpisodeA]),
+      },
       memoryExtractionCursors: {
         findCursor: jest.fn(async () => cursor),
         setCursor: jest.fn(async () => { order.push('setCursor') }),

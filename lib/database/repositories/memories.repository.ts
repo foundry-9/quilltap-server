@@ -21,6 +21,7 @@ import { blobToFloat32 } from '@/lib/embedding/float32-conversion';
 import { embeddedMemoryHash } from '@/lib/database/embedded-text-hash';
 import { sqlInList } from '../backends/sqlite/in-list';
 import { escapeLikeLiteral } from './like-escape';
+import { readStoredIdList } from './stored-id-list';
 
 /**
  * Input to {@link MemoriesRepository.create}. The tier fields are optional
@@ -56,6 +57,29 @@ export interface DanglingMemoryLinks {
   supersededBy: Array<DanglingMemoryLink & { tier: MemoryTier }>;
 }
 
+/** A digest that names a member, as {@link MemoriesRepository.findDigestsContainingMembers} finds it. */
+export interface DigestMembersRow {
+  id: string;
+  characterId: string;
+  /** Null when the stored list does not parse: its members are not known. */
+  consolidatedFrom: string[] | null;
+}
+
+/**
+ * One memory of a chat as stored, not validated
+ * ({@link MemoriesRepository.findStoredRowsByChatId}). A damaged row may hold
+ * any value in a column.
+ */
+export interface StoredChatMemory extends Pick<
+  Memory,
+  'id' | 'characterId' | 'kind' | 'source' | 'sceneCloseId' | 'sourceMessageId'
+> {
+  /** Null when the stored list does not parse. */
+  keywords: string[] | null;
+  /** Null when the stored list does not parse. */
+  relatedMemoryIds: string[] | null;
+}
+
 /**
  * SQL predicate for "this row is in the hot tier". A NULL tier (a row written
  * before `add-memory-tiers-v1`, or by a path that bypassed `create`) reads as
@@ -79,13 +103,7 @@ type IdListColumn = 'relatedMemoryIds' | 'consolidatedFrom';
 
 /** A JSON id-list column as stored, read leniently (malformed reads as empty). */
 function parseJsonIdList(raw: string | null | undefined): string[] {
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
-  } catch {
-    return [];
-  }
+  return readStoredIdList(raw) ?? [];
 }
 
 /**
@@ -1482,19 +1500,20 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
    * digest and its members share one) and pre-filtered with a quoted-id LIKE
    * per member, the same shape as the `relatedMemoryIds` neighbour scan, so it
    * never walks every digest in the instance. The JSON is parsed here; callers
-   * still check membership exactly. Rows carry `id`, `characterId` and
+   * still check membership exactly. A list that does not parse is null, which
+   * is not "no members". Rows carry `id`, `characterId` and
    * `consolidatedFrom` only.
    */
   async findDigestsContainingMembers(
     characterIds: readonly string[],
     memberIds: readonly string[],
-  ): Promise<Array<{ id: string; characterId: string; consolidatedFrom: string[] }>> {
+  ): Promise<DigestMembersRow[]> {
     return this.safeQuery(
       async () => {
         const holders = Array.from(new Set(characterIds));
         const members = Array.from(new Set(memberIds));
         if (holders.length === 0 || members.length === 0) return [];
-        const found = new Map<string, { id: string; characterId: string; consolidatedFrom: string[] }>();
+        const found = new Map<string, DigestMembersRow>();
         const holderList = sqlInList(holders);
         // Members chunked small: each contributes one LIKE term and one bind.
         const MEMBER_CHUNK = 50;
@@ -1510,7 +1529,7 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
             found.set(row.id, {
               id: row.id,
               characterId: row.characterId,
-              consolidatedFrom: parseJsonIdList(row.consolidatedFrom),
+              consolidatedFrom: readStoredIdList(row.consolidatedFrom),
             });
           }
         }
@@ -1915,6 +1934,35 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
       'Error finding memories by chat ID',
       { chatId },
       []
+    );
+  }
+
+  /**
+   * Every memory a chat sourced, read raw: a row that does not validate is
+   * there too, which {@link findByChatId} leaves out. For what retires a
+   * chat's memories, or keeps some of them back. No fallback: a failed read
+   * throws, since "no memories" would be acted on.
+   */
+  async findStoredRowsByChatId(chatId: string): Promise<StoredChatMemory[]> {
+    return this.safeQuery(
+      async () => {
+        type Row = Omit<StoredChatMemory, 'keywords' | 'relatedMemoryIds'>
+          & { keywords: string | null; relatedMemoryIds: string | null };
+        const rows = await rawQuery<Row[]>(
+          `SELECT id, characterId, kind, source, sceneCloseId, sourceMessageId, keywords, relatedMemoryIds
+             FROM memories
+            WHERE chatId = ?`,
+          [chatId],
+        );
+        logger.debug('Read a chat\'s memories as stored', { chatId, rows: rows.length });
+        return rows.map((row) => ({
+          ...row,
+          keywords: readStoredIdList(row.keywords),
+          relatedMemoryIds: readStoredIdList(row.relatedMemoryIds),
+        }));
+      },
+      'Error reading a chat\'s memories as stored',
+      { chatId },
     );
   }
 

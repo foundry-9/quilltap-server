@@ -20,6 +20,7 @@ import { framedEstablishedFactBody, isEstablishedFact, isEstablishedFactAnnounce
 import { isFoldEligibleMessage } from '@/lib/memory/extraction/window'
 import { memoryClockFor, memoryDateStamp } from '@/lib/memory/time/clock'
 import { retireMemories } from '@/lib/memory/retire'
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
 import { resolveProjectStore } from '@/lib/mount-index/reach'
 import { enqueueMemoryExtraction, isSceneCloseJobInFlight, type MemoryExtractionPayload } from '@/lib/background-jobs/queue-service'
 import { pickExtractionConnectionProfileId } from '@/lib/memory/extraction/context'
@@ -734,8 +735,12 @@ export async function removeLatestClose(chatId: string, sceneCloseId?: string | 
     )
   }
 
-  const chatMemories = await repos.memories.findByChatId(chatId)
-  const memories = chatMemories.filter(m => m.sceneCloseId === latest.id)
+  // Both reads come before the first write, and a failed one throws: the close
+  // must not go while its memories stay. What it wrote is read raw, so a memory
+  // whose row does not validate goes with it. Who still keeps an episode is
+  // asked of the rows that validate: a damaged one stands in for nothing.
+  const memories = (await repos.memories.findStoredRowsByChatId(chatId)).filter(m => m.sceneCloseId === latest.id)
+  const chatMemories = await withStrictRepositoryFailures(() => repos.memories.findByChatId(chatId))
   if (memories.length > 0) await retireMemories(memories.map(m => m.id), { reason: 'scene-close-removed' })
 
   let episodeReread: 'cursor-reset' | 'ranged-job' | 'none' = 'none'
