@@ -30,7 +30,7 @@ import { publishRealtime } from '@/lib/realtime/bus';
 import { CreateOptions, TaggableBaseRepository } from './base.repository';
 import { TaggableEntity, TypedQueryFilter } from '../interfaces';
 import type { TableDefinition } from '../tables/define-table';
-import { runAtomicallyOnMainDb } from './main-db';
+import { unitOfWork } from '../unit-of-work';
 
 /** What a profile must carry for the shared operations. */
 export interface DefaultableProfile extends TaggableEntity {
@@ -161,7 +161,7 @@ export abstract class DefaultableProfileRepository<
         // The table exists before the raw statement reaches it.
         await this.getCollection();
         const table = this.collectionName;
-        const changed = runAtomicallyOnMainDb(`Make default ${this.noun}`, (db) =>
+        const changed = unitOfWork('main', `Make default ${this.noun}`, ({ db }) =>
           db
             .prepare(
               `UPDATE "${table}" SET "isDefault" = ("id" = ?), "updatedAt" = ? ` +

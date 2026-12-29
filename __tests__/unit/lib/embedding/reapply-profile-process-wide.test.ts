@@ -37,7 +37,7 @@ const mockDb = {
 }
 
 jest.mock('@/lib/database/backends/sqlite/client', () => ({ getRawDatabase: () => mockDb }))
-jest.mock('@/lib/database/backends/sqlite/mount-index-client', () => ({ getRawMountIndexDatabase: () => null }))
+jest.mock('@/lib/database/backends/sqlite/mount-index-client', () => ({ getRawMountIndexDatabase: () => null, isMountIndexDegraded: () => false }))
 jest.mock('@/lib/database/backends/sqlite/introspection', () => ({
   tableExists: (_db: unknown, table: string) => table === 'memories',
 }))

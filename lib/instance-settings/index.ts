@@ -289,9 +289,9 @@ async function patchJsonSetting<T extends object>(
     logger.warn('[InstanceSettings] Refused a settings write in the job child', { fields: [key] });
     throw new InstanceSettingsWriteInChildError([key]);
   }
-  const { runAtomicallyOnMainDb } = await loadMainDb();
+  const { unitOfWork } = await loadUnitOfWork();
   const { saved, written } = await settingsWriteChain('instance', async () =>
-    runAtomicallyOnMainDb('Instance settings', (db) => {
+    unitOfWork('main', 'Instance settings', ({ db }) => {
       const row = db.prepare(SELECT_SETTING).get(key) as { value: string } | undefined;
       const current = row ? salvageSetting(key, schema, defaults, row.value) : structuredClone(defaults);
       const next = change(current);
@@ -1031,16 +1031,16 @@ const SELECT_PREFERENCES =
 const settingsWriteChain = createKeyedLock('instance-settings.update');
 
 /**
- * The parent's main connection, for the writer's transaction, loaded on the
+ * The unit of work, for the writer's transaction, loaded on the
  * first write. This module is imported nearly everywhere (every reader of a
  * setting, the job child included) and only the writer needs the SQLite
  * client, which brings the backend's whole module graph with it. A dynamic
  * import, kept so it loads once.
  */
-let mainDb: Promise<typeof import('@/lib/database/repositories/main-db')> | null = null;
-function loadMainDb(): Promise<typeof import('@/lib/database/repositories/main-db')> {
-  mainDb ??= import('@/lib/database/repositories/main-db');
-  return mainDb;
+let unitOfWorkModule: Promise<typeof import('@/lib/database/unit-of-work')> | null = null;
+function loadUnitOfWork(): Promise<typeof import('@/lib/database/unit-of-work')> {
+  unitOfWorkModule ??= import('@/lib/database/unit-of-work');
+  return unitOfWorkModule;
 }
 
 async function readPreferenceRows(): Promise<StoredSettingRow[]> {
@@ -1133,9 +1133,9 @@ export async function updateInstanceSettings(
   // A ready-made patch is refused before the database is touched.
   const ready = typeof change === 'function' ? null : (InstanceSettingsPatchSchema.parse(change) as InstanceSettingsPatch);
   logger.debug('[InstanceSettings] Updating instance settings', { fields, fromCurrent: ready === null });
-  const { runAtomicallyOnMainDb } = await loadMainDb();
+  const { unitOfWork } = await loadUnitOfWork();
   const updated = await settingsWriteChain('instance', async () =>
-    runAtomicallyOnMainDb('Instance settings', (db) => {
+    unitOfWork('main', 'Instance settings', ({ db }) => {
       const select = db.prepare(SELECT_PREFERENCES);
       const stored = new Map(
         (select.all(...PREFERENCE_KEY_LIST.params) as StoredSettingRow[]).map((row) => [row.key, row.value]),

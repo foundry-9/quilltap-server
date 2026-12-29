@@ -36,8 +36,7 @@
 import { randomUUID } from 'node:crypto';
 import { AbstractBaseRepository } from './base.repository';
 import { rawQuery } from '../manager';
-import { getRawDatabase } from '../backends/sqlite/client';
-import { DatabaseUnavailableError } from '../repository-errors';
+import { unitOfWork } from '../unit-of-work';
 import { logger } from '@/lib/logger';
 import { sqlInList } from '../backends/sqlite/in-list';
 import {
@@ -255,7 +254,7 @@ export class WardrobeWearRepository extends AbstractBaseRepository<WardrobeWearS
   async incrementWears(entries: WardrobeWearIncrement[]): Promise<void> {
     if (entries.length === 0) return;
     const now = new Date().toISOString();
-    this.runAtomically((db) => {
+    unitOfWork('main', 'Wardrobe wear ledger', ({ db }) => {
       const statement = db.prepare(WARDROBE_WEAR_INCREMENT_SQL);
       for (const entry of entries) {
         statement.run(
@@ -270,21 +269,6 @@ export class WardrobeWearRepository extends AbstractBaseRepository<WardrobeWearS
         );
       }
     });
-  }
-
-  /**
-   * Run `work` in one synchronous better-sqlite3 transaction on the main
-   * connection. No `await` happens inside, so nothing else on the connection
-   * can interleave; and when the job applier already holds a transaction
-   * (its hand-driven `BEGIN IMMEDIATE`), better-sqlite3 nests this one as a
-   * savepoint rather than failing to begin.
-   */
-  private runAtomically<R>(work: (db: NonNullable<ReturnType<typeof getRawDatabase>>) => R): R {
-    const db = getRawDatabase();
-    if (!db) {
-      throw new DatabaseUnavailableError('Wardrobe wear ledger: the main database is not initialized');
-    }
-    return db.transaction(() => work(db))();
   }
 
   /** Item deleted: drop its rows. A composite's deletion leaves its components' rows alone. */
@@ -311,7 +295,7 @@ export class WardrobeWearRepository extends AbstractBaseRepository<WardrobeWearS
     // Read, fold and delete in one transaction: a failure part-way rolls the
     // whole fold back rather than leaving the wearer's rows *and* their
     // unattributed copies, which would double-count every wear.
-    const folded = this.runAtomically((db) => {
+    const folded = unitOfWork('main', 'Wardrobe wear ledger', ({ db }) => {
       const rows = db
         .prepare(`SELECT * FROM "${WARDROBE_WEAR_STATS_TABLE}" WHERE "wearerCharacterId" = ?`)
         .all(characterId) as RawRow[];

@@ -20,7 +20,7 @@ import {
 } from '@/lib/schemas/text-replacement.types';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { AbstractBaseRepository, CreateOptions } from './base.repository';
-import { runAtomicallyOnMainDb } from './main-db';
+import { unitOfWork } from '../unit-of-work';
 import { documentToRow } from '../backends/sqlite/json-columns';
 import type { TypedQueryFilter } from '../interfaces';
 import { textReplacementRules } from '../tables/settings';
@@ -162,7 +162,7 @@ export class TextReplacementRulesRepository extends AbstractBaseRepository<TextR
 
         // Ensures the table exists before the raw transaction.
         await this.getCollection();
-        const before = runAtomicallyOnMainDb('Text replacement rules', (db) => {
+        const before = unitOfWork('main', 'Text replacement rules', ({ db }) => {
           const { count } = db
             .prepare(`SELECT COUNT(*) AS count FROM "${this.collectionName}"`)
             .get() as { count: number };

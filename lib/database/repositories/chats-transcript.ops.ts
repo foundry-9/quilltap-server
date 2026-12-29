@@ -18,7 +18,8 @@ import { publishRealtime } from '@/lib/realtime/bus';
 import { MESSAGES_PER_TURN, yieldToEventLoop } from '@/lib/utils/sleep';
 import { isConstraintError, isUniqueConstraintError } from '../sqlite-errors';
 import type { ChatOpsContext } from './chats-ops-context';
-import { requireMainDb, runAtomicallyOnMainDb } from './main-db';
+import { unitOfWork } from '../unit-of-work';
+import { requireMainDb } from './main-db';
 import { safeWrite } from './safe-query';
 import { withStrictRepositoryFailures } from './strict-failures';
 
@@ -277,7 +278,7 @@ export class ChatTranscriptOps {
       const batch = encoded.slice(start, start + size);
       // Told to the report only once the transaction has landed.
       const refused: RefusedTranscriptRow[] = [];
-      const landed = runAtomicallyOnMainDb('Transcript insert', (db) => {
+      const landed = unitOfWork('main', 'Transcript insert', ({ db }) => {
         // `chat_messages` has no foreign key: without this a chat deleted
         // between two batches would be left the rest of its lines.
         if (!db.prepare('SELECT 1 FROM "chats" WHERE "id" = ?').get(chatId)) throw new ChatGone();

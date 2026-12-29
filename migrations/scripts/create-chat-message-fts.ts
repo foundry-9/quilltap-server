@@ -72,7 +72,7 @@ export const createChatMessageFtsMigration: Migration = {
       created: missing,
     });
 
-    const { scanned, indexed, total } = rebuildChatMessageFtsIndex(db, (done, all) => {
+    const { scanned, indexed, total } = rebuildChatMessageFtsIndex(db, step => db.transaction(step)(), (done, all) => {
       reportProgress(done, all, 'messages');
     });
 

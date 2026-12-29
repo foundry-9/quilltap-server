@@ -37,6 +37,7 @@
 
 import type { Database as DatabaseType } from 'better-sqlite3';
 import { logger } from '@/lib/logger';
+import type { RunAtomically } from '@/lib/database/unit-of-work';
 import { storedFileUrl } from '@/lib/files/stored-file-ref';
 import { parseJsonOr } from '@/lib/utils/safe-json';
 
@@ -130,6 +131,7 @@ function rewriteColumn(
   db: DatabaseType,
   spec: ColumnHolder,
   retargeter: ReferenceRetargeter,
+  atomically: RunAtomically,
   onProgress?: HolderProgress,
 ): HolderRewriteResult {
   const result: HolderRewriteResult = { holder: spec.holder, scanned: 0, rewritten: 0, unparseable: 0 };
@@ -158,16 +160,19 @@ function rewriteColumn(
     else if (outcome.kind === 'changed') changes.push({ id: row.id, value: outcome.value });
   }
 
-  const update = db.prepare(`UPDATE "${spec.table}" SET "${spec.column}" = ? WHERE "id" = ?`);
-  db.transaction(() => {
-    for (let start = 0; start < changes.length; start += BATCH_SIZE) {
-      for (const change of changes.slice(start, start + BATCH_SIZE)) {
-        result.rewritten += update.run(change.value, change.id).changes;
+  if (changes.length === 0) {
+    onProgress?.(0, 0, spec.holder);
+  } else {
+    const update = db.prepare(`UPDATE "${spec.table}" SET "${spec.column}" = ? WHERE "id" = ?`);
+    atomically(() => {
+      for (let start = 0; start < changes.length; start += BATCH_SIZE) {
+        for (const change of changes.slice(start, start + BATCH_SIZE)) {
+          result.rewritten += update.run(change.value, change.id).changes;
+        }
+        onProgress?.(Math.min(start + BATCH_SIZE, changes.length), changes.length, spec.holder);
       }
-      onProgress?.(Math.min(start + BATCH_SIZE, changes.length), changes.length, spec.holder);
-    }
-  })();
-  if (changes.length === 0) onProgress?.(0, 0, spec.holder);
+    });
+  }
 
   logger.debug('Reference holder rewritten', { context: LOG_CONTEXT, ...result });
   if (result.unparseable > 0) {
@@ -244,17 +249,17 @@ function jsonArrayOfObjects(
 // ============================================================================
 
 /** `characters.defaultImageId`: the portrait. */
-export function rewriteCharacterDefaultImages(db: DatabaseType, r: ReferenceRetargeter, onProgress?: HolderProgress): HolderRewriteResult {
-  return rewriteColumn(db, idColumn('characters', 'defaultImageId'), r, onProgress);
+export function rewriteCharacterDefaultImages(db: DatabaseType, r: ReferenceRetargeter, atomically: RunAtomically, onProgress?: HolderProgress): HolderRewriteResult {
+  return rewriteColumn(db, idColumn('characters', 'defaultImageId'), r, atomically, onProgress);
 }
 
 /** `characters.avatarOverrides[].imageId`: a character's avatar in one chat. */
-export function rewriteCharacterAvatarOverrides(db: DatabaseType, r: ReferenceRetargeter, onProgress?: HolderProgress): HolderRewriteResult {
-  return rewriteColumn(db, jsonArrayOfObjects('characters', 'avatarOverrides', 'imageId', (rt, id) => rt.retarget(id)), r, onProgress);
+export function rewriteCharacterAvatarOverrides(db: DatabaseType, r: ReferenceRetargeter, atomically: RunAtomically, onProgress?: HolderProgress): HolderRewriteResult {
+  return rewriteColumn(db, jsonArrayOfObjects('characters', 'avatarOverrides', 'imageId', (rt, id) => rt.retarget(id)), r, atomically, onProgress);
 }
 
 /** `chats.characterAvatars{}.imageId`: the avatar the avatar job bound per character. */
-export function rewriteChatCharacterAvatars(db: DatabaseType, r: ReferenceRetargeter, onProgress?: HolderProgress): HolderRewriteResult {
+export function rewriteChatCharacterAvatars(db: DatabaseType, r: ReferenceRetargeter, atomically: RunAtomically, onProgress?: HolderProgress): HolderRewriteResult {
   const spec: ColumnHolder = {
     holder: 'chats.characterAvatars{}.imageId',
     table: 'chats',
@@ -274,24 +279,24 @@ export function rewriteChatCharacterAvatars(db: DatabaseType, r: ReferenceRetarg
       return changed ? { kind: 'changed', value: JSON.stringify(next) } : SAME;
     },
   };
-  return rewriteColumn(db, spec, r, onProgress);
+  return rewriteColumn(db, spec, r, atomically, onProgress);
 }
 
 /** `chats.storyBackgroundImageId`: the chat's story background. */
-export function rewriteChatStoryBackgrounds(db: DatabaseType, r: ReferenceRetargeter, onProgress?: HolderProgress): HolderRewriteResult {
-  return rewriteColumn(db, idColumn('chats', 'storyBackgroundImageId'), r, onProgress);
+export function rewriteChatStoryBackgrounds(db: DatabaseType, r: ReferenceRetargeter, atomically: RunAtomically, onProgress?: HolderProgress): HolderRewriteResult {
+  return rewriteColumn(db, idColumn('chats', 'storyBackgroundImageId'), r, atomically, onProgress);
 }
 
 /** `chat_avatar_timeline.imageId`: each avatar a chat bound, dated. */
-export function rewriteAvatarTimelineImages(db: DatabaseType, r: ReferenceRetargeter, onProgress?: HolderProgress): HolderRewriteResult {
-  return rewriteColumn(db, idColumn('chat_avatar_timeline', 'imageId'), r, onProgress);
+export function rewriteAvatarTimelineImages(db: DatabaseType, r: ReferenceRetargeter, atomically: RunAtomically, onProgress?: HolderProgress): HolderRewriteResult {
+  return rewriteColumn(db, idColumn('chat_avatar_timeline', 'imageId'), r, atomically, onProgress);
 }
 
 /**
  * `chat_messages.attachments[]`: a message's attached files. A content id an
  * older chat holds becomes the content's oldest link.
  */
-export function rewriteMessageAttachments(db: DatabaseType, r: ReferenceRetargeter, onProgress?: HolderProgress): HolderRewriteResult {
+export function rewriteMessageAttachments(db: DatabaseType, r: ReferenceRetargeter, atomically: RunAtomically, onProgress?: HolderProgress): HolderRewriteResult {
   const spec: ColumnHolder = {
     holder: 'chat_messages.attachments[]',
     table: 'chat_messages',
@@ -312,7 +317,7 @@ export function rewriteMessageAttachments(db: DatabaseType, r: ReferenceRetarget
       return changed ? { kind: 'changed', value: JSON.stringify(next) } : SAME;
     },
   };
-  return rewriteColumn(db, spec, r, onProgress);
+  return rewriteColumn(db, spec, r, atomically, onProgress);
 }
 
 /**
@@ -320,7 +325,7 @@ export function rewriteMessageAttachments(db: DatabaseType, r: ReferenceRetarget
  * descriptors. They mirror a message's attachments, so a content id is mapped
  * the same way; `downloadUrl` is rebuilt for the new id with `storedFileUrl`.
  */
-export function rewritePendingExternalAttachments(db: DatabaseType, r: ReferenceRetargeter, onProgress?: HolderProgress): HolderRewriteResult {
+export function rewritePendingExternalAttachments(db: DatabaseType, r: ReferenceRetargeter, atomically: RunAtomically, onProgress?: HolderProgress): HolderRewriteResult {
   return rewriteColumn(
     db,
     jsonArrayOfObjects(
@@ -331,12 +336,13 @@ export function rewritePendingExternalAttachments(db: DatabaseType, r: Reference
       (entry, next) => ({ ...entry, fileId: next, downloadUrl: storedFileUrl(next) }),
     ),
     r,
+    atomically,
     onProgress,
   );
 }
 
 /** `chat_disguise_timeline.snapshot.portraitImageId`: a worn disguise's portrait, as snapshotted. */
-export function rewriteDisguiseSnapshotPortraits(db: DatabaseType, r: ReferenceRetargeter, onProgress?: HolderProgress): HolderRewriteResult {
+export function rewriteDisguiseSnapshotPortraits(db: DatabaseType, r: ReferenceRetargeter, atomically: RunAtomically, onProgress?: HolderProgress): HolderRewriteResult {
   const spec: ColumnHolder = {
     holder: 'chat_disguise_timeline.snapshot.portraitImageId',
     table: 'chat_disguise_timeline',
@@ -351,7 +357,7 @@ export function rewriteDisguiseSnapshotPortraits(db: DatabaseType, r: ReferenceR
       return target ? { kind: 'changed', value: JSON.stringify({ ...parsed, portraitImageId: target }) } : SAME;
     },
   };
-  return rewriteColumn(db, spec, r, onProgress);
+  return rewriteColumn(db, spec, r, atomically, onProgress);
 }
 
 /** Every main-database holder in §5.2, in the order they are rewritten. */
@@ -366,13 +372,18 @@ export const MAIN_DB_REFERENCE_HOLDERS = [
   rewriteDisguiseSnapshotPortraits,
 ] as const;
 
-/** Rewrite every main-database holder, one table per transaction, in order. */
+/**
+ * Rewrite every main-database holder, one table per transaction, in order.
+ * `atomically` runs a table's writes in a transaction on `db`: a unit of work
+ * in the server, the migration's own transaction in the migration.
+ */
 export function rewriteMainDbReferences(
   db: DatabaseType,
   retargeter: ReferenceRetargeter,
+  atomically: RunAtomically,
   onProgress?: HolderProgress,
 ): HolderRewriteResult[] {
-  const results = MAIN_DB_REFERENCE_HOLDERS.map(rewrite => rewrite(db, retargeter, onProgress));
+  const results = MAIN_DB_REFERENCE_HOLDERS.map(rewrite => rewrite(db, retargeter, atomically, onProgress));
   logger.debug('Main-database stored-file references rewritten', {
     context: LOG_CONTEXT,
     rewritten: results.reduce((sum, h) => sum + h.rewritten, 0),
@@ -393,7 +404,10 @@ export function collectReferencedIds(db: DatabaseType, ids: ReadonlySet<string>)
     if (ids.has(id)) named.add(id);
     return null;
   };
-  rewriteMainDbReferences(db, { retarget: record, retargetAttachment: record });
+  // The retargeter changes nothing, so no holder has a write to run.
+  rewriteMainDbReferences(db, { retarget: record, retargetAttachment: record }, () => {
+    throw new Error('Collecting the referenced ids must not write');
+  });
   logger.debug('Collected which ids the reference holders still name', { context: LOG_CONTEXT, asked: ids.size, named: named.size });
   return named;
 }

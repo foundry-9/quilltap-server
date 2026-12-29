@@ -26,9 +26,9 @@ jest.mock('@/lib/terminal/pty-manager', () => ({
 }));
 
 let mockRemoved: Record<string, number> | null;
-jest.mock('@/lib/database/repositories/main-db', () => ({
-  ...jest.requireActual('@/lib/database/repositories/main-db'),
-  runAtomicallyOnMainDb: () => mockRemoved,
+jest.mock('@/lib/database/unit-of-work', () => ({
+  ...jest.requireActual('@/lib/database/unit-of-work'),
+  unitOfWork: () => mockRemoved,
 }));
 
 import { ChatsRepository } from '@/lib/database/repositories/chats.repository';

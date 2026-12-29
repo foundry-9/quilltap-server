@@ -126,7 +126,7 @@ function rewriteReferences(db: DatabaseType, mountDb: DatabaseType | null, index
     aliases: readAliases(mountDb),
     oldestLinkByContentId: index.oldestByContent,
   });
-  const results = rewriteMainDbReferences(db, retargeter, (done, total, holder) => reportProgress(done, total, holder));
+  const results = rewriteMainDbReferences(db, retargeter, step => db.transaction(step)(), (done, total, holder) => reportProgress(done, total, holder));
   logger.info('Rewrote stored-file references to link ids', {
     context: LOG_CONTEXT,
     holders: results.map(h => `${h.holder}: ${h.rewritten}/${h.scanned}${h.unparseable ? ` (${h.unparseable} unparseable)` : ''}`),

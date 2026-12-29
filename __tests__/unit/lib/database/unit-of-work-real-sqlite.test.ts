@@ -26,7 +26,6 @@ jest.mock('@/lib/database/backends/sqlite/llm-logs-client', () => ({
 }));
 
 import { QueryTranslationError } from '@/lib/database/query-translation-error';
-import { runAtomicallyOnMainDb } from '@/lib/database/repositories/main-db';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import type { Table } from '@/lib/database/table';
 import { textReplacementRules } from '@/lib/database/tables/settings';
@@ -35,6 +34,7 @@ import { logEntries } from '@/lib/database/tables/llm-logs';
 import {
   holdAfterCommit,
   LONG_UNIT_MS,
+  stepsInUnitsOn,
   unitOfWork,
   UnitOfWorkClosedError,
   UnitOfWorkRefusedError,
@@ -130,6 +130,14 @@ describe('one unit', () => {
     expect(main.inTransaction).toBe(false);
   });
 
+  it('a walker handed stepsInUnitsOn has each step in a unit of its own', () => {
+    const atomically = stepsInUnitsOn('main', 'harbor walk');
+    atomically(() => { main.exec(`UPDATE text_replacement_rules SET toText = 'y'`); unitOfWork('main', 'inner', (tx) => add(tx, 'a')); });
+    expect(() => atomically(() => { unitOfWork('main', 'inner', (tx) => add(tx, 'b')); boom(); })).toThrow('the harbor is closed');
+    expect(rules()).toEqual(['a']);
+    expect(logger.debug).toHaveBeenCalledWith('Unit of work', expect.objectContaining({ who: 'harbor walk', depth: 1, outcome: 'committed' }));
+  });
+
   it('says who asked when the database is not open', () => {
     mockOpen.main = null;
     expect(() => unitOfWork('main', 'Harbor watch', () => 1)).toThrow(/Harbor watch.*not initialized/);
@@ -182,11 +190,11 @@ describe('nesting on one database', () => {
     expect(rules()).toEqual([]);
   });
 
-  it('nests with the older door, both ways round', () => {
-    runAtomicallyOnMainDb('older', () => unitOfWork('main', 'harbor', (tx) => add(tx, 'a')));
+  it('nests with a transaction of the driver, both ways round', () => {
+    main.transaction(() => unitOfWork('main', 'harbor', (tx) => add(tx, 'a')))();
     unitOfWork('main', 'harbor', (tx) => {
       add(tx, 'b');
-      expect(() => runAtomicallyOnMainDb('older', (db) => { db.exec('DELETE FROM text_replacement_rules'); boom(); })).toThrow();
+      expect(() => main.transaction(() => { main.exec('DELETE FROM text_replacement_rules'); boom(); })()).toThrow();
     });
     expect(rules()).toEqual(['a', 'b']);
   });
@@ -336,7 +344,7 @@ describe('inside a transaction opened by hand around awaited calls', () => {
 
   it('runs it at once, with a warning, when that transaction holds nothing', () => {
     const announced = jest.fn();
-    runAtomicallyOnMainDb('older', () => unitOfWork('main', 'harbor', (tx) => tx.afterCommit(announced)));
+    main.transaction(() => unitOfWork('main', 'harbor', (tx) => tx.afterCommit(announced)))();
     expect(announced).toHaveBeenCalledTimes(1);
     expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('runs before it'), expect.objectContaining({ who: 'harbor' }));
   });

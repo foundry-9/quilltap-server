@@ -3,10 +3,10 @@
  * directly.
  *
  * Most repositories reach the main database through the collection layer and
- * never see a connection. The few that need one synchronous better-sqlite3
- * transaction (read, compare and write with nothing able to interleave) take
- * it from here, so "the main database is not open yet" is one check with one
- * message rather than a copy in each file. The mount-index and LLM-logs
+ * never see a connection. The few that read it with SQL of their own take it
+ * from here, so "the main database is not open yet" is one check with one
+ * message rather than a copy in each file. A transaction is a unit of work
+ * (`lib/database/unit-of-work.ts`), which takes it here too. The mount-index and LLM-logs
  * databases have the same guard beside their clients
  * (`backends/sqlite/mount-index-guard.ts`, `llm-logs-guard.ts`).
  *
@@ -29,16 +29,4 @@ export function requireMainDb(who: string): DatabaseType {
     throw new DatabaseUnavailableError(`${who}: the main database is not initialized`);
   }
   return db;
-}
-
-/**
- * Run `work` in one synchronous better-sqlite3 transaction on the main
- * connection, and return what it returns. Nests as a savepoint inside a
- * transaction already open on that connection, such as the job applier's.
- * Throws when the database is not initialized, and rethrows whatever `work`
- * throws after rolling back.
- */
-export function runAtomicallyOnMainDb<R>(who: string, work: (db: DatabaseType) => R): R {
-  const db = requireMainDb(who);
-  return db.transaction(() => work(db))();
 }

@@ -33,6 +33,7 @@ jest.mock('@/lib/logger', () => {
 interface TestState {
   main: any
   mount: any
+  mountDegraded?: boolean
   mainPath: string
   mountPath: string
   profile: any
@@ -44,6 +45,7 @@ jest.mock('@/lib/database/backends/sqlite/client', () => ({
 }))
 jest.mock('@/lib/database/backends/sqlite/mount-index-client', () => ({
   getRawMountIndexDatabase: jest.fn(() => (global as any).__reapplyTest.mount),
+  isMountIndexDegraded: jest.fn(() => (global as any).__reapplyTest.mountDegraded === true),
 }))
 jest.mock('@/lib/paths', () => ({
   getSQLiteDatabasePath: jest.fn(() => (global as any).__reapplyTest.mainPath),
@@ -361,6 +363,17 @@ describe('reapplyEmbeddingProfile in the parent', () => {
     expect(result.mountBackupPath).toBeNull()
     expect(result.perTable.map((t) => t.table)).toEqual(['memories', 'conversation_chunks'])
     expect(dimsOf(parentMount, 'doc_mount_chunks')).toEqual([WIDE, WIDE])
+  })
+
+  it('leaves a mount index that failed its integrity check alone, and finishes the main database', async () => {
+    state().mountDegraded = true
+
+    const result = await reapplyEmbeddingProfile(state().profile)
+
+    expect(result.mountBackupPath).toBeNull()
+    expect(result.perTable.map((t) => t.table)).toEqual(['memories', 'conversation_chunks'])
+    expect(dimsOf(parentMount, 'doc_mount_chunks')).toEqual([WIDE, WIDE])
+    expect(memoryIndex.reloadAll).toHaveBeenCalled()
   })
 
   it('refuses a target wider than anything stored', async () => {

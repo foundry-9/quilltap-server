@@ -46,6 +46,7 @@ const CREATE_CHAT_MESSAGES = `
 
 describe('chat message FTS', () => {
   let db: any
+  const atomically = (step: () => void): void => db.transaction(step)()
 
   const insert = (
     id: string,
@@ -240,7 +241,7 @@ END`
       expect(staleChatMessageFtsTriggers(db)).toEqual([])
       expect(countEligibleChatMessages(db)).not.toBe(countIndexedChatMessages(db))
 
-      rebuildChatMessageFtsIndex(db)
+      rebuildChatMessageFtsIndex(db, atomically)
       expect(search('"dirigible"*')).toEqual(['msg-02'])
 
       db.prepare(
@@ -262,7 +263,7 @@ END`
       db.exec('DELETE FROM "chat_messages_fts_map"')
       expect(search('"interchange"*')).toEqual([])
 
-      const result = rebuildChatMessageFtsIndex(db)
+      const result = rebuildChatMessageFtsIndex(db, atomically)
       expect(result).toMatchObject({ scanned: 2, indexed: 2, total: 2 })
       expect(search('"interchange"*')).toEqual(['msg-01'])
       expect(search('"istanbul"*')).toEqual(['msg-02'])
@@ -272,15 +273,15 @@ END`
     it('reports progress per batch', () => {
       for (let i = 1; i <= 8; i++) insert(`msg-${String(i).padStart(2, '0')}`, `line ${i}`)
       const onProgress = jest.fn()
-      rebuildChatMessageFtsIndex(db, onProgress)
+      rebuildChatMessageFtsIndex(db, atomically, onProgress)
       expect(onProgress).toHaveBeenCalledWith(8, 8)
     })
 
     it('is idempotent — a second rebuild leaves the same index', () => {
       for (let i = 1; i <= 5; i++) insert(`msg-${String(i).padStart(2, '0')}`, `estate ${i}`)
-      rebuildChatMessageFtsIndex(db)
+      rebuildChatMessageFtsIndex(db, atomically)
       const first = search('"estate"*')
-      rebuildChatMessageFtsIndex(db)
+      rebuildChatMessageFtsIndex(db, atomically)
       expect(search('"estate"*')).toEqual(first)
       expect(countIndexedChatMessages(db)).toBe(5)
     })

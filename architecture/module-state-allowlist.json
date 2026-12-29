@@ -23,7 +23,7 @@
     { "file": "lib/help/help-doc-sync.ts", "name": "reconcilePromise", "reason": "per-copy-by-design", "note": "Once-and-keep reconcile that retries after a failure; a copy costs at most one extra reconcile. Kept module-level by the coordinator's decision in S11.P4 (refactor-4-17-shared-utilities.md §9, Phase 4)." },
     { "file": "lib/host-rewrite.ts", "name": "cachedGatewayHost", "reason": "constant-after-init", "note": "The Docker gateway host, resolved once." },
     { "file": "lib/host-rewrite.ts", "name": "rewriteLoggerInstance", "reason": "constant-after-init", "note": "A child logger made on first use." },
-    { "file": "lib/instance-settings/index.ts", "name": "mainDb", "reason": "constant-after-init", "note": "A dynamic-import handle, loaded once." },
+    { "file": "lib/instance-settings/index.ts", "name": "unitOfWorkModule", "reason": "constant-after-init", "note": "A dynamic-import handle, loaded once." },
     { "file": "lib/inventory/refs.ts", "name": "byIdCache", "reason": "memo-cache", "note": "An id index per item pool array." },
     { "file": "lib/llm/pricing-fetcher.ts", "name": "catalogRetry", "reason": "memo-cache", "note": "Pricing catalog cache with its own TTLs." },
     { "file": "lib/llm/pricing-fetcher.ts", "name": "openRouterPublicCache", "reason": "memo-cache", "note": "Pricing catalog cache with its own TTLs." },

@@ -64,6 +64,7 @@
 
 import type { Database as DatabaseType } from 'better-sqlite3';
 import { logger } from '@/lib/logger';
+import type { RunAtomically } from '../../unit-of-work';
 import { chatMessageVisibilitySql } from './chat-message-visibility';
 
 /** The contentless FTS5 index. */
@@ -278,11 +279,14 @@ export interface ChatMessageFtsRebuildResult {
  * The text is read through `qt_text()`, so this is correct whether or not the
  * compression backfill has run.
  *
+ * @param atomically runs one step in a transaction on `db`: a unit of work in
+ *   the server, the migration's own transaction in a migration. Each batch is a step.
  * @param onProgress called once per batch with (scanned, total), for the
  *   migration's `reportProgress`.
  */
 export function rebuildChatMessageFtsIndex(
   db: DatabaseType,
+  atomically: RunAtomically,
   onProgress?: (scanned: number, total: number) => void,
 ): ChatMessageFtsRebuildResult {
   const startedAt = Date.now();
@@ -313,14 +317,11 @@ export function rebuildChatMessageFtsIndex(
     text: string | null;
   }
 
-  const apply = db.transaction((rows: Row[]) => {
-    let written = 0;
+  const apply = (rows: Row[]): void => atomically(() => {
     for (const row of rows) {
       const ftsId = insertMap.run(row.id).lastInsertRowid;
       insertFts.run(ftsId, row.text ?? '');
-      written++;
     }
-    return written;
   });
 
   let scanned = 0;
@@ -330,7 +331,8 @@ export function rebuildChatMessageFtsIndex(
     const batch = select.all(lastRowid) as Row[];
     if (batch.length === 0) break;
     lastRowid = batch[batch.length - 1].rid;
-    indexed += apply(batch) as number;
+    apply(batch);
+    indexed += batch.length;
     scanned += batch.length;
     onProgress?.(scanned, total);
     logger.debug('Chat message FTS rebuild batch', { scanned, total });

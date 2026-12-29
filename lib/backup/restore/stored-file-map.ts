@@ -56,6 +56,7 @@ import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { getRepositories } from '@/lib/repositories/factory';
 import { requireMainDb } from '@/lib/database/repositories/main-db';
+import { stepsInUnitsOn } from '@/lib/database/unit-of-work';
 import { getRawMountIndexDatabase, isMountIndexDegraded } from '@/lib/database/backends/sqlite/mount-index-client';
 import { contentOfBlob, readLinkIndex } from '@/lib/files/legacy-row-aliases';
 import { buildReferenceRetargeter, rewriteMainDbReferences } from '@/lib/files/retarget-references';
@@ -201,7 +202,7 @@ export async function applyRestoredFileFold(
     oldestLinkByContentId: index.oldestByContent,
   });
   try {
-    result.rowsRewritten = rewriteMainDbReferences(db, retargeter).reduce((sum, h) => sum + h.rewritten, 0);
+    result.rowsRewritten = rewriteMainDbReferences(db, retargeter, stepsInUnitsOn('main', 'Restored file references')).reduce((sum, h) => sum + h.rewritten, 0);
   } catch (error) {
     result.warnings.push(`Failed to re-address restored file references: ${publicErrorMessage(error)}`);
     logger.warn('Failed to re-address restored file references', { context: LOG_CONTEXT, error: getErrorMessage(error) });

@@ -26,6 +26,7 @@
 
 import { logger } from '@/lib/logger'
 import { embeddingToBlob, parseLegacyEmbeddingText } from '@/lib/embedding/float32-conversion'
+import { unitOfWork } from '@/lib/database/unit-of-work'
 import { getErrorMessage } from '@/lib/error-utils'
 
 interface RepairResult {
@@ -89,7 +90,7 @@ function repairTableTextEmbeddings(
 
   let repaired = 0
 
-  const applyPage = db.transaction((batch: { id: string; embedding: string }[]) => {
+  const applyPage = (batch: { id: string; embedding: string }[]): void => unitOfWork('main', 'Embedding repair', () => {
     for (const row of batch) {
       const embedding = parseLegacyEmbeddingText(row.embedding)
       if (embedding === undefined) {
@@ -129,10 +130,9 @@ function repairTableTextEmbeddings(
         // the repair on every restart. Index lookups treat them as missing
         // embeddings, same as never-embedded rows.
         const nullify = db.prepare(`UPDATE ${table} SET embedding = NULL WHERE id = ?`)
-        const nullifyBatch = db.transaction((ids: string[]) => {
-          for (const id of ids) nullify.run(id)
+        unitOfWork('main', 'Embedding repair', () => {
+          for (const row of page) nullify.run(row.id)
         })
-        nullifyBatch(page.map(r => r.id))
         break
       }
     } else {

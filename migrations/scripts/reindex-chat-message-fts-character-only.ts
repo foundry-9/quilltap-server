@@ -70,7 +70,7 @@ export const reindexChatMessageFtsCharacterOnlyMigration: Migration = {
       indexedBefore: before,
     });
 
-    const { scanned, indexed, total } = rebuildChatMessageFtsIndex(db, (done, all) => {
+    const { scanned, indexed, total } = rebuildChatMessageFtsIndex(db, step => db.transaction(step)(), (done, all) => {
       reportProgress(done, all, 'messages');
     });
     const dropped = Math.max(0, before - indexed);

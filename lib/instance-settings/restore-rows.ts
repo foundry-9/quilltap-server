@@ -23,7 +23,7 @@
 
 import type { Database as DatabaseType } from 'better-sqlite3';
 import { sqlInList } from '@/lib/database/backends/sqlite/in-list';
-import { runAtomicallyOnMainDb } from '@/lib/database/repositories/main-db';
+import { unitOfWork } from '@/lib/database/unit-of-work';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { logger } from '@/lib/logger';
@@ -87,7 +87,7 @@ export async function restoreInstanceSettingRows(
     return result;
   }
   const changedKeys: string[] = [];
-  runAtomicallyOnMainDb('Instance settings restore', (db) => {
+  unitOfWork('main', 'Instance settings restore', ({ db }) => {
     const upsert = db.prepare(UPSERT);
     const insertIfAbsent = db.prepare(INSERT_IF_ABSENT);
     for (const row of rows) {
@@ -109,6 +109,8 @@ export async function restoreInstanceSettingRows(
           logger.debug('[InstanceSettings] Restore kept the instance’s own preference', { key: row.key });
         }
       } catch (error) {
+        // SQLite has ended the transaction itself: a later row would be saved on its own.
+        if (!db.inTransaction) throw error;
         result.failed.push({ key: row.key, error: publicErrorMessage(error) });
         logger.warn('[InstanceSettings] Failed to restore an instance setting', { key: row.key, error: getErrorMessage(error) });
       }

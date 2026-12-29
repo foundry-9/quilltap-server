@@ -24,6 +24,7 @@
 
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
+import { unitOfWork } from '@/lib/database/unit-of-work';
 import { getGeneralMountPointId } from '@/lib/instance-settings';
 import { readInstanceSettingTextSync, writeInstanceSettingTextSync } from '@/lib/instance-settings/raw-sync';
 import { ensureGeneralWardrobeFolder } from '@/lib/mount-index/general-wardrobe';
@@ -199,11 +200,10 @@ export async function moveSharedWardrobeToGeneral(): Promise<MoveSharedWardrobeR
 
   // Delete the rows we successfully wrote.
   if (movedIds.length > 0) {
-    const stmt = db.prepare(`DELETE FROM "wardrobe_items" WHERE "id" = ?`);
-    const tx = db.transaction((ids: string[]) => {
-      for (const id of ids) result.deleted += stmt.run(id).changes;
+    result.deleted = unitOfWork('main', 'Shared wardrobe move', (tx) => {
+      const stmt = tx.db.prepare(`DELETE FROM "wardrobe_items" WHERE "id" = ?`);
+      return movedIds.reduce((deleted, id) => deleted + stmt.run(id).changes, 0);
     });
-    tx(movedIds);
   }
 
   // Only mark complete if everything moved; otherwise retry stragglers next boot.

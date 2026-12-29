@@ -30,7 +30,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { rawQuery } from '../manager';
-import { runAtomicallyOnMainDb } from './main-db';
+import { unitOfWork } from '../unit-of-work';
 import { publishRealtime } from '@/lib/realtime/bus';
 import {
   CHAT_AVATAR_TIMELINE_COLUMNS,
@@ -115,7 +115,7 @@ export class ChatAvatarTimelineRepository {
     const { chatId, characterId, imageId, source, priorImageId } = input;
     try {
       const at = new Date().toISOString();
-      const outcome = runAtomicallyOnMainDb('Avatar timeline', (db): AvatarTimelineRecordOutcome => {
+      const outcome = unitOfWork('main', 'Avatar timeline', ({ db }): AvatarTimelineRecordOutcome => {
         const latest = db
           .prepare(
             `SELECT * FROM "${CHAT_AVATAR_TIMELINE_TABLE}" WHERE "chatId" = ? AND "characterId" = ?

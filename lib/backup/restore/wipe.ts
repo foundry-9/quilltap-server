@@ -25,6 +25,7 @@ import type { Database as DatabaseType } from 'better-sqlite3';
 import { getRawLLMLogsDatabase, isLLMLogsDegraded } from '@/lib/database/backends/sqlite/llm-logs-client';
 import { getRawMountIndexDatabase, isMountIndexDegraded } from '@/lib/database/backends/sqlite/mount-index-client';
 import { requireMainDb } from '@/lib/database/repositories/main-db';
+import { unitOfWork } from '@/lib/database/unit-of-work';
 import { deleteInstancePreferences } from '@/lib/instance-settings/restore-rows';
 import { logger } from '@/lib/logger';
 import { clearLegacyFileRows } from '@/migrations/lib/legacy-file-rows';
@@ -142,8 +143,8 @@ export function runWipe(kind: WipeKind): WipeCounts {
   const wipeFrom = (at: number): void => {
     const database = open[at];
     if (!database) return;
-    const { name, db } = database;
-    db.transaction(() => {
+    const { name } = database;
+    unitOfWork(name, 'Wipe', ({ db }) => {
       db.pragma('defer_foreign_keys = ON');
       if (name === 'mountIndex') storedFiles = countStoredFiles(db);
       if (name === 'main') {
@@ -158,7 +159,7 @@ export function runWipe(kind: WipeKind): WipeCounts {
       }
       // The next database inside this transaction, so its failure undoes this one too.
       wipeFrom(at + 1);
-    })();
+    });
   };
   wipeFrom(0);
 

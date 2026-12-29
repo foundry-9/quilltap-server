@@ -32,8 +32,8 @@ jest.mock('@/lib/realtime/bus', () => ({
 
 // The delete goes to the main connection itself, in one transaction (#1122);
 // this stands for it over `rows`, with no extraction cursors in the database.
-jest.mock('@/lib/database/repositories/main-db', () => ({
-  runAtomicallyOnMainDb: (_who: string, work: (db: unknown) => unknown) => work({
+jest.mock('@/lib/database/unit-of-work', () => ({
+  unitOfWork: (_target: string, _who: string, work: (tx: { db: unknown }) => unknown) => work({ db: {
     prepare: () => ({
       get: () => undefined,
       run: (_chatId: string, ...ids: string[]) => {
@@ -42,7 +42,7 @@ jest.mock('@/lib/database/repositories/main-db', () => ({
         return { changes: before - rows.length }
       },
     }),
-  }),
+  } }),
 }))
 
 const NOW = '2026-09-11T12:49:25.818Z'

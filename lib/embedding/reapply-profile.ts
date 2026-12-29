@@ -43,8 +43,9 @@ import path from 'path'
 import type { Database as DatabaseType } from 'better-sqlite3'
 import { logger } from '@/lib/logger'
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client'
-import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client'
+import { getRawMountIndexDatabase, isMountIndexDegraded } from '@/lib/database/backends/sqlite/mount-index-client'
 import { DatabaseUnavailableError } from '@/lib/database/repository-errors'
+import { unitOfWork } from '@/lib/database/unit-of-work'
 import { getMountIndexDatabasePath, getSQLiteDatabasePath } from '@/lib/paths'
 import { getRepositories } from '@/lib/repositories/factory'
 import { invalidateAll as invalidateMountChunkCacheAll } from '@/lib/mount-index/mount-chunk-cache'
@@ -164,7 +165,7 @@ function sliceAndNormalize(
  * opened, or degraded). This module never opens a connection of its own.
  */
 function parentMountIndexDatabase(): DatabaseType | null {
-  const db = getRawMountIndexDatabase()
+  const db = isMountIndexDegraded() ? null : getRawMountIndexDatabase()
   if (!db) {
     logger.warn('[ReapplyProfile] The mount index is not open in this process; doc_mount_chunks is left alone')
   }
@@ -199,10 +200,12 @@ function vacuumIntoBackup(db: DatabaseType, srcPath: string): string {
 /**
  * Walk one table and rewrite any embedding BLOBs longer than `targetDim`, a
  * page of rows at a time in id order. Each page is read and computed outside
- * a transaction and written in one of its own, and the event loop gets its turns
+ * a transaction and written in a unit of work on `target`, whose connection
+ * `db` is, and the event loop gets its turns
  * between pages (`forEachRow`) so the parent keeps serving requests.
  */
 async function reapplyTable(
+  target: 'main' | 'mountIndex',
   db: DatabaseType,
   table: string,
   targetDim: number,
@@ -220,7 +223,7 @@ async function reapplyTable(
     `SELECT id, embedding FROM "${table}" WHERE embedding IS NOT NULL AND id > ? ORDER BY id LIMIT ?`,
   )
   const update = db.prepare(`UPDATE "${table}" SET embedding = ? WHERE id = ?`)
-  const writeMany = db.transaction((items: { id: string; blob: Buffer }[]) => {
+  const writeMany = (items: { id: string; blob: Buffer }[]): void => unitOfWork(target, 'Re-apply embedding profile', () => {
     for (const item of items) update.run(item.blob, item.id)
   })
 
@@ -402,7 +405,7 @@ async function reapplyOnParentConnections(
   const perTable: TableReapplyResult[] = []
   for (const table of MAIN_DB_TABLES) {
     if (!tableExists(main, table)) continue
-    const result = await reapplyTable(main, table, targetDim, normalize)
+    const result = await reapplyTable('main', main, table, targetDim, normalize)
     perTable.push(result)
     logger.info(`[ReapplyProfile] ${table}`, result)
   }
@@ -432,7 +435,7 @@ async function reapplyOnParentConnections(
       throw err
     }
 
-    const result = await reapplyTable(mount, 'doc_mount_chunks', targetDim, normalize)
+    const result = await reapplyTable('mountIndex', mount, 'doc_mount_chunks', targetDim, normalize)
     perTable.push(result)
     logger.info('[ReapplyProfile] doc_mount_chunks', result)
 

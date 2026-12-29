@@ -28,6 +28,7 @@
  */
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
+import { stepsInUnitsOn } from '@/lib/database/unit-of-work';
 import {
   countEligibleChatMessages,
   countIndexedChatMessages,
@@ -90,7 +91,7 @@ export async function reconcileChatMessageFts(): Promise<ChatMessageFtsReconcile
         eligible: result.eligible,
         indexed: result.indexed,
       });
-      const rebuild = rebuildChatMessageFtsIndex(db);
+      const rebuild = rebuildChatMessageFtsIndex(db, stepsInUnitsOn('main', 'Message search index'));
       result.rebuilt = true;
       logger.info('Message search index rebuilt', {
         indexed: rebuild.indexed,

@@ -855,3 +855,22 @@ Departures:
 - The operators nobody uses still work, because S3.P4 had not landed. `updateStatement` takes assignments that are already SQL, for `$push`, `$pull` and `$addToSet`; that argument goes with them.
 - Two suites were edited. `query-translator.test.ts` compares SQL text and called three functions that are gone; its cases are kept in the new terms. In `table-codecs.integration.test.ts`, four cases expected a NULL of the 13 columns to vanish. Every other suite passed unedited.
 - `documentToRow` stays in `json-columns.ts` for the one repository that writes its own INSERT, `text-replacement-rules`, whose rows are flat, and for four suites that seed with it. S3.P19 converts that repository and can delete it.
+
+### S3.P12 — 2026-12-29
+
+`runAtomicallyOnMainDb` and `WardrobeWearRepository.runAtomically` are gone, and their callers use `unitOfWork('main', …)`: every call there was, those of S11.P2's chat delete and S7.P11's transcript insert included. So do the main-database transactions of `lib/startup/`, `lib/files/retarget-references.ts`, `lib/embedding/reapply-profile.ts` and `chat-message-fts.ts`. The bodies are unchanged. The phase closes no item, and nothing was struck.
+
+What the unit of work changes for these callers: the write lock is taken at once and not at the first write, and in the job child or a dry scope the call is refused before it begins.
+
+Added to the plan:
+
+- **Two walkers take their transaction as an argument.** `rebuildChatMessageFtsIndex` and `rewriteMainDbReferences` also run in migrations, on the migration's own connection, which a unit of work cannot reach. `RunAtomically` and `stepsInUnitsOn(target, who)`, in `unit-of-work.ts`, are for them. A holder with nothing to change opens no transaction, so `collectReferencedIds`, which only reads, hands over one that throws.
+- **`runWipe`** (S11.P12) was not in the count of the plan. Its three nested transactions are units now, in the same order.
+- **`reapplyTable` writes `doc_mount_chunks` through a unit too**, since one function serves both databases. A unit refuses a mount index that failed its integrity check, so `parentMountIndexDatabase` answers null for one, as its comment already said: the pass leaves it alone and finishes.
+- **`restoreInstanceSettingRows` stops when SQLite has ended the transaction itself.** It catches the failure of one row and goes on, and the rows after it were then each saved on their own (tested with a trigger that rolls back: it failed before). `insertBatches` catches only a refused constraint, which leaves the transaction open.
+
+Departures:
+
+- `transaction-door.test.ts` does not exist here: S3.P4 makes it, and S3.P4 had not landed. Its baseline must not hold these lines.
+- The three helpers in `client.ts` that nobody calls are left to S3.P4, whose entry deletes them.
+- Two S3.P4 changes meet this phase. `migrateUserId` is to go to `unitOfWork`, since `runAtomicallyOnMainDb` is gone, and the page transaction it gives `reapplyTable` is to be a unit.

@@ -14,7 +14,8 @@ import { logger } from '@/lib/logger';
 import { TypedQueryFilter, SortSpec } from '../interfaces';
 import { rawQuery } from '../manager';
 import { chunkArray } from '@/lib/utils/chunk';
-import { requireMainDb, runAtomicallyOnMainDb } from './main-db';
+import { unitOfWork } from '../unit-of-work';
+import { requireMainDb } from './main-db';
 import { calculateReinforcedImportance } from '@/lib/memory/scoring/reinforced-importance';
 import { appendCappedFootnotes } from '@/lib/memory/reinforcement-footnotes';
 import { blobToFloat32 } from '@/lib/embedding/float32-conversion';
@@ -934,7 +935,7 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
     return this.safeWrite(
       async () => {
         const now = this.getCurrentTimestamp();
-        const result = runAtomicallyOnMainDb('Memory reinforcement', (db) => {
+        const result = unitOfWork('main', 'Memory reinforcement', ({ db }) => {
           const row = db
             .prepare('SELECT "importance", "reinforcementCount", "lastReinforcedAt" FROM "memories" WHERE "id" = ? AND "characterId" = ?')
             .get(memoryId, characterId) as
@@ -1038,7 +1039,7 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
   ): { list: string[]; changed: boolean; requested: number } | null {
     const delta = Array.from(new Set(ids.filter((id) => typeof id === 'string' && id.length > 0)));
     const now = this.getCurrentTimestamp();
-    return runAtomicallyOnMainDb(who, (db) => {
+    return unitOfWork('main', who, ({ db }) => {
       const row = db
         .prepare(`SELECT "${column}" AS list FROM "memories" WHERE "id" = ? AND "characterId" = ?`)
         .get(rowId, characterId) as { list: string | null } | undefined;
@@ -1133,7 +1134,7 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
     return this.safeWrite(
       async () => {
         const now = this.getCurrentTimestamp();
-        const result = runAtomicallyOnMainDb('Memory footnotes', (db) => {
+        const result = unitOfWork('main', 'Memory footnotes', ({ db }) => {
           const row = db
             .prepare('SELECT "content" FROM "memories" WHERE "id" = ? AND "characterId" = ?')
             .get(memoryId, characterId) as { content: string } | undefined;
@@ -1190,7 +1191,7 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
     return this.safeWrite(
       async () => {
         const digestSubjects = new Set<string>();
-        const changed = runAtomicallyOnMainDb('Woken memories', (db) => {
+        const changed = unitOfWork('main', 'Woken memories', ({ db }) => {
           const read = db.prepare(
             `SELECT "chatId", "projectId", "aboutCharacterId", "content", "summary", "source", "createdAt", "updatedAt"
                FROM "memories" WHERE "id" = ? AND "characterId" = ?`,

@@ -12,7 +12,7 @@ import { BackgroundJob, BackgroundJobType, BackgroundJobStatus } from '@/lib/sch
 import type { JoinedTurn, MemoryExtractionPayload } from '@/lib/schemas/job-payloads';
 import { CLAIMABLE, RUNNING, UNFINISHED, WAITING } from '@/lib/schemas/job-status-sets';
 import { AbstractBaseRepository, CreateOptions } from './base.repository';
-import { runAtomicallyOnMainDb } from './main-db';
+import { unitOfWork } from '../unit-of-work';
 import { QueryFilter, TypedQueryFilter } from '../interfaces';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -1205,7 +1205,7 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
     return this.safeWrite(
       async () => {
         const placeOf = new Map((rebuilt?.messageIds ?? []).map((id, place) => [id, place]));
-        return runAtomicallyOnMainDb('Background jobs', (db) => {
+        return unitOfWork('main', 'Background jobs', ({ db }) => {
           const rows = db.prepare(
             `SELECT "id", "payload" FROM "background_jobs"
               WHERE "status" IN (${UNFINISHED.map(() => '?').join(', ')}) AND ${EXTRACTION_JOBS_OF_CHAT}`,

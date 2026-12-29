@@ -27,7 +27,7 @@ import type { ChatTurnMode } from '@/lib/schemas/storyteller.types';
 import type { ChatType } from '@/lib/schemas/chat.types';
 import { TaggableBaseRepository, CreateOptions } from './base.repository';
 import { deleteWaitingJobsOfChat } from './background-jobs.repository';
-import { runAtomicallyOnMainDb } from './main-db';
+import { unitOfWork } from '../unit-of-work';
 import {
   ChatMetadata,
   ChatMetadataInput,
@@ -503,7 +503,7 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
 
         // Ensures the table exists before the raw write.
         await this.getCollection();
-        const removed = runAtomicallyOnMainDb('Chat delete', (db) => deleteChatRows(db, id));
+        const removed = unitOfWork('main', 'Chat delete', ({ db }) => deleteChatRows(db, id));
         if (!removed) {
           logger.warn('Chat not found for deletion', { chatId: id });
           return false;

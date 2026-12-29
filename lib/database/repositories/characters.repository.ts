@@ -20,7 +20,7 @@ import {
 } from '@/lib/schemas/types';
 import { CreateOptions } from './base.repository';
 import { rawQuery } from '../manager';
-import { runAtomicallyOnMainDb } from './main-db';
+import { unitOfWork } from '../unit-of-work';
 import { countRowsByTagIds } from './tag-counts';
 import { AbstractStoreBackedRepository, type StoreOverlayBinding } from './store-backed.repository';
 import { withStrictRepositoryFailures } from './strict-failures';
@@ -254,7 +254,7 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
         let built: Character;
         try {
           built = await this.create(data, { id: buildId });
-          runAtomicallyOnMainDb('Character replacement', (db) => {
+          unitOfWork('main', 'Character replacement', ({ db }) => {
             const removed = db.prepare('DELETE FROM "characters" WHERE "id" = ?').run(existingId).changes;
             // Nothing refers to the new row yet, so its key is free to change.
             const moved = db.prepare('UPDATE "characters" SET "id" = ? WHERE "id" = ?').run(existingId, buildId).changes;

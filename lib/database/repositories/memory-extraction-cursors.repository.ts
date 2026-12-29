@@ -31,7 +31,7 @@
  */
 
 import type { Database as DatabaseType } from 'better-sqlite3'
-import { runAtomicallyOnMainDb } from './main-db'
+import { unitOfWork } from '../unit-of-work'
 import { hasUnfinishedTurnExtraction, noteTurnJoined } from './background-jobs.repository'
 import { sqlInList } from '../backends/sqlite/in-list'
 import { tableExists } from '../backends/sqlite/introspection'
@@ -321,7 +321,7 @@ export class MemoryExtractionCursorsRepository extends AbstractBaseRepository<Me
         // Ensures the table exists (and validates the shape) before the raw write.
         await this.getCollection()
         const now = this.getCurrentTimestamp()
-        const setTo = runAtomicallyOnMainDb('Extraction cursor', (db) => {
+        const setTo = unitOfWork('main', 'Extraction cursor', ({ db }) => {
           const standing = options.advance
             ? placeOfAdvance(db, chatId, extractionCursorId(chatId, pass), messageId, options.advance)
             : standingMessageId(db, chatId, messageId)
@@ -353,7 +353,7 @@ export class MemoryExtractionCursorsRepository extends AbstractBaseRepository<Me
       async () => {
         await this.getCollection()
         const now = this.getCurrentTimestamp()
-        const moved = runAtomicallyOnMainDb('Extraction cursor', (db) => {
+        const moved = unitOfWork('main', 'Extraction cursor', ({ db }) => {
           const variants = messagePlaces(db, chatId, swipeGroupId)
           const standing = liveSwipeVariantIds(variants).get(swipeGroupId)
           const replaced = variants.map(m => m.id).filter(id => id !== standing)

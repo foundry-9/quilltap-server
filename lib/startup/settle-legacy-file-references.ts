@@ -83,6 +83,7 @@ import {
   markFileReferenceSweepArchiveDone,
 } from '@/lib/instance-settings';
 import { requireMainDb } from '@/lib/database/repositories/main-db';
+import { stepsInUnitsOn } from '@/lib/database/unit-of-work';
 import { likelyLinkOf } from '@/lib/file-storage/legacy-row-link';
 import { addLinkMetaForFileRow } from '@/lib/files/row-link-meta';
 import { isLegacyMountBlobKey, type LegacyFileRow } from '@/lib/files/legacy-file-row';
@@ -886,7 +887,7 @@ async function aliasRehydratedVaultRows(
     isLink: (id) => index.linkIds.has(id),
     aliases: new Map(plan.aliases.map(alias => [alias.legacyFileId, alias.linkId])),
   });
-  const rowsRewritten = rewriteMainDbReferences(db, retargeter).reduce((sum, h) => sum + h.rewritten, 0);
+  const rowsRewritten = rewriteMainDbReferences(db, retargeter, stepsInUnitsOn('main', 'Re-addressing a rehydrated vault')).reduce((sum, h) => sum + h.rewritten, 0);
 
   // A carried row's meta and facts, on the link it matched (the table's rows
   // got theirs from the migrations; these had no link then).
@@ -983,7 +984,7 @@ export async function readdressRehydratedVault(
     // The main database through every live alias too: the `recorded` aliases
     // `drop-files-table-v1` wrote for links the archive prune took are live
     // again now the bundle has put those links back (refactor 4.17 Phase 11).
-    const mainDbRewritten = rewriteMainDbReferences(requireMainDb('Re-addressing a rehydrated character'), retargeter)
+    const mainDbRewritten = rewriteMainDbReferences(requireMainDb('Re-addressing a rehydrated character'), retargeter, stepsInUnitsOn('main', 'Re-addressing a rehydrated character'))
       .reduce((sum, h) => sum + h.rewritten, 0);
     const result = await rewriteStoreHeldReferences(retargeter, repos, {
       characterVault: { characterId, mountPointId },
@@ -1092,7 +1093,7 @@ export async function settleLegacyFileReferences(): Promise<SettleLegacyFileRefe
   });
   if (r) {
     await stage('main-database references', result, async () => {
-      result.holders = rewriteMainDbReferences(requireMainDb('Settling legacy file references'), r);
+      result.holders = rewriteMainDbReferences(requireMainDb('Settling legacy file references'), r, stepsInUnitsOn('main', 'Settling legacy file references'));
     });
     await stage('project backgrounds', result, () => rewriteProjectBackgrounds(repos, r, result));
     await stage('item pictures', result, () => rewriteItemPictures(itemMounts, r, result));

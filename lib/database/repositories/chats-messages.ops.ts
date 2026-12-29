@@ -20,7 +20,7 @@ import { sqlInList } from '../backends/sqlite/in-list';
 import { safeQuery, safeWrite } from './safe-query';
 import { namedColumns, parseStored } from './stored-row';
 import { withStrictRepositoryFailures } from './strict-failures';
-import { runAtomicallyOnMainDb } from './main-db';
+import { unitOfWork } from '../unit-of-work';
 import { moveCursorsOffDoomedMessages, noteTurnsJoinedByDeletion } from './memory-extraction-cursors.repository';
 import {
   computeSpokenThisCycleAfterMessage,
@@ -565,7 +565,7 @@ export class ChatMessagesOps {
       const list = sqlInList(messageIds);
       // The rows that went: an id that was not there counts for nothing, and a
       // delete that removed nothing must not announce a transcript change.
-      const removed = runAtomicallyOnMainDb('Message delete', (db) => {
+      const removed = unitOfWork('main', 'Message delete', ({ db }) => {
         moveCursorsOffDoomedMessages(db, chatId, messageIds);
         noteTurnsJoinedByDeletion(db, chatId, messageIds);
         return db.prepare(`DELETE FROM "chat_messages" WHERE "chatId" = ? AND "id" IN ${list.sql}`)

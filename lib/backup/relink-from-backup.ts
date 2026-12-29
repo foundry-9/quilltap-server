@@ -38,6 +38,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import { requireMainDb } from '@/lib/database/repositories/main-db';
+import { stepsInUnitsOn } from '@/lib/database/unit-of-work';
 import { getRawMountIndexDatabase, isMountIndexDegraded } from '@/lib/database/backends/sqlite/mount-index-client';
 import { openMainDatabaseBackupReadonly } from '@/lib/database/backends/sqlite/physical-backup';
 import { sqlInList } from '@/lib/database/backends/sqlite/in-list';
@@ -208,7 +209,7 @@ export async function relinkFromBackup(
     isLink: (id) => index.linkIds.has(id),
     aliases: new Map(matches.map(m => [m.fileId, m.linkId])),
   });
-  const holders: HolderRewriteResult[] = rewriteMainDbReferences(db, retargeter);
+  const holders: HolderRewriteResult[] = rewriteMainDbReferences(db, retargeter, stepsInUnitsOn('main', 'Relink from backup'));
   result.holders = holders.map(h => ({ holder: h.holder, scanned: h.scanned, rewritten: h.rewritten }));
   result.referencesRewritten = holders.reduce((sum, h) => sum + h.rewritten, 0);
   try {

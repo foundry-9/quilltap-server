@@ -27,7 +27,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { rawQuery } from '../manager';
-import { runAtomicallyOnMainDb } from './main-db';
+import { unitOfWork } from '../unit-of-work';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { hashEquippedSlots } from '@/lib/wardrobe/outfit-hash';
 import {
@@ -216,7 +216,7 @@ export class ChatWardrobeHistoryRepository {
 
     // Read, compare and write in one synchronous transaction, so two settles
     // for the same character cannot both claim max + 1.
-    const outcome = runAtomicallyOnMainDb(MAIN_DB_CALLER, (db): SettleOutcome => {
+    const outcome = unitOfWork('main', MAIN_DB_CALLER, ({ db }): SettleOutcome => {
       const rows = (db
         .prepare(`SELECT * FROM "${CHAT_WARDROBE_HISTORY_TABLE}" WHERE "chatId" = ? AND "characterId" = ? ORDER BY "entryIndex" ASC`)
         .all(chatId, characterId) as RawRow[]).map(normalizeRow);
@@ -293,7 +293,7 @@ export class ChatWardrobeHistoryRepository {
   }
 
   private settleCursor(chatId: string, characterId: string, index: number): SettleOutcome {
-    const outcome = runAtomicallyOnMainDb(MAIN_DB_CALLER, (db): SettleOutcome => {
+    const outcome = unitOfWork('main', MAIN_DB_CALLER, ({ db }): SettleOutcome => {
       const target = db
         .prepare(`SELECT * FROM "${CHAT_WARDROBE_HISTORY_TABLE}" WHERE "chatId" = ? AND "characterId" = ? AND "entryIndex" = ?`)
         .get(chatId, characterId, index) as RawRow | undefined;

@@ -21,7 +21,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { rawQuery } from '../manager';
-import { runAtomicallyOnMainDb } from './main-db';
+import { unitOfWork } from '../unit-of-work';
 import { publishRealtime } from '@/lib/realtime/bus';
 import {
   CHAT_DISGUISE_TIMELINE_COLUMNS,
@@ -108,7 +108,7 @@ export class ChatDisguiseTimelineRepository {
   async record(entry: DisguiseLedgerEntryInput): Promise<ChatDisguiseTimelineRow | null> {
     try {
       const createdAt = new Date().toISOString();
-      const row = runAtomicallyOnMainDb('Disguise ledger', (db): ChatDisguiseTimelineRow => {
+      const row = unitOfWork('main', 'Disguise ledger', ({ db }): ChatDisguiseTimelineRow => {
         const latest = db
           .prepare(
             `SELECT MAX("entryIndex") AS "max" FROM "${CHAT_DISGUISE_TIMELINE_TABLE}" WHERE "chatId" = ? AND "participantId" = ?`,

@@ -1,113 +1,67 @@
-import { beforeEach, describe, expect, it, jest } from '@jest/globals'
+/**
+ * The start-up repair of embeddings stored as text, on real SQLite: a page is
+ * one unit of work.
+ */
+
+import path from 'path'
 
 jest.mock('@/lib/logger', () => ({
-  logger: {
-    info: jest.fn(),
-    warn: jest.fn(),
-    error: jest.fn(),
-  },
+  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn(), child: jest.fn().mockReturnThis() },
 }))
 
-jest.mock('@/lib/database/manager', () => ({
-  getDatabaseAsync: jest.fn(),
-}))
-
+let mockDb: any
+let mockBackend: unknown
+jest.mock('@/lib/database/backends/sqlite/client', () => ({ getRawDatabase: () => mockDb }))
+jest.mock('@/lib/database/manager', () => ({ getDatabaseAsync: async () => mockBackend }))
 jest.mock('@/lib/database/backends/sqlite/backend', () => ({
   SQLiteBackend: class MockSQLiteBackend {
     db?: unknown
   },
 }))
 
-const { getDatabaseAsync } = jest.requireMock('@/lib/database/manager') as {
-  getDatabaseAsync: jest.Mock
+import { SQLiteBackend } from '@/lib/database/backends/sqlite/backend'
+import { blobToFloat32 } from '@/lib/embedding/float32-conversion'
+import { repairTextEmbeddings } from '@/lib/startup/repair-text-embeddings'
+
+// The bare name is mocked in the unit suite; this is the real driver.
+const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'))
+
+function tableOf(name: string, rows: Record<string, string>): void {
+  mockDb.exec(`CREATE TABLE "${name}" (id TEXT PRIMARY KEY, embedding BLOB)`)
+  for (const [id, embedding] of Object.entries(rows)) {
+    mockDb.prepare(`INSERT INTO "${name}" VALUES (?, ?)`).run(id, embedding)
+  }
 }
-const { SQLiteBackend } = jest.requireMock('@/lib/database/backends/sqlite/backend') as {
-  SQLiteBackend: new () => { db?: unknown }
-}
-const mockGetDatabaseAsync = getDatabaseAsync
+const stored = (table: string, id: string): unknown =>
+  mockDb.prepare(`SELECT embedding FROM "${table}" WHERE id = ?`).pluck().get(id)
+
+beforeEach(() => {
+  mockDb = new Database(':memory:')
+  mockBackend = Object.assign(new (SQLiteBackend as unknown as new () => object)(), { db: mockDb })
+})
+afterEach(() => mockDb.close())
 
 describe('repairTextEmbeddings', () => {
-  beforeEach(() => {
-    jest.clearAllMocks()
-  })
-
   it('returns early when the active backend is not SQLite', async () => {
-    mockGetDatabaseAsync.mockResolvedValue({} as any)
-
-    const { repairTextEmbeddings } = await import('@/lib/startup/repair-text-embeddings')
+    mockBackend = {}
     const result = await repairTextEmbeddings()
-
-    expect(result).not.toHaveProperty('vectorEntriesRepaired')
     expect(result.memoriesRepaired).toBe(0)
     expect(result.durationMs).toBeGreaterThanOrEqual(0)
   })
 
   it('repairs JSON text embeddings in memories and never touches a leftover vector_entries table', async () => {
-    // The mock simulates the production WHERE filter:
-    // once a row is updated (BLOB or NULL), the next page-select drops it.
-    // vector_entries still "exists" here (a database the retirement migration
-    // has not reached yet): the repair must leave it alone.
-    const memoryTable = new Map<string, string | Buffer | null>([
-      ['mem-1', '[4, 5]'],
-      ['mem-empty', '[]'],
-      ['mem-bad', '{oops'],
-    ])
+    tableOf('memories', { 'mem-1': '[4, 5]', 'mem-empty': '[]', 'mem-bad': '{oops' })
+    tableOf('vector_entries', { 'vec-1': '[4, 5]' })
 
-    const updateMemoryRun = jest.fn((value: Buffer | null, id: string) => {
-      memoryTable.set(id, value)
-    })
-
-    const textRowsFrom = (table: Map<string, string | Buffer | null>) =>
-      [...table.entries()]
-        .filter(([, v]) => typeof v === 'string')
-        .map(([id, embedding]) => ({ id, embedding: embedding as string }))
-
-    const db = {
-      prepare: jest.fn((sql: string) => {
-        if (sql.includes("sqlite_master")) {
-          return {
-            get: (tableName: string) => ({
-              count: ['vector_entries', 'memories'].includes(tableName) ? 1 : 0,
-            }),
-          }
-        }
-
-        if (sql.includes("COUNT(*) as count FROM memories")) {
-          return { get: () => ({ count: textRowsFrom(memoryTable).length }) }
-        }
-        if (sql.includes("SELECT id, embedding FROM memories")) {
-          return { all: () => textRowsFrom(memoryTable) }
-        }
-        if (sql.includes("UPDATE memories SET embedding = NULL")) {
-          return { run: (id: string) => memoryTable.set(id, null) }
-        }
-        if (sql.includes("UPDATE memories SET embedding = ? WHERE id = ?")) {
-          return { run: updateMemoryRun }
-        }
-
-        throw new Error(`Unexpected SQL in test: ${sql}`)
-      }),
-      transaction: jest.fn((fn: (rows: unknown[]) => void) => (rows: unknown[]) => fn(rows)),
-    }
-
-    const backend = new (SQLiteBackend as any)()
-    backend.db = db
-    mockGetDatabaseAsync.mockResolvedValue(backend)
-
-    const { repairTextEmbeddings } = await import('@/lib/startup/repair-text-embeddings')
     const result = await repairTextEmbeddings()
 
     expect(result).toMatchObject({ memoriesRepaired: 2 })
     expect(result).not.toHaveProperty('vectorEntriesRepaired')
-
-    const preparedSql = (db.prepare.mock.calls as unknown as Array<[string]>).map(([sql]) => sql)
-    expect(preparedSql.some((sql) => sql.includes('vector_entries'))).toBe(false)
-
-    const repairedMemoryBlob = updateMemoryRun.mock.calls[0]?.[0] as Uint8Array
-
-    expect(repairedMemoryBlob.byteLength).toBeGreaterThan(0)
-    expect(updateMemoryRun.mock.calls[0]?.[1]).toBe('mem-1')
-    expect(updateMemoryRun).toHaveBeenCalledWith(null, 'mem-empty')
+    expect(blobToFloat32(stored('memories', 'mem-1') as Buffer)).toHaveLength(2)
+    expect(stored('memories', 'mem-empty')).toBeNull()
+    // What cannot be read is cleared, so that it does not start the repair at every boot.
+    expect(stored('memories', 'mem-bad')).toBeNull()
+    expect(stored('vector_entries', 'vec-1')).toBe('[4, 5]')
   })
 
   it('repairs help_docs embeddings stored in the index-keyed object shape', async () => {
@@ -116,59 +70,19 @@ describe('repairTextEmbeddings', () => {
     // these and nulled them (data loss); they must now convert to BLOB.
     const objectShape = JSON.stringify(new Float32Array([0.1, 0.2, 0.3, 0.4]))
     expect(objectShape.startsWith('{')).toBe(true)
+    tableOf('help_docs', { 'doc-array': '[0.5, 0.6]', 'doc-object': objectShape })
 
-    const helpTable = new Map<string, string | Buffer | null>([
-      ['doc-array', '[0.5, 0.6]'],
-      ['doc-object', objectShape],
-    ])
-
-    const updateHelpRun = jest.fn((value: Buffer | null, id: string) => {
-      helpTable.set(id, value)
-    })
-    const nullifyHelpRun = jest.fn((id: string) => helpTable.set(id, null))
-
-    const textRowsFrom = (table: Map<string, string | Buffer | null>) =>
-      [...table.entries()]
-        .filter(([, v]) => typeof v === 'string')
-        .map(([id, embedding]) => ({ id, embedding: embedding as string }))
-
-    const db = {
-      prepare: jest.fn((sql: string) => {
-        if (sql.includes('sqlite_master')) {
-          return { get: (tableName: string) => ({ count: tableName === 'help_docs' ? 1 : 0 }) }
-        }
-        if (sql.includes('COUNT(*) as count FROM help_docs')) {
-          return { get: () => ({ count: textRowsFrom(helpTable).length }) }
-        }
-        if (sql.includes('SELECT id, embedding FROM help_docs')) {
-          return { all: () => textRowsFrom(helpTable) }
-        }
-        if (sql.includes('UPDATE help_docs SET embedding = NULL')) {
-          return { run: nullifyHelpRun }
-        }
-        if (sql.includes('UPDATE help_docs SET embedding = ? WHERE id = ?')) {
-          return { run: updateHelpRun }
-        }
-        throw new Error(`Unexpected SQL in test: ${sql}`)
-      }),
-      transaction: jest.fn((fn: (rows: unknown[]) => void) => (rows: unknown[]) => fn(rows)),
-    }
-
-    const backend = new (SQLiteBackend as any)()
-    backend.db = db
-    mockGetDatabaseAsync.mockResolvedValue(backend)
-
-    const { repairTextEmbeddings } = await import('@/lib/startup/repair-text-embeddings')
     const result = await repairTextEmbeddings()
 
     expect(result.helpDocsRepaired).toBe(2)
-    // Both rows became BLOBs; neither was nulled.
-    expect(nullifyHelpRun).not.toHaveBeenCalled()
-    expect(updateHelpRun).toHaveBeenCalledTimes(2)
-    const convertedIds = updateHelpRun.mock.calls.map(c => c[1]).sort()
-    expect(convertedIds).toEqual(['doc-array', 'doc-object'])
-    for (const [blob] of updateHelpRun.mock.calls) {
-      expect((blob as Uint8Array).byteLength).toBeGreaterThan(0)
-    }
+    expect(blobToFloat32(stored('help_docs', 'doc-array') as Buffer)).toHaveLength(2)
+    expect(blobToFloat32(stored('help_docs', 'doc-object') as Buffer)).toHaveLength(4)
+  })
+
+  it('leaves a page as it was when one of its rows cannot be written', async () => {
+    tableOf('memories', { a: '[1, 2]', b: '[3, 4]' })
+    mockDb.exec(`CREATE TRIGGER refused BEFORE UPDATE ON memories WHEN NEW.id = 'b' BEGIN SELECT RAISE(ABORT, 'refused'); END`)
+    await repairTextEmbeddings()
+    expect([stored('memories', 'a'), stored('memories', 'b')]).toEqual(['[1, 2]', '[3, 4]'])
   })
 })

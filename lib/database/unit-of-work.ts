@@ -296,3 +296,16 @@ export function holdAfterCommit(target: RepositoryDbTarget, who: string): { rele
     },
   };
 }
+
+/**
+ * Runs one synchronous step in a transaction on the connection a walker was
+ * handed. For a walker that a migration shares with the server: the server
+ * passes {@link stepsInUnitsOn}, and a migration, whose connection is its own,
+ * passes a transaction on that.
+ */
+export type RunAtomically = (step: () => void) => void;
+
+/** Each step in a unit of work of its own on `target`. */
+export function stepsInUnitsOn(target: RepositoryDbTarget, who: string): RunAtomically {
+  return (step) => unitOfWork(target, who, () => { step(); });
+}
