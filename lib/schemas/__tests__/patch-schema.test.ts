@@ -5,7 +5,7 @@
  */
 
 import { z } from 'zod'
-import { patchSchemaOf } from '../patch-schema'
+import { layPatchOver, nestedPatchSchemaOf, patchSchemaOf } from '../patch-schema'
 import {
   MemoryConsolidationSettingsSchema,
   MemoryExtractionModeSettingsSchema,
@@ -49,5 +49,50 @@ describe('patchSchemaOf', () => {
     expect(patch.parse({})).toEqual({})
     expect(patch.parse({ label: null })).toEqual({ label: null })
     expect(patch.safeParse({ width: 10 }).success).toBe(false)
+  })
+})
+
+describe('nestedPatchSchemaOf and layPatchOver', () => {
+  const schema = z.object({
+    name: z.string().default('x'),
+    list: z.array(z.string()).default([]),
+    map: z.record(z.string(), z.object({ a: z.number() })).default({}),
+    inner: z
+      .object({
+        on: z.boolean().default(true),
+        note: z.string().nullable().optional(),
+        deep: z.object({ n: z.number().max(9).default(1), m: z.number().default(2) }).prefault({}),
+      })
+      .prefault({}),
+    maybe: z.object({ on: z.boolean().default(false), id: z.string().nullable().default(null) }).nullable().optional(),
+  })
+  const patch = nestedPatchSchemaOf(schema)
+  const lay = (current: object, body: unknown) => layPatchOver(schema, current, patch.parse(body) as never)
+
+  it('answers what was sent and nothing else, at every depth', () => {
+    for (const body of [{}, { inner: {} }, { inner: { deep: {} } }, { inner: { deep: { n: 3 } } }, { maybe: { on: true } }, { maybe: null }]) {
+      expect(patch.parse(body)).toEqual(body)
+    }
+  })
+
+  it('keeps bounds, refuses null where the schema does, and drops unknown keys inside', () => {
+    expect(patch.safeParse({ inner: { deep: { n: 10 } } }).success).toBe(false)
+    expect(patch.safeParse({ inner: null }).success).toBe(false)
+    expect(patch.parse({ inner: { stray: 1 } })).toEqual({ inner: {} })
+  })
+
+  it('lays fields over objects, and replaces a list and a map whole', () => {
+    const current = { name: 'a', list: ['p', 'q'], map: { k: { a: 1 } }, inner: { on: false, note: 'n', deep: { n: 5, m: 6 } } }
+    expect(lay(current, { inner: { deep: { n: 7 } } })).toEqual({ ...current, inner: { on: false, note: 'n', deep: { n: 7, m: 6 } } })
+    expect(lay(current, { inner: { note: null } })).toEqual({ ...current, inner: { ...current.inner, note: null } })
+    expect(lay(current, { list: ['r'], map: { j: { a: 2 } } })).toEqual({ ...current, list: ['r'], map: { j: { a: 2 } } })
+    expect(lay(current, { maybe: { on: true } })).toEqual({ ...current, maybe: { on: true } })
+    expect(lay(current, {})).toEqual(current)
+  })
+
+  it('does not change what it was given', () => {
+    const current = { inner: { on: true, deep: { n: 1, m: 2 } } }
+    lay(current, { inner: { deep: { n: 7 } } })
+    expect(current).toEqual({ inner: { on: true, deep: { n: 1, m: 2 } } })
   })
 })

@@ -10,8 +10,14 @@ import { createContextHandler, type RequestContext } from '@/lib/api/middleware'
 import { z } from 'zod'
 import { successResponse, serverError, badRequest } from '@/lib/api/responses'
 import { logger } from '@/lib/logger'
-import { patchSchemaOf } from '@/lib/schemas/patch-schema'
-import { InstanceSettingsSchema, getInstanceSettings, updateInstanceSettings } from '@/lib/instance-settings'
+import { layPatchOver, nestedPatchSchemaOf, type NestedPatch } from '@/lib/schemas/patch-schema'
+import {
+  InstanceSettingsSchema,
+  getInstanceSettings,
+  updateInstanceSettings,
+  type InstanceSettings,
+  type InstanceSettingsPatch,
+} from '@/lib/instance-settings'
 import { toError } from '@/lib/error-utils'
 
 /**
@@ -34,20 +40,20 @@ function findRetiredConciergeKeys(body: unknown): string[] {
 
 /**
  * The write-side shape of a PUT: every operator-settable field of
- * `InstanceSettingsSchema`, each optional and none defaulted (`patchSchemaOf`, bug
- * 244), and **strict** — an unknown key is a 400 rather than silently dropped:
+ * `InstanceSettingsSchema`, each optional and none defaulted, inside nested
+ * objects too (`nestedPatchSchemaOf`, bug 244), and **strict** — an unknown key is a 400 rather than silently dropped:
  * a field the client thinks it saved but the route never wrote (Core whisper's
  * toggles, for one) reads back unchanged and looks like a UI that won't take
  * the click.
  *
- * The writer replaces each top-level key wholesale and the clients send
- * whole nested objects, so a nested object validates against its full
- * sub-schema (its own field defaults fill what a client left out — the same
- * values a read would have filled in). `defaultTimestampConfig` is not
- * writable here. `timezone` is the instance default time zone: an IANA name this
+ * A client sends the fields it changed and {@link updateChatSettings} lays them
+ * over what is stored, so an omitted nested field keeps its value; a whole
+ * object is accepted too, and an unknown nested key is dropped. A list or a map
+ * (`tagStyles`) is one value and is replaced whole. `defaultTimestampConfig` is
+ * not writable here. `timezone` is the instance default time zone: an IANA name this
  * runtime accepts, or `null` to clear it.
  */
-export const ChatSettingsPutSchema = patchSchemaOf(
+export const ChatSettingsPutSchema = nestedPatchSchemaOf(
   InstanceSettingsSchema.omit({
     defaultTimestampConfig: true,
   }).extend({
@@ -64,7 +70,9 @@ export const ChatSettingsPutSchema = patchSchemaOf(
 export type ChatSettingsPut = z.infer<typeof ChatSettingsPutSchema>
 
 /**
- * Write a validated patch. The only check the schema cannot make is that a
+ * Write a validated patch, laid over the settings as they stand inside the
+ * write: a change made from an old copy, or beside another window's, touches
+ * only the fields it names. The only check the schema cannot make is that a
  * named roleplay template exists.
  */
 async function updateChatSettings(repos: RequestContext['repos'], patch: ChatSettingsPut) {
@@ -78,16 +86,23 @@ async function updateChatSettings(repos: RequestContext['repos'], patch: ChatSet
     }
   }
 
-  logger.debug('[Settings v1] Updating chat settings', { keys: Object.keys(patch) })
+  const keys = Object.keys(patch) as Array<keyof ChatSettingsPut>
+  logger.debug('[Settings v1] Updating chat settings', { keys })
   if (patch.conciergeSettings) {
+    // What was sent: a field that is absent here is left as it is stored.
     logger.debug('[Settings v1] Updating Concierge settings', {
+      fields: Object.keys(patch.conciergeSettings),
       enabled: patch.conciergeSettings.enabled,
-      preScreen: patch.conciergeSettings.preScreen.enabled,
-      summaryClassification: patch.conciergeSettings.preScreen.summaryClassification,
+      preScreen: patch.conciergeSettings.preScreen?.enabled,
+      summaryClassification: patch.conciergeSettings.preScreen?.summaryClassification,
     })
   }
 
-  return successResponse(await updateInstanceSettings(patch))
+  const updated = await updateInstanceSettings((current) => {
+    const next = layPatchOver(InstanceSettingsSchema, current, patch as NestedPatch<InstanceSettings>)
+    return Object.fromEntries(keys.map((key) => [key, next[key]])) as InstanceSettingsPatch
+  })
+  return successResponse(updated)
 }
 
 /**

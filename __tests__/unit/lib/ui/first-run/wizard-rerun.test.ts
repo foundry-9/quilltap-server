@@ -1,8 +1,10 @@
 /**
  * The set-up wizard run again over a working instance: its own loader, preload,
  * reducer and Save, over a stand-in server that reads the settings write with
- * the route's schema and, as the route does, replaces the Cheap LLM object whole.
+ * the route's schema and, as the route does, lays it over what is stored.
  */
+import { layPatchOver } from '@/lib/schemas/patch-schema'
+import { CheapLLMSettingsSchema } from '@/lib/schemas/settings.types'
 import { ChatSettingsPutSchema } from '@/server/routes/v1/settings/chat/route'
 import { existingProfilesFrom, saveStackConfiguration } from '@/lib/ui/first-run/save-configuration'
 import { loadExistingConfig } from '@/lib/ui/first-run/wizard-api'
@@ -64,7 +66,7 @@ beforeEach(() => {
       return ok({})
     }
     if (url === '/api/v1/settings/chat') {
-      if (method === 'PUT') cheap = ChatSettingsPutSchema.parse(body).cheapLLMSettings as Record<string, unknown>
+      if (method === 'PUT') cheap = layPatchOver(CheapLLMSettingsSchema, cheap ?? {}, ChatSettingsPutSchema.parse(body).cheapLLMSettings ?? {}) as Record<string, unknown>
       return ok({ cheapLLMSettings: cheap })
     }
     return ok({ profiles: [] })

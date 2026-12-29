@@ -11,7 +11,6 @@
 import {
   DEFAULT_CONCIERGE_SETTINGS,
   type ConciergeSettings,
-  type ConciergeSettingsUpdate,
 } from '@/lib/ui/settings/chat-settings-options'
 
 /**
@@ -24,25 +23,6 @@ export function mergeConciergeSettings(stored: Partial<ConciergeSettings> | unde
     ...stored,
     display: { ...DEFAULT_CONCIERGE_SETTINGS.display, ...stored?.display },
     preScreen: { ...DEFAULT_CONCIERGE_SETTINGS.preScreen, ...stored?.preScreen },
-  }
-}
-
-/**
- * The settings a partial update makes, to be sent whole. Two nested objects
- * inside; each is merged with its defaults.
- */
-export function mergeConciergeUpdate(
-  stored: ConciergeSettings | undefined,
-  updates: ConciergeSettingsUpdate,
-): ConciergeSettings {
-  const current = stored ?? DEFAULT_CONCIERGE_SETTINGS
-  const { display, preScreen, ...topLevel } = updates
-  return {
-    ...DEFAULT_CONCIERGE_SETTINGS,
-    ...current,
-    ...topLevel,
-    display: { ...DEFAULT_CONCIERGE_SETTINGS.display, ...current.display, ...(display ?? {}) },
-    preScreen: { ...DEFAULT_CONCIERGE_SETTINGS.preScreen, ...current.preScreen, ...(preScreen ?? {}) },
   }
 }
 

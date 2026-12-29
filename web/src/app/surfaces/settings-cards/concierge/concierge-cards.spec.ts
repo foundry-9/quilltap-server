@@ -7,32 +7,29 @@ import { PreScreeningCard } from './pre-screening-card';
 import { RefusalsCard } from './refusals-card';
 import { UncensoredDeskCard } from './uncensored-desk-card';
 
-type Sent = { conciergeSettings: Record<string, unknown> & { display: object; preScreen: Record<string, unknown> } };
-
 afterEach(() => {
   clearBody();
   vi.unstubAllGlobals();
 });
 
 describe('the Concierge’s cards', () => {
-  it('merge a change into both nested objects, leaving every other field', async () => {
+  it('send only the switch that changed, and keep showing the rest', async () => {
     const { saves, until } = await mountChatCard(DisplayCard, {
       conciergeSettings: { enabled: true, display: { mode: 'BLUR' }, preScreen: { enabled: true, threshold: 0.4 }, autoSwitchAfterRefusals: 7 },
     });
     await until(() => expect(control('Show warning badges')).toBeTruthy());
     control('Show warning badges').click();
     await until(() => expect(saves()).toHaveLength(1));
-    const { conciergeSettings } = saves()[0] as Sent;
-    expect(conciergeSettings.display).toMatchObject({ mode: 'BLUR', showWarningBadges: false });
-    expect(conciergeSettings.preScreen).toMatchObject({ enabled: true, threshold: 0.4 });
-    expect(conciergeSettings).toMatchObject({ enabled: true, autoSwitchAfterRefusals: 7 });
+    expect(saves()[0]).toEqual({ conciergeSettings: { display: { showWarningBadges: false } } });
+    await until(() => expect(control('Show warning badges').checked).toBe(false));
+    expect(document.querySelector('select')!.value).toBe('BLUR');
   });
 
   it('send him off duty', async () => {
     const { saves, until } = await mountChatCard(OnDutyCard, {});
     await until(() => expect(control('The Concierge is on duty').checked).toBe(true));
     control('The Concierge is on duty').click();
-    await until(() => expect(saves()).toMatchObject([{ conciergeSettings: { enabled: false } }]));
+    await until(() => expect(saves()).toEqual([{ conciergeSettings: { enabled: false } }]));
   });
 
   it('take a typed count of refusals whole, once, and put a blank back', async () => {

@@ -415,12 +415,38 @@ describe('findUnfinishedTextBlock, the call a cut-off reply was still writing', 
     expect(stripUnfinishedTextBlock(response)).toBe(response)
   })
 
-  it('reads a very long reply full of openings without stalling', () => {
-    const started = Date.now()
-    expect(findUnfinishedTextBlock('[[a b="'.repeat(5000))).not.toBeNull()
-    expect(findUnfinishedTextBlock('[[Harbor]] '.repeat(20000))).toBeNull()
-    expect(Date.now() - started).toBeLessThan(2000)
-  })
+  // Processor time, not the clock: a loaded machine must not fail it. Four times
+  // the text may take four times as long (a quadratic scan takes sixteen).
+  const expectLinear = (read: (copies: number) => void): void => {
+    const cost = (copies: number): number => {
+      let least = Infinity
+      for (let run = 0; run < 3; run++) {
+        const before = process.cpuUsage()
+        read(copies)
+        const { user, system } = process.cpuUsage(before)
+        least = Math.min(least, (user + system) / 1000)
+      }
+      return least
+    }
+    const short = cost(20_000)
+    // Under 10 ms is noise, not growth.
+    expect(cost(80_000)).toBeLessThan(10 * Math.max(short, 10))
+  }
+
+  it.each([
+    ['openings', '[[a b="', true],
+    ['wiki links', '[[Harbor]] ', false],
+    ['openings that never end', '[[Harbor ', false],
+  ])('reads a very long reply full of %s in time that grows with its length', (_label, unit, found) => {
+    expectLinear((copies) => expect(findUnfinishedTextBlock(unit.repeat(copies)) !== null).toBe(found))
+  }, 60_000)
+
+  it('strips a call from a very long reply full of wiki links in time that grows with its length', () => {
+    expectLinear((copies) => {
+      const links = '[[Harbor]] '.repeat(copies)
+      expect(stripTextBlockMarkers(`[[rng type="d6" /]][[search]]pier[[/search]] ${links}`)).toBe(links.trim())
+    })
+  }, 60_000)
 })
 
 describe('quotes the model escaped with a backslash', () => {

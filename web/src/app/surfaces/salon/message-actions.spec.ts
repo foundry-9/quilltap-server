@@ -128,6 +128,22 @@ describe('deleting a line', () => {
     expect(server.asked('DELETE', '/api/v1/messages')).toHaveLength(2);
   });
 
+  it.each([
+    ['the settings have loaded', { memoryCascadePreferences: { onMessageDelete: 'ASK_EVERY_TIME', onSwipeRegenerate: 'KEEP_MEMORIES' } }],
+    ['the settings have not loaded', {}],
+  ])('remembers the answer and nothing else, when %s', async (_when, settings) => {
+    const server = new SalonServer([message('m-1', 'USER', 'Oh.')], {}, {
+      settings,
+      'DELETE /api/v1/messages/m-1': { requiresConfirmation: true, memoryCount: 3, isSwipeGroup: false },
+    });
+    const { session } = await openSalon(BareSalon);
+    await session.actions.deleteMessage('m-1');
+    await session.actions.answerMemoryQuestion('KEEP_MEMORIES', true);
+    expect(server.asked('PUT', '/api/v1/settings/chat').map((one) => one.body)).toEqual([
+      { memoryCascadePreferences: { onMessageDelete: 'KEEP_MEMORIES' } },
+    ]);
+  });
+
   it('counts the swipes that go with it', async () => {
     new SalonServer([
       message('m-1', 'ASSISTANT', 'Never.', { swipeGroupId: 'g', swipeIndex: 0 }),

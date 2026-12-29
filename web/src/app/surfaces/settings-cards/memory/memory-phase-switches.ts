@@ -87,7 +87,7 @@ export class MemoryPhaseSwitches {
   protected readonly retention = signal<string | null>(null);
 
   protected setPhase(phase: keyof MemoryMaintenanceSettings['phases'], on: boolean): void {
-    void this.maintenance().save({ phases: { ...this.rounds().phases, [phase]: on } });
+    void this.maintenance().save({ phases: { [phase]: on } });
   }
 
   protected commitRetention(): void {

@@ -5,6 +5,7 @@ import { queryKeys } from '@/lib/query/keys';
 import {
   DEFAULT_AGENT_MODE_SETTINGS,
   DEFAULT_ANSWER_CONFIRMATION_SETTINGS,
+  DEFAULT_CONCIERGE_SETTINGS,
   DEFAULT_CONTEXT_COMPRESSION_SETTINGS,
   DEFAULT_DYNAMIC_BACKGROUNDS_SETTINGS,
   DEFAULT_LLM_LOGGING_SETTINGS,
@@ -17,7 +18,6 @@ import {
   type ChatSettings,
   type ConciergeSettingsUpdate,
 } from '@/lib/ui/settings/chat-settings-options';
-import { mergeConciergeUpdate } from '@/lib/ui/settings/concierge-settings';
 
 import { injectChatSettingsMutation, readChatSettings, type ChatSettingsPatch } from '../../../data/chat-settings';
 
@@ -61,7 +61,7 @@ type NestedKey = {
   [K in EditableKey]: NonNullable<ChatSettings[K]> extends object ? K : never;
 }[EditableKey];
 
-/** What a nested object is filled with before a change is folded into it. */
+/** What the page shows beneath a nested object the row does not hold. Never sent. */
 const DEFAULTS: { [K in NestedKey]?: NonNullable<ChatSettings[K]> } = {
   memoryCascadePreferences: DEFAULT_MEMORY_CASCADE_PREFERENCES,
   tokenDisplaySettings: DEFAULT_TOKEN_DISPLAY_SETTINGS,
@@ -80,9 +80,9 @@ const DEFAULTS: { [K in NestedKey]?: NonNullable<ChatSettings[K]> } = {
  * The writing half of the chat settings: every card's way of saving to the
  * chat-settings row. `ChatSettingsState` is the reading half.
  *
- * `set` writes one top-level key; `merge` folds a partial change into a nested
- * object, read from the cache at the moment of the change, so two quick changes
- * to one object never lose each other, and sends it whole. The optimistic
+ * `set` writes one top-level key; `merge` sends the changed fields of a nested
+ * object and nothing else of it, so a change made from an old copy, or beside
+ * another window's, leaves the other fields alone (S2.P25, L366). The optimistic
  * write, the rollback and the report of a failure are
  * `injectChatSettingsMutation`'s. One writer serves the page, so every card's
  * controls rest while any of them saves.
@@ -99,17 +99,16 @@ export class ChatSettingsEdits {
     await this.write({ [key]: value } as ChatSettingsPatch, FAILURES[key]);
   }
 
-  /** Fold a partial change into a nested object and send it whole. */
+  /** Send the changed fields of a nested object. */
   async merge<K extends NestedKey>(key: K, updates: Partial<NonNullable<ChatSettings[K]>>): Promise<boolean> {
-    const current = readChatSettings(this.queryClient)?.[key];
-    const next = { ...DEFAULTS[key], ...(current as object | undefined), ...updates };
-    return this.write({ [key]: next } as ChatSettingsPatch, FAILURES[key]);
+    return this.write({ [key]: updates } as ChatSettingsPatch, FAILURES[key], { [key]: DEFAULTS[key] } as ChatSettingsPatch);
   }
 
-  /** The Concierge's settings: two nested objects inside, each merged with its defaults. */
+  /** The changed fields of the Concierge's settings, in the two objects inside them too. */
   async concierge(updates: ConciergeSettingsUpdate): Promise<void> {
-    const conciergeSettings = mergeConciergeUpdate(readChatSettings(this.queryClient)?.conciergeSettings, updates);
-    await this.write({ conciergeSettings }, "Failed to update the Concierge's settings");
+    await this.write({ conciergeSettings: updates }, "Failed to update the Concierge's settings", {
+      conciergeSettings: DEFAULT_CONCIERGE_SETTINGS,
+    });
   }
 
   /**
@@ -122,9 +121,9 @@ export class ChatSettingsEdits {
     if (saved) await this.queryClient.invalidateQueries({ queryKey: queryKeys.chats.all });
   }
 
-  /** Save a patch once the row has loaded (a merge needs the current value). */
-  private async write(patch: ChatSettingsPatch, failure: string): Promise<boolean> {
+  /** Save a patch once the row has loaded: until then a card has nothing of the person's to change. */
+  private async write(patch: ChatSettingsPatch, failure: string, defaults?: ChatSettingsPatch): Promise<boolean> {
     if (!readChatSettings(this.queryClient)) return false;
-    return this.writer.save(patch, { failure });
+    return this.writer.save(patch, { failure, defaults });
   }
 }

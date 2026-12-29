@@ -6,6 +6,11 @@ import { apiFetch } from '@/lib/query/fetcher';
 
 import { ToastService } from '../../../ui/toast.service';
 
+/** What a control sends: the fields it changed, inside an object or a map too. A map's entry is taken away with `null`. */
+export type MemorySettingsPatch<T> = {
+  [K in keyof T]?: T[K] extends readonly unknown[] ? T[K] : T[K] extends object ? { [F in keyof T[K]]?: T[K][F] | null } : T[K];
+};
+
 /** One instance-wide memory settings document, as a card holds it. */
 export interface MemorySettingsDocument<T> {
   /** What is in force, with every default filled in. Set it to show a change before it is saved. */
@@ -15,7 +20,7 @@ export interface MemorySettingsDocument<T> {
   /** Why it could not be read or saved, or why an entry was refused. */
   readonly error: WritableSignal<string | null>;
   /** POST one patch; resolves whether it was saved. */
-  save: (patch: Partial<T>) => Promise<boolean>;
+  save: (patch: MemorySettingsPatch<T>) => Promise<boolean>;
 }
 
 /**

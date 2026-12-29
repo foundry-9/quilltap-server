@@ -3,6 +3,7 @@ import type { QueryClient } from '@tanstack/angular-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { queryKeys } from '@/lib/query/keys';
+import { laySettingsOver } from '@/lib/settings/chat-settings-row';
 
 import { clearBody, settle } from '../../testing/dom';
 import { configureQueryTestBed, createTestQueryClient, jsonResponse } from '../../testing/query-harness';
@@ -249,7 +250,7 @@ describe('what the app had read, after an import (#899)', () => {
     client.setQueryData(queryKeys.tags.all, []);
   };
 
-  it('is read again, so a later change on a card carries the imported values', async () => {
+  it('is read again, so a card shows the imported values and a later change on it keeps them', async () => {
     let stored: Record<string, unknown> = { agentModeSettings: { maxTurns: 10, defaultEnabled: false } };
     const asked: Asked[] = answers({
       [PREVIEW]: () => HELD,
@@ -258,7 +259,7 @@ describe('what the app had read, after an import (#899)', () => {
         return { success: true, imported: { instanceSettings: 1 }, skipped: {}, warnings: [] };
       },
       [`GET ${SETTINGS}`]: () => stored,
-      [`PUT ${SETTINGS}`]: () => (stored = { ...stored, ...(JSON.parse(String(asked.at(-1)!.body)) as object) }),
+      [`PUT ${SETTINGS}`]: () => (stored = laySettingsOver(stored, JSON.parse(String(asked.at(-1)!.body)) as Record<string, unknown>)),
       'GET /api/v1/connection-profiles': () => ({ profiles: [] }),
       'GET /api/v1/image-profiles': () => ({ profiles: [] }),
     });
@@ -270,19 +271,25 @@ describe('what the app had read, after an import (#899)', () => {
         await settle(card);
         check();
       });
+    const byDefault = () => control<HTMLInputElement>('Enable Agent Mode by Default', root).checked;
     await untilCard(() => expect(turns().value).toBe('10'));
+    expect(byDefault()).toBe(false);
 
     const bed = openDialog(ImportDialog);
     await toOptions(bed);
     button('Import').click();
     await bed.until(() => expect(words()).toContain('Import Complete'));
     await untilCard(() => expect(turns().value).toBe('25'));
+    expect(byDefault()).toBe(true);
     // The theme is not in the query cache; its service reads it again (#1063).
     expect(refreshPreference).toHaveBeenCalledTimes(1);
 
     choose(turns(), '5');
     const saves = () => asked.filter((one) => one.method === 'PUT').map((one) => JSON.parse(String(one.body)) as unknown);
-    await untilCard(() => expect(saves()).toEqual([{ agentModeSettings: { maxTurns: 5, defaultEnabled: true } }]));
+    await untilCard(() => expect(saves()).toEqual([{ agentModeSettings: { maxTurns: 5 } }]));
+    await untilCard(() => expect(turns().value).toBe('5'));
+    expect(byDefault()).toBe(true);
+    expect(stored).toEqual({ agentModeSettings: { maxTurns: 5, defaultEnabled: true } });
   });
 
   it.each<[string, () => unknown]>([

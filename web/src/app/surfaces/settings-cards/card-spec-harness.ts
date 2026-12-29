@@ -2,6 +2,8 @@
 
 import type { Provider, Type } from '@angular/core';
 
+import { laySettingsOver } from '@/lib/settings/chat-settings-row';
+
 import { jsonResponse, type RecordedRequest, type RouteAnswer } from '../../testing/query-harness';
 import { DataFeedback } from '../../data/feedback';
 import { ToastService } from '../../ui/toast.service';
@@ -22,7 +24,7 @@ export const IMAGES = [
 /** The writers' way of speaking, as the app wires it. */
 export const SPOKEN: Provider = { provide: DataFeedback, useExisting: ToastService };
 
-/** Mount a card over the chat-settings row `row`. A save is folded into the row and answered with it; `refuse` turns saves away. */
+/** Mount a card over the chat-settings row `row`. A save is laid over the row, as the server does, and answered with it; `refuse` turns saves away. */
 export async function mountChatCard<T>(component: Type<T>, row: Json = {}, { refuse, routes = {} }: { refuse?: string; routes?: Record<string, RouteAnswer> } = {}) {
   let stored: Json = { conciergeSettings: { enabled: true }, ...row };
   const bed = await mountSettings(component, {
@@ -31,7 +33,7 @@ export async function mountChatCard<T>(component: Type<T>, row: Json = {}, { ref
       'GET /api/v1/settings/chat': () => stored,
       'PUT /api/v1/settings/chat': ({ body }: RecordedRequest) => {
         if (refuse) return jsonResponse({ error: refuse }, 400);
-        stored = { ...stored, ...(body as Json) };
+        stored = laySettingsOver(stored, body as Json);
         return stored;
       },
       'GET /api/v1/connection-profiles': { profiles: CONNECTIONS },

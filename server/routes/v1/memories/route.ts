@@ -68,6 +68,7 @@ import {
 } from '@/lib/instance-settings';
 import { patchSchemaOf } from '@/lib/schemas/patch-schema';
 import { KEYSTONES_PER_SUBJECT_MAX, MemoryKindEnum } from '@/lib/schemas/memory.types';
+import type { MemoryMaintenanceCapOverrides } from '@/lib/schemas/settings.types';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { MemoryListSortSchema, MemoryListSortOrderSchema } from '@/lib/memory/list-sort';
@@ -825,6 +826,19 @@ async function handleReadMaintenanceConfig(
   return successResponse({ success: true, settings });
 }
 
+/** The per-character caps with the changed ones laid over them; null takes one away. */
+function withChangedCaps(
+  stored: MemoryMaintenanceCapOverrides,
+  changed: Record<string, number | null>,
+): MemoryMaintenanceCapOverrides {
+  const caps = new Map<string, number>(Object.entries(stored));
+  for (const [characterId, cap] of Object.entries(changed)) {
+    if (cap === null) caps.delete(characterId);
+    else caps.set(characterId, cap);
+  }
+  return Object.fromEntries(caps);
+}
+
 async function handleWriteMaintenanceConfig(req: Request) {
   const body = await req.json();
   const parsed = maintenanceConfigSchema.safeParse(body);
@@ -832,11 +846,17 @@ async function handleWriteMaintenanceConfig(req: Request) {
     return validationError(parsed.error);
   }
 
-  // Per-phase toggles merge into the stored ones, so a card can send one.
-  const { phases, ...rest } = parsed.data;
+  // Per-phase toggles and per-character caps are laid over the stored ones, so a
+  // card can send one. A null cap takes that character's away.
+  const { phases, perCharacterCapOverrides: changedCaps, ...rest } = parsed.data;
+  logger.debug('[Memories API] Changing the memory maintenance settings', {
+    fields: Object.keys(parsed.data),
+    changedCaps: Object.keys(changedCaps ?? {}).length,
+  });
   const settings = await setMemoryMaintenanceSettings((current) => ({
     ...rest,
     ...(phases ? { phases: { ...current.phases, ...phases } } : {}),
+    ...(changedCaps ? { perCharacterCapOverrides: withChangedCaps(current.perCharacterCapOverrides, changedCaps) } : {}),
   }));
 
   logger.info('[Memories API] Memory maintenance settings updated', {

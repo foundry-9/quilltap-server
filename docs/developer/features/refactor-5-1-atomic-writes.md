@@ -1,6 +1,6 @@
 # Refactor 5.1 — S2: Writes that change only what they mean to
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD `abc30168f` (5.1.0-dev.0). S2.P1, S2.P22 and S2.P24 have landed (§9).
+**Status:** In progress. Proposed 2026-12-28, written against HEAD `abc30168f` (5.1.0-dev.0). S2.P1, S2.P22, S2.P24 and S2.P25 have landed (§9).
 
 One spec of the 5.1 backend refactor. The index is [refactor-5-1.md](refactor-5-1.md) and the order of work is in the [runbook](refactor-5-1-runbook.md). The specs are named here as S1 to S17, and a phase of another spec as `S3.P10`: S1 strict reads, S3 database layer, S4 jobs, S5 API layer, S6 change events, S7 chat doors, S8 store volume, S9 store index, S10 document acts, S11 ownership and deletes, S12 replies and tool loops, S13 reads at scale, S14 transfer, S15 start-up and state, S16 CLI, S17 gates and tests.
 
@@ -131,6 +131,8 @@ What already works and stays:
 | L052 | low | The shared wardrobe move can overwrite an item already in Quilltap General | `lib/startup/move-shared-wardrobe-to-general.ts` | traced; upgrades from before 4.7 | S2.P2 |
 | L053 | low | Rolling back an outfit after a change in the same reply goes one outfit too far | `lib/wardrobe/history/rollback.ts`, `rollbackWardrobe` | traced | S2.P12 |
 | L307 (#1239) | low | The Run Tool form says nothing is stored in a project, group or general state that it could not read | `lib/tools/operator-form/resolve.ts`, `statePathChoices` | traced; left by S2.P22 | S2.P24 |
+| L365 (#1296) | medium | Setting one character's memory cap can erase the caps set for other characters | `web/src/app/surfaces/settings-cards/memory/memory-cap-settings.ts`, `commitOverride`; `server/routes/v1/memories/route.ts`, `handleWriteMaintenanceConfig` | traced; left by S2.P1 | S2.P25 |
+| L366 (#1297) | medium | Changing one switch on a chat settings card can undo another window's change to the same card | `server/routes/v1/settings/chat/route.ts`, `updateChatSettings`; `web/src/app/surfaces/settings-cards/shared/chat-settings-edits.ts`, `merge` | traced; left by S2.P1 | S2.P25 |
 
 ### 4.2 Further candidates, unverified
 
@@ -832,7 +834,7 @@ Departures:
 
 What the guard does to an ordinary request: while a setting cannot be read, no part of it can be saved, and the card shows an error. The next save after a good read goes through. Two saves at once run one after the other, and both stand.
 
-Left for later rows: a card still opens on the defaults after a failed read, because the readers are soft until S1.P14. The per-character caps are sent as one map, built from what the card shows, so a cap added on such a card, or beside a second window, still replaces the stored map. No phase names that second case.
+Left for later rows: a card still opens on the defaults after a failed read, because the readers are soft until S1.P14. ~~The per-character caps are sent as one map, built from what the card shows, so a cap added on such a card, or beside a second window, still replaces the stored map. No phase names that second case.~~ (Closed by S2.P25.)
 
 ### S2.P22 — 2026-12-28
 
@@ -885,3 +887,32 @@ Departures:
 What the guard does to an ordinary request: nothing is blocked. A path can still be typed for an unread tier, and the tool gives its own answer.
 
 Left for later rows: the form's other lists (memories, pictures, letters, stores and files) still show their "none" notes when a soft reader answers a failed read with nothing. When those readers throw (S1.P16 to S1.P19), the resolver leaves the field an ordinary text box.
+
+### S2.P25 — 2026-12-28
+
+L365 and L366 were reproduced and are fixed. Nothing was struck.
+
+Landed as planned:
+
+- `nestedPatchSchemaOf` and `layPatchOver` are in `lib/schemas/patch-schema.ts`, beside `patchSchemaOf`. The first strips the defaults at every depth. The second lays such a patch over a value by its schema, so a map (`tagStyles`) and a list are still replaced whole.
+- `PUT /api/v1/settings/chat` parses with the first and merges with the second, inside the function it gives `updateInstanceSettings`.
+- `perCharacterCapOverrides` of `maintenance-config` carries the characters that changed, `null` to take a cap away.
+- Every writer of the chat settings row sends the fields it changed: `merge` and `concierge` of `ChatSettingsEdits`, Auto-Lock, Core Whisper, the remembered delete answer in the Salon, and the background model settings of both the setup wizard and Quick Setup, which share `saveStackConfiguration`.
+- The comments that said cards send whole objects now say what is true (item 4).
+
+Item 3: the measurement showed `findUnfinishedTextBlock` growing with the square of the reply's length, for a reply full of closed wiki links (through `parseTextBlockCalls`, which read to the end of the text for a closing tag at every opening) and for one full of openings that never end. Both are bounded: an opening is tried only when its closing tag comes later. `stripTextBlockMarkers` had the same fault and now looks for blocks only up to the last closing tag. The tests compare processor time at one length and at four times that length, and failed on the old code for these inputs.
+
+Beyond the plan, in the same class:
+
+- The maintenance card sent all three phase switches when one was changed. The server already merged them, so it now sends the one.
+
+Departures:
+
+- The optimistic write lays the patch over the cached row in `injectChatSettingsMutation`, by `laySettingsOver` (`lib/settings/chat-settings-row.ts`), and not in each caller, so two quick changes cannot start from the same old copy. It is a second merge, without the schema, to keep Zod out of the module. `chat-settings-row.test.ts` holds it equal to the server's. A card passes `defaults` for an object the row does not hold; they are shown and never sent.
+- `mergeConciergeUpdate` had no caller left and is removed.
+- The five route suites of the chat settings ran on a stub that echoed the patch. They now run on the in-memory table.
+- The import dialog's test of #899 (`import-dialog.spec.ts`) expected the Agent Mode card to send its whole object after an import. It now expects the one field, and checks that the card shows both imported values and that the other one is still stored after the save.
+
+What changes for an API caller: a nested field left out of the `PUT` keeps its stored value, where it used to go back to its default; a cap left out of `perCharacterCapOverrides` stays, where it used to be removed. `null` clears either. Two saves of the same field: the last one stands. No request is dropped or refused that was not before.
+
+Left for later rows: a list saved whole, the Taboo phrases, can still be written from an old copy; the `settings` hint makes that window short.

@@ -4,8 +4,9 @@
  * `injectChatSettingsMutation` (`web/src/app/data/chat-settings.ts`).
  *
  * The nested shapes are the server's (`lib/schemas/settings.types.ts`), so the
- * client cannot drift from what the server stores. Nested objects are sent
- * whole: the route replaces a nested key, it does not deep-merge one.
+ * client cannot drift from what the server stores. A write sends the fields it
+ * changed, inside a nested object too, never the object as this window last
+ * read it: the route lays them over what is stored (S2.P25, L366).
  *
  * Client-safe: one runtime import, the fetcher.
  *
@@ -17,6 +18,7 @@ import type { QueryClient } from '@tanstack/query-core'
 import { apiFetch } from '@/lib/query/fetcher'
 import { queryKeys } from '@/lib/query/keys'
 import type { AvatarDisplayMode } from '@/lib/schemas/common.types'
+import type { NestedPatch } from '@/lib/schemas/patch-schema'
 import type {
   AgentModeSettings,
   AnswerConfirmationSettings,
@@ -111,11 +113,37 @@ export interface ChatSettings {
   updatedAt: string
 }
 
-/** A partial settings write: top-level keys, each sent whole. */
-export type ChatSettingsPatch = Partial<ChatSettings>
+/**
+ * A partial settings write: the fields that changed, inside a nested object
+ * too. The server lays them over what is stored; a field to clear is `null`.
+ */
+export type ChatSettingsPatch = NestedPatch<ChatSettings>
 
 /** The toast's fallback when a save fails and the server gives no sentence of its own. */
 export const CHAT_SETTINGS_SAVE_FAILURE = 'The settings could not be saved'
+
+type Plain = Record<string, unknown>
+
+function isPlainObject(value: unknown): value is Plain {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/**
+ * `current` with the fields of `patch` laid over it, inside nested objects too:
+ * what the row will be once the server has merged the patch. A field that is
+ * `undefined` was not sent. A list is replaced whole, as the server does
+ * (`layPatchOver` in `lib/schemas/patch-schema.ts`, which also replaces a map
+ * whole; the row the client holds has none).
+ */
+export function laySettingsOver<T extends object>(current: T, patch: NestedPatch<T>): T {
+  const next: Plain = { ...(current as Plain) }
+  for (const [key, value] of Object.entries(patch as Plain)) {
+    if (value === undefined) continue
+    const held = next[key]
+    next[key] = isPlainObject(held) && isPlainObject(value) ? laySettingsOver(held, value) : value
+  }
+  return next as T
+}
 
 /** The plain request, for callers outside a component (the setup wizard). Throws `ApiFetchError`. */
 export function putChatSettings(patch: ChatSettingsPatch, signal?: AbortSignal): Promise<ChatSettings> {

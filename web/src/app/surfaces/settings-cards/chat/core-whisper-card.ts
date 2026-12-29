@@ -139,8 +139,8 @@ export class CoreWhisperCard {
   protected patch(change: Partial<CoreWhisperSettings>): void {
     if (!this.row.data()) return;
     void this.writer.save(
-      { coreWhisper: { ...this.current(), ...change } },
-      { failure: 'Failed to update Core whisper settings' },
+      { coreWhisper: change },
+      { failure: 'Failed to update Core whisper settings', defaults: { coreWhisper: DEFAULT_CORE_WHISPER_SETTINGS } },
     );
   }
 }

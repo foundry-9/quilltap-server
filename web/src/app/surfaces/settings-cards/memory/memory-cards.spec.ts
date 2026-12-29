@@ -1,3 +1,5 @@
+import { laySettingsOver } from '@/lib/settings/chat-settings-row';
+
 import { clearBody } from '../../../testing/dom';
 import { jsonResponse, type RecordedRequest, type RouteAnswer } from '../../../testing/query-harness';
 import { button, hasButton, mountSettings, type } from '../../settings/spec-harness';
@@ -24,7 +26,7 @@ function documentRoutes(action: string, first: object, refuse?: string): Record<
     [`GET ${BASE}${action}`]: () => ({ settings }),
     [`POST ${BASE}${action}`]: ({ body }: RecordedRequest) => {
       if (refuse) return jsonResponse({ error: refuse }, 400);
-      settings = { ...settings, ...(body as object) };
+      settings = laySettingsOver(settings, body as object);
       return { settings };
     },
   };
@@ -38,11 +40,11 @@ afterEach(() => {
 });
 
 describe('the Maintenance card', () => {
-  const mounted = () =>
+  const mounted = (maintenance: object = MAINTENANCE) =>
     mountSettings(MemoryMaintenanceCard, {
       providers: [SPOKEN],
       routes: {
-        ...documentRoutes('maintenance-config', MAINTENANCE),
+        ...documentRoutes('maintenance-config', maintenance),
         ...documentRoutes('consolidation-config', CONSOLIDATION),
         [`GET ${BASE}character-memory-counts`]: { characters: [{ id: CHAR, name: 'Ariadne', demotable: 2100, protected: 5 }] },
         [`GET ${BASE}maintenance-status`]: {
@@ -65,7 +67,7 @@ describe('the Maintenance card', () => {
     const { requests, until } = await mounted();
     await until(() => expect(control('Demote over the cap').checked).toBe(true));
     control('Demote over the cap').click();
-    await until(() => expect(posted(requests, 'maintenance-config')).toEqual([{ phases: { foldNearDuplicates: true, demote: false, retire: true } }]));
+    await until(() => expect(posted(requests, 'maintenance-config')).toEqual([{ phases: { demote: false } }]));
     await until(() => expect(control('Consolidate').disabled).toBe(false));
     control('Consolidate').click();
     await until(() => expect(posted(requests, 'consolidation-config')).toEqual([{ enabled: true }]));
@@ -90,6 +92,20 @@ describe('the Maintenance card', () => {
     type(control('Cap override for Ariadne'), '500');
     blur(control('Cap override for Ariadne'));
     await until(() => expect(posted(requests, 'maintenance-config')[1]).toEqual({ perCharacterCapOverrides: { [CHAR]: 500 } }));
+  });
+
+  it('posts only the character whose cap was changed, and null for one that is cleared', async () => {
+    const { requests, until } = await mounted({ ...MAINTENANCE, perCharacterCapOverrides: { [CHAR]: 500, 'someone-else': 900 } });
+    await until(() => expect(hasButton(/Per-character overrides \(2 active\)/)).toBe(true));
+    button(/Per-character overrides/).click();
+    await until(() => expect(control('Cap override for Ariadne').value).toBe('500'));
+    type(control('Cap override for Ariadne'), '700');
+    blur(control('Cap override for Ariadne'));
+    await until(() => expect(posted(requests, 'maintenance-config')).toEqual([{ perCharacterCapOverrides: { [CHAR]: 700 } }]));
+    await until(() => expect(control('Cap override for Ariadne').disabled).toBe(false));
+    type(control('Cap override for Ariadne'), '');
+    blur(control('Cap override for Ariadne'));
+    await until(() => expect(posted(requests, 'maintenance-config')[1]).toEqual({ perCharacterCapOverrides: { [CHAR]: null } }));
   });
 
   it('writes the ledger by name, and owns up to a profile that has gone', async () => {

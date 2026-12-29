@@ -440,7 +440,7 @@ describe('the Auto-Lock card', () => {
     expect(saves()).toEqual([]);
     type(control('Lock after'), '40');
     blur(control('Lock after'));
-    await until(() => expect(saves()).toEqual([{ autoLockSettings: { enabled: true, idleMinutes: 40 } }]));
+    await until(() => expect(saves()).toEqual([{ autoLockSettings: { idleMinutes: 40 } }]));
   });
 });
 

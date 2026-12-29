@@ -9,7 +9,6 @@ import {
   MemoryConsolidationSettingsSchema,
   MemoryExtractionLimitsSchema,
   MemoryExtractionModeSettingsSchema,
-  MemoryMaintenanceCapOverridesSchema,
   MemoryMaintenanceCapSchema,
   MemoryMaintenancePhaseTogglesSchema,
   MemoryRecallSettingsSchema,
@@ -45,11 +44,13 @@ export const rebuildIndexSchema = z.object({
 
 // The maintenance settings validate through their own schema (bounds included,
 // overrides too); unknown keys such as the retired merge knobs are stripped.
+// `perCharacterCapOverrides` carries the characters that changed: a cap to set,
+// null to take one away. The others keep theirs.
 export const maintenanceConfigSchema = z.object({
   enabled: z.boolean().optional(),
   phases: patchSchemaOf(MemoryMaintenancePhaseTogglesSchema).optional(),
   perCharacterCap: MemoryMaintenanceCapSchema.optional(),
-  perCharacterCapOverrides: MemoryMaintenanceCapOverridesSchema.optional(),
+  perCharacterCapOverrides: z.record(z.string(), MemoryMaintenanceCapSchema.nullable()).optional(),
 });
 
 // Every settings write validates through the façade's own schemas, as a patch:

@@ -178,12 +178,7 @@ export class MessageActions {
     const question = this.memoryQuestion();
     if (!question) return;
     if (remember) {
-      await this.settingsWriter.save({
-        memoryCascadePreferences: {
-          onMessageDelete: action,
-          onSwipeRegenerate: this.settings.data()?.memoryCascadePreferences?.onSwipeRegenerate || 'DELETE_MEMORIES',
-        },
-      });
+      await this.settingsWriter.save({ memoryCascadePreferences: { onMessageDelete: action } });
     }
     await this.deleteWithMemories(question.messageId, action);
     this.memoryQuestion.set(null);

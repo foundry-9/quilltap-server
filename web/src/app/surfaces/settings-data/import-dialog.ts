@@ -43,9 +43,10 @@ const INITIAL_STATE: ImportState = {
  * that stopped partway, as a result too: that is a failure, and says so.
  *
  * However an import ends, everything the app has read is read again: a settings
- * card saves its whole object, so one still holding the values from before the
- * import would write them back over what was brought in (#899). The theme and
- * the colour mode are not in the query cache, so `ThemeService` reads its own
+ * card sends only the fields it changed, but it would still show the values
+ * from before the import, and a list saved whole (the Taboo phrases) would
+ * still write them back over what was brought in (#899). The theme and the
+ * colour mode are not in the query cache, so `ThemeService` reads its own
  * preference again (#1063).
  */
 @Component({

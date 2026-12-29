@@ -133,22 +133,21 @@ export class MemoryCapSettings {
   protected commitOverride(id: string): void {
     const stored = this.settings().perCharacterCapOverrides;
     const typed = (this.overrides()[id] ?? String(stored[id] ?? '')).trim();
-    const next = { ...stored };
+    // A blank takes the override away.
+    let cap: number | null = null;
     if (typed === '') {
-      // A blank takes the override away.
-      if (!(id in next)) return;
-      delete next[id];
+      if (!(id in stored)) return;
     } else {
-      const cap = Math.floor(Number(typed));
+      cap = Math.floor(Number(typed));
       if (!this.isInBounds(cap)) {
         this.maintenance().error.set(`Override for character ${id.slice(0, 8)} must be ${this.range()}`);
         return;
       }
-      if (next[id] === cap) return;
-      next[id] = cap;
+      if (stored[id] === cap) return;
     }
     this.overrides.update(({ [id]: _committed, ...rest }) => rest);
-    void this.maintenance().save({ perCharacterCapOverrides: next });
+    // Only this character's: the server lays it over the caps it has, which may be newer than the ones shown.
+    void this.maintenance().save({ perCharacterCapOverrides: { [id]: cap } });
   }
 
   private isInBounds(cap: number): boolean {

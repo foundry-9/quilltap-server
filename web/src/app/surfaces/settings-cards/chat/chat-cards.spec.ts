@@ -28,7 +28,7 @@ type Case = [name: string, card: Type<unknown>, row: Record<string, unknown>, ac
 const press = (label: string) => () => control(label).click();
 const pick = (label: string, value: string) => () => choose(control<HTMLSelectElement>(label), value);
 
-/** One change on each card, and what it sends: a nested object goes whole, the rest of it as it was. */
+/** One change on each card, and what it sends: the field that changed, and nothing of the object around it (S2.P25, L366). */
 const CASES: Case[] = [
   ['Slash Commands', SlashCommandsCard, { composerSlashCommands: true }, press('Slash commands'), { composerSlashCommands: false }],
   ['Document References, on when unset', DocReferencesCard, {}, press('Document references'), { composerDocReferences: false }],
@@ -38,13 +38,13 @@ const CASES: Case[] = [
   ['Composer: symbols', ComposerCard, { composerUnicode: true }, press('Symbol shortcuts'), { composerUnicode: false }],
   ['Composition Mode', CompositionModeCard, { compositionModeDefault: false }, () => document.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click(), { compositionModeDefault: true }],
   ['Custom Tools', CustomToolsCard, { customTools: true }, press('Custom tools'), { customTools: false }],
-  ['Agent Mode: the turns', AgentModeCard, { agentModeSettings: { maxTurns: 10, defaultEnabled: true } }, pick('Maximum Agent Turns', '5'), { agentModeSettings: { maxTurns: 5, defaultEnabled: true } }],
+  ['Agent Mode: the turns', AgentModeCard, { agentModeSettings: { maxTurns: 10, defaultEnabled: true } }, pick('Maximum Agent Turns', '5'), { agentModeSettings: { maxTurns: 5 } }],
   ['Answer Confirmation', AnswerConfirmationCard, {}, press('Confirm looked-up answers by default'), { answerConfirmationSettings: { enabled: true } }],
   ['Image Description', ImageDescriptionCard, {}, pick('Primary image description profile', 'prim'), { imageDescriptionProfileId: 'prim' }],
   ['Image Description, chosen by itself', ImageDescriptionCard, { imageDescriptionProfileId: 'prim' }, pick('Primary image description profile', ''), { imageDescriptionProfileId: null }],
-  ['Memory Cascade', MemoryCascadeCard, { memoryCascadePreferences: { onMessageDelete: 'ASK_EVERY_TIME', onSwipeRegenerate: 'DELETE_MEMORIES' } }, pick('When deleting a message:', 'KEEP_MEMORIES'), { memoryCascadePreferences: { onMessageDelete: 'KEEP_MEMORIES', onSwipeRegenerate: 'DELETE_MEMORIES' } }],
-  ['Cheap LLM: the Green Room', CheapLlmCard, { cheapLLMSettings: { strategy: 'PROVIDER_CHEAPEST', fallbackToLocal: true } }, pick('Green Room Wardrobe Model (Optional)', 'spare'), { cheapLLMSettings: { strategy: 'PROVIDER_CHEAPEST', fallbackToLocal: true, outfitSelectionProfileId: 'spare' } }],
-  ['Autonomous Rooms', AutonomousRoomsCard, { autonomousRoomSettings: { visibilityDefault: 'household', destructiveToolPolicy: 'always_refuse' } }, () => choose(document.querySelectorAll('select')[0]!, 'open'), { autonomousRoomSettings: { visibilityDefault: 'open', destructiveToolPolicy: 'always_refuse' } }],
+  ['Memory Cascade', MemoryCascadeCard, { memoryCascadePreferences: { onMessageDelete: 'ASK_EVERY_TIME', onSwipeRegenerate: 'DELETE_MEMORIES' } }, pick('When deleting a message:', 'KEEP_MEMORIES'), { memoryCascadePreferences: { onMessageDelete: 'KEEP_MEMORIES' } }],
+  ['Cheap LLM: the Green Room', CheapLlmCard, { cheapLLMSettings: { strategy: 'PROVIDER_CHEAPEST', fallbackToLocal: true } }, pick('Green Room Wardrobe Model (Optional)', 'spare'), { cheapLLMSettings: { outfitSelectionProfileId: 'spare' } }],
+  ['Autonomous Rooms', AutonomousRoomsCard, { autonomousRoomSettings: { visibilityDefault: 'household', destructiveToolPolicy: 'always_refuse' } }, () => choose(document.querySelectorAll('select')[0]!, 'open'), { autonomousRoomSettings: { visibilityDefault: 'open' } }],
 ];
 
 describe('one change on a chat card', () => {
@@ -81,7 +81,9 @@ describe('the chat cards', () => {
     await until(() => expect(control('Show Token Count on Messages').checked).toBe(true));
     control('Show Chat Token Totals').click();
     await until(() => expect(saves()).toHaveLength(1));
-    expect(saves()[0]).toMatchObject({ tokenDisplaySettings: { showPerMessageTokens: true, showPerMessageCost: false, showChatTotals: true } });
+    expect(saves()[0]).toEqual({ tokenDisplaySettings: { showChatTotals: true } });
+    await until(() => expect(control('Show Chat Token Totals').checked).toBe(true));
+    expect(control('Show Token Count on Messages').checked).toBe(true);
   });
 
   it('offer only the token switches that change something', async () => {
@@ -90,14 +92,14 @@ describe('the chat cards', () => {
     expect(element.textContent).not.toContain('System Events');
   });
 
-  it('save whether thinking is shown, filling in the rest', async () => {
+  it('save whether thinking is shown, and nothing else', async () => {
     const { saves, until } = await mountChatCard(ThinkingDisplayCard, {});
     await until(() => expect(document.querySelectorAll('input')).toHaveLength(2));
     const first = document.querySelectorAll('input')[0]!;
     const was = first.checked;
     first.click();
     await until(() => expect(saves()).toHaveLength(1));
-    expect(saves()[0]).toMatchObject({ thinkingDisplay: { defaultVisible: !was } });
+    expect(saves()[0]).toEqual({ thinkingDisplay: { defaultVisible: !was } });
   });
 
   it('save each of the Automation switches under its own key', async () => {
@@ -149,7 +151,7 @@ describe('the chat cards', () => {
     expect(options).toHaveLength(3);
     expect(options[2]).toMatch(/Daub.*uncensored/i);
     choose(select(), '');
-    await until(() => expect(saves()).toEqual([{ wardrobeImageSettings: { imageProfileId: null, generateFromTools: false } }]));
+    await until(() => expect(saves()).toEqual([{ wardrobeImageSettings: { imageProfileId: null } }]));
   });
 
   it('say so when there is no image profile to draw with', async () => {
@@ -161,7 +163,7 @@ describe('the chat cards', () => {
     const { until, saves, element } = await mountChatCard(StoryBackgroundsCard, { storyBackgroundsSettings: { enabled: true, defaultImageProfileId: null } });
     await until(() => expect(control<HTMLSelectElement>('Image Generation Profile').options).toHaveLength(3));
     choose(control<HTMLSelectElement>('Image Generation Profile'), 'brush');
-    await until(() => expect(saves()).toEqual([{ storyBackgroundsSettings: { enabled: true, defaultImageProfileId: 'brush' } }]));
+    await until(() => expect(saves()).toEqual([{ storyBackgroundsSettings: { defaultImageProfileId: 'brush' } }]));
     expect(element.textContent).toContain('How Story Backgrounds Work');
   });
 
@@ -174,12 +176,12 @@ describe('the chat cards', () => {
     expect(Object.keys(saves()[0] as object)).toEqual(['avatarDisplayStyle']);
   });
 
-  it('send the Core whisper settings whole', async () => {
+  it('send the one Core whisper setting that changed', async () => {
     const { saves, until } = await mountChatCard(CoreWhisperCard, {});
     await until(() => expect(control("Enable Aurora's Core whisper").checked).toBe(true));
     control("Enable Aurora's Core whisper").click();
     await until(() => expect(saves()).toHaveLength(1));
-    expect(JSON.stringify(saves()[0])).toContain('"enabled":false');
+    expect(saves()[0]).toEqual({ coreWhisper: { enabled: false } });
   });
 
   it('put a nonsense room budget back, and save a sound one on blur', async () => {

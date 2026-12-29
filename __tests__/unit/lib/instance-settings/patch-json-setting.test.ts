@@ -86,6 +86,33 @@ const memories = (action: string, body: unknown) =>
   postMemories(request(`/api/v1/memories?action=${action}`, 'POST', body))
 const theme = (body: unknown) => putProfile(request('/api/v1/user/profile?action=theme-preference', 'PUT', body))
 
+describe('one character’s memory cap (S2.P25, L365)', () => {
+  it('is saved beside the caps of other characters', async () => {
+    table.store('memoryMaintenance', MAINTENANCE)
+    const response = await memories('maintenance-config', { perCharacterCapOverrides: { [TOBIAS]: 700 } })
+    expect(response.status).toBe(200)
+    expect(table.stored('memoryMaintenance')).toEqual({
+      ...MAINTENANCE,
+      perCharacterCapOverrides: { [ELOWEN]: 9000, [TOBIAS]: 700 },
+    })
+  })
+
+  it('is taken away by null, and no other with it', async () => {
+    const both = { ...MAINTENANCE, perCharacterCapOverrides: { [ELOWEN]: 9000, [TOBIAS]: 700 } }
+    table.store('memoryMaintenance', both)
+    const response = await memories('maintenance-config', { perCharacterCapOverrides: { [ELOWEN]: null } })
+    expect(response.status).toBe(200)
+    expect(table.stored('memoryMaintenance')).toEqual({ ...MAINTENANCE, perCharacterCapOverrides: { [TOBIAS]: 700 } })
+  })
+
+  it('is refused out of bounds, and nothing is written', async () => {
+    table.store('memoryMaintenance', MAINTENANCE)
+    const response = await memories('maintenance-config', { perCharacterCapOverrides: { [TOBIAS]: 5 } })
+    expect(response.status).toBe(400)
+    expect(table.stored('memoryMaintenance')).toEqual(MAINTENANCE)
+  })
+})
+
 describe('a read that failed', () => {
   it('refuses a change to one maintenance field and leaves the row as it was', async () => {
     table.store('memoryMaintenance', MAINTENANCE)

@@ -28,7 +28,7 @@ describe('Context Compression', () => {
     slide(control('Sliding Window Size'), '8');
     blur(control('Sliding Window Size'));
     await until(() =>
-      expect(saves()).toEqual([{ contextCompressionSettings: { ...COMPRESSION, windowSize: 8, projectContextReinjectInterval: 8 } }]),
+      expect(saves()).toEqual([{ contextCompressionSettings: { windowSize: 8, projectContextReinjectInterval: 8 } }]),
     );
   });
 
@@ -39,7 +39,7 @@ describe('Context Compression', () => {
     expect(saves()).toEqual([]);
     slide(control('History Compression Target'), '900');
     blur(control('History Compression Target'));
-    await until(() => expect(saves()).toEqual([{ contextCompressionSettings: { ...COMPRESSION, compressionTargetTokens: 900 } }]));
+    await until(() => expect(saves()).toEqual([{ contextCompressionSettings: { compressionTargetTokens: 900 } }]));
   });
 
   it('goes back to the stored value when the save is refused', async () => {
@@ -65,7 +65,7 @@ describe('Dynamic Backgrounds', () => {
     await until(() => expect(control('Allow uncensored images').disabled).toBe(false));
     control('Allow uncensored images').click();
     await until(() => expect(saves()).toHaveLength(2));
-    expect(saves()[1]).toMatchObject({ dynamicBackgrounds: { enabled: true, allowUncensored: true } });
+    expect(saves()[1]).toEqual({ dynamicBackgrounds: { allowUncensored: true } });
   });
 
   it.each([
@@ -107,7 +107,7 @@ describe('LLM Logging', () => {
     expect(saves()).toEqual([]);
     type(days(), '0');
     blur(days());
-    await until(() => expect(saves()).toEqual([{ llmLoggingSettings: { ...row.llmLoggingSettings, retentionDays: 0 } }]));
+    await until(() => expect(saves()).toEqual([{ llmLoggingSettings: { retentionDays: 0 } }]));
   });
 });
 

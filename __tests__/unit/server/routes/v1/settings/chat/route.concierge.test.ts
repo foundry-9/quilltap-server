@@ -1,8 +1,7 @@
 /**
  * PUT /api/v1/settings/chat — the Concierge's settings object (phase 4).
  *
- * The real `ConciergeSettingsSchema` runs; the repository is a stub that
- * echoes what it was asked to write.
+ * The real `ConciergeSettingsSchema` runs; the settings table is real.
  */
 
 jest.mock('@/lib/logger', () => {
@@ -11,9 +10,8 @@ jest.mock('@/lib/logger', () => {
   return { logger }
 })
 
-jest.mock('@/lib/instance-settings', () => ({
-  ...jest.requireActual('@/lib/instance-settings'),
-  updateInstanceSettings: jest.fn(),
+jest.mock('@/lib/database/backends/sqlite/client', () => ({
+  getRawDatabase: jest.fn(() => (global as Record<string, unknown>).__instanceSettingsDb),
 }))
 
 jest.mock('@/lib/api/middleware', () => ({
@@ -32,12 +30,17 @@ jest.mock('@/lib/api/middleware', () => ({
 }))
 
 import { PUT } from '@/server/routes/v1/settings/chat/route'
-import { updateInstanceSettings, defaultInstanceSettings } from '@/lib/instance-settings'
+import { openInstanceSettingsTable, type InstanceSettingsTable } from '../../../../../../helpers/instance-settings-table'
+
+let table: InstanceSettingsTable
 
 beforeEach(() => {
-  jest.mocked(updateInstanceSettings).mockReset()
-  jest.mocked(updateInstanceSettings).mockImplementation(async (patch) => ({ ...defaultInstanceSettings(), ...patch }) as never)
+  table = openInstanceSettingsTable()
 })
+afterEach(() => table.close())
+
+/** The keys the table holds. */
+const writtenKeys = () => table.db.prepare('SELECT "key" FROM "instance_settings" ORDER BY "key"').all().map((row: { key: string }) => row.key)
 
 function req(body: unknown) {
   return { json: async () => body } as never
@@ -48,8 +51,7 @@ describe('PUT /api/v1/settings/chat — conciergeSettings', () => {
   it('round-trips a conciergeSettings object, filling defaults', async () => {
     const res = await PUT(req({ conciergeSettings: { enabled: false, display: { mode: 'BLUR' } } }))
     expect(res.status).toBe(200)
-    const written = jest.mocked(updateInstanceSettings).mock.calls[0][0] as Record<string, any>
-    expect(written.conciergeSettings).toMatchObject({
+    expect(table.stored('conciergeSettings')).toMatchObject({
       enabled: false,
       autoSwitchAfterRefusals: 2,
       newChatsStartAs: 'moderated',
@@ -63,7 +65,7 @@ describe('PUT /api/v1/settings/chat — conciergeSettings', () => {
   it('rejects a malformed conciergeSettings with 400', async () => {
     const res = await PUT(req({ conciergeSettings: { autoSwitchAfterRefusals: 99 } }))
     expect(res.status).toBe(400)
-    expect(updateInstanceSettings).not.toHaveBeenCalled()
+    expect(writtenKeys()).toEqual([])
   })
 
   it.each([
@@ -75,7 +77,7 @@ describe('PUT /api/v1/settings/chat — conciergeSettings', () => {
     expect(res.status).toBe(400)
     const json = await res.json()
     expect(JSON.stringify(json)).toContain(key)
-    expect(updateInstanceSettings).not.toHaveBeenCalled()
+    expect(writtenKeys()).toEqual([])
   })
 
   it('still accepts cheapLLMSettings without the crafter', async () => {

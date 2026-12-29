@@ -296,6 +296,9 @@ const paramValue = (group: '(' | '(?:'): string => [
 /** The parameters of an opening tag: the one pattern every reader here is built from. */
 const PARAMS = String.raw`(?:\s+\w+\s*=\s*(?:${paramValue('(?:')}))*`
 
+/** The closing tag of a content block. */
+const CLOSING_TAG = /\[\[\/(\w+)\]\]/g
+
 /** Parse named parameters from a tag's attribute string. */
 function parseTagParams(attrString: string): Record<string, string> {
   const params: Record<string, string> = {}
@@ -325,9 +328,20 @@ export function parseTextBlockCalls(response: string): ParsedTextBlock[] {
   // Content form: [[TOOL_NAME params]]content[[/TOOL_NAME]]
   // Tool name: word characters (letters, digits, underscore)
   // Non-greedy content match to prevent spanning across blocks
-  const contentPattern = new RegExp(String.raw`\[\[(\w+)(${PARAMS})\s*\]\]([\s\S]*?)\[\[\/\1\]\]`, 'gi')
+  const contentPattern = new RegExp(String.raw`\[\[(\w+)(${PARAMS})\s*\]\]([\s\S]*?)\[\[\/\1\]\]`, 'iy')
+  // Tried only at an opening whose closing tag comes later. Without one the
+  // content is read to the end of the text for every opening, which in a long
+  // reply full of `[[wiki links]]` grows with the square of its length.
+  const lastClosing = new Map<string, number>()
+  for (const closing of response.matchAll(CLOSING_TAG)) lastClosing.set(closing[1].toLowerCase(), closing.index)
   let match
-  while ((match = contentPattern.exec(response)) !== null) {
+  let from = 0
+  for (const opening of response.matchAll(/\[\[(\w+)/g)) {
+    if (opening.index < from || (lastClosing.get(opening[1].toLowerCase()) ?? -1) < opening.index) continue
+    contentPattern.lastIndex = opening.index
+    match = contentPattern.exec(response)
+    if (match === null) continue
+    from = match.index + match[0].length
     const toolName = match[1]
     const attrString = match[2]
     const content = match[3].trim()
@@ -497,10 +511,11 @@ const ANY_OPENING_TAG = new RegExp(String.raw`\[\[\w+${PARAMS}\s*\/?\]\]`)
  * response is clean. Tool execution status is shown separately in the UI.
  */
 export function stripTextBlockMarkers(response: string): string {
-  let stripped = response
-
-  // Remove content-form blocks: [[TOOL]]content[[/TOOL]]
-  stripped = stripped.replace(CONTENT_BLOCK, '')
+  // Remove content-form blocks: [[TOOL]]content[[/TOOL]]. No block ends after the
+  // last closing tag, and past it every opening would be read to the end of the text.
+  let closedEnd = 0
+  for (const closing of response.matchAll(CLOSING_TAG)) closedEnd = closing.index + closing[0].length
+  let stripped = response.slice(0, closedEnd).replace(CONTENT_BLOCK, '') + response.slice(closedEnd)
 
   // Remove self-closing blocks: [[TOOL params /]]
   stripped = stripped.replace(SELF_CLOSING_BLOCK, '')
@@ -547,6 +562,7 @@ export function findUnfinishedTextBlock(response: string): { name: string; start
   const closed = parseTextBlockCalls(response)
   const from = closed.reduce((end, block) => Math.max(end, block.endIndex), 0)
   const tail = response.slice(from)
+  const lastTagEnd = tail.lastIndexOf(']]')
 
   for (const match of tail.matchAll(/\[\[(\w+)/g)) {
     const rest = tail.slice(match.index)
@@ -555,7 +571,7 @@ export function findUnfinishedTextBlock(response: string): { name: string; start
     const opening = OPENING_TAG.exec(rest)
     const unfinished = opening
       ? opening[1] !== '' || isToolName
-      : !rest.includes(']]') && (OPENING_TAG_IN_PARAMS.test(rest) || (isToolName && OPENING_TAG_WITHOUT_PARAMS.test(rest)))
+      : lastTagEnd < match.index && (OPENING_TAG_IN_PARAMS.test(rest) || (isToolName && OPENING_TAG_WITHOUT_PARAMS.test(rest)))
     if (unfinished) return { name, startIndex: from + match.index }
   }
   return null

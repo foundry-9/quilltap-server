@@ -6,8 +6,9 @@
  * Every settings card and every view that reads a field off the row goes
  * through here. A save:
  *
- *   1. applies the patch to the cached row at once (optimistic), so every
- *      reader of `queryKeys.settings.chat` shows it without waiting;
+ *   1. lays the patch over the cached row at once (optimistic), inside nested
+ *      objects too, so every reader of `queryKeys.settings.chat` shows it
+ *      without waiting;
  *   2. on success, writes the server's row into the cache. The save also comes
  *      back as a `settings` realtime hint, as another window's does, and the
  *      row is read again then; a read caught in flight by a save's answer is
@@ -16,9 +17,9 @@
  *      server's sentence through {@link DataFeedback}; a failed save is never
  *      console-only.
  *
- * Nested objects are sent whole: callers merge their change into the current
- * nested value (`readChatSettings`) before saving, because the route replaces
- * a nested key rather than deep-merging it.
+ * Send only the fields that changed, inside a nested object too: the route lays
+ * them over what is stored. Never send an object made from the cached row, which
+ * may be older than another window's change (S2.P25, L366).
  */
 
 import { inject, type Signal } from '@angular/core';
@@ -29,6 +30,7 @@ import { queryKeys } from '@/lib/query/keys';
 import {
   CHAT_SETTINGS_SAVE_FAILURE,
   CHAT_SETTINGS_URL,
+  laySettingsOver,
   putChatSettings,
   readChatSettings,
   type ChatSettings,
@@ -61,11 +63,14 @@ export function injectChatSettings<T = ChatSettings>(
 export interface ChatSettingsSaveOptions {
   /** The report's fallback when the server gives no sentence of its own. */
   failure?: string;
+  /** Beneath a nested object the cached row does not hold, so that readers of the row are never shown part of one. */
+  defaults?: ChatSettingsPatch;
 }
 
 interface Variables {
   patch: ChatSettingsPatch;
   failure: string;
+  defaults?: ChatSettingsPatch;
 }
 
 export interface ChatSettingsWriter {
@@ -85,11 +90,12 @@ export function injectChatSettingsMutation(options?: {
 
   const mutation = injectMutation(() => ({
     mutationFn: ({ patch }: Variables) => putChatSettings(patch),
-    onMutate: async ({ patch }: Variables) => {
+    onMutate: async ({ patch, defaults }: Variables) => {
       await queryClient.cancelQueries({ queryKey: queryKeys.settings.chat });
       const previous = readChatSettings(queryClient);
       if (previous) {
-        queryClient.setQueryData<ChatSettings>(queryKeys.settings.chat, { ...previous, ...patch });
+        const whole = defaults ? (laySettingsOver<object>(defaults, previous) as ChatSettings) : previous;
+        queryClient.setQueryData<ChatSettings>(queryKeys.settings.chat, laySettingsOver<ChatSettings>(whole, patch));
       }
       return { previous };
     },
@@ -116,7 +122,11 @@ export function injectChatSettingsMutation(options?: {
   return {
     save: async (patch, saveOptions) => {
       try {
-        await mutation.mutateAsync({ patch, failure: saveOptions?.failure ?? CHAT_SETTINGS_SAVE_FAILURE });
+        await mutation.mutateAsync({
+          patch,
+          failure: saveOptions?.failure ?? CHAT_SETTINGS_SAVE_FAILURE,
+          defaults: saveOptions?.defaults,
+        });
         return true;
       } catch {
         return false;

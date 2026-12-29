@@ -133,6 +133,34 @@ describe('the shared writers', () => {
       await settled(() => expect(writer.saving()).toBe(false));
     });
 
+    it('sends part of a nested object as it is, and keeps the cached object whole meanwhile (S2.P25, L366)', async () => {
+      const conciergeSettings = { enabled: true, autoSwitchAfterRefusals: 7, display: { mode: 'BLUR', showWarningBadges: true }, preScreen: { enabled: true, threshold: 0.4 } };
+      queryClient.setQueryData(queryKeys.settings.chat, { ...ROW, conciergeSettings });
+      inContext(() => injectChatSettings(undefined, { enabled: false }));
+      TestBed.tick();
+      let body: unknown;
+      let release!: (response: Response) => void;
+      vi.stubGlobal('fetch', (_url: string, init?: RequestInit) => {
+        body = JSON.parse(String(init?.body));
+        return new Promise<Response>((resolve) => (release = resolve));
+      });
+      const writer = inContext(() => injectChatSettingsMutation());
+      const pending = writer.save(
+        { conciergeSettings: { display: { showWarningBadges: false } }, wardrobeImageSettings: { generateFromTools: true } },
+        { defaults: { wardrobeImageSettings: { imageProfileId: null, generateFromTools: false } } },
+      );
+      await vi.waitFor(() => expect(release).toBeDefined());
+      expect(body).toEqual({ conciergeSettings: { display: { showWarningBadges: false } }, wardrobeImageSettings: { generateFromTools: true } });
+      expect(readChatSettings(queryClient)).toEqual({
+        ...ROW,
+        conciergeSettings: { ...conciergeSettings, display: { mode: 'BLUR', showWarningBadges: false } },
+        // The row held none, so the caller's defaults are beneath.
+        wardrobeImageSettings: { imageProfileId: null, generateFromTools: true },
+      });
+      release(jsonResponse(ROW));
+      expect(await pending).toBe(true);
+    });
+
     it('does not let a read begun before the save land over its answer, and reads again (#1064)', async () => {
       queryClient.setQueryData(queryKeys.settings.chat, ROW);
       const saved = { ...ROW, autoDetectRng: true, updatedAt: '2026-02-02T00:00:00.000Z' };

@@ -1,7 +1,7 @@
 /**
  * PUT /api/v1/settings/chat — `customToolIntervention`, the roll-intervention toggle.
  *
- * The repository is a stub that echoes what it was asked to write.
+ * The settings table is real.
  */
 
 jest.mock('@/lib/logger', () => {
@@ -10,9 +10,8 @@ jest.mock('@/lib/logger', () => {
   return { logger }
 })
 
-jest.mock('@/lib/instance-settings', () => ({
-  ...jest.requireActual('@/lib/instance-settings'),
-  updateInstanceSettings: jest.fn(),
+jest.mock('@/lib/database/backends/sqlite/client', () => ({
+  getRawDatabase: jest.fn(() => (global as Record<string, unknown>).__instanceSettingsDb),
 }))
 
 jest.mock('@/lib/api/middleware', () => ({
@@ -31,12 +30,17 @@ jest.mock('@/lib/api/middleware', () => ({
 }))
 
 import { PUT } from '@/server/routes/v1/settings/chat/route'
-import { updateInstanceSettings, defaultInstanceSettings } from '@/lib/instance-settings'
+import { openInstanceSettingsTable, type InstanceSettingsTable } from '../../../../../../helpers/instance-settings-table'
+
+let table: InstanceSettingsTable
 
 beforeEach(() => {
-  jest.mocked(updateInstanceSettings).mockReset()
-  jest.mocked(updateInstanceSettings).mockImplementation(async (patch) => ({ ...defaultInstanceSettings(), ...patch }) as never)
+  table = openInstanceSettingsTable()
 })
+afterEach(() => table.close())
+
+/** The keys the table holds. */
+const writtenKeys = () => table.db.prepare('SELECT "key" FROM "instance_settings" ORDER BY "key"').all().map((row: { key: string }) => row.key)
 import { InstanceSettingsSchema } from '@/lib/schemas/settings.types'
 
 function req(body: unknown) {
@@ -48,7 +52,7 @@ describe('PUT /api/v1/settings/chat — customToolIntervention', () => {
   it.each([true, false])('writes and returns %s', async (value) => {
     const res = await PUT(req({ customToolIntervention: value }))
     expect(res.status).toBe(200)
-    expect(jest.mocked(updateInstanceSettings).mock.calls[0][0]).toMatchObject({ customToolIntervention: value })
+    expect(table.stored('pascal')).toEqual({ customToolIntervention: value })
     const body = await res.json()
     expect(body.customToolIntervention).toBe(value)
   })
@@ -56,7 +60,7 @@ describe('PUT /api/v1/settings/chat — customToolIntervention', () => {
   it('rejects a non-boolean and writes nothing', async () => {
     const res = await PUT(req({ customToolIntervention: 'yes' }))
     expect(res.status).toBeGreaterThanOrEqual(400)
-    expect(updateInstanceSettings).not.toHaveBeenCalled()
+    expect(writtenKeys()).toEqual([])
   })
 
   it('defaults to on', () => {

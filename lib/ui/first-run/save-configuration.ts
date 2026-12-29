@@ -58,7 +58,7 @@ export interface StackSaveInput {
   imageConfig: ImageConfig | null
   existingProfiles: ExistingProfiles
   takenProfileNames: TakenProfileNames
-  /** The Cheap LLM settings as they stand; what the wizard does not ask about is kept. */
+  /** The Cheap LLM settings as they stand, to see whether a global default would outrank the choice. Never sent back. */
   cheapLLMSettings?: Partial<CheapLLMSettings>
   /** The background choice is the one the wizard found. */
   backgroundUnchanged?: boolean
@@ -282,7 +282,6 @@ export async function saveStackConfiguration(input: StackSaveInput): Promise<voi
     !!settings?.defaultCheapProfileId &&
     (!input.backgroundUnchanged || settings.defaultCheapProfileId === existing.cheap?.id)
   await updateChatSettings({
-    ...settings,
     strategy: cheapConfig.strategy,
     ...(cheapProfileId ? { userDefinedProfileId: cheapProfileId } : {}),
     ...(outranked ? { defaultCheapProfileId: null } : {}),

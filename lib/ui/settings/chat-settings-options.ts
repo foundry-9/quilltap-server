@@ -451,8 +451,8 @@ export const DEFAULT_DYNAMIC_BACKGROUNDS_SETTINGS: DynamicBackgroundsSettings = 
 export type ConciergeSettings = ConciergeSettingsType
 
 /**
- * A partial Concierge update: top-level fields replace, `display` and
- * `preScreen` deep-merge (see `mergeConciergeUpdate` in `lib/ui/settings/concierge-settings.ts`).
+ * A partial Concierge update: the fields that changed, inside `display` and
+ * `preScreen` too. The server lays them over what is stored.
  */
 export type ConciergeSettingsUpdate =
   Partial<Omit<ConciergeSettings, 'display' | 'preScreen'>> & {

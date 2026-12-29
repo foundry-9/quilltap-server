@@ -105,8 +105,8 @@ export class AutoLockCard {
 
   protected save(change: Partial<AutoLockSettings>): void {
     void this.writer.save(
-      { autoLockSettings: { ...this.config(), ...change } },
-      { failure: 'Failed to save auto-lock settings' },
+      { autoLockSettings: change },
+      { failure: 'Failed to save auto-lock settings', defaults: { autoLockSettings: DEFAULT_AUTO_LOCK } },
     );
   }
 

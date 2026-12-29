@@ -7,7 +7,7 @@
 
 import type { ProviderInfo } from './types'
 import type { CheapLLMSettings } from '@/lib/schemas/settings.types'
-import { putChatSettings, type ChatSettingsPatch } from '@/lib/settings/chat-settings-row'
+import { putChatSettings } from '@/lib/settings/chat-settings-row'
 import { ApiFetchError, apiErrorMessage } from '@/lib/query/fetcher'
 import { requestProviderModels, requestProviderProbe } from '@/lib/ui/provider-models'
 import { errorSentence } from '@/lib/api/contract/errors'
@@ -387,14 +387,14 @@ export async function startBuiltinEmbeddingJobs(profileId: string): Promise<void
 }
 
 /**
- * Write the Cheap LLM settings. The server replaces the object whole, so an
- * instance that has settings already is sent all of them.
+ * Write some of the Cheap LLM settings. The server lays them over what is
+ * stored, so send only the ones that change.
  */
 export async function updateChatSettings(cheapLLMSettings: Partial<CheapLLMSettings>): Promise<void> {
   // The one settings request (`putChatSettings`); the wizard runs before any
   // settings view has cached the row, so there is no cache entry to update.
   try {
-    await putChatSettings({ cheapLLMSettings } as ChatSettingsPatch)
+    await putChatSettings({ cheapLLMSettings })
   } catch (err) {
     throw new Error(apiErrorMessage(err, 'Failed to update chat settings'))
   }
@@ -494,7 +494,7 @@ export async function loadExistingConfig(): Promise<{
     fetch('/api/v1/settings/chat'),
   ])
 
-  // The Cheap LLM settings are written back whole, so they must not be guessed at.
+  // The Cheap LLM settings decide what a run keeps and what it clears, so they must not be guessed at.
   if (!settingsRes.ok) throw new Error('The present settings could not be read')
 
   const [keysData, connData, embData, imgData, settingsData] = await Promise.all([

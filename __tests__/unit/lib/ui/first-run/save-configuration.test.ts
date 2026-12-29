@@ -63,6 +63,14 @@ describe('a first set-up', () => {
     expect(calls[1].body).toEqual({ cheapLLMSettings: { strategy: 'PROVIDER_CHEAPEST' } })
   })
 
+  it('sends only the Cheap LLM fields it decides, not the ones it read (S2.P25, L366)', async () => {
+    const cheapLLMSettings = { strategy: 'LOCAL_FIRST' as const, defaultCheapProfileId: 'd-1', outfitSelectionProfileId: 'o-1', fallbackToLocal: false }
+    await saveStackConfiguration(input({ cheapLLMSettings }))
+    expect(bodyOf('PUT', '/api/v1/settings/chat')).toEqual({
+      cheapLLMSettings: { strategy: 'PROVIDER_CHEAPEST', defaultCheapProfileId: null },
+    })
+  })
+
   it('creates a manual background profile and points the strategy at it', async () => {
     await saveStackConfiguration(
       input({ cheapConfig: { strategy: 'USER_DEFINED', provider: 'LOCAL', model: 'small' } }),

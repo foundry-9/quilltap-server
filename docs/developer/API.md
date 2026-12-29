@@ -901,7 +901,7 @@ Routes: [`memories`](#memories). Rules: [memory.md](rules/memory.md).
 
 #### Settings actions
 
-Every `*-config` POST is a patch validated by the settings façade's own schema (`patchSchemaOf`): an omitted field keeps its stored value. All are instance-wide. Memory caps (`perCharacterCap`, overrides, `maintain`'s `settings.cap`) are integers 100–100,000. In `consolidation-config`, `tfidfClusterThreshold` replaces `clusterThreshold` when the default embedding profile is BUILTIN, and `coldRetentionDays: null` never deletes cold rows.
+Every `*-config` POST is a patch validated by the settings façade's own schema (`patchSchemaOf`): an omitted field keeps its stored value. In `maintenance-config`, `phases` takes the switches that change and `perCharacterCapOverrides` the characters that change: a cap to set, `null` to take that character's away; the others keep theirs. All are instance-wide. Memory caps (`perCharacterCap`, overrides, `maintain`'s `settings.cap`) are integers 100–100,000. In `consolidation-config`, `tfidfClusterThreshold` replaces `clusterThreshold` when the default embedding profile is BUILTIN, and `coldRetentionDays: null` never deletes cold rows.
 
 ### Notes: messages
 
@@ -1198,8 +1198,8 @@ Scenarios are Markdown files with frontmatter (`name`, `description`, `isDefault
 #### Chat settings
 
 - `GET /api/v1/settings/chat` returns the instance settings from `getInstanceSettings()`: every setting, with the defaults when nothing is saved, and never the row's `id`, `userId` or timestamps. A read writes nothing; the first `PUT` creates the row.
-- The `PUT` body is `ChatSettingsPutSchema` (`patchSchemaOf(InstanceSettingsSchema)`, strict): every key optional, none defaulted. An unknown top-level key or malformed value is a `400` with the Zod issues. `id`, `userId`, the timestamps and `defaultTimestampConfig` are not writable. The write goes through `updateInstanceSettings`, and the response is the new settings, without the row's `id`, `userId` or timestamps.
-- Each nested object is replaced whole and validated against its full sub-schema: its own defaults fill omitted fields, unknown nested keys are dropped, and `null` for a nested object is refused.
+- The `PUT` body is `ChatSettingsPutSchema` (`nestedPatchSchemaOf(InstanceSettingsSchema)`, strict): every key optional, none defaulted. An unknown top-level key or malformed value is a `400` with the Zod issues. `id`, `userId`, the timestamps and `defaultTimestampConfig` are not writable. The write goes through `updateInstanceSettings`, and the response is the new settings, without the row's `id`, `userId` or timestamps.
+- A nested object may be sent in part, down to the fields inside `conciergeSettings.display` and `conciergeSettings.preScreen`. The fields sent are laid over what is stored, inside the write, and the result is validated: an omitted field keeps its stored value (its default when nothing is stored), and `null` clears a field that can be empty. A whole object is accepted too. Unknown nested keys are dropped, and `null` for a nested object is refused. `tagStyles` is a map and is replaced whole.
 - `timezone` takes an IANA name the runtime accepts, or `null` to clear; an unknown zone is a `400`. A `defaultRoleplayTemplateId` that names no template is a `400`.
 - The retired Concierge keys (`dangerousContentSettings`, top-level `uncensoredImageDescriptionProfileId`, `cheapLLMSettings.imagePromptProfileId`) are rejected with `400` so a stale client fails loudly.
 - `customToolTriggers` (default `false`) and `customToolIntervention` (default `true`) are ignored while `customTools` is off.
@@ -1542,7 +1542,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `6ef7ccb6058b53742e3e4f05a0e5b75ed53f1b202160fda05133347ac5fe193b`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `72e8c6491630f3831d133d27b5b9bf5018621fd013f52f4a401319c5faa7d9d4`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -2996,7 +2996,7 @@ Logs of the requests sent to LLM providers and their responses.
 - `POST ?action=embeddings` body: `characterId` string (uuid), required
 - `POST ?action=extraction-limits-config` body: `enabled` boolean; `maxPerHour` integer; `softStartFraction` number; `softFloor` number
 - `POST ?action=extraction-mode-config` body: `otherPass` 'turn' | 'fold' | 'hybrid'; `perTurnOtherFloor` number; `foldCandidatesPerSubject` integer
-- `POST ?action=maintenance-config` body: `enabled` boolean; `phases` object; `perCharacterCap` integer; `perCharacterCapOverrides` Record<string, integer>
+- `POST ?action=maintenance-config` body: `enabled` boolean; `phases` object; `perCharacterCap` integer; `perCharacterCapOverrides` Record<string, integer | null>
 - `POST ?action=recall-config` body: `scopePolicy` 'down-weight' | 'exclude'; `expandRelated` boolean; `perTurnConversationSummaries` boolean
 - `POST ?action=repair` body: `characterId` string (uuid); `dryRun` boolean
 - `POST ?action=search` body: `characterId` string (uuid), required; `query` string, required; `limit` number; `minImportance` number; `minScore` number; `source` 'AUTO' | 'MANUAL' | 'CONSOLIDATED'
