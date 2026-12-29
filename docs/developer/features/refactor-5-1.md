@@ -1,6 +1,6 @@
 # Refactor 5.1: the backend, from the base up
 
-**Status:** Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0). Nothing has landed. This page is the inventory, the decisions, the order, the bug list, and what was examined and left alone. The queue and the ledger of what has landed are in [the runbook](refactor-5-1-runbook.md). It follows the shape of the [4.17 set](complete/refactor-4-17.md).
+**Status:** In progress; [the runbook](refactor-5-1-runbook.md) is the record of what has landed. Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0). This page is the inventory, the decisions, the order, the bug list, and what was examined and left alone. The queue and the ledger of what has landed are in [the runbook](refactor-5-1-runbook.md). It follows the shape of the [4.17 set](complete/refactor-4-17.md).
 
 The brief: a second, deeper refactor of the API and repository layers, and of the whole backend. Many bugs have been found and fixed since 5.0.0, most of them one site at a time. This refactor is to get at the basis of those bugs, change it, and leave a foundation that the next large set of features can stand on.
 

@@ -21,6 +21,7 @@ import type { ExportedCharacter, ExportedWardrobeItem } from '@/lib/export/types
 import { type LegacyOutfitPreset, legacyPresetToComposite } from './legacy-presets';
 import { type ImportOptions, type IdMappingState, type ImportCounts, countsFrom, noteWritten } from './types';
 import { insertUnderPolicy, OutcomeTally } from '@/lib/backup/insert-policy';
+import { archivedPluginData, type PluginDataArchiveManifest } from '@/lib/database/repositories/character-plugin-data-codec';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
 
@@ -115,7 +116,8 @@ export async function importCharacters(
   options: ImportOptions,
   idMaps: IdMappingState,
   repos: RepositoryContainer,
-  warnings: string[]
+  warnings: string[],
+  manifest?: PluginDataArchiveManifest
 ): Promise<ImportCounts> {
   const tally = new OutcomeTally();
 
@@ -225,7 +227,8 @@ export async function importCharacters(
       await importCharacterPluginData(
         (rawCharacter as ExportedCharacter).pluginData,
         outcome.id,
-        warnings
+        warnings,
+        manifest
       );
     } catch (error) {
       warnings.push(
@@ -393,7 +396,8 @@ async function importCharacterWardrobeItems(
 async function importCharacterPluginData(
   pluginData: Record<string, unknown> | undefined,
   newCharacterId: string,
-  warnings: string[]
+  warnings: string[],
+  manifest: PluginDataArchiveManifest | undefined
 ): Promise<number> {
   if (!pluginData || Object.keys(pluginData).length === 0) return 0;
 
@@ -402,12 +406,13 @@ async function importCharacterPluginData(
 
   for (const [pluginName, data] of Object.entries(pluginData)) {
     try {
-      await globalRepos.characterPluginData.upsert(newCharacterId, pluginName, data);
+      await globalRepos.characterPluginData.upsert(newCharacterId, pluginName, archivedPluginData(data, manifest));
       importedCount++;
 
       moduleLogger.debug('Imported plugin data for character', {
         pluginName,
         newCharacterId,
+        valuesAreDecoded: manifest?.characterPluginDataDecoded === true,
       });
     } catch (error) {
       warnings.push(

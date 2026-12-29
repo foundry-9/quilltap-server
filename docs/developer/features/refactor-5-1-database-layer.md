@@ -1,6 +1,6 @@
 # Refactor 5.1 — The database layer: one transaction door
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S3.P1, S3.P3, S3.P5, S3.P6 and S3.P24 have landed (§9). Spec S3 of the [5.1 backend refactor](refactor-5-1.md); its phases are queued in the [runbook](refactor-5-1-runbook.md). It gives the repositories a synchronous typed table layer and one unit of work, moves both async transactions onto it, replaces the two definitions of each table with one registry, and makes the filter language refuse what it cannot answer before shrinking it.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S3.P1, S3.P3, S3.P5, S3.P6, S3.P24 and S3.P25 have landed (§9). Spec S3 of the [5.1 backend refactor](refactor-5-1.md); its phases are queued in the [runbook](refactor-5-1-runbook.md). It gives the repositories a synchronous typed table layer and one unit of work, moves both async transactions onto it, replaces the two definitions of each table with one registry, and makes the filter language refuse what it cannot answer before shrinking it.
 
 Line numbers drift, so sites are named by file and symbol. The other specs are named S1 to S17; what each owns is in §3.
 
@@ -92,6 +92,7 @@ Also left out on purpose:
 |---|---|---|---|---|---|
 | L054 (#1180) | high | A job whose writes fail can undo another job's completion or claim, so that job runs twice | `lib/background-jobs/host/job-dispatcher.ts`: `applyPartition`, `applyWritesAtomically`, `handleChildJobResult`, `pumpClaim` | run (the claim, and the pause of a failed room); the completion half struck: its test passes | S3.P1; made impossible by S3.P18 |
 | L055 | low | An Inform that was not stored leaves its record in the transcript | `server/routes/v1/chats/[id]/actions/inform.ts`: `handleInform`; `lib/database/repositories/chat-informs.repository.ts`: `createBatch` | traced | S3.P2 |
+| L360 (#1298) | medium | Data a plugin saves for a character comes back as JSON text instead of the value that was saved | `lib/database/repositories/character-plugin-data.repository.ts` | run | S3.P25 |
 
 ### Further candidates, not verified
 
@@ -510,6 +511,7 @@ A live proof is a pass on the scratch instance V4test. Every one named here may 
 ### S3.P19 — Small main repositories use tables
 
 - **What:** filters become `Table` calls in `tags`, `users`, `histories`, `history-filings`, `history-sweep-cursors`, `chat-informs`, `chat-scene-closes`, `storyteller-rounds`, `terminal-sessions`, `text-replacement-rules`, `conversation-annotations`, `character-plugin-data`, `plugin-config`, `provider-models`, `help-docs`, `help-doc-chunks`, `prompt-templates`, `roleplay-templates`, `tfidf-vocabulary` and `memory-extraction-cursors`. The base finders take a `Where`. This is the first of the five phases (S3.P19 to S3.P23) that change where a repository gets its connection, so it also changes the one function in `__tests__/helpers/fake-repositories.ts` that hands `failReads` its failing connection (S17 §5.5). The other four check that it still serves them.
+- **Keep:** the codec of `character_plugin_data.data` (S3.P25), with its `null` and its old plain strings, and the one of `narrationDelimiters`.
 - **Needs:** S3.P14.
 - **Closes:** none.
 - **Tests:** existing suites, and a list with one row whose JSON does not parse: the row is left out with one warning, as an invalid row is before the change.
@@ -709,7 +711,7 @@ Departures:
 Two columns hold JSON and have no codec, today or in the registry, because their schema types hide it:
 
 - `roleplay_templates.narrationDelimiters` is encoded and decoded by its repository. A codec means taking that step out in the same change.
-- `character_plugin_data.data` is not decoded at all: an object saved for a character comes back as its JSON text. This was reproduced on a real instance. It is an existing fault outside this phase, which changes no behavior, and it is reported to be filed. A `json` codec is not enough by itself: a plain string is stored as it is today, not as JSON, so the fix must still read such rows.
+- `character_plugin_data.data` is not decoded at all: an object saved for a character comes back as its JSON text. This was reproduced on a real instance. It was an existing fault outside this phase, which changes no behavior: L360, fixed in S3.P25. A `json` codec is not enough by itself: a plain string was stored as it was, not as JSON, so the repository has a codec that still reads such rows.
 
 S3.P7 deletes the other side of the comparison test, so that test goes with it.
 
@@ -737,3 +739,14 @@ All three cases stood as written; no later row had settled one. The phase closes
    One suite outside the seven held its worker too, and the fault there was another one. `wipe-everything.integration.test.ts` calls the real `restore()`, which runs in `withJobsSuspended`. A job queued by the restore makes `resumeProcessor` start the processor as it lets go, and that forked a real job child, which outlived the suite. Run alone, Jest did not exit until it was ended by hand minutes later. `built-in-stores-after-wipe` forks nothing; run beside it, it only shared the warning. The suite now stands in for the start (`ensureProcessorRunning`), as the other restore suites do, because the child would also have run jobs on its rows. And `stop()` now stops the processor and waits for its child in any suite that started one. Both suites then ended cleanly, alone and together, in five runs. Of the 63 real-instance suites that do not stand in for the start, this was the only one that forked a child.
 2. **The gate on queue writes** matches by name, as asked, and found no bypass in the tree. It goes a little further than asked: a method read by a string key, or passed on without being called, is caught too. A renamed import of one of the two functions is not.
 3. **The words** in `BACKGROUND_JOBS_CHILD.md`, `rules/data-and-jobs.md` and the comment on `inQueueTurn` are corrected.
+
+### S3.P25 — 2026-12-28
+
+Both cases stood as written. Nothing was struck.
+
+1. **L360** was reproduced on a real instance, for an object, a list, a number, `true`, `false` and `null`, and through a backup and an export. `CharacterPluginDataRepository` now stores every value as JSON text and decodes it in every finder of the base class, the strict ones included (`character-plugin-data-codec.ts`). An update that does not name `data` leaves the stored text alone (`patchOnlyFields`).
+   - **Old rows.** Text that is not JSON is the old plain string. An old string that is itself JSON (`42`) cannot be told from an encoded value and reads as that value. An old `true` or `false` was stored as a number, so it reads as 1 or 0.
+   - **Archives.** The decision the phase asked for: a new backup or export says in its manifest that its values are the values themselves (`characterPluginDataDecoded`), and an archive without that mark is read as an old row is. The mark and not the version decides, because a development build cannot tell from `5.1.0-dev.N` on which side of this change an archive was made. Without either, a string such as `{"berths":3}` that a plugin saved on purpose would come back as an object. An older build ignores the mark. Every type of export carries it, whether or not it holds characters, so each envelope in the snapshot of `single-user-equivalence.integration.test.ts` gained that one line.
+   - **The class.** A column whose type hides that it can hold a list or an object is stored as JSON and never decoded. `table-registry.test.ts` now fails on one that has no codec. It finds two in the registry, this one and `narrationDelimiters`, and each has a codec in its repository. This gate is an addition to the phase. **For S3.P7:** the gate also accepts a column declared in the definition's `json`, but nothing reads the registry's codecs until S3.P7 lands, so today such a declaration decodes nothing. `rules/data-and-jobs.md` and the comment in `table-registry.test.ts` say so; S3.P7 removes both caveats.
+   - S3.P7 had not landed, so the codec is the repository's. S3.P19 keeps it (§6). The first item of S3.P26 (L388) is the same fault. Its cases have tests here, except that the column is not declared `json` in the registry, since that codec would lose a `null` and an old plain string.
+2. **The words.** The 19 entries in `update-documentation.md` no longer give a landed state or a count of phases that goes stale, the index's Status line names the runbook as the record, and the Records section of the `/refactor-5-1` command says when an entry changes.

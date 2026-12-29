@@ -8,7 +8,8 @@
 
 import { CharacterPluginData, CharacterPluginDataSchema } from '@/lib/schemas/character-plugin-data.types';
 import { AbstractBaseRepository } from './base.repository';
-import { TypedQueryFilter } from '../interfaces';
+import { TypedQueryFilter, QueryOptions } from '../interfaces';
+import { decodePluginData, encodePluginData } from './character-plugin-data-codec';
 import { logger } from '@/lib/logger';
 
 /**
@@ -18,6 +19,65 @@ import { logger } from '@/lib/logger';
 export class CharacterPluginDataRepository extends AbstractBaseRepository<CharacterPluginData> {
   constructor() {
     super('character_plugin_data', CharacterPluginDataSchema);
+  }
+
+  // `data` is stored as JSON text and decoded by every finder of the base class
+  // (see character-plugin-data-codec.ts), so a caller only ever has the value.
+
+  private decoded(entry: CharacterPluginData): CharacterPluginData {
+    return { ...entry, data: decodePluginData(entry.data) };
+  }
+
+  protected override toPersistedRow(validated: CharacterPluginData): CharacterPluginData {
+    return { ...validated, data: encodePluginData(validated.data) };
+  }
+
+  /** An update that does not name `data` leaves the stored text alone. */
+  protected override patchOnlyFields(): readonly string[] {
+    return ['data'];
+  }
+
+  protected override async _update(id: string, data: Partial<CharacterPluginData>): Promise<CharacterPluginData | null> {
+    if (!('data' in data)) return super._update(id, data);
+    const updated = await super._update(id, { ...data, data: encodePluginData(data.data) });
+    return updated ? this.decoded(updated) : null;
+  }
+
+  protected override async _findById(id: string): Promise<CharacterPluginData | null> {
+    const found = await super._findById(id);
+    return found ? this.decoded(found) : null;
+  }
+
+  protected override async _findAll(): Promise<CharacterPluginData[]> {
+    return (await super._findAll()).map((entry) => this.decoded(entry));
+  }
+
+  protected override async findByFilter(
+    filter: TypedQueryFilter<CharacterPluginData>,
+    options?: QueryOptions
+  ): Promise<CharacterPluginData[]> {
+    return (await super.findByFilter(filter, options)).map((entry) => this.decoded(entry));
+  }
+
+  protected override async findOneByFilter(
+    filter: TypedQueryFilter<CharacterPluginData>
+  ): Promise<CharacterPluginData | null> {
+    const found = await super.findOneByFilter(filter);
+    return found ? this.decoded(found) : null;
+  }
+
+  protected override async findByFilterOrThrow(
+    filter: TypedQueryFilter<CharacterPluginData>,
+    options?: QueryOptions
+  ): Promise<CharacterPluginData[]> {
+    return (await super.findByFilterOrThrow(filter, options)).map((entry) => this.decoded(entry));
+  }
+
+  protected override async findOneByFilterOrThrow(
+    filter: TypedQueryFilter<CharacterPluginData>
+  ): Promise<CharacterPluginData | null> {
+    const found = await super.findOneByFilterOrThrow(filter);
+    return found ? this.decoded(found) : null;
   }
 
   /**

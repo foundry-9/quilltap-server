@@ -334,6 +334,10 @@
         "createdAt": { "$ref": "#/$defs/Timestamp" },
         "appVersion": { "$ref": "#/$defs/SemVer" },
         "settings": { "$ref": "#/$defs/ExportSettings" },
+        "characterPluginDataDecoded": {
+          "const": true,
+          "description": "Present from 5.1 on: each pluginData value is the value the plugin saved. Without it, an older build wrote the file, and a value may be a string that holds JSON."
+        },
         "counts": { "$ref": "#/$defs/ExportCounts" }
       }
     },

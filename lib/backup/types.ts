@@ -238,6 +238,12 @@ export interface BackupManifest {
   appVersion: string;
 
   /**
+   * Set from 5.1 on: each character plugin data value is the value the plugin
+   * saved. Without it a value may be a string of JSON (`archivedPluginData`).
+   */
+  characterPluginDataDecoded?: true;
+
+  /**
    * Set when the backup was made in compact mode: memory embeddings are NULL
    * and the derived embedding collections (conversation chunks, vector
    * entries/metas, TF-IDF vocabularies, embedding status, doc-mount chunks)

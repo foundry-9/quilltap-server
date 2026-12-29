@@ -157,6 +157,11 @@ export interface QuilltapExportManifest {
   appVersion: string;
   /** Export configuration settings */
   settings: QuilltapExportSettings;
+  /**
+   * Set from 5.1 on: each character plugin data value is the value the plugin
+   * saved. Without it a value may be a string of JSON (`archivedPluginData`).
+   */
+  characterPluginDataDecoded?: true;
   /** Counts of exported entities for validation and progress tracking */
   counts: QuilltapExportCounts;
 }

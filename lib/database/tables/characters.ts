@@ -19,6 +19,7 @@ export const characters = defineTable({
   extraColumns: ['userId'],
 });
 
+/** `data` has no codec here: its repository has one (`character-plugin-data-codec.ts`). */
 export const characterPluginData = defineTable({
   name: 'character_plugin_data',
   database: 'main',

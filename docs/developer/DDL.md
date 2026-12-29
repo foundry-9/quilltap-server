@@ -807,6 +807,11 @@ CREATE INDEX "idx_cpd_plugin" ON "character_plugin_data"("pluginName");
 | createdAt | TEXT (ISO 8601) | Creation timestamp |
 | updatedAt | TEXT (ISO 8601) | Last update timestamp |
 
+> **`data`** is JSON text written and decoded by the repository itself
+> (`character-plugin-data-codec.ts`): the string `high tide` is stored as `"high tide"`, and
+> null as the text `null`. In a row from before 5.1 an object or a list is the same JSON text,
+> but a string was stored without its quotes, so text that is not JSON reads as that string.
+
 ### chats
 
 `showSystemEventsOverride`, a per-chat override nothing read or wrote, was

@@ -633,6 +633,7 @@ function createManifest(
     createdAt: new Date().toISOString(),
     userId,
     appVersion: APP_VERSION,
+    characterPluginDataDecoded: true,
     ...(options?.compact && { compact: true }),
     counts: {
       characters: data.characters.length,

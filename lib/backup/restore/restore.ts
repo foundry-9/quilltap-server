@@ -39,6 +39,7 @@ import {
   isMountIndexDegraded,
 } from '@/lib/database/backends/sqlite/mount-index-client';
 import { TextReplacementRuleConflictError } from '@/lib/database/repositories';
+import { archivedPluginData } from '@/lib/database/repositories/character-plugin-data-codec';
 import { PROFILE_KINDS, type ProfileKind } from '@/lib/profiles/kinds';
 import { profileKindBase } from '@/lib/profiles/kind-descriptors';
 import { restoreProfilesOfKind } from '@/lib/profiles/transfer';
@@ -695,10 +696,15 @@ async function restoreArchive(
 
   // 21. Character Plugin Data (depends on characters)
   const characterPluginDataTally = new OutcomeTally();
+  moduleLogger.debug('Restoring character plugin data', {
+    entries: data.characterPluginData?.length ?? 0,
+    valuesAreDecoded: data.manifest?.characterPluginDataDecoded === true,
+  });
   for (const cpd of data.characterPluginData || []) {
     await restoreRow(characterPluginDataTally, 'character plugin data for plugin', String(cpd.pluginName), cpd.id, async () => {
       const { id, createdAt, updatedAt, ...cpdData } = cpd;
-      await globalRepos.characterPluginData.create(cpdData, { id: cpd.id, ...archivedTimestamps(cpd) });
+      const value = archivedPluginData(cpdData.data, data.manifest);
+      await globalRepos.characterPluginData.create({ ...cpdData, data: value }, { id: cpd.id, ...archivedTimestamps(cpd) });
     });
   }
 

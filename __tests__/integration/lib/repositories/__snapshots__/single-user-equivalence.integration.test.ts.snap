@@ -65,6 +65,7 @@ exports[`single-user equivalence an export of every type streams the records rec
       "kind": "__envelope__",
       "manifest": {
         "appVersion": "<version>",
+        "characterPluginDataDecoded": true,
         "counts": {},
         "createdAt": "<ts:now>",
         "exportType": "characters",
@@ -837,6 +838,7 @@ exports[`single-user equivalence an export of every type streams the records rec
       "kind": "__envelope__",
       "manifest": {
         "appVersion": "<version>",
+        "characterPluginDataDecoded": true,
         "counts": {},
         "createdAt": "<ts:now>",
         "exportType": "chats",
@@ -1109,6 +1111,7 @@ exports[`single-user equivalence an export of every type streams the records rec
       "kind": "__envelope__",
       "manifest": {
         "appVersion": "<version>",
+        "characterPluginDataDecoded": true,
         "counts": {},
         "createdAt": "<ts:now>",
         "exportType": "connection-profiles",
@@ -1234,6 +1237,7 @@ exports[`single-user equivalence an export of every type streams the records rec
       "kind": "__envelope__",
       "manifest": {
         "appVersion": "<version>",
+        "characterPluginDataDecoded": true,
         "counts": {},
         "createdAt": "<ts:now>",
         "exportType": "document-stores",
@@ -2177,6 +2181,7 @@ exports[`single-user equivalence an export of every type streams the records rec
       "kind": "__envelope__",
       "manifest": {
         "appVersion": "<version>",
+        "characterPluginDataDecoded": true,
         "counts": {},
         "createdAt": "<ts:now>",
         "exportType": "embedding-profiles",
@@ -2222,6 +2227,7 @@ exports[`single-user equivalence an export of every type streams the records rec
       "kind": "__envelope__",
       "manifest": {
         "appVersion": "<version>",
+        "characterPluginDataDecoded": true,
         "counts": {},
         "createdAt": "<ts:now>",
         "exportType": "files",
@@ -2299,6 +2305,7 @@ exports[`single-user equivalence an export of every type streams the records rec
       "kind": "__envelope__",
       "manifest": {
         "appVersion": "<version>",
+        "characterPluginDataDecoded": true,
         "counts": {},
         "createdAt": "<ts:now>",
         "exportType": "groups",
@@ -2342,6 +2349,7 @@ exports[`single-user equivalence an export of every type streams the records rec
       "kind": "__envelope__",
       "manifest": {
         "appVersion": "<version>",
+        "characterPluginDataDecoded": true,
         "counts": {},
         "createdAt": "<ts:now>",
         "exportType": "image-profiles",
@@ -2386,6 +2394,7 @@ exports[`single-user equivalence an export of every type streams the records rec
       "kind": "__envelope__",
       "manifest": {
         "appVersion": "<version>",
+        "characterPluginDataDecoded": true,
         "counts": {},
         "createdAt": "<ts:now>",
         "exportType": "instance-settings",
@@ -2411,6 +2420,7 @@ exports[`single-user equivalence an export of every type streams the records rec
       "kind": "__envelope__",
       "manifest": {
         "appVersion": "<version>",
+        "characterPluginDataDecoded": true,
         "counts": {},
         "createdAt": "<ts:now>",
         "exportType": "plugin-configs",
@@ -2452,6 +2462,7 @@ exports[`single-user equivalence an export of every type streams the records rec
       "kind": "__envelope__",
       "manifest": {
         "appVersion": "<version>",
+        "characterPluginDataDecoded": true,
         "counts": {},
         "createdAt": "<ts:now>",
         "exportType": "projects",
@@ -2499,6 +2510,7 @@ exports[`single-user equivalence an export of every type streams the records rec
       "kind": "__envelope__",
       "manifest": {
         "appVersion": "<version>",
+        "characterPluginDataDecoded": true,
         "counts": {},
         "createdAt": "<ts:now>",
         "exportType": "prompt-templates",
@@ -2541,6 +2553,7 @@ exports[`single-user equivalence an export of every type streams the records rec
       "kind": "__envelope__",
       "manifest": {
         "appVersion": "<version>",
+        "characterPluginDataDecoded": true,
         "counts": {},
         "createdAt": "<ts:now>",
         "exportType": "provider-models",
@@ -2566,6 +2579,7 @@ exports[`single-user equivalence an export of every type streams the records rec
       "kind": "__envelope__",
       "manifest": {
         "appVersion": "<version>",
+        "characterPluginDataDecoded": true,
         "counts": {},
         "createdAt": "<ts:now>",
         "exportType": "roleplay-templates",
@@ -2612,6 +2626,7 @@ exports[`single-user equivalence an export of every type streams the records rec
       "kind": "__envelope__",
       "manifest": {
         "appVersion": "<version>",
+        "characterPluginDataDecoded": true,
         "counts": {},
         "createdAt": "<ts:now>",
         "exportType": "tags",

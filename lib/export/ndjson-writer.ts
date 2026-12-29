@@ -175,6 +175,7 @@ function buildManifest(
       selectedIds: options.selectedIds ?? [],
       preserveIds: options.preserveIds ?? false,
     },
+    characterPluginDataDecoded: true,
     counts,
   };
 }

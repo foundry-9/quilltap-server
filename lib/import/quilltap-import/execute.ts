@@ -641,7 +641,8 @@ async function executeImportStrict(
         options,
         idMaps,
         repos,
-        warnings
+        warnings,
+        exportData.manifest
       );
       imported.characters = counts.imported;
       skipped.characters = counts.skipped;

@@ -119,6 +119,65 @@ describe('the registry and the snapshot', () => {
   });
 });
 
+/**
+ * The columns whose schema takes a list or an object and which no codec
+ * decodes: such a value is stored as JSON text and comes back as that text.
+ *
+ * Until S3.P7 of the 5.1 refactor lands, nothing reads the registry's codecs. A
+ * column declared in `json` only to pass here still comes back as text: give it
+ * a codec in its repository and add it to the list below.
+ */
+function undecodedJson(registry: readonly AnyTableDefinition[]): string[] {
+  const holdsJson = (type: z.core.JSONSchema._JSONSchema): boolean => {
+    if (typeof type === 'boolean') return type;
+    const branches = type.anyOf ?? type.oneOf ?? type.allOf;
+    if (branches) return branches.some(holdsJson);
+    if (type.enum || type.const !== undefined) return false;
+    return type.type === undefined || type.type === 'array' || type.type === 'object';
+  };
+  // What may be written, with a Date as the text it is stored as.
+  const asJsonSchema = (type: z.ZodType) => z.toJSONSchema(type, {
+    io: 'input',
+    unrepresentable: 'any',
+    override: ({ zodSchema, jsonSchema }) => {
+      if (zodSchema._zod.def.type === 'date') jsonSchema.type = 'string';
+    },
+  });
+  return registry.flatMap((table) => {
+    if (table.kind !== 'schema') return [];
+    const { json, blobs, compressed } = table.codecs;
+    const decoded = new Set([...json, ...blobs, ...compressed]);
+    return Object.entries(table.schema.shape)
+      .filter(([column, type]) => !decoded.has(column) && holdsJson(asJsonSchema(type as z.ZodType)))
+      .map(([column]) => `${table.database}.${table.name}.${column}`);
+  });
+}
+
+describe('a column that can hold a list or an object', () => {
+  /** Encoded and decoded by the repository, in a codec file of its own. */
+  const DECODED_BY_REPOSITORY = [
+    'main.character_plugin_data.data', // character-plugin-data-codec.ts
+    'main.roleplay_templates.narrationDelimiters', // roleplay-template-narration-codec.ts
+  ];
+
+  it('has a codec, or its repository has one', () => {
+    expect(undecodedJson(ALL_TABLES).sort()).toEqual(DECODED_BY_REPOSITORY);
+  });
+
+  it('is found when its type hides it, and not when a codec is declared', () => {
+    const schema = z.object({
+      id: z.string(),
+      berths: z.number().nullable(),
+      list: z.array(z.string()),
+      either: z.union([z.string(), z.tuple([z.string(), z.string()])]).nullable().optional(),
+      anything: z.unknown(),
+    });
+    const table = { name: 'harbors', database: 'main', schema } as const;
+    expect(undecodedJson([defineTable(table)])).toEqual(['main.harbors.either', 'main.harbors.anything']);
+    expect(undecodedJson([defineTable({ ...table, json: ['either', 'anything'] })])).toEqual([]);
+  });
+});
+
 describe('a planted disagreement', () => {
   const HarborSchema = z.object({ id: z.string(), berths: z.number() });
   const harbors = defineTable({ name: 'harbors', database: 'main', schema: HarborSchema, extraColumns: ['userId'] });

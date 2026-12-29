@@ -185,7 +185,7 @@ Update them as each row finishes, not at the end. They land in the row's commit.
 
 - **The spec's §9 Outcome**: the date, what landed, each departure from the plan and why, each item struck. Update the spec's Status line when its first row lands and when its last does. In §4, give each closed item its issue number.
 - **The runbook**: the row's Done cell and Closes cell (the issue numbers), "Waiting on the owner", and the log.
-- **`docs/CHANGELOG.md`** and the docs listed in [update-documentation](update-documentation.md), as for every commit.
+- **`docs/CHANGELOG.md`** and the docs listed in [update-documentation](update-documentation.md), as for every commit. A spec's own entry in that list changes when the spec's first row lands and when its last does, as its Status line does. Give it no count of phases or rows.
 - **The rules file** for the area, in the row that builds or finishes a door: where the door is, and the gate that holds it.
 
 Unfixed security findings never go in these records. They say only "private findings: see .claude/plans/".
