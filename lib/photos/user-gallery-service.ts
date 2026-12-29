@@ -25,7 +25,7 @@
 import path from 'path';
 import { truncateText } from '@/lib/utils/truncate-text'
 import { logger } from '@/lib/logger';
-import { getUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge';
+import { requireUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge';
 import { readStoredFileBytes, resolveStoredFile } from '@/lib/files/stored-file-ref';
 import { storedFileNameOf, storedMimeTypeOf } from '@/lib/files/stored-file-records';
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
@@ -158,10 +158,7 @@ export async function saveToUserGallery(
 ): Promise<SaveToUserGalleryOutput> {
   const { caption, tags, chatId, userId, repos } = input;
 
-  const target = await getUserUploadsStore();
-  if (!target) {
-    throw new Error('Quilltap Uploads mount has not been provisioned');
-  }
+  const target = await requireUserUploadsStore();
 
   const source = await resolveGallerySource(input);
   const picture = await albumPictureFor(target.mountPointId, source.buffer, source.mimeType);

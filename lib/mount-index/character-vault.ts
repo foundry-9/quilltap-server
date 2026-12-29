@@ -133,7 +133,7 @@ export async function getArchivedCharacterVaultMountPointIds(): Promise<string[]
  * mid cloud-materialization), that vault is ADOPTED rather than duplicated —
  * critical post-cutover, where the legacy content columns are gone, so creating
  * a fresh vault here would orphan the good one. A vault another character is
- * already linked to is never adopted. `adopt: false` (a brand-new character)
+ * already linked to is never adopted, nor is one that lives in a folder. `adopt: false` (a brand-new character)
  * skips adoption entirely.
  */
 export async function ensureCharacterVault(
@@ -194,7 +194,9 @@ function characterVaultStoreConfig(
 
 /**
  * A populated same-name character vault no other character is linked to, or
- * null. Two candidates is ambiguous: neither is adopted (logged loudly) and a
+ * null. One that is in a folder does not count, however complete its list of
+ * files: a vault is read only from the database (`findAdoptableLinkedStore`
+ * keeps the same rule for a project's and a group's store). Two candidates is ambiguous: neither is adopted (logged loudly) and a
  * fresh vault is created, leaving them for an operator.
  */
 async function findAdoptableVault(
@@ -205,6 +207,14 @@ async function findAdoptableVault(
   const sameName = (await repos.docMountPoints.findByName(vaultName)).filter((mp) => mp.storeType === 'character');
   const populated: AdoptableStore[] = [];
   for (const mp of sameName) {
+    if (mp.mountType !== 'database') {
+      logger.debug('Same-name vault is in a folder; not adopting', {
+        characterId: character.id,
+        mountPointId: mp.id,
+        mountType: mp.mountType,
+      });
+      continue;
+    }
     // A namesake's live vault is theirs, not an orphan to recover.
     const owner = await repos.characters.findByStorePointerRaw(mp.id);
     if (owner && owner.id !== character.id) {

@@ -708,6 +708,15 @@ export type BuiltInStorePointerKey =
   | typeof KEY_LANTERN_BACKGROUNDS_MOUNT_POINT_ID;
 
 /**
+ * The id a built-in store's key holds, or null when it was never written.
+ *
+ * @throws when the setting could not be read
+ */
+export async function getBuiltInStoreIdOrThrow(key: BuiltInStorePointerKey): Promise<string | null> {
+  return readSettingOrThrow(key);
+}
+
+/**
  * Point one of the built-in stores' keys at a store. Only
  * `ensureBuiltInStores` (`lib/mount-index/built-in-stores.ts`) calls it, once
  * the store is there. Parent only: in the job child it throws

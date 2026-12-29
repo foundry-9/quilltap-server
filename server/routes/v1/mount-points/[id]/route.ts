@@ -42,7 +42,7 @@ import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { FolderInUseError } from '@/lib/mount-index/folder-in-use-error';
 import { storeAdminFailure } from '@/lib/api/store-admin-failure';
 import { deriveMountCapabilities } from '@/lib/mount-index/capabilities';
-import { storesThatMayDeconvert } from '@/lib/mount-index/deconvert-rule';
+import { storesStrandedInFolder, storesThatMayDeconvert } from '@/lib/mount-index/deconvert-rule';
 import {
   convertStoreToDatabase,
   deconvertStoreToFilesystem,
@@ -116,9 +116,10 @@ export const GET = createContextParamsHandler<IdParams>(
 
       // As the list says it; left out when the owners could not be read.
       const mayDeconvert = (await storesThatMayDeconvert([mountPoint]))?.has(id);
+      const strandedInFolder = (await storesStrandedInFolder([mountPoint]))?.has(id);
 
       return successResponse({
-        mountPoint: { ...mountPoint, embeddedChunkCount, capabilities, mayDeconvert },
+        mountPoint: { ...mountPoint, embeddedChunkCount, capabilities, mayDeconvert, strandedInFolder },
       });
     } catch (error) {
       logger.error('[Mount Points v1] Error fetching mount point', { mountPointId: id }, toError(error));

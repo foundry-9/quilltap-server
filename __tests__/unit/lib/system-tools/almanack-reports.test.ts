@@ -30,6 +30,7 @@ import {
 import { readStoredFileBytes } from '@/lib/files/stored-file-ref'
 import { deleteStoredFile } from '@/lib/files/delete-stored-file'
 import { generateAndSaveAlmanack } from '@/lib/tools/almanack'
+import { FileOpError } from '@/lib/mount-index/file-op-error'
 
 const link = (id: string, fileName: string, createdAt: string, mountPointId = 'uploads') => ({
   id,
@@ -81,6 +82,15 @@ beforeEach(() => {
 })
 
 describe('Almanack reports on links (refactor 4.17 Phase 8 part 2)', () => {
+  it.each([
+    ['a 409 and the reason when Uploads refuses it (L342)', new FileOpError('The document store "Quilltap Uploads" is in a folder.', 'CONFLICT'), 409, /is in a folder/],
+    ['a 500 for any other failure', new Error('disk I/O error'), 500, /^Failed to generate report$/],
+  ])('answers a report that could not be saved with %s', async (_what, thrown, status, error) => {
+    jest.mocked(generateAndSaveAlmanack).mockRejectedValueOnce(thrown)
+    const res = await handleCapabilitiesReportGenerate(postReq({}), context)
+    expect({ status: res.status, error: (await res.json()).error }).toEqual({ status, error: expect.stringMatching(error) })
+  })
+
   it('files a new report as its link: the id is the link id and no row is written', async () => {
     jest.mocked(generateAndSaveAlmanack).mockImplementation(async (_userId, options) => {
       const reportId = await options.persist({ filename: 'a.md', storageKey: 'k', mountLinkId: 'link-new', size: 1, content: 'x' })

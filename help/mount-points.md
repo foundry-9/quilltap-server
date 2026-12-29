@@ -211,7 +211,13 @@ You can move a store between the two kinds of storage without losing its search 
 - **Convert** (filesystem or Obsidian store): reads every indexed file from disk and stores it in the encrypted database. Text files become editable documents. PDFs, Word files, images and other files become stored files. Files the store already kept in the database rather than on disk, such as files attached in the Console, stay as they are. A file that is no longer on disk is dropped from the store's list. Your original files stay on disk, and you can delete them yourself afterward. The database has no symbolic links: each file is stored once, at the path where it really is. If the store's `photos` folder was a symbolic link to another folder in the store, that folder is renamed to `photos` in the database, so the store's album keeps its pictures.
 - **Deconvert** (database-backed store): asks for a target folder, which must be empty or not exist yet. Quilltap writes every file to that folder at the same relative path and reads each one back to check it. It makes a folder on disk for every folder in the store, empty ones included. Only when every file is on disk and checked does it switch the store to filesystem storage and start watching the folder. A picture or other uploaded file whose name the store's include and exclude patterns leave out (with the default patterns, that is most pictures) is written to the folder too, but Quilltap keeps its own copy in the database and goes on using that one, so the file stays in the store's list with its caption. A later change to the copy in the folder is not picked up.
 
-Some stores have to stay in the database, so their cards have no **Deconvert** button: a character's vault, including an archived character's, the store that belongs to a project or a group, and Quilltap General, which holds the state, scenarios, wardrobe, Atlas and Inventory that all your chats share. Quilltap reads these only from the database, and the character, project, group or shared items would be missing without them. The stores you add yourself can be deconverted. If an earlier version of Quilltap moved Quilltap General out to a folder, click **Convert** on its card to bring it back into the database. To work on the files of any of these in an ordinary folder, keep the store and a folder in step with [Sync](cli-sync.md). An archived character's vault can be synced only after the character is woken.
+Some stores have to stay in the database, so their cards have no **Deconvert** button:
+
+- A character's vault, including an archived character's.
+- The store that belongs to a project or a group.
+- The three stores that every Quilltap instance has: **Quilltap General**, **Quilltap Uploads** and **Lantern Backgrounds**.
+
+Quilltap General holds the state, scenarios, wardrobe, Atlas and Inventory that all your chats share. Quilltap reads these stores only from the database, and the character, project, group, shared items, uploads or backgrounds would not work without them. The stores you add yourself can be deconverted. To get a copy of any store's files in a folder, use the command-line tool: `quilltap stores export "Quilltap Uploads" ~/uploads-copy`. The store stays as it is. See [Document Stores from the Command Line](cli-docs.md). To work on the files of any of these stores in an ordinary folder, keep the store and a folder in step with [Sync](cli-sync.md). An archived character's vault can be synced only after the character is woken.
 
 In both directions the existing chunks and embeddings are kept, so there is no re-embedding and no extra embedding cost. The one visible change is images: the database stores images as WebP, so a Deconvert writes them out as `.webp` files, not in the format you uploaded.
 
@@ -223,11 +229,17 @@ After a Convert, Quilltap no longer watches the old folder. If you edit the orig
 
 If a Deconvert cannot write or check even one file, or cannot make a folder, it stops and changes nothing: the store stays database-backed with every file still in the database, and the card shows **Conversion error**. The files it had already written stay in the target folder. Fix the cause (a full disk, a folder you cannot write to, or two files whose names differ only in capitals on a disk that treats them as one), then run **Deconvert** again into an empty folder.
 
+A Deconvert also stops if, while the files were being written, the store became one that has to stay in the database, for example because it now belongs to a project. The message says whose store it is, and that the folder you chose holds a copy of the files. Nothing in the store has changed, and you can delete the copy.
+
 If a Convert cannot read a file that is still there (for example, because of its permissions), or cannot reach the store's folder at all, it stops and the store stays filesystem-backed, with every file still listed. The card shows **Conversion error**. Fix the cause and run **Convert** again.
 
 A Convert also stops at the start if Quilltap is still indexing a file that just changed in the folder, such as a very large PDF, and has not finished after 30 seconds. Nothing is changed. Wait a minute and run **Convert** again.
 
 If Quilltap is closed while a conversion is running, the conversion does not resume. The next time Quilltap starts, the card shows **Conversion error** with a note that the conversion was interrupted. Nothing is lost: run **Convert** or **Deconvert** again.
+
+### If Quilltap General, Quilltap Uploads or Lantern Backgrounds is in a folder
+
+Earlier versions of Quilltap let you deconvert these three stores. If one of them is in a folder now, Quilltap cannot use much of what is in it. For example, general state and scenarios are missing, or new uploads and backgrounds are refused. The store's card shows a notice that says so. Click **Convert** on that card to move its files back into the database. The folder must still be there, and Quilltap must be able to reach it.
 
 ## Hard links
 

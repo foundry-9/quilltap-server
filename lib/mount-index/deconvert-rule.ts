@@ -1,47 +1,61 @@
 /**
  * Which stores may leave the database.
  *
- * A character's vault, a project's or a group's own store and Quilltap General
- * are read from `doc_mount_documents` and nowhere else. Written out to a folder,
- * their readers find nothing: for General, the state, scenarios, wardrobe, Atlas
- * and Inventory that every chat shares. One that an earlier version moved out
- * can still be converted back.
+ * A character's vault and a project's or a group's own store are read from
+ * `doc_mount_documents` and nowhere else. Written out to a folder, their
+ * readers find nothing. The stores every instance must have (`BUILT_IN_STORES`,
+ * each known by its pointer and never by its name) stay for the same reason:
+ * Quilltap General's state, scenarios, wardrobe, Atlas and Inventory are read
+ * there, and new uploads and backgrounds have nowhere else to go. Such a store
+ * may be copied out, but nothing turns it into another kind of store.
  *
  * `store-admin.ts` refuses by {@link databaseOnlyReason}, and the store routes
  * answer `mayDeconvert` from {@link storesThatMayDeconvert}: one rule, asked
  * of one store and of a whole list.
  *
+ * An earlier version let a built-in store go. {@link storesStrandedInFolder}
+ * says which are in a folder now, so that the store card can say why they do
+ * not work and that Convert brings them back.
+ *
  * @module mount-index/deconvert-rule
  */
 
-import { getGeneralMountPointIdOrThrow } from '@/lib/instance-settings';
+import { getBuiltInStoreIdOrThrow } from '@/lib/instance-settings';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { getErrorMessage } from '@/lib/error-utils';
+import { BUILT_IN_STORES } from './built-in-stores';
 import { classifyMountOrThrow } from './reach';
 
 const logger = createServiceLogger('MountIndex:DeconvertRule');
 
-/**
- * The built-in stores that stay, each by the pointer that names it, never by the
- * store's name. Both functions below go by this list.
- */
-const BUILT_IN_STORES_THAT_STAY: ReadonlyArray<{ storeId: () => Promise<string | null>; reason: string }> = [
-  { storeId: () => getGeneralMountPointIdOrThrow(), reason: 'Quilltap General is shared by every chat' },
-];
+type StoreKind = Pick<DocMountPoint, 'id' | 'mountType'>;
 
 /**
- * Whose the store is, as the start of a sentence, when that keeps it in the
- * database ("This vault belongs to Ada"); null when it may leave. An archived
- * character's vault stays too: the character can be woken.
+ * The built-in stores: the name each was made with, by the id its pointer holds.
+ *
+ * @throws when a pointer could not be read
+ */
+async function builtInStoreNames(): Promise<Map<string, string>> {
+  const names = new Map<string, string>();
+  for (const { pointer, name } of BUILT_IN_STORES) {
+    const id = await getBuiltInStoreIdOrThrow(pointer);
+    if (id) names.set(id, name);
+  }
+  return names;
+}
+
+/**
+ * Why the store has to stay in the database, as the start of a sentence ("This
+ * vault belongs to Ada"); null when it may leave. An archived character's vault
+ * stays too: the character can be woken.
  *
  * @throws whatever a read threw: an owner that could not be read is not "no owner"
  */
 export async function databaseOnlyReason(mountPointId: string): Promise<string | null> {
-  for (const { storeId, reason } of BUILT_IN_STORES_THAT_STAY) {
-    if ((await storeId()) === mountPointId) return reason;
-  }
+  const builtIn = (await builtInStoreNames()).get(mountPointId);
+  if (builtIn !== undefined) return `This is ${builtIn}, a store that every Quilltap instance must have`;
   const owner = await classifyMountOrThrow(mountPointId);
   if (owner === null) return null;
   return owner.scope === 'character'
@@ -55,24 +69,40 @@ export async function databaseOnlyReason(mountPointId: string): Promise<string |
  * are. Null when it could not be worked out, so that a list of stores still
  * answers; the caller then leaves the fact out, and nothing is offered.
  */
-export async function storesThatMayDeconvert(
-  stores: ReadonlyArray<Pick<DocMountPoint, 'id' | 'mountType'>>,
-): Promise<Set<string> | null> {
+export async function storesThatMayDeconvert(stores: ReadonlyArray<StoreKind>): Promise<Set<string> | null> {
   try {
     const { characters, projects, groups } = getRepositories();
-    const owned = new Set<string | null>([
-      ...(await Promise.all(BUILT_IN_STORES_THAT_STAY.map(({ storeId }) => storeId()))),
+    const mustStay = new Set([
+      ...(await builtInStoreNames()).keys(),
       ...(await characters.findStorePointersOrThrow()),
       ...(await projects.findStorePointersOrThrow()),
       ...(await groups.findStorePointersOrThrow()),
     ]);
-    const may = new Set(
-      stores.filter((s) => s.mountType === 'database' && !owned.has(s.id)).map((s) => s.id),
-    );
+    const may = new Set(stores.filter((s) => s.mountType === 'database' && !mustStay.has(s.id)).map((s) => s.id));
     logger.debug('Worked out which stores may leave the database', { stores: stores.length, may: may.size });
     return may;
   } catch (error) {
     logger.warn('Could not work out which stores may leave the database; Deconvert is not offered', {
+      stores: stores.length,
+      error: getErrorMessage(error),
+    });
+    return null;
+  }
+}
+
+/**
+ * The ids of those of `stores` that are built-in and in a folder, where
+ * Quilltap does not use them. Null when the pointers could not be read; the
+ * caller then leaves the fact out.
+ */
+export async function storesStrandedInFolder(stores: ReadonlyArray<StoreKind>): Promise<Set<string> | null> {
+  try {
+    const builtIn = await builtInStoreNames();
+    const stranded = new Set(stores.filter((s) => s.mountType !== 'database' && builtIn.has(s.id)).map((s) => s.id));
+    logger.debug('Looked for built-in stores in a folder', { stores: stores.length, stranded: [...stranded] });
+    return stranded;
+  } catch (error) {
+    logger.warn('Could not tell whether a built-in store is in a folder', {
       stores: stores.length,
       error: getErrorMessage(error),
     });

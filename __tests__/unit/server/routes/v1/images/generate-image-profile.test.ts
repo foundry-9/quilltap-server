@@ -16,6 +16,7 @@ import { getServerSession } from '@/lib/auth/session'
 import { getRepositories, getRepositoriesSafe } from '@/lib/repositories/factory'
 import { createImageProvider } from '@/lib/llm/plugin-factory'
 import { writeLanternBackgroundToMountStore } from '@/lib/file-storage/lantern-store-bridge'
+import { FileOpError } from '@/lib/mount-index/file-op-error'
 import { resolveProfileApiKey } from '@/lib/profiles/resolve-api-key'
 import { imageProfileBase } from '@/lib/profiles/kind-descriptors'
 import { resolveConciergeSettings } from '@/lib/concierge/resolver'
@@ -279,6 +280,18 @@ describe('POST /api/v1/images?action=generate — image profiles (#634)', () => 
     expect(resolveImageProviderForDangerousContent).not.toHaveBeenCalled()
     expect(failoverCall()?.primary).toEqual({ profile: imageProfile, apiKey: 'sk-test' })
     expect(failoverCall()?.options.primaryVia).toBe('primary')
+  })
+
+  it.each([
+    ['a 409 and the reason when the store refuses the picture (L342)', new FileOpError('The document store "Lantern Backgrounds" is in a folder.', 'CONFLICT'), 409, /is in a folder/],
+    ['a plain 500 when the store fails', new Error('disk I/O error'), 500, /^Internal server error$/],
+  ])('answers %s', async (_what, thrown, status, error) => {
+    jest.mocked(writeLanternBackgroundToMountStore).mockRejectedValueOnce(thrown)
+
+    const response = await POST(request({ prompt: 'a lighthouse at dusk', profileId: PROFILE_ID }))
+
+    expect({ status: response.status, error: (await response.json()).error })
+      .toEqual({ status, error: expect.stringMatching(error) })
   })
 
   it('records the picture under the profile that answered after a post-hoc reroute', async () => {

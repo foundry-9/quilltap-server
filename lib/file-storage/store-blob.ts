@@ -18,8 +18,11 @@
  */
 
 import type { DocumentPolicy } from '@/lib/doc-edit/document-policy';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
+import { getBuiltInStoreIdOrThrow, type BuiltInStorePointerKey } from '@/lib/instance-settings';
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
+import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { storeMountFile, type PendingLinkChanges, type StoreFileInput } from '@/lib/mount-index/store-file';
 import { convertWrittenSvgBlobs } from '@/lib/mount-index/svg-blob-conversion';
 import { isSvgFilePath } from '@/lib/mount-index/text-file-types';
@@ -198,4 +201,37 @@ export async function resolveInstanceStore(
     });
     return null;
   }
+}
+
+/**
+ * {@link resolveInstanceStore} for a writer: the store the setting names, or an
+ * error that says what is in the way. A store in a folder (an earlier version
+ * could move one there) is a `FileOpError('CONFLICT')`, which a route answers
+ * with its own words: the person can bring the store back.
+ *
+ * @throws when there is no such store, when it is in a folder, and when the
+ *   setting or the store could not be read
+ */
+export async function requireInstanceStore(
+  pointer: BuiltInStorePointerKey,
+  label: string,
+): Promise<{ mountPointId: string }> {
+  const id = await getBuiltInStoreIdOrThrow(pointer);
+  const store = id ? await withStrictRepositoryFailures(() => getRepositories().docMountPoints.findById(id)) : null;
+  if (!store) throw new Error(`${label} mount has not been provisioned`);
+  if (store.mountType !== 'database') {
+    logger.warn('A built-in store is in a folder and cannot take a file', {
+      context: LOG_CONTEXT,
+      pointer,
+      mountPointId: store.id,
+      mountType: store.mountType,
+    });
+    throw new FileOpError(
+      `The document store "${store.name}" is in a folder, and Quilltap can use it only in the database. ` +
+        'Click Convert on its card in the Scriptorium to bring it back, then try again.',
+      'CONFLICT',
+    );
+  }
+  logger.debug('Found a built-in store to write to', { context: LOG_CONTEXT, pointer, mountPointId: store.id });
+  return { mountPointId: store.id };
 }

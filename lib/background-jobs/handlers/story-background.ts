@@ -9,10 +9,7 @@ import { BackgroundJob } from '@/lib/schemas/types';
 import { getRepositories } from '@/lib/repositories/factory';
 import { resolveProfileApiKey } from '@/lib/profiles/resolve-api-key';
 import { fileStorageManager } from '@/lib/file-storage/manager';
-import {
-  getLanternBackgroundsStore,
-  writeLanternBackgroundToMountStore,
-} from '@/lib/file-storage/lantern-store-bridge';
+import { writeLanternBackgroundToMountStore } from '@/lib/file-storage/lantern-store-bridge';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import type { StoryBackgroundGenerationPayload } from '../queue-service';
@@ -301,12 +298,6 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
       });
       stored = uploadResult;
     } else {
-      const lantern = await getLanternBackgroundsStore();
-      if (!lantern) {
-        throw new Error(
-          'Lantern Backgrounds mount is not provisioned; cannot persist project-less story background.',
-        );
-      }
       const written = await writeLanternBackgroundToMountStore({
         filename: originalFilename,
         content: buffer,

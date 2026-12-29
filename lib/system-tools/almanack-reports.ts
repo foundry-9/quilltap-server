@@ -18,6 +18,7 @@ import { requestUrl } from '@/lib/api/request-url';
 import { z } from 'zod';
 import type { RequestContext } from '@/lib/api/middleware';
 import { buildContentDisposition } from '@/lib/api/content-disposition';
+import { storeRefusalResponse } from '@/lib/api/stored-file-delete';
 import { badRequest, notFound, serverError, successResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import { generateAndSaveAlmanack } from '@/lib/tools/almanack';
@@ -151,6 +152,8 @@ export async function handleCapabilitiesReportGenerate(req: Request, context: Re
       content: result.content,
     });
   } catch (error) {
+    const refused = storeRefusalResponse(error, 'save the Almanack', { userId: user.id });
+    if (refused) return refused;
     logger.error(
       '[System Tools v1] Failed to generate Almanack',
       { userId: user.id },

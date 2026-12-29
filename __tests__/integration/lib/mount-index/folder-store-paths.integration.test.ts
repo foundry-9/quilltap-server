@@ -223,7 +223,7 @@ afterAll(async () => {
     it.each(['fonts/lamp.woff2', 'images/bg.png'])('saves %s over the file on disk, and a new file in the database', async (file) => {
       const drafts = { mountPointId: store, name: 'General' };
       await writeDraftFile(drafts, 'my-theme', file, Buffer.from('the first'));
-      // General is refused a deconversion now, so the pointer names it afterwards.
+      // General is refused a deconversion now (L342, L383), so the pointer names it afterwards.
       setGeneral(general);
       await deconvertStoreToFilesystem(store, folder);
       setGeneral(store);

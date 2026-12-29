@@ -510,15 +510,33 @@ function assertMayConvert(mountPoint: DocMountPoint): void {
 }
 
 /**
- * Refuse, with `CONFLICT`, to take a store out of the database that is read
- * only there (`deconvert-rule.ts`). An owner that could not be read is a
+ * Refuse, with `CONFLICT`, to take a store out of the database that has to
+ * stay there (`deconvert-rule.ts`). An owner that could not be read is a
  * fault, and stops the caller too.
  */
 async function assertMayLeaveDatabase(id: string): Promise<void> {
   const reason = await databaseOnlyReason(id);
   if (reason === null) return;
-  logger.warn('Refused to take a store out of the database: it is read only there', { mountPointId: id, reason });
+  logger.warn('Refused to take a store out of the database: it has to stay there', { mountPointId: id, reason });
   throw new StoreAdminError(`${reason}; it has to stay in the database and cannot be moved out to a folder.`, 'CONFLICT');
+}
+
+/**
+ * What is added to the reason a deconversion stopped between the last file it
+ * wrote and the switch. It names no folder: the card keeps this text, and no
+ * disk path is kept there.
+ */
+const COPY_LEFT = 'Nothing in the store was changed. The folder you chose holds a copy of its files, which you can delete.';
+
+/** {@link assertMayLeaveDatabase} once the files are on disk: whatever it throws says that a copy was left. */
+async function assertStillMayLeaveDatabase(id: string): Promise<void> {
+  try {
+    await assertMayLeaveDatabase(id);
+  } catch (err) {
+    logger.debug('Deconversion stopped after its files were written; the copy stays in the target', { mountPointId: id });
+    const message = `${getErrorMessage(err).replace(/\.?$/, '.')} ${COPY_LEFT}`;
+    throw err instanceof StoreAdminError ? new StoreAdminError(message, err.code) : new Error(message, { cause: err });
+  }
 }
 
 /**
@@ -696,10 +714,11 @@ async function refileLinkedAlbum(mountPointId: string, linkedAlbum: string): Pro
  * Write a database-backed store's documents out to `targetPath` and make that
  * folder the store.
  *
- * Refused for a store that is read only in the database (a character's vault,
- * a project's or group's own store, Quilltap General: `deconvert-rule.ts`),
- * before the target is looked at, and again before the switch: writing the
- * files can take long enough for the store to have been given an owner.
+ * Refused for a store that has to stay in the database (a character's vault,
+ * a project's or group's own store, a store every instance must have:
+ * `deconvert-rule.ts`), before the target is looked at, and again before the
+ * switch: writing the files can take long enough for the store to have been
+ * given an owner. The second refusal says that a copy was left in the target.
  *
  * Order matters. Every file is written first, and a single failure stops
  * there with the database untouched ({@link DeconvertIncompleteError}). Only
@@ -737,7 +756,7 @@ export async function deconvertStoreToFilesystem(
 
   try {
     const deconvertResult = await writeStoreToDirectory(mountPoint, targetPath);
-    await assertMayLeaveDatabase(id);
+    await assertStillMayLeaveDatabase(id);
 
     const updated = await repos.docMountPoints.update(id, { mountType: 'filesystem', basePath: targetPath });
     if (!updated) throw new Error(`Mount point ${id} could not be updated after its files were written`);

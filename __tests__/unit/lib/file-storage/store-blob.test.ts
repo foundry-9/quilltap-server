@@ -6,9 +6,11 @@
  */
 
 import {
+  requireInstanceStore,
   resolveInstanceStore,
   writeStoreBlob,
 } from '@/lib/file-storage/store-blob';
+import { getBuiltInStoreIdOrThrow } from '@/lib/instance-settings';
 import { getRepositories } from '@/lib/repositories/factory';
 import { storeMountFile } from '@/lib/mount-index/store-file';
 import { convertWrittenSvgBlobs } from '@/lib/mount-index/svg-blob-conversion';
@@ -18,6 +20,7 @@ jest.mock('@/lib/logger', () => {
   logger.child = jest.fn(() => logger);
   return { logger };
 });
+jest.mock('@/lib/instance-settings', () => ({ getBuiltInStoreIdOrThrow: jest.fn(async () => 'mp-up') }));
 jest.mock('@/lib/mount-index/store-file', () => ({ storeMountFile: jest.fn() }));
 jest.mock('@/lib/mount-index/svg-blob-conversion', () => ({ convertWrittenSvgBlobs: jest.fn() }));
 
@@ -211,5 +214,31 @@ describe('resolveInstanceStore', () => {
     expect(await resolveInstanceStore(async () => 'mp-fs', 'X')).toBeNull();
 
     expect(await resolveInstanceStore(async () => { throw new Error('settings unreadable'); }, 'X')).toBeNull();
+  });
+});
+
+describe('requireInstanceStore', () => {
+  const ask = () => requireInstanceStore('userUploadsMountPointId', 'Quilltap Uploads');
+
+  it('answers the store when it is in the database', async () => {
+    makeRepos().docMountPoints.findById.mockResolvedValue({ id: 'mp-up', mountType: 'database' });
+    await expect(ask()).resolves.toEqual({ mountPointId: 'mp-up' });
+  });
+
+  it('tells a store in a folder from one that is not there, and names no path', async () => {
+    const repos = makeRepos();
+    repos.docMountPoints.findById.mockResolvedValue({ id: 'mp-up', name: 'My Uploads', mountType: 'filesystem', basePath: '/srv/uploads' });
+    const refused = await ask().then(() => null, (err) => err);
+    expect(refused).toMatchObject({ code: 'CONFLICT', message: expect.stringMatching(/"My Uploads" is in a folder.*Convert/) });
+    expect(refused.message).not.toContain('/srv');
+
+    repos.docMountPoints.findById.mockResolvedValue(null);
+    await expect(ask()).rejects.toThrow('has not been provisioned');
+  });
+
+  it('does not take a pointer it could not read for a store that is not there', async () => {
+    makeRepos();
+    jest.mocked(getBuiltInStoreIdOrThrow).mockRejectedValueOnce(new Error('disk I/O error'));
+    await expect(ask()).rejects.toThrow('disk I/O error');
   });
 });

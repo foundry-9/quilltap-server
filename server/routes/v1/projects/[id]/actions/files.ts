@@ -13,10 +13,11 @@ import { logger } from '@/lib/logger';
 import { badRequest, errorResponse, notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { getProjectDocumentStore } from '@/lib/file-storage/project-store-bridge';
 import { classifyMount, projectStoreRefusal, resolveProjectStore } from '@/lib/mount-index/reach';
-import { getUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge';
+import { getUserUploadsStore, requireUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge';
 import { moveFile, FileOpError } from '@/lib/mount-index/file-ops';
 import { DatabaseStoreError } from '@/lib/mount-index/database-store';
 import { fileOpFailure } from '@/lib/api/file-op-failure';
+import { storeRefusalResponse } from '@/lib/api/stored-file-delete';
 import { detectMimeType } from '@/lib/file-storage/scanner';
 import type { DocMountFileLinkWithContent, DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { addFileSchema, removeFileSchema } from '@/lib/api/contract/schemas/projects';
@@ -167,7 +168,8 @@ async function loadStore(repos: RequestContext['repos'], mountPointId: string): 
  * only Quilltap Uploads and another project's own store give files up to a
  * project. Anything else (a character's vault, a group's store, Quilltap
  * General, Lantern Backgrounds, a store linked to no owner) belongs to
- * something that still uses the file.
+ * something that still uses the file. A store in a folder (Quilltap Uploads can
+ * be in one) is passed on: `moveLinkBetweenStores` refuses it as a folder.
  */
 async function refusalToTakeFrom(
   repos: RequestContext['repos'],
@@ -187,6 +189,7 @@ async function refusalToTakeFrom(
       return `The file is in Quilltap General; ${moveAway}. Copy it into the project instead.`;
     default: {
       const store = await loadStore(repos, sourceMountPointId);
+      if (store && store.mountType !== 'database') return null;
       const name = store?.name ?? sourceMountPointId;
       return `The file is in the store "${name}", which is neither Quilltap Uploads nor a project's own store; ${moveAway}. Copy it into the project instead.`;
     }
@@ -344,9 +347,13 @@ export async function handleRemoveFile(
 
   let moved = false;
   if (inProjectStore) {
-    const uploads = await getUserUploadsStore();
-    if (!uploads) {
-      logger.error('[Projects v1] Quilltap Uploads is not provisioned; cannot take a file out of the project', { projectId, linkId });
+    let uploads: { mountPointId: string };
+    try {
+      uploads = await requireUserUploadsStore();
+    } catch (error) {
+      const refused = storeRefusalResponse(error, 'remove file from project', { projectId, linkId });
+      if (refused) return refused;
+      logger.error('[Projects v1] Quilltap Uploads cannot take a file out of the project', { projectId, linkId }, toError(error));
       return serverError('Quilltap Uploads is not available to take the file');
     }
     const failure = await moveLinkBetweenStores(repos, link, uploads.mountPointId, 'remove file from project');

@@ -76,6 +76,7 @@ import { createImageProvider } from '@/lib/llm/plugin-factory'
 import { postConciergeRefusalAnnouncement } from '@/lib/services/concierge-notifications/writer'
 import { postLanternImageNotification } from '@/lib/services/lantern-notifications/writer'
 import { writeLanternBackgroundToMountStore } from '@/lib/file-storage/lantern-store-bridge'
+import { FileOpError } from '@/lib/mount-index/file-op-error'
 
 const USER = 'user-1'
 const CHAT = 'chat-1'
@@ -266,5 +267,22 @@ describe('generate_image — the bikini case', () => {
     // The understudy's answer is a moderation record, kept on the link.
     expect(arg.meta!.generationModeration).toBeTruthy()
     expect(arg.subjects).toEqual([CHAT])
+  })
+
+  it.each([
+    ['here', new FileOpError('The document store "Lantern Backgrounds" is in a folder.', 'CONFLICT')],
+    // The call to the parent process keeps an error's message and not its class.
+    ['in the job child', new Error('The document store "Lantern Backgrounds" is in a folder.')],
+  ])('says why the store would not take the picture, %s (L342)', async (_where, thrown) => {
+    wire('on-duty', 'unmoderated')
+    jest.mocked(writeLanternBackgroundToMountStore).mockRejectedValueOnce(thrown)
+
+    const result = await executeImageGenerationTool(
+      { prompt: 'a lighthouse at dusk' },
+      { userId: USER, profileId: HOUSE.id, chatId: CHAT },
+    )
+
+    expect(result).toMatchObject({ success: false, code: 'STORAGE_ERROR' })
+    expect(result.message).toBe('Failed to save generated image: The document store "Lantern Backgrounds" is in a folder.')
   })
 })

@@ -23,7 +23,7 @@
 
 import { getLanternBackgroundsMountPointId } from '@/lib/instance-settings';
 import { sanitizeLeafName } from './bridge-path-helpers';
-import { resolveInstanceStore, writeStoreBlob, type StoredBlob } from './store-blob';
+import { requireInstanceStore, resolveInstanceStore, writeStoreBlob, type StoredBlob } from './store-blob';
 import { isJobChild } from '@/lib/process/runtime';
 import type { LinkMetaWrite } from '@/lib/schemas/mount-index.types';
 import { linkMetaWriteOf } from './link-meta-write';
@@ -34,7 +34,8 @@ interface LanternStoreTarget {
 
 /**
  * Look up the global Lantern Backgrounds mount, if provisioned. Returns null
- * when the migration hasn't yet run or the mount row has been deleted.
+ * when the migration hasn't yet run, the mount row has been deleted, or the
+ * store is in a folder.
  */
 export function getLanternBackgroundsStore(): Promise<LanternStoreTarget | null> {
   return resolveInstanceStore(getLanternBackgroundsMountPointId, 'Lantern Backgrounds');
@@ -50,9 +51,9 @@ interface WriteLanternBackgroundInput extends LinkMetaWrite {
 }
 
 /**
- * Write a generated image into the Lantern Backgrounds mount. Caller must
- * have verified provisioning via `getLanternBackgroundsStore()`; this throws
- * otherwise. Image bytes that sharp can decode are transcoded to WebP.
+ * Write a generated image into the Lantern Backgrounds mount. Throws, saying
+ * what is in the way, when the store is not there or is in a folder
+ * (`requireInstanceStore`); a caller need not look first. Image bytes that sharp can decode are transcoded to WebP.
  */
 export async function writeLanternBackgroundToMountStore(
   input: WriteLanternBackgroundInput
@@ -72,10 +73,7 @@ export async function writeLanternBackgroundToMountStore(
     );
   }
 
-  const target = await getLanternBackgroundsStore();
-  if (!target) {
-    throw new Error('Lantern Backgrounds mount has not been provisioned');
-  }
+  const target = await requireInstanceStore('lanternBackgroundsMountPointId', 'Lantern Backgrounds');
 
   const safeName = sanitizeLeafName(input.filename);
   return writeStoreBlob({

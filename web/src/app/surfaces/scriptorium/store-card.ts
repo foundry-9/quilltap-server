@@ -114,6 +114,13 @@ const MOUNT_BADGES: Record<DocumentStore['mountType'], { look: string; label: st
         </div>
       </div>
 
+      @if (store().strandedInFolder) {
+        <p class="qt-alert-warning mb-3 qt-text-small">
+          This store has strayed. Quilltap looks for it in its own ledgers, so while it lodges in a folder much of
+          what it holds goes unread, and new arrivals may be turned away. Press Convert to bring it home.
+        </p>
+      }
+
       <div class="qt-entity-card-actions flex gap-2 flex-wrap">
         <button
           type="button"

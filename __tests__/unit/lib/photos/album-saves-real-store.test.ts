@@ -29,7 +29,7 @@ import { saveImageToAlbumInParent } from '@/lib/background-jobs/album-save-bridg
 import { callHost } from '@/lib/background-jobs/child/host-rpc-client'
 import { dispatchHostRpc } from '@/lib/background-jobs/host/host-rpc-dispatcher'
 import { saveToUserGallery } from '@/lib/photos/user-gallery-service'
-import { getUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge'
+import { requireUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge'
 import { emitDocumentWritten } from '@/lib/mount-index/db-store-events'
 import { autoDescribeChatImageAttachment } from '@/lib/photos/auto-describe-attachment'
 import { DocMountFileLinksRepository } from '@/lib/database/repositories/doc-mount-file-links.repository'
@@ -160,7 +160,7 @@ describe('an album holds a picture once, whatever form it is handed in', () => {
   ]
 
   beforeEach(() => {
-    jest.mocked(getUserUploadsStore).mockResolvedValue({ mountPointId: VAULT } as never)
+    jest.mocked(requireUserUploadsStore).mockResolvedValue({ mountPointId: VAULT } as never)
   })
 
   it.each(albumSaves)('%s refuses an unconverted PNG it already holds, and names the file as stored', async (_name, save) => {
@@ -241,7 +241,7 @@ describe('two album saves at once (#963)', () => {
   }
 
   beforeEach(() => {
-    jest.mocked(getUserUploadsStore).mockResolvedValue({ mountPointId: VAULT } as never)
+    jest.mocked(requireUserUploadsStore).mockResolvedValue({ mountPointId: VAULT } as never)
   })
   afterEach(() => {
     jest.restoreAllMocks()

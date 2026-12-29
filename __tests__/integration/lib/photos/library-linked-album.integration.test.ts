@@ -24,8 +24,6 @@ import { startupState } from '@/lib/startup/startup-state';
 import { createFolder, moveFolder } from '@/lib/mount-index/folder-ops';
 import { storeMountFile } from '@/lib/mount-index/store-file';
 import { getUserUploadsMountPointId } from '@/lib/instance-settings';
-import { deconvertStoreToFilesystem } from '@/lib/mount-index/store-admin';
-import { detachMountPoint } from '@/lib/mount-index/watcher';
 import { collectScriptorium } from '@/lib/tools/almanack/phase4-scriptorium';
 import { saveImageToAlbum } from '@/lib/photos/save-image-to-album';
 import { GET } from '@/server/routes/v1/mount-points/[id]/files/route';
@@ -148,8 +146,9 @@ describe('the store listing, for an album whose photos folder is a link', () => 
 it('is counted by the Almanack when it is the gallery of Quilltap Uploads', async () => {
   const uploads = (await getUserUploadsMountPointId())!;
   const folder = inShelf('uploads');
-  await deconvertStoreToFilesystem(uploads, folder);
-  await fs.rm(path.join(folder, 'photos'), { recursive: true, force: true });
+  // As an earlier version could leave it: Uploads no longer goes to a folder (L342).
+  await fs.mkdir(folder);
+  await getRepositories().docMountPoints.update(uploads, { mountType: 'filesystem', basePath: folder });
   // SQLite folds the letters of ASCII only, and `_` is a wildcard to LIKE.
   await fs.mkdir(path.join(folder, 'Étagère_A'));
   await fs.mkdir(path.join(folder, 'ÉtagèreXA'));
@@ -163,8 +162,6 @@ it('is counted by the Almanack when it is the gallery of Quilltap Uploads', asyn
     const link = (await getRepositories().docMountFileLinks.findByMountPointAndPath(uploads, saved))!;
     expect((await collectScriptorium(SINGLE_USER_ID, 0)).photos).toMatchObject({ userGalleryPhotos: 1, userGalleryBytes: link.fileSizeBytes });
   } finally {
-    // The conversion back to a folder starts its watcher.
-    await detachMountPoint(uploads);
     await getRepositories().docMountPoints.update(uploads, { enabled: false });
   }
 });

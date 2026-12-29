@@ -4,10 +4,7 @@
  */
 
 import { getRepositories } from '@/lib/repositories/factory';
-import {
-  getLanternBackgroundsStore,
-  writeLanternBackgroundToMountStore,
-} from '@/lib/file-storage/lantern-store-bridge';
+import { writeLanternBackgroundToMountStore } from '@/lib/file-storage/lantern-store-bridge';
 
 import { createImageProvider } from '@/lib/llm/plugin-factory';
 import { resolveProfileApiKey } from '@/lib/profiles/resolve-api-key';
@@ -242,14 +239,8 @@ async function saveGeneratedImage(
     const linkedTo = chatId ? [chatId] : [];
 
     // Generic image-tool output goes into the Lantern Backgrounds mount under
-    // `tool/`. The mount is provisioned by provision-lantern-backgrounds-mount-v1;
-    // refuse to write rather than leak bytes into the catch-all _general/ space.
-    const lantern = await getLanternBackgroundsStore();
-    if (!lantern) {
-      throw new Error(
-        'Lantern Backgrounds mount is not provisioned; cannot persist generate_image output.',
-      );
-    }
+    // `tool/`. The bridge refuses, with the reason, when the store cannot take
+    // it, and nothing leaks into the catch-all _general/ space.
     // The chat's tags, inherited and read before any write (prepareChatFiling).
     const inheritedTags = filing?.tags ?? [];
     const picture: GeneratedPicture = {
@@ -309,10 +300,10 @@ async function saveGeneratedImage(
       sha256: written.sha256,
     };
   } catch (error) {
+    // The reason goes in the message, which is all that the callers show.
     throw new ImageGenerationError(
       'STORAGE_ERROR',
-      'Failed to save generated image',
-      toolFailureText(error, 'generate_image')
+      `Failed to save generated image: ${toolFailureText(error, 'generate_image')}`,
     );
   }
 }

@@ -50,6 +50,17 @@ describe('qt-store-card', () => {
     }
   });
 
+  it('says why a built-in store in a folder is of no use there, and offers the way back', async () => {
+    const stranded = await show({ name: 'Quilltap General', strandedInFolder: true });
+    expect(text(stranded.element.querySelector('.qt-alert-warning'))).toContain('Press Convert to bring it home');
+    expect(button('Convert')).toBeTruthy();
+    clearBody();
+    for (const strandedInFolder of [false, undefined]) {
+      expect((await show({ strandedInFolder })).element.querySelector('.qt-alert-warning')).toBeNull();
+      clearBody();
+    }
+  });
+
   it('says when every chunk is embedded, and what went wrong', async () => {
     const { element, badges } = await show({
       mountType: 'obsidian',

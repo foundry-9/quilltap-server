@@ -963,7 +963,7 @@ Routes: [`mount-points`](#mount-points). Store kinds: `filesystem` (a host direc
 
 #### Listing and the Uploads store
 
-`GET /api/v1/mount-points` marks exactly one row `isUploadsStore: true`, the Quilltap Uploads store (`instance_settings.userUploadsMountPointId`), or none if it was never provisioned. Clients find that store by this flag, never by name. Each row also has `mayDeconvert`: `true` for a database store that `deconvert` accepts by its owner, `false` for a folder store and for one that must stay in the database (a character's vault, a project's or group's own store, Quilltap General). It is absent when the owners could not be read. `GET /api/v1/mount-points/[id]` answers it too. It says nothing about a scan or conversion in progress; `capabilities.canConvert` does.
+`GET /api/v1/mount-points` marks exactly one row `isUploadsStore: true`, the Quilltap Uploads store (`instance_settings.userUploadsMountPointId`), or none if it was never provisioned. Clients find that store by this flag, never by name. Each row also has `mayDeconvert`: `true` for a database store that `deconvert` accepts by its owner, `false` for a folder store and for one that must stay in the database (a character's vault, a project's or group's own store, and the stores every instance has: Quilltap General, Quilltap Uploads and Lantern Backgrounds). It is absent when the owners could not be read. `strandedInFolder` is `true` for one of those three that an earlier version moved out to a folder, where Quilltap does not use it; `convert` brings it back. It is absent when the pointers could not be read. `GET /api/v1/mount-points/[id]` answers both too. `mayDeconvert` says nothing about a scan or conversion in progress; `capabilities.canConvert` does.
 
 #### Stray files
 
@@ -983,7 +983,7 @@ Create, `PATCH`, `scan`, `convert` and `deconvert` go through `lib/mount-index/s
 |---|---|---|
 | `NOT_FOUND` | `404` | No such store |
 | `INVALID` | `400` | The request cannot apply to this store (wrong storage kind, bad target path) |
-| `CONFLICT` | `409` | The store's state forbids it now (name taken, conversion or scan in progress, a live character vault, or a `deconvert` of a store that is read only in the database: a character's vault, a project's or group's own store, Quilltap General) |
+| `CONFLICT` | `409` | The store's state forbids it now (name taken, conversion or scan in progress, a live character vault, or a `deconvert` of a store that must stay in the database) |
 | `UNAVAILABLE` | `409` | The store's folder cannot be reached |
 | `INCOMPLETE` | `500` | Valid, but not carried out in full; nothing was changed |
 
@@ -1002,7 +1002,7 @@ Create, `PATCH`, `scan`, `convert` and `deconvert` go through `lib/mount-index/s
 #### Convert and deconvert
 
 - `convert` moves a folder store's files into the database, detaches the watcher and clears `basePath`; `conversionStatus` goes `converting` → `idle` or `error`. Non-UTF-8 text is stored as a blob byte for byte. Links whose content was already in the database count in `filesMigrated` and `filesAlreadyInDatabase`; a file the disk reports gone (`ENOENT`) loses its link and counts in `filesSkipped`. `500 INCOMPLETE` (folder unreachable, an unreadable file, or the index list shorter than the link count) leaves the store folder-backed with `conversionStatus: 'error'` and no link deleted; files already moved stay readable from the database.
-- `deconvert` writes to `targetPath`, an absolute path that is empty or does not exist yet. A character's vault (archived characters included), a project's or group's own store and Quilltap General are refused with `409 CONFLICT`, and nothing is written. Order: write every file, make a directory for every folder (empty ones included; `deconvertResult.foldersWritten` counts them) and verify each file against its SHA-256; only then switch the store to `filesystem`, repoint links at the files on disk (link ids, chunks and embeddings kept), scan, and collect unreferenced database payloads. Any write or verify failure, or a count mismatch, is `500 INCOMPLETE` with nothing in the database changed and the partial copy left in place. `400 INVALID` also covers a target that is not writable or, in a container, not on a host-shared path.
+- `deconvert` writes to `targetPath`, an absolute path that is empty or does not exist yet. A character's vault (archived characters included), a project's or group's own store, and Quilltap General, Quilltap Uploads and Lantern Backgrounds are refused with `409 CONFLICT`, and nothing is written. A store that became one of these while its files were being written is refused with `409 CONFLICT` too; nothing in the store changes, and the message says that the target holds a copy. Order: write every file, make a directory for every folder (empty ones included; `deconvertResult.foldersWritten` counts them) and verify each file against its SHA-256; only then switch the store to `filesystem`, repoint links at the files on disk (link ids, chunks and embeddings kept), scan, and collect unreferenced database payloads. Any write or verify failure, or a count mismatch, is `500 INCOMPLETE` with nothing in the database changed and the partial copy left in place. `400 INVALID` also covers a target that is not writable or, in a container, not on a host-shared path.
 - An interrupted conversion is not resumed: at startup `settleInterruptedStoreWork` marks a store left `converting` or `deconverting` as `error` and clears a stale `scanning`.
 
 #### Sync
@@ -1541,7 +1541,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `3e52386103b04b9473ecdf49d42282c430ec388aa9babf63aa168a1531524f43`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `8f1ab016b9d7e3551940b7a62756831b53cb7875bbb9554968c2df0598bd9a29`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -3092,7 +3092,7 @@ Provider models: the cached model lists, the one door that lists and probes a pr
 
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
-| GET | — | read | List every document store with its embedded chunk count, marking the Uploads store and the stores that may be deconverted (`mayDeconvert`) |  | json |
+| GET | — | read | List every document store with its embedded chunk count, marking the Uploads store, the stores that may be deconverted (`mayDeconvert`) and the built-in stores that are in a folder (`strandedInFolder`) |  | json |
 | GET | `search-files` | read | Find documents by file name or path (the composer's # menu) |  | json |
 | GET | `stray-files` | read | Count the files lying loose in the files directory, in no store, as copies of stored bytes (duplicates) or bytes held nowhere else (unique); thumbnails, archive bundles, migration archives and the directory of a project that names no store are not counted; all zeros with `waitingForStartupFiling: true` until the start-up filing has finished |  | json |
 | POST | — | write | Create a document store |  | json |
@@ -3108,7 +3108,7 @@ Provider models: the cached model lists, the one door that lists and probes a pr
 
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
-| GET | — | read | Get one store with its embedded chunk count, its capability flags and `mayDeconvert` |  | json |
+| GET | — | read | Get one store with its embedded chunk count, its capability flags, `mayDeconvert` and `strandedInFolder` |  | json |
 | POST | `convert` | write | Move a folder-backed store's documents into the database |  | json |
 | POST | `copy-file` | write | Copy a file into this or another store; `force` replaces a file already there |  | json |
 | POST | `copy-folder` | write | Copy a folder within this store or into another |  | json |

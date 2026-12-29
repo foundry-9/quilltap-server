@@ -45,12 +45,18 @@ export interface DocumentStore {
   totalSizeBytes: number
   embeddedChunkCount: number
   /**
-   * Whether the store may be written out to a folder: false for one that is
-   * read only in the database (a character's vault, a project's own store) or
-   * is a folder already. Absent when the server could not tell, and from the
+   * Whether the store may be written out to a folder: false for one that has to
+   * stay in the database (a character's vault, a project's own store, Quilltap
+   * General) or is a folder already. Absent when the server could not tell, and from the
    * answer to a create or an edit.
    */
   mayDeconvert?: boolean
+  /**
+   * True for a store every instance has (Quilltap General, say) that an earlier
+   * version moved out to a folder, where Quilltap does not use it: Convert
+   * brings it back. Absent as `mayDeconvert` is.
+   */
+  strandedInFolder?: boolean
   createdAt: string
   updatedAt: string
 }

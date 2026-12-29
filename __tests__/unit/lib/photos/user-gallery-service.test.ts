@@ -1,5 +1,5 @@
 jest.mock('@/lib/file-storage/user-uploads-bridge', () => ({
-  getUserUploadsStore: jest.fn(),
+  requireUserUploadsStore: jest.fn(),
 }));
 
 jest.mock('@/lib/mount-index/folder-paths', () => ({
@@ -59,7 +59,7 @@ import {
   listUserGallery,
   removeFromUserGallery,
 } from '@/lib/photos/user-gallery-service';
-import { getUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge';
+import { requireUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge';
 import { getPhotoLinkSummaryBySha256 } from '@/lib/photos/photo-link-summary';
 import { readStoredFileBytes, resolveStoredFile } from '@/lib/files/stored-file-ref';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
@@ -67,7 +67,7 @@ import { deleteStoredFile } from '@/lib/files/delete-stored-file';
 
 const mockDeleteStoredFile = deleteStoredFile as jest.MockedFunction<typeof deleteStoredFile>;
 
-const mockGetStore = getUserUploadsStore as jest.MockedFunction<typeof getUserUploadsStore>;
+const mockGetStore = requireUserUploadsStore as jest.MockedFunction<typeof requireUserUploadsStore>;
 const mockLinkSummary = getPhotoLinkSummaryBySha256 as jest.MockedFunction<typeof getPhotoLinkSummaryBySha256>;
 const mockResolve = resolveStoredFile as jest.Mock;
 const mockReadBytes = readStoredFileBytes as jest.Mock;
@@ -136,7 +136,7 @@ describe('saveToUserGallery', () => {
   });
 
   it('throws when the user-uploads mount is unprovisioned', async () => {
-    mockGetStore.mockResolvedValue(null);
+    mockGetStore.mockRejectedValue(new Error('Quilltap Uploads mount has not been provisioned'));
     const repos = buildRepos();
 
     await expect(

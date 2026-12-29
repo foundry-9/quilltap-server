@@ -15,6 +15,8 @@ import {
   updateStore,
 } from '@/lib/mount-index/store-admin';
 import { getRepositories } from '@/lib/repositories/factory';
+import { getBuiltInStoreIdOrThrow } from '@/lib/instance-settings';
+import { BUILT_IN_STORES } from '@/lib/mount-index/built-in-stores';
 import {
   adoptDiskAsSource,
   ConvertIncompleteError,
@@ -36,8 +38,9 @@ jest.mock('@/lib/logging/create-logger', () => {
 });
 
 jest.mock('@/lib/instance-settings', () => ({
-  getGeneralMountPointId: jest.fn(async () => 'mp-general'),
-  getGeneralMountPointIdOrThrow: jest.fn(async () => 'mp-general'),
+  getGeneralMountPointId: jest.fn(async () => 'mp-generalMountPointId'),
+  getGeneralMountPointIdOrThrow: jest.fn(async () => 'mp-generalMountPointId'),
+  getBuiltInStoreIdOrThrow: jest.fn(async (pointer: string) => `mp-${pointer}`),
 }));
 jest.mock('@/lib/realtime/bus', () => ({ publishRealtime: jest.fn() }));
 jest.mock('@/lib/characters/vault/scaffold', () => ({ scaffoldCharacterMount: jest.fn(async () => undefined) }));
@@ -137,7 +140,7 @@ function makeRepos(store: DocMountPoint | null, calls: string[] = []) {
         row = { ...row, ...settings } as DocMountPoint;
         return true;
       }),
-      updateConversionStatus: jest.fn(async (_id: string, status: DocMountPoint['conversionStatus']) => {
+      updateConversionStatus: jest.fn(async (_id: string, status: DocMountPoint['conversionStatus'], _error?: string) => {
         calls.push(`status:${status}`);
         if (row) row = { ...row, conversionStatus: status };
       }),
@@ -212,9 +215,9 @@ describe('updateStore', () => {
   });
 
   it('does not send Quilltap General to Deconvert either (L383)', async () => {
-    makeRepos(makeStore({ id: 'mp-general' }));
+    makeRepos(makeStore({ id: 'mp-generalMountPointId' }));
 
-    const error = await refusal(() => updateStore('mp-general', { mountType: 'filesystem', basePath: '/srv/lore' }));
+    const error = await refusal(() => updateStore('mp-generalMountPointId', { mountType: 'filesystem', basePath: '/srv/lore' }));
 
     expect(error.code).toBe('CONFLICT');
     expect(error.message).toContain('Quilltap General');
@@ -557,18 +560,33 @@ describe('deconvertStoreToFilesystem', () => {
     expect(calls).toEqual([]);
   });
 
-  it('refuses Quilltap General before it looks at the target (L383)', async () => {
+  it.each(BUILT_IN_STORES.map(({ pointer, name }) => [name, pointer] as const))(
+    'refuses %s, which every instance must have (L342, L383)',
+    async (name, pointer) => {
+      const calls: string[] = [];
+      const repos = makeRepos(makeStore({ id: `mp-${pointer}` }), calls);
+      writable();
+
+      const error = await refusal(() => deconvertStoreToFilesystem(`mp-${pointer}`, '/out'));
+
+      expect(error.code).toBe('CONFLICT');
+      expect(error.message).toContain(name);
+      expect(validateDeconvertTarget).not.toHaveBeenCalled();
+      expect(writeStoreToDirectory).not.toHaveBeenCalled();
+      expect(repos.docMountPoints.update).not.toHaveBeenCalled();
+      expect(calls).toEqual([]);
+    },
+  );
+
+  it('does not take a built-in store it could not look up for a store of the person\'s own', async () => {
     const calls: string[] = [];
-    const repos = makeRepos(makeStore({ id: 'mp-general' }), calls);
+    makeRepos(makeStore(), calls);
     writable();
+    jest.mocked(getBuiltInStoreIdOrThrow).mockRejectedValueOnce(new Error('disk I/O error'));
 
-    const error = await refusal(() => deconvertStoreToFilesystem('mp-general', '/out'));
+    await expect(deconvertStoreToFilesystem('mp-1', '/out')).rejects.toThrow('disk I/O error');
 
-    expect(error.code).toBe('CONFLICT');
-    expect(error.message).toContain('Quilltap General');
-    expect(validateDeconvertTarget).not.toHaveBeenCalled();
     expect(writeStoreToDirectory).not.toHaveBeenCalled();
-    expect(repos.docMountPoints.update).not.toHaveBeenCalled();
     expect(calls).toEqual([]);
   });
 
@@ -581,11 +599,41 @@ describe('deconvertStoreToFilesystem', () => {
       return { mountPointId: 'mp-1', filesWritten: 1, foldersWritten: 0, blobsWritten: 0, bytesWritten: 1, errors: [] };
     });
 
-    expect((await refusal(() => deconvertStoreToFilesystem('mp-1', '/out'))).code).toBe('CONFLICT');
+    const error = await refusal(() => deconvertStoreToFilesystem('mp-1', '/out'));
+    expect(error.code).toBe('CONFLICT');
 
     expect(repos.docMountPoints.update).not.toHaveBeenCalled();
     expect(adoptDiskAsSource).not.toHaveBeenCalled();
     expect(calls).toEqual(['status:deconverting', 'status:error']);
+    // The person is told of the copy too, at once and on the card (L344).
+    const stored = String(repos.docMountPoints.updateConversionStatus.mock.calls.at(-1)?.[2]);
+    for (const told of [error.message, stored]) {
+      expect(told).toContain('Ada');
+      expect(told).toMatch(/nothing in the store was changed/i);
+      expect(told).toMatch(/holds a copy/);
+    }
+    expect(stored).not.toContain('/out');
+  });
+
+  it('says that a copy was left when the owner could not be read after the files were written (L344)', async () => {
+    const repos = makeRepos(makeStore());
+    writable();
+    jest.mocked(writeStoreToDirectory).mockImplementation(async () => {
+      repos.groups.findByStorePointerRawOrThrow.mockRejectedValue(new Error('disk I/O error'));
+      return { mountPointId: 'mp-1', filesWritten: 1, foldersWritten: 0, blobsWritten: 0, bytesWritten: 1, errors: [] };
+    });
+
+    await expect(deconvertStoreToFilesystem('mp-1', '/out')).rejects.toThrow(/disk I\/O error.*holds a copy/);
+
+    expect(repos.docMountPoints.updateConversionStatus).toHaveBeenLastCalledWith(
+      'mp-1', 'error', expect.stringMatching(/disk I\/O error.*holds a copy/),
+    );
+  });
+
+  it('says nothing of a copy when it was refused before anything was written', async () => {
+    const repos = makeRepos(makeStore());
+    repos.characters.findByStorePointerRawOrThrow.mockResolvedValue({ id: 'c1', name: 'Ada' });
+    expect((await refusal(() => deconvertStoreToFilesystem('mp-1', '/out'))).message).not.toMatch(/copy/);
   });
 
   it('changes nothing when a file could not be written', async () => {

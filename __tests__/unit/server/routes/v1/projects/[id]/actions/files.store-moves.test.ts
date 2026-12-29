@@ -34,7 +34,7 @@ jest.mock('@/lib/mount-index/database-store', () => ({
 
 import { handleAddFile, handleRemoveFile } from '@/server/routes/v1/projects/[id]/actions/files'
 import { getProjectDocumentStore } from '@/lib/file-storage/project-store-bridge'
-import { getUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge'
+import { getUserUploadsStore, requireUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge'
 import { classifyMount, projectStoreRefusal, resolveProjectStore } from '@/lib/mount-index/reach'
 import { moveFile } from '@/lib/mount-index/file-ops'
 import { FileOpError } from '@/lib/mount-index/file-op-error'
@@ -89,6 +89,7 @@ beforeEach(() => {
   jest.mocked(projectStoreRefusal).mockReturnValue(null)
   jest.mocked(getProjectDocumentStore).mockResolvedValue(null)
   jest.mocked(getUserUploadsStore).mockResolvedValue({ mountPointId: UPLOADS })
+  jest.mocked(requireUserUploadsStore).mockResolvedValue({ mountPointId: UPLOADS })
   jest.mocked(classifyMount).mockImplementation(async (id: string) => {
     if (id === OTHER_PROJECT_STORE) return { scope: 'project', ownerId: 'project-2', ownerName: 'The Folly', archived: false }
     if (id === 'mp-vault') return { scope: 'character', ownerId: 'char-1', ownerName: 'Wilhelmina', archived: false }
@@ -177,6 +178,20 @@ describe('add-file', () => {
     expect(moveFile).not.toHaveBeenCalled()
   })
 
+  it('says that Quilltap Uploads is a folder when an earlier version left it in one (L342)', async () => {
+    // What the lookup answers for a store in a folder.
+    jest.mocked(getUserUploadsStore).mockResolvedValue(null)
+    const ctx = makeCtx(UPLOADS)
+    ctx.repos.docMountPoints.findById.mockImplementation(async (id: string) =>
+      (id === UPLOADS ? { ...STORES[UPLOADS], mountType: 'filesystem' } : STORES[id] ?? null))
+    const res = await handleAddFile(jsonReq('POST'), PROJECT_ID, ctx as never)
+    expect(res.status).toBe(400)
+    const { error } = await res.json()
+    expect(error).toContain('"Quilltap Uploads" is a folder on disk')
+    expect(error).not.toContain('neither Quilltap Uploads')
+    expect(moveFile).not.toHaveBeenCalled()
+  })
+
   it('answers 400 when the project has no store of its own', async () => {
     jest.mocked(resolveProjectStore).mockResolvedValue({ store: null, status: 'missing', mountPointId: 'mp-gone', storeName: null, projectName: 'The Estate' })
     jest.mocked(projectStoreRefusal).mockReturnValue('The project\'s document store (id mp-gone) could not be found')
@@ -218,6 +233,20 @@ describe('remove-file', () => {
     expect((await handleRemoveFile(jsonReq('DELETE'), PROJECT_ID, ctx as never)).status).toBe(200)
     expect(moveFile).not.toHaveBeenCalled()
     expect(ctx.repos.docMountFileLinks.removeSubjects).toHaveBeenCalledWith('link-1', [PROJECT_ID])
+  })
+
+  it.each([
+    ['a 409 and the reason when Uploads is in a folder (L342)', new FileOpError('The document store "Quilltap Uploads" is in a folder.', 'CONFLICT'), 409, /is in a folder/],
+    ['a 500 when Uploads could not be read', new Error('disk I/O error'), 500, /not available/],
+  ])('answers %s, and leaves the file filed', async (_what, thrown, status, error) => {
+    // The lookup answers null for both; only the writer's door says which.
+    jest.mocked(getUserUploadsStore).mockResolvedValue(null)
+    jest.mocked(requireUserUploadsStore).mockRejectedValue(thrown)
+    const ctx = makeCtx(PROJECT_STORE)
+    const res = await handleRemoveFile(jsonReq('DELETE'), PROJECT_ID, ctx as never)
+    expect({ status: res.status, error: (await res.json()).error }).toEqual({ status, error: expect.stringMatching(error) })
+    expect(moveFile).not.toHaveBeenCalled()
+    expect(ctx.repos.docMountFileLinks.removeSubjects).not.toHaveBeenCalled()
   })
 
   it('answers 409 with the path when Uploads already holds that path', async () => {

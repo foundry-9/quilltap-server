@@ -2,7 +2,8 @@
  * `POST /api/v1/images` answers a picture it will not take with a 400 and the
  * reason, for a URL import and for an upload (#919). Those refusals used to
  * reach the middleware as plain errors, and the dialog showed only "Internal
- * server error". A failure to store the picture is still a 500.
+ * server error". So is a store that refuses the picture, with a 409 (L342). A
+ * failure to store the picture is still a 500.
  *
  * The image library is the real one; only the network and the store are mocked.
  */
@@ -11,6 +12,7 @@ import { POST } from '@/server/routes/v1/images/route'
 import { getServerSession } from '@/lib/auth/session'
 import { getRepositories, getRepositoriesSafe } from '@/lib/repositories/factory'
 import { writeUserUploadToMountStore } from '@/lib/file-storage/user-uploads-bridge'
+import { FileOpError } from '@/lib/mount-index/file-op-error'
 import { safeFetch, SafeFetchError } from '@/lib/net/safe-fetch'
 import { createMockRepositoryContainer, setupAuthMocks } from '@/__tests__/unit/lib/fixtures/mock-repositories'
 
@@ -137,6 +139,31 @@ describe('POST /api/v1/images — a refused upload (#919)', () => {
   })
 })
 
+/** A small picture that passes every check, so that only the store can refuse it. */
+const kettle = () => ({
+  name: 'kettle.png',
+  type: 'image/png',
+  size: 3,
+  arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer,
+}) as unknown as File
+
+describe('POST /api/v1/images — a store that refuses the picture (L342)', () => {
+  const reason = 'The document store "Quilltap Uploads" is in a folder. Click Convert on its card.'
+
+  it.each([
+    ['an import', () => importRequest('https://example.com/kettle.png')],
+    ['an upload', () => uploadRequest(kettle())],
+  ])('answers %s with a 409 and the reason', async (_how, request) => {
+    answerWith(200, 'OK', 'image/png')
+    jest.mocked(writeUserUploadToMountStore).mockRejectedValue(new FileOpError(reason, 'CONFLICT'))
+
+    const response = await POST(request())
+
+    expect({ status: response.status, body: await response.json() })
+      .toEqual({ status: 409, body: { error: reason, code: 'CONFLICT' } })
+  })
+})
+
 describe('POST /api/v1/images — a failure of the store stays a 500 (#919)', () => {
   beforeEach(() => {
     jest.mocked(writeUserUploadToMountStore).mockRejectedValue(new Error('the store is not writable'))
@@ -150,13 +177,7 @@ describe('POST /api/v1/images — a failure of the store stays a 500 (#919)', ()
   })
 
   it('on an upload', async () => {
-    const file = {
-      name: 'kettle.png',
-      type: 'image/png',
-      size: 3,
-      arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer,
-    } as unknown as File
-    const response = await POST(uploadRequest(file))
+    const response = await POST(uploadRequest(kettle()))
     expect(writeUserUploadToMountStore).toHaveBeenCalled()
     expect(response.status).toBe(500)
   })

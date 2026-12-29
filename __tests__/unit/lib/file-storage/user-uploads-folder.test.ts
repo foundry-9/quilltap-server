@@ -18,7 +18,7 @@ jest.mock('@/lib/logger', () => {
 })
 jest.mock('@/lib/file-storage/store-blob', () => ({
   writeStoreBlob: jest.fn(),
-  resolveInstanceStore: jest.fn(async () => ({ mountPointId: 'mp-uploads' })),
+  requireInstanceStore: jest.fn(async () => ({ mountPointId: 'mp-uploads' })),
 }))
 jest.mock('@/lib/instance-settings', () => ({ getUserUploadsMountPointId: jest.fn() }))
 

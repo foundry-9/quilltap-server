@@ -39,7 +39,7 @@ import type { DocumentPolicy } from '@/lib/doc-edit/document-policy';
 import { getUserUploadsMountPointId } from '@/lib/instance-settings';
 import { safeStoreFolder, sanitizeLeafName } from './bridge-path-helpers';
 import { logger } from '@/lib/logger';
-import { resolveInstanceStore, writeStoreBlob, type StoredBlob } from './store-blob';
+import { requireInstanceStore, resolveInstanceStore, writeStoreBlob, type StoredBlob } from './store-blob';
 import type { LinkMetaWrite } from '@/lib/schemas/mount-index.types';
 import { linkMetaWriteOf } from './link-meta-write';
 
@@ -59,10 +59,16 @@ export type UserUploadsSubfolder =
 
 /**
  * Look up the global Quilltap Uploads mount, if provisioned. Returns null
- * when the migration hasn't yet run or the mount row has been deleted.
+ * when the migration hasn't yet run, the mount row has been deleted, or the
+ * store is in a folder.
  */
 export function getUserUploadsStore(): Promise<UserUploadsTarget | null> {
   return resolveInstanceStore(getUserUploadsMountPointId, 'Quilltap Uploads');
+}
+
+/** {@link getUserUploadsStore} for a writer: throws, saying what is in the way (`requireInstanceStore`). */
+export function requireUserUploadsStore(): Promise<UserUploadsTarget> {
+  return requireInstanceStore('userUploadsMountPointId', 'Quilltap Uploads');
 }
 
 interface WriteUserUploadInput extends LinkMetaWrite {
@@ -82,8 +88,8 @@ interface WriteUserUploadInput extends LinkMetaWrite {
 }
 
 /**
- * Write a file into the Quilltap Uploads mount. Caller must have verified
- * provisioning via `getUserUploadsStore()`; this throws otherwise. Image
+ * Write a file into the Quilltap Uploads mount. Throws as
+ * {@link requireUserUploadsStore} does; a caller need not look first. Image
  * bytes that sharp can decode are transcoded to WebP — same policy as the
  * other bridges. Non-image uploads (PDFs, text, archives) are stored as-is,
  * and their text is indexed so the doc tools and search can read them. A plain
@@ -92,10 +98,7 @@ interface WriteUserUploadInput extends LinkMetaWrite {
 export async function writeUserUploadToMountStore(
   input: WriteUserUploadInput
 ): Promise<StoredBlob> {
-  const target = await getUserUploadsStore();
-  if (!target) {
-    throw new Error('Quilltap Uploads mount has not been provisioned');
-  }
+  const target = await requireUserUploadsStore();
 
   const safeName = sanitizeLeafName(input.filename);
   const folderDir = safeStoreFolder(input.folder) || input.subfolder;

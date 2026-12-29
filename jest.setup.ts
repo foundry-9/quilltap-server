@@ -270,6 +270,7 @@ jest.mock('@/lib/file-storage/character-vault-bridge', () => ({
 
 jest.mock('@/lib/file-storage/user-uploads-bridge', () => ({
   getUserUploadsStore: jest.fn().mockResolvedValue({ mountPointId: 'mock-uploads-mount' }),
+  requireUserUploadsStore: jest.fn().mockResolvedValue({ mountPointId: 'mock-uploads-mount' }),
   writeUserUploadToMountStore: jest.fn().mockResolvedValue({
     storageKey: 'mount-blob:mock-uploads-mount:mock-blob-id',
     mountPointId: 'mock-uploads-mount',
