@@ -18,6 +18,7 @@ import { registerStoreDiskRoot } from '@/lib/paths/disk-roots';
 import { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { CreateOptions } from './base.repository';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
+import { skippedIds } from './every-row';
 import { TypedQueryFilter } from '../interfaces';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
 import { ensureMountPointNameUniqueIndex } from './mount-index-case-repair';
@@ -337,15 +338,8 @@ export class DocMountPointsRepository extends AbstractDedicatedDbRepository<DocM
       async () => {
         const collection = await this.getCollection();
         const rows = await collection.find({ enabled: true } as TypedQueryFilter<DocMountPoint>);
-        const stores: DocMountPoint[] = [];
-        const unread: string[] = [];
-        for (const row of rows) {
-          const { success, data } = this.validateSafe(row);
-          if (success && data) stores.push(data);
-          else unread.push(String(row.id));
-        }
-        if (unread.length > 0) logger.warn('Some enabled stores have a damaged row', { read: stores.length, unread });
-        return { stores, unread };
+        const { rows: stores, skipped } = this.keepSound(rows);
+        return { stores, unread: skippedIds(skipped) };
       },
       'Error finding enabled mount points',
       {},

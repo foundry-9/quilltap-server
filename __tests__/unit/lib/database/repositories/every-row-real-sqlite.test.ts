@@ -165,6 +165,26 @@ describe('the parts of a table', () => {
     expect(ids(every.rows)).toEqual([sound])
     expect(every.skipped).toEqual([invalid(damaged, 'body')])
   })
+
+  it('the enabled stores, with the id of a damaged one', async () => {
+    const make = async (name: string, enabled: boolean) => (await repos().docMountPoints.create({
+      name, basePath: '', mountType: 'database', storeType: 'documents', includePatterns: [], excludePatterns: [], enabled,
+      lastScannedAt: null, scanStatus: 'idle', lastScanError: null, conversionStatus: 'idle', conversionError: null,
+      fileCount: 0, chunkCount: 0, totalSizeBytes: 0,
+    } as never)).id
+    const sound = await make('Lantern Papers', true)
+    const damaged = await make('Broken Ledger', true)
+    const closed = await make('Closed Ledger', false)
+    damage('doc_mount_points', damaged, 'mountType', 'gaslight')
+    damage('doc_mount_points', closed, 'mountType', 'gaslight')
+
+    const { stores, unread } = await repos().docMountPoints.findEnabledWithUnread()
+
+    expect(ids(stores)).toContain(sound)
+    expect(ids(stores)).not.toContain(damaged)
+    expect(unread).toEqual([damaged])
+    expect(ids(await repos().docMountPoints.findEnabled())).toEqual(ids(stores))
+  })
 })
 
 describe('a read that fails', () => {
