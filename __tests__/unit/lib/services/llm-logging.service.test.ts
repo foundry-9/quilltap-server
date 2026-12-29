@@ -47,7 +47,6 @@ function createMockRepos() {
       findRecent: jest.fn(),
       getTotalTokenUsage: jest.fn(),
       cleanupOldLogs: jest.fn(),
-      deleteAll: jest.fn(),
     },
   } as any
 }

@@ -82,7 +82,7 @@ export interface MockConnectionsRepository {
   update: jest.Mock<(id: string, data: Partial<ConnectionProfile>) => Promise<ConnectionProfile | null>>;
   delete: jest.Mock<(id: string) => Promise<boolean>>;
   findApiKeyById: jest.Mock<(id: string) => Promise<ApiKey | null>>;
-  getAllApiKeys: jest.Mock<() => Promise<ApiKey[]>>;
+  getApiKeys: jest.Mock<() => Promise<ApiKey[]>>;
   createApiKey: jest.Mock<(data: Omit<ApiKey, 'id' | 'createdAt' | 'updatedAt' | 'userId'>) => Promise<ApiKey>>;
   updateApiKey: jest.Mock<(id: string, data: Partial<ApiKey>) => Promise<ApiKey | null>>;
   deleteApiKey: jest.Mock<(id: string) => Promise<boolean>>;
@@ -129,18 +129,6 @@ export interface MockPromptTemplatesRepository {
   delete: jest.Mock<(id: string) => Promise<boolean>>;
 }
 
-/**
- * The legacy `images` slot some route tests still stub. There is no images
- * repository; tests replace its methods with their own `jest.fn()`s.
- */
-export interface MockImagesRepository {
-  findById: jest.Mock;
-  findAll: jest.Mock;
-  create: jest.Mock;
-  update: jest.Mock;
-  delete: jest.Mock;
-}
-
 export interface MockProjectsRepository {
   findById: jest.Mock<(id: string) => Promise<Project | null>>;
   findAll: jest.Mock<() => Promise<Project[]>>;
@@ -153,21 +141,18 @@ export interface MockLLMLogsRepository {
   create: jest.Mock;
   findById: jest.Mock;
   delete: jest.Mock;
-  deleteByUserId: jest.Mock;
   findByMessageId: jest.Mock;
   findPage: jest.Mock;
   findStandalone: jest.Mock;
   findByType: jest.Mock;
   findRecent: jest.Mock;
   countByScope: jest.Mock;
-  findByUserId: jest.Mock;
-  countByUserId: jest.Mock;
+  count: jest.Mock;
   getTotalTokenUsage: jest.Mock;
   cleanupOldLogs: jest.Mock;
 }
 
 export interface MockPluginConfigsRepository {
-  findByUserId: jest.Mock;
   /** The plugin loader's strict read of the saved on/off choices. */
   findEnablementChoicesOrThrow: jest.Mock;
   findById: jest.Mock;
@@ -190,9 +175,10 @@ export interface MockUserRepositories {
 /**
  * Generic mock for the doc-mount repositories the preserveIds preflight
  * consults (mount points, folders, files, links, blobs) and the document-store
- * importer writes through. One loose shape covers all five repos; individual
- * tests configure the lookups per repo, and everything defaults to
- * "not found" / no-op.
+ * importer writes through. One loose shape covers all five repos, and each
+ * takes from it the methods it has (`DOC_MOUNT_METHODS`). Individual tests
+ * configure the lookups per repo, and everything defaults to "not found" /
+ * no-op.
  */
 export interface MockDocMountLookupRepository {
   findById: jest.Mock<(id: string) => Promise<any | null>>;
@@ -206,14 +192,25 @@ export interface MockDocMountLookupRepository {
   updateExtractedText: jest.Mock<(id: string, data: any, linkId: string) => Promise<void>>;
 }
 
+/** The methods of the loose shape that each repository really has. */
+const DOC_MOUNT_METHODS = {
+  docMountPoints: ['findById', 'findAll', 'create', 'update'],
+  docMountFolders: ['findById', 'findAll', 'create', 'update', 'deleteByMountPointId'],
+  docMountFiles: ['findById', 'findAll', 'create', 'update'],
+  docMountFileLinks: ['findById', 'findByFileId', 'findAll', 'create', 'update', 'linkDocumentContent', 'bindLinkGroup'],
+  docMountBlobs: ['findById', 'findByFileId', 'create', 'updateExtractedText'],
+} as const satisfies Record<string, readonly (keyof MockDocMountLookupRepository)[]>;
+
+type MockDocMount<K extends keyof typeof DOC_MOUNT_METHODS> = Pick<MockDocMountLookupRepository, (typeof DOC_MOUNT_METHODS)[K][number]>;
+
 export interface MockGlobalRepositories {
   roleplayTemplates: MockRoleplayTemplatesRepository;
   promptTemplates: MockPromptTemplatesRepository;
-  docMountPoints: MockDocMountLookupRepository;
-  docMountFolders: MockDocMountLookupRepository;
-  docMountFiles: MockDocMountLookupRepository;
-  docMountFileLinks: MockDocMountLookupRepository;
-  docMountBlobs: MockDocMountLookupRepository;
+  docMountPoints: MockDocMount<'docMountPoints'>;
+  docMountFolders: MockDocMount<'docMountFolders'>;
+  docMountFiles: MockDocMount<'docMountFiles'>;
+  docMountFileLinks: MockDocMount<'docMountFileLinks'>;
+  docMountBlobs: MockDocMount<'docMountBlobs'>;
   /** Raw character reads (import resolves memories to local characters, bug 240). */
   characters: { findByIdRaw: jest.Mock };
 }
@@ -314,7 +311,7 @@ export function createMockConnectionsRepository(): MockConnectionsRepository {
     update: jest.fn<(id: string, data: Partial<ConnectionProfile>) => Promise<ConnectionProfile | null>>().mockResolvedValue(null),
     delete: jest.fn<(id: string) => Promise<boolean>>().mockResolvedValue(true),
     findApiKeyById: jest.fn<(id: string) => Promise<ApiKey | null>>().mockResolvedValue(null),
-    getAllApiKeys: jest.fn<() => Promise<ApiKey[]>>().mockResolvedValue([]),
+    getApiKeys: jest.fn<() => Promise<ApiKey[]>>().mockResolvedValue([]),
     createApiKey: jest.fn<(data: Omit<ApiKey, 'id' | 'createdAt' | 'updatedAt' | 'userId'>) => Promise<ApiKey>>(),
     updateApiKey: jest.fn<(id: string, data: Partial<ApiKey>) => Promise<ApiKey | null>>().mockResolvedValue(null),
     deleteApiKey: jest.fn<(id: string) => Promise<boolean>>().mockResolvedValue(true),
@@ -383,19 +380,6 @@ export function createMockPromptTemplatesRepository(): MockPromptTemplatesReposi
 }
 
 /**
- * Create a mock for the legacy `images` slot
- */
-export function createMockImagesRepository(): MockImagesRepository {
-  return {
-    findById: jest.fn().mockResolvedValue(null),
-    findAll: jest.fn().mockResolvedValue([]),
-    create: jest.fn(),
-    update: jest.fn().mockResolvedValue(null),
-    delete: jest.fn().mockResolvedValue(true),
-  };
-}
-
-/**
  * Create a mock projects repository
  */
 export function createMockProjectsRepository(): MockProjectsRepository {
@@ -416,15 +400,13 @@ export function createMockLLMLogsRepository(): MockLLMLogsRepository {
     create: jest.fn(),
     findById: jest.fn().mockResolvedValue(null),
     delete: jest.fn().mockResolvedValue(true),
-    deleteByUserId: jest.fn().mockResolvedValue(0),
     findByMessageId: jest.fn().mockResolvedValue([]),
     findPage: jest.fn().mockResolvedValue([]),
     findStandalone: jest.fn().mockResolvedValue([]),
     findByType: jest.fn().mockResolvedValue([]),
     findRecent: jest.fn().mockResolvedValue([]),
     countByScope: jest.fn().mockResolvedValue(0),
-    findByUserId: jest.fn().mockResolvedValue([]),
-    countByUserId: jest.fn().mockResolvedValue(0),
+    count: jest.fn().mockResolvedValue(0),
     getTotalTokenUsage: jest.fn().mockResolvedValue({ promptTokens: 0, completionTokens: 0, totalTokens: 0 }),
     cleanupOldLogs: jest.fn().mockResolvedValue(0),
   };
@@ -435,7 +417,6 @@ export function createMockLLMLogsRepository(): MockLLMLogsRepository {
  */
 export function createMockPluginConfigsRepository(): MockPluginConfigsRepository {
   return {
-    findByUserId: jest.fn().mockResolvedValue([]),
     findEnablementChoicesOrThrow: jest.fn().mockResolvedValue([]),
     findById: jest.fn().mockResolvedValue(null),
     create: jest.fn(),
@@ -495,15 +476,20 @@ function createMockDocMountLookupRepository(): MockDocMountLookupRepository {
   };
 }
 
+function createMockDocMount<K extends keyof typeof DOC_MOUNT_METHODS>(key: K): MockDocMount<K> {
+  const loose = createMockDocMountLookupRepository();
+  return Object.fromEntries(DOC_MOUNT_METHODS[key].map((name) => [name, loose[name]])) as unknown as MockDocMount<K>;
+}
+
 export function createMockGlobalRepositories(): MockGlobalRepositories {
   return {
     roleplayTemplates: createMockRoleplayTemplatesRepository(),
     promptTemplates: createMockPromptTemplatesRepository(),
-    docMountPoints: createMockDocMountLookupRepository(),
-    docMountFolders: createMockDocMountLookupRepository(),
-    docMountFiles: createMockDocMountLookupRepository(),
-    docMountFileLinks: createMockDocMountLookupRepository(),
-    docMountBlobs: createMockDocMountLookupRepository(),
+    docMountPoints: createMockDocMount('docMountPoints'),
+    docMountFolders: createMockDocMount('docMountFolders'),
+    docMountFiles: createMockDocMount('docMountFiles'),
+    docMountFileLinks: createMockDocMount('docMountFileLinks'),
+    docMountBlobs: createMockDocMount('docMountBlobs'),
     characters: { findByIdRaw: jest.fn().mockResolvedValue(null) },
   };
 }
@@ -623,9 +609,6 @@ export interface MockBackgroundJobsRepository {
   create: jest.Mock;
   update: jest.Mock;
   delete: jest.Mock;
-  findPending: jest.Mock;
-  findByType: jest.Mock;
-  findByUserId: jest.Mock;
   getStats: jest.Mock;
 }
 
@@ -636,9 +619,6 @@ export function createMockBackgroundJobsRepository(): MockBackgroundJobsReposito
     create: jest.fn(),
     update: jest.fn().mockResolvedValue(null),
     delete: jest.fn().mockResolvedValue(true),
-    findPending: jest.fn().mockResolvedValue([]),
-    findByType: jest.fn().mockResolvedValue([]),
-    findByUserId: jest.fn().mockResolvedValue([]),
     getStats: jest.fn().mockResolvedValue({ pending: 0, processing: 0, failed: 0, completed: 0, dead: 0, paused: 0 }),
   };
 }
@@ -653,7 +633,6 @@ export interface MockRepositoryContainer {
   tags: MockTagsRepository;
   users: MockUsersRepository;
   connections: MockConnectionsRepository;
-  images: MockImagesRepository;
   imageProfiles: MockImageProfilesRepository;
   embeddingProfiles: MockEmbeddingProfilesRepository;
   memories: MockMemoriesRepository;
@@ -662,12 +641,7 @@ export interface MockRepositoryContainer {
   backgroundJobs: MockBackgroundJobsRepository;
   roleplayTemplates: MockRoleplayTemplatesRepository;
   promptTemplates: MockPromptTemplatesRepository;
-  providerModels: { findAll: jest.Mock; upsert: jest.Mock };
-  syncInstances: { findAll: jest.Mock; findById: jest.Mock; create: jest.Mock; update: jest.Mock; delete: jest.Mock };
-  syncMappings: { findAll: jest.Mock; findById: jest.Mock; create: jest.Mock; update: jest.Mock; delete: jest.Mock };
-  syncOperations: { findAll: jest.Mock; findById: jest.Mock; create: jest.Mock; update: jest.Mock; delete: jest.Mock };
-  userSyncApiKeys: { findAll: jest.Mock; findById: jest.Mock; create: jest.Mock; update: jest.Mock; delete: jest.Mock };
-  chatSettings: { findByUserId: jest.Mock; findForInstance: jest.Mock; upsert: jest.Mock };
+  providerModels: { findAll: jest.Mock };
 }
 
 /**
@@ -681,7 +655,6 @@ export function createMockRepositoryContainer(): MockRepositoryContainer {
     tags: createMockTagsRepository(),
     users: createMockUsersRepository(),
     connections: createMockConnectionsRepository(),
-    images: createMockImagesRepository(),
     imageProfiles: createMockImageProfilesRepository(),
     embeddingProfiles: createMockEmbeddingProfilesRepository(),
     memories: createMockMemoriesRepository(),
@@ -690,12 +663,7 @@ export function createMockRepositoryContainer(): MockRepositoryContainer {
     backgroundJobs: createMockBackgroundJobsRepository(),
     roleplayTemplates: createMockRoleplayTemplatesRepository(),
     promptTemplates: createMockPromptTemplatesRepository(),
-    providerModels: { findAll: jest.fn().mockResolvedValue([]), upsert: jest.fn() },
-    syncInstances: { findAll: jest.fn().mockResolvedValue([]), findById: jest.fn().mockResolvedValue(null), create: jest.fn(), update: jest.fn(), delete: jest.fn() },
-    syncMappings: { findAll: jest.fn().mockResolvedValue([]), findById: jest.fn().mockResolvedValue(null), create: jest.fn(), update: jest.fn(), delete: jest.fn() },
-    syncOperations: { findAll: jest.fn().mockResolvedValue([]), findById: jest.fn().mockResolvedValue(null), create: jest.fn(), update: jest.fn(), delete: jest.fn() },
-    userSyncApiKeys: { findAll: jest.fn().mockResolvedValue([]), findById: jest.fn().mockResolvedValue(null), create: jest.fn(), update: jest.fn(), delete: jest.fn() },
-    chatSettings: { findByUserId: jest.fn().mockResolvedValue(null), findForInstance: jest.fn().mockResolvedValue(null), upsert: jest.fn() },
+    providerModels: { findAll: jest.fn().mockResolvedValue([]) },
   };
 }
 

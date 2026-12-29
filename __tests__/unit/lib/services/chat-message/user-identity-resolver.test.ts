@@ -14,7 +14,6 @@ describe('user-identity-resolver.service', () => {
   const createMockRepos = () => ({
     characters: {
       findById: jest.fn(),
-      findByUserId: jest.fn().mockResolvedValue([]),
       findUserControlled: jest.fn().mockResolvedValue([]),
     },
     users: {
@@ -220,7 +219,6 @@ describe('user-identity-resolver.service', () => {
         const repos = createMockRepos();
         const chat = createMockChat([]);
 
-        repos.characters.findByUserId.mockResolvedValue([]);
         repos.users.findById.mockResolvedValue({
           id: 'user-1',
           name: 'John Doe',
@@ -240,7 +238,6 @@ describe('user-identity-resolver.service', () => {
         const repos = createMockRepos();
         const chat = createMockChat([]);
 
-        repos.characters.findByUserId.mockResolvedValue([]);
         repos.users.findById.mockResolvedValue({
           id: 'user-1',
           name: 'Jane Smith',
@@ -258,7 +255,6 @@ describe('user-identity-resolver.service', () => {
         const repos = createMockRepos();
         const chat = createMockChat([]);
 
-        repos.characters.findByUserId.mockResolvedValue([]);
         repos.users.findById.mockResolvedValue(null);
 
         const result = await resolveUserIdentity(repos as any, 'user-1', chat as any);
@@ -275,7 +271,6 @@ describe('user-identity-resolver.service', () => {
         const repos = createMockRepos();
         const chat = createMockChat([]);
 
-        repos.characters.findByUserId.mockResolvedValue([]);
         repos.users.findById.mockResolvedValue(null);
 
         const result = await resolveUserIdentity(repos as any, 'user-1', chat as any);
@@ -289,7 +284,6 @@ describe('user-identity-resolver.service', () => {
         const repos = createMockRepos();
         const chat = createMockChat([]);
 
-        repos.characters.findByUserId.mockResolvedValue([]);
         repos.users.findById.mockResolvedValue({
           id: 'user-1',
           name: 'Test User',
@@ -316,7 +310,6 @@ describe('user-identity-resolver.service', () => {
         ]);
 
         repos.characters.findById.mockResolvedValue(null);
-        repos.characters.findByUserId.mockResolvedValue([]);
         repos.users.findById.mockResolvedValue({
           id: 'user-1',
           name: 'Profile Fallback',

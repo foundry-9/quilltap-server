@@ -76,10 +76,6 @@ function repos() {
         },
       ]),
     },
-    files: {
-      findByLinkedTo: jest.fn(async () => []),
-      findById: jest.fn(async () => null),
-    },
     docMountLinkMeta: {
       findLinksBySubjects: jest.fn(async (ids: string[]) =>
         new Map(ids.includes('msg-1') ? [['msg-1', ['link-harbour', 'link-notes']]] : [])),
@@ -122,10 +118,8 @@ describe('projectChatTranscript — files filed for a message', () => {
       },
     ]);
     expect(second?.attachments).toEqual([]);
-    // One read of the subjects for the whole transcript; no files row is read.
+    // One read of the subjects for the whole transcript.
     expect(r.docMountLinkMeta.findLinksBySubjects).toHaveBeenCalledTimes(1);
     expect(r.docMountLinkMeta.findLinksBySubjects).toHaveBeenCalledWith(['msg-1', 'msg-2']);
-    expect(r.files.findByLinkedTo).not.toHaveBeenCalled();
-    expect(r.files.findById).not.toHaveBeenCalled();
   });
 });

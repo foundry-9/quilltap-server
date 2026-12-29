@@ -145,9 +145,6 @@ function makeMockRepos(chatOverrides: Record<string, unknown> = {}, messages: un
       findDefault: jest.fn().mockResolvedValue(MOCK_PROFILE),
       findApiKeyById: jest.fn().mockResolvedValue({ id: 'key-1', key_value: 'sk-test' }),
     },
-    chatSettings: {
-      findByUserId: jest.fn().mockResolvedValue({ cheapLLMSettings: { enabled: true } }),
-    },
   }
 }
 

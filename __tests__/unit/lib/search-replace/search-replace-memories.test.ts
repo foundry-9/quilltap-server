@@ -262,7 +262,7 @@ describe('getSearchReplacePreview — memories', () => {
   it('counts only the memories the replacement will change', async () => {
     const findMemoriesWithText = jest.fn(async () => [laura, other]);
     mockRepos.mockReturnValue({
-      memories: { findMemoriesWithText, countMemoriesWithText: jest.fn(async () => 2) },
+      memories: { findMemoriesWithText },
     });
 
     const lower = await getSearchReplacePreview({ ...(request as object), searchText: 'laura' } as never);

@@ -59,7 +59,6 @@ beforeEach(() => {
         return { id: `job-${created.length}`, ...row };
       }),
       findAbsorbers: jest.fn(async () => []),
-      findPendingDedupeCandidates: jest.fn(async () => []),
     },
   };
   factory.getRepositories.mockReturnValue(repos);

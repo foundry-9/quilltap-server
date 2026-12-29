@@ -9,13 +9,12 @@ import { getRepositories } from '@/lib/repositories/factory'
 import type { Character } from '@/lib/schemas/types'
 
 const findPage = jest.fn()
-const findByChatId = jest.fn()
 const findProfile = jest.fn()
 
 beforeEach(() => {
   jest.clearAllMocks()
   jest.mocked(getRepositories).mockReturnValue({
-    llmLogs: { findPage, findByChatId },
+    llmLogs: { findPage },
     connections: { findById: findProfile },
     chats: { findById: jest.fn().mockResolvedValue(null) },
   } as unknown as ReturnType<typeof getRepositories>)
@@ -37,7 +36,6 @@ describe('buildLastTurnSection', () => {
 
     expect(findPage).toHaveBeenCalledTimes(1)
     expect(findPage).toHaveBeenCalledWith({ kind: 'chat', chatId: 'chat-1' }, 1)
-    expect(findByChatId).not.toHaveBeenCalled()
     expect(section).toEqual(expect.objectContaining({
       available: true,
       source: 'llm_log',

@@ -29,7 +29,6 @@ interface StateRepo {
 const repo = () => ({
   findById: jest.fn(async (id: string) => (id === 'gone' ? null : { id, title: 'Stored', state: { old: 1 }, equippedInventory: {} })),
   update: jest.fn(),
-  setEquippedInventory: jest.fn(),
 });
 
 const characterRepo = () => ({
@@ -43,7 +42,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   __resetProxyCacheForTesting();
   process.env.QUILLTAP_JOB_CHILD = '1';
-  jest.mocked(mockedRealRepositories).mockReturnValue({ chats: repo(), projects: repo(), groups: repo(), characters: characterRepo() } as never);
+  jest.mocked(mockedRealRepositories).mockReturnValue({ chats: { ...repo(), setEquippedInventory: jest.fn() }, projects: repo(), groups: repo(), characters: characterRepo() } as never);
 });
 afterAll(() => {
   delete process.env.QUILLTAP_JOB_CHILD;

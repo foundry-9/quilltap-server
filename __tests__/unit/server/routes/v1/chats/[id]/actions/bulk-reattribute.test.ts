@@ -63,7 +63,6 @@ function makeCtx(messages: unknown[], failIds: string[] = []) {
     ),
     update: jest.fn(async () => undefined),
     addMessage: jest.fn(),
-    clearMessages: jest.fn(),
   };
   const memories = {
     findBySourceMessageId: jest.fn(async (id: string) => (id === 'm1' ? [{ id: 'mem-1' }, ...SETTLED] : [])),
@@ -94,7 +93,6 @@ describe('handleBulkReattribute', () => {
     const body = await res.json();
 
     expect(body).toEqual({ success: true, messagesUpdated: 2, memoriesDeleted: 1 });
-    expect(chats.clearMessages).not.toHaveBeenCalled();
     expect(chats.addMessage).not.toHaveBeenCalled();
     expect(chats.updateMessage).toHaveBeenCalledTimes(2);
     expect(chats.updateMessage).toHaveBeenCalledWith(CHAT_ID, 'm1', { participantId: TARGET });
@@ -118,7 +116,6 @@ describe('handleBulkReattribute', () => {
 
     expect(chats.updateMessage).toHaveBeenCalledTimes(3);
     expect(body.messagesUpdated).toBe(2);
-    expect(chats.clearMessages).not.toHaveBeenCalled();
   });
 
   describe('the running summary (#918)', () => {

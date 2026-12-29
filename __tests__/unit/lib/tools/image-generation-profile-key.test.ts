@@ -77,7 +77,6 @@ function imagePlugin(providerName: string, requiresApiKey: boolean) {
 }
 
 function wire(profile: Record<string, unknown>, keyRow: { key_value: string } | null) {
-  const files = { create: jest.fn(async (entry: Record<string, unknown>, opts: { id: string }) => ({ ...entry, id: opts.id })) }
   const findApiKeyById = jest.fn(async () => keyRow)
   jest.mocked(getInstanceSettings).mockResolvedValue({
     conciergeSettings: { enabled: false, preScreen: { enabled: false } },
@@ -90,7 +89,6 @@ function wire(profile: Record<string, unknown>, keyRow: { key_value: string } | 
     connections: { findApiKeyById, findAll: jest.fn(async () => []) },
     chats: { findById: jest.fn(async () => null), getMessages: jest.fn(async () => []) },
     characters: { findById: jest.fn(async () => null) },
-    files,
   } as never)
   const painter = {
     generateImage: jest.fn(async (_params: unknown, _apiKey: string) => ({

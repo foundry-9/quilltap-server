@@ -95,7 +95,7 @@ beforeEach(() => {
       findHotDigests: jest.fn().mockResolvedValue([]),
       findByCharacterAboutCharacters: jest.fn().mockResolvedValue([]),
     },
-    characters: { findByUserId: jest.fn().mockResolvedValue([characterA]) },
+    characters: {},
     chats: { getMessages: jest.fn().mockResolvedValue([]), addMessage: jest.fn() },
     // buildContext always asks this seat what it is owed; nothing pending.
     chatInforms: {

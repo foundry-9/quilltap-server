@@ -95,7 +95,6 @@ function wire(
   duty: 'on-duty' | 'off-duty' = 'on-duty',
   conciergeMode: 'moderated' | 'unmoderated' | null = null,
 ) {
-  const files = { create: jest.fn(async (entry: Record<string, unknown>, opts: { id: string }) => ({ ...entry, id: opts.id })) }
   jest.mocked(getInstanceSettings).mockResolvedValue({
     conciergeSettings: {
       enabled: duty === 'on-duty',
@@ -124,7 +123,6 @@ function wire(
       getMessages: jest.fn(async () => []),
     },
     characters: { findById: jest.fn(async () => null) },
-    files,
   })
 
   const house = {
@@ -142,7 +140,7 @@ function wire(
   }
   ;(createImageProvider as jest.Mock).mockImplementation((provider: string) =>
     provider === 'GROK' ? kestrel : house)
-  return { house, kestrel, files }
+  return { house, kestrel }
 }
 
 beforeEach(() => {
@@ -151,7 +149,7 @@ beforeEach(() => {
 
 describe('generate_image — the bikini case', () => {
   it('reroutes a refused portrait to a merely-compatible profile and says so', async () => {
-    const { house, kestrel, files } = wire()
+    const { house, kestrel } = wire()
 
     const result = await executeImageGenerationTool(
       { prompt: 'head-and-shoulders portrait of a woman in a bikini' },
@@ -167,8 +165,6 @@ describe('generate_image — the bikini case', () => {
     expect(result.model).toBe('grok-2-image')
     expect(result.message).toContain('grok-2-image')
     expect((jest.mocked(writeLanternBackgroundToMountStore).mock.calls[0][0] as { meta: { generationModel: string } }).meta.generationModel).toBe('grok-2-image')
-    // The link's meta is the picture's only record (refactor 4.17 Phase 8 part 2).
-    expect(files.create).not.toHaveBeenCalled()
 
     // A two-entry trail for the TOOL message.
     expect(result.routeTrail?.map(a => [a.profileName, a.via, a.outcome, a.evidence, a.profileKind])).toEqual([
@@ -241,7 +237,7 @@ describe('generate_image — the bikini case', () => {
   })
 
   it('writes the picture\'s meta, moderation record included, and the chat as its subject beside the link (refactor 4.17 Phase 7)', async () => {
-    const { files } = wire()
+    wire()
 
     const result = await executeImageGenerationTool(
       { prompt: 'head-and-shoulders portrait of a woman in a bikini' },
@@ -254,7 +250,6 @@ describe('generate_image — the bikini case', () => {
       meta?: Record<string, unknown>
       subjects?: string[]
     }
-    expect(files.create).not.toHaveBeenCalled()
     expect(arg.meta).toEqual(expect.objectContaining({
       category: 'IMAGE',
       source: 'GENERATED',

@@ -57,7 +57,7 @@ function makeIdMaps(overrides: IdMapOverrides = {}): any {
   return idMaps;
 }
 
-function makeRepos(character: Record<string, unknown>, files: Record<string, unknown> = {}) {
+function makeRepos(character: Record<string, unknown>) {
   const update = jest.fn().mockResolvedValue(character);
   const repos = {
     characters: {
@@ -70,9 +70,6 @@ function makeRepos(character: Record<string, unknown>, files: Record<string, unk
     connections: { findById: jest.fn().mockResolvedValue(null) },
     imageProfiles: { findById: jest.fn().mockResolvedValue(null) },
     embeddingProfiles: { findById: jest.fn().mockResolvedValue(null) },
-    files: {
-      findById: jest.fn(async (id: string) => (files as Record<string, unknown>)[id] ?? null),
-    },
     // The resolver's surface: no link answers to a vault id that the map did
     // not carry; blob `blob-1` (content `content-1`) is held by `held-link`.
     docMountFileLinks: {
@@ -167,14 +164,13 @@ describe('reconcileRelationships avatar remapping', () => {
     };
     // A legacy avatar: a files.id whose bytes a document-store link holds.
     // A stored reference is a link id; the bundle carried no map for this id.
-    const { repos, update } = makeRepos(character, { 'legacy-file-id': { id: 'legacy-file-id', storageKey: 'mount-blob:mp-1:blob-1' } });
+    const { repos, update } = makeRepos(character);
     const warnings: string[] = [];
 
     await reconcileRelationships(repos, makeIdMaps(), warnings);
 
     expect(update).toHaveBeenCalledWith('char-1', expect.objectContaining({ defaultImageId: null, avatarOverrides: [] }));
     expect(warnings).toHaveLength(2);
-    expect(repos.files.findById).not.toHaveBeenCalled();
   });
 
   it('a pre-4.17 bundle\'s files.id avatar lands as the link its file record was written to (idMaps.storedFiles)', async () => {

@@ -139,10 +139,11 @@ describe('verifyStructuralTables', () => {
     const damaged = { verifyStructure: jest.fn(async () => 'table links is missing column relativePath') };
     const sound = { verifyStructure: jest.fn(async () => null) };
     (getRepositories as jest.Mock).mockReturnValue({
-      links: damaged,
-      alias: damaged,
-      chunks: sound,
-      plain: { findAll: jest.fn() },
+      docMountFileLinks: damaged,
+      // One object under two names is asked once.
+      docMountFiles: damaged,
+      docMountChunks: sound,
+      characters: { findAll: jest.fn() },
     });
 
     const problems = await verifyStructuralTables();
@@ -154,7 +155,7 @@ describe('verifyStructuralTables', () => {
 
   it('clears the record when everything is sound', async () => {
     startupState.setStructuralProblems(['stale']);
-    (getRepositories as jest.Mock).mockReturnValue({ chunks: { verifyStructure: async () => null } });
+    (getRepositories as jest.Mock).mockReturnValue({ docMountChunks: { verifyStructure: async () => null } });
 
     expect(await verifyStructuralTables()).toEqual([]);
     expect(startupState.getStructuralProblems()).toEqual([]);

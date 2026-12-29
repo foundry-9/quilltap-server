@@ -108,7 +108,6 @@ function written(call = 0): Record<string, unknown> {
 }
 
 describe('importFiles', () => {
-  let filesCreate: jest.Mock
   let repos: Record<string, unknown>
   let warnings: string[]
 
@@ -116,12 +115,7 @@ describe('importFiles', () => {
     jest.clearAllMocks()
     warnings = []
 
-    filesCreate = jest.fn().mockImplementation(async (data: Record<string, unknown>) => ({
-      ...data,
-      id: 'file-new',
-    }))
     repos = {
-      files: { findById: jest.fn().mockResolvedValue(null), create: filesCreate, delete: jest.fn() },
       chats: { findById: jest.fn().mockResolvedValue(null), getMessages: jest.fn().mockResolvedValue([]) },
       characters: { findById: jest.fn().mockResolvedValue(null) },
       projects: { findById: jest.fn().mockResolvedValue(null) },
@@ -161,10 +155,9 @@ describe('importFiles', () => {
     expect(arg).not.toHaveProperty('_bytesMissing')
   })
 
-  it('records no row, so the archive\'s type and size are recorded nowhere: the link holds what the bridge stored', async () => {
+  it('passes the archive\'s type to the bridge only as a hint', async () => {
     await importFiles([makeFile()] as never, OPTIONS, repos as never, emptyIdMaps(), warnings)
 
-    expect(filesCreate).not.toHaveBeenCalled()
     // The archive's type is only the bridge's hint; it may transcode.
     expect(written().contentType).toBe('image/png')
   })
@@ -184,12 +177,9 @@ describe('importFiles', () => {
     expect(fileStorageManager.uploadFile).toHaveBeenCalledTimes(1)
     expect(fileStorageManager.uploadFile).toHaveBeenCalledWith(expect.objectContaining({ projectId: 'proj-new', folderPath: '/plates/' }))
     expect(writeUserUploadToMountStore).not.toHaveBeenCalled()
-    // The link in the project's store keeps its folder: no row (refactor 4.17
-    // Phase 8 part 2).
-    expect(filesCreate).not.toHaveBeenCalled()
   })
 
-  it('writes no row for a project-less file at the root (refactor 4.17 Phase 8 part 2)', async () => {
+  it('writes a project-less file at the root through the uploads bridge (refactor 4.17 Phase 8 part 2)', async () => {
     const counts = await importFiles(
       [makeFile({ folderPath: '/' })] as never,
       OPTIONS,
@@ -200,15 +190,13 @@ describe('importFiles', () => {
 
     expect(counts.files).toBe(1)
     expect(writeUserUploadToMountStore).toHaveBeenCalledTimes(1)
-    expect(filesCreate).not.toHaveBeenCalled()
   })
 
-  it('files a project-less file filed under a folder under imported/<folder>/, with no row (refactor 4.17 Phase 8 part 2)', async () => {
+  it('files a project-less file filed under a folder under imported/<folder>/ (refactor 4.17 Phase 8 part 2)', async () => {
     // `makeFile` is filed under /plates/: the link's path keeps the folder,
     // where `filedFolderPaths` reads it back.
     await importFiles([makeFile()] as never, OPTIONS, repos as never, emptyIdMaps(), warnings)
 
-    expect(filesCreate).not.toHaveBeenCalled()
     expect(written()).toEqual(expect.objectContaining({ subfolder: 'imported', folder: 'imported/plates' }))
   })
 
@@ -223,7 +211,6 @@ describe('importFiles', () => {
 
     expect(counts.files).toBe(0)
     expect(counts.skipped).toBe(1)
-    expect(filesCreate).not.toHaveBeenCalled()
     expect(warnings.some((w) => w.includes('without its contents'))).toBe(true)
   })
 
@@ -282,7 +269,6 @@ describe('importFiles', () => {
       // The dropped ghost is no subject either.
       subjects: ['char-new'],
     }))
-    expect(filesCreate).not.toHaveBeenCalled()
   })
 
   it('passes the project store upload the same meta for a project-bound file (refactor 4.17 Phase 7)', async () => {

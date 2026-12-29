@@ -59,7 +59,6 @@ function makeRepos(memories = [] as ReturnType<typeof createMockMemory>[], field
     },
     connections: {
       findById: jest.fn().mockResolvedValue({ id: PROFILE_ID, userId: USER_ID, provider: 'TEST', modelName: 'm' }),
-      findApiKeyByIdAndUserId: jest.fn(),
     },
     wardrobe: { findByCharacterId: jest.fn().mockResolvedValue([]) },
   } as unknown as RepositoryContainer;

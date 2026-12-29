@@ -306,6 +306,7 @@ const OTHER_FORM: Readonly<Record<string, string>> = {
   '__tests__/unit/architecture/module-state.test.ts': 'the inventory of module state, with a reason for each item in its own file',
   // Rules over the tests themselves, and over the helpers.
   [SELF]: 'reads the tests, and holds planted ones',
+  '__tests__/unit/architecture/repository-mocks.test.ts': 'reads the tests, and compares their stubs with the live container',
   '__tests__/unit/helpers/source-tree.test.ts': 'tests the walker and the stripper themselves',
   '__tests__/unit/helpers/tests-exercise-source-guard.test.ts': 'reads the tests and not the source',
   '__tests__/unit/web-gates/a11y-shell-role.test.ts': 'runs a lint gate on files it plants',

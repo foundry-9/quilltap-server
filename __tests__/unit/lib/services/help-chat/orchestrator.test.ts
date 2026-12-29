@@ -164,11 +164,6 @@ const createMockRepos = () => ({
   users: {
     findById: jest.fn().mockResolvedValue({ id: 'user-1', name: 'Tester' }),
   },
-  chatSettings: {
-    findByUserId: jest.fn().mockResolvedValue({
-      cheapLLMSettings: { strategy: 'PROVIDER_CHEAPEST', fallbackToLocal: true },
-    }),
-  },
 })
 
 /** A valid help chat record */

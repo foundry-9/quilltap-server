@@ -69,31 +69,13 @@ function storedLink(id: string, mountPointId: string, sha256: string) {
 }
 
 /**
- * Repositories stub. `files.create` records any row a writer would have
- * persisted; from Phase 8 part 2 there must be none. The content lookup
- * (`docMountFileLinks.findBySha256`) answers `links`, with meta for the ids
- * in `withMeta`.
+ * Repositories stub. The content lookup (`docMountFileLinks.findBySha256`)
+ * answers `links`, with meta for the ids in `withMeta`.
  */
 function stubRepos() {
-  const created: Array<Record<string, unknown>> = [];
   const links: Array<ReturnType<typeof storedLink>> = [];
   const withMeta = new Set<string>();
   const repos = {
-    files: {
-      findBySha256: jest.fn(async () => [] as unknown[]),
-      findByFilenameInProject: jest.fn(async () => [] as unknown[]),
-      findByProjectId: jest.fn(async () => [] as unknown[]),
-      findById: jest.fn(async () => null),
-      findByIds: jest.fn(async () => [] as unknown[]),
-      addLink: jest.fn(async () => null),
-      update: jest.fn(async () => null),
-      delete: jest.fn(async () => undefined),
-      create: jest.fn(async (data: Record<string, unknown>, opts?: { id?: string }) => {
-        const row = { id: opts?.id ?? 'file-created', ...data };
-        created.push(row);
-        return row;
-      }),
-    },
     docMountFileLinks: {
       findBySha256: jest.fn(async (sha256: string) => links.filter((link) => link.sha256 === sha256)),
       findByIdWithContent: jest.fn(async () => null),
@@ -106,7 +88,7 @@ function stubRepos() {
       addSubjects: jest.fn(async () => 0),
     },
   };
-  return { repos, created, links, withMeta };
+  return { repos, links, withMeta };
 }
 
 /** The bridge, stubbed the way the real one behaves: it hashes what it stores. */
@@ -135,14 +117,10 @@ describe('Bug 117 — a chat upload names the stored bytes', () => {
 
   it('records the transcoded hash, not the input PNG hash', async () => {
     const png = await makePng();
-    const { repos, created } = stubRepos();
+    const { repos } = stubRepos();
     jest.mocked(getRepositories).mockReturnValue(repos as never);
 
     const result = await uploadChatFile(fileFrom(png, 'kettle.png', 'image/png'), CHAT_ID, USER_ID);
-
-    // No `files` row (refactor 4.17 Phase 8 part 2).
-    expect(created).toHaveLength(0);
-    expect(repos.files.create).not.toHaveBeenCalled();
 
     // What actually reached the bridge is WebP, and that is what the answer names.
     const storedBytes = jest.mocked(writeUserUploadToMountStore).mock.calls[0][0].content as Buffer;
@@ -203,7 +181,7 @@ describe('Bug 117 — a chat upload names the stored bytes', () => {
     // Dedup compares stored-bytes hashes on both sides: the content lookup
     // over the mount index (#659), keyed by the stored bytes' hash.
     const png = await makePng();
-    const { repos, created, links, withMeta } = stubRepos();
+    const { repos, links, withMeta } = stubRepos();
     jest.mocked(getRepositories).mockReturnValue(repos as never);
 
     const first = await uploadChatFile(fileFrom(png, 'kettle.png', 'image/png'), CHAT_ID, USER_ID);
@@ -224,13 +202,10 @@ describe('Bug 117 — a chat upload names the stored bytes', () => {
     expect(repos.docMountFileLinks.findBySha256).toHaveBeenLastCalledWith(storedSha);
     // The duplicate is answered with the existing upload's link.
     expect('id' in second && second.id).toBe('existing-link');
-    // Nothing was written the second time, and no row ever.
+    // Nothing was written the second time.
     expect(writeUserUploadToMountStore).toHaveBeenCalledTimes(1);
-    expect(created).toHaveLength(0);
     // The reused link is filed for this chat too.
     expect(repos.docMountLinkMeta.addSubjects).toHaveBeenCalledWith('existing-link', [CHAT_ID]);
-    // The old rows are not consulted for a project-less upload.
-    expect(repos.files.findBySha256).not.toHaveBeenCalled();
   });
 
   it('does not reuse a link with the same bytes in Quilltap Uploads that has no meta (never a row before)', async () => {
@@ -257,12 +232,11 @@ describe('Chat uploads are referenced by their link (refactor 4.17, S7.P3)', () 
 
   it('returns the bridge\'s link id and writes no row', async () => {
     const png = await makePng();
-    const { repos, created } = stubRepos();
+    const { repos } = stubRepos();
     jest.mocked(getRepositories).mockReturnValue(repos as never);
 
     const result = await uploadChatFile(fileFrom(png, 'kettle.png', 'image/png'), CHAT_ID, USER_ID);
 
-    expect(created).toHaveLength(0);
     expect('id' in result && result.id).toBe('mock-link-id');
     expect('filepath' in result && result.filepath).toBe('/api/v1/files/mock-link-id');
   });
@@ -298,13 +272,12 @@ describe('A new chat upload writes its meta beside its link (refactor 4.17 Phase
   it('passes the bridge the row\'s category, UPLOADED source and inherited tags, and the chat as subject', async () => {
     jest.mocked(getInheritedTags).mockResolvedValueOnce([INHERITED_TAG]);
     const png = await makePng();
-    const { repos, created } = stubRepos();
+    const { repos } = stubRepos();
     jest.mocked(getRepositories).mockReturnValue(repos as never);
 
     await uploadChatFile(fileFrom(png, 'kettle.png', 'image/png'), CHAT_ID, USER_ID);
 
     expect(writeUserUploadToMountStore).toHaveBeenCalledTimes(1);
-    expect(created).toHaveLength(0);
     const input = jest.mocked(writeUserUploadToMountStore).mock.calls[0][0] as {
       meta?: Record<string, unknown>;
       subjects?: string[];

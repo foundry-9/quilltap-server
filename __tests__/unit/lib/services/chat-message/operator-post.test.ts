@@ -49,9 +49,6 @@ function setup(over: Partial<OperatorPostParams> = {}) {
         return null
       }),
     },
-    files: {
-      addLink: jest.fn(async () => undefined),
-    },
     // The message as a subject of each attachment's link (refactor 4.17 Phase
     // 7): the only record since Phase 8 part 2, which writes no `files` row.
     docMountLinkMeta: {
@@ -131,7 +128,6 @@ describe('recordOperatorPost', () => {
     expect(userRow.attachments).toEqual(['img-1', 'gone'])
     expect(userRow.participantId).toBe('seat-1')
     expect(repos.docMountLinkMeta.addSubject).toHaveBeenCalledTimes(1)
-    expect(repos.files.addLink).not.toHaveBeenCalled()
   })
 
   it('files the USER row as a subject of each linked attachment\'s link (refactor 4.17 Phase 7)', async () => {
@@ -139,7 +135,6 @@ describe('recordOperatorPost', () => {
     const { userMessageId } = await recordOperatorPost(params)
     expect(repos.docMountLinkMeta.addSubject).toHaveBeenCalledTimes(1)
     expect(repos.docMountLinkMeta.addSubject).toHaveBeenCalledWith('img-1', userMessageId)
-    expect(repos.files.addLink).not.toHaveBeenCalled()
   })
 
   it('flips the ledger as each write lands', async () => {

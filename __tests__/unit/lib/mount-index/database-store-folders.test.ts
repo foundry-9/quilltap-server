@@ -109,7 +109,6 @@ interface MockRepos {
     linkFilesystemFile: jest.Mock;
   };
   docMountChunks: {
-    deleteByFileId: jest.Mock;
     deleteByLinkId: jest.Mock;
   };
   docMountBlobs: {
@@ -165,7 +164,6 @@ function createMockRepos(): MockRepos {
       })),
     },
     docMountChunks: {
-      deleteByFileId: jest.fn(),
       deleteByLinkId: jest.fn(),
     },
     docMountBlobs: {

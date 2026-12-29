@@ -6,9 +6,6 @@ import { buildKeptImageMarkdown } from '@/lib/photos/keep-image-markdown';
 import { fakeRepositories } from '../../../helpers/fake-repositories';
 
 interface FakeRepos {
-  files: {
-    findById: jest.Mock;
-  };
   docMountFiles: {
     findBySha256: jest.Mock;
   };
@@ -22,7 +19,6 @@ interface FakeRepos {
 
 function buildRepos(): FakeRepos {
   return {
-    files: { findById: jest.fn() },
     docMountFiles: { findBySha256: jest.fn() },
     docMountFileLinks: { findByFileId: jest.fn() },
     docMountPoints: { findById: jest.fn() },

@@ -128,7 +128,6 @@ function installSnapshot(rows: Memory[]) {
   const memories = {
     findByIds: jest.fn(async (ids: string[]) => ids.map(id => byId.get(id)).filter(Boolean)),
     findById: jest.fn(async (id: string) => byId.get(id) ?? null),
-    countHotByCharacterId: jest.fn(async () => 0),
     create: jest.fn(),
     updateForCharacter: jest.fn(),
     incrementReinforcement: jest.fn(),
@@ -159,7 +158,6 @@ function installSnapshot(rows: Memory[]) {
       }))) as never);
   mockedRepoSource.mockReturnValue({
     memories,
-    chatSettings: { findByUserId: jest.fn(async () => null) },
     characters: { findById: jest.fn(async () => null) },
   } as never);
   return memories;

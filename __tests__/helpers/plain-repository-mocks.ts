@@ -8,21 +8,10 @@
  * everything else through `getRepositories()`, and many suites mock the two
  * separately. The code now reads both through `getRepositories()`, calling
  * the base methods the scoped container used to call, which since Phase 9 take
- * no `userId`:
+ * no `userId`. Both mocks name their methods as the base repositories do.
  *
- * | scoped (retired)                 | base, as called now               |
- * |----------------------------------|-----------------------------------|
- * | `X.findAll()`                    | `X.findAll()`                     |
- * | `connections.getAllApiKeys()`    | `connections.getApiKeys()`        |
- * | `connections.findApiKeyById(id)` | `connections.findApiKeyById(id)`  |
- * | `connections.findDefault()`      | `connections.findDefault()`       |
- * | `llmLogs.countByUserId()`        | `llmLogs.count()`                 |
- * | the `llmLogs` statistics         | the same                          |
- *
- * `plainRepositoryMocks(global, scoped)` lays the scoped mock under those base
- * names (each forwards to the suite's own `jest.fn`, so the suite's assertions
- * on its mocks hold unchanged) and merges
- * it with the global mock, key by key. Where both mocks define a method:
+ * `plainRepositoryMocks(global, scoped)` merges the two, key by key. Where both
+ * define a method:
  *
  * - a method the retired scoped container never exposed on that repository
  *   (or a repository it did not carry at all) could only ever have been
@@ -40,10 +29,10 @@ const SCOPED_SURFACE: Record<string, readonly string[] | '*'> = {
   imageProfiles: GENERIC,
   embeddingProfiles: GENERIC,
   chats: [...GENERIC, 'findByCharacterId', 'getMessages', 'getLastPlayedMessageAt', 'addMessage', 'setParticipantStatus'],
-  connections: [...GENERIC, 'findDefault', 'getAllApiKeys', 'findApiKeyById', 'createApiKey', 'updateApiKey', 'deleteApiKey'],
+  connections: [...GENERIC, 'findDefault', 'getApiKeys', 'findApiKeyById', 'createApiKey', 'updateApiKey', 'deleteApiKey'],
   memories: ['findByCharacterId', 'findById', 'create'],
   llmLogs: [
-    ...GENERIC, 'countByUserId', 'getTotalTokenUsage', 'hasProfileAttributionColumns', 'getStatsByType',
+    ...GENERIC, 'count', 'getTotalTokenUsage', 'hasProfileAttributionColumns', 'getStatsByType',
     'getStatsByProfile', 'getMedianDurationByProfile', 'getCacheStats',
   ],
   projects: '*',
@@ -52,55 +41,15 @@ const SCOPED_SURFACE: Record<string, readonly string[] | '*'> = {
   groupDocMountLinks: '*',
 };
 
-/** The names the scoped surface is called by now (see the table above). */
-const RENAMED_TO: Record<string, string> = {
-  getAllApiKeys: 'getApiKeys',
-  countByUserId: 'count',
-};
-
 function onScopedSurface(key: string, method: string): boolean {
   const surface = SCOPED_SURFACE[key];
   if (surface === undefined) return false;
   if (surface === '*') return true;
-  return surface.some((name) => name === method || RENAMED_TO[name] === method);
+  return surface.includes(method);
 }
 
-/** Repositories the retired scoped container filtered by owner. */
-const OWNER_FILTERED = new Set([
-  'characters',
-  'chats',
-  'tags',
-  'connections',
-  'imageProfiles',
-  'embeddingProfiles',
-  'files',
-  'llmLogs',
-]);
-
-/** Scoped method name → the base name it is called by now. */
-const RENAMED_PER_REPOSITORY: Record<string, Record<string, string>> = {
-  connections: { getAllApiKeys: 'getApiKeys' },
-  llmLogs: { countByUserId: 'count' },
-};
-
-type Fn = (...args: unknown[]) => unknown;
 type Repo = Record<string, unknown>;
 type Container = Record<string, unknown>;
-
-/** The scoped repository's methods under the names the code calls now. */
-function asBaseRepository(key: string, scoped: Repo): Repo {
-  const out: Repo = { ...scoped };
-  if (!OWNER_FILTERED.has(key)) return out;
-
-  for (const [from, to] of Object.entries(RENAMED_PER_REPOSITORY[key] ?? {})) {
-    if (typeof scoped[from] === 'function') {
-      const fn = scoped[from] as Fn;
-      delete out[from];
-      out[to] = (...args: unknown[]) => fn(...args);
-    }
-  }
-  return out;
-}
 
 function isObject(value: unknown): value is Repo {
   return value !== null && (typeof value === 'object' || typeof value === 'function');
@@ -114,10 +63,9 @@ function isObject(value: unknown): value is Repo {
  */
 function mergeRepository(key: string, global: unknown, scoped: unknown): unknown {
   if (!isObject(scoped)) return global !== undefined ? global : scoped;
-  const base = asBaseRepository(key, scoped);
-  if (!isObject(global)) return withFallback(base, [scoped]);
+  if (!isObject(global)) return withFallback({ ...scoped }, [scoped]);
   const combined: Repo = { ...global };
-  for (const [method, fn] of Object.entries(base)) {
+  for (const [method, fn] of Object.entries(scoped)) {
     if (method in combined && combined[method] !== fn) {
       // Unreachable through the scoped container: the global mock answered.
       if (!onScopedSurface(key, method)) continue;
@@ -125,7 +73,7 @@ function mergeRepository(key: string, global: unknown, scoped: unknown): unknown
     }
     combined[method] = fn;
   }
-  return withFallback(combined, [global, base, scoped]);
+  return withFallback(combined, [global, scoped]);
 }
 
 function withFallback(target: Repo, fallbacks: unknown[]): Repo {

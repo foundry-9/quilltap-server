@@ -42,7 +42,6 @@ function makeRepos() {
   return {
     connections: {
       findById: jest.fn().mockResolvedValue({ id: 'profile-1', userId: 'user-1', provider: 'TEST', modelName: 'm' }),
-      findApiKeyByIdAndUserId: jest.fn(),
     },
     docMountFileLinks: {
       findByIdsWithContent: jest.fn(async (ids: string[]) => ids.filter((id) => id === NOTES_LINK.id).map(() => NOTES_LINK)),
@@ -50,8 +49,6 @@ function makeRepos() {
     docMountLinkMeta: {
       findByLinkIds: jest.fn(async () => new Map([[NOTES_LINK.id, { linkId: NOTES_LINK.id, category: 'DOCUMENT', source: 'UPLOADED', tags: [] }]])),
     },
-    // No files row behind the upload: nothing may read one.
-    files: {},
   } as unknown as RepositoryContainer;
 }
 

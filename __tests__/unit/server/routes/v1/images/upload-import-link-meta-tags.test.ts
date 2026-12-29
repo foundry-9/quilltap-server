@@ -35,7 +35,6 @@ const imageResult = {
   height: 8,
 }
 
-const addTag = jest.fn()
 const linkMetaAddTag = jest.fn()
 
 beforeEach(() => {
@@ -47,9 +46,7 @@ beforeEach(() => {
     email: 'test@example.com',
     name: 'Test User',
   } as never)
-  addTag.mockResolvedValue(undefined)
   linkMetaAddTag.mockResolvedValue(undefined)
-  ;(mockRepos as any).files = { ...(mockRepos as any).files, addTag }
   ;(mockRepos as any).docMountLinkMeta = { addTag: linkMetaAddTag }
   jest.mocked(importImageFromUrl).mockResolvedValue(imageResult as never)
   jest.mocked(uploadImage).mockResolvedValue(imageResult as never)
@@ -74,7 +71,6 @@ describe('POST /api/v1/images — tags on the link meta only (refactor 4.17 Phas
     const response = await POST(request)
 
     expect(response.status).toBe(201)
-    expect(addTag).not.toHaveBeenCalled()
     expect(linkMetaAddTag).toHaveBeenCalledWith('link-picture', CHARACTER_ID)
     expect(linkMetaAddTag).toHaveBeenCalledWith('link-picture', THEME_ID)
     expect(linkMetaAddTag).toHaveBeenCalledTimes(2)
@@ -100,7 +96,6 @@ describe('POST /api/v1/images — tags on the link meta only (refactor 4.17 Phas
     const response = await POST(request)
 
     expect(response.status).toBe(201)
-    expect(addTag).not.toHaveBeenCalled()
     expect(linkMetaAddTag).toHaveBeenCalledWith('link-picture', CHARACTER_ID)
     expect(linkMetaAddTag).toHaveBeenCalledTimes(1)
   })

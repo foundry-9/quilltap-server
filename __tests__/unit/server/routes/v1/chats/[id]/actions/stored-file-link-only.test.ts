@@ -25,15 +25,6 @@ import { handleGetStoryBackground } from '@/server/routes/v1/chats/[id]/actions/
 import { handleSetAvatar } from '@/server/routes/v1/chats/[id]/actions/avatars'
 import { setChatAvatar } from '@/lib/chat/chat-avatar'
 
-const DISK_ROW = {
-  id: 'disk-bg-1',
-  category: 'IMAGE',
-  storageKey: 'disk-bg-1/harbour.webp',
-  originalFilename: 'harbour.webp',
-  mimeType: 'image/webp',
-  sha256: 'sha-harbour',
-}
-
 const LINK = {
   id: 'link-portrait',
   fileId: 'content-portrait',
@@ -50,10 +41,6 @@ function ctx(chat: Record<string, unknown> | null = null) {
     repos: {
       chats: { findById: jest.fn(async () => chat) },
       characters: { findById: jest.fn(async (id: string) => ({ id, name: 'Ada' })) },
-      files: {
-        findById: jest.fn(async (id: string) => (id === DISK_ROW.id ? DISK_ROW : null)),
-        findByIdOrMountLinkId: jest.fn(async (id: string) => (id === DISK_ROW.id ? DISK_ROW : null)),
-      },
       docMountFileLinks: {
         findByIdWithContent: jest.fn(async (id: string) => (id === LINK.id ? LINK : null)),
         findByFileId: jest.fn(async () => []),

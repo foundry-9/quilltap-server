@@ -22,9 +22,7 @@ const mockGetRepositories = jest.mocked(getRepositories)
 function makeRepos(opts: {
   chat?: Record<string, unknown> | null
   project?: Record<string, unknown> | null
-  file?: Record<string, unknown> | null
   addMessage?: jest.Mock
-  addLink?: jest.Mock
   addSubject?: jest.Mock
 }) {
   return {
@@ -34,10 +32,6 @@ function makeRepos(opts: {
     },
     projects: {
       findById: jest.fn().mockResolvedValue(opts.project ?? null),
-    },
-    files: {
-      findById: jest.fn().mockResolvedValue(opts.file ?? null),
-      addLink: opts.addLink ?? jest.fn().mockResolvedValue(undefined),
     },
     // The message as a subject of the picture's link (refactor 4.17 Phase 7).
     docMountLinkMeta: {
@@ -79,12 +73,10 @@ describe('postLanternImageNotification', () => {
 
   it('writes an ASSISTANT message with the file attached when enabled on the chat', async () => {
     const addMessage = jest.fn()
-    const addLink = jest.fn()
     mockGetRepositories.mockReturnValue(makeRepos({
       chat: { id: 'c1', projectId: null, alertCharactersOfLanternImages: true },
       project: null,
       addMessage,
-      addLink,
     }))
 
     await postLanternImageNotification({
@@ -106,19 +98,15 @@ describe('postLanternImageNotification', () => {
     // character reading the message in chat history has the handle required
     // to call keep_image / show_image on it.
     expect(message.content as string).toContain('f1')
-    // Filed for the message on the link only (refactor 4.17 Phase 8 part 2: no `files` row edit).
-    expect(addLink).not.toHaveBeenCalled()
   })
 
-  it('files the announcing message as a subject of the picture\'s link, and edits no files row (refactor 4.17 Phases 7 and 8)', async () => {
+  it('files the announcing message as a subject of the picture\'s link (refactor 4.17 Phase 7)', async () => {
     const addMessage = jest.fn()
-    const addLink = jest.fn()
     const addSubject = jest.fn()
     mockGetRepositories.mockReturnValue(makeRepos({
       chat: { id: 'c1', projectId: null, alertCharactersOfLanternImages: true },
       project: null,
       addMessage,
-      addLink,
       addSubject,
     }))
 
@@ -129,7 +117,6 @@ describe('postLanternImageNotification', () => {
     })
 
     const [, message] = addMessage.mock.calls[0] as [string, Record<string, unknown>]
-    expect(addLink).not.toHaveBeenCalled()
     expect(addSubject).toHaveBeenCalledTimes(1)
     expect(addSubject).toHaveBeenCalledWith('f1', message.id)
   })

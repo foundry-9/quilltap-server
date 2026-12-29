@@ -651,9 +651,6 @@ describe('resolveImageProviderForDangerousContent', () => {
         imageProfiles: {
           findById: jest.fn().mockResolvedValue(uncensoredImageProfile),
           findAll: jest.fn().mockResolvedValue([originalImageProfile, uncensoredImageProfile]),
-          findApiKeyById: jest.fn().mockResolvedValue({
-            key_value: 'sk-uncensored-image-key',
-          }),
         },
         connections: {
           findApiKeyById: jest.fn().mockResolvedValue({
@@ -682,9 +679,6 @@ describe('resolveImageProviderForDangerousContent', () => {
         imageProfiles: {
           findById: jest.fn().mockResolvedValue(null),
           findAll: jest.fn().mockResolvedValue([originalImageProfile, uncensoredImageProfile]),
-          findApiKeyById: jest.fn().mockResolvedValue({
-            key_value: 'sk-uncensored-image-key',
-          }),
         },
         connections: {
           findApiKeyById: jest.fn().mockResolvedValue({
@@ -712,9 +706,6 @@ describe('resolveImageProviderForDangerousContent', () => {
         imageProfiles: {
           findById: jest.fn(),
           findAll: jest.fn().mockResolvedValue([originalImageProfile, uncensoredImageProfile]),
-          findApiKeyById: jest.fn().mockResolvedValue({
-            key_value: 'sk-uncensored-image-key',
-          }),
         },
         connections: {
           findApiKeyById: jest.fn().mockResolvedValue({
@@ -751,9 +742,6 @@ describe('resolveImageProviderForDangerousContent', () => {
             uncensoredImageProfile,
             uncensored2,
           ]),
-          findApiKeyById: jest.fn().mockResolvedValue({
-            key_value: 'sk-uncensored-image-key',
-          }),
         },
         connections: {
           findApiKeyById: jest.fn().mockResolvedValue({

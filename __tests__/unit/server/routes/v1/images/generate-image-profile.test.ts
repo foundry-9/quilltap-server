@@ -153,7 +153,6 @@ describe('POST /api/v1/images?action=generate — image profiles (#634)', () => 
     ;(mockRepos as any).connections = connectionsRepo
     ;(mockRepos as any).chats = { findById: jest.fn(async () => ({ id: CHAT_ID, conciergeMode: 'unmoderated', projectId: null })) }
     ;(mockRepos as any).characters = { findAll: jest.fn(async () => []) }
-    ;(mockRepos as any).files = { create: jest.fn(async (row: Record<string, unknown>) => ({ id: 'file-1', ...row })) }
 
     jest.mocked(getInstanceSettings).mockResolvedValue({} as never)
     jest.mocked(resolveConciergeSettings).mockReturnValue(policy() as never)
@@ -307,11 +306,10 @@ describe('POST /api/v1/images?action=generate — image profiles (#634)', () => 
     const response = await POST(request({ prompt: 'a lighthouse at dusk', profileId: PROFILE_ID }))
 
     expect(response.status).toBe(201)
-    // The record is the picture's link meta (refactor 4.17 Phase 8 part 2: no `files` row).
+    // The record is the picture's link meta.
     expect(writeLanternBackgroundToMountStore).toHaveBeenCalledWith(expect.objectContaining({
       meta: expect.objectContaining({ generationModel: 'grok-2-image', generationModeration: 'uncensored-failover' }),
     }))
-    expect((mockRepos as any).files.create).not.toHaveBeenCalled()
     expect((await response.json()).metadata).toEqual(expect.objectContaining({ provider: 'GROK', model: 'grok-2-image' }))
   })
 })

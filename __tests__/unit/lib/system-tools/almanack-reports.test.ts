@@ -55,11 +55,6 @@ const links = new Map([
 ])
 
 const repos = {
-  files: {
-    findByCategory: jest.fn(),
-    create: jest.fn(),
-    delete: jest.fn(),
-  },
   docMountLinkMeta: {
     findInMountPoints: jest.fn(async () => [
       { mountPointId: 'uploads', meta: meta('link-new') },
@@ -91,7 +86,7 @@ describe('Almanack reports on links (refactor 4.17 Phase 8 part 2)', () => {
     expect({ status: res.status, error: (await res.json()).error }).toEqual({ status, error: expect.stringMatching(error) })
   })
 
-  it('files a new report as its link: the id is the link id and no row is written', async () => {
+  it('files a new report as its link: the id is the link id', async () => {
     jest.mocked(generateAndSaveAlmanack).mockImplementation(async (_userId, options) => {
       const reportId = await options.persist({ filename: 'a.md', storageKey: 'k', mountLinkId: 'link-new', size: 1, content: 'x' })
       return { reportId, filename: 'a.md', storageKey: 'k', size: 1, content: 'x' }
@@ -101,10 +96,9 @@ describe('Almanack reports on links (refactor 4.17 Phase 8 part 2)', () => {
     const body = await res.json()
 
     expect(body.reportId).toBe('link-new')
-    expect(repos.files.create).not.toHaveBeenCalled()
   })
 
-  it('lists the system documents in Quilltap Uploads, newest first, by link id, reading no rows', async () => {
+  it('lists the system documents in Quilltap Uploads, newest first, by link id', async () => {
     const res = await handleCapabilitiesReportList(getReq('action=capabilities-report-list'), context)
     const body = await res.json()
 
@@ -115,7 +109,6 @@ describe('Almanack reports on links (refactor 4.17 Phase 8 part 2)', () => {
       createdAt: '2026-12-12T10:00:00.000Z',
       size: 120,
     }))
-    expect(repos.files.findByCategory).not.toHaveBeenCalled()
   })
 
   it('serves a report\'s bytes from its link', async () => {
@@ -141,7 +134,6 @@ describe('Almanack reports on links (refactor 4.17 Phase 8 part 2)', () => {
 
     expect(res.status).toBe(200)
     expect(deleteStoredFile).toHaveBeenCalledWith(reportId, { dissociate: true, watchRemoval: expect.any(Function) }, repos)
-    expect(repos.files.delete).not.toHaveBeenCalled()
   })
 
   it('answers 404 for a report that is not there', async () => {

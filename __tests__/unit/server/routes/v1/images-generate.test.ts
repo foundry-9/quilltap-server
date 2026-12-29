@@ -73,7 +73,6 @@ const TEST_KEY_ROW = {
 describe('POST /api/v1/images?action=generate', () => {
   let mockConnectionsRepo: any
   let mockImageProfilesRepo: any
-  let mockImagesRepo: any
   let consoleErrorSpy: jest.SpiedFunction<typeof console.error>
 
   beforeEach(() => {
@@ -102,18 +101,9 @@ describe('POST /api/v1/images?action=generate', () => {
       findAll: jest.fn().mockResolvedValue([]),
     }
 
-    mockImagesRepo = {
-      create: jest.fn(),
-      findById: jest.fn(),
-      findByUserId: jest.fn(),
-      update: jest.fn(),
-      delete: jest.fn(),
-    }
-
     // Update the mock repos with specific test repo instances
     mockRepos.connections = mockConnectionsRepo as any
     mockRepos.imageProfiles = mockImageProfilesRepo as any
-    mockRepos.images = mockImagesRepo as any
 
     // Setup file storage and tag inheritance mocks (base mocks are in jest.setup.ts, but reset here)
     mockWriteLanternBackground.mockResolvedValue({
@@ -143,19 +133,6 @@ describe('POST /api/v1/images?action=generate', () => {
       }),
     }
     mockCreateImageProvider.mockReturnValue(provider as any)
-    mockImagesRepo.create.mockImplementation(async (row: Record<string, unknown>) => ({
-      id: 'test-image-id',
-      userId: 'test-user-id',
-      originalFilename: 'test.png',
-      mimeType: 'image/png',
-      size: 67,
-      width: null,
-      height: null,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-      storageKey: 'users/test-user-id/images/test-image-id/test.png',
-      ...row,
-    }))
     return provider
   }
 
@@ -398,7 +375,7 @@ describe('POST /api/v1/images?action=generate', () => {
     expect(linkedToOfCreatedFile()).toEqual(['char-1'])
   })
 
-  it('writes the picture\'s meta, moderation record included, and its subjects beside the link, and no row (refactor 4.17 Phase 8 part 2)', async () => {
+  it('writes the picture\'s meta, moderation record included, and its subjects beside the link (refactor 4.17 Phase 8 part 2)', async () => {
     armImageProfile({}, 'A revised lighthouse')
     mockGetInheritedTags.mockResolvedValueOnce([VALID_UUID])
 

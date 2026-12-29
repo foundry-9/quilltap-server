@@ -84,7 +84,6 @@ const CONVERTED_WEBP_BYTES = Buffer.from('converted webp bytes — different fro
 // own conversion, so this differs from either buffer's hash.
 const STORED_SHA = 'b'.repeat(64)
 
-const filesCreate = jest.fn()
 
 const mockGetRepositories = jest.mocked(getRepositories)
 const mockCreateImageProvider = jest.mocked(createImageProvider)
@@ -115,7 +114,6 @@ const mockLookupCachedAvatar = jest.mocked(lookupCachedAvatar)
 beforeEach(() => {
   jest.clearAllMocks()
 
-  filesCreate.mockResolvedValue({ id: 'file-1' })
   jest.mocked(deriveAvatarCacheKey).mockReturnValue('cache-key-1')
   mockLookupCachedAvatar.mockResolvedValue(null)
 
@@ -161,13 +159,6 @@ beforeEach(() => {
     connections: {
       findApiKeyById: jest.fn().mockResolvedValue({ key_value: 'sk-test' }),
     },
-    folders: {
-      findByPath: jest.fn().mockResolvedValue(null),
-      create: jest.fn().mockResolvedValue(undefined),
-    },
-    files: {
-      create: filesCreate,
-    },
   } as any)
 
   mockBuildPrompt.mockResolvedValue({
@@ -209,11 +200,10 @@ beforeEach(() => {
 })
 
 describe('character-avatar handler — sha256 of stored bytes', () => {
-  it('records the picture beside its link only: no files row', async () => {
+  it('records the picture beside its link', async () => {
     await handleCharacterAvatarGeneration(makeJob())
 
     // Refactor 4.17 Phase 8 part 2: the link's meta is the only record.
-    expect(filesCreate).not.toHaveBeenCalled()
     const vaultArg = mockWriteVault.mock.calls[0][0] as { meta: { source: string; category: string } }
     expect(vaultArg.meta.source).toBe('GENERATED')
     expect(vaultArg.meta.category).toBe('IMAGE')
@@ -383,7 +373,6 @@ describe('character-avatar handler — binding the chat avatar', () => {
 
     await handleCharacterAvatarGeneration(makeJob())
 
-    expect(filesCreate).not.toHaveBeenCalled()
     expect(avatarTimelineRecord).toHaveBeenCalledWith(expect.objectContaining({ imageId: 'link-1' }))
     expect(setChatAvatarOverride).toHaveBeenCalledWith(CHARACTER_ID, CHAT_ID, 'link-1')
     expect(repos.characters.update).not.toHaveBeenCalled()
@@ -513,7 +502,6 @@ describe('character-avatar handler — link meta beside the link (refactor 4.17 
     }))
     expect(vaultArg.meta).toHaveProperty('generationModeration')
     expect(vaultArg.subjects).toEqual([CHAT_ID, CHARACTER_ID])
-    expect(filesCreate).not.toHaveBeenCalled()
   })
 })
 

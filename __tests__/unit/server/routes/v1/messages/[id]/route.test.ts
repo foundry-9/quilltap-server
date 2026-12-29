@@ -8,7 +8,7 @@
  * owning chat with a single indexed lookup (findChatIdForMessage) and mutates
  * only the targeted row via updateMessage / deleteMessagesByIds.
  *
- * These tests pin: (1) edits/deletes NEVER call clearMessages/addMessage, only
+ * These tests pin: (1) edits/deletes NEVER call addMessage, only
  * the targeted single-row ops; (2) an unknown message id 404s without loading any chat.
  */
 
@@ -118,8 +118,6 @@ function buildRepos(overrides: Record<string, any> = {}) {
       updateMessage: jest.fn().mockResolvedValue(buildMessage({ content: 'edited' })),
       deleteMessagesByIds: jest.fn().mockResolvedValue(undefined),
       update: jest.fn().mockResolvedValue(undefined),
-      // Legacy clear-and-rewrite ops — must never be touched by the new path.
-      clearMessages: jest.fn().mockResolvedValue(undefined),
       addMessage: jest.fn().mockResolvedValue(undefined),
       ...overrides.chats,
     },
@@ -152,7 +150,6 @@ describe('PUT /api/v1/messages/[id] — edit', () => {
     const res: any = await PUT(putReq('edited'), params)
 
     expect(repos.chats.updateMessage).toHaveBeenCalledWith(CHAT_ID, MESSAGE_ID, { content: 'edited' })
-    expect(repos.chats.clearMessages).not.toHaveBeenCalled()
     expect(repos.chats.addMessage).not.toHaveBeenCalled()
     // Response carries the updated message so the Salon bubble reflects the edit.
     expect(res.body?.message?.content ?? res?.message?.content).toBe('edited')
@@ -188,7 +185,6 @@ describe('DELETE /api/v1/messages/[id]', () => {
     await DELETE(deleteReq(), params)
 
     expect(repos.chats.deleteMessagesByIds).toHaveBeenCalledWith(CHAT_ID, [MESSAGE_ID])
-    expect(repos.chats.clearMessages).not.toHaveBeenCalled()
     expect(repos.chats.addMessage).not.toHaveBeenCalled()
   })
 
@@ -205,7 +201,6 @@ describe('DELETE /api/v1/messages/[id]', () => {
 
     const [, ids] = repos.chats.deleteMessagesByIds.mock.calls[0]
     expect(new Set(ids)).toEqual(new Set(['a', MESSAGE_ID]))
-    expect(repos.chats.clearMessages).not.toHaveBeenCalled()
   })
 })
 

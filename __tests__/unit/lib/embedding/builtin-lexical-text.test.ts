@@ -114,7 +114,7 @@ describe('generateEmbedding text shape by provider', () => {
   })
 
   it('a neural profile embeds the anchored text unchanged', async () => {
-    mockGetRepositories.mockReturnValue({ connections: { findApiKeyByIdAndUserId: jest.fn() } } as never)
+    mockGetRepositories.mockReturnValue({ connections: {} } as never)
     mockIsLocal.mockReturnValue(false)
     mockGetProvider.mockReturnValue({ config: { requiresApiKey: false } } as never)
     const apiGenerate = jest.fn().mockResolvedValue({ embedding: [1, 0], model: 'm', dimensions: 2 })

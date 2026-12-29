@@ -1,7 +1,6 @@
 /**
  * DELETE /api/v1/tags/[id] takes the tag off every stored file's link meta
- * and reads and writes no `files` row (refactor 4.17 Phase 8 part 2: a
- * file's tags are its link's meta). GET counts the live links that carry it.
+ * (refactor 4.17 Phase 8 part 2: a file's tags are its link's meta). GET counts the live links that carry it.
  *
  * The middleware is replaced with a pass-through that hands the handler the
  * repository stand-ins below.
@@ -28,7 +27,6 @@ const mockRepos = {
   connections: { findAll: jest.fn(async () => []), update: jest.fn() },
   imageProfiles: { findAll: jest.fn(async () => []), update: jest.fn() },
   embeddingProfiles: { findAll: jest.fn(async () => []), update: jest.fn() },
-  files: { findAll: jest.fn(), update: jest.fn(async () => null) },
   docMountLinkMeta: { findByTag: jest.fn(), removeTag: jest.fn(async () => true) },
 };
 
@@ -56,7 +54,7 @@ const call = (handler: typeof DELETE | typeof GET) => handler(
 );
 
 describe('DELETE /api/v1/tags/[id] — link meta (refactor 4.17 Phase 8 part 2)', () => {
-  it('removes the tag from the meta of every link that carries it, and touches no row', async () => {
+  it('removes the tag from the meta of every link that carries it', async () => {
     const res = await call(DELETE);
 
     expect(res.status).toBe(200);
@@ -64,8 +62,6 @@ describe('DELETE /api/v1/tags/[id] — link meta (refactor 4.17 Phase 8 part 2)'
     expect(mockRepos.docMountLinkMeta.removeTag).toHaveBeenCalledWith('link-a', TAG_ID);
     expect(mockRepos.docMountLinkMeta.removeTag).toHaveBeenCalledWith('link-b', TAG_ID);
     expect(mockRepos.docMountLinkMeta.removeTag).toHaveBeenCalledTimes(2);
-    expect(mockRepos.files.findAll).not.toHaveBeenCalled();
-    expect(mockRepos.files.update).not.toHaveBeenCalled();
     expect(mockRepos.tags.delete).toHaveBeenCalledWith(TAG_ID);
   });
 
@@ -98,6 +94,5 @@ describe('GET /api/v1/tags/[id] — file usage from link meta', () => {
 
     expect(body.tag._count.fileTags).toBe(2);
     expect(body.tag.totalUsage).toBe(2);
-    expect(mockRepos.files.findAll).not.toHaveBeenCalled();
   });
 });

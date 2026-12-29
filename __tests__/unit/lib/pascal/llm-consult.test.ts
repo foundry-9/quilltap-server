@@ -74,7 +74,6 @@ let findChatById: jest.Mock
 function primeRepos(over: { profiles?: AnyRecord[]; chat?: AnyRecord | null } = {}) {
   findChatById = jest.fn(async () => (over.chat === undefined ? { id: 'chat-1' } : over.chat))
   mockRepos.mockReturnValue({
-    chatSettings: { findByUserId: jest.fn(async () => ({ id: 'cs-1' })) },
     connections: { findAll: jest.fn(async () => over.profiles ?? PROFILES) },
     chats: { findById: findChatById },
   })

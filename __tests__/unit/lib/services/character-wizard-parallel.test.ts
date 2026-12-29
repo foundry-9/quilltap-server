@@ -49,9 +49,7 @@ function makeRepos() {
   return {
     connections: {
       findById: jest.fn().mockResolvedValue({ id: PROFILE_ID, userId: USER_ID, provider: 'TEST', modelName: 'm' }),
-      findApiKeyByIdAndUserId: jest.fn(),
     },
-    files: { findById: jest.fn() },
     characters: { findById: jest.fn() },
   } as unknown as RepositoryContainer;
 }

@@ -84,7 +84,6 @@ const CONVERTED_WEBP_BYTES = Buffer.from('converted webp bytes — different fro
 // own conversion, so this differs from either buffer's hash.
 const STORED_SHA = 'b'.repeat(64)
 
-const filesCreate = jest.fn()
 
 const mockGetRepositories = jest.mocked(getRepositories)
 const mockCreateImageProvider = jest.mocked(createImageProvider)
@@ -114,7 +113,6 @@ function makeJob() {
 beforeEach(() => {
   jest.clearAllMocks()
 
-  filesCreate.mockResolvedValue({ id: 'file-1' })
 
   mockGetRepositories.mockReturnValue({
     chats: {
@@ -149,9 +147,6 @@ beforeEach(() => {
       findAll: jest.fn().mockResolvedValue([
         { id: 'p1', isDefault: true, provider: 'openai', modelName: 'm' },
       ]),
-    },
-    files: {
-      create: filesCreate,
     },
   } as any)
 
@@ -192,10 +187,9 @@ beforeEach(() => {
 })
 
 describe('story-background handler — sha256 of stored bytes', () => {
-  it('records the picture beside its link only: no files row', async () => {
+  it('records the picture beside its link', async () => {
     await handleStoryBackgroundGeneration(makeJob())
 
-    expect(filesCreate).not.toHaveBeenCalled()
     const arg = mockWriteLantern.mock.calls[0][0] as { meta: { source: string; category: string } }
     expect(arg.meta.source).toBe('GENERATED')
     expect(arg.meta.category).toBe('IMAGE')
@@ -283,7 +277,6 @@ describe('story-background handler — link meta beside the link (refactor 4.17 
     expect(arg.meta).toEqual(expectedMeta(1280, 720))
     expect(arg.meta).toHaveProperty('generationModeration')
     expect(arg.subjects).toEqual([CHAT_ID, 'char-a', 'char-b'])
-    expect(filesCreate).not.toHaveBeenCalled()
   })
 
   it('passes the project store upload the same meta and subjects when the chat is in a project', async () => {

@@ -166,10 +166,6 @@ const createMockRepos = () => ({
       { id: 'profile-1', provider: 'OPENAI', modelName: 'gpt-4o-mini' },
     ]),
   },
-  apiKeys: {
-    findById: jest.fn().mockResolvedValue({ id: 'key-1' }),
-    decrypt: jest.fn().mockResolvedValue('sk-test'),
-  },
 })
 
 describe('handleSceneStateTracking', () => {

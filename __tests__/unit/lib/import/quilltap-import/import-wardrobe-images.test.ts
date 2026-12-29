@@ -80,10 +80,6 @@ beforeEach(() => {
       findByFileId: jest.fn(async () => ({ id: 'blob-1', storedMimeType: 'image/webp' })),
       updateDescription: jest.fn(async () => ({ id: 'blob-1' })),
     },
-    files: {
-      findById: jest.fn(async () => null),
-      create: jest.fn(async (data: Record<string, unknown>, opts: { id: string }) => ({ ...data, id: opts.id })),
-    },
     wardrobe: { update: jest.fn(async () => null) },
     // The vault link's meta (refactor 4.17 Phase 7).
     docMountLinkMeta: { upsertLinkMeta: jest.fn(async () => undefined) },
@@ -103,8 +99,6 @@ describe('importWardrobeItemImages', () => {
       NEW_VAULT,
       `Wardrobe/images/${ITEM_ID}/${LEAF}`,
     )
-    expect(repos.files.create).not.toHaveBeenCalled()
-    expect(repos.files.findById).not.toHaveBeenCalled()
     // A pre-4.17 bundle's item names its picture by `files.id`: the item now
     // names the link that holds the copy, and the bundle's id maps to it.
     expect(repos.wardrobe.update).toHaveBeenCalledWith(ITEM_ID, { imageFileId: 'vault-link-1' }, NEW_CHAR)
@@ -183,7 +177,6 @@ describe('importWardrobeItemImages', () => {
     const created = await importWardrobeItemImages([character], idMaps, [])
 
     expect(created).toBe(0)
-    expect(repos.files.create).not.toHaveBeenCalled()
     // The link's meta came with the store's doc_mount_link_meta record.
     expect(repos.docMountLinkMeta.upsertLinkMeta).not.toHaveBeenCalled()
     expect(repos.wardrobe.update).toHaveBeenCalledWith(ITEM_ID, { imageFileId: 'vault-link-1' }, NEW_CHAR)
@@ -195,7 +188,6 @@ describe('importWardrobeItemImages', () => {
     const created = await importWardrobeItemImages([makeCharacter()], makeIdMaps(), warnings)
 
     expect(created).toBe(0)
-    expect(repos.files.create).not.toHaveBeenCalled()
     expect(warnings).toHaveLength(1)
     expect(repos.wardrobe.update).toHaveBeenCalledWith(ITEM_ID, { imageFileId: null }, NEW_CHAR)
   })
@@ -205,7 +197,6 @@ describe('importWardrobeItemImages', () => {
     idMaps.characterVaultMounts.clear()
     const created = await importWardrobeItemImages([makeCharacter()], idMaps, [])
     expect(created).toBe(0)
-    expect(repos.files.create).not.toHaveBeenCalled()
     expect(repos.wardrobe.update).not.toHaveBeenCalled()
   })
 
@@ -246,7 +237,6 @@ describe('mapWardrobePictureLinks (refactor 4.17 Phase 5)', () => {
 
     expect(idMaps.storedFiles.get('file-1')).toBe('vault-link-1')
     expect(repos.docMountFileLinks.findByMountPointAndPath).toHaveBeenCalledWith(NEW_VAULT, `Wardrobe/images/${ITEM_ID}/${LEAF}`)
-    expect(repos.files.create).not.toHaveBeenCalled()
   })
 
   it('leaves an id already mapped, and a character with no imported vault', async () => {

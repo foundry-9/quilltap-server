@@ -63,9 +63,7 @@ const buildRepos = (chatOverrides: Record<string, unknown> = {}, chatSettings: u
       ...chatOverrides,
     }),
   },
-  connections: {
-    findByUserId: jest.fn().mockResolvedValue([]),
-  },
+  connections: {},
 });
 
 /** The settings are read through getInstanceSettings(); the chat comes from getRepositories(). */

@@ -112,12 +112,6 @@ function buildRepos(
     },
     docMountLinkAliases: { findLinkIdByLegacyFileId: jest.fn(async () => null) },
     docMountBlobs: { readDataByFileId: jest.fn() },
-    files: {
-      create: jest.fn(),
-      findById: jest.fn(),
-      findBySha256: jest.fn(),
-      findByIdOrMountLinkId: jest.fn(),
-    },
     chats: { findById: jest.fn() },
   };
 }
@@ -177,7 +171,7 @@ describe('saveImageToAlbum provenance from link meta (refactor 4.17 Phase 8 part
     mockReadBytes.mockResolvedValue({ bytes: BYTES });
   });
 
-  it('saves a picture with no files row, its prompt and model from the link meta', async () => {
+  it('saves a picture, its prompt and model from the link meta', async () => {
     const repos = buildRepos();
     mockGetRepositories.mockReturnValue(repos as any);
 
@@ -190,10 +184,6 @@ describe('saveImageToAlbum provenance from link meta (refactor 4.17 Phase 8 part
       expect.objectContaining({ originalFileName: 'kettle.png', originalMimeType: 'image/webp', storedMimeType: 'image/webp' })
     );
     expect(mockReadBytes).toHaveBeenCalledWith('mp-lantern', 'images/kettle.webp');
-    // No row read and none written (the old fallback ingested one).
-    expect(repos.files.findByIdOrMountLinkId).not.toHaveBeenCalled();
-    expect(repos.files.findBySha256).not.toHaveBeenCalled();
-    expect(repos.files.create).not.toHaveBeenCalled();
   });
 
   it('borrows the provenance of another link to the same bytes when the link has none', async () => {
@@ -220,7 +210,6 @@ describe('saveImageToAlbum provenance from link meta (refactor 4.17 Phase 8 part
 
     expect(result.linkId).toBe('new-link');
     expect(markdownOf(repos)).not.toContain('a copper kettle');
-    expect(repos.files.create).not.toHaveBeenCalled();
   });
 
   it('refuses a file whose meta says it is not an image', async () => {

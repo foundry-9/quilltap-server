@@ -86,10 +86,6 @@ function buildRepos() {
         characterDocumentMountPointId: 'vault-1',
       }),
     },
-    wardrobe: {
-      // The stale SQL-table lookup — must never be used.
-      findById: jest.fn().mockResolvedValue(null),
-    },
     chats: {
       removeEquippedItemFromAllChats: jest.fn().mockResolvedValue(undefined),
     },
@@ -116,7 +112,6 @@ it('resolves the item in the vault folder, not the stale wardrobe_items table', 
   const res: any = await DELETE(req, params)
 
   expect(readMountItems).toHaveBeenCalledWith(VAULT)
-  expect(repos.wardrobe.findById).not.toHaveBeenCalled()
   expect(deleteInMount).toHaveBeenCalledWith(VAULT, [ITEM_ID])
   expect(repos.wardrobeWear.deleteByItemIds).toHaveBeenCalledWith([ITEM_ID])
   expect(res.body).toEqual({ success: true })

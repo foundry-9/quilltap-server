@@ -69,19 +69,12 @@ function makeFakeRepos() {
       // Forbidden — should throw when called inside the child.
       claimNextJob: jest.fn().mockResolvedValue(null),
     },
-    vectorIndices: {
-      findEntriesByCharacterId: jest.fn().mockResolvedValue([]),
-      addEntries: jest.fn().mockResolvedValue(undefined),
-      entryExists: jest.fn().mockResolvedValue(false),
-      saveMeta: jest.fn().mockResolvedValue(undefined),
-    },
     // Fronts two tables: connection_profiles and api_keys. See
     // TABLE_GROUP_RESOLVERS in the proxy.
     connections: {
       findById: jest.fn().mockResolvedValue({ id: 'p-1' }),
       incrementUsage: jest.fn().mockResolvedValue(undefined),
       update: jest.fn().mockResolvedValue({ id: 'p-1' }),
-      findApiKeyByIdAndUserId: jest.fn().mockResolvedValue({ id: 'k-1', key: 'sk-x' }),
       findApiKeyById: jest.fn().mockResolvedValue({ id: 'k-1', key: 'sk-x' }),
       updateApiKey: jest.fn().mockResolvedValue(null),
     },
@@ -383,7 +376,7 @@ describe('child repository proxy — read-your-writes detector', () => {
         'p-1' as never, 'chat' as never, { calls: 1, promptTokens: 100, completionTokens: 50, cacheReadTokens: 0, cacheWriteTokens: 0 } as never,
       );
       const key = await (proxied.connections as unknown as typeof repos.connections)
-        .findApiKeyByIdAndUserId('k-1' as never, 'u-1' as never);
+        .findApiKeyById('k-1' as never);
       expect(key).toEqual({ id: 'k-1', key: 'sk-x' });
       flushPendingWrites();
     });

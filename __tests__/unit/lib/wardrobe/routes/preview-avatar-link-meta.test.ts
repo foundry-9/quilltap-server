@@ -67,12 +67,9 @@ jest.mock('@/lib/background-jobs/activity-registry', () => ({
 const CHARACTER_ID = '3c1d6a52-8f0e-4b8a-9d4e-2a7b5c9e1f30'
 const PROFILE = { id: 'profile-1', name: 'Studio', provider: 'ACME_PAINT', modelName: 'paint-1', apiKeyId: 'key-1' }
 
-const filesCreate = jest.fn()
-
 function makeRepos() {
   return {
     characters: { findById: jest.fn(async () => ({ id: CHARACTER_ID, name: 'Wren Halloway' })) },
-    files: { create: filesCreate },
   } as any
 }
 
@@ -82,7 +79,6 @@ const previewRequest = () => ({
 
 beforeEach(() => {
   jest.clearAllMocks()
-  filesCreate.mockImplementation(async (data: Record<string, unknown>, opts: { id: string }) => ({ ...data, id: opts.id }))
   jest.mocked(resolveAvatarImageProfile).mockResolvedValue(PROFILE as never)
   jest.mocked(resolveProfileApiKey).mockResolvedValue({ ok: true, apiKey: 'sk-test' } as never)
   jest.mocked(resolveAesthetic).mockResolvedValue(null as never)
@@ -134,8 +130,7 @@ describe('avatar preview — link meta beside the link (refactor 4.17 Phase 7)',
       }),
       subjects: [CHARACTER_ID],
     }))
-    // No `files` row; the album copy is made from the vault write's link.
-    expect(filesCreate).not.toHaveBeenCalled()
+    // The album copy is made from the vault write's link.
     const written = await jest.mocked(writeCharacterAvatarToVault).mock.results[0].value as { linkId: string }
     expect(saveFileToCharacterGallery).toHaveBeenCalledWith(expect.objectContaining({ characterId: CHARACTER_ID, linkId: written.linkId }))
     expect(await response.json()).toEqual(expect.objectContaining({ fileId: written.linkId, albumLinkId: 'album-link' }))

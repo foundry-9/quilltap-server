@@ -1,9 +1,7 @@
 /**
  * A project's file count, in the project list (`GET /api/v1/projects`) and on
  * its detail (`GET /api/v1/projects/[id]`), is the count its Files card shows:
- * `findProjectFileStats` (its rows from before 4.18 and the links with meta in
- * its own store, one file once). Neither reads the `files` table itself
- * (refactor 4.17 Phase 8 part 2: a file stored since has no row).
+ * `findProjectFileStats`, one file once (refactor 4.17 Phase 8 part 2).
  */
 
 jest.mock('@/lib/logger', () => {
@@ -20,7 +18,6 @@ const mockRepos = {
   projects: { findAll: jest.fn(), findById: jest.fn() },
   chats: { count: jest.fn(async () => 2), findByProjectId: jest.fn(async () => []) },
   characters: { findById: jest.fn(async () => null) },
-  files: { findAll: jest.fn() },
 }
 
 jest.mock('@/lib/api/middleware', () => ({
@@ -54,7 +51,6 @@ describe('project file counts (refactor 4.17 Phase 8 part 2)', () => {
     expect(findProjectFileStats).toHaveBeenCalledTimes(1)
     expect(findProjectFileStats).toHaveBeenCalledWith(['p2', 'p1'], mockRepos)
     expect(body.projects.map((p: { id: string; _count: { files: number } }) => [p.id, p._count.files])).toEqual([['p2', 0], ['p1', 4]])
-    expect(mockRepos.files.findAll).not.toHaveBeenCalled()
   })
 
   it('the detail counts the project\'s files the same way', async () => {
@@ -63,6 +59,5 @@ describe('project file counts (refactor 4.17 Phase 8 part 2)', () => {
 
     expect(findProjectFileStats).toHaveBeenCalledWith(['p1'], mockRepos)
     expect(body.project._count.files).toBe(4)
-    expect(mockRepos.files.findAll).not.toHaveBeenCalled()
   })
 })

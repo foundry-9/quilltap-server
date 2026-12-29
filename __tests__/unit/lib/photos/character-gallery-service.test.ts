@@ -174,7 +174,6 @@ describe('saveFileToCharacterGallery (refactor 4.17 Phase 8 part 2: by link, no 
       findByIdsWithContent: jest.fn(async () => (link ? [link] : [])),
     })
     repos.docMountLinkMeta = { findByLinkIds: jest.fn(async () => (meta ? new Map([['preview-link', meta]]) : new Map())) }
-    repos.files = { findByIdOrMountLinkId: jest.fn() }
     repos.docMountFileLinks.linkBlobContent.mockResolvedValue({ link: { id: 'album-link', relativePath: 'photos/preview.webp', sha256: 'c'.repeat(64) } })
     return repos
   }
@@ -201,7 +200,6 @@ describe('saveFileToCharacterGallery (refactor 4.17 Phase 8 part 2: by link, no 
     expect(repos.docMountFileLinks.linkBlobContent).toHaveBeenCalledWith(
       expect.objectContaining({ mountPointId: 'mp-char-1', originalFileName: 'preview.png', originalMimeType: 'image/webp' }),
     )
-    expect((repos.files as { findByIdOrMountLinkId: jest.Mock }).findByIdOrMountLinkId).not.toHaveBeenCalled()
   })
 
   it('refuses an id that names no link, and a file that is not an image', async () => {

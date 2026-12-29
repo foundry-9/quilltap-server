@@ -46,8 +46,6 @@ function makeRepos(opts: {
     update: jest.fn(async () => opts.rawRow),
   };
   const linksRepo = {
-    findByGroupId: jest.fn(async () => opts.links ?? []),
-    findByProjectId: jest.fn(async () => opts.links ?? []),
     link: jest.fn(async (_ownerId: string, _mountPointId: string) => undefined),
   };
   const docMountPoints = {
@@ -60,8 +58,8 @@ function makeRepos(opts: {
     docMountPoints,
     groups: opts.entity === 'groups' ? entityRepo : undefined,
     projects: opts.entity === 'projects' ? entityRepo : undefined,
-    groupDocMountLinks: linksRepo,
-    projectDocMountLinks: linksRepo,
+    groupDocMountLinks: { ...linksRepo, findByGroupId: jest.fn(async () => opts.links ?? []) },
+    projectDocMountLinks: { ...linksRepo, findByProjectId: jest.fn(async () => opts.links ?? []) },
   } as unknown as ReturnType<typeof getRepositories>;
 
   mockGetRepositories.mockReturnValue(repos);

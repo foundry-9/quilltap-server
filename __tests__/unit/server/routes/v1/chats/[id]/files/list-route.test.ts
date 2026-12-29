@@ -97,10 +97,6 @@ beforeEach(() => {
         },
       ]),
     },
-    files: {
-      findByLinkedTo: jest.fn(async () => []),
-      findById: jest.fn(async () => null),
-    },
     docMountLinkMeta: {
       findLinksBySubjects: jest.fn(async (ids: string[]) =>
         new Map(ids.includes(CHAT_ID) ? [[CHAT_ID, ['link-upload', 'link-backdrop']]] : [])),
@@ -115,7 +111,6 @@ beforeEach(() => {
       findByLinkId: jest.fn(async (linkId: string) =>
         linkId === ATTACHED.id ? { id: 'blob-chart', storedMimeType: 'image/webp', sizeBytes: 1024, sha256: 'sha-chart' } : null),
     },
-    docMountFiles: { findByFileId: jest.fn(async () => null) },
     docMountDocuments: { findByFileId: jest.fn(async () => null) },
   };
 });
@@ -164,7 +159,6 @@ describe('GET /api/v1/chats/[id]/files', () => {
         type: 'chatFile',
       },
     ]);
-    expect(mockCtx.repos.files.findByLinkedTo).not.toHaveBeenCalled();
   });
 
   it('404s for a chat that does not exist', async () => {

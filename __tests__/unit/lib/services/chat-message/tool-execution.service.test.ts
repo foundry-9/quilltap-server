@@ -388,11 +388,8 @@ describe('tool-execution.service', () => {
 
     function buildRepos() {
       const addMessage = jest.fn().mockResolvedValue(undefined)
-      const addLink = jest.fn().mockResolvedValue(undefined)
-      const addTag = jest.fn().mockResolvedValue(undefined)
       const repos = {
         chats: { addMessage },
-        files: { addLink, addTag },
       } as unknown as Parameters<typeof saveToolMessages>[0]
       return { repos, addMessage }
     }
@@ -649,13 +646,10 @@ describe('tool-execution.service', () => {
 
 describe('saveToolMessages — generated pictures on their link meta (refactor 4.17 Phase 7)', () => {
   it('files a call\'s own tool message as a subject of its picture\'s link and tags it for the character', async () => {
-    const addLink = jest.fn().mockResolvedValue(undefined)
-    const addTag = jest.fn().mockResolvedValue(undefined)
     const addSubject = jest.fn().mockResolvedValue(true)
     const linkMetaAddTag = jest.fn().mockResolvedValue(true)
     const repos = {
       chats: { addMessage: jest.fn().mockResolvedValue(undefined) },
-      files: { addLink, addTag },
       docMountLinkMeta: { addSubject, addTag: linkMetaAddTag },
     } as unknown as Parameters<typeof saveToolMessages>[0]
     const images = [
@@ -674,9 +668,6 @@ describe('saveToolMessages — generated pictures on their link meta (refactor 4
     expect(firstToolMessageId).toEqual(expect.any(String))
     expect(addSubject).toHaveBeenCalledWith('link-img-1', firstToolMessageId)
     expect(linkMetaAddTag).toHaveBeenCalledWith('link-img-1', 'character-uuid')
-    // The link meta is the only record (refactor 4.17 Phase 8 part 2): no `files` row edit.
-    expect(addLink).not.toHaveBeenCalled()
-    expect(addTag).not.toHaveBeenCalled()
   })
 })
 

@@ -1,7 +1,6 @@
 /**
  * The Files API's one writer (`saveFileEntry` in server/routes/v1/files/shared.ts)
- * writes the new link's meta and subjects beside it (refactor 4.17 Phase 7)
- * and no `files` row (Phase 8 part 2).
+ * writes the new link's meta and subjects beside it (refactor 4.17 Phase 7).
  *
  * A new file's meta is source UPLOADED, the caller's category, linkedTo as
  * subjects, tags; an overwrite is written onto the earlier file, which keeps its
@@ -30,12 +29,9 @@ jest.mock('@/lib/files/replace-stored-file', () => ({
 const CHARACTER_ID = '3c1d6a52-8f0e-4b8a-9d4e-2a7b5c9e1f30'
 const TAG_ID = '7d2e4f60-1a3b-4c5d-8e9f-0a1b2c3d4e5f'
 
-const filesCreate = jest.fn()
-const filesUpdate = jest.fn()
-
 function options(overrides: Record<string, unknown> = {}) {
   return {
-    ctx: { user: { id: 'user-1' }, repos: { files: { create: filesCreate, update: filesUpdate } } } as any,
+    ctx: { user: { id: 'user-1' }, repos: {} } as any,
     filename: 'notes.md',
     contentBuffer: Buffer.from('# Notes'),
     mimeType: 'text/markdown',
@@ -64,8 +60,6 @@ const stored = {
 beforeEach(() => {
   jest.clearAllMocks()
   jest.mocked(findOverwritten).mockResolvedValue(null)
-  filesCreate.mockImplementation(async (data: Record<string, unknown>, opts: { id: string }) => ({ ...data, id: opts.id }))
-  filesUpdate.mockImplementation(async (id: string, patch: Record<string, unknown>) => ({ id, ...patch }))
   jest.mocked(writeUserUploadToMountStore).mockResolvedValue(stored as never)
   jest.mocked(fileStorageManager.uploadFile).mockResolvedValue(stored as never)
 })
@@ -78,7 +72,6 @@ describe('saveFileEntry — link meta beside the link (refactor 4.17 Phase 7)', 
       meta: expect.objectContaining({ category: 'DOCUMENT', source: 'UPLOADED', tags: [TAG_ID] }),
       subjects: [CHARACTER_ID],
     }))
-    expect(filesCreate).not.toHaveBeenCalled()
   })
 
   it('answers with the link: its id as both id and fileId, 201 for a new file', async () => {
@@ -109,7 +102,6 @@ describe('saveFileEntry — link meta beside the link (refactor 4.17 Phase 7)', 
   it('a new project upload passes the project store upload the same meta', async () => {
     await saveFileEntry(options({ projectId: 'project-1', category: 'IMAGE', mimeType: 'image/webp' }))
 
-    expect(filesCreate).not.toHaveBeenCalled()
     expect(writeUserUploadToMountStore).not.toHaveBeenCalled()
     expect(fileStorageManager.uploadFile).toHaveBeenCalledWith(expect.objectContaining({
       projectId: 'project-1',
@@ -133,8 +125,6 @@ describe('saveFileEntry — link meta beside the link (refactor 4.17 Phase 7)', 
     expect(writeUserUploadToMountStore).not.toHaveBeenCalled()
     expect(statusCode).toBe(200)
     expect(fileEntry).toMatchObject({ id: 'old-link', createdAt: '2026-01-01T00:00:00.000Z' })
-    expect(filesCreate).not.toHaveBeenCalled()
-    expect(filesUpdate).not.toHaveBeenCalled()
   })
 
   it('stores a new file when the earlier one has gone meanwhile', async () => {

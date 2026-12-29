@@ -283,7 +283,6 @@ describe('the Courier delta bundle', () => {
         update: jest.fn(async () => undefined),
         getMessages: jest.fn(async () => [seatLine(), machineFact()]),
       },
-      files: { findById: jest.fn(async () => null) },
     }
 
     await dispatchCourierTransport({

@@ -2,7 +2,7 @@
  * Refactor 4.17, Phase 5 — a message whose `attachments` name nothing (a
  * retired `files.id`, a row whose bytes are gone) still renders in the Salon
  * transcript: the unresolved id is left out, and the message's other
- * attachments are listed. The projection never reads the id as a `files` row.
+ * attachments are listed.
  */
 
 jest.mock('@/lib/logger', () => {
@@ -48,9 +48,6 @@ function repos() {
         },
       ]),
     },
-    files: {
-      findById: jest.fn(async () => ({ id: 'retired-file-1', storageKey: 'mount-blob:mp-uploads:blob-x' })),
-    },
     // Nothing is filed for the message (no subject links).
     docMountLinkMeta: {
       findLinksBySubjects: jest.fn(async () => new Map()),
@@ -70,7 +67,7 @@ function repos() {
 }
 
 describe('projectChatTranscript — attachments that name nothing', () => {
-  it('renders the message with only the attachments that resolve, and never reads a files row by id', async () => {
+  it('renders the message with only the attachments that resolve', async () => {
     const r = repos();
     const projected = await projectChatTranscript('chat-1', { id: 'chat-1', participants: [] } as never, r as never);
 
@@ -84,7 +81,6 @@ describe('projectChatTranscript — attachments that name nothing', () => {
         mimeType: 'image/webp',
       }),
     ]);
-    expect(r.files.findById).not.toHaveBeenCalled();
     // A stored reference is not text: no alias is read for it.
     expect(r.docMountLinkAliases.findLinkIdByLegacyFileId).not.toHaveBeenCalled();
   });

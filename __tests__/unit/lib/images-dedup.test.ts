@@ -64,12 +64,10 @@ function link(id: string, sha256: string, mountPointId = 'some-store'): Link {
 
 let links: Link[] = [];
 let withMeta = new Set<string>();
-const filesCreate = jest.fn();
 const addSubjects = jest.fn(async (_linkId: string, _subjectIds: readonly string[]) => 1);
 
 function installRepos() {
   jest.mocked(getRepositories).mockReturnValue({
-    files: { create: filesCreate, findBySha256: jest.fn(), update: jest.fn(), delete: jest.fn() },
     docMountFileLinks: {
       findBySha256: jest.fn(async (sha: string) => links.filter((l) => l.sha256 === sha)),
       findByIdsWithContent: jest.fn(async (ids: string[]) => links.filter((l) => ids.includes(l.id))),
@@ -118,7 +116,6 @@ describe('image upload dedup (lib/images.ts createFile)', () => {
     expect(result.id).toBe('existing-link');
     expect(result.filepath).toBe('/api/v1/files/existing-link');
     expect(writeUserUploadToMountStore).not.toHaveBeenCalled();
-    expect(filesCreate).not.toHaveBeenCalled();
   });
 
   it('files the reused stored file for the new subjects', async () => {
@@ -142,12 +139,11 @@ describe('image upload dedup (lib/images.ts createFile)', () => {
     expect(addSubjects).not.toHaveBeenCalled();
   });
 
-  it('stores a fresh file when no copy is stored, with no files row', async () => {
+  it('stores a fresh file when no copy is stored', async () => {
     const result = await uploadImage(fileOf(bytes('brand new')), USER);
 
     expect(result.id).toBe('fresh-link');
     expect(result.width).toBe(64);
-    expect(filesCreate).not.toHaveBeenCalled();
   });
 
   it('keys dedup on content: different bytes probe a different hash', async () => {

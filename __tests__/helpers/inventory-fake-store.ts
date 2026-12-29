@@ -46,7 +46,6 @@ export const state = {
   chats: new Map<string, FakeChat>(),
   groupMounts: new Map<string, Array<{ group: { id: string; name: string }; mountPointIds: string[] }>>(),
   projectMounts: new Map<string, string[]>(),
-  files: [] as Array<{ id: string; linkedTo: string[]; category: string; createdAt: string; storageKey?: string; originalFilename: string }>,
   /** Gate keys the title lint's census reports. */
   gateKeys: [] as Array<{ ref: string; toolName: string; clause: 'availableWhen' | 'withheldWhen'; subject: 'inventory' | 'inventoryCount'; mountName: string; definitionPath: string }>,
   /** Mount ids `docMountPoints.findById` answers null for (a store that does not exist). */
@@ -65,7 +64,6 @@ export function resetStore(): void {
   state.chats.clear();
   state.groupMounts.clear();
   state.projectMounts = new Map([['project-1', [PROJECT_MP]]]);
-  state.files = [];
   state.gateKeys = [];
   state.gateKeysUnread = [];
   state.missingMounts.clear();
@@ -234,10 +232,6 @@ export function repositories() {
         chat.equippedInventory = { ...current, [characterId]: current[characterId].filter((id) => id !== itemId) };
         return true;
       }),
-    },
-    files: {
-      findByLinkedTo: jest.fn(async (id: string) => state.files.filter((f) => f.linkedTo.includes(id))),
-      delete: jest.fn(async () => true),
     },
   };
 }

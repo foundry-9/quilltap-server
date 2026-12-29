@@ -85,7 +85,6 @@ function installRepos(existing: Record<string, unknown> | null) {
   };
   (getRepositories as jest.Mock).mockReturnValue({
     wardrobe: { create: jest.fn() },
-    characterPluginData: { setPluginData: jest.fn() },
   });
   return { create };
 }

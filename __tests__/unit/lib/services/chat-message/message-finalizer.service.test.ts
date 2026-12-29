@@ -117,9 +117,6 @@ const createMockRepos = () => ({
     findById: jest.fn().mockResolvedValue({ spokenThisCycleParticipantIds: '[]' }),
     update: jest.fn().mockResolvedValue(undefined),
   },
-  files: {
-    addLink: jest.fn().mockResolvedValue(undefined),
-  },
   // The message as a subject of each picture's link (refactor 4.17 Phase 7).
   docMountLinkMeta: {
     addSubject: jest.fn().mockResolvedValue(true),
@@ -165,9 +162,8 @@ describe('message-finalizer.service', () => {
       })
     )
     expect(toolExecution.saveToolMessages).toHaveBeenCalled()
-    // Filed for the message on its link only (refactor 4.17 Phase 8 part 2: no `files` row edit).
+    // Filed for the message on its link.
     expect(repos.docMountLinkMeta.addSubject).toHaveBeenCalledWith('img-1', 'assistant-1')
-    expect(repos.files.addLink).not.toHaveBeenCalled()
   })
 
   it('saveAssistantMessage files the message as a subject of each attached picture\'s link (refactor 4.17 Phase 7)', async () => {

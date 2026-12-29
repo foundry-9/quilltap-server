@@ -73,10 +73,6 @@ function buildRepos() {
     connections: {
       findById: jest.fn(async (id: string) => (id === 'prof-1' ? { id: 'prof-1' } : null)),
       findDefault: jest.fn(async () => ({ id: 'prof-default' })),
-      findByUserId: jest.fn(async () => [{ id: 'prof-default' }]),
-    },
-    chatSettings: {
-      findByUserId: jest.fn(async () => null),
     },
   }
 

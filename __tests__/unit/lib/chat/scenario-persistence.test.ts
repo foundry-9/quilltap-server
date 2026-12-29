@@ -176,9 +176,6 @@ describe('Scenario Persistence on Chat Creation', () => {
         create: mockCreate,
         addMessage: mockAddMessage,
       },
-      chatSettings: {
-        findByUserId: jest.fn().mockResolvedValue(null),
-      },
       imageProfiles: {
         findById: jest.fn().mockResolvedValue(null),
       },

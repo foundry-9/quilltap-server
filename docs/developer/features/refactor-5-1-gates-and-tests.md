@@ -614,7 +614,7 @@ These are cases that rows already landed left behind, found by their own reports
 | `containment-chokepoint.test.ts`, `store-ref-chokepoint.test.ts` | P6 | a hand-rolled check anywhere in the tree |
 | `__tests__/unit/architecture/door-fences.test.ts` | P9 | a timer, a stop-signal listener or a find-then-create outside its door |
 | `__tests__/unit/helpers/fake-repositories.test.ts` | P11 | a fake failure that differs from the real one |
-| `__tests__/unit/architecture/repository-mocks.test.ts`, with `architecture/repository-mocks.json` | P12 | a new hand-made container, cast, missing method or rejected read |
+| `__tests__/unit/architecture/repository-mocks.test.ts`, with `architecture/repository-mocks.json` | P12 | a new hand-made container, cast, missing method or rejected read, and a failure that looks like a read and cannot be traced |
 | `layering.test.ts` | P21, P22, P32 | an unearned path rule; an upward import; from P32, any debt |
 | `__tests__/unit/architecture/migration-imports.test.ts` | P22 | a migration importing live domain code that is not on the list |
 | `job-queue-port.test.ts`, `store-hydrators.test.ts` | P26, P30 | a port used before it is provided; an entry point that does not provide it |
@@ -654,6 +654,37 @@ Each may be overruled before the phase named.
 16. **The layer moves come late, after the specs that rewrite the same files.** Moving first would make every later diff harder to read. Before P23.
 
 ## 9. Outcome
+
+**S17.P12 — The ratchet on repository mocks (2026-12-28).** Landed: `__tests__/helpers/repository-mocks.ts`, which finds the mocks; `__tests__/unit/architecture/repository-mocks.test.ts`, the gate; and `architecture/repository-mocks.json`, the counts. The stubs of missing methods and repositories are gone, except five that are the point of their tests. The phase closes no item, so none is struck.
+
+| Key | At the start |
+|---|---|
+| `byHand` | 476 in 454 files |
+| `cast` | 1,126 in 499 files |
+| `ghost` | 196 in 88 files before; 5 allowed, 191 removed, and no list |
+| `rejectedRead` | 146 in 105 files |
+
+The tests that were rewritten or lost an assertion, and why:
+
+- **Most of the stubs were never reached.** Deleting them changed no result: no test passed because of what such a stub answered.
+- **About 30 suites asserted that such a stub was not called**, mostly `files.create`, `files.findById` and `chats.clearMessages`. Nothing can call a method that is not there, so the assertion could not fail. It is deleted, and the test keeps what it says about the link, its meta or the single-row write. `files-table-retired.test.ts` holds the rule that nothing reads the old table. No whole test was deleted.
+- **One of those hid a missing check.** `system-tools/bodies.test.ts` proved that a bad `capabilities-report-delete` deletes nothing by looking at `files.delete`. It looks at `deleteStoredFile` now, which is what the action calls.
+- **`child-repositories-proxy.test.ts`** called `connections.findApiKeyByIdAndUserId`, which is gone. It calls `findApiKeyById`.
+
+Departures from the plan:
+
+- **A stub of a repository that is gone counts as a `ghost` too.** The plan counted only methods of a live one, 28 in 23 files. Following names, spreads and functions finds 52 of those in 31 files, and 144 stubs of a repository that does not exist, mostly `files` and `chatSettings`, in 66. It is the same fault, so all were cleared here.
+- **What the tests share is read as well:** the helpers and the fixtures. `mock-repositories.ts` gave its ghosts to 45 suites. It has lost them, and P20 still deletes the file. Two of them (`connections.getAllApiKeys`, `llmLogs.countByUserId`) were what `plainRepositoryMocks` renamed to live methods, so the fixture has the live names now and the helper's renaming is gone. `jest.setup.ts` is not read: S3.P23 and P20 change its mocks.
+- **`cast` includes a cast of the mock.** `(getRepositories as jest.Mock).mockReturnValue(repos)` takes any container, with no mock factory and no cast of the container, so a new suite could have used it to pass.
+- **`cast` follows the container to where it was made.** A cast at the declaration, in a later assignment, in a builder's `return`, in a spread or in the argument of a function that hands the container over counts once, at the hand-over. So does a name or a parameter of type `any`, `never` or `unknown`, a plain cast to a named type (`{ chats: {} } as RepositoryContainer` compiles and hides every repository left out), and a hand-over whose error is silenced by `@ts-expect-error`, `@ts-ignore` or `@ts-nocheck`. The tree had no plain cast and no silenced one. `fake-repositories.ts` is exempt: it makes its container from the names of the live one, and has to cast it.
+- **`rejectedRead` includes a function that always throws or rejects**, written there or under a name, and a rejected promise given as the answer. Otherwise the ban on `mockRejectedValue` would only change the spelling.
+- **`rejectedRead` has one door and a gate behind it.** The rule: a read made to fail by hand is counted however the test reaches the mock. The door is `methodsOf` in the helper. It goes from a mock to the repository methods it stands for: through a name or a part of an object, a stub that passes its call on (`(...a) => mockFind(...a)`), a repository or a read taken off the container, a function that wraps or makes the stub, a builder's options, a loop, a table of cases, and a method picked by a value. That found 11 failing reads in 9 files that the first list had missed. As a check, each of the 185 mocks that the tree gives to a stub of a read was made to fail in turn: 122 were seen before. Now 182 are counted and the other three are refused as untraced.
+- **What the door cannot follow is refused.** `untraced` is a failure on something that looks like a read (the name of a live read, a mock used inside a stub of one, a loop or a parameter with no known values, a method picked by an unknown value, the getter itself) and that leads to no repository. The gate found 15 places in 11 files. None is a read of the container, and `UNTRACED_ALLOWED` gives the reason for each: nine in five suites that fail a query inside a repository's own class, five where `getRepositories` throws, and one option of `insertUnderPolicy`.
+- **`byHand` includes the locator,** which the testing guide already said never to mock.
+- **`ghost` has no key in the list.** It is a ban, with five allowed stubs in the test and a check that each is still there: `memories.weirdMethod`, and four in the suite of `fakeRepositories` (`chats.findByOwner`, `syncInstances.findAll`, and the two invented repositories `lamps` and `buoys`).
+- **`ghost` does not depend on `getRepositories`.** Many tests hand their repositories straight to a route or a service, as `ctx.repos`. A container is known by its hand-over, by its name, by its type, or by two live repositories in it, so one that holds nothing but a repository that is gone is seen too. `files/shared-link-meta.test.ts` was such a suite. In a container, a missing repository whose value is made in another file is refused by its name. Outside one, an object that finds things is refused, and so is one that goes by a name in `RETIRED_REPOSITORIES`, which a phase that retires a repository adds to.
+- **A stub put on later counts like one written in the container:** on `repos.chats`, on a name for it, or with `Object.assign(repos.chats, { … })`, which five suites use. A class of the file that stands for a repository is read as an object is. That found one more stub, `llmLogs.addMessage` in `dry-scope.test.ts`, whose one fake class stood for two repositories; it is two classes now.
+- **The search reads one file at a time.** A stub in a shared container is seen in the file that makes it. A cast inside a builder imported from another file is not seen: that file hands nothing over, and the suite shows no cast. Other forms known to pass: a failing mock of another file under a name that says nothing, or of a read whose name is one word (`count`, `list`), where the file does not show what it is; a failing function imported from another file; a stub of a missing method on a repository, or under a name, picked by a value, or set with `Object.defineProperty`; a `Proxy` that answers every name; and a stub that only writes, of a repository that never existed, in an object with no name or type of a container. The testing guide has the same list, and neither claims to be complete. The search for ghosts and rejected reads also ignores scope, so a name given two values in one file stands for both. The search for casts goes by scope.
 
 **S17.P11 — `fakeRepositories` (2026-12-28).** Landed: `__tests__/helpers/fake-repositories.ts` with `fakeRepositories` and `useFakeRepositories`, `__tests__/helpers/sqlite-fault.ts` with `sqliteError` and `SqliteErrorCode`, and `wrapForJobChild` in `child-repositories-proxy.ts`, which `getChildRepositoriesProxy()` now calls. The suite compares 583 public reads of the live container with a real instance, and all agree. The testing guide has the table of §5.6 and marks the two old helpers as retired. The phase closes no item, so none is struck.
 

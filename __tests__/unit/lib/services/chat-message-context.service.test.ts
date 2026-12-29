@@ -56,9 +56,6 @@ interface ChatFileFixture {
 function createMockRepositories() {
   const filed = new Map<string, ChatFileFixture[]>()
   const repos = {
-    files: {
-      findById: jest.fn(),
-    },
     docMountLinkMeta: {
       findLinksBySubjects: jest.fn(async (ids: string[]) =>
         new Map(ids.filter(id => filed.has(id)).map(id => [id, filed.get(id)!.map(f => f.id)]))),

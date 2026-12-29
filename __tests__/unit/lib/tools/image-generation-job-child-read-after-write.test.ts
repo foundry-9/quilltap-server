@@ -109,7 +109,6 @@ function realRepos(alertOn: boolean) {
       findAll: jest.fn(async () => [{ id: 'cheap-1', provider: 'OPENAI', modelName: 'cheap' }]),
     },
     embeddingProfiles: { findById: jest.fn(async () => null) },
-    chatSettings: { findByUserId: jest.fn(async () => null) },
     chats: {
       findById: jest.fn(async (id: string) => (id === CHAT_ID
         ? {

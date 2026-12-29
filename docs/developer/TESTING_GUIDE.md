@@ -101,7 +101,7 @@ Available factories:
 
 #### 2. [mock-repositories.ts](../../__tests__/unit/lib/fixtures/mock-repositories.ts)
 
-**Retired: use [`fakeRepositories`](#testing-with-repositories) in a new suite, and in an old one you rework.** These mocks are not tied to the real repositories: they still offer methods and repositories that are gone, and a read they make fail does not fail as the real one does. The suites that use them are being moved off (`docs/developer/features/refactor-5-1-gates-and-tests.md`, S17.P13 to S17.P20).
+**Retired: use [`fakeRepositories`](#testing-with-repositories) in a new suite, and in an old one you rework.** These mocks are not tied to the real repositories: nothing stops one from drifting from its class but the ratchet below, and a read they make fail does not fail as the real one does. The suites that use them are being moved off (`docs/developer/features/refactor-5-1-gates-and-tests.md`, S17.P13 to S17.P20).
 
 ```typescript
 import { createMockUserRepositories, configureFindById } from '../fixtures/mock-repositories'
@@ -115,9 +115,9 @@ configureFindById(mockRepos.charactersRepository, character)
 ```
 
 Available utilities:
-- `createMockUserRepositories()` - The user's repositories (characters, chats, tags, profiles, memories, files, LLM logs), shaped as the retired per-user container was
+- `createMockUserRepositories()` - The user's repositories (characters, chats, tags, profiles, memories, projects), shaped as the retired per-user container was
 - `createMockGlobalRepositories()` - Global/system repositories
-- `plainRepositoryMocks(global, user)` (`__tests__/helpers/plain-repository-mocks.ts`, retired too) - One `getRepositories()` mock from the two: the user mock's `findAll()`, `findApiKeyById()` and `findDefault()` answer the same base names, and its `getAllApiKeys()` and `llmLogs.countByUserId()` answer `getApiKeys()` and `llmLogs.count()` (no base method takes a `userId` since Phase 9). A method both mocks define and the code could reach either way throws, so the suite picks one
+- `plainRepositoryMocks(global, user)` (`__tests__/helpers/plain-repository-mocks.ts`, retired too) - One `getRepositories()` mock from the two: both name their methods as the real repositories do, and no method takes a `userId`. A method both mocks define and the code could reach either way throws, so the suite picks one
 - `configureFindById()` - Set up findById mock responses
 - `configureFindAll()` - Set up findAll/list mock responses
 - `configureCreate()` - Set up create mock responses
@@ -281,6 +281,37 @@ It is typed from the real container, so a stub of a method that does not exist d
 **Make the fake in `beforeEach`.** `jest.resetAllMocks()` strips its mocks too, and a stripped method answers `undefined` instead of throwing.
 
 The helper's own suite (`__tests__/unit/helpers/fake-repositories.test.ts`) calls every read of every repository on a real instance with damaged tables and through `failReads`, and fails when they differ. If it names reads that never asked the failing connection, a repository now gets its connection somewhere else: change `handOverConnection` in the helper.
+
+**The ratchet on mocks made by hand.** `__tests__/unit/architecture/repository-mocks.test.ts` reads every test outside `web/`, and what the tests share. It counts, file by file, what `fakeRepositories` makes needless:
+
+| Count | What it is | Instead |
+|---|---|---|
+| `byHand` | a mock factory for the repository factory, the locator or `@/lib/database/repositories` | leave the module to `jest.setup.ts` and call `useFakeRepositories` |
+| `cast` | a container given to `getRepositories` where the types do not check it: the container is cast (`as any`, `as never`, `as unknown as …`, or plainly `as RepositoryContainer`, which hides what is left out) there or where the file makes it, its name has the type `any`, a `@ts-expect-error` or `@ts-ignore` silences it, or the mock is cast (`getRepositories as jest.Mock`, an untyped `jest.requireMock`) | `useFakeRepositories` |
+| `rejectedRead` | a read made to fail by hand: `mockRejectedValue`, a rejected promise as the answer, or a function that always throws or rejects, however the test reaches the mock: under a name, through a stub that passes its call on (`(id) => mockFind(id)`), out of a table, a loop or a builder's options | `failReads` |
+
+The counts are in `architecture/repository-mocks.json` and equal the tree. They only shrink. A new file, or a higher count, is a failure to fix, never a line to write. When you move a suite onto the fake, lower or remove its line in the same commit; the failure message says to what.
+
+**A stub of a method, or of a repository, that the container does not have** fails outright. Code under test cannot call it, so what it answers has no effect, and `expect(stub).not.toHaveBeenCalled()` on it always passes. Assert on the door the code would use now. The gate knows a container by any of these:
+
+- it is what `getRepositories` answers, or what `fakeRepositories` is given past its types;
+- it goes by the name of one (`repos`, `ctx.repos`, `makeRepos()`, a parameter called `repos`) or by its type;
+- it holds two live repositories.
+
+In a container, a repository that does not exist is refused even when its value is made in another file. Under any other name, an object with a `findById` or the like is refused, and so is one with the name of a retired repository. **When you retire a repository, add its name to `RETIRED_REPOSITORIES`** in `__tests__/helpers/repository-mocks.ts`.
+
+**A failure that cannot be traced** fails too. The search follows a failing mock back to the repository method it stands for. When it cannot, and the target looks like a read, the gate names the line: the name of a live read (`mockFindById`, a `findById` in any object), a mock used anywhere inside a stub of a read, a loop or a helper's parameter whose values are elsewhere, a method picked by a value the file does not give, or `getRepositories` itself made to throw. Use `failReads`. If the test has to be written so, teach `methodsOf` in `__tests__/helpers/repository-mocks.ts` the form, with a planted case. If it is no read of the container, add it to `UNTRACED_ALLOWED` in the gate with the reason. A method picked by a value from a live repository (`repos.chats[method]`) counts as a read unless the file names every value and none is one.
+
+A stub put on later is seen too: `repos.chats.findById = …`, the same on a name for the repository, and `Object.assign(repos.chats, { … })`.
+
+The gate reads syntax, one file at a time, so some forms pass it. A reviewer has to look for these. The list is of the ones we know, not of all there are:
+
+- a cast, or a mock that fails, inside a builder imported from another file, or a failing function imported from one (`mockImplementation(boom)`);
+- a failing mock of another file under a name that says nothing (`lookup.mockRejectedValue(…)`), or of a read whose name is one word (`count`, `list`), where the file does not show what it is;
+- a stub that fails only on a condition (`if (id === 'x') throw …`), which is allowed on purpose;
+- a stub of a missing method on a repository or under a name picked by a value (`repos[id].findByOwner = …`, `repos.chats[name] = …`), or anything set with `Object.defineProperty`;
+- a `Proxy` that answers every name;
+- a stub that only writes, of a repository that never existed, in an object with no name or type of a container.
 
 `jest.setup.ts` already mocks `@/lib/repositories/factory` for every test; a test's own `jest.mock` replaces it, and `jest.unmock` gives the real factory.
 

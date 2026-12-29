@@ -136,7 +136,6 @@ function wire(conciergeMode: 'moderated' | 'unmoderated' | 'locked' = 'moderated
       getMessages: jest.fn(async () => []),
     },
     characters: { findById: jest.fn(async () => null) },
-    files: { create: jest.fn(async (entry: Record<string, unknown>, opts: { id: string }) => ({ ...entry, id: opts.id })) },
   })
 
   const painters: Record<string, { generateImage: jest.Mock }> = {}

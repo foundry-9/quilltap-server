@@ -282,7 +282,6 @@ describe('a held-and-adjusted Pascal message never reaches a model', () => {
         update: jest.fn(async () => undefined),
         getMessages: jest.fn(async () => [adjustedPascalMessage()]),
       },
-      files: { findById: jest.fn(async () => null) },
     };
 
     await dispatchCourierTransport({

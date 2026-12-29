@@ -147,7 +147,6 @@ function primeRepos(over: { characterFindById?: jest.Mock } = {}) {
     over.characterFindById
     ?? jest.fn(async (id: string) => (id === 'char-evangeline' ? EVANGELINE : BERTIE))
   mockRepos.mockReturnValue({
-    chatSettings: { findByUserId: jest.fn(async () => ({ defaultRoleplayTemplateId: null })) },
     chats: { getMessages: jest.fn(async () => messages) },
     characters: { findById, findByIdRaw: findById, findByIds: jest.fn(async (ids: string[]) => Promise.all(ids.map(id => findById(id)))) },
     disguiseTimeline: { findByChatId: jest.fn(async () => []) },

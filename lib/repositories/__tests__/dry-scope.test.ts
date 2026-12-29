@@ -30,6 +30,9 @@ class FakeRepo {
     this.writes++
     return { id: 'new', ...data }
   }
+}
+
+class FakeChats extends FakeRepo {
   async addMessage(_chatId: string, message: { id: string; content: string }) {
     this.writes++
     return message
@@ -37,7 +40,7 @@ class FakeRepo {
 }
 
 function container() {
-  const real = { chats: new FakeRepo(), llmLogs: new FakeRepo() }
+  const real = { chats: new FakeChats(), llmLogs: new FakeRepo() }
   return { real, dry: dryRepositories(real as unknown as RepositoryContainer) as unknown as typeof real }
 }
 

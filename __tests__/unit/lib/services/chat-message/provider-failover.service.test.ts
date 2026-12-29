@@ -366,10 +366,8 @@ describe('provider-failover.service', () => {
     const repos = {
       connections: {
         findById: jest.fn(),
-        findByUserId: jest.fn(async () => []),
         findApiKeyById: jest.fn(async () => null),
       },
-      chatSettings: { findByUserId: jest.fn(async () => null) },
     } as any
 
     it('replaces bytes the substitute cannot read with their description', async () => {

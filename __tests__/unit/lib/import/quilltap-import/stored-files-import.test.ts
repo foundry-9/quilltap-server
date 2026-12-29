@@ -60,11 +60,6 @@ function makeRepos(chat: Record<string, unknown>, messages: Array<Record<string,
   const updateMessage = jest.fn(async () => null);
   const characterUpdate = jest.fn(async () => character);
   const repos = {
-    files: {
-      findById: jest.fn(async () => null),
-      findByIdOrMountLinkId: jest.fn(async () => null),
-      create: jest.fn(async (data: Record<string, unknown>, opts?: { id: string }) => ({ ...data, id: opts?.id ?? 'minted-row' })),
-    },
     chats: {
       findById: jest.fn(async (id: string) => (id === CHAT ? chat : null)),
       getMessages: jest.fn(async () => messages),

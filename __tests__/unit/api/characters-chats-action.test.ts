@@ -154,7 +154,6 @@ describe('GET /api/v1/characters/[id]?action=chats (#523)', () => {
         conversationChunks: { countByChatIds: jest.fn(async () => new Map()) },
         tags: { findById: jest.fn(async () => null) },
         memories: { countByChatId: jest.fn(async () => 0) },
-        files: { findById: jest.fn(async () => null) },
       },
     }
   })

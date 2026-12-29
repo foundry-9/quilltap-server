@@ -147,7 +147,6 @@ function primeRepos(over: { participants?: AnyRecord[]; messages?: AnyRecord[] }
     characters: {
       findByIdRaw: jest.fn(async (id: string) => (CHARS[id] ? { id, name: CHARS[id] } : null)),
     },
-    chatSettings: { findByUserId: jest.fn(async () => ({})) },
   })
 }
 

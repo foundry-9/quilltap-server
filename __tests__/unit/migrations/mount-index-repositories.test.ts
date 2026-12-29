@@ -49,13 +49,13 @@ describe('openMountIndexForRepositories', () => {
   it('ensures every mount-index repository table, once each, and no other database', async () => {
     const files = repo('mountIndex');
     const links = repo('mountIndex');
-    const characters = repo('main');
     const logs = repo('llmLogs');
     mockGetRepositories.mockReturnValue({
       docMountFiles: files,
       docMountFileLinks: links,
-      docMountFilesAlias: files,
-      characters,
+      // One object under two names is asked once.
+      docMountFolders: files,
+      characters: { dbTarget: 'main' },
       llmLogs: logs,
       plainHelper: { dbTarget: 'mountIndex' },
     });
@@ -64,7 +64,6 @@ describe('openMountIndexForRepositories', () => {
 
     expect(files.verifyStructure).toHaveBeenCalledTimes(1);
     expect(links.verifyStructure).toHaveBeenCalledTimes(1);
-    expect(characters.verifyStructure).not.toHaveBeenCalled();
     expect(logs.verifyStructure).not.toHaveBeenCalled();
   });
 
@@ -125,7 +124,7 @@ describe('openMountIndexForRepositories', () => {
   });
 
   it('refuses when no mount-index repository is found, rather than passing with nothing ensured', async () => {
-    mockGetRepositories.mockReturnValue({ characters: repo('main') });
+    mockGetRepositories.mockReturnValue({ characters: { dbTarget: 'main' } });
 
     const result = await openMountIndexForRepositories({});
 

@@ -71,7 +71,6 @@ interface WriterUserRepos {
   imageProfiles: { findById: jest.Mock; findAll: jest.Mock };
   embeddingProfiles: { findById: jest.Mock; findAll: jest.Mock };
   projects: { findById: jest.Mock; findAll: jest.Mock };
-  files: { findAll: jest.Mock };
 }
 
 interface WriterGlobalRepos {
@@ -133,9 +132,6 @@ function makeUserRepos(): WriterUserRepos {
     },
     projects: {
       findById: jest.fn<() => Promise<unknown>>().mockResolvedValue(null),
-      findAll: jest.fn<() => Promise<unknown[]>>().mockResolvedValue([]),
-    },
-    files: {
       findAll: jest.fn<() => Promise<unknown[]>>().mockResolvedValue([]),
     },
   };
@@ -417,10 +413,6 @@ describe('ndjson-writer', () => {
       globalRepos.wardrobe.findByCharacterId.mockResolvedValue([
         { id: 'coat', characterId: character.id, title: 'Travelling coat', types: ['top'], imageFileId: 'link-1' },
       ]);
-      // The item's pictures ride in the vault, each blob with its link's meta;
-      // the export reads no `files` rows for them any more.
-      const findByLinkedTo = jest.fn<(id: string) => Promise<unknown[]>>().mockResolvedValue([]);
-      (globalRepos as unknown as { files: unknown }).files = { findByLinkedTo };
 
       const records = (await drain(
         streamExportRecords({
@@ -432,7 +424,6 @@ describe('ndjson-writer', () => {
       )) as unknown as Array<Record<string, unknown>>;
 
       const data = records.find((r) => r.kind === 'wardrobe_item')!.data as Record<string, unknown>;
-      expect(findByLinkedTo).not.toHaveBeenCalled();
       // Archived garments are read too: their pictures ride in the vault.
       expect(globalRepos.wardrobe.findByCharacterId).toHaveBeenCalledWith(character.id, true);
       expect(data.imageFileId).toBe('link-1');

@@ -92,7 +92,6 @@ beforeEach(() => {
       findApiKeyById: jest.fn(async (id: string) => ({ id, key_value: `sk-${id}` })),
       findAll: jest.fn(async () => [{ id: 'cheap-1', provider: 'OPENAI', modelName: 'cheap' }]),
     },
-    chatSettings: { findByUserId: jest.fn(async () => null) },
     chats: {
       findById: jest.fn(async () => ({
         id: CHAT_ID,
@@ -101,7 +100,6 @@ beforeEach(() => {
       getMessages: jest.fn(async () => []),
     },
     characters: { findById: jest.fn(async () => ({ id: 'char-marguerite', name: 'Marguerite' })), findAll: jest.fn(async () => []) },
-    files: { create: jest.fn(async (e: Record<string, unknown>, opts: { id: string }) => ({ ...e, id: opts.id })) },
   })
   mocked(createImageProvider).mockImplementation(() => ({
     generateImage: jest.fn(async () => ({ images: [{ b64Json: Buffer.from('png').toString('base64'), mimeType: 'image/png' }] })),

@@ -33,7 +33,6 @@ const DOC_CONTENT = '# Field Notes\n\nThe zeppelin listed to starboard.';
 
 function reposWithDocument(overrides: Record<string, unknown> = {}) {
   return {
-    files: { findById: jest.fn(async () => null) },
     docMountFileLinks: {
       findByIdWithContent: jest.fn(async () => ({
         id: 'link-1',

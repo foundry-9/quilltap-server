@@ -148,7 +148,6 @@ function createMockRepos(overrides?: {
       findApiKeyById: overrides?.findApiKeyById ?? jest.fn().mockResolvedValue({ key_value: 'sk-test-key' }),
       findAll: overrides?.findAll ?? jest.fn().mockResolvedValue([createMockDefaultProfile()]),
     },
-    chatSettings: { findByUserId: jest.fn() },
   }
 }
 

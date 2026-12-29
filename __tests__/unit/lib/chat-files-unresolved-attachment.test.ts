@@ -5,8 +5,7 @@
  * reach the model. Nothing throws.
  *
  * Before Phase 5 a legacy row no store held was loaded from the row itself;
- * that fallback is gone with the resolver's `legacy-row` step, so the row is
- * never read.
+ * that fallback is gone with the resolver's `legacy-row` step.
  */
 
 jest.mock('@/lib/repositories/factory', () => ({
@@ -36,16 +35,6 @@ const { fileStorageManager } = jest.requireMock('@/lib/file-storage/manager') as
   fileStorageManager: { downloadFile: jest.Mock };
 };
 
-const DISK_ROW = {
-  id: 'disk-file-1',
-  storageKey: 'disk-file-1/lighthouse.png',
-  category: 'IMAGE',
-  mimeType: 'image/png',
-  originalFilename: 'lighthouse.png',
-  size: 9,
-  sha256: 'sha-disk',
-};
-
 const NOTES_LINK = {
   id: 'link-notes',
   fileId: 'content-notes',
@@ -60,7 +49,6 @@ const NOTES_LINK = {
 
 function repos() {
   return {
-    files: { findById: jest.fn(async (id: string) => (id === DISK_ROW.id ? DISK_ROW : null)) },
     docMountLinkAliases: { findLinkIdByLegacyFileId: jest.fn(async () => null) },
     docMountFileLinks: {
       findByIdWithContent: jest.fn(async (id: string) => (id === NOTES_LINK.id ? NOTES_LINK : null)),
@@ -79,13 +67,12 @@ beforeEach(() => {
 });
 
 describe('loadChatFilesForLLM — an attachment that names nothing', () => {
-  it('skips a legacy row no store holds, without reading the row or its bytes', async () => {
+  it('skips an id no store holds, without reading any bytes', async () => {
     const r = repos();
     getRepositories.mockReturnValue(r);
 
     await expect(loadChatFilesForLLM(['disk-file-1'])).resolves.toEqual([]);
 
-    expect(r.files.findById).not.toHaveBeenCalled();
     expect(fileStorageManager.downloadFile).not.toHaveBeenCalled();
   });
 

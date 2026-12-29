@@ -73,7 +73,6 @@ describe('child proxy — the refusal ledger', () => {
         findById: jest.fn(),
         update: jest.fn(),
       },
-      chatSettings: { findByUserId: jest.fn() },
     };
     mockedRepoSource.mockReturnValue(repos as never);
 
@@ -97,7 +96,6 @@ describe('child proxy — the refusal ledger', () => {
     expect(repos.chats.incrementModerationRefusalCount).not.toHaveBeenCalled();
     expect(repos.chats.findById).not.toHaveBeenCalled();
     expect(repos.chats.update).not.toHaveBeenCalled();
-    expect(repos.chatSettings.findByUserId).not.toHaveBeenCalled();
 
     expect(writes).toHaveLength(1);
     expect(writes[0].method).toBe('chats.incrementModerationRefusalCount');

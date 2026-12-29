@@ -40,6 +40,7 @@ jest.mock('@/lib/import/quilltap-import-stream', () => ({ assembleExportFromStre
 jest.mock('@/lib/tools/almanack', () => ({ generateAndSaveAlmanack: jest.fn() }))
 jest.mock('@/lib/progress/operation-progress-sse', () => ({ operationProgressSseResponse: jest.fn() }))
 jest.mock('@/lib/services/ai-import.service', () => ({ runAIImportStreaming: jest.fn() }))
+jest.mock('@/lib/files/delete-stored-file', () => ({ deleteStoredFile: jest.fn() }))
 jest.mock('@/lib/file-storage/manager', () => ({
   fileStorageManager: { downloadFile: jest.fn(), deleteFile: jest.fn() },
 }))
@@ -49,6 +50,7 @@ import { getServerSession } from '@/lib/auth/session'
 import { getRepositories, getRepositoriesSafe } from '@/lib/repositories/factory'
 import { createMockRepositoryContainer, setupAuthMocks } from '../fixtures/mock-repositories'
 import { deleteAllUserData } from '@/lib/backup/restore-service'
+import { deleteStoredFile } from '@/lib/files/delete-stored-file'
 import { startProcessor, stopProcessor } from '@/lib/background-jobs/processor'
 import { setMaxConcurrentJobs } from '@/lib/instance-settings'
 import { createNdjsonStream } from '@/lib/export/ndjson-writer'
@@ -84,7 +86,6 @@ beforeEach(() => {
   jest.mocked(getRepositories).mockReturnValue(mockRepos)
   jest.mocked(getRepositoriesSafe).mockResolvedValue(mockRepos)
   setupAuthMocks(jest.mocked(getServerSession) as unknown as Parameters<typeof setupAuthMocks>[0], mockRepos)
-  mockRepos.files = { ...mockRepos.files, findByCategory: jest.fn(async () => []), delete: jest.fn() }
 })
 
 describe('system/tools POST bodies are validated (phase 5a)', () => {
@@ -103,7 +104,7 @@ describe('system/tools POST bodies are validated (phase 5a)', () => {
     ['import-execute with an unknown conflict strategy', 'import-execute', { exportData: validExport, options: { conflictStrategy: 'merge' } }, 'Invalid conflictStrategy', () => executeImport],
     ['import-execute with malformed selectedIds', 'import-execute', { exportData: validExport, options: { conflictStrategy: 'skip', selectedIds: ['a'] } }, 'selectedIds', () => executeImport],
     ['capabilities-report-generate with a non-uuid progressId', 'capabilities-report-generate', { progressId: 'nope' }, 'progressId', () => generateAndSaveAlmanack],
-    ['capabilities-report-delete with no reportId', 'capabilities-report-delete', {}, 'Missing reportId', () => mockRepos.files.delete],
+    ['capabilities-report-delete with no reportId', 'capabilities-report-delete', {}, 'Missing reportId', () => deleteStoredFile],
     ['ai-import-stream with no profileId', 'ai-import-stream', { sourceText: 'hello' }, 'Missing required field: profileId', () => runAIImportStreaming],
     ['ai-import-stream with no source', 'ai-import-stream', { profileId: 'p1' }, 'Must provide at least one source file or source text', () => runAIImportStreaming],
     ['ai-import-stream with an unknown regenerate step', 'ai-import-stream', { profileId: 'p1', sourceText: 'x', regenerateSteps: ['everything'] }, 'regenerateSteps', () => runAIImportStreaming],
