@@ -185,3 +185,30 @@ describe('L267: the one-character import', () => {
     for (const words of WORDS) expect(sent).toContain(words);
   });
 });
+
+describe("L318: a file dated in SillyTavern's compact form", () => {
+  const messages = conversation().map((line, at) => ({ ...line, send_date: `2023-11-16@07h4${at}m32s` }));
+  const create_date = '2023-11-16 @07h 39m 5s 120ms';
+  const startedAt = new Date(2023, 10, 16, 7, 39, 5, 120).toISOString();
+
+  const expectFileDates = async (chatId: string) => {
+    const { chat, lines } = await stored(chatId);
+    expect(lines.map((line) => line.content)).toEqual(WORDS);
+    expect(lines.map((line) => line.createdAt)).toEqual([0, 1, 2, 3].map((n) => new Date(2023, 10, 16, 7, 40 + n, 32).toISOString()));
+    expect(chat.createdAt).toBe(startedAt);
+    expect(chat.lastMessageAt).toBe(lines[3].createdAt);
+    for (const seat of chat.participants) expect(seat.createdAt).toBe(startedAt);
+  };
+
+  it('keeps those dates on the chat, the seats and the lines through the wizard', async () => {
+    await expectFileDates((await importWithPersona({ messages, create_date })).chatId);
+  });
+
+  it('keeps them through the one-character import', async () => {
+    const { chat } = await importLegacyChat(
+      { chatData: { messages, create_date }, characterId: await makeCharacter('Hesper'), connectionProfileId: profileId },
+      repos(),
+    );
+    await expectFileDates(chat.id);
+  });
+});

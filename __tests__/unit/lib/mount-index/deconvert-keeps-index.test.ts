@@ -143,6 +143,7 @@ function addChunk(linkId: string): string {
     `INSERT INTO doc_mount_chunks (id, linkId, mountPointId, chunkIndex, content, tokenCount, embedding, createdAt, updatedAt)
      VALUES (?, ?, ?, 0, 'chunk text', 2, ?, ?, ?)`
   ).run(id, linkId, MP, Buffer.from([1, 2, 3, 4]), now, now);
+  db.prepare('UPDATE doc_mount_file_links SET chunkCount = chunkCount + 1 WHERE id = ?').run(linkId);
   return id;
 }
 
@@ -517,6 +518,7 @@ describe('a picture in a store moved out to a folder (#1032)', () => {
     });
     const doc = await writeDoc('notes/a.md', '# A');
     const pdf = await writeBlob('scans/report.pdf', PDF);
+    addChunk(doc.id);
     const left = await writeDoc('notes/list.txt', 'left out');
     await writeStoreToDirectory(store(), target);
 

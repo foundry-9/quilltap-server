@@ -461,32 +461,6 @@ export class DocMountBlobsRepository {
   }
 
   /**
-   * The uploads a folder-backed store keeps in the database whose text was
-   * extracted and never chunked, so that search and recall cannot find them. In a
-   * database-backed store the rescan picks such a file up.
-   */
-  async listExtractedWithoutChunks(): Promise<DocMountBlobWithLink[]> {
-    return safeQuery(
-      async () => {
-        const rows = this.db().prepare(
-          `SELECT ${BLOB_WITH_LINK_COLUMNS} ${BLOB_WITH_LINK_FROM}
-           JOIN doc_mount_points m ON m.id = l.mountPointId
-           JOIN doc_mount_files f ON f.id = l.fileId
-           WHERE m.mountType <> 'database' AND f.source = 'database'
-             AND l.extractionStatus = 'converted' AND l.chunkCount = 0
-             AND l.extractedText IS NOT NULL
-           ORDER BY l.mountPointId, l.relativePath`
-        ).all() as DocMountBlobWithLink[];
-        logger.debug('Listed the uploads with extracted text and no chunks', { count: rows.length });
-        return rows.map(asRead);
-      },
-      'Failed to list uploads with extracted text and no chunks',
-      {},
-      [],
-    );
-  }
-
-  /**
    * Update the description on one link to a blob row. Blobs themselves don't
    * carry per-link metadata; the description is a property of the
    * (mountPoint, path) link, and content-addressing means one blob row can

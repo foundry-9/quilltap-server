@@ -51,6 +51,9 @@ import { createHash, randomUUID } from 'crypto';
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import {
+  ArchiveFormatError,
+  ArchiveIntegrityError,
+  ArchivePassphraseMismatchError,
   encryptArchive,
   decryptArchive,
   isEncryptedArchive,
@@ -64,21 +67,28 @@ import { reindexLinks } from '@/lib/mount-index/reindex';
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
 import { retireMemories } from '@/lib/memory/retire';
 import { memoryIndex } from '@/lib/memory/index-store';
+import { restoreStrippedMemories } from '@/lib/memory/restore-stripped';
 import { CHARACTER_INVENTORY_FOLDER, CHARACTER_WARDROBE_FOLDER } from '@/lib/mount-index/character-vault';
 import { CHARACTER_VAULT_KEEP_PATHS } from '@/lib/characters/vault/layout';
 import type { ChatParticipantBase } from '@/lib/schemas/chat.types';
 import { isTextDocumentFileType } from '@/lib/schemas/mount-index.types';
 import type { CharacterArchivedResponse, CharacterRehydratedResponse } from '@/lib/api/contract/responses/characters';
 import { getErrorMessage } from '@/lib/error-utils';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
+import { runDetached, RunStoppedError, throwIfRunStopped } from '@/lib/process/stoppable-runs';
+import { yieldToEventLoop } from '@/lib/utils/sleep';
 import {
   ARCHIVE_BUNDLE_FILENAME,
   ARCHIVE_BUNDLE_MIME_TYPE,
+  type ArchiveBundleSidecar,
   deleteArchiveBundle,
+  listArchiveBundleIds,
   readArchiveBundleBytes,
   readArchiveSidecar,
   writeArchiveBundleBytes,
   writeArchiveSidecar,
 } from '@/lib/characters/archive-bundles';
+import { makeWokenMemoryRepairDue, runWokenMemoryRepair, type DueWokenMemoryRepair } from './woken-memory-marker';
 
 /**
  * What an archive and a rehydrate answer. The route sends them as they are, so
@@ -244,6 +254,10 @@ export async function rehydrateCharacter(
     warnings = outcome.warnings;
   }
 
+  // Before the commit, so that a server stopped at any point after it looks at
+  // this character at its next start.
+  const repairDue = archiveFileId ? wokenMemoryRepairDue(characterId) : undefined;
+
   // The commit. The §4.4 guard sanctions exactly one patch on an archived
   // row — { archivedAt: null } alone — so the pointer cleanup rides second.
   await repos.characters.update(characterId, { archivedAt: null } as never);
@@ -256,6 +270,14 @@ export async function rehydrateCharacter(
   }
 
   await restoreCharacterSeats(characterId);
+
+  // The bundle just read may have been made of memories that an earlier wake had
+  // stripped, and the one-time pass left this character out while asleep. Behind
+  // the answer: every other bundle on disk is opened to see whose it is.
+  if (archiveFileId) {
+    runDetached('woken-memories-after-wake', () =>
+      runWokenMemoryRepair(() => repairWokenMemories({ characterId, besides: archiveFileId }), repairDue));
+  }
 
   // Re-chunk + re-embed the restored vault content (§6 step 5). Non-fatal:
   // the boot reconcile sweep is the backstop, and the character is already
@@ -307,6 +329,58 @@ async function restoreArchiveBundle(
     );
   }
 
+  const { exportData, warnings: bundleWarnings } = await openArchiveBundle(sidecar, raw, characterId);
+
+  const result = await executeImport(userId, exportData, {
+    conflictStrategy: 'skip',
+    includeMemories: true,
+    includeRelatedEntities: false,
+    preserveIds: true,
+    preserveIdsMode: {
+      mode: 'skip-if-present',
+      targetCharacterId: characterId,
+      targetVaultMountPointId: character.characterDocumentMountPointId ?? null,
+    },
+    dates: 'kept',
+  });
+
+  if (!result.success) {
+    // Failing before the tombstone clear is the whole contract (§6): the
+    // character stays archived, the bundle stays put, and because the import
+    // is additive at preserved ids a re-run skips whatever did land.
+    const detail = result.warnings.length > 0 ? result.warnings.join('; ') : 'unknown import error';
+    // Say "rehydrate" in the log. The importer's own warning names only the
+    // import module, so a failed rehydrate otherwise leaves no log line that
+    // grepping for the operation would ever find.
+    logger.error('Rehydrate failed: the archive bundle import was refused', {
+      characterId,
+      archiveFileId,
+      detail,
+    });
+    throw new CharacterRehydrationError(characterId, `the bundle import failed: ${detail}`);
+  }
+
+  return {
+    restored: {
+      memories: result.imported.memories ?? 0,
+      documents: result.imported.documentStoreDocuments ?? 0,
+      blobs: result.imported.documentStoreBlobs ?? 0,
+    },
+    warnings: [...bundleWarnings, ...result.warnings],
+  };
+}
+
+/**
+ * Decrypt a bundle, check it against its record, and read it. Throws when it is
+ * damaged, is locked by another passphrase, or is not a whole archive of one
+ * character: of `characterId`, when the caller knows whose it should be.
+ */
+async function openArchiveBundle(
+  sidecar: ArchiveBundleSidecar,
+  raw: Buffer,
+  characterId?: string,
+): Promise<{ exportData: ExportData; characterId: string; warnings: string[] }> {
+  const archiveFileId = sidecar.id;
   // §4.2c: bundles written since the encryption revision carry the QTAPARC1
   // magic; a pre-encryption bundle is plaintext NDJSON and passes through.
   // decryptArchive resolves the instance passphrase itself and diagnoses a
@@ -367,49 +441,114 @@ async function restoreArchiveBundle(
 
   const data = exportData.data;
   const characters = (data && 'characters' in data ? data.characters : undefined) ?? [];
-  if (characters.length !== 1 || characters[0]?.id !== characterId) {
+  if (characters.length !== 1 || !characters[0]?.id || (characterId !== undefined && characters[0].id !== characterId)) {
     throw new ArchiveVerificationError(
-      `the bundle does not carry character ${characterId} (it holds ${characters.length} character record(s))`
+      `the bundle does not carry ${characterId === undefined ? 'one character' : `character ${characterId}`} (it holds ${characters.length} character record(s))`
     );
   }
 
-  const result = await executeImport(userId, exportData, {
-    conflictStrategy: 'skip',
-    includeMemories: true,
-    includeRelatedEntities: false,
-    preserveIds: true,
-    preserveIdsMode: {
-      mode: 'skip-if-present',
-      targetCharacterId: characterId,
-      targetVaultMountPointId: character.characterDocumentMountPointId ?? null,
-    },
-    dates: 'kept',
-  });
+  return { exportData, characterId: characters[0].id, warnings: clobberWarnings };
+}
 
-  if (!result.success) {
-    // Failing before the tombstone clear is the whole contract (§6): the
-    // character stays archived, the bundle stays put, and because the import
-    // is additive at preserved ids a re-run skips whatever did land.
-    const detail = result.warnings.length > 0 ? result.warnings.join('; ') : 'unknown import error';
-    // Say "rehydrate" in the log. The importer's own warning names only the
-    // import module, so a failed rehydrate otherwise leaves no log line that
-    // grepping for the operation would ever find.
-    logger.error('Rehydrate failed: the archive bundle import was refused', {
-      characterId,
-      archiveFileId,
-      detail,
-    });
-    throw new CharacterRehydrationError(characterId, `the bundle import failed: ${detail}`);
+/** Note that a wake is owed the repair. A marker that cannot be cleared does not stop the wake. */
+function wokenMemoryRepairDue(characterId: string): DueWokenMemoryRepair | undefined {
+  try {
+    return makeWokenMemoryRepairDue();
+  } catch (error) {
+    logger.warn('Could not note that a woken character\'s memories are due a repair', { characterId, error: getErrorMessage(error) });
+    return undefined;
   }
+}
 
-  return {
-    restored: {
-      memories: result.imported.memories ?? 0,
-      documents: result.imported.documentStoreDocuments ?? 0,
-      blobs: result.imported.documentStoreBlobs ?? 0,
-    },
-    warnings: [...clobberWarnings, ...result.warnings],
+/** What {@link repairWokenMemories} did. */
+export interface WokenMemoryRepairResult {
+  /** Bundles of a character who is awake. */
+  bundles: number;
+  /** Memories changed. */
+  repaired: number;
+  /** Bundles that are gone, damaged or locked by another passphrase. */
+  unreadable: number;
+  /** Bundles passed over for a reason that may not hold next time. */
+  failed: number;
+}
+
+/** A bundle that will read no better next time, as against one that could not be read now. */
+const isUnreadableBundle = (error: unknown): boolean =>
+  error instanceof ArchiveVerificationError || error instanceof ArchivePassphraseMismatchError ||
+  error instanceof ArchiveIntegrityError || error instanceof ArchiveFormatError;
+
+/**
+ * Give the memories that a wake stripped before 5.1 their chat, project, subject
+ * and dates back, from the bundles still on disk (#1187 stopped the stripping;
+ * it did not mend what had been stripped). A wake clears
+ * `characters.archiveFileId`, so a bundle is matched by the character inside it.
+ * A bundle whose character is asleep or gone is passed over, and so is one that
+ * cannot be read. What a row is given back is
+ * `memories.restoreStrippedFields`'s to decide; a second run changes nothing.
+ *
+ * Bundles are read one at a time, for each is decrypted whole, as a wake does,
+ * and newest first: a character may have several, and the newest holds what was
+ * changed between two wakes. An older one then fills in only what is still empty.
+ *
+ * @param only - `characterId`: that character's bundles only; `besides`: a
+ *   bundle not to read
+ * @throws when the folder of bundles cannot be listed
+ */
+export async function repairWokenMemories(
+  only: { characterId?: string; besides?: string } = {},
+): Promise<WokenMemoryRepairResult> {
+  const result: WokenMemoryRepairResult = { bundles: 0, repaired: 0, unreadable: 0, failed: 0 };
+  const passedOver = (archiveFileId: string, error: unknown) => {
+    if (error instanceof RunStoppedError) throw error;
+    if (isUnreadableBundle(error)) result.unreadable++;
+    else result.failed++;
+    logger.warn('Archive bundle passed over in the repair of woken memories', { archiveFileId, error: getErrorMessage(error) });
   };
+
+  const sidecars: ArchiveBundleSidecar[] = [];
+  for (const id of await listArchiveBundleIds()) {
+    if (id === only.besides) continue;
+    try {
+      const sidecar = await readArchiveSidecar(id);
+      // Null: not a bundle's folder, or one with no record to check it against.
+      if (sidecar) sidecars.push(sidecar);
+    } catch (error) {
+      passedOver(id, error);
+    }
+  }
+  sidecars.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  logger.debug('Looking for woken memories to repair from archive bundles', { bundles: sidecars.length, ...only });
+
+  for (const sidecar of sidecars) {
+    const archiveFileId = sidecar.id;
+    throwIfRunStopped();
+    await yieldToEventLoop();
+    try {
+      const raw = await readArchiveBundleBytes(archiveFileId);
+      if (!raw) {
+        result.unreadable++;
+        logger.info('Archive bundle passed over: its bytes are gone', { archiveFileId });
+        continue;
+      }
+      const { exportData, characterId } = await openArchiveBundle(sidecar, raw);
+      if (only.characterId !== undefined && characterId !== only.characterId) continue;
+      const character = await withStrictRepositoryFailures(() => getRepositories().characters.findByIdRaw(characterId));
+      if (!character || character.archivedAt) {
+        logger.debug('Archive bundle passed over: its character is not awake here', { archiveFileId, characterId, asleep: !!character });
+        continue;
+      }
+      result.bundles++;
+      const memories = ('memories' in exportData.data ? exportData.data.memories : undefined) ?? [];
+      const repaired = await restoreStrippedMemories(characterId, memories);
+      result.repaired += repaired;
+      logger.info('Compared a woken character\'s memories with the archive bundle', {
+        archiveFileId, characterId, bundled: memories.length, repaired,
+      });
+    } catch (error) {
+      passedOver(archiveFileId, error);
+    }
+  }
+  return result;
 }
 
 /**
@@ -491,7 +630,7 @@ function bufferToByteStream(buffer: Buffer): ReadableStream<Uint8Array> {
 }
 
 /**
- * §6 step 5: restored text documents come back with no chunks — `reindexLinks`
+ * §6 step 5: restored documents, uploads and pictures come back with no chunks — `reindexLinks`
  * without `force` chunks exactly the links whose chunkCount is 0, leaving the
  * keep-set (which never lost its chunks) alone — then the embedding scheduler
  * enqueues jobs for every un-embedded chunk in the mount.

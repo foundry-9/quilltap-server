@@ -888,7 +888,20 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
     async run(ctx) {
       const { logger } = booted(ctx);
       const { scanAllMountPoints } = await import('@/lib/mount-index/scan-runner');
-      const mountScanSettled = inBackground('mount-point-scan', () => scanAllMountPoints({ only: 'database' }))
+      const { getRepositories } = await import('@/lib/repositories/factory');
+      // First: every pass below trusts what a link says of its chunks.
+      const countsSettled = inBackground('mount-point-scan', () => getRepositories().docMountFileLinks.settleChunkCounts())
+        .then((putAtNone) => {
+          if (putAtNone > 0) logger.info('Files that lack their search chunks will be chunked again', { context: SERVER_STARTUP_LOG_CONTEXT, files: putAtNone });
+        })
+        .catch((settleError) => {
+          logger.warn('Could not check what the files of document stores say of their chunks', {
+            context: SERVER_STARTUP_LOG_CONTEXT,
+            error: getErrorMessage(settleError),
+          });
+        });
+      const mountScanSettled = countsSettled
+        .then(() => inBackground('mount-point-scan', () => scanAllMountPoints({ only: 'database' })))
         .catch((scanError) => {
           logger.warn('Document mount point scan failed', {
             context: SERVER_STARTUP_LOG_CONTEXT,
@@ -1324,6 +1337,27 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
             error: getErrorMessage(rewriteError),
           });
         });
+    },
+  },
+
+  // Give memories that a wake before 5.1 stripped their chat, project, subject
+  // and dates back from the archive bundles still on disk, once per instance.
+  // After the migrations and the file store. Fire-and-forget, and not held by the
+  // UI gate: every bundle has to be decrypted. One settings read once it is done.
+  {
+    id: 'repair-woken-memories',
+    roles: SERVER,
+    needs: ['file-storage', 'run-migrations'],
+    onError: warn('Failed to import the repair of woken memories'),
+    async run(ctx) {
+      const { logger } = booted(ctx);
+      const { repairWokenMemoriesOnce } = await import('@/lib/startup/repair-woken-memories');
+      inBackground('repair-woken-memories', repairWokenMemoriesOnce).catch((repairError) => {
+        logger.warn('The repair of woken memories failed; it runs again next boot', {
+          context: SERVER_STARTUP_LOG_CONTEXT,
+          error: getErrorMessage(repairError),
+        });
+      });
     },
   },
 

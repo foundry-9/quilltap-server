@@ -118,8 +118,9 @@ One runtime check stays literal on purpose: `typeof window`, which asks "is ther
 | 39 | `prune-embedding-status` | 38 | warn; fire-and-forget | — |
 | 40 | `builtin-refit-check` | 38 | warn; fire-and-forget | — |
 | 41 | `rewrite-commonplace-mirrors` | 23, 34 | warn; fire-and-forget, once per instance | — |
-| 42 | `mark-ready` | 38 | fail-startup | in `run`: `complete`, `markReady()`, `subsystem:ready` |
-| 43 | `track-background-settling` | 23, 24, 33 | fail-startup; fire-and-forget, 5-minute cap | — |
+| 42 | `repair-woken-memories` | 18, 13 | warn; fire-and-forget, once per instance | — |
+| 43 | `mark-ready` | 38 | fail-startup | in `run`: `complete`, `markReady()`, `subsystem:ready` |
+| 44 | `track-background-settling` | 23, 24, 33 | fail-startup; fire-and-forget, 5-minute cap | — |
 
 **The version guard's marker is stored inside `run-migrations`, by `storeCurrentVersion` and nothing else:** once as soon as the first migration of the run is recorded (the runner's `onFirstMigrationRecorded`), and once after a run that succeeds. Never move it to after the run only: a run that fails partway has already changed the schema, and the previous version must be refused (#724). The first call passes `keyFile: false`: it stores `highest_app_version` in the database and leaves `minServerVersion` in the `.dbkey` alone, because the key file is not part of a database backup and the desktop shell reads it before launching a server. Raised mid-run, it would still refuse the previous version after the database had been restored. Only the call after a successful run raises it.
 

@@ -38,6 +38,7 @@ import { ensureFolder, ensureFolderPath, folderHasContents } from './folder-path
 import type { StoreWriteVerb } from './capabilities';
 import { getErrorMessage } from '@/lib/error-utils';
 import { isJobChild } from '@/lib/process/runtime';
+import { yieldToEventLoop } from '@/lib/utils/sleep';
 
 const logger = createServiceLogger('MountIndex:DatabaseStore');
 
@@ -1196,6 +1197,8 @@ export async function rescanDatabaseMountPoint(mountPoint: DocMountPoint): Promi
           error: getErrorMessage(err),
         });
       }
+      // After a restore this runs while the server answers requests, and may chunk every file.
+      await yieldToEventLoop();
     }
 
     emitDocumentWritten({ mountPointId: mountPoint.id, relativePath: link.relativePath });

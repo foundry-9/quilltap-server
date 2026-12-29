@@ -539,6 +539,10 @@ describe('chokepoint grep-tests', () => {
     ])
   })
 
+  it('only restore-stripped.ts gives stripped rows their fields back, and refreshes their copies', () => {
+    expect(filesMatching(/\.restoreStrippedFields\(/)).toEqual(['lib/memory/restore-stripped.ts'])
+  })
+
   it('only retire.ts deletes memory rows', () => {
     expect(filesMatching(/\.bulkDeleteUnsafe\(/)).toEqual(['lib/memory/retire.ts'])
     expect(filesMatching(/memories\.(delete|deleteForCharacter|deleteBySourceMessageId|deleteByChatId|bulkDelete)\(/)).toEqual([])

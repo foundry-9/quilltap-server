@@ -80,6 +80,7 @@ const FROZEN_SERVER_ORDER = [
   'prune-embedding-status',
   'builtin-refit-check',
   'rewrite-commonplace-mirrors',
+  'repair-woken-memories',
   'mark-ready',
   'track-background-settling',
 ]
@@ -384,6 +385,7 @@ describe('runStartupPhases', () => {
   // it calls in the background, with how often.
   it.each([
     ['character-vault-backfill', '@/lib/startup/backfill-character-vaults', 'backfillCharacterVaults', 1],
+    ['mount-point-scan', '@/lib/repositories/factory', 'settleChunkCounts', 1],
     ['mount-point-scan', '@/lib/mount-index/scan-runner', 'scanAllMountPoints', 2],
     ['mount-point-scan', '@/lib/startup/backfill-upload-blob-text', 'backfillUploadBlobText', 1],
     ['settle-legacy-file-references', '@/lib/startup/settle-legacy-file-references', 'settleLegacyFileReferences', 1],
@@ -392,16 +394,19 @@ describe('runStartupPhases', () => {
     ['prune-embedding-status', '@/lib/embedding/prune-embedding-status', 'pruneEmbeddingStatus', 1],
     ['builtin-refit-check', '@/lib/embedding/builtin-refit-policy', 'checkBuiltinRefit', 1],
     ['rewrite-commonplace-mirrors', '@/lib/startup/rewrite-commonplace-mirrors', 'rewriteCommonplaceMirrorsOnce', 1],
+    ['repair-woken-memories', '@/lib/startup/repair-woken-memories', 'repairWokenMemoriesOnce', 1],
   ])('marks the background work of %s open from its first line: %s %s', async (id, module, name, times) => {
     const seen: string[][] = []
     const look = () => { seen.push(operationsOpenSince(performance.now())) }
+    const settleChunkCounts = async () => { if (name === 'settleChunkCounts') look(); return 0 }
     const mocks: Record<string, Record<string, unknown>> = {
+      '@/lib/repositories/factory': { getRepositories: () => ({ docMountFileLinks: { settleChunkCounts } }) },
       '@/lib/mount-index/scan-runner': { scanAllMountPoints: async () => [] },
       '@/lib/startup/backfill-upload-blob-text': { backfillUploadBlobText: async () => undefined },
     }
     // The vault backfill leads a chain of real steps, so it fails, which ends the chain.
     const fails = id === 'character-vault-backfill'
-    mocks[module] = { [name]: async () => { look(); if (fails) throw new Error('no vaults today') } }
+    if (name !== 'settleChunkCounts') mocks[module] = { [name]: async () => { look(); if (fails) throw new Error('no vaults today') } }
     for (const [path, exports] of Object.entries(mocks)) jest.doMock(path, () => exports)
     try {
       const { ctx, logger } = mockedContext()

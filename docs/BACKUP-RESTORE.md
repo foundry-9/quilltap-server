@@ -52,7 +52,9 @@ The backup creates a ZIP file containing:
   folded into these keys on restore. Either kind of restore clears
   `commonplace_mirrors_rewritten_v1` unless the backup carries it as done, and
   then rewrites the restored `Commonplace/` vault files in the background once it
-  has finished; if that fails, the next start tries again (5.0).
+  has finished; if that fails, the next start tries again (5.0). A Replace
+  restore does the same with `woken_memories_repaired_v1`: memories that a wake
+  before 5.1 stripped are repaired from the restored archive bundles.
 - Text replacement rules (the global find→replace list)
 - Folder structure
 
@@ -89,7 +91,8 @@ The backup creates a ZIP file containing:
 - Per-chat Document Mode pane state
 
 **Embeddings** (omitted wholesale in *compact* mode, which flags the archive so
-a restore queues a full re-index)
+a restore queues a full re-index, renders the chats and scans the document
+stores again)
 - Memory embeddings, per-character vector indices and vector entries
 - Conversation chunks and document-store chunks
 - TF-IDF vocabularies and per-entity embedding sync flags

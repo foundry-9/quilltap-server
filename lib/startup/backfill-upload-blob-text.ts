@@ -20,9 +20,12 @@
  * nothing — no flag needed, and anything a future write path leaves
  * unextracted is healed on the next boot.
  *
- * A second worklist is the uploads of folder-backed stores whose text was
- * extracted when they arrived and never chunked: until 5.0.4 the re-index after
- * the upload looked for them on disk. They are only chunked.
+ * A second worklist is the links that hold text and have no chunks, which no
+ * scan sees to: an upload kept in the database, whose text was extracted when it
+ * arrived (until 5.0.4 the re-index after the upload looked for a folder-backed
+ * store's on disk), and a picture with an album's record or a description, which
+ * is not a type the indexers read. An import of a store leaves a picture so, and
+ * a restore of a compact backup leaves both. They are only chunked.
  *
  * Runs in the parent after the document-store scan (it writes the
  * mount-index DB and enqueues jobs). Never throws.
@@ -34,8 +37,11 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { extractBlobText } from '@/lib/mount-index/store-file';
 import { EXTRACTABLE_BLOB_EXTENSIONS } from '@/lib/mount-index/path-utils';
 import { reindexDatabaseStoreFile } from '@/lib/doc-edit/reindex-file';
+import { detectFileType } from '@/lib/mount-index/scanner';
+import { rechunkPictureText } from '@/lib/photos/chunk-extracted-text';
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
 import { getErrorMessage } from '@/lib/error-utils';
+import { yieldToEventLoop } from '@/lib/utils/sleep';
 
 const logger = createServiceLogger('Startup:UploadBlobTextBackfill');
 
@@ -44,7 +50,7 @@ export interface UploadBlobTextBackfillResult {
   extracted: number;
   failed: number;
   storesTouched: number;
-  /** Uploads with text already, given the chunks they never had. */
+  /** Uploads and pictures with text already, given the chunks they did not have. */
   chunked: number;
 }
 
@@ -65,13 +71,27 @@ async function chunkUpload({ mountPointId, relativePath }: { mountPointId: strin
   }
 }
 
+/** Chunk the text a picture's link holds. False when it got no chunks. */
+async function chunkPictureText(link: { id: string; mountPointId: string; relativePath: string }): Promise<boolean> {
+  try {
+    return (await rechunkPictureText(link, getRepositories())) === 'chunked';
+  } catch (err) {
+    logger.warn('Chunking the text of a picture failed; the picture is as it was', {
+      mountPointId: link.mountPointId, relativePath: link.relativePath, error: getErrorMessage(err),
+    });
+    return false;
+  }
+}
+
 export async function backfillUploadBlobText(): Promise<UploadBlobTextBackfillResult> {
   const result: UploadBlobTextBackfillResult = { candidates: 0, extracted: 0, failed: 0, storesTouched: 0, chunked: 0 };
 
   try {
     const repos = getRepositories();
     const worklist = await repos.docMountBlobs.listUnextractedByExtensions([...EXTRACTABLE_BLOB_EXTENSIONS]);
-    const unchunked = await repos.docMountBlobs.listExtractedWithoutChunks();
+    const isPicture = (link: { relativePath: string }): boolean => detectFileType(link.relativePath) === null;
+    // A readable file on disk is the folder scan's.
+    const unchunked = (await repos.docMountFileLinks.listTextWithoutChunks()).filter((link) => isPicture(link) || link.source === 'database');
     result.candidates = worklist.length;
     if (worklist.length === 0 && unchunked.length === 0) {
       logger.debug('No unextracted text blobs; nothing to backfill');
@@ -108,10 +128,12 @@ export async function backfillUploadBlobText(): Promise<UploadBlobTextBackfillRe
 
       await chunkUpload(blob);
     }
-    for (const blob of unchunked) {
-      if (!(await chunkUpload(blob))) continue;
+    for (const link of unchunked) {
+      // After a restore this runs while the server answers requests.
+      await yieldToEventLoop();
+      if (!(await (isPicture(link) ? chunkPictureText(link) : chunkUpload(link)))) continue;
       result.chunked++;
-      touchedStores.add(blob.mountPointId);
+      touchedStores.add(link.mountPointId);
     }
 
     for (const mountPointId of touchedStores) {

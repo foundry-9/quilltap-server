@@ -65,6 +65,10 @@ export const METHOD_OVERRIDES: Record<string, 'read' | 'write'> = {
   'connections.recordApiKeyUsage': 'write',
   // memories: a footnote delta applied against the live row at commit (bug 231).
   'memories.appendReinforcementFootnotes': 'write',
+  // memories: the repair of what an old wake stripped, at start-up, after a restore and
+  // after a wake. Parent-side (it answers a count); classified so it can never be
+  // mistaken for a read.
+  'memories.restoreStrippedFields': 'write',
   // chats: the transcript counter's bump and its realtime hint. A write, so the parent
   // replays it on its RW connection; the child's own publish would be a no-op
   // anyway. Callers discard the return.
@@ -128,6 +132,9 @@ export const METHOD_OVERRIDES: Record<string, 'read' | 'write'> = {
   // caller that consumes the return must NOT run in the child; see
   // CHILD_UNSUPPORTED_METHODS for why linkFilesystemFile is deliberately excluded.
   'docMountFileLinks.linkDocumentContent': 'write',
+  // The check of every link's chunk count, at start-up and after a restore.
+  // Parent-side (it answers a count); classified so it can never be mistaken for a read.
+  'docMountFileLinks.settleChunkCounts': 'write',
   'docMountFileLinks.linkBlobContent': 'write',
   // The one way a link changes location (and takes its chunks' store with
   // it). `doc_move_file` and `doc_move_folder` reach it during an autonomous

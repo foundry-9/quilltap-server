@@ -1,6 +1,6 @@
 # Refactor 5.1 — Data that travels: backup, restore, import, export (S14)
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Landed: P1, P2, P3. Part of the 5.1 backend refactor: the index is [refactor-5-1.md](refactor-5-1.md), the order of the rows is in the [runbook](refactor-5-1-runbook.md). A backup or export that could not read something says so or fails. What a row must satisfy when it arrives is written once for each kind of row, and import and restore both use it.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). Landed: P1, P2, P3, P28. Part of the 5.1 backend refactor: the index is [refactor-5-1.md](refactor-5-1.md), the order of the rows is in the [runbook](refactor-5-1-runbook.md). A backup or export that could not read something says so or fails. What a row must satisfy when it arrives is written once for each kind of row, and import and restore both use it.
 
 Counts are from the tree on 2026-12-28. Line numbers drift, so sites are named by file and symbol. Other specs are named S1 to S17.
 
@@ -102,6 +102,10 @@ All were traced in the code and confirmed by a second reading. None was run.
 | L279 | medium | Import as New Data leaves every disguise without its portrait | `restore.ts` steps 22f-ter and 22f-quater | traced | P11 |
 | L280 (#1209) | low | Imported chats, and chats of a compact restore, are missing from conversation search until a turn, a restart or the daily sweep | `lib/import/`; `restore.ts` step 24a. The help states the limit for a compact restore, not for an import | traced | P3 |
 | L281 | low | Restoring an older backup brings back the retired multi-character prefill | `lib/llm/connection-profile-legacy-fields.ts` `seedLegacyConnectionProfileFields` | traced | P15 |
+| L316 (#1256) | medium | Memories of a character woken before 5.1 have lost their chat, project and dates | `lib/characters/archive-service.ts` | reproduced by its test | P28 |
+| L317 (#1257) | low | An import warning about a record that does not fit shows raw error JSON | `lib/public-error-text.ts` `publicErrorMessage` | reproduced by its test | P28 |
+| L318 (#1258) | medium | An imported SillyTavern chat loses its dates when the file uses SillyTavern's own date form | `lib/sillytavern/chat.ts` `parseSendDate` | reproduced by its test | P28 |
+| L319 (#1259) | medium | After restoring a compact backup, documents stay out of search, and opening their store does not bring them back | `lib/backup/restore/restore.ts` step 22d | reproduced by its test | P28 |
 
 ### Further candidates, not verified
 
@@ -769,7 +773,7 @@ Closes L266. Its test failed before the fix, for the wake and for a characters f
 - `memories.updateForCharacter` writes only the embedding column for a patch that is only an embedding, so `updatedAt` stays. Without it, the job that indexes a woken memory a moment later dated it to the wake again.
 - A date the file lacks, or that the schema refuses, becomes now. The memory is not refused for it.
 
-**Left.** Memories stripped by an earlier wake are not repaired. Their bundle still holds the right values if it was kept, but nothing reads it for this.
+**Left.** Memories stripped by an earlier wake were not repaired here. S14.P28 repairs them from the bundle, where it was kept (L316).
 
 ### S14.P2 — 2026-12-28
 
@@ -785,7 +789,7 @@ Closes L267. Its tests failed before the fix, for the wizard import, the one-cha
 - A line without any date is dated by the same rule. Before, a missing `send_date` stopped the import with an error after the chat had been made.
 - A number whose year has more than four digits counts as unreadable, because the message schema refuses it. Spaces around a date are trimmed.
 
-**Left.** Chats already here are P17's. `parseSendDate` does not read SillyTavern's own compact form (`2023-11-16@07h45m32s`), which older files use for lines and many headers use for `create_date`. Such lines keep the order of the file, dated by the import when no other date helps.
+**Left.** Chats already here are P17's. `parseSendDate` did not read SillyTavern's own compact form (`2023-11-16@07h45m32s`), nor milliseconds written as text; S14.P28 taught it both (L318).
 
 ### S14.P3 — 2026-12-28
 
@@ -806,3 +810,31 @@ Closes L268 and L280. Their tests failed before the fix: L268 for a `.qtap` file
 - Seven existing integration suites now stand in for the job processor or, in one case, index their chat first, because an import or a restore of a chat queues a job.
 
 **Left.** Chats imported before this keep the date of their import. P17 mends the SillyTavern ones. No phase mends a chat that came from a `.qtap` file.
+
+### S14.P28 — 2026-12-28
+
+Closes L316, L317, L318 and L319. Their tests failed before the fix. Nothing was struck.
+
+**What landed.**
+
+- **L316.** `repairWokenMemories` (`lib/characters/archive-service.ts`) opens each bundle on disk as the wake does, through the shared `openArchiveBundle`, newest first, and `restoreStrippedMemories` (`lib/memory/restore-stripped.ts`) puts the fields back over `memories.restoreStrippedFields`. It then drops the character's frozen archive, publishes `memories` and rewrites the Commonplace file of each subject that a digest was given back. `lib/startup/repair-woken-memories.ts` runs it once per instance, as the start-up phase `repair-woken-memories`, under the marker `woken_memories_repaired_v1`. Tests: `__tests__/integration/lib/characters/repair-woken-memories.integration.test.ts`.
+- **L317.** `publicErrorMessage` tells a schema error as the field and reason of its first three issues and counts the rest. A quoted pattern, the name of an unknown field and anything with a bracket or a brace in it become a plain phrase. Our own messages are told as they are, one that speaks of a pattern included.
+- **L318.** `parseSendDate` reads the compact form and digits. `sillytavern-history.integration.test.ts` holds both importers to it.
+- **L319.** The rule: a link never claims chunks that are not there. Its door is `docMountFileLinks.settleChunkCounts`, which puts at 0 the `chunkCount` of every link that claims more chunks than it has. The restore calls it when links and chunks are in, and start-up calls it before the first scan, which also mends an instance that restored a compact backup before this. Every other writer changes the count with the rows. `processMountFile` indexes such a file again though its bytes are unchanged. `scanStoresAfterRestore` (`lib/backup/restore/scan-stores.ts`) runs the start-up passes behind the answer, only when a link was put at 0. Tests: `__tests__/integration/lib/backup/compact-restore-documents.integration.test.ts`.
+- **L319, the gate.** `__tests__/unit/lib/mount-index/chunk-count-chokepoint.test.ts` is three fences (`defineFence`) over `lib/`, `server/`, `scripts/` and the CLI. The first fails on the next function that writes a link's count, or adds or removes chunk rows, in another way. It found 23 such writes in nine files. Two of them, the restore's, broke the rule. Its allow-list gives the reason for each function. The other two hold the two calls of the door to their place. Shipped migrations are exempt, because each start settles the counts after them.
+
+**Departures.**
+
+- L316: a row is touched only when its `createdAt` is later than the bundle's, which is the mark of such a wake. So a subject or chat that a person cleared after a sound wake stays cleared, and a later change that is not to the text keeps its `updatedAt`.
+- L316: the plan named no caller. The pass runs at start-up and after a Replace restore, since an older backup brings the stripped rows back. A wake also looks at the character's other bundles: a character stripped by one wake and archived again was asleep when the pass ran. It clears the marker before the wake is committed and sets it again when its own look succeeded, so a repair that a lock or a stop cut short, or that failed, is made by the next start (`lib/characters/woken-memory-marker.ts`). Two wakes at once leave the marker clear, which costs the next start one pass over every bundle. Import as New Data gives rows ids that no bundle knows, so it repairs nothing.
+- L316: a missing or damaged bundle does not keep the pass from being recorded. One that failed for another reason, a database read for example, does.
+- L318: the parts are checked in UTC and not against the local date built from them. An hour that the clocks skipped here is refused by the second check, though the file may come from a zone where it was a time. Text of up to four digits is still read as a year.
+- L319: the plan took it that the rescan of a database store chunks an uploaded text file. It passes over every link of file type `blob`, which such an upload is. No scan chunks the record of a kept picture either. So `listTextWithoutChunks` replaces `listExtractedWithoutChunks`, and `backfillUploadBlobText` chunks both, in both kinds of store. At a start it also gives pictures of an imported store the chunks they never had. `reindexLinks` takes such pictures too, through the same `rechunkPictureText`, and a PDF or Word file whose text has no chunks, so a reindex and the wake of a character reach them.
+- L319: the plan wrote the link with 0 when the archive lacks its chunks. The count is checked against the rows instead, once they are in. That also covers a file with only a part of its chunks and a chunk row that the restore refused.
+- L319: a store that was being scanned when the backup was made arrives `idle`. Its old claim kept the scan after the restore from it.
+- L319: a diagram has text and no chunks by design, so the scanner's new rule leaves it out. `rescanDatabaseMountPoint` yields after each file it chunks, because it now runs while the server answers requests.
+- `deconvert-keeps-index.test.ts` had entries with text, no chunks and a count of 0 for files that were meant to be indexed. Its helper now sets the count.
+
+**For later rows.** S15.P17's table takes over `scanStoresAfterRestore` (its `database-store-scan` and `upload-text` steps) and `repairWokenMemoriesAfterRestore`; the new marker belongs in S15.P3's registry with the rule of `commonplace_mirrors_rewritten_v1`, for a Replace only. S9.P15 must write `derivedFromSha256` null on a link that arrives without its chunks.
+
+**Left.** The pictures of an imported store get their chunks at the next start and not at the end of the import. If the vault file of a repaired digest cannot be written, or the server stops between the rows and the file, the file stays as it was until maintenance next touches that subject, as after any other change to a digest.

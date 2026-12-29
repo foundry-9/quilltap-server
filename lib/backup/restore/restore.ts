@@ -46,6 +46,8 @@ import type { DefaultableProfile } from '@/lib/database/repositories/defaultable
 import { memoryIndex } from '@/lib/memory/index-store';
 import { dropChildMemoryIndex } from '@/lib/memory/index-store/child-cache';
 import { reconcileEmbeddingDimensions } from '@/lib/startup/reconcile-embedding-dimensions';
+import { scanStoresAfterRestore } from './scan-stores';
+import { repairWokenMemoriesAfterRestore, requireWokenMemoryRepair } from '@/lib/startup/repair-woken-memories';
 import { reconcileConversationRendering } from '@/lib/startup/reconcile-conversation-rendering';
 import {
   requireCommonplaceMirrorRewrite,
@@ -737,7 +739,10 @@ async function restoreArchive(
       if (name !== mpData.name) {
         moduleLogger.debug('Restored document store under a free name', { mountPointId: mp.id, archived: mpData.name, name });
       }
-      await globalRepos.docMountPoints.create({ ...mpData, name }, { id: mp.id, ...(createdAt ? { createdAt } : {}) });
+      // A scan that was running when the backup was made does not run here, and
+      // its claim would keep the scan at the end (28) from the store.
+      const scanStatus = mpData.scanStatus === 'scanning' ? 'idle' : mpData.scanStatus;
+      await globalRepos.docMountPoints.create({ ...mpData, name, scanStatus }, { id: mp.id, ...(createdAt ? { createdAt } : {}) });
       takenStoreNames.add(name);
       restoredMountPointIds.add(mp.id);
       docMountPointsRestored++;
@@ -1046,6 +1051,7 @@ async function restoreArchive(
   // 22d. Document store file links (hard links to file content). Same
   // storage-type coercion as 22a — the three policy flags arrive as
   // INTEGER 0/1 and the schema demands booleans.
+  // `chunkCount` goes in as the archive holds it, and is checked in 22g.
   const docMountFileLinksTally = new OutcomeTally();
   for (const link of data.docMountFileLinks || []) {
     await restoreRow(docMountFileLinksTally, 'doc-store file link', String(link.relativePath), link.id, async () => {
@@ -1332,6 +1338,17 @@ async function restoreArchive(
       const { id, createdAt, updatedAt, ...chunkData } = chunk;
       await globalRepos.docMountChunks.create(chunkData as unknown as Parameters<typeof globalRepos.docMountChunks.create>[0], { id: chunk.id, ...archivedTimestamps(chunk) });
     });
+  }
+
+  // A link whose chunks did not all come (a compact backup, one that could not
+  // read them, a row refused above) must not say that it has them, or no scan
+  // makes them again. The stores are scanned at the end (28).
+  let linksWithoutChunks = 0;
+  try {
+    linksWithoutChunks = await globalRepos.docMountFileLinks.settleChunkCounts();
+  } catch (error) {
+    warnings.push(`Failed to check which restored files lack their search data; the next start checks again: ${publicErrorMessage(error)}`);
+    moduleLogger.warn('Failed to check the chunk counts of restored links', { error: getErrorMessage(error) });
   }
 
   // 22g-bis. What characters may do with the Markdown files a store keeps in
@@ -1755,6 +1772,20 @@ async function restoreArchive(
     moduleLogger.warn('Failed to clear the Commonplace mirror marker', { error: getErrorMessage(error) });
   }
 
+  // 22o-ter. The memories came from the archive too, and one made before 5.1 may
+  // hold some that a wake had stripped, with the bundle to mend them from. The
+  // repair of those is due again unless the archive says it was done. It starts
+  // at the end (27a). With new ids there is no bundle that knows a row.
+  let wokenMemoriesDue = false;
+  if (mode === 'replace') {
+    try {
+      wokenMemoriesDue = requireWokenMemoryRepair(instanceSettingRows);
+    } catch (error) {
+      warnings.push(`Failed to mark the memories of woken characters for a repair: ${publicErrorMessage(error)}`);
+      moduleLogger.warn('Failed to clear the marker of the woken-memory repair', { error: getErrorMessage(error) });
+    }
+  }
+
   // 22p. Stored-file references (refactor 4.17 Phases 5 and 10). A backup
   // made before the 4.17 reference rewrite holds `files.id`s where
   // references now hold link ids, and no migration will re-address them
@@ -1945,8 +1976,7 @@ async function restoreArchive(
         });
         warnings.push(
           'This was a compact backup, so search indexes were rebuilt rather than restored — ' +
-            'search will warm back up as re-indexing completes. Document chunks are rebuilt ' +
-            'as those stores are next touched.'
+            'search will warm back up as re-indexing completes.'
         );
       } else {
         warnings.push(
@@ -2103,6 +2133,14 @@ async function restoreArchive(
   // 27. Everything is written: rewrite the restored vaults' Commonplace files
   // from the restored digests, behind the answer.
   if (commonplaceMirrorsDue) rewriteCommonplaceMirrorsAfterRestore();
+
+  // 27a. Give memories that a wake had stripped their chat, project, subject and
+  // dates back from the restored bundles, behind the answer.
+  if (wokenMemoriesDue) repairWokenMemoriesAfterRestore();
+
+  // 28. The files that came without their chunks are chunked again, and queued
+  // for their vectors, behind the answer.
+  if (linksWithoutChunks > 0) scanStoresAfterRestore(linksWithoutChunks);
 
   return summary;
 }

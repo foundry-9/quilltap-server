@@ -39,15 +39,43 @@ export interface STChat {
   create_date?: number | string
 }
 
+/** SillyTavern's own compact form: `2023-11-16@07h45m32s`, `2023-5-12 @14h 23m 45s 123ms`. */
+const COMPACT_DATE =
+  /^(\d{4})\s*-\s*(\d{1,2})\s*-\s*(\d{1,2})\s*@\s*(\d{1,2})\s*h\s*(\d{1,2})\s*m\s*(\d{1,2})\s*s(?:\s*(\d{1,3})\s*ms)?$/i
+
+/**
+ * The moment a date in the compact form names, in local time: it carries no
+ * zone. Null when a part is out of range (month 13, 31 February, hour 25),
+ * which `Date` would roll over into another day. The parts are checked in UTC,
+ * so an hour that the clocks skipped here, but not where the file was written,
+ * is still a time.
+ */
+function compactDate([, ...parts]: RegExpExecArray): Date | null {
+  const [year, month, day, hour, minute, second, ms] = parts.map((part) => Number(part ?? 0))
+  const asWritten = new Date(Date.UTC(year, month - 1, day, hour, minute, second, ms))
+  const inRange =
+    asWritten.getUTCFullYear() === year && asWritten.getUTCMonth() === month - 1 && asWritten.getUTCDate() === day &&
+    asWritten.getUTCHours() === hour && asWritten.getUTCMinutes() === minute && asWritten.getUTCSeconds() === second
+  return inRange ? new Date(year, month - 1, day, hour, minute, second, ms) : null
+}
+
 /**
  * The moment a SillyTavern date names (`send_date`, `create_date`): a number of
- * milliseconds or a string. Null when it cannot tell, a missing date included:
- * the caller knows what stands beside the line, and "now" is never when an old
- * line was said ({@link stChatDates}).
+ * milliseconds, the same number written as text, or a date as text, the compact
+ * form ({@link COMPACT_DATE}) included. Null when it cannot tell, a missing
+ * date included: the caller knows what stands beside the line, and "now" is
+ * never when an old line was said ({@link stChatDates}).
  */
 export function parseSendDate(value: unknown): Date | null {
-  const sendDate = typeof value === 'string' ? value.trim() : value
-  if (typeof sendDate !== 'number' && typeof sendDate !== 'string') return null
+  if (typeof value !== 'number' && typeof value !== 'string') return null
+  let sendDate = typeof value === 'string' ? value.trim() : value
+
+  if (typeof sendDate === 'string') {
+    const compact = COMPACT_DATE.exec(sendDate)
+    if (compact) return compactDate(compact)
+    // Up to four digits are a year, as `Date` reads them.
+    if (/^\d{5,}$/.test(sendDate)) sendDate = Number(sendDate)
+  }
 
   let parsed = new Date(sendDate)
 

@@ -3,6 +3,7 @@
  * Tests lib/sillytavern/chat.ts - parseSendDate function
  */
 
+import { execFileSync } from 'node:child_process';
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 
 // Mock the logger
@@ -226,6 +227,53 @@ describe('Send Date Parser', () => {
 
         expect(result).toBeInstanceOf(Date);
         expect(Number.isNaN(result.getTime())).toBe(false);
+      });
+    });
+
+    // ============================================================================
+    // SillyTavern's compact form, and milliseconds written as text (L318)
+    // ============================================================================
+
+    describe('the compact form and digits', () => {
+      const compact: Array<[string, [number, number, number, number, number, number, number]]> = [
+        ['2023-11-16@07h45m32s', [2023, 10, 16, 7, 45, 32, 0]],
+        ['2023-11-16@07h45m32s123ms', [2023, 10, 16, 7, 45, 32, 123]],
+        ['2023-5-12 @14h 23m 45s 123ms', [2023, 4, 12, 14, 23, 45, 123]],
+        ['2023-5-2 @ 4h 3m 5s 7ms', [2023, 4, 2, 4, 3, 5, 7]],
+        [' 2024-02-29@00h00m00s ', [2024, 1, 29, 0, 0, 0, 0]],
+      ];
+
+      it.each(compact)('reads %s as local time', (text, parts) => {
+        expect(readSendDate(text)).toEqual(new Date(...parts));
+      });
+
+      // Jest gives a test file a copy of process.env, so another zone needs another process.
+      it.each([
+        ['UTC', '2023-11-16@07h45m32s', '2023-11-16T07:45:32.000Z'],
+        ['Asia/Tokyo', '2023-11-16@07h45m32s', '2023-11-15T22:45:32.000Z'],
+        ['Asia/Tokyo', '2023-5-12 @14h 23m 45s 123ms', '2023-05-12T05:23:45.123Z'],
+        ['Asia/Tokyo', '1700120732000', '2023-11-16T07:45:32.000Z'],
+        // An hour the clocks there skipped: the file was written somewhere else.
+        ['America/New_York', '2024-03-10@02h30m00s', '2024-03-10T07:30:00.000Z'],
+      ])('under TZ=%s reads %s as %s', (TZ, text, expected) => {
+        const script = `import { parseSendDate } from './lib/sillytavern/chat.ts'; process.stdout.write('=' + (parseSendDate(${JSON.stringify(text)})?.toISOString() ?? 'null'))`;
+        const out = execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], {
+          env: { ...process.env, TZ, LOG_LEVEL: 'error' }, encoding: 'utf8',
+        });
+        expect(out.split('=').pop()).toBe(expected);
+      }, 60_000);
+
+      it('reads digits as the number they hold', () => {
+        expect(readSendDate('1700120732000')).toEqual(new Date(1700120732000));
+        expect(readSendDate(' 1700120732000 ')).toEqual(new Date(1700120732000));
+      });
+
+      it.each([
+        '2023-13-01@07h45m32s', '2023-00-10@07h45m32s', '2023-02-31@07h45m32s', '2023-02-29@07h45m32s',
+        '2023-11-16@25h45m32s', '2023-11-16@24h00m00s', '2023-11-16@07h75m32s', '2023-11-16@07h45m60s',
+        '2023-11-16@07h45m', '1705923600000000',
+      ])('answers null for %s', (text) => {
+        expect(readSendDate(text)).toBeNull();
       });
     });
 

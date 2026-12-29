@@ -190,6 +190,20 @@ it('a memory whose file holds no usable date is dated now, not refused', async (
   expect(row.createdAt! >= startedAt && row.updatedAt! >= startedAt).toBe(true);
 });
 
+it('L317: a memory that does not fit is reported in words', async () => {
+  const ivo = await makeCharacter('Ivo Larkspur');
+  await makeMemory(ivo, 'Sweeps the gallery.', {});
+  const file = await exportOf(ivo);
+  const [memory] = (file.data as { memories: Array<Record<string, unknown>> }).memories;
+  memory.lastReinforcedAt = 'last Tuesday';
+
+  const result = await executeImport(SINGLE_USER_ID, file, { ...importOptions, conflictStrategy: 'duplicate' });
+  const [warning, ...rest] = result.warnings.filter((w) => w.startsWith('Failed to import memory'));
+  expect(rest).toEqual([]);
+  expect(warning).toContain('lastReinforcedAt');
+  expect(warning).not.toMatch(/[[{]|a path on the server|last Tuesday/);
+});
+
 describe('on another instance', () => {
   let file: Awaited<ReturnType<typeof exportOf>>;
 

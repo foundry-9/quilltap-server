@@ -98,6 +98,13 @@ const BEST_FIRST_ORDER_SQL = `reinforcedImportance DESC,
                      COALESCE(lastReinforcedAt, createdAt) DESC,
                      id ASC`;
 
+/** The fields of a row that a wake before 5.1 stripped, and the text that says whether it was edited since. */
+type StrippableFields = Pick<Memory, 'content' | 'summary' | 'source' | 'createdAt' | 'updatedAt'> &
+  Record<'chatId' | 'projectId' | 'aboutCharacterId', string | null>;
+
+/** Whether `date` is later than `than`; false when either is no date. */
+const isLater = (date: string, than: string | undefined): than is string => Date.parse(date) > Date.parse(than ?? '');
+
 /** A JSON id-list column one row's delta write may change. */
 type IdListColumn = 'relatedMemoryIds' | 'consolidatedFrom';
 
@@ -1017,6 +1024,69 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
       },
       'Error appending reinforcement footnotes',
       { characterId, memoryId }
+    );
+  }
+
+  /**
+   * Give a character's rows back what a wake before 5.1 took from them, from the
+   * rows as the archive bundle held them (`repairWokenMemories`).
+   *
+   * Such a wake dated every row anew, so a row whose `createdAt` is not later
+   * than the bundle's was not stripped, or has been put right, and is left alone:
+   * a chat or a subject cleared since by hand stays cleared. Of a stripped row,
+   * `chatId`, `projectId` and `aboutCharacterId` are filled in where the row holds
+   * nothing and what the bundle names is still here; `createdAt` goes back; and
+   * `updatedAt` goes back only while the text is the bundle's, so an edit made
+   * since keeps its date. Nothing else is written, the vector included.
+   *
+   * All in one transaction, so a large list is the caller's to split. Answers how
+   * many rows changed, and the subjects that a digest was given back, because
+   * copies are made of these fields: called only by `restoreStrippedMemories`
+   * (`lib/memory/restore-stripped.ts`), which sees to them. Parent process only.
+   */
+  async restoreStrippedFields(
+    characterId: string,
+    bundled: readonly Partial<Memory>[],
+  ): Promise<{ changed: number; digestSubjects: string[] }> {
+    return this.safeQuery(
+      async () => {
+        const digestSubjects = new Set<string>();
+        const changed = runAtomicallyOnMainDb('Woken memories', (db) => {
+          const read = db.prepare(
+            `SELECT "chatId", "projectId", "aboutCharacterId", "content", "summary", "source", "createdAt", "updatedAt"
+               FROM "memories" WHERE "id" = ? AND "characterId" = ?`,
+          );
+          const here = {
+            chatId: db.prepare('SELECT 1 FROM "chats" WHERE "id" = ?'),
+            projectId: db.prepare('SELECT 1 FROM "projects" WHERE "id" = ?'),
+            aboutCharacterId: db.prepare('SELECT 1 FROM "characters" WHERE "id" = ?'),
+          };
+          const write = db.prepare(
+            `UPDATE "memories" SET "chatId" = ?, "projectId" = ?, "aboutCharacterId" = ?, "createdAt" = ?, "updatedAt" = ? WHERE "id" = ?`,
+          );
+          let written = 0;
+          for (const was of bundled) {
+            const row = read.get(was.id, characterId) as StrippableFields | undefined;
+            if (!row || !isLater(row.createdAt, was.createdAt)) continue;
+            const field = (name: keyof typeof here): string | null =>
+              row[name] || (was[name] && here[name].get(was[name]) ? was[name] : row[name]);
+            const subject = field('aboutCharacterId');
+            const sameText = row.content === was.content && row.summary === was.summary;
+            write.run(
+              field('chatId'), field('projectId'), subject, was.createdAt,
+              sameText && isLater(row.updatedAt, was.updatedAt) ? was.updatedAt : row.updatedAt,
+              was.id,
+            );
+            written++;
+            if (row.source === 'CONSOLIDATED' && subject && !row.aboutCharacterId) digestSubjects.add(subject);
+          }
+          return written;
+        });
+        logger.debug('Gave stripped memories their fields back', { characterId, bundled: bundled.length, changed, digestSubjects: digestSubjects.size });
+        return { changed, digestSubjects: [...digestSubjects] };
+      },
+      'Error restoring the fields of stripped memories',
+      { characterId, count: bundled.length },
     );
   }
 

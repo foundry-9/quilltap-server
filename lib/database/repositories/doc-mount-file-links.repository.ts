@@ -630,6 +630,14 @@ function ensureLinkFolderId(
 }
 
 export type FileType = DocMountFile['fileType'];
+
+/** A link {@link DocMountFileLinksRepository.listTextWithoutChunks} answers. */
+export interface LinkWithoutChunks {
+  id: string;
+  mountPointId: string;
+  relativePath: string;
+  source: DocMountFile['source'];
+}
 export type FileSource = DocMountFile['source'];
 /** What a blob's content row may say it is: text goes to a document. */
 export type BlobFileType = Extract<FileType, 'pdf' | 'docx' | 'blob'>;
@@ -1493,6 +1501,65 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       'Error finding file link by id',
       { id },
       null
+    );
+  }
+
+  /**
+   * The door for a link whose `chunkCount` was not written with its chunks: a
+   * link that claims more chunks than it has is put at none, so that the next
+   * pass over it makes them all again. Every pass trusts the count, and every
+   * other writer changes it with the rows ({@link resetLinkChunksTx}), so this is
+   * asked where rows come in as they were stored elsewhere (a restore), and once
+   * at each start, for what an earlier version left. A write that is cut off
+   * between a link and its chunks is healed the same way.
+   *
+   * Every store, in one statement. Throws when the index cannot be written.
+   *
+   * @returns how many links were put at none
+   */
+  async settleChunkCounts(): Promise<number> {
+    return this.safeQuery(
+      async () => {
+        const db = requireMountIndexDb();
+        // A table that has not been made yet holds no chunks.
+        const held = tableExists(db, 'doc_mount_chunks')
+          ? '(SELECT COUNT(*) FROM doc_mount_chunks c WHERE c.linkId = doc_mount_file_links.id)'
+          : '0';
+        const { changes } = db
+          .prepare(`UPDATE doc_mount_file_links SET chunkCount = 0 WHERE chunkCount > 0 AND chunkCount > ${held}`)
+          .run();
+        logger.debug('Checked what links say of their chunks', { putAtNone: changes });
+        return changes;
+      },
+      'Error checking what links say of their chunks',
+    );
+  }
+
+  /**
+   * The links, in every store, that hold extracted text and have no chunks, so
+   * that search cannot find them, each with where its bytes are kept. Which of
+   * them a scan sees to, and how the rest are chunked, is the caller's to say
+   * (`lib/startup/backfill-upload-blob-text.ts`).
+   */
+  async listTextWithoutChunks(): Promise<LinkWithoutChunks[]> {
+    return this.safeQuery(
+      async () => {
+        const rows = requireMountIndexDb()
+          .prepare(
+            `SELECT l.id, l.mountPointId, l.relativePath, f.source
+               FROM doc_mount_file_links l
+               JOIN doc_mount_files f ON f.id = l.fileId
+              WHERE l.extractionStatus = 'converted' AND l.chunkCount = 0
+                AND TRIM(COALESCE(l.extractedText, '')) <> ''
+              ORDER BY l.mountPointId, l.relativePath`,
+          )
+          .all() as LinkWithoutChunks[];
+        logger.debug('Listed the links with extracted text and no chunks', { count: rows.length });
+        return rows;
+      },
+      'Error listing the links with extracted text and no chunks',
+      {},
+      [],
     );
   }
 

@@ -1,3 +1,5 @@
+import { z } from 'zod'
+
 import { encodeFrame } from '@/lib/chat/stream-frames'
 import { errorResponse, serverError, serverFailure } from '@/lib/api/responses'
 import { publicJob } from '@/lib/background-jobs/public-job'
@@ -184,5 +186,63 @@ describe('what an answer is built from', () => {
     const plain = { type: 'done' }
     expect(withPublicErrors(plain)).toBe(plain)
     expect(publicJob({ lastError: raw })).toEqual({ lastError: 'permission denied (EACCES)' })
+  })
+})
+
+describe('publicErrorMessage of a value that fails its schema (L317)', () => {
+  const Row = z.object({
+    content: z.string().min(1),
+    createdAt: z.iso.datetime(),
+    code: z.string().regex(/^\/srv\/[a-z]{2}$/).optional(),
+    kind: z.enum(['a', 'b']).optional(),
+    seats: z.array(z.object({ name: z.string() })).optional(),
+  })
+  const told = (value: unknown, schema: z.ZodType = Row): string => {
+    const { error } = schema.safeParse(value)
+    if (!error) throw new Error('The value fits')
+    return publicErrorMessage(error)
+  }
+
+  it('names the field in a sentence, not the error as JSON', () => {
+    const text = told({ content: 'Winds the clock.', createdAt: 'last Tuesday' })
+    expect(text).toContain('createdAt')
+    expect(text).not.toMatch(/[[{\n]/)
+    expect(text).not.toContain(PATH_STAND_IN)
+    expect(text).not.toContain('last Tuesday')
+  })
+
+  it('leaves out a pattern and the names of fields it does not know', () => {
+    const text = told({ content: 'x', createdAt: '2025-03-04T05:06:07.000Z', code: 'the secret word' })
+    expect(text).toMatch(/code/)
+    expect(text).not.toMatch(/srv|a-z|secret|a path/)
+    expect(told({ 'the secret word': 1 }, z.strictObject({}))).not.toContain('secret')
+  })
+
+  it('keeps a plain sentence of our own that speaks of a pattern, and hides one that quotes a pattern', () => {
+    const reason = 'className is required for span-styling patterns'
+    const Style = z.object({ className: z.string().optional() }).refine((style) => !!style.className, { message: reason, path: ['className'] })
+    expect(told({}, Style)).toBe(`className: ${reason}`)
+    const Name = z.object({ name: z.string().regex(/^[a-z]+$/, 'does not follow the naming pattern') })
+    expect(told({ name: '7' }, Name)).toBe('name: does not follow the naming pattern')
+    expect(told({ name: '7' }, z.object({ name: z.string().regex(/secret/) }))).toBe('name: is not in the expected form')
+  })
+
+  it('names a field inside a list by its place', () => {
+    expect(told({ content: 'x', createdAt: '2025-03-04T05:06:07.000Z', seats: [{ name: 'Una' }, {}] })).toContain('seats.1.name')
+  })
+
+  it('names the first few of many and counts the rest', () => {
+    const many = z.object(Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`field${i}`, z.string()])))
+    const text = told({}, many)
+    expect(text).toContain('field0')
+    expect(text).toContain('37 more')
+    expect(text).not.toContain('field3')
+    expect(text.length).toBeLessThan(400)
+  })
+
+  it('takes an error of the same shape from another copy of the library, and one with no issues', () => {
+    expect(publicErrorMessage({ name: 'ZodError', message: '[{}]', issues: [{ path: [], message: 'Expected an object' }] })).toContain('Expected an object')
+    expect(publicErrorMessage({ name: 'ZodError', message: '[]', issues: [] })).not.toContain('[')
+    expect(publicErrorMessage(Object.assign(new Error('Two issues are open'), { issues: ['a'] }))).toBe('Two issues are open')
   })
 })

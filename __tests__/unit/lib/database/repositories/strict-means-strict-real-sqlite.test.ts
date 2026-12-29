@@ -95,7 +95,7 @@ const SCOPED_READS: Array<[repo: string, method: string, args: unknown[], empty:
   ['docMountBlobs', 'listByMountPoint', [ID], []],
   ['docMountBlobs', 'listByMountPoint', [ID, { folder: 'maps' }], []],
   ['docMountBlobs', 'listUnextractedByExtensions', [['.pdf']], []],
-  ['docMountBlobs', 'listExtractedWithoutChunks', [], []],
+  ['docMountFileLinks', 'listTextWithoutChunks', [], []],
   ['docMountLinkMeta', 'findByLinkIds', [[ID]], new Map()],
   ['docMountLinkMeta', 'findByGenerationKey', ['key-1'], []],
   ['docMountLinkMeta', 'findLinksBySubject', [ID], []],

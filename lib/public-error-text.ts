@@ -9,7 +9,8 @@
  * report in one gets its text through here:
  *
  * - {@link publicErrorMessage} where the reason is worth telling (a provider's
- *   refusal, "Invalid backup: …"): the message without any place on disk;
+ *   refusal, "Invalid backup: …"): the message without any place on disk, and a
+ *   value that does not fit its schema told by field and reason;
  * - {@link systemErrorCode} where only the fact is: `serverFailure`
  *   (`lib/api/responses.ts`) adds it to a plain sentence.
  *
@@ -335,9 +336,56 @@ export function mapStrings(value: unknown, told: (text: string) => string, depth
   return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, mapStrings(inner, told, depth + 1)]));
 }
 
-/** The text of a caught value for an answer: `getErrorMessage` without any place on disk. Log the error itself beside it. */
+/** One of a schema error's issues, as far as {@link schemaErrorText} reads it. */
+interface SchemaIssue {
+  code?: unknown;
+  path?: unknown;
+  message?: unknown;
+}
+
+/** How many of a schema error's issues are told. */
+const ISSUES_TOLD = 3;
+
+/**
+ * Whether an issue's message is a sentence that can be told as it is. A bracket,
+ * a brace or a line break means a pattern or JSON. The schema library's own
+ * messages (every code but `custom`) may quote a pattern without either.
+ */
+const isPlainSentence = (code: unknown, message: string): boolean =>
+  message !== '' && !/[[{\n]/.test(message) && (code === 'custom' || !/\/\^|pattern\s*[:=]?\s*["'`/]/.test(message));
+
+/** What is wrong in one issue: its own message, unless that quotes a pattern or a name out of the data. */
+function issueText({ code, path, message }: SchemaIssue): string {
+  const field = Array.isArray(path) ? path.map(String).join('.') : '';
+  const told = code === 'unrecognized_keys'
+    ? 'has a field that is not known'
+    : typeof message === 'string' && isPlainSentence(code, message)
+      ? message
+      : 'is not in the expected form';
+  return field ? `${field}: ${told}` : told;
+}
+
+/**
+ * A schema error (Zod's) in a sentence: the field and the reason of the first
+ * few issues. Its own message is all the issues as JSON, patterns included.
+ * Null for any other error. Told by name and shape, so that this module needs
+ * no schema library, and an error from another copy of it counts too.
+ */
+function schemaErrorText(error: unknown): string | null {
+  const { name, issues } = (error ?? {}) as { name?: unknown; issues?: unknown };
+  if ((name !== 'ZodError' && name !== '$ZodError') || !Array.isArray(issues)) return null;
+  const listed = issues.filter((issue): issue is SchemaIssue => typeof issue === 'object' && issue !== null);
+  if (listed.length === 0) return 'Something in it is not in the expected form';
+  const more = listed.length - ISSUES_TOLD;
+  return `${listed.slice(0, ISSUES_TOLD).map(issueText).join('; ')}${more > 0 ? `; and ${more} more` : ''}`;
+}
+
+/**
+ * The text of a caught value for an answer: `getErrorMessage` without any place
+ * on disk, and a schema error as a sentence. Log the error itself beside it.
+ */
 export function publicErrorMessage(error: unknown, fallback?: string, keep?: readonly string[]): string {
-  return withoutDiskPaths(getErrorMessage(error, fallback), keep);
+  return withoutDiskPaths(schemaErrorText(error) ?? getErrorMessage(error, fallback), keep);
 }
 
 /** The system's code for the failure (`EACCES`, `ENOSPC`), or null when it carries none. */

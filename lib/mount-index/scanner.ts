@@ -37,6 +37,7 @@ import { isEvictedCloudPlaceholder } from '@/lib/files/cloud-placeholder';
 import { walkTree } from '@/lib/files/walk';
 import { isInside, locateEntry, PathOutsideBaseError, resolveInside } from '@/lib/paths/resolve-inside';
 import { getErrorMessage } from '@/lib/error-utils';
+import { isDiagramFilePath } from '@/lib/markdown/diagrams';
 import { isJobChild } from '@/lib/process/runtime';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import { processSingleton } from '@/lib/utils/process-singleton';
@@ -453,7 +454,8 @@ interface ClosedBefore {
  * after another (`withIndexPathLock`).
  *
  * Idempotent: if the on-disk sha256 matches the stored record, returns
- * { status: 'unchanged' } without touching the database. `force` (the
+ * { status: 'unchanged' } without touching the database, unless the entry lacks
+ * the chunks its text should have ({@link lacksItsChunks}). `force` (the
  * operator's forced reindex) takes the same pass over unchanged bytes too,
  * so the link's chunks, type and policy flags are rebuilt from the file.
  *
@@ -750,7 +752,7 @@ async function indexFileOnDisk(
   // text, and one kept while the store left the file out has no chunks of it. Nor is
   // one a scan could not index known to hold what its file does: its hash may be of
   // bytes that were never chunked, as when it was kept only to close the file (#1161).
-  const force = forced || (existing !== null && (isClosedUnread(existing) || isClosureOnly(existing) || isFailedScan(existing)));
+  const force = forced || (existing !== null && (isClosedUnread(existing) || isClosureOnly(existing) || isFailedScan(existing) || lacksItsChunks(existing)));
   if (names.markdown === 'unknown' && !hasFrontmatter && (force || existing?.sha256 !== sha256)) {
     // Closed flags would hold for good, and open ones would let search have the
     // text. Until its names can be looked for, the gates ask the file itself.
@@ -920,6 +922,14 @@ const isClosureOnly = (
  */
 const isFailedScan = (entry: { source: string; conversionStatus: string }): boolean =>
   entry.source === 'filesystem' && entry.conversionStatus === 'failed';
+
+/**
+ * Whether an entry says that its file has text and no chunks: a backup that left
+ * the chunks out was restored. An empty file has no text, so no scan reads it
+ * again for this, and a diagram never has chunks (`chunkStoreFile`).
+ */
+const lacksItsChunks = (entry: Pick<DocMountFileLinkWithContent, 'relativePath' | 'chunkCount' | 'plainTextLength'>): boolean =>
+  !entry.chunkCount && (entry.plainTextLength ?? 0) > 0 && !isDiagramFilePath(entry.relativePath);
 
 /** What {@link isClosedUnread} knows an entry by, with every flag closed. */
 export const CLOSED_UNREAD_STATUS = 'pending' as const;

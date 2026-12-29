@@ -8,7 +8,8 @@
  * (`lib/mount-index/scanner.ts`); a database store's file by
  * `reindexDatabaseStoreFile` (`lib/doc-edit/reindex-file.ts`), after its
  * blob's text is derived again by `extractBlobText`
- * (`lib/mount-index/store-file.ts`). The link's type, policy flags, checksum
+ * (`lib/mount-index/store-file.ts`); a picture's text by `rechunkPictureText`
+ * (`lib/photos/chunk-extracted-text.ts`). The link's type, policy flags, checksum
  * and size are theirs to write (#426).
  *
  * Synchronous within the request, in the parent process — the scanner is
@@ -26,7 +27,8 @@ import { resolveFsAbsolute } from './file-ops';
 import { findUploadApartFromDisk, isUploadWithoutFile } from './indexed-place';
 import { FileOpError } from './file-op-error';
 import { isExtractableBlobPath, normaliseRelativePath } from './path-utils';
-import { indexedFileType, processMountFile } from './scanner';
+import { detectFileType, indexedFileType, processMountFile } from './scanner';
+import { rechunkPictureText } from '@/lib/photos/chunk-extracted-text';
 import { extractBlobText } from './store-file';
 import { isInsideStoreFolder, sameStorePath } from './store-path-fold';
 import type {
@@ -48,7 +50,8 @@ export interface ReindexOptions {
   /**
    * Without `force`, only links in `none`, `pending`, `failed`, or `skipped`
    * extraction state are processed. Text-native files (already their own
-   * plaintext) are skipped unless the link has no chunks yet. With `force`,
+   * plaintext), and any file or picture whose text is on its link, are
+   * skipped unless the link has no chunks yet. With `force`,
    * everything in scope is re-extracted.
    */
   force?: boolean;
@@ -82,15 +85,24 @@ function linkMatchesScope(link: DocMountFileLinkWithContent, scope: string | nul
 }
 
 /**
+ * A picture that holds text: an album's record or a description. No indexer
+ * reads its type, and its text is on the link, whichever store it is in.
+ */
+const isPictureWithText = (link: DocMountFileLinkWithContent): boolean =>
+  detectFileType(link.relativePath) === null && !!link.extractedText?.trim();
+
+/**
  * Whether the reindex takes this link. The type is the store's own gate
  * (`indexedFileType`), read from the path as every indexer reads it, never
- * the type the link was last indexed as.
+ * the type the link was last indexed as. A picture's text is taken when it has
+ * no chunks, as a text file is.
  */
 function shouldProcess(
   mountPoint: DocMountPoint,
   link: DocMountFileLinkWithContent,
   force: boolean,
 ): boolean {
+  if (isPictureWithText(link)) return force || (link.chunkCount ?? 0) === 0;
   const fileType = indexedFileType(mountPoint, link.relativePath);
   if (!fileType) return false;
   if (force) return true;
@@ -98,7 +110,8 @@ function shouldProcess(
   if (isTextDocumentFileType(fileType)) {
     return (link.chunkCount ?? 0) === 0;
   }
-  // PDF / DOCX: only those whose text has not been extracted.
+  // PDF / DOCX: those whose text has not been extracted, or was and has no chunks.
+  if (link.extractedText?.trim() && (link.chunkCount ?? 0) === 0) return true;
   const status = link.extractionStatus;
   return status === 'none' || status === 'pending' || status === 'failed' || status === 'skipped';
 }
@@ -259,6 +272,10 @@ async function reindexLink(
   force: boolean,
 ): Promise<LinkOutcome> {
   try {
+    if (isPictureWithText(link)) {
+      const outcome = await rechunkPictureText(link, getRepositories(), { force });
+      return outcome === 'no-text' ? { status: 'skipped' } : { status: 'done' };
+    }
     return await isReadFromDatabase(mountPoint, link)
       ? await reindexDatabaseLink(mountPoint, link, force)
       : await reindexFolderLink(mountPoint, link, force);

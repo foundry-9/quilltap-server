@@ -115,6 +115,7 @@ export const STATE_KEYS = [
   'shared_wardrobe_moved_to_general_v1',
   'wardrobe_folder_migrated_v1',
   'commonplace_mirrors_rewritten_v1',
+  'woken_memories_repaired_v1',
   'fileReferenceRetarget',
   'fileReferenceSweepArchive',
   'workspaceScopeId',
@@ -350,6 +351,7 @@ export const INSTANCE_SETTING_KEYS: Readonly<Record<InstanceSettingKey, Instance
   shared_wardrobe_moved_to_general_v1: state('text', z.string()),
   wardrobe_folder_migrated_v1: state('text', z.string()),
   commonplace_mirrors_rewritten_v1: state('text', z.string()),
+  woken_memories_repaired_v1: state('text', z.string()),
   // Refactor 4.17 Phase 4: 'done' once `settleLegacyFileReferences` has made
   // a full pass with nothing left to file or rewrite (lib/startup/).
   fileReferenceRetarget: state('json', z.literal('done')),

@@ -31,9 +31,9 @@ beforeEach(() => {
   repos = {
     docMountBlobs: {
       listUnextractedByExtensions: jest.fn(),
-      listExtractedWithoutChunks: jest.fn().mockResolvedValue([]),
       readData: jest.fn().mockImplementation(async (id: string) => (id === 'gone' ? null : Buffer.from(`bytes of ${id}`))),
     },
+    docMountFileLinks: { listTextWithoutChunks: jest.fn().mockResolvedValue([]) },
     docMountPoints: {
       findById: jest.fn().mockImplementation(async (id: string) => ({ id, mountType: 'database' })),
       refreshStats: jest.fn().mockResolvedValue(undefined),

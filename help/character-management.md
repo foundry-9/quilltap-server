@@ -110,6 +110,8 @@ Quilltap unpacks the bundle and puts back every memory, letter and photo in its 
 
 If rehydration is interrupted, the character simply stays archived with the bundle intact. Click **Rehydrate** again and it picks up where it left off.
 
+Before Quilltap 5.1, a rehydrated character's memories lost the chat, project and character they were linked to, and were dated to the day of the rehydration. Quilltap now puts these back by itself, in the background, from the archive bundle. It can only do so if you have not deleted the bundle. A memory whose text or summary you have edited since keeps the date of your edit as its updated date.
+
 If the character was archived before Quilltap 4.17, rehydrating also updates the pictures of their clothing, objects, Atlas entries and disguises to the way 4.17 identifies stored files. A picture whose image file is gone stays as it was and shows nothing. If this update fails, the character is still rehydrated and the result lists a warning. Choose the missing pictures again on each item.
 
 ### Archives and Your Passphrase

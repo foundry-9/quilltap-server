@@ -274,23 +274,31 @@ export async function writeArchiveBundleBytes(id: string, bytes: Buffer, filesDi
 }
 
 /**
+ * The ids of the directories directly under `files/` that can be a bundle's: the
+ * ones named by a UUID. Whether one holds a bundle is told by its sidecar.
+ */
+export async function listArchiveBundleIds(filesDir: string = getFilesDir()): Promise<string[]> {
+  try {
+    const entries = await fs.promises.readdir(filesDir, { withFileTypes: true });
+    return entries.filter((entry) => entry.isDirectory() && isArchiveBundleId(entry.name)).map((entry) => entry.name);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw error;
+  }
+}
+
+/**
  * Every bundle that has a sidecar, newest first: the directories directly
  * under `files/` named by a UUID with a readable `bundle.json`. A directory
  * whose sidecar is missing or unreadable is left out (logged at debug).
  */
 export async function listArchiveBundles(filesDir: string = getFilesDir()): Promise<ArchiveBundleSidecar[]> {
-  let entries: fs.Dirent[];
-  try {
-    entries = await fs.promises.readdir(filesDir, { withFileTypes: true });
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-    throw error;
-  }
+  const ids = await listArchiveBundleIds(filesDir);
+  if (ids.length === 0) return [];
   const out: ArchiveBundleSidecar[] = [];
   let withoutSidecar = 0;
-  for (const entry of entries) {
-    if (!entry.isDirectory() || !isArchiveBundleId(entry.name)) continue;
-    const sidecar = await readArchiveSidecar(entry.name, filesDir);
+  for (const id of ids) {
+    const sidecar = await readArchiveSidecar(id, filesDir);
     if (sidecar) out.push(sidecar);
     else withoutSidecar++;
   }

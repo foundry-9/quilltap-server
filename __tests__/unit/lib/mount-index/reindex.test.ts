@@ -217,6 +217,17 @@ describe('reindexLinks on a database-backed store', () => {
     expect(mockReindexDatabaseStoreFile).not.toHaveBeenCalled();
   });
 
+  it('chunks a converted PDF whose text has no chunks, without --force and without deriving the text again', async () => {
+    const repos = makeRepos({
+      links: [{ ...link({ id: 'l-1', relativePath: 'a.pdf', extractionStatus: 'converted' }), extractedText: 'The tide tables.' as never }],
+    });
+    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>);
+
+    expect(await reindexLinks(mp())).toMatchObject({ processed: 1, succeeded: 1, skipped: 0 });
+    expect(mockExtractBlobText).not.toHaveBeenCalled();
+    expect(indexedPaths()).toEqual(['a.pdf']);
+  });
+
   it('includes already-converted PDFs when --force is set, and derives their text again', async () => {
     const repos = makeRepos({
       links: [link({ id: 'l-1', relativePath: 'a.pdf', fileType: 'pdf', extractionStatus: 'converted' })],
