@@ -186,7 +186,7 @@ export class DocMountFoldersRepository extends AbstractDedicatedDbRepository<Doc
    * @returns Promise<void>
    */
   async deleteByMountPointId(mountPointId: string): Promise<void> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         await this.deleteMany({
           mountPointId,

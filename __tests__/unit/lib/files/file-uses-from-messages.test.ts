@@ -182,9 +182,10 @@ describe('one message (`findMessage`)', () => {
     expect(await chats.repository.findMessage(chatId, messageId)).toMatchObject({ id: messageId, attachments: [MAP] })
     expect(await chats.repository.findMessage(randomUUID(), messageId)).toBeNull()
     chats.db.prepare(`UPDATE chat_messages SET createdAt = 'yesterday' WHERE id = ?`).run(messageId)
-    await expect(chats.repository.findMessage(chatId, messageId)).rejects.toThrow('createdAt')
+    await expect(chats.repository.findMessage(chatId, messageId))
+      .rejects.toMatchObject({ code: 'INVALID_ROW', collection: 'chat_messages', id: messageId })
     chats.breakReads()
-    await expect(chats.repository.findMessage(chatId, messageId)).rejects.toThrow('no such table')
+    await expect(chats.repository.findMessage(chatId, messageId)).rejects.toMatchObject({ code: 'READ_FAILED' })
   })
 })
 

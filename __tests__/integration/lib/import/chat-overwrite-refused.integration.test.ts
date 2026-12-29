@@ -546,6 +546,69 @@ describe('the rows attached to a replaced chat (#1099)', () => {
     expect(countsOf(chat.id)).toEqual([1, 1, 1, 1, 1, 1, 1]);
   });
 
+  describe('a scene close whose id a row of another chat has', () => {
+    /** The file's close goes into its chat while another chat holds the same id. */
+    async function closeIdTaken(title: string) {
+      const furnished = await furnishedChat(title);
+      const { exported, messageId } = furnished;
+      const other = await repos().chats.create({ title: `${title}, next door` } as any);
+      await repos().chatSceneCloses.create({
+        chatId: other.id, seq: 1, kind: 'filed', throughMessageId: messageId, throughAt: AT, title: 'elsewhere', record: [],
+      } as any, { id: exported.close.id });
+      return furnished;
+    }
+
+    it('drops the file\'s close with a warning when that row is damaged, and replaces the chat', async () => {
+      const { chat, file, exported } = await closeIdTaken('The Oilcloth Almanac');
+      db().prepare('UPDATE chat_scene_closes SET kind = ? WHERE id = ?').run('mislaid', exported.close.id);
+
+      const result = await executeImport(SINGLE_USER_ID, file, options);
+
+      expect(result.warnings).toEqual([expect.stringMatching(/^Chat "The Oilcloth Almanac": Failed to import a scene close: .*damaged/)]);
+      expect(result.imported).toMatchObject({ chats: 1, chatInforms: 1, chatSceneCloses: 0 });
+      expect(await linesOf(chat.id)).toEqual(['Wind the orrery.']);
+      expect(rowsIn('chat_scene_closes', chat.id)).toEqual([]);
+    });
+
+    it('puts the chat back when that row cannot be read', async () => {
+      const { chat, file, before } = await closeIdTaken('The Tallow Almanac');
+      const main = db();
+      const prepare = main.prepare.bind(main);
+      let reads = 0;
+      jest.spyOn(main, 'prepare').mockImplementation(((sql: string) => {
+        if (/^SELECT .*FROM "chat_scene_closes" WHERE "id" = /.test(sql)) {
+          reads++;
+          throw sqliteError('SQLITE_BUSY');
+        }
+        return prepare(sql);
+      }) as never);
+
+      const result = await executeImport(SINGLE_USER_ID, file, options);
+
+      expect(reads).toBe(1);
+      expect(result.warnings).toEqual([expect.stringContaining('Failed to import chat "The Tallow Almanac": a scene close could not be written')]);
+      expect(result.imported.chats).toBe(0);
+      expect(stored(chat.id)).toEqual(before);
+    });
+  });
+
+  it('replaces the chat, with a warning, when a waiting Courier message does not validate', async () => {
+    const { chat, file, exported } = await furnishedChat('The Gutta-Percha Satchel');
+    file.data.chats[0].messages[0].pendingExternalDelivery = { informRowIds: [exported.inform.id], mailAlertsOwed: null };
+    // The message is in when the informs are; it is damaged between the two.
+    const create = repos().chatInforms.create.bind(repos().chatInforms);
+    jest.spyOn(repos().chatInforms, 'create').mockImplementation(async (...args: any[]) => {
+      db().prepare('UPDATE chat_messages SET role = ? WHERE chatId = ?').run('NOBODY', chat.id);
+      return (create as any)(...args);
+    });
+
+    const result = await executeImport(SINGLE_USER_ID, file, options);
+
+    expect(result.warnings).toEqual([expect.stringContaining('Failed to reconnect a waiting Courier turn')]);
+    expect(result.imported.chats).toBe(1);
+    expect(marks(chat.id)).toEqual(allFrom('from-the-file'));
+  });
+
   it.each(['overwrite', 'duplicate'])('counts the records that name no chat once per kind, however many chats there are (%s)', async (conflictStrategy) => {
     const first = await furnishedChat('The Enamel Tidepool');
     const second = await furnishedChat('The Enamel Rookery');

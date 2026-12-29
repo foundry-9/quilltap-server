@@ -143,7 +143,7 @@ export class CharacterPluginDataRepository extends AbstractBaseRepository<Charac
    * @returns True if deleted, false if not found
    */
   async deleteByCharacterAndPlugin(characterId: string, pluginName: string): Promise<boolean> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const existing = await this.findByCharacterAndPlugin(characterId, pluginName);
         if (!existing) {
@@ -162,7 +162,7 @@ export class CharacterPluginDataRepository extends AbstractBaseRepository<Charac
    * @returns Number of entries deleted
    */
   async deleteByCharacterId(characterId: string): Promise<number> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const count = await this.deleteMany({ characterId } as TypedQueryFilter<CharacterPluginData>);
 

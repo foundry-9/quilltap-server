@@ -39,6 +39,7 @@ jest.mock('@/lib/database/repositories/base.repository', () => {
         return fallback
       }
     }
+    protected async safeWrite(fn: () => Promise<unknown>) { return fn() }
     protected async _findAll(): Promise<unknown[]> { return [] }
     protected async findByFilter(): Promise<unknown[]> { return [] }
     protected async _create(data: unknown): Promise<unknown> { return data }
@@ -224,11 +225,11 @@ describe('HelpDocChunksRepository', () => {
       expect(inner._update).toHaveBeenCalledWith('chunk-1', { embedding: vector })
     })
 
-    it('does not let a failed write escape into the sync loop', async () => {
+    it('rejects when the write fails, so the job is tried again', async () => {
       const { repo, inner } = makeRepo()
       inner._update.mockRejectedValue(new Error('database is locked'))
 
-      await expect(repo.updateEmbedding('chunk-1', new Float32Array([0.5]))).resolves.toBeUndefined()
+      await expect(repo.updateEmbedding('chunk-1', new Float32Array([0.5]))).rejects.toThrow('database is locked')
     })
   })
 })

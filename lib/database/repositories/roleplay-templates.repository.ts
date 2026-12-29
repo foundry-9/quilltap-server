@@ -331,7 +331,7 @@ export class RoleplayTemplatesRepository extends AbstractBaseRepository<Roleplay
    * Note: Built-in templates cannot be updated
    */
   async update(id: string, data: Partial<RoleplayTemplate>): Promise<RoleplayTemplate | null> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const existing = await this.findById(id);
         if (!existing) {
@@ -368,7 +368,7 @@ export class RoleplayTemplatesRepository extends AbstractBaseRepository<Roleplay
    * Note: Built-in templates cannot be deleted
    */
   async delete(id: string): Promise<boolean> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const existing = await this.findById(id);
         if (!existing) {

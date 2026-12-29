@@ -25,6 +25,8 @@ import { runAtomicallyOnMainDb } from './main-db';
 import { countRowsByTagIds } from './tag-counts';
 import { AbstractStoreBackedRepository, type StoreOverlayBinding } from './store-backed.repository';
 import { withStrictRepositoryFailures } from './strict-failures';
+import { loggedUnreadable } from '../log-unreadable';
+import { InvalidRowError } from '../repository-errors';
 import { logger } from '@/lib/logger';
 import { TypedQueryFilter, UpdateSpec } from '../interfaces';
 import { characterVaultBinding } from '@/lib/characters/vault/binding';
@@ -99,25 +101,22 @@ export interface CharacterPictureUse {
 }
 
 /**
- * A character's `avatarOverrides` is not a list, so which pictures it uses is
- * not known. Until it is repaired no picture can be called unused.
- */
-export class CharacterPicturesUnreadableError extends Error {
-  constructor(readonly characterId: string, characterName: string) {
-    super(`The list of chat avatars of the character "${characterName}" (${characterId}) is damaged, so the pictures in use cannot be told`);
-    this.name = 'CharacterPicturesUnreadableError';
-  }
-}
-
-/**
  * The pictures a stored `avatarOverrides` names, each once.
  *
- * @throws CharacterPicturesUnreadableError when it is not a JSON list
+ * @throws InvalidRowError when it is not a JSON list: which pictures the
+ *   character uses is not known then, and until it is repaired no picture can
+ *   be called unused
  */
-function overrideImageIds(row: { id: string; name: string; avatarOverrides: string | null }): Set<string> {
+function overrideImageIds(row: { id: string; avatarOverrides: string | null }): Set<string> {
   const stored = row.avatarOverrides ? parseJsonOr<unknown>(row.avatarOverrides, undefined) : null;
   if (stored === null) return new Set();
-  if (!Array.isArray(stored)) throw new CharacterPicturesUnreadableError(row.id, row.name);
+  if (!Array.isArray(stored)) {
+    throw loggedUnreadable(
+      new InvalidRowError('characters', row.id, ['avatarOverrides: the list of chat avatars is not a JSON list']),
+      'A character\'s list of chat avatars is damaged, so the pictures in use cannot be told',
+      { characterId: row.id },
+    );
+  }
   return new Set(stored.map((entry: { imageId?: unknown } | null) => entry?.imageId).filter((id): id is string => typeof id === 'string'));
 }
 
@@ -248,7 +247,7 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
     existingId: string,
     data: Omit<CharacterInput, 'id' | 'createdAt' | 'updatedAt'>,
   ): Promise<Character> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const buildId = this.generateId();
         logger.debug('Building a replacement beside an existing character', { characterId: existingId, buildId });
@@ -375,7 +374,7 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
    * picture. So it reads the columns alone: a character whose vault cannot be
    * read, or whose row does not validate, uses its pictures like any other.
    *
-   * @throws when the characters cannot be read, and {@link CharacterPicturesUnreadableError}
+   * @throws when the characters cannot be read, and an `InvalidRowError`
    *   for one whose list of avatars does not parse: any picture may be in it
    */
   async findPictureUsers(linkIds: readonly string[]): Promise<CharacterPictureUse[]> {
@@ -445,7 +444,7 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
    * @throws when the characters cannot be read, rather than answering 0
    */
   async removeTagFromAll(tagId: string): Promise<number> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const tagged = (await this.findAllRawOrThrow()).filter((row) => row.tags.includes(tagId));
         const collection = await this.getCollection();
@@ -488,7 +487,7 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
    *   character, as `update()` does
    */
   async setChatAvatarOverride(characterId: string, chatId: string, imageId: string | null): Promise<boolean> {
-    const written = await this.safeQuery(
+    const written = await this.safeWrite(
       async () => {
         const collection = await this.getCollection();
         const row = await collection.findOne({ id: characterId } as TypedQueryFilter<CharacterRow>);
@@ -691,7 +690,7 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
     characterId: string,
     data: Omit<CharacterSystemPrompt, 'id' | 'createdAt' | 'updatedAt'>
   ): Promise<CharacterSystemPrompt | null> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const target = await this.subCollectionContext(characterId);
         if (!target) return null;
@@ -725,7 +724,7 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
     promptId: string,
     data: Partial<Omit<CharacterSystemPrompt, 'id' | 'createdAt' | 'updatedAt'>>
   ): Promise<CharacterSystemPrompt | null> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const target = await this.subCollectionContext(characterId);
         if (!target) return null;
@@ -759,7 +758,7 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
 
   /** Delete a system prompt; if it was the default, a remaining flagged prompt takes over, else the first. */
   async deleteSystemPrompt(characterId: string, promptId: string): Promise<boolean> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const target = await this.subCollectionContext(characterId);
         if (!target) return false;
@@ -820,7 +819,7 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
    * editor, the picker on the character's Profiles tab — goes through here.
    */
   async setDefaultSystemPrompt(characterId: string, promptId: string | null): Promise<Character | null> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const target = await this.subCollectionContext(characterId);
         if (!target) return null;
@@ -847,7 +846,7 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
     characterId: string,
     data: { title: string; content: string; description?: string; archived?: boolean }
   ): Promise<CharacterScenario | null> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const target = await this.subCollectionContext(characterId);
         if (!target) return null;
@@ -876,7 +875,7 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
     scenarioId: string,
     data: { title?: string; content?: string; description?: string; archived?: boolean }
   ): Promise<CharacterScenario | null> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const target = await this.subCollectionContext(characterId);
         if (!target) return null;
@@ -911,7 +910,7 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
 
   /** Remove a scenario. */
   async removeScenario(characterId: string, scenarioId: string): Promise<boolean> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const target = await this.subCollectionContext(characterId);
         if (!target) return false;

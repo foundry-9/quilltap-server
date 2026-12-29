@@ -316,7 +316,7 @@ export class MemoryExtractionCursorsRepository extends AbstractBaseRepository<Me
     messageId: string,
     options: { onlyIfInChat?: boolean; advance?: CursorAdvance } = {},
   ): Promise<string | null> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         // Ensures the table exists (and validates the shape) before the raw write.
         await this.getCollection()

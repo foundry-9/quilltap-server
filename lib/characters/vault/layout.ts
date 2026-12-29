@@ -88,6 +88,8 @@ import {
   type CharacterVaultFilePath,
 } from './paths';
 import { getErrorMessage } from '@/lib/error-utils';
+import { loggedUnreadable } from '@/lib/database/log-unreadable';
+import { UnreadableError } from '@/lib/database/repository-errors';
 
 // ============================================================================
 // THE BROKEN-VAULT ERROR
@@ -107,7 +109,9 @@ import { getErrorMessage } from '@/lib/error-utils';
  * one bad vault cannot take down the roster. Mirrors
  * `ProjectStoreUnavailableError` / `GroupStoreUnavailableError`.
  */
-export class CharacterVaultUnavailableError extends Error {
+export class CharacterVaultUnavailableError extends UnreadableError {
+  readonly code = 'CHARACTER_VAULT_UNAVAILABLE' as const;
+
   constructor(
     public readonly characterId: string,
     public readonly characterDocumentMountPointId: string | null | undefined,
@@ -344,22 +348,27 @@ export function parsePropertiesStrict(raw: string, ctx: VaultContext): Character
   try {
     json = JSON.parse(raw);
   } catch (error) {
-    const detail = getErrorMessage(error);
-    logger.error('Vault properties.json unparseable — refusing to seed defaults over it', { ...ctx, error: detail });
-    throw new CharacterVaultUnavailableError(
-      ctx.characterId,
-      ctx.mountPointId,
-      `${CHARACTER_PROPERTIES_JSON_PATH} unparseable: ${detail}`,
+    throw loggedUnreadable(
+      new CharacterVaultUnavailableError(
+        ctx.characterId,
+        ctx.mountPointId,
+        `${CHARACTER_PROPERTIES_JSON_PATH} unparseable: ${getErrorMessage(error)}`,
+      ),
+      'Vault properties.json unparseable — refusing to seed defaults over it',
+      { ...ctx },
     );
   }
   const parsed = CharacterVaultPropertiesSchema.safeParse(json);
   if (!parsed.success) {
     const issues = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ');
-    logger.error('Vault properties.json failed schema validation — refusing to seed defaults over it', { ...ctx, issues });
-    throw new CharacterVaultUnavailableError(
-      ctx.characterId,
-      ctx.mountPointId,
-      `${CHARACTER_PROPERTIES_JSON_PATH} unparseable: schema validation failed (${issues})`,
+    throw loggedUnreadable(
+      new CharacterVaultUnavailableError(
+        ctx.characterId,
+        ctx.mountPointId,
+        `${CHARACTER_PROPERTIES_JSON_PATH} unparseable: schema validation failed (${issues})`,
+      ),
+      'Vault properties.json failed schema validation — refusing to seed defaults over it',
+      { ...ctx },
     );
   }
   return parsed.data;

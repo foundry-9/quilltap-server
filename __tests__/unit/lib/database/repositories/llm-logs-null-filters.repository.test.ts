@@ -30,6 +30,7 @@ jest.mock('@/lib/database/backends/sqlite/llm-logs-guard', () => ({
   },
 }));
 
+import { registerTextCodecFunction } from '@/lib/database/backends/sqlite/text-codec-function';
 import { LLMLogsRepository } from '@/lib/database/repositories/llm-logs.repository';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import type { LLMLog } from '@/lib/schemas/types';
@@ -62,6 +63,7 @@ describe('LLMLogsRepository null filters (real SQLite)', () => {
   beforeEach(() => {
     mockDegraded = false;
     mockDb = new Database(':memory:');
+    registerTextCodecFunction(mockDb);
     repo = new LLMLogsRepository();
   });
 

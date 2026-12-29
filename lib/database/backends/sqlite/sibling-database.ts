@@ -22,6 +22,7 @@
 import type { Database as DatabaseType } from 'better-sqlite3';
 import type { DatabaseProtectionSpec } from './database-protection';
 import { LLM_LOGS_CONNECTION, MOUNT_INDEX_CONNECTION, type ConnectionSpec } from './prepare-connection';
+import { DatabaseUnavailableError } from '../../repository-errors';
 
 // ============================================================================
 // HMR-Safe Global State
@@ -175,12 +176,12 @@ export function requireSiblingDatabase(
   getRaw: () => DatabaseType | null,
 ): DatabaseType {
   if (isDegraded()) {
-    throw new Error(`${spec.title} database is in degraded mode`);
+    throw new DatabaseUnavailableError(`${spec.title} database is in degraded mode`);
   }
 
   const db = getRaw();
   if (!db) {
-    throw new Error(`${spec.title} database not initialized`);
+    throw new DatabaseUnavailableError(`${spec.title} database not initialized`);
   }
 
   return db;

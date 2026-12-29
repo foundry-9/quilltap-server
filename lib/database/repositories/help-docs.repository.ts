@@ -56,7 +56,7 @@ export class HelpDocsRepository extends AbstractBaseRepository<HelpDoc> {
    * @param embedding The new embedding vector
    */
   async updateEmbedding(id: string, embedding: Float32Array): Promise<void> {
-    await this.safeQuery(
+    await this.safeWrite(
       async () => {
         const updated = await this._update(id, {
           embedding,
@@ -99,7 +99,7 @@ export class HelpDocsRepository extends AbstractBaseRepository<HelpDoc> {
    * @param id The document ID
    */
   async clearAllEmbeddingsForDoc(id: string): Promise<void> {
-    await this.safeQuery(
+    await this.safeWrite(
       async () => {
         await this._update(id, { embedding: null } as Partial<HelpDoc>);
       },

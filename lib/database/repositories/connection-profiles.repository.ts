@@ -17,6 +17,7 @@ import { CreateOptions } from './base.repository';
 import { DefaultableProfileRepository } from './defaultable-profile.repository';
 import { TypedQueryFilter, UpdateSpec } from '../interfaces';
 import { getCollection, ensureCollection } from '../manager';
+import { parseStored } from './stored-row';
 import { acceptsSamplingParameters } from '@/lib/plugins/provider-validation';
 import { withoutSamplingParameters } from '@/lib/llm/sampling-params';
 import {
@@ -77,7 +78,7 @@ export class ConnectionProfilesRepository extends DefaultableProfileRepository<C
     data: Omit<ConnectionProfile, 'id' | 'createdAt' | 'updatedAt'>,
     options?: CreateOptions
   ): Promise<ConnectionProfile> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const profile = await this._create(
           data.parameters
@@ -102,7 +103,7 @@ export class ConnectionProfilesRepository extends DefaultableProfileRepository<C
    * Update a connection profile
    */
   async update(id: string, data: Partial<ConnectionProfile>): Promise<ConnectionProfile | null> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         // A change of provider can make the stored parameters wrong even when
         // the patch does not carry them, so either field re-checks the blob.
@@ -145,7 +146,7 @@ export class ConnectionProfilesRepository extends DefaultableProfileRepository<C
    * pointing at nothing.
    */
   async delete(id: string): Promise<boolean> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const result = await this._delete(id);
 
@@ -238,19 +239,14 @@ export class ConnectionProfilesRepository extends DefaultableProfileRepository<C
   }
 
   /**
-   * Get the API keys collection
+   * Get the API keys collection. A failure is logged and named by the read or
+   * the write that asked for it.
    */
   private async getApiKeysCollection() {
-    return this.safeQuery(
-      async () => {
-        // Ensure the API keys collection exists
-        await ensureCollection('api_keys', ApiKeySchema);
-        // Get the API keys collection from the manager
-        return getCollection<ApiKey>('api_keys');
-      },
-      'Failed to get API keys collection',
-      {}
-    );
+    // Ensure the API keys collection exists
+    await ensureCollection('api_keys', ApiKeySchema);
+    // Get the API keys collection from the manager
+    return getCollection<ApiKey>('api_keys');
   }
 
   /** Every stored API key that validates; a row that does not is logged and left out. */
@@ -310,8 +306,7 @@ export class ConnectionProfilesRepository extends DefaultableProfileRepository<C
           return null;
         }
 
-        const validated = ApiKeySchema.parse(doc);
-        return validated;
+        return parseStored('api_keys', doc, (stored) => ApiKeySchema.parse(stored));
       },
       'Error finding API key by ID',
       { keyId: id },
@@ -325,7 +320,7 @@ export class ConnectionProfilesRepository extends DefaultableProfileRepository<C
   async createApiKey(
     data: Omit<ApiKey, 'id' | 'createdAt' | 'updatedAt'>
   ): Promise<ApiKey> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const id = this.generateId();
         const now = this.getCurrentTimestamp();
@@ -400,7 +395,7 @@ export class ConnectionProfilesRepository extends DefaultableProfileRepository<C
    * Update an API key
    */
   async updateApiKey(id: string, data: Partial<ApiKey>): Promise<ApiKey | null> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const patched = await this.patchApiKey(id, data);
         if (patched?.matched) this.announceApiKeys('updated', id);
@@ -415,7 +410,7 @@ export class ConnectionProfilesRepository extends DefaultableProfileRepository<C
    * Delete an API key
    */
   async deleteApiKey(id: string): Promise<boolean> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const collection = await this.getApiKeysCollection();
         const result = await collection.deleteOne({ id });
@@ -444,7 +439,7 @@ export class ConnectionProfilesRepository extends DefaultableProfileRepository<C
    * otherwise send one with every call.
    */
   async recordApiKeyUsage(id: string): Promise<ApiKey | null> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => (await this.patchApiKey(id, { lastUsed: this.getCurrentTimestamp() }))?.key ?? null,
       'Error recording API key usage',
       { keyId: id }

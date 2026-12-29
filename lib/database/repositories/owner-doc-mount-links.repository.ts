@@ -161,7 +161,7 @@ export abstract class OwnerDocMountLinksRepository<
   async link(ownerId: string, mountPointId: string): Promise<T> {
     const pair = this.ownerFilter(ownerId, mountPointId);
     const context = { [this.ownerKey]: ownerId, mountPointId };
-    const existing = await this.safeQuery(
+    const existing = await this.safeWrite(
       () => this.findOneByFilter(pair),
       `Error linking ${this.ownerNoun} to mount point`,
       context
@@ -197,7 +197,7 @@ export abstract class OwnerDocMountLinksRepository<
    * @returns true if a link was deleted, false if none existed
    */
   async unlink(ownerId: string, mountPointId: string): Promise<boolean> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => (await this.deleteMany(this.ownerFilter(ownerId, mountPointId))) > 0,
       `Error unlinking ${this.ownerNoun} from mount point`,
       { [this.ownerKey]: ownerId, mountPointId }

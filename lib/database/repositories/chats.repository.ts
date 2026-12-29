@@ -257,20 +257,15 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
   }
 
   /**
-   * Get the messages collection
+   * Get the messages collection. A failure is logged and named by the read or
+   * the write that asked for it.
    */
   private async getMessagesCollection(): Promise<DatabaseCollection<ChatMessageRow>> {
-    return this.safeQuery(
-      async () => {
-        // Ensure collection is initialized with proper schema for JSON column detection
-        await this.ensureMessagesCollectionInitialized();
+    // Ensure collection is initialized with proper schema for JSON column detection
+    await this.ensureMessagesCollectionInitialized();
 
-        const db = await getDatabaseAsync();
-        return db.getCollection<ChatMessageRow>(this.messagesCollectionName);
-      },
-      'Failed to get chat messages collection',
-      { messagesCollection: this.messagesCollectionName }
-    );
+    const db = await getDatabaseAsync();
+    return db.getCollection<ChatMessageRow>(this.messagesCollectionName);
   }
 
   // ============================================================================
@@ -362,7 +357,7 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
     data: Omit<ChatMetadataInput, 'id' | 'createdAt' | 'updatedAt'>,
     options?: CreateOptions
   ): Promise<ChatMetadata> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const chat = await this._create(this.withCreateDefaults(data), options);
 
@@ -490,7 +485,7 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
     options?: { syncVaults?: boolean; endTerminals?: boolean; discardAttachments?: boolean },
   ): Promise<boolean> {
     const syncVaults = options?.syncVaults ?? true;
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         // Capture participants before the row is gone so we know which vaults
         // to sweep. Read fails closed — no participants means no cleanup.
@@ -1414,7 +1409,7 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
    * @returns Number of chats modified
    */
   async removeEquippedItemFromAllChats(itemId: string): Promise<number> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         // Only chats whose stored outfit JSON mentions the id can hold it;
         // the slot walk below is the exact test.

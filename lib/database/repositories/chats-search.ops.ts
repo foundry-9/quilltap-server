@@ -16,7 +16,7 @@ import { escapeLikeLiteral } from './like-escape';
 import type { ChatOpsContext } from './chats-ops-context';
 import { sqlInList } from '../backends/sqlite/in-list';
 import { ChatMessagesOps } from './chats-messages.ops';
-import { safeQuery } from './safe-query';
+import { safeQuery, safeWrite } from './safe-query';
 import { createTextMatcher, EXACT_MATCH, type TextMatchOptions } from '@/lib/search-replace/text-matcher';
 import {
   emptyMessageReplaceCounts,
@@ -502,7 +502,7 @@ export class ChatSearchReplaceOps {
     replaceText: string,
     options: MessageReplaceOptions = {}
   ): Promise<MessageReplaceCounts> {
-    return safeQuery(async () => {
+    return safeWrite(async () => {
       const matcher = createTextMatcher(searchText, replaceText, options.match ?? EXACT_MATCH);
       const classes = options.classes ?? MESSAGE_REPLACE_CLASSES;
       const messages = await this.messagesOps.getMessages(chatId);

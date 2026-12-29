@@ -144,7 +144,7 @@ export class ConversationChunksRepository extends AbstractBaseRepository<Convers
    * @returns Promise<ConversationChunk> The created or updated chunk
    */
   async upsert(input: ConversationChunkInput): Promise<ConversationChunk> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const existing = await this.findOneByFilter({
           chatId: input.chatId,
@@ -236,7 +236,7 @@ export class ConversationChunksRepository extends AbstractBaseRepository<Convers
    * @param chatId The chat ID
    */
   async deleteAllForChat(chatId: string): Promise<void> {
-    await this.safeQuery(
+    await this.safeWrite(
       async () => {
         const count = await this.deleteMany({ chatId } as TypedQueryFilter<ConversationChunk>);
       },
@@ -273,7 +273,7 @@ export class ConversationChunksRepository extends AbstractBaseRepository<Convers
    * @returns how many chunks went
    */
   async deleteOrphaned(): Promise<number> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const result = await rawQuery<{ changes?: number }>(
           `DELETE FROM "conversation_chunks"
@@ -296,7 +296,7 @@ export class ConversationChunksRepository extends AbstractBaseRepository<Convers
    */
   async deleteByIdsForChat(chatId: string, ids: readonly string[]): Promise<number> {
     if (ids.length === 0) return 0;
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const deleted = await this.deleteMany({ chatId, id: { $in: [...ids] } } as TypedQueryFilter<ConversationChunk>);
         logger.debug('Deleted conversation chunks a render no longer produces', { chatId, asked: ids.length, deleted });
@@ -323,7 +323,7 @@ export class ConversationChunksRepository extends AbstractBaseRepository<Convers
     embedding: Float32Array,
     options: { expectedTextHash?: string } = {}
   ): Promise<boolean> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         if (options.expectedTextHash !== undefined) {
           const current = await this.findById(id);
@@ -361,7 +361,7 @@ export class ConversationChunksRepository extends AbstractBaseRepository<Convers
     id: string,
     options: { expectedTextHash?: string } = {}
   ): Promise<boolean> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const current = await this.findById(id);
         if (!current) {

@@ -13,6 +13,7 @@ import {
   withoutSystemCallPaths,
   withPublicErrors,
 } from '@/lib/public-error-text'
+import { invalidRowError } from '../../helpers/sqlite-fault'
 
 describe('withoutDiskPaths', () => {
   it.each([
@@ -238,6 +239,13 @@ describe('publicErrorMessage of a value that fails its schema (L317)', () => {
     expect(text).toContain('37 more')
     expect(text).not.toContain('field3')
     expect(text.length).toBeLessThan(400)
+  })
+
+  it('tells a damaged stored row as it tells a schema error: the row, the first few faults, no pattern', () => {
+    const issues = ['colour: Invalid string: must match pattern /^#[0-9a-f]{6}$/', 'name: Required', 'seats.0: Expected an object', 'at: Required', 'by: Required']
+    const text = publicErrorMessage(invalidRowError('projects', 'p-1', issues))
+    expect(text).toBe('The stored row p-1 of projects is damaged: colour: is not in the expected form; name: Required; seats.0: Expected an object; and 2 more')
+    expect(publicErrorMessage(invalidRowError('projects', null, ['(row): Unrecognized key: "the secret word"']))).not.toContain('secret')
   })
 
   it('takes an error of the same shape from another copy of the library, and one with no issues', () => {

@@ -76,7 +76,7 @@ describe('the write-side door', () => {
 describe('each surface cleans on write', () => {
   it('a tag style', async () => {
     const fake = {
-      safeQuery: (fn: () => Promise<unknown>) => fn(),
+      safeWrite: (fn: () => Promise<unknown>) => fn(),
       _update: jest.fn(async (_id: string, data: { visualStyle: { svg: string | null } }) => data),
     }
     await TagsRepository.prototype.update.call(fake as never, 'tag-1', {

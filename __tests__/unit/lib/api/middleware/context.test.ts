@@ -134,6 +134,50 @@ describe('API Context Middleware', () => {
       expect(response.status).toBe(500);
     });
 
+    describe('a read that failed, and a row that is damaged', () => {
+      const { databaseUnavailableError, invalidRowError, readError } = require('../../../../helpers/sqlite-fault');
+      const answerTo = async (error: unknown) => {
+        const handler = jest.fn<any>().mockRejectedValue(error);
+        const response = await createContextHandler(handler)(new Request('http://localhost/api/v1/things'));
+        return { status: response.status, body: await response.json() };
+      };
+
+      it.each([
+        ['a failed read', readError('chats')],
+        ['a database that is not open', databaseUnavailableError()],
+      ])('answers 503 READ_FAILED for %s, without the driver\'s words', async (_what, error) => {
+        const { status, body } = await answerTo(error);
+        expect(status).toBe(503);
+        expect(body).toEqual({ error: expect.stringContaining('try again'), code: 'READ_FAILED' });
+        expect(body.error).not.toMatch(/locked|initialized|chats/);
+      });
+
+      it('answers 500 INVALID_ROW for a damaged row, with its table and id and nothing it holds', async () => {
+        const { status, body } = await answerTo(invalidRowError('chats', 'chat-1', ['title: Too small']));
+        expect(status).toBe(500);
+        expect(body).toEqual({ error: expect.any(String), code: 'INVALID_ROW', details: { table: 'chats', id: 'chat-1' } });
+      });
+
+      it('keeps the 503 of a character without a vault', async () => {
+        const { CharacterVaultUnavailableError } = require('@/lib/characters/vault/layout');
+        const { status, body } = await answerTo(new CharacterVaultUnavailableError('char-1', null));
+        expect(status).toBe(503);
+        expect(body).toEqual({ error: 'Character vault unavailable', characterId: 'char-1' });
+      });
+
+      // The users repository still answers null for a failed read, so this is not
+      // yet a 503: S1.P27 of refactor-5-1-strict-reads.md makes it one.
+      it('still answers a general 500 when it is the user\'s row that cannot be read', async () => {
+        const { useFakeRepositories } = require('../../../../helpers/fake-repositories');
+        useFakeRepositories().failReads('users', 'findById');
+        const handler = jest.fn();
+        const response = await createContextHandler(handler)(new Request('http://localhost/api/v1/things'));
+        expect(response.status).toBe(500);
+        expect(await response.json()).toEqual({ error: 'User not found' });
+        expect(handler).not.toHaveBeenCalled();
+      });
+    });
+
     it('answers 409, naming the file, when an upload holds a fixed path (#1033)', async () => {
       const { FixedPathOccupiedError } = require('@/lib/mount-index/fixed-path-occupied-error');
       const handler = jest.fn().mockRejectedValue(new FixedPathOccupiedError('store-1', 'Wardrobe/instructions.md'));

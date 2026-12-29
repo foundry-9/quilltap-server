@@ -29,6 +29,7 @@
  */
 
 import { getErrorMessage } from '@/lib/error-utils';
+import { isInvalidRowError, isSchemaError } from '@/lib/database/repository-errors';
 import { processSingleton } from '@/lib/utils/process-singleton';
 
 /** What stands where a path was. */
@@ -365,19 +366,31 @@ function issueText({ code, path, message }: SchemaIssue): string {
   return field ? `${field}: ${told}` : told;
 }
 
+/** The first few of many faults, and how many more there are. */
+const firstFew = (faults: readonly string[]): string =>
+  `${faults.slice(0, ISSUES_TOLD).join('; ')}${faults.length > ISSUES_TOLD ? `; and ${faults.length - ISSUES_TOLD} more` : ''}`;
+
 /**
  * A schema error (Zod's) in a sentence: the field and the reason of the first
  * few issues. Its own message is all the issues as JSON, patterns included.
+ * A stored row that is damaged says the same of itself, after its table and id.
  * Null for any other error. Told by name and shape, so that this module needs
  * no schema library, and an error from another copy of it counts too.
  */
 function schemaErrorText(error: unknown): string | null {
-  const { name, issues } = (error ?? {}) as { name?: unknown; issues?: unknown };
-  if ((name !== 'ZodError' && name !== '$ZodError') || !Array.isArray(issues)) return null;
-  const listed = issues.filter((issue): issue is SchemaIssue => typeof issue === 'object' && issue !== null);
-  if (listed.length === 0) return 'Something in it is not in the expected form';
-  const more = listed.length - ISSUES_TOLD;
-  return `${listed.slice(0, ISSUES_TOLD).map(issueText).join('; ')}${more > 0 ? `; and ${more} more` : ''}`;
+  if (isInvalidRowError(error)) {
+    return `The stored row ${error.id ?? '(no id)'} of ${error.collection} is damaged: ${firstFew(error.issues.map(storedIssueText))}`;
+  }
+  if (!isSchemaError(error) || !Array.isArray(error.issues)) return null;
+  const listed = error.issues.filter((issue: unknown): issue is SchemaIssue => typeof issue === 'object' && issue !== null);
+  return listed.length === 0 ? 'Something in it is not in the expected form' : firstFew(listed.map(issueText));
+}
+
+/** One of a damaged row's faults, which hold the field and the library's message as `field: message`. */
+function storedIssueText(issue: string): string {
+  const [, field, message] = /^([^:]*): ([\s\S]*)$/.exec(issue) ?? ['', '', issue];
+  const code = message.startsWith('Unrecognized key') ? 'unrecognized_keys' : undefined;
+  return issueText({ code, path: field === '' ? [] : [field], message });
 }
 
 /**

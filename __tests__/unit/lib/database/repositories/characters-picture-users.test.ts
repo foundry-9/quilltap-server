@@ -15,7 +15,7 @@ jest.mock('@/lib/logger', () => {
 });
 
 import { rawQuery } from '@/lib/database/manager';
-import { CharacterPicturesUnreadableError } from '@/lib/database/repositories/characters.repository';
+import { InvalidRowError } from '@/lib/database/repository-errors';
 import { characterRows } from '../../../../helpers/character-rows';
 import { defineFence } from '../../../../helpers/fence';
 
@@ -69,8 +69,8 @@ it.each(['', 'null', '[]', '[null, {"chatId": "x"}]'])('takes %j for no avatars'
 it.each(['[{"chatId":', '{}', '"x"', '0'])('throws and names the character when the avatars are not a list: %j', async (overrides) => {
   const id = rows.add({ name: 'Barnaby', overrides });
   const asked = rows.repository.findPictureUsers([PORTRAIT]);
-  await expect(asked).rejects.toBeInstanceOf(CharacterPicturesUnreadableError);
-  await expect(asked).rejects.toMatchObject({ characterId: id, message: expect.stringContaining('Barnaby') });
+  await expect(asked).rejects.toBeInstanceOf(InvalidRowError);
+  await expect(asked).rejects.toMatchObject({ collection: 'characters', id, message: expect.stringContaining(id) });
 });
 
 it('throws when the characters cannot be read', async () => {

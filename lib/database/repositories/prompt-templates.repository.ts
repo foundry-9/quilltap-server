@@ -250,7 +250,7 @@ export class PromptTemplatesRepository extends AbstractBaseRepository<PromptTemp
    * Note: Built-in templates cannot be updated
    */
   async update(id: string, data: Partial<PromptTemplate>): Promise<PromptTemplate | null> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const existing = await this.findById(id);
         if (!existing) {
@@ -284,7 +284,7 @@ export class PromptTemplatesRepository extends AbstractBaseRepository<PromptTemp
    * Note: Built-in templates cannot be deleted
    */
   async delete(id: string): Promise<boolean> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const existing = await this.findById(id);
         if (!existing) {

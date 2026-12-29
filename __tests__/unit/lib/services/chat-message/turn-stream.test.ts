@@ -18,6 +18,7 @@ import { z } from 'zod'
 import { describeStreamError, openTurnStream } from '@/lib/services/chat-message/turn-stream'
 import { encodeTurnDoneEvent } from '@/lib/services/chat-message/streaming.service'
 import { runWithTurnControl } from '@/lib/chat/turn-control'
+import { invalidRowError } from '../../../../helpers/sqlite-fault'
 
 async function readAll(stream: ReadableStream<Uint8Array>): Promise<string> {
   const reader = stream.getReader()
@@ -96,6 +97,10 @@ describe('describeStreamError', () => {
     expect(describeStreamError(invalid)).toEqual({
       errorType: 'validation',
       errorMessage: expect.stringMatching(/^Validation error: .* at seat$/),
+    })
+    expect(describeStreamError(invalidRowError('chats', 'c-1', ['title: Required', 'a: Required', 'b: Required', 'c: Required']))).toEqual({
+      errorType: 'InvalidRowError',
+      errorMessage: 'The stored row c-1 of chats is damaged: title: Required; a: Required; b: Required; and 1 more',
     })
     expect(describeStreamError('out of ink')).toEqual({ errorType: 'unknown', errorMessage: 'Unknown error' })
   })

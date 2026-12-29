@@ -12,6 +12,7 @@ import { getDatabaseConfig, DatabaseBackendType } from './config';
 import { createSQLiteBackend, SQLiteBackend } from './backends/sqlite';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
+import { DatabaseUnavailableError } from './repository-errors';
 
 // ============================================================================
 // Global State Persistence
@@ -172,7 +173,7 @@ export async function initializeDatabase(): Promise<DatabaseBackend> {
 export function getDatabase(): DatabaseBackend {
   const backend = getDatabaseBackend();
   if (!isDbInitialized() || !backend) {
-    throw new Error('Database not initialized. Call initializeDatabase() first.');
+    throw new DatabaseUnavailableError('Database not initialized. Call initializeDatabase() first.');
   }
   return backend;
 }
@@ -180,13 +181,21 @@ export function getDatabase(): DatabaseBackend {
 /**
  * Get the database backend, initializing if necessary
  * This is the recommended way to get the database in most cases
+ *
+ * @throws DatabaseUnavailableError when it cannot be opened, whatever the
+ *   reason, so that a read through it is a failed read and not a mistake in
+ *   the code
  */
 export async function getDatabaseAsync(): Promise<DatabaseBackend> {
   const backend = getDatabaseBackend();
   if (isDbInitialized() && backend) {
     return backend;
   }
-  return initializeDatabase();
+  try {
+    return await initializeDatabase();
+  } catch (error) {
+    throw new DatabaseUnavailableError(getErrorMessage(error), { cause: error });
+  }
 }
 
 // ============================================================================

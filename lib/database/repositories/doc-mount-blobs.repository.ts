@@ -34,6 +34,7 @@ import { LIKE_ESCAPE_CHAR, escapeLikeLiteral } from './like-escape';
 import { getRepositories } from '@/lib/repositories/locator';
 import { getErrorMessage } from '@/lib/error-utils';
 import { safeQuery } from './safe-query';
+import { parseStored } from './stored-row';
 
 /**
  * Joined view: a blob row with the link metadata callers need to know where
@@ -175,7 +176,7 @@ function rowToMetadata(row: Record<string, unknown>): DocMountBlobMetadata {
   // Drop the `data` column if it leaked in — metadata queries should never
   // hydrate the blob bytes, but this guards against programmer error.
   const { data: _data, ...metadata } = row as Record<string, unknown> & { data?: Buffer };
-  return DocMountBlobMetadataSchema.parse(metadata);
+  return parseStored('doc_mount_blobs', metadata, (stored) => DocMountBlobMetadataSchema.parse(stored));
 }
 
 export class DocMountBlobsRepository {

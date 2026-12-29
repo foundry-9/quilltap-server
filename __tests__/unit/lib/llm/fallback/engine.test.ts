@@ -32,6 +32,7 @@ import type { ConnectionProfile } from '@/lib/schemas/types'
 import type { FallbackContext, FallbackTrigger } from '@/lib/llm/fallback'
 import { RouteAttemptSchema } from '@/lib/schemas/chat.types'
 import type { RouteAttempt } from '@/lib/schemas/chat.types'
+import { databaseUnavailableError, invalidRowError, readError } from '../../../../helpers/sqlite-fault'
 
 const {
   buildFallbackChain,
@@ -262,6 +263,15 @@ describe('classifyFallbackTrigger', () => {
       const zodError = new Error('Invalid input')
       zodError.name = 'ZodError'
       expect(classifyFallbackTrigger(zodError)).toBeNull()
+    })
+
+    it.each([
+      ['a damaged stored row', invalidRowError('image_profiles', 'p-1')],
+      ['a stored row whose damaged field has a word of the patterns in its name', invalidRowError('image_profiles', 'p-1', ['rateLimit: 429 is too big'])],
+      ['a read the database could not answer', readError('connection_profiles')],
+      ['a database that is not open', databaseUnavailableError()],
+    ])('refuses %s: the failure is ours, whichever model is asked', (_what, error) => {
+      expect(classifyFallbackTrigger(error)).toBeNull()
     })
 
     it('refuses an unattributed 4xx — a malformed request stays malformed', () => {

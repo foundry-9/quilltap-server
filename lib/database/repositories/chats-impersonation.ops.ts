@@ -8,7 +8,7 @@
 import { ChatMetadata } from '@/lib/schemas/types';
 import { logger } from '@/lib/logger';
 import { ChatOpsContext } from './chats-ops-context';
-import { safeQuery } from './safe-query';
+import { safeWrite } from './safe-query';
 
 export class ChatImpersonationOps {
   constructor(private readonly ctx: ChatOpsContext) {}
@@ -20,7 +20,7 @@ export class ChatImpersonationOps {
    * @returns Updated chat metadata
    */
   async addImpersonation(chatId: string, participantId: string): Promise<ChatMetadata | null> {
-    return safeQuery(async () => {
+    return safeWrite(async () => {
       const chat = await this.ctx.findById(chatId);
       if (!chat) {
         return null;
@@ -55,7 +55,7 @@ export class ChatImpersonationOps {
    * @returns Updated chat metadata
    */
   async removeImpersonation(chatId: string, participantId: string): Promise<ChatMetadata | null> {
-    return safeQuery(async () => {
+    return safeWrite(async () => {
       const chat = await this.ctx.findById(chatId);
       if (!chat) {
         return null;
@@ -84,7 +84,7 @@ export class ChatImpersonationOps {
    * @returns Updated chat metadata
    */
   async setActiveTypingParticipant(chatId: string, participantId: string | null): Promise<ChatMetadata | null> {
-    return safeQuery(async () => {
+    return safeWrite(async () => {
       const chat = await this.ctx.findById(chatId);
       if (!chat) {
         return null;

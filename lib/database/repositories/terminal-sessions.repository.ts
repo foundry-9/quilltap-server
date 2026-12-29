@@ -167,7 +167,7 @@ export class TerminalSessionsRepository extends AbstractBaseRepository<TerminalS
     graceMs: number;
     now?: Date;
   }): Promise<{ scanned: number; deleted: number }> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const transcriptsDir = path.join(getLogsDir(), 'terminals');
         let entries: string[];

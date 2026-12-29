@@ -24,6 +24,7 @@ import { EmbeddingProfilesRepository } from '@/lib/database/repositories/embeddi
 import { ProjectDocMountLinksRepository } from '@/lib/database/repositories/project-doc-mount-links.repository'
 import { GroupDocMountLinksRepository } from '@/lib/database/repositories/group-doc-mount-links.repository'
 import { logger } from '@/lib/logger'
+import { databaseUnavailableError, sqliteError } from '../../../../helpers/sqlite-fault'
 
 type Stubbed = Record<string, jest.Mock>
 
@@ -134,7 +135,7 @@ describe('DefaultableProfileRepository', () => {
   it('embedding profile finders answer null on a failed read', async () => {
     const repo = new EmbeddingProfilesRepository()
     const db = stub(repo, PRIMITIVES)
-    db.findOneByFilter.mockRejectedValue(new Error('disk'))
+    db.findOneByFilter.mockRejectedValue(sqliteError('SQLITE_IOERR'))
     // The list finder's own fallback turns a failed read into [].
     db.findByFilter.mockResolvedValue([])
     expect(await repo.findByName('Mine')).toBeNull()
@@ -167,7 +168,7 @@ describe('OwnerDocMountLinksRepository', () => {
       expect(await repo.findByMountPointId('m1')).toEqual([{ id: 'l1' }])
       expect(db.findByFilter).toHaveBeenCalledWith({ mountPointId: 'm1' })
 
-      db.findByFilter.mockRejectedValue(new Error('degraded'))
+      db.findByFilter.mockRejectedValue(databaseUnavailableError())
       expect(await repo.findByMountPointId('m1')).toEqual([])
       expect(await findByOwner(repo, 'o1')).toEqual([])
     })
@@ -204,7 +205,7 @@ describe('OwnerDocMountLinksRepository', () => {
     expect(await repo.deleteByGroupId('g1')).toBe(3)
     expect(db.deleteMany).toHaveBeenLastCalledWith({ groupId: 'g1' })
 
-    db.deleteMany.mockRejectedValue(new Error('degraded'))
+    db.deleteMany.mockRejectedValue(databaseUnavailableError())
     expect(await repo.deleteByGroupId('g1')).toBe(0)
   })
 })

@@ -19,7 +19,7 @@ import { MESSAGES_PER_TURN, yieldToEventLoop } from '@/lib/utils/sleep';
 import { isConstraintError, isUniqueConstraintError } from '../sqlite-errors';
 import type { ChatOpsContext } from './chats-ops-context';
 import { requireMainDb, runAtomicallyOnMainDb } from './main-db';
-import { safeQuery } from './safe-query';
+import { safeWrite } from './safe-query';
 import { withStrictRepositoryFailures } from './strict-failures';
 
 /**
@@ -171,7 +171,7 @@ export class ChatTranscriptOps {
     rows: readonly ChatEvent[],
     options: TranscriptInsertOptions,
   ): Promise<TranscriptInsertReport> {
-    return safeQuery(async () => {
+    return safeWrite(async () => {
       const inTransaction = requireMainDb('Transcript insert').inTransaction;
       const report: TranscriptInsertReport = { landed: [], messages: 0, refused: [] };
       const updatedAtBefore = this.readUpdatedAt(chatId);

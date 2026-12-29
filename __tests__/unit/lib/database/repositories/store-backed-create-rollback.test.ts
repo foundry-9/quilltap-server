@@ -22,7 +22,7 @@ function fakeRepo(overrides: Partial<Fake> = {}): Fake {
     pointerField: 'officialMountPointId',
     prepareCreateData: (data: unknown) => data,
     cleanWrite: (data: unknown) => data,
-    safeQuery: (fn: () => Promise<unknown>) => fn(),
+    safeWrite: (fn: () => Promise<unknown>) => fn(),
     _create: jest.fn().mockResolvedValue(row),
     _delete: jest.fn().mockResolvedValue(true),
     provisionOfficialStore: jest.fn().mockResolvedValue('mount-1'),

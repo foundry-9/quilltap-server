@@ -7,7 +7,14 @@
  * {@link sqliteError} answers an error with the driver's class name, its `code`
  * and SQLite's own message for that code. It does not load the driver, because
  * the unit suites replace it (`__mocks__/better-sqlite3.ts`).
+ *
+ * A repository does not throw the driver's error for a failed read: `safeQuery`
+ * names it. A mocked repository method that rejects uses {@link readError},
+ * {@link invalidRowError} or, for a store whose database is away,
+ * {@link databaseUnavailableError}.
  */
+
+import { DatabaseUnavailableError, InvalidRowError, RepositoryReadError } from '@/lib/database/repository-errors'
 
 /** SQLite's usual message for each code a test may ask for. */
 const MESSAGES = {
@@ -71,4 +78,19 @@ Object.defineProperty(SqliteError.prototype, 'name', {
 /** The error the driver throws for `code`, with SQLite's usual message unless one is given. */
 export function sqliteError(code: SqliteErrorCode, message?: string): Error {
   return new SqliteError(message ?? MESSAGES[code], code)
+}
+
+/** What a repository's read throws when the database could not answer; `code` says why. */
+export function readError(collection: string, code: SqliteErrorCode = 'SQLITE_BUSY'): RepositoryReadError {
+  return new RepositoryReadError(collection, `Error reading ${collection}`, { cause: sqliteError(code) })
+}
+
+/** What a single-row read throws for a row that is there and does not fit its schema. */
+export function invalidRowError(collection: string, id: string | null, issues: string[] = ['name: Required']): InvalidRowError {
+  return new InvalidRowError(collection, id, issues)
+}
+
+/** What is thrown for a database that is degraded or was never opened, in the guard's words. */
+export function databaseUnavailableError(title = 'Mount index'): DatabaseUnavailableError {
+  return new DatabaseUnavailableError(`${title} database not initialized`)
 }

@@ -77,7 +77,7 @@ export class TextReplacementRulesRepository extends AbstractBaseRepository<TextR
     data: Omit<TextReplacementRule, 'id' | 'createdAt' | 'updatedAt'>,
     options?: CreateOptions,
   ): Promise<TextReplacementRule> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         await this.assertNoConflict(data.fromText, data.caseSensitive, null);
         const created = await this._create(data, options);
@@ -93,7 +93,7 @@ export class TextReplacementRulesRepository extends AbstractBaseRepository<TextR
     id: string,
     data: Partial<TextReplacementRule>,
   ): Promise<TextReplacementRule | null> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const updateData = { ...data };
         delete updateData.id;
@@ -142,7 +142,7 @@ export class TextReplacementRulesRepository extends AbstractBaseRepository<TextR
    * than half-replaced or doubled (#413).
    */
   async bulkReplace(rules: TextReplacementRuleInput[]): Promise<TextReplacementRule[]> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const seen = new Map<string, true>();
         for (const r of rules) {

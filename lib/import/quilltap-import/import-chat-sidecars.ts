@@ -18,12 +18,12 @@
  * @module import/quilltap-import/import-chat-sidecars
  */
 
-import { ZodError } from 'zod';
 import { logger } from '@/lib/logger';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { ExportedChat, QuilltapExportCounts } from '@/lib/export/types';
 import type { ChatSceneClose, SceneScope } from '@/lib/schemas/history.types';
 import { isRetiredChatEventType } from '@/lib/schemas/types';
+import { isRefusedBySchema } from '@/lib/database/repository-errors';
 import { isConstraintError } from '@/lib/database/sqlite-errors';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
@@ -96,9 +96,12 @@ export interface ChatSidecarScope {
 /** A row that cannot be read as what it claims to be. */
 class DamagedRowError extends Error {}
 
-/** The row itself is refused (its schema, a constraint), not the write. */
+/**
+ * The row itself is refused (its schema, a constraint), or a stored row the
+ * write had to read is damaged; not a read or a write that failed.
+ */
 function isRowAtFault(error: unknown): boolean {
-  return error instanceof DamagedRowError || error instanceof ZodError || isConstraintError(error);
+  return error instanceof DamagedRowError || isRefusedBySchema(error) || isConstraintError(error);
 }
 
 const isFailedWrite = (error: unknown): boolean => !isRowAtFault(error);

@@ -41,6 +41,7 @@ import { classifySchemaColumns } from '@/lib/database/schema-translator';
 import { AbstractDedicatedDbRepository } from '@/lib/database/repositories/dedicated-db.repository';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import type { CreateOptions } from '@/lib/database/repositories/base.repository';
+import { databaseUnavailableError, sqliteError } from '../../../../helpers/sqlite-fault';
 
 // Root package.json aliases better-sqlite3-multiple-ciphers as better-sqlite3,
 // and the jest moduleNameMapper replaces both bare names with a no-op mock.
@@ -106,11 +107,11 @@ class WidgetsRepository extends AbstractDedicatedDbRepository<Widget> {
     );
   }
 
-  failRaw(fallback: string, mode?: 'fallback' | 'rethrow'): Promise<string> {
+  failRaw(fallback: string, mode?: 'fallback' | 'rethrow' | 'write'): Promise<string> {
     return this.withRawDb(
       fallback,
       () => {
-        throw new Error('query exploded');
+        throw sqliteError('SQLITE_IOERR', 'query exploded');
       },
       'Error exploding',
       { why: 'test' },
@@ -310,6 +311,17 @@ describe('AbstractDedicatedDbRepository', () => {
         'Error exploding',
         expect.objectContaining({ collection: 'widgets', why: 'test', error: 'query exploded' }),
       );
+    });
+
+    it('names a failed read, and leaves a failed write as it is', async () => {
+      const open = new WidgetsRepository(() => db);
+      await expect(open.failRaw('fell back', 'rethrow')).rejects.toMatchObject({ code: 'READ_FAILED', cause: { code: 'SQLITE_IOERR' } });
+      await expect(open.failRaw('fell back', 'write')).rejects.toMatchObject({ code: 'SQLITE_IOERR' });
+
+      const away = databaseUnavailableError('Widgets');
+      const closed = new WidgetsRepository(() => { throw away; });
+      await expect(closed.failRaw('fell back', 'rethrow')).rejects.toMatchObject({ code: 'READ_FAILED', cause: away });
+      await expect(closed.failRaw('fell back', 'write')).rejects.toBe(away);
     });
 
     it('logs and rethrows when the query throws (rethrow mode)', async () => {

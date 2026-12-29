@@ -21,6 +21,7 @@
 
 import { logger } from '@/lib/logger';
 import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
+import { DatabaseUnavailableError } from '@/lib/database/repository-errors';
 import { tableExists } from '@/lib/database/backends/sqlite/introspection';
 import { invalidateMountPoint } from '@/lib/mount-index/mount-chunk-cache';
 import {
@@ -77,7 +78,7 @@ export type StoreEmptiedCounts = RemovedLinksCounts;
 function requireDb() {
   const db = getRawMountIndexDatabase();
   if (!db) {
-    throw new Error('Mount index database not initialized');
+    throw new DatabaseUnavailableError('Mount index database not initialized');
   }
   return db;
 }

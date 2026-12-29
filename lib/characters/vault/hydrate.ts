@@ -18,6 +18,7 @@
  */
 
 import { logger } from '@/lib/logger';
+import { loggedUnreadable } from '@/lib/database/log-unreadable';
 import { getRepositories } from '@/lib/repositories/locator';
 import type { Character, CharacterRow } from '@/lib/schemas/character.types';
 import { characterManagedDefaults } from '@/lib/schemas/character.types';
@@ -99,8 +100,11 @@ async function loadVaultFileMaps(mountPointIds: string[]): Promise<VaultFileMaps
  * No `archivedAt` short-circuit, deliberately (§4.2a): archiving prunes the
  * vault but keeps every managed-field document, so an archived character
  * hydrates exactly like a live one.
+ *
+ * `onUnavailable` is what the log says of a missing anchor: a list goes on
+ * without the character, a single read does not.
  */
-function hydrateOne(row: CharacterRow, maps: VaultFileMaps, opts: { strictAnchor: boolean }): Character {
+function hydrateOne(row: CharacterRow, maps: VaultFileMaps, opts: { strictAnchor: boolean; onUnavailable: string }): Character {
   const out: Character = { ...characterManagedDefaults(), ...row };
   if (!hasLinkedVault(row)) {
     return out;
@@ -109,7 +113,11 @@ function hydrateOne(row: CharacterRow, maps: VaultFileMaps, opts: { strictAnchor
   const ctx: VaultContext = { characterId: row.id, mountPointId };
 
   if (maps.contentByPath.get(CHARACTER_VAULT_ANCHOR_PATH)!.get(mountPointId) === undefined) {
-    throw new CharacterVaultUnavailableError(row.id, mountPointId, `${CHARACTER_VAULT_ANCHOR_PATH} missing`);
+    throw loggedUnreadable(
+      new CharacterVaultUnavailableError(row.id, mountPointId, `${CHARACTER_VAULT_ANCHOR_PATH} missing`),
+      opts.onUnavailable,
+      { characterId: row.id, characterDocumentMountPointId: mountPointId },
+    );
   }
 
   for (const entry of CHARACTER_VAULT_FILE_ENTRIES) {
@@ -178,15 +186,10 @@ export async function applyDocumentStoreOverlay(rows: CharacterRow[]): Promise<C
       // Lists stay lenient about an invalid anchor (its settings read as
       // defaults): dropping the character would hide it from the roster, and
       // the roster is how the operator reaches its repair card.
-      out.push(hydrateOne(row, maps, { strictAnchor: false }));
+      out.push(hydrateOne(row, maps, { strictAnchor: false, onUnavailable: 'Dropping character from list — vault unavailable' }));
     } catch (err) {
       if (err instanceof CharacterVaultUnavailableError) {
         dropped++;
-        logger.error('Dropping character from list — vault unavailable', {
-          characterId: err.characterId,
-          characterDocumentMountPointId: err.characterDocumentMountPointId,
-          detail: err.message,
-        });
         continue;
       }
       throw err;
@@ -215,5 +218,5 @@ export async function applyDocumentStoreOverlayOne(row: CharacterRow | null): Pr
     return { ...characterManagedDefaults(), ...row };
   }
   const maps = await loadVaultFileMaps([row.characterDocumentMountPointId as string]);
-  return hydrateOne(row, maps, { strictAnchor: true });
+  return hydrateOne(row, maps, { strictAnchor: true, onUnavailable: 'Character vault unavailable' });
 }

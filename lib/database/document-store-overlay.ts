@@ -38,6 +38,8 @@ import {
   readDatabaseDocumentIfExists,
 } from '@/lib/mount-index/database-store';
 import { getErrorMessage } from '@/lib/error-utils';
+import { loggedUnreadable } from './log-unreadable';
+import type { UnreadableError } from './repository-errors';
 import { readStateJsonBody, findUnreadableStateJson, type UnreadableStateJson } from '@/lib/utils/state-json';
 
 /** The minimal shape a store-backed row must expose to the overlay engine. */
@@ -82,8 +84,8 @@ export interface DocumentStoreOverlayConfig<T extends StoreBackedRow, P> {
     /** Rename one out of the way of a whole-entity write. */
     setAside(mountPointId: string, relativePath: string): Promise<string | null>;
   };
-  /** Construct the entity's typed "store unavailable" error. */
-  createUnavailableError(id: string, mountPointId: string | null | undefined, detail?: string): Error;
+  /** Construct the entity's typed "store unavailable" error. The engine logs it. */
+  createUnavailableError(id: string, mountPointId: string | null | undefined, detail?: string): UnreadableError;
   /** Type guard for the entity's "store unavailable" error. */
   isUnavailableError(err: unknown): boolean;
   /** Read the raw (non-overlaid) row — used only by the write overlay. */
@@ -131,6 +133,21 @@ export function createDocumentStoreOverlay<T extends StoreBackedRow, P>(
   const { entityLabel: label, entityLabelCapitalized: Label, idLogKey, propertyKeys, paths } = config;
   const runOnChain = createKeyedLock(`document-store-overlay.${label}`);
 
+  /** The entity's "store unavailable" error, logged with its reason and ready to throw. */
+  function unavailable(
+    message: string,
+    id: string,
+    mountPointId: string | null | undefined,
+    detail: string,
+    context: Record<string, unknown> = {},
+  ): UnreadableError {
+    return loggedUnreadable(config.createUnavailableError(id, mountPointId, detail), message, {
+      [idLogKey]: id,
+      officialMountPointId: mountPointId ?? null,
+      ...context,
+    });
+  }
+
   async function loadStoreFiles(mountPointIds: string[]): Promise<ContentByPath> {
     const byPath: ContentByPath = new Map();
     for (const path of paths.all) {
@@ -154,25 +171,22 @@ export function createDocumentStoreOverlay<T extends StoreBackedRow, P>(
     return byPath;
   }
 
-  function hydrateOne(row: T, byPath: ContentByPath): T {
+  /** `onUnavailable`: what the log says when the store cannot be used, since a list goes on and a single read does not. */
+  function hydrateOne(row: T, byPath: ContentByPath, onUnavailable: string): T {
     const mountId = row.officialMountPointId;
     if (!mountId) {
-      throw config.createUnavailableError(row.id, mountId, 'officialMountPointId is null');
+      throw unavailable(onUnavailable, row.id, mountId, 'officialMountPointId is null');
     }
 
     const propsRaw = byPath.get(paths.properties)?.get(mountId);
     if (propsRaw === undefined) {
-      throw config.createUnavailableError(row.id, mountId, 'properties.json missing');
+      throw unavailable(onUnavailable, row.id, mountId, 'properties.json missing');
     }
     let properties: P;
     try {
       properties = config.parseProperties(JSON.parse(propsRaw));
     } catch (err) {
-      throw config.createUnavailableError(
-        row.id,
-        mountId,
-        `properties.json unparseable: ${getErrorMessage(err)}`,
-      );
+      throw unavailable(onUnavailable, row.id, mountId, `properties.json unparseable: ${getErrorMessage(err)}`);
     }
 
     const descRaw = byPath.get(paths.description)?.get(mountId);
@@ -221,15 +235,10 @@ export function createDocumentStoreOverlay<T extends StoreBackedRow, P>(
     let dropped = 0;
     for (const row of rows) {
       try {
-        out.push(hydrateOne(row, byPath));
+        out.push(hydrateOne(row, byPath, `Dropping ${label} from list — document store unavailable`));
       } catch (err) {
         if (config.isUnavailableError(err)) {
           dropped++;
-          logger.error(`Dropping ${label} from list — document store unavailable`, {
-            [idLogKey]: row.id,
-            officialMountPointId: row.officialMountPointId ?? null,
-            reason: getErrorMessage(err),
-          });
           continue;
         }
         throw err;
@@ -248,15 +257,8 @@ export function createDocumentStoreOverlay<T extends StoreBackedRow, P>(
     if (!row) {
       return row;
     }
-    const mountId = row.officialMountPointId;
-    if (!mountId) {
-      logger.error(`apply${Label}StoreOverlayOne: ${label} has null officialMountPointId`, {
-        [idLogKey]: row.id,
-      });
-      throw config.createUnavailableError(row.id, mountId, 'officialMountPointId is null');
-    }
-    const byPath = await loadStoreFiles([mountId]);
-    return hydrateOne(row, byPath);
+    const byPath = await loadStoreFiles(row.officialMountPointId ? [row.officialMountPointId] : []);
+    return hydrateOne(row, byPath, `${Label} document store unavailable`);
   }
 
   /**
@@ -285,16 +287,11 @@ export function createDocumentStoreOverlay<T extends StoreBackedRow, P>(
     try {
       content = await readDatabaseDocumentIfExists(mountPointId, paths.properties);
     } catch (err) {
-      const detail = getErrorMessage(err);
-      logger.error(`${Label} ${paths.properties} unreadable — refusing to treat as absent`, {
-        [idLogKey]: entityId,
-        officialMountPointId: mountPointId,
-        reason: detail,
-      });
-      throw config.createUnavailableError(
+      throw unavailable(
+        `${Label} ${paths.properties} unreadable — refusing to treat as absent`,
         entityId,
         mountPointId,
-        `${paths.properties} unreadable: ${detail}`,
+        `${paths.properties} unreadable: ${getErrorMessage(err)}`,
       );
     }
     if (content === null) {
@@ -308,16 +305,11 @@ export function createDocumentStoreOverlay<T extends StoreBackedRow, P>(
     try {
       return config.parseProperties(JSON.parse(content));
     } catch (err) {
-      const detail = getErrorMessage(err);
-      logger.error(`${Label} ${paths.properties} unparseable — refusing to treat as absent`, {
-        [idLogKey]: entityId,
-        officialMountPointId: mountPointId,
-        reason: detail,
-      });
-      throw config.createUnavailableError(
+      throw unavailable(
+        `${Label} ${paths.properties} unparseable — refusing to treat as absent`,
         entityId,
         mountPointId,
-        `${paths.properties} unparseable: ${detail}`,
+        `${paths.properties} unparseable: ${getErrorMessage(err)}`,
       );
     }
   }
@@ -364,10 +356,12 @@ export function createDocumentStoreOverlay<T extends StoreBackedRow, P>(
     if (touchesStore) {
       const mountPointId = entity.officialMountPointId;
       if (!mountPointId) {
-        logger.error(
+        throw unavailable(
           `apply${Label}StoreWriteOverlay: ${label} has null officialMountPointId but the patch carries store-resident fields`,
+          id,
+          mountPointId,
+          'write attempted with null officialMountPointId',
           {
-            [idLogKey]: id,
             storeFieldsInPatch: [
               ...touchedProps,
               ...(touchesDescription ? ['description'] : []),
@@ -376,7 +370,6 @@ export function createDocumentStoreOverlay<T extends StoreBackedRow, P>(
             ],
           },
         );
-        throw config.createUnavailableError(id, mountPointId, 'write attempted with null officialMountPointId');
       }
 
       await runOnChain(mountPointId, async () => {

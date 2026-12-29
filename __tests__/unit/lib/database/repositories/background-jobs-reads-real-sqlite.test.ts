@@ -35,7 +35,7 @@ jest.mock('@/lib/database/manager', () => {
     registerBlobColumns: jest.fn(),
     rawQuery: jest.fn(),
     getDatabaseAsync: jest.fn(async () => {
-      if (failReads) throw new Error('database is locked');
+      if (failReads) throw jest.requireActual('../../../../helpers/sqlite-fault').sqliteError('SQLITE_BUSY');
       return {
         getCollection: (name: string) => {
           const { jsonColumns, arrayColumns, booleanColumns } = classifySchemaColumns(name, mockSchemas.get(name));
@@ -117,6 +117,20 @@ describe('findAbsorbers', () => {
     await newJob(repo, { type: 'EMBEDDING_REFIT', payload: {}, status: 'COMPLETED' });
 
     expect((await repo.findActiveByType('EMBEDDING_REFIT')).map((j) => j.id)).toEqual([first.id, second.id]);
+  });
+});
+
+describe('a stored job that does not fit its schema', () => {
+  it.each<[string, (repo: BackgroundJobsRepository, id: string) => Promise<unknown>]>([
+    ['markCompleted', (repo, id) => repo.markCompleted(id, 1)],
+    ['markFailed', (repo, id) => repo.markFailed(id, 'The kettle boiled over', 1)],
+    ['returnToQueue', (repo, id) => repo.returnToQueue(id, 1)],
+  ])('%s throws an error that names the row', async (_name, act) => {
+    const repo = new BackgroundJobsRepository();
+    const job = await newJob(repo, { status: 'PROCESSING', attempts: 1 });
+    mockDb.prepare('UPDATE background_jobs SET type = ? WHERE id = ?').run('NO_SUCH_JOB', job.id);
+
+    await expect(act(repo, job.id)).rejects.toMatchObject({ code: 'INVALID_ROW', collection: 'background_jobs', id: job.id });
   });
 });
 

@@ -8,14 +8,18 @@
  * is needed.
  */
 
-import { describe, it, expect, jest, beforeEach } from '@jest/globals';
+import { describe, it, expect, jest, beforeEach, afterEach } from '@jest/globals';
 import { getRepositories } from '@/lib/repositories/factory';
 import {
   applyProjectStoreOverlay,
   applyProjectStoreOverlayOne,
 } from '@/lib/projects/project-store/read-overlay';
 import { ProjectStoreUnavailableError } from '@/lib/projects/project-store/schema';
+import { applyGroupStoreOverlayOne } from '@/lib/groups/group-store/read-overlay';
+import { ProjectsRepository } from '@/lib/database/repositories/projects.repository';
+import { logger } from '@/lib/logger';
 import type { Project } from '@/lib/schemas/project.types';
+import type { Group } from '@/lib/schemas/group.types';
 
 jest.mock('@/lib/repositories/factory');
 
@@ -122,5 +126,56 @@ describe('applyProjectStoreOverlay (batched)', () => {
     mockStore({ m1: FULL_FILES });
     const out = await applyProjectStoreOverlay([row('p1', 'm1'), row('p2', null)]);
     expect(out.map((p) => p.id)).toEqual(['p1']);
+  });
+});
+
+describe('what the log says of a store that cannot be used', () => {
+  let errorLog: jest.SpiedFunction<typeof logger.error>;
+  beforeEach(() => {
+    jest.clearAllMocks();
+    errorLog = jest.spyOn(logger, 'error').mockImplementation(() => undefined);
+  });
+  afterEach(() => { errorLog.mockRestore(); });
+
+  const BROKEN: Array<[string, string | null, Record<string, Record<string, string>>, string]> = [
+    ['has no properties.json', 'm1', { m1: { 'description.md': 'x' } }, 'properties.json missing'],
+    ['has a properties.json that does not parse', 'm1', { m1: { 'properties.json': '{not json' } }, 'properties.json unparseable'],
+    ['was never made', null, {}, 'officialMountPointId is null'],
+  ];
+
+  it.each(BROKEN)('a single read of a project whose store %s logs the reason once, as an error', async (_what, mount, files, reason) => {
+    mockStore(files);
+    await expect(applyProjectStoreOverlayOne(row('p1', mount))).rejects.toThrow(reason);
+    expect(errorLog.mock.calls).toEqual([
+      ['Project document store unavailable', expect.objectContaining({ projectId: 'p1', error: expect.stringContaining(reason) })],
+    ]);
+  });
+
+  it('so does a single read of a group', async () => {
+    mockStore({ m1: {} });
+    await expect(applyGroupStoreOverlayOne(row('g1', 'm1') as unknown as Group)).rejects.toThrow('properties.json missing');
+    expect(errorLog.mock.calls).toEqual([
+      ['Group document store unavailable', expect.objectContaining({ groupId: 'g1', code: 'GROUP_STORE_UNAVAILABLE' })],
+    ]);
+  });
+
+  it('the roster check, which answers no for a broken store, leaves the reason in the log', async () => {
+    mockStore({ m1: {} });
+    class Projects extends ProjectsRepository {
+      protected override async _findById(id: string) { return row(id, 'm1'); }
+    }
+    await expect(new Projects().canCharacterParticipate('p1', CHAR_UUID)).resolves.toBe(false);
+    expect(errorLog.mock.calls).toEqual([
+      ['Project document store unavailable', expect.objectContaining({ projectId: 'p1', error: expect.stringContaining('properties.json missing') })],
+    ]);
+  });
+
+  it('a list logs one error for each project it drops', async () => {
+    mockStore({ m1: FULL_FILES });
+    await applyProjectStoreOverlay([row('p1', 'm1'), row('p2', 'm2'), row('p3', null)]);
+    expect(errorLog.mock.calls.map(([message, context]) => [message, (context as { projectId: string }).projectId])).toEqual([
+      ['Dropping project from list — document store unavailable', 'p2'],
+      ['Dropping project from list — document store unavailable', 'p3'],
+    ]);
   });
 });

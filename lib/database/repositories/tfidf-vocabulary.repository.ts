@@ -77,7 +77,7 @@ export class TfidfVocabularyRepository extends AbstractBaseRepository<TfidfVocab
     data: Omit<TfidfVocabulary, 'id' | 'createdAt' | 'updatedAt'>,
     options?: CreateOptions
   ): Promise<TfidfVocabulary> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const collection = await this.getCollection();
         const now = this.getCurrentTimestamp();
@@ -110,7 +110,7 @@ export class TfidfVocabularyRepository extends AbstractBaseRepository<TfidfVocab
    * Update a vocabulary record
    */
   async update(id: string, data: Partial<TfidfVocabulary>): Promise<TfidfVocabulary | null> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const collection = await this.getCollection();
         const now = this.getCurrentTimestamp();

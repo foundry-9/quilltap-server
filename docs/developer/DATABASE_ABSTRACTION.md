@@ -190,6 +190,21 @@ class CharactersRepository extends AbstractBaseRepository<Character> {
 }
 ```
 
+### When a Read or a Write Fails
+
+A read runs in `safeQuery` and a write in `safeWrite`. `classifyDatabaseError` (`lib/database/sqlite-errors.ts`) says whose fault a failure is:
+
+| Class | What it holds | A read (`safeQuery`) | A write (`safeWrite`) |
+|---|---|---|---|
+| `environment` | locked, I/O, damaged or full database, a closed handle, `DatabaseUnavailableError`, "no such table", malformed JSON in a column | `RepositoryReadError` with the cause, or the fallback where a method still passes one | thrown as it is |
+| `constraint` | `SQLITE_CONSTRAINT_*` | thrown as it is | thrown as it is |
+| `programming` | any other `SQLITE_ERROR`, misuse, a value that cannot be bound, `QueryTranslationError`, a `TypeError` | thrown as it is, logged with `programmingError: true` | the same |
+| none | anything else, such as a refusal by the domain | thrown as it is | thrown as it is |
+
+A stored row that does not fit its schema is an `InvalidRowError`, which names the table, the id and the fields. Both errors extend `UnreadableError` (`lib/database/repository-errors.ts`), as do the errors of a character's, project's or group's missing store. Each is logged as an error where it is made, through `loggedUnreadable` (`lib/database/log-unreadable.ts`) or, for a failed read, by `safeQuery` itself, and not again by the guards it passes on the way out.
+
+The base finders still answer null, `[]` or 0 for either, unless the repository sets `readFailure = 'throw'`. The rules, and the way to opt out of a failed read (`readOr`), are in [data-and-jobs.md](rules/data-and-jobs.md#repositories).
+
 ## Migrations
 
 The migration system handles SQLite schema initialization:
@@ -286,7 +301,7 @@ The LLM logs database is isolated to prevent corruption in the high-churn debug 
 
 **Graceful degradation**: If the LLM logs database fails to open (corruption, permissions, etc.), the app continues normally with logging silently disabled. All repository operations have safe fallbacks (empty arrays, zero counts).
 
-Repositories whose table lives in a dedicated database — `LLMLogsRepository`, and the mount-index repositories (`doc_mount_*`, `project_doc_mount_links`, `group_doc_mount_links`, `group_character_members`) — extend `AbstractDedicatedDbRepository` (`lib/database/repositories/dedicated-db.repository.ts`) instead of `AbstractBaseRepository`. The constructor takes the connection guard (`requireMountIndexDb` / `requireLLMLogsDb`, which throw while the database is degraded or uninitialized) and the base does the rest: runs the generated DDL once per instance, calls the `onTableEnsured(db)` hook for a subclass's extra indexes / inline `ALTER TABLE` migrations / repair scans, then `afterTableReady(db)` for once-only work that re-enters the repository (the folder backfill), caches the column classification, and builds the `SQLiteCollection`. Raw SQL in a subclass goes through `withRawDb(fallback, fn, errorMessage, context, mode?)` — fallback while the database is unavailable, `safeQuery` around the query, and a throw for both in `'rethrow'` mode or inside `withStrictRepositoryFailures` — or `ensureRawDb()` when the caller must fail loudly. Every repository declares its `dbTarget` (`'main' | 'mountIndex' | 'llmLogs'`), and a unit test holds the background-job write partitioner's key sets to those declarations. Three mount-index repositories own raw DDL instead of a generated schema and declare `dbTarget: 'mountIndex'` themselves: `DocMountBlobsRepository` (the `data` BLOB) `DocMountLinkAliasesRepository` (`doc_mount_link_aliases`, keyed by `legacyFileId` rather than `id`; DDL in `lib/database/backends/sqlite/doc-mount-link-aliases-ddl.ts`) and `DocMountLinkMetaRepository` (`doc_mount_link_meta`, keyed by `linkId`, and `doc_mount_link_subjects`, keyed by `(linkId, subjectId)`; DDL in `lib/database/backends/sqlite/doc-mount-link-meta-ddl.ts`).
+Repositories whose table lives in a dedicated database — `LLMLogsRepository`, and the mount-index repositories (`doc_mount_*`, `project_doc_mount_links`, `group_doc_mount_links`, `group_character_members`) — extend `AbstractDedicatedDbRepository` (`lib/database/repositories/dedicated-db.repository.ts`) instead of `AbstractBaseRepository`. The constructor takes the connection guard (`requireMountIndexDb` / `requireLLMLogsDb`, which throw a `DatabaseUnavailableError` while the database is degraded or uninitialized) and the base does the rest: runs the generated DDL once per instance, calls the `onTableEnsured(db)` hook for a subclass's extra indexes / inline `ALTER TABLE` migrations / repair scans, then `afterTableReady(db)` for once-only work that re-enters the repository (the folder backfill), caches the column classification, and builds the `SQLiteCollection`. Raw SQL in a subclass goes through `withRawDb(fallback, fn, errorMessage, context, mode?)` — fallback while the database is unavailable, `safeQuery` around the query, and a throw for both in `'rethrow'` mode or inside `withStrictRepositoryFailures`; `'write'` mode throws the error unnamed, as `safeWrite` does — or `ensureRawDb()` when the caller must fail loudly. Every repository declares its `dbTarget` (`'main' | 'mountIndex' | 'llmLogs'`), and a unit test holds the background-job write partitioner's key sets to those declarations. Three mount-index repositories own raw DDL instead of a generated schema and declare `dbTarget: 'mountIndex'` themselves: `DocMountBlobsRepository` (the `data` BLOB) `DocMountLinkAliasesRepository` (`doc_mount_link_aliases`, keyed by `legacyFileId` rather than `id`; DDL in `lib/database/backends/sqlite/doc-mount-link-aliases-ddl.ts`) and `DocMountLinkMetaRepository` (`doc_mount_link_meta`, keyed by `linkId`, and `doc_mount_link_subjects`, keyed by `(linkId, subjectId)`; DDL in `lib/database/backends/sqlite/doc-mount-link-meta-ddl.ts`).
 
 ## Database Protection
 

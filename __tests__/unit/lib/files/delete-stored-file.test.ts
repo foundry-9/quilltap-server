@@ -617,8 +617,8 @@ describe('a file whose uses cannot be read', () => {
 
   it('L014: a list of avatars that does not parse stops the delete and names the character', async () => {
     inUse()
-    rows.add({ name: 'Barnaby', overrides: '[{"chatId":' })
-    await expect(deleteStoredFile(PORTRAIT, { dissociate: true }, mockRepos)).rejects.toThrow('Barnaby')
+    const id = rows.add({ name: 'Barnaby', overrides: '[{"chatId":' })
+    await expect(deleteStoredFile(PORTRAIT, { dissociate: true }, mockRepos)).rejects.toMatchObject({ code: 'INVALID_ROW', id })
     expect(mockDeleteFile).not.toHaveBeenCalled()
   })
 })

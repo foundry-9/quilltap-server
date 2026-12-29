@@ -154,7 +154,7 @@ export class HelpDocChunksRepository extends AbstractBaseRepository<HelpDocChunk
    * Store the embedding for one chunk.
    */
   async updateEmbedding(id: string, embedding: Float32Array): Promise<void> {
-    await this.safeQuery(
+    await this.safeWrite(
       async () => {
         await this._update(id, { embedding } as Partial<HelpDocChunk>);
       },

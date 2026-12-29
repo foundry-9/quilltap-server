@@ -217,7 +217,7 @@ export abstract class AbstractStoreBackedRepository<
     const label = this.store.entityLabel;
     const lower = label.toLowerCase();
     data = this.cleanWrite(data as Partial<TEntity>, options?.id ?? null) as typeof data;
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const entityData = {
           ...this.prepareCreateData(data),
@@ -355,7 +355,7 @@ export abstract class AbstractStoreBackedRepository<
     options?: CreateOptions,
   ): Promise<TRow> {
     const label = this.store.entityLabel;
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const entityData = {
           ...this.prepareCreateData(data),
@@ -384,7 +384,7 @@ export abstract class AbstractStoreBackedRepository<
   async update(id: string, data: Partial<TEntity>): Promise<TEntity | null> {
     const label = this.store.entityLabel;
     data = this.cleanWrite(data, id);
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const existing = await this.findByIdRaw(id);
         this.guardUpdate(existing, data);
@@ -425,7 +425,7 @@ export abstract class AbstractStoreBackedRepository<
    */
   async delete(id: string): Promise<boolean> {
     const label = this.store.entityLabel;
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const result = await this._delete(id);
         if (result) {
@@ -462,7 +462,7 @@ export abstract class AbstractStoreBackedRepository<
    * schema, and write only the row's columns.
    */
   protected async _update(id: string, data: Partial<TRow>, known?: TRow | null): Promise<TRow | null> {
-    return this.safeQuery(async () => {
+    return this.safeWrite(async () => {
       const existing = known !== undefined ? known : await this.findByIdRaw(id);
       if (!existing) {
         logger.warn('Entity not found for update', { collection: this.collectionName, id });

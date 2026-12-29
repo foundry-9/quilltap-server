@@ -101,7 +101,7 @@ describe('L014: a read that fails is not "nothing uses it"', () => {
   })
 
   it.each(['{"chatId": "x", "imag', '{"imageId": "x"}'])('rejects, naming the character, when a list of avatars does not parse: %s', async (overrides) => {
-    rows.add({ name: 'Barnaby', overrides })
-    await expect(getFileAssociations(LINK, repos.container)).rejects.toThrow('Barnaby')
+    const id = rows.add({ name: 'Barnaby', overrides })
+    await expect(getFileAssociations(LINK, repos.container)).rejects.toMatchObject({ code: 'INVALID_ROW', id })
   })
 })

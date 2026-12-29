@@ -21,6 +21,7 @@ import { getErrorMessage } from '@/lib/error-utils';
 import { nodeRequire } from '@/lib/utils/node-require';
 import { getReadonlyChildSQLiteClient } from './child-client';
 import { applyMainForeignKeySetting } from './main-foreign-keys';
+import { DatabaseUnavailableError } from '../../repository-errors';
 
 export { applyMainForeignKeySetting } from './main-foreign-keys';
 
@@ -357,7 +358,7 @@ export function getRawDatabase(): DatabaseType | null {
 export function withTransaction<T>(fn: () => T): T {
   const db = getDb();
   if (!db || !getInitFlag()) {
-    throw new Error('SQLite database not initialized');
+    throw new DatabaseUnavailableError('SQLite database not initialized');
   }
 
   const transaction = db.transaction(fn);
@@ -370,7 +371,7 @@ export function withTransaction<T>(fn: () => T): T {
 export function withImmediateTransaction<T>(fn: () => T): T {
   const db = getDb();
   if (!db || !getInitFlag()) {
-    throw new Error('SQLite database not initialized');
+    throw new DatabaseUnavailableError('SQLite database not initialized');
   }
 
   const transaction = db.transaction(fn);
@@ -383,7 +384,7 @@ export function withImmediateTransaction<T>(fn: () => T): T {
 export function withExclusiveTransaction<T>(fn: () => T): T {
   const db = getDb();
   if (!db || !getInitFlag()) {
-    throw new Error('SQLite database not initialized');
+    throw new DatabaseUnavailableError('SQLite database not initialized');
   }
 
   const transaction = db.transaction(fn);

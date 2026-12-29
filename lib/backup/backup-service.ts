@@ -32,6 +32,7 @@ import { getRawLLMLogsDatabase } from '@/lib/database/backends/sqlite/llm-logs-c
 import { runLLMLogsBackupCheckpoint } from '@/lib/database/backends/sqlite/llm-logs-protection';
 import { getRawMountIndexDatabase, isMountIndexDegraded } from '@/lib/database/backends/sqlite/mount-index-client';
 import { runMountIndexBackupCheckpoint } from '@/lib/database/backends/sqlite/mount-index-protection';
+import { DatabaseUnavailableError } from '@/lib/database/repository-errors';
 import type {
   BackupManifest,
   BackupData,
@@ -193,7 +194,7 @@ function listDocMountBlobs(gaps: BackupGaps): DocMountBlobMetadata[] {
 /** One blob's bytes, or null when the row has gone since it was listed. Throws when it cannot be read. */
 function readDocMountBlobBytes(id: string): Buffer | null {
   const db = getRawMountIndexDatabase();
-  if (!db) throw new Error('Mount index database not initialized');
+  if (!db) throw new DatabaseUnavailableError('Mount index database not initialized');
   const row = db.prepare(`SELECT data FROM "doc_mount_blobs" WHERE id = ?`).get(id) as { data: Buffer | Uint8Array } | undefined;
   if (!row) return null;
   return row.data instanceof Buffer ? row.data : Buffer.from(row.data);

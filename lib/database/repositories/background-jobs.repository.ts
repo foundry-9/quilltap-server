@@ -385,7 +385,7 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
           return null;
         }
 
-        const validated = this.validate(result);
+        const validated = this.validateStored(result);
         logger.info('Claimed job', {
           jobId: validated.id,
           type: validated.type,
@@ -436,7 +436,7 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
    */
   async setPriorityForIds(ids: readonly string[], priority: number): Promise<number> {
     if (ids.length === 0) return 0;
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const collection = await this.getCollection();
         const now = this.getCurrentTimestamp();
@@ -503,7 +503,7 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
   async createBatch(
     jobs: Array<Omit<BackgroundJob, 'id' | 'createdAt' | 'updatedAt'>>
   ): Promise<string[]> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         if (jobs.length === 0) {
           return [];
@@ -576,7 +576,7 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
    * no current error (#994). The failure itself stays in the log.
    */
   async markCompleted(id: string, attempts?: number): Promise<BackgroundJob | null> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const collection = await this.getCollection();
         const now = this.getCurrentTimestamp();
@@ -592,7 +592,7 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
           return null;
         }
 
-        const validated = this.validate(updated);
+        const validated = this.validateStored(updated);
         logger.info('Background job completed', { jobId: id, type: validated.type });
         return validated;
       },
@@ -608,7 +608,7 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
    * on the claimed `attempts` (when given) is changed.
    */
   async markFailed(id: string, errorMessage: string, attempts?: number): Promise<BackgroundJob | null> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const collection = await this.getCollection();
         const now = this.getCurrentTimestamp();
@@ -619,7 +619,7 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
           await this.logIgnoredOutcome(id, attempts, 'failure');
           return null;
         }
-        const currentJob = this.validate(currentRaw);
+        const currentJob = this.validateStored(currentRaw);
 
         // Calculate next retry time with exponential backoff
         // 30s, 60s, 120s, 240s (capped at 5 minutes)
@@ -649,7 +649,7 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
           return null;
         }
 
-        const validated = this.validate(updated);
+        const validated = this.validateStored(updated);
 
         if (newStatus === 'DEAD') {
           logger.warn('Background job marked as DEAD (max attempts reached)', {
@@ -687,7 +687,7 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
    * on the claimed `attempts` is changed.
    */
   async returnToQueue(id: string, attempts: number): Promise<BackgroundJob | null> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const collection = await this.getCollection();
         const now = this.getCurrentTimestamp();
@@ -703,7 +703,7 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
           return null;
         }
 
-        const validated = this.validate(updated);
+        const validated = this.validateStored(updated);
         logger.info('Background job returned to the queue', {
           jobId: id,
           type: validated.type,
@@ -944,7 +944,7 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
     status: 'PENDING' | 'HELD',
     payload: Record<string, unknown>,
   ): Promise<boolean> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const collection = await this.getCollection();
         const result = await collection.updateOne(
@@ -972,7 +972,7 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
    * return is `undefined`.
    */
   async updateQueuedPriority(id: string, status: 'PENDING' | 'HELD', priority: number): Promise<boolean> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const collection = await this.getCollection();
         const result = await collection.updateOne(
@@ -999,7 +999,7 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
    * needs the answer, and the child's repositories refuse the call.
    */
   async makeDueNow(id: string): Promise<boolean> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const collection = await this.getCollection();
         const now = this.getCurrentTimestamp();
@@ -1139,7 +1139,7 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
    * Pause a pending or failed job
    */
   async pause(id: string): Promise<BackgroundJob | null> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const collection = await this.getCollection();
         const now = this.getCurrentTimestamp();
@@ -1160,7 +1160,7 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
           return null;
         }
 
-        const validated = this.validate(result);
+        const validated = this.validateStored(result);
         logger.info('Background job paused', { jobId: id, type: validated.type });
         return validated;
       },
@@ -1173,7 +1173,7 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
    * Resume a paused job
    */
   async resume(id: string): Promise<BackgroundJob | null> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const collection = await this.getCollection();
         const now = this.getCurrentTimestamp();
@@ -1195,7 +1195,7 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
           return null;
         }
 
-        const validated = this.validate(result);
+        const validated = this.validateStored(result);
         logger.info('Background job resumed', { jobId: id, type: validated.type });
         return validated;
       },

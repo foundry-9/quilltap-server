@@ -274,7 +274,7 @@ describe('describeChat', () => {
 
 It is typed from the real container, so a stub of a method that does not exist does not compile. A method with no stub throws `NotStubbedError` and names itself; it never answers empty, because "nothing there" is an answer the test has to give.
 
-**A failed read is made with `failReads`, never with `mockRejectedValue`.** Many reads answer empty or null when the database fails, and a mock that throws in their place tests a path that cannot happen. `failReads('chats', 'findById')` runs the real method over a connection on which every statement fails, so the subject sees what the real code makes of it, today and after that code changes; with no method it fails every read of the repository. It refuses a method that is not a read. `failWrite('chats', 'update', code?)` rejects with the driver's error, a disk I/O error unless a code is given. An error made by hand comes from `sqliteError(code, message?)` in [`sqlite-fault.ts`](../../__tests__/helpers/sqlite-fault.ts), which has the driver's class name, code and message; a bare `new Error('database is locked')` has only the message, not the class name or the code.
+**A failed read is made with `failReads`, never with `mockRejectedValue`.** Many reads answer empty or null when the database fails, and a mock that throws in their place tests a path that cannot happen. `failReads('chats', 'findById')` runs the real method over a connection on which every statement fails, so the subject sees what the real code makes of it, today and after that code changes; with no method it fails every read of the repository. It refuses a method that is not a read. `failWrite('chats', 'update', code?)` rejects with the driver's error, a disk I/O error unless a code is given. An error made by hand comes from `sqliteError(code, message?)` in [`sqlite-fault.ts`](../../__tests__/helpers/sqlite-fault.ts), which has the driver's class name, code and message; a bare `new Error('database is locked')` has only the message, not the class name or the code, so `safeQuery` takes it for a refusal by the domain and throws it through a fallback. A repository method that is mocked to reject rejects with what the real one throws, from the same file: `readError(table)` for a failed read, `invalidRowError(table, id)` for a damaged row, `databaseUnavailableError()` for a connection that is not open.
 
 **`inJobChild(work)`** runs `work` with the same container behind the real job-child proxy and answers `{ result, writes }`: an update answers `undefined` and is in `writes`. It does not change the process's role, so a suite whose subject asks `isJobChild()` sets `QUILLTAP_JOB_CHILD` itself.
 
@@ -907,7 +907,8 @@ The GitHub Actions runner is roughly two to three times slower than a developer 
 - [test-factories.ts](../../__tests__/unit/lib/fixtures/test-factories.ts) - Test data factories
 - [fake-repositories.ts](../../__tests__/helpers/fake-repositories.ts) - The stand-in for the repositories
 - [real-instance.ts](../../__tests__/helpers/real-instance.ts) and [real-instance-mocks.ts](../../__tests__/helpers/real-instance-mocks.ts) - A real instance, and the mocks it needs
-- [sqlite-fault.ts](../../__tests__/helpers/sqlite-fault.ts) - Errors as the SQLite driver throws them
+- [sqlite-fault.ts](../../__tests__/helpers/sqlite-fault.ts) - Errors as the SQLite driver throws them, and the errors a repository's read makes of them
+- [repository-calls.ts](../../__tests__/helpers/repository-calls.ts) - Whether a call in the source is a repository's, and whether it reads or writes
 - [mock-repositories.ts](../../__tests__/unit/lib/fixtures/mock-repositories.ts) - Repository mocks (retired)
 - [__tests__/unit/](../../__tests__/unit/) - Example unit tests
 

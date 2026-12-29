@@ -64,7 +64,8 @@ it('refuses with a 400 and clears nothing when there is no connection profile', 
 it('clears nothing when the connection profiles cannot be read, and does not say there are none', async () => {
   repos.failReads('connections', 'findAll', 'findAllOrThrow')
   const res = await press()
-  expect(res.status).toBe(500)
+  expect(res.status).toBe(503)
+  expect(await res.json()).toMatchObject({ code: 'READ_FAILED' })
   expect(steps).toEqual([])
 })
 

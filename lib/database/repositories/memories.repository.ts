@@ -722,7 +722,7 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
     data: Partial<Memory>,
     options: { expectedTextHash?: string } = {}
   ): Promise<Memory | null> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const memory = await this.findById(memoryId);
         if (!memory) {
@@ -795,7 +795,7 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
     if (!Number.isInteger(by) || by < 0) {
       throw new Error(`Memory reinforcement: delta must be a non-negative integer (got ${by})`);
     }
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const now = this.getCurrentTimestamp();
         const result = runAtomicallyOnMainDb('Memory reinforcement', (db) => {
@@ -862,7 +862,7 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
     op: 'add' | 'remove',
     ids: readonly string[],
   ): Promise<string[] | null> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const result = this.mutateIdList('relatedMemoryIds', characterId, memoryId, op, ids, 'Memory link update');
         if (!result) {
@@ -994,7 +994,7 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
     memoryId: string,
     details: readonly string[],
   ): Promise<{ content: string; appended: string[] } | null> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const now = this.getCurrentTimestamp();
         const result = runAtomicallyOnMainDb('Memory footnotes', (db) => {
@@ -1048,7 +1048,7 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
     characterId: string,
     bundled: readonly Partial<Memory>[],
   ): Promise<{ changed: number; digestSubjects: string[] }> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const digestSubjects = new Set<string>();
         const changed = runAtomicallyOnMainDb('Woken memories', (db) => {
@@ -1111,7 +1111,7 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
    * @returns Promise<number> Number of memories successfully deleted
    */
   async bulkDeleteUnsafe(characterId: string, memoryIds: string[]): Promise<number> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         if (memoryIds.length === 0) {
           return 0;
@@ -1745,7 +1745,7 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
     digestId: string,
     memberIds: readonly string[],
   ): Promise<string[] | null> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const result = this.mutateIdList('consolidatedFrom', characterId, digestId, 'add', memberIds, 'Digest member add');
         if (!result) {

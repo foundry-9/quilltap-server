@@ -10,6 +10,8 @@
  * @module projects/project-store/schema
  */
 
+import { UnreadableError } from '@/lib/database/repository-errors';
+
 /**
  * The relative paths of the overlay documents inside a project's official
  * document store. Mirrors `writeProjectStoreManagedFields()`.
@@ -49,7 +51,9 @@ export const PROJECT_SINGLE_FILE_OVERLAY_PATHS = [
  * behind `findAll`/`findByCharacterId`) catches it, logs at `error`, and drops
  * the offending project so one bad row cannot take down the whole project list.
  */
-export class ProjectStoreUnavailableError extends Error {
+export class ProjectStoreUnavailableError extends UnreadableError {
+  readonly code = 'PROJECT_STORE_UNAVAILABLE' as const;
+
   constructor(
     public readonly projectId: string,
     public readonly officialMountPointId: string | null | undefined,

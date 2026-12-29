@@ -156,7 +156,7 @@ export abstract class DefaultableProfileRepository<
    * @returns how many rows changed
    */
   async makeDefault(id: string): Promise<number> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         // The table exists before the raw statement reaches it.
         await this.getCollection();

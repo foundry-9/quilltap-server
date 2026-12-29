@@ -16,7 +16,7 @@ import {
 import { seatRemovalRefusal } from '@/lib/schemas/participant-seats';
 import { logger } from '@/lib/logger';
 import { ChatOpsContext } from './chats-ops-context';
-import { safeQuery } from './safe-query';
+import { safeWrite } from './safe-query';
 
 export interface SetParticipantStatusOptions {
   /** Set (a status) or clear (null) the seat's pre-archive status. Omitted: left as it is. */
@@ -35,7 +35,7 @@ export class ChatParticipantsOps {
     chatId: string,
     participant: Omit<ChatParticipantBaseInput, 'id' | 'createdAt' | 'updatedAt'>
   ): Promise<ChatMetadata | null> {
-    return safeQuery(async () => {
+    return safeWrite(async () => {
       const chat = await this.ctx.findById(chatId);
       if (!chat) {
         return null;
@@ -81,7 +81,7 @@ export class ChatParticipantsOps {
     participantId: string,
     data: Partial<Omit<ChatParticipantBase, 'id' | 'createdAt'>>
   ): Promise<ChatMetadata | null> {
-    return safeQuery(async () => {
+    return safeWrite(async () => {
       const chat = await this.ctx.findById(chatId);
       if (!chat) {
         return null;
@@ -117,7 +117,7 @@ export class ChatParticipantsOps {
    * Messages referencing this participant retain their attribution.
    */
   async removeParticipant(chatId: string, participantId: string): Promise<ChatMetadata | null> {
-    return safeQuery(async () => {
+    return safeWrite(async () => {
       const chat = await this.ctx.findById(chatId);
       if (!chat) {
         return null;
@@ -163,7 +163,7 @@ export class ChatParticipantsOps {
     newStatus: ParticipantStatus,
     options: SetParticipantStatusOptions = {}
   ): Promise<{ chat: ChatMetadata | null; oldStatus: ParticipantStatus }> {
-    return safeQuery(async () => {
+    return safeWrite(async () => {
       const chat = await this.ctx.findById(chatId);
       if (!chat) {
         return { chat: null, oldStatus: 'active' };

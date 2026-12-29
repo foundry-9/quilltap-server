@@ -8,6 +8,7 @@
 
 import { PluginConfigRepository } from '@/lib/database/repositories/plugin-config.repository'
 import { getDatabaseAsync } from '@/lib/database/manager'
+import { databaseUnavailableError } from '../../../../helpers/sqlite-fault'
 
 // `@/lib/database/manager` is mocked for every suite (jest.setup.ts); each case
 // gives it the rows the table holds, or the error a read fails with.
@@ -77,11 +78,11 @@ describe('PluginConfigRepository.findEnablementChoicesOrThrow', () => {
   })
 
   it('throws when the table cannot be read, where findAll answers an empty list', async () => {
-    rows.failure = new Error('database is not open')
+    rows.failure = databaseUnavailableError('Main')
 
     const repo = new PluginConfigRepository()
     expect(await repo.findAll()).toEqual([])
-    await expect(repo.findEnablementChoicesOrThrow()).rejects.toThrow('database is not open')
+    await expect(repo.findEnablementChoicesOrThrow()).rejects.toThrow('not initialized')
   })
 
   it('findAllOrThrow gives every saved configuration, and throws when the table cannot be read (#1080)', async () => {

@@ -27,6 +27,7 @@ import { nextEventLoopTurn, outsideConnectionTurn, withConnectionTurn } from '@/
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
 import { getRawLLMLogsDatabase } from '@/lib/database/backends/sqlite/llm-logs-client';
+import { DatabaseUnavailableError } from '@/lib/database/repository-errors';
 import type { BackgroundJob } from '@/lib/schemas/types';
 import type { ChildAlwaysWriteMessage, ChildJobResultMessage, ChildWritePayload } from '../ipc-types';
 import { travelsAtOnce } from '@/lib/repositories/method-classification';
@@ -2056,7 +2057,7 @@ async function applyPartition(
 ): Promise<ReplayedDocuments> {
   if (writes.length === 0) return { refused: [], written: new Map(), made: new Map(), removed: [], renamed: [] };
   if (!db) {
-    throw new Error(
+    throw new DatabaseUnavailableError(
       `Cannot apply ${partition} writes for job ${jobId}: database connection is not initialized`,
     );
   }

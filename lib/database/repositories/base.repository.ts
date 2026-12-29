@@ -10,9 +10,10 @@ import { DatabaseCollection, TypedQueryFilter, QueryOptions, UpdateSpec, BaseEnt
 import { getDatabaseAsync, ensureCollection, rawQuery } from '../manager';
 import { sqlInList } from '../backends/sqlite/in-list';
 import { logger } from '@/lib/logger';
-import { safeQuery as standaloneSafeQuery } from './safe-query';
+import { safeQuery as standaloneSafeQuery, safeWrite as standaloneSafeWrite } from './safe-query';
 import { getErrorMessage } from '@/lib/error-utils';
 import { isUniqueConstraintError } from '../sqlite-errors';
+import { parseStored } from './stored-row';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
 
 // ============================================================================
@@ -108,10 +109,17 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
   }
 
   /**
-   * Execute an async operation with standardized error handling.
+   * What this repository's base finders do when a read fails: answer empty, or
+   * throw. Each repository moves to `'throw'` once the callers of its finders
+   * have been read (refactor-5-1-strict-reads.md §6.4).
+   */
+  protected readonly readFailure: 'throw' | 'fallback' = 'fallback';
+
+  /**
+   * Execute a read with standardized error handling (`./safe-query`).
    * Auto-injects `collection: this.collectionName` into the context.
    *
-   * @overload Rethrow mode — no fallback argument; logs then re-throws.
+   * @overload Rethrow mode — no fallback argument; logs then throws.
    */
   protected async safeQuery<R>(
     operation: () => Promise<R>,
@@ -120,7 +128,7 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
   ): Promise<R>;
 
   /**
-   * @overload Fallback mode — returns `fallback` on error instead of throwing.
+   * @overload Fallback mode — returns `fallback` when the data could not be read.
    */
   protected async safeQuery<R>(
     operation: () => Promise<R>,
@@ -146,18 +154,38 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
   }
 
   /**
-   * Get the collection instance
+   * Execute a write: a failure is logged and thrown as it is, so a constraint
+   * keeps its code. There is no fallback.
+   */
+  protected async safeWrite<R>(
+    operation: () => Promise<R>,
+    errorMessage: string,
+    context: Record<string, unknown> = {},
+  ): Promise<R> {
+    return standaloneSafeWrite(operation, errorMessage, { collection: this.collectionName, ...context });
+  }
+
+  /** A base finder's read: {@link readFailure} says whether `fallback` is used. */
+  private async readQuery<R>(
+    operation: () => Promise<R>,
+    errorMessage: string,
+    context: Record<string, unknown>,
+    fallback: R,
+  ): Promise<R> {
+    return this.readFailure === 'throw'
+      ? this.safeQuery(operation, errorMessage, context)
+      : this.safeQuery(operation, errorMessage, context, fallback);
+  }
+
+  /**
+   * Get the collection instance. A failure here is logged and named by the
+   * read or the write that asked for it.
    */
   protected async getCollection(): Promise<DatabaseCollection<T>> {
     // Ensure collection exists on first access
     if (!this.collectionInitialized) {
-      await this.safeQuery(
-        async () => {
-          await ensureCollection(this.collectionName, this.schema);
-          this.collectionInitialized = true;
-        },
-        'Failed to ensure collection exists',
-      );
+      await ensureCollection(this.collectionName, this.schema);
+      this.collectionInitialized = true;
     }
 
     const db = await getDatabaseAsync();
@@ -165,12 +193,21 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
   }
 
   /**
-   * Validate data against schema
+   * The entity `data` holds, or the schema's `ZodError`. Every row read and
+   * every payload written passes here, through {@link validate} or
+   * {@link validateStored}: override it to shape them all.
+   */
+  protected parseEntity(data: unknown): T {
+    return this.schema.parse(data) as T;
+  }
+
+  /**
+   * Validate a payload against the schema: a `ZodError` says what the caller
+   * got wrong. A row that was read goes through {@link validateStored}.
    */
   protected validate(data: unknown): T {
     try {
-      const validated = this.schema.parse(data) as T;
-      return validated;
+      return this.parseEntity(data);
     } catch (error) {
       logger.error('Data validation failed', {
         collection: this.collectionName,
@@ -178,6 +215,14 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
       });
       throw error;
     }
+  }
+
+  /**
+   * Validate a row as it is stored: one that does not fit throws an
+   * `InvalidRowError` that names it (`./stored-row`).
+   */
+  protected validateStored(row: unknown): T {
+    return parseStored(this.collectionName, row, (stored) => this.parseEntity(stored));
   }
 
   /**
@@ -298,7 +343,7 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
    * Find entity by ID (default implementation)
    */
   protected async _findById(id: string): Promise<T | null> {
-    return this.safeQuery(async () => {
+    return this.readQuery(async () => {
       const collection = await this.getCollection();
       const result = await collection.findOne({ id } as TypedQueryFilter<T>);
 
@@ -306,7 +351,7 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
         return null;
       }
 
-      return this.validate(result);
+      return this.validateStored(result);
     }, 'Error finding entity by ID', { id }, null);
   }
 
@@ -314,7 +359,7 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
    * Find all entities (default implementation)
    */
   protected async _findAll(): Promise<T[]> {
-    return this.safeQuery(async () => {
+    return this.readQuery(async () => {
       const collection = await this.getCollection();
       const results = await collection.find({});
 
@@ -334,7 +379,7 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
    * Find entities by filter
    */
   protected async findByFilter(filter: TypedQueryFilter<T>, options?: QueryOptions): Promise<T[]> {
-    return this.safeQuery(async () => {
+    return this.readQuery(async () => {
       const collection = await this.getCollection();
       const results = await collection.find(filter, options);
 
@@ -354,7 +399,7 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
    * Find single entity by filter
    */
   protected async findOneByFilter(filter: TypedQueryFilter<T>): Promise<T | null> {
-    return this.safeQuery(async () => {
+    return this.readQuery(async () => {
       const collection = await this.getCollection();
       const result = await collection.findOne(filter);
 
@@ -362,7 +407,7 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
         return null;
       }
 
-      return this.validate(result);
+      return this.validateStored(result);
     }, 'Error finding entity by filter', {}, null);
   }
 
@@ -407,14 +452,14 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
    * {@link findOneByFilter} without the fallback: null only when no row
    * matches; a failed read (or a row that fails validation) throws.
    *
-   * @throws whatever the underlying query or validation threw
+   * @throws RepositoryReadError or InvalidRowError
    */
   protected async findOneByFilterOrThrow(filter: TypedQueryFilter<T>): Promise<T | null> {
     return this.safeQuery(async () => {
       const collection = await this.getCollection();
       const result = await collection.findOne(filter);
       logger.debug('Strict single-row filter read', { collection: this.collectionName, found: result !== null });
-      return result ? this.validate(result) : null;
+      return result ? this.validateStored(result) : null;
     }, 'Error finding entity by filter (strict)');
   }
 
@@ -536,7 +581,7 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
     data: Omit<T, 'id' | 'createdAt' | 'updatedAt'>,
     options?: CreateOptions
   ): Promise<T> {
-    return this.safeQuery(async () => {
+    return this.safeWrite(async () => {
       const id = options?.id || this.generateId();
       const now = this.getCurrentTimestamp();
       const createdAt = options?.createdAt || now;
@@ -567,7 +612,7 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
    * Update entity (default implementation)
    */
   protected async _update(id: string, data: Partial<T>): Promise<T | null> {
-    return this.safeQuery(async () => {
+    return this.safeWrite(async () => {
       const existing = await this.findById(id);
       if (!existing) {
         logger.warn('Entity not found for update', {
@@ -610,7 +655,7 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
    * Delete entity (default implementation)
    */
   protected async _delete(id: string): Promise<boolean> {
-    return this.safeQuery(async () => {
+    return this.safeWrite(async () => {
       const collection = await this.getCollection();
       const result = await collection.deleteOne({ id } as TypedQueryFilter<T>);
 
@@ -639,7 +684,7 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
    * difference matters.
    */
   async count(filter?: TypedQueryFilter<T>): Promise<number> {
-    return this.safeQuery(
+    return this.readQuery(
       async () => {
         const collection = await this.getCollection();
         return collection.countDocuments(filter);
@@ -677,7 +722,7 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
    * Check if an entity exists
    */
   async exists(id: string): Promise<boolean> {
-    return this.safeQuery(
+    return this.readQuery(
       async () => {
         const collection = await this.getCollection();
         return collection.exists({ id } as TypedQueryFilter<T>);
@@ -731,7 +776,7 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
    * Delete multiple entities matching a filter
    */
   protected async deleteMany(filter: TypedQueryFilter<T>): Promise<number> {
-    return this.safeQuery(async () => {
+    return this.safeWrite(async () => {
       const collection = await this.getCollection();
       const result = await collection.deleteMany(filter);
 
@@ -748,7 +793,7 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
    * Update multiple entities matching a filter
    */
   protected async updateMany(filter: TypedQueryFilter<T>, update: Partial<T>): Promise<number> {
-    return this.safeQuery(async () => {
+    return this.safeWrite(async () => {
       const collection = await this.getCollection();
       const result = await collection.updateMany(
         filter,
@@ -810,7 +855,7 @@ export abstract class TaggableBaseRepository<T extends TaggableEntity> extends A
    * Add a tag to an entity
    */
   async addTag(entityId: string, tagId: string): Promise<T | null> {
-    return this.safeQuery(async () => {
+    return this.safeWrite(async () => {
       const entity = await this.findById(entityId);
       if (!entity) {
         logger.warn('Entity not found for tag addition', {
@@ -832,7 +877,7 @@ export abstract class TaggableBaseRepository<T extends TaggableEntity> extends A
    * Remove a tag from an entity
    */
   async removeTag(entityId: string, tagId: string): Promise<T | null> {
-    return this.safeQuery(async () => {
+    return this.safeWrite(async () => {
       const entity = await this.findById(entityId);
       if (!entity) {
         logger.warn('Entity not found for tag removal', {

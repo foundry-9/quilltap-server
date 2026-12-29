@@ -150,8 +150,8 @@ export class DocMountPointsRepository extends AbstractDedicatedDbRepository<DocM
    * path (its own folder apart, which the row carries anyway): rows written by
    * an earlier version hold the raw error.
    */
-  protected override validate(data: unknown): DocMountPoint {
-    const store = super.validate(data);
+  protected override parseEntity(data: unknown): DocMountPoint {
+    const store = super.parseEntity(data);
     registerStoreDiskRoot(store.basePath);
     const told = (text: string | null | undefined) => (text ? withoutDiskPaths(text, [store.basePath ?? '']) : text);
     if (!store.lastScanError && !store.conversionError) return store;
@@ -456,7 +456,7 @@ export class DocMountPointsRepository extends AbstractDedicatedDbRepository<DocM
    *   over all the same, and the store keeps the counts it had
    */
   async updateLastScanned(id: string, totals: { files: number; bytes: number; linkChunks: number } | null): Promise<void> {
-    await this.safeQuery(
+    await this.safeWrite(
       async () => {
         const updated = await this._update(id, {
           lastScannedAt: this.getCurrentTimestamp(),
@@ -487,7 +487,7 @@ export class DocMountPointsRepository extends AbstractDedicatedDbRepository<DocM
     // write, is what ran the parent out of memory.
     return coalesceStatsRefresh(id, async () => {
       logger.debug('Refreshing store stats', { mountPointId: id });
-      await this.safeQuery(
+      await this.safeWrite(
         async () => {
           // A pass queued by the store's last writes can start after the
           // store was deleted; there is nothing left to update.
@@ -532,7 +532,7 @@ export class DocMountPointsRepository extends AbstractDedicatedDbRepository<DocM
     status: 'idle' | 'converting' | 'deconverting' | 'error',
     error?: string
   ): Promise<void> {
-    await this.safeQuery(
+    await this.safeWrite(
       async () => {
 
         const updateData: Partial<DocMountPoint> = {
@@ -619,7 +619,7 @@ export class DocMountPointsRepository extends AbstractDedicatedDbRepository<DocM
     status: 'idle' | 'scanning' | 'error',
     error?: string
   ): Promise<void> {
-    await this.safeQuery(
+    await this.safeWrite(
       async () => {
 
         const updateData: Partial<DocMountPoint> = {

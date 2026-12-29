@@ -1,6 +1,6 @@
 # Refactor 5.1 — Reads and writes that report failure (S1)
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S1.P1 to S1.P3, S1.P5, S1.P29 and S1.P30 have landed (§9). Part of the 5.1 backend refactor: the index is [refactor-5-1.md](refactor-5-1.md) and the order of work is in [refactor-5-1-runbook.md](refactor-5-1-runbook.md). The other specs are named S2 to S17. A repository or settings read that fails throws; a listing opts out at the call; a damaged row is its own error; a write never hides its own failure. Fixes 32 traced bugs (§4) and removes the default that made them.
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S1.P1 to S1.P3, S1.P5, S1.P9, S1.P29 and S1.P30 have landed (§9). Part of the 5.1 backend refactor: the index is [refactor-5-1.md](refactor-5-1.md) and the order of work is in [refactor-5-1-runbook.md](refactor-5-1-runbook.md). The other specs are named S2 to S17. A repository or settings read that fails throws; a listing opts out at the call; a damaged row is its own error; a write never hides its own failure. Fixes 32 traced bugs (§4) and removes the default that made them.
 
 Line numbers drift. Every site is named by file and symbol; find it by name before editing.
 
@@ -572,6 +572,7 @@ Each sets `readFailure = 'throw'`, removes the fallbacks in those files, folds `
 - Connection, image and embedding profiles, prompt and roleplay templates, tags, users, background jobs, embedding status, vocabulary, LLM logs, log entries, help docs and chunks, provider models, plugin configs, text rules.
 - The LLM-log sums throw. S12.P8 counts a room's budget elsewhere; until it lands, the turn job fails and the room pauses, which is safe.
 - `findOrCreateByName` in tags becomes `upsertByKey`.
+- With `users` on `'throw'`, `getServerSession` lets an `UnreadableError` and a `DatabaseUnavailableError` through, so a request that meets one is a 503 (§9, S1.P9).
 - Test first: the widened strict test.
 - Docs: Rules `data-and-jobs.md`.
 
@@ -892,3 +893,45 @@ Left for later rows:
 
 - `findPhotoLinkerByHashes` still asks the soft summary, for the character's album and the user's gallery: S1.P19. The CHANGELOG says that these two saves are not covered.
 - When the names of the connection and image profiles cannot be read, the Almanack's usage tables call every profile deleted (`phase6-wire-records.ts`). No row has this yet.
+
+### S1.P9 — 2026-12-28
+
+The row closes no ledger item, so nothing was struck. Its tests failed before the change: the classification suite on real SQLite files, and the middleware's two arms.
+
+Landed as planned: `repository-errors.ts`, `classifyDatabaseError`, `safeWrite`, `validateStored`, `readFailure` (every repository on `'fallback'`), `readOr`, the two arms of `handleRouteError`, the makers in `sqlite-fault.ts`, the ratchet and the `readOr` gate. The three errors of a missing store extend `UnreadableError`, each with a code of its own. `CharacterPicturesUnreadableError` is gone: `findPictureUsers` throws an `InvalidRowError`, which names the character by id and not by name.
+
+No call in the code was found to rely on a programming error becoming an answer: the unit and integration suites met none. What had to be settled by reading:
+
+- **Stored rows were validated with `ZodError` inside fallbacks.** The new rule throws a `ZodError` through a fallback, so each such read (`_findById`, `findOneByFilter`, `claimNextJob`, `findApiKeyById`, the blobs' metadata) now makes an `InvalidRowError`, which a fallback still covers. `findMessage` and the job transitions (`markCompleted`, `markFailed`, `returnToQueue`, `pause`, `resume`) throw it. `updateMessage` makes one too when the merged message is not valid, whether the patch or the stored row is at fault. It still answers null for it, except inside the strict scope, where it throws, so an import still warns. S1.P12 makes it throw everywhere.
+- **A database that is not open threw a bare `Error`** in the main database's code too (`manager.ts`, `client.ts`, `backend.ts`, `main-db.ts`, the wear ledger) and in five places outside it (`store-row-counts.ts`, `delete-store-cascade.ts`, `reapply-profile.ts`, `job-dispatcher.ts`, `backup-service.ts`). It is a `DatabaseUnavailableError` in all of them, and so is whatever keeps `getDatabaseAsync` from opening it.
+
+Departures:
+
+- **An `UnreadableError` that meets a fallback becomes the fallback**, for as long as fallbacks exist. §5.2 says it passes through untouched; that holds for a guard without a fallback. Otherwise every soft method that calls a strict one would have flipped here, before its callers were read (decision 15): the project roster check, for one, would have thrown for a project without a store.
+- **"Malformed JSON" and a closed handle are environment errors.** SQLite reports the first as a plain `SQLITE_ERROR`, but the fault is a damaged column. The driver throws a `TypeError` for the second.
+- **112 calls of `safeQuery` in write methods became `safeWrite` here**, four of them written by rows that landed while this one was built (`insertTranscript`, `restoreStrippedFields`, `settleChunkCounts`, `makeDueNow`), and `withRawDb` has a mode `'write'`. Without that, a locked file during a write would have been called a failed read, and `TranscriptInsertError`, which repeats its cause's words, would have lost its class. The writes that still have a fallback stay in `safeQuery` until S1.P12 and S1.P13. Inside the strict scope such a write is therefore still named as a failed read.
+- **A failure is sorted by one predicate.** A stored row that does not fit is no longer a `ZodError`, so code that knew "the data is at fault" by that class alone would have taken a damaged row for a failed write. `isRefusedBySchema` (`repository-errors.ts`) covers both, with `isSchemaError` for the payload alone. The search through `lib/`, `server/`, `migrations/`, `packages/` and `plugins/` found four places that a repository's failure reaches:
+  - `isRowAtFault` (`import-chat-sidecars.ts`), also the `abortOn` of `reconcileCourierDeliveries`: a damaged local row put a replaced chat back. It is a warning again, and a read that fails still puts the chat back.
+  - `classifyFallbackTrigger`: a damaged row would have sent the turn to another model. It, a failed read and a database that is not open are now no trigger, and that is asked before any pattern reads the message. This arm prepares for the reads that S1.P27 makes throw. No request to a model reaches it with a failed read yet: a failed read of the connection profile or its key is still null in `getApiKeyForConnectionProfile`, the cheap call says "No API key available", and that still goes to another model.
+  - `publicErrorMessage` and the turn's error frame: a damaged row is told like a schema error, by its first three faults and without a pattern, after its table and id. The module is in the core layer, so `repository-errors.ts` has a path rule there.
+
+  Every other test for the class answers for a request body or the environment. They are listed with a reason each in a fence of `repository-failures.test.ts`, which refuses a new one. In those routes a damaged row that was a 400 is now their 500.
+- **Whoever finds that something cannot be read says so in the log.** The guards no longer log an `UnreadableError`, and one with a fallback answers empty, so a store error that was not logged where it was made was lost: a character was told it was not on a project's roster, and nothing said that the project's store was broken. The door is `loggedUnreadable` (`lib/database/log-unreadable.ts`), which logs the error with its reason and hands it back to be thrown. The gate is two fences in `repository-failures.test.ts`: one refuses a `new` of any class of the family, or a call of the overlay's `createUnavailableError`, outside the door, and the other refuses a class of the family that the first does not know. The gate found 16 places in 9 files. Thirteen go through the door. On a single read, three of those had no error line: a project's or group's store whose `properties.json` is missing or does not parse, and a character's vault whose `properties.json` is missing. Three are on its list: `safeQuery`, which logs the driver's error itself, and the two one-line makers of the project and group stores, whose error the overlay engine logs. A list still logs one line for each entity it drops, now written where the fault is found.
+- `getCollection`, the messages collection and the API-key collection no longer guard their own set-up: the read or write that asked logs and names the failure, once.
+- `buildRequestContext` runs inside `handleRouteError`, so whatever the read of the request's own user throws is mapped. A failed read does not throw there yet. `users.findById` answers null (`readFailure` is `'fallback'`), and `getServerSession` turns every error into null. A database that cannot be read is therefore still a 500 there, "Internal server error" or "User not found", and a middleware test over the real failing read says so.
+- The two arms answer only for reads that throw, which are few until §6.4. A single-row read through a base finder is still a 404, and a list is still empty. Starting to regenerate all memories is one path followed from its route to the 503.
+- `findMessage`'s case in `file-uses-from-messages.test.ts` now asks for `INVALID_ROW` with the table and id, and for `READ_FAILED` over a dropped table. The old assertion passed with the `ZodError` too.
+- `parseStored` (`stored-row.ts`) is the body of `validateStored`, for the reads that have no base class. `DocMountPointsRepository` overrides `parseEntity`, which both kinds of validation call.
+- `InvalidSettingError` and `ReachUnreadableError` come with S1.P14 and S1.P17. The arms go by the code, so an error with `READ_FAILED` is mapped at once; the 500 arm reads the table and id of an `InvalidRowError` and has to learn the settings key.
+- The ratchet has a third column of fallbacks, for methods whose name says neither read nor write.
+- Only the suites whose mocks fail beneath a repository's guard took the makers of `sqlite-fault.ts`. About 70 others still reject a mocked method with a bare `new Error('database is locked')`, where nothing asks what kind of error it is.
+
+What the guards do to an ordinary request: a query with a mistake in it now fails where it used to answer empty. A read the database could not answer is as before wherever a fallback is left.
+
+Left for later rows:
+
+- A list still logs two lines for every row it leaves out. The one warning per read with the count and up to 20 ids (§5.3) goes with S1.P10.
+- An embedding whose bytes cannot be decoded throws a `RangeError` from the codec, which now leaves a list that loads it as an error. S3.P10's `UnreadableColumnError` ends that.
+- `findExistingIds` on the main database has a catch of its own, and answers null inside the strict scope too: S1.P28.
+- The connection profile and its key: once S1.P27 has their reads throw, `getApiKeyForConnectionProfile` has to let the failure through, so that the cheap call and the Salon do not go to another model for it. Its test goes through the cheap call over `failReads('connections')`.
+- The request's own user: S1.P27 moves `users` to `'throw'`, and has to stop `getServerSession` from answering null for an `UnreadableError` or a `DatabaseUnavailableError`. The middleware test named above then turns into the 503.

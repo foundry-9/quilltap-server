@@ -325,7 +325,7 @@ export class DocMountChunksRepository extends AbstractDedicatedDbRepository<DocM
    * Delete all chunks for a link.
    */
   async deleteByLinkId(linkId: string): Promise<number> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const sample = await this.findByFilter(
           { linkId } as TypedQueryFilter<DocMountChunk>,
@@ -434,7 +434,7 @@ export class DocMountChunksRepository extends AbstractDedicatedDbRepository<DocM
     embedding: Float32Array,
     options: { expectedTextHash?: string } = {}
   ): Promise<boolean> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         if (options.expectedTextHash !== undefined) {
           const current = await this.findById(id);
@@ -472,7 +472,7 @@ export class DocMountChunksRepository extends AbstractDedicatedDbRepository<DocM
   async bulkInsert(
     chunks: Array<Omit<DocMountChunk, 'id' | 'createdAt' | 'updatedAt'>>
   ): Promise<DocMountChunk[]> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const created: DocMountChunk[] = [];
         for (const chunk of chunks) {

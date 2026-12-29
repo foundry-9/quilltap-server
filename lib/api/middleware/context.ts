@@ -19,7 +19,8 @@ import { CharacterVaultUnavailableError } from '@/lib/characters/vault/layout';
 import { CharacterArchivedError } from '@/lib/characters/archive-guard';
 import { FixedPathOccupiedError, FIXED_PATH_OCCUPIED_CODE } from '@/lib/mount-index/fixed-path-occupied-error';
 import { refuseUndeclaredAction } from './actions';
-import { toError } from '@/lib/error-utils';
+import { getErrorMessage, toError } from '@/lib/error-utils';
+import { isDatabaseUnavailableError, isInvalidRowError, isUnreadableError } from '@/lib/database/repository-errors';
 import { runStoppable, RunStoppedError, wasCurrentRunInterrupted } from '@/lib/process/stoppable-runs';
 
 const contextLogger = logger.child({ module: 'api-context-middleware' });
@@ -312,9 +313,14 @@ async function serveWithContext(
   const notReady = await checkServerReadiness();
   if (notReady) return notReady;
   return runGatedRequest(`${request.method} ${pathOf(request)}`, async () => {
-    const result = await buildRequestContext();
-    if ('response' in result) return result.response;
-    return handleRouteError(request, () => handler(result.context));
+    // The context reads the user's row, so what that read throws is mapped as
+    // well. A failed read does not throw there yet: the users repository
+    // answers null for it, and `getServerSession` answers null for any error.
+    return handleRouteError(request, async () => {
+      const result = await buildRequestContext();
+      if ('response' in result) return result.response;
+      return handler(result.context);
+    });
   });
 }
 
@@ -325,7 +331,9 @@ function pathOf(request: Request): string {
 
 /**
  * Catch handler errors and return appropriate responses.
- * ZodErrors and unparseable request bodies become 400s; everything else becomes 500.
+ * ZodErrors and unparseable request bodies become 400s, a read that failed a
+ * 503 and a damaged stored row a 500, each with a code; everything else
+ * becomes 500.
  */
 async function handleRouteError(
   request: Request,
@@ -393,6 +401,30 @@ async function handleRouteError(
         relativePath: error.relativePath,
       });
       return errorResponse(error.message, 409, { code: FIXED_PATH_OCCUPIED_CODE });
+    }
+    // The database could not answer (locked, damaged, not open). Asking again
+    // may do, and the answer says so; the driver's words stay in the log.
+    if (isDatabaseUnavailableError(error) || (isUnreadableError(error) && error.code === 'READ_FAILED')) {
+      contextLogger.error(`[${method} ${url}] A read failed`, { error: getErrorMessage(error) });
+      return errorResponse(
+        'The archives declined to open just now, and so the answer could not be read. Kindly try again in a moment.',
+        503,
+        { code: 'READ_FAILED' },
+      );
+    }
+    // A row is there and does not fit its schema. Nobody's request is at fault,
+    // and asking again will not mend it: the answer names the row.
+    if (isInvalidRowError(error)) {
+      contextLogger.error(`[${method} ${url}] A stored row is damaged`, {
+        table: error.collection,
+        id: error.id,
+        issues: error.issues,
+      });
+      return errorResponse(
+        'The record is in the archives, but it has suffered some calamity and can no longer be read.',
+        500,
+        { code: 'INVALID_ROW', details: { table: error.collection, id: error.id } },
+      );
     }
     contextLogger.error(`[${method} ${url}] Unhandled route error`, {}, toError(error));
     return serverError('Internal server error');

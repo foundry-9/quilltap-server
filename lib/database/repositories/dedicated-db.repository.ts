@@ -89,9 +89,11 @@ export interface DedicatedDbOptions {
 /**
  * How {@link AbstractDedicatedDbRepository.withRawDb} treats a failure, of the
  * query or of opening the database: `'fallback'` logs and returns the
- * fallback (unless a strict scope is open), `'rethrow'` logs and rethrows.
+ * fallback (unless a strict scope is open), `'rethrow'` logs and throws as a
+ * read does (`safeQuery`), and `'write'` logs and throws it as it is
+ * (`safeWrite`).
  */
-export type RawDbFailureMode = 'fallback' | 'rethrow';
+export type RawDbFailureMode = 'fallback' | 'rethrow' | 'write';
 
 type ColumnKinds = ReturnType<typeof classifySchemaColumns>;
 
@@ -284,12 +286,13 @@ export abstract class AbstractDedicatedDbRepository<T extends BaseEntity> extend
    *
    * Ensures the table and runs `fn` inside `safeQuery`: a thrown error is
    * logged under `errorMessage` and answered with `fallback` (`'fallback'`
-   * mode, the default) or rethrown (`'rethrow'` mode, for callers whose own
-   * caller must see the failure).
+   * mode, the default) or thrown (`'rethrow'` mode, for a read whose own
+   * caller must see the failure; `'write'` mode for a write, whose failure is
+   * never renamed).
    *
    * A database that is degraded or not initialized goes the same way:
-   * `fallback`, quietly, with a debug line; or a throw, logged, in
-   * `'rethrow'` mode and inside `withStrictRepositoryFailures`.
+   * `fallback`, quietly, with a debug line; or a throw, logged, in the two
+   * throwing modes and inside `withStrictRepositoryFailures`.
    */
   protected async withRawDb<R>(
     fallback: R,
@@ -302,15 +305,12 @@ export abstract class AbstractDedicatedDbRepository<T extends BaseEntity> extend
     try {
       db = this.acquireDb();
     } catch (error) {
-      if (mode === 'rethrow' || strictRepositoryFailuresActive()) {
-        logger.error(errorMessage, {
-          collection: this.collectionName,
-          dbTarget: this.dbTarget,
-          ...context,
-          databaseUnavailable: true,
-          error: getErrorMessage(error),
-        });
-        throw error;
+      if (mode !== 'fallback' || strictRepositoryFailuresActive()) {
+        const refuse = async (): Promise<never> => { throw error; };
+        const refusedContext = { dbTarget: this.dbTarget, ...context, databaseUnavailable: true };
+        return mode === 'write'
+          ? this.safeWrite(refuse, errorMessage, refusedContext)
+          : this.safeQuery(refuse, errorMessage, refusedContext);
       }
       logger.debug('Dedicated database unavailable; answering with the fallback', {
         collection: this.collectionName,
@@ -325,9 +325,8 @@ export abstract class AbstractDedicatedDbRepository<T extends BaseEntity> extend
       return fn(db);
     };
 
-    if (mode === 'rethrow') {
-      return this.safeQuery(operation, errorMessage, context);
-    }
+    if (mode === 'write') return this.safeWrite(operation, errorMessage, context);
+    if (mode === 'rethrow') return this.safeQuery(operation, errorMessage, context);
     return this.safeQuery(operation, errorMessage, context, fallback);
   }
 }

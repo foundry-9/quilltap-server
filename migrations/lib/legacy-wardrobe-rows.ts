@@ -13,6 +13,7 @@
 
 import type { Database as DatabaseType } from 'better-sqlite3';
 import { getRawDatabase } from '../../lib/database/backends/sqlite/client';
+import { DatabaseUnavailableError } from '../../lib/database/repository-errors';
 import { WardrobeItemSchema, type WardrobeItem, type WardrobeItemType } from '../../lib/schemas/wardrobe.types';
 import { tableExists } from './database-utils';
 import { groupRowIdsByCharacter, wardrobeOwnersUnproven } from './wardrobe-projection-evidence';
@@ -92,7 +93,7 @@ export interface UnprovenLegacyWardrobe {
 export function readUnprovenLegacyWardrobe(mountDb: DatabaseType | null): UnprovenLegacyWardrobe {
   const result: UnprovenLegacyWardrobe = { restorable: [], homeless: [] };
   const db = getRawDatabase();
-  if (!db) throw new Error('Main database not initialized');
+  if (!db) throw new DatabaseUnavailableError('Main database not initialized');
   if (!tableExists(db, 'wardrobe_items')) return result;
   const rows = db.prepare(`SELECT * FROM "wardrobe_items" ORDER BY "title"`).all() as LegacyWardrobeRow[];
   if (rows.length === 0) return result;

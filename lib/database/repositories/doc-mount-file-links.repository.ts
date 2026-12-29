@@ -1361,7 +1361,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       },
       'Error updating document policy flags',
       { linkId },
-      'rethrow'
+      'write'
     );
   }
 
@@ -1395,7 +1395,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       },
       'Error removing link subjects',
       { linkId, subjects: subjectIds?.length ?? 'all' },
-      'rethrow'
+      'write'
     );
     logger.debug('Removed link subjects', { linkId, asked: subjectIds?.length ?? 'all', removed });
     return removed;
@@ -1422,7 +1422,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       },
       'Error removing a subject from every link',
       { subjectId },
-      'rethrow'
+      'write'
     );
     logger.debug('Removed a subject from every link', { subjectId, removed });
     return removed;
@@ -1544,7 +1544,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
    * @returns how many links were put at none
    */
   async settleChunkCounts(): Promise<number> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const db = requireMountIndexDb();
         // A table that has not been made yet holds no chunks.
@@ -2013,7 +2013,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
     }
     const db = await this.ensureRawDb();
 
-    const moved = await this.safeQuery(
+    const moved = await this.safeWrite(
       async () => db.transaction(() => {
         const before = db.prepare(
           'SELECT mountPointId, relativePath FROM doc_mount_file_links WHERE id = ?'
@@ -2106,7 +2106,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
     const linkId = randomUUID();
     const now = new Date().toISOString();
 
-    const inserted = await this.safeQuery(
+    const inserted = await this.safeWrite(
       async () => db.transaction(() => {
         const changes = db.prepare(
         `INSERT INTO doc_mount_file_links (
@@ -2147,7 +2147,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
     // (a copy into `Disguises/` is closed, one out of it re-derives).
     const sourcePath = (db.prepare('SELECT relativePath FROM doc_mount_file_links WHERE id = ?')
       .get(sourceLinkId) as { relativePath: string } | undefined)?.relativePath ?? '';
-    await this.safeQuery(
+    await this.safeWrite(
       async () => rederivePolicyForMove(db, linkId, sourcePath, dest.relativePath),
       'Error re-deriving a copied link\'s policy',
       { linkId, toRelativePath: dest.relativePath },
@@ -2207,7 +2207,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       },
       'Error deleting file link with GC',
       { linkId },
-      onlyIf ? 'rethrow' : 'fallback',
+      onlyIf ? 'write' : 'fallback',
     );
   }
 

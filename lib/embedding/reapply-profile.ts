@@ -44,6 +44,7 @@ import type { Database as DatabaseType } from 'better-sqlite3'
 import { logger } from '@/lib/logger'
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client'
 import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client'
+import { DatabaseUnavailableError } from '@/lib/database/repository-errors'
 import { getMountIndexDatabasePath, getSQLiteDatabasePath } from '@/lib/paths'
 import { getRepositories } from '@/lib/repositories/factory'
 import { invalidateAll as invalidateMountChunkCacheAll } from '@/lib/mount-index/mount-chunk-cache'
@@ -104,7 +105,7 @@ async function runWhenIdle<T>(db: DatabaseType, what: string, step: () => T): Pr
 function requireMainDatabase(): DatabaseType {
   const db = getRawDatabase()
   if (!db) {
-    throw new Error('Main SQLite database is not initialized; cannot re-apply embedding profile.')
+    throw new DatabaseUnavailableError('Main SQLite database is not initialized; cannot re-apply embedding profile.')
   }
   return db
 }

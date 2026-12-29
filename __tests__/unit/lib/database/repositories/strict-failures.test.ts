@@ -24,8 +24,10 @@ const {
   strictRepositoryFailuresActive,
 } = require('@/lib/database/repositories/strict-failures') as typeof import('@/lib/database/repositories/strict-failures')
 
+const { sqliteError } = require('../../../../helpers/sqlite-fault') as typeof import('../../../../helpers/sqlite-fault')
+
 const boom = async (): Promise<string | null> => {
-  throw new Error('database disk image is malformed')
+  throw sqliteError('SQLITE_CORRUPT')
 }
 
 describe('strict repository failures', () => {

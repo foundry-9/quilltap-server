@@ -17,7 +17,8 @@ import { getErrorMessage } from '@/lib/error-utils';
 import type { ChatOpsContext } from './chats-ops-context';
 import { rawQuery } from '../manager';
 import { sqlInList } from '../backends/sqlite/in-list';
-import { safeQuery } from './safe-query';
+import { safeQuery, safeWrite } from './safe-query';
+import { parseStored } from './stored-row';
 import { withStrictRepositoryFailures } from './strict-failures';
 import { runAtomicallyOnMainDb } from './main-db';
 import { moveCursorsOffDoomedMessages, noteTurnsJoinedByDeletion } from './memory-extraction-cursors.repository';
@@ -208,7 +209,7 @@ export class ChatMessagesOps {
       const messagesCollection = await this.ctx.getMessagesCollection();
       const row = await messagesCollection.findOne({ id: messageId, chatId } as QueryFilter);
       logger.debug('Chat message read', { chatId, messageId, found: row !== null });
-      return row ? ChatEventSchema.parse(row) : null;
+      return row ? parseStored('chat_messages', row, (stored) => ChatEventSchema.parse(stored)) : null;
     }, 'Failed to read a chat message', { chatId, messageId });
   }
 
@@ -272,7 +273,7 @@ export class ChatMessagesOps {
    * Add a message to a chat
    */
   async addMessage(chatId: string, message: ChatEvent): Promise<ChatEvent> {
-    return safeQuery(async () => {
+    return safeWrite(async () => {
       const validated = ChatEventSchema.parse(message);
       const now = this.ctx.getCurrentTimestamp();
 
@@ -339,7 +340,7 @@ export class ChatMessagesOps {
       }
 
       const updatedMessage = { ...existingMessage, ...updates };
-      const validated = ChatEventSchema.parse(updatedMessage);
+      const validated = parseStored('chat_messages', updatedMessage, (stored) => ChatEventSchema.parse(stored));
 
       await messagesCollection.updateOne(
         { id: messageId } as QueryFilter,

@@ -1,0 +1,4 @@
+{
+  "$comment": "How many readOr calls (lib/database/repositories/read-or.ts) each file makes: reads whose failure the caller shows as an empty answer. Read by __tests__/unit/lib/database/read-or-chokepoint.test.ts. A new call raises its file's number here, so it shows in the diff.",
+  "calls": {}
+}

@@ -53,6 +53,7 @@ jest.mock('@/lib/mount-index/folder-paths', () => ({
   ensureFolderPath: jest.fn().mockResolvedValue(undefined),
 }));
 
+import { logger } from '@/lib/logger';
 import { applyDocumentStoreOverlay, applyDocumentStoreOverlayOne } from '@/lib/characters/vault/hydrate';
 import {
   writeCharacterVaultManagedFields,
@@ -315,6 +316,21 @@ describe('applyDocumentStoreOverlay — properties.json overlay', () => {
     await expect(applyDocumentStoreOverlayOne(char)).rejects.toBeInstanceOf(
       CharacterVaultUnavailableError,
     );
+  });
+
+  it('logs a missing properties.json once, on a single read and in a list alike', async () => {
+    mockRepoPaths({ [CHARACTER_PROPERTIES_JSON_PATH]: [] });
+    const char = makeCharacter({ id: 'char-1', characterDocumentMountPointId: 'mount-1' });
+    const errorLog = jest.mocked(logger.error);
+    const reason = expect.objectContaining({ characterId: 'char-1', error: expect.stringContaining('properties.json missing') });
+
+    errorLog.mockClear();
+    await expect(applyDocumentStoreOverlayOne(char)).rejects.toBeInstanceOf(CharacterVaultUnavailableError);
+    expect(errorLog.mock.calls).toEqual([['Character vault unavailable', reason]]);
+
+    errorLog.mockClear();
+    await expect(applyDocumentStoreOverlay([char])).resolves.toEqual([]);
+    expect(errorLog.mock.calls).toEqual([['Dropping character from list — vault unavailable', reason]]);
   });
 
   it('falls back to DB for all five fields when properties.json is malformed', async () => {

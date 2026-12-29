@@ -250,7 +250,7 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
    * @returns Promise<number> Number of logs deleted
    */
   async cleanupOldLogs(retentionDays: number): Promise<number> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         if (retentionDays < 0) {
           logger.warn('Invalid retention days', { retentionDays });

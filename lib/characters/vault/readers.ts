@@ -8,6 +8,7 @@
  */
 
 import { logger } from '@/lib/logger';
+import { loggedUnreadable } from '@/lib/database/log-unreadable';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { readDatabaseDocumentIfExists } from '@/lib/mount-index/database-store';
 import {
@@ -55,9 +56,11 @@ export async function readVaultFileStrict(
   try {
     return await readDatabaseDocumentIfExists(mountPointId, path);
   } catch (error) {
-    const detail = getErrorMessage(error);
-    logger.error('Vault file unreadable — refusing to treat it as absent', { mountPointId, characterId, path, error: detail });
-    throw new CharacterVaultUnavailableError(characterId, mountPointId, `${path} unreadable: ${detail}`);
+    throw loggedUnreadable(
+      new CharacterVaultUnavailableError(characterId, mountPointId, `${path} unreadable: ${getErrorMessage(error)}`),
+      'Vault file unreadable — refusing to treat it as absent',
+      { mountPointId, characterId, path },
+    );
   }
 }
 

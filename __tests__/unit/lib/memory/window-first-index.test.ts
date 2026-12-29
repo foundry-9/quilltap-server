@@ -48,6 +48,7 @@ import { MemoriesRepository } from '@/lib/database/repositories/memories.reposit
 import { float32ToBlob } from '@/lib/embedding/float32-conversion'
 import { getVectorStoreManager } from '@/lib/embedding/vector-store'
 import { memoryIndex } from '@/lib/memory/index-store'
+import { sqliteError } from '../../../helpers/sqlite-fault'
 
 // Real binding by absolute root path — a bare require resolves to the suite-wide mock.
 const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'))
@@ -122,7 +123,7 @@ describe('MemoriesRepository.findIdsInEventWindow', () => {
   })
 
   it('answers empty when the query fails', async () => {
-    ;(rawQuery as jest.Mock).mockRejectedValueOnce(new Error('disk on fire'))
+    ;(rawQuery as jest.Mock).mockRejectedValueOnce(sqliteError('SQLITE_IOERR'))
     expect(await new MemoriesRepository().findIdsInEventWindow(CHAR, NOV_3, { hotOnly: false })).toEqual([])
   })
 })

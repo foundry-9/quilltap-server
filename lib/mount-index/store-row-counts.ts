@@ -11,10 +11,11 @@
  */
 
 import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
+import { DatabaseUnavailableError } from '@/lib/database/repository-errors';
 
 function countRows(table: 'doc_mount_file_links' | 'doc_mount_folders', mountPointId: string): number {
   const db = getRawMountIndexDatabase();
-  if (!db) throw new Error('Mount index database not initialized');
+  if (!db) throw new DatabaseUnavailableError('Mount index database not initialized');
   const row = db
     .prepare(`SELECT COUNT(*) AS c FROM ${table} WHERE mountPointId = ?`)
     .get(mountPointId) as { c: number };

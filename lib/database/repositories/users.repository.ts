@@ -96,7 +96,7 @@ export class UsersRepository extends AbstractBaseRepository<User> {
     data: Omit<User, 'id' | 'createdAt' | 'updatedAt'>,
     options?: CreateOptions
   ): Promise<User> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const user = await this._create(data, options);
 
@@ -116,7 +116,7 @@ export class UsersRepository extends AbstractBaseRepository<User> {
    * Update a user
    */
   async update(id: string, data: Partial<User>): Promise<User | null> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         // `_update` keeps the stored id and createdAt whatever the patch carries
         const user = await this._update(id, data);
@@ -142,7 +142,7 @@ export class UsersRepository extends AbstractBaseRepository<User> {
    * Delete a user
    */
   async delete(id: string): Promise<boolean> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const result = await this._delete(id);
 
@@ -177,7 +177,7 @@ export class UsersRepository extends AbstractBaseRepository<User> {
    * open, `rehome-retired-user-rows-v1` moves them at the next start.
    */
   async migrateUserId(oldId: string, newId: string): Promise<void> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const { withTransaction } = await import('../manager');
         const source = { kind: 'owner', id: oldId } as const;

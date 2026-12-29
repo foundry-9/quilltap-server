@@ -27,6 +27,7 @@ import { restore } from '@/lib/backup/restore/restore';
 import { applyChatContinuation } from '@/lib/chat/apply-chat-continuation';
 import { replayTranscript, replayWhatLands, type ReplayOptions } from '@/lib/chat/lines/replay-transcript';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
+import { RepositoryReadError } from '@/lib/database/repository-errors';
 import { ROWS_PER_TRANSCRIPT_BATCH } from '@/lib/database/repositories/chats-transcript.ops';
 import { streamExportRecords } from '@/lib/export/ndjson-writer';
 import { assembleExportFromStream } from '@/lib/import/quilltap-import-stream';
@@ -351,9 +352,13 @@ describe('the dates', () => {
     expect((await chats().findById(silent))!.lastMessageAt ?? null).toBeNull();
   });
 
-  it('stand as they were when the last line cannot be read, and the version rises all the same', async () => {
+  it.each([
+    ['is refused by the disk', sqliteError('SQLITE_IOERR_READ')],
+    // Its words are those of a database that cannot answer. The insert's own error repeats them, and must keep its class.
+    ['finds no table', new RepositoryReadError('chat_messages', 'Error reading the last line', { cause: sqliteError('SQLITE_ERROR', 'no such table: chat_messages') })],
+  ])('stand as they were when the read of the last line %s, and the version rises all the same', async (_what, failure) => {
     const id = await emptyChat('An Unread Room', { lastMessageAt: at(9) });
-    jest.spyOn(chats(), 'getLastPlayedMessageAt').mockRejectedValue(sqliteError('SQLITE_IOERR_READ'));
+    jest.spyOn(chats(), 'getLastPlayedMessageAt').mockRejectedValue(failure);
     const warnings: string[] = [];
     // A window can hold a version above the clock, when the clock was set back.
     const versionFloor = Date.now() + DAY;

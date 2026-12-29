@@ -82,7 +82,7 @@ export class TagsRepository extends AbstractBaseRepository<Tag> {
     options?: CreateOptions
   ): Promise<Tag> {
     data = withSanitisedGlyph(data, options?.id ?? null);
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         // Auto-generate nameLower from name if not provided
         const nameLower = (data.nameLower || data.name).toLowerCase();
@@ -113,7 +113,7 @@ export class TagsRepository extends AbstractBaseRepository<Tag> {
    */
   async update(id: string, data: Partial<Tag>): Promise<Tag | null> {
     data = withSanitisedGlyph(data, id);
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         // If name is being updated, update nameLower as well
         const updateData = { ...data };

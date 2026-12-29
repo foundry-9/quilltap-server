@@ -109,7 +109,7 @@ export class EmbeddingStatusRepository extends AbstractBaseRepository<EmbeddingS
     data: Omit<EmbeddingStatus, 'id' | 'createdAt' | 'updatedAt'>,
     options?: CreateOptions
   ): Promise<EmbeddingStatus> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const collection = await this.getCollection();
         const now = this.getCurrentTimestamp();
@@ -135,7 +135,7 @@ export class EmbeddingStatusRepository extends AbstractBaseRepository<EmbeddingS
    * Update a status record
    */
   async update(id: string, data: Partial<EmbeddingStatus>): Promise<EmbeddingStatus | null> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const collection = await this.getCollection();
         const now = this.getCurrentTimestamp();
@@ -273,7 +273,7 @@ export class EmbeddingStatusRepository extends AbstractBaseRepository<EmbeddingS
    * Mark all entities as pending for a profile (for re-embedding)
    */
   async markAllPendingByProfileId(profileId: string): Promise<number> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const collection = await this.getCollection();
         const now = this.getCurrentTimestamp();
@@ -307,7 +307,7 @@ export class EmbeddingStatusRepository extends AbstractBaseRepository<EmbeddingS
    * Delete a status record
    */
   async delete(id: string): Promise<boolean> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const collection = await this.getCollection();
         const result = await collection.deleteOne({ id });
@@ -330,7 +330,7 @@ export class EmbeddingStatusRepository extends AbstractBaseRepository<EmbeddingS
     entityType: EmbeddableEntityType,
     entityId: string
   ): Promise<number> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const collection = await this.getCollection();
         const result = await collection.deleteMany({
@@ -386,7 +386,7 @@ export class EmbeddingStatusRepository extends AbstractBaseRepository<EmbeddingS
    */
   async deleteByEntityIds(entityType: EmbeddableEntityType, entityIds: string[]): Promise<number> {
     if (entityIds.length === 0) return 0;
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const collection = await this.getCollection();
         let deleted = 0;
@@ -406,7 +406,7 @@ export class EmbeddingStatusRepository extends AbstractBaseRepository<EmbeddingS
    * Delete every status row of a profile (the profile is being deleted, #624).
    */
   async deleteByProfileId(profileId: string): Promise<number> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
         const collection = await this.getCollection();
         const result = await collection.deleteMany({ profileId });

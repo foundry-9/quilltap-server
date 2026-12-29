@@ -72,7 +72,7 @@ export class HistorySweepCursorsRepository extends AbstractBaseRepository<Histor
    * at an earlier `lastMessageAt` than the stored one is left alone.
    */
   async setCursor(historyId: string, chatId: string, lastMessageId: string, lastMessageAt: string): Promise<void> {
-    await this.safeQuery(
+    await this.safeWrite(
       async () => {
         await this.getCollection()
         const db = requireMainDb('History sweep cursor')

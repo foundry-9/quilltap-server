@@ -77,6 +77,7 @@ jest.mock('@/lib/database/backends/sqlite/backend', () => ({
 
 import { LLMLogsRepository } from '@/lib/database/repositories/llm-logs.repository';
 import type { LLMLog } from '@/lib/schemas/types';
+import { sqliteError } from '../../../helpers/sqlite-fault';
 
 // Valid UUIDs for test data (required by Zod's z.uuid() validator)
 const LOG_ID_1 = '00000000-0000-4000-8000-000000000001';
@@ -178,7 +179,7 @@ describe('LLMLogsRepository', () => {
     });
 
     it('returns null when collection throws', async () => {
-      mockCollection.findOne.mockRejectedValue(new Error('DB error'));
+      mockCollection.findOne.mockRejectedValue(sqliteError('SQLITE_IOERR'));
 
       const result = await repo.findById(LOG_ID_1);
 
@@ -235,7 +236,7 @@ describe('LLMLogsRepository', () => {
     });
 
     it('returns empty array on error', async () => {
-      mockCollection.find.mockRejectedValue(new Error('DB error'));
+      mockCollection.find.mockRejectedValue(sqliteError('SQLITE_IOERR'));
 
       const result = await repo.findRecent();
 
@@ -256,7 +257,7 @@ describe('LLMLogsRepository', () => {
     });
 
     it('returns empty array on error', async () => {
-      mockCollection.find.mockRejectedValue(new Error('DB error'));
+      mockCollection.find.mockRejectedValue(sqliteError('SQLITE_IOERR'));
 
       const result = await repo.findByMessageId(NONEXISTENT_ID);
 
@@ -296,7 +297,7 @@ describe('LLMLogsRepository', () => {
     });
 
     it('returns empty array on error', async () => {
-      mockCollection.find.mockRejectedValue(new Error('Connection lost'));
+      mockCollection.find.mockRejectedValue(sqliteError('SQLITE_BUSY'));
 
       const result = await repo.findPage({ kind: 'chat', chatId: CHAT_ID_2 }, 1);
 
@@ -441,7 +442,7 @@ describe('LLMLogsRepository', () => {
     });
 
     it('returns false on error', async () => {
-      mockCollection.deleteOne.mockRejectedValue(new Error('DB error'));
+      mockCollection.deleteOne.mockRejectedValue(sqliteError('SQLITE_IOERR'));
 
       // safeQuery without fallback will rethrow, but _delete uses safeQuery
       // The outer delete method has safeQuery - but actually it doesn't have a fallback...
@@ -496,7 +497,7 @@ describe('LLMLogsRepository', () => {
     });
 
     it('returns 0 on error', async () => {
-      mockCollection.countDocuments.mockRejectedValue(new Error('DB error'));
+      mockCollection.countDocuments.mockRejectedValue(sqliteError('SQLITE_IOERR'));
 
       const result = await repo.count();
 

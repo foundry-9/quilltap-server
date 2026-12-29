@@ -238,7 +238,7 @@ it('L345: a picture is not saved a second time when what the album holds could n
     return prepare(sql)
   }
 
-  await expect(save()).rejects.toMatchObject({ code: 'SQLITE_IOERR_READ' })
+  await expect(save()).rejects.toMatchObject({ code: 'READ_FAILED', cause: { code: 'SQLITE_IOERR_READ' } })
   expect(failures).toBe(0)
   expect(albumRows()).toHaveLength(1)
   await expect(save()).rejects.toMatchObject({ code: 'ALREADY_SAVED' })

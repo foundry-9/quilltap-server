@@ -10,6 +10,8 @@
  * @module groups/group-store/schema
  */
 
+import { UnreadableError } from '@/lib/database/repository-errors';
+
 /**
  * The relative paths of the overlay documents inside a group's official
  * document store. Mirrors `writeGroupStoreManagedFields()`.
@@ -49,7 +51,9 @@ export const GROUP_SINGLE_FILE_OVERLAY_PATHS = [
  * behind `findAll`) catches it, logs at `error`, and drops the offending
  * group so one bad row cannot take down the whole group list.
  */
-export class GroupStoreUnavailableError extends Error {
+export class GroupStoreUnavailableError extends UnreadableError {
+  readonly code = 'GROUP_STORE_UNAVAILABLE' as const;
+
   constructor(
     public readonly groupId: string,
     public readonly officialMountPointId: string | null | undefined,

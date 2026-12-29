@@ -36,6 +36,7 @@ let mockFailFinds = false;
 jest.mock('@/lib/database/manager', () => {
   const { generateDDL, classifySchemaColumns } = jest.requireActual('@/lib/database/schema-translator');
   const { SQLiteCollection } = jest.requireActual('@/lib/database/backends/sqlite/backend');
+  const { sqliteError } = jest.requireActual('../../../../helpers/sqlite-fault');
   return {
     ensureCollection: jest.fn(async (name: string, schema: z.ZodType) => {
       mockSchemas.set(name, schema);
@@ -50,11 +51,11 @@ jest.mock('@/lib/database/manager', () => {
         const find = collection.find.bind(collection);
         const findOne = collection.findOne.bind(collection);
         collection.find = async (...args: unknown[]) => {
-          if (mockFailFinds) throw new Error('database is locked');
+          if (mockFailFinds) throw sqliteError('SQLITE_BUSY');
           return find(...args);
         };
         collection.findOne = async (...args: unknown[]) => {
-          if (mockFailFinds) throw new Error('database is locked');
+          if (mockFailFinds) throw sqliteError('SQLITE_BUSY');
           return findOne(...args);
         };
         return collection;

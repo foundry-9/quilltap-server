@@ -57,6 +57,7 @@ import {
   type TableColumns,
 } from './query-translator';
 import { QueryTranslationError } from '../../query-translation-error';
+import { DatabaseUnavailableError } from '../../repository-errors';
 import { documentToRow, blobToEmbedding } from './json-columns';
 import { parseJsonOr } from '@/lib/utils/safe-json';
 import { blobToText } from '@/lib/database/text-compression';
@@ -898,14 +899,14 @@ export class SQLiteBackend implements DatabaseBackend {
       if (!fresh.open) {
         this.db = null;
         this._state = 'disconnected';
-        throw new Error('SQLite backend not connected');
+        throw new DatabaseUnavailableError('SQLite backend not connected');
       }
 
       this.db = fresh;
       return fresh;
     }
 
-    throw new Error('SQLite backend not connected');
+    throw new DatabaseUnavailableError('SQLite backend not connected');
   }
 
   /**

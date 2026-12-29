@@ -37,6 +37,7 @@ import { randomUUID } from 'node:crypto';
 import { AbstractBaseRepository } from './base.repository';
 import { rawQuery } from '../manager';
 import { getRawDatabase } from '../backends/sqlite/client';
+import { DatabaseUnavailableError } from '../repository-errors';
 import { logger } from '@/lib/logger';
 import { sqlInList } from '../backends/sqlite/in-list';
 import {
@@ -281,7 +282,7 @@ export class WardrobeWearRepository extends AbstractBaseRepository<WardrobeWearS
   private runAtomically<R>(work: (db: NonNullable<ReturnType<typeof getRawDatabase>>) => R): R {
     const db = getRawDatabase();
     if (!db) {
-      throw new Error('Wardrobe wear ledger: the main database is not initialized');
+      throw new DatabaseUnavailableError('Wardrobe wear ledger: the main database is not initialized');
     }
     return db.transaction(() => work(db))();
   }

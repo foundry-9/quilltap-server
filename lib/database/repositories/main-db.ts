@@ -15,6 +15,7 @@
 
 import type { Database as DatabaseType } from 'better-sqlite3';
 import { getRawDatabase } from '../backends/sqlite/client';
+import { DatabaseUnavailableError } from '../repository-errors';
 
 /**
  * Return the raw main database, or throw when it has not been initialized.
@@ -25,7 +26,7 @@ import { getRawDatabase } from '../backends/sqlite/client';
 export function requireMainDb(who: string): DatabaseType {
   const db = getRawDatabase();
   if (!db) {
-    throw new Error(`${who}: the main database is not initialized`);
+    throw new DatabaseUnavailableError(`${who}: the main database is not initialized`);
   }
   return db;
 }

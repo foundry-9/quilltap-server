@@ -149,7 +149,7 @@ export class GroupCharacterMembersRepository extends AbstractDedicatedDbReposito
    * @returns Promise<boolean> True if a membership was deleted, false if none existed
    */
   async removeMember(groupId: string, characterId: string): Promise<boolean> {
-    return this.safeQuery(
+    return this.safeWrite(
       async () => {
 
         const count = await this.deleteMany({
