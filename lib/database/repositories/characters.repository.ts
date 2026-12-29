@@ -377,7 +377,7 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
    * @throws when the characters cannot be read, and an `InvalidRowError`
    *   for one whose list of avatars does not parse: any picture may be in it
    */
-  async findPictureUsers(linkIds: readonly string[]): Promise<CharacterPictureUse[]> {
+  async findPictureUsers(linkIds: readonly string[], exceptCharacterId?: string): Promise<CharacterPictureUse[]> {
     const wanted = new Set(linkIds.filter(Boolean));
     if (wanted.size === 0) return [];
     return this.safeQuery(
@@ -388,6 +388,7 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
         );
         const uses: CharacterPictureUse[] = [];
         for (const row of rows) {
+          if (row.id === exceptCharacterId) continue;
           const add = (linkId: string, usage: CharacterPictureUse['usage']) =>
             uses.push({ linkId, characterId: row.id, name: row.name, usage });
           if (row.defaultImageId && wanted.has(row.defaultImageId)) add(row.defaultImageId, 'default');
@@ -401,6 +402,25 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
       'Error finding the characters that use some pictures',
       { pictures: wanted.size, firstLinkId: linkIds[0] },
     );
+  }
+
+  /** The fields a cascade needs, even when the rest of the character cannot be read. */
+  async findForDelete(id: string): Promise<{ id: string; name: string; pictureIds: string[] } | null> {
+    return this.safeQuery(async () => {
+      const [row] = await rawQuery<Array<{
+        id: string;
+        name: string;
+        defaultImageId: string | null;
+        avatarOverrides: string | null;
+      }>>('SELECT "id", "name", "defaultImageId", "avatarOverrides" FROM "characters" WHERE "id" = ?', [id]);
+      if (!row) return null;
+      const pictureIds = new Set<string>();
+      if (row.defaultImageId) pictureIds.add(row.defaultImageId);
+      for (const override of parseAvatarOverrides(row.avatarOverrides)) {
+        if (typeof override?.imageId === 'string' && override.imageId) pictureIds.add(override.imageId);
+      }
+      return { id: row.id, name: row.name, pictureIds: [...pictureIds] };
+    }, 'Error reading a character for cascade deletion', { id });
   }
 
   // ============================================================================

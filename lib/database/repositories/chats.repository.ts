@@ -723,6 +723,55 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
     return this.messagesOps.findAttachmentUses(ids);
   }
 
+  /** Images displayed directly by chats or projects, even when no message names them. */
+  async findShownPictures(ids: readonly string[]): Promise<Array<{ fileId: string; chatId: string | null }>> {
+    const wanted = [...new Set(ids.filter(Boolean))];
+    if (wanted.length === 0) return [];
+    return this.safeQuery(async () => {
+      return rawQuery<Array<{ fileId: string; chatId: string | null }>>(
+        `WITH wanted AS (SELECT value FROM json_each(?))
+           SELECT c."storyBackgroundImageId" AS "fileId", c."id" AS "chatId"
+             FROM "chats" AS c WHERE c."storyBackgroundImageId" IN (SELECT value FROM wanted)
+           UNION
+           SELECT COALESCE(json_extract(a.value, '$.imageId'),
+                           CASE WHEN json_type(a.value) = 'text' THEN a.value END) AS "fileId",
+                  c."id" AS "chatId"
+             FROM "chats" AS c
+             JOIN json_each(CASE WHEN json_valid(c."characterAvatars") THEN c."characterAvatars" ELSE '{}' END) AS a
+             JOIN wanted AS w
+               ON w.value = COALESCE(json_extract(a.value, '$.imageId'),
+                                     CASE WHEN json_type(a.value) = 'text' THEN a.value END)
+            WHERE COALESCE(json_extract(a.value, '$.imageId'),
+                           CASE WHEN json_type(a.value) = 'text' THEN a.value END) IS NOT NULL
+           `,
+        [JSON.stringify(wanted)],
+      );
+    }, 'Failed to read the pictures shown by chats and projects', { count: wanted.length });
+  }
+
+  /** Pictures shown by the selected chats, including refs with no message attachment. */
+  async findShownPicturesInChats(chatIds: readonly string[]): Promise<Array<{ fileId: string; chatId: string }>> {
+    const wanted = [...new Set(chatIds.filter(Boolean))];
+    if (wanted.length === 0) return [];
+    return this.safeQuery(async () => {
+      return rawQuery<Array<{ fileId: string; chatId: string }>>(
+        `WITH wanted AS (SELECT value FROM json_each(?))
+           SELECT c."storyBackgroundImageId" AS "fileId", c."id" AS "chatId"
+             FROM "chats" AS c
+             JOIN wanted AS w ON w.value = c."id"
+            WHERE c."storyBackgroundImageId" IS NOT NULL
+           UNION
+           SELECT json_extract(a.value, '$.imageId') AS "fileId", c."id" AS "chatId"
+             FROM "chats" AS c
+             JOIN wanted AS w ON w.value = c."id"
+             JOIN json_each(CASE WHEN json_valid(c."characterAvatars") THEN c."characterAvatars" ELSE '{}' END) AS a
+            WHERE json_extract(a.value, '$.imageId') IS NOT NULL
+           `,
+        [JSON.stringify(wanted)],
+      );
+    }, 'Failed to read pictures shown by selected chats', { count: wanted.length });
+  }
+
   async getLastPlayedMessageAt(chatId: string): Promise<string | null> {
     return this.messagesOps.getLastPlayedMessageAt(chatId);
   }

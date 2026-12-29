@@ -133,7 +133,7 @@ To delete a character:
 1. Click the trash icon on their card on the Characters page, or open their page and click **⋯** then **Delete…**.
 2. Wait for the dialog to list what the character has. It shows:
    - **Exclusive chats**: chats in which this is the only AI-controlled character. Chats with other characters, or with a character you play (some apps call this a persona), are not exclusive.
-   - **Exclusive images**: images used nowhere else.
+   - **Exclusive images**: images used nowhere else. An image stays if a chat you keep attaches it or shows it as a background or portrait, or if a project still shows it.
    - The number of memories.
 3. Tick **Delete exclusive chats** or **Delete exclusive images** if you want those to go too. Both boxes start unticked, so by default only the character and their memories are deleted, and the chats and images are kept.
 4. Click the red button. Its label names everything that will be deleted, and changes as you tick the boxes:
