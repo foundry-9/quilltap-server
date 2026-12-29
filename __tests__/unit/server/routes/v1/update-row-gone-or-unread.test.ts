@@ -37,6 +37,7 @@ jest.mock('@/lib/background-jobs/processor', () => ({
 
 // The standing-facts proposal: a model to ask, and what it answers.
 jest.mock('@/lib/history/route', () => ({
+  ...jest.requireActual('@/lib/history/route'),
   resolveHistoryRoute: jest.fn(async () => ({ selection: {}, uncensoredFallback: null, maxTokens: 100 })),
 }))
 jest.mock('@/lib/memory/cheap-llm-tasks/core-execution', () => ({
