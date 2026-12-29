@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 106 of 543 rows have landed; the last is S5.P3 (2026-12-28). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 116 of 543 rows have landed; the last is S5.P7 (2026-12-29). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -135,7 +135,7 @@ One comment stripper, one helper for a fence and the gate over the gates; a chea
 | Row | Phase | Needs | Flags | Live | Closes | Done |
 |---|---|---|---|---|---|---|
 | S17.P1 | One comment stripper |  | C |  | #1190 (L301) | 2026-12-28 |
-| S17.P2 | Each delete closes its own document | S17.P1 |  |  | L302 | |
+| S17.P2 | Each delete closes its own document | S17.P1 |  |  | #1356 (L302) | 2026-12-29 |
 | S17.P3 | The write-return gate covers what the child loads |  |  |  | #1230 (L303) | 2026-12-28 |
 | S17.P4 | One way to the container |  |  |  | L304 | |
 | S17.P5 | One helper for a fence, and the gate over the gates | S17.P1 |  |  |  | 2026-12-28 |
@@ -181,7 +181,7 @@ Medium and low faults in document stores and their index. S11.P6 comes first, so
 | S8.P1 | Which files are in a folder |  | B |  | #1236 (L160), #1237 (L169) | 2026-12-28 |
 | S8.P6 | Sync names twins in the store |  | B |  | #1307 (L165) | 2026-12-28 |
 | S8.P7 | One path is a file or a folder | S8.P1 | B |  | L161 | |
-| S8.P8 | A broken link can be deleted |  | B |  | L170 | |
+| S8.P8 | A broken link can be deleted |  | B |  | #1348 (L170) | 2026-12-29 |
 | S8.P9 | Album saves ask the guard |  | B |  | L171 | |
 | S8.P10 | A hard link is one or it fails |  | B |  | L172 | |
 | S8.P11 | A folder move is one transaction | S8.P1 | B |  | L166 | |
@@ -230,14 +230,14 @@ Faults in lines, seats, the Courier, disguises, room pauses and the consoles, wh
 | S7.P3 | The Courier's delta |  | B |  | L134 | |
 | S7.P4 | Pausing a room |  | B |  | L121, L142, L149, L153 | |
 | S7.P5 | A room's turn that is still working counts |  | B |  | L119 | |
-| S7.P6 | Seats, small fixes |  | B |  | L127, L133, L146, L147 | |
+| S7.P6 | Seats, small fixes |  | B |  | #1342 (L127), #1343 (L133), #1344 (L146), #1345 (L147) | 2026-12-29 |
 | S7.P7 | Who a Staff line is for |  | B W |  | L117, L131, L132 | |
 | S7.P8 | Two people with one name, two projects |  | B |  | L141, L145 | |
 | S7.P9 | After a round, after a reply |  | B |  | L118, L154 | |
 | S7.P10 | The model a by-hand job uses | S5.P2 | B |  | L125, L126, L150 | |
 | S3.P2 | An Inform is stored before its record is posted |  | B |  | L055 | |
 | S5.P5 | One empty picture does not lose the batch |  | B W |  | #1308 (L094) | 2026-12-28 |
-| S5.P7 | The Console asks about the run before it reads the messages |  | B W |  | L093 | |
+| S5.P7 | The Console asks about the run before it reads the messages |  | B W |  | #1314 (L093) | 2026-12-29 |
 
 ### Stage 5b: fixes in place: replies, the copies a turn reads, and recall
 
@@ -258,7 +258,7 @@ Faults in tool loops and one-answer services, in the copies a turn reads, and in
 | S6.P5 | The turn builds the identity stack |  | B | deferrable | L098, L101 | |
 | S6.P6 | The job child drops its frozen archive |  | B |  | L099 | |
 | S6.P7 | Whole-instance writes and theme changes are announced |  | B W |  | L103, L113 | |
-| S13.P5 | The console and help lists count in SQL |  | B |  | L256 | |
+| S13.P5 | The console and help lists count in SQL |  | B |  | #1349 (L256) | 2026-12-29 |
 | S13.P7 | Recall counts and scores by id |  | B | deferrable | L257 | |
 | S13.P8 | A conversation search scores before it reads |  | B |  | L255 | |
 | S13.P9 | The Conversations tab asks the index |  | B |  | L253 | |
@@ -276,7 +276,7 @@ The remaining faults in settings, request bodies, jobs and deletes, with the sma
 | S2.P3 | Scenario updates change what they name | S2.P2 | B W |  | L045, L051 | |
 | S5.P1 | An unreadable body is a 400 |  | B |  | #1327 (L083), #1328 (L087), #1329 (L088) | 2026-12-28 |
 | S5.P3 | A failure says what failed |  | B |  | #1340 (L091), #1341 (L092) | 2026-12-28 |
-| S5.P4 | Key import goes through the key store |  | B |  | L086 | |
+| S5.P4 | Key import goes through the key store |  | B |  | #1350 (L086) | 2026-12-29 |
 | S5.P6 | Stored bytes are always checked for freshness |  | B | deferrable | #1318 (L084) | 2026-12-28 |
 | S5.P35 | A loopback-bound server answers only to the addresses it was told about |  | B |  |  | |
 | S4.P1 | A merged request keeps what it asked for |  | B |  | #1218 (L068), #1219 (L071) | 2026-12-28 |
@@ -393,7 +393,7 @@ One definition for each type, a commit under the claim, one job of a subject at 
 
 | Row | Phase | Needs | Flags | Live | Closes | Done |
 |---|---|---|---|---|---|---|
-| S4.P9 | One definition per type | S4.P1, S4.P5 | n |  |  | |
+| S4.P9 | One definition per type | S4.P1, S4.P5 | n |  |  | 2026-12-29 |
 | S4.P10 | No claim, no writes | S4.P8, S3.P1 | B ! |  | L073 | |
 | S4.P11 | One job of a subject at a time | S4.P9, S4.P10 | B |  | L063, L067, L075 | |
 | S4.P12 | A host call names its job, and a rebuild replaces the last one | S4.P5, S4.P10 | B |  | L064, L078 | |
@@ -783,7 +783,7 @@ Rows added during the run. Each gathers cases that landed rows left behind and t
 | S15.P19 | Cases left by S15.P1, S15.P2 | S15.P1, S15.P2 | B |  | #1253 (L320), #1254 (L321), #1255 (L322) | 2026-12-28 |
 | S12.P38 | Cases left by S12.P1, S12.P2 | S12.P1, S12.P2 | B |  | #1260 (L323), #1261 (L324), #1262 (L325), #1263 (L326), #1264 (L327), #1265 (L328), #1266 (L329) | 2026-12-28 |
 | S12.P39 | Cases left by S12.P2, S12.P4, S12.P5 | S12.P2, S12.P4, S12.P5 | B |  | #1266 (L329), #1280 (L330), #1281 (L331), #1282 (L332), #1283 (L333), #1284 (L334) | 2026-12-28 |
-| S12.P40 | Cases left by S12.P5, S12.P2 | S12.P5, S12.P2 | B |  | L335, L336 |  |
+| S12.P40 | Cases left by S12.P5, S12.P2 | S12.P5, S12.P2 | B |  | #1312 (L335), #1313 (L336) | 2026-12-29 |
 | S8.P34 | Cases left by S8.P4, S8.P1 | S8.P4, S8.P1 | B |  | #1267 (L337), #1268 (L338), #1269 (L339), #1270 (L340), #1271 (L341) | 2026-12-28 |
 | S9.P24 | Cases left by S9.P3 | S9.P3 | B |  | #1250 (L342), #1251 (L343), #1252 (L344) | 2026-12-28 |
 | S1.P30 | Cases left by S1.P2, S1.P5 | S1.P2, S1.P5 | B |  | #1276 (L345), #1277 (L346), #1278 (L347), #1279 (L348) | 2026-12-28 |
@@ -807,7 +807,7 @@ Rows added during the run. Each gathers cases that landed rows left behind and t
 | S1.P31 | Cases left by S1.P2, S1.P5 | S1.P2, S1.P5 | B |  | #1325 (L384), #1326 (L385) | 2026-12-28 |
 | S11.P27 | Cases left by S11.P12 | S11.P12 | B |  | L386 |  |
 | S7.P35 | Cases left by S7.P11 | S7.P11 |  |  |  | 2026-12-28 |
-| S6.P27 | Cases left by S6.P3 | S6.P3 | B |  | L387 |  |
+| S6.P27 | Cases left by S6.P3 | S6.P3 | B |  | #1347 (L387) | 2026-12-29 |
 | S3.P26 | Cases left by S3.P5, S3.P3, S3.P6 | S3.P5, S3.P3, S3.P6 | B |  | L388 |  |
 | S4.P32 | Cases left by S4.P1 | S4.P1 |  |  |  |  |
 | S2.P26 | Cases left by S2.P1 | S2.P1 |  |  |  |  |
@@ -834,7 +834,7 @@ Rows added during the run. Each gathers cases that landed rows left behind and t
 | S12.P43 | Cases left by S12.P39, S12.P38 | S12.P39, S12.P38 | B |  | L415 |  |
 | S9.P27 | Cases left by S9.P24 | S9.P24 | B |  | L416, L417 |  |
 | S15.P21 | Cases left by S15.P19 | S15.P19 | B |  | L418 |  |
-| S14.P30 | Cases left by S14.P28 | S14.P28 | B |  | L419, L420, L421, L422 |  |
+| S14.P30 | Cases left by S14.P28 | S14.P28 | B |  | #1352 (L419), #1353 (L420), #1354 (L421), #1355 (L422) | 2026-12-29 |
 | S8.P40 | Cases left by S8.P34 | S8.P34 | B |  | L423 |  |
 | S1.P34 | Cases left by S1.P30 | S1.P30 | B |  | L424, L425, L426 |  |
 | S3.P28 | Cases left by S3.P24 | S3.P24 |  |  |  |  |
