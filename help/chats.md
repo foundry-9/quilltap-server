@@ -353,6 +353,8 @@ To continue as an autonomous room instead, choose **Autonomous room** under **Yo
 3. In the dialog, untick any characters you do not want to bring over. Characters already in this chat are not listed. Choose a wardrobe option for each, which defaults to **Same as last conversation**. A character who is disguised in the other chat arrives in the same disguise by default (the **Arrives as** row); nobody here is in on it unless you tick **The company knows who it is**.
 4. Press **Merge In**.
 
+An archived character is left out even if you leave them ticked, because an archived character cannot speak. The other characters still come over. To bring that character too, restore them first from their character page.
+
 Each newcomer joins as an LLM-controlled character. If the other chat had a character you controlled, it joins as LLM-controlled here, because you already have a voice in this chat. The Host posts a recap with a link and the other chat's summary, and a matching notice appears in the other chat. No old messages are copied over, so the conversation carries on as it was.
 
 ## Rebuilding the running summary

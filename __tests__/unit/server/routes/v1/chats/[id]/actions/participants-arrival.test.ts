@@ -45,6 +45,9 @@ const partB = '22222222-2222-4222-8222-222222222222'
 const charA = '44444444-4444-4444-8444-444444444444'
 const charB = '55555555-5555-4555-8555-555555555555'
 const userId = 'user-1'
+/** The one connection profile that is still there, besides the default. */
+const LIVE = '77777777-7777-4777-8777-777777777777'
+const DELETED = '88888888-8888-4888-8888-888888888888'
 
 const makeRequest = (body: unknown): any => ({ json: async () => body })
 
@@ -52,6 +55,11 @@ function makeRepos(overrides: Record<string, unknown> = {}): any {
   return {
     chats: { updateParticipant: jest.fn(), ...overrides },
     characters: { findById: jest.fn(async (id: string) => ({ id, name: 'Echo' })) },
+    connections: {
+      findById: jest.fn(async (id: string) => (id === LIVE ? { id } : null)),
+      findDefault: jest.fn(async () => ({ id: 'prof-default', name: 'House' })),
+      findAll: jest.fn(async () => []),
+    },
   }
 }
 
@@ -132,5 +140,69 @@ describe('add-participant → the one arrival', () => {
     const frames = text.split('\n\n').filter(Boolean).map((l) => JSON.parse(l.slice(6)))
     expect(frames.map((f) => f.greenRoom.event)).toEqual(['phase', 'status', 'log', 'done'])
     expect(frames[2].greenRoom.message).toBe('Echo settles on a velvet waistcoat.')
+  })
+})
+
+describe('a returning seat, before it is written', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    seatArrival.mockResolvedValue(undefined)
+  })
+
+  /** Bring back a removed seat that holds `stored`, and answer what was written for it. */
+  async function comeBack(stored: object, body: object = {}, change: (repos: any) => void = () => {}) {
+    const removed = { id: partB, type: 'CHARACTER', characterId: charB, controlledBy: 'llm', status: 'removed', ...stored }
+    const chat = { ...baseChat, participants: [...baseChat.participants, removed] }
+    const updateParticipant = jest.fn(async (_c: string, _p: string, patch: object) => ({ ...chat, participants: [chat.participants[0], { ...removed, ...patch }] }))
+    const repos = makeRepos({ updateParticipant })
+    change(repos)
+    const res = await handleAddParticipantAction(makeRequest({ type: 'CHARACTER', characterId: charB, ...body }), chatId, chat, { user: { id: userId }, repos })
+    return { res, written: updateParticipant.mock.calls[0]?.[2] as { connectionProfileId?: string | null } | undefined }
+  }
+
+  it('gets the default profile when its own was deleted', async () => {
+    const { res, written } = await comeBack({ connectionProfileId: DELETED })
+    expect(res.status).toBe(200)
+    expect(written?.connectionProfileId).toBe('prof-default')
+  })
+
+  it('gets the default profile when the one asked for was deleted', async () => {
+    const { written } = await comeBack({ connectionProfileId: LIVE }, { connectionProfileId: DELETED })
+    expect(written?.connectionProfileId).toBe('prof-default')
+  })
+
+  it('keeps a profile that is still there', async () => {
+    expect((await comeBack({ connectionProfileId: LIVE })).written?.connectionProfileId).toBe(LIVE)
+  })
+
+  it("gets the character's own default when it held none", async () => {
+    const { written } = await comeBack({ connectionProfileId: null }, {}, (repos) => {
+      repos.characters.findById.mockResolvedValue({ id: charB, name: 'Echo', defaultConnectionProfileId: LIVE })
+    })
+    expect(written?.connectionProfileId).toBe(LIVE)
+  })
+
+  it('is refused when there is no profile left to give it', async () => {
+    const { res, written } = await comeBack({ connectionProfileId: DELETED }, {}, (repos) => {
+      repos.connections.findDefault.mockResolvedValue(null)
+    })
+    expect(res.status).toBe(404)
+    expect(written).toBeUndefined()
+    expect(seatArrival).not.toHaveBeenCalled()
+  })
+
+  it('needs no profile when the operator plays it, and keeps no deleted one', async () => {
+    const { res, written } = await comeBack({ connectionProfileId: DELETED, controlledBy: 'user' })
+    expect(res.status).toBe(200)
+    expect(written?.connectionProfileId).toBeNull()
+  })
+
+  it('is refused when the character has been archived or deleted', async () => {
+    for (const [found, status] of [[{ id: charB, name: 'Echo', archivedAt: '2026-01-01T00:00:00.000Z' }, 409], [null, 404]] as const) {
+      const { res, written } = await comeBack({ connectionProfileId: LIVE }, {}, (repos) => repos.characters.findById.mockResolvedValue(found))
+      expect(res.status).toBe(status)
+      expect(written).toBeUndefined()
+    }
+    expect(seatArrival).not.toHaveBeenCalled()
   })
 })

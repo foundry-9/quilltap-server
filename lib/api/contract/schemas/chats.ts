@@ -430,6 +430,16 @@ export const toggleAgentModeSchema = z.object({
   enabled: z.boolean().nullable().optional(),
 });
 
+// `actions/toggle-avatar-generation.ts`
+
+/**
+ * The value the avatar switch is to have. Left out, the stored value is turned
+ * over. Strict, so that a misspelled `enabled` is not taken for that.
+ */
+export const toggleAvatarGenerationSchema = z.strictObject({
+  enabled: z.boolean().optional(),
+});
+
 // `actions/rng.ts`
 
 /**

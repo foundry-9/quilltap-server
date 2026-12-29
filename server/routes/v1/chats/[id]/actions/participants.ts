@@ -29,6 +29,7 @@ import { AUTONOMOUS_ROOM_CONVERSION_REQUIRED } from '@/lib/api/operator-seat';
 import { compileIdentityStackForParticipant } from '@/lib/services/system-prompt-compiler/compiler';
 import { seatArrival } from '@/lib/chat/opening/arrival';
 import { withdrawUnreadableSummaryCopies } from '@/lib/chat/summary-vault-copies';
+import { loadJoiningCharacter, resolveSeatProfile, type SeatRefusal } from '@/lib/chat/seats/joining';
 import type { GreenRoomNarrator } from '@/lib/chat/opening/narrator';
 import { openNarrationStream } from '@/lib/chat/opening/narrator-frames';
 import { sseStreamResponse } from '@/lib/services/chat-message';
@@ -83,13 +84,27 @@ async function gateSeatInAutonomousRoom(
   return { converted: result.converted };
 }
 
-/** The Host tells the room it now runs as an ordinary chat. Fails soft. */
-async function announceRoomConverted(chatId: string, characterName: string): Promise<void> {
+/**
+ * The Host tells the room it now runs as an ordinary chat. The whole room reads
+ * it, so it names the seat by the name in force; `characterName` stands in only
+ * for a seat that cannot be named. A seat that arrives is announced after its
+ * arrival, which is where a disguise is put on. Fails soft.
+ */
+async function announceRoomConverted(chat: ChatMetadata, participantId: string, characterName: string): Promise<void> {
   try {
-    await postHostRoomConvertedAnnouncement({ chatId, characterNames: [characterName] });
+    await postHostRoomConvertedAnnouncement({
+      chatId: chat.id,
+      characterNames: [await resolveSeatNameInForce(chat, participantId, characterName)],
+    });
   } catch (error) {
-    logger.warn('[Chats v1] Failed to post the room-converted notice', { chatId, error: getErrorMessage(error) });
+    logger.warn('[Chats v1] Failed to post the room-converted notice', { chatId: chat.id, error: getErrorMessage(error) });
   }
+}
+
+/** Answer a character that gets no seat. */
+function refuseSeat(chatId: string, characterId: string, refusal: SeatRefusal): ApiResponse {
+  logger.debug('[Chats v1] Add-participant refused before anything was written', { chatId, characterId, ...refusal });
+  return errorResponse(refusal.error, refusal.status, refusal.code ? { code: refusal.code } : {});
 }
 
 /**
@@ -130,7 +145,7 @@ export async function handleImpersonate(
   const characterName = await resolveParticipantCharacterName(participant, repos);
 
   logger.info('[Chats v1] Impersonation started', { chatId, participantId, characterName });
-  if (gate.converted) await announceRoomConverted(chatId, characterName);
+  if (gate.converted) await announceRoomConverted(updatedChat, participantId, characterName);
 
   return Response.json({
     success: true,
@@ -269,6 +284,12 @@ export async function handleAddParticipantAction(
   const body = await req.json();
   const { convertToSalon, ...validatedData } = addParticipantSchema.parse(body);
 
+  // Everything the seat can be refused for comes before the room gate, which
+  // converts a room for good (#688).
+  const joining = await loadJoiningCharacter(validatedData.characterId, repos);
+  if ('error' in joining) return refuseSeat(chatId, validatedData.characterId, joining);
+  const { character } = joining;
+
   // Check if character is already in the chat
   if (validatedData.type === 'CHARACTER' && validatedData.characterId) {
     const activeParticipant = chat.participants.find(
@@ -292,6 +313,16 @@ export async function handleAddParticipantAction(
     );
     if (removedParticipant) {
       const controlledBy = validatedData.controlledBy || removedParticipant.controlledBy || 'llm';
+      // The profile it held may have been deleted while it was away. With none
+      // held, the model speaks through the character's own default.
+      const profile = await resolveSeatProfile(
+        controlledBy,
+        validatedData.connectionProfileId
+          || removedParticipant.connectionProfileId
+          || (controlledBy === 'llm' ? character.defaultConnectionProfileId : null),
+        repos,
+      );
+      if ('error' in profile) return refuseSeat(chatId, validatedData.characterId, profile);
       const gate = controlledBy === 'user'
         ? await gateSeatInAutonomousRoom(chat, convertToSalon, 'add-participant')
         : { converted: false };
@@ -301,7 +332,7 @@ export async function handleAddParticipantAction(
         isActive: true,
         removedAt: null,
         controlledBy,
-        connectionProfileId: validatedData.connectionProfileId || removedParticipant.connectionProfileId,
+        connectionProfileId: profile.connectionProfileId,
         displayOrder: chat.participants.filter(p => isParticipantPresent(p.status)).length,
         // Asked again at every arrival. Without the history, the chat begins for
         // the seat at this return (`historyCutFor`).
@@ -315,45 +346,43 @@ export async function handleAddParticipantAction(
       const reactivatedParticipant = updatedChat.participants.find(p => p.id === removedParticipant.id);
       const enrichedParticipant = reactivatedParticipant ? await enrichParticipant(reactivatedParticipant, repos) : null;
 
-      let reactivatedCharacter = null;
-      if (reactivatedParticipant?.characterId) {
-        reactivatedCharacter = await repos.characters.findById(reactivatedParticipant.characterId);
-      }
-      const reactivatedCharacterName = reactivatedCharacter?.name || 'Unknown';
       logger.info('[Chats v1] Participant reactivated', {
-        chatId, participantId: removedParticipant.id, characterName: reactivatedCharacterName,
+        chatId, participantId: removedParticipant.id, characterName: character.name,
         controlledBy,
         hasHistoryAccess: reactivatedParticipant?.hasHistoryAccess,
         hasJoinNote: !!validatedData.joinScenario,
       });
-      if (gate.converted) await announceRoomConverted(chatId, reactivatedCharacterName);
       // Its vault may hold a summary written while it was away.
       if (!reactivatedParticipant?.hasHistoryAccess) await withdrawUnreadableSummaryCopies(updatedChat);
 
       // The returning seat arrives as every seat does. It keeps what it had
       // on unless the caller sent a new outfit.
-      if (reactivatedCharacter && reactivatedParticipant?.characterId) {
+      if (reactivatedParticipant?.characterId) {
         const characterId = reactivatedParticipant.characterId;
         const { joinScenario } = validatedData;
         const arrive = async (narrator?: GreenRoomNarrator) => {
-          await seatArrival(repos, chatId, {
-            characterId,
-            outfitSelection: validatedData.outfitSelection,
-            disguiseSelection: validatedData.disguiseSelection,
-            redress: !!validatedData.outfitSelection,
-          }, { source: 'participant-added', userId: user.id, narrator });
+          try {
+            await seatArrival(repos, chatId, {
+              characterId,
+              outfitSelection: validatedData.outfitSelection,
+              disguiseSelection: validatedData.disguiseSelection,
+              redress: !!validatedData.outfitSelection,
+            }, { source: 'participant-added', userId: user.id, narrator });
+          } finally {
+            if (gate.converted) await announceRoomConverted(updatedChat, removedParticipant.id, character.name);
+          }
           // The history cannot say how it came back, so the note is told with
           // or without access to it.
           if (joinScenario) {
             await postHostJoinScenarioAnnouncement({
               chatId,
-              characterName: await resolveSeatNameInForce(updatedChat, removedParticipant.id, reactivatedCharacterName),
+              characterName: await resolveSeatNameInForce(updatedChat, removedParticipant.id, character.name),
               targetParticipantId: removedParticipant.id,
               joinScenario,
             });
           }
         };
-        if (validatedData.narrate) return narratedArrival(reactivatedCharacter.name, arrive);
+        if (validatedData.narrate) return narratedArrival(character.name, arrive);
         await arrive();
       }
 
@@ -363,25 +392,16 @@ export async function handleAddParticipantAction(
 
   // A seat the operator plays, by the request or by the character's own flag.
   let newSeatGate: { converted: boolean } = { converted: false };
-  if (chat.chatType === 'autonomous' && validatedData.characterId) {
-    const joining = await repos.characters.findById(validatedData.characterId);
-    // Refuse an unknown character before the gate can convert the room (#688).
-    if (!joining) {
-      logger.debug('[Chats v1] Add-participant refused before the room gate: unknown character', {
-        chatId, characterId: validatedData.characterId,
-      });
-      return errorResponse('Character not found', 404);
-    }
-    if ((validatedData.controlledBy || joining.controlledBy || 'llm') === 'user') {
-      const gate = await gateSeatInAutonomousRoom(chat, convertToSalon, 'add-participant');
-      if ('refusal' in gate) return gate.refusal;
-      newSeatGate = gate;
-    }
+  if ((validatedData.controlledBy || character.controlledBy || 'llm') === 'user') {
+    const gate = await gateSeatInAutonomousRoom(chat, convertToSalon, 'add-participant');
+    if ('refusal' in gate) return gate.refusal;
+    newSeatGate = gate;
   }
 
   const result = await handleAddParticipant(chatId, validatedData, chat.participants.length, repos);
 
   if ('error' in result) {
+    if (result.status === 409) return errorResponse(result.error, 409, 'code' in result && result.code ? { code: result.code } : {});
     if (result.status === 404) return errorResponse(result.error, 404);
     if (result.status === 400) return badRequest(result.error);
     return serverError(result.error);
@@ -393,36 +413,35 @@ export async function handleAddParticipantAction(
 
   const enrichedParticipant = newParticipant ? await enrichParticipant(newParticipant, repos) : null;
 
-  const addedCharacter = validatedData.characterId
-    ? await repos.characters.findById(validatedData.characterId)
-    : null;
-  const addedCharacterName = addedCharacter?.name || 'Unknown';
   logger.info('[Chats v1] Participant added', {
-    chatId, participantId: newParticipant?.id, characterName: addedCharacterName,
+    chatId, participantId: newParticipant?.id, characterName: character.name,
     controlledBy: newParticipant?.controlledBy ?? validatedData.controlledBy ?? 'llm',
   });
-  if (newSeatGate.converted) await announceRoomConverted(chatId, addedCharacterName);
 
-  if (addedCharacter && newParticipant) {
+  if (newParticipant) {
     // Dressed, packed, compiled, welcomed, announced and drawn — the one
     // arrival — then the scene the newcomer walks into, when one was given.
     const arrive = async (narrator?: GreenRoomNarrator) => {
-      await seatArrival(repos, chatId, {
-        characterId: addedCharacter.id,
-        outfitSelection: validatedData.outfitSelection,
-        disguiseSelection: validatedData.disguiseSelection,
-        redress: true,
-      }, { source: 'participant-added', userId: user.id, narrator });
+      try {
+        await seatArrival(repos, chatId, {
+          characterId: character.id,
+          outfitSelection: validatedData.outfitSelection,
+          disguiseSelection: validatedData.disguiseSelection,
+          redress: true,
+        }, { source: 'participant-added', userId: user.id, narrator });
+      } finally {
+        if (newSeatGate.converted) await announceRoomConverted(result.chat, newParticipant.id, character.name);
+      }
       if (validatedData.joinScenario && !(validatedData.hasHistoryAccess ?? false)) {
         await postHostJoinScenarioAnnouncement({
           chatId,
-          characterName: await resolveSeatNameInForce(result.chat, newParticipant.id, addedCharacter.name),
+          characterName: await resolveSeatNameInForce(result.chat, newParticipant.id, character.name),
           targetParticipantId: newParticipant.id,
           joinScenario: validatedData.joinScenario,
         });
       }
     };
-    if (validatedData.narrate) return narratedArrival(addedCharacter.name, arrive);
+    if (validatedData.narrate) return narratedArrival(character.name, arrive);
     await arrive();
   }
 
@@ -535,7 +554,7 @@ export async function handleUpdateParticipantAction(
     statusChange: preStatus !== postStatus ? `${preStatus} → ${postStatus}` : null,
     updatedFields: Object.keys(updateFields),
   });
-  if (gate.converted) await announceRoomConverted(chatId, characterName);
+  if (gate.converted) await announceRoomConverted(result.chat, participantId, characterName);
 
   return Response.json({ participant: enrichedParticipant, chat: result.chat });
 }

@@ -149,7 +149,7 @@ When any character's status changes, the other AI characters are told in their n
 ## Adding a Character
 
 1. Open the Participants drawer and click **Add Character**.
-2. In the **Add Character to Chat** dialog, search with **Search characters...** and click a character. Characters already in the chat are not listed. NPCs are listed under their own divider.
+2. In the **Add Character to Chat** dialog, search with **Search characters...** and click a character. Characters already in the chat are not listed, and neither are archived characters. NPCs are listed under their own divider.
 3. Under **Controlled By**, choose **User (you will type for this character)** or one of your connection profiles. The dialog picks the character's default profile for you.
 4. Optionally tick **Include chat history in context**. It is off by default. When it is off, the new character sees only messages from when they joined, and is not given the chat's running summary if it covers anything said before that. Quilltap applies the same limit when it writes that character's memories of the chat: they form none of what was said before they joined. When it is on, they also see everything said before.
 5. Optionally fill in **How did they join?**. The Host whispers this note privately to the new character alone, and nobody else sees it. For a character who has not been in the chat before, the note is used only when **Include chat history in context** is off.
@@ -163,7 +163,7 @@ The same starting point applies when you bring back a removed character (they ke
 
 ### Bringing a character back
 
-A character you removed is listed in the **Add Character to Chat** dialog again. Add them the same way as anyone else. Your choices apply to the return:
+A character you removed is listed in the **Add Character to Chat** dialog again. Add them the same way as anyone else. If you have archived the character since, restore them first from their character page. Your choices apply to the return:
 
 - With **Include chat history in context** off, the character reads the chat from the moment they came back. They do not see what was said while they were away, or during their earlier stay. What they remember from before stays in their memory, unless you later rebuild this chat's memories (see **What a character without the history can find out later** below). They are also not given the chat's running summary if it covers anything said before they came back.
 - With it on, they see everything said in the chat.
@@ -262,7 +262,7 @@ Per-chat settings. Each saves when you change it.
 - **Project**: assigns this chat to a project, or none.
 - **Image Provider**: which image profile makes pictures for this chat. **None (image generation disabled)** turns it off.
 - **Announce Generated Images**: **Inherit from project**, **Announce to characters** or **Keep silent**. This controls whether characters are told when the Lantern (the image system) makes a new image. See [The Lantern](lantern.md).
-- **Auto-generate character avatars**: when ticked, a character gets a new portrait when their outfit changes. If they have worn the outfit before, Quilltap reuses that portrait, whichever image provider painted it. See [The Wardrobe](wardrobe.md).
+- **Auto-generate character avatars**: when ticked, a character gets a new portrait when their outfit changes. Ticking it also has a portrait made at once for each AI character who is in the chat now. Characters who are absent, or whom you have removed, are left out. If they have worn the outfit before, Quilltap reuses that portrait, whichever image provider painted it. See [The Wardrobe](wardrobe.md).
 - **Tools...** opens the per-chat tool list. See [Tools](tools.md).
 - **Run Tool...** lets you run a tool yourself. See [Run Tool](run-tool.md).
 - **Regenerate Background**: appears only when story backgrounds are turned on. See [Story Backgrounds](story-backgrounds.md).

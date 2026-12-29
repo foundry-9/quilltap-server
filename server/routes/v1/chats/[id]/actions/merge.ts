@@ -54,7 +54,10 @@ export async function handleMergeConversation(
     if (mergeResult.mergedCharacterIds.length === 0) {
       // No bubbles were posted in this case (applyChatMerge guards on merged
       // count), so it's safe to report this as a no-op without side effects.
-      return badRequest('None of the chosen characters could be merged in (already present).');
+      const archived = mergeResult.skippedArchivedCharacterIds.length > 0;
+      const present = mergeResult.skippedAlreadyPresentCharacterIds.length > 0;
+      const why = !archived ? 'already present' : present ? 'already present or archived' : 'archived';
+      return badRequest(`None of the chosen characters could be merged in (${why}).`);
     }
 
     const refreshed = await repos.chats.findById(chatId);
@@ -63,6 +66,7 @@ export async function handleMergeConversation(
       sourceChatId,
       mergedCount: mergeResult.mergedCharacterIds.length,
       skippedAlreadyPresentCount: mergeResult.skippedAlreadyPresentCharacterIds.length,
+      skippedArchivedCount: mergeResult.skippedArchivedCharacterIds.length,
     });
 
     return Response.json({ success: true, merge: mergeResult, chat: refreshed ?? chat });

@@ -1,6 +1,6 @@
 # Refactor 5.1 — Chat doors: lines, seats, turns and the chat row
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S7.P32, S7.P11, S7.P33, S7.P34, S7.P12, S7.P35, S7.P36 and S7.P37 have landed (§9). Spec S7 of the [5.1 refactor set](refactor-5-1.md); the order of work is in the [runbook](refactor-5-1-runbook.md). It gives four things one owner each: a stored line of the transcript, a seat, the record of whose turn it is, and the chat row. Fixes 44 bugs (§4).
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S7.P32, S7.P11, S7.P33, S7.P34, S7.P12, S7.P35, S7.P36, S7.P37 and S7.P6 have landed (§9). Spec S7 of the [5.1 refactor set](refactor-5-1.md); the order of work is in the [runbook](refactor-5-1-runbook.md). It gives four things one owner each: a stored line of the transcript, a seat, the record of whose turn it is, and the chat row. Fixes 44 bugs (§4).
 
 Names, not line numbers, say where things are. Find each site by name before editing.
 
@@ -94,13 +94,13 @@ Facts the design rests on, checked on HEAD:
 | L124 | medium | Bulk Replace blocks the server on a long chat | `server/routes/v1/chats/[id]/actions/bulk.ts` `handleBulkReattribute` | traced | S7.P14 |
 | L125 | medium | Automatic naming by hand ignores the uncensored route | `server/routes/v1/chats/[id]/actions/title.ts` `handleRegenerateTitle` | traced | S7.P10 |
 | L126 | medium | Re-extract Memories answers "queued" when the character's profile no longer exists | `server/routes/v1/chats/[id]/actions/memories.ts` `prepareExtraction`; `lib/memory/extraction/context.ts` `pickExtractionConnectionProfileId` | traced | S7.P10 |
-| L127 | medium | Turning on character avatars draws and pays for characters who have left | `server/routes/v1/chats/[id]/actions/toggle-avatar-generation.ts` `handleToggleAvatarGeneration` | traced | S7.P6 |
+| L127 (#1342) | medium | Turning on character avatars draws and pays for characters who have left | `server/routes/v1/chats/[id]/actions/toggle-avatar-generation.ts` `handleToggleAvatarGeneration` | traced | S7.P6 |
 | L128 | medium | A newcomer can take a turn before being dressed, prepared and welcomed | `server/routes/v1/chats/[id]/actions/participants.ts` `handleAddParticipantAction` | traced | S7.P21 |
 | L129 | medium | A pasted Courier reply keeps its name tag and lines written for other characters | `messages/[messageId]/route.ts` `handleResolveExternalTurn` | traced | S7.P2 |
 | L130 | medium | Deleting an earlier line of a turn never mentions the memories it fed | `messages/[id]/route.ts` `DELETE` | traced | S7.P1 |
 | L131 | medium | Recalled conversations are posted to the whole room when one model character is present | `lib/services/commonplace-notifications/relevant-conversations-refresh.ts` `refreshRelevantConversationsOnFold` | traced | S7.P7 |
 | L132 | medium | A whispered Carina question is answered in public when the asker has no seat | `lib/services/carina/writer.ts` `postCarinaResponse`; `prospero-notifications/writer.ts` `postProsperoCarinaError` | traced | S7.P7 |
-| L133 | medium | The notice that a room became an ordinary chat gives a disguised character's real name | `actions/participants.ts` `announceRoomConverted` | traced | S7.P6 |
+| L133 (#1343) | medium | The notice that a room became an ordinary chat gives a disguised character's real name | `actions/participants.ts` `announceRoomConverted` | traced | S7.P6 |
 | L134 | medium | Courier delta mode never shows lines added while a turn was parked | `lib/services/chat-message/courier-transport.service.ts` `buildCourierDeltaEvents` | traced | S7.P3 |
 | L135 | medium | Regenerating brings back a line deleted meanwhile, or restores its old speaker | `lib/services/chat-message/regenerate-swipe.service.ts` `regenerateMessageAsSwipe` | traced | S7.P23 |
 | L136 | medium | Deleting a message with its memories also deletes keystones, scene memories and whole-stretch episodes stamped with it | `messages/[id]/route.ts` `DELETE` | traced; the wanted behavior is settled in §8 | S7.P1 |
@@ -113,8 +113,8 @@ Facts the design rests on, checked on HEAD:
 | L143 | low | Skipping a turn writes back the turn order read at the start of the request | `actions/turn.ts` `handleTurnAction` | traced | S7.P16 |
 | L144 | low | A chat renamed by hand during a room's summary fold gets the automatic title back | `lib/chat/auto-title.ts` `applyAutoTitle` | traced | S7.P18 |
 | L145 | low | Removing a chat from project A also takes it out of project B | `server/routes/v1/projects/[id]/actions/chats.ts` `handleRemoveChat` | traced | S7.P8 |
-| L146 | low | Merging a conversation seats an archived character as active | `lib/chat/apply-chat-merge.ts` `applyChatMerge` | traced | S7.P6 |
-| L147 | low | A returning character's connection profile is not checked | `actions/participants.ts` `handleAddParticipantAction` | traced | S7.P6 |
+| L146 (#1344) | low | Merging a conversation seats an archived character as active | `lib/chat/apply-chat-merge.ts` `applyChatMerge` | traced | S7.P6 |
+| L147 (#1345) | low | A returning character's connection profile is not checked | `actions/participants.ts` `handleAddParticipantAction` | traced | S7.P6 |
 | L148 | low | A Courier turn that fails after the reply is saved stays paused, and the retry is refused | `messages/[messageId]/route.ts` `handleResolveExternalTurn` | traced | S7.P2 |
 | L149 | low | A pause that arrives as a run ends reopens the finished run | `autonomous-room.service.ts` `pauseAutonomousRoom` | traced | S7.P4 |
 | L150 | low | Regenerate all memories uses the first connection profile it reads, not the default one | `server/routes/v1/memories/route.ts` `handleRegenerateAll` | traced | S7.P10 |
@@ -139,7 +139,7 @@ These came up in the same reading. No second reader checked them. The phase name
 |---|---|---|---|
 | A failed transcript read inside `addMessage` stores `messageCount: 0` | `chats-messages.ops.ts` `addMessage`, `deleteMessagesByIds` | S13.P3 (it closes L259) | unverified |
 | The one-turn flags `requestFullContextOnNextMessage` and `forceToolsOnNextMessage` are cleared before the model call, so a failed turn uses them up | `turn-preparation.service.ts`, `turn-tools.service.ts` | S7.P25 | unverified |
-| The avatar switch flips the stored value, so a repeated request undoes it | `toggle-avatar-generation.ts` | S7.P6 (the wanted value is taken); S5.P17 (it is required and the page sends it) | unverified |
+| The avatar switch flips the stored value, so a repeated request undoes it | `toggle-avatar-generation.ts` | S7.P6 (the wanted value is taken); S5.P17 (it is required and the page sends it) | shown by S7.P6's test; the page still sends no value |
 | "Use automatic naming" overrules a rename typed while the model was answering | `title.ts` | S7.P18 | unverified |
 | Handing a seat back with a new profile posts no notice of the change of model | `actions/participants.ts` `handleStopImpersonate` | S7.P20 | unverified |
 | The chat `PUT` saves the template and the image profile before it finds that the project is missing | `helpers.ts` `processChatUpdates` | S5.P2 (it closes L089) | unverified |
@@ -859,4 +859,19 @@ Live checks on the scratch instance: P11 (restore a backup with a long chat whil
 - The deleted chat is still counted in the summary, because it did come in. It gets no warning: the person who deleted it knows.
 - Two unit tests of the restore now give their stand-in chats a `findExistingIds`, because it is asked in every restore. The words in `absent-chats.ts` and its log line say "not here" where they said "did not come back".
 - Left for S11.P25, as before: a chat deleted after the check. Its rows are still tried. A foreign key refuses most kinds, with a warning each, and the key that phase adds to `chat_documents` refuses the open document. The rules file says so. A `.qtap` import has the same gap, for a chat deleted between its lines and its attached rows.
+- Items struck: none.
+
+**S7.P6, 2026-12-28. Seats, small fixes.** All four items failed before the fix and are closed.
+
+- **L127.** The avatar switch draws present seats only. It takes an optional `enabled`: a request for what the switch already is writes nothing and queues nothing. The body is strict, so a misspelled `enabled` is a 400 and does not turn the switch over.
+- **L133.** `announceRoomConverted` takes the seat and works out the name in force itself, so no caller can hand it a raw name. For a new or a returning seat it runs after the arrival, in a `finally`, because the conversion has happened whether or not the arrival works. `loadDisguiseLedger` still reads a ledger it cannot load as "no disguises", here as for every other notice.
+- **L146.** A merge leaves out an archived character and lists it in `skippedArchivedCharacterIds`. The 400 for a merge that brings nobody says whether they were present or archived. Add Character answers 409 `CHARACTER_ARCHIVED`.
+- **L147.** A returning seat's profile goes through the same rule as a new one's.
+- **Departure: the character and the profile are checked in one new file, `lib/chat/seats/joining.ts`**, the first of the module S7.P20 makes. The new seat, the return and the merge each had a copy of a check, or none.
+- **Departure: a return is refused before it is written, and before the room gate**, for an archived or an unknown character and when no profile is left. An unknown character used to get a seat that nobody could play.
+- **Departure: a returning seat that held no profile gets its character's own default**, which is what its turns used already, and not the instance's.
+- **Departure: a returning seat the operator plays does not keep a deleted profile**, as a new one does not.
+- The old test of the switch, `__tests__/unit/api/toggle-avatar-generation.test.ts`, is replaced by the new one, which holds its cases too and goes through the route's dispatch.
+- Left: the merge dialog lists archived characters, because `GET /api/v1/chats` does not say who is archived. It needs a field in that answer and a change to the page.
+- Left for S7.P20: `update-participant` can set an archived character's parked seat active, and `castChat` seats an archived character that a request names.
 - Items struck: none.

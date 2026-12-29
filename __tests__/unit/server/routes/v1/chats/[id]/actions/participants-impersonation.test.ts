@@ -9,13 +9,16 @@ const handleRemoveParticipant = jest.fn()
 const handleParticipantUpdate = jest.fn()
 const handleAddParticipant = jest.fn()
 const validateParticipantUpdate = jest.fn(async (..._args: unknown[]): Promise<unknown> => null)
+/** What each seat goes by now, as the disguise ledger has it. */
+const wearing = new Map<string, string>()
+const resolveSeatNameInForce = jest.fn(async (_chat: unknown, participantId: string, fallback: string) => wearing.get(participantId) ?? fallback)
 jest.mock('@/server/routes/v1/chats/[id]/helpers', () => ({
   enrichParticipant: jest.fn(async (p: unknown) => p),
   handleAddParticipant: (...args: unknown[]) => handleAddParticipant(...args),
   handleParticipantUpdate: (...args: unknown[]) => handleParticipantUpdate(...args),
   handleRemoveParticipant: (...args: unknown[]) => handleRemoveParticipant(...args),
   resolveParticipantCharacterName: (...args: unknown[]) => resolveParticipantCharacterName(...args),
-  resolveSeatNameInForce: jest.fn(async (_chat: unknown, _participantId: unknown, fallback: string) => fallback),
+  resolveSeatNameInForce: (...args: [unknown, string, string]) => resolveSeatNameInForce(...args),
   validateParticipantUpdate: (...args: unknown[]) => validateParticipantUpdate(...args),
 }))
 
@@ -25,6 +28,11 @@ jest.mock('@/lib/services/host-notifications/writer', () => ({
   postHostRemoveAnnouncement: jest.fn(),
   postHostJoinScenarioAnnouncement: jest.fn(),
   postHostRoomConvertedAnnouncement: (...args: unknown[]) => postHostRoomConvertedAnnouncement(...args),
+}))
+
+const seatArrival = jest.fn(async (..._args: unknown[]) => undefined)
+jest.mock('@/lib/chat/opening/arrival', () => ({
+  seatArrival: (...args: unknown[]) => seatArrival(...args),
 }))
 
 const convertAutonomousRoomForOperator = jest.fn(async (..._args: unknown[]) => ({ ok: true, converted: true }))
@@ -333,5 +341,101 @@ describe('taking a character in an autonomous room converts it, after a confirma
     expect(res.status).toBe(404)
     expect(convertAutonomousRoomForOperator).not.toHaveBeenCalled()
     expect(handleAddParticipant).not.toHaveBeenCalled()
+  })
+})
+
+describe('the notice that a room became an ordinary chat names the seat as the room knows it', () => {
+  const newcomer = '44444444-4444-4444-8444-444444444444'
+  const partC = '66666666-6666-4666-8666-666666666666'
+  const room = (extra: object[] = []) => ({
+    id: chatId,
+    chatType: 'autonomous',
+    participants: [
+      { id: partA, type: 'CHARACTER', characterId: 'char-1', controlledBy: 'llm', status: 'active' },
+      { id: partB, type: 'CHARACTER', characterId: 'char-2', controlledBy: 'llm', status: 'active' },
+      ...extra,
+    ],
+    impersonatingParticipantIds: [],
+    activeTypingParticipantId: null,
+  })
+  const joiner = (status: string) => ({ id: partC, type: 'CHARACTER', characterId: newcomer, controlledBy: 'user', status })
+  const add = (chat: object, repos: object, more: object = {}) =>
+    handleAddParticipantAction(
+      makeRequest({
+        type: 'CHARACTER', characterId: newcomer, controlledBy: 'user', convertToSalon: true,
+        disguiseSelection: { characterId: newcomer, mode: 'previous_chat' }, ...more,
+      }),
+      chatId, chat, { user: { id: 'u1' }, repos },
+    )
+  const characters = { findById: jest.fn(async () => ({ id: newcomer, name: 'Echo', controlledBy: 'llm' })) }
+  const connections = { findById: jest.fn(async () => null), findDefault: jest.fn(async () => null), findAll: jest.fn(async () => []) }
+
+  /** The two ways a character comes in: a new seat, and a seat that was removed. */
+  const arrivals: Array<[string, () => { chat: object; repos: object }]> = [
+    ['new', () => {
+      handleAddParticipant.mockResolvedValue({ chat: room([joiner('active')]) } as never)
+      return { chat: room(), repos: { characters, connections } }
+    }],
+    ['returning', () => ({
+      chat: room([joiner('removed')]),
+      repos: { characters, connections, chats: { updateParticipant: jest.fn(async () => room([joiner('active')])) } },
+    })],
+  ]
+
+  let order: string[]
+  beforeEach(() => {
+    jest.clearAllMocks()
+    wearing.clear()
+    order = []
+    // The disguise is put on by the arrival, not before it.
+    seatArrival.mockImplementation(async () => { order.push('arrival'); wearing.set(partC, 'The Magpie'); return undefined })
+    postHostRoomConvertedAnnouncement.mockImplementation(async () => { order.push('notice'); return null })
+  })
+
+  it('when the operator speaks as a disguised character', async () => {
+    wearing.set(partA, 'The Magpie')
+    const repos = { chats: { addImpersonation: jest.fn(async () => room()) } }
+    const res = await handleImpersonate(makeRequest({ participantId: partA, convertToSalon: true }), chatId, room(), { user: { id: 'u1' }, repos })
+    expect(postHostRoomConvertedAnnouncement).toHaveBeenCalledWith({ chatId, characterNames: ['The Magpie'] })
+    // The answer is the operator's own, who knows who it is.
+    expect((await res.json()).characterName).toBe('Echo')
+  })
+
+  it('when a disguised character is handed to the operator', async () => {
+    wearing.set(partA, 'The Magpie')
+    handleParticipantUpdate.mockResolvedValue({ chat: room() } as never)
+    const repos = { chats: { findById: jest.fn(async () => room()) } }
+    await handleUpdateParticipantAction(makeRequest({ participantId: partA, controlledBy: 'user', convertToSalon: true }), chatId, { user: { id: 'u1' }, repos })
+    expect(postHostRoomConvertedAnnouncement).toHaveBeenCalledWith({ chatId, characterNames: ['The Magpie'] })
+  })
+
+  it.each(arrivals)('when the disguise comes with the arrival of a %s seat', async (_way, enter) => {
+    const { chat, repos } = enter()
+    expect((await add(chat, repos)).ok).toBe(true)
+    expect(order).toEqual(['arrival', 'notice'])
+    expect(postHostRoomConvertedAnnouncement).toHaveBeenCalledWith({ chatId, characterNames: ['The Magpie'] })
+  })
+
+  it.each(arrivals)('when the arrival of a %s seat is narrated', async (_way, enter) => {
+    const { chat, repos } = enter()
+    await (await add(chat, repos, { narrate: true })).text()
+    expect(order).toEqual(['arrival', 'notice'])
+    expect(postHostRoomConvertedAnnouncement).toHaveBeenCalledWith({ chatId, characterNames: ['The Magpie'] })
+  })
+
+  it.each(arrivals)('and is posted once when the arrival of a %s seat fails', async (_way, enter) => {
+    const { chat, repos } = enter()
+    seatArrival.mockRejectedValue(new Error('the wardrobe is locked') as never)
+    await expect(add(chat, repos)).rejects.toThrow('the wardrobe is locked')
+    expect(postHostRoomConvertedAnnouncement).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(arrivals)('and a room is not converted for an archived character (a %s seat)', async (_way, enter) => {
+    const { chat, repos } = enter()
+    characters.findById.mockResolvedValueOnce({ id: newcomer, name: 'Echo', controlledBy: 'llm', archivedAt: '2026-01-01T00:00:00.000Z' } as never)
+    const res = await add(chat, repos)
+    expect(res.status).toBe(409)
+    expect(convertAutonomousRoomForOperator).not.toHaveBeenCalled()
+    expect(seatArrival).not.toHaveBeenCalled()
   })
 })

@@ -374,7 +374,7 @@ Only the chat actions for wardrobe-adjacent families and the operator's seat are
 
 - `POST /api/v1/chats` refuses (400) an ordinary chat whose resolved seats include no character the operator plays, and an autonomous room with one; a seat that omits `controlledBy` takes the character's own (#671).
 - A chat where the operator plays nobody (`chatType: 'salon'`, no present played or impersonated seat) refuses an operator post with 409 `OPERATOR_SEAT_REQUIRED`: a send on `POST /api/v1/chats/[id]/messages` or `POST /api/v1/messages` (continue mode is not a post), `inform`, `announcement` and `send-mail`.
-- In an autonomous room, `impersonate`, `add-participant` (a seat played by `controlledBy: 'user'` or by the character's own flag) and `update-participant` to `controlledBy: 'user'` need `convertToSalon: true`; without it they answer 409 `AUTONOMOUS_ROOM_CONVERSION_REQUIRED` and change nothing. With it the room's run stops, its queued turns are cancelled, the chat becomes `chatType: 'salon'` with its schedule and budgets cleared, and the Host posts a `room-converted` notice.
+- In an autonomous room, `impersonate`, `add-participant` (a seat played by `controlledBy: 'user'` or by the character's own flag) and `update-participant` to `controlledBy: 'user'` need `convertToSalon: true`; without it they answer 409 `AUTONOMOUS_ROOM_CONVERSION_REQUIRED` and change nothing. With it the room's run stops, its queued turns are cancelled, the chat becomes `chatType: 'salon'` with its schedule and budgets cleared, and the Host posts a `room-converted` notice, which gives a disguised character the disguise's name.
 
 #### Disguises in a chat
 
@@ -423,7 +423,8 @@ Only the chat actions for wardrobe-adjacent families and the operator's seat are
 
 #### Participants
 
-- `controlledBy` on `add-participant` is durable seat ownership; `connectionProfileId` is required for `llm` and ignored for `user`. It is distinct from impersonation (below).
+- `controlledBy` on `add-participant` is durable seat ownership. It is distinct from impersonation (below). A seat played by `llm` gets the `connectionProfileId` sent; when that is missing or names a deleted profile, it gets the default profile, else the first, and the action is refused when there is none (`400`, or `404` for a deleted one). A character added back is held to the same rule, with the profile it had, else its character's own default, standing in for one that is not sent.
+- `add-participant` refuses an archived character with 409 `CHARACTER_ARCHIVED`, and an unknown one with `404`, whether it is new or comes back. Nothing is changed; an autonomous room is not converted.
 - `hasHistoryAccess` defaults to `false` for a new seat. `joinScenario`, when history access is off, becomes a Host announcement targeted at the new participant. Adding back a removed character takes both fields again: `hasHistoryAccess` left out keeps the stored value; with it off, the chat begins for the seat at its return; and `joinScenario` is announced with or without history access.
 - `outfitSelection` modes: `default`, `manual` (`slots`, optionally `wornBundleIds`), `llm_choose`, `none`. Omitted on a fresh add, the default rule applies; omitted on reactivating a removed participant, their previous outfit is kept.
 - The seat arrives through `seatArrival` (`lib/chat/opening/arrival.ts`), as an opener does: outfit, inventory, identity stack, Host welcome, Aurora's outfit whisper, avatar refresh when the chat generates avatars.
@@ -436,8 +437,9 @@ Only the chat actions for wardrobe-adjacent families and the operator's seat are
 
 - `merge-conversation` is the inverse of "Continue Elsewhere"; `[id]` is the target. Source characters not already present join as LLM-controlled (a source user character is converted); the target keeps its own user character.
 - `characterIds` is an optional allowlist; an explicit empty array is `400`. Omitted `outfitSelections` entries default to `previous_chat`.
+- An archived character is left out. The answer's `merge` lists `mergedCharacterIds`, `skippedAlreadyPresentCharacterIds` and `skippedArchivedCharacterIds`.
 - Posts a Host recap (`systemKind: "merge-from"`) in the target with the source's summary and a link, and a back-link (`systemKind: "merge-to"`) in the source. Turns are not replayed and the target's turn state is untouched.
-- `400` when `sourceChatId` equals `[id]`, or when every source character is already present (no side effects).
+- `400` when `sourceChatId` equals `[id]`, or when nobody is left to bring in, because each is already present or archived (no side effects).
 
 #### Scenario changes
 
@@ -484,7 +486,7 @@ Only the chat actions for wardrobe-adjacent families and the operator's seat are
 #### Chat avatars
 
 - `?action=avatar-timeline` gives each character's dated avatars; the Salon draws each bubble with the avatar in force when it was written (`avatarAt`, `lib/chat/salon-avatar.ts`). Empty for a chat that has not bound an avatar since the timeline began.
-- `toggle-avatar-generation`, when enabling, queues generation for every LLM character.
+- `toggle-avatar-generation` takes an optional `enabled`: the switch ends at that value, and a request for what it already is changes nothing. Without it the switch turns over. Turning it on queues generation for every LLM character present; a removed or absent one is not drawn.
 
 #### Document stores for the chat
 
@@ -1542,7 +1544,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `ec84012b9c2ed7a119c6e43a6b50c0452e1b4da849caebf69503fd00feff8954`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `a513795d9f92f98a4952c93416a84c65016be2723e375e7d4c62750c28d23347`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -2206,7 +2208,7 @@ Stored files seen as chat attachments: tagging one with a character and deleting
 | POST | `storyteller-lie` | write | Close an open storyteller round with nobody chosen |  | json |
 | POST | `storyteller-run` | write | Run a storyteller round's selection, streaming the turns; calls the LLM provider |  | sse |
 | POST | `toggle-agent-mode` | write | Set or clear the chat's agent-mode override and answer with the effective setting |  | json |
-| POST | `toggle-avatar-generation` | write | Toggle automatic avatar generation; turning it on queues avatars, which call the image provider |  | json |
+| POST | `toggle-avatar-generation` | write | Set automatic avatar generation to `enabled`, or turn it over when none is given; turning it on queues avatars, which call the image provider |  | json |
 | POST | `turn-dequeue` | write | Remove a participant from the turn queue |  | json |
 | POST | `turn-nudge` | write | Nudge a participant to speak next |  | json |
 | POST | `turn-query` | write | Report who speaks next; a spent rotation is redrawn and stored |  | json |
@@ -2272,6 +2274,7 @@ Stored files seen as chat attachments: tagging one with a character and deleting
 - `POST ?action=storyteller-lie` body: `roundId` string, required
 - `POST ?action=storyteller-run` body: `roundId` string, required; `participantIds` string[], required; `order` 'sequential' | 'simultaneous'; `keepOrder` boolean
 - `POST ?action=toggle-agent-mode` body: `enabled` boolean | null
+- `POST ?action=toggle-avatar-generation` body: `enabled` boolean
 - `POST ?action=update-tool-settings` body: `disabledTools` string[]; `disabledToolGroups` string[]
 - `POST ?action=wardrobe-rollback` body: `characterId` string, required; `index` integer, required
 - `PUT` body: `chat` object; `removeParticipantId` string (uuid); `roleplayTemplateId` string | null; `imageProfileId` string (uuid) | null; `conciergeState` 'moderated' | 'unmoderated' | 'locked'; `turnMode` 'rotation' | 'turns' | 'storyteller'

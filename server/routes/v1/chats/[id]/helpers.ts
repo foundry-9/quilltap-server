@@ -30,6 +30,7 @@ import {
   compileIdentityStackForParticipant,
 } from '@/lib/services/system-prompt-compiler/compiler';
 import { getErrorMessage } from '@/lib/error-utils';
+import { loadJoiningCharacter, resolveSeatProfile, type SeatRefusal } from '@/lib/chat/seats/joining';
 
 type Repos = RepositoryContainer;
 
@@ -370,80 +371,31 @@ function sameIdSet(a: readonly string[], b: readonly string[]): boolean {
 }
 
 /**
- * Resolve a fallback connection profile when a character's chosen profile is
- * missing or stale. Prefers the user's marked default, then the first profile
- * the user has. Returns null if the user has no profiles at all.
- */
-async function resolveFallbackConnectionProfile(repos: Repos) {
-  const userDefault = await repos.connections.findDefault();
-  if (userDefault) return userDefault;
-  const all = await repos.connections.findAll();
-  return all[0] ?? null;
-}
-
-/**
- * Handle adding a new participant to a chat
+ * Handle adding a new participant to a chat. An archived character is refused.
  */
 export async function handleAddParticipant(
   chatId: string,
   data: z.infer<typeof addParticipantSchema>,
   currentParticipantCount: number,
   repos: Repos
-): Promise<{ chat: ChatMetadata } | { error: string; status: number }> {
+): Promise<{ chat: ChatMetadata } | SeatRefusal | { error: string; status: number }> {
   if (!data.characterId) {
     return { error: 'characterId is required for CHARACTER participants', status: 400 };
   }
 
-  const character = await repos.characters.findById(data.characterId);
-  if (!character) {
-    return { error: 'Character not found', status: 404 };
-  }
+  const joining = await loadJoiningCharacter(data.characterId, repos);
+  if ('error' in joining) return joining;
+  const { character } = joining;
 
   const controlledBy = data.controlledBy || character.controlledBy || 'llm';
-  const isUserControlled = controlledBy === 'user';
-
-  let resolvedConnectionProfileId: string | null = data.connectionProfileId ?? null;
-
-  if (!isUserControlled) {
-    if (!resolvedConnectionProfileId) {
-      const fallback = await resolveFallbackConnectionProfile(repos);
-      if (!fallback) {
-        return { error: 'connectionProfileId is required for LLM-controlled CHARACTER participants', status: 400 };
-      }
-      resolvedConnectionProfileId = fallback.id;
-      logger.info('[Chats v1] No connectionProfileId provided; using fallback', {
-        characterId: data.characterId,
-        fallbackProfileId: fallback.id,
-        fallbackProfileName: fallback.name,
-      });
-    } else {
-      const profile = await repos.connections.findById(resolvedConnectionProfileId);
-      if (!profile) {
-        const fallback = await resolveFallbackConnectionProfile(repos);
-        if (!fallback) {
-          return { error: 'Connection profile not found and no fallback profile available', status: 404 };
-        }
-        logger.warn('[Chats v1] Stale connectionProfileId; using fallback', {
-          requestedProfileId: resolvedConnectionProfileId,
-          fallbackProfileId: fallback.id,
-          fallbackProfileName: fallback.name,
-          characterId: data.characterId,
-        });
-        resolvedConnectionProfileId = fallback.id;
-      }
-    }
-  } else if (resolvedConnectionProfileId) {
-    const profile = await repos.connections.findById(resolvedConnectionProfileId);
-    if (!profile) {
-      resolvedConnectionProfileId = null;
-    }
-  }
+  const profile = await resolveSeatProfile(controlledBy, data.connectionProfileId, repos);
+  if ('error' in profile) return profile;
 
   let result = await repos.chats.addParticipant(chatId, {
     type: 'CHARACTER',
     characterId: data.characterId,
     controlledBy: controlledBy,
-    connectionProfileId: resolvedConnectionProfileId,
+    connectionProfileId: profile.connectionProfileId,
     imageProfileId: data.imageProfileId || null,
     displayOrder: data.displayOrder ?? currentParticipantCount,
     isActive: true,

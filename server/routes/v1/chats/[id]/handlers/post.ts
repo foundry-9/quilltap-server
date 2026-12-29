@@ -130,7 +130,7 @@ export async function handlePost(
     'inventory-unequip': () => handleInventoryEquip(req, chatId, ctx, 'unequip'),
     'inventory-reset-defaults': () => handleInventoryResetDefaults(req, chatId, ctx),
     'inventory-give': () => handleInventoryGive(req, chatId, ctx),
-    'toggle-avatar-generation': () => handleToggleAvatarGeneration(chatId, ctx),
+    'toggle-avatar-generation': () => handleToggleAvatarGeneration(req, chatId, ctx),
     'regenerate-avatar': () => handleRegenerateAvatar(req, chatId, ctx),
     'render-conversation': () => handleRenderConversation(chatId, ctx),
     'open-documents': () => handleOpenDocuments(chatId, ctx),

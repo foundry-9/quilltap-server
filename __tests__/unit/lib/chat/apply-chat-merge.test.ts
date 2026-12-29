@@ -168,6 +168,29 @@ describe('applyChatMerge', () => {
     expect(result.mergedCharacterIds).toEqual(['char-user', 'char-llm'])
   })
 
+  it('leaves an archived character out, and says so', async () => {
+    const { repos, sourceChat, addParticipant } = buildRepos()
+    // Archiving parks the seat at "absent".
+    sourceChat.participants.find((p: any) => p.id === 'sp-llm').status = 'absent'
+    repos.characters.findById.mockImplementation(async (id: string) => ({
+      id, name: `Name-${id}`, tags: [], archivedAt: id === 'char-llm' ? '2026-01-01T00:00:00.000Z' : null,
+    }))
+
+    const result = await applyChatMerge({ targetChatId: TARGET_ID, sourceChatId: SOURCE_ID, userId: 'user-1', repos })
+
+    expect(result.mergedCharacterIds).toEqual(['char-user'])
+    expect(result).toHaveProperty('skippedArchivedCharacterIds', ['char-llm'])
+    expect(addParticipant.mock.calls.map((c) => (c[1] as any).characterId)).toEqual(['char-user'])
+    expect(mockSeatArrival).toHaveBeenCalledTimes(1)
+  })
+
+  it('still brings in a character who has only stepped away', async () => {
+    const { repos, sourceChat } = buildRepos()
+    sourceChat.participants.find((p: any) => p.id === 'sp-llm').status = 'absent'
+    const result = await applyChatMerge({ targetChatId: TARGET_ID, sourceChatId: SOURCE_ID, userId: 'user-1', repos })
+    expect(result.mergedCharacterIds).toEqual(['char-user', 'char-llm'])
+  })
+
   it('honours explicit per-character outfit selections', async () => {
     const { repos } = buildRepos()
 

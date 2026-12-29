@@ -52,10 +52,11 @@ function req(body: unknown) {
   return { json: async () => body } as never;
 }
 
-function mergeResult(overrides: Partial<{ mergedCharacterIds: string[]; skippedAlreadyPresentCharacterIds: string[] }> = {}) {
+function mergeResult(overrides: Partial<{ mergedCharacterIds: string[]; skippedAlreadyPresentCharacterIds: string[]; skippedArchivedCharacterIds: string[] }> = {}) {
   return {
     mergedCharacterIds: [CHAR_A],
     skippedAlreadyPresentCharacterIds: [],
+    skippedArchivedCharacterIds: [],
     ...overrides,
   } as never;
 }
@@ -180,6 +181,21 @@ describe('handleMergeConversation', () => {
     await expect(res.json()).resolves.toEqual({
       error: 'None of the chosen characters could be merged in (already present).',
     });
+  });
+
+  it.each([
+    [[], 'None of the chosen characters could be merged in (archived).'],
+    [[CHAR_A], 'None of the chosen characters could be merged in (already present or archived).'],
+  ])('says so when archived characters are why nobody came (already here: %j)', async (skippedAlreadyPresentCharacterIds, error) => {
+    applyMerge.mockResolvedValue(mergeResult({
+      mergedCharacterIds: [], skippedAlreadyPresentCharacterIds, skippedArchivedCharacterIds: [CHAR_B],
+    }));
+    const { ctx } = makeCtx();
+
+    const res = await handleMergeConversation(req({ sourceChatId: SOURCE_ID }), TARGET_ID, TARGET_CHAT, ctx);
+
+    expect(res.status).toBe(400);
+    await expect(res.json()).resolves.toEqual({ error });
   });
 
   it('falls back to the passed-in chat when the refresh read comes back empty', async () => {

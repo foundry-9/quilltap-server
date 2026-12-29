@@ -142,7 +142,7 @@ Before it happens, Quilltap asks you to confirm with **Make it an ordinary chat*
 - A run in progress stops. If a character is already writing a turn, that turn finishes and is kept, and nothing runs after it.
 - The room's schedule and limits are cleared, so it never runs on its own again.
 - The chat leaves the autonomous-rooms list and the toolbar badges, and shows in your ordinary chat list.
-- The Host posts a message in the chat saying the room is now an ordinary chat and which character you play.
+- The Host posts a message in the chat saying the room is now an ordinary chat and which character you play. If that character is in a [disguise](disguises.md), the message gives the disguise's name.
 
 There is no way to turn it back into an autonomous room in place. To have a room that runs by itself again, open the chat sidebar's **Organize** section, press **Continue Elsewhere**, and choose **Autonomous room** in the dialog.
 

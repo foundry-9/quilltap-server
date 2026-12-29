@@ -4,8 +4,8 @@
  * When the Salon Organize sidebar's "Merge In…" button folds a second
  * conversation into the current one, the action handler calls this module to:
  *
- *   1. Add every character from the source chat that isn't already a
- *      participant of the target chat, as an LLM-controlled participant
+ *   1. Add every character from the source chat that isn't archived or already
+ *      a participant of the target chat, as an LLM-controlled participant
  *      (the target keeps its own user-controlled character as the operator's
  *      voice). Each one arrives through `seatArrival` — dressed (by default as
  *      they were in the merged chat), packed, compiled, welcomed by the Host,
@@ -36,6 +36,7 @@ import {
   postHostMergeToAnnouncement,
 } from '@/lib/services/host-notifications/writer';
 import { seatArrival } from '@/lib/chat/opening/arrival';
+import { liveProfileOrDefault, loadJoiningCharacter } from '@/lib/chat/seats/joining';
 
 type Repos = RepositoryContainer;
 
@@ -64,29 +65,12 @@ export interface ApplyChatMergeResult {
   mergedCharacterIds: string[];
   /** Source character IDs skipped because they were already in the target. */
   skippedAlreadyPresentCharacterIds: string[];
+  /** Source character IDs left out because the character is archived. */
+  skippedArchivedCharacterIds: string[];
   /** Whether the recap bubble was posted in the target chat. */
   postedRecap: boolean;
   /** Whether the back-link bubble was posted in the source chat. */
   postedSourceBackLink: boolean;
-}
-
-/**
- * Resolve the connection profile for a freshly-merged LLM character: prefer the
- * profile they used in the source chat (if it still resolves), then the user's
- * default, then their first profile. Returns null when the user has none.
- */
-async function resolveMergedProfileId(
-  sourceProfileId: string | null | undefined,
-  repos: Repos,
-): Promise<string | null> {
-  if (sourceProfileId) {
-    const existing = await repos.connections.findById(sourceProfileId);
-    if (existing) return sourceProfileId;
-  }
-  const userDefault = await repos.connections.findDefault();
-  if (userDefault) return userDefault.id;
-  const all = await repos.connections.findAll();
-  return all[0]?.id ?? null;
 }
 
 /**
@@ -101,6 +85,7 @@ export async function applyChatMerge(
   const result: ApplyChatMergeResult = {
     mergedCharacterIds: [],
     skippedAlreadyPresentCharacterIds: [],
+    skippedArchivedCharacterIds: [],
     postedRecap: false,
     postedSourceBackLink: false,
   };
@@ -167,16 +152,16 @@ export async function applyChatMerge(
   for (const sourceParticipant of incoming) {
     const characterId = sourceParticipant.characterId as string;
     try {
-      const character = await repos.characters.findById(characterId);
-      if (!character) {
-        logger.warn('[ChatMerge] Source character not found, skipping', { sourceChatId, characterId });
+      const joining = await loadJoiningCharacter(characterId, repos);
+      if ('error' in joining) {
+        if (joining.code === 'CHARACTER_ARCHIVED') result.skippedArchivedCharacterIds.push(characterId);
+        logger.warn('[ChatMerge] Source character cannot take a seat, skipping', { sourceChatId, characterId, reason: joining.error });
         continue;
       }
+      const { character } = joining;
 
-      const connectionProfileId = await resolveMergedProfileId(
-        sourceParticipant.connectionProfileId,
-        repos,
-      );
+      // The profile they used in the source chat, while it is still there.
+      const connectionProfileId = await liveProfileOrDefault(sourceParticipant.connectionProfileId, repos);
 
       const updatedChat = await repos.chats.addParticipant(targetChatId, {
         type: 'CHARACTER',
@@ -301,6 +286,7 @@ export async function applyChatMerge(
     sourceChatId,
     mergedCount: result.mergedCharacterIds.length,
     skippedAlreadyPresentCount: result.skippedAlreadyPresentCharacterIds.length,
+    skippedArchivedCount: result.skippedArchivedCharacterIds.length,
     postedRecap: result.postedRecap,
     postedSourceBackLink: result.postedSourceBackLink,
   });
