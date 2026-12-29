@@ -39,8 +39,7 @@ export interface ParentInvalidateMessage {
 /**
  * Bring the child's memory-index cache in step with rows the parent just wrote
  * (admission over host-RPC): put each entry's vector and tier into the
- * character's cache if it is loaded, leaving the rest of the cache — and any
- * in-place updates a running child job made to it — alone.
+ * character's cache if it is loaded, leaving the rest of the cache alone.
  */
 export interface ParentMemoryIndexPatchMessage {
   type: 'memory-index-patch';
@@ -208,6 +207,10 @@ export interface ChildShutdownAckMessage {
  *     retention deletes (`lib/memory/maintenance/apply-tiers.ts`): the child
  *     plans, the parent asks the same rule of the rows as they stand and acts
  *     on those that still fit it; the ids come back. Also `callParent`
+ *   - `storeMemoryVector` — an embedding job's vector for a memory
+ *     (`storeMemoryVectorOnHost`, `lib/memory/index-store/store-vector.ts`): the
+ *     parent writes it if the memory still holds the text it was made from;
+ *     whether it landed comes back. Also `callParent`
  *   - `editMemory` — a character's `edit_memory` call (`editMemoryOnHost`):
  *     the hand-edit chokepoint publishes realtime hints and invalidates the
  *     parent's archive cache, so it runs in the parent
@@ -271,6 +274,7 @@ export interface ChildHostRpcRequestMessage {
     | 'applyConsolidation'
     | 'demoteUnderCap'
     | 'retireExpired'
+    | 'storeMemoryVector'
     | 'editMemory'
     | 'supersedeStaleMemories'
     | 'releaseHeldMail'

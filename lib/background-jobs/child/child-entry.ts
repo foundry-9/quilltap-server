@@ -318,7 +318,7 @@ async function handleMemoryIndexPatch(
   // Cache only: the rows are already written. A character whose cache is not
   // loaded costs nothing (the next search reads the rows).
   const { memoryIndex } = await import('@/lib/memory/index-store');
-  await memoryIndex.indexInserted(characterId, entries);
+  await memoryIndex.takeParentPatch(characterId, entries);
   log.debug('Patched memory index cache from parent admission', { characterId, entries: entries.length });
 }
 

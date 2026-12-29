@@ -486,6 +486,58 @@ describe('the job child\'s copy of the index (#910)', () => {
     await retireMemories(['a-1'], { reason: 'item-delete' })
     expect(tellChild).not.toHaveBeenCalled()
   })
+
+  /** What the child holds, after a search has loaded it: each vector's id and tier. */
+  const held = async () => (await memoryIndex.entries(CHAR)).map((entry) => `${entry.id}:${entry.metadata.tier}`).sort()
+
+  it('L081: a job that retires and then fails leaves the index as the rows are', async () => {
+    seed([
+      { id: 'digest', source: 'CONSOLIDATED', consolidatedFrom: JSON.stringify(['m-1', 'm-2']), embedding: vec(1, 0) },
+      { id: 'm-1', tier: 'cold', supersededById: 'digest', embedding: vec(1, 0.1) },
+      { id: 'm-2', tier: 'hot', supersededById: 'digest', embedding: vec(1, 0.2) },
+      { id: 'a-1', embedding: vec(0, 1) },
+    ])
+    const repos = installRepos()
+    const asRead = await held()
+    expect(asRead).toEqual(['a-1:hot', 'digest:hot', 'm-1:cold', 'm-2:hot'])
+    // The proxy buffers a write and answers nothing; a failed job's batch never lands.
+    const buffered = [repos.updateTierBulk, repos.bulkDeleteUnsafe, repos.removeConsolidatedMembers, repos.removeRelatedMemoryIdsEverywhere]
+    for (const write of buffered) (write as jest.Mock).mockImplementation(async () => undefined)
+    process.env.QUILLTAP_JOB_CHILD = '1'
+
+    await retireMemories(['a-1', 'digest'], { reason: 'item-delete' })
+
+    expect(await held()).toEqual(asRead)
+    // The rows' own changes still travel with the job.
+    expect(repos.bulkDeleteUnsafe).toHaveBeenCalledWith(CHAR, expect.arrayContaining(['a-1', 'digest']))
+    expect(repos.updateTierBulk).toHaveBeenCalledWith(CHAR, expect.arrayContaining(['m-1', 'm-2']), 'cold', { supersededById: null })
+  })
+
+  it.each([
+    ['upsert', () => memoryIndex.upsert(CHAR, [{ id: 'a-1', embedding: vec(0, 1) }])],
+    ['indexInserted', () => memoryIndex.indexInserted(CHAR, [{ id: 'new', embedding: vec(0, 1) }])],
+    ['setTier', () => memoryIndex.setTier(CHAR, ['a-1'], 'cold')],
+    ['demote', () => memoryIndex.demote(CHAR, [{ id: 'a-1', reinforcementCount: 1 }])],
+    ['remove', () => memoryIndex.remove(CHAR, ['a-1'])],
+  ] as const)('L081: %s throws in the job child, and changes neither a row nor the index', async (_name, write) => {
+    seed([{ id: 'a-1', embedding: vec(1, 0) }])
+    const repos = installRepos()
+    const asRead = await held()
+    process.env.QUILLTAP_JOB_CHILD = '1'
+    await expect(write()).rejects.toThrow(/runs in the parent/)
+    expect(await held()).toEqual(asRead)
+    expect(repos.updateForCharacter).not.toHaveBeenCalled()
+    expect(repos.updateTierBulk).not.toHaveBeenCalled()
+  })
+
+  it('takes what the parent sends of the rows it wrote', async () => {
+    seed([{ id: 'a-1', embedding: vec(1, 0) }])
+    installRepos()
+    await held()
+    process.env.QUILLTAP_JOB_CHILD = '1'
+    await memoryIndex.takeParentPatch(CHAR, [{ id: 'new', embedding: vec(0, 1), tier: 'cold' }])
+    expect(await held()).toEqual(['a-1:hot', 'new:cold'])
+  })
 })
 
 describe('MemoriesRepository.delete', () => {
@@ -520,6 +572,10 @@ describe('chokepoint grep-tests', () => {
   it('only index-store moves memories between tiers', () => {
     expect(filesMatching(/memories\.updateTierBulk\(/)).toEqual(['lib/memory/index-store/memory-index.ts'])
     expect(filesMatching(/memories\.updateTierWhereDemotable\(/)).toEqual(['lib/memory/index-store/memory-index.ts'])
+  })
+
+  it('only a retirement in the job child buffers a tier move', () => {
+    expect(filesMatching(/\bbufferTierMove\(/)).toEqual(['lib/memory/index-store/memory-index.ts', 'lib/memory/retire.ts'])
   })
 
   it('maintenance demotes and retires by rule, through apply-tiers.ts, and not from the copy it planned from', () => {

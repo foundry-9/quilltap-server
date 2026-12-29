@@ -31,8 +31,9 @@
  *   5. in the parent, invalidates the holders' frozen archives, tells the job
  *      child to drop its copy of their indexes, publishes `memories` and
  *      refreshes the Commonplace mirror of any digest it removed. In the job
- *      child every write above buffers, and the dispatcher's commit hook does
- *      these effects after the batch lands.
+ *      child every row write above buffers and the index is left as it is, and
+ *      the dispatcher's commit hook does these effects, and drops the index
+ *      caches, after the batch lands.
  *
  * Everything it decides by is read before its first write, and a read that
  * fails throws: "could not read" is never "no living member" or "no link".
@@ -51,6 +52,7 @@ import { logger } from '@/lib/logger'
 import { MemorySourceEnum, MemoryTierEnum } from '@/lib/schemas/memory.types'
 import { publishRealtime } from '@/lib/realtime/bus'
 import { memoryIndex } from './index-store'
+import { bufferTierMove } from './index-store/memory-index'
 import { dropChildMemoryIndex } from './index-store/child-cache'
 import { subjectsOfDigests, whileDigestsChange } from './commonplace-owed'
 import { policyProtectionOf, type PolicyProtection } from './policy-protection'
@@ -112,6 +114,7 @@ export interface RetireReport {
   sparedBy: Record<PolicyProtection | 'scene-close' | 'unreadable', number>
   /** Digests retired because the retirement emptied their `consolidatedFrom`. */
   digestsRetiredWithLastMember: number
+  /** Vectors evicted from this process's index (in the job child: 0, since its index follows the commit). */
   vectorsRemoved: number
   /** `embedding_status` rows deleted (in the job child: the ids asked for, since the delete buffers). */
   statusRowsRemoved: number
@@ -353,7 +356,8 @@ async function scrubDigestLinks(doomed: ReadonlySet<string>, { digests, members 
     orphanedByCharacter.set(member.characterId, list)
   }
   for (const [characterId, ids] of orphanedByCharacter) {
-    await memoryIndex.setTier(characterId, ids, 'cold', { supersededById: null })
+    if (isJobChild()) await bufferTierMove(characterId, ids, 'cold', { supersededById: null })
+    else await memoryIndex.setTier(characterId, ids, 'cold', { supersededById: null })
     touched += ids.length
   }
 
@@ -516,7 +520,8 @@ export async function retireMemories(ids: readonly string[], opts: RetireOptions
     for (const [characterId, characterIds] of idsByCharacter) {
       const result: unknown = await repos.memories.bulkDeleteUnsafe(characterId, characterIds)
       report.retired += typeof result === 'number' && Number.isFinite(result) ? result : characterIds.length
-      report.vectorsRemoved += await memoryIndex.remove(characterId, characterIds)
+      // The child's index follows the rows once the batch has landed.
+      if (!isJobChild()) report.vectorsRemoved += await memoryIndex.remove(characterId, characterIds)
       report.statusRowsRemoved += await removeStatusRows(repos, characterId, characterIds)
     }
   })

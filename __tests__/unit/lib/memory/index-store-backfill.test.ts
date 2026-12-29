@@ -9,6 +9,7 @@
 import { describe, it, expect, beforeEach, jest, afterEach } from '@jest/globals'
 
 import { embeddedMemoryHash } from '@/lib/database/embedded-text-hash'
+import { setMemoryIndexChildListener } from '@/lib/memory/index-store/child-cache'
 
 // Mock dependencies before imports
 jest.mock('@/lib/repositories/factory', () => ({
@@ -180,6 +181,22 @@ describe('Memory index backfill', () => {
         expect.objectContaining({ id: 'edited', expectedTextHash: embeddedMemoryHash(edited) }),
       ])
       expect(result).toEqual({ processed: 1, failed: 0, skipped: 1 })
+    })
+
+    it('tells the job child to drop its copy of the index for each vector stored, and for no other', async () => {
+      const memories = ['kept', 'edited'].map((id) => ({ id, characterId: 'char-1', summary: id, content: id, tier: 'hot' }))
+      mockMemoriesRepo.findByCharacterId.mockResolvedValue(memories as never)
+      mockGenerateEmbedding.mockResolvedValue({ embedding: new Float32Array([1, 0]) } as never)
+      mockIndex.upsert.mockImplementation(async (_c: string, [entry]: Array<{ id: string }>) =>
+        [entry.id === 'edited' ? null : memories[0]])
+      const told: string[] = []
+      setMemoryIndexChildListener((characterId) => told.push(characterId))
+      try {
+        await generateMissingEmbeddings('char-1', { userId: 'user-1' })
+      } finally {
+        setMemoryIndexChildListener(null)
+      }
+      expect(told).toEqual(['char-1'])
     })
   })
 })

@@ -104,7 +104,7 @@ All are traced by reading unless the last column says otherwise. The Bug issue f
 | L078 (#1378) | low | An extraction running when Regenerate all is pressed can leave memories beside the rebuilt ones | `server/routes/v1/memories/route.ts`; `host-rpc-dispatcher.ts` | traced | P12 |
 | L079 (#1385) | low | Maintenance can send a new keystone or a freshly reinforced memory cold | `lib/memory/maintenance/run.ts`, the demote phase | traced | P21 |
 | L080 (#1386) | low | Retention can delete a memory promoted back to hot during the run | `lib/memory/maintenance/run.ts`, the retire phase | traced | P21 |
-| L081 | low | A failed job leaves the child's memory index holding changes that were never saved | `lib/memory/index-store/memory-index.ts` | traced | P22 |
+| L081 (#1392) | low | A failed job leaves the child's memory index holding changes that were never saved | `lib/memory/index-store/memory-index.ts` | traced | P22 |
 | L082 | low | In one job, a document can be read back as another whose name differs only in an accented letter's case | `child-repositories-proxy.ts` `documentKey` | traced | P17 |
 
 ### Further candidates, unverified
@@ -116,7 +116,7 @@ All are traced by reading unless the last column says otherwise. The Bug issue f
 | The claim loop does not look again at whether it was stopped after its first wait; with no child it can spend an attempt of every waiting job | `job-dispatcher.ts` `pumpClaim`, `dispatchJob` | P10, landed |
 | Pressing Queue memories twice queues every turn twice | `queue-service.ts` `enqueueMemoryExtractionBatch` | P13 |
 | A backdrop request with another image profile or cast is absorbed and dropped | `queue-service.ts` `enqueueStoryBackgroundGeneration` | P1 |
-| A memory whose vector was refused is still marked embedded | `handlers/embedding-generate.ts` | P22 |
+| A memory whose vector was refused is still marked embedded | `handlers/embedding-generate.ts` | P22, landed |
 | A fold whose re-embed fails keeps the old vector under new text and queues nothing | `lib/memory/admission/apply.ts` `reembedRow` | P23 |
 
 One confirmed fault is close by and belongs to S3 (L054): while an async transaction is open on the shared main connection, another writer can join it and be rolled back with it. S3.P1 takes the dispatcher's own claims and status changes out of its reach with a turn on the connection. S3.P18 ends the cause.
@@ -748,6 +748,29 @@ Live passes on V4test: P2 (a replace restore with jobs waiting), P16, P17 and P2
 22. **The two store-backed updates left in the child become host calls; their handlers stay there** (before P18). Each makes one write after a long model call, which is the shape the child is for.
 
 ## 9. Outcome
+
+### S4.P22 — 2026-12-29
+
+L081 was reproduced and is fixed, and so is the candidate "a memory whose vector was refused is still marked embedded". Nothing was struck.
+
+Landed as `storeMemoryVector` (`lib/memory/index-store/store-vector.ts`), with the host call of that name. It writes the vector on condition of the text, tells the child to drop its copy of the index, and answers whether the vector landed; the embedding job marks the memory only on a yes. `upsert`, `indexInserted`, `setTier`, `demote` and `remove` of `memoryIndex` throw in the child. S6.P25 finds that done.
+
+Departures:
+
+- **The maintenance job of the test could no longer show the fault**, since P21 took its last buffered write away. The tests use what was left: a retirement in the child (a reread, a chat's rebuild, a scene close) and the embedding job. The cases of the job are in `memory-vector-stored-by-the-parent.integration.test.ts`, and those of the index in `memory-index-and-retire.test.ts`.
+- **`retireMemories` still runs in the child until P25.** There it buffers its row writes as before and leaves the cache alone, which the dispatcher drops after the batch. Its tier move goes through `bufferTierMove`, beside the index; P25 removes both branches and that function. A test holds it to the one caller.
+- **The parent's patch has a method of its own**, `memoryIndex.takeParentPatch`, because `indexInserted` throws in the child.
+- **The write takes a turn on the main connection.** The vector used to land in its own job's transaction. Written at once and without a turn, it could join another job's batch and be undone with it, after the job was told that it had landed.
+- **The tier in the cache is the row's**, and no longer the one the job had read before it called the provider.
+- **The inline backfill uses the same function.** It had never told the child of the vectors it wrote.
+- **A job that has lost its claim does not mark its text as failed**, not even on its last attempt.
+
+What the check does to other requests: a refused vector is not tried again. The status row stays as it was, so a memory edited during a re-embed counts as pending until the next full one, although the edit normally wrote a vector of its own. A vector that landed stays when its job fails afterwards, and the retry writes it again.
+
+Left:
+
+- **A conversation chunk or a document chunk is still marked embedded when its vector was refused.** Their writes are conditional too, but buffered, so the handler cannot know. The new text of such a chunk has a job of its own, which marks it rightly when it ends.
+- **A fold that changes a memory's text and then cannot embed it** leaves the old vector under the new text, and queues nothing. An embedding job refused because of such a fold leaves it so too. P23 makes the fold's re-embed a job.
 
 ### S4.P21 — 2026-12-29
 

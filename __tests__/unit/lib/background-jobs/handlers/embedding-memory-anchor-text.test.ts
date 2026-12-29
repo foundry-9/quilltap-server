@@ -28,9 +28,8 @@ jest.mock('@/lib/embedding/embedding-service', () => ({
 }))
 
 // The real text builder; only the index's row/cache write is stubbed.
-jest.mock('@/lib/memory/index-store', () => ({
-  ...jest.requireActual('@/lib/memory/index-store'),
-  memoryIndex: { upsert: jest.fn().mockResolvedValue([]) },
+jest.mock('@/lib/memory/index-store/memory-index', () => ({
+  memoryIndex: { upsert: jest.fn(async (_c: string, entries: unknown[]) => entries) },
 }))
 
 jest.mock('@/lib/background-jobs/queue-service', () => ({
@@ -101,12 +100,11 @@ describe('bug 204 — background memory embeds carry the anchor line', () => {
       strictProfile: true,
       lexicalText: 'Lighthouse picnic\n\nWe ate sandwiches at the lighthouse.',
     })
-    // The vector lands through the index (row + cache), hot by default.
+    // The vector lands through the index (row + cache), which takes the tier from the row.
     expect(memoryIndex.upsert).toHaveBeenCalledWith('char-1', [
       {
         id: 'mem-1',
         embedding: new Float32Array([1, 0]),
-        tier: 'hot',
         // Only onto the row as it was read (#907).
         expectedTextHash: embeddedMemoryHash(anchoredMemory),
       },

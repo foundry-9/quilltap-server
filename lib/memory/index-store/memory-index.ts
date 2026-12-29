@@ -21,15 +21,15 @@
  * it is already loaded (or loading); a write to a character nobody has
  * searched costs no load.
  *
- * **In the job child** the row writes go through the repository proxy, so
- * they buffer and commit with the job; the child's own cache is updated in
- * place so later steps of the same job see their writes, and the parent drops
- * its cache for every character a committed batch touched
- * (`lib/background-jobs/host/vector-store-invalidation.ts`). Admission does not
- * write from the child (Phase C moved it to the parent, over host-RPC); the
- * child-side writers left are consolidation, housekeeping and the embedding
- * jobs; once none is left, the child's writes here become a throw
- * (invariant 9).
+ * **In the job child the index is read-only** (invariant 9): every writer here
+ * throws. A cache changed by a job that then failed held vectors and tiers that
+ * no row had. Admission, the folds, consolidation, demotion and the embedding
+ * jobs write in the parent, over host-RPC. A retirement in the child still
+ * buffers its row writes ({@link bufferTierMove} among them) and leaves the
+ * cache alone. Both caches follow the rows once they have changed: the parent
+ * patches the child's ({@link MemoryIndex.takeParentPatch}) or tells it to drop
+ * its copy (`child-cache.ts`), and after a job's batch the dispatcher drops both
+ * (`lib/background-jobs/host/vector-store-invalidation.ts`).
  *
  * @module memory/index-store/memory-index
  */
@@ -37,6 +37,7 @@
 import type { Memory, MemoryTier } from '@/lib/schemas/types'
 import type { PlannedTierRow } from '@/lib/database/repositories/memories.repository'
 import { getRepositories } from '@/lib/repositories/factory'
+import { isJobChild } from '@/lib/process/runtime'
 import { logger } from '@/lib/logger'
 import {
   getVectorStoreManager,
@@ -98,6 +99,7 @@ export interface MemoryIndexShape {
   matching: number
 }
 
+/** Everything that writes throws in the job child, but for `takeParentPatch`. */
 export interface MemoryIndex {
   search(characterId: string, vector: Float32Array, opts: MemoryIndexSearchOptions): Promise<VectorSearchResult[]>
   shape(characterId: string, queryDimensions: number): Promise<MemoryIndexShape>
@@ -112,11 +114,12 @@ export interface MemoryIndex {
   ): Promise<number>
   /**
    * Send cold those of the planned rows that the cap may still demote as they
-   * stand (`updateTierWhereDemotable`). Answers the ids that moved. Parent only:
-   * the answer is the write's own.
+   * stand (`updateTierWhereDemotable`). Answers the ids that moved.
    */
   demote(characterId: string, planned: readonly PlannedTierRow[]): Promise<string[]>
   remove(characterId: string, ids: readonly string[]): Promise<number>
+  /** The job child's half of `patchChildMemoryIndex`: cache the rows the parent says it has written. */
+  takeParentPatch(characterId: string, entries: readonly MemoryIndexEntry[]): Promise<void>
   reload(characterId: string): void
   reloadAll(): void
 }
@@ -145,6 +148,26 @@ async function withLoadedStore(
     })
     return 0
   }
+}
+
+function requireParent(what: string): void {
+  if (isJobChild()) throw new Error(`memoryIndex.${what} runs in the parent; the job child's index is read-only`)
+}
+
+/**
+ * The tier move of a retirement that runs in the job child (`retireMemories`):
+ * the row write alone, buffered with the job. The cache is left as the rows
+ * are, and the dispatcher drops it once the batch has landed.
+ */
+export async function bufferTierMove(
+  characterId: string,
+  ids: readonly string[],
+  tier: MemoryTier,
+  extra: Partial<Pick<Memory, 'supersededById' | 'consolidatedAt'>>,
+): Promise<void> {
+  if (!isJobChild()) throw new Error('bufferTierMove is for the job child; the parent moves tiers through memoryIndex.setTier')
+  await getRepositories().memories.updateTierBulk(characterId, [...ids], tier, extra)
+  log.debug('Buffered a tier move with the job; the index follows once it lands', { characterId, tier, requested: ids.length })
 }
 
 function metadataFor(characterId: string, id: string, tier: MemoryTier): VectorMetadata {
@@ -184,6 +207,7 @@ class ProcessMemoryIndex implements MemoryIndex {
   }
 
   async upsert(characterId: string, entries: readonly MemoryIndexUpsert[]): Promise<Array<Memory | null>> {
+    requireParent('upsert')
     if (entries.length === 0) return []
     const repos = getRepositories()
     const rows: Array<Memory | null> = []
@@ -206,14 +230,13 @@ class ProcessMemoryIndex implements MemoryIndex {
         // between the caller's read and this write): caching its vector would
         // be the orphan-at-rank-1 of bug 200. It also says the row no longer
         // holds the text that was embedded (`expectedTextHash`), and then the
-        // cache keeps the vector it has for the new text. A buffered write in the job
-        // child returns undefined, not null, and is cached.
+        // cache keeps the vector it has for the new text.
         if (rows[i] === null) {
           log.debug('Upsert wrote no row (gone, or changed since it was embedded); vector not cached', { characterId, memoryId: entry.id })
           continue
         }
         // The tier the caller states, else the row's as written, else the
-        // cached entry's (a buffered write in the job child returns no row).
+        // cached entry's.
         const tier: MemoryTier = entry.tier ?? rows[i]?.tier ?? store.tierOf(entry.id) ?? 'hot'
         await store.addVector(entry.id, entry.embedding, metadataFor(characterId, entry.id, tier))
         n++
@@ -231,14 +254,24 @@ class ProcessMemoryIndex implements MemoryIndex {
   }
 
   async indexInserted(characterId: string, entries: readonly MemoryIndexEntry[]): Promise<void> {
+    requireParent('indexInserted')
+    await this.cacheWritten(characterId, 'indexInserted', entries)
+  }
+
+  async takeParentPatch(characterId: string, entries: readonly MemoryIndexEntry[]): Promise<void> {
+    await this.cacheWritten(characterId, 'takeParentPatch', entries)
+  }
+
+  /** Cache only: the rows are already written. */
+  private async cacheWritten(characterId: string, what: string, entries: readonly MemoryIndexEntry[]): Promise<void> {
     if (entries.length === 0) return
-    const cached = await withLoadedStore(characterId, 'indexInserted', async (store) => {
+    const cached = await withLoadedStore(characterId, what, async (store) => {
       for (const entry of entries) {
         await store.addVector(entry.id, entry.embedding, metadataFor(characterId, entry.id, entry.tier ?? 'hot'))
       }
       return entries.length
     })
-    log.debug('Indexed newly inserted memories', { characterId, count: entries.length, cached })
+    log.debug('Cached the vectors of written memories', { characterId, what, count: entries.length, cached })
   }
 
   async setTier(
@@ -247,6 +280,7 @@ class ProcessMemoryIndex implements MemoryIndex {
     tier: MemoryTier,
     extra: Partial<Pick<Memory, 'supersededById' | 'consolidatedAt'>> = {},
   ): Promise<number> {
+    requireParent('setTier')
     if (ids.length === 0) return 0
     const changed = await getRepositories().memories.updateTierBulk(characterId, [...ids], tier, extra)
     await withLoadedStore(characterId, 'setTier', (store) => {
@@ -263,6 +297,7 @@ class ProcessMemoryIndex implements MemoryIndex {
   }
 
   async demote(characterId: string, planned: readonly PlannedTierRow[]): Promise<string[]> {
+    requireParent('demote')
     if (planned.length === 0) return []
     const moved = await getRepositories().memories.updateTierWhereDemotable(characterId, planned)
     await withLoadedStore(characterId, 'demote', (store) => {
@@ -274,6 +309,7 @@ class ProcessMemoryIndex implements MemoryIndex {
   }
 
   async remove(characterId: string, ids: readonly string[]): Promise<number> {
+    requireParent('remove')
     if (ids.length === 0) return 0
     const removed = await withLoadedStore(characterId, 'remove', async (store) => {
       let n = 0

@@ -881,8 +881,7 @@ export function notifyChild(target: 'vectorStore' | 'mountPoint', key: string): 
 
 /**
  * Hand the child the vectors and tiers of memory rows the parent just wrote,
- * so its cache for the character is patched rather than dropped (dropping it
- * would also discard in-place updates a running child job made).
+ * so its cache for the character is patched rather than dropped and read again.
  */
 export function patchChildMemoryIndex(
   characterId: string,

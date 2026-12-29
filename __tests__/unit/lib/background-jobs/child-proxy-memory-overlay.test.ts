@@ -299,10 +299,11 @@ describe('bug 234 — two deletes in one job scrub a shared neighbour of both', 
     // No whole-list write of the neighbour: only deltas.
     expect(writes.some(w => w.method === 'memories.updateForCharacter'
       && (w.args[1] === NEIGHBOUR))).toBe(false);
-    // Each row went through the one sanctioned delete, and its vector left the cache.
+    // Each row went through the one sanctioned delete. Its vector stays in the
+    // child's index until the batch has landed and the dispatcher drops it.
     expect(writes.filter(w => w.method === 'memories.bulkDeleteUnsafe').map(w => w.args))
       .toEqual([[CHAR, [A]], [CHAR, [B]]]);
-    expect(removeVector.mock.calls.map(c => (c as unknown[])[0])).toEqual([A, B]);
+    expect(removeVector).not.toHaveBeenCalled();
     const table = replay([neighbour, a, b, kept], writes);
     expect(table.has(A)).toBe(false);
     expect(table.has(B)).toBe(false);

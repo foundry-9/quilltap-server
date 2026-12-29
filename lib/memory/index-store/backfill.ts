@@ -13,6 +13,7 @@ import { generateEmbeddingForUser, getDefaultEmbeddingProfile } from '@/lib/embe
 import { embeddedMemoryHash } from '@/lib/database/embedded-text-hash'
 import { logger } from '@/lib/logger'
 import { memoryIndex } from './memory-index'
+import { storeMemoryVectorOnHost } from './store-vector'
 import { embeddingTextFor, lexicalEmbeddingTextFor } from './embedding-text'
 import { refreshMemoryTimeZone } from '../time/calendar-refresh'
 
@@ -58,18 +59,15 @@ export async function generateMissingEmbeddings(
         { priority: 'background', lexicalText: lexicalEmbeddingTextFor(memory) }
       )
 
-      // Row and index in one call; the row's tier rides with the vector.
       // Conditional: the list was read before the first provider call, and an
       // edit since then wrote the vector of its own text.
-      const [row] = await memoryIndex.upsert(characterId, [
-        {
-          id: memory.id,
-          embedding: embeddingResult.embedding,
-          tier: memory.tier === 'cold' ? 'cold' : 'hot',
-          expectedTextHash: embeddedMemoryHash(memory),
-        },
-      ])
-      if (row === null) {
+      const stored = await storeMemoryVectorOnHost({
+        characterId,
+        memoryId: memory.id,
+        embedding: embeddingResult.embedding,
+        expectedTextHash: embeddedMemoryHash(memory),
+      })
+      if (!stored) {
         logger.debug('[Memory] Backfill skipped a memory that changed or went while it was being embedded', {
           characterId,
           memoryId: memory.id,

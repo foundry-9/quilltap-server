@@ -54,7 +54,7 @@ jest.mock('@/lib/logging/create-logger', () => ({
   }),
 }));
 
-// `memoryIndex.remove` touches the cache only when it is loaded; here it is not.
+// The index touches a character's cache only when it is loaded; here it is not.
 jest.mock('@/lib/embedding/vector-store', () => ({
   getVectorStoreManager: () => ({
     getLoadedStore: jest.fn(async () => undefined),

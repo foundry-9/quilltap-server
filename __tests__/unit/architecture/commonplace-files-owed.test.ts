@@ -55,8 +55,7 @@ defineFence({
     // A digest perhaps, and nothing its file says.
     'lib/memory/retire.ts#scrubDanglingMemoryLinks': { matches: 1, reason: 'cuts a link and writes each row the tier it has' },
     'lib/memory/admission/apply.ts#reembedRow': { matches: 1, reason: 'a vector alone, which no file states' },
-    'lib/memory/index-store/backfill.ts': { matches: 1, reason: 'a vector alone, which no file states' },
-    'lib/background-jobs/handlers/embedding-generate.ts': { matches: 1, reason: 'a vector alone, which no file states' },
+    'lib/memory/index-store/store-vector.ts': { matches: 1, reason: 'a vector alone, which no file states' },
     // The files travel with the rows.
     'lib/backup/restore/restore.ts': { matches: 1, reason: 'the files come from the same archive, and requireCommonplaceMirrorRewrite makes all of them due' },
   },

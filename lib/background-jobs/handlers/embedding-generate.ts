@@ -15,10 +15,12 @@ import { embeddedMemoryHash, embeddedTextHash } from '@/lib/database/embedded-te
 import { conversationChunkEmbeddingText } from '@/lib/scriptorium/chunk-embedding-text';
 import { isEmbeddingProfileReady } from '@/lib/embedding/profile-readiness';
 import { logger } from '@/lib/logger';
-import { memoryIndex, embeddingTextFor, lexicalEmbeddingTextFor } from '@/lib/memory/index-store';
+import { embeddingTextFor, lexicalEmbeddingTextFor } from '@/lib/memory/index-store';
+import { storeMemoryVector } from '@/lib/memory/index-store/store-vector';
 import { refreshMemoryTimeZone } from '@/lib/memory/time/calendar-refresh';
 import { enqueueEmbeddingGenerate, type EmbeddingGeneratePayload } from '../queue-service';
 import { laneOfJob } from '../job-lanes';
+import { JobNoLongerClaimedError } from '../job-claim';
 import { embeddingFailureKind } from '@/lib/embedding/failure-kind';
 import { embeddingProfileLacksKey } from '@/lib/embedding/profile-key';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -233,22 +235,27 @@ export async function handleEmbeddingGenerate(job: BackgroundJob): Promise<void>
       { priority: 'background', strictProfile: true, lexicalText: lexicalEmbeddingTextFor(memory) }
     );
 
-    // Row and index through the one writer. In the job child the row write
-    // buffers and the parent drops its cache for the character on commit; a
-    // store nobody has loaded is not loaded just to take one vector.
-    // Conditional on the memory being unchanged since it was read: an edit or a
-    // reinforcement during the provider call (or before the parent's replay)
-    // writes the vector of its own text, which this one must not replace (#907).
-    await memoryIndex.upsert(memory.characterId, [
-      {
-        id: memory.id,
-        embedding: embeddingResult.embedding,
-        tier: memory.tier === 'cold' ? 'cold' : 'hot',
-        expectedTextHash: embeddedMemoryHash(memory),
-      },
-    ]);
+    // Row and index in the parent, at once. Conditional on the memory being
+    // unchanged since it was read: an edit or a reinforcement during the
+    // provider call writes the vector of its own text, which this one must not
+    // replace (#907).
+    const stored = await storeMemoryVector({
+      characterId: memory.characterId,
+      memoryId: memory.id,
+      embedding: embeddingResult.embedding,
+      expectedTextHash: embeddedMemoryHash(memory),
+    });
+    if (!stored) {
+      logger.info('[EmbeddingGenerate] Memory changed or went while it was being embedded; vector not stored, status left as it is', {
+        context: 'handleEmbeddingGenerate',
+        jobId: job.id,
+        memoryId: memory.id,
+        characterId: memory.characterId,
+      });
+      return;
+    }
 
-    // Mark status as embedded
+    // Only a vector that landed counts as embedded.
     await repos.embeddingStatus.markAsEmbedded('MEMORY', payload.entityId, payload.profileId);
 
     logger.info('[EmbeddingGenerate] Embedding generated successfully', {
@@ -259,6 +266,8 @@ export async function handleEmbeddingGenerate(job: BackgroundJob): Promise<void>
       dimensions: embeddingResult.dimensions,
     });
   } catch (error) {
+    // The job was cancelled, handed back or taken over: that says nothing about the text.
+    if (error instanceof JobNoLongerClaimedError) throw error;
     const errorMessage = getErrorMessage(error);
 
     await markIfFinal('MEMORY', payload, job, repos, errorMessage);

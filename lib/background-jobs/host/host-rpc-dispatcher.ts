@@ -46,6 +46,9 @@
  * and writes counts, links and members as deltas (A9), then rewrites the
  * `Commonplace/` vault files of the digests it wrote. `demoteUnderCap` and
  * `retireExpired` are the same rule for the demote and retire phases.
+ * `storeMemoryVector` writes the vector an embedding job made, if the memory
+ * still holds its text, and says whether it did: the job marks the memory as
+ * embedded only then.
  * `reapplyEmbeddingProfile` is the `EMBEDDING_REAPPLY_PROFILE` job's whole
  * rewrite: every stored vector is truncated in place, with a backup before and
  * a vacuum after, which only the writer's own connections may do (#430).
@@ -282,6 +285,12 @@ async function runMethod(
       const request = args[0] as Parameters<typeof retireExpiredOnHost>[0];
       log.debug('Host RPC: retiring what is past retention', { characterId: request.characterId, planned: request.rows.length });
       return retireExpiredOnHost(request);
+    }
+    case 'storeMemoryVector': {
+      const { storeMemoryVectorOnHost } = await import('@/lib/memory/index-store/store-vector');
+      const request = args[0] as Parameters<typeof storeMemoryVectorOnHost>[0];
+      log.debug('Host RPC: storing the vector of a memory', { characterId: request.characterId, memoryId: request.memoryId });
+      return storeMemoryVectorOnHost(request);
     }
     case 'editMemory': {
       const { editMemoryOnHost } = await import('@/lib/memory/admission/update-memory');
