@@ -1,6 +1,6 @@
 # Refactor 5.1 — Chat doors: lines, seats, turns and the chat row
 
-**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S7.P32, S7.P11 and S7.P33 have landed (§9). Spec S7 of the [5.1 refactor set](refactor-5-1.md); the order of work is in the [runbook](refactor-5-1-runbook.md). It gives four things one owner each: a stored line of the transcript, a seat, the record of whose turn it is, and the chat row. Fixes 44 bugs (§4).
+**Status:** In progress. Proposed 2026-12-28, written against HEAD abc30168f (5.1.0-dev.0). S7.P32, S7.P11, S7.P33 and S7.P34 have landed (§9). Spec S7 of the [5.1 refactor set](refactor-5-1.md); the order of work is in the [runbook](refactor-5-1-runbook.md). It gives four things one owner each: a stored line of the transcript, a seat, the record of whose turn it is, and the chat row. Fixes 44 bugs (§4).
 
 Names, not line numbers, say where things are. Find each site by name before editing.
 
@@ -803,3 +803,10 @@ Live checks on the scratch instance: P11 (restore a backup with a long chat whil
 - Left for S11.P25: a chat deleted after its own lines are in, while the import or restore goes on with other things, is still counted, and its attached rows are still tried. The key that phase adds to `chat_documents` refuses the last kind that can be stored.
 - Left for S7.P12: Continue Elsewhere copies by `addMessage` and does not notice that its new chat was deleted. With the door it can stop at `chatGone`.
 - Items struck: none.
+
+**S7.P34, 2026-12-28. Cases left by S7.P11.** `lib/terminal/__tests__/pty-transcript-error.test.ts` waits for facts and no longer sleeps: the warning, the first line in the file, the closed stream, and the session's own `closed` after its exit. With every file thread kept busy at the start of each test, both old tests failed and both new ones pass. The help page on backups tells the warning with a count (messages that could not be written) from the warning for each message that is left out. `pty-manager.ts` is unchanged.
+
+- **Departure: the S7.P11 line of the CHANGELOG is unchanged, and a new line says the same.** Lanes add lines to that file and do not edit those that are there. S7.P35 item 1 names the same line and has the same choice.
+- S7.P35 item 1 also covers the help sentence written here. Its case in `help/system-import-export.md` is still open.
+- The test reads the stream's `closed` flag and does not use `events.once`, which listens for `error` too and would hide a manager that does not. It also counts how often a transcript is opened, because a second one after the failure would write too late for the last check to see.
+- Items struck: none; the row closes none.

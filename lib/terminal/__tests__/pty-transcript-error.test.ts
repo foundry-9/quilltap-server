@@ -41,7 +41,32 @@ const NOT_WRITTEN = '[PTY] The transcript cannot be written; the terminal goes o
 
 const log = jest.mocked(logger);
 const warnings = () => log.warn.mock.calls.filter(([message]) => message === NOT_WRITTEN);
-const tick = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+/** Longer than a loaded machine needs to open a file; less than the test's own limit. */
+const WAIT_MS = 10_000;
+jest.setTimeout(3 * WAIT_MS);
+
+/** Wait for the fact itself, however long the disk takes over it. */
+async function until(what: string, happened: () => boolean): Promise<void> {
+  const deadline = Date.now() + WAIT_MS;
+  while (!happened()) {
+    if (Date.now() > deadline) throw new Error(`Never happened: ${what}`);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
+// Passes through: it says how often a transcript was opened.
+const opened = jest.spyOn(fs, 'createWriteStream');
+
+const session = (id: string) => ptyManager.get(id)!;
+const transcript = (file: string) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '');
+
+/**
+ * Wait until the failed stream has said all it will. Its `closed` flag is read,
+ * because `events.once` would listen for `error` too, and so hide a manager that
+ * does not.
+ */
+const streamClosed = (id: string) => until('the transcript stream closed', () => session(id).transcriptStream!.closed);
 
 /** A shell whose output and exit the test drives. */
 async function openTerminal() {
@@ -78,33 +103,36 @@ it('keeps the terminal working when the transcript cannot be opened, and says so
   jest.mocked(getLogsDir).mockReturnValue(logs);
 
   const terminal = await openTerminal();
-  await tick();
+  const { id } = terminal.meta;
+  await until('the failed open was logged', () => warnings().length > 0);
+  await streamClosed(id);
   terminal.print('hello\r\n');
-  await tick();
-
-  expect(warnings()).toEqual([[NOT_WRITTEN, expect.objectContaining({ sessionId: terminal.meta.id, error: expect.any(String) })]]);
-  expect(ptyManager.getRingBuffer(terminal.meta.id)).toBe('hello\r\n');
   terminal.exit();
-  await tick();
-  expect(ptyManager.get(terminal.meta.id)?.meta.exitCode).toBe(0);
+  await session(id).closed;
+
+  expect(warnings()).toEqual([[NOT_WRITTEN, expect.objectContaining({ sessionId: id, error: expect.any(String) })]]);
+  expect(ptyManager.getRingBuffer(id)).toBe('hello\r\n');
+  expect(session(id).meta.exitCode).toBe(0);
 });
 
 it('stops the transcript when a write fails, and the terminal goes on', async () => {
   jest.mocked(getLogsDir).mockReturnValue(TMP);
   const terminal = await openTerminal();
+  const { id, transcriptPath } = terminal.meta;
   terminal.print('kept\r\n');
-  await tick();
+  await until('the first line reached the file', () => transcript(transcriptPath!) === 'kept\r\n');
 
-  const stream = ptyManager.get(terminal.meta.id)!.transcriptStream!;
+  const stream = session(id).transcriptStream!;
   stream.destroy(Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' }));
-  await tick();
+  await until('the failed write was logged', () => warnings().length > 0);
+  await streamClosed(id);
   terminal.print('not in the transcript\r\n');
   terminal.print('nor this\r\n');
-  await tick();
+  terminal.exit();
+  await session(id).closed;
 
   expect(warnings()).toHaveLength(1);
-  expect(ptyManager.getRingBuffer(terminal.meta.id)).toBe('kept\r\nnot in the transcript\r\nnor this\r\n');
-  expect(fs.readFileSync(terminal.meta.transcriptPath!, 'utf8')).toBe('kept\r\n');
-  terminal.exit();
-  await tick();
+  expect(opened).toHaveBeenCalledTimes(1);
+  expect(ptyManager.getRingBuffer(id)).toBe('kept\r\nnot in the transcript\r\nnor this\r\n');
+  expect(transcript(transcriptPath!)).toBe('kept\r\n');
 });

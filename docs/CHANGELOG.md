@@ -194,6 +194,7 @@
 
 #### Documentation
 
+- The backup help page now says which warnings to expect when a chat comes back without all of its messages. The one warning that says how many messages are in is for messages that could not be written. A message that is damaged, or whose ID is already in use, is left out with a warning of its own and no count. This also holds for a new chat from a `.qtap` file.
 - The 5.1 runbook records the six live checks run on instance copies, a nineteenth decision (a store every instance must have cannot be deconverted) and three more follow-up rows. The run command describes the lighter test step of a lane's gate.
 - The 5.1 runbook records the audit of the first lane run (87 findings confirmed) and gained 37 more follow-up rows for the cases it and the rows' own reports left. The run command now gives every row a second reader who asks only what the change breaks, and says that a row reads its notes when it starts.
 - The 5.1 runbook gained six follow-up rows for cases that the first landed rows left behind, and its log records the first lane run (41 rows landed). The run command now says how a stopped row is carried on by the next run, and that a migration row is proven on two instance copies inside the run before it lands.

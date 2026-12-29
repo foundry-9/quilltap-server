@@ -160,7 +160,7 @@ Check that the file is a Quilltap backup `.zip` and is not damaged or only partl
 Nothing has been deleted. Wait a minute and click **Start Restore** again. If the message comes back, restart Quilltap, then choose the file again.
 
 **Characters or chats are missing after a restore.**
-Look at the warnings in the restore summary. If a chat came back without all of its messages, a warning names the chat and says how many are in. A chat that was deleted while the restore was putting its messages in is not restored, and a warning names it. If you used **Import as New Data**, the items are added as new copies rather than replacing existing ones.
+Look at the warnings in the restore summary. If a chat came back without all of its messages, the warnings name the chat. When the messages could not be written, one warning says how many are in. A message that is damaged in the backup, or whose ID is already in use, is left out by itself, and it gets a warning of its own without a count. A chat that was deleted while the restore was putting its messages in is not restored, and a warning names it. If you used **Import as New Data**, the items are added as new copies rather than replacing existing ones.
 
 **Models do not work after a restore.**
 API keys are not in backups. Open your connection profiles and enter each key again.
