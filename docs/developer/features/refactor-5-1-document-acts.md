@@ -713,6 +713,34 @@ These are cases that rows already landed left behind, found by their own reports
 
 **Tests first:** one failing test for each numbered fault above. **Docs:** a CHANGELOG line for each fault a user could meet; the records and documents the items name.
 
+### S10.P29 Cases left by S10.P26
+
+Flags: B. Closes L403. Needs S10.P26.
+
+These are cases that rows already landed left behind, found by their own reports, their second readers and the audit of the landed commits. Each is checked against the code as it now is before anything changes: one that a later row has since settled is recorded as settled, with the row.
+
+1. **L403** (a fault; its test fails first, and it gets an issue). From S10.P26. readScenarioFileFields (lib/characters/vault/parsers.ts) and parseWardrobeItemFile (lib/wardrobe/vault-parsers.ts) look for the title with /^#\s+(.+)$/ on lines split at '\n'. A line that ends in '\r' never matches, nor does a first line with a byte order mark (this second case only affects scenarios, because a garment needs front matter for its `types`). The title then falls back to the file name and the heading line stays in the body. The pattern also takes a `# comment` in a code block for the title. In both parsers, when front matter gives no title, take the first level 1 heading from parseHeadingTree(content) (lib/doc-edit/markdown-parser.ts), and take the body from its contentStart. Keep the rest: front matter wins, text before the heading is dropped, the file name is the last resort, and the empty-body and no-title answers stay. Check what isScenarioItemDocument now answers for a file with Windows line ends that holds only a heading: it becomes 'empty-body', as with Unix line ends, so a scenario save no longer sweeps it. Tests that must fail first, beside the existing vault parser tests: parseScenarioFile with Windows line ends, with a byte order mark and with a `#` line in a code block before the heading; parseWardrobeItemFile with Windows line ends and with the code block. Each gives the same title and body as the plain form, apart from the line ends inside the body. Then empty the baseline in __tests__/unit/lib/doc-edit/heading-parser-fence.test.ts, and name the ledger number in the last bullet of the S10.P26 entry in section 9 of refactor-5-1-document-acts.md.
+
+2. From S10.P26. In __tests__/unit/lib/doc-edit/heading-parser-fence.test.ts, `find` only sees `\s+(` or `\s*(` after the hashes, so `/^# (.+)$/`, `/^#[ \t]+(.+)$/` and `/^#\s(.+)$/` pass, although docs/developer/rules/document-stores.md says the fence fails on any new file with a heading pattern of its own. Widen the separator to (?:\\s|\[[^\]]*\]| )(?:[+*]|\{\d,?\d?\})?\( and add the three forms to `catches`; each must fail there before `find` is changed. Consider also a pattern that allows leading white space (`^\s*#`), which the widened form still misses: cover it, or narrow the sentence in document-stores.md to what the fence sees. The three `passes` cases must still pass. The widened pattern was run over lib/ and server/ and finds the same four files, once each, so the allowed list and the baseline do not change. If the row for S10.P29 item 1 lands with or before this, the baseline is empty instead.
+
+**Tests first:** one failing test for each numbered fault above. **Docs:** a CHANGELOG line for each fault a user could meet; the records and documents the items name.
+
+### S10.P30 Cases left by S10.P27
+
+Flags: none. Needs S10.P27.
+
+These are cases that rows already landed left behind, found by their own reports, their second readers and the audit of the landed commits. Each is checked against the code as it now is before anything changes: one that a later row has since settled is recorded as settled, with the row.
+
+1. From S10.P27. In headingInsideFirstBlock (lib/doc-edit/markdown-parser.ts), both kinds of block get the advice "put another line above the first `---` line". For a block that can be read and holds properties, doc_insert_text at 'start' puts the text below the block, so the advice cannot be followed that way. For that case only, add a few words: use doc_insert_text with a `before` anchor that takes in the first `---` line and the line after it. Name the tool only as S10.P9's rule allows (an error names only tools the model has); otherwise describe the way without the tool's name. Say the same in help/document-editing-tools.md, under "A tool says the front matter cannot be read". Test in __tests__/unit/lib/doc-edit/markdown-parser-sections.test.ts: a heading found only inside a readable block with properties gets the added words, and one inside an unreadable block keeps the present advice. A handler test shows that the advised `before` anchor puts the line above the block and that the heading is then found.
+
+2. From S10.P27. In docInsertTextPositionSchema (lib/tools/doc-insert-text-tool.ts), the text for `at` says "in Markdown, below any front matter". insertAtEdge goes below only a block that parses and holds properties; text goes above an empty block or one that cannot be read. Reword it at about the same length, for example "in Markdown, below any front matter properties", and keep the total schema size under its ceiling (the tool-budget suite). Check the wording against what S9.P13 decides for broken blocks if that row has landed by then. No behaviour changes.
+
+3. From S10.P27. withLineEndsOf (lib/doc-edit/markdown-parser.ts) turns line ends into Windows ones when the file's first line ends that way, and otherwise leaves the text as given, so text with Windows line ends put into a Unix file keeps them. Correct the sentences that say more: "The text also takes the file's line ends" in the doc_insert_text entry of docs/CHANGELOG.md, the matching bullet under S10.P27 in section 9 of docs/developer/features/refactor-5-1-document-acts.md, and the comments of withTextOnLinesOfItsOwn and replaceHeadingContent. Say that the text takes Windows line ends in a file that has them. No behaviour changes.
+
+4. From S10.P27. markMailAlertsDelivered (lib/post-office/mailbox.ts) now counts only letters that markAlerted says it wrote, but no test would fail if it counted every letter again. In __tests__/unit/lib/post-office/mailbox-unreadable-letter.test.ts, which already calls it, spy on the logger and assert that for one readable letter, one with unreadable front matter and one that is gone, the "Mail alerts marked delivered" debug line has requested 3 and marked 1. Show that the test fails when the count goes up whatever markAlerted answers.
+
+**Tests first:** one failing test for each numbered fault above. **Docs:** a CHANGELOG line for each fault a user could meet; the records and documents the items name.
+
 ## 7. Tests and gates
 
 | Test | Phase | Fails when |

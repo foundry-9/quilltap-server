@@ -617,6 +617,14 @@ These are cases that rows already landed left behind, found by their own reports
 
 **Tests first:** one failing test for each numbered fault above. **Docs:** a CHANGELOG line for each fault a user could meet; the records and documents the items name.
 
+**S13.P34 — Cases left by S13.P29.** Flags: B. Closes L405. Needs S13.P29.
+
+These are cases that rows already landed left behind, found by their own reports, their second readers and the audit of the landed commits. Each is checked against the code as it now is before anything changes: one that a later row has since settled is recorded as settled, with the row.
+
+1. **L405** (a fault; its test fails first, and it gets an issue). From S13.P29. In lib/process/event-loop-delay.ts, report() inside startHeldLoopReports compares the CPU time since the last tick, which includes up to everyMs before the timer was due, with 1% of heldMs alone. So a short sleep or a paused container on a busy server is recorded as `longest`, with whatever was open named as at work, and a sleep of just over a minute can miss the sleep line too. For a hold of a second or more, allow for that interval: `const allowance = heldMs >= 1000 ? everyMs : 0; const waited = busyMs < heldMs * WAIT_MAX_CPU_SHARE + allowance`. Leave shorter holds as they are, so the allowance does not hide short work. Say in the comment of WAIT_MAX_CPU_SHARE why it is there, and correct 'under 1% of the hold' in 'A held event loop' in docs/developer/rules/platform.md. Failing test first, in __tests__/unit/lib/process/event-loop-delay.test.ts: start the reports with everyMs 100 (with the file's OFTEN, 10 ms, the CPU time stays under the limit and the test would pass without the fix), spin for about 80 ms of one interval, jump the clock by 5 s, and expect longestWait to hold the pause and longest not to change. Also assert that a spin of a second or more under everyMs 100 is still recorded as longest. The record is a process singleton that earlier cases write, so start from an empty one: do this with or after a case that was dropped of S13.P33, which adds that reset. Add a CHANGELOG line.
+
+**Tests first:** one failing test for each numbered fault above. **Docs:** a CHANGELOG line for each fault a user could meet; the records and documents the items name.
+
 ## 7. Tests and gates
 
 | Gate | Phase | Fails on |

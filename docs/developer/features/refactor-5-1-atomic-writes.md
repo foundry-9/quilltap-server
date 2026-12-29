@@ -747,6 +747,16 @@ These are cases that rows already landed left behind, found by their own reports
 
 **Tests first:** one failing test for each numbered fault above. **Docs:** a CHANGELOG line for each fault a user could meet; the records and documents the items name.
 
+### S2.P28 Cases left by S2.P24
+
+Flags: B. Closes L402. Needs S2.P24.
+
+These are cases that rows already landed left behind, found by their own reports, their second readers and the audit of the landed commits. Each is checked against the code as it now is before anything changes: one that a later row has since settled is recorded as settled, with the row.
+
+1. **L402** (a fault; its test fails first, and it gets an issue). From S2.P24. In lib/tools/operator-form/resolve.ts, make loadTierState (and readTierForPaths, which passes its result on) tell 'no group chosen' from an empty state. In the catch for StateGroupResolutionError, keep null when `incomplete`, keep {} only for the code NO_GROUPS, and for GROUP_REF_REQUIRED, GROUP_NOT_FOUND and GROUP_AMBIGUOUS return a distinct result. statePathChoices then answers open([], { dependsOn, emptyNote }) with a note such as 'Choose a group first to list its paths — or type a path.', as the files field does when no store is chosen. Do not say that nothing is stored. Tests that must fail first, in __tests__/integration/lib/tools/operator-form-state-paths.integration.test.ts: a character in two readable groups with context 'group' and no group named gets no path options and the choose-a-group note, not 'Nothing is stored there yet'; the same with a name that matches neither group. Naming one of the two must still list its paths, and the existing cases for a character in no group and for an unreadable group must pass unedited. It touches the same file as S2.P27, so land it with or after that row.
+
+**Tests first:** one failing test for each numbered fault above. **Docs:** a CHANGELOG line for each fault a user could meet; the records and documents the items name.
+
 ## 7. Tests and gates
 
 | Test | Phase | Fails when |

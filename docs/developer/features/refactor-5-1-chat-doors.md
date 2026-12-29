@@ -703,6 +703,22 @@ These are cases that rows already landed left behind, found by their own reports
 
 **Tests first:** one failing test for each numbered fault above. **Docs:** a CHANGELOG line for each fault a user could meet; the records and documents the items name.
 
+**S7.P36 — Cases left by S7.P33.** Flags: none. Needs S7.P33.
+
+These are cases that rows already landed left behind, found by their own reports, their second readers and the audit of the landed commits. Each is checked against the code as it now is before anything changes: one that a later row has since settled is recorded as settled, with the row.
+
+1. From S7.P33. Words only. In help/chats.md, 'Continuing a conversation elsewhere', change 'Quilltap waits for the copy before it dresses the cast and sets the scene' to plain words, for example 'Quilltap waits for the copy to finish before it sets the characters' outfits and adds the opening messages'. In the same page, the Continue Elsewhere bullet that says 'The Green Room then dresses the cast, by default as they were' should also say plainly that the characters' outfits are set. The rule is in docs/developer/rules/help-docs.md (plain English, no house voice). No test.
+
+**Tests first:** one failing test for each numbered fault above. **Docs:** a CHANGELOG line for each fault a user could meet; the records and documents the items name.
+
+**S7.P37 — Cases left by S7.P33.** Flags: B. Closes L437. Needs S7.P33.
+
+These are cases that rows already landed left behind, found by their own reports, their second readers and the audit of the landed commits. Each is checked against the code as it now is before anything changes: one that a later row has since settled is recorded as settled, with the row.
+
+1. **L437** (a fault; its test fails first, and it gets an issue). From S7.P33. In lib/backup/restore/restore.ts, after the chats' step, drop the `chatTally.failed > 0` condition and always call withoutRowsOfAbsentChats(data, repos.chats). It is one id read, and it returns the data unchanged when no chat is absent or the read fails. Correct its comment there. In docs/developer/rules/data-and-jobs.md keep the sentence about the rows left out, and add that a chat deleted after that check is not covered: its rows are still tried, and the foreign key of S11.P25 is what refuses the open-document row. Failing test first, an integration test of the restore on real SQLite beside the S7.P33 restore cases: a backup with two chats, the first with an open document and an annotation; delete the first chat after its messages have landed and while the second's are going in, so that no chat fails. Expect no chat_documents row for the deleted chat and no warning for its attached rows. Today the row is stored and the annotation gives a warning.
+
+**Tests first:** one failing test for each numbered fault above. **Docs:** a CHANGELOG line for each fault a user could meet; the records and documents the items name.
+
 ## 7. Tests and gates
 
 | Gate (test file) | Phase | Fails on |

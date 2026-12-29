@@ -616,6 +616,18 @@ These are cases that rows already landed left behind, found by their own reports
 
 **Tests first:** one failing test for each numbered fault above. **Docs:** a CHANGELOG line for each fault a user could meet; the records and documents the items name.
 
+### S15.P21 Cases left by S15.P19
+
+Flags: B. Closes L418. Needs S15.P19.
+
+These are cases that rows already landed left behind, found by their own reports, their second readers and the audit of the landed commits. Each is checked against the code as it now is before anything changes: one that a later row has since settled is recorded as settled, with the row.
+
+1. **L418** (a fault; its test fails first, and it gets an issue). From S15.P19. replaceDeletedBuiltInStore runs ensureBuiltInStores, whose ensureOne adopts any database-backed `documents` store with the built-in's exact name. If a person renamed Quilltap General (updateStore allows it) and then made their own store called "Quilltap General", deleting the renamed one makes the person's store the instance's General, so its contents become the store every chat shares. Quilltap Uploads and Lantern Backgrounds behave the same way. help/mount-points.md says the store comes back empty. Adoption is meant for a store left without a pointer by a process that stopped half way (S15.P1, section 5.1). Change: when a person has just deleted a built-in store, make a new one for that pointer and adopt nothing; nextUniqueMountPointName already picks a free name. Keep adoption at start-up and after a restore or a wipe. Correct the help sentence: the store comes back under its original name, or under a numbered one if another store holds that name. Decide and write down what the next start does if making the store failed, since it would adopt then. Failing test first, in __tests__/integration/lib/mount-index/store-that-is-gone.integration.test.ts: rename General, create a database store named "Quilltap General" with a file in it, delete the renamed one; the pointer must name a new, empty store, and the person's store must be unchanged and not named by the pointer. The existing adoption case in built-in-stores-after-wipe.integration.test.ts must still pass.
+
+2. From S15.P19. In docs/developer/rules/document-stores.md, in the paragraph "A store that is not there takes nothing in", add to the sentence about ensureFolder that store-write-guard-chokepoint.test.ts fails when ensureFolder (lib/mount-index/folder-paths.ts) loses its call to loadStoreForWrite. The next paragraph names that suite only for the listed writers. Documentation only; no test.
+
+**Tests first:** one failing test for each numbered fault above. **Docs:** a CHANGELOG line for each fault a user could meet; the records and documents the items name.
+
 ## 7. Tests and gates
 
 | Gate | Fails on | Phase |

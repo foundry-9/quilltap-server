@@ -606,6 +606,30 @@ These are cases that rows already landed left behind, found by their own reports
 
 **Tests first:** one failing test for each numbered fault above. **Docs:** a CHANGELOG line for each fault a user could meet; the records and documents the items name.
 
+### S3.P28 Cases left by S3.P24
+
+Flags: none. Needs S3.P24.
+
+These are cases that rows already landed left behind, found by their own reports, their second readers and the audit of the landed commits. Each is checked against the code as it now is before anything changes: one that a later row has since settled is recorded as settled, with the row.
+
+1. From S3.P24. In finishJobWork (__tests__/helpers/real-instance.ts), after stopDispatcher(), await globalThis.__quilltapJobDispatcher.laneNormalization before settlePostCommitWork(). startDispatcher (lib/background-jobs/host/job-dispatcher.ts) leaves the orphan reset, the import of queue-service and the re-ranking there, and today stop() can close the databases while that chain runs; the chain logs its own failure, so nothing reports it. Test first, in __tests__/integration/helpers/real-instance.integration.test.ts: hold the chain back (a gate on laneNormalization, or on normalizeJobPriorities), call stop(), and expect the databases to be still open until the gate is released; on HEAD they are closed first. Do it together with S3.P28 item 2, which changes the same function's caller.
+
+2. From S3.P24. In disconnect() of connect() (__tests__/helpers/real-instance.ts), finishJobWork() runs first with no try/finally. If it throws, the databases stay open, and the environment, the lifecycle listeners and the temporary directory are not restored, so the next suite in the worker inherits them. It can throw when a suite loads the real processor host and then mocks it without stopProcessor (several suites mock the module with only sendToChild and notifyChild). Put the rest of the teardown in a finally, and the directory removal in stop() too, and let the error still reach the suite. Test first, in __tests__/integration/helpers/real-instance.integration.test.ts: make stopProcessor (or settlePostCommitWork) reject, call stop(), and expect it to reject with that error while the raw handles are closed, QUILLTAP_DATA_DIR is as before and baseDir is gone; on HEAD the last three fail.
+
+3. From S3.P24. In queueWriteAt (__tests__/unit/lib/database/connection-turn.test.ts), normalizeJobPriorities and reconcileFailedAutonomousTurn are caught as bare identifiers only when they are called. Catch the bare identifier used as a value too (run(normalizeJobPriorities), const f = normalizeJobPriorities), exempting its declaration, import and export specifiers and the binding element that takes it from a dynamic import, and catch a renamed import or a renamed binding of either (import { normalizeJobPriorities as rank }, const { normalizeJobPriorities: rank } = await import(...)), which section 9 of refactor-5-1-database-layer.md names as a gap. First add those samples to 'catches' and see each fail; every 'passes' sample must still pass, the un-renamed binding above all. Correct the sentence in section 9 (S3.P24, a case that was dropped). No bypass is in the tree now. Do it before S3.P18, which deletes connection-turn.ts and with it the need for the gate; if S3.P18 has landed, close this.
+
+**Tests first:** one failing test for each numbered fault above. **Docs:** a CHANGELOG line for each fault a user could meet; the records and documents the items name.
+
+### S3.P29 Cases left by S3.P24
+
+Flags: none. Needs S3.P24.
+
+These are cases that rows already landed left behind, found by their own reports, their second readers and the audit of the landed commits. Each is checked against the code as it now is before anything changes: one that a later row has since settled is recorded as settled, with the row.
+
+1. From S3.P24. Words only, no code and no test. In the comment on inQueueTurn (lib/background-jobs/host/job-dispatcher.ts), change the last paragraph to speak of what applyWritesUnsafe awaits after its partitions have committed: that takes no turn and is kept out of another job's transaction by the apply chain. Add one sentence: work it only starts, through trackPostCommit (the digest mirror), is not held by the chain and takes no turn; it begins in an event-loop turn of its own. Make the same distinction in the paragraph on follow-up writes in docs/developer/BACKGROUND_JOBS_CHILD.md ('The turn on the connection') and in the inQueueTurn paragraph of docs/developer/rules/data-and-jobs.md. Both list only awaited writes today and do not name the digest mirror as the exception. If S3.P18 has landed first and removed inQueueTurn, record the case as settled by it.
+
+**Tests first:** one failing test for each numbered fault above. **Docs:** a CHANGELOG line for each fault a user could meet; the records and documents the items name.
+
 ## 7. Tests and gates
 
 - A test that reads, decides and writes uses real SQLite: `startRealInstance` for anything that crosses repositories, an in-memory database built from the snapshot for the table layer.

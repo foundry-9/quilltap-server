@@ -678,6 +678,20 @@ These are cases that rows already landed left behind, found by their own reports
 
 **Tests first:** one failing test for each numbered fault above. **Docs:** a CHANGELOG line for each fault a user could meet; the records and documents the items name.
 
+### S4.P35 Cases left by S4.P30
+
+Flags: B. Closes L408. Needs S4.P30.
+
+These are cases that rows already landed left behind, found by their own reports, their second readers and the audit of the landed commits. Each is checked against the code as it now is before anything changes: one that a later row has since settled is recorded as settled, with the row.
+
+1. **L408** (a fault; its test fails first, and it gets an issue). From S4.P30. refitInHand (lib/embedding/builtin-refit-policy.ts) and enqueueMismatchedReindex (lib/startup/reconcile-embedding-dimensions.ts) take any pending or running EMBEDDING_REFIT or EMBEDDING_REINDEX_ALL as covering the work, whatever its payload.profileId. Since S4.P30 a reindex for a profile that is not the default ends without effect, and a refit of one rebuilds only its own vocabulary, so the default's due refit or mismatched-vector repair is skipped until a later check or the next start; a forced refit after an import is dropped in the same way by a pending refit of another profile. Give refitInHand the profile id and count only jobs whose payload names it, and compare payload.profileId with the default in enqueueMismatchedReindex. Look at every unfinished job there and not only the last 10 of the type. Tests that must fail first, in builtin-refit-policy.test.ts and reconcile-embedding-dimensions.test.ts: with a pending job for another profile, the default's refit (due, and forced) and its mismatched-dim reindex are enqueued; with one for the default they are not. S6.P2 names the dimension reconcile only as an allowed caller of its door and changes neither check.
+
+2. From S4.P30. In handleMemoryRegenerateAll (lib/background-jobs/handlers/memory-regenerate-all.ts) both calls of enqueueMemoryRegenerateChat pass { keepWaitingPayload: true }, and no test fails if either loses it. In memory-regenerate-unreadable-chat.test.ts, which runs the handler with that enqueue mocked but reads only the first argument, add a case with one chat that reads and one orphaned chat id that still has memories, and expect every call's second argument to be { keepWaitingPayload: true }. Check that it fails when the flag is removed from either call.
+
+3. From S4.P30. Since S4.P30 the only success case of the full-scope reindex action expects invalidatedCount: 0, with no status row present, so it would pass if the invalidateAllEmbeddings call in the reindex action (lib/profiles/routes/descriptors.ts) were removed. In the 'asked for by hand' cases, create one embedding status row for the default profile that is not PENDING, press reindex at full scope, and expect invalidatedCount: 1 and the row PENDING; with scope mismatched-dim the row must stay as it was. Check that the first case fails without the call.
+
+**Tests first:** one failing test for each numbered fault above. **Docs:** a CHANGELOG line for each fault a user could meet; the records and documents the items name.
+
 ## 7. Tests and gates
 
 | Gate | Phase | Fails on |
