@@ -85,7 +85,7 @@
     "lib/database/repositories/chat-avatar-timeline.repository.ts": 1,
     "lib/database/repositories/chat-disguise-timeline.repository.ts": 2,
     "lib/database/repositories/chat-wardrobe-history.repository.ts": 2,
-    "lib/database/repositories/chats-messages.ops.ts": 2,
+    "lib/database/repositories/chats-messages.ops.ts": 1,
     "lib/database/repositories/chats-search.ops.ts": 3,
     "lib/database/repositories/chats-transcript.ops.ts": 4,
     "lib/database/repositories/chats.repository.ts": 7,

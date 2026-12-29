@@ -18,6 +18,10 @@ import type { ChatOpsContext } from './chats-ops-context';
 import { rawQuery } from '../manager';
 import { sqlInList } from '../backends/sqlite/in-list';
 import { safeQuery, safeWrite } from './safe-query';
+import { requireMainDb } from './main-db';
+import { selectSoundRows } from './select-columns';
+import type { RowOf } from '../table';
+import { chatMessages } from '../tables/chats';
 import type { EveryRow } from './every-row';
 import { keepSound, namedColumns, parseStored } from './stored-row';
 import { withStrictRepositoryFailures } from './strict-failures';
@@ -41,6 +45,9 @@ export interface AttachmentUse {
   chatId: string;
   messageId: string;
 }
+
+/** Stands for the targets of a message whose list cannot be read ({@link ChatMessagesOps.findWhisperTargets}). */
+const UNREADABLE_TARGET = 'unreadable';
 
 export class ChatMessagesOps {
   constructor(private readonly ctx: ChatOpsContext) {}
@@ -234,7 +241,8 @@ export class ChatMessagesOps {
    * `targetParticipantIds` value, parsed. Whether a row is a whisper is the
    * caller's to decide with `hasWhisperTargets` (an empty array is the room);
    * this only spares it the transcript. A listed message absent from the
-   * result has no targets. The chunk embedder asks it once per chunk (#698).
+   * result has no targets. One whose list cannot be read counts as a whisper to
+   * nobody who can be named. The chunk embedder asks it once per chunk (#698).
    */
   async findWhisperTargets(
     chatId: string,
@@ -242,31 +250,24 @@ export class ChatMessagesOps {
   ): Promise<Array<{ id: string; targetParticipantIds: string[] | null }>> {
     if (messageIds.length === 0) return [];
     return safeQuery(async () => {
-      const list = sqlInList(messageIds);
-      const rows = await rawQuery<Array<{ id: string; targetParticipantIds: string | null }>>(
-        `SELECT "id" AS id, "targetParticipantIds" AS targetParticipantIds
-           FROM "chat_messages"
-          WHERE "chatId" = ?
-            AND "targetParticipantIds" IS NOT NULL
-            AND "id" IN ${list.sql}`,
-        [chatId, ...list.params],
+      await this.ctx.getMessagesCollection();
+      const unreadable: Array<{ id: string; targetParticipantIds: string[] }> = [];
+      const { rows } = selectSoundRows<RowOf<typeof chatMessages>, 'id' | 'targetParticipantIds'>(
+        chatMessages,
+        requireMainDb('Whisper targets'),
+        ['id', 'targetParticipantIds'],
+        { chatId, id: { $in: messageIds }, targetParticipantIds: { $ne: null } },
+        {
+          // Fail closed: a target that names nobody reads as a whisper, so the
+          // caller keeps the row out of anything the room is shown. (The
+          // transcript read rejects such a row too, so no render includes it.)
+          onSkipped: ({ id }) => {
+            if (id !== null) unreadable.push({ id, targetParticipantIds: [UNREADABLE_TARGET] });
+          },
+        },
       );
-      const parsed = rows.map((row) => {
-        let targets: string[] | null = null;
-        try {
-          const value: unknown = row.targetParticipantIds ? JSON.parse(row.targetParticipantIds) : null;
-          targets = Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : null;
-        } catch {
-          // Fail closed: a non-empty list reads as a whisper, so the caller
-          // keeps the row out of anything the room is shown. (The transcript
-          // read rejects such a row too, so no render includes it.)
-          targets = [String(row.targetParticipantIds)];
-          logger.warn('Unreadable whisper targets on a message; treated as a whisper', { chatId, messageId: row.id });
-        }
-        return { id: row.id, targetParticipantIds: targets };
-      });
-      logger.debug('Whisper targets read', { chatId, asked: messageIds.length, withTargets: parsed.length });
-      return parsed;
+      logger.debug('Whisper targets read', { chatId, asked: messageIds.length, withTargets: rows.length, unreadable: unreadable.length });
+      return [...rows.map((row) => ({ id: row.id, targetParticipantIds: row.targetParticipantIds ?? null })), ...unreadable];
     }, 'Failed to read whisper targets', { chatId, asked: messageIds.length });
   }
 

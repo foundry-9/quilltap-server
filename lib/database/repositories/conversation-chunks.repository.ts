@@ -20,7 +20,7 @@ import { rawQuery } from '../manager';
 import { embeddedTextHash } from '@/lib/database/embedded-text-hash';
 import { logger } from '@/lib/logger';
 import { sqlInList } from '../backends/sqlite/in-list';
-import { decodeRow, planOf } from '../table-codec';
+import { whereSql } from '../table';
 import { conversationChunks } from '../tables/chats';
 
 /** How many vectors {@link ConversationChunksRepository.readVectorsForChats} reads in one statement. */
@@ -212,8 +212,8 @@ export class ConversationChunksRepository extends AbstractBaseRepository<Convers
    *
    * One batch at a time, so the caller can give the event loop a turn between
    * two. The ids are listed first: a chunk added meanwhile is not seen, and one
-   * deleted meanwhile is simply absent. A vector that cannot be decoded is left
-   * out, with one warning for the read.
+   * deleted meanwhile is simply absent. A chunk of which one of these columns
+   * cannot be read is left out, with one warning for the batch.
    *
    * @throws when the chunks cannot be read
    */
@@ -223,57 +223,17 @@ export class ConversationChunksRepository extends AbstractBaseRepository<Convers
   ): AsyncGenerator<ConversationChunkVector[], void, unknown> {
     if (batchSize <= 0) throw new Error('batchSize must be positive');
     if (chatIds.length === 0) return;
-    const context = { chatCount: chatIds.length };
-    const scope = sqlInList(chatIds);
-    const ids = await this.safeQuery(
-      async () => (await rawQuery<Array<{ id: string }>>(
-        `SELECT "id" FROM "conversation_chunks" WHERE "chatId" IN ${scope.sql} AND "embedding" IS NOT NULL`,
-        scope.params,
-      )).map((row) => row.id),
-      'Error listing embedded chunks for chats',
-      context,
-    );
-    const unreadable: string[] = [];
+    const ids = (await this.selectColumns(['id'], { chatId: { $in: chatIds }, embedding: { $ne: null } })).map((row) => row.id);
     let read = 0;
     for (let start = 0; start < ids.length; start += batchSize) {
-      const wanted = sqlInList(ids.slice(start, start + batchSize));
-      const rows = await this.safeQuery(
-        async () => rawQuery<Array<Record<string, unknown>>>(
-          `SELECT ${VECTOR_COLUMNS.map((column) => `"${column}"`).join(', ')} FROM "conversation_chunks" WHERE "id" IN ${wanted.sql}`,
-          wanted.params,
-        ),
-        'Error reading chunk vectors for chats',
-        context,
-      );
-      const batch: ConversationChunkVector[] = [];
-      for (const stored of rows) {
-        const { row, faults } = decodeRow(planOf(conversationChunks), stored, VECTOR_COLUMNS);
-        if (faults.some((fault) => fault.column === 'embedding')) {
-          unreadable.push(String(stored.id));
-          continue;
-        }
-        const { embedding, participantNames } = row as Partial<ConversationChunk>;
-        // Cleared since the ids were listed, or an old empty one.
-        if (!embedding || embedding.length === 0) continue;
-        batch.push({
-          id: stored.id as string,
-          chatId: stored.chatId as string,
-          interchangeIndex: stored.interchangeIndex as number,
-          participantNames: Array.isArray(participantNames) ? participantNames : [],
-          embedding,
-        });
-      }
+      const rows = await this.selectColumns(VECTOR_COLUMNS, { id: { $in: ids.slice(start, start + batchSize) } });
+      // Without a vector: cleared since the ids were listed, or an old empty one.
+      const batch = rows.flatMap((row): ConversationChunkVector[] =>
+        row.embedding && row.embedding.length > 0 ? [{ ...row, embedding: row.embedding }] : []);
       read += batch.length;
       if (batch.length > 0) yield batch;
     }
-    if (unreadable.length > 0) {
-      logger.warn('Left conversation chunks whose vector cannot be read out of a search', {
-        ...context,
-        skipped: unreadable.length,
-        chunkIds: unreadable.slice(0, 5),
-      });
-    }
-    logger.debug('Read chunk vectors for chats', { ...context, chunks: read });
+    logger.debug('Read chunk vectors for chats', { chatCount: chatIds.length, chunks: read });
   }
 
   /**
@@ -286,19 +246,17 @@ export class ConversationChunksRepository extends AbstractBaseRepository<Convers
     if (chatIds.length === 0) return new Set();
     return this.safeQuery(
       async () => {
-        const scope = sqlInList(chatIds);
         const messages = messageIds.length > 0 ? sqlInList(messageIds) : null;
         // The CASE keeps a damaged list from failing the whole read.
         const fromMessages = messages
           ? ` OR EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid("messageIds") THEN "messageIds" ELSE '[]' END)
                           WHERE value IN ${messages.sql})`
           : '';
-        const rows = await rawQuery<Array<{ id: string }>>(
-          `SELECT "id" FROM "conversation_chunks"
-            WHERE "chatId" IN ${scope.sql} AND "embedding" IS NOT NULL
-              AND (COALESCE("messageIds", '') IN ('', '[]')${fromMessages})`,
-          [...scope.params, ...(messages?.params ?? [])],
-        );
+        const rows = await this.selectColumns(['id'], {
+          chatId: { $in: chatIds },
+          embedding: { $ne: null },
+          $sql: whereSql(`COALESCE("messageIds", '') IN ('', '[]')${fromMessages}`, messages?.params as string[] | undefined),
+        });
         logger.debug('Found chunks made from messages', {
           chatCount: chatIds.length,
           messages: messageIds.length,

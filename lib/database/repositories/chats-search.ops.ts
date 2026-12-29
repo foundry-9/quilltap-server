@@ -5,7 +5,7 @@
  * count matches, search across chats, and bulk replace.
  */
 
-import { ChatEventSchema, ChatMetadataBaseSchema, type ChatEvent, type ChatMetadata } from '@/lib/schemas/types';
+import { ChatEventSchema, type ChatEvent, type ChatMetadata } from '@/lib/schemas/types';
 import { CHAT_TYPES_OUTSIDE_GLOBAL_SEARCH, type ChatType } from '@/lib/schemas/chat.types';
 import { QueryFilter } from '../interfaces';
 import { logger } from '@/lib/logger';
@@ -18,6 +18,9 @@ import type { ChatOpsContext } from './chats-ops-context';
 import { sqlInList } from '../backends/sqlite/in-list';
 import { ChatMessagesOps } from './chats-messages.ops';
 import { safeQuery, safeWrite } from './safe-query';
+import { requireMainDb } from './main-db';
+import { selectSoundRows } from './select-columns';
+import { chats as chatsTable } from '../tables/chats';
 import { createTextMatcher, EXACT_MATCH, type TextMatchOptions } from '@/lib/search-replace/text-matcher';
 import {
   emptyMessageReplaceCounts,
@@ -30,23 +33,14 @@ import {
   type MessageReplacement,
 } from '@/lib/search-replace/message-plan';
 import { getErrorMessage } from '@/lib/error-utils';
-import { parseJsonOr } from '@/lib/utils/safe-json';
 import { yieldToEventLoop } from '@/lib/utils/sleep';
 
 /** Maximum allowed search query length to prevent excessive memory usage */
 export const MAX_SEARCH_QUERY_LENGTH = 1000;
 
 /** What global search needs of a chat: its title, who is seated in it, and what a result shows. */
-const GLOBAL_SEARCH_CHAT_COLUMNS = {
-  id: true,
-  title: true,
-  participants: true,
-  messageCount: true,
-  createdAt: true,
-  updatedAt: true,
-} as const;
-const GlobalSearchChatSchema = ChatMetadataBaseSchema.pick(GLOBAL_SEARCH_CHAT_COLUMNS);
-export type GlobalSearchChat = Pick<ChatMetadata, keyof typeof GLOBAL_SEARCH_CHAT_COLUMNS>;
+const GLOBAL_SEARCH_CHAT_COLUMNS = ['id', 'title', 'participants', 'messageCount', 'createdAt', 'updatedAt'] as const;
+export type GlobalSearchChat = Pick<ChatMetadata, (typeof GLOBAL_SEARCH_CHAT_COLUMNS)[number]>;
 
 /** The chats of any type but these, a chat with no type included, as SQL over the alias `t`. */
 export function exceptChatTypesSql(types: readonly ChatType[]): { sql: string; params: unknown[] } {
@@ -237,30 +231,13 @@ export class ChatSearchReplaceOps {
    */
   async listForGlobalSearch(): Promise<GlobalSearchChat[]> {
     return safeQuery(async () => {
-      const columns = Object.keys(GLOBAL_SEARCH_CHAT_COLUMNS).map((name) => `t."${name}"`).join(', ');
-      const listed = exceptChatTypesSql(CHAT_TYPES_OUTSIDE_GLOBAL_SEARCH);
-      const rows = await rawQuery<Array<Record<string, unknown>>>(
-        `SELECT ${columns} FROM "chats" AS t WHERE ${listed.sql}`,
-        listed.params,
+      await this.ctx.getCollection();
+      const { rows: chats } = selectSoundRows<ChatMetadata, (typeof GLOBAL_SEARCH_CHAT_COLUMNS)[number]>(
+        chatsTable,
+        requireMainDb('Global search'),
+        GLOBAL_SEARCH_CHAT_COLUMNS,
+        { chatType: { $nin: CHAT_TYPES_OUTSIDE_GLOBAL_SEARCH } },
       );
-      const chats: GlobalSearchChat[] = [];
-      const skipped: unknown[] = [];
-      for (const row of rows) {
-        const parsed = GlobalSearchChatSchema.safeParse({
-          ...row,
-          // Nullable with a default: a NULL reads as the default, as it does through the collection.
-          messageCount: row.messageCount ?? undefined,
-          participants: parseJsonOr<unknown>(row.participants as string | null, null) ?? undefined,
-        });
-        if (parsed.success) chats.push(parsed.data);
-        else skipped.push(row.id);
-      }
-      if (skipped.length > 0) {
-        logger.warn('Left chats that do not validate out of a search', {
-          skipped: skipped.length,
-          chatIds: skipped.slice(0, 5),
-        });
-      }
       logger.debug('Listed chats for global search', { found: chats.length });
       return chats;
     }, 'Failed to list chats for global search', {});

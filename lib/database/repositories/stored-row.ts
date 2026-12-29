@@ -54,10 +54,17 @@ function issuesOf(error: unknown): string[] | null {
  * refuses is left out and named in `skipped`, and one warning tells of them
  * all, so a list does not log a line for each. An error that is not about the
  * row is thrown.
+ *
+ * @param unreadable Rows of the same read that could not be decoded, and so are not in `stored`
  */
-export function keepSound<T>(collection: string, stored: readonly unknown[], parse: (row: unknown) => T): EveryRow<T> {
+export function keepSound<T>(
+  collection: string,
+  stored: readonly unknown[],
+  parse: (row: unknown) => T,
+  unreadable: readonly SkippedRow[] = [],
+): EveryRow<T> {
   const rows: T[] = [];
-  const skipped: SkippedRow[] = [];
+  const skipped: SkippedRow[] = [...unreadable];
   for (const row of stored) {
     try {
       rows.push(parse(row));
@@ -70,7 +77,7 @@ export function keepSound<T>(collection: string, stored: readonly unknown[], par
   if (skipped.length > 0) {
     logger.warn('Stored rows that do not fit their schema were left out of a list', {
       collection,
-      read: stored.length,
+      read: stored.length + unreadable.length,
       skipped: skipped.length,
       ids: skipped.slice(0, IDS_LOGGED).map(({ id }) => id),
       firstIssues: skipped[0].issues,

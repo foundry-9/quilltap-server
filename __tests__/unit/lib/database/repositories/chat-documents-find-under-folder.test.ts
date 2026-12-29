@@ -1,10 +1,11 @@
 /**
  * The two lookups behind the document core's `chat_documents` sweep match a
- * path the same way: case-insensitively. Every store treats `notes` and
- * `Notes` as one path — the database store's NOCASE rows and a
- * case-insensitive disk — so a Document-Mode row recorded as `Notes/a.md` is
- * under a move of `notes` (`findUnderFolder`, #147) and is the file a move of
- * `notes/A.md` moved (`findByFilePath`).
+ * path the same way: case-insensitively, so that a Document-Mode row recorded as
+ * `Notes/a.md` is found for a move of `notes` (`findUnderFolder`, #147) and for
+ * one of `notes/A.md` (`findByFilePath`). What they find are candidates: two
+ * spellings can be two files, and the sweep tells them apart (`isAnotherFile`).
+ * The SQL below them is in `chat-documents-reads-real-sqlite.test.ts`; here it
+ * finds every row, so the fold alone decides.
  */
 
 jest.mock('@/lib/logger', () => {
@@ -24,9 +25,9 @@ jest.mock('@/lib/documents/core/write', () => ({ afterDocumentWrite: jest.fn() }
 function repoWith(paths: string[]) {
   const rows = paths.map((filePath, i) => ({ id: `r${i}`, chatId: 'chat-1', scope: 'general', mountPoint: null, filePath }))
   const repo = new ChatDocumentsRepository()
-  const stubs = repo as unknown as { findAll: jest.Mock; findPlaces: jest.Mock; findByFilter: jest.Mock; update: jest.Mock }
-  stubs.findAll = jest.fn().mockResolvedValue(rows)
-  stubs.findPlaces = stubs.findAll
+  const stubs = repo as unknown as { selectColumns: jest.Mock; findPlaces: jest.Mock; findByFilter: jest.Mock; update: jest.Mock }
+  stubs.selectColumns = jest.fn().mockResolvedValue(rows)
+  stubs.findPlaces = stubs.selectColumns
   // The store's own equality filter is exact: it knows nothing of casing.
   stubs.findByFilter = jest.fn(async (filter: { filePath?: string }) => rows.filter((r) => r.filePath === filter.filePath))
   stubs.update = jest.fn(async (id: string, data: object) => ({ id, ...data }))

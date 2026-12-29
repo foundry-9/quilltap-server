@@ -15,6 +15,7 @@ export const memories = defineTable({
   database: 'main',
   schema: MemorySchema,
   blob: ['embedding'],
+  heavy: ['embedding'],
 });
 
 export const memoryExtractionCursors = defineTable({

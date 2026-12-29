@@ -19,18 +19,37 @@ import { logger } from '@/lib/logger';
 import { processSingleton } from '@/lib/utils/process-singleton';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { TypedQueryFilter } from '../interfaces';
+import { lightColumns } from '../heavy-columns';
+import { whereSql } from '../table';
 import { chatDocuments } from '../tables/chats';
+import { escapeLikeLiteral } from './like-escape';
+
+/** A row has no heavy column. */
+const EVERY_COLUMN = lightColumns(chatDocuments);
 
 /**
  * Fold a path for the two sweep lookups ({@link ChatDocumentsRepository.findByFilePath},
- * {@link ChatDocumentsRepository.findUnderFolder}). A recorded path and a typed
- * one are compared case-insensitively: every store treats `notes` and `Notes`
- * as one path (NOCASE rows, case-insensitive disks), so a row recorded in
- * either casing names the same file (#147). One fold for both lookups, so the
- * file sweep and the folder sweep cannot disagree about a row.
+ * {@link ChatDocumentsRepository.findUnderFolder}), so that a row recorded as
+ * `Notes/a.md` is found for `notes/a.md` (#147). It only collects candidates:
+ * two spellings need not be one file. A database store folds the letters A to Z
+ * alone, so `Café.md` and `CAFÉ.md` are two documents there, and a disk may keep
+ * `Lore` and `lore` apart. `isAnotherFile` in `lib/documents/core/move.ts` tells
+ * them apart. One fold for both lookups, so the file sweep and the folder sweep
+ * cannot disagree about a row.
  */
 function foldSweepPath(filePath: string): string {
   return filePath.toLowerCase();
+}
+
+/**
+ * A `LIKE` pattern that holds every path {@link foldSweepPath} folds to `folded`,
+ * and some more. `LIKE` folds the letters A to Z only, so whatever another letter
+ * could have been recorded as is left open: a letter outside ASCII, a `k` (the
+ * Kelvin sign folds to it), and an `i` with a combining dot above (the capital
+ * dotted I folds to those two characters).
+ */
+function likeFolded(folded: string): string {
+  return folded.split(/(?:i\u0307|k|[\u0080-\uffff])+/).map(escapeLikeLiteral).join('%');
 }
 
 /** What a sweep asks of every row: which chat has which document, and where it is. */
@@ -240,10 +259,9 @@ export class ChatDocumentsRepository extends AbstractBaseRepository<ChatDocument
   async findRecentAcrossChats(limit: number): Promise<ChatDocument[]> {
     return this.safeQuery(
       async () => {
-        const all = await this.findAll();
-        return all
-          .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
-          .slice(0, limit);
+        const recent = await this.selectColumns(EVERY_COLUMN, {}, { orderBy: { updatedAt: 'desc', id: 'asc' }, limit });
+        logger.debug('Found recent chat documents', { context: 'ChatDocumentsRepository.findRecentAcrossChats', limit, found: recent.length });
+        return recent;
       },
       'Error finding recent documents across chats',
       { limit },
@@ -399,18 +417,24 @@ export class ChatDocumentsRepository extends AbstractBaseRepository<ChatDocument
     return places;
   }
 
+  /** The rows whose path fits a pattern of {@link likeFolded}. */
+  private findLike(pattern: string): Promise<ChatDocument[]> {
+    return this.selectColumns(EVERY_COLUMN, { $sql: whereSql(`"chat_documents"."filePath" LIKE ? ESCAPE '\\'`, [pattern]) });
+  }
+
   /**
-   * Every row (any chat, any scope) whose filePath is `filePath`, matched
-   * case-insensitively ({@link foldSweepPath}) the way {@link findUnderFolder}
-   * matches its prefix: a move typed as `notes/a.md` moved the file a row
-   * recorded as `Notes/a.md`. The document core's move sweep reads these and
-   * keeps the ones whose recorded address reaches the moved file's store
-   * (`lib/documents/core/move.ts`).
+   * Every row (any chat, any scope) whose filePath may be `filePath`, whatever
+   * its letter case ({@link foldSweepPath}), the way {@link findUnderFolder}
+   * matches its prefix: a move typed as `notes/a.md` may have moved the file a
+   * row recorded as `Notes/a.md`. The document core's move sweep reads these and
+   * keeps the ones that are that file, in the moved file's store
+   * (`lib/documents/core/move.ts`). SQL finds the candidates ({@link likeFolded})
+   * and {@link rowsAtPath} decides.
    */
   async findByFilePath(filePath: string): Promise<ChatDocument[]> {
     return this.safeQuery(
       async () => {
-        const found = rowsAtPath(await this.findAll(), filePath);
+        const found = rowsAtPath(await this.findLike(likeFolded(foldSweepPath(filePath))), filePath);
         logger.debug('Found chat documents by file path', {
           context: 'ChatDocumentsRepository.findByFilePath',
           filePath,
@@ -427,14 +451,14 @@ export class ChatDocumentsRepository extends AbstractBaseRepository<ChatDocument
   /**
    * Every row (any chat, any scope) whose filePath sits under `folderPath/`.
    * The folder counterpart of {@link findByFilePath}, matched with the same
-   * fold ({@link foldSweepPath}): every store treats `notes` and `Notes` as
-   * one folder (NOCASE rows, case-insensitive disks), so a row recorded in
-   * either casing is under it (#147).
+   * fold ({@link foldSweepPath}), and like it a list of candidates: on a disk
+   * that keeps letter case apart, `Notes` and `notes` are two folders.
    */
   async findUnderFolder(folderPath: string): Promise<ChatDocument[]> {
     return this.safeQuery(
       async () => {
-        const found = rowsUnderFolder(await this.findAll(), folderPath);
+        const inside = foldSweepPath(folderPath.endsWith('/') ? folderPath : `${folderPath}/`);
+        const found = rowsUnderFolder(await this.findLike(`${likeFolded(inside)}%`), folderPath);
         logger.debug('Found chat documents under a folder', {
           context: 'ChatDocumentsRepository.findUnderFolder',
           folderPath,

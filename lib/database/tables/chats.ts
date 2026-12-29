@@ -21,6 +21,7 @@ export const chats = defineTable({
   name: 'chats',
   database: 'main',
   schema: ChatMetadataBaseSchema,
+  heavy: ['compiledIdentityStacks', 'sceneState', 'state'],
   extraColumns: [
     'userId',
     // Kept out of the schema so that they do not travel in an export or a
@@ -39,6 +40,10 @@ export const chatMessages = defineTable({
   compressed: ['content', 'opaqueContent', 'description'],
   // Each is a union of a boolean and a number in the schema.
   booleans: ['isSilentMessage', 'isEstablishedFact'],
+  heavy: [
+    'content', 'opaqueContent', 'description', 'rawResponse', 'reasoningContent', 'reasoningSegments',
+    'debugMemoryLogs', 'pendingExternalPrompt', 'pendingExternalPromptFull',
+  ],
   // Held the text of a retired kind of row; always NULL.
   extraColumns: ['context'],
 });
@@ -104,6 +109,7 @@ export const conversationChunks = defineTable({
   database: 'main',
   schema: ConversationChunkSchema,
   blob: ['embedding'],
+  heavy: ['content', 'embedding'],
   // A second copy of the transcript; raw SQL that reads it goes through `qt_text()`.
   compressed: ['content'],
 });

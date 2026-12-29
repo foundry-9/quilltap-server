@@ -44,7 +44,7 @@ Read before changing anything under `lib/memory/`, or any code that creates, edi
 
 ## Searching every character's memories: `searchSummaries`
 
-**A search over every holder reads one page.** `memories.searchSummaries({ query, limit, offset })` and `memories.countSummaryMatches(query)` are global search's two reads, and they share one filter, so a page and its total cannot disagree. They match the summary or the content, put summary hits first and then the newest, leave out a memory whose character is gone, and select neither the content nor the vector. Both throw on a failed read. Never loop over characters with a search of one character's memories.
+**A search over every holder reads one page.** `memories.searchSummaries({ query, limit, offset })` and `memories.countSummaryMatches(query)` are global search's two reads, and they share one filter, so a page and its total cannot disagree. They match the summary or the content, put summary hits first and then the newest, leave out a memory whose character is gone, and select neither the content nor the vector. Each hit says by `summaryMatches` which of the two groups it is in, and the route takes `matchPriority` from that and never asks again in JavaScript, which folds letters that SQLite does not (L371). Both throw on a failed read. Never loop over characters with a search of one character's memories.
 
 ## Searching one character's memories by words: ids first
 

@@ -54,6 +54,7 @@ lib/database/
 ├── connection-turn.ts      # withConnectionTurn: one holder at a time per connection
 ├── table.ts                # Table: typed synchronous reads and writes of one registered table
 ├── table-sql.ts            # What a filter means, and the SQL of a Table and of a collection
+├── heavy-columns.ts        # HEAVY_COLUMNS and lightColumns, read from the registry
 ├── table-codec.ts          # How a column is stored and read back: strictly for a Table, leniently for a collection
 ├── backends/
 │   └── sqlite/
@@ -77,6 +78,7 @@ lib/database/
 │       └── query-translator.ts   # A collection's filters and updates in the terms of table-sql.ts
 └── repositories/
     ├── base.repository.ts          # Abstract base class (main database)
+    ├── select-columns.ts           # Rows that hold only the columns asked for
     └── dedicated-db.repository.ts  # Base for tables in the mount-index / LLM-logs databases
 ```
 
@@ -136,7 +138,7 @@ What a filter or an update may hold is checked before any SQL runs. A `QueryTran
 
 #### UnitOfWork and Table
 
-The synchronous layer that replaces the collection. The collection already builds its SQL and its rows with it. No repository uses a `Table` yet; they move over in the 5.1 refactor ([spec](features/refactor-5-1-database-layer.md)).
+The synchronous layer that replaces the collection. The collection already builds its SQL and its rows with it. Of the repositories, only the reads that name their columns go through a `Table` so far ([below](#reading-named-columns)); the rest move over in the 5.1 refactor ([spec](features/refactor-5-1-database-layer.md)).
 
 ```typescript
 import { unitOfWork } from '@/lib/database/unit-of-work';
@@ -154,7 +156,7 @@ const removed = unitOfWork('main', 'Harbor clean-up', (tx) => {
 |---|---|
 | `get(id)` | the row or null |
 | `getStored(id)` | the row without its damaged columns, and those columns |
-| `select(where, { columns, orderBy, limit, offset, onUnreadable })` | the rows, with the named columns only |
+| `select(where, { columns, orderBy, limit, offset, flags, onUnreadable })` | the rows, with the named columns only, and whether each condition in `flags` holds for the row. `orderBy` is a list of columns or an order from `whereSql` |
 | `count(where)` | a number |
 | `insert(row)`, `insertAll(rows)` | nothing; the number inserted |
 | `updateById(id, set)`, `increment(id, by, set)`, `deleteById(id)` | whether the row was there |
@@ -233,6 +235,23 @@ class CharactersRepository extends AbstractBaseRepository<Character> {
   }
 }
 ```
+
+### Reading Named Columns
+
+`selectColumns` and `readInBatches` are protected methods of the base repository. A finder calls them with the columns it needs:
+
+```typescript
+import { lightColumns } from '@/lib/database/heavy-columns';
+import { memories } from '@/lib/database/tables/memory';
+
+// In MemoriesRepository. Each row has these three columns, in its type too.
+const rows = await this.selectColumns(['id', 'summary', 'updatedAt'], { characterId }, { orderBy: { updatedAt: 'desc' }, limit: 20 });
+
+// Everything but the vectors, 200 rows at a time, in id order.
+for await (const page of this.readInBatches(lightColumns(memories), { characterId })) use(page);
+```
+
+A column that is not named is neither read nor decoded. A row that cannot be decoded or does not validate is left out with a warning, and `onSkipped` is handed its id and what is wrong with it. A failed read throws. The columns that cost the most (`heavy`) are declared with their table. The rules are in [data-and-jobs.md](rules/data-and-jobs.md#repositories).
 
 ### When a Read or a Write Fails
 

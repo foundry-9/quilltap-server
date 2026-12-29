@@ -52,6 +52,11 @@ jest.mock('@/lib/database/manager', () => {
   };
 });
 
+jest.mock('@/lib/database/backends/sqlite/client', () => ({
+  ...jest.requireActual('@/lib/database/backends/sqlite/client'),
+  getRawDatabase: () => mockDb,
+}));
+
 import { GET as brahmaList } from '@/server/routes/v1/brahma-console/route';
 import { GET as brahmaItem } from '@/server/routes/v1/brahma-console/[id]/route';
 import { GET as helpList } from '@/server/routes/v1/help-chats/route';

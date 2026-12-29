@@ -39,6 +39,11 @@ jest.mock('@/lib/database/manager', () => {
   }
 })
 
+jest.mock('@/lib/database/backends/sqlite/client', () => ({
+  ...jest.requireActual('@/lib/database/backends/sqlite/client'),
+  getRawDatabase: () => mockDb,
+}))
+
 import { ensureCollection } from '@/lib/database/manager'
 import { createRepositories } from '@/lib/database/repositories'
 import { getRepositories } from '@/lib/repositories/factory'

@@ -3,9 +3,11 @@ import os from 'os';
 import path from 'path';
 import { TerminalSessionsRepository } from '@/lib/database/repositories/terminal-sessions.repository';
 
-jest.mock('@/lib/logger', () => ({
-  logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
-}));
+jest.mock('@/lib/logger', () => {
+  const logger = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), child: jest.fn() };
+  logger.child.mockReturnValue(logger);
+  return { logger };
+});
 
 let logsDir = '';
 jest.mock('@/lib/paths', () => ({

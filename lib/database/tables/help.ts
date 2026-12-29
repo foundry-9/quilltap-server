@@ -13,6 +13,7 @@ export const helpDocs = defineTable({
   database: 'main',
   schema: HelpDocSchema,
   blob: ['embedding'],
+  heavy: ['content', 'embedding'],
 });
 
 export const helpDocChunks = defineTable({
@@ -20,6 +21,7 @@ export const helpDocChunks = defineTable({
   database: 'main',
   schema: HelpDocChunkSchema,
   blob: ['embedding'],
+  heavy: ['content', 'embedding'],
 });
 
 export const HELP_TABLES = [

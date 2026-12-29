@@ -39,6 +39,7 @@ export const docMountFileLinks = defineTable({
   name: 'doc_mount_file_links',
   database: 'mountIndex',
   schema: DocMountFileLinkSchema,
+  heavy: ['extractedText'],
 });
 
 export const docMountDocuments = defineTable({
@@ -58,6 +59,7 @@ export const docMountChunks = defineTable({
   database: 'mountIndex',
   schema: DocMountChunkSchema,
   blob: ['embedding'],
+  heavy: ['content', 'embedding'],
 });
 
 export const docMountLinkAliases = defineRawTable({

@@ -725,3 +725,43 @@ export function typeCases(): void {
   // @ts-expect-error a table for reads has no writes
   reads.deleteById('a');
 }
+
+describe('an order and a flag in SQL', () => {
+  beforeEach(() => {
+    table.insertAll([
+      harbor('a', { name: 'North', depth: 4, tags: ['lit'] }),
+      harbor('b', { name: 'South', depth: null }),
+      harbor('c', { name: 'northwest', depth: 2 }),
+    ]);
+  });
+
+  it('orders by an expression, with its values bound after those of the filter and before the page', () => {
+    const rows = table.select(
+      { name: { $ne: 'nowhere' }, tags: { $exists: true } },
+      { columns: ['id'], orderBy: whereSql('COALESCE("depth", ?) DESC, "id" ASC', [3]), limit: 2, offset: 1 },
+    );
+    expect(rows).toEqual([{ id: 'b' }, { id: 'c' }]);
+  });
+
+  it('answers a flag as true or false beside the columns, also for a NULL', () => {
+    const rows = table.select({ id: { $in: ['a', 'b', 'c'] } }, {
+      columns: ['id'],
+      flags: { northern: whereSql('"name" LIKE ?', ['north%']), deep: whereSql('"depth" > ?', [3]) },
+      orderBy: { id: 'asc' },
+    });
+    const northern: boolean = rows[0].northern;
+    expect(northern).toBe(true);
+    expect(rows).toEqual([
+      { id: 'a', northern: true, deep: true },
+      { id: 'b', northern: false, deep: false },
+      { id: 'c', northern: true, deep: false },
+    ]);
+  });
+
+  it('refuses a flag that has the name of a column, or no plain name', () => {
+    for (const flag of ['name', 'context', 'a" b']) {
+      expectRefused(() => table.select({}, { columns: ['id'], flags: { [flag]: whereSql('1') } }), 'harbors', flag);
+    }
+    expectRefused(() => table.select({}, { columns: ['id'], flags: { deep: '1' as never } }), 'flags');
+  });
+});

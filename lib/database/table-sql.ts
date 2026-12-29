@@ -92,7 +92,7 @@ export type Where<Row> = {
 
 const FRAGMENT = Symbol.for('quilltap.database.sqlFragment');
 
-/** A condition in SQL, made by {@link whereSql}. */
+/** A condition or an order in SQL, made by {@link whereSql}. */
 export interface SqlFragment {
   readonly [FRAGMENT]: true;
   readonly text: string;
@@ -101,8 +101,9 @@ export interface SqlFragment {
 
 /**
  * A condition in SQL, for the `$sql` of a `Where`: a comparison of two columns,
- * a path into a JSON column, a `LIKE` pattern. Values go in `params`, one for
- * each `?`, and never into the text.
+ * a path into a JSON column, a `LIKE` pattern. Also an order by more than bare
+ * columns, for the `orderBy` of a select, without the words `ORDER BY`. Values go
+ * in `params`, one for each `?`, and never into the text.
  */
 export function whereSql(text: string, params: readonly Scalar[] = []): SqlFragment {
   if (typeof text !== 'string' || text.trim() === '') {
@@ -118,6 +119,8 @@ export function whereSql(text: string, params: readonly Scalar[] = []): SqlFragm
 
 const isFragment = (value: unknown): value is SqlFragment =>
   typeof value === 'object' && value !== null && (value as Partial<SqlFragment>)[FRAGMENT] === true;
+
+const boundOf = ({ params }: SqlFragment): SqlValue[] => params.map((param) => toSqlScalar(param) as SqlValue);
 
 /** A condition with what the caller must know of it. */
 interface Condition {
@@ -302,7 +305,7 @@ function columnConditions(scope: Scope, column: string, test: unknown): Conditio
 function fragments(plan: TablePlan, value: unknown, alone: boolean): Condition[] {
   const list = Array.isArray(value) ? value : [value];
   if (list.length === 0 || !list.every(isFragment)) throw refuse(plan, '$sql', 'needs what whereSql answers');
-  return list.map(({ text, params }) => ({ sql: alone && list.length === 1 ? text : `(${text})`, params: params.map((param) => toSqlScalar(param) as SqlValue) }));
+  return list.map((fragment) => ({ sql: alone && list.length === 1 ? fragment.text : `(${fragment.text})`, params: boundOf(fragment) }));
 }
 
 function conditionOf(scope: Scope, where: unknown): Condition {
@@ -363,12 +366,14 @@ export const conditionStatement = (plan: TablePlan, where: unknown): Statement =
 };
 
 export interface SelectShape {
-  readonly orderBy?: Readonly<Record<string, 'asc' | 'desc' | undefined>>;
+  readonly orderBy?: Readonly<Record<string, 'asc' | 'desc' | undefined>> | SqlFragment;
   readonly limit?: number;
   readonly offset?: number;
+  readonly flags?: Readonly<Record<string, SqlFragment>>;
 }
 
-function orderOf(plan: TablePlan, orderBy: SelectShape['orderBy']): string {
+function orderOf(plan: TablePlan, orderBy: SelectShape['orderBy']): Statement {
+  if (isFragment(orderBy)) return { sql: ` ORDER BY ${orderBy.text}`, params: boundOf(orderBy) };
   const terms = Object.entries(orderBy ?? {}).map(([column, direction]) => {
     requireColumn(plan, column);
     if (direction !== 'asc' && direction !== 'desc') {
@@ -379,7 +384,7 @@ function orderOf(plan: TablePlan, orderBy: SelectShape['orderBy']): string {
     }
     return `${nameOf(plan, column)} ${direction === 'asc' ? 'ASC' : 'DESC'}`;
   });
-  return terms.length > 0 ? ` ORDER BY ${terms.join(', ')}` : '';
+  return { sql: terms.length > 0 ? ` ORDER BY ${terms.join(', ')}` : '', params: [] };
 }
 
 function pageOf(plan: TablePlan, { limit, offset }: SelectShape): Statement {
@@ -399,6 +404,23 @@ export const ROW_ID = ' id';
 /** Beside the columns: 0 when a JSON column the filter looked inside of does not parse. */
 export const jsonCheckOf = (column: string): string => ` valid ${column}`;
 
+/** Beside the columns: 1 when the condition of that name in `flags` holds for the row. */
+export const flagOf = (flag: string): string => ` flag ${flag}`;
+
+function flagList(plan: TablePlan, flags: SelectShape['flags']): Statement {
+  const named = Object.entries(flags ?? {});
+  for (const [flag, condition] of named) {
+    if (plan.columns.has(flag) || !/^\w+$/.test(flag)) {
+      throw new QueryTranslationError(`"${flag}" cannot name a flag of a select on "${plan.table}": it is a column, or no plain word`);
+    }
+    if (!isFragment(condition)) throw refuse(plan, 'flags', 'needs what whereSql answers');
+  }
+  return {
+    sql: named.map(([flag, { text }]) => `, (${text}) AS "${flagOf(flag)}"`).join(''),
+    params: named.flatMap(([, condition]) => boundOf(condition)),
+  };
+}
+
 /** Select the named columns. `inside` names the JSON columns that {@link jsonCheckOf} answers for. */
 export function selectStatement(
   plan: TablePlan,
@@ -410,7 +432,9 @@ export function selectStatement(
   const scope: Scope = { plan, inside: new Set(), damaged: 'match' };
   const condition = conditionFor(scope, where);
   const inside = [...scope.inside];
+  const order = orderOf(plan, shape.orderBy);
   const page = pageOf(plan, shape);
+  const flags = flagList(plan, shape.flags);
   const list = [
     ...columns.map((column) => {
       requireColumn(plan, column);
@@ -420,8 +444,8 @@ export function selectStatement(
     ...inside.map((column) => `json_valid(${jsonText(plan, column)}) AS "${jsonCheckOf(column)}"`),
   ];
   return {
-    sql: `SELECT ${list.join(', ')} FROM "${plan.table}" WHERE ${condition.sql}${orderOf(plan, shape.orderBy)}${page.sql}`,
-    params: [...condition.params, ...page.params],
+    sql: `SELECT ${list.join(', ')}${flags.sql} FROM "${plan.table}" WHERE ${condition.sql}${order.sql}${page.sql}`,
+    params: [...flags.params, ...condition.params, ...order.params, ...page.params],
     inside,
   };
 }
@@ -432,10 +456,11 @@ export function selectStatement(
  */
 export function selectAllStatement(plan: TablePlan, where: unknown, shape: SelectShape): Statement {
   const { sql, params } = conditionStatement(plan, where);
+  const order = orderOf(plan, shape.orderBy);
   const page = pageOf(plan, shape);
   return {
-    sql: `SELECT * FROM "${plan.table}" WHERE ${sql}${orderOf(plan, shape.orderBy)}${page.sql}`,
-    params: [...params, ...page.params],
+    sql: `SELECT * FROM "${plan.table}" WHERE ${sql}${order.sql}${page.sql}`,
+    params: [...params, ...order.params, ...page.params],
   };
 }
 

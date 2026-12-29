@@ -25,6 +25,8 @@ import { sqlInList } from '../backends/sqlite/in-list';
 import { escapeLikeLiteral } from './like-escape';
 import { readStoredIdList } from './stored-id-list';
 import { parseMerged } from './stored-row';
+import { lightColumns } from '../heavy-columns';
+import { whereSql, type SqlFragment, type Where } from '../table';
 import { memories } from '../tables/memory';
 
 /**
@@ -39,7 +41,10 @@ export type MemoryCreateInput = Omit<Memory, 'id' | 'createdAt' | 'updatedAt' | 
 export type MemorySummaryHit = Pick<
   Memory,
   'id' | 'characterId' | 'summary' | 'importance' | 'source' | 'createdAt' | 'updatedAt'
->;
+> & {
+  /** Whether the summary holds the query, by the test that the page is ordered by. */
+  summaryMatches: boolean;
+};
 
 /** What a row that never stored these columns reads as: the schema's defaults, as through the collection. */
 const UNSTORED_IMPORTANCE = MemorySchema.shape.importance.parse(undefined);
@@ -115,8 +120,8 @@ export interface MemoryContentScope {
 /** A memory read without its vector. The vector is not missing from the row, only from this copy. */
 export type MemoryWithoutVector = Omit<Memory, 'embedding'>;
 
-/** Every column of a memory but its vector, for a raw select. */
-const COLUMNS_WITHOUT_VECTOR = memories.columns.filter((column) => !memories.codecs.blobs.includes(column)).join(', ');
+/** Every column of a memory but its vector. */
+const COLUMNS_WITHOUT_VECTOR = lightColumns(memories);
 
 /**
  * SQL predicate for "this row is in the hot tier". A NULL tier (a row written
@@ -185,7 +190,7 @@ const LARGE_LINK_SCRUB = 200;
  * the total both use it, so they cannot disagree. Null when the query is too
  * long to search for.
  */
-function summarySearch(query: string): { where: string; pattern: string } | null {
+function summarySearch(query: string): Where<Memory> | null {
   if (query.length > MAX_SEARCH_QUERY_LENGTH) {
     logger.warn('Search query exceeds maximum length', {
       queryLength: query.length,
@@ -194,41 +199,35 @@ function summarySearch(query: string): { where: string; pattern: string } | null
     return null;
   }
   return {
-    where: `(m."summary" LIKE @pattern ESCAPE '\\' OR m."content" LIKE @pattern ESCAPE '\\')
-              AND EXISTS (SELECT 1 FROM "characters" AS c WHERE c."id" = m."characterId")`,
-    pattern: `%${escapeLikeLiteral(query)}%`,
+    $or: [{ summary: { $contains: query } }, { content: { $contains: query } }],
+    $sql: whereSql('EXISTS (SELECT 1 FROM "characters" AS c WHERE c."id" = "memories"."characterId")'),
   };
 }
+
+/** Whether a memory's summary holds the query: the rank of a search over every holder. */
+const summaryHolds = (query: string): SqlFragment =>
+  whereSql(`"memories"."summary" LIKE ? ESCAPE '\\'`, [`%${escapeLikeLiteral(query)}%`]);
 
 /**
  * The memories of one character whose content or summary holds the phrase, as
  * a literal substring in which LIKE folds ASCII case (#192). The count, the ids
  * and the rows of a phrase all use it, so they cannot disagree.
  */
-function contentMatch(characterId: string, phrase: string, scope: MemoryContentScope): { where: string; params: unknown[] } {
-  const pattern = `%${escapeLikeLiteral(phrase)}%`;
-  const clauses = ['characterId = ?', `(content LIKE ? ESCAPE '\\' OR summary LIKE ? ESCAPE '\\')`];
-  const params: unknown[] = [characterId, pattern, pattern];
-  if (scope.hotOnly) clauses.push(HOT_TIER_SQL);
-  if (scope.aboutCharacterId) {
-    clauses.push('aboutCharacterId = ?');
-    params.push(scope.aboutCharacterId);
-  }
-  if (scope.source) {
-    clauses.push('source = ?');
-    params.push(scope.source);
-  }
+function contentMatch(characterId: string, phrase: string, scope: MemoryContentScope): Where<Memory> {
+  const conditions: SqlFragment[] = [];
+  if (scope.hotOnly) conditions.push(whereSql(HOT_TIER_SQL));
   if (scope.minImportance !== undefined) {
     // A NULL stays in: `hydrate` weighs that row by the schema's default.
-    clauses.push('(reinforcedImportance IS NULL OR reinforcedImportance >= ?)');
-    params.push(scope.minImportance);
+    conditions.push(whereSql('reinforcedImportance IS NULL OR reinforcedImportance >= ?', [scope.minImportance]));
   }
-  if (scope.excludeIds && scope.excludeIds.size > 0) {
-    const excluded = sqlInList([...scope.excludeIds]);
-    clauses.push(`id NOT IN ${excluded.sql}`);
-    params.push(...excluded.params);
-  }
-  return { where: clauses.join(' AND '), params };
+  return {
+    characterId,
+    $or: [{ content: { $contains: phrase } }, { summary: { $contains: phrase } }],
+    ...(scope.aboutCharacterId ? { aboutCharacterId: scope.aboutCharacterId } : {}),
+    ...(scope.source ? { source: scope.source } : {}),
+    ...(scope.excludeIds && scope.excludeIds.size > 0 ? { id: { $nin: [...scope.excludeIds] } } : {}),
+    ...(conditions.length > 0 ? { $sql: conditions } : {}),
+  };
 }
 
 /** Whether a phrase is too long to search for; says so in the log. */
@@ -296,42 +295,15 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
    * the event loop between pages instead of doing one ~19k-row Zod-validated
    * read in a single synchronous chunk.
    *
-   * Keyset paging (`id > lastId ORDER BY id LIMIT n`), never OFFSET (#204):
-   * - "done" is decided from the RAW page size, before validation, so one row
-   *   that fails Zod is skipped (with a warning) instead of ending the walk;
-   * - a read failure throws rather than looking like the end of the corpus —
-   *   maintenance must not report success over a truncated view;
-   * - a row inserted or retired mid-walk cannot shift the page boundary, so no
-   *   existing row is skipped or seen twice.
+   * The rules of the walk are `readInBatches`'s: a damaged row is left out with
+   * a warning and does not end it, a failed read throws and never looks like the
+   * end of the corpus, and a row inserted or retired mid-walk moves no page.
    */
   async *findByCharacterIdInBatches(
     characterId: string,
     batchSize: number,
   ): AsyncGenerator<Memory[], void, unknown> {
-    if (batchSize <= 0) {
-      throw new Error('batchSize must be positive');
-    }
-    let lastId: string | null = null;
-    while (true) {
-      const filter = (lastId === null
-        ? { characterId }
-        : { characterId, id: { $gt: lastId } }) as TypedQueryFilter<Memory>;
-      const raw: unknown[] = await this.safeQuery(
-        async () => {
-          const collection = await this.getCollection();
-          return collection.find(filter, { limit: batchSize, sort: { id: 1 } });
-        },
-        'Error loading memory batch',
-        { characterId, afterId: lastId, batchSize },
-      );
-      if (raw.length === 0) return;
-      lastId = String((raw[raw.length - 1] as { id: unknown }).id);
-
-      const batch = this.keepSound(raw).rows;
-      logger.debug('Loaded memory batch', { characterId, raw: raw.length, valid: batch.length });
-      if (batch.length > 0) yield batch;
-      if (raw.length < batchSize) return;
-    }
+    yield* this.readInBatches([...COLUMNS_WITHOUT_VECTOR, 'embedding'], { characterId }, { batchSize });
   }
 
   /**
@@ -450,9 +422,7 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
     return this.safeQuery(
       async () => {
         if (isTooLongToSearch(characterId, phrase)) return 0;
-        const { where, params } = contentMatch(characterId, phrase, scope);
-        const [row] = await rawQuery<Array<{ total: number | bigint }>>(`SELECT COUNT(*) AS total FROM memories WHERE ${where}`, params);
-        const total = Number(row.total);
+        const total = (await this.tableReads()).count(contentMatch(characterId, phrase, scope));
         logger.debug('Counted memories by content', { characterId, phraseLength: phrase.length, hotOnly: scope.hotOnly, total });
         return total;
       },
@@ -471,8 +441,7 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
     return this.safeQuery(
       async () => {
         if (isTooLongToSearch(characterId, phrase)) return [];
-        const { where, params } = contentMatch(characterId, phrase, scope);
-        const rows = await rawQuery<Array<{ id: string }>>(`SELECT id FROM memories WHERE ${where}`, params);
+        const rows = await this.selectColumns(['id'], contentMatch(characterId, phrase, scope));
         logger.debug('Found memory ids by content', { characterId, phraseLength: phrase.length, hotOnly: scope.hotOnly, found: rows.length });
         return rows.map((row) => row.id);
       },
@@ -498,13 +467,13 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
     return this.safeQuery(
       async () => {
         if (options.limit <= 0 || isTooLongToSearch(characterId, phrase)) return [];
-        const { where, params } = contentMatch(characterId, phrase, options);
         const period = options.periodFirst;
-        const found = await this.selectWithoutVector(
-          `WHERE ${where} ORDER BY ${period ? 'COALESCE(occurredAt, createdAt) BETWEEN ? AND ? DESC, ' : ''}${BEST_FIRST_ORDER_SQL} LIMIT ?`,
-          [...params, ...(period ? [period.from, period.to] : []), options.limit],
-          'content search',
-        );
+        const found = await this.selectColumns(COLUMNS_WITHOUT_VECTOR, contentMatch(characterId, phrase, options), {
+          orderBy: period
+            ? whereSql(`COALESCE(occurredAt, createdAt) BETWEEN ? AND ? DESC, ${BEST_FIRST_ORDER_SQL}`, [period.from, period.to])
+            : whereSql(BEST_FIRST_ORDER_SQL),
+          limit: options.limit,
+        });
         logger.debug('Read memories by content', { characterId, phraseLength: phrase.length, limit: options.limit, periodFirst: !!period, found: found.length });
         return found;
       },
@@ -524,8 +493,7 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
     if (ids.length === 0) return [];
     return this.safeQuery(
       async () => {
-        const list = sqlInList(ids);
-        const found = await this.selectWithoutVector(`WHERE id IN ${list.sql}`, list.params, 'read by ids');
+        const found = await this.selectColumns(COLUMNS_WITHOUT_VECTOR, { id: { $in: ids } });
         logger.debug('Read memories by ids, without vectors', { asked: ids.length, found: found.length });
         return found;
       },
@@ -534,19 +502,12 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
     );
   }
 
-  /** The rows a clause picks, without their vectors. A NULL reads as absent, as it does through the collection. */
-  private async selectWithoutVector(clause: string, params: unknown[], context: string): Promise<MemoryWithoutVector[]> {
-    const rows = await rawQuery<Record<string, unknown>[]>(`SELECT ${COLUMNS_WITHOUT_VECTOR} FROM memories ${clause}`, params);
-    for (const row of rows) {
-      for (const column of Object.keys(row)) if (row[column] === null) delete row[column];
-    }
-    return this.hydrateRawRows(rows, context);
-  }
-
   /**
    * One page of the memories, of every character, that hold the query: those
    * whose summary holds it first, then those where only the content does, each
-   * newest first (`updatedAt`, then `id`). Global search's read. It selects
+   * newest first (`updatedAt`, then `id`). Global search's read. Each row says
+   * which of the two it is (`summaryMatches`), because a caller that asked again
+   * in JavaScript would fold more letters than SQLite's A to Z. It selects
    * neither the content nor the vector, and leaves out a memory whose
    * character is gone. {@link countSummaryMatches} is the total.
    *
@@ -558,18 +519,14 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
       async () => {
         const search = summarySearch(query);
         if (!search || limit <= 0) return [];
-        type Row = Omit<MemorySummaryHit, 'importance' | 'source'> & {
-          importance: number | null;
-          source: Memory['source'] | null;
-        };
-        const rows = await rawQuery<Row[]>(
-          `SELECT m."id", m."characterId", m."summary", m."importance", m."source", m."createdAt", m."updatedAt"
-             FROM "memories" AS m
-            WHERE ${search.where}
-            ORDER BY (m."summary" LIKE @pattern ESCAPE '\\') DESC, m."updatedAt" DESC, m."id" ASC
-            LIMIT @limit OFFSET @offset`,
-          [{ pattern: search.pattern, limit, offset }],
-        );
+        // Not validated: a damaged row is counted, so leaving it out would let the pages fall short of the total.
+        const rows = (await this.tableReads()).select(search, {
+          columns: ['id', 'characterId', 'summary', 'importance', 'source', 'createdAt', 'updatedAt'],
+          flags: { summaryMatches: summaryHolds(query) },
+          orderBy: whereSql(`${summaryHolds(query).text} DESC, "updatedAt" DESC, "id" ASC`, summaryHolds(query).params),
+          limit,
+          offset,
+        });
         logger.debug('Searched memory summaries', { queryLength: query.length, limit, offset, returned: rows.length });
         return rows.map((row) => ({
           ...row,
@@ -592,11 +549,7 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
       async () => {
         const search = summarySearch(query);
         if (!search) return 0;
-        const [row] = await rawQuery<Array<{ total: number | bigint }>>(
-          `SELECT COUNT(*) AS total FROM "memories" AS m WHERE ${search.where}`,
-          [{ pattern: search.pattern }],
-        );
-        const total = Number(row.total);
+        const total = (await this.tableReads()).count(search);
         logger.debug('Counted memory summary matches', { queryLength: query.length, total });
         return total;
       },

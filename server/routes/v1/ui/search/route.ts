@@ -60,10 +60,9 @@ const DOCUMENT_SEARCH_LIMIT = 100;
  *
  * A `name` field (a chat title, a character or tag name) ranks 0
  * when it is the query and 1 when it contains it. A `body` field (a
- * description, message or memory summary) ranks 2 when
- * it contains the query and 3 when it matched by token only, as a message
- * search hit can without the literal phrase, or a memory in its content only.
- * Case is ignored.
+ * description or message) ranks 2 when it contains the query and 3 when it
+ * matched by token only, as a message search hit can without the literal phrase.
+ * Case is ignored. A memory is ranked by SQL (`searchSummaries`).
  */
 function rankMatch(field: 'name' | 'body', value: string, query: string): MatchPriority {
   const lowerValue = value.toLowerCase();
@@ -292,7 +291,8 @@ export const GET = createContextHandler(async (req, context) => {
         matchedValue: memory.summary,
         snippet: createSnippet(memory.summary, query),
         url: `/aurora/${memory.characterId}?tab=memories`,
-        matchPriority: rankMatch('body', memory.summary, query),
+        // The rank the page is sorted by. JavaScript folds more letters than SQL does.
+        matchPriority: memory.summaryMatches ? 2 : 3,
         createdAt: memory.createdAt,
         updatedAt: memory.updatedAt,
         characterId: memory.characterId,

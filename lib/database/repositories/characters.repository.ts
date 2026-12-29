@@ -350,12 +350,12 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
 
     return this.safeQuery(
       async () => {
-        const rows = await this.findByFilter({ id: { $in: unique } } as TypedQueryFilter<CharacterRow>);
+        const rows = await this.selectColumns(['id', 'name', 'archivedAt'], { id: { $in: unique } });
         const names = new Map<string, string>();
         for (const row of rows) {
           if (options.excludeArchived && row.archivedAt) continue;
-          const name = typeof row.name === 'string' ? row.name.trim() : '';
-          if (row.id && name.length > 0) names.set(row.id, name);
+          const name = row.name.trim();
+          if (name.length > 0) names.set(row.id, name);
         }
         return names;
       },

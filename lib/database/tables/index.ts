@@ -29,7 +29,7 @@ import { SETTINGS_TABLES } from './settings';
 export { defineRawTable, defineTable } from './define-table';
 export type { AnyTableDefinition, RawTableDefinition, TableCodecs, TableDefinition } from './define-table';
 
-export const ALL_TABLES: readonly AnyTableDefinition[] = [
+const TABLES = [
   ...CHAT_TABLES,
   ...CHARACTER_TABLES,
   ...MEMORY_TABLES,
@@ -38,7 +38,12 @@ export const ALL_TABLES: readonly AnyTableDefinition[] = [
   ...HELP_TABLES,
   ...MOUNT_INDEX_TABLES,
   ...LLM_LOG_TABLES,
-];
+] as const;
+
+/** A table of the registry, with its own name and heavy columns in its type. */
+export type RegisteredTable = (typeof TABLES)[number];
+
+export const ALL_TABLES: readonly AnyTableDefinition[] = TABLES;
 
 /** Every table by `<database>.<name>`. */
 const TABLES_BY_KEY: ReadonlyMap<string, AnyTableDefinition> = new Map(

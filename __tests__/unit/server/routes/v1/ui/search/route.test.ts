@@ -56,6 +56,11 @@ jest.mock('@/lib/database/manager', () => {
   };
 });
 
+jest.mock('@/lib/database/backends/sqlite/client', () => ({
+  ...jest.requireActual('@/lib/database/backends/sqlite/client'),
+  getRawDatabase: () => mockDb,
+}));
+
 jest.mock('@/lib/mount-index/document-text-search', () => ({
   searchDocumentText: jest.fn(),
 }));
@@ -763,6 +768,32 @@ describe('what a search reads', () => {
       expect(past.hasMore).toBe(false);
     });
 
+    it('labels a memory by the test that gave it its place (L371)', async () => {
+      addCharacter(1);
+      // SQLite folds A to Z only, so this summary holds the query for JavaScript and not for the order.
+      addMemory(1, { summary: 'CAFÉ by the harbor', content: 'We met at the café' });
+      addMemory(2, { summary: 'A meeting place', content: 'We met at the café' });
+      addMemory(3, { summary: 'The café burned down' });
+      const { ctx } = realCtx();
+
+      const { results } = group(await body(await GET(req({ q: 'café', types: 'memories' }), ctx)), 'memories');
+
+      expect(results.map((r) => [r.id, r.matchPriority])).toEqual([[uuid(2, 3), 2], [uuid(2, 2), 3], [uuid(2, 1), 3]]);
+    });
+
+    it('shows and counts a memory whose row does not validate, so that the pages add up', async () => {
+      addCharacter(1);
+      addMemory(1, { summary: 'The lighthouse' });
+      addMemory(2, { summary: 'The lighthouse, overrated' });
+      mockDb.prepare('UPDATE memories SET importance = 42 WHERE id = ?').run(uuid(2, 2));
+      const { ctx } = realCtx();
+
+      const memories = group(await body(await GET(req({ q: 'lighthouse', types: 'memories' }), ctx)), 'memories');
+
+      expect(memories.results.map((r) => r.id)).toEqual([uuid(2, 2), uuid(2, 1)]);
+      expect(memories).toMatchObject({ total: 2, hasMore: false });
+    });
+
     it('matches % and _ as themselves', async () => {
       addCharacter(1);
       addMemory(1, { summary: 'She was 100% sure' });
@@ -807,6 +838,17 @@ describe('what a search reads', () => {
         url: `/aurora/${characterId(1)}?tab=memories`,
       });
       expect(findAll).not.toHaveBeenCalled();
+    });
+
+    it('names a holder whose row is damaged in a field that a name does not need', async () => {
+      addCharacter(1);
+      addMemory(1, { summary: 'The lighthouse' });
+      mockDb.prepare(`UPDATE characters SET createdAt = 'long ago' WHERE id = ?`).run(characterId(1));
+      const { ctx } = realCtx();
+
+      const [result] = group(await body(await GET(req({ q: 'lighthouse', types: 'memories' }), ctx)), 'memories').results;
+
+      expect(result).toMatchObject({ characterName: 'Keeper 1' });
     });
 
     it('shows the defaults for an importance and a source that were never stored, and zero as zero', async () => {

@@ -15,6 +15,7 @@ export const llmLogs = defineTable({
   // JSON too, so the text is compressed after it is serialized. Raw SQL that
   // reads inside either goes through `qt_text()`.
   compressed: ['request', 'response'],
+  heavy: ['request', 'response'],
   extraColumns: ['userId'],
 });
 

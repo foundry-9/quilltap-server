@@ -27,12 +27,14 @@ import {
   countersOf,
   countStatement,
   deleteStatement,
+  flagOf,
   insertSql,
   jsonCheckOf,
   ROW_ID,
   selectStatement,
   updateStatement,
   type AllRows,
+  type SqlFragment,
   type Statement,
   type Where,
 } from './table-sql';
@@ -50,14 +52,20 @@ export type NumericPatch<Row> = {
   [K in ColumnName<Row> as NonNullable<Row[K]> extends number ? K : never]?: number;
 };
 
-export interface SelectOptions<Row> {
-  /** In the order they are named. */
-  orderBy?: { [K in ColumnName<Row>]?: 'asc' | 'desc' };
+export interface SelectOptions<Row, Flag extends string = string> {
+  /** In the order they are named, or an order in SQL from `whereSql`. */
+  orderBy?: { [K in ColumnName<Row>]?: 'asc' | 'desc' } | SqlFragment;
   /** At most this many rows; 0 is none. */
   limit?: number;
   offset?: number;
   /** Read these and nothing else. A column that is not named is not decoded, so a damaged one does no harm. */
   columns?: readonly ColumnName<Row>[];
+  /**
+   * Conditions answered for each row beside its columns, as true or false (NULL
+   * is false), for a caller that must know which test the row met. A flag has no
+   * column's name.
+   */
+  flags?: Readonly<Record<Flag, SqlFragment>>;
   /**
    * A row that cannot be read is left out and handed over here, once for each
    * row, with its first damaged column. It still counts towards `limit`.
@@ -76,6 +84,10 @@ export interface TableReads<Row> {
    */
   getStored(id: string): { row: Partial<Row>; unreadable: readonly UnreadableColumnError[] } | null;
   select(where: Where<Row> | AllRows): Row[];
+  select<K extends ColumnName<Row>, Flag extends string>(
+    where: Where<Row> | AllRows,
+    options: SelectOptions<Row, Flag> & { columns: readonly K[]; flags: Readonly<Record<Flag, SqlFragment>> },
+  ): (Pick<Row, K> & Record<Flag, boolean>)[];
   select<K extends ColumnName<Row>>(
     where: Where<Row> | AllRows,
     options: SelectOptions<Row> & { columns: readonly K[] },
@@ -142,6 +154,7 @@ export function openTable<D extends TableDefinition>(definition: D, connect: () 
   /** The matching rows as they are decoded, each with every fault in it. */
   const read = (where: unknown, columns: readonly string[], options: SelectOptions<never> = {}) => {
     const { sql, params, inside } = selectStatement(plan, where, columns, options);
+    const flags = Object.keys(options.flags ?? {});
     return (connect().prepare(sql).all(...params) as Values[]).map((stored) => {
       const { row, faults } = decodeRow(plan, stored, columns);
       for (const column of inside) {
@@ -149,6 +162,7 @@ export function openTable<D extends TableDefinition>(definition: D, connect: () 
           faults.push({ column, why: 'the filter could not look inside it: the stored text is not valid JSON' });
         }
       }
+      for (const flag of flags) row[flag] = stored[flagOf(flag)] === 1;
       return { id: idOf(stored), row, faults };
     });
   };

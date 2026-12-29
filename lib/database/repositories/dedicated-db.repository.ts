@@ -94,7 +94,7 @@ export abstract class AbstractDedicatedDbRepository<T extends BaseEntity> extend
   private readonly acquireDb: () => DatabaseType;
   private tableEnsured = false;
 
-  constructor(private readonly table: DedicatedTableDefinition, options: DedicatedDbOptions) {
+  constructor(table: DedicatedTableDefinition, options: DedicatedDbOptions) {
     super(table);
     this.dbTarget = table.database;
     this.acquireDb = options.acquireDb;
@@ -172,7 +172,7 @@ export abstract class AbstractDedicatedDbRepository<T extends BaseEntity> extend
    * is degraded or not initialized. For writers that must not proceed
    * without it; readers with a sensible empty answer use {@link withRawDb}.
    */
-  protected async ensureRawDb(): Promise<DatabaseType> {
+  protected override async ensureRawDb(): Promise<DatabaseType> {
     const db = this.acquireDb();
     await this.ensureTable(db);
     return db;

@@ -45,6 +45,11 @@ jest.mock('@/lib/database/manager', () => {
   };
 });
 
+jest.mock('@/lib/database/backends/sqlite/client', () => ({
+  ...jest.requireActual('@/lib/database/backends/sqlite/client'),
+  getRawDatabase: () => mockDb,
+}));
+
 jest.mock('@/lib/database/backends/sqlite/llm-logs-guard', () => ({
   requireLLMLogsDb: () => mockDb,
 }));

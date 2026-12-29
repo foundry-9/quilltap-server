@@ -15,6 +15,12 @@ import { getErrorMessage } from '@/lib/error-utils';
 import { isUniqueConstraintError } from '../sqlite-errors';
 import { keepSound, namedColumns, parseMerged, parseStored } from './stored-row';
 import type { EveryRow } from './every-row';
+import type { Database as DatabaseType } from 'better-sqlite3';
+import { requireMainDb } from './main-db';
+import { selectSoundRows, type ColumnName, type SelectColumnsOptions, type SelectedRows } from './select-columns';
+import { RepositoryReadError } from '../repository-errors';
+import { loggedUnreadable } from '../log-unreadable';
+import { readTable, whereSql, type TableReads, type Where } from '../table';
 import type { TableDefinition } from '../tables/define-table';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
 
@@ -79,6 +85,9 @@ export interface UpsertByKeyResult<T> {
   created: boolean;
 }
 
+/** How many rows {@link AbstractBaseRepository.readInBatches} reads in one statement. */
+const ROWS_PER_BATCH = 200;
+
 // ============================================================================
 // Abstract Base Repository
 // ============================================================================
@@ -90,6 +99,7 @@ export interface UpsertByKeyResult<T> {
 export abstract class AbstractBaseRepository<T extends BaseEntity> {
   /** The database this repository's table lives in. */
   readonly dbTarget: RepositoryDbTarget;
+  protected readonly table: TableDefinition;
   protected readonly collectionName: string;
   protected readonly schema: z.ZodType;
   private collectionInitialized = false;
@@ -103,6 +113,7 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
    *   the stored row (a project or a group, most of whose fields are in its store).
    */
   constructor(table: TableDefinition, schema: z.ZodType = table.schema) {
+    this.table = table;
     this.collectionName = table.name;
     this.dbTarget = table.database;
     this.schema = schema;
@@ -190,6 +201,21 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
 
     const db = await getDatabaseAsync();
     return db.getCollection<T>(this.collectionName);
+  }
+
+  /** The connection this repository's table is on, with the table made. Throws when there is none. */
+  protected async ensureRawDb(): Promise<DatabaseType> {
+    await this.getCollection();
+    return requireMainDb(this.collectionName);
+  }
+
+  /**
+   * The table for reads that {@link selectColumns} does not make: a count, or
+   * rows that are shown whether or not they validate. Throws, so it stands in a
+   * `safeQuery`.
+   */
+  protected async tableReads(): Promise<TableReads<T>> {
+    return readTable(this.table, await this.ensureRawDb()) as unknown as TableReads<T>;
   }
 
   /**
@@ -500,6 +526,78 @@ export abstract class AbstractBaseRepository<T extends BaseEntity> {
       logger.debug('Read every row', { collection: this.collectionName, rows: every.rows.length, skipped: every.skipped.length });
       return every;
     }, 'Error reading every row');
+  }
+
+  /**
+   * Rows holding only `columns`, decoded and validated for those columns alone.
+   * What is not named is neither read nor decoded, so damage there does no harm.
+   * A row that cannot be decoded or does not validate is left out with one
+   * warning, as in a list, and handed to `onSkipped`. A name that is not a
+   * column of the row is refused.
+   *
+   * A list method selects `lightColumns(table)` (`../heavy-columns`) and names a
+   * heavy column it needs. Protected: a filter is a repository's, behind a method
+   * whose name says what it finds. A column that a repository stores in a form
+   * of its own comes back in that form.
+   *
+   * @throws RepositoryReadError
+   */
+  protected async selectColumns<K extends ColumnName<T>>(
+    columns: readonly K[],
+    where: Where<T>,
+    options?: SelectColumnsOptions<T>,
+  ): Promise<Pick<T, K>[]> {
+    return this.safeQuery(async () => {
+      const { rows, read } = selectSoundRows<T, K>(this.table, await this.ensureRawDb(), columns, where, options);
+      logger.debug('Read named columns', { collection: this.collectionName, columns: columns.length, read, rows: rows.length });
+      return rows;
+    }, 'Error reading named columns');
+  }
+
+  /**
+   * {@link selectColumns}, a page at a time and in id order: a source for
+   * `forEachRow`. It pages by `id > last` (#204), so a row that is added or
+   * removed meanwhile moves no page, and it knows that it is done by the number
+   * of rows read, before any is left out. A page with no sound row is not
+   * yielded. One warning for each page that had to leave rows out.
+   *
+   * @throws RepositoryReadError; a walk that could not be finished never looks finished
+   */
+  protected async *readInBatches<K extends ColumnName<T>>(
+    columns: readonly K[],
+    where: Where<T>,
+    { batchSize = ROWS_PER_BATCH, onSkipped }: { batchSize?: number; onSkipped?: SelectColumnsOptions<T>['onSkipped'] } = {},
+  ): AsyncGenerator<Pick<T, K>[], void, unknown> {
+    if (!(batchSize > 0)) throw new Error('batchSize must be positive');
+    const { $sql = [], ...rest } = where;
+    let after: string | null = null;
+    for (;;) {
+      const from: string | null = after;
+      const page: SelectedRows<Pick<T, K>> = await this.safeQuery(async () => {
+        const beyond = from === null ? [] : [whereSql(`"${this.collectionName}"."id" > ?`, [from])];
+        const conditions = [$sql, beyond].flat();
+        const found = selectSoundRows<T, K>(
+          this.table,
+          await this.ensureRawDb(),
+          columns,
+          { ...rest, ...(conditions.length > 0 ? { $sql: conditions } : {}) } as Where<T>,
+          { orderBy: { id: 'asc' } as SelectColumnsOptions<T>['orderBy'], limit: batchSize, onSkipped },
+        );
+        logger.debug('Read a batch of rows', { collection: this.collectionName, after: from, read: found.read, rows: found.rows.length });
+        if (found.read === batchSize && (found.lastId === null || found.lastId === from)) {
+          const cause = new Error('a full batch has no id to go on from');
+          throw loggedUnreadable(
+            new RepositoryReadError(this.collectionName, 'Error reading a batch of rows', { cause }),
+            'A walk over a table cannot go on',
+            { collection: this.collectionName, after: from, read: found.read, why: cause.message },
+          );
+        }
+        return found;
+      }, 'Error reading a batch of rows', { after: from, batchSize });
+      if (page.rows.length > 0) yield page.rows;
+      if (page.read < batchSize) return;
+      after = page.lastId;
+    }
   }
 
   /**

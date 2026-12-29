@@ -49,6 +49,11 @@ jest.mock('@/lib/database/manager', () => {
   };
 });
 
+jest.mock('@/lib/database/backends/sqlite/client', () => ({
+  ...jest.requireActual('@/lib/database/backends/sqlite/client'),
+  getRawDatabase: () => mockDb,
+}));
+
 import { BackgroundJobsRepository } from '@/lib/database/repositories/background-jobs.repository';
 import { MemoriesRepository } from '@/lib/database/repositories/memories.repository';
 import { ConversationChunksRepository } from '@/lib/database/repositories/conversation-chunks.repository';

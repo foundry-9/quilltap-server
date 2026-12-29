@@ -39,6 +39,11 @@ jest.mock('@/lib/database/manager', () => {
     })),
   }
 })
+
+jest.mock('@/lib/database/backends/sqlite/client', () => ({
+  ...jest.requireActual('@/lib/database/backends/sqlite/client'),
+  getRawDatabase: () => mockDb,
+}))
 /** Set: the names are read as they are outside a test. */
 let mockRealSpeakerNames = false
 jest.mock('@/lib/chat/speaker-names', () => {

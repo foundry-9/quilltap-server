@@ -3,9 +3,11 @@
  * without the `chatIds` scope a character's Conversations tab passes (#523).
  */
 
-jest.mock('@/lib/logger', () => ({
-  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
-}))
+jest.mock('@/lib/logger', () => {
+  const logger = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), child: jest.fn() }
+  logger.child.mockReturnValue(logger)
+  return { logger }
+})
 
 jest.mock('@/lib/database/manager', () => ({
   rawQuery: jest.fn(),

@@ -62,7 +62,13 @@ import type { MessageReplaceCounts } from '@/lib/search-replace/message-plan';
 import { getRepositories } from '@/lib/repositories/locator';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publishRealtime } from '@/lib/realtime/bus';
+import { lightColumns, type HeavyColumn } from '../heavy-columns';
 import { chatMessages, chats } from '../tables/chats';
+
+/** A chat as a list reads it: without the heavy columns. */
+export type ChatListRow = Omit<ChatMetadata, HeavyColumn<'chats'>>;
+
+const LIST_COLUMNS = lightColumns(chats);
 
 /**
  * The chat's carried Inventory, written solely by
@@ -300,19 +306,16 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
   /**
    * The chats of these types, found by the index on `chatType`, in no order.
    * A chat from before chats had types has none, and is not found here. A row
-   * that does not validate is left out, with a warning.
+   * that does not validate is left out, with a warning. Its stored prompts, scene
+   * and state are not read.
    *
    * @throws when the chats cannot be read: that is not "there are none"
    */
-  async findByTypes(types: readonly ChatType[]): Promise<ChatMetadata[]> {
+  async findByTypes(types: readonly ChatType[]): Promise<ChatListRow[]> {
     if (types.length === 0) return [];
-    return this.safeQuery(async () => {
-      const collection = await this.getCollection();
-      const rows = await collection.find({ chatType: { $in: [...types] } } as TypedQueryFilter<ChatMetadata>);
-      const chats = this.keepSound(rows).rows;
-      logger.debug('Chats found by type', { types, count: chats.length });
-      return chats;
-    }, 'Failed to find chats by type', { types });
+    const found = await this.selectColumns(LIST_COLUMNS, { chatType: { $in: types } });
+    logger.debug('Chats found by type', { types, count: found.length });
+    return found;
   }
 
   /**

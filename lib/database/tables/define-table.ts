@@ -36,9 +36,11 @@ export interface TableCodecs {
 export interface TableDefinition<
   S extends z.ZodObject = z.ZodObject,
   DB extends RepositoryDbTarget = RepositoryDbTarget,
+  Name extends string = string,
+  Heavy extends string = string,
 > {
   readonly kind: 'schema';
-  readonly name: string;
+  readonly name: Name;
   readonly database: DB;
   /** The stored row. */
   readonly schema: S;
@@ -46,6 +48,8 @@ export interface TableDefinition<
   readonly extraColumns: readonly string[];
   /** Every column: the schema's, then the extra ones. */
   readonly columns: readonly string[];
+  /** The columns a list does not read unless it names them: `lib/database/heavy-columns.ts`. */
+  readonly heavy: readonly Heavy[];
   readonly codecs: TableCodecs;
 }
 
@@ -62,8 +66,13 @@ export type AnyTableDefinition = TableDefinition | RawTableDefinition;
 type ColumnOf<S extends z.ZodObject> = Extract<keyof z.infer<S>, string>;
 
 /** Declare a table whose rows have a schema. A new one also joins its area's list. */
-export function defineTable<S extends z.ZodObject, DB extends RepositoryDbTarget>(table: {
-  name: string;
+export function defineTable<
+  S extends z.ZodObject,
+  DB extends RepositoryDbTarget,
+  const Name extends string,
+  const Heavy extends ColumnOf<S> = never,
+>(table: {
+  name: Name;
   database: DB;
   schema: S;
   /** Embedding columns, stored as raw bytes. */
@@ -80,13 +89,18 @@ export function defineTable<S extends z.ZodObject, DB extends RepositoryDbTarget
   /** Boolean columns whose schema type does not say so, such as a union of a boolean and a number. */
   booleans?: readonly ColumnOf<S>[];
   /**
+   * Columns that cost more to read than the rest of the row: long text, vectors,
+   * large JSON. Every `blob` and `compressed` column is one.
+   */
+  heavy?: readonly Heavy[];
+  /**
    * Columns the schema leaves out on purpose, each with its reason in a
    * comment. A `userId` needs none: it is the legacy owner column that no
    * schema declares any more (`lib/database/legacy-owner-columns.ts`).
    */
   extraColumns?: readonly string[];
-}): TableDefinition<S, DB> {
-  const { name, database, schema, blob = [], compressed = [], json = [], booleans = [], extraColumns = [] } = table;
+}): TableDefinition<S, DB, Name, Heavy> {
+  const { name, database, schema, blob = [], compressed = [], json = [], booleans = [], heavy = [], extraColumns = [] } = table;
   const { jsonColumns, arrayColumns, booleanColumns } = classifySchemaColumns(name, schema);
   return {
     kind: 'schema',
@@ -95,6 +109,7 @@ export function defineTable<S extends z.ZodObject, DB extends RepositoryDbTarget
     schema,
     extraColumns,
     columns: [...Object.keys(schema.shape), ...extraColumns],
+    heavy,
     codecs: {
       json: [...jsonColumns, ...json],
       arrays: arrayColumns,
