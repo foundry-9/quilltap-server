@@ -180,7 +180,7 @@ type RightTab = 'live' | 'builder' | 'history';
                       <button
                         type="button"
                         (click)="tryOn()"
-                        [disabled]="committing()"
+                        [disabled]="committing() || !fitting.ready()"
                         class="qt-button-secondary qt-button-sm"
                         title="Replace what the character is wearing with this composition"
                       >Try on</button>
@@ -305,13 +305,15 @@ export class WardrobeControl {
   // ---- what they wear, and what is being tried --------------------------------------
 
   private readonly outfit = injectChatOutfit(this.chatId);
-  private readonly worn = computed(() => (this.inChat() ? this.outfit.slotsFor(this.characterId()) : undefined));
+  private readonly wornBy = (id: string | null) => (this.inChat() ? this.outfit.slotsFor(id) : undefined);
+  private readonly worn = computed(() => this.wornBy(this.characterId()));
   private readonly itemsById = computed(() => new Map(this.items().map((item) => [item.id, item])));
 
   protected readonly live = stagedLiveOutfits({
     chatId: this.chatId,
     characterId: this.characterId,
-    wornSlots: this.worn,
+    wornSlots: this.wornBy,
+    wornLoading: this.outfit.loading,
     characterName: (id) => this.state.catalogue().characters.find((character) => character.id === id)?.name,
     requestConfirmation: this.state.requestConfirmation,
   });

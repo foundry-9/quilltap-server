@@ -229,7 +229,7 @@ If you dress the character before their current outfit has loaded, your changes 
 
 ### Outfit Builder tab
 
-This is a scratch area. Compose an outfit here without changing the chat. Buttons: **Save as outfit** saves it as a reusable outfit, **Try on** (in a chat) replaces what the character is wearing with it and closes the dialog, and **Reset…** offers **Reset to worn**, **Reset to defaults** and **Clear all**. In the item list, the equivalent buttons are **Try on** and **+ Add**. Out of a chat, the builder starts from the character's default items.
+This is a scratch area. Compose an outfit here without changing the chat. Buttons: **Save as outfit** saves it as a reusable outfit, **Try on** (in a chat) replaces what the character is wearing with it and closes the dialog, and **Reset…** offers **Reset to worn**, **Reset to defaults** and **Clear all**. In the item list, the equivalent buttons are **Try on** and **+ Add**. In a chat, **Try on** stays unavailable until what the character is wearing has loaded. Out of a chat, the builder starts from the character's default items.
 
 **Try on** discards any changes you staged for this character on the **Live outfit** tab, because the outfit you composed takes their place. Changes you staged for other characters are applied at the same time, as if you had clicked **Done**.
 

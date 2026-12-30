@@ -7,7 +7,7 @@ import type { StagedGesture } from '@/lib/wardrobe/staged-live-outfits';
 import { configureQueryTestBed, createTestQueryClient, inContext, jsonResponse } from '../../testing/query-harness';
 import { ToastService } from '../../ui/toast.service';
 import { fittingRoom } from './fitting-room';
-import { stagedLiveOutfits } from './staged-live-outfits';
+import { WORN_WAIT_MS, stagedLiveOutfits } from './staged-live-outfits';
 import { BARE, BOOTS, HAT, RAMBLER, SHIRT, WORN as SHIRT_ON, garment, wardrobeFetch } from './wardrobe-fixtures';
 
 // Pins the fitting room.
@@ -47,16 +47,19 @@ describe('staged Live outfits', () => {
   const ROLLBACK = 'POST /api/v1/chats/chat1?action=wardrobe-rollback';
   let character: WritableSignal<string | null>;
   let worn: WritableSignal<EquippedSlots | undefined>;
+  let loading: WritableSignal<boolean>;
 
   function setup(answers: Record<string, unknown> = {}, seeded: EquippedSlots | null = WORN) {
     configure({ [EQUIP]: { equippedSlots: ROLLED_BACK }, [ROLLBACK]: { restoredIndex: 1, skipped: [] }, ...answers });
     character = signal<string | null>('c1');
     worn = signal(seeded ?? undefined);
+    loading = signal(false);
     const live = inContext(() =>
       stagedLiveOutfits({
         chatId: () => 'chat1',
         characterId: character,
         wornSlots: worn,
+        wornLoading: loading,
         characterName: () => 'Bertie',
         requestConfirmation: confirm,
       }),
@@ -158,6 +161,65 @@ describe('staged Live outfits', () => {
     expect(server.writes()).toEqual([]);
   });
 
+  it('waits at Done for a snapshot still on its way, and saves onto it without asking', async () => {
+    const live = setup({}, null);
+    loading.set(true);
+    live.apply(addScarf);
+    const flushed = live.flush();
+    await Promise.resolve();
+    expect(confirm).not.toHaveBeenCalled();
+    worn.set(WORN);
+    loading.set(false);
+    TestBed.tick();
+    expect(await flushed).toBe(true);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(server.writes().map(({ body }) => body)).toEqual([
+      { characterId: 'c1', mode: 'set_all', slots: { ...WORN, accessories: ['scarf'] } },
+    ]);
+  });
+
+  it('asks once a read that was waited for fails, or takes too long', async () => {
+    const failed = setup({}, null);
+    loading.set(true);
+    failed.apply(addScarf);
+    const afterFailure = failed.flush();
+    loading.set(false);
+    TestBed.tick();
+    expect(await afterFailure).toBe(true);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    TestBed.resetTestingModule();
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const slow = setup({}, null);
+      loading.set(true);
+      slow.apply(addScarf);
+      const afterWait = slow.flush();
+      await vi.advanceTimersByTimeAsync(WORN_WAIT_MS - 1);
+      expect(confirm).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await afterWait).toBe(true);
+      expect(confirm).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(server.writes()).toEqual([]);
+  });
+
+  it('seeds a character staged before the snapshot and since left for another', async () => {
+    const live = setup({}, null);
+    live.apply(addScarf);
+    character.set('c2');
+    TestBed.tick();
+    worn.set(WORN);
+    TestBed.tick();
+    expect(await live.flush()).toBe(true);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(server.writes().map(({ body }) => body)).toEqual([
+      { characterId: 'c1', mode: 'set_all', slots: { ...WORN, accessories: ['scarf'] } },
+    ]);
+  });
+
   it('keeps each character’s staging, and sends one outfit apiece', async () => {
     const live = setup();
     live.apply(addScarf);
@@ -176,13 +238,13 @@ describe('staged Live outfits', () => {
 describe('the fitting room', () => {
   const DEFAULT_SHIRT = { ...SHIRT, isDefault: true };
 
-  function setup(chat: string | null, wornSlots?: EquippedSlots, items = [DEFAULT_SHIRT, HAT, garment('b', 'Boots')], reachable: () => typeof items = () => items, reachableReady = () => true) {
+  function setup(chat: string | null, wornSlots?: EquippedSlots | (() => EquippedSlots | undefined), items = [DEFAULT_SHIRT, HAT, garment('b', 'Boots')], reachable: () => typeof items = () => items, reachableReady = () => true) {
     configure({ 'POST /api/v1/chats/chat1?action=equip': { equippedSlots: SHIRT_ON } });
     const room = inContext(() =>
       fittingRoom({
         chatId: () => chat,
         characterId: () => 'c1',
-        wornSlots: () => wornSlots,
+        wornSlots: typeof wornSlots === 'function' ? wornSlots : () => wornSlots,
         items: () => items,
         reachable,
         reachableReady,
@@ -197,6 +259,19 @@ describe('the fitting room', () => {
     expect(setup(null).slots()).toEqual(SHIRT_ON);
     TestBed.resetTestingModule();
     expect(setup('chat1', WORN).slots()).toEqual(WORN);
+  });
+
+  it('keeps what was tried before the worn outfit arrived, and will not wear it until then', async () => {
+    const worn = signal<EquippedSlots | undefined>(undefined);
+    const room = setup('chat1', worn);
+    room.apply(addScarf);
+    expect(room.ready()).toBe(false);
+    expect(await room.wear()).toBe(false);
+    expect(server.writes()).toEqual([]);
+    worn.set(WORN);
+    TestBed.tick();
+    expect(room.ready()).toBe(true);
+    expect(room.slots()).toEqual({ ...WORN, accessories: ['scarf'] });
   });
 
   it('leaves off a default outfit whose pieces are all archived, once that can be told', async () => {

@@ -243,8 +243,21 @@ describe('the Wardrobe dialog', () => {
       expect(equipped()[0][1]).toMatchObject({ slots: { ...WORN, accessories: ['hat'] } });
     });
 
+    it('waits at Done for the worn outfit, and saves onto it without asking', async () => {
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      await openUnread(async () => (await held, { equippedOutfit: { c1: WORN } }));
+      button('Done').click();
+      await new Promise((resolve) => setTimeout(resolve));
+      expect(dialog.isOpen()).toBe(true);
+      release();
+      await vi.waitFor(() => expect(dialog.isOpen()).toBe(false));
+      expect(dialogs.confirm).not.toHaveBeenCalled();
+      expect(equipped()[0][1]).toMatchObject({ slots: { ...WORN, accessories: ['hat'] } });
+    });
+
     it('asks before closing on an edit it cannot save', async () => {
-      await openUnread(() => new Promise(() => {}));
+      await openUnread(() => new Response('{"error":"No word"}', { status: 500 }));
       dialogs.confirm.mockResolvedValueOnce(false);
       button('Done').click();
       await vi.waitFor(() => expect(dialogs.confirm).toHaveBeenCalledTimes(1));

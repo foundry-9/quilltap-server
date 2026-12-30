@@ -318,6 +318,8 @@ export interface ChatOutfit {
    * undefined until a snapshot fetched since this view was made has arrived.
    */
   slotsFor: (characterId: string | null) => EquippedSlots | undefined;
+  /** A read is on its way: "not yet", where `slotsFor` alone cannot tell it from "could not be read". */
+  readonly loading: Signal<boolean>;
 }
 
 /**
@@ -350,6 +352,7 @@ export function injectChatOutfit(chatId: () => string | null): ChatOutfit {
       if (!characterId || !worn || !query.isFetchedAfterMount()) return undefined;
       return worn[characterId] ?? EMPTY_EQUIPPED_SLOTS;
     },
+    loading: query.isFetching,
   };
 }
 

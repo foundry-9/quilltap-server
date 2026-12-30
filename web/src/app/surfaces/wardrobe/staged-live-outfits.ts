@@ -8,7 +8,8 @@
  * The pure core (rebasing, classification, the `set_all` body) is
  * `lib/wardrobe/staged-live-outfits.ts`; this holds the state and the two
  * moments that need it: seeding from the worn snapshot (replaying any gesture
- * made before it arrived, bug 61) and the Done flush.
+ * made before it arrived, bug 61) and the Done flush, which waits for a
+ * snapshot still on its way before it says that none came.
  *
  * The History tab's "Wear again" stages here too. On Done a staged rollback
  * that still matches what the Live tab shows is committed through
@@ -16,7 +17,7 @@
  * entry being appended; one edited further is an ordinary `set_all`.
  */
 
-import { computed, effect, inject, signal, untracked, type Signal } from '@angular/core';
+import { Injector, computed, effect, inject, signal, untracked, type Signal } from '@angular/core';
 import { QueryClient } from '@tanstack/angular-query';
 
 import { fetchJson } from '@/lib/fetch-helpers';
@@ -49,12 +50,17 @@ interface RollbackResponse {
   skipped?: { itemId: string; title: string | null; reason: 'archived' | 'missing' }[];
 }
 
+/** How long Done waits for a worn snapshot that is still being read, before it asks. */
+export const WORN_WAIT_MS = 5_000;
+
 export interface StagedLiveOutfitsOptions {
   chatId: () => string | null;
   /** The character the Live tab is showing. */
   characterId: () => string | null;
-  /** That character's worn slots, or undefined until the snapshot arrives. */
-  wornSlots: () => EquippedSlots | undefined;
+  /** A character's worn slots, or undefined until the snapshot arrives. */
+  wornSlots: (characterId: string | null) => EquippedSlots | undefined;
+  /** True while that snapshot is being read. */
+  wornLoading: () => boolean;
   /** Display name for a character id (the unresolved-snapshot question names them). */
   characterName: (characterId: string) => string | undefined;
   requestConfirmation: ConfirmFn;
@@ -85,9 +91,10 @@ function without<T>(record: Record<string, T>, key: string): Record<string, T> {
 
 /** Call it in an injection context. */
 export function stagedLiveOutfits(options: StagedLiveOutfitsOptions): StagedLiveOutfits {
-  const { chatId, characterId, wornSlots, characterName, requestConfirmation } = options;
+  const { chatId, characterId, wornSlots, wornLoading, characterName, requestConfirmation } = options;
   const queryClient = inject(QueryClient);
   const toasts = inject(ToastService);
+  const injector = inject(Injector);
 
   const staged = signal<Record<string, EquippedSlots>>({});
   // Outfits the staged gestures put on, per character. The staged slots hold
@@ -110,13 +117,11 @@ export function stagedLiveOutfits(options: StagedLiveOutfitsOptions): StagedLive
 
   const seedKey = (id: string) => `${id}|${chatId() ?? 'no-chat'}`;
 
-  // Seed once there is a worn snapshot for this character; a refetch must not
-  // blow away edits in progress.
-  effect(() => {
-    reseed();
-    const id = characterId();
-    const worn = wornSlots();
-    if (chatId() === null || !id || !worn) return;
+  // Seed a character once there is a worn snapshot for them; a refetch must
+  // not blow away edits in progress.
+  const seedFromWorn = (id: string): void => {
+    const worn = wornSlots(id);
+    if (chatId() === null || !worn) return;
     const key = seedKey(id);
     if (seeded.has(key)) return;
     seeded.add(key);
@@ -128,7 +133,41 @@ export function stagedLiveOutfits(options: StagedLiveOutfitsOptions): StagedLive
       staged.update((previous) => ({ ...previous, [id]: seed.slots }));
       wornBundles.update((previous) => ({ ...previous, [id]: seed.wornBundleIds }));
     });
+  };
+
+  // The character shown, and any staged before the snapshot and since left.
+  effect(() => {
+    reseed();
+    const id = characterId();
+    if (id) seedFromWorn(id);
+    for (const waiting of Object.keys(pending)) seedFromWorn(waiting);
   });
+
+  /**
+   * Seed the characters staged before their snapshot, waiting for a read that
+   * is still on its way: "not yet" is not "never came". Ends when all are
+   * seeded, when the read ends without them, or after `WORN_WAIT_MS`.
+   */
+  const seedPending = async (): Promise<void> => {
+    const unread = () => Object.keys(pending).some((id) => !wornSlots(id));
+    if (untracked(() => unread() && wornLoading())) {
+      await new Promise<void>((resolve) => {
+        const finish = (): void => {
+          clearTimeout(timer);
+          watcher.destroy();
+          resolve();
+        };
+        const timer = setTimeout(finish, WORN_WAIT_MS);
+        const watcher = effect(
+          () => {
+            if (!wornLoading() || !unread()) finish();
+          },
+          { injector },
+        );
+      });
+    }
+    untracked(() => Object.keys(pending).forEach(seedFromWorn));
+  };
 
   const apply = (gesture: StagedGesture): void => {
     const id = characterId();
@@ -140,7 +179,7 @@ export function stagedLiveOutfits(options: StagedLiveOutfitsOptions): StagedLive
     if (gesture.wornBundleIds.length > 0) {
       wornBundles.update((previous) => ({ ...previous, [id]: appendWornBundleIds(previous[id], gesture.wornBundleIds) }));
     }
-    const worn = wornSlots();
+    const worn = wornSlots(id);
     staged.update((previous) => ({
       ...previous,
       [id]: gesture.mutate(previous[id] ?? (worn ? cloneEquippedSlots(worn) : makeEmptyEquippedSlots())),
@@ -160,6 +199,7 @@ export function stagedLiveOutfits(options: StagedLiveOutfitsOptions): StagedLive
   // passed off as a save.
   const flush = async (): Promise<boolean> => {
     if (!chatId()) return true;
+    await seedPending();
     const { dirty, unresolved } = classifyStagedOutfits(staged(), baseline(), wornBundles());
 
     if (unresolved.length > 0) {
@@ -217,7 +257,7 @@ export function stagedLiveOutfits(options: StagedLiveOutfitsOptions): StagedLive
   return {
     displaySlots: computed(() => {
       const id = characterId();
-      return id ? (staged()[id] ?? wornSlots() ?? EMPTY_EQUIPPED_SLOTS) : EMPTY_EQUIPPED_SLOTS;
+      return id ? (staged()[id] ?? wornSlots(id) ?? EMPTY_EQUIPPED_SLOTS) : EMPTY_EQUIPPED_SLOTS;
     }),
     apply,
     flush,
@@ -239,7 +279,7 @@ export function stagedLiveOutfits(options: StagedLiveOutfitsOptions): StagedLive
       delete pending[id];
       if (!seeded.has(seedKey(id))) pending[id] = [gesture];
       wornBundles.update((previous) => without(previous, id));
-      const base = baseline()[id] ?? wornSlots();
+      const base = baseline()[id] ?? wornSlots(id);
       staged.update((previous) => ({
         ...previous,
         [id]: gesture.mutate(base ? cloneEquippedSlots(base) : makeEmptyEquippedSlots()),
@@ -250,7 +290,7 @@ export function stagedLiveOutfits(options: StagedLiveOutfitsOptions): StagedLive
       const rollback = rollbacks()[id];
       const slots = staged()[id];
       if (!rollback || !slots) return null;
-      const base = baseline()[id] ?? wornSlots();
+      const base = baseline()[id] ?? wornSlots(id);
       if (!base) return rollback.index;
       return equippedSlotsEqual(slots, rollbackTargetSlots(rollback.slots, base)) ? rollback.index : null;
     },
