@@ -500,6 +500,13 @@ const BLOCKS: Block[] = [
     catches: ["const STAGING = '.staging'", 'const old = `${root}/.previous/${dir}`'],
     passes: ["createStagedSwap('plugins', root)", 'const next = { ...previous, a: 1 }'],
   },
+  {
+    name: 'theme-folder-removal',
+    door: 'the theme install, uninstall and placing functions (lib/themes/theme-files.ts)',
+    find: [/\brm(?:Sync)?\(\s*installPath\b/],
+    catches: ['await fs.rm(installPath, { recursive: true, force: true })', 'fs.rmSync(installPath, { recursive: true })'],
+    passes: ['await uninstallThemeFromDir(themesDir, themeId)', 'await fs.rm(tempDir, { recursive: true, force: true })'],
+  },
   // Two JSON writers stay outside `defineJsonStore` and are not seen by the
   // finder: the key file (`lib/startup/dbkey-file.ts`) passes a parameter, and
   // the archive sidecars (`lib/characters/archive-bundles.ts`) pass the result
@@ -513,9 +520,6 @@ const BLOCKS: Block[] = [
     allowed: {
       'lib/startup/daily-db-optimize.ts': 'one start-up writer that must not wait; a lost or damaged note costs one more optimize',
       'lib/mount-index/sync/manifest.ts': 'written whole from a finished sync run, and read by its own strict reader',
-    },
-    baseline: {
-      'lib/themes/bundle-loader.ts': 1, // the theme index; S15.P10
     },
     catches: [
       'await writeFileAtomic(registryPath, JSON.stringify(registry, null, 2))',

@@ -420,19 +420,25 @@ the hook catalogue) with esbuild (through `scripts/lib/cli-bundle.mjs`) into `pa
 `QUILLTAP_THEME_DEBUG` is set. Validation, extraction (one routine, realpath-aware, refusing links)
 and packing (`zip` run with an argument list) are therefore the app's own, byte for byte.
 
-The bundle also carries `lib/themes/theme-files.ts`, the one reader and writer of the list of theme
-registries (`themes/sources.json`) and the shared registry cache (`themes/.cache/`). `registry list`,
-`add`, `remove` and `refresh` use it on the instance's themes folder, and the server uses it through
-`registry-client.ts`. A list that cannot be read fails the command (exit 1) with a message that names
-the file, and the file is not changed. An entry that does not fit is left where it is; `registry list`
-names it in an `UNUSABLE_REGISTRY` warning, and `registry refresh` reports any non-disabled unusable
-entry as failed. `registry add` refuses what the list could not read back (`BAD_VALUE`, exit 2). With
-no list yet, the CLI starts it as the server does: with the official registry when
-`QTAP_OFFICIAL_REGISTRY_PUBLIC_KEY` (or its `QUILLTAP_` fallback) is in the CLI's own environment.
-`registry refresh` validates each fetched index against `RegistryIndexSchema` before writing through
-`registryCache`, sweeps stale cache files afterwards, and warns rather than dropping results if saving
-fetch dates fails; `search` and `update` read whatever the app or CLI has cached without making a
-network request. `install` and `validate` take a file and refuse an http(s) address (`BAD_VALUE`, exit 2).
+The bundle also carries `lib/themes/theme-files.ts` (and `lib/files/staged-swap.ts`), the one reader
+and writer of the list of theme registries (`themes/sources.json`), the shared registry cache
+(`themes/.cache/`), and the installed-themes index (`themes/themes-index.json`), as well as the
+staged install and uninstall routines. `registry list`, `add`, `remove` and `refresh` use it on the
+instance's themes folder, and the server uses it through `registry-client.ts`. A list that cannot be
+read fails the command (exit 1) with a message that names the file, and the file is not changed. An
+entry that does not fit is left where it is; `registry list` names it in an `UNUSABLE_REGISTRY`
+warning, and `registry refresh` reports any non-disabled unusable entry as failed. `registry add`
+refuses what the list could not read back (`BAD_VALUE`, exit 2). With no list yet, the CLI starts it
+as the server does: with the official registry when `QTAP_OFFICIAL_REGISTRY_PUBLIC_KEY` (or its
+`QUILLTAP_` fallback) is in the CLI's own environment. `registry refresh` validates each fetched index
+against `RegistryIndexSchema` before writing through `registryCache`, sweeps stale cache files
+afterwards, and warns rather than dropping results if saving fetch dates fails; `search` and `update`
+read whatever the app or CLI has cached without making a network request. `install`, `update` and
+`uninstall` run through the engine's staged swap so a failure leaves the previous theme and index
+entry intact; an unreadable `themes-index.json` fails the command and is left alone, while a
+malformed one is set aside as `themes-index.json.damaged-<time>` and rebuilt from the theme folders
+(including on `themes list`, which is an accepted write during a read command). `install` and
+`validate` take a file and refuse an http(s) address (`BAD_VALUE`, exit 2).
 
 Never edit the generated file. After any change to what it bundles, run
 `npm run build:cli-theme-engine`; `npm run lint` runs the build with `--check` and fails while the

@@ -95,6 +95,10 @@ const TWINS: Twin[] = [
   // S15.P8: the theme registry cache folder is owned by the server's
   // lib/themes/theme-files.ts (registryCache), through the theme engine bundle.
   { phase: 'S15.P8', what: "the theme registry cache folder named by hand (the theme engine's registryCache)", pattern: /Themes?Dir\([^)]*\),\s*['"]\.cache['"]/, sample: "return path.join(getThemesDir(dataDir), '.cache');" },
+  // S15.P10: the installed theme index and theme folder removal are owned by
+  // lib/themes/theme-files.ts, through the theme engine bundle.
+  { phase: 'S15.P10', what: "the theme index named by hand (the theme engine's themeIndexStore)", pattern: /themes-index\.json/, sample: "return path.join(getThemesDir(instanceRoot), 'themes-index.json');" },
+  { phase: 'S15.P10', what: "a theme folder removed by hand (the theme engine's staged install/uninstall)", pattern: /\brm\(\s*installPath\b/, sample: 'await fsp.rm(installPath, { recursive: true, force: true });' },
   // S16.P1: store path equality and folder membership in SQL come from
   // store-path-sql.ts, through the core bundle.
   {

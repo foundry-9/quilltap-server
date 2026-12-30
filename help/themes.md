@@ -72,7 +72,7 @@ To install one:
 
 A message tells you whether it installed. The new theme appears in the list at once.
 
-Quilltap checks every bundle before it installs anything. A bundle is refused, with the reason shown, if it is too large (50 MB in total, 10 MB for any one file, 200 files), contains files outside its own folder or symbolic links, or is not in the current format.
+Quilltap checks every bundle before it installs anything. A bundle is refused, with the reason shown, if it is too large (50 MB in total, 10 MB for any one file, 200 files), contains files outside its own folder or symbolic links, or is not in the current format. When an install or update fails, the version already installed stays and keeps working.
 
 ## Install a theme from a registry
 
@@ -224,7 +224,7 @@ A registry index is a JSON file listing themes with download addresses, SHA-256 
 
 **My theme went back to Default.** The theme can no longer be loaded: it was uninstalled, or it is in the old format. Quilltap tells you once and keeps using Default until you choose another.
 
-**Installing failed.** The message gives the reason. The usual ones are a file over the size limits, a bundle in the old format, or a bundle with a bad manifest. Run `npx quilltap themes validate` on it for the exact line.
+**Installing failed.** The message gives the reason. The usual ones are a file over the size limits, a bundle in the old format, or a bundle with a bad manifest. Run `npx quilltap themes validate` on it for the exact line. When an install or update fails, the version already installed stays and keeps working.
 
 **A message says the list of theme registries cannot be used.** Quilltap keeps your registries in `sources.json`, in the instance's `themes/` folder. If that file is damaged, Quilltap leaves it alone and shows this message. Repair the file in a text editor, or move it somewhere else and add your registries again. If only one registry in the file has a mistake, the others keep working. The app shows unusable registries in the Sources list, where a named one can be removed (a nameless entry has to be corrected in the file); `npx quilltap themes registry list` also names the one with the mistake so you can remove it with `registry remove` and add it again.
 

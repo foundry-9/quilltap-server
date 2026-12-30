@@ -15,9 +15,13 @@ import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { createBackup } from '@/lib/backup/backup-service';
 import { restore } from '@/lib/backup/restore/restore';
 import { getNpmPluginsDir, getThemesDir } from '@/lib/paths';
-import { readIndex, writeIndex } from '@/lib/themes/bundle-loader';
+import { themeIndexStore } from '@/lib/themes/theme-files';
 import { addSource, getSources, removeSource } from '@/lib/themes/registry-client';
 import { themeRegistry } from '@/lib/themes/theme-registry';
+
+const readIndex = () => themeIndexStore(getThemesDir()).read();
+const writeIndex = (next: { version: 1; themes: ReturnType<typeof registryIndexEntry>[] }) =>
+  themeIndexStore(getThemesDir()).update(() => ({ next, result: undefined }));
 
 const VALID_TOKENS = {
   primitives: {},
@@ -177,6 +181,21 @@ describe('restored themes and theme registries (S15.P5)', () => {
     expect(readThemeVersion(themesDir, 'moss')).toBe('1.0.0');
     const index = await readIndex();
     expect(index.themes).toEqual([expect.objectContaining({ id: 'moss', version: '1.0.0', registrySource: 'Example' })]);
+  }, 120_000);
+
+  it('removes files that only the replaced installed copy had in replace mode (S15.P10)', async () => {
+    const themesDir = getThemesDir();
+    writeThemeFolder(themesDir, 'moss', '1.0.0');
+    await writeIndex({ version: 1, themes: [registryIndexEntry('moss', '1.0.0', 'Example')] });
+    const zipPath = await makeBackupZip();
+
+    fs.writeFileSync(path.join(themesDir, 'moss', 'stray.css'), '/* only in current install */');
+    expect(fs.existsSync(path.join(themesDir, 'moss', 'stray.css'))).toBe(true);
+
+    await restore(zipPath, { mode: 'replace' });
+
+    expect(fs.existsSync(path.join(themesDir, 'moss', 'stray.css'))).toBe(false);
+    expect(readThemeVersion(themesDir, 'moss')).toBe('1.0.0');
   }, 120_000);
 
   it('backs up and restores added theme registries', async () => {

@@ -34,7 +34,11 @@ export {
   unusableSourceSentence,
   registryCache,
   cacheEntryAgeMs,
+  themeIndexStore,
+  installThemeBundleIntoDir,
+  uninstallThemeFromDir,
   ThemeSourceError,
+  type ThemeInstallSource,
 } from '../theme-files';
 export { RegistryIndexSchema } from '../types';
 export { JsonStoreError } from '@/lib/files/json-store';

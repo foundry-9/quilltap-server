@@ -200,6 +200,135 @@ describe('quilltap themes install / uninstall / export', () => {
     const exported = await run(['export', '../precious', '--output', path.join(tempDir, 'x.qtap-theme')]);
     expect(exported.code).toBe(3); // NOT_FOUND
   });
+
+  it('leaves 1.0.0 intact on disk and listed when unpacking 2.0.0 fails (S15.P10)', async () => {
+    const v1 = await makeBundle('moss-v1', { ...MANIFEST, id: 'moss', name: 'Moss', version: '1.0.0' });
+    expect((await run(['install', v1])).code).toBe(0);
+
+    const v2 = await makeBundle('moss-v2', { ...MANIFEST, id: 'moss', name: 'Moss', version: '2.0.0' });
+    const realWriteFile = fsp.writeFile.bind(fsp);
+    const themesPrefix = `${path.resolve(themesDir())}${path.sep}`;
+    let writesUnderThemes = 0;
+    const writeSpy = jest.spyOn(fsp, 'writeFile').mockImplementation(async (file, data, opts) => {
+      const resolved = typeof file === 'string' ? path.resolve(file) : '';
+      if (resolved.startsWith(themesPrefix)) {
+        writesUnderThemes++;
+        if (writesUnderThemes >= 2) {
+          throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+        }
+      }
+      return realWriteFile(file, data, opts);
+    });
+
+    try {
+      const failed = await run(['install', v2, '--json']);
+      expect(failed.code).toBe(1);
+      expect(failed.json.error.code).toBe('ERROR');
+    } finally {
+      writeSpy.mockRestore();
+    }
+
+    const onDisk = JSON.parse(await fsp.readFile(path.join(themesDir(), 'moss', 'theme.json'), 'utf-8'));
+    expect(onDisk.version).toBe('1.0.0');
+    const listed = await run(['list', '--json']);
+    expect(listed.code).toBe(0);
+    expect(listed.json.data).toEqual([expect.objectContaining({ id: 'moss', version: '1.0.0' })]);
+  });
+
+  it('refuses install when themes-index.json is a directory, and sets aside non-JSON index and rebuilds it (S15.P10)', async () => {
+    const mossV1 = await makeBundle('moss-v1', { ...MANIFEST, id: 'moss', name: 'Moss', version: '1.0.0' });
+    expect((await run(['install', mossV1])).code).toBe(0);
+
+    // Case A: themes-index.json is a directory -> fails and leaves moss untouched
+    const indexPath = path.join(themesDir(), 'themes-index.json');
+    await fsp.rm(indexPath, { force: true });
+    await fsp.mkdir(indexPath, { recursive: true });
+
+    const fernBundle = await makeBundle('fern-v1', { ...MANIFEST, id: 'fern', name: 'Fern', version: '1.0.0' });
+    const dirResult = await run(['install', fernBundle, '--json']);
+    expect(dirResult.code).toBe(1);
+    expect(fs.existsSync(path.join(themesDir(), 'fern'))).toBe(false);
+    expect((await fsp.stat(indexPath)).isDirectory()).toBe(true);
+
+    // Case B: themes-index.json holds non-JSON text -> set aside and rebuilt with moss + fern
+    await fsp.rm(indexPath, { recursive: true, force: true });
+    const badText = '{ corrupt cli index';
+    await fsp.writeFile(indexPath, badText);
+
+    const rebuiltResult = await run(['install', fernBundle, '--json']);
+    expect(rebuiltResult.code).toBe(0);
+
+    const files = await fsp.readdir(themesDir());
+    const damaged = files.filter((f) => f.startsWith('themes-index.json.damaged-'));
+    expect(damaged).toHaveLength(1);
+    expect(await fsp.readFile(path.join(themesDir(), damaged[0]), 'utf-8')).toBe(badText);
+
+    const index = JSON.parse(await fsp.readFile(indexPath, 'utf-8'));
+    expect(index.themes.map((t) => t.id).sort()).toEqual(['fern', 'moss']);
+  });
+
+  it('install of an invalid bundle returns PROBLEMS_FOUND with the validation report (S15.P10)', async () => {
+    const badBundle = await makeBundle('bad-manifest', { ...MANIFEST, format: 'wrong' });
+    const res = await run(['install', badBundle, '--json']);
+    expect(res.code).toBe(8);
+    expect(res.json.error.code).toBe('PROBLEMS_FOUND');
+    expect(res.json.error.details).toMatchObject({ valid: false });
+  });
+
+  it('update of a registry theme records the registry name and download address (S15.P10)', async () => {
+    const v1 = await makeBundle('moss-v1', { ...MANIFEST, id: 'moss', name: 'Moss', version: '1.0.0' });
+    expect((await run(['install', v1])).code).toBe(0);
+
+    const v2 = await makeBundle('moss-v2', { ...MANIFEST, id: 'moss', name: 'Moss', version: '2.0.0' });
+    const v2Bytes = await fsp.readFile(v2);
+    const v2Sha = require('crypto').createHash('sha256').update(v2Bytes).digest('hex');
+
+    const regUrl = 'https://reg.example.com/index.json';
+    const dlUrl = 'https://reg.example.com/moss-2.0.0.qtap-theme';
+    await run(['registry', 'add', regUrl, '--name', 'reg']);
+    await engine.registryCache(themesDir()).write(
+      { name: 'reg', url: regUrl },
+      {
+        registry: { name: 'reg', url: regUrl, version: 1 },
+        themes: [{
+          id: 'moss',
+          name: 'Moss',
+          version: '2.0.0',
+          author: 'Test Author',
+          downloadUrl: dlUrl,
+          sha256: v2Sha,
+          publishedAt: '2026-01-01T00:00:00.000Z',
+        }],
+      },
+      new Date().toISOString(),
+    );
+
+    const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      arrayBuffer: async () => v2Bytes.buffer.slice(v2Bytes.byteOffset, v2Bytes.byteOffset + v2Bytes.byteLength),
+    });
+    try {
+      const updated = await run(['update', 'moss', '--json']);
+      expect(updated.code).toBe(0);
+      expect(updated.json.data.updates).toEqual([
+        expect.objectContaining({ id: 'moss', from: '1.0.0', to: '2.0.0', status: 'updated' }),
+      ]);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+
+    const index = JSON.parse(await fsp.readFile(path.join(themesDir(), 'themes-index.json'), 'utf-8'));
+    expect(index.themes).toEqual([
+      expect.objectContaining({
+        id: 'moss',
+        version: '2.0.0',
+        source: 'registry',
+        sourceUrl: dlUrl,
+        registrySource: 'reg',
+      }),
+    ]);
+  });
 });
 
 describe('--json: the envelope and the exit-code table', () => {

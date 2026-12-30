@@ -48,6 +48,8 @@ export interface StagedSwap {
   discard(staged: string): Promise<void>;
   /** Move `<root>/<dirName>` (if there is one) to `<root>/.previous/<dirName>`, then rename `staged` to `<root>/<dirName>`. */
   swapIn(dirName: string, staged: string): Promise<Swap>;
+  /** Move `<root>/<dirName>` to `<root>/.previous/<dirName>`. `commit` deletes it; `rollBack` puts it back. */
+  moveOut(dirName: string): Promise<Swap>;
   /** Put back every copy left in `.previous` by a swap that did not finish, and delete leftover staging folders. */
   recoverInterrupted(): Promise<{ restored: string[]; stagingRemoved: string[] }>;
 }
@@ -155,6 +157,61 @@ export function createStagedSwap(name: string, root: () => string): StagedSwap {
             });
           });
         }
+        swapState.inFlight.delete(target);
+        throw error;
+      }
+    },
+
+    async moveOut(dirName: string): Promise<Swap> {
+      const baseDir = path.resolve(root());
+      const target = path.join(baseDir, dirName);
+      const previousDir = path.join(baseDir, PREVIOUS_DIR_NAME, dirName);
+
+      swapState.inFlight.add(target);
+      try {
+        await fs.mkdir(path.dirname(previousDir), { recursive: true });
+        await fs.rm(previousDir, { recursive: true, force: true });
+        await fs.rename(target, previousDir);
+        logger.debug('Moved folder aside for removal', {
+          context: CONTEXT,
+          swap: name,
+          dirName,
+        });
+
+        return {
+          async commit(): Promise<void> {
+            try {
+              await fs.rm(previousDir, { recursive: true, force: true });
+              logger.debug('Committed staged removal', { context: CONTEXT, swap: name, dirName });
+            } finally {
+              swapState.inFlight.delete(target);
+            }
+          },
+
+          async rollBack(): Promise<void> {
+            const attempt = async (): Promise<void> => {
+              await fs.rm(target, { recursive: true, force: true });
+              await fs.rename(previousDir, target);
+            };
+            try {
+              try {
+                await attempt();
+              } catch (firstError) {
+                logger.warn('Staged removal rollback failed; trying once more', {
+                  context: CONTEXT,
+                  swap: name,
+                  dirName,
+                  error: getErrorMessage(firstError),
+                });
+                await attempt();
+              }
+              logger.debug('Rolled back staged removal', { context: CONTEXT, swap: name, dirName });
+            } finally {
+              swapState.inFlight.delete(target);
+            }
+          },
+        };
+      } catch (error) {
         swapState.inFlight.delete(target);
         throw error;
       }

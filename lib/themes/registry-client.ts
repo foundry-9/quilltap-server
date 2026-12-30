@@ -18,7 +18,7 @@ import { getThemesDir } from '@/lib/paths';
 import { getErrorMessage } from '@/lib/error-utils';
 import { compareVersions, parseVersion } from '@/lib/utils/semver';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
-import { installThemeBundle, readIndex, writeIndex } from '@/lib/themes/bundle-loader';
+import { installThemeBundle } from '@/lib/themes/bundle-loader';
 import { CURRENT_THEME_FORMAT_VERSION, type RefusedTheme } from '@/lib/themes/refused';
 import { OFFICIAL_REGISTRY_PUBLIC_KEY } from '@/lib/themes/crypto';
 import { assessRegistryIndex, checkBundleSignature, RegistryVerificationError } from '@/lib/themes/registry-trust';
@@ -30,6 +30,7 @@ import {
   registryCache,
   removeThemeSource,
   startingThemeSources,
+  themeIndexStore,
   themeSourcesStore,
   unusableSourceName,
   unusableSourceSentence,
@@ -41,7 +42,6 @@ import {
   type RegistryIndex,
   type RegistryTheme,
   type ThemeUpdate,
-  type ThemeBundleIndexEntry,
   RegistryIndexSchema,
 } from '@/lib/themes/types';
 
@@ -88,13 +88,8 @@ export function isNewerVersion(versionA: string, versionB: string): boolean {
 }
 
 // ============================================================================
-// INDEX FILE HELPERS
+// REGISTRY FILTERING
 // ============================================================================
-
-// The installed-theme index is read and written by the bundle loader, which
-// validates it and rebuilds a malformed one from the theme directories.
-const readBundleIndex = readIndex;
-const writeBundleIndex = writeIndex;
 
 /**
  * Whether a registry entry is a theme this Quilltap can wear. An entry that
@@ -602,20 +597,15 @@ export async function installFromRegistry(
     // Write to temp file
     await fs.writeFile(tempFile, buffer);
 
-    // Install via bundle-loader
-    const installResult = await installThemeBundle(tempFile);
+    // Install via bundle-loader with registry provenance in one index write
+    const installResult = await installThemeBundle(tempFile, {
+      kind: 'registry',
+      name: source.name,
+      url: null,
+      signatureVerified: verified,
+    });
     if (!installResult.success) {
       return { success: false, error: installResult.error, refused: installResult.refused };
-    }
-
-    // Update the themes-index.json entry with registry metadata
-    const bundleIndex = await readBundleIndex();
-    const entry = bundleIndex.themes.find(t => t.id === installResult.themeId);
-    if (entry) {
-      entry.source = 'registry';
-      entry.registrySource = source.name;
-      entry.signatureVerified = verified;
-      await writeBundleIndex(bundleIndex);
     }
 
     registryLogger.info('Theme installed from registry', {
@@ -654,7 +644,7 @@ export async function installFromRegistry(
 export async function checkForUpdates(): Promise<ThemeUpdate[]> {
   registryLogger.info('Checking for theme updates');
 
-  const bundleIndex = await readBundleIndex();
+  const bundleIndex = await themeIndexStore(getThemesDir()).read();
   const registryThemes = bundleIndex.themes.filter(t => t.source === 'registry');
 
   if (registryThemes.length === 0) {

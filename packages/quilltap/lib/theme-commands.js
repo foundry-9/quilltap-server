@@ -50,28 +50,21 @@ function getThemesDir(instanceRoot) {
   return path.join(instanceRoot, 'themes');
 }
 
-function getIndexPath(instanceRoot) {
-  return path.join(getThemesDir(instanceRoot), 'themes-index.json');
-}
-
 // ============================================================================
 // INDEX MANAGEMENT
 // ============================================================================
 
-async function readIndex(instanceRoot) {
-  const indexPath = getIndexPath(instanceRoot);
-  try {
-    const data = await fsp.readFile(indexPath, 'utf-8');
-    return JSON.parse(data);
-  } catch {
-    return { version: 1, themes: [] };
-  }
+function cliErrorFromStore(err) {
+  return new CliError(err.code === 'CONTENDED' ? 'CONFLICT' : 'ERROR', err.message, { hint: `The file is ${err.path}` });
 }
 
-async function writeIndex(index, instanceRoot) {
-  const indexPath = getIndexPath(instanceRoot);
-  await fsp.mkdir(path.dirname(indexPath), { recursive: true });
-  await fsp.writeFile(indexPath, JSON.stringify(index, null, 2), 'utf-8');
+async function withThemeIndex(instanceRoot, work) {
+  try {
+    return await work(engine.themeIndexStore(getThemesDir(instanceRoot)));
+  } catch (err) {
+    if (!(err instanceof engine.JsonStoreError)) throw err;
+    throw cliErrorFromStore(err);
+  }
 }
 
 // ============================================================================
@@ -148,44 +141,6 @@ function printWarnings(result, indent) {
   for (const warning of result.warnings) o.line(`${indent}${c.yellow}Warning:${c.reset} ${warning}`);
 }
 
-/**
- * Validate a downloaded or local .qtap-theme file and install it: the old
- * install is removed only after validation passes, the archive is extracted
- * through the engine's one extraction routine, and the index is updated.
- * Returns { ok, manifest?, validation, error? }.
- */
-async function installBundleFile(zipPath, dataDir, indexFields) {
-  const validation = await engine.validateThemeBundle(zipPath);
-  if (!validation.valid || !validation.manifest) return { ok: false, validation };
-
-  const manifest = validation.manifest;
-  const installPath = installPathFor(manifest.id, dataDir);
-  if (!installPath) return { ok: false, validation, error: `Invalid theme id: ${manifest.id}` };
-
-  try {
-    await fsp.rm(installPath, { recursive: true, force: true });
-    await engine.extractThemeBundle(zipPath, installPath);
-
-    const index = await readIndex(dataDir);
-    index.themes = index.themes.filter(t => t.id !== manifest.id);
-    index.themes.push({
-      id: manifest.id,
-      version: manifest.version,
-      installedAt: new Date().toISOString(),
-      source: 'file',
-      sourceUrl: null,
-      registrySource: null,
-      signatureVerified: false,
-      ...indexFields,
-    });
-    await writeIndex(index, dataDir);
-    return { ok: true, manifest, validation, installPath };
-  } catch (err) {
-    await fsp.rm(installPath, { recursive: true, force: true }).catch(() => {});
-    return { ok: false, validation, error: err.message };
-  }
-}
-
 function authorName(author) {
   if (!author) return '';
   return typeof author === 'string' ? author : author.name || '';
@@ -207,7 +162,7 @@ function problemsFound(summary, details) {
 async function listThemes(dataDir) {
   const o = out();
   const themesDir = getThemesDir(dataDir);
-  const index = await readIndex(dataDir);
+  const index = await withThemeIndex(dataDir, (store) => store.read());
   const rows = [];
 
   o.line(`\n${c.bold}Installed Theme Bundles${c.reset}\n`);
@@ -321,8 +276,11 @@ async function installTheme(source, dataDir) {
   o.line(`\n${c.bold}Installing theme from:${c.reset} ${resolvedSource}\n`);
 
   const missing = !(await exists(resolvedSource));
-  const result = await installBundleFile(resolvedSource, dataDir, {});
+  const result = await engine.installThemeBundleIntoDir(getThemesDir(dataDir), resolvedSource, { kind: 'file' });
   if (!result.ok) {
+    if (result.storeError) {
+      throw cliErrorFromStore(result.storeError);
+    }
     if (result.error) {
       throw new CliError('ERROR', `Installation failed: ${result.error}`);
     }
@@ -355,26 +313,23 @@ async function installTheme(source, dataDir) {
  */
 async function uninstallTheme(themeId, dataDir) {
   const o = out();
-  const installPath = installPathFor(themeId, dataDir);
 
   o.line(`\n${c.bold}Uninstalling theme:${c.reset} ${themeId}\n`);
 
-  // Check if theme exists
-  if (!installPath || !(await exists(installPath))) {
-    throw new CliError('NOT_FOUND', `Theme "${themeId}" not found.`);
+  const result = await engine.uninstallThemeFromDir(getThemesDir(dataDir), themeId);
+  if (!result.ok) {
+    if (result.notFound) {
+      throw new CliError('NOT_FOUND', `Theme "${themeId}" not found.`);
+    }
+    if (result.storeError) {
+      throw cliErrorFromStore(result.storeError);
+    }
+    throw new CliError('ERROR', `Uninstall failed: ${result.error}`);
   }
-
-  // Remove directory
-  await fsp.rm(installPath, { recursive: true, force: true });
-
-  // Update index
-  const index = await readIndex(dataDir);
-  index.themes = index.themes.filter(t => t.id !== themeId);
-  await writeIndex(index, dataDir);
 
   o.line(`  ${c.green}Uninstalled successfully.${c.reset}`);
   o.line('');
-  return { id: themeId, path: installPath };
+  return { id: themeId, path: result.path };
 }
 
 /**
@@ -775,7 +730,7 @@ async function searchThemes(query, dataDir) {
  */
 async function updateThemes(themeId, dataDir) {
   const o = out();
-  const index = await readIndex(dataDir);
+  const index = await withThemeIndex(dataDir, (store) => store.read());
   const record = { updates: [] };
 
   const themesToCheck = themeId
@@ -870,10 +825,11 @@ async function updateThemes(themeId, dataDir) {
       o.line(`${c.green}OK${c.reset}`);
       o.write(`    Installing... `);
 
-      const result = await installBundleFile(tmpFile, dataDir, {
-        source: 'registry',
-        sourceUrl: available.downloadUrl,
-        registrySource: available._registry,
+      const result = await engine.installThemeBundleIntoDir(getThemesDir(dataDir), tmpFile, {
+        kind: 'registry',
+        name: available._registry,
+        url: available.downloadUrl,
+        signatureVerified: false,
       });
       await fsp.unlink(tmpFile).catch(() => {});
       if (!result.ok) {

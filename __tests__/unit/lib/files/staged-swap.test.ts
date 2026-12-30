@@ -209,4 +209,42 @@ describe('createStagedSwap (S15.P9)', () => {
 
     await swapA.commit();
   });
+
+  it('moveOut moves the folder to .previous and commit removes it (S15.P10)', async () => {
+    writeMarker(path.join(root, 'a'), 'v1');
+    const swapper = createStagedSwap('test', () => root);
+
+    const swap = await swapper.moveOut('a');
+    expect(fs.existsSync(path.join(root, 'a'))).toBe(false);
+    expect(readMarker(path.join(root, '.previous', 'a'))).toBe('v1');
+
+    await swap.commit();
+    expect(fs.existsSync(path.join(root, 'a'))).toBe(false);
+    expect(fs.existsSync(path.join(root, '.previous', 'a'))).toBe(false);
+  });
+
+  it('moveOut then rollBack puts the folder back intact (S15.P10)', async () => {
+    writeMarker(path.join(root, 'a'), 'v1');
+    const swapper = createStagedSwap('test', () => root);
+
+    const swap = await swapper.moveOut('a');
+    expect(fs.existsSync(path.join(root, 'a'))).toBe(false);
+
+    await swap.rollBack();
+    expect(readMarker(path.join(root, 'a'))).toBe('v1');
+    expect(fs.existsSync(path.join(root, '.previous', 'a'))).toBe(false);
+  });
+
+  it('moveOut marks the folder in flight so recoverInterrupted leaves it alone (S15.P10)', async () => {
+    writeMarker(path.join(root, 'a'), 'v1');
+    const swapper = createStagedSwap('test', () => root);
+
+    const swap = await swapper.moveOut('a');
+    const outcome = await swapper.recoverInterrupted();
+    expect(outcome).toEqual({ restored: [], stagingRemoved: [] });
+    expect(fs.existsSync(path.join(root, 'a'))).toBe(false);
+    expect(readMarker(path.join(root, '.previous', 'a'))).toBe('v1');
+
+    await swap.commit();
+  });
 });

@@ -18,9 +18,22 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
+import { getErrorMessage } from '@/lib/error-utils';
 import { defineJsonStore, JsonStoreError, type JsonStore } from '@/lib/files/json-store';
+import { createStagedSwap, type Swap } from '@/lib/files/staged-swap';
 import { logger } from '@/lib/logger';
-import { RegistryIndexSchema, RegistrySourceSchema, type RegistryIndex, type RegistrySource } from './types';
+import { createKeyedLock } from '@/lib/utils/keyed-lock';
+import { extractThemeBundle, validateThemeBundle, type ValidationResult } from './bundle-archive';
+import {
+  RegistryIndexSchema,
+  RegistrySourceSchema,
+  ThemeBundleIndexSchema,
+  type QtapThemeManifest,
+  type RegistryIndex,
+  type RegistrySource,
+  type ThemeBundleIndex,
+  type ThemeBundleIndexEntry,
+} from './types';
 
 const filesLogger = logger.child({ module: 'theme-files' });
 
@@ -360,4 +373,296 @@ export function registryCache(themesDir: string): RegistryCache {
       return removed;
     },
   };
+}
+
+// ============================================================================
+// INSTALLED THEMES INDEX, STAGED INSTALL, UNINSTALL AND PLACING
+// ============================================================================
+
+const THEME_INDEX_FILENAME = 'themes-index.json';
+const withThemesInstallLock = createKeyedLock('themes.install');
+
+/** Where an installed theme bundle came from. */
+export type ThemeInstallSource =
+  | { kind: 'file' }
+  | { kind: 'url'; url: string }
+  | { kind: 'registry'; name: string; url: string | null; signatureVerified: boolean };
+
+/** Outcome of the shared staged theme install. */
+export type SharedThemeInstallResult =
+  | { ok: true; manifest: QtapThemeManifest; validation: ValidationResult; installPath: string }
+  | { ok: false; validation: ValidationResult; error?: string; storeError?: JsonStoreError };
+
+/** Outcome of the shared staged theme uninstall. */
+export type SharedThemeUninstallResult =
+  | { ok: true; themeId: string; path: string }
+  | { ok: false; themeId: string; notFound?: boolean; error: string; storeError?: JsonStoreError };
+
+/** A fresh index entry for a bundle found on disk without one. */
+export function themeEntryFromDisk(id: string, version: string): ThemeBundleIndexEntry {
+  return {
+    id,
+    version,
+    installedAt: new Date().toISOString(),
+    source: 'file',
+    sourceUrl: null,
+    registrySource: null,
+    signatureVerified: false,
+  };
+}
+
+/**
+ * Rebuild the index from the installed bundle directories under `themesDir`.
+ * Skips dot folders (`.cache`, `.staging`, `.previous`). Never calls the store.
+ */
+async function rebuildThemeIndexFromDisk(themesDir: string): Promise<ThemeBundleIndex> {
+  const themes: ThemeBundleIndexEntry[] = [];
+  let dirs: string[] = [];
+  try {
+    dirs = (await fs.readdir(themesDir, { withFileTypes: true }))
+      .filter((e) => e.isDirectory() && !e.name.startsWith('.'))
+      .map((e) => e.name);
+  } catch {
+    // No themes directory: an empty index.
+  }
+  for (const dir of dirs) {
+    try {
+      const json = JSON.parse(await fs.readFile(path.join(themesDir, dir, 'theme.json'), 'utf-8')) as {
+        id?: unknown;
+        version?: unknown;
+      };
+      const id = typeof json.id === 'string' ? json.id : dir;
+      const version = typeof json.version === 'string' ? json.version : 'unknown';
+      themes.push(themeEntryFromDisk(id, version));
+    } catch {
+      filesLogger.debug('Skipping a theme directory without a readable theme.json while rebuilding the index', { dir });
+    }
+  }
+  return { version: 1, themes };
+}
+
+/**
+ * The installed themes index (`<themesDir>/themes-index.json`).
+ * Absent is an empty index; an unreadable file throws `JsonStoreError`; a file
+ * that does not fit `ThemeBundleIndexSchema` is set aside under
+ * `themes-index.json.damaged-<time>` and rebuilt from the theme folders.
+ */
+export function themeIndexStore(themesDir: string): JsonStore<ThemeBundleIndex> {
+  return defineJsonStore<ThemeBundleIndex>('installed themes index', {
+    path: () => path.join(themesDir, THEME_INDEX_FILENAME),
+    schema: ThemeBundleIndexSchema,
+    initial: () => ({ version: 1, themes: [] }),
+    whenInvalid: {
+      setAside: () => rebuildThemeIndexFromDisk(themesDir),
+    },
+  });
+}
+
+function isSafeThemeFolderName(dirName: string): boolean {
+  if (!dirName || dirName.startsWith('.')) return false;
+  if (dirName.includes('/') || dirName.includes('\\')) return false;
+  return true;
+}
+
+function entryForSource(manifest: QtapThemeManifest, source: ThemeInstallSource): ThemeBundleIndexEntry {
+  const installedAt = new Date().toISOString();
+  switch (source.kind) {
+    case 'file':
+      return {
+        id: manifest.id,
+        version: manifest.version,
+        installedAt,
+        source: 'file',
+        sourceUrl: null,
+        registrySource: null,
+        signatureVerified: false,
+      };
+    case 'url':
+      return {
+        id: manifest.id,
+        version: manifest.version,
+        installedAt,
+        source: 'url',
+        sourceUrl: source.url,
+        registrySource: null,
+        signatureVerified: false,
+      };
+    case 'registry':
+      return {
+        id: manifest.id,
+        version: manifest.version,
+        installedAt,
+        source: 'registry',
+        sourceUrl: source.url,
+        registrySource: source.name,
+        signatureVerified: source.signatureVerified,
+      };
+  }
+}
+
+/**
+ * Validate a `.qtap-theme` bundle, unpack it into a staging folder, swap it
+ * into `<themesDir>/<id>`, update `themes-index.json`, and commit. Any failure
+ * after staging discards the staged copy or rolls back the swap so an existing
+ * install stays intact.
+ */
+export async function installThemeBundleIntoDir(
+  themesDir: string,
+  zipPath: string,
+  source: ThemeInstallSource = { kind: 'file' },
+): Promise<SharedThemeInstallResult> {
+  const validation = await validateThemeBundle(zipPath);
+  if (!validation.valid || !validation.manifest) {
+    return { ok: false, validation };
+  }
+
+  const manifest = validation.manifest;
+  const themeId = manifest.id;
+  if (!isSafeThemeFolderName(themeId)) {
+    return { ok: false, validation, error: `Invalid theme id: ${themeId}` };
+  }
+
+  const resolvedThemesDir = path.resolve(themesDir);
+  return withThemesInstallLock(resolvedThemesDir, async () => {
+    const swapper = createStagedSwap('themes', () => themesDir);
+    let staged: string | null = null;
+    let swap: Swap | null = null;
+    try {
+      staged = await swapper.stage(themeId);
+      await extractThemeBundle(zipPath, staged);
+      swap = await swapper.swapIn(themeId, staged);
+      staged = null;
+
+      const entry = entryForSource(manifest, source);
+      await themeIndexStore(themesDir).update((index) => ({
+        next: {
+          ...index,
+          themes: [...index.themes.filter((t) => t.id !== themeId), entry],
+        },
+        result: undefined,
+      }));
+
+      await swap.commit();
+      const installPath = path.join(themesDir, themeId);
+      filesLogger.debug('Installed theme bundle via staged swap', {
+        themeId,
+        version: manifest.version,
+        source: source.kind,
+      });
+      return { ok: true, manifest, validation, installPath };
+    } catch (err) {
+      if (swap) {
+        await swap.rollBack().catch((rbErr) => {
+          filesLogger.warn('Could not roll back theme install swap', {
+            themeId,
+            error: getErrorMessage(rbErr),
+          });
+        });
+      } else if (staged) {
+        await swapper.discard(staged);
+      }
+      return {
+        ok: false,
+        validation,
+        error: getErrorMessage(err),
+        ...(err instanceof JsonStoreError ? { storeError: err } : {}),
+      };
+    }
+  });
+}
+
+/**
+ * Uninstall an installed theme folder via staged `moveOut`, updating
+ * `themes-index.json` before committing. A failed index update rolls the
+ * folder back into place.
+ */
+export async function uninstallThemeFromDir(
+  themesDir: string,
+  dirName: string,
+): Promise<SharedThemeUninstallResult> {
+  if (!isSafeThemeFolderName(dirName)) {
+    return { ok: false, themeId: dirName, notFound: true, error: 'Theme not found' };
+  }
+
+  const resolvedThemesDir = path.resolve(themesDir);
+  return withThemesInstallLock(resolvedThemesDir, async () => {
+    const targetPath = path.join(themesDir, dirName);
+    try {
+      await fs.access(targetPath);
+    } catch {
+      return { ok: false, themeId: dirName, notFound: true, error: 'Theme not found' };
+    }
+
+    const swapper = createStagedSwap('themes', () => themesDir);
+    let swap: Swap | null = null;
+    try {
+      swap = await swapper.moveOut(dirName);
+      await themeIndexStore(themesDir).update((index) => ({
+        next: {
+          ...index,
+          themes: index.themes.filter((t) => t.id !== dirName),
+        },
+        result: undefined,
+      }));
+      await swap.commit();
+      filesLogger.debug('Uninstalled theme bundle via staged swap', { themeId: dirName });
+      return { ok: true, themeId: dirName, path: targetPath };
+    } catch (err) {
+      if (swap) {
+        await swap.rollBack().catch((rbErr) => {
+          filesLogger.warn('Could not roll back theme uninstall swap', {
+            themeId: dirName,
+            error: getErrorMessage(rbErr),
+          });
+        });
+      }
+      return {
+        ok: false,
+        themeId: dirName,
+        error: getErrorMessage(err),
+        ...(err instanceof JsonStoreError ? { storeError: err } : {}),
+      };
+    }
+  });
+}
+
+/**
+ * Place a theme folder from `sourceDir` into `<themesDir>/<dirName>` via
+ * staged swap so files that only an earlier copy had are never left behind.
+ */
+export async function placeThemeFolderInDir(
+  themesDir: string,
+  sourceDir: string,
+  dirName: string,
+): Promise<void> {
+  if (!isSafeThemeFolderName(dirName)) {
+    throw new Error(`Invalid theme folder name: ${dirName}`);
+  }
+
+  const resolvedThemesDir = path.resolve(themesDir);
+  await withThemesInstallLock(resolvedThemesDir, async () => {
+    const swapper = createStagedSwap('themes', () => themesDir);
+    let staged: string | null = null;
+    let swap: Swap | null = null;
+    try {
+      staged = await swapper.stage(dirName);
+      await fs.cp(sourceDir, staged, { recursive: true, force: true });
+      swap = await swapper.swapIn(dirName, staged);
+      staged = null;
+      await swap.commit();
+      filesLogger.debug('Placed theme folder via staged swap', { dirName });
+    } catch (err) {
+      if (swap) {
+        await swap.rollBack().catch((rbErr) => {
+          filesLogger.warn('Could not roll back placed theme folder swap', {
+            dirName,
+            error: getErrorMessage(rbErr),
+          });
+        });
+      } else if (staged) {
+        await swapper.discard(staged);
+      }
+      throw err;
+    }
+  });
 }

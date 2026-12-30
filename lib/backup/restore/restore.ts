@@ -32,7 +32,7 @@ import {
   writeArchiveSidecar,
 } from '@/lib/characters/archive-bundles';
 import { getFilesDir, getThemesDir } from '@/lib/paths';
-import { mergeRestoredThemesIntoIndex } from '@/lib/themes/bundle-loader';
+import { mergeRestoredThemesIntoIndex, placeRestoredThemeFolder } from '@/lib/themes/bundle-loader';
 import { mergeRestoredSources } from '@/lib/themes/registry-client';
 import { initializeThemeRegistry, themeRegistry } from '@/lib/themes/theme-registry';
 import { isLLMLogsDegraded } from '@/lib/database/backends/sqlite/llm-logs-client';
@@ -1923,7 +1923,7 @@ async function restoreArchive(
             }
           }
           try {
-            await fs.promises.cp(srcPath, destPath, { recursive: true, force: true });
+            await placeRestoredThemeFolder(srcPath, entry.name);
             copiedThemeFolders.push(entry.name);
             userInstalledThemesRestored++;
             moduleLogger.debug('Restored theme bundle', { themeId: entry.name });

@@ -907,6 +907,17 @@ async function performLoad(load: Promise<PluginInitializationResult>): Promise<P
       });
     }
 
+    // Same for themes, once per process, on the first full load (never before unlock).
+    try {
+      const { recoverInterruptedThemeInstalls } = await import('@/lib/themes/bundle-loader');
+      await recoverInterruptedThemeInstalls();
+    } catch (recoveryError) {
+      logger.warn('Could not recover interrupted theme installs, continuing', {
+        context: CONTEXT,
+        error: getErrorMessage(recoveryError),
+      });
+    }
+
     const scanResult = await scanPlugins();
     const previousPlugins = pluginRegistry.getAll();
     const previousErrors = pluginRegistry.exportState().errors;
