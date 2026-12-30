@@ -16,6 +16,17 @@ jest.mock('@/lib/plugins/provider-registry', () => ({
     getProvider: jest.fn(),
   },
 }))
+jest.mock('@/lib/plugins/loader', () => ({
+  ...jest.requireActual('@/lib/plugins/loader'),
+  initializePlugins: jest.fn(async () => ({
+    kind: 'loaded',
+    stats: { total: 0, enabled: 0, disabled: 0, errors: 0 },
+    warnings: [],
+    errors: [],
+    unreadFolders: [],
+  })),
+  isPluginSystemInitialized: jest.fn(() => true),
+}))
 jest.mock('@quilltap/plugin-sdk', () => ({
   isLocalEmbeddingProvider: jest.fn(),
 }))
@@ -282,5 +293,74 @@ describe('embedding service', () => {
 
     expect(await getDefaultEmbeddingProfile()).toBeNull()
     expect(await getEmbeddingProfile(profile.id)).toBe(profile)
+  })
+
+  it('retries loading plugins after PLUGIN_CHOICES_RETRY_MS when an earlier load failed and then returns the embedding (#1462)', async () => {
+    const profile = makeProfile({ provider: 'OPENAI', apiKeyId: 'key-1', normalizeL2: false })
+    mockRepos.connections.findApiKeyById.mockResolvedValue({ key_value: 'sk-test' })
+    mockGetProvider.mockReturnValue({ config: { requiresApiKey: true } } as never)
+    mockIsLocalEmbeddingProvider.mockReturnValue(false)
+
+    const loaderMod = await import('@/lib/plugins/loader')
+    const { PLUGIN_CHOICES_RETRY_MS } = loaderMod
+
+    let nowMs = 5_000_000
+    const dateSpy = jest.spyOn(Date, 'now').mockImplementation(() => nowMs)
+    let failedAt: number | null = null
+    let initialized = false
+    let loadAttempts = 0
+
+    jest.mocked(loaderMod.initializePlugins).mockImplementation(async () => {
+      if (failedAt !== null && Date.now() - failedAt < PLUGIN_CHOICES_RETRY_MS) {
+        return {
+          kind: 'failed',
+          stats: { total: 0, enabled: 0, disabled: 0, errors: 1 },
+          warnings: [],
+          errors: [{ plugin: 'system', error: 'previous failure' }],
+        }
+      }
+      loadAttempts++
+      if (loadAttempts === 1) {
+        failedAt = Date.now()
+        return {
+          kind: 'failed',
+          stats: { total: 0, enabled: 0, disabled: 0, errors: 1 },
+          warnings: [],
+          errors: [{ plugin: 'system', error: 'initial load failed' }],
+        }
+      }
+      initialized = true
+      return {
+        kind: 'loaded',
+        stats: { total: 1, enabled: 1, disabled: 0, errors: 0 },
+        warnings: [],
+        errors: [],
+        unreadFolders: [],
+      }
+    })
+    jest.mocked(loaderMod.isPluginSystemInitialized).mockImplementation(() => initialized)
+
+    const mockProvider = createMockEmbeddingProvider([0.5, 0.5])
+    mockCreateEmbeddingProvider.mockImplementation(() => {
+      if (!initialized) {
+        throw new Error('Embedding provider OPENAI not found')
+      }
+      return mockProvider as never
+    })
+
+    try {
+      // First call fails because plugin load failed.
+      await expect(generateEmbedding('hello', profile)).rejects.toThrow(/OPENAI not found/)
+      expect(loadAttempts).toBe(1)
+
+      // Advance past PLUGIN_CHOICES_RETRY_MS: next request retries the load and succeeds.
+      nowMs += PLUGIN_CHOICES_RETRY_MS + 1
+      const result = await generateEmbedding('hello', profile)
+      expect(loadAttempts).toBe(2)
+      expect(Array.from(result.embedding)).toEqual([0.5, 0.5])
+    } finally {
+      jest.mocked(loaderMod.isPluginSystemInitialized).mockReturnValue(true)
+      dateSpy.mockRestore()
+    }
   })
 })

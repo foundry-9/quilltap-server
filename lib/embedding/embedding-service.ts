@@ -10,6 +10,7 @@
 import { logger } from '@/lib/logger'
 import { getRepositories } from '@/lib/repositories/factory'
 import { providerRegistry } from '@/lib/plugins/provider-registry'
+import { ensurePluginsLoaded } from '@/lib/plugins/ensure-loaded'
 import { isLocalEmbeddingProvider } from '@quilltap/plugin-sdk'
 import { providerAcceptsApiKey } from '@/lib/llm/api-key-support'
 import type { EmbeddingProfile } from '@/lib/schemas/types'
@@ -181,6 +182,8 @@ async function generateApiEmbedding(
 ): Promise<EmbeddingResult> {
   const providerName = profile.provider
 
+  await ensurePluginsLoaded()
+
   // Get the embedding provider from the registry
   const embeddingProvider = providerRegistry.createEmbeddingProvider(providerName, profile.baseUrl || undefined)
 
@@ -254,6 +257,8 @@ async function generateBuiltinEmbedding(
   }
 
   try {
+    await ensurePluginsLoaded()
+
     // Get the local embedding provider from the registry
     const embeddingProvider = providerRegistry.createEmbeddingProvider('BUILTIN')
 

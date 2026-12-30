@@ -95,7 +95,7 @@ For each row, the loader collects the enabled plugins that declare any of the ro
 
 ### Listeners and the background-job child
 
-Background jobs run in a forked child process with its own copy of the registries. After every `reloadPlugins()` in the server process, the listener registered by `lib/startup/plugin-initialization.ts` sends `{ type: 'plugins-changed' }` to the child (`sendToChild`), and the child (`lib/background-jobs/child/child-entry.ts`) calls `reloadPlugins()` itself, behind a readiness gate so jobs wait for it. The child never runs install recovery; the parent owns the plugin folders. A child forked later loads the current plugins at its start.
+Background jobs run in a forked child process with its own copy of the registries. After every `reloadPlugins()` in the server process, the listener registered by `lib/startup/plugin-initialization.ts` sends `{ type: 'plugins-changed' }` to the child (`sendToChild`), and the child (`lib/background-jobs/child/child-entry.ts`) calls `reloadPlugins()` itself, behind a readiness gate so jobs wait for it. The child never runs install recovery; the parent owns the plugin folders. A child forked later loads the current plugins at its start, and if that load failed, subsequent LLM or embedding jobs retry through `ensurePluginsLoaded()` (`lib/plugins/ensure-loaded.ts`) once `PLUGIN_CHOICES_RETRY_MS` has elapsed.
 
 ## Lending modules to a plugin
 
@@ -148,7 +148,7 @@ Startup checks for newer versions and notifies, and never installs by itself. `l
 1. Start-up (the phase table in `lib/startup/phases/server.ts`, run by `server/main.ts` through `runServerStartup()`) runs migrations first. The `plugin-updates` phase starts the background update check for npm-installed plugins (it waits for the plugin load and does not hold startup). `initialize-plugins` calls `initializePlugins()` from `lib/startup/plugin-initialization.ts`, a thin door onto `loader.ts` that also registers the job-child listener. `file-storage` and the rest follow.
 2. The page's `StartupNotices` (`web/src/app/startup/startup-notices.service.ts`, over `lib/ui/startup/plugin-initializer.ts`) calls `POST /api/v1/system/plugins?action=initialize` once per session. It is idempotent and exists so the first page load never races an unfinished start-up (until the instance is unlocked and migrated, it gets the theme-only load, like the theme requests).
 3. `GET /api/v1/system/plugins?action=state` reports the state without triggering a load. `POST /api/v1/plugins?action=reload` rescans and reloads everything; `quilltap plugins link` calls it.
-4. `lib/llm/plugin-factory.ts` and a few services call `initializePlugins()` lazily before using a provider.
+4. `lib/llm/plugin-factory.ts` (`createLLMProvider`) and `lib/embedding/embedding-service.ts` (`generateApiEmbedding`, `generateBuiltinEmbedding`) call `ensurePluginsLoaded()` (`lib/plugins/ensure-loaded.ts`), which checks `isPluginSystemInitialized()` and lazily calls `initializePlugins()` before using a provider.
 5. The background-job child calls `initializePlugins()` at its start and `reloadPlugins()` on `plugins-changed`.
 
 ## Using the registries

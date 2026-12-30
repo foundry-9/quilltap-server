@@ -10,6 +10,7 @@
 import { logger } from '@/lib/logger';
 import type { TextProvider, ImageProvider, EmbeddingProvider, LocalEmbeddingProvider } from '@quilltap/plugin-sdk';
 import { providerRegistry } from '@/lib/plugins/provider-registry';
+import { ensurePluginsLoaded } from '@/lib/plugins/ensure-loaded';
 import { resolveProviderName } from '@/lib/plugins/provider-catalogue';
 import { searchProviderRegistry } from '@/lib/plugins/search-provider-registry';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -53,16 +54,7 @@ export async function createLLMProvider(
   baseUrl?: string
 ): Promise<TextProvider> {
   try {
-    // Check if registry is initialized, if not, initialize it
-    if (!providerRegistry.isInitialized()) {
-      pluginLogger.warn('Provider registry not initialized, initializing now', {
-        provider,
-      });
-
-      // Dynamically import to avoid circular dependencies
-      const { initializePlugins } = await import('@/lib/startup/plugin-initialization');
-      await initializePlugins();
-    }
+    await ensurePluginsLoaded();
 
     return providerRegistry.createLLMProvider(provider, baseUrl);
   } catch (error) {

@@ -108,7 +108,6 @@
     {"from":"lib/llm/connection-profile-input.ts","to":"lib/api/middleware/index.ts","fromLayer":"domain","toLayer":"api"},
     {"from":"lib/llm/fallback/engine.ts","to":"lib/services/dangerous-content/refusal.ts","fromLayer":"domain","toLayer":"orchestration"},
     {"from":"lib/llm/logged-send.ts","to":"lib/services/llm-logging.service.ts","fromLayer":"domain","toLayer":"orchestration"},
-    {"from":"lib/llm/plugin-factory.ts","to":"lib/startup/plugin-initialization.ts","fromLayer":"domain","toLayer":"orchestration"},
     {"from":"lib/llm/vision-request.ts","to":"lib/services/llm-logging.service.ts","fromLayer":"domain","toLayer":"orchestration"},
     {"from":"lib/memory/about-character-resolution.ts","to":"lib/chat/name-roster.ts","fromLayer":"domain","toLayer":"orchestration"},
     {"from":"lib/memory/admission/admit.ts","to":"lib/background-jobs/activity-registry.ts","fromLayer":"domain","toLayer":"orchestration"},
