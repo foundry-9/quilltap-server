@@ -879,6 +879,61 @@ describe('createStagedSwap (S15.P9)', () => {
       await swap.rollBack();
       expect(fs.existsSync(path.join(root, 'a'))).toBe(false);
     });
+
+    it('recoverInterrupted removes an old temp file left in .locks (#1466)', async () => {
+      const tmpPath = path.join(root, '.locks', 'a.lock.12345.0123abcd.tmp');
+      fs.mkdirSync(path.dirname(tmpPath), { recursive: true });
+      fs.writeFileSync(tmpPath, 'partial', 'utf-8');
+      const old = new Date(Date.now() - 60_000);
+      fs.utimesSync(tmpPath, old, old);
+
+      const swapper = createStagedSwap('test', () => root);
+      await swapper.recoverInterrupted();
+
+      expect(fs.existsSync(tmpPath)).toBe(false);
+    });
+
+    it('recoverInterrupted leaves a new temp file in .locks alone (#1466)', async () => {
+      const tmpPath = path.join(root, '.locks', 'a.lock.12345.0123abcd.tmp');
+      fs.mkdirSync(path.dirname(tmpPath), { recursive: true });
+      fs.writeFileSync(tmpPath, 'partial', 'utf-8');
+
+      const swapper = createStagedSwap('test', () => root);
+      await swapper.recoverInterrupted();
+
+      expect(fs.existsSync(tmpPath)).toBe(true);
+    });
+
+    it('recoverInterrupted leaves .lock.claim and unrelated files in .locks alone (#1466)', async () => {
+      const claimPath = path.join(root, '.locks', 'a.lock.claim');
+      const notesPath = path.join(root, '.locks', 'notes.txt');
+      fs.mkdirSync(path.dirname(claimPath), { recursive: true });
+      fs.writeFileSync(claimPath, 'claim', 'utf-8');
+      fs.writeFileSync(notesPath, 'notes', 'utf-8');
+      const old = new Date(Date.now() - 60_000);
+      fs.utimesSync(claimPath, old, old);
+      fs.utimesSync(notesPath, old, old);
+
+      const swapper = createStagedSwap('test', () => root);
+      await swapper.recoverInterrupted();
+
+      expect(fs.existsSync(claimPath)).toBe(true);
+      expect(fs.existsSync(notesPath)).toBe(true);
+    });
+
+    it('recoverInterrupted removes an old temp file beside a held lock while keeping the lock (#1466)', async () => {
+      writeLock('a', process.ppid);
+      const tmpPath = path.join(root, '.locks', 'a.lock.12345.0123abcd.tmp');
+      fs.writeFileSync(tmpPath, 'partial', 'utf-8');
+      const old = new Date(Date.now() - 60_000);
+      fs.utimesSync(tmpPath, old, old);
+
+      const swapper = createStagedSwap('test', () => root);
+      await swapper.recoverInterrupted();
+
+      expect(fs.existsSync(tmpPath)).toBe(false);
+      expect(fs.existsSync(lockPathFor('a'))).toBe(true);
+    });
   });
 
   it.each(['', '.', '..', 'a/b', 'a\\b', '.staging', '.previous'])(

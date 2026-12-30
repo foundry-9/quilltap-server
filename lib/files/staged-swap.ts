@@ -778,8 +778,36 @@ export function createStagedSwap(name: string, root: () => string): StagedSwap {
         }
       }
 
-      // Lock files nobody holds, for folders with nothing left to recover.
+      // Lock files nobody holds, for folders with nothing left to recover,
+      // plus settled temp files left behind if a process died inside
+      // `createFileExclusive`. `.lock.claim` files are left alone: the lock
+      // core breaks an abandoned claim mutex itself on the next claim
+      // (`breakAbandonedClaimMutex`), and removing one here could remove a
+      // live mutex.
+      const lockTempFile = /^.+\.lock\.\d+\.[0-9a-f]{8}\.tmp$/;
       for (const file of await list(locksRoot)) {
+        if (file.endsWith('.lock.claim')) continue;
+        if (lockTempFile.test(file)) {
+          const tempPath = path.join(locksRoot, file);
+          const mtimeMs = fileMtimeMs(tempPath);
+          if (mtimeMs === null || Date.now() - mtimeMs <= CORRUPT_LOCK_SETTLE_MS) continue;
+          try {
+            await fs.unlink(tempPath);
+            logger.debug('Removed settled swap lock temp file', {
+              context: CONTEXT,
+              swap: name,
+              tempPath,
+            });
+          } catch (error) {
+            logger.debug('Could not remove settled swap lock temp file', {
+              context: CONTEXT,
+              swap: name,
+              tempPath,
+              error: getErrorMessage(error),
+            });
+          }
+          continue;
+        }
         if (!file.endsWith('.lock')) continue;
         const dirName = file.slice(0, -'.lock'.length);
         const target = path.join(baseDir, dirName);
