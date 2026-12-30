@@ -67,35 +67,35 @@ describe('ensurePluginsLoaded (#1462)', () => {
     expect(initializePlugins).not.toHaveBeenCalled();
   });
 
-  it('calls initializePlugins once when uninitialized, and three concurrent calls share it', async () => {
+  it('awaits the promise returned by initializePlugins when uninitialized', async () => {
     jest.mocked(isPluginSystemInitialized).mockReturnValue(false);
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    let sharedFlight: Promise<unknown> | null = null;
-    let starts = 0;
 
-    // Mirror initializePlugins()'s real behavior: concurrent callers join one in-flight promise.
-    jest.mocked(initializePlugins).mockImplementation(() => {
-      if (!sharedFlight) {
-        starts++;
-        sharedFlight = gate.then(() => ({
-          kind: 'loaded',
-          stats: { total: 1, enabled: 1, disabled: 0, errors: 0 },
-          warnings: [],
-          errors: [],
-          unreadFolders: [],
-        }));
-      }
-      return sharedFlight as ReturnType<typeof initializePlugins>;
+    jest.mocked(initializePlugins).mockReturnValueOnce(
+      gate.then(() => ({
+        kind: 'loaded' as const,
+        stats: { total: 1, enabled: 1, disabled: 0, errors: 0 },
+        warnings: [],
+        errors: [],
+        unreadFolders: [],
+      })),
+    );
+
+    let finished = false;
+    const pending = ensurePluginsLoaded().then(() => {
+      finished = true;
     });
+    await Promise.resolve();
+    expect(finished).toBe(false);
 
-    const calls = [ensurePluginsLoaded(), ensurePluginsLoaded(), ensurePluginsLoaded()];
     release();
-    await Promise.all(calls);
+    await pending;
 
-    expect(starts).toBe(1);
+    expect(finished).toBe(true);
+    expect(initializePlugins).toHaveBeenCalledTimes(1);
     expect(logger.debug).toHaveBeenCalledWith(
       expect.any(String),
       expect.objectContaining({ kind: 'loaded' }),

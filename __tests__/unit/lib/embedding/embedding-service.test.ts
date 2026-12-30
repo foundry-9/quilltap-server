@@ -353,11 +353,117 @@ describe('embedding service', () => {
       await expect(generateEmbedding('hello', profile)).rejects.toThrow(/OPENAI not found/)
       expect(loadAttempts).toBe(1)
 
+      // Inside PLUGIN_CHOICES_RETRY_MS: a second request does not start another load (#1469).
+      nowMs += PLUGIN_CHOICES_RETRY_MS - 1
+      await expect(generateEmbedding('hello', profile)).rejects.toThrow(/OPENAI not found/)
+      expect(loadAttempts).toBe(1)
+
       // Advance past PLUGIN_CHOICES_RETRY_MS: next request retries the load and succeeds.
-      nowMs += PLUGIN_CHOICES_RETRY_MS + 1
+      nowMs += 2
       const result = await generateEmbedding('hello', profile)
       expect(loadAttempts).toBe(2)
       expect(Array.from(result.embedding)).toEqual([0.5, 0.5])
+    } finally {
+      jest.mocked(loaderMod.isPluginSystemInitialized).mockReturnValue(true)
+      dateSpy.mockRestore()
+    }
+  })
+
+  it('retries loading plugins after PLUGIN_CHOICES_RETRY_MS for the built-in embedding profile (#1469)', async () => {
+    const profile = makeProfile({
+      provider: 'BUILTIN',
+      apiKeyId: null,
+      baseUrl: null,
+      modelName: 'tfidf-builtin',
+      normalizeL2: false,
+    })
+
+    useFakeRepositories({
+      tfidfVocabularies: {
+        findByProfileId: async () => ({
+          id: 'vocab-1',
+          profileId: profile.id,
+          userId,
+          vocabulary: JSON.stringify({ hello: 0, world: 1 }),
+          idf: JSON.stringify([1.0, 1.0]),
+          avgDocLength: 2,
+          vocabularySize: 2,
+          includeBigrams: false,
+          fittedAt: now,
+          textShapeVersion: 1,
+          createdAt: now,
+          updatedAt: now,
+        }),
+      },
+    })
+
+    const loaderMod = await import('@/lib/plugins/loader')
+    const { PLUGIN_CHOICES_RETRY_MS } = loaderMod
+
+    let nowMs = 6_000_000
+    const dateSpy = jest.spyOn(Date, 'now').mockImplementation(() => nowMs)
+    let failedAt: number | null = null
+    let initialized = false
+    let loadAttempts = 0
+
+    jest.mocked(loaderMod.initializePlugins).mockImplementation(async () => {
+      if (failedAt !== null && Date.now() - failedAt < PLUGIN_CHOICES_RETRY_MS) {
+        return {
+          kind: 'failed',
+          stats: { total: 0, enabled: 0, disabled: 0, errors: 1 },
+          warnings: [],
+          errors: [{ plugin: 'system', error: 'previous failure' }],
+        }
+      }
+      loadAttempts++
+      if (loadAttempts === 1) {
+        failedAt = Date.now()
+        return {
+          kind: 'failed',
+          stats: { total: 0, enabled: 0, disabled: 0, errors: 1 },
+          warnings: [],
+          errors: [{ plugin: 'system', error: 'initial load failed' }],
+        }
+      }
+      initialized = true
+      return {
+        kind: 'loaded',
+        stats: { total: 1, enabled: 1, disabled: 0, errors: 0 },
+        warnings: [],
+        errors: [],
+        unreadFolders: [],
+      }
+    })
+    jest.mocked(loaderMod.isPluginSystemInitialized).mockImplementation(() => initialized)
+
+    const mockLocalProvider = {
+      loadState: jest.fn(),
+      generateEmbedding: jest.fn().mockReturnValue({
+        embedding: [0.25, 0.75],
+        model: 'tfidf-builtin',
+        dimensions: 2,
+      }),
+    }
+    mockIsLocalEmbeddingProvider.mockReturnValue(true)
+    mockCreateEmbeddingProvider.mockImplementation(() => {
+      if (!initialized) {
+        throw new Error('Embedding provider BUILTIN not found')
+      }
+      return mockLocalProvider as never
+    })
+
+    try {
+      await expect(generateEmbedding('hello', profile)).rejects.toThrow(/BUILTIN not found/)
+      expect(loadAttempts).toBe(1)
+
+      nowMs += PLUGIN_CHOICES_RETRY_MS - 1
+      await expect(generateEmbedding('hello', profile)).rejects.toThrow(/BUILTIN not found/)
+      expect(loadAttempts).toBe(1)
+
+      nowMs += 2
+      const result = await generateEmbedding('hello', profile)
+      expect(loadAttempts).toBe(2)
+      expect(Array.from(result.embedding)).toEqual([0.25, 0.75])
     } finally {
       jest.mocked(loaderMod.isPluginSystemInitialized).mockReturnValue(true)
       dateSpy.mockRestore()

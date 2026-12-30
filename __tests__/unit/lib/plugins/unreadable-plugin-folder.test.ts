@@ -56,6 +56,7 @@ import { logger } from '@/lib/logger';
 import * as paths from '@/lib/paths';
 import { initializePlugins, reloadPlugins, resetPluginSystem } from '@/lib/plugins/loader';
 import { scanPlugins } from '@/lib/plugins/manifest-loader';
+import { listLocalProviders } from '@/lib/plugins/provider-locality';
 import { pluginRegistry } from '@/lib/plugins/registry';
 import { toolRegistry } from '@/lib/plugins/tool-registry';
 import { useFakeRepositories } from '../../../helpers/fake-repositories';
@@ -461,6 +462,74 @@ describe('unreadable plugin folders (S15.P6)', () => {
 
       expect(scan.plugins.find((p) => p.manifest.name === 'qtap-plugin-filelink')).toBeUndefined();
       expect(scan.errors.find((e) => e.pluginName === 'qtap-plugin-filelink')).toBeUndefined();
+    });
+
+    it('keeps a carried-over runsLocally provider in listLocalProviders when its manifest.json cannot be read on reload (#1469)', async () => {
+      const pluginDir = path.join(npmDir, 'qtap-plugin-hearth');
+      fs.mkdirSync(pluginDir, { recursive: true });
+      const manifest = stampManifest({
+        name: 'qtap-plugin-hearth',
+        title: 'Hearth Local Provider',
+        description: 'Fixture local provider plugin',
+        version: '1.0.0',
+        author: { name: 'Test Author' },
+        license: 'MIT',
+        capabilities: ['LLM_PROVIDER'],
+        category: 'PROVIDER',
+        main: 'index.js',
+        enabledByDefault: true,
+        providerConfig: {
+          providerName: 'HEARTH',
+          displayName: 'Hearth',
+          description: 'Fixture local model server',
+          abbreviation: 'HRT',
+          requiresApiKey: false,
+          requiresBaseUrl: true,
+          runsLocally: true,
+        },
+      });
+      fs.writeFileSync(path.join(pluginDir, 'manifest.json'), JSON.stringify(manifest));
+      fs.writeFileSync(
+        path.join(pluginDir, 'package.json'),
+        JSON.stringify({ name: 'qtap-plugin-hearth', version: '1.0.0', main: 'index.js' }),
+      );
+      fs.writeFileSync(
+        path.join(pluginDir, 'index.js'),
+        `module.exports = {
+  plugin: {
+    metadata: {
+      providerName: 'HEARTH',
+      displayName: 'Hearth',
+      description: 'Fixture local model server',
+      abbreviation: 'HRT',
+    },
+    config: { requiresApiKey: false, requiresBaseUrl: true },
+    validateApiKey: async () => true,
+    text: {
+      capabilities: { chat: true, streaming: false, tools: false, vision: false },
+      createProvider: () => ({ sendMessage: async () => ({ content: '' }) }),
+      getAvailableModels: async () => ['hearth-1'],
+    },
+  },
+};
+`,
+      );
+
+      expect((await initializePlugins()).kind).toBe('loaded');
+      expect(listLocalProviders()).toContain('HEARTH');
+
+      const manifestPath = path.join(pluginDir, 'manifest.json');
+      const realReadFile = fsPromises.readFile.bind(fsPromises);
+      jest.spyOn(fsPromises, 'readFile').mockImplementation((async (target: unknown, options?: unknown) => {
+        if (String(target) === manifestPath) {
+          throw fsError('EACCES', `EACCES: permission denied, open '${manifestPath}'`);
+        }
+        return realReadFile(target as never, options as never);
+      }) as typeof fsPromises.readFile);
+
+      const reloaded = await reloadPlugins();
+      expect(reloaded.kind).toBe('loaded');
+      expect(listLocalProviders()).toContain('HEARTH');
     });
   });
 });
