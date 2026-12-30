@@ -57,6 +57,45 @@ export interface PluginLoadFailure {
   packageName?: string
 }
 
+/**
+ * Split scan/load errors between loaded plugins they belong to (a kept plugin
+ * whose folder or manifest could not be read on reload) and plugins that are
+ * not loaded at all (#1465).
+ *
+ * An error belongs to a loaded plugin when its `name` or `packageName` equals
+ * the plugin's `name` (for a scoped npm plugin the error's `name` is the
+ * install folder `@acme--qtap-plugin-fern` while its `packageName` and the
+ * loaded plugin's `name` are both `@acme/qtap-plugin-fern`).
+ */
+export function partitionPluginLoadFailures(
+  plugins: readonly Pick<Plugin, 'name'>[],
+  failures: readonly PluginLoadFailure[],
+): {
+  byPlugin: ReadonlyMap<string, readonly PluginLoadFailure[]>
+  unloaded: PluginLoadFailure[]
+} {
+  const loadedNames = new Set(plugins.map((plugin) => plugin.name))
+  const byPlugin = new Map<string, PluginLoadFailure[]>()
+  const unloaded: PluginLoadFailure[] = []
+
+  for (const failure of failures) {
+    const matchedName = loadedNames.has(failure.name)
+      ? failure.name
+      : failure.packageName && loadedNames.has(failure.packageName)
+        ? failure.packageName
+        : null
+    if (matchedName !== null) {
+      const list = byPlugin.get(matchedName)
+      if (list) list.push(failure)
+      else byPlugin.set(matchedName, [failure])
+    } else {
+      unloaded.push(failure)
+    }
+  }
+
+  return { byPlugin, unloaded }
+}
+
 /** A plugin the update check could not ask npm about (#587). */
 export interface PluginUpdateCheckFailure {
   packageName: string

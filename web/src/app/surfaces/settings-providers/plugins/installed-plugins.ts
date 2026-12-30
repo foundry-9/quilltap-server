@@ -1,7 +1,12 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 
 import { pluginLoadErrors } from '@/lib/query/entity-lists';
-import type { Plugin, PluginLoadFailure, PluginSource } from '@/lib/ui/plugins';
+import {
+  partitionPluginLoadFailures,
+  type Plugin,
+  type PluginLoadFailure,
+  type PluginSource,
+} from '@/lib/ui/plugins';
 import { compareTitles } from '@/lib/utils/title-sort';
 
 import { BrandName } from '../../../ui/brand-name';
@@ -111,6 +116,11 @@ const canUninstall = (source: PluginSource | undefined) => source === 'site' || 
             @for (message of plugin.registryErrors ?? []; track message) {
               <p class="qt-text-small qt-text-destructive mt-2">{{ message }}</p>
             }
+
+            <!-- Scan error for a kept plugin whose files could not be read on reload (#1465). -->
+            @for (message of row.scanErrors; track message) {
+              <p class="qt-text-small qt-text-destructive mt-2">{{ message }}</p>
+            }
           </qt-settings-card>
         }
 
@@ -151,11 +161,17 @@ export class InstalledPlugins {
   readonly uninstallAsked = output<PluginToUninstall>();
   readonly browseAsked = output<void>();
 
-  protected readonly rows = computed(() =>
-    [...this.plugins()]
+  private readonly partitionedFailures = computed(() =>
+    partitionPluginLoadFailures(this.plugins(), this.loadFailures()),
+  );
+
+  protected readonly rows = computed(() => {
+    const byPlugin = this.partitionedFailures().byPlugin;
+    return [...this.plugins()]
       .sort((a, b) => compareTitles(a.title, b.title))
       .map((plugin) => {
         const loadErrors = plugin.enabled ? pluginLoadErrors(plugin) : [];
+        const scanErrors = (byPlugin.get(plugin.name) ?? []).map((failure) => failure.error);
         const standing: SettingsCardBadge =
           loadErrors.length > 0
             ? { text: 'Failed to load', variant: 'destructive' }
@@ -167,12 +183,12 @@ export class InstalledPlugins {
           sourceBadge(plugin.source),
           standing,
         ];
-        return { plugin, loadErrors, badges, removable: canUninstall(plugin.source) };
-      }),
-  );
+        return { plugin, loadErrors, scanErrors, badges, removable: canUninstall(plugin.source) };
+      });
+  });
 
   protected readonly refused = computed(() =>
-    this.loadFailures().map((failure) => {
+    this.partitionedFailures().unloaded.map((failure) => {
       const packageName = failure.packageName || failure.name;
       const badges: SettingsCardBadge[] = [
         ...(failure.source ? [sourceBadge(failure.source)] : []),

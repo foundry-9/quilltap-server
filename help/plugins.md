@@ -44,7 +44,7 @@ This view lists every plugin Quilltap found, sorted by name, ignoring capitals a
 
 A plugin that is turned on but whose code did not load has a red **Failed to load** badge in place of **Enabled**. Its card says that the plugin is switched on but did not load, followed by the reason in red. The plugin provides nothing until the problem is fixed, and it counts in the **Errors** total. Common reasons are a damaged or incomplete install and a plugin that is missing part of what it says it provides. Try upgrading it, or uninstall it and install it again.
 
-A plugin that Quilltap found but could not load gets a card of its own, with a red **Not loaded** badge, its source badge and the reason in red. A plugin installed from npm also has an **Uninstall** button there. The most common reason is that the plugin was built for an older version of Quilltap (see the next section).
+A plugin that Quilltap found but could not load gets a card of its own, with a red **Not loaded** badge, its source badge and the reason in red. A plugin installed from npm also has an **Uninstall** button there. The most common reason is that the plugin was built for an older version of Quilltap (see the next section). A plugin that is still running, but whose files could not be read at the last reload, says so on its own card instead of getting a second card.
 
 The source badge tells you where the plugin came from: **Bundled** (shipped with Quilltap), **Installed** or **NPM** (installed from npm), or **Development** (placed by hand in the `plugins/dev` folder described below).
 

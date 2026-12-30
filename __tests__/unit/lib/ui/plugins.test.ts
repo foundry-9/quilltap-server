@@ -10,9 +10,11 @@ import {
   downgradeRefusalMessage,
   isInstallableUpgrade,
   isSecretField,
+  partitionPluginLoadFailures,
   replacementStart,
   secretFieldState,
   type ConfigField,
+  type PluginLoadFailure,
   type PluginUpgrade,
 } from '@/lib/ui/plugins'
 
@@ -98,5 +100,38 @@ describe('a settings field that holds a secret', () => {
     ['a tick with no default starts clear', field({ type: 'boolean' }), false],
   ])('a replacement: %s', (_label, given, start) => {
     expect(replacementStart(given)).toBe(start)
+  })
+})
+
+describe('partitionPluginLoadFailures (#1465)', () => {
+  it('attaches failures matching a loaded plugin by name or packageName and leaves unloaded ones separate', () => {
+    const plugins = [
+      { name: 'qtap-plugin-moss' },
+      { name: '@acme/qtap-plugin-fern' },
+    ]
+    const mossFailure: PluginLoadFailure = {
+      name: 'qtap-plugin-moss',
+      error: 'Could not read manifest.json: EACCES',
+      source: 'npm',
+      packageName: 'qtap-plugin-moss',
+    }
+    const fernFailure: PluginLoadFailure = {
+      name: '@acme--qtap-plugin-fern',
+      error: 'Could not read folder: EACCES',
+      source: 'npm',
+      packageName: '@acme/qtap-plugin-fern',
+    }
+    const ghostFailure: PluginLoadFailure = {
+      name: 'qtap-plugin-ghost',
+      error: 'Built for an older contract',
+      source: 'npm',
+      packageName: 'qtap-plugin-ghost',
+    }
+
+    const result = partitionPluginLoadFailures(plugins, [mossFailure, fernFailure, ghostFailure])
+
+    expect(result.byPlugin.get('qtap-plugin-moss')).toEqual([mossFailure])
+    expect(result.byPlugin.get('@acme/qtap-plugin-fern')).toEqual([fernFailure])
+    expect(result.unloaded).toEqual([ghostFailure])
   })
 })

@@ -198,6 +198,52 @@ describe('qt-plugins-card', () => {
       expect(words()).not.toContain('Failed to load');
       expect(figure('Errors')).toBe('0');
     });
+
+    it('shows a kept plugin on one card with its scan error, not twice (#1465)', async () => {
+      const reason = 'Could not read manifest.json: EACCES';
+      await open({
+        plugin: { name: 'qtap-plugin-moss', title: 'Moss Plugin', packageName: 'qtap-plugin-moss' },
+        errors: [{ name: 'qtap-plugin-moss', error: reason, source: 'npm', packageName: 'qtap-plugin-moss' }],
+      });
+      const list = document.querySelector('qt-installed-plugins')!;
+      const cards = [...list.querySelectorAll('qt-settings-card')].filter((card) =>
+        card.textContent?.includes('qtap-plugin-moss'),
+      );
+      expect(cards).toHaveLength(1);
+      expect(cards[0]!.textContent).toContain(reason);
+      expect(words(list)).not.toContain('Not loaded');
+      expect(figure('Errors')).toBe('1');
+    });
+
+    it('matches a kept scoped plugin by packageName so it appears on one card (#1465)', async () => {
+      const reason = 'Could not read plugin folder: EACCES';
+      await open({
+        plugin: { name: '@acme/qtap-plugin-fern', title: 'Fern Plugin', packageName: '@acme/qtap-plugin-fern' },
+        errors: [{ name: '@acme--qtap-plugin-fern', error: reason, source: 'npm', packageName: '@acme/qtap-plugin-fern' }],
+      });
+      const list = document.querySelector('qt-installed-plugins')!;
+      const cards = [...list.querySelectorAll('qt-settings-card')].filter((card) =>
+        card.textContent?.includes('@acme/qtap-plugin-fern'),
+      );
+      expect(cards).toHaveLength(1);
+      expect(cards[0]!.textContent).toContain(reason);
+      expect(words(list)).not.toContain('Not loaded');
+      expect(figure('Errors')).toBe('1');
+    });
+
+    it('still draws a Not loaded card for an error belonging to no loaded plugin (#1465)', async () => {
+      const reason = 'Could not read manifest.json: EACCES';
+      await open({
+        errors: [{ name: 'qtap-plugin-ghost', error: reason, source: 'npm', packageName: 'qtap-plugin-ghost' }],
+      });
+      const list = document.querySelector('qt-installed-plugins')!;
+      const ghostCards = [...list.querySelectorAll('qt-settings-card')].filter((card) =>
+        card.textContent?.includes('qtap-plugin-ghost'),
+      );
+      expect(ghostCards).toHaveLength(1);
+      expect(ghostCards[0]!.textContent).toContain('Not loaded');
+      expect(ghostCards[0]!.textContent).toContain(reason);
+    });
   });
 
   it('uninstalls only once the red button is pressed (#613)', async () => {
