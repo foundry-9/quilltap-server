@@ -247,4 +247,145 @@ describe('createStagedSwap (S15.P9)', () => {
 
     await swap.commit();
   });
+
+  describe('a swap settles once', () => {
+    /** Fail the recursive delete of anything under `.staging`, after removing one file from it, as a real partial delete does. */
+    function failDeletesInStaging(): jest.SpyInstance {
+      const realRm = fsPromises.rm.bind(fsPromises);
+      return jest.spyOn(fsPromises, 'rm').mockImplementation(async (target, options) => {
+        const text = String(target);
+        if (text.includes(`${path.sep}.staging${path.sep}`)) {
+          fs.rmSync(path.join(text, 'marker.txt'), { force: true });
+          throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+        }
+        return realRm(target, options);
+      });
+    }
+
+    it('commit does not throw when the previous copy cannot be deleted, and a roll back after it leaves the new copy alone', async () => {
+      writeMarker(path.join(root, 'a'), 'v1');
+      const swapper = createStagedSwap('test', () => root);
+      const staged = await swapper.stage('a');
+      writeMarker(staged, 'v2');
+      const swap = await swapper.swapIn('a', staged);
+
+      const rmSpy = failDeletesInStaging();
+      await expect(swap.commit()).resolves.toBeUndefined();
+      rmSpy.mockRestore();
+
+      await swap.rollBack();
+      expect(readMarker(path.join(root, 'a'))).toBe('v2');
+      expect(fs.existsSync(path.join(root, '.previous', 'a'))).toBe(false);
+    });
+
+    it('a previous copy that commit could not delete is discarded by the next recovery, never put back', async () => {
+      writeMarker(path.join(root, 'a'), 'v1');
+      const swapper = createStagedSwap('test', () => root);
+      const staged = await swapper.stage('a');
+      writeMarker(staged, 'v2');
+      const swap = await swapper.swapIn('a', staged);
+
+      const rmSpy = failDeletesInStaging();
+      await swap.commit();
+      rmSpy.mockRestore();
+      expect(fs.readdirSync(path.join(root, '.staging'))).toHaveLength(1);
+
+      const outcome = await swapper.recoverInterrupted();
+      expect(outcome.restored).toEqual([]);
+      expect(outcome.stagingRemoved).toHaveLength(1);
+      expect(readMarker(path.join(root, 'a'))).toBe('v2');
+    });
+
+    it('a move out whose commit could not delete the folder does not bring it back on roll back or recovery', async () => {
+      writeMarker(path.join(root, 'a'), 'v1');
+      const swapper = createStagedSwap('test', () => root);
+      const swap = await swapper.moveOut('a');
+
+      const rmSpy = failDeletesInStaging();
+      await swap.commit();
+      rmSpy.mockRestore();
+
+      await swap.rollBack();
+      expect(fs.existsSync(path.join(root, 'a'))).toBe(false);
+      const outcome = await swapper.recoverInterrupted();
+      expect(outcome.restored).toEqual([]);
+      expect(fs.existsSync(path.join(root, 'a'))).toBe(false);
+    });
+
+    it('a second roll back does nothing', async () => {
+      writeMarker(path.join(root, 'a'), 'v1');
+      const swapper = createStagedSwap('test', () => root);
+      const staged = await swapper.stage('a');
+      writeMarker(staged, 'v2');
+      const swap = await swapper.swapIn('a', staged);
+
+      await swap.rollBack();
+      await swap.rollBack();
+      expect(readMarker(path.join(root, 'a'))).toBe('v1');
+    });
+
+    it('roll back tries once more when its first attempt fails, and clears the in-flight mark', async () => {
+      writeMarker(path.join(root, 'a'), 'v1');
+      const swapper = createStagedSwap('test', () => root);
+      const staged = await swapper.stage('a');
+      writeMarker(staged, 'v2');
+      const swap = await swapper.swapIn('a', staged);
+
+      const realRename = fsPromises.rename.bind(fsPromises);
+      const renameSpy = jest
+        .spyOn(fsPromises, 'rename')
+        .mockRejectedValueOnce(Object.assign(new Error('EBUSY: busy'), { code: 'EBUSY' }))
+        .mockImplementation((from, to) => realRename(from, to));
+      await swap.rollBack();
+      renameSpy.mockRestore();
+      expect(readMarker(path.join(root, 'a'))).toBe('v1');
+
+      // The mark is gone: a leftover in .previous is now recovery's to restore.
+      writeMarker(path.join(root, '.previous', 'a'), 'older');
+      const outcome = await swapper.recoverInterrupted();
+      expect(outcome.restored).toEqual(['a']);
+    });
+
+    it('roll back that fails twice throws, and can be tried again', async () => {
+      writeMarker(path.join(root, 'a'), 'v1');
+      const swapper = createStagedSwap('test', () => root);
+      const staged = await swapper.stage('a');
+      writeMarker(staged, 'v2');
+      const swap = await swapper.swapIn('a', staged);
+
+      const renameSpy = jest
+        .spyOn(fsPromises, 'rename')
+        .mockRejectedValue(Object.assign(new Error('EBUSY: busy'), { code: 'EBUSY' }));
+      await expect(swap.rollBack()).rejects.toThrow('EBUSY');
+      renameSpy.mockRestore();
+      expect(readMarker(path.join(root, '.previous', 'a'))).toBe('v1');
+
+      await swap.rollBack();
+      expect(readMarker(path.join(root, 'a'))).toBe('v1');
+    });
+  });
+
+  it('moveOut of a folder that is not there throws before touching .previous', async () => {
+    writeMarker(path.join(root, '.previous', 'a'), 'only-copy');
+    const swapper = createStagedSwap('test', () => root);
+
+    await expect(swapper.moveOut('a')).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(readMarker(path.join(root, '.previous', 'a'))).toBe('only-copy');
+
+    // The mark was cleared, so recovery puts the only copy back.
+    const outcome = await swapper.recoverInterrupted();
+    expect(outcome.restored).toEqual(['a']);
+    expect(readMarker(path.join(root, 'a'))).toBe('only-copy');
+  });
+
+  it.each(['', '.', '..', 'a/b', 'a\\b', '.staging', '.previous'])(
+    'refuses %p as a folder name before touching the disk',
+    async (bad) => {
+      const swapper = createStagedSwap('test', () => root);
+      await expect(swapper.stage(bad)).rejects.toThrow('Not a folder name');
+      await expect(swapper.swapIn(bad, path.join(root, 'x'))).rejects.toThrow('Not a folder name');
+      await expect(swapper.moveOut(bad)).rejects.toThrow('Not a folder name');
+      expect(fs.readdirSync(root)).toEqual([]);
+    },
+  );
 });
