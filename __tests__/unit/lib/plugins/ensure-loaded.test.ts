@@ -12,6 +12,7 @@ jest.mock('@/lib/logger', () => {
 });
 
 jest.mock('@/lib/plugins/loader', () => ({
+  PLUGIN_CHOICES_RETRY_MS: 5_000,
   isPluginSystemInitialized: jest.fn(),
   initializePlugins: jest.fn(),
 }));
@@ -29,7 +30,7 @@ import { logger } from '@/lib/logger';
 import { ENSURE_PLUGINS_LOADED_TIMEOUT_MS, ensurePluginsLoaded } from '@/lib/plugins/ensure-loaded';
 import { createLLMProvider } from '@/lib/llm/plugin-factory';
 import { providerRegistry } from '@/lib/plugins/provider-registry';
-import { initializePlugins, isPluginSystemInitialized } from '@/lib/plugins/loader';
+import { initializePlugins, isPluginSystemInitialized, PLUGIN_CHOICES_RETRY_MS } from '@/lib/plugins/loader';
 
 describe('ensurePluginsLoaded (#1462)', () => {
   beforeEach(() => {
@@ -134,5 +135,33 @@ describe('ensurePluginsLoaded (#1462)', () => {
 
     expect(initializePlugins).toHaveBeenCalledTimes(1);
     expect(provider).toBe(fakeProvider);
+  });
+
+  it('logs the failed-load warning at most once per PLUGIN_CHOICES_RETRY_MS window (#1464)', async () => {
+    jest.useFakeTimers();
+    try {
+      jest.setSystemTime(new Date('2026-06-01T00:00:00.000Z'));
+      jest.mocked(isPluginSystemInitialized).mockReturnValue(false);
+      jest.mocked(initializePlugins).mockResolvedValue({
+        kind: 'failed',
+        stats: { total: 0, enabled: 0, disabled: 0, errors: 1 },
+        warnings: [],
+        errors: [{ plugin: 'system', error: 'boom' }],
+      });
+
+      await ensurePluginsLoaded();
+      await ensurePluginsLoaded();
+      await ensurePluginsLoaded();
+
+      expect(logger.warn).toHaveBeenCalledTimes(1);
+      expect(logger.debug).toHaveBeenCalledTimes(2);
+
+      jest.advanceTimersByTime(PLUGIN_CHOICES_RETRY_MS);
+      await ensurePluginsLoaded();
+
+      expect(logger.warn).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

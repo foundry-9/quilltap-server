@@ -20,6 +20,7 @@ import {
 import { logger } from '@/lib/logger'
 import { withTimeout } from '@/lib/promise-timeout'
 import { searchProviderRegistry } from '@/lib/plugins/search-provider-registry'
+import { ensurePluginsLoaded } from '@/lib/plugins/ensure-loaded'
 import { resolveSearchBaseUrl } from '@/lib/plugins/search-base-url'
 import type { SearchProviderPlugin } from '@quilltap/plugin-sdk'
 
@@ -228,6 +229,7 @@ export type WebSearchScope = WebSearchToolContext
  * @returns null when no provider is registered.
  */
 async function resolveSearchProvider(scope: WebSearchScope): Promise<SearchResolution | null> {
+  await ensurePluginsLoaded()
   const providers = searchProviderRegistry.getAllProviders()
   if (providers.length === 0) {
     return null

@@ -52,6 +52,7 @@ import { generateEmbedding } from '@/lib/embedding/embedding-service'
 import { withoutLatestTag } from '@/lib/llm/model-entry'
 import { profileNeedsKey } from '@/lib/profiles/usability'
 import { providerRegistry } from './provider-registry'
+import { ensurePluginsLoaded } from './ensure-loaded'
 import { providerConfigRequirements } from './provider-catalogue'
 import {
   embeddingProviderRefusal,
@@ -248,6 +249,7 @@ async function listChatModels(repos: DoorRepos, input: ListProviderModelsInput):
 }
 
 async function listImageModels(repos: DoorRepos, input: ListProviderModelsInput): Promise<ListProviderModelsResult> {
+  await ensurePluginsLoaded()
   const provider = input.provider
   let imageProvider: ReturnType<typeof createImageProvider>
   try {
@@ -327,6 +329,7 @@ async function listImageModels(repos: DoorRepos, input: ListProviderModelsInput)
 }
 
 async function listEmbeddingModels(repos: DoorRepos, input: ListProviderModelsInput): Promise<ListProviderModelsResult> {
+  await ensurePluginsLoaded()
   const provider = input.provider.toUpperCase()
   const source = input.source ?? 'auto'
   const embeddingProviders = getEmbeddingProviders()
@@ -525,6 +528,7 @@ async function probeChatMessage(repos: DoorRepos, input: ProbeProviderInput): Pr
 }
 
 async function probeImage(repos: DoorRepos, input: ProbeProviderInput): Promise<ProbeProviderResult> {
+  await ensurePluginsLoaded()
   const provider = input.provider
   const target = await probeTarget(repos, input)
   if (!target.ok) return targetRefusal(target)

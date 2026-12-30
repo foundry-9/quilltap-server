@@ -10,6 +10,11 @@ import {
   isWebSearchConfigured,
 } from '@/lib/tools/handlers/web-search-handler'
 
+jest.mock('@/lib/plugins/loader', () => ({
+  PLUGIN_CHOICES_RETRY_MS: 5_000,
+  isPluginSystemInitialized: jest.fn(() => true),
+  initializePlugins: jest.fn(),
+}))
 jest.mock('@/lib/plugins/search-provider-registry', () => ({
   // No owning plugin: these providers declare no base URL (#579 is in web-search-base-url.test.ts)
   searchProviderRegistry: { getAllProviders: jest.fn(), getProvider: jest.fn(), getOwningPluginName: jest.fn(() => null) },
@@ -22,6 +27,7 @@ jest.mock('@/lib/instance-settings', () => ({
 }))
 
 import { searchProviderRegistry } from '@/lib/plugins/search-provider-registry'
+import { initializePlugins, isPluginSystemInitialized } from '@/lib/plugins/loader'
 import { getRepositories } from '@/lib/repositories/factory'
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
 import { failedRead } from '../../../../helpers/failed-read'
@@ -55,6 +61,7 @@ const originalEnv = process.env
 
 beforeEach(() => {
   jest.clearAllMocks()
+  jest.mocked(isPluginSystemInitialized).mockReturnValue(true)
   jest.mocked(getWebSearchSettings).mockResolvedValue({ providerName: null })
   process.env = { ...originalEnv }
   delete process.env.SERPER_API_KEY
@@ -413,5 +420,25 @@ describe('formatWebSearchResults', () => {
 
     expect(formatWebSearchResults(results)).toContain('Found 1 search results')
     expect(brave.formatResults).not.toHaveBeenCalled()
+  })
+})
+
+describe('resolveSearchProvider ensures plugins are loaded (#1464)', () => {
+  it('calls initializePlugins once before searchProviderRegistry.getAllProviders when uninitialized', async () => {
+    const order: string[] = []
+    jest.mocked(isPluginSystemInitialized).mockReturnValue(false)
+    jest.mocked(initializePlugins).mockImplementationOnce(async () => {
+      order.push('initializePlugins')
+      return { kind: 'loaded', stats: { total: 1, enabled: 1, disabled: 0, errors: 0 }, warnings: [], errors: [], unreadFolders: [] }
+    })
+    jest.mocked(searchProviderRegistry.getAllProviders).mockImplementationOnce(() => {
+      order.push('getAllProviders')
+      return []
+    })
+
+    await executeWebSearchTool({ query: 'quilltap' }, { userId: 'user-1' })
+
+    expect(initializePlugins).toHaveBeenCalledTimes(1)
+    expect(order).toEqual(['initializePlugins', 'getAllProviders'])
   })
 })

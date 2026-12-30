@@ -12,6 +12,7 @@
  */
 
 import { POST } from '@/server/routes/v1/images/route'
+import { initializePlugins, isPluginSystemInitialized } from '@/lib/plugins/loader'
 import { getServerSession } from '@/lib/auth/session'
 import { getRepositories, getRepositoriesSafe } from '@/lib/repositories/factory'
 import { createImageProvider } from '@/lib/llm/plugin-factory'
@@ -30,6 +31,11 @@ import { readError } from '@/__tests__/helpers/sqlite-fault'
 import { fakeRepositories } from '@/__tests__/helpers/fake-repositories'
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
 
+jest.mock('@/lib/plugins/loader', () => ({
+  PLUGIN_CHOICES_RETRY_MS: 5_000,
+  isPluginSystemInitialized: jest.fn(() => true),
+  initializePlugins: jest.fn(),
+}))
 jest.mock('@/lib/profiles/resolve-api-key', () => ({
   resolveProfileApiKey: jest.fn(),
 }))
@@ -404,6 +410,29 @@ describe('POST /api/v1/images?action=generate — image profiles (#634)', () => 
     it('counts no failure when every picture is stored', async () => {
       const response = await POST(request({ prompt: 'a lighthouse at dusk', profileId: PROFILE_ID }))
       expect((await response.json()).failed).toBe(0)
+    })
+
+    it('calls initializePlugins once before createImageProvider when the plugin loader is not initialized (#1464)', async () => {
+      const order: string[] = []
+      jest.mocked(isPluginSystemInitialized).mockReturnValue(false)
+      jest.mocked(initializePlugins).mockImplementationOnce(async () => {
+        order.push('initializePlugins')
+        jest.mocked(isPluginSystemInitialized).mockReturnValue(true)
+        return { kind: 'loaded', stats: { total: 1, enabled: 1, disabled: 0, errors: 0 }, warnings: [], errors: [], unreadFolders: [] }
+      })
+      jest.mocked(createImageProvider).mockImplementationOnce((() => {
+        order.push('createImageProvider')
+        return {}
+      }) as never)
+
+      try {
+        const response = await POST(request({ prompt: 'a lighthouse at dusk', profileId: PROFILE_ID }))
+        expect(response.status).toBe(201)
+        expect(initializePlugins).toHaveBeenCalledTimes(1)
+        expect(order).toEqual(['initializePlugins', 'createImageProvider'])
+      } finally {
+        jest.mocked(isPluginSystemInitialized).mockReturnValue(true)
+      }
     })
   })
 })

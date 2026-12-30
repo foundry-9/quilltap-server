@@ -12,6 +12,7 @@ import { createContextHandler } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { ImageRefusedError, uploadImage, importImageFromUrl, type ImageUploadResult } from '@/lib/images';
 import { createImageProvider } from '@/lib/llm/plugin-factory';
+import { ensurePluginsLoaded } from '@/lib/plugins/ensure-loaded';
 import { trackActivity } from '@/lib/background-jobs/activity-registry';
 import { logger } from '@/lib/logger';
 import { writeLanternBackgroundToMountStore } from '@/lib/file-storage/lantern-store-bridge';
@@ -388,6 +389,7 @@ async function handleGenerateImage(request: Request, user: { id: string }, repos
 
   // Fail fast when the chosen profile's provider cannot draw at all (a plugin
   // since removed).
+  await ensurePluginsLoaded();
   try {
     createImageProvider(profile.provider);
   } catch {

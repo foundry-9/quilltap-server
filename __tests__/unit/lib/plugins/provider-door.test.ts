@@ -9,6 +9,11 @@
  * host. Every key string is invented.
  */
 
+jest.mock('@/lib/plugins/loader', () => ({
+  PLUGIN_CHOICES_RETRY_MS: 5_000,
+  isPluginSystemInitialized: jest.fn(() => true),
+  initializePlugins: jest.fn(),
+}))
 jest.mock('@/lib/plugins/provider-validation', () => jest.requireActual('@/lib/plugins/provider-validation'))
 jest.mock('@/lib/embedding/embedding-service', () => ({
   ...jest.requireActual('@/lib/embedding/embedding-service'),
@@ -16,6 +21,7 @@ jest.mock('@/lib/embedding/embedding-service', () => ({
 }))
 
 import { listProviderModels, probeProvider } from '@/lib/plugins/provider-door'
+import { initializePlugins, isPluginSystemInitialized } from '@/lib/plugins/loader'
 import { POST as modelsPOST } from '../../../../server/routes/v1/models/route'
 import { providerRegistry } from '@/lib/plugins/provider-registry'
 import { createLLMProvider } from '@/lib/llm'
@@ -73,6 +79,7 @@ const logSpies: jest.SpyInstance[] = []
 
 beforeEach(async () => {
   jest.clearAllMocks()
+  jest.mocked(isPluginSystemInitialized).mockReturnValue(true)
   await providerRegistry.initialize([
     plugin('OPENAI', { requiresApiKey: true, requiresBaseUrl: false }, { text: true, image: true, embedding: true }),
     plugin('ANTHROPIC', { requiresApiKey: true, requiresBaseUrl: false }, { text: true }),
@@ -348,5 +355,66 @@ describe('POST /api/v1/models', () => {
     mockValidateApiKey.mockRejectedValue(new Error('upstream said no'))
     const res = await modelsPOST(modelsReq({ provider: 'OPENAI', apiKey: UNSAVED_VALUE }, 'probe'))
     expect(JSON.stringify(await res.json())).not.toContain(UNSAVED_VALUE)
+  })
+})
+
+describe('ensurePluginsLoaded before provider reads (#1464)', () => {
+  it('listImageModels calls initializePlugins once before createImageProvider when uninitialized', async () => {
+    const order: string[] = []
+    jest.mocked(isPluginSystemInitialized).mockReturnValue(false)
+    jest.mocked(initializePlugins).mockImplementationOnce(async () => {
+      order.push('initializePlugins')
+      return { kind: 'loaded', stats: { total: 1, enabled: 1, disabled: 0, errors: 0 }, warnings: [], errors: [], unreadFolders: [] }
+    })
+    jest.mocked(createImageProvider).mockImplementationOnce((() => {
+      order.push('createImageProvider')
+      return { getAvailableModels: mockImageModels, supportedModels: ['builtin-image'] }
+    }) as never)
+
+    await listProviderModels(repos, { capability: 'image', provider: 'OPENAI', apiKeyId: OPENAI_KEY })
+
+    expect(initializePlugins).toHaveBeenCalledTimes(1)
+    expect(order).toEqual(['initializePlugins', 'createImageProvider'])
+  })
+
+  it('listEmbeddingModels calls initializePlugins once before providerRegistry.createEmbeddingProvider when uninitialized', async () => {
+    const order: string[] = []
+    jest.mocked(isPluginSystemInitialized).mockReturnValue(false)
+    jest.mocked(initializePlugins).mockImplementationOnce(async () => {
+      order.push('initializePlugins')
+      return { kind: 'loaded', stats: { total: 1, enabled: 1, disabled: 0, errors: 0 }, warnings: [], errors: [], unreadFolders: [] }
+    })
+    const realCreate = providerRegistry.createEmbeddingProvider.bind(providerRegistry)
+    const createSpy = jest.spyOn(providerRegistry, 'createEmbeddingProvider').mockImplementationOnce((name, baseUrl) => {
+      order.push('createEmbeddingProvider')
+      return realCreate(name, baseUrl)
+    })
+
+    try {
+      await listProviderModels(repos, { capability: 'embedding', provider: 'OPENAI', apiKeyId: OPENAI_KEY, source: 'provider' })
+    } finally {
+      createSpy.mockRestore()
+    }
+
+    expect(initializePlugins).toHaveBeenCalledTimes(1)
+    expect(order).toEqual(['initializePlugins', 'createEmbeddingProvider'])
+  })
+
+  it('probeImage calls initializePlugins once before createImageProvider when uninitialized', async () => {
+    const order: string[] = []
+    jest.mocked(isPluginSystemInitialized).mockReturnValue(false)
+    jest.mocked(initializePlugins).mockImplementationOnce(async () => {
+      order.push('initializePlugins')
+      return { kind: 'loaded', stats: { total: 1, enabled: 1, disabled: 0, errors: 0 }, warnings: [], errors: [], unreadFolders: [] }
+    })
+    jest.mocked(createImageProvider).mockImplementationOnce((() => {
+      order.push('createImageProvider')
+      return { getAvailableModels: mockImageModels, supportedModels: ['builtin-image'] }
+    }) as never)
+
+    await probeProvider(repos, { capability: 'image', provider: 'OPENAI', apiKeyId: OPENAI_KEY })
+
+    expect(initializePlugins).toHaveBeenCalledTimes(1)
+    expect(order).toEqual(['initializePlugins', 'createImageProvider'])
   })
 })

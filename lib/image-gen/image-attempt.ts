@@ -26,6 +26,7 @@
  */
 
 import { createImageProvider } from '@/lib/llm/plugin-factory';
+import { ensurePluginsLoaded } from '@/lib/plugins/ensure-loaded';
 import { logLLMCall } from '@/lib/services/llm-logging.service';
 import { convertToWebP } from '@/lib/files/webp-conversion';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
@@ -105,6 +106,7 @@ export function makeLoggedImageAttempt(options: LoggedImageAttemptOptions): Imag
   };
 
   return async (profile, apiKey) => {
+    await ensurePluginsLoaded();
     const rerouted = profile.id !== primaryProfileId;
     const provider = createImageProvider(profile.provider);
     const params = options.prebuilt && options.prebuilt.profileId === profile.id

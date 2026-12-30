@@ -4,6 +4,7 @@
  */
 
 import { classifyContent, mapModerationResult, parseClassificationResponse } from '@/lib/services/dangerous-content/gatekeeper.service'
+import { initializePlugins, isPluginSystemInitialized } from '@/lib/plugins/loader'
 import { createLLMProvider } from '@/lib/llm'
 import { getRepositories } from '@/lib/repositories/factory'
 import { logLLMCall } from '@/lib/services/llm-logging.service'
@@ -11,6 +12,12 @@ import { moderationProviderRegistry } from '@/lib/plugins/moderation-provider-re
 import { resolveConciergeSettings, type ResolvedConciergePolicy } from '@/lib/concierge/resolver'
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
 import type { ModerationResult } from '@quilltap/plugin-sdk'
+
+jest.mock('@/lib/plugins/loader', () => ({
+  PLUGIN_CHOICES_RETRY_MS: 5_000,
+  isPluginSystemInitialized: jest.fn(() => true),
+  initializePlugins: jest.fn(),
+}))
 
 jest.mock('@/lib/logging/create-logger', () => ({
   createServiceLogger: () => ({
@@ -819,6 +826,27 @@ describe('classifyContent', () => {
       expect(logCall.type).toBe('DANGER_CLASSIFICATION')
       expect(logCall.provider).toBe('OPENAI')
       expect(logCall.modelName).toBe('gpt-4o-mini')
+    })
+
+    it('calls initializePlugins once before moderationProviderRegistry.getAllProviders when uninitialized (#1464)', async () => {
+      const order: string[] = []
+      jest.mocked(isPluginSystemInitialized).mockReturnValue(false)
+      jest.mocked(initializePlugins).mockImplementationOnce(async () => {
+        order.push('initializePlugins')
+        return { kind: 'loaded', stats: { total: 1, enabled: 1, disabled: 0, errors: 0 }, warnings: [], errors: [], unreadFolders: [] }
+      })
+      ;(moderationProviderRegistry.getAllProviders as jest.Mock).mockImplementationOnce(() => {
+        order.push('getAllProviders')
+        return []
+      })
+
+      try {
+        await classifyContent('Hello world', mockCheapLLMSelection, userId, mockSettings, chatId)
+        expect(initializePlugins).toHaveBeenCalledTimes(1)
+        expect(order).toEqual(['initializePlugins', 'getAllProviders'])
+      } finally {
+        jest.mocked(isPluginSystemInitialized).mockReturnValue(true)
+      }
     })
   })
 })

@@ -7,8 +7,13 @@
 
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
+import { processSingleton } from '@/lib/utils/process-singleton';
 
 const ensureLogger = logger.child({ module: 'plugins-ensure-loaded' });
+
+const warnState = processSingleton('plugins.ensure-loaded.warn-state', () => ({
+  lastFailedWarnAt: -Infinity,
+}));
 
 /**
  * How long a caller waits for a load before it goes on without one: the same
@@ -28,8 +33,18 @@ export const ENSURE_PLUGINS_LOADED_TIMEOUT_MS = 60_000;
  * `ENSURE_PLUGINS_LOADED_TIMEOUT_MS`; the load itself goes on.
  */
 export async function ensurePluginsLoaded(): Promise<void> {
-  const { isPluginSystemInitialized, initializePlugins } = await import('@/lib/plugins/loader');
+  const { isPluginSystemInitialized, initializePlugins, PLUGIN_CHOICES_RETRY_MS } = await import('@/lib/plugins/loader');
   if (isPluginSystemInitialized()) return;
+
+  const logFailed = (message: string, meta: Record<string, unknown>): void => {
+    const now = Date.now();
+    if (now < warnState.lastFailedWarnAt || now - warnState.lastFailedWarnAt >= PLUGIN_CHOICES_RETRY_MS) {
+      warnState.lastFailedWarnAt = now;
+      ensureLogger.warn(message, meta);
+    } else {
+      ensureLogger.debug(message, meta);
+    }
+  };
 
   try {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -45,14 +60,14 @@ export async function ensurePluginsLoaded(): Promise<void> {
       return;
     }
     if (outcome.kind === 'failed') {
-      ensureLogger.warn('Plugin load ended as failed while ensuring plugins are loaded', {
+      logFailed('Plugin load ended as failed while ensuring plugins are loaded', {
         kind: outcome.kind,
       });
     } else {
       ensureLogger.debug('Ensured plugins are loaded', { kind: outcome.kind });
     }
   } catch (error) {
-    ensureLogger.warn('Unexpected error while ensuring plugins are loaded', {
+    logFailed('Unexpected error while ensuring plugins are loaded', {
       kind: 'failed',
       error: getErrorMessage(error),
     });

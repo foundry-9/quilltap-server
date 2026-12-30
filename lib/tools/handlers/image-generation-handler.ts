@@ -7,6 +7,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { writeLanternBackgroundToMountStore } from '@/lib/file-storage/lantern-store-bridge';
 
 import { createImageProvider } from '@/lib/llm/plugin-factory';
+import { ensurePluginsLoaded } from '@/lib/plugins/ensure-loaded';
 import { resolveProfileApiKey } from '@/lib/profiles/resolve-api-key';
 import { trackActivity } from '@/lib/background-jobs/activity-registry';
 import { getImageProviderConstraints } from '@/lib/plugins/provider-registry';
@@ -887,6 +888,7 @@ async function validateAndLoadProfile(
   const imageProfile = profileResult.profile;
 
   // 3. Validate provider
+  await ensurePluginsLoaded();
   try {
     createImageProvider(imageProfile.provider);
   } catch (e) {

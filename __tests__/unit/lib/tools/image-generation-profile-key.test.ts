@@ -8,6 +8,11 @@
  * whose image provider needs no key draws without one and is handed `''`.
  */
 
+jest.mock('@/lib/plugins/loader', () => ({
+  PLUGIN_CHOICES_RETRY_MS: 5_000,
+  isPluginSystemInitialized: jest.fn(() => true),
+  initializePlugins: jest.fn(),
+}))
 jest.mock('@/lib/instance-settings', () => ({
   ...jest.requireActual('@/lib/instance-settings'),
   getInstanceSettings: jest.fn(),
@@ -59,6 +64,7 @@ jest.mock('@/lib/services/concierge-notifications/writer', () => ({
 }))
 
 import { executeImageGenerationTool } from '@/lib/tools/handlers/image-generation-handler'
+import { initializePlugins, isPluginSystemInitialized } from '@/lib/plugins/loader'
 import { getRepositories } from '@/lib/repositories/factory'
 import { getInstanceSettings } from '@/lib/instance-settings'
 import { InvalidSettingError } from '@/lib/instance-settings/errors'
@@ -117,6 +123,7 @@ const run = () => executeImageGenerationTool({ prompt: 'a lighthouse at dusk' },
 
 beforeEach(async () => {
   jest.clearAllMocks()
+  jest.mocked(isPluginSystemInitialized).mockReturnValue(true)
   await providerRegistry.initialize([imagePlugin('ACME_PAINT', true), imagePlugin('EASEL', false)])
 })
 
@@ -204,5 +211,25 @@ describe('a plugin whose image provider needs no key', () => {
     expect(result.success).toBe(true)
     expect(findApiKeyById).not.toHaveBeenCalled()
     expect(painter.generateImage).toHaveBeenCalledWith(expect.anything(), '')
+  })
+
+  it('calls initializePlugins once before createImageProvider when the plugin loader is not initialized (#1464)', async () => {
+    const { painter } = wire(profileFor('EASEL', null), null)
+    const order: string[] = []
+    jest.mocked(isPluginSystemInitialized).mockReturnValue(false)
+    jest.mocked(initializePlugins).mockImplementationOnce(async () => {
+      order.push('initializePlugins')
+      jest.mocked(isPluginSystemInitialized).mockReturnValue(true)
+      return { kind: 'loaded', stats: { total: 1, enabled: 1, disabled: 0, errors: 0 }, warnings: [], errors: [], unreadFolders: [] }
+    })
+    jest.mocked(createImageProvider).mockImplementationOnce((() => {
+      order.push('createImageProvider')
+      return painter
+    }) as never)
+
+    await run()
+
+    expect(initializePlugins).toHaveBeenCalledTimes(1)
+    expect(order).toEqual(['initializePlugins', 'createImageProvider'])
   })
 })

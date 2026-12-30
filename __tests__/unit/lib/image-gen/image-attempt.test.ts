@@ -4,6 +4,11 @@
  * Concierge's failover, and the tail that turns `images[n]` into stored bytes.
  */
 
+jest.mock('@/lib/plugins/loader', () => ({
+  PLUGIN_CHOICES_RETRY_MS: 5_000,
+  isPluginSystemInitialized: jest.fn(() => true),
+  initializePlugins: jest.fn(),
+}))
 jest.mock('@/lib/llm/plugin-factory', () => ({
   createImageProvider: jest.fn(),
 }))
@@ -18,6 +23,7 @@ jest.mock('@/lib/files/webp-conversion', () => ({
 }))
 
 import { decodeProviderImage, makeLoggedImageAttempt } from '@/lib/image-gen/image-attempt'
+import { initializePlugins, isPluginSystemInitialized } from '@/lib/plugins/loader'
 import { createImageProvider } from '@/lib/llm/plugin-factory'
 import { logLLMCall } from '@/lib/services/llm-logging.service'
 import { buildImageGenParams } from '@/lib/image-gen/params-builder'
@@ -37,6 +43,7 @@ let generateImage: jest.Mock
 
 beforeEach(() => {
   jest.clearAllMocks()
+  jest.mocked(isPluginSystemInitialized).mockReturnValue(true)
   generateImage = jest.fn().mockResolvedValue({ images: [{ data: 'AAAA', revisedPrompt: 'a revised prompt' }] })
   mockCreateProvider.mockReturnValue({ generateImage } as never)
   mockBuild.mockImplementation((opts) => ({ params: { prompt: opts.prompt, built: (opts.profile as ImageProfile).id } } as never))
@@ -93,6 +100,31 @@ describe('makeLoggedImageAttempt', () => {
     expect(mockBuild).toHaveBeenCalledWith(expect.objectContaining({
       logContext: expect.objectContaining({ rerouted: true }),
     }))
+  })
+
+  it('calls initializePlugins once before createImageProvider when the plugin loader is not initialized (#1464)', async () => {
+    const order: string[] = []
+    jest.mocked(isPluginSystemInitialized).mockReturnValue(false)
+    jest.mocked(initializePlugins).mockImplementationOnce(async () => {
+      order.push('initializePlugins')
+      return { kind: 'loaded', stats: { total: 1, enabled: 1, disabled: 0, errors: 0 }, warnings: [], errors: [], unreadFolders: [] }
+    })
+    mockCreateProvider.mockImplementationOnce(() => {
+      order.push('createImageProvider')
+      return { generateImage } as never
+    })
+
+    const attempt = makeLoggedImageAttempt({
+      userId: 'user-1',
+      logType: 'IMAGE_GENERATION',
+      prompt: 'a lighthouse',
+      primaryProfileId: primary.id,
+    })
+
+    await attempt(primary, 'sk-1')
+
+    expect(initializePlugins).toHaveBeenCalledTimes(1)
+    expect(order).toEqual(['initializePlugins', 'createImageProvider'])
   })
 
   it('reuses prebuilt params for their own profile only', async () => {

@@ -27,6 +27,7 @@ import { llmJsonDebug } from '@/lib/llm/llm-json-log'
 import type { ResolvedConciergePolicy } from '@/lib/concierge/resolver'
 import { createHash } from 'node:crypto'
 import { moderationProviderRegistry } from '@/lib/plugins/moderation-provider-registry'
+import { ensurePluginsLoaded } from '@/lib/plugins/ensure-loaded'
 import type { ModerationProviderPlugin, ModerationResult } from '@quilltap/plugin-sdk'
 import { trackActivity } from '@/lib/background-jobs/activity-registry'
 
@@ -170,6 +171,7 @@ async function autoDetectModerationApiKey(
 async function selectModerationProvider(
   chatId?: string
 ): Promise<{ provider: ModerationProviderPlugin; apiKey: string } | null> {
+  await ensurePluginsLoaded()
   const registered = moderationProviderRegistry.getAllProviders()
   if (registered.length === 0) {
     logger.warn(
