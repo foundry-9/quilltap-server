@@ -364,9 +364,11 @@ export function registryCache(themesDir: string): RegistryCache {
       const removed: string[] = [];
       for (const file of entries) {
         if (keep.has(file)) continue;
-        // Another writer's file in the middle of an atomic write (a second
-        // window, the command line): it renames it into place in a moment.
-        if (file.endsWith('.qtwrite')) continue;
+        // Only cache files go, of this format or an older one. Anything else
+        // is not the sweep's: above all another writer's temporary file in
+        // the middle of an atomic write (a second window, the command line),
+        // which it renames into place in a moment.
+        if (!file.endsWith('.json')) continue;
         try {
           await fs.rm(path.join(cacheDir, file), { recursive: true, force: true });
           removed.push(file);

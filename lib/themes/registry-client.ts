@@ -521,7 +521,7 @@ export async function searchThemes(
 export async function installFromRegistry(
   themeId: string,
   registryUrl: string
-): Promise<{ success: boolean; error?: string; refused?: RefusedTheme; themeId?: string; version?: string }> {
+): Promise<{ success: boolean; error?: string; refused?: RefusedTheme; fault?: true; themeId?: string; version?: string }> {
   registryLogger.info('Installing theme from registry', { themeId, registryUrl });
 
   // Find the registry source
