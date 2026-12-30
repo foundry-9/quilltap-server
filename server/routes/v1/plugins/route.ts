@@ -275,15 +275,18 @@ async function handleUninstall(req: Request, context: any) {
 async function handleReload(context: RequestContext) {
   logger.info('[Plugins v1] POST reload', { userId: context.user.id });
   const result = await reloadPlugins();
+  const ok = result.kind === 'loaded' || (result.kind === 'themesOnly' && result.errors.length === 0);
   const state = pluginRegistry.exportState();
   const capabilityErrors = getPluginCapabilityErrors();
   logger.debug('[Plugins v1] Plugins reloaded on request', {
-    success: result.success,
+    success: ok,
+    kind: result.kind,
     plugins: state.plugins.length,
     errors: result.errors.length,
   });
   return successResponse({
-    success: result.success,
+    success: ok,
+    kind: result.kind,
     stats: result.stats,
     errors: result.errors.map((e) => ({ ...e, error: withoutDiskPaths(e.error) })),
     plugins: state.plugins.map((plugin) => ({

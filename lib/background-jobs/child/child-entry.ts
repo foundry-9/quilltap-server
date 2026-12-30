@@ -112,11 +112,18 @@ startPluginInitialization(() =>
     initPlugins: async () => {
       const { initializePlugins } = await import('@/lib/startup/plugin-initialization');
       const result = await initializePlugins();
-      log.info('Plugin registry initialized in child', {
-        total: result.stats.total,
-        enabled: result.stats.enabled,
-        errors: result.stats.errors,
-      });
+      if (result.kind === 'loaded') {
+        log.info('Plugin registry initialized in child', {
+          total: result.stats.total,
+          enabled: result.stats.enabled,
+          errors: result.stats.errors,
+        });
+      } else {
+        log.warn('Plugin registry did not load plugins in child', {
+          kind: result.kind,
+          errors: result.errors,
+        });
+      }
     },
   }),
 );
@@ -337,11 +344,18 @@ async function reloadChildPlugins(): Promise<void> {
   try {
     const { reloadPlugins } = await import('@/lib/plugins/loader');
     const result = await reloadPlugins();
-    log.info('Plugin registry reloaded in child', {
-      total: result.stats.total,
-      enabled: result.stats.enabled,
-      errors: result.stats.errors,
-    });
+    if (result.kind === 'loaded') {
+      log.info('Plugin registry reloaded in child', {
+        total: result.stats.total,
+        enabled: result.stats.enabled,
+        errors: result.stats.errors,
+      });
+    } else {
+      log.warn('Plugin registry reload did not load plugins in child', {
+        kind: result.kind,
+        errors: result.errors,
+      });
+    }
   } catch (err) {
     log.error('Plugin registry reload failed in child', { error: getErrorMessage(err) });
   }

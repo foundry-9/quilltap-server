@@ -61,14 +61,26 @@ jest.mock('@/lib/plugins/registry', () => ({
 }))
 
 jest.mock('@/lib/plugins/loader', () => ({
-  reloadPlugins: jest.fn(async () => ({ success: true, stats: {}, warnings: [], errors: [] })),
+  reloadPlugins: jest.fn(async () => ({
+    kind: 'loaded',
+    unreadFolders: [],
+    stats: { total: 0, enabled: 0, disabled: 0, errors: 0 },
+    warnings: [],
+    errors: [],
+  })),
 }))
 
 /** The reload stub records itself in `events`. */
 function recordReloads(): void {
   jest.mocked(reloadPlugins).mockImplementation(async () => {
     events.push('reload')
-    return { success: true, stats: {}, warnings: [], errors: [] } as never
+    return {
+      kind: 'loaded',
+      unreadFolders: [],
+      stats: { total: 0, enabled: 0, disabled: 0, errors: 0 },
+      warnings: [],
+      errors: [],
+    }
   })
 }
 
@@ -230,6 +242,21 @@ describe('the order of an import\'s writes', () => {
     expect(stored.get('qtap-plugin-fetcher')?.config).toEqual({ allow: 'a.example' })
     expect(events).not.toContain('settings:qtap-plugin-fetcher')
     expect(warnings.some((w) => w.includes('qtap-plugin-fetcher') && /not imported/i.test(w) && /could not be switched off/i.test(w))).toBe(true)
+  })
+
+  it('adds a warning when reloading plugins returns a failed result (S15.P7)', async () => {
+    jest.mocked(reloadPlugins).mockResolvedValueOnce({
+      kind: 'failed',
+      stats: { total: 0, enabled: 0, disabled: 0, errors: 1 },
+      warnings: [],
+      errors: [{ plugin: 'system', error: 'registry exploded' }],
+    })
+    const warnings: string[] = []
+
+    await importPluginConfigs([archived('qtap-plugin-chatty', {}, false)], warnings)
+
+    expect(reloadPlugins).toHaveBeenCalledTimes(1)
+    expect(warnings.some((w) => /could not be reloaded/i.test(w))).toBe(true)
   })
 });
 

@@ -345,12 +345,13 @@ export const PUT = createContextParamsHandler<{ name: string }>(
       logger.debug('[Plugins v1] Plugin choice saved; reloading the plugins', { pluginName, enabled });
       const reload = await reloadPlugins();
 
-      // The reload could not load the plugins (the saved choices could not be
-      // read): the choice is saved and takes effect at the next full load.
-      if (reload.themesOnly) {
+      // The reload did not load the plugins (theme-only or failed): the choice
+      // is saved and takes effect at the next full load.
+      if (reload.kind !== 'loaded') {
         logger.warn('[Plugins v1] Plugin choice saved, but the plugins could not be reloaded; it takes effect at the next load', {
           pluginName,
           enabled,
+          kind: reload.kind,
           reloadErrors: reload.errors.map((e) => e.error),
         });
         return Response.json(

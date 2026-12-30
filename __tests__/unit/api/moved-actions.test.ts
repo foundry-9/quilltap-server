@@ -6,7 +6,13 @@
 import { describe, it, expect, beforeEach, jest } from '@jest/globals'
 
 jest.mock('@/lib/startup/plugin-initialization', () => ({
-  initializePlugins: jest.fn(async () => ({ success: true, warnings: [], errors: [] })),
+  initializePlugins: jest.fn(async () => ({
+    kind: 'loaded',
+    unreadFolders: [],
+    stats: { total: 0, enabled: 0, disabled: 0, errors: 0 },
+    warnings: [],
+    errors: [],
+  })),
   getPluginSystemState: jest.fn(() => ({
     initialized: true,
     registry: { errors: [{ name: 'qtap-plugin-a', error: "Cannot find module '/srv/quill/plugins/a/index.js'" }] },

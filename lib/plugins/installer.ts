@@ -429,20 +429,27 @@ function findLoadError(
 async function reloadAfterInstallStep(): Promise<{
   errors: Array<{ plugin: string; error: string }>;
   loaded: boolean;
-  npmUnreadable: boolean;
+  reason?: 'npm-unreadable' | 'choices' | 'failed';
 }> {
   const { reloadPlugins } = await import('./loader');
   const result = await reloadPlugins();
-  const npmUnreadable = result.unreadFolders.includes('npm');
-  const loaded = !result.themesOnly && !npmUnreadable;
+  const npmUnreadable = result.kind === 'loaded' && result.unreadFolders.includes('npm');
+  const loaded = result.kind === 'loaded' && !npmUnreadable;
+  const reason = loaded
+    ? undefined
+    : npmUnreadable
+      ? 'npm-unreadable'
+      : result.kind === 'failed'
+        ? 'failed'
+        : 'choices';
   logger.debug('Plugins reloaded after install step', {
     context: 'PluginInstaller.reloadAfterInstallStep',
-    success: result.success,
+    kind: result.kind,
     loaded,
-    npmUnreadable,
+    reason,
     errors: result.errors.length,
   });
-  return { errors: result.errors, loaded, npmUnreadable };
+  return { errors: result.errors, loaded, reason };
 }
 
 // ============================================================================
@@ -614,11 +621,15 @@ async function runInstall(packageName: string, options: InstallOptions): Promise
       // install, so the previous version is kept.
       loadError = reload.loaded
         ? findLoadError(reload.errors, packageName, safeDirName)
-        : reload.npmUnreadable
+        : reload.reason === 'npm-unreadable'
           ? 'the installed-plugins folder could not be read to check the new version. Try again in a moment.'
-          : `the plugins could not be loaded to check the new version (${
-              reload.errors.map((e) => e.error).join('; ') || 'the saved plugin on/off choices could not be read'
-            }). Try again in a moment.`;
+          : reload.reason === 'failed'
+            ? `the plugins could not be loaded to check the new version (${
+                reload.errors.map((e) => e.error).join('; ') || 'plugin reload failed'
+              }). Try again in a moment.`
+            : `the plugins could not be loaded to check the new version (${
+                reload.errors.map((e) => e.error).join('; ') || 'the saved plugin on/off choices could not be read'
+              }). Try again in a moment.`;
     } catch (reloadError) {
       loadError = getErrorMessage(reloadError);
     }

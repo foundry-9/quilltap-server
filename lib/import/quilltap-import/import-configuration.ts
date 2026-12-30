@@ -236,12 +236,26 @@ export async function importPluginConfigs(
   if (reloadNeeded) {
     moduleLogger.debug('The import switched a plugin off; reloading the plugins before writing settings');
     try {
-      await reloadPlugins();
+      const reload = await reloadPlugins();
+      if (reload.kind === 'failed') {
+        const detail = reload.errors.map((e) => e.error).join('; ');
+        moduleLogger.warn('Could not reload the plugins after the import switched one off', {
+          errors: reload.errors,
+        });
+        warnings.push(
+          detail
+            ? `Plugin on/off choices were saved, but the plugins could not be reloaded at once (${detail}); they take effect at the next reload or restart.`
+            : 'Plugin on/off choices were saved, but the plugins could not be reloaded at once; they take effect at the next reload or restart.',
+        );
+      }
     } catch (error) {
       // The choice is saved; it takes effect at the next reload or restart.
       moduleLogger.warn('Could not reload the plugins after the import switched one off', {
         error: getErrorMessage(error),
       });
+      warnings.push(
+        `Plugin on/off choices were saved, but the plugins could not be reloaded at once (${publicErrorMessage(error)}); they take effect at the next reload or restart.`,
+      );
     }
   }
 

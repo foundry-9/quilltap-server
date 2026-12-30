@@ -50,11 +50,11 @@ function post(action: string) {
 beforeEach(() => {
   jest.clearAllMocks();
   reload.mockResolvedValue({
-    success: false,
+    kind: 'failed',
     stats: { total: 2, enabled: 2, disabled: 0, errors: 1 },
     warnings: [],
     errors: [{ plugin: 'qtap-plugin-brass-tally', error: 'Module failed to load' }],
-  } as never);
+  });
   capabilityErrors.mockReturnValue(new Map([['qtap-plugin-word-count', ["Tool 'ask_carina' was refused"]]]));
   exportState.mockReturnValue({
     initialized: true,
@@ -77,6 +77,7 @@ describe('POST /api/v1/plugins?action=reload', () => {
     expect(reload).toHaveBeenCalledTimes(1);
     await expect(res.json()).resolves.toEqual({
       success: false,
+      kind: 'failed',
       stats: { total: 2, enabled: 2, disabled: 0, errors: 1 },
       errors: [{ plugin: 'qtap-plugin-brass-tally', error: 'Module failed to load' }],
       plugins: [

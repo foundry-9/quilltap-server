@@ -665,10 +665,12 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
       startupState.setPhase('plugins');
       startupProgress.setCurrent('subsystem:plugins:start');
       const result = await initializePlugins();
+      const ok = result.kind === 'loaded' || (result.kind === 'themesOnly' && result.errors.length === 0);
 
-      if (result.success) {
+      if (ok) {
         logger.info('Plugin system initialized successfully', {
           context: SERVER_STARTUP_LOG_CONTEXT,
+          kind: result.kind,
           total: result.stats.total,
           enabled: result.stats.enabled,
           disabled: result.stats.disabled,
@@ -677,6 +679,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
       } else {
         logger.error('Plugin system initialization failed', {
           context: SERVER_STARTUP_LOG_CONTEXT,
+          kind: result.kind,
           stats: result.stats,
           errors: result.errors,
         });

@@ -148,7 +148,7 @@ describe('unreadable plugin folders (S15.P6)', () => {
     writeToolPlugin(pluginDir, 'qtap-plugin-moss', 'moss_tool');
 
     const initial = await initializePlugins();
-    expect(initial.success).toBe(true);
+    expect(initial.kind).toBe('loaded');
     expect(pluginRegistry.get('qtap-plugin-moss')?.enabled).toBe(true);
     expect(toolRegistry.hasPlugin('moss_tool')).toBe(true);
 
@@ -165,7 +165,10 @@ describe('unreadable plugin folders (S15.P6)', () => {
     expect(pluginRegistry.get('qtap-plugin-moss')?.enabled).toBe(true);
     expect(toolRegistry.hasPlugin('moss_tool')).toBe(true);
     expect(readEvents(pluginDir)).toEqual([]);
-    expect(reloaded.unreadFolders).toEqual(['npm']);
+    expect(reloaded.kind).toBe('loaded');
+    if (reloaded.kind === 'loaded') {
+      expect(reloaded.unreadFolders).toEqual(['npm']);
+    }
     expect(reloaded.warnings).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -201,7 +204,10 @@ describe('unreadable plugin folders (S15.P6)', () => {
     expect(pluginRegistry.get('qtap-plugin-moss')?.enabled).toBe(false);
     expect(toolRegistry.hasPlugin('moss_tool')).toBe(false);
     expect(readEvents(pluginDir)).toEqual(['dispose:moss_tool']);
-    expect(reloaded.unreadFolders).toEqual(['npm']);
+    expect(reloaded.kind).toBe('loaded');
+    if (reloaded.kind === 'loaded') {
+      expect(reloaded.unreadFolders).toEqual(['npm']);
+    }
   });
 
   it('reports an absent dev folder as absent with no warning and empty unreadFolders', async () => {
@@ -220,7 +226,10 @@ describe('unreadable plugin folders (S15.P6)', () => {
     ).toBe(false);
 
     const loaded = await initializePlugins();
-    expect(loaded.unreadFolders).toEqual([]);
+    expect(loaded.kind).toBe('loaded');
+    if (loaded.kind === 'loaded') {
+      expect(loaded.unreadFolders).toEqual([]);
+    }
   });
 
   it('records an error for one unreadable plugin folder while loading the other', async () => {
@@ -280,7 +289,10 @@ describe('unreadable plugin folders (S15.P6)', () => {
     expect(pluginRegistry.get('qtap-plugin-moss')).toBeNull();
     expect(toolRegistry.hasPlugin('moss_tool')).toBe(false);
     expect(readEvents(pluginDir)).toEqual(['dispose:moss_tool']);
-    expect(reloaded.unreadFolders).toEqual(['npm']);
+    expect(reloaded.kind).toBe('loaded');
+    if (reloaded.kind === 'loaded') {
+      expect(reloaded.unreadFolders).toEqual(['npm']);
+    }
   });
 
   it('does not throw on a first load when the npm folder is unreadable', async () => {
@@ -294,7 +306,10 @@ describe('unreadable plugin folders (S15.P6)', () => {
 
     const result = await initializePlugins();
 
-    expect(result.unreadFolders).toEqual(['npm']);
+    expect(result.kind).toBe('loaded');
+    if (result.kind === 'loaded') {
+      expect(result.unreadFolders).toEqual(['npm']);
+    }
     expect(pluginRegistry.getAll().filter((p) => p.source === 'npm')).toEqual([]);
   });
 });

@@ -59,7 +59,7 @@ describe('Plugin Initialization', () => {
     it('should initialize the plugin system', async () => {
       const result = await initializePlugins();
 
-      expect(result.success).toBe(true);
+      expect(result.kind).toBe('loaded');
       expect(result.stats.total).toBeGreaterThan(0);
       expect(isPluginSystemInitialized()).toBe(true);
     });
@@ -68,8 +68,8 @@ describe('Plugin Initialization', () => {
       const result1 = await initializePlugins();
       const result2 = await initializePlugins();
 
-      expect(result1.success).toBe(true);
-      expect(result2.success).toBe(true);
+      expect(result1.kind).toBe('loaded');
+      expect(result2.kind).toBe('loaded');
       expect(result1.stats).toEqual(result2.stats);
     });
 

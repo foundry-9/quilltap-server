@@ -332,7 +332,13 @@ const mockPersistPluginEnablement = jest.fn(async (_name: string, _enabled: bool
 jest.mock('@/lib/plugins/enablement', () => ({
   persistPluginEnablement: (name: string, enabled: boolean) => mockPersistPluginEnablement(name, enabled),
 }))
-const mockReloadPlugins = jest.fn(async () => ({ success: true }))
+const mockReloadPlugins = jest.fn(async () => ({
+  kind: 'loaded' as const,
+  unreadFolders: [],
+  stats: { total: 0, enabled: 0, disabled: 0, errors: 0 },
+  warnings: [],
+  errors: [],
+}))
 jest.mock('@/lib/plugins/loader', () => ({
   reloadPlugins: () => mockReloadPlugins(),
 }))
@@ -1807,6 +1813,22 @@ describe('restore applies the plugin on/off choices at once (#609)', () => {
 
     expect(mockPersistPluginEnablement).not.toHaveBeenCalled()
     expect(mockReloadPlugins).not.toHaveBeenCalled()
+  })
+
+  it('adds a warning when reloading plugins returns a failed result (S15.P7)', async () => {
+    buildRepoMocks()
+    mockReloadPlugins.mockResolvedValueOnce({
+      kind: 'failed',
+      stats: { total: 0, enabled: 0, disabled: 0, errors: 1 },
+      warnings: [],
+      errors: [{ plugin: 'system', error: 'registry exploded' }],
+    } as never)
+    primeArchive(makeBackupData({ pluginConfigs: [pluginConfig('qtap-plugin-loaded', false)] }))
+
+    const summary = await restore('/tmp/backup.zip', { mode: 'replace' })
+
+    expect(mockReloadPlugins).toHaveBeenCalledTimes(1)
+    expect(summary.warnings.some((w) => /plugin on\/off choices were restored/i.test(w))).toBe(true)
   })
 })
 

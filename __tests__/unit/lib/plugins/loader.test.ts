@@ -198,7 +198,7 @@ describe('the plugin loader (§5.5)', () => {
 
     const result = await initializePlugins();
 
-    expect(result.success).toBe(true);
+    expect(result.kind).toBe('loaded');
     expect(result.errors).toEqual([]);
     expect(toolRegistry.getPluginNames().sort()).toEqual(['bundled_tool', 'dev_tool', 'npm_tool']);
   });
@@ -276,7 +276,7 @@ describe('the plugin loader (§5.5)', () => {
 
     const result = await initializePlugins();
 
-    expect(result.success).toBe(true);
+    expect(result.kind).toBe('loaded');
     expect(result.warnings).toEqual([]);
     expect(toolRegistry.getPluginNames()).toEqual(['curious']);
     const { logger } = jest.requireMock('@/lib/logger') as { logger: { warn: jest.Mock } };
@@ -295,7 +295,7 @@ describe('the plugin loader (§5.5)', () => {
 
     const result = await initializePlugins();
 
-    expect(result.success).toBe(true);
+    expect(result.kind).toBe('loaded');
     expect(result.errors).toEqual([
       { plugin: 'qtap-plugin-broken', error: 'Failed to load plugin module: the fixture refuses to load' },
     ]);
@@ -315,7 +315,7 @@ describe('the plugin loader (§5.5)', () => {
     install(tool('qtap-plugin-mcp', 'npm', 'mcp'));
     const result = await reloadPlugins();
 
-    expect(result.success).toBe(true);
+    expect(result.kind).toBe('loaded');
     expect(scanPlugins).toHaveBeenCalledTimes(2);
     expect(toolRegistry.getPluginNames().sort()).toEqual(['curl', 'mcp']);
     expect(listener).toHaveBeenCalledTimes(1);
@@ -601,7 +601,7 @@ describe('dispose', () => {
     install(tool('qtap-plugin-curl', 'npm', 'curl'));
     const result = await reloadPlugins();
 
-    expect(result.success).toBe(true);
+    expect(result.kind).toBe('loaded');
     expect(events('qtap-plugin-stubborn')).toEqual(['load', 'dispose:stubborn']);
     expect(toolRegistry.getPluginNames()).toEqual(['curl']);
   });
@@ -619,7 +619,7 @@ describe('dispose', () => {
     fixtures = [];
     const result = await reloadPlugins();
 
-    expect(result.success).toBe(true);
+    expect(result.kind).toBe('loaded');
     expect(toolRegistry.getPluginNames()).toEqual([]);
   });
 });

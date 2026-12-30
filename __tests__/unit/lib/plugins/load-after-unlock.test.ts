@@ -401,7 +401,8 @@ describe('a full load that cannot read the saved choices', () => {
 
     const result = await initializePlugins();
 
-    expect(result.success).toBe(false);
+    expect(result.kind).toBe('themesOnly');
+    expect(result.errors.length).toBeGreaterThan(0);
     expect(evaluated()).toEqual([]);
     expect(toolRegistry.getPluginNames()).toEqual([]);
     expect(isPluginSystemInitialized()).toBe(false);
@@ -429,7 +430,7 @@ describe('a full load that cannot read the saved choices', () => {
     await requestThemeAsset();
 
     expect(scanPlugins).toHaveBeenCalledTimes(1);
-    expect(early.themesOnly).toBe(true);
+    expect(early.kind).toBe('themesOnly');
 
     advanceClock(1);
     await initializePlugins();
@@ -452,7 +453,7 @@ describe('a reload that ends theme-only', () => {
 
     const result = await reloadPlugins();
 
-    expect(result.themesOnly).toBe(true);
+    expect(result.kind).toBe('themesOnly');
     expect(listener).not.toHaveBeenCalled();
   });
 
@@ -503,7 +504,7 @@ describe('a reload that ends theme-only', () => {
 
     const result = await reloadPlugins();
 
-    expect(result.themesOnly).toBeUndefined();
+    expect(result.kind).toBe('loaded');
     expect(listener).toHaveBeenCalledTimes(1);
   });
 });

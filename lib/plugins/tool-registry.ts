@@ -698,7 +698,12 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
           });
         }
       } catch (error) {
-        const pluginName = plugin.metadata.toolName;
+        let pluginName = owners?.get(plugin) ?? 'unknown';
+        try {
+          pluginName = plugin.metadata.toolName;
+        } catch {
+          // plugin.metadata itself threw; keep owner or 'unknown' so other tools still register
+        }
         const errorMessage = getErrorMessage(error);
         this.state.errors.set(pluginName, errorMessage);
         this.registryLogger.warn('Failed to register plugin', {

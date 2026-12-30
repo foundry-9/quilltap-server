@@ -114,7 +114,7 @@ function registryServes(version: string, opts: Parameters<typeof writePackage>[2
 
 function okReload() {
   return {
-    success: true,
+    kind: 'loaded' as const,
     unreadFolders: [] as Array<'included' | 'npm' | 'linked'>,
     stats: { total: 1, enabled: 1, disabled: 0, errors: 0 },
     warnings: [],
@@ -253,9 +253,9 @@ describe('staged plugin install (#477)', () => {
     registryServes('1.1.0');
     jest.mocked(reloadPlugins)
       .mockResolvedValueOnce({
-        ...okReload(),
-        success: false,
-        themesOnly: true,
+        kind: 'themesOnly',
+        stats: { total: 1, enabled: 1, disabled: 0, errors: 0 },
+        warnings: [],
         errors: [{ plugin: 'system', error: 'The saved plugin on/off choices could not be read, so no plugin was loaded: database is not open' }],
       })
       .mockResolvedValueOnce(okReload());
@@ -275,6 +275,25 @@ describe('staged plugin install (#477)', () => {
       .mockResolvedValueOnce({
         ...okReload(),
         unreadFolders: ['npm'],
+      })
+      .mockResolvedValueOnce(okReload());
+
+    const result = await installPlugin(PKG);
+
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/^Kept version 1\.0\.0: /);
+    expect(installedVersion(npmDir)).toBe('1.0.0');
+    expect(reloadPlugins).toHaveBeenCalledTimes(2);
+  });
+
+  it('a reload that failed rolls back to the previous version', async () => {
+    registryServes('1.1.0');
+    jest.mocked(reloadPlugins)
+      .mockResolvedValueOnce({
+        kind: 'failed',
+        stats: { total: 1, enabled: 1, disabled: 0, errors: 1 },
+        warnings: [],
+        errors: [{ plugin: 'system', error: 'registry exploded' }],
       })
       .mockResolvedValueOnce(okReload());
 

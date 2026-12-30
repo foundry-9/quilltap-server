@@ -26,9 +26,11 @@ function told<E extends { error: string }>(errors: readonly E[]): E[] {
 export async function handleInitializePlugins() {
   try {
     const result = await initializePlugins();
+    const ok = result.kind === 'loaded' || (result.kind === 'themesOnly' && result.errors.length === 0);
 
-    if (!result.success) {
+    if (!ok) {
       logger.error('[System Plugins v1] Plugin initialization failed', {
+        kind: result.kind,
         errors: result.errors,
       });
       return serverError('Plugin initialization failed');
@@ -43,7 +45,8 @@ export async function handleInitializePlugins() {
 
     return successResponse({
       success: true,
-      result: { ...result, errors: told(result.errors) },
+      kind: result.kind,
+      result: { ...result, success: ok, errors: told(result.errors) },
     });
   } catch (error) {
     logger.error('[System Plugins v1] Error in plugin initialization endpoint', { error });

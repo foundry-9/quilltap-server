@@ -1011,7 +1011,7 @@ export async function runCharacterWizardStreaming(
     // Ensure plugin system is initialized
     if (!isPluginSystemInitialized() || !providerRegistry.isInitialized()) {
       const initResult = await initializePlugins();
-      if (!initResult.success) {
+      if (initResult.kind === 'failed' || (initResult.kind === 'themesOnly' && initResult.errors.length > 0)) {
         throw new Error('Plugin system initialization failed');
       }
     }

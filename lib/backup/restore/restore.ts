@@ -691,7 +691,18 @@ async function restoreArchive(
   if (pluginChoicesRestored > 0) {
     moduleLogger.debug('Reloading plugins after restoring their on/off choices', { pluginChoicesRestored });
     try {
-      await reloadPlugins();
+      const reload = await reloadPlugins();
+      if (reload.kind === 'failed') {
+        const detail = reload.errors.map((e) => e.error).join('; ');
+        moduleLogger.warn('Could not reload the plugins after restoring their on/off choices', {
+          errors: reload.errors,
+        });
+        warnings.push(
+          detail
+            ? `Plugin on/off choices were restored but could not be applied at once (${detail}); they take effect after a restart.`
+            : 'Plugin on/off choices were restored but could not be applied at once; they take effect after a restart.',
+        );
+      }
     } catch (error) {
       // The choices are saved; they take effect at the next reload or restart.
       moduleLogger.warn('Could not reload the plugins after restoring their on/off choices', {

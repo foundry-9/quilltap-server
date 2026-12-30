@@ -148,16 +148,7 @@ const DISPOSE_TIMEOUT_MS = 5_000;
 // TYPES
 // ============================================================================
 
-export interface PluginInitializationResult {
-  success: boolean;
-  /**
-   * Set when the load filled the theme registry only and loaded no plugin
-   * (the saved on/off choices could not be read). The plugins are not loaded
-   * as asked; they load at the next full load.
-   */
-  themesOnly?: true;
-  /** Plugin folders whose directory could not be read during the scan. */
-  unreadFolders: PluginSource[];
+interface LoadBase {
   stats: {
     total: number;
     enabled: number;
@@ -177,6 +168,13 @@ export interface PluginInitializationResult {
     packageName?: string;
   }>;
 }
+
+export type PluginInitializationResult = LoadBase &
+  (
+    | { kind: 'loaded'; unreadFolders: PluginSource[] }
+    | { kind: 'themesOnly' }
+    | { kind: 'failed' }
+  );
 
 /** A plugin's failure to load, by plugin name. */
 export interface PluginLoadFailure {
@@ -278,8 +276,8 @@ interface LoaderState {
   initialized: boolean;
   /** The last load started; later loads queue behind it. */
   loading: Promise<PluginInitializationResult> | null;
-  /** What the last load started does (or did); null before any load. */
-  loadingKind: LoadKind | null;
+  /** What the last load started does (or was when it ended); null before any load. */
+  loadingKind: LoadKind | 'failed' | null;
   /** Loaded modules by plugin path and version (development plugins are never kept). */
   modules: Map<string, unknown>;
   /**
@@ -321,6 +319,8 @@ interface LoaderState {
   reloadTailOwedFrom?: number | null;
   /** When a full load last failed to read the saved choices (`Date.now()`), or null. */
   choicesReadFailedAt?: number | null;
+  /** When a load last ended as `'failed'` (`Date.now()`), or null. */
+  loadFailedAt?: number | null;
   /** Unreadable folders reported by the last completed full load. */
   unreadFolders?: PluginSource[];
 }
@@ -337,6 +337,7 @@ const state = processSingleton<LoaderState>('plugins.loader.state', () => ({
   heldFiles: new Map(),
   restartNeeded: new Set(),
   listeners: new Map(),
+  loadFailedAt: null,
   unreadFolders: [],
 }));
 
@@ -675,7 +676,24 @@ export async function syncRegistries(): Promise<PluginLoadFailure[]> {
       if (refused.has(name)) continue;
       const pluginModule = moduleOf(plugin);
       if (pluginModule === null) continue;
-      const taken = exportForRow(row, plugin, pluginModule);
+      let taken: ReturnType<typeof exportForRow>;
+      try {
+        taken = exportForRow(row, plugin, pluginModule);
+      } catch (error) {
+        const message = getErrorMessage(error);
+        logger.error('Failed to read plugin module export', {
+          context: CONTEXT,
+          plugin: name,
+          registry: row.registry,
+          error: message,
+        });
+        failures.push({
+          plugin: name,
+          error: withRestartNotice(plugin, `Could not read plugin export: ${publicErrorMessage(error)}`),
+        });
+        refused.add(name);
+        continue;
+      }
       if ('error' in taken) {
         logger.error('Plugin module does not have the shape its capabilities need', {
           context: CONTEXT,
@@ -773,8 +791,21 @@ function runLoad(
     logger.debug('The saved choices became unreadable after a full load was queued; loading themes only', { context: CONTEXT });
     if (state.loading === load) state.loadingKind = kind;
   }
-  if (kind !== 'full') return performThemeOnlyLoad();
+  const recordOutcome = (result: PluginInitializationResult): PluginInitializationResult => {
+    if (result.kind === 'failed') {
+      state.loadFailedAt = Date.now();
+      if (state.loading === load) state.loadingKind = 'failed';
+    } else if (result.kind === 'themesOnly') {
+      if (state.loading === load) state.loadingKind = 'themes';
+    } else {
+      state.loadFailedAt = null;
+      if (state.loading === load) state.loadingKind = 'full';
+    }
+    return result;
+  };
+  if (kind !== 'full') return performThemeOnlyLoad().then(recordOutcome);
   return performLoad(load).then(async (result) => {
+    recordOutcome(result);
     if (state.initialized) await runOwedReloadTail(result, seq);
     return result;
   });
@@ -807,7 +838,7 @@ async function runOwedReloadTail(result: PluginInitializationResult, seq: number
 
   logger.debug('Plugins reloaded', {
     context: CONTEXT,
-    success: result.success,
+    kind: result.kind,
     errors: result.errors.length,
     listeners: state.listeners.size,
   });
@@ -831,34 +862,31 @@ function pluginFolderLabel(source: PluginSource): string {
 }
 
 async function performThemeOnlyLoad(): Promise<PluginInitializationResult> {
-  const result: PluginInitializationResult = {
-    success: false,
-    unreadFolders: [],
-    stats: pluginRegistry.getStats(),
-    warnings: [],
-    errors: [],
-  };
   try {
     await initializeThemeRegistry();
-    result.success = true;
-    result.themesOnly = true;
     logger.info('Themes loaded; plugins load once the saved on/off choices can be read', { context: CONTEXT });
+    return {
+      kind: 'themesOnly',
+      stats: pluginRegistry.getStats(),
+      warnings: [],
+      errors: [],
+    };
   } catch (error) {
     logger.error('Failed to load themes in a theme-only load', { context: CONTEXT, error: getErrorMessage(error) });
-    result.errors.push({ plugin: 'system', error: publicErrorMessage(error) });
+    return {
+      kind: 'failed',
+      stats: pluginRegistry.getStats(),
+      warnings: [],
+      errors: [{ plugin: 'system', error: publicErrorMessage(error) }],
+    };
   }
-  return result;
 }
 
 async function performLoad(load: Promise<PluginInitializationResult>): Promise<PluginInitializationResult> {
   const startTime = Date.now();
-  const result: PluginInitializationResult = {
-    success: false,
-    unreadFolders: [],
-    stats: { total: 0, enabled: 0, disabled: 0, errors: 0 },
-    warnings: [],
-    errors: [],
-  };
+  let stats = { total: 0, enabled: 0, disabled: 0, errors: 0 };
+  const warnings: LoadBase['warnings'] = [];
+  let errors: LoadBase['errors'] = [];
 
   try {
     // Provide the host's services before loading any plugin: the logger that
@@ -886,7 +914,7 @@ async function performLoad(load: Promise<PluginInitializationResult>): Promise<P
     // A manifest's declared `permissions` are a declaration, not a sandbox:
     // nothing is enforced, so nothing is warned about at load (#582).
     const validatedPlugins: LoadedPlugin[] = [];
-    const scanErrors: PluginInitializationResult['errors'] = [];
+    const scanErrors: LoadBase['errors'] = [];
     const unreadFolders: PluginSource[] = [];
 
     for (const folder of scanResult.folders) {
@@ -908,7 +936,7 @@ async function performLoad(load: Promise<PluginInitializationResult>): Promise<P
       unreadFolders.push(folder.source);
       const label = pluginFolderLabel(folder.source);
       const reason = publicErrorMessage(folder.error ?? 'Unknown error');
-      result.warnings.push({
+      warnings.push({
         plugin: 'system',
         warnings: [
           `Could not read the ${label} plugins folder (${reason}); plugins already loaded from it were kept as they were.`,
@@ -965,12 +993,11 @@ async function performLoad(load: Promise<PluginInitializationResult>): Promise<P
       }
     }
 
-    result.errors = scanErrors;
-    result.unreadFolders = unreadFolders;
+    errors = scanErrors;
     logger.debug('Plugins scanned', {
       context: CONTEXT,
       plugins: validatedPlugins.length,
-      refused: result.errors.length,
+      refused: errors.length,
       unreadFolders,
     });
     pruneModuleCache(validatedPlugins);
@@ -990,13 +1017,18 @@ async function performLoad(load: Promise<PluginInitializationResult>): Promise<P
       if (state.loading === load) state.loadingKind = 'themes';
       state.choicesReadFailedAt = Date.now();
       const themesOnly = await performThemeOnlyLoad();
-      themesOnly.themesOnly = true;
-      themesOnly.success = false;
-      themesOnly.errors.push({
-        plugin: 'system',
-        error: `The saved plugin on/off choices could not be read, so no plugin was loaded: ${publicErrorMessage(error)}`,
-      });
-      return themesOnly;
+      return {
+        kind: 'themesOnly',
+        stats: themesOnly.stats,
+        warnings: themesOnly.warnings,
+        errors: [
+          ...themesOnly.errors,
+          {
+            plugin: 'system',
+            error: `The saved plugin on/off choices could not be read, so no plugin was loaded: ${publicErrorMessage(error)}`,
+          },
+        ],
+      };
     }
 
     const localProviderNames =
@@ -1015,7 +1047,7 @@ async function performLoad(load: Promise<PluginInitializationResult>): Promise<P
 
     await pluginRegistry.initialize({
       plugins: validatedPlugins,
-      errors: result.errors.map((e) => ({
+      errors: errors.map((e) => ({
         pluginName: e.plugin,
         pluginPath: '',
         error: e.error,
@@ -1025,8 +1057,7 @@ async function performLoad(load: Promise<PluginInitializationResult>): Promise<P
       localProviderNames,
     });
 
-    const stats = pluginRegistry.getStats();
-    result.stats = stats;
+    stats = pluginRegistry.getStats();
 
     const enabledPlugins = pluginRegistry.getEnabled();
     if (enabledPlugins.length > 0) {
@@ -1040,7 +1071,7 @@ async function performLoad(load: Promise<PluginInitializationResult>): Promise<P
       });
     }
 
-    result.errors.push(...(await syncRegistries()));
+    errors.push(...(await syncRegistries()));
 
     // The theme registry: the default theme and every .qtap-theme bundle.
     await initializeThemeRegistry();
@@ -1050,12 +1081,11 @@ async function performLoad(load: Promise<PluginInitializationResult>): Promise<P
     } catch (error) {
       const errorMsg = getErrorMessage(error);
       logger.error('Failed to initialize file storage manager', { context: CONTEXT, error: errorMsg });
-      result.warnings.push({ plugin: 'file-storage', warnings: [`File storage initialization failed: ${publicErrorMessage(error)}`] });
+      warnings.push({ plugin: 'file-storage', warnings: [`File storage initialization failed: ${publicErrorMessage(error)}`] });
     }
 
     // Initialized only once every registry is filled, so a second caller never
     // returns early into a half-built registry.
-    result.success = true;
     state.initialized = true;
     state.unreadFolders = [...unreadFolders];
 
@@ -1065,24 +1095,33 @@ async function performLoad(load: Promise<PluginInitializationResult>): Promise<P
       total: stats.total,
       enabled: stats.enabled,
       disabled: stats.disabled,
-      errors: result.errors.length,
-      warnings: result.warnings.length,
+      errors: errors.length,
+      warnings: warnings.length,
       unreadFolders,
     });
-    return result;
+    return {
+      kind: 'loaded',
+      unreadFolders,
+      stats,
+      warnings,
+      errors,
+    };
   } catch (error) {
     logger.error('Failed to initialize plugin system', { context: CONTEXT, error: getErrorMessage(error) });
-    result.success = false;
-    result.unreadFolders = [];
-    result.errors.push({ plugin: 'system', error: publicErrorMessage(error) });
-    return result;
+    errors.push({ plugin: 'system', error: publicErrorMessage(error) });
+    return {
+      kind: 'failed',
+      stats,
+      warnings,
+      errors,
+    };
   }
 }
 
 /** The loaded state, for a caller after a full load. */
 function currentResult(): PluginInitializationResult {
   return {
-    success: true,
+    kind: 'loaded',
     unreadFolders: [...(state.unreadFolders ??= [])],
     stats: pluginRegistry.getStats(),
     warnings: [],
@@ -1100,7 +1139,8 @@ function currentResult(): PluginInitializationResult {
  * lasts return it. The first call once they can be read (start-up's own, or
  * any route's that comes first) does the full load, behind the theme-only one
  * if it is still running. A full load whose read fails is theme-only too, and
- * the next call tries again.
+ * a load that ends as `failed` is tried again once `PLUGIN_CHOICES_RETRY_MS`
+ * has passed.
  *
  * @param forceRescan - The same as {@link reloadPlugins}.
  */
@@ -1111,9 +1151,29 @@ export async function initializePlugins(forceRescan: boolean = false): Promise<P
 
   // A load with no kind was started by an older copy of this module (a dev
   // server's hot reload keeps the process singleton), which loaded in full.
-  if (state.loading && state.loadingKind !== 'themes') return state.loading;
+  if (state.loading && state.loadingKind !== 'themes' && state.loadingKind !== 'failed') {
+    return state.loading;
+  }
 
   if (state.loading) {
+    if (state.loadingKind === 'failed') {
+      const failedAt = (state.loadFailedAt ??= null);
+      if (failedAt !== null && Date.now() - failedAt < PLUGIN_CHOICES_RETRY_MS) {
+        logger.debug('The last plugin load failed recently; not retrying yet', {
+          context: CONTEXT,
+          retryInMs: PLUGIN_CHOICES_RETRY_MS - (Date.now() - failedAt),
+        });
+        return state.loading;
+      }
+      const failedLoad = state.loading;
+      await failedLoad.catch(() => undefined);
+      if (state.initialized) return currentResult();
+      if (state.loading !== failedLoad && state.loading !== null) return state.loading;
+      const kind = loadKindNow();
+      logger.debug('Retrying plugin load after previous failure', { context: CONTEXT, kind });
+      return queueLoad(kind);
+    }
+
     if (loadKindNow() === 'themes') return state.loading;
     // The last full load could not read the choices: wait out the retry
     // interval before scanning and reading again.
@@ -1164,8 +1224,13 @@ export async function reloadPlugins(): Promise<PluginInitializationResult> {
   state.reloadTailOwedFrom ??= state.loadSeq ?? 0;
   const result = await load;
 
-  if (result.themesOnly) {
+  if (result.kind === 'themesOnly') {
     logger.debug('Theme-only reload; prompts and listeners wait for the next full load', { context: CONTEXT });
+  } else if (result.kind === 'failed') {
+    logger.warn('Plugin reload failed; prompts and listeners wait for the next full load', {
+      context: CONTEXT,
+      errors: result.errors,
+    });
   }
   return result;
 }
@@ -1265,6 +1330,7 @@ export function resetPluginSystem(): void {
   state.loadingKind = null;
   state.reloadTailOwedFrom = null;
   state.choicesReadFailedAt = null;
+  state.loadFailedAt = null;
   state.unreadFolders = [];
   state.modules.clear();
   state.routeHandlers = new Map();

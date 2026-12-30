@@ -215,7 +215,12 @@ export abstract class AbstractProviderRegistry<
       try {
         this.registerProvider(provider);
       } catch (error) {
-        const providerName = provider.metadata.providerName;
+        let providerName = 'unknown';
+        try {
+          providerName = provider.metadata.providerName;
+        } catch {
+          // provider.metadata itself threw; keep 'unknown' so other providers still register
+        }
         const errorMessage = getErrorMessage(error);
         this.state.errors.set(providerName, errorMessage);
         this.registryLogger.warn(`Failed to register ${this.typeName}`, {
