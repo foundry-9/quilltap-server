@@ -304,7 +304,11 @@ export function createWardrobeCollectionHandlers<
     if (!current) return notFound(labels.item);
 
     const title = nextCopyTitle(current.title, (await location.readItems(true)).map((i) => i.title));
-    const body = createWardrobeSchema.parse(draftToPayload({ ...draftFromItem(current), title }));
+    // The editor's draft carries no star (an edit never restates it), so the copy takes it here.
+    const body = createWardrobeSchema.parse({
+      ...draftToPayload({ ...draftFromItem(current), title }),
+      ...(current.starred === true && { starred: true }),
+    });
     logger.debug(`${logTag} Duplicating wardrobe item`, {
       [logIdKey]: location.id,
       itemId,

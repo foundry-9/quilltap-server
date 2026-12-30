@@ -105,6 +105,28 @@ describe('InventoryBrowser', () => {
     expect(chips('magic bow')).toEqual(['Archetype', 'Project: The Quest']);
   });
 
+  it('puts starred objects first, sorts by name or newest, and stars from the row', async () => {
+    const names = () => rows().map((candidate) => candidate.querySelector('.truncate')!.textContent!.trim());
+    await show((host) =>
+      host.items.set([
+        thing('a', { name: 'anvil', createdAt: '2026-01-01T00:00:00.000Z' }),
+        thing('b', { name: 'bell', createdAt: '2026-03-01T00:00:00.000Z' }),
+        thing('c', { name: 'candle', createdAt: '2026-02-01T00:00:00.000Z', starred: true }),
+      ]),
+      { 'PUT /api/v1/characters/c1/inventory/b': { item: thing('b') } },
+    );
+    expect(names()).toEqual(['candle', 'anvil', 'bell']);
+    const sort = element.querySelector<HTMLSelectElement>('select[aria-label="Sort the inventory"]')!;
+    sort.value = 'newest';
+    sort.dispatchEvent(new Event('change', { bubbles: true }));
+    await settle(fixture);
+    expect(names()).toEqual(['candle', 'bell', 'anvil']);
+    const star = (label: string) => row(label).querySelector<HTMLElement>('[data-testid="inventory-star"]')!;
+    expect(star('candle').getAttribute('aria-pressed')).toBe('true');
+    await click(star('bell'));
+    expect(server.writes().at(-1)).toMatchObject({ body: { starred: true } });
+  });
+
   it('searches everywhere, and says which folder a hit is in', async () => {
     await show((h) => h.items.set([...THINGS, thing('axe', { folder: 'Weapons/Edged' })]));
     expect(rows().some((candidate) => candidate.textContent!.includes('axe'))).toBe(false);

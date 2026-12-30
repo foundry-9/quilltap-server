@@ -16,6 +16,7 @@
  */
 
 import { formatRelativeDays } from '@/lib/format-time'
+import { compareStarredFirst, type Starrable } from '@/lib/mount-index/item-rules'
 import { compareTitles } from '@/lib/utils/title-sort'
 import { neverWornSummary, type WardrobeWearSummary } from '@/lib/schemas/wardrobe-wear.types'
 
@@ -99,7 +100,7 @@ export const WARDROBE_LIST_SORTS: ReadonlyArray<{ value: WardrobeListSort; label
 ]
 
 /** The minimum a list row needs to be sorted and filtered here. */
-export interface SortableWardrobeItem extends WearAnnotated {
+export interface SortableWardrobeItem extends WearAnnotated, Starrable {
   title: string
   createdAt?: string | null
 }
@@ -119,9 +120,10 @@ function compareDescNullsLast(a: number | null, b: number | null): number {
 }
 
 /**
- * Sort a list of wardrobe items. Never mutates the input. The secondary key is
- * always the title, so equal keys (and the whole never-worn tail under the two
- * wear sorts) read alphabetically.
+ * Sort a list of wardrobe items. Never mutates the input. Starred items lead
+ * under every sort, in that sort's order among themselves. The secondary key
+ * is always the title, so equal keys (and the whole never-worn tail under the
+ * two wear sorts) read alphabetically.
  *
  *  - `title` — A→Z by `compareTitles` (case-insensitive, leading "The" ignored).
  *  - `recently-worn` — most recent `lastWornAt` first; never-worn items last.
@@ -133,30 +135,28 @@ function sortWardrobeItems<T extends SortableWardrobeItem>(
   sort: WardrobeListSort,
 ): T[] {
   const byTitle = (a: T, b: T): number => compareTitles(a.title, b.title)
-  const sorted = [...items]
-  switch (sort) {
-    case 'recently-worn':
-      return sorted.sort((a, b) => {
+  const bySort = (a: T, b: T): number => {
+    switch (sort) {
+      case 'recently-worn': {
         const wa = wearOf(a)
         const wb = wearOf(b)
         const ka = wa.wearCount > 0 ? timeOf(wa.lastWornAt) : null
         const kb = wb.wearCount > 0 ? timeOf(wb.lastWornAt) : null
-        return compareDescNullsLast(ka, kb) || byTitle(a, b)
-      })
-    case 'most-worn':
-      return sorted.sort((a, b) => {
+        return compareDescNullsLast(ka, kb)
+      }
+      case 'most-worn': {
         const ca = wearOf(a).wearCount
         const cb = wearOf(b).wearCount
-        return compareDescNullsLast(ca > 0 ? ca : null, cb > 0 ? cb : null) || byTitle(a, b)
-      })
-    case 'newest':
-      return sorted.sort(
-        (a, b) => compareDescNullsLast(timeOf(a.createdAt), timeOf(b.createdAt)) || byTitle(a, b),
-      )
-    case 'title':
-    default:
-      return sorted.sort(byTitle)
+        return compareDescNullsLast(ca > 0 ? ca : null, cb > 0 ? cb : null)
+      }
+      case 'newest':
+        return compareDescNullsLast(timeOf(a.createdAt), timeOf(b.createdAt))
+      case 'title':
+      default:
+        return 0
+    }
   }
+  return [...items].sort((a, b) => compareStarredFirst(a, b) || bySort(a, b) || byTitle(a, b))
 }
 
 /**

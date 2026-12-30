@@ -317,6 +317,9 @@ export function buildWardrobeItemFile(
   if (item.replace) {
     data.replace = true;
   }
+  if (item.starred) {
+    data.starred = true;
+  }
   const pronounGuidance = normalizePronounGuidance(item.pronounGuidance);
   if (pronounGuidance.length > 0) {
     data.pronounGuidance = pronounGuidance;

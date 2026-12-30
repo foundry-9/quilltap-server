@@ -23,6 +23,7 @@ const ALL = [SWORD, RING, BOW, KIT, IDLE_KIT]
 
 const run = (over: Partial<InventoryFilter> = {}, items = ALL) =>
   filterInventory(items, {
+    sort: 'name',
     search: '',
     kind: 'items',
     ownOnly: false,
@@ -41,6 +42,23 @@ describe('filterInventory', () => {
   it('sorts by title, else name, ignoring a leading "The"', () => {
     const items = [obj('z', { name: 'zither' }), obj('m', { name: 'aaa', title: 'The Map' }), obj('o', { name: 'oar' })]
     expect(run({}, items)).toEqual(['m', 'o', 'z'])
+  })
+
+  it('puts starred objects first under either sort, each group in the sort\'s own order', () => {
+    const items = [
+      obj('a', { name: 'apple', createdAt: '2026-01-01T00:00:00.000Z' }),
+      obj('b', { name: 'bell', createdAt: '2026-03-01T00:00:00.000Z', starred: true }),
+      obj('c', { name: 'candle', createdAt: '2026-02-01T00:00:00.000Z' }),
+      obj('d', { name: 'drum', createdAt: '2026-04-01T00:00:00.000Z', starred: true }),
+    ]
+    expect(run({}, items)).toEqual(['b', 'd', 'a', 'c'])
+    expect(run({ sort: 'newest' }, items)).toEqual(['d', 'b', 'c', 'a'])
+  })
+
+  it('reads an unstarred `false` as no star, and sorts undated objects by name under Newest', () => {
+    const items = [obj('z', { name: 'zither', starred: false }), obj('a', { name: 'anvil' })]
+    expect(run({}, items)).toEqual(['a', 'z'])
+    expect(run({ sort: 'newest' }, items)).toEqual(['a', 'z'])
   })
 
   it('searches both title and name, whatever the case and padding', () => {

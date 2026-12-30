@@ -4,6 +4,12 @@
 
 ### 5.1-dev
 
+#### Features
+
+- Wardrobe items, outfits, Inventory items, kits and archetypes can be starred. Each row in the Wardrobe and Inventory lists has a star in front of it; starred rows are listed first, under every sort order, and starred outfits come first in the **Wear an outfit…** pull-down. The star is kept in the item's own file (`starred: true`), so it is the same for every character who can reach the item and goes with a copy, a move, an export and a backup. It can be changed only in the wardrobe or shelf the item is kept in. It is in no prompt and no wardrobe or inventory tool result.
+- The Inventory list has a **Sort** menu: **Name** or **Newest**.
+- In the Wardrobe, the menu entry for the default outfit no longer has a star in front of it (**Mark as default outfit item**), and the Pascal's Workbench wardrobe picker marks a default item with the word "default", so that a star always means a starred item.
+
 #### Fixes
 
 - A tool from a plugin that does not answer is now given up after five minutes, where it used to hold the reply open until the server restarted. Pressing Stop or locking Quilltap ends the wait at once. In both cases the result says that the tool may still have done its work. A plugin tool call that failed no longer asks the plugins for the tool's owner a second time.

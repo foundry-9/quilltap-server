@@ -1,11 +1,13 @@
 import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
 
 import {
+  INVENTORY_LIST_SORTS,
   INVENTORY_PICKER_WORDING,
   filterInventory,
   tierOfInventoryItem,
   type CarriedEntry,
   type InventoryKindFilter,
+  type InventoryListSort,
 } from '@/lib/inventory/browse';
 import { encodeInventoryContainer, isInContainer, type InventoryContainer } from '@/lib/inventory/container';
 import { folderCrumb } from '@/lib/inventory/folders';
@@ -33,7 +35,7 @@ const KIND_TABS: { kind: InventoryKindFilter; label: string }[] = [
 
 /**
  * The Inventory browser: one tier's objects as a small file manager. A search
- * box that looks everywhere, the *Items / Kits / Archetypes* filter, *Equipped
+ * box that looks everywhere, the *Items / Kits / Archetypes* filter, the sort, *Equipped
  * only* (in a chat), *Show archived* and *Show shared*, the breadcrumb and
  * folder rows, a character's borrowed tiers as tier rows, select mode with
  * *Move / Copy to folder…*, and the rows themselves.
@@ -69,17 +71,27 @@ const KIND_TABS: { kind: InventoryKindFilter; label: string }[] = [
           class="qt-input qt-input-sm"
           aria-label="Search the inventory by name"
         />
-        <div class="flex flex-wrap items-center gap-1" role="tablist" aria-label="Object kind">
-          @for (tab of kindTabs; track tab.kind) {
-            <button
-              type="button"
-              role="tab"
-              class="qt-button-sm"
-              [class]="kindFilter() === tab.kind ? 'qt-button-secondary' : 'qt-button-ghost'"
-              [attr.aria-selected]="kindFilter() === tab.kind"
-              (click)="kindFilter.set(tab.kind)"
-            >{{ tab.label }}</button>
-          }
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-1" role="tablist" aria-label="Object kind">
+            @for (tab of kindTabs; track tab.kind) {
+              <button
+                type="button"
+                role="tab"
+                class="qt-button-sm"
+                [class]="kindFilter() === tab.kind ? 'qt-button-secondary' : 'qt-button-ghost'"
+                [attr.aria-selected]="kindFilter() === tab.kind"
+                (click)="kindFilter.set(tab.kind)"
+              >{{ tab.label }}</button>
+            }
+          </div>
+          <label class="flex items-center gap-2 qt-text-xs qt-text-secondary">
+            Sort
+            <select class="qt-select qt-select-sm" aria-label="Sort the inventory" (change)="listSort.set($any($event.target).value)">
+              @for (sort of sorts; track sort.value) {
+                <option [value]="sort.value" [selected]="sort.value === listSort()">{{ sort.label }}</option>
+              }
+            </select>
+          </label>
         </div>
       </ng-container>
 
@@ -167,11 +179,13 @@ export class InventoryBrowser {
     noMatch: 'Nothing matches this filter.',
   };
   protected readonly kindTabs = KIND_TABS;
+  protected readonly sorts = INVENTORY_LIST_SORTS;
   protected readonly pickerWording = INVENTORY_PICKER_WORDING;
   protected readonly crumb = folderCrumb;
 
   protected readonly showShared = signal(true);
   protected readonly equippedOnly = signal(false);
+  protected readonly listSort = signal<InventoryListSort>('name');
   protected readonly kindFilter = signal<InventoryKindFilter>('items');
   protected readonly search = signal('');
   protected readonly searching = computed(() => this.search().trim().length > 0);
@@ -186,6 +200,7 @@ export class InventoryBrowser {
   private readonly tree = injectInventoryFolders(() => this.container());
   private readonly filtered = computed(() =>
     filterInventory(this.items(), {
+      sort: this.listSort(),
       search: this.search(),
       kind: this.kindFilter(),
       ownOnly: this.isCharacterScope() && !this.showShared(),
@@ -252,6 +267,7 @@ export class InventoryBrowser {
     copyToFolder: (item) => this.actions().openFolderPicker([item], 'copy'),
     transfer: (item, mode) => this.actions().openTransfer(item, mode),
     toggleArchived: (item) => void this.actions().toggleArchived(item),
+    toggleStarred: (item) => void this.actions().toggleStarred(item),
     remove: (item) => void this.actions().remove(item),
   };
 

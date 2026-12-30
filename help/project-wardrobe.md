@@ -10,7 +10,7 @@ A project's wardrobe holds clothing that belongs to the project as a whole inste
 
 ## Where to find it
 
-Open a project in Prospero (the projects screen) and expand the card titled **Wardrobe**. Its title shows the number of items, for example **Wardrobe (6)**. It is the same browser that [the Wardrobe](wardrobe.md) dialog shows when you pick the project in its **Wardrobe:** dropdown, with the same search, **Items** and **Outfits** tabs, slot filters, **Sort**, **Show archived**, **Never worn**, item editor and **⋮** menu on every row.
+Open a project in Prospero (the projects screen) and expand the card titled **Wardrobe**. Its title shows the number of items, for example **Wardrobe (6)**. It is the same browser that [the Wardrobe](wardrobe.md) dialog shows when you pick the project in its **Wardrobe:** dropdown, with the same search, **Items** and **Outfits** tabs, slot filters, **Sort**, **Show archived**, **Never worn**, star, item editor and **⋮** menu on every row.
 
 ## Where a character's garments come from
 
@@ -29,7 +29,7 @@ The project's [character roster](project-characters.md) also applies. If **Allow
 
 Mark a project garment as a default and every character who joins a chat in the project arrives wearing it. This applies when the character is part of the new chat, when you use **Add Character** during a chat, and when two chats are merged. It is the way to put a whole cast in the same uniform without dressing each one by hand.
 
-To mark a default, tick the default checkbox in the item's editor (its label reads "Worn by default by every character who can reach this item"), or use the star entry on the item's **⋮** menu (**★ Mark as default outfit item**). Use this sparingly, and only for true uniforms.
+To mark a default, tick the default checkbox in the item's editor (its label reads "Worn by default by every character who can reach this item"), or use the entry on the item's **⋮** menu (**Mark as default outfit item**). Use this sparingly, and only for true uniforms.
 
 A default reaches every character who can reach the item. There is no per-character opt-out. A copy of the garment in a character's own wardrobe is a separate garment with its own identity, so it does not hide the project's one. To stop a default, unmark it (**☆ Unmark as default**), which stops it for everyone.
 

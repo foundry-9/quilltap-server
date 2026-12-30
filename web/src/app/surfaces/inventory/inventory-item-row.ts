@@ -17,6 +17,8 @@ export interface InventoryRowActions {
   copyToFolder: (item: ResolvedInventoryItem) => void;
   transfer: (item: ResolvedInventoryItem, mode: 'move' | 'copy') => void;
   toggleArchived: (item: ResolvedInventoryItem) => void;
+  /** Star or unstar the object. */
+  toggleStarred: (item: ResolvedInventoryItem) => void;
   remove: (item: ResolvedInventoryItem) => void;
 }
 
@@ -38,7 +40,8 @@ export interface InventoryRowGive {
 /**
  * One object in the Inventory browser.
  *
- * The glyph (SVG, emoji, default; never the picture), the title with the name
+ * The star (a button on an object of the tier being browsed, a mark on a
+ * borrowed one), the glyph (SVG, emoji, default; never the picture), the title with the name
  * beside it when both differ, and chips: *Archetype*, *Instance of X*,
  * *Kit · all/some/none* (in a chat), *Equipped*, *Default*, the tier an object
  * is borrowed from, and *archived*. In a chat an Equip / Unequip button sits
@@ -67,6 +70,23 @@ export interface InventoryRowGive {
             [attr.aria-label]="'Select ' + label()"
           />
         }
+      }
+      @if (manageable()) {
+        <button
+          type="button"
+          class="leading-none w-4 text-center transition-transform hover:scale-110"
+          [class]="thing.starred ? 'qt-text-favorite' : 'qt-text-secondary'"
+          [disabled]="!!selection()"
+          [attr.title]="thing.starred ? 'Remove the star' : 'Star it: starred objects lead the list'"
+          [attr.aria-label]="'Star ' + label()"
+          [attr.aria-pressed]="!!thing.starred"
+          data-testid="inventory-star"
+          (click)="actions().toggleStarred(thing)"
+        ><span aria-hidden="true">{{ thing.starred ? '★' : '☆' }}</span></button>
+      } @else if (thing.starred) {
+        <span class="qt-text-favorite leading-none w-4 text-center" title="Starred" data-testid="inventory-star"><span aria-hidden="true">★</span><span class="sr-only">Starred</span></span>
+      } @else {
+        <span class="inline-block w-4" aria-hidden="true"></span>
       }
       <qt-inventory-glyph [item]="thing" />
       <div class="flex-1 min-w-0">

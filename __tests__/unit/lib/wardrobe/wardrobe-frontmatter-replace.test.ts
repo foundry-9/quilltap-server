@@ -89,3 +89,19 @@ describe('wardrobe frontmatter — imageFileId round-trip', () => {
     expect(parsed!.imageFileId).toBeNull()
   })
 })
+
+describe('wardrobe frontmatter — the star round-trip', () => {
+  it('writes `starred: true` and reads it back', () => {
+    const md = buildWardrobeItemFile(makeItem({ starred: true }), new Map())
+    expect(md).toMatch(/starred:\s*true/)
+    expect(parseWardrobeItemFile(docFor(md), 'c1')!.starred).toBe(true)
+  })
+
+  it('writes nothing for an item with no star, or one whose star was removed', () => {
+    for (const item of [makeItem(), makeItem({ starred: false })]) {
+      const md = buildWardrobeItemFile(item, new Map())
+      expect(md).not.toMatch(/starred:/)
+      expect(parseWardrobeItemFile(docFor(md), 'c1')!.starred).toBeUndefined()
+    }
+  })
+})

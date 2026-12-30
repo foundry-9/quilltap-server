@@ -194,6 +194,8 @@ export const wardrobeItemFieldsSchema = z.object({
   types: z.array(WardrobeItemTypeEnum).min(1, 'At least one type is required'),
   appropriateness: z.string().nullable().optional(),
   isDefault: z.boolean().optional(),
+  /** The operator's star: a starred item leads every list it appears in. */
+  starred: z.boolean().optional(),
   /** IDs of other items this composite bundles. Empty/omitted = leaf item. */
   componentItemIds: z.array(z.string()).optional(),
   /** Clear the designated slots on wear instead of layering (composites and leaves alike). */
@@ -332,6 +334,13 @@ export const WardrobeItemSchema = z.object({
   appropriateness: z.string().nullable().optional(),
   /** Whether this item is part of the character's default outfit */
   isDefault: z.boolean().default(false),
+  /**
+   * The operator's star. A starred item (an outfit too) leads every list it
+   * appears in, whatever the list is sorted by. Display only: no model hears
+   * of it and it changes nothing about what a character can wear. Absent =
+   * not starred. Frontmatter key `starred`, written only when true.
+   */
+  starred: z.boolean().optional(),
   /**
    * Behaviour on wear. `false`/absent (the default) = additive: the item (or
    * a composite's components) layers onto whatever already occupies its

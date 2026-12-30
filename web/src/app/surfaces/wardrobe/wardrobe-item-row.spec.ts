@@ -13,6 +13,7 @@ const ownOnly = (item: WardrobeItem) => Boolean(item.characterId);
 
 const actions = {
   toggleDefault: vi.fn(),
+  toggleStarred: vi.fn(),
   edit: vi.fn(),
   duplicate: vi.fn(),
   transfer: vi.fn(),
@@ -89,6 +90,26 @@ describe('a wardrobe row', () => {
     fixture.componentInstance.canManage.set(() => true);
     await settle(fixture);
     expect(element.querySelector('.qt-badge-wardrobe-shared')).toBeNull();
+  });
+
+  it('stars a row it may manage, and only marks a borrowed one', async () => {
+    const star = () => element.querySelector<HTMLElement>('[data-testid="wardrobe-star"]');
+    await show(SHIRT);
+    expect(star()!.tagName).toBe('BUTTON');
+    expect(star()!.getAttribute('aria-pressed')).toBe('false');
+    click(star()!);
+    expect(actions.toggleStarred).toHaveBeenCalledWith(SHIRT);
+    fixture.componentInstance.item.set({ ...SHIRT, starred: true } as TierItem);
+    await settle(fixture);
+    expect(star()!.getAttribute('aria-pressed')).toBe('true');
+    // A borrowed row: no star to turn, and a mark only when it is starred.
+    fixture.componentInstance.item.set(shared('cape', 'Cape', PROJECT));
+    await settle(fixture);
+    expect(star()).toBeNull();
+    fixture.componentInstance.item.set({ ...shared('cape', 'Cape', PROJECT), starred: true } as TierItem);
+    await settle(fixture);
+    expect(star()!.tagName).toBe('SPAN');
+    expect(star()!.textContent).toContain('Starred');
   });
 
   it('says how it has been worn, what suits it and where a search found it', async () => {

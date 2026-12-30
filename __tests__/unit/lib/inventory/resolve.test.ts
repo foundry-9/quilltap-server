@@ -60,6 +60,16 @@ describe('resolveItem', () => {
     expect(item.overriddenFields).toEqual(['title', 'metadata'])
   })
 
+  it("a star is the object's own: an instance keeps its own and never takes its archetype's", () => {
+    const starredBow = { ...BOW, starred: true }
+    const find = (id: string) => (id === BOW.id ? starredBow : undefined)
+    const base = { id: 'a0000000-0000-4000-8000-000000000003', parentId: BOW.id, folder: '', createdAt: T, updatedAt: T }
+    expect(resolveItem(starredBow, find).starred).toBe(true)
+    expect(resolveItem(base as InventoryRecord, find).starred).toBeUndefined()
+    expect(resolveItem({ ...base, starred: true } as InventoryRecord, find).starred).toBe(true)
+    expect(resolveItem({ ...base, starred: false } as InventoryRecord, find).starred).toBeUndefined()
+  })
+
   it("the archetype's picture falls through to an instance with none of its own", () => {
     const instance: InventoryRecord = { id: 'a0000000-0000-4000-8000-000000000003', parentId: BOW.id, folder: '', createdAt: T, updatedAt: T }
     expect(resolveItem(instance, lookup).imageFileId).toBe(BOW.imageFileId)

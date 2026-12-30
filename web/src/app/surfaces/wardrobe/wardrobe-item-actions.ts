@@ -160,6 +160,11 @@ export function wardrobeItemActions({ container, chatId, requestConfirmation }: 
     }
   };
 
+  /** Star or unstar one item (an outfit too): starred items lead every list. */
+  const toggleStarred = async (item: WardrobeItem): Promise<void> => {
+    await update(item, { starred: !item.starred });
+  };
+
   /**
    * Archive or restore one garment. Archiving hides it from the pickers; it
    * does NOT strip it off anyone wearing it, and nobody may put it back on
@@ -296,6 +301,7 @@ export function wardrobeItemActions({ container, chatId, requestConfirmation }: 
     requestPronounGuidance,
     answerGuidancePrompt,
     toggleDefault,
+    toggleStarred,
     toggleArchived,
     remove,
     duplicate,

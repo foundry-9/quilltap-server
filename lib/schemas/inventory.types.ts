@@ -71,6 +71,12 @@ export const InventoryItemSchema = z
     maxEquipped: z.number().int().min(1).max(999).default(1),
     /** `false` refuses every copy path (move and instantiate stay allowed). */
     canCopy: z.boolean().default(false),
+    /**
+     * The operator's star: a starred object (a kit or an archetype too) leads
+     * every list it appears in. Display only, and always the object's own: an
+     * instance never inherits its archetype's. Absent = not starred.
+     */
+    starred: z.boolean().optional(),
     /** A class of object, never carried; instances derive from it. */
     isArchetype: z.boolean().default(false),
     /** The archetype an instance derives from; null otherwise. */

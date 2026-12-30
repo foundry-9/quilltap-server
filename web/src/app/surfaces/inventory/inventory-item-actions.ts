@@ -131,6 +131,15 @@ export function inventoryItemActions({ container, requestConfirmation, requestAl
     }
   };
 
+  /** Star or unstar one object (a kit or an archetype too): starred objects lead every list. */
+  const toggleStarred = async (item: ResolvedInventoryItem): Promise<void> => {
+    try {
+      await mutations.update(addressOf(item), item.id, { starred: !item.starred });
+    } catch (error) {
+      toasts.error(describeInventoryRefusal(error, 'The star would not stick'));
+    }
+  };
+
   const toggleArchived = async (item: ResolvedInventoryItem): Promise<void> => {
     try {
       await mutations.update(addressOf(item), item.id, { archived: !item.archivedAt });
@@ -167,6 +176,7 @@ export function inventoryItemActions({ container, requestConfirmation, requestAl
     detach,
     remove,
     toggleArchived,
+    toggleStarred,
     duplicate,
   };
 }

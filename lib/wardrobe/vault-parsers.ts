@@ -268,6 +268,8 @@ export function parseWardrobeItemFile(
 
   const replace = parsed.data?.replace === true;
 
+  const starred = parsed.data?.starred === true;
+
   // Unknown values are dropped; an item left with none is offered to everyone.
   const pronounGuidance = normalizePronounGuidance(parsed.data?.pronounGuidance);
 
@@ -334,6 +336,7 @@ export function parseWardrobeItemFile(
     appropriateness,
     isDefault,
     replace,
+    ...(starred && { starred }),
     ...(pronounGuidance.length > 0 ? { pronounGuidance } : {}),
     componentItemIds: componentItemIdsRaw,
     migratedFromClothingRecordId,

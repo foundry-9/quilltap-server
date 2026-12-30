@@ -17,7 +17,17 @@ The Inventory is separate from [the Wardrobe](wardrobe.md). The Wardrobe holds w
 - **On a character's page in Aurora:** open the **Appearance** section. The **Inventory** card there has an **Open inventory** button and says what the character carries by default when they arrive in a chat.
 - **On a project's page in Prospero:** the **Inventory** card browses the project's own shelf. See [Project Inventory](project-inventory.md).
 
-The dropdown labeled **Inventory:** at the top of the tab or dialog chooses what you are looking at: a character, **Quilltap General**, a project, or a group. Objects are listed alphabetically by title (or by name if there is no title), ignoring capitals and a leading "The".
+The dropdown labeled **Inventory:** at the top of the tab or dialog chooses what you are looking at: a character, **Quilltap General**, a project, or a group. Objects are listed alphabetically by title (or by name if there is no title), ignoring capitals and a leading "The". The **Sort** menu beside the **Items**, **Kits** and **Archetypes** tabs changes this: **Name** is the alphabetical order, and **Newest** puts the most recently created first. The choice is not remembered after you close the tab or dialog.
+
+### Star the items you use most
+
+Each row has a star in front of it. Click the empty star (☆) to star an item, a kit or an archetype, and click the filled star (★) to remove it. Starred rows are listed first, above everything else in the same folder, under either **Sort** order.
+
+- The star belongs to the item, not to a character. If you star an item on Quilltap General, a project's shelf or a group's shelf, every character who can reach it sees it starred.
+- You can only change the star on the shelf the item is kept on. When a character's list shows an item borrowed from a shared shelf, the row shows a filled star if the item has one, and you cannot click it. Pick that shelf in the **Inventory:** dropdown to change it.
+- An instance does not take its archetype's star. Star the instance itself.
+- A copy of a starred item is starred too, and a starred item stays starred when you move it.
+- The star only changes the order of your lists. Characters are not told about it, and it has no effect on what they carry.
 
 The lists update on their own. If a shelf changes while you have it open, whether you changed it in another window, a character changed it, or a Pascal tool did, the lists, folders and pickers redraw to match.
 

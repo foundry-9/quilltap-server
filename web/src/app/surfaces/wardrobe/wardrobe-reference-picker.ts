@@ -65,7 +65,7 @@ export const REFERENCE_FORM_HINT =
             <qt-item-thumbnail [fileId]="line.item.imageFileId" [size]="40" />
             <span class="min-w-0 flex-1 space-y-1">
               <span class="block break-words text-sm qt-text">
-                @if (line.item.isDefault) {<span title="Default outfit" aria-label="Default outfit">★ </span>}{{ line.item.title }}@if (line.composite) {<span class="qt-text-secondary"> · outfit</span>}
+                {{ line.item.title }}@if (line.composite) {<span class="qt-text-secondary"> · outfit</span>}@if (line.item.isDefault) {<span class="qt-text-secondary"> · default</span>}
               </span>
               <span class="flex flex-wrap items-center gap-1">
                 @for (slot of line.item.types; track slot) {

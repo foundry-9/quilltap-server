@@ -103,6 +103,7 @@ export function resolveItem(
     parentId: record.parentId,
     itemIds: [],
     folder: record.folder ?? '',
+    ...(record.starred === true && { starred: true }),
     archivedAt: record.archivedAt ?? null,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,

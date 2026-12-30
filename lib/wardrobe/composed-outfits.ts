@@ -17,10 +17,12 @@
 
 import { isComposite } from '@/lib/schemas/wardrobe.types';
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
+import { compareStarredFirst } from '@/lib/mount-index/item-rules';
 import { compareTitles } from '@/lib/utils/title-sort';
 
 /**
- * The composed outfits in a wearable pool, title-sorted for the pull-down.
+ * The composed outfits in a wearable pool for the pull-down: starred ones
+ * first, then by title.
  *
  * Every composite qualifies, single-slot ones included — the slot pickers no
  * longer offer them, so this list is their only way onto a character.
@@ -30,7 +32,7 @@ import { compareTitles } from '@/lib/utils/title-sort';
 export function selectComposedOutfits<T extends WardrobeItem>(items: T[]): T[] {
   return items
     .filter((item) => isComposite(item))
-    .sort((a, b) => compareTitles(a.title, b.title));
+    .sort((a, b) => compareStarredFirst(a, b) || compareTitles(a.title, b.title));
 }
 
 /**

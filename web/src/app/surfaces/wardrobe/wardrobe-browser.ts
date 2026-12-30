@@ -339,6 +339,7 @@ export class WardrobeBrowser {
 
   protected readonly rowActions: WardrobeRowActions = {
     toggleDefault: (item) => void this.actions().toggleDefault(item),
+    toggleStarred: (item) => void this.actions().toggleStarred(item),
     toggleArchived: (item) => void this.actions().toggleArchived(item),
     generateImage: (item) => void this.actions().generateImage(item),
     changePronounGuidance: (item, change) => {

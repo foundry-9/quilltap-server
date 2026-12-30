@@ -22,6 +22,8 @@ export type WardrobeRowItem = ListedWardrobeItem & WearAnnotated;
 /** What a row's gestures do. An optional one left out leaves its menu entry out. */
 export interface WardrobeRowActions {
   toggleDefault: (item: WardrobeRowItem) => void;
+  /** Star or unstar the item; left out, the star is shown but cannot be turned. */
+  toggleStarred?: (item: WardrobeRowItem) => void;
   edit: (item: WardrobeRowItem) => void;
   duplicate: (item: WardrobeRowItem) => void;
   /** Move or copy to another wardrobe. */
@@ -52,7 +54,8 @@ const NO_IDS: ReadonlySet<string> = new Set();
 /**
  * One line in the wardrobe list.
  *
- * The picture, the title (two lines at most), its slots, and three controls:
+ * The picture, the star (a button on a row this view may manage, a mark on a
+ * borrowed one), the title (two lines at most), its slots, and three controls:
  * the wear button, a "+" that adds it to one slot (a menu when it covers
  * several), and the ⋮ menu. A row borrowed from another wardrobe names where
  * it hangs and keeps only the two cross-wardrobe actions. In select mode a
@@ -93,6 +96,24 @@ const NO_IDS: ReadonlySet<string> = new Set();
           >{{ expanded() ? '▼' : '▶' }}</button>
         } @else {
           <span class="inline-block w-3" aria-hidden="true"></span>
+        }
+
+        @if (manageable() && actions().toggleStarred; as toggleStarred) {
+          <button
+            type="button"
+            class="leading-none mt-0.5 w-4 text-center transition-transform hover:scale-110"
+            [class]="garment.starred ? 'qt-text-favorite' : 'qt-text-secondary'"
+            [disabled]="!!select"
+            [attr.title]="garment.starred ? 'Remove the star' : 'Star it: starred items lead the list'"
+            [attr.aria-label]="'Star ' + garment.title"
+            [attr.aria-pressed]="!!garment.starred"
+            data-testid="wardrobe-star"
+            (click)="toggleStarred(garment)"
+          ><span aria-hidden="true">{{ garment.starred ? '★' : '☆' }}</span></button>
+        } @else if (garment.starred) {
+          <span class="qt-text-favorite leading-none mt-0.5 w-4 text-center" title="Starred" data-testid="wardrobe-star"><span aria-hidden="true">★</span><span class="sr-only">Starred</span></span>
+        } @else {
+          <span class="inline-block w-4" aria-hidden="true"></span>
         }
 
         <qt-item-thumbnail
@@ -239,9 +260,10 @@ export class WardrobeItemRow {
       .componentItemIds.map((id) => byId.get(id))
       .filter((piece): piece is WardrobeRowItem => piece !== undefined);
   });
-  /** A piece shown under its outfit is not archived or filed from there. */
+  /** A piece shown under its outfit is not archived, filed or starred from there. */
   protected readonly pieceActions = computed<WardrobeRowActions>(() => ({
     ...this.actions(),
+    toggleStarred: undefined,
     toggleArchived: undefined,
     toFolder: undefined,
   }));
@@ -279,7 +301,7 @@ export class WardrobeItemRow {
         },
       own && {
         key: 'default',
-        label: item.isDefault ? '☆ Unmark as default' : '★ Mark as default outfit item',
+        label: item.isDefault ? 'Unmark as default' : 'Mark as default outfit item',
         disabled: this.updatingDefault(),
         onSelect: () => actions.toggleDefault(item),
       },

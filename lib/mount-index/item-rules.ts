@@ -47,6 +47,20 @@ export function nextCopyTitle(sourceTitle: string, existingTitles: string[]): st
   }
 }
 
+/** Anything that may carry the operator's star. Absent reads as not starred. */
+export interface Starrable {
+  starred?: boolean | null;
+}
+
+/**
+ * Starred items before the rest: the first key of every item list's ordering
+ * (the Wardrobe's and the Inventory's browsers, the outfit pull-down). Returns
+ * 0 for two items alike, so the list's own order decides among them.
+ */
+export function compareStarredFirst(a: Starrable, b: Starrable): number {
+  return Number(b.starred === true) - Number(a.starred === true);
+}
+
 /**
  * The one place `archived: boolean` (what the API accepts) becomes
  * `archivedAt: string | null` (what an item stores). Archiving is

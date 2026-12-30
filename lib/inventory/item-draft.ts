@@ -34,6 +34,7 @@ export type InventoryItemBody = Partial<
     | 'metadata'
     | 'folder'
     | 'imageFileId'
+    | 'starred'
   >
 > & { archived?: boolean }
 

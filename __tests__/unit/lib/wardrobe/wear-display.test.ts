@@ -157,3 +157,27 @@ describe('sortAndFilterWardrobeItems', () => {
     ).toHaveLength(5)
   })
 })
+
+describe('starred items', () => {
+  const item = (title: string, extra: Partial<SortableWardrobeItem> = {}): SortableWardrobeItem => ({ title, ...extra })
+  const items = [
+    item('Apron', { wear: worn(9, '2026-10-01T00:00:00.000Z'), createdAt: '2026-01-01T00:00:00.000Z' }),
+    item('Boots', { starred: true, createdAt: '2026-02-01T00:00:00.000Z' }),
+    item('Cloak', { wear: worn(2, '2026-10-05T00:00:00.000Z'), createdAt: '2026-04-01T00:00:00.000Z' }),
+    item('Dress', { starred: true, wear: worn(3, '2026-09-01T00:00:00.000Z'), createdAt: '2026-03-01T00:00:00.000Z' }),
+    item('Ermine', { starred: false }),
+  ]
+  const titles = (sort: Parameters<typeof sortAndFilterWardrobeItems>[1]['sort'], neverWornOnly = false) =>
+    sortAndFilterWardrobeItems(items, { sort, neverWornOnly }).map((i) => i.title)
+
+  it('lead the list under every sort, in that sort\'s order among themselves', () => {
+    expect(titles('title')).toEqual(['Boots', 'Dress', 'Apron', 'Cloak', 'Ermine'])
+    expect(titles('most-worn')).toEqual(['Dress', 'Boots', 'Apron', 'Cloak', 'Ermine'])
+    expect(titles('recently-worn')).toEqual(['Dress', 'Boots', 'Cloak', 'Apron', 'Ermine'])
+    expect(titles('newest')).toEqual(['Dress', 'Boots', 'Cloak', 'Apron', 'Ermine'])
+  })
+
+  it('are still subject to the Never worn filter', () => {
+    expect(titles('title', true)).toEqual(['Boots', 'Ermine'])
+  })
+})

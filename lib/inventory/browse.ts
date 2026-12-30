@@ -9,6 +9,7 @@
 import type { ItemFolderPickerWording } from '@/lib/folder-browser/item-filing'
 import { OWN_TIER } from '@/lib/folder-browser/view'
 import { describeInventoryRefusal } from '@/lib/inventory/refusal'
+import { compareStarredFirst } from '@/lib/mount-index/item-rules'
 import type { KitState, ResolvedInventoryItem } from '@/lib/schemas/inventory.types'
 import { compareTitles } from '@/lib/utils/title-sort'
 import { encodeWardrobeContainer } from '@/lib/wardrobe/wardrobe-container'
@@ -38,7 +39,16 @@ export function tierOfInventoryItem(item: ResolvedInventoryItem, manageable: boo
   return encodeWardrobeContainer({ scope: item.origin.scope, id: item.origin.scope === 'general' ? null : item.origin.id })
 }
 
+/** The Inventory browser's list orderings. `name` is the default. */
+export type InventoryListSort = 'name' | 'newest'
+
+export const INVENTORY_LIST_SORTS: ReadonlyArray<{ value: InventoryListSort; label: string }> = [
+  { value: 'name', label: 'Name' },
+  { value: 'newest', label: 'Newest' },
+]
+
 export interface InventoryFilter {
+  sort: InventoryListSort
   /** The search box's text. */
   search: string
   kind: InventoryKindFilter
@@ -49,11 +59,17 @@ export interface InventoryFilter {
   carriedOnly: CarriedEntry | null
 }
 
-/** The objects the browser's filters let through, by title. */
+/**
+ * The objects the browser's filters let through, sorted. Starred objects lead
+ * under either sort; the last key is always the label, so the rest read
+ * alphabetically.
+ */
 export function filterInventory(items: readonly ResolvedInventoryItem[], filter: InventoryFilter): ResolvedInventoryItem[] {
   const term = filter.search.trim().toLowerCase()
   const carried = filter.carriedOnly
   const carriedIds = new Set((carried?.equipped ?? []).map((i) => i.id))
+  const newestFirst = (a: ResolvedInventoryItem, b: ResolvedInventoryItem): number =>
+    filter.sort === 'newest' ? (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0) : 0
   return items
     .filter((item) => {
       if (filter.ownOnly && !filter.canManage(item)) return false
@@ -66,5 +82,7 @@ export function filterInventory(items: readonly ResolvedInventoryItem[], filter:
       if (term && !`${item.title ?? ''} ${item.name}`.toLowerCase().includes(term)) return false
       return true
     })
-    .sort((a, b) => compareTitles(a.title || a.name, b.title || b.name))
+    .sort(
+      (a, b) => compareStarredFirst(a, b) || newestFirst(a, b) || compareTitles(a.title || a.name, b.title || b.name),
+    )
 }

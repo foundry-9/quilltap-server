@@ -93,6 +93,20 @@ describe('inventoryItemActions', () => {
     expect(writes()).toHaveLength(1);
   });
 
+  it('stars and unstars quietly, and words a failure', async () => {
+    const { actions, writes } = make({
+      'PUT /api/v1/characters/c1/inventory/lamp': { item: LAMP },
+      'PUT /api/v1/characters/c1/inventory/old': () => jsonResponse({}, 500),
+    });
+    await actions.toggleStarred(LAMP);
+    expect(writes()[0].body).toEqual({ starred: true });
+    await actions.toggleStarred({ ...LAMP, starred: true });
+    expect(writes()[1].body).toEqual({ starred: false });
+    expect(toasts.success).not.toHaveBeenCalled();
+    await actions.toggleStarred(thing('old'));
+    expect(toasts.error).toHaveBeenCalledWith('The Inventory would not oblige');
+  });
+
   it('archives, restores and duplicates, and words a failure', async () => {
     const { actions, writes } = make({
       'PUT /api/v1/characters/c1/inventory/lamp': { item: LAMP },

@@ -265,7 +265,7 @@ describe('the Inventory on a card', () => {
     const { fixture } = mount(Card);
     await settle(fixture);
     await vi.waitFor(() => expect(reads('/api/v1/projects/p1/inventory').length).toBeGreaterThan(0));
-    expect(document.querySelector('select')).toBeNull();
+    expect(document.querySelector('qt-container-select')).toBeNull();
     expect(document.querySelector('h1')).toBeNull();
     expect(document.querySelector('.pb-12')!.classList).not.toContain('overflow-y-auto');
   });

@@ -53,6 +53,7 @@ export function wardrobeItemFromCreateBody(
     appropriateness: prose(body.appropriateness),
     isDefault: body.isDefault ?? false,
     replace: body.replace ?? false,
+    ...(body.starred === true && { starred: true }),
     pronounGuidance: normalizePronounGuidance(body.pronounGuidance),
     migratedFromClothingRecordId: null,
     imageFileId: null,
