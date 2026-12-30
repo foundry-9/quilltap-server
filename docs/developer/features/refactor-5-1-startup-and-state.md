@@ -804,6 +804,6 @@ Six issues, handed out as two briefs (the swap helper and the installer; plugins
 
 **#1470, the same day.** `ensurePluginsLoaded()` in front of the readers that use a provider without making one: the key test, the chat connection probe (`probeChatConnection`; not `testProviderConnection`, where the import closed a cycle through the connection-profiles repository), the reachability check, the model-management route, the web-search provider list and the profile save's provider check. The gate also holds `validateApiKey(`. `detectToolCalls` is not a case: the provider that produced its response was already made through the door.
 
-Left open, with an issue:
+**#1471, the same day.** Found while #1470 was done: after a first plugin load that failed, the list of local providers was empty, so no provider counted as local until another load succeeded. The fix is at the root and changes no reader: `performLoad` hands the scan's local names to the plugin registry (`noteLocalProviders`) before the saved on/off choices are read. After a reload that fails at the choices, the list now holds what that reload's scan read, with the names of kept plugins, not the list of the last load that succeeded.
 
-- #1471: after a first plugin load that failed, the list of local providers is empty, so no provider counts as local until another load succeeds, and the reachability check gives up before it can start one.
+Nothing from this chain is left open.
