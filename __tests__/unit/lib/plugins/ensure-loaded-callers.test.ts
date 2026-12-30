@@ -7,7 +7,7 @@
 import { defineFence, type Hit } from '../../../helpers/fence'
 
 const PROVIDER_CREATION_CALL =
-  /(?<![.\w$])createImageProvider\(|providerRegistry\.(?:createLLMProvider|createImageProvider|createEmbeddingProvider)\(/g
+  /(?<![.\w$])createImageProvider\(|providerRegistry\.(?:createLLMProvider|createImageProvider|createEmbeddingProvider|validateApiKey)\(|searchProviderRegistry\.validateApiKey\(/g
 const ENSURE_LOADED_CALL = /\bensurePluginsLoaded\(/
 
 function lineAt(code: string, index: number): number {
@@ -19,8 +19,8 @@ function lineAt(code: string, index: number): number {
 }
 
 defineFence({
-  name: 'ensurePluginsLoaded callers gate (#1464)',
-  door: 'await ensurePluginsLoaded() (lib/plugins/ensure-loaded.ts) before creating a provider',
+  name: 'ensurePluginsLoaded callers gate (#1464, #1470)',
+  door: 'await ensurePluginsLoaded() (lib/plugins/ensure-loaded.ts) before creating or validating a provider',
   roots: ['lib', 'server'],
   extensions: ['.ts'],
   sees: [
@@ -40,11 +40,14 @@ defineFence({
   },
   allowed: {
     'lib/plugins/provider-registry.ts': 'the provider registry itself defines and delegates the provider creation methods',
-    'lib/profiles/routes/descriptors.ts': 'synchronous providerRefusal check on image profiles; left by #1464',
+    'lib/plugins/provider-validation.ts': 'its one caller, probeChatConnection in provider-door.ts, waits for the plugins first; importing the door here closes an import cycle through connection-profiles.repository.ts',
+    'lib/profiles/routes/descriptors.ts': 'synchronous providerRefusal check called from runChecks in lib/profiles/routes/profile-route-factory.ts, which awaits ensurePluginsLoaded() first',
   },
   catches: [
     'const p = createImageProvider(profile.provider)',
     'const p = providerRegistry.createEmbeddingProvider(name, url)',
+    'const ok = await providerRegistry.validateApiKey(provider, apiKey, baseUrl)',
+    'const ok = await searchProviderRegistry.validateApiKey(provider, apiKey, baseUrl)',
   ],
   passes: [
     'await ensurePluginsLoaded(); const p = createImageProvider(profile.provider)',

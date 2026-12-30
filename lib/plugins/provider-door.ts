@@ -457,6 +457,7 @@ function probeTarget(repos: DoorRepos, input: ProbeProviderInput) {
 }
 
 async function probeChatConnection(repos: DoorRepos, input: ProbeProviderInput): Promise<ProbeProviderResult> {
+  await ensurePluginsLoaded()
   const provider = input.provider
   const target = await probeTarget(repos, input)
   if (!target.ok) return targetRefusal(target)

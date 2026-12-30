@@ -22,6 +22,7 @@
 import { isUnreadableError } from '@/lib/database/repository-errors'
 import { logger } from '@/lib/logger'
 import { providerRegistry } from '@/lib/plugins/provider-registry'
+import { ensurePluginsLoaded } from '@/lib/plugins/ensure-loaded'
 import { getDefaultBaseUrl } from '@/lib/plugins/provider-validation'
 import { getRepositories } from '@/lib/repositories/factory'
 import { processSingleton } from '@/lib/utils/process-singleton'
@@ -72,6 +73,7 @@ export function refreshLocalReachability(profile: ProfileForProbe): Promise<bool
   if (!isLocalProvider(profile.provider)) return Promise.resolve(false)
   const key = cacheKey(profile)
   return lookups.run(key, async (): Promise<boolean> => {
+    await ensurePluginsLoaded()
     let reachable = false
     try {
       // A llama-server may sit behind `--api-key`: being local never skips

@@ -67,6 +67,7 @@ import { ImageProfilesRepository } from '@/lib/database/repositories/image-profi
 import { EmbeddingProfilesRepository } from '@/lib/database/repositories/embedding-profiles.repository'
 import { TagsRepository } from '@/lib/database/repositories/tags.repository'
 import { providerRegistry } from '@/lib/plugins/provider-registry'
+import { initializePlugins, isPluginSystemInitialized } from '@/lib/plugins/loader'
 import { createImageProvider } from '@/lib/llm/plugin-factory'
 import { listProviderModels, probeProvider } from '@/lib/plugins/provider-door'
 import { autoConfigureProfile } from '@/lib/services/auto-configure.service'
@@ -85,6 +86,12 @@ import { createMockRepositoryContainer, setupAuthMocks } from '../fixtures/mock-
 
 let mockDb: DatabaseType
 const mockSchemas = new Map<string, z.ZodType>()
+
+jest.mock('@/lib/plugins/loader', () => ({
+  PLUGIN_CHOICES_RETRY_MS: 5_000,
+  isPluginSystemInitialized: jest.fn(() => true),
+  initializePlugins: jest.fn(),
+}))
 
 jest.mock('@/lib/database/manager', () => {
   const { generateDDL, classifySchemaColumns } = jest.requireActual('@/lib/database/schema-translator')
@@ -720,6 +727,108 @@ describe('the profile route factory answers as the hand-written routes did', () 
     for (const [name, expected] of Object.entries(NAMED_EXCEPTION)) {
       const now = answers.find((a) => a.name === name)
       expect({ name, status: now?.status, body: now?.body, effects: now?.effects }).toEqual({ name, ...expected, effects: [] })
+    }
+  })
+})
+
+describe('ensurePluginsLoaded before servedProvider check (#1470)', () => {
+  beforeEach(() => {
+    jest.mocked(isPluginSystemInitialized).mockReturnValue(true)
+    jest.mocked(initializePlugins).mockReset()
+  })
+
+  it('calls initializePlugins once before providerRefusal when creating an image profile while uninitialized', async () => {
+    const order: string[] = []
+    jest.mocked(isPluginSystemInitialized).mockReturnValue(false)
+    jest.mocked(initializePlugins).mockImplementationOnce(async () => {
+      order.push('initializePlugins')
+      return { kind: 'loaded', stats: { total: 1, enabled: 1, disabled: 0, errors: 0 }, warnings: [], errors: [], unreadFolders: [] }
+    })
+    const prevImpl = jest.mocked(createImageProvider).getMockImplementation()
+    jest.mocked(createImageProvider).mockImplementation(((p: string) => {
+      order.push('createImageProvider')
+      return prevImpl ? prevImpl(p) : ({} as never)
+    }) as never)
+
+    try {
+      const req = new Request('http://localhost/api/v1/image-profiles', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Ensure Loaded Order Check',
+          provider: 'OPENAI',
+          modelName: 'gpt-image-1',
+        }),
+      })
+      const res = await imageCollection.POST(req)
+      expect(res.status).toBe(201)
+      expect(initializePlugins).toHaveBeenCalledTimes(1)
+      expect(order).toEqual(['initializePlugins', 'createImageProvider'])
+    } finally {
+      if (prevImpl) jest.mocked(createImageProvider).mockImplementation(prevImpl)
+      jest.mocked(isPluginSystemInitialized).mockReturnValue(true)
+    }
+  })
+
+  it('accepts a profile create whose provider plugin loads on the ensurePluginsLoaded retry', async () => {
+    let loaded = false
+    jest.mocked(isPluginSystemInitialized).mockImplementation(() => loaded)
+    jest.mocked(initializePlugins).mockImplementationOnce(async () => {
+      loaded = true
+      return { kind: 'loaded', stats: { total: 1, enabled: 1, disabled: 0, errors: 0 }, warnings: [], errors: [], unreadFolders: [] }
+    })
+    const prevImpl = jest.mocked(createImageProvider).getMockImplementation()
+    jest.mocked(createImageProvider).mockImplementation(((p: string) => {
+      if (!loaded) throw new Error(`Image provider ${p} not found`)
+      return prevImpl ? prevImpl(p) : ({} as never)
+    }) as never)
+
+    try {
+      const req = new Request('http://localhost/api/v1/image-profiles', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Retry Loaded Image Profile',
+          provider: 'OPENAI',
+          modelName: 'gpt-image-1',
+        }),
+      })
+      const res = await imageCollection.POST(req)
+      expect(res.status).toBe(201)
+      expect(initializePlugins).toHaveBeenCalledTimes(1)
+    } finally {
+      if (prevImpl) jest.mocked(createImageProvider).mockImplementation(prevImpl)
+      jest.mocked(isPluginSystemInitialized).mockReturnValue(true)
+    }
+  })
+
+  it('does not call initializePlugins on a profile update whose body names no provider (guard)', async () => {
+    const createReq = new Request('http://localhost/api/v1/image-profiles', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Rename Without Provider',
+        provider: 'OPENAI',
+        modelName: 'gpt-image-1',
+      }),
+    })
+    const created = await (await imageCollection.POST(createReq)).json()
+    const id = created.id as string
+
+    jest.mocked(isPluginSystemInitialized).mockReturnValue(false)
+    jest.mocked(initializePlugins).mockClear()
+
+    try {
+      const updateReq = new Request(`http://localhost/api/v1/image-profiles/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Renamed Without Provider' }),
+      })
+      const res = await imageItem.PUT(updateReq, { params: Promise.resolve({ id }) })
+      expect(res.status).toBe(200)
+      expect(initializePlugins).not.toHaveBeenCalled()
+    } finally {
+      jest.mocked(isPluginSystemInitialized).mockReturnValue(true)
     }
   })
 })

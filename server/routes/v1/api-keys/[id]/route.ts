@@ -13,6 +13,7 @@ import { readJsonBody } from '@/lib/api/request-body';
 import { maskApiKey } from '@/lib/encryption';
 import { Provider } from '@/lib/schemas/types';
 import { providerRegistry } from '@/lib/plugins/provider-registry';
+import { ensurePluginsLoaded } from '@/lib/plugins/ensure-loaded';
 import { searchProviderRegistry } from '@/lib/plugins/search-provider-registry';
 import { resolveSearchBaseUrl } from '@/lib/plugins/search-base-url';
 import { logger } from '@/lib/logger';
@@ -36,6 +37,7 @@ async function testProviderApiKey(
   apiKey: string,
   baseUrl?: string
 ): Promise<{ valid: boolean; error?: string }> {
+  await ensurePluginsLoaded();
   try {
     // Try LLM provider first (uses URL rewriting for VM/container environments)
     if (providerRegistry.hasProvider(provider)) {

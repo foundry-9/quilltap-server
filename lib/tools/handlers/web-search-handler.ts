@@ -143,6 +143,7 @@ export interface WebSearchProviderChoice {
  * selectable). Display names and readiness only — never a key. Never throws.
  */
 export async function listWebSearchProviders(): Promise<WebSearchProviderChoice[]> {
+  await ensurePluginsLoaded()
   const keys = createKeyLookup()
   const providers = await Promise.all(
     searchProviderRegistry.getAllProviders().map(async (provider) => ({

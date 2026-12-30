@@ -417,4 +417,23 @@ describe('ensurePluginsLoaded before provider reads (#1464)', () => {
     expect(initializePlugins).toHaveBeenCalledTimes(1)
     expect(order).toEqual(['initializePlugins', 'createImageProvider'])
   })
+
+  it('probeChatConnection (testProviderConnection) calls initializePlugins once before providerRegistry.validateApiKey when uninitialized (#1470)', async () => {
+    const order: string[] = []
+    jest.mocked(isPluginSystemInitialized).mockReturnValue(false)
+    jest.mocked(initializePlugins).mockImplementationOnce(async () => {
+      order.push('initializePlugins')
+      return { kind: 'loaded', stats: { total: 1, enabled: 1, disabled: 0, errors: 0 }, warnings: [], errors: [], unreadFolders: [] }
+    })
+    mockValidateApiKey.mockImplementationOnce(async () => {
+      order.push('validateApiKey')
+      return true
+    })
+
+    const res = await probeProvider(repos, { capability: 'chat', provider: 'OPENAI', apiKeyId: OPENAI_KEY })
+
+    expect(res).toMatchObject({ ok: true, passed: true })
+    expect(initializePlugins).toHaveBeenCalledTimes(1)
+    expect(order).toEqual(['initializePlugins', 'validateApiKey'])
+  })
 })

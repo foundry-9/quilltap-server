@@ -12,12 +12,18 @@ import {
 } from '@/lib/llm/local-reachability'
 import { selectCheapLLMFromProfiles } from '@/lib/llm/cheap-llm-user-selection'
 import { providerRegistry } from '@/lib/plugins/provider-registry'
+import { initializePlugins, isPluginSystemInitialized } from '@/lib/plugins/loader'
 import { getRepositories } from '@/lib/repositories/factory'
 import type { ConnectionProfile } from '@/lib/schemas/types'
 import { fakeRepositories } from '@/__tests__/helpers/fake-repositories'
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
 import { scanBundledLocalProviders } from '../../../helpers/bundled-local-providers'
 
+jest.mock('@/lib/plugins/loader', () => ({
+  PLUGIN_CHOICES_RETRY_MS: 5_000,
+  isPluginSystemInitialized: jest.fn(() => true),
+  initializePlugins: jest.fn(),
+}))
 jest.mock('@/lib/plugins/provider-registry', () => ({
   providerRegistry: { validateApiKey: jest.fn() },
   getCheapModelConfig: jest.fn(() => ({ defaultModel: 'hosted-cheap' })),
@@ -64,6 +70,8 @@ beforeAll(() => {
 
 beforeEach(() => {
   clearLocalReachabilityCache()
+  jest.mocked(isPluginSystemInitialized).mockReturnValue(true)
+  jest.mocked(initializePlugins).mockReset()
   validate.mockReset()
   findKey.mockReset()
   jest.mocked(getRepositories).mockReturnValue({
@@ -189,4 +197,23 @@ it('keeps no answer when the key could not be read, so the next call asks again 
   expect(await withStrictRepositoryFailures(() => refreshLocalReachability(guarded))).toBe(true)
   expect(isLocalProfileReachable(guarded)).toBe(true)
   expect(validate).toHaveBeenCalledTimes(1)
+})
+
+it('calls initializePlugins once before providerRegistry.validateApiKey when the plugin loader is not initialized (#1470)', async () => {
+  const order: string[] = []
+  jest.mocked(isPluginSystemInitialized).mockReturnValue(false)
+  jest.mocked(initializePlugins).mockImplementationOnce(async () => {
+    order.push('initializePlugins')
+    return { kind: 'loaded', stats: { total: 1, enabled: 1, disabled: 0, errors: 0 }, warnings: [], errors: [], unreadFolders: [] }
+  })
+  validate.mockImplementationOnce(async () => {
+    order.push('validateApiKey')
+    return true
+  })
+
+  const reachable = await refreshLocalReachability(ollama)
+
+  expect(reachable).toBe(true)
+  expect(initializePlugins).toHaveBeenCalledTimes(1)
+  expect(order).toEqual(['initializePlugins', 'validateApiKey'])
 })

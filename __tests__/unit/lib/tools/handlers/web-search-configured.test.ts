@@ -8,6 +8,7 @@ import {
   executeWebSearchTool,
   formatWebSearchResults,
   isWebSearchConfigured,
+  listWebSearchProviders,
 } from '@/lib/tools/handlers/web-search-handler'
 
 jest.mock('@/lib/plugins/loader', () => ({
@@ -437,6 +438,24 @@ describe('resolveSearchProvider ensures plugins are loaded (#1464)', () => {
     })
 
     await executeWebSearchTool({ query: 'quilltap' }, { userId: 'user-1' })
+
+    expect(initializePlugins).toHaveBeenCalledTimes(1)
+    expect(order).toEqual(['initializePlugins', 'getAllProviders'])
+  })
+
+  it('listWebSearchProviders calls initializePlugins once before searchProviderRegistry.getAllProviders when uninitialized (#1470)', async () => {
+    const order: string[] = []
+    jest.mocked(isPluginSystemInitialized).mockReturnValue(false)
+    jest.mocked(initializePlugins).mockImplementationOnce(async () => {
+      order.push('initializePlugins')
+      return { kind: 'loaded', stats: { total: 1, enabled: 1, disabled: 0, errors: 0 }, warnings: [], errors: [], unreadFolders: [] }
+    })
+    jest.mocked(searchProviderRegistry.getAllProviders).mockImplementationOnce(() => {
+      order.push('getAllProviders')
+      return []
+    })
+
+    await listWebSearchProviders()
 
     expect(initializePlugins).toHaveBeenCalledTimes(1)
     expect(order).toEqual(['initializePlugins', 'getAllProviders'])

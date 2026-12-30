@@ -24,6 +24,7 @@ import {
   type ModelManagementAction,
 } from '@/lib/llm/model-management';
 import { logger } from '@/lib/logger';
+import { ensurePluginsLoaded } from '@/lib/plugins/ensure-loaded';
 import {
   successResponse,
   badRequest,
@@ -170,6 +171,7 @@ async function resolveModelServer(
   input: z.infer<typeof providerTargetSchema>,
   { repos }: RequestContext
 ): Promise<ModelServerTarget | ApiResponse> {
+  await ensurePluginsLoaded();
   const provider = input.provider.toUpperCase();
   if (!providerManagesModels(provider)) {
     return badRequest(`${provider} does not manage models`);

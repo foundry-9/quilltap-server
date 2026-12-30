@@ -60,6 +60,7 @@ import { conflict, created, errorResponse, notFound, serverError, successRespons
 import { logger } from '@/lib/logger';
 import { getErrorMessage, toError } from '@/lib/error-utils';
 import { requiresBaseUrl } from '@/lib/plugins/provider-validation';
+import { ensurePluginsLoaded } from '@/lib/plugins/ensure-loaded';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { DefaultableProfile, DefaultableProfileRepository } from '@/lib/database/repositories/defaultable-profile.repository';
 import { PROFILE_KIND_INFO, type ProfileKind } from '@/lib/profiles/kinds';
@@ -233,6 +234,7 @@ async function runChecks<P extends DefaultableProfile, C extends ProfileInputBas
         // On update, only a provider the body names: a profile whose plugin
         // was removed can still be renamed.
         if (!d.providerRefusal || body.provider === undefined) break;
+        await ensurePluginsLoaded();
         const refusal = d.providerRefusal(body.provider);
         if (refusal) return badRequest(refusal);
         break;

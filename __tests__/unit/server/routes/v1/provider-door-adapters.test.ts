@@ -16,6 +16,11 @@
  * the host. Every key string is invented.
  */
 
+jest.mock('@/lib/plugins/loader', () => ({
+  PLUGIN_CHOICES_RETRY_MS: 5_000,
+  isPluginSystemInitialized: jest.fn(() => true),
+  initializePlugins: jest.fn(),
+}))
 // The real validation and catalogue, reading the registry the test fills.
 jest.mock('@/lib/plugins/provider-validation', () => jest.requireActual('@/lib/plugins/provider-validation'))
 jest.mock('@/lib/embedding/embedding-service', () => ({

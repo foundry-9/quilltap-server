@@ -12,6 +12,11 @@ const mockDescribe = jest.fn()
 const mockRun = jest.fn()
 const mockManages = jest.fn()
 
+jest.mock('@/lib/plugins/loader', () => ({
+  PLUGIN_CHOICES_RETRY_MS: 5_000,
+  isPluginSystemInitialized: jest.fn(() => true),
+  initializePlugins: jest.fn(),
+}))
 jest.mock('@/lib/llm/model-management', () => ({
   describeModelServer: (...args: unknown[]) => mockDescribe(...args),
   runModelManagementAction: (...args: unknown[]) => mockRun(...args),
@@ -26,6 +31,7 @@ jest.mock('@/lib/llm', () => ({
 }))
 
 import { POST } from '../../../../../../server/routes/v1/models/route'
+import { initializePlugins, isPluginSystemInitialized } from '@/lib/plugins/loader'
 import { createLLMProvider } from '@/lib/llm'
 import { getServerSession } from '../../../../../../lib/auth/session'
 import { getRepositories, getRepositoriesSafe } from '../../../../../../lib/repositories/factory'
@@ -43,6 +49,7 @@ const SERVER = { provider: 'LLAMA_CPP', baseUrl: 'http://localhost:9931' }
 
 beforeEach(() => {
   jest.clearAllMocks()
+  jest.mocked(isPluginSystemInitialized).mockReturnValue(true)
   ;(getRepositories as jest.Mock).mockReturnValue(mockRepos)
   ;(getRepositoriesSafe as jest.Mock).mockResolvedValue(mockRepos)
   setupAuthMocks(getServerSession as never, mockRepos)
@@ -165,5 +172,24 @@ describe('POST /api/v1/models (list a provider\'s models)', () => {
     const res = await POST(req(null, { provider: 'OPENAI', apiKeyId: KEY_ID, modelName: 'x' }))
     expect(res.status).toBe(400)
     expect(createLLMProvider).not.toHaveBeenCalled()
+  })
+
+  it('resolveModelServer calls initializePlugins once before providerManagesModels when uninitialized (#1470)', async () => {
+    const order: string[] = []
+    jest.mocked(isPluginSystemInitialized).mockReturnValue(false)
+    jest.mocked(initializePlugins).mockImplementationOnce(async () => {
+      order.push('initializePlugins')
+      return { kind: 'loaded', stats: { total: 1, enabled: 1, disabled: 0, errors: 0 }, warnings: [], errors: [], unreadFolders: [] }
+    })
+    mockManages.mockImplementationOnce((provider: string) => {
+      order.push('providerManagesModels')
+      return provider === 'LLAMA_CPP'
+    })
+
+    const res = await POST(req('server-state', SERVER))
+
+    expect(res.status).toBe(200)
+    expect(initializePlugins).toHaveBeenCalledTimes(1)
+    expect(order).toEqual(['initializePlugins', 'providerManagesModels'])
   })
 })

@@ -13,6 +13,11 @@
 
 import { describe, it, expect, beforeEach } from '@jest/globals'
 
+jest.mock('@/lib/plugins/loader', () => ({
+  PLUGIN_CHOICES_RETRY_MS: 5_000,
+  isPluginSystemInitialized: jest.fn(() => true),
+  initializePlugins: jest.fn(),
+}))
 jest.mock('@/lib/plugins/search-provider-registry', () => ({
   searchProviderRegistry: {
     getAllProviders: jest.fn(),
@@ -41,6 +46,7 @@ jest.mock('@/lib/background-jobs/embedding-key-hold', () => ({
 import { POST } from '../../../../../../server/routes/v1/api-keys/[id]/route'
 import { executeWebSearchTool } from '../../../../../../lib/tools/handlers/web-search-handler'
 import { searchProviderRegistry } from '../../../../../../lib/plugins/search-provider-registry'
+import { initializePlugins, isPluginSystemInitialized } from '@/lib/plugins/loader'
 import { providerRegistry } from '../../../../../../lib/plugins/provider-registry'
 import { pluginRegistry } from '../../../../../../lib/plugins/registry'
 import { rewriteLocalhostUrl } from '../../../../../../lib/host-rewrite'
@@ -194,5 +200,32 @@ describe('#607: a search key test uses the base URL its searches use', () => {
     expect(res.status).toBe(200)
     expect(providerRegistry.validateApiKey).toHaveBeenCalledWith('OLLAMA', 'lh-invented-key', 'http://localhost:11434')
     expect(searchProviderRegistry.validateApiKey).not.toHaveBeenCalled()
+  })
+
+  it('calls initializePlugins once before checking registries when the plugin loader is not initialized (#1470)', async () => {
+    const order: string[] = []
+    jest.mocked(isPluginSystemInitialized).mockReturnValue(false)
+    jest.mocked(initializePlugins).mockImplementationOnce(async () => {
+      order.push('initializePlugins')
+      return { kind: 'loaded', stats: { total: 1, enabled: 1, disabled: 0, errors: 0 }, warnings: [], errors: [], unreadFolders: [] }
+    })
+    jest.mocked(providerRegistry.hasProvider).mockImplementationOnce(() => {
+      order.push('hasProvider')
+      return true
+    })
+    jest.mocked(providerRegistry.validateApiKey).mockImplementationOnce(async () => {
+      order.push('validateApiKey')
+      return true
+    })
+    mockRepos.connections.findApiKeyById = jest.fn(async () => ({ ...KEY_ROW, provider: 'OLLAMA' }))
+
+    try {
+      const res = await testKey({ baseUrl: 'http://localhost:11434' })
+      expect(res.status).toBe(200)
+      expect(initializePlugins).toHaveBeenCalledTimes(1)
+      expect(order).toEqual(['initializePlugins', 'hasProvider', 'validateApiKey'])
+    } finally {
+      jest.mocked(isPluginSystemInitialized).mockReturnValue(true)
+    }
   })
 })
