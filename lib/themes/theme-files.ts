@@ -283,7 +283,7 @@ export function cacheEntryAgeMs(entry: CachedRegistryEntry, now = Date.now()): n
 
 function cacheFileName(source: CacheSourceRef): string {
   const safeName = source.name.replace(/[^a-zA-Z0-9_-]/g, '_');
-  const hash = createHash('sha256').update(source.url).digest('hex').slice(0, 8);
+  const hash = createHash('sha256').update(`${source.name}\n${source.url}`).digest('hex').slice(0, 8);
   return `${safeName}-${hash}.json`;
 }
 

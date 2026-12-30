@@ -165,6 +165,31 @@ describe('registry refresh and shared cache (S15.P8)', () => {
     ]);
   });
 
+  it('keeps separate cache files for registries whose sanitized names collide at the same URL (#1461)', async () => {
+    const sharedUrl = 'https://shared.example.com/index.json';
+    await addSource({ name: 'My Registry', url: sharedUrl });
+    await addSource({ name: 'My_Registry', url: sharedUrl });
+
+    mockSafeFetch.mockResolvedValue(okResponse(makeIndex('Shared', sharedUrl, [makeTheme('moss', 'Moss')])));
+
+    await refreshAllRegistries();
+    const cacheDir = path.join(themesDir, '.cache');
+    expect(fs.readdirSync(cacheDir).filter((f) => f.endsWith('.json'))).toHaveLength(2);
+
+    mockSafeFetch.mockClear();
+    const browsed = await searchThemes('');
+    expect(mockSafeFetch).not.toHaveBeenCalled();
+    expect(browsed.themes.map((t) => t.registryName).sort()).toEqual(['My Registry', 'My_Registry']);
+
+    await removeSource('My Registry');
+    expect(fs.readdirSync(cacheDir).filter((f) => f.endsWith('.json'))).toHaveLength(1);
+
+    mockSafeFetch.mockClear();
+    const afterRemove = await searchThemes('');
+    expect(mockSafeFetch).not.toHaveBeenCalled();
+    expect(afterRemove.themes.map((t) => t.registryName)).toEqual(['My_Registry']);
+  });
+
   it('treats a non-JSON cache file as a miss and refetches without throwing', async () => {
     const url = 'https://example.com/index.json';
     await addSource({ name: 'Example', url });
