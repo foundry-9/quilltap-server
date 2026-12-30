@@ -29,6 +29,7 @@ jest.mock('@/lib/net/safe-fetch', () => ({
 
 import {
   addSource,
+  getUnusableSources,
   refreshAllRegistries,
   removeSource,
   searchThemes,
@@ -366,5 +367,35 @@ describe('registry refresh and shared cache (S15.P8)', () => {
       expect.stringMatching(/themes-index|installed themes/i),
       expect.any(Object),
     );
+  });
+
+  it('getUnusableSources and removeSource strip extra fields from sources.json rows (#1463)', async () => {
+    fs.writeFileSync(
+      path.join(themesDir, 'sources.json'),
+      JSON.stringify({
+        version: 1,
+        sources: [
+          { name: 'Crooked', url: 42, enabled: true, token: 'secret-unusable' },
+          {
+            name: 'Extra',
+            url: 'https://extra.example.com/index.json',
+            enabled: true,
+            token: 'secret-valid',
+          },
+        ],
+      }),
+    );
+
+    const unusable = await getUnusableSources();
+    expect(unusable).toEqual([{ name: 'Crooked', enabled: true }]);
+    expect(Object.keys(unusable[0]).sort()).toEqual(['enabled', 'name']);
+
+    const removed = await removeSource('Extra');
+    expect(removed).not.toBeNull();
+    expect(removed).not.toHaveProperty('token');
+    const allowedKeys = new Set(['name', 'url', 'enabled', 'publicKey', 'lastFetched']);
+    for (const key of Object.keys(removed!)) {
+      expect(allowedKeys.has(key)).toBe(true);
+    }
   });
 });

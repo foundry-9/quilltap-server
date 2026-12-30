@@ -834,5 +834,26 @@ describe('Theme Bundle Loader', () => {
       const index = await themeIndexStore(missingDir).read();
       expect(index).toEqual({ version: 1, themes: [] });
     });
+
+    test('serializes two concurrent installs of the same theme id so folder and index agree and leave no staging/previous behind (#1463)', async () => {
+      const v1Zip = await createTestBundle(path.join(tempDir, 'same-v1'), mossManifest('1.0.0'));
+      const v2Zip = await createTestBundle(path.join(tempDir, 'same-v2'), mossManifest('2.0.0'));
+
+      const [first, second] = await Promise.all([installThemeBundle(v1Zip), installThemeBundle(v2Zip)]);
+      expect(first.success).toBe(true);
+      expect(second.success).toBe(true);
+
+      const diskManifest = JSON.parse(await fs.readFile(path.join(mockThemesDir, 'moss', 'theme.json'), 'utf-8'));
+      const index = JSON.parse(await fs.readFile(path.join(mockThemesDir, 'themes-index.json'), 'utf-8'));
+      const mossEntry = index.themes.find((t: { id: string }) => t.id === 'moss');
+      expect(mossEntry).toBeDefined();
+      expect(mossEntry.version).toBe(diskManifest.version);
+      expect(['1.0.0', '2.0.0']).toContain(diskManifest.version);
+
+      const staging = await fs.readdir(path.join(mockThemesDir, '.staging')).catch(() => []);
+      const previous = await fs.readdir(path.join(mockThemesDir, '.previous')).catch(() => []);
+      expect(staging).toEqual([]);
+      expect(previous).toEqual([]);
+    });
   });
 });

@@ -296,6 +296,32 @@ describe('restored themes and theme registries (S15.P5)', () => {
     expect(entries.some((e) => e.includes('.previous'))).toBe(false);
   }, 120_000);
 
+  it('skips dot-folders (.staging, .previous) inside a backup archive during restore (#1463)', async () => {
+    const themesDir = getThemesDir();
+    writeThemeFolder(themesDir, 'moss', '1.0.0');
+    const zipPath = await makeBackupZip();
+
+    // Repack the archive with .staging/moss-1a2b3c and .previous/moss inside themes/
+    const work = fs.mkdtempSync(path.join(os.tmpdir(), 'qt-repack-dots-'));
+    tempDirs.push(work);
+    execFileSync('unzip', ['-q', zipPath, '-d', work]);
+    const rootFolder = fs.readdirSync(work)[0];
+    const archiveThemes = path.join(work, rootFolder, 'themes');
+    writeThemeFolder(path.join(archiveThemes, '.staging'), 'moss-1a2b3c', '0.9.0');
+    writeThemeFolder(path.join(archiveThemes, '.previous'), 'moss', '0.8.0');
+    const dotZip = path.join(work, 'with-dot-folders.zip');
+    execFileSync('zip', ['-r', '-q', dotZip, rootFolder], { cwd: work });
+
+    clearThemesDir();
+    await restore(dotZip, { mode: 'replace' });
+
+    expect(fs.existsSync(path.join(themesDir, '.staging', 'moss-1a2b3c'))).toBe(false);
+    expect(fs.existsSync(path.join(themesDir, '.previous', 'moss'))).toBe(false);
+    expect(readThemeVersion(themesDir, 'moss')).toBe('1.0.0');
+    const index = JSON.parse(fs.readFileSync(path.join(themesDir, 'themes-index.json'), 'utf-8'));
+    expect(index.themes.filter((t: { id: string }) => t.id === 'moss')).toHaveLength(1);
+  }, 120_000);
+
   it('adds a warning when the instance themes folder cannot be created during restore', async () => {
     const themesDir = getThemesDir();
     writeThemeFolder(themesDir, 'moss', '1.0.0');

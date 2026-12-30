@@ -382,7 +382,14 @@ describe('qt-appearance-card', () => {
       });
       button('Browse Themes').click();
       await bed.until(() => expect(bed.element.textContent).toContain('Crooked'));
-      expect(bed.element.textContent).toMatch(/sources\.json|file/i);
+      const unnamedChip = [...bed.element.querySelectorAll('span')].find((el) =>
+        el.textContent?.includes('Unnamed entry'),
+      );
+      expect(unnamedChip).toBeDefined();
+      expect(unnamedChip!.textContent).toContain('sources.json');
+      expect(unnamedChip!.querySelector('button')).toBeNull();
+      const removeButtons = [...bed.element.querySelectorAll<HTMLButtonElement>('button[aria-label^="Remove "]')];
+      expect(removeButtons.map((b) => b.getAttribute('aria-label'))).toEqual(['Remove Guild', 'Remove Crooked']);
       const removeCrooked = bed.element.querySelector<HTMLButtonElement>('[aria-label="Remove Crooked"]');
       expect(removeCrooked).not.toBeNull();
       removeCrooked!.click();
