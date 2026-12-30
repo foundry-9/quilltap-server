@@ -81,7 +81,7 @@ A registry is a web-hosted list of themes you can browse and install.
 1. Open **Settings** and go to the **Appearance** group.
 2. Expand **Browse Themes** and wait for the list to load. **Refresh** asks every enabled registry right away, and names any it could not reach while still offering that registry's earlier cached list.
 3. Search by name, description, tag or author.
-4. Click **Install** on a theme. Themes you already have show **Installed**. Themes marked **Incompatible** cannot be installed on this version of Quilltap.
+4. Click **Install** on a theme. Themes you already have show **Installed**.
 
 A **Verified** badge means the theme's signature matched the registry's public key. A bundle whose signature fails the check is refused.
 

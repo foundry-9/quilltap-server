@@ -288,4 +288,58 @@ describe('registry refresh and shared cache (S15.P8)', () => {
 
     expect(fs.readdirSync(cacheDir).filter((f) => f.endsWith('.json'))).toEqual([]);
   });
+
+  it('searchThemes answers installed and installedVersion from themes-index.json (#1446)', async () => {
+    const url = 'https://example.com/index.json';
+    await addSource({ name: 'Example', url });
+    fs.writeFileSync(
+      path.join(themesDir, 'themes-index.json'),
+      JSON.stringify({
+        version: 1,
+        themes: [
+          {
+            id: 'moss',
+            version: '1.0.0',
+            installedAt: '2026-01-01T00:00:00.000Z',
+            source: 'registry',
+            sourceUrl: null,
+            registrySource: 'Example',
+            signatureVerified: false,
+          },
+        ],
+      }),
+    );
+
+    mockSafeFetch.mockResolvedValue(
+      okResponse(makeIndex('Example', url, [makeTheme('moss', 'Moss'), makeTheme('fern', 'Fern')])),
+    );
+
+    const { themes } = await searchThemes('');
+    const moss = themes.find((t) => t.id === 'moss') as Record<string, unknown> | undefined;
+    const fern = themes.find((t) => t.id === 'fern') as Record<string, unknown> | undefined;
+
+    expect(moss).toMatchObject({ id: 'moss', installed: true, installedVersion: '1.0.0' });
+    expect(fern).toMatchObject({ id: 'fern', installed: false, installedVersion: null });
+  });
+
+  it('searchThemes still returns the listing with installed: false and logs a warn when themes-index.json is unreadable (#1446)', async () => {
+    const url = 'https://example.com/index.json';
+    await addSource({ name: 'Example', url });
+    // Make themes-index.json a directory so reading it throws JsonStoreError (EISDIR).
+    fs.mkdirSync(path.join(themesDir, 'themes-index.json'));
+
+    mockSafeFetch.mockResolvedValue(okResponse(makeIndex('Example', url, [makeTheme('moss', 'Moss')])));
+
+    const { logger } = jest.requireMock('@/lib/logger') as { logger: { warn: jest.Mock } };
+    logger.warn.mockClear();
+
+    const { themes } = await searchThemes('');
+    const moss = themes.find((t) => t.id === 'moss') as Record<string, unknown> | undefined;
+
+    expect(moss).toMatchObject({ id: 'moss', installed: false, installedVersion: null });
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringMatching(/themes-index|installed themes/i),
+      expect.any(Object),
+    );
+  });
 });

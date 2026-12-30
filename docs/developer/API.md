@@ -1555,7 +1555,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `7eac4f81db0e4425dd132081a778c68bd914f9617ef7696e2605a21a67333855`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `536480984d03f86088e3c5e316aa86d316e831b255c70d5d31f3fc4ac922d271`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -4010,7 +4010,7 @@ Tags on characters, chats, connection, image and embedding profiles, and files.
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
 | GET | — | read | List the installed themes, those refused, and counts |  | json |
-| GET | `registry` | read | Search the enabled registries' themes (cached indexes) and per-registry reach; an empty `q` lists them all |  | json |
+| GET | `registry` | read | Search the enabled registries' themes (cached indexes, each marked with `installed` and `installedVersion`) and per-registry reach; an empty `q` lists them all |  | json |
 | GET | `registry-sources` | read | List the configured registry sources and any unusable entries |  | json |
 | GET | `updates` | read | Check the registries for newer versions of installed themes |  | json |
 | POST | `add-source` | write | Add a registry source (409 when the name is already taken) |  | json |

@@ -15,6 +15,7 @@ import os from 'node:os';
 import { logger } from '@/lib/logger';
 import { safeFetch, SafeFetchError } from '@/lib/net/safe-fetch';
 import { getThemesDir } from '@/lib/paths';
+import { JsonStoreError } from '@/lib/files/json-store';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { compareVersions, parseVersion } from '@/lib/utils/semver';
@@ -426,6 +427,15 @@ export async function refreshAllRegistries(): Promise<{ registries: RegistryReac
   return { registries, themes: allThemes };
 }
 
+/** A theme listed by `searchThemes` / `GET /api/v1/themes?action=registry`. */
+export type ListedRegistryTheme = RegistryTheme & {
+  registryName: string;
+  registryUrl: string;
+  verified: boolean;
+  installed: boolean;
+  installedVersion: string | null;
+};
+
 /**
  * Search for themes across all enabled registries' cached indexes (1-hour TTL).
  * Matches against theme id, name, description, and tags, and reports whether
@@ -434,14 +444,30 @@ export async function refreshAllRegistries(): Promise<{ registries: RegistryReac
 export async function searchThemes(
   query: string
 ): Promise<{
-  themes: Array<RegistryTheme & { registryName: string; registryUrl: string; verified: boolean }>;
+  themes: ListedRegistryTheme[];
   registries: RegistryReach[];
 }> {
   const sources = await readSources();
   const enabledSources = sources.sources.filter(s => s.enabled);
-  const results: Array<RegistryTheme & { registryName: string; registryUrl: string; verified: boolean }> = [];
+  const results: ListedRegistryTheme[] = [];
   const registries: RegistryReach[] = [];
   const lowerQuery = query.toLowerCase();
+
+  const installedById = new Map<string, string>();
+  try {
+    const index = await themeIndexStore(getThemesDir()).read();
+    for (const entry of index.themes) {
+      installedById.set(entry.id, entry.version);
+    }
+  } catch (err) {
+    if (err instanceof JsonStoreError) {
+      registryLogger.warn('Could not read installed themes index while listing registry themes; marking all as not installed', {
+        error: getErrorMessage(err),
+      });
+    } else {
+      throw err;
+    }
+  }
 
   registryLogger.debug('Searching themes across registries', { query, sourceCount: enabledSources.length });
 
@@ -479,11 +505,14 @@ export async function searchThemes(
         );
 
         if (matches) {
+          const installedVersion = installedById.get(theme.id) ?? null;
           results.push({
             ...theme,
             registryName: source.name,
             registryUrl: source.url,
             verified,
+            installed: installedVersion !== null,
+            installedVersion,
           });
         }
       }

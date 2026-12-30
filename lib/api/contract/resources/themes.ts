@@ -20,7 +20,7 @@ export const themes = defineResource({
       GET: {
         default: read('List the installed themes, those refused, and counts'),
         actions: {
-          registry: read('Search the enabled registries\' themes (cached indexes) and per-registry reach; an empty `q` lists them all', { query: registryQuery }),
+          registry: read('Search the enabled registries\' themes (cached indexes, each marked with `installed` and `installedVersion`) and per-registry reach; an empty `q` lists them all', { query: registryQuery }),
           'registry-sources': read('List the configured registry sources and any unusable entries'),
           updates: read('Check the registries for newer versions of installed themes'),
         },

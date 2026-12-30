@@ -23,8 +23,8 @@ const EMPTY_THEMES: RegistryTheme[] = [];
 const EMPTY_REGISTRIES: RegistryReach[] = [];
 
 /** A POST with a JSON body to one of the themes route's actions. */
-const postJson = (url: string, body: Record<string, string>) =>
-  apiFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+const postJson = <T = unknown>(url: string, body: Record<string, string>) =>
+  apiFetch<T>(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
 let nextBrowserId = 0;
 
@@ -311,7 +311,7 @@ export class ThemeBrowser {
   }));
   private readonly installer = injectMutation(() => ({
     mutationFn: ({ themeId, registryUrl }: { themeId: string; registryUrl: string }) =>
-      postJson('/api/v1/themes?action=install-registry', { themeId, registryUrl }),
+      postJson<{ version?: string }>('/api/v1/themes?action=install-registry', { themeId, registryUrl }),
   }));
   protected readonly sourceAdder = injectMutation(() => ({
     mutationFn: (body: Record<string, string>) => postJson('/api/v1/themes?action=add-source', body),
@@ -346,17 +346,23 @@ export class ThemeBrowser {
     }
   }
 
-  protected async install({ id, registryUrl }: RegistryTheme): Promise<void> {
+  protected async install({ id, registryUrl, version }: RegistryTheme): Promise<void> {
     this.installing.update((ids) => new Set(ids).add(id));
     this.status.set(null);
     try {
-      await this.installer.mutateAsync({ themeId: id, registryUrl });
+      const answer = await this.installer.mutateAsync({ themeId: id, registryUrl });
+      const installedVersion = answer?.version ?? version ?? null;
       this.status.set({ message: `Theme "${id}" installed successfully`, type: 'success' });
       // Mark the theme as installed in the cached listing
       this.queryClient.setQueryData<{ themes: RegistryTheme[] }>(
         queryKeys.themes.registry,
         (listing) =>
-          listing && { ...listing, themes: listing.themes.map((item) => (item.id === id ? { ...item, installed: true } : item)) },
+          listing && {
+            ...listing,
+            themes: listing.themes.map((item) =>
+              item.id === id ? { ...item, installed: true, installedVersion } : item,
+            ),
+          },
       );
       await this.theme.refreshThemes();
     } catch (error) {

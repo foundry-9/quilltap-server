@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 
-import type { RegistryTheme } from '@/lib/ui/theme/registry-browser';
+import { registryAuthorName, type RegistryTheme } from '@/lib/ui/theme/registry-browser';
 
 import { Icon } from '../../../ui/icon';
 
@@ -16,8 +16,8 @@ import { Icon } from '../../../ui/icon';
     <div class="relative flex flex-col p-4 rounded-lg border-2 qt-border-default qt-bg-card transition-all hover:qt-border-input">
       <div class="font-semibold text-base qt-text">{{ theme().name }}</div>
 
-      @if (theme().author) {
-        <div class="qt-text-small qt-text-secondary mt-0.5">by {{ theme().author }}</div>
+      @if (authorName(); as author) {
+        <div class="qt-text-small qt-text-secondary mt-0.5">by {{ author }}</div>
       }
       @if (theme().description) {
         <div class="text-sm qt-text-secondary mt-1 line-clamp-2">{{ theme().description }}</div>
@@ -52,13 +52,6 @@ import { Icon } from '../../../ui/icon';
               Unverified
             </span>
           }
-
-          @if (!theme().compatible) {
-            <span class="qt-badge inline-flex items-center gap-0.5 text-xs" title="May not be compatible with this version">
-              <qt-icon name="alert-circle" class="w-3 h-3" />
-              Incompatible
-            </span>
-          }
         </div>
 
         @if (theme().installed) {
@@ -70,7 +63,7 @@ import { Icon } from '../../../ui/icon';
           <button
             type="button"
             class="qt-button-primary qt-button-sm flex items-center gap-1"
-            [disabled]="installing() || !theme().compatible"
+            [disabled]="installing()"
             (click)="installed.emit()"
           >
             @if (installing()) {
@@ -92,8 +85,10 @@ export class RegistryThemeCard {
   /** Install was clicked. */
   readonly installed = output<void>();
 
+  protected readonly authorName = computed(() => registryAuthorName(this.theme().author));
+
   protected readonly swatches = computed(() => {
     const colors = this.theme().previewColors?.dark ?? this.theme().previewColors?.light;
-    return colors ? [colors.background, colors.primary, colors.secondary, colors.accent] : null;
+    return colors ? [colors.background, colors.primary] : null;
   });
 }

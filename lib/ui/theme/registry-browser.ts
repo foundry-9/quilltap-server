@@ -5,22 +5,10 @@
  * @module lib/ui/theme/registry-browser
  */
 
-export interface RegistryTheme {
-  id: string
-  name: string
-  description?: string
-  author?: string
-  version?: string
-  tags?: string[]
-  registryUrl: string
-  verified: boolean
-  compatible: boolean
-  installed: boolean
-  previewColors?: {
-    light?: { background: string; primary: string; secondary: string; accent: string }
-    dark?: { background: string; primary: string; secondary: string; accent: string }
-  }
-}
+import type { ListedRegistryTheme } from '@/lib/themes/registry-client'
+
+/** One theme offered by `GET /api/v1/themes?action=registry`. */
+export type RegistryTheme = ListedRegistryTheme
 
 export interface RegistrySource {
   name: string
@@ -44,6 +32,12 @@ export interface UnusableRegistrySource {
   enabled: boolean
 }
 
+/** Display name for a registry theme's `author` (a string or `{ name }`). */
+export function registryAuthorName(author: RegistryTheme['author']): string {
+  if (!author) return ''
+  return typeof author === 'string' ? author : author.name ?? ''
+}
+
 /** The themes whose name, description, tags or author hold the search; all of them for an empty one. */
 export function filterRegistryThemes(themes: RegistryTheme[], searchQuery: string): RegistryTheme[] {
   const query = searchQuery.trim().toLowerCase()
@@ -53,6 +47,6 @@ export function filterRegistryThemes(themes: RegistryTheme[], searchQuery: strin
       theme.name.toLowerCase().includes(query) ||
       (theme.description?.toLowerCase().includes(query) ?? false) ||
       (theme.tags?.some((tag) => tag.toLowerCase().includes(query)) ?? false) ||
-      (theme.author?.toLowerCase().includes(query) ?? false)
+      registryAuthorName(theme.author).toLowerCase().includes(query)
   )
 }

@@ -30,4 +30,12 @@ describe('filterRegistryThemes', () => {
     expect(find('')).toEqual(['one', 'two', 'three', 'four'])
     expect(find('   ')).toEqual(['one', 'two', 'three', 'four'])
   })
+
+  it('finds a theme whose author is an object { name } (#1446)', () => {
+    const withObj = [
+      ...themes,
+      theme('five', { author: { name: 'Maker' } as unknown as string }),
+    ]
+    expect(filterRegistryThemes(withObj, 'maker').map((t) => t.id)).toEqual(['five'])
+  })
 })

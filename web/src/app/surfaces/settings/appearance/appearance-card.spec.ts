@@ -227,9 +227,9 @@ describe('qt-appearance-card', () => {
   });
 
   describe('the registries', () => {
-    const LISTED = { registryUrl: 'https://registry.example.com', verified: true, compatible: true, installed: false };
+    const LISTED = { registryName: 'Guild', registryUrl: 'https://registry.example.com', verified: true, installed: false, installedVersion: null };
     const ROUTES = {
-      'GET /api/v1/themes?action=registry': { themes: [{ ...LISTED, id: 'verdigris', name: 'Verdigris' }, { ...LISTED, id: 'soot', name: 'Soot', compatible: false, verified: false }] },
+      'GET /api/v1/themes?action=registry': { themes: [{ ...LISTED, id: 'verdigris', name: 'Verdigris' }, { ...LISTED, id: 'soot', name: 'Soot', verified: false }] },
       'GET /api/v1/themes?action=registry-sources': { sources: [{ name: 'Guild', url: 'https://registry.example.com', enabled: true }] },
       'POST /api/v1/themes?action=install-registry': {},
       'POST /api/v1/themes?action=add-source': {},
@@ -251,7 +251,7 @@ describe('qt-appearance-card', () => {
     it('narrow by the search, and install one', async () => {
       const bed = await browse();
       const installs = () => [...bed.element.querySelectorAll('button')].filter((one) => one.textContent?.trim() === 'Install');
-      expect(installs().map((one) => one.disabled)).toEqual([false, true]);
+      expect(installs().map((one) => one.disabled)).toEqual([false, false]);
       type(bed.element.querySelector<HTMLInputElement>('[aria-label="Search themes"]')!, 'verd');
       await bed.until(() => expect(bed.element.textContent).not.toContain('Soot'));
       installs()[0]!.click();
@@ -321,6 +321,52 @@ describe('qt-appearance-card', () => {
       button('Browse Themes').click();
       await bed.until(() => expect(bed.element.textContent).toContain('Guild'));
       expect(bed.element.textContent).not.toContain('No themes available from configured registries.');
+    });
+
+    it('enables Install for a route-shaped theme (no compatible field), marks installed ones, and renders object authors (#1446)', async () => {
+      const bed = await render({
+        ...ROUTES,
+        'GET /api/v1/themes?action=registry': {
+          themes: [
+            {
+              id: 'verdigris',
+              name: 'Verdigris',
+              version: '1.0.0',
+              author: { name: 'Maker' },
+              registryName: 'Guild',
+              registryUrl: 'https://registry.example.com',
+              verified: true,
+              installed: false,
+              installedVersion: null,
+            },
+            {
+              id: 'moss',
+              name: 'Moss',
+              version: '2.0.0',
+              author: 'Plain Author',
+              registryName: 'Guild',
+              registryUrl: 'https://registry.example.com',
+              verified: true,
+              installed: true,
+              installedVersion: '2.0.0',
+            },
+          ],
+        },
+      });
+      button('Browse Themes').click();
+      await bed.until(() => expect(bed.element.textContent).toContain('Verdigris'));
+
+      const installs = () => [...bed.element.querySelectorAll('button')].filter((one) => one.textContent?.trim() === 'Install');
+      expect(installs()).toHaveLength(1);
+      expect(installs()[0]!.disabled).toBe(false);
+      expect(bed.element.textContent).not.toContain('Incompatible');
+      expect(bed.element.textContent).toContain('Installed');
+      expect(bed.element.textContent).toContain('by Maker');
+      expect(bed.element.textContent).not.toContain('[object Object]');
+
+      type(bed.element.querySelector<HTMLInputElement>('[aria-label="Search themes"]')!, 'maker');
+      await bed.until(() => expect(bed.element.textContent).not.toContain('Moss'));
+      expect(bed.element.textContent).toContain('Verdigris');
     });
 
     it('shows named unusable sources with a remove button and nameless ones without one (S15.P8)', async () => {
