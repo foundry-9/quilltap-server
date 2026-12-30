@@ -91,6 +91,17 @@ describe('POST /api/v1/themes — JSON bodies', () => {
     }
   )
 
+  it('a bundle that is not sound is a 400; a sound one the server could not put in place is a 500', async () => {
+    installFromUrlMock.mockResolvedValueOnce({ success: false, error: 'manifest.json is missing' })
+    const refused = await post('install-from-url', { url: 'https://example.com/bad.qtap-theme' })
+    expect(refused.status).toBe(400)
+
+    installFromUrlMock.mockResolvedValueOnce({ success: false, error: 'ENOSPC: no space left on device', fault: true })
+    const failed = await post('install-from-url', { url: 'https://example.com/tidy.qtap-theme' })
+    expect(failed.status).toBe(500)
+    expect(await errorOf(failed)).toContain('Theme installation failed')
+  })
+
   it('install-from-url names a missing url, and a url that is not one', async () => {
     expect(await errorOf(await post('install-from-url', {}))).toBe('Missing or invalid "url" field')
     expect(await errorOf(await post('install-from-url', { url: 7 }))).toBe('Missing or invalid "url" field')

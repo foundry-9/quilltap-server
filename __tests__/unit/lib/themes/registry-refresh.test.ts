@@ -201,6 +201,54 @@ describe('registry refresh and shared cache (S15.P8)', () => {
     expect(mockSafeFetch).toHaveBeenCalledTimes(1);
   });
 
+  it('offers a registry that answered when its cache cannot be written, and names no place on disk', async () => {
+    const url = 'https://example.com/index.json';
+    await addSource({ name: 'Example', url });
+    // A file where the cache folder belongs: every cache write fails.
+    fs.writeFileSync(path.join(themesDir, '.cache'), 'in the way');
+    mockSafeFetch.mockResolvedValue(okResponse(makeIndex('Example', url, [makeTheme('moss', 'Moss')])));
+
+    const refreshed = await refreshAllRegistries();
+    expect(refreshed.registries).toEqual([
+      expect.objectContaining({ name: 'Example', ok: true, themeCount: 1, error: null }),
+    ]);
+    expect(refreshed.themes.map((t) => t.id)).toEqual(['moss']);
+
+    const browsed = await searchThemes('');
+    expect(browsed.registries).toEqual([expect.objectContaining({ name: 'Example', ok: true, error: null })]);
+    expect(JSON.stringify([refreshed, browsed])).not.toContain(themesDir);
+  });
+
+  it('keeps the older copy and gives a reason without a disk path when the new index is not a registry index', async () => {
+    const url = 'https://example.com/index.json';
+    await addSource({ name: 'Example', url });
+    mockSafeFetch.mockResolvedValue(okResponse(makeIndex('Example', url, [makeTheme('moss', 'Moss')])));
+    await refreshAllRegistries();
+
+    mockSafeFetch.mockResolvedValue(okResponse({ registry: 'not an index' }));
+    const refreshed = await refreshAllRegistries();
+
+    expect(refreshed.registries).toEqual([
+      expect.objectContaining({ name: 'Example', ok: false, themeCount: 1, error: expect.any(String) }),
+    ]);
+    expect(refreshed.themes.map((t) => t.id)).toEqual(['moss']);
+    expect(JSON.stringify(refreshed)).not.toContain(themesDir);
+  });
+
+  it('leaves a file another writer is in the middle of writing when it sweeps the cache', async () => {
+    const url = 'https://example.com/index.json';
+    await addSource({ name: 'Example', url });
+    const cacheDir = path.join(themesDir, '.cache');
+    fs.mkdirSync(cacheDir, { recursive: true });
+    const midWrite = path.join(cacheDir, '.Other-12345678.json.3f1c.qtwrite');
+    fs.writeFileSync(midWrite, '{');
+
+    mockSafeFetch.mockResolvedValue(okResponse(makeIndex('Example', url, [])));
+    await refreshAllRegistries();
+
+    expect(fs.existsSync(midWrite)).toBe(true);
+  });
+
   it('deletes old-format cache files such as .cache/Example.json on refresh', async () => {
     const url = 'https://example.com/index.json';
     await addSource({ name: 'Example', url });

@@ -140,10 +140,16 @@ async function hotLoadInstalledTheme(themeId: string | undefined): Promise<void>
   await hotLoad(themeId);
 }
 
-/** The 400 for a failed install: an earlier theme's refusal speaks for itself. */
-function installFailure(prefix: string, result: { error?: string; refused?: { message: string } }) {
+/**
+ * The answer for a failed install. A bundle that was refused or is not sound
+ * is the request's fault (400; an earlier theme's refusal speaks for itself).
+ * A sound bundle the server could not put in place (the disk, the index) is a
+ * 500, so the command line reports it as it does the same failure offline.
+ */
+function installFailure(prefix: string, result: { error?: string; refused?: { message: string }; fault?: true }) {
   if (result.refused) return badRequest(result.refused.message);
-  return badRequest(`${prefix}: ${publicErrorMessage(result.error)}`);
+  const sentence = `${prefix}: ${publicErrorMessage(result.error)}`;
+  return result.fault ? serverError(sentence) : badRequest(sentence);
 }
 
 /**

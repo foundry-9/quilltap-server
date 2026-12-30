@@ -41,4 +41,5 @@ export {
   type ThemeInstallSource,
 } from '../theme-files';
 export { RegistryIndexSchema } from '../types';
+export { assessRegistryIndex, RegistryVerificationError } from '../registry-trust';
 export { JsonStoreError } from '@/lib/files/json-store';

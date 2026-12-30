@@ -22,7 +22,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { API } from '@/lib/api/contract';
 import { createContextFreeHandler, whenServerReady } from '@/lib/api/middleware';
-import { toError } from '@/lib/error-utils';
+import { getErrorMessage, toError } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
 
 
@@ -201,18 +201,32 @@ export const DELETE = createContextFreeHandler(async (
   }
 });
 
-/** Check whether `themeId` names an existing direct child folder under the themes directory. */
+/**
+ * Whether `themeId` names a direct child folder of the themes directory,
+ * letter for letter. The name is looked for in the folder's own listing: on a
+ * disk that ignores case a `stat` of `MOSS` finds `moss`, and the folder
+ * would go while the index and the live registry kept the theme. Only a
+ * missing themes directory is "not there"; one that cannot be read throws.
+ */
 async function themeFolderExistsOnDisk(themeId: string): Promise<boolean> {
   if (!themeId || themeId.startsWith('.')) return false;
+  const themesDir = getThemesDir();
+  let names: string[];
   try {
-    const themesDir = getThemesDir();
-    const folderPath = await resolveInside(themesDir, themeId, { realpath: true });
-    if (path.dirname(folderPath) !== path.resolve(themesDir)) return false;
-    const stat = await fs.stat(folderPath);
-    return stat.isDirectory();
-  } catch {
-    return false;
+    names = await fs.readdir(themesDir);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    logger.warn('Could not read the themes directory to look for a theme folder', {
+      context: 'DELETE /api/v1/themes/[themeId]',
+      themeId,
+      error: getErrorMessage(error),
+    });
+    throw error;
   }
+  if (!names.includes(themeId)) return false;
+  const folderPath = await resolveInside(themesDir, themeId, { realpath: true });
+  if (path.dirname(folderPath) !== path.resolve(themesDir)) return false;
+  return (await fs.stat(folderPath)).isDirectory();
 }
 
 /** Uninstall a bundle theme, a refused one, or a folder on disk not yet in the registry. */

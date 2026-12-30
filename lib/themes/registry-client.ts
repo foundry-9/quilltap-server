@@ -16,6 +16,7 @@ import { logger } from '@/lib/logger';
 import { safeFetch, SafeFetchError } from '@/lib/net/safe-fetch';
 import { getThemesDir } from '@/lib/paths';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { compareVersions, parseVersion } from '@/lib/utils/semver';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { installThemeBundle } from '@/lib/themes/bundle-loader';
@@ -312,19 +313,29 @@ export async function fetchRegistryIndex(
     ({ verified } = assessRegistryIndex(index, source));
   } catch (err) {
     if (validCached) {
-      const reason = getErrorMessage(err);
       registryLogger.warn('Registry fetch failed; serving older cached index', {
         source: source.name,
-        error: reason,
+        error: getErrorMessage(err),
       });
-      return { ...validCached, stale: reason };
+      // `stale` goes into a 200's report and onto the page: no place on disk.
+      return { ...validCached, stale: publicErrorMessage(err) };
     }
     throw err;
   }
 
+  // The registry answered and its index is good. A cache that cannot be
+  // written costs the next browse a fetch; it does not make this one fail.
   const fetchedAt = new Date().toISOString();
-  await cache.write(source, index, fetchedAt);
-  registryLogger.debug('Cached registry index', { source: source.name, themeCount: index.themes.length });
+  try {
+    await cache.write(source, index, fetchedAt);
+    registryLogger.debug('Cached registry index', { source: source.name, themeCount: index.themes.length });
+  } catch (err) {
+    registryLogger.warn('Could not cache a fetched registry index; it is used uncached', {
+      source: source.name,
+      error: getErrorMessage(err),
+    });
+    return { index, verified };
+  }
 
   // The index is fetched and cached; a date that cannot be recorded does not undo that.
   try {
@@ -376,10 +387,10 @@ export async function refreshAllRegistries(): Promise<{ registries: RegistryReac
         });
       }
     } catch (err) {
-      const reason = getErrorMessage(err);
+      const reason = publicErrorMessage(err);
       registryLogger.warn('Failed to refresh registry', {
         source: source.name,
-        error: reason,
+        error: getErrorMessage(err),
       });
       registries.push({
         name: source.name,
@@ -477,10 +488,10 @@ export async function searchThemes(
         }
       }
     } catch (err) {
-      const reason = getErrorMessage(err);
+      const reason = publicErrorMessage(err);
       registryLogger.warn('Failed to search registry', {
         source: source.name,
-        error: reason,
+        error: getErrorMessage(err),
       });
       registries.push({
         name: source.name,
@@ -620,7 +631,7 @@ export async function installFromRegistry(
       signatureVerified: verified,
     });
     if (!installResult.success) {
-      return { success: false, error: installResult.error, refused: installResult.refused };
+      return { success: false, error: installResult.error, refused: installResult.refused, fault: installResult.fault };
     }
 
     registryLogger.info('Theme installed from registry', {

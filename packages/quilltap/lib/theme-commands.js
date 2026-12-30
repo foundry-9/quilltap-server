@@ -66,7 +66,19 @@ function cliErrorFromStore(err) {
  * writing files beside the server. Returns null only when no server is located.
  */
 async function runningServerClient(ctx, resolved, why) {
-  if (!ctx || !locateServer(ctx.globals, resolved).baseUrl) return null;
+  if (!ctx) return null;
+  const located = locateServer(ctx.globals, resolved);
+  if (!located.baseUrl) {
+    // A held lock with no address is still a server: writing beside it is
+    // what this door exists to prevent.
+    const state = located.lock && located.lock.state;
+    if (state === 'active' || state === 'suspect') {
+      throw new CliError('CONFLICT',
+        `Quilltap appears to be running for this instance, but ${located.reason}. ${why}`,
+        { hint: 'Give its address with --port or --server-url, or stop Quilltap and run the command again.' });
+    }
+    return null;
+  }
   return ctx.server({ need: 'always', why });
 }
 
@@ -493,6 +505,15 @@ async function readEnabledCachedThemes(dataDir) {
   for (const source of enabledSources) {
     const entry = await cache.read(source);
     if (!entry) continue;
+    // The cache is shared with the app and stores no "verified" mark: an
+    // entry is used only if it verifies under its source's key now.
+    try {
+      engine.assessRegistryIndex(entry.index, source);
+    } catch (err) {
+      if (!(err instanceof engine.RegistryVerificationError)) throw err;
+      out().warn('REGISTRY_NOT_VERIFIED', `The cached index of "${source.name}" does not verify under its key and is not used.`);
+      continue;
+    }
     hasCache = true;
     for (const theme of entry.index.themes) {
       found.push({ theme, registry: source.name, registryUrl: source.url });
@@ -753,6 +774,17 @@ async function registryRefresh(dataDir, ctx) {
         continue;
       }
 
+      // A source with a key must verify before its index replaces the cached
+      // copy the app also reads; a failure keeps the older copy.
+      try {
+        engine.assessRegistryIndex(parsed.data, source);
+      } catch (err) {
+        if (!(err instanceof engine.RegistryVerificationError)) throw err;
+        entry.error = 'the index does not verify under this registry\'s key';
+        o.line(`${c.red}${entry.error}${c.reset}`);
+        continue;
+      }
+
       const now = new Date().toISOString();
       await cache.write(source, parsed.data, now);
       fetched.push({ name: source.name, url: source.url, at: now });
@@ -952,6 +984,10 @@ async function updateThemes(themeId, dataDir, ctx) {
         o.line(`${c.green}OK${c.reset} (v${installedVersion})`);
       } catch (err) {
         if (err instanceof CliError && (err.exitCode === 6 || err.exitCode === 5 || (err.details && err.details.status >= 500))) {
+          // The server is gone or failing: stop, and say what was already
+          // updated, so the caller knows which themes changed.
+          item.error = err.message;
+          err.details = { ...(err.details || {}), updates: record.updates };
           throw err;
         }
         item.error = err.message;

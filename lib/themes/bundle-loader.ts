@@ -65,6 +65,8 @@ export interface InstallResult {
   error?: string;
   /** Set when the bundle was refused as made for an earlier Quilltap. */
   refused?: RefusedTheme;
+  /** Set when the bundle was sound and the install itself could not be completed: the server's failure, not the request's. */
+  fault?: true;
 }
 
 export interface UninstallResult {
@@ -230,7 +232,7 @@ export async function installThemeBundle(
   if (!result.ok) {
     if (result.error) {
       bundleLogger.error('Failed to install theme bundle', { zipPath, error: result.error });
-      return { success: false, error: result.error };
+      return { success: false, error: result.error, ...(result.fault ? { fault: true as const } : {}) };
     }
     const errorMsg = result.validation.errors.join('; ');
     bundleLogger.error('Theme bundle validation failed', { zipPath, errors: result.validation.errors });

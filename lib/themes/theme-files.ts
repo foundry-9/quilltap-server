@@ -358,14 +358,21 @@ export function registryCache(themesDir: string): RegistryCache {
         entries = await fs.readdir(cacheDir);
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
-        filesLogger.debug('Could not read registry cache directory for sweep', { error: (err as Error).message });
+        filesLogger.warn('Could not read registry cache directory for sweep', { error: (err as Error).message });
         return [];
       }
       const removed: string[] = [];
       for (const file of entries) {
         if (keep.has(file)) continue;
-        await fs.rm(path.join(cacheDir, file), { recursive: true, force: true }).catch(() => undefined);
-        removed.push(file);
+        // Another writer's file in the middle of an atomic write (a second
+        // window, the command line): it renames it into place in a moment.
+        if (file.endsWith('.qtwrite')) continue;
+        try {
+          await fs.rm(path.join(cacheDir, file), { recursive: true, force: true });
+          removed.push(file);
+        } catch (err) {
+          filesLogger.warn('Could not remove a stale registry cache file', { file, error: (err as Error).message });
+        }
       }
       if (removed.length > 0) {
         filesLogger.debug('Swept stale registry cache files', { removed });
@@ -391,7 +398,14 @@ export type ThemeInstallSource =
 /** Outcome of the shared staged theme install. */
 export type SharedThemeInstallResult =
   | { ok: true; manifest: QtapThemeManifest; validation: ValidationResult; installPath: string }
-  | { ok: false; validation: ValidationResult; error?: string; storeError?: JsonStoreError };
+  | {
+      ok: false;
+      validation: ValidationResult;
+      error?: string;
+      /** The bundle was sound; the install itself could not be completed (the disk, the index). */
+      fault?: true;
+      storeError?: JsonStoreError;
+    };
 
 /** Outcome of the shared staged theme uninstall. */
 export type SharedThemeUninstallResult =
@@ -565,6 +579,7 @@ export async function installThemeBundleIntoDir(
         ok: false,
         validation,
         error: getErrorMessage(err),
+        fault: true,
         ...(err instanceof JsonStoreError ? { storeError: err } : {}),
       };
     }

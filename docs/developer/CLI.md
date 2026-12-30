@@ -420,8 +420,15 @@ that change an instance's themes or registries — `install`, `uninstall`, `upda
 by side (`needsServer: 'optional'` in the catalogue). If a server is located and cannot be reached,
 is locked, belongs to another instance, or refuses the request, the command fails with the server's
 reason and writes nothing locally (never falling back to writing the files). Note that setting
-`QUILLTAP_URL` or passing `--server-url` sends these changes to that server. When no server is
-running, the CLI makes the change directly through the app's bundled theme engine. `list`, `search`,
+`QUILLTAP_URL` or passing `--server-url` sends these changes to that server. A lock that is held
+(`active` or `suspect`) but records no address is still a server: the command fails with `CONFLICT`
+(exit 7) and asks for `--port` or `--server-url`. When no server is running, the CLI makes the
+change directly through the app's bundled theme engine. `update` through a server stops at the
+first answer of 500 or more, or when the server stops answering, and its error carries the themes
+already updated in `error.details.updates`. Offline, `registry refresh` checks an index against its
+registry's key before it replaces the shared cache entry, and `search` and `update` skip a cached
+index that does not verify (`REGISTRY_NOT_VERIFIED`): the cache stores no "verified" mark, so both
+sides check on every read (`assessRegistryIndex`, carried in the bundle). `list`, `search`,
 `validate`, `create`, `export`, `registry list`, `registry keygen` and `registry sign` never need a
 server. `scripts/build-cli-theme-engine.mjs` bundles `lib/themes/cli/index.ts` (the archive module
 `lib/themes/bundle-archive.ts`, the engine under `lib/themes/engine/`, the refusal rules and the hook

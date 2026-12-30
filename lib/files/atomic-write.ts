@@ -3,8 +3,8 @@
  *
  * The one door for "replace this file's contents so that a crash, a full disk
  * or a refused write never leaves half of it": persistent state files (JSON
- * stores via `json-store.ts`, the theme index and registry cache, the optimize
- * gate, a sync manifest), a sync run's documents, a forced overwrite in a
+ * stores via `json-store.ts`, the theme index and registry cache among them;
+ * the optimize gate, a sync manifest), a sync run's documents, a forced overwrite in a
  * folder-backed store.
  *
  * The body, and its rules, are in `./atomic-write-core` (temporary file

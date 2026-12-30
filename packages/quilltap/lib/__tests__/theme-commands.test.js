@@ -532,6 +532,44 @@ describe('--json: the envelope and the exit-code table', () => {
     }
   });
 
+  it('registry refresh refuses an index that does not verify under the registry key, and search does not use a cached one', async () => {
+    const url = 'https://keyed.example.com/index.json';
+    const keys = expectData(await run(['registry', 'keygen', '--json']), 'ThemeRegistryKeys');
+    await run(['registry', 'add', url, '--name', 'keyed', '--key', keys.publicKey]);
+    const unsignedIndex = {
+      registry: { name: 'keyed', url, version: 1 },
+      themes: [{
+        id: 'brass-lamp',
+        name: 'Brass Lamp',
+        version: '2.0.0',
+        author: 'Maker',
+        description: 'A warm parlour glow',
+        downloadUrl: 'https://keyed.example.com/brass-lamp.qtap-theme',
+        sha256: 'a'.repeat(64),
+        publishedAt: '2026-01-01T00:00:00.000Z',
+      }],
+    };
+    const cacheDir = path.join(themesDir(), '.cache');
+    const fetchSpy = jest.spyOn(global, 'fetch')
+      .mockResolvedValue({ ok: true, status: 200, text: async () => JSON.stringify(unsignedIndex) });
+    try {
+      const refreshed = await run(['registry', 'refresh', '--json']);
+      expect(refreshed.code).toBe(1);
+      expect(refreshed.json.error.details[0]).toMatchObject({ name: 'keyed', ok: false, themeCount: null });
+      expect(refreshed.json.error.details[0].error).toContain('does not verify');
+      const written = await fsp.readdir(cacheDir).catch(() => []);
+      expect(written.filter((f) => f.endsWith('.json'))).toEqual([]);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+
+    // The same index put into the shared cache by some other writer is not used.
+    await engine.registryCache(themesDir()).write({ name: 'keyed', url }, unsignedIndex, new Date().toISOString());
+    const found = await run(['search', 'parlour', '--json']);
+    expect(expectData(found, 'ThemeSearchResults')).toEqual([]);
+    expect(JSON.stringify(found.json)).toContain('REGISTRY_NOT_VERIFIED');
+  });
+
   it('search ignores an old-format cache file and reads only the new shared cache format (S15.P8)', async () => {
     const url = 'https://good.example.com/index.json';
     await run(['registry', 'add', url, '--name', 'good']);
@@ -1098,6 +1136,69 @@ describe('when a server is running for the instance (S15.P18)', () => {
       expect(res.stderr).toContain('Server refused theme write');
     }
     expect(snapshotTree(themesDir())).toEqual(before500);
+  });
+
+  it('refuses to write beside a held lock that records no address', async () => {
+    const bundle = await makeBundle('moss', { ...MANIFEST, id: 'moss', name: 'Moss', version: '1.0.0' });
+    await runOffline(['install', bundle], dataDir);
+    await runOffline(['registry', 'add', 'https://reg.example.com/index.json', '--name', 'reg'], dataDir);
+    // Another live process holds the lock (this process's own id reads as stale).
+    writeServerLock(dataDir, { pid: process.ppid });
+    global.fetch = jest.fn(async () => { throw new Error('no request is expected'); });
+    const before = snapshotTree(themesDir());
+
+    for (const cmd of [
+      ['install', bundle],
+      ['uninstall', 'moss'],
+      ['registry', 'add', 'https://other.example.com/index.json', '--name', 'other'],
+      ['registry', 'remove', 'reg'],
+      ['registry', 'refresh'],
+    ]) {
+      const res = await runOffline(cmd, dataDir);
+      expect(res.code).toBe(7);
+      expect(res.stderr).toContain('appears to be running');
+    }
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(snapshotTree(themesDir())).toEqual(before);
+  });
+
+  it('update says which themes were already updated when the server then fails', async () => {
+    const regUrl = 'https://reg.example.com/index.json';
+    for (const id of ['fern', 'moss']) {
+      const bundle = await makeBundle(id, { ...MANIFEST, id, name: id, version: '1.0.0' });
+      await runOffline(['install', bundle], dataDir);
+    }
+    await runOffline(['registry', 'add', regUrl, '--name', 'reg'], dataDir);
+    const offered = (id) => ({
+      id,
+      name: id,
+      version: '2.0.0',
+      author: 'Maker',
+      downloadUrl: `https://reg.example.com/${id}-2.0.0.qtap-theme`,
+      sha256: 'a'.repeat(64),
+      publishedAt: '2026-01-01T00:00:00.000Z',
+    });
+    await engine.registryCache(themesDir()).write(
+      { name: 'reg', url: regUrl },
+      { registry: { name: 'reg', url: regUrl, version: 1 }, themes: [offered('fern'), offered('moss')] },
+      new Date().toISOString(),
+    );
+    const lock = writeServerLock(dataDir);
+    let installs = 0;
+    global.fetch = fetchWithStatus(lock, async () => {
+      installs += 1;
+      return installs === 1
+        ? jsonResponse(200, { success: true, themeId: 'fern', version: '2.0.0' })
+        : jsonResponse(500, { error: 'Registry installation failed: no space left' });
+    });
+
+    const res = await runServer(['update', '--json']);
+
+    expect(res.code).toBe(1);
+    expect(res.json.error.details.updates).toEqual([
+      expect.objectContaining({ id: 'fern', status: 'updated', to: '2.0.0' }),
+      expect.objectContaining({ id: 'moss', status: 'failed', error: expect.stringContaining('no space left') }),
+    ]);
   });
 
   it('maps 409 on registry add to exit 7 and 404 on registry remove to exit 3', async () => {

@@ -199,4 +199,26 @@ describe('CLI-aligned route statuses and disk fallback (S15.P18)', () => {
     expect(res.status).toBe(200);
     expect(uninstallThemeBundle).toHaveBeenCalledWith('off-registry');
   });
+
+  it.each([
+    ['a name in other letter case', 'OFF-REGISTRY'],
+    ['a name that is not there', 'no-such-theme'],
+    ['a dot folder', '.cache'],
+    ['the parent folder', '..'],
+    ['a plain file', 'sources.json'],
+  ])('DELETE /api/v1/themes/[themeId] answers 404 and removes nothing for %s', async (_what, themeId) => {
+    fs.mkdirSync(path.join(mockThemesDir, 'off-registry'), { recursive: true });
+    fs.mkdirSync(path.join(mockThemesDir, '.cache'), { recursive: true });
+    fs.writeFileSync(path.join(mockThemesDir, 'sources.json'), '{}');
+    jest.mocked(themeRegistry.get).mockReturnValue(null);
+    jest.mocked(themeRegistry.getRefusedTheme).mockReturnValue(null);
+
+    const res = await DELETE(
+      new Request(`http://localhost/api/v1/themes/${encodeURIComponent(themeId)}`, { method: 'DELETE' }),
+      { params: Promise.resolve({ themeId }) },
+    );
+
+    expect(res.status).toBe(404);
+    expect(uninstallThemeBundle).not.toHaveBeenCalled();
+  });
 });
