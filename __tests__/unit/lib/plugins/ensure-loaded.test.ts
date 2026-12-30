@@ -26,7 +26,7 @@ jest.mock('@/lib/plugins/provider-registry', () => ({
 }));
 
 import { logger } from '@/lib/logger';
-import { ensurePluginsLoaded } from '@/lib/plugins/ensure-loaded';
+import { ENSURE_PLUGINS_LOADED_TIMEOUT_MS, ensurePluginsLoaded } from '@/lib/plugins/ensure-loaded';
 import { createLLMProvider } from '@/lib/llm/plugin-factory';
 import { providerRegistry } from '@/lib/plugins/provider-registry';
 import { initializePlugins, isPluginSystemInitialized } from '@/lib/plugins/loader';
@@ -34,6 +34,28 @@ import { initializePlugins, isPluginSystemInitialized } from '@/lib/plugins/load
 describe('ensurePluginsLoaded (#1462)', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  it('stops waiting for a load that does not finish, and does not throw', async () => {
+    jest.useFakeTimers();
+    try {
+      jest.mocked(isPluginSystemInitialized).mockReturnValue(false);
+      jest.mocked(initializePlugins).mockReturnValue(new Promise(() => undefined));
+
+      let settled = false;
+      const waiting = ensurePluginsLoaded().then(() => {
+        settled = true;
+      });
+      await jest.advanceTimersByTimeAsync(ENSURE_PLUGINS_LOADED_TIMEOUT_MS - 1);
+      expect(settled).toBe(false);
+      await jest.advanceTimersByTimeAsync(1);
+      await waiting;
+
+      expect(settled).toBe(true);
+      expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('did not finish in time'), expect.any(Object));
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('does not call initializePlugins when the loader is already initialized', async () => {

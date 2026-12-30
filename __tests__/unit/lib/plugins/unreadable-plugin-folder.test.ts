@@ -34,6 +34,9 @@ jest.mock('@/lib/cli-core/plugins/load-module', () => {
   const nodePath = require('node:path') as typeof import('node:path');
   return {
     ...actual,
+    // Counted: under Jest a second require of a file returns the module the
+    // first gave, so only the call shows whether a plugin was read again.
+    loadPluginModuleFile: jest.fn((...args: unknown[]) => actual.loadPluginModuleFile(...args)),
     bundledPluginsDir: () => nodePath.join(nodeOs.tmpdir(), 'qt-unreadable-folder-no-bundled-plugins'),
   };
 });
@@ -48,6 +51,7 @@ jest.mock('@/lib/themes/theme-registry', () => ({
 }));
 
 import { stampManifest } from '@quilltap/plugin-sdk';
+import { loadPluginModuleFile } from '@/lib/cli-core/plugins/load-module';
 import { logger } from '@/lib/logger';
 import * as paths from '@/lib/paths';
 import { initializePlugins, reloadPlugins, resetPluginSystem } from '@/lib/plugins/loader';
@@ -360,11 +364,81 @@ describe('unreadable plugin folders (S15.P6)', () => {
         return realStat(target, options as never);
       }) as typeof fsPromises.stat);
 
-      await reloadPlugins();
+      // What cannot be followed cannot be read either: a fresh require of the
+      // plugin's main file would fail.
+      fs.renameSync(path.join(targetDir, 'index.js'), path.join(targetDir, 'index.js.unreachable'));
+      const readsBefore = jest.mocked(loadPluginModuleFile).mock.calls.length;
 
+      const reloaded = await reloadPlugins();
+
+      // The kept plugin runs the module it had: its files are not read again.
+      expect(jest.mocked(loadPluginModuleFile).mock.calls.length).toBe(readsBefore);
+
+      expect(reloaded.kind).toBe('loaded');
+      expect(JSON.stringify(reloaded.errors)).not.toContain('Failed to load plugin module');
       expect(pluginRegistry.get('qtap-plugin-devlink')?.enabled).toBe(true);
       expect(toolRegistry.hasPlugin('devlink_tool')).toBe(true);
       expect(readEvents(targetDir)).toEqual([]);
+
+      // Readable again, it is read afresh as a development plugin always is.
+      jest.mocked(fsPromises.stat).mockRestore();
+      fs.renameSync(path.join(targetDir, 'index.js.unreachable'), path.join(targetDir, 'index.js'));
+      expect((await reloadPlugins()).errors).toEqual([]);
+      expect(jest.mocked(loadPluginModuleFile).mock.calls.length).toBe(readsBefore + 1);
+      expect(toolRegistry.hasPlugin('devlink_tool')).toBe(true);
+    });
+
+    it('keeps a loaded scoped npm plugin whose install folder cannot be read on reload', async () => {
+      const installDir = path.join(npmDir, '@acme--qtap-plugin-fern');
+      const pluginDir = path.join(installDir, 'node_modules', '@acme', 'qtap-plugin-fern');
+      writeToolPlugin(pluginDir, '@acme/qtap-plugin-fern', 'fern_tool');
+
+      expect((await initializePlugins()).kind).toBe('loaded');
+      expect(toolRegistry.hasPlugin('fern_tool')).toBe(true);
+
+      const realStat = fsPromises.stat.bind(fsPromises);
+      jest.spyOn(fsPromises, 'stat').mockImplementation((async (target: fs.PathLike, options?: unknown) => {
+        if (String(target).startsWith(installDir)) {
+          throw fsError('EACCES', `EACCES: permission denied, stat '${String(target)}'`);
+        }
+        return realStat(target, options as never);
+      }) as typeof fsPromises.stat);
+
+      const reloaded = await reloadPlugins();
+
+      expect(reloaded.errors.map((e) => e.plugin)).toContain('@acme--qtap-plugin-fern');
+      expect(pluginRegistry.get('@acme/qtap-plugin-fern')?.enabled).toBe(true);
+      expect(toolRegistry.hasPlugin('fern_tool')).toBe(true);
+      expect(readEvents(pluginDir)).toEqual([]);
+    });
+
+    it('keeps a loaded plugin whose manifest file cannot be read on reload, and drops one whose manifest is no longer valid', async () => {
+      const mossDir = path.join(npmDir, 'qtap-plugin-moss');
+      const reedDir = path.join(npmDir, 'qtap-plugin-reed');
+      writeToolPlugin(mossDir, 'qtap-plugin-moss', 'moss_tool');
+      writeToolPlugin(reedDir, 'qtap-plugin-reed', 'reed_tool');
+      expect((await initializePlugins()).kind).toBe('loaded');
+
+      const mossManifest = path.join(mossDir, 'manifest.json');
+      const realReadFile = fsPromises.readFile.bind(fsPromises);
+      jest.spyOn(fsPromises, 'readFile').mockImplementation((async (target: unknown, options?: unknown) => {
+        if (String(target) === mossManifest) {
+          throw fsError('EACCES', `EACCES: permission denied, open '${mossManifest}'`);
+        }
+        return realReadFile(target as never, options as never);
+      }) as typeof fsPromises.readFile);
+      fs.writeFileSync(path.join(reedDir, 'manifest.json'), '{ not json');
+
+      const scan = await scanPlugins();
+      expect(scan.errors.find((e) => e.pluginName === 'qtap-plugin-moss')?.unreadable).toBe(true);
+      expect(scan.errors.find((e) => e.pluginName === 'qtap-plugin-reed')?.unreadable).toBeUndefined();
+
+      await reloadPlugins();
+
+      expect(toolRegistry.hasPlugin('moss_tool')).toBe(true);
+      expect(readEvents(mossDir)).toEqual([]);
+      expect(pluginRegistry.get('qtap-plugin-reed')).toBeFalsy();
+      expect(toolRegistry.hasPlugin('reed_tool')).toBe(false);
     });
 
     it('skips a dangling dev symlink (ENOENT) with no error', async () => {

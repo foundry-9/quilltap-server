@@ -57,7 +57,7 @@ export interface PluginLoadError {
   source?: PluginSource;
   /** Its package name (`@scope/name` for a scoped npm plugin), when a scan refused it. */
   packageName?: string;
-  /** Set when the entry itself could not be read (e.g. EACCES on stat). */
+  /** Set when the entry, or its manifest file, is there and could not be read (`EACCES` on a stat or a read): a copy already loaded is kept. */
   unreadable?: true;
 }
 
@@ -217,7 +217,14 @@ export type ManifestReadResult =
    * refused by its contract stamp: it was read, and what it declares about
    * itself (whether its provider runs locally) still holds.
    */
-  | { success: false; error: string; details?: unknown; manifest?: PluginManifest };
+  | {
+      success: false;
+      error: string;
+      details?: unknown;
+      manifest?: PluginManifest;
+      /** The manifest file is there and could not be read (`EACCES`, `EIO`, …): nothing is known about the plugin. */
+      unreadable?: true;
+    };
 
 /** The name and stamp fields of raw manifest data, for `assessContract`. */
 function contractStampOf(data: unknown): ContractStampSource {
@@ -301,10 +308,15 @@ export async function loadPluginManifestSafe(
       };
     }
 
+    // "Could not read" is not "not a plugin": only a file that is gone is a
+    // plain failure. Anything else says nothing about the plugin, and a copy
+    // already loaded is kept (#1458).
+    const code = errnoCode(error);
     return {
       success: false,
       error: 'Failed to read manifest file',
       details: getErrorMessage(error),
+      ...(code === 'ENOENT' || code === 'ENOTDIR' ? {} : { unreadable: true as const }),
     };
   }
 }
@@ -493,6 +505,7 @@ export async function scanPlugins(): Promise<PluginScanResult> {
             details: loadResult.details,
             source,
             packageName,
+            ...(loadResult.unreadable ? { unreadable: true as const } : {}),
           });
           continue;
         }

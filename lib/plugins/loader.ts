@@ -35,6 +35,7 @@
  * @module plugins/loader
  */
 
+import path from 'node:path';
 import { checkExportShape, type ProviderPlugin } from '@quilltap/plugin-sdk';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -307,6 +308,15 @@ interface LoaderState {
   heldFiles?: HeldFiles;
   /** The plugins (by module key) whose last load found held files changed on disk. */
   restartNeeded?: Set<string>;
+  /**
+   * The plugins (by module key) the load now running kept from the load
+   * before because their folder, entry or manifest could not be read. Their
+   * files are not read again: the module and route handlers already loaded
+   * are used as they are.
+   */
+  carried?: Set<string>;
+  /** The module last loaded for each development plugin, by module key: what a carried one runs. */
+  linkedModules?: Map<string, unknown>;
   /** Told after every reload, by key. */
   listeners: Map<string, PluginReloadListener>;
   /** Counts queued loads; each load knows its number. */
@@ -356,6 +366,17 @@ function clearedFolders(): Set<string> {
   // `??=`: a state object made by an older copy of this module (a
   // dev server's hot reload keeps the process singleton) has no set yet.
   return (state.clearedFolders ??= new Set());
+}
+
+/** The plugins this load kept because they could not be read (see `LoaderState.carried`). */
+function carried(): Set<string> {
+  // `??=`: as for `clearedFolders`.
+  return (state.carried ??= new Set());
+}
+
+function linkedModules(): Map<string, unknown> {
+  // `??=`: as for `clearedFolders`.
+  return (state.linkedModules ??= new Map());
 }
 
 /** The plugins that need a restart to run what is on disk. */
@@ -436,6 +457,16 @@ export function loadPluginModule(plugin: LoadedPlugin): unknown {
     logger.debug('Re-using loaded plugin module', { context: CONTEXT, plugin: plugin.manifest.name, key });
     return state.modules.get(key);
   }
+  // A development plugin kept because it could not be read (#1458) cannot be
+  // read afresh either: it runs the module it already had.
+  if (!keep && carried().has(key) && linkedModules().has(key)) {
+    logger.debug('Re-using the loaded module of a development plugin that could not be read', {
+      context: CONTEXT,
+      plugin: plugin.manifest.name,
+      key,
+    });
+    return linkedModules().get(key);
+  }
 
   const modulePath = resolvePluginMain(plugin.pluginPath, plugin.manifest.main);
   const fresh = plugin.source !== 'included';
@@ -464,6 +495,7 @@ export function loadPluginModule(plugin: LoadedPlugin): unknown {
   });
   const pluginModule = fresh ? loadFresh(plugin, modulePath, load) : load();
   if (keep) state.modules.set(key, pluginModule);
+  else linkedModules().set(key, pluginModule);
   return pluginModule;
 }
 
@@ -529,9 +561,13 @@ function pruneModuleCache(plugins: LoadedPlugin[]): void {
     state.modules.delete(key);
     logger.debug('Dropped a loaded plugin module that is no longer installed', { context: CONTEXT, key });
   }
+  for (const key of linkedModules().keys()) {
+    if (!current.has(key)) linkedModules().delete(key);
+  }
   state.routeHandlers ??= new Map();
   for (const [key, entry] of state.routeHandlers) {
-    if (current.has(entry.pluginKey) && !entry.linked) continue;
+    // A carried development plugin keeps its handlers: they cannot be read again.
+    if (current.has(entry.pluginKey) && (!entry.linked || carried().has(entry.pluginKey))) continue;
     state.routeHandlers.delete(key);
     logger.debug('Dropped a loaded plugin route handler', {
       context: CONTEXT,
@@ -935,6 +971,15 @@ async function performLoad(load: Promise<PluginInitializationResult>): Promise<P
     const validatedPlugins: LoadedPlugin[] = [];
     const scanErrors: LoadBase['errors'] = [];
     const unreadFolders: PluginSource[] = [];
+    carried().clear();
+    /** Keep a plugin of the load before: it is loaded as it was, and its files are not read again. */
+    const carryOver = (prev: LoadedPlugin): void => {
+      // Shallow copy with the manifest's default, so applyStoredPluginEnablement
+      // re-applies saved choices without changing what the registry holds.
+      const kept = { ...prev, enabled: prev.manifest.enabledByDefault ?? false };
+      validatedPlugins.push(kept);
+      carried().add(moduleCacheKey(kept));
+    };
 
     for (const folder of scanResult.folders) {
       if (folder.status !== 'unreadable') {
@@ -950,18 +995,21 @@ async function performLoad(load: Promise<PluginInitializationResult>): Promise<P
               packageName: err.packageName,
             });
             if (err.unreadable) {
+              // The entry that could not be read is the plugin's own folder, or
+              // (an npm install) the folder its package sits inside; a scoped
+              // package's folder name is not its package name.
               const prev = previousPlugins.find(
                 (p) =>
                   p.source === folder.source &&
                   !seenNames.has(p.manifest.name) &&
-                  (p.pluginPath === err.pluginPath || p.manifest.name === err.pluginName),
+                  (p.pluginPath === err.pluginPath ||
+                    (!!err.pluginPath && p.pluginPath.startsWith(`${err.pluginPath}${path.sep}`)) ||
+                    p.manifest.name === err.pluginName ||
+                    (!!err.packageName && p.manifest.name === err.packageName)),
               );
               if (prev) {
                 seenNames.add(prev.manifest.name);
-                validatedPlugins.push({
-                  ...prev,
-                  enabled: prev.manifest.enabledByDefault ?? false,
-                });
+                carryOver(prev);
                 logger.debug('Carried plugin over whose entry could not be read', {
                   context: CONTEXT,
                   plugin: prev.manifest.name,
@@ -985,7 +1033,7 @@ async function performLoad(load: Promise<PluginInitializationResult>): Promise<P
         ],
       });
 
-      let carried = 0;
+      let carriedCount = 0;
       for (const prev of previousPlugins) {
         if (prev.source !== folder.source) continue;
         if (await pluginPathIsGone(prev.pluginPath)) {
@@ -997,13 +1045,8 @@ async function performLoad(load: Promise<PluginInitializationResult>): Promise<P
           });
           continue;
         }
-        // Shallow copy with manifest default enabled so applyStoredPluginEnablement
-        // re-applies saved choices without mutating what the registry currently holds.
-        validatedPlugins.push({
-          ...prev,
-          enabled: prev.manifest.enabledByDefault ?? false,
-        });
-        carried++;
+        carryOver(prev);
+        carriedCount++;
       }
 
       for (const prevErr of previousErrors) {
@@ -1019,7 +1062,7 @@ async function performLoad(load: Promise<PluginInitializationResult>): Promise<P
       logger.debug('Carried plugins over from unreadable folder', {
         context: CONTEXT,
         source: folder.source,
-        carried,
+        carried: carriedCount,
       });
     }
 
@@ -1073,8 +1116,10 @@ async function performLoad(load: Promise<PluginInitializationResult>): Promise<P
       };
     }
 
+    // A plugin kept from the load before had no manifest read this time, so
+    // the scan's list is missing it: the names from before are kept with it.
     const localProviderNames =
-      unreadFolders.length > 0
+      unreadFolders.length > 0 || carried().size > 0
         ? Array.from(
             new Set([
               ...(scanResult.localProviderNames ??

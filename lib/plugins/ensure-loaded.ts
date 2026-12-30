@@ -11,20 +11,39 @@ import { getErrorMessage } from '@/lib/error-utils';
 const ensureLogger = logger.child({ module: 'plugins-ensure-loaded' });
 
 /**
+ * How long a caller waits for a load before it goes on without one: the same
+ * limit the job child's readiness gate uses, so a load that hangs cannot hold
+ * every chat request and job that needs a provider.
+ */
+export const ENSURE_PLUGINS_LOADED_TIMEOUT_MS = 60_000;
+
+/**
  * Ensure the plugin system has completed a full load.
  *
  * If `isPluginSystemInitialized()` is already true, returns immediately.
  * Otherwise awaits `initializePlugins()` (which shares one in-flight load
  * across concurrent callers and enforces `PLUGIN_CHOICES_RETRY_MS` after a
  * failed load). Never throws when the load fails: the caller's own missing-
- * provider error is the right one to report.
+ * provider error is the right one to report. Waits at most
+ * `ENSURE_PLUGINS_LOADED_TIMEOUT_MS`; the load itself goes on.
  */
 export async function ensurePluginsLoaded(): Promise<void> {
   const { isPluginSystemInitialized, initializePlugins } = await import('@/lib/plugins/loader');
   if (isPluginSystemInitialized()) return;
 
   try {
-    const outcome = await initializePlugins();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = new Promise<'timeout'>((resolve) => {
+      timer = setTimeout(() => resolve('timeout'), ENSURE_PLUGINS_LOADED_TIMEOUT_MS);
+      timer.unref?.();
+    });
+    const outcome = await Promise.race([initializePlugins(), timedOut]).finally(() => clearTimeout(timer));
+    if (outcome === 'timeout') {
+      ensureLogger.warn('Plugin load did not finish in time; going on without waiting for it', {
+        timeoutMs: ENSURE_PLUGINS_LOADED_TIMEOUT_MS,
+      });
+      return;
+    }
     if (outcome.kind === 'failed') {
       ensureLogger.warn('Plugin load ended as failed while ensuring plugins are loaded', {
         kind: outcome.kind,
