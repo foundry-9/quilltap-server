@@ -369,6 +369,24 @@ describe('registry refresh and shared cache (S15.P8)', () => {
     );
   });
 
+  it('searchThemes still returns the listing when a damaged themes-index.json cannot be rebuilt (#1446)', async () => {
+    const url = 'https://example.com/index.json';
+    await addSource({ name: 'Example', url });
+    // Not valid JSON, so the read sets it aside and rebuilds from the theme
+    // folders; a folder whose theme.json cannot be read stops the rebuild
+    // with a plain file error, not a JsonStoreError.
+    fs.writeFileSync(path.join(themesDir, 'themes-index.json'), '{ not json');
+    fs.mkdirSync(path.join(themesDir, 'fern', 'theme.json'), { recursive: true });
+
+    mockSafeFetch.mockResolvedValue(okResponse(makeIndex('Example', url, [makeTheme('moss', 'Moss')])));
+
+    const { themes } = await searchThemes('');
+
+    expect(themes.find((t) => t.id === 'moss')).toMatchObject({ id: 'moss', installed: false, installedVersion: null });
+    // The damaged file is still there for the next reader.
+    expect(fs.readFileSync(path.join(themesDir, 'themes-index.json'), 'utf-8')).toBe('{ not json');
+  });
+
   it('getUnusableSources and removeSource strip extra fields from sources.json rows (#1463)', async () => {
     fs.writeFileSync(
       path.join(themesDir, 'sources.json'),

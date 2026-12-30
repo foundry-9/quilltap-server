@@ -841,6 +841,29 @@ describe('Theme Bundle Loader', () => {
       expect(manifestOnDisk.version).toBe('1.0.0');
     });
 
+    test('a theme whose theme.json cannot be read stops the rebuild, so it is not dropped from the index (#1460)', async () => {
+      const v1Zip = await createTestBundle(path.join(tempDir, 'unread-v1'), mossManifest('1.0.0'));
+      expect((await installThemeBundle(v1Zip)).success).toBe(true);
+
+      const indexPath = path.join(mockThemesDir, 'themes-index.json');
+      await fs.writeFile(indexPath, '{ not json');
+      const mossManifestPath = path.join(mockThemesDir, 'moss', 'theme.json');
+      const realReadFile = fsSync.promises.readFile.bind(fsSync.promises);
+      jest.spyOn(fsSync.promises, 'readFile').mockImplementation((async (file: unknown, opts?: unknown) => {
+        if (String(file) === mossManifestPath) {
+          throw Object.assign(new Error(`EACCES: permission denied, open '${mossManifestPath}'`), { code: 'EACCES' });
+        }
+        return realReadFile(file as never, opts as never);
+      }) as typeof fsSync.promises.readFile);
+
+      const fernZip = await createTestBundle(path.join(tempDir, 'unread-fern'), fernManifest('1.0.0'));
+      const failed = await installThemeBundle(fernZip);
+
+      expect(failed.success).toBe(false);
+      expect(await fs.readFile(indexPath, 'utf-8')).toBe('{ not json');
+      expect(await exists(path.join(mockThemesDir, 'fern'))).toBe(false);
+    });
+
     test('rebuilding from a missing themes folder yields an empty index (#1460)', async () => {
       const missingDir = path.join(tempDir, 'does-not-exist');
       const index = await themeIndexStore(missingDir).read();
@@ -851,7 +874,39 @@ describe('Theme Bundle Loader', () => {
       const v1Zip = await createTestBundle(path.join(tempDir, 'same-v1'), mossManifest('1.0.0'));
       const v2Zip = await createTestBundle(path.join(tempDir, 'same-v2'), mossManifest('2.0.0'));
 
-      const [first, second] = await Promise.all([installThemeBundle(v1Zip), installThemeBundle(v2Zip)]);
+      // Hold the first install between its swap and its index write, so the
+      // second really does arrive while the first is under way.
+      const indexPath = path.resolve(mockThemesDir, 'themes-index.json');
+      const realRename = fsSync.promises.rename.bind(fsSync.promises);
+      let firstHeld = false;
+      let releaseFirst!: () => void;
+      const firstPaused = new Promise<void>((resolve) => {
+        releaseFirst = resolve;
+      });
+      let notifyFirstPaused!: () => void;
+      const waitForFirstPause = new Promise<void>((resolve) => {
+        notifyFirstPaused = resolve;
+      });
+      jest.spyOn(fsSync.promises, 'rename').mockImplementation(async (oldPath, newPath) => {
+        if (!firstHeld && path.resolve(String(newPath)) === indexPath) {
+          firstHeld = true;
+          notifyFirstPaused();
+          await firstPaused;
+        }
+        return realRename(oldPath, newPath);
+      });
+
+      const firstPromise = installThemeBundle(v1Zip);
+      await waitForFirstPause;
+      const secondPromise = installThemeBundle(v2Zip);
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      // The second has not started its swap: it is waiting for the first.
+      expect(await fs.readdir(path.join(mockThemesDir, '.staging')).catch(() => [])).toEqual([]);
+      const heldManifest = JSON.parse(await fs.readFile(path.join(mockThemesDir, 'moss', 'theme.json'), 'utf-8'));
+      expect(heldManifest.version).toBe('1.0.0');
+      releaseFirst();
+
+      const [first, second] = await Promise.all([firstPromise, secondPromise]);
       expect(first.success).toBe(true);
       expect(second.success).toBe(true);
 
@@ -860,7 +915,7 @@ describe('Theme Bundle Loader', () => {
       const mossEntry = index.themes.find((t: { id: string }) => t.id === 'moss');
       expect(mossEntry).toBeDefined();
       expect(mossEntry.version).toBe(diskManifest.version);
-      expect(['1.0.0', '2.0.0']).toContain(diskManifest.version);
+      expect(diskManifest.version).toBe('2.0.0');
 
       const staging = await fs.readdir(path.join(mockThemesDir, '.staging')).catch(() => []);
       const previous = await fs.readdir(path.join(mockThemesDir, '.previous')).catch(() => []);

@@ -25,6 +25,7 @@ import { logger } from '@/lib/logger';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import { compareVersions, parseVersion } from '@/lib/utils/semver';
 import { extractThemeBundle, validateThemeBundle, type ValidationResult } from './bundle-archive';
+import { CURRENT_THEME_FORMAT_VERSION } from './refused';
 import {
   RegistryIndexSchema,
   RegistrySourceSchema,
@@ -433,6 +434,17 @@ export function isThemeUpdate(installed: ThemeBundleIndexEntry, availableVersion
   return installed.source === 'registry' && isNewerVersion(installed.version, availableVersion);
 }
 
+/**
+ * Whether a registry entry is a theme this Quilltap can wear. An entry that
+ * states an earlier format version is not offered (for install or as an
+ * update); one that states none is left to install, which refuses an earlier
+ * bundle before writing anything. The app's update check and the CLI's both
+ * take, for each theme id, the first offerable entry in registry order.
+ */
+export function isOfferableRegistryTheme(theme: { formatVersion?: number }): boolean {
+  return theme.formatVersion === undefined || theme.formatVersion >= CURRENT_THEME_FORMAT_VERSION;
+}
+
 /** A fresh index entry for a bundle found on disk without one. */
 export function themeEntryFromDisk(id: string, version: string): ThemeBundleIndexEntry {
   return {
@@ -477,7 +489,12 @@ async function rebuildThemeIndexFromDisk(themesDir: string): Promise<ThemeBundle
       const id = typeof json.id === 'string' ? json.id : dir;
       const version = typeof json.version === 'string' ? json.version : 'unknown';
       themes.push(themeEntryFromDisk(id, version));
-    } catch {
+    } catch (err) {
+      // "Could not read" is not "not a theme": a folder with no theme.json, or
+      // one that is not JSON, is skipped; any other failure stops the rebuild,
+      // which leaves the damaged index where it is.
+      const code = (err as NodeJS.ErrnoException)?.code;
+      if (!(err instanceof SyntaxError) && code !== 'ENOENT' && code !== 'ENOTDIR') throw err;
       filesLogger.debug('Skipping a theme directory without a readable theme.json while rebuilding the index', { dir });
     }
   }

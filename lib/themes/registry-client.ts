@@ -21,13 +21,14 @@ import { publicErrorMessage } from '@/lib/public-error-text';
 import { parseVersion } from '@/lib/utils/semver';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { installThemeBundle } from '@/lib/themes/bundle-loader';
-import { CURRENT_THEME_FORMAT_VERSION, type RefusedTheme } from '@/lib/themes/refused';
+import { type RefusedTheme } from '@/lib/themes/refused';
 import { OFFICIAL_REGISTRY_PUBLIC_KEY } from '@/lib/themes/crypto';
 import { assessRegistryIndex, checkBundleSignature, RegistryVerificationError } from '@/lib/themes/registry-trust';
 import {
   addThemeSource,
   cacheEntryAgeMs,
   isNewerVersion,
+  isOfferableRegistryTheme,
   isThemeUpdate,
   markThemeSourcesFetched,
   mergeThemeSources,
@@ -84,14 +85,7 @@ export { parseVersion, isNewerVersion };
 // REGISTRY FILTERING
 // ============================================================================
 
-/**
- * Whether a registry entry is a theme this Quilltap can wear. An entry that
- * states an earlier format version is not offered; one that states none is
- * left to install, which refuses an earlier bundle before writing anything.
- */
-export function isOfferableRegistryTheme(theme: RegistryTheme): boolean {
-  return theme.formatVersion === undefined || theme.formatVersion >= CURRENT_THEME_FORMAT_VERSION;
-}
+export { isOfferableRegistryTheme };
 
 // ============================================================================
 // SOURCE MANAGEMENT
@@ -451,13 +445,12 @@ export async function searchThemes(
       installedById.set(entry.id, entry.version);
     }
   } catch (err) {
-    if (err instanceof JsonStoreError) {
-      registryLogger.warn('Could not read installed themes index while listing registry themes; marking all as not installed', {
-        error: getErrorMessage(err),
-      });
-    } else {
-      throw err;
-    }
+    // Any failure: a damaged index is set aside and rebuilt by this read, and
+    // that can fail with a plain file error (a full disk, a folder that
+    // cannot be listed). The listing is never lost to it.
+    registryLogger.warn('Could not read installed themes index while listing registry themes; marking all as not installed', {
+      error: getErrorMessage(err),
+    });
   }
 
   registryLogger.debug('Searching themes across registries', { query, sourceCount: enabledSources.length });

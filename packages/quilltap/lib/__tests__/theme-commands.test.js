@@ -465,6 +465,62 @@ describe('quilltap themes install / uninstall / export', () => {
     expect(res.json.data.updates).toEqual([]);
   });
 
+  it('update takes, for each theme, the first registry entry this Quilltap can wear, as the app does', async () => {
+    const v1 = await makeBundle('moss-v1', { ...MANIFEST, id: 'moss', name: 'Moss', version: '1.0.0' });
+    const urlA = 'https://a.example.com/index.json';
+    const urlB = 'https://b.example.com/index.json';
+    await run(['registry', 'add', urlA, '--name', 'reg-a']);
+    await run(['registry', 'add', urlB, '--name', 'reg-b']);
+    const installed = await engine.installThemeBundleIntoDir(themesDir(), v1, {
+      kind: 'registry',
+      name: 'reg-a',
+      url: 'https://a.example.com/moss-1.0.0.qtap-theme',
+      signatureVerified: false,
+    });
+    expect(installed.ok).toBe(true);
+
+    const v2 = await makeBundle('moss-v2', { ...MANIFEST, id: 'moss', name: 'Moss', version: '2.0.0' });
+    const v2Bytes = await fsp.readFile(v2);
+    const entry = (version, extra = {}) => ({
+      id: 'moss',
+      name: 'Moss',
+      version,
+      author: 'Test Author',
+      downloadUrl: `https://a.example.com/moss-${version}.qtap-theme`,
+      sha256: require('crypto').createHash('sha256').update(v2Bytes).digest('hex'),
+      publishedAt: '2026-01-01T00:00:00.000Z',
+      ...extra,
+    });
+    const cache = engine.registryCache(themesDir());
+    // reg-a lists an entry for an earlier theme format first (never offered), then 2.0.0.
+    await cache.write(
+      { name: 'reg-a', url: urlA },
+      { registry: { name: 'reg-a', url: urlA, version: 1 }, themes: [entry('3.0.0', { formatVersion: 1 }), entry('2.0.0')] },
+      new Date().toISOString(),
+    );
+    // reg-b, listed later, has only the installed version: it must not hide reg-a's.
+    await cache.write(
+      { name: 'reg-b', url: urlB },
+      { registry: { name: 'reg-b', url: urlB, version: 1 }, themes: [entry('1.0.0')] },
+      new Date().toISOString(),
+    );
+
+    const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      arrayBuffer: async () => v2Bytes.buffer.slice(v2Bytes.byteOffset, v2Bytes.byteOffset + v2Bytes.byteLength),
+    });
+    try {
+      const updated = await run(['update', '--json']);
+      expect(updated.code).toBe(0);
+      expect(updated.json.data.updates).toEqual([
+        expect.objectContaining({ id: 'moss', from: '1.0.0', to: '2.0.0', status: 'updated' }),
+      ]);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
   it('update does not offer a theme installed from a file; update <id> says why and exits 0 (#1455)', async () => {
     const v1 = await makeBundle('moss-v1', { ...MANIFEST, id: 'moss', name: 'Moss', version: '1.0.0' });
     expect((await run(['install', v1])).code).toBe(0);

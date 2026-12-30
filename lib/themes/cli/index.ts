@@ -36,6 +36,7 @@ export {
   cacheEntryAgeMs,
   themeIndexStore,
   isNewerVersion,
+  isOfferableRegistryTheme,
   isThemeUpdate,
   installThemeBundleIntoDir,
   uninstallThemeFromDir,

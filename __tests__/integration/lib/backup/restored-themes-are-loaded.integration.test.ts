@@ -313,8 +313,10 @@ describe('restored themes and theme registries (S15.P5)', () => {
     execFileSync('zip', ['-r', '-q', dotZip, rootFolder], { cwd: work });
 
     clearThemesDir();
-    await restore(dotZip, { mode: 'replace' });
+    const summary = await restore(dotZip, { mode: 'replace' });
 
+    // Skipped, not tried and refused: no warning names either folder.
+    expect(summary.warnings.filter((w) => /\.staging|\.previous/.test(w))).toEqual([]);
     expect(fs.existsSync(path.join(themesDir, '.staging', 'moss-1a2b3c'))).toBe(false);
     expect(fs.existsSync(path.join(themesDir, '.previous', 'moss'))).toBe(false);
     expect(readThemeVersion(themesDir, 'moss')).toBe('1.0.0');

@@ -937,11 +937,12 @@ async function updateThemes(themeId, dataDir, ctx) {
     return record;
   }
 
+  // As the app's update check: for each id, the first registry entry this
+  // Quilltap can wear, in registry order.
   const registryThemes = {};
   for (const { theme, registry, registryUrl } of themes) {
-    if (theme.id) {
-      registryThemes[theme.id] = { ...theme, _registry: registry, _registryUrl: registryUrl };
-    }
+    if (!theme.id || registryThemes[theme.id] || !engine.isOfferableRegistryTheme(theme)) continue;
+    registryThemes[theme.id] = { ...theme, _registry: registry, _registryUrl: registryUrl };
   }
 
   // Find updates

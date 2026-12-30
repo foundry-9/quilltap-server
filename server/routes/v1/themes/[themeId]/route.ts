@@ -8,6 +8,7 @@
  */
 
 import { themeRegistry } from '@/lib/themes/theme-registry';
+import { publishRealtime } from '@/lib/realtime/bus';
 import { initializePlugins, isPluginSystemInitialized } from '@/lib/startup/plugin-initialization';
 import { logger } from '@/lib/logger';
 import { buildContentDisposition } from '@/lib/api/content-disposition';
@@ -261,6 +262,7 @@ async function handleUninstall(themeId: string): Promise<Response> {
 
   if (refused) {
     themeRegistry.forgetRefused(themeId);
+    publishRealtime('themes', themeId);
     return messageResponse(`Theme "${name}" uninstalled successfully`);
   }
 
@@ -268,6 +270,9 @@ async function handleUninstall(themeId: string): Promise<Response> {
     // Hot-unload from registry
     themeRegistry.unregisterTheme(themeId);
   }
+  // Tell open tabs the theme list changed, as an install does: Browse Themes
+  // marks what is installed, in this window and any other.
+  publishRealtime('themes', themeId);
 
   return messageResponse(`Theme "${name}" uninstalled successfully`);
 }
