@@ -763,16 +763,37 @@ Found by the review and fixed before landing:
 
 Departures the commits declared: the `theme-folder-removal` fence has no `homes`, since neither home matches its pattern; `registry-client.ts` stays on the fs allowlist for its temporary bundle files.
 
+Left open at that landing, and closed by the follow-up of 2026-12-30 (below): #1446 and #1454 to #1463.
+
+#### The follow-up fixes — 2026-12-30
+
+Eleven issues, handed out as three briefs (the swap lock; plugins; themes and the CLI), reviewed and landed the same day.
+
+- **#1457, #1454.** `createStagedSwap` takes a lock file per folder, `<root>/.locks/<dirName>.lock`, with the in-memory mark, from `stage` / `moveOut` to `commit`, `rollBack` or `discard`. Another holder is `StagedSwapBusyError`: a theme result's `busy`, HTTP 409, CLI exit 7. Recovery returns `skippedHeld` and `failed`; theme recovery runs again from the next install, uninstall or plugin load while anything was skipped. The lock core stays in `lib/database/backends/sqlite/instance-lock-core.ts`, and a holder's process start time is not compared (both rulings of the brief).
+- **#1456.** The state-file fences read call arguments with a bracket-counting scanner.
+- **#1458.** A development link, an entry or a manifest that cannot be read is an `unreadable` scan error, and the loaded copy is kept.
+- **#1459.** A plugin uninstall whose reload did not end `loaded` answers 202 with `pending`.
+- **#1462.** `ensurePluginsLoaded()` in front of `createLLMProvider` and the embedding functions; one stale layer baseline entry removed.
+- **#1446.** `searchThemes` answers `installed` and `installedVersion`; the page's type is derived from the server's; `compatible` is gone (nothing evaluates a theme's version range).
+- **#1455.** `isThemeUpdate` and `isOfferableRegistryTheme` in `theme-files.ts`, used by `checkForUpdates` and the CLI.
+- **#1460.** Install and uninstall read the index inside the install lock before the swap; the rebuild treats only a missing folder as empty.
+- **#1461.** `cacheFileName` hashes the name with the address. Old cache files are misses and are swept at the next refresh.
+- **#1463.** The six thin tests.
+
+Found by the review and fixed before landing:
+
+- Recovery looked at a lock without taking one, and acted on what it saw before a wait of up to two seconds. A folder whose swap finished during that wait had its new copy deleted, and two theme recoveries could run at once with the same result. Recovery now takes the folder's mark and lock and looks again under them; theme recovery is single-flight; one folder that fails no longer stops the rest, or the installs after it.
+- A lock could be removed by a process that did not hold it: `discard` after a failed `swapIn`, and two processes that both judged a lock stale. A lock carries a token and is released only by its writer; a stale one is removed under the lock core's claim mutex.
+- `swapIn` with nothing installed left an interrupted swap's `.previous` copy in place, and the next recovery put it back over the new install (older than the lock).
+- The kept development plugin of #1458 was still unloaded: its module was read again through the link. A kept plugin now runs the module and handlers it had. A scoped npm plugin was not matched, an unreadable manifest was not counted, and a kept local provider dropped out of the local list.
+- `searchThemes` failed whole when a damaged index could not be rebuilt; the rebuild dropped a theme whose `theme.json` could not be read; `themes update` chose its candidate differently from the app; an uninstall did not tell open tabs.
+- Three tests passed with their fix removed (the development-link reload, the same-id install lock, the dot folders on restore).
+
 Left open, each with an issue:
 
-- #1454: a reload during another plugin's download can delete its staging folder (the mark is set at the swap, not at staging; older than the helper).
-- #1455: `quilltap themes update` offers a lower version, and themes installed from a file.
-- #1456: the state-file fences miss a target with nested parentheses.
-- #1457: a server that starts during an offline `themes install` can undo it; marks and locks are per process.
-- #1458: a development link whose target cannot be read is unloaded with no error.
-- #1459: uninstalling a plugin answers success when the reload after it failed.
-- #1460: a damaged index and a failed second write leave the index and the folder disagreeing.
-- #1461: two registries at one address with like names share a cache file.
-- #1462: the job child does not try a failed load again for embedding jobs.
-- #1463: thin tests, listed there.
-- #1446, filed while the briefs were written: the theme browser cannot install a registry theme, because the card reads `compatible` and `installed`, which the server does not send. It is in no phase.
+- #1464: image, moderation and search providers are not behind `ensurePluginsLoaded()`.
+- #1465: a kept plugin is likely shown with two cards.
+- #1466: a crash while taking a swap lock leaves a temp file in `.locks`.
+- #1467: the helper's `pathExists` reads any error as "absent".
+- #1468: the plugin installer reports a timeout from the error's text.
+- #1469: thin tests in the carry-over and plugins-loaded fixes.
