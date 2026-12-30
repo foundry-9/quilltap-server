@@ -650,7 +650,13 @@ describe('staged plugin install (#477)', () => {
       expect(result.success).toBe(true);
       expect(installedVersion(npmDir)).toBe('1.1.0');
       const { logger } = jest.requireMock('@/lib/logger') as { logger: { warn: jest.Mock } };
-      expect(logger.warn).toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalledWith(
+        'Could not update installed plugins registry',
+        expect.objectContaining({
+          context: 'PluginInstaller.updateRegistry',
+          plugin: PKG,
+        }),
+      );
     });
 
     it('lists both installed plugins when registry.json holds {}', async () => {
