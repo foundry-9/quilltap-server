@@ -614,4 +614,101 @@ describe('staged plugin install (#477)', () => {
       ]);
     });
   });
+
+  describe('registry.json as a JSON store (S15.P11)', () => {
+    it('sets aside non-JSON registry.json and succeeds on install', async () => {
+      const registryPath = path.join(npmDir, 'registry.json');
+      fs.writeFileSync(registryPath, '{ not valid json', 'utf-8');
+      registryServes('1.1.0');
+
+      const result = await installPlugin(PKG);
+
+      expect(result.success).toBe(true);
+      const damaged = fs.readdirSync(npmDir).filter((name) => name.startsWith('registry.json.damaged-'));
+      expect(damaged).toHaveLength(1);
+      expect(fs.readFileSync(path.join(npmDir, damaged[0]), 'utf-8')).toBe('{ not valid json');
+      const registry = JSON.parse(fs.readFileSync(registryPath, 'utf-8'));
+      expect(registry.plugins).toEqual([expect.objectContaining({ name: PKG, version: '1.1.0', source: 'npm' })]);
+    });
+
+    it('succeeds on install when registry.json holds {}', async () => {
+      fs.writeFileSync(path.join(npmDir, 'registry.json'), '{}', 'utf-8');
+      registryServes('1.1.0');
+
+      const result = await installPlugin(PKG);
+
+      expect(result.success).toBe(true);
+      expect(installedVersion(npmDir)).toBe('1.1.0');
+    });
+
+    it('succeeds on install and logs a warning when registry.json is a directory', async () => {
+      fs.mkdirSync(path.join(npmDir, 'registry.json'));
+      registryServes('1.1.0');
+
+      const result = await installPlugin(PKG);
+
+      expect(result.success).toBe(true);
+      expect(installedVersion(npmDir)).toBe('1.1.0');
+      const { logger } = jest.requireMock('@/lib/logger') as { logger: { warn: jest.Mock } };
+      expect(logger.warn).toHaveBeenCalled();
+    });
+
+    it('lists both installed plugins when registry.json holds {}', async () => {
+      fs.writeFileSync(path.join(npmDir, 'registry.json'), '{}', 'utf-8');
+      const secondPkg = 'qtap-plugin-second-fixture';
+      const secondDir = path.join(npmDir, secondPkg, 'node_modules', secondPkg);
+      fs.mkdirSync(secondDir, { recursive: true });
+      fs.writeFileSync(path.join(secondDir, 'package.json'), JSON.stringify(stampPackageJson({ name: secondPkg, version: '1.0.0', main: 'index.js' })));
+      fs.writeFileSync(path.join(secondDir, 'manifest.json'), JSON.stringify(manifestFor('1.0.0', { name: secondPkg, title: 'Second Fixture' })));
+      fs.writeFileSync(path.join(secondDir, 'index.js'), 'module.exports = {};\n');
+
+      const listed = await getInstalledPlugins('site');
+
+      expect(listed.map((p) => p.name).sort()).toEqual([secondPkg, PKG].sort());
+    });
+
+    it('succeeds on uninstall and removes the plugin folder when registry.json is a directory', async () => {
+      fs.mkdirSync(path.join(npmDir, 'registry.json'));
+
+      const result = await uninstallPlugin(PKG);
+
+      expect(result.success).toBe(true);
+      expect(fs.existsSync(path.join(npmDir, PKG))).toBe(false);
+    });
+
+    it('preserves unknown fields on existing rows when installing another plugin', async () => {
+      const registryPath = path.join(npmDir, 'registry.json');
+      fs.writeFileSync(
+        registryPath,
+        JSON.stringify({
+          plugins: [{ name: 'qtap-plugin-other', version: '2.0.0', futureField: 'keep-me' }],
+        }),
+        'utf-8',
+      );
+      registryServes('1.1.0');
+
+      const result = await installPlugin(PKG);
+
+      expect(result.success).toBe(true);
+      const registry = JSON.parse(fs.readFileSync(registryPath, 'utf-8'));
+      const other = registry.plugins.find((p: { name: string }) => p.name === 'qtap-plugin-other');
+      expect(other).toMatchObject({ name: 'qtap-plugin-other', version: '2.0.0', futureField: 'keep-me' });
+    });
+
+    it('does not rewrite registry.json when uninstalling a plugin that has no row', async () => {
+      const registryPath = path.join(npmDir, 'registry.json');
+      fs.writeFileSync(
+        registryPath,
+        JSON.stringify({ plugins: [{ name: 'qtap-plugin-other', version: '1.0.0', installedAt: '2026-01-01T00:00:00.000Z', source: 'npm' }] }),
+        'utf-8',
+      );
+      const oldTime = new Date('2026-01-01T00:00:00.000Z');
+      fs.utimesSync(registryPath, oldTime, oldTime);
+
+      const result = await uninstallPlugin(PKG);
+
+      expect(result.success).toBe(true);
+      expect(fs.statSync(registryPath).mtimeMs).toBe(oldTime.getTime());
+    });
+  });
 });

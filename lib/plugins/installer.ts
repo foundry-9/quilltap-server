@@ -10,8 +10,9 @@
 
 import path from 'path';
 import fs from 'fs/promises';
+import { z } from 'zod';
 import { logger } from '@/lib/logger';
-import { writeFileAtomic } from '@/lib/files/atomic-write';
+import { defineJsonStore } from '@/lib/files/json-store';
 import { createStagedSwap, type Swap } from '@/lib/files/staged-swap';
 import { assessContract } from '@quilltap/plugin-sdk';
 import { safeValidateManifest, type PluginManifest } from '@/lib/schemas/plugin-manifest';
@@ -63,6 +64,28 @@ export interface PluginRegistryEntry {
 
 export interface PluginRegistry {
   plugins: PluginRegistryEntry[];
+}
+
+const InstalledPluginRowSchema = z.looseObject({
+  name: z.string(),
+  version: z.string().optional(),
+  installedAt: z.string().optional(),
+  source: z.string().optional(),
+});
+
+const InstalledPluginsRegistrySchema = z.looseObject({
+  plugins: z.array(InstalledPluginRowSchema),
+});
+
+type StoredPluginRegistry = z.infer<typeof InstalledPluginsRegistrySchema>;
+
+function installedPluginsStore(baseDir: string) {
+  return defineJsonStore<StoredPluginRegistry>('plugins.installed', {
+    path: () => path.join(baseDir, 'registry.json'),
+    schema: InstalledPluginsRegistrySchema,
+    initial: () => ({ plugins: [] }),
+    whenInvalid: { setAside: async () => ({ plugins: [] }) },
+  });
 }
 
 /**
@@ -800,14 +823,17 @@ async function scanPluginDirectory(
     const entries = await fs.readdir(baseDir, { withFileTypes: true });
 
     // Load registry for installation dates
-    let registry: PluginRegistry = { plugins: [] };
+    let registry: StoredPluginRegistry = { plugins: [] };
     if (source !== 'bundled') {
+      const registryPath = path.join(baseDir, 'registry.json');
       try {
-        const registryPath = path.join(baseDir, 'registry.json');
-        const content = await fs.readFile(registryPath, 'utf-8');
-        registry = JSON.parse(content);
-      } catch {
-        // Registry doesn't exist yet
+        registry = await installedPluginsStore(baseDir).read();
+      } catch (error) {
+        logger.warn('Could not read installed plugins registry; listing without install dates', {
+          context: 'PluginInstaller.scanPluginDirectory',
+          registryPath,
+          error: getErrorMessage(error),
+        });
       }
     }
 
@@ -886,52 +912,60 @@ async function scanPluginDirectory(
 }
 
 /**
- * Updates the plugin registry with a new entry
+ * Updates the plugin registry with a new entry. Never fails the install:
+ * the plugin folders are the source of truth and this file adds install dates.
  */
 async function updateRegistry(
   baseDir: string,
   plugin: PluginRegistryEntry
 ): Promise<void> {
   const registryPath = path.join(baseDir, 'registry.json');
-
-  let registry: PluginRegistry = { plugins: [] };
   try {
-    const content = await fs.readFile(registryPath, 'utf-8');
-    registry = JSON.parse(content);
-  } catch {
-    // Registry doesn't exist yet
+    await fs.mkdir(baseDir, { recursive: true });
+    await installedPluginsStore(baseDir).update((current) => ({
+      next: {
+        ...current,
+        plugins: [...current.plugins.filter((p) => p.name !== plugin.name), { ...plugin }],
+      },
+      result: undefined,
+    }));
+  } catch (error) {
+    logger.warn('Could not update installed plugins registry', {
+      context: 'PluginInstaller.updateRegistry',
+      registryPath,
+      plugin: plugin.name,
+      error: getErrorMessage(error),
+    });
   }
-
-  // Remove existing entry for this plugin if any
-  registry.plugins = registry.plugins.filter(p => p.name !== plugin.name);
-  registry.plugins.push(plugin);
-
-  await fs.mkdir(baseDir, { recursive: true });
-  await writeFileAtomic(registryPath, JSON.stringify(registry, null, 2));
 }
 
 /**
- * Removes a plugin from the registry
+ * Removes a plugin from the registry. Writes nothing when no row matches, and
+ * never fails the uninstall.
  */
 async function removeFromRegistry(
   baseDir: string,
   packageName: string
 ): Promise<void> {
   const registryPath = path.join(baseDir, 'registry.json');
-
-  let registry: PluginRegistry = { plugins: [] };
   try {
-    const content = await fs.readFile(registryPath, 'utf-8');
-    registry = JSON.parse(content);
-  } catch {
-    return; // Registry doesn't exist
-  }
-
-  const previousCount = registry.plugins.length;
-  registry.plugins = registry.plugins.filter(p => p.name !== packageName);
-
-  if (registry.plugins.length !== previousCount) {
-    await writeFileAtomic(registryPath, JSON.stringify(registry, null, 2));
+    await installedPluginsStore(baseDir).update((current) => {
+      const filtered = current.plugins.filter((p) => p.name !== packageName);
+      if (filtered.length === current.plugins.length) {
+        return { next: null, result: undefined };
+      }
+      return {
+        next: { ...current, plugins: filtered },
+        result: undefined,
+      };
+    });
+  } catch (error) {
+    logger.warn('Could not update installed plugins registry after uninstall', {
+      context: 'PluginInstaller.removeFromRegistry',
+      registryPath,
+      packageName,
+      error: getErrorMessage(error),
+    });
   }
 }
 

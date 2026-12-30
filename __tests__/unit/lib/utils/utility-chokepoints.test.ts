@@ -126,37 +126,38 @@ function findOwnTtls(file: FenceFile): Hit[] {
 }
 
 /**
- * The first argument of a `writeFile` call: a name, or an expression with one
+ * The first argument of a write call: a name, or an expression with one
  * level of parentheses (`path.join(dir, 'x.json')`), up to its comma
  * (S3.P11 rework 8).
  */
 const WRITE_TARGET = String.raw`(?:[^,()]|\([^()]*\))+`
-/** §1 row 5: a JSON state file written in place, its body built in the call. */
-const STATE_WRITE_INLINE = new RegExp(String.raw`writeFile(?:Sync)?\(${WRITE_TARGET},\s*(?:\`\$\{)?JSON\.stringify`, 'g')
 /** A name given a `JSON.stringify(…)` body in the file (`const content = JSON.stringify(data)`). */
 const JSON_BODY_NAME = /\b(?:(?:const|let|var)\s+)?([A-Za-z_$][\w$]*)\s*(?::[^=\n]+)?=\s*(?:`\$\{)?JSON\.stringify\(/g
-/** A `writeFile` / `writeFileSync` whose data argument is a bare name. */
-const WRITE_OF_NAME = new RegExp(String.raw`\bwriteFile(?:Sync)?\(\s*${WRITE_TARGET},\s*([A-Za-z_$][\w$]*)\s*[,)]`, 'g')
 
 /**
- * §1 row 5, widened by refactor-4-17-instance-core.md §6 Phase 11 (#562): the
- * inline form, and a write whose data is a name the same file gave a
- * `JSON.stringify(…)` body. A write of any other name (a buffer, a body read
+ * §1 row 5, widened by refactor-4-17-instance-core.md §6 Phase 11 (#562) and
+ * shared with `json-store` (S15.P11): matches a call to `calleePattern` whose
+ * data argument is an inline `JSON.stringify(…)` or a name the same file gave
+ * a `JSON.stringify(…)` body. A write of any other name (a buffer, a body read
  * from elsewhere) is not counted: it is not known to be a state file.
  */
-function findStateFileWrites(file: FenceFile): Hit[] {
-  const { code } = file
-  const hits: Hit[] = []
-  for (const m of code.matchAll(STATE_WRITE_INLINE)) {
-    hits.push(hitAt(file, m.index ?? 0, m[0].length))
-  }
-  const jsonBodies = new Set([...code.matchAll(JSON_BODY_NAME)].map((m) => m[1]))
-  for (const m of code.matchAll(WRITE_OF_NAME)) {
-    if (jsonBodies.has(m[1])) {
+function findStateFileWrites(calleePattern: string): (file: FenceFile) => Hit[] {
+  const inline = new RegExp(String.raw`\b${calleePattern}\(${WRITE_TARGET},\s*(?:\`\$\{)?JSON\.stringify`, 'g')
+  const ofName = new RegExp(String.raw`\b${calleePattern}\(\s*${WRITE_TARGET},\s*([A-Za-z_$][\w$]*)\s*[,)]`, 'g')
+  return (file: FenceFile): Hit[] => {
+    const { code } = file
+    const hits: Hit[] = []
+    for (const m of code.matchAll(inline)) {
       hits.push(hitAt(file, m.index ?? 0, m[0].length))
     }
+    const jsonBodies = new Set([...code.matchAll(JSON_BODY_NAME)].map((m) => m[1]))
+    for (const m of code.matchAll(ofName)) {
+      if (jsonBodies.has(m[1])) {
+        hits.push(hitAt(file, m.index ?? 0, m[0].length))
+      }
+    }
+    return hits.sort((a, b) => a.line - b.line)
   }
-  return hits.sort((a, b) => a.line - b.line)
 }
 
 // ─── The blocks ──────────────────────────────────────────────────────────────
@@ -289,7 +290,7 @@ const BLOCKS: Block[] = [
     door: 'writeFileAtomic / writeFileAtomicSync (lib/files/atomic-write.ts) for a state file',
     // §1 row 5: a JSON state file written in place, inline or through a
     // name given a JSON.stringify body (widened for #562).
-    find: findStateFileWrites,
+    find: findStateFileWrites('writeFile(?:Sync)?'),
     // The five reasons of §5.5.
     baseline: {
       'lib/database/backends/sqlite/instance-lock-core.ts': 1, // spec 3 (the instance lock's own temp-then-rename)
@@ -401,7 +402,7 @@ const BLOCKS: Block[] = [
       'lib/embedding/float32-conversion.ts': 1,
       'lib/import/quilltap-import/message-id-remap.ts': 1,
       'lib/memory/settings-legacy.ts': 1,
-      'lib/plugins/installer.ts': 2,
+      'lib/plugins/installer.ts': 1,
       'lib/plugins/manifest-loader.ts': 1,
       'lib/scenarios/source-remap.ts': 1,
       'lib/schemas/chat.types.ts': 1,
@@ -498,6 +499,34 @@ const BLOCKS: Block[] = [
     homes: ['lib/files/staged-swap.ts'],
     catches: ["const STAGING = '.staging'", 'const old = `${root}/.previous/${dir}`'],
     passes: ["createStagedSwap('plugins', root)", 'const next = { ...previous, a: 1 }'],
+  },
+  // Two JSON writers stay outside `defineJsonStore` and are not seen by the
+  // finder: the key file (`lib/startup/dbkey-file.ts`) passes a parameter, and
+  // the archive sidecars (`lib/characters/archive-bundles.ts`) pass the result
+  // of `serializeArchiveSidecar`. Both stay outside the store on purpose:
+  // migrations need the blocking form, and each is written whole from known facts.
+  {
+    name: 'json-store',
+    door: 'defineJsonStore(name, options) (lib/files/json-store.ts) for a JSON state file',
+    find: findStateFileWrites('writeFileAtomic(?:Sync)?(?:Core)?'),
+    homes: ['lib/files/json-store.ts'],
+    allowed: {
+      'lib/startup/daily-db-optimize.ts': 'one start-up writer that must not wait; a lost or damaged note costs one more optimize',
+      'lib/mount-index/sync/manifest.ts': 'written whole from a finished sync run, and read by its own strict reader',
+    },
+    baseline: {
+      'lib/themes/registry-client.ts': 1, // the registry cache; S15.P8
+      'lib/themes/bundle-loader.ts': 1, // the theme index; S15.P10
+    },
+    catches: [
+      'await writeFileAtomic(registryPath, JSON.stringify(registry, null, 2))',
+      'const body = JSON.stringify(state)\nwriteFileAtomicSync(target, body)',
+      'await writeFileAtomicCore(target, JSON.stringify(data))',
+    ],
+    passes: [
+      'const store = defineJsonStore("plugins.installed", { path, schema, initial, whenInvalid })',
+      'await writeFileAtomic(target, bytes)',
+    ],
   },
 ]
 
