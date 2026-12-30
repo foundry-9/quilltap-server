@@ -491,6 +491,14 @@ const BLOCKS: Block[] = [
     catches: ["const { x } = require('./child-client')", 'if (require.main === module) {', "createRequire(import.meta.url)('../x.js')"],
     passes: ["const v = nodeRequire('better-sqlite3/package.json')", 'nativeRequire(modulePath)', "const r = await import('./x')"],
   },
+  {
+    name: 'staged-swap',
+    door: 'createStagedSwap(name, root) (lib/files/staged-swap.ts) to replace an installed folder',
+    find: [/['"`\/]\.(?:staging|previous)\b/],
+    homes: ['lib/files/staged-swap.ts'],
+    catches: ["const STAGING = '.staging'", 'const old = `${root}/.previous/${dir}`'],
+    passes: ["createStagedSwap('plugins', root)", 'const next = { ...previous, a: 1 }'],
+  },
 ]
 
 // ─── The fences ──────────────────────────────────────────────────────────────

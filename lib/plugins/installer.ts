@@ -2,25 +2,24 @@
  * Plugin Installer
  *
  * Handles installation and uninstallation of plugins from npm registry.
- * All plugins are installed site-wide. An install or upgrade is staged beside
- * the working copy and swapped in by rename, so a failure never removes a
- * plugin that was working (#477).
+ * All plugins are installed site-wide. An install or upgrade uses the shared
+ * staged-swap helper (`lib/files/staged-swap.ts`) to stage beside the working
+ * copy, swap in by rename, roll back on a load error, and recover interrupted
+ * swaps, so a failure never removes a plugin that was working (#477).
  */
 
 import path from 'path';
 import fs from 'fs/promises';
-import { randomBytes } from 'crypto';
 import { logger } from '@/lib/logger';
 import { writeFileAtomic } from '@/lib/files/atomic-write';
+import { createStagedSwap, type Swap } from '@/lib/files/staged-swap';
 import { assessContract } from '@quilltap/plugin-sdk';
 import { safeValidateManifest, type PluginManifest } from '@/lib/schemas/plugin-manifest';
 import { getNpmPluginsDir } from '@/lib/paths';
 import { getPublishedVersions, installPackageFromRegistry } from './registry-client';
 import { chooseInstallableVersion } from './published-versions';
 import { compareVersions, parseVersion } from '@/lib/utils/semver';
-import { processSingleton } from '@/lib/utils/process-singleton';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
-import { isJobChild } from '@/lib/process/runtime';
 import { getErrorMessage } from '@/lib/error-utils';
 
 // ============================================================================
@@ -138,24 +137,7 @@ function dirToPackageName(dirName: string): string {
 // STAGING, SWAP AND RECOVERY
 // ============================================================================
 
-/**
- * A new download is extracted here first: `<npm>/.staging/<dir>-<random>/`.
- * The scanner ignores both folders (plugin folder names start with
- * `qtap-plugin-` or `@`).
- */
-const STAGING_DIR_NAME = '.staging';
-/** The working copy waits here while a swap is under way: `<npm>/.previous/<dir>/`. */
-const PREVIOUS_DIR_NAME = '.previous';
-
-/**
- * Plugin folders whose install is between its swap and its final cleanup in
- * this process. Recovery at the start of a (re)load leaves them alone: the
- * install's own reload runs while `.previous/<dir>` still exists, and that
- * copy is the rollback, not an interrupted swap.
- */
-const installState = processSingleton('plugins.installer.state', () => ({
-  inFlight: new Set<string>(),
-}));
+const pluginSwap = createStagedSwap('plugins', () => getPluginsNpmDir());
 
 const installLock = createKeyedLock('plugins.installer.install');
 const INSTALL_KEY = 'install';
@@ -177,64 +159,13 @@ async function pathExists(target: string): Promise<boolean> {
  * folders. Called at the start of every plugin (re)load — startup and every
  * forced rescan — before the scan.
  *
- * A leftover `.previous/<dir>` is the copy that was working before the swap:
- * it is put back over whatever is at `<dir>`. The job-runner child never does
- * this; the parent owns the plugin folders.
+ * A leftover previous copy is put back over whatever is in place. The
+ * job-runner child never does this; the parent owns the plugin folders.
  */
 export async function recoverInterruptedPluginInstalls(
   baseDir: string = getPluginsNpmDir(),
 ): Promise<{ restored: string[]; stagingRemoved: string[] }> {
-  const outcome = { restored: [] as string[], stagingRemoved: [] as string[] };
-
-  if (isJobChild()) {
-    logger.debug('Skipping interrupted-install recovery in the job child', {
-      context: 'PluginInstaller.recoverInterruptedPluginInstalls',
-    });
-    return outcome;
-  }
-
-  const previousRoot = path.join(baseDir, PREVIOUS_DIR_NAME);
-  const stagingRoot = path.join(baseDir, STAGING_DIR_NAME);
-
-  const previousEntries = await fs.readdir(previousRoot).catch(() => [] as string[]);
-  for (const dirName of previousEntries) {
-    if (installState.inFlight.has(dirName)) {
-      logger.debug('Previous copy belongs to an install in progress; leaving it', {
-        context: 'PluginInstaller.recoverInterruptedPluginInstalls',
-        dirName,
-      });
-      continue;
-    }
-    const target = path.join(baseDir, dirName);
-    logger.warn('Restoring a plugin whose swap was interrupted', {
-      context: 'PluginInstaller.recoverInterruptedPluginInstalls',
-      dirName,
-    });
-    await fs.rm(target, { recursive: true, force: true });
-    await fs.rename(path.join(previousRoot, dirName), target);
-    outcome.restored.push(dirName);
-  }
-
-  const stagingEntries = await fs.readdir(stagingRoot).catch(() => [] as string[]);
-  for (const entry of stagingEntries) {
-    const owned = [...installState.inFlight].some(dirName => entry.startsWith(`${dirName}-`));
-    if (owned) continue;
-    await fs.rm(path.join(stagingRoot, entry), { recursive: true, force: true });
-    outcome.stagingRemoved.push(entry);
-  }
-
-  if (outcome.restored.length > 0 || outcome.stagingRemoved.length > 0) {
-    logger.info('Recovered interrupted plugin installs', {
-      context: 'PluginInstaller.recoverInterruptedPluginInstalls',
-      ...outcome,
-    });
-  } else {
-    logger.debug('No interrupted plugin installs to recover', {
-      context: 'PluginInstaller.recoverInterruptedPluginInstalls',
-    });
-  }
-
-  return outcome;
+  return createStagedSwap('plugins', () => baseDir).recoverInterrupted();
 }
 
 /** Read the installed package's version from its package.json, else the manifest's. */
@@ -475,12 +406,12 @@ export interface InstallOptions {
  *    newest one's refusal is the error. Without `version`, a choice older
  *    than the installed version is refused (`WOULD_DOWNGRADE`) and one equal
  *    to it is answered `unchanged`; neither downloads anything (#576).
- * 2. Download and extract into `<npm>/.staging/<dir>-<random>/`.
- * 3. Check the staged package; any failure deletes staging and returns.
- * 4. Swap: `<dir>` → `.previous/<dir>`, staging → `<dir>`.
- * 5. Reload the plugin system; on a load error for this plugin, put the
- *    previous copy back, reload again, and report "Kept version X".
- * 6. Delete `.previous/<dir>`, update `registry.json`, return the version.
+ * 2. Download and extract into a staging folder (`createStagedSwap.stage`).
+ * 3. Check the staged package; any failure discards staging and returns.
+ * 4. Swap the staged copy into place (`createStagedSwap.swapIn`).
+ * 5. Reload the plugin system; on a load error for this plugin, roll back
+ *    (`swap.rollBack`), reload again, and report "Kept version X".
+ * 6. Commit (`swap.commit`), update `registry.json`, return the version.
  *
  * Installs run one at a time. The plugin system is reloaded here; callers
  * need not rescan again.
@@ -523,16 +454,11 @@ async function runInstall(packageName: string, options: InstallOptions): Promise
   // Convert scoped package names to safe directory names (@org/pkg -> @org--pkg)
   const safeDirName = packageNameToDir(packageName);
   const pluginDir = path.join(pluginBaseDir, safeDirName);
-  const stagingDir = path.join(
-    pluginBaseDir,
-    STAGING_DIR_NAME,
-    `${safeDirName}-${randomBytes(6).toString('hex')}`,
-  );
-  const previousDir = path.join(pluginBaseDir, PREVIOUS_DIR_NAME, safeDirName);
 
   let previousVersion: string | null = null;
-  let swapped = false;
   let hadPrevious = false;
+  let stagingDir: string | null = null;
+  let activeSwap: Swap | null = null;
 
   try {
     if (await pathExists(pluginDir)) {
@@ -570,12 +496,13 @@ async function runInstall(packageName: string, options: InstallOptions): Promise
     }
 
     // Step 2: download into staging
-    await fs.mkdir(stagingDir, { recursive: true });
+    stagingDir = await pluginSwap.stage(safeDirName);
     logger.debug('Downloading into staging', { context, packageName, version: chosen.version, stagingDir });
     const download = await installPackageFromRegistry(packageName, stagingDir, { version: chosen.version });
     if (!download.success) {
       logger.error('Registry install failed', { context, packageName, error: download.error });
-      await fs.rm(stagingDir, { recursive: true, force: true });
+      await pluginSwap.discard(stagingDir);
+      stagingDir = null;
       return { success: false, error: download.error || 'Installation from registry failed' };
     }
 
@@ -583,7 +510,8 @@ async function runInstall(packageName: string, options: InstallOptions): Promise
     const stagedPackagePath = path.join(stagingDir, 'node_modules', packageName);
     const checked = await checkStagedPackage(packageName, stagedPackagePath);
     if ('error' in checked) {
-      await fs.rm(stagingDir, { recursive: true, force: true });
+      await pluginSwap.discard(stagingDir);
+      stagingDir = null;
       logger.info('Staged package refused; working install untouched', {
         context,
         packageName,
@@ -596,15 +524,9 @@ async function runInstall(packageName: string, options: InstallOptions): Promise
     const installedVersion = await readPackageVersion(stagedPackagePath, manifest.version);
 
     // Step 4: swap
-    installState.inFlight.add(safeDirName);
     hadPrevious = previousVersion !== null;
-    if (hadPrevious) {
-      await fs.mkdir(path.dirname(previousDir), { recursive: true });
-      await fs.rm(previousDir, { recursive: true, force: true });
-      await fs.rename(pluginDir, previousDir);
-    }
-    await fs.rename(stagingDir, pluginDir);
-    swapped = true;
+    activeSwap = await pluginSwap.swapIn(safeDirName, stagingDir);
+    stagingDir = null;
     logger.debug('Swapped the staged package into place', {
       context,
       packageName,
@@ -641,9 +563,9 @@ async function runInstall(packageName: string, options: InstallOptions): Promise
         toVersion: installedVersion,
         error: loadError,
       });
-      await rollBack(pluginDir, previousDir, hadPrevious);
-      swapped = false;
-      installState.inFlight.delete(safeDirName);
+      const swapToUndo = activeSwap;
+      activeSwap = null;
+      await swapToUndo.rollBack();
       await reloadAfterInstallStep().catch((error) => {
         logger.error('Plugin reload after rollback failed', {
           context,
@@ -660,9 +582,9 @@ async function runInstall(packageName: string, options: InstallOptions): Promise
     }
 
     // Step 6: finish. The new copy has loaded; from here nothing rolls back.
-    swapped = false;
-    await fs.rm(previousDir, { recursive: true, force: true });
-    installState.inFlight.delete(safeDirName);
+    const swapToCommit = activeSwap;
+    activeSwap = null;
+    await swapToCommit.commit();
 
     await updateRegistry(pluginBaseDir, {
       name: packageName,
@@ -688,20 +610,21 @@ async function runInstall(packageName: string, options: InstallOptions): Promise
     );
 
     // Put things back as they were: never leave the plugin without its working copy.
-    await fs.rm(stagingDir, { recursive: true, force: true }).catch(() => {});
-    if (swapped) {
-      await rollBack(pluginDir, previousDir, hadPrevious).catch((rollbackError) => {
+    if (stagingDir) {
+      await pluginSwap.discard(stagingDir);
+      stagingDir = null;
+    }
+    if (activeSwap) {
+      const swapToUndo = activeSwap;
+      activeSwap = null;
+      await swapToUndo.rollBack().catch((rollbackError) => {
         logger.error('Rollback after a failed install failed; the next load will restore it', {
           context,
           packageName,
           error: getErrorMessage(rollbackError),
         });
       });
-    } else if (hadPrevious && !(await pathExists(pluginDir)) && (await pathExists(previousDir))) {
-      // The swap stopped between its two renames.
-      await fs.rename(previousDir, pluginDir).catch(() => {});
     }
-    installState.inFlight.delete(safeDirName);
 
     if (error instanceof Error) {
       if (error.message.includes('ETIMEDOUT') || error.message.includes('timeout')) {
@@ -715,19 +638,6 @@ async function runInstall(packageName: string, options: InstallOptions): Promise
 
     return { success: false, error: 'Unknown error during installation' };
   }
-}
-
-/** Undo a swap: remove the new copy and put the previous one back. */
-async function rollBack(pluginDir: string, previousDir: string, hadPrevious: boolean): Promise<void> {
-  await fs.rm(pluginDir, { recursive: true, force: true });
-  if (hadPrevious) {
-    await fs.rename(previousDir, pluginDir);
-  }
-  logger.debug('Rolled back plugin swap', {
-    context: 'PluginInstaller.rollBack',
-    pluginDir,
-    restoredPrevious: hadPrevious,
-  });
 }
 
 // ============================================================================
