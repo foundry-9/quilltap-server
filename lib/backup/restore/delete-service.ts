@@ -21,6 +21,7 @@ import { memoryIndex } from '@/lib/memory/index-store';
 import { invalidateAllFrozenArchives } from '@/lib/memory/recall/archive';
 import { readTranscriptVersions } from '@/lib/database/repositories/chats-transcript.ops';
 import { invalidateAll as invalidateMountChunkCache } from '@/lib/mount-index/mount-chunk-cache';
+import { clearCompressionCache } from '@/lib/services/chat-message/compression-cache.service';
 import { deleteArchiveBundle, listArchiveBundles } from '@/lib/characters/archive-bundles';
 import { ensureBuiltInStoresOrWarning } from '@/lib/mount-index/built-in-stores';
 import { publishRealtime } from '@/lib/realtime/bus';
@@ -128,6 +129,7 @@ async function wipe(
   memoryIndex.reloadAll();
   invalidateAllFrozenArchives();
   invalidateMountChunkCache();
+  clearCompressionCache();
   for (const topic of WIPED_TOPICS) publishRealtime(topic);
   if (counts.rows.api_keys !== undefined) publishRealtime('apiKeys');
 

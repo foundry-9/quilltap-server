@@ -170,7 +170,12 @@ export async function compressTurnHistory(input: TurnHistoryCompressionInput): P
   if (!result?.compressionApplied) return { ...none, enabled, result }
 
   const block = buildCompressedHistoryBlock(result.compressedHistory)
-  const windowSize = effectiveWindowSize(settings.windowSize, visible.length, input.cachedMessageCount)
+  const windowSize = effectiveWindowSize(
+    settings.windowSize,
+    visible.length,
+    input.cachedMessageCount,
+    result.compressionDetails?.compressedMessageCount,
+  )
   const { windowMessages } = splitMessagesForCompression(visible, windowSize)
   return {
     enabled,
@@ -236,17 +241,31 @@ async function summaryForTurn(
 }
 
 /**
- * How many visible messages stay verbatim. A cache computed for fewer
- * messages than the chat now has summarises only up to its own window, so
- * every message since must ride verbatim too or it would be in neither.
- * Counted in visible messages, the domain `triggerAsyncCompression` counts in.
+ * How many visible messages stay verbatim. When the summary in force says how
+ * many lines it covers, the window is every visible line after those so none
+ * is dropped and none is sent twice if the window setting has changed. The
+ * older calculation from `cachedMessageCount` is used only for a summary that
+ * does not say what it covers.
  */
 export function effectiveWindowSize(
   standardWindowSize: number | undefined,
   visibleCount: number,
   cachedMessageCount: number | undefined,
+  coveredCount?: number,
 ): number {
   const standard = standardWindowSize || DEFAULT_WINDOW_SIZE
+  if (coveredCount !== undefined && coveredCount > 0 && coveredCount < visibleCount) {
+    const windowSize = visibleCount - coveredCount
+    if (windowSize !== standard) {
+      logger.debug('[ContextManager] Placing verbatim window after covered messages', {
+        standardWindowSize: standard,
+        coveredCount,
+        currentVisibleMessageCount: visibleCount,
+        effectiveWindowSize: windowSize,
+      })
+    }
+    return windowSize
+  }
   if (cachedMessageCount === undefined || cachedMessageCount >= visibleCount) return standard
   const messagesSinceCache = visibleCount - cachedMessageCount
   logger.info('[ContextManager] Using dynamic window size for fallback cache', {
