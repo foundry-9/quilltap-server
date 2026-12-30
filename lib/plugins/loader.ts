@@ -63,7 +63,7 @@ import {
   type PluginLoadError,
   type PluginSource,
 } from './manifest-loader';
-import { pluginRegistry } from './registry';
+import { localProviderNamesFromPlugins, pluginRegistry } from './registry';
 import { listLocalProviders } from './provider-locality';
 import { applyStoredPluginEnablement, canReadStoredPluginEnablement } from './enablement';
 import { registerPluginRoutes, getPluginRouteRegistry, pluginRouteRegistry } from './route-loader';
@@ -1087,6 +1087,23 @@ async function performLoad(load: Promise<PluginInitializationResult>): Promise<P
     });
     pruneModuleCache(validatedPlugins);
 
+    // A plugin kept from the load before had no manifest read this time, so
+    // the scan's list is missing it: the names from before are kept with it.
+    // Hand the names over now, before reading saved on/off choices can fail:
+    // locality is a fact of the manifests.
+    const localProviderNames =
+      unreadFolders.length > 0 || carried().size > 0
+        ? Array.from(
+            new Set([
+              ...(scanResult.localProviderNames ?? localProviderNamesFromPlugins(validatedPlugins)),
+              ...listLocalProviders(),
+            ]),
+          )
+        : scanResult.localProviderNames;
+    pluginRegistry.noteLocalProviders(
+      localProviderNames ?? localProviderNamesFromPlugins(validatedPlugins),
+    );
+
     // The operator's saved on/off choices win over each manifest's default.
     // A load that cannot read them loads no plugin module: it becomes a
     // theme-only load, the registries stay as they were, and the next call
@@ -1115,22 +1132,6 @@ async function performLoad(load: Promise<PluginInitializationResult>): Promise<P
         ],
       };
     }
-
-    // A plugin kept from the load before had no manifest read this time, so
-    // the scan's list is missing it: the names from before are kept with it.
-    const localProviderNames =
-      unreadFolders.length > 0 || carried().size > 0
-        ? Array.from(
-            new Set([
-              ...(scanResult.localProviderNames ??
-                validatedPlugins
-                  .map((p) => p.manifest.providerConfig)
-                  .filter((c) => c?.runsLocally === true && !!c.providerName)
-                  .map((c) => c!.providerName)),
-              ...listLocalProviders(),
-            ]),
-          )
-        : scanResult.localProviderNames;
 
     await pluginRegistry.initialize({
       plugins: validatedPlugins,

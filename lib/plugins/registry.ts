@@ -14,6 +14,18 @@ import type { LoadedPlugin, PluginScanResult, PluginSource } from './manifest-lo
 import type { PluginCapability } from '@/lib/schemas/plugin-manifest';
 import { listLocalProviders, setLocalProviders } from './provider-locality';
 
+/**
+ * Extract `providerConfig.providerName` from every plugin whose manifest
+ * declares `runsLocally: true` (fallback when a scan result omits
+ * `localProviderNames`).
+ */
+export function localProviderNamesFromPlugins(plugins: readonly LoadedPlugin[]): string[] {
+  return plugins
+    .map((plugin) => plugin.manifest.providerConfig)
+    .filter((config) => config?.runsLocally === true && !!config.providerName)
+    .map((config) => config!.providerName);
+}
+
 // ============================================================================
 // TYPES
 // ============================================================================
@@ -88,21 +100,27 @@ class PluginRegistry extends AbstractRegistry<PluginRegistryState> {
     // whatever became of each plugin (on, off, left out by the site
     // configuration, refused by its stamp, or failing to load later). The
     // on/off switch never changes it; the next scan does.
-    setLocalProviders(
-      scanResult.localProviderNames ??
-        scanResult.plugins
-          .map((plugin) => plugin.manifest.providerConfig)
-          .filter((config) => config?.runsLocally === true && !!config.providerName)
-          .map((config) => config!.providerName),
+    this.noteLocalProviders(
+      scanResult.localProviderNames ?? localProviderNamesFromPlugins(scanResult.plugins),
     );
-    logger.debug('Local providers read from the scanned plugin manifests', {
-      context: this.registryName,
-      providers: listLocalProviders(),
-    });
 
     this.state.initialized = true;
     this.state.lastScanTime = new Date();
     this.state.lastInitTime = this.state.lastScanTime;
+  }
+
+  /**
+   * Record which providers run locally from the manifests a scan just read.
+   * Called by the loader right after scanning, before later steps (such as
+   * reading saved on/off choices) can fail: locality is a fact of the
+   * manifests, so it does not wait for the load to succeed.
+   */
+  noteLocalProviders(names: readonly string[]): void {
+    setLocalProviders(names);
+    logger.debug('Local providers read from the scanned plugin manifests', {
+      context: this.registryName,
+      providers: listLocalProviders(),
+    });
   }
 
   /**

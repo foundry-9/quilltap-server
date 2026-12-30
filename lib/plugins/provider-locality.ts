@@ -14,8 +14,11 @@
  * Names are compared ignoring case.
  *
  * The plugin registry (`lib/plugins/registry.ts`) tells this module the names
- * at every scan ({@link setLocalProviders}) and clears them when it is reset.
- * Before the first scan no provider is local. This module imports nothing that
+ * at every scan ({@link setLocalProviders}) and clears them when it is reset;
+ * the loader hands the names over through `noteLocalProviders` right after the
+ * scan, before later load steps (such as reading saved on/off choices) can
+ * fail, so the names still hold after a load that fails. Before the first scan
+ * no provider is local. This module imports nothing that
  * leads back to a registry, so the modules that ask before the catalogue can
  * be reached (the output ceiling, which the provider registry wraps around
  * every text provider) get the same answer as the catalogue.

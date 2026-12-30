@@ -5,6 +5,7 @@
  */
 
 import fs from 'node:fs';
+import fsPromises from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -61,6 +62,8 @@ import {
   resetPluginSystem,
 } from '@/lib/plugins/loader';
 import { scanPlugins } from '@/lib/plugins/manifest-loader';
+import { listLocalProviders } from '@/lib/plugins/provider-locality';
+import { isLocalProvider } from '@/lib/llm/local-providers';
 import { pluginRegistry } from '@/lib/plugins/registry';
 import { toolRegistry } from '@/lib/plugins/tool-registry';
 import { initializeThemeRegistry } from '@/lib/themes/theme-registry';
@@ -296,5 +299,128 @@ module.exports = {
     expect(second.errors).toEqual([]);
     expect(toolRegistry.hasPlugin('good_tool')).toBe(true);
     expect(toolRegistry.hasPlugin('throwing_tool')).toBe(true);
+  });
+});
+
+function writeLocalProviderPlugin(pluginDir: string, name: string, providerName: string): void {
+  fs.mkdirSync(pluginDir, { recursive: true });
+  const manifest = stampManifest({
+    name,
+    title: `${providerName} Local Provider`,
+    description: 'Fixture local provider plugin',
+    version: '1.0.0',
+    author: { name: 'Test Author' },
+    license: 'MIT',
+    capabilities: ['LLM_PROVIDER'],
+    category: 'PROVIDER',
+    main: 'index.js',
+    enabledByDefault: true,
+    providerConfig: {
+      providerName,
+      displayName: providerName,
+      description: 'Fixture local model server',
+      abbreviation: providerName.slice(0, 3),
+      requiresApiKey: false,
+      requiresBaseUrl: true,
+      runsLocally: true,
+    },
+  });
+  fs.writeFileSync(path.join(pluginDir, 'manifest.json'), JSON.stringify(manifest));
+  fs.writeFileSync(
+    path.join(pluginDir, 'package.json'),
+    JSON.stringify({ name, version: '1.0.0', main: 'index.js' }),
+  );
+  fs.writeFileSync(
+    path.join(pluginDir, 'index.js'),
+    `module.exports = {
+  plugin: {
+    metadata: {
+      providerName: '${providerName}',
+      displayName: '${providerName}',
+      description: 'Fixture local model server',
+      abbreviation: '${providerName.slice(0, 3)}',
+    },
+    config: { requiresApiKey: false, requiresBaseUrl: true },
+    validateApiKey: async () => true,
+    text: {
+      capabilities: { chat: true, streaming: false, tools: false, vision: false },
+      createProvider: () => ({ sendMessage: async () => ({ content: '' }) }),
+      getAvailableModels: async () => ['${providerName.toLowerCase()}-1'],
+    },
+  },
+};
+`,
+  );
+}
+
+describe('local providers after a failed plugin load (#1471)', () => {
+  it('knows a runsLocally provider after a first load whose choices failed to read', async () => {
+    writeLocalProviderPlugin(path.join(npmDir, 'qtap-plugin-reed'), 'qtap-plugin-reed', 'REED');
+    const fake = useFakeRepositories({
+      promptTemplates: { seedSamplePrompts: async () => undefined },
+    });
+    fake.failReads('pluginConfigs', 'findEnablementChoicesOrThrow');
+
+    const result = await initializePlugins();
+
+    expect(result.kind).toBe('themesOnly');
+    expect(listLocalProviders()).toContain('REED');
+    expect(isLocalProvider('REED')).toBe(true);
+  });
+
+  it('drops a removed runsLocally provider when a later reload fails at the choices', async () => {
+    const pluginDir = path.join(npmDir, 'qtap-plugin-reed');
+    writeLocalProviderPlugin(pluginDir, 'qtap-plugin-reed', 'REED');
+    expect((await initializePlugins()).kind).toBe('loaded');
+    expect(listLocalProviders()).toContain('REED');
+
+    fs.rmSync(pluginDir, { recursive: true, force: true });
+    const fake = useFakeRepositories({
+      promptTemplates: { seedSamplePrompts: async () => undefined },
+    });
+    fake.failReads('pluginConfigs', 'findEnablementChoicesOrThrow');
+
+    const reloaded = await reloadPlugins();
+
+    expect(reloaded.kind).toBe('themesOnly');
+    expect(listLocalProviders()).not.toContain('REED');
+  });
+
+  it('keeps a runsLocally provider whose manifest could not be read when a reload fails at the choices', async () => {
+    const pluginDir = path.join(npmDir, 'qtap-plugin-reed');
+    writeLocalProviderPlugin(pluginDir, 'qtap-plugin-reed', 'REED');
+    expect((await initializePlugins()).kind).toBe('loaded');
+    expect(listLocalProviders()).toContain('REED');
+
+    const manifestPath = path.join(pluginDir, 'manifest.json');
+    const realReadFile = fsPromises.readFile.bind(fsPromises);
+    jest.spyOn(fsPromises, 'readFile').mockImplementation((async (target: unknown, options?: unknown) => {
+      if (String(target) === manifestPath) {
+        const err = new Error(`EACCES: permission denied, open '${manifestPath}'`) as NodeJS.ErrnoException;
+        err.code = 'EACCES';
+        throw err;
+      }
+      return realReadFile(target as never, options as never);
+    }) as typeof fsPromises.readFile);
+
+    const fake = useFakeRepositories({
+      promptTemplates: { seedSamplePrompts: async () => undefined },
+    });
+    fake.failReads('pluginConfigs', 'findEnablementChoicesOrThrow');
+
+    const reloaded = await reloadPlugins();
+
+    expect(reloaded.kind).toBe('themesOnly');
+    expect(listLocalProviders()).toContain('REED');
+  });
+
+  it('lists local providers on a load that succeeds (guard)', async () => {
+    writeLocalProviderPlugin(path.join(npmDir, 'qtap-plugin-reed'), 'qtap-plugin-reed', 'REED');
+
+    const result = await initializePlugins();
+
+    expect(result.kind).toBe('loaded');
+    expect(listLocalProviders()).toContain('REED');
+    expect(isLocalProvider('REED')).toBe(true);
   });
 });
