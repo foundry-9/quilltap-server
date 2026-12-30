@@ -13,6 +13,10 @@
 
 #### Fixes
 
+- After a plugin load that failed, generating an image, checking a message with a moderation provider and searching the web now load the plugins again, as a chat request and an embedding job already did. Before, they answered as if the provider were not installed until something else triggered the retry. (#1464)
+- A plugin that is still running, but whose files could not be read at the last reload, is shown once on the Plugins tab, with the reason on its own card. Before, it was likely shown a second time as "Not loaded". (#1465)
+- A failed plugin install is reported as "timed out" or "could not reach npm" only when that is what happened. Before, any failure of a plugin whose name contains "timeout" or "abort" was reported as a timeout. (#1468)
+- Installing or recovering a theme or plugin no longer treats a folder it cannot read as one that is not there: the step fails and the folder is left as it was. (#1467)
 - Installing, updating or removing a theme or a plugin now holds a lock file for that one folder (`.locks/<name>.lock` beside it) until it is done. A second process is refused with "another install or removal is under way" (HTTP 409; `quilltap themes` exits 7), and a server that starts during an offline `quilltap themes install` no longer undoes it. A plugin reload during another plugin's download no longer deletes what was being downloaded. Recovery after a crash takes the same lock before it touches a folder. (#1457, #1454)
 - A theme offered by a registry can be installed from **Browse Themes** again: every card said "Incompatible" and its Install button was off. Installed themes are marked "Installed", and removing a theme updates the cards at once, in every window. A registry listing no longer fails when the list of installed themes is damaged. (#1446)
 - `quilltap themes update` offers only a newer version, and only for a theme that was installed from a registry, as the app does. Before, it offered any version that differed, a lower one included, and themes installed from a file. For a theme found in two registries it uses the first, and it skips entries made for an earlier theme format. (#1455)
@@ -375,6 +379,7 @@
 
 #### Internal
 
+- Recovery of interrupted installs removes temp files a crash left beside a swap lock (`.locks/*.lock.<pid>.<hex>.tmp`, once settled). (#1466) A new gate, `ensure-loaded-callers.test.ts`, fails for a file that makes a provider without calling `ensurePluginsLoaded()`. `registryFailureKind` in `lib/plugins/registry-client.ts` is the one reading of a failed registry call. Thin tests named in #1469 were strengthened.
 - Three end-to-end tests of the Salon no longer fail now and then on CI. They held back the chat's reads as soon as the chat was open, which could catch the read that ends the opening turn, so the test's own line was never sent. They now start holding when the line is sent (`holdOnceSent`).
 - The state-file fences (`utility-chokepoints.test.ts`) read a write call's arguments by counting brackets, so a target built with nested calls, or a body wrapped in `Buffer.from(…)`, is seen; a call the scanner cannot close is reported. (#1456)
 - `ensurePluginsLoaded()` (`lib/plugins/ensure-loaded.ts`) is the one check for "are the plugins loaded" before a provider is made; it asks the loader, not the provider registry, and waits at most 60 seconds. `isOfferableRegistryTheme` and `isThemeUpdate` live in `lib/themes/theme-files.ts`, shared by the app and the CLI. Thin tests named in #1463 were strengthened.

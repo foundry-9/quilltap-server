@@ -789,11 +789,19 @@ Found by the review and fixed before landing:
 - `searchThemes` failed whole when a damaged index could not be rebuilt; the rebuild dropped a theme whose `theme.json` could not be read; `themes update` chose its candidate differently from the app; an uninstall did not tell open tabs.
 - Three tests passed with their fix removed (the development-link reload, the same-id install lock, the dot folders on restore).
 
-Left open, each with an issue:
+Left open at that landing, and closed by the second follow-up of 2026-12-30 (below): #1464 to #1469.
 
-- #1464: image, moderation and search providers are not behind `ensurePluginsLoaded()`.
-- #1465: a kept plugin is likely shown with two cards.
-- #1466: a crash while taking a swap lock leaves a temp file in `.locks`.
-- #1467: the helper's `pathExists` reads any error as "absent".
-- #1468: the plugin installer reports a timeout from the error's text.
-- #1469: thin tests in the carry-over and plugins-loaded fixes.
+#### The second follow-up — 2026-12-30
+
+Six issues, handed out as two briefs (the swap helper and the installer; plugins), reviewed and landed the same day. Every new test was checked by removing its fix.
+
+- **#1467.** `pathExists` in `staged-swap.ts` uses `lstat`; only a missing path is absent.
+- **#1466.** Recovery's sweep of `.locks` removes settled temp files. A `.claim` file is left to the lock core.
+- **#1468.** The installer's `catch` decides from the error's type. Found by the review: real download failures are turned into text one layer down, in `registry-client.ts`, which still matched on words; `registryFailureKind` there is now the one reading, used by both.
+- **#1464.** `ensurePluginsLoaded()` in front of the image, moderation and web-search calls, a failed load logged at `warn` once per retry window, and the `ensure-loaded-callers` gate.
+- **#1465.** The Plugins tab shows a kept plugin's scan error on its own card (`partitionPluginLoadFailures` in `lib/ui/plugins.ts`); the server's answer is unchanged.
+- **#1469.** A kept local provider, the shared load with the real loader, the built-in embedding path, the retry window.
+
+Left open, with an issue:
+
+- #1470: provider readers that do not make a provider (key tests, the reachability check, model management, two synchronous checks) are not behind `ensurePluginsLoaded()`.
