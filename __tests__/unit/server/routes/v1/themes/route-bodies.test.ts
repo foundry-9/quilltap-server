@@ -41,6 +41,7 @@ jest.mock('@/lib/themes/registry-client', () => ({
   addSource: jest.fn(),
   removeSource: jest.fn(),
   installFromRegistry: jest.fn(),
+  getUnusableSources: jest.fn(),
 }))
 
 import os from 'os'

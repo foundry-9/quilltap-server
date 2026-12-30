@@ -27,7 +27,7 @@ jest.mock('@/lib/net/safe-fetch', () => ({
   SafeFetchError: class SafeFetchError extends Error { code = 'X' },
 }))
 
-import { addSource, fetchRegistryIndex, getSources, refreshAllRegistries, removeSource } from '@/lib/themes/registry-client'
+import { addSource, fetchRegistryIndex, getSources, refreshAllRegistries, removeSource, searchThemes } from '@/lib/themes/registry-client'
 
 const { runLine } = require('../../../../packages/quilltap/lib/__tests__/helpers/invoke') as {
   runLine: (argv: string[]) => Promise<{ code: number; stdout: string; stderr: string; json: any }>
@@ -192,9 +192,74 @@ describe('a change made while a registry is being fetched', () => {
 describe('no list yet', () => {
   it('is no registries, and reading makes no file', async () => {
     expect(await getSources()).toEqual([])
-    expect(await refreshAllRegistries()).toEqual([])
+    expect(await refreshAllRegistries()).toEqual({ registries: [], themes: [] })
     expect((await cli('list', '--json')).json.data).toEqual([])
     expect(fs.existsSync(sourcesFile())).toBe(false)
+  })
+})
+
+describe('shared registry cache between server and CLI (S15.P8)', () => {
+  const sampleTheme = (id: string, name: string) => ({
+    id,
+    name,
+    version: '1.0.0',
+    author: 'Tester',
+    description: `${name} parlour theme`,
+    tags: [id],
+    supportsDarkMode: true,
+    formatVersion: 2,
+    downloadUrl: `https://shared.example.com/${id}.qtap-theme`,
+    sha256: 'a'.repeat(64),
+    publishedAt: '2026-01-01T00:00:00.000Z',
+  })
+
+  const fullIndex = (name: string, themes: Array<ReturnType<typeof sampleTheme>>) => ({
+    registry: { name, url: urlOf(name), version: 1 as const },
+    themes,
+  })
+
+  it('the CLI search finds a theme from a cache file the server wrote', async () => {
+    await addSource({ name: 'shared', url: urlOf('shared') })
+    mockSafeFetch.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => fullIndex('shared', [sampleTheme('velvet', 'Velvet Dusk')]),
+    })
+    await refreshAllRegistries()
+
+    const res = await runLine(['themes', 'search', 'velvet', '--data-dir', instance, '--json'])
+    expect(res.code).toBe(0)
+    expect(res.json.data).toEqual([expect.objectContaining({ id: 'velvet', registry: 'shared' })])
+  })
+
+  it('searchThemes on the server answers from a cache file the CLI refresh wrote, with no request', async () => {
+    await cli('add', urlOf('cli-src'), '--name', 'cli-src')
+    const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify(fullIndex('cli-src', [sampleTheme('amber', 'Amber Hearth')])),
+    } as unknown as Response)
+    try {
+      expect((await cli('refresh')).code).toBe(0)
+    } finally {
+      fetchSpy.mockRestore()
+    }
+
+    const found = await searchThemes('amber')
+    expect(mockSafeFetch).not.toHaveBeenCalled()
+    expect(found.themes.map((t) => t.id)).toEqual(['amber'])
+    expect(found.registries).toEqual([
+      expect.objectContaining({ name: 'cli-src', ok: true, themeCount: 1, error: null }),
+    ])
+  })
+
+  it('the CLI refresh with only an unusable row reports that row as failed and exits 1', async () => {
+    writeFile({ version: 1, sources: [{ name: 'broken', url: 42 }] })
+    const res = await cli('refresh', '--json')
+    expect(res.code).toBe(1)
+    expect(res.json.error.details).toEqual([
+      expect.objectContaining({ name: 'broken', ok: false, themeCount: null, error: expect.any(String) }),
+    ])
   })
 })
 

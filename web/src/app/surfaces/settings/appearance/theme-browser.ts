@@ -4,7 +4,13 @@ import { QueryClient, injectMutation, injectQuery } from '@tanstack/angular-quer
 import { getErrorMessage } from '@/lib/error-utils';
 import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
-import { filterRegistryThemes, type RegistrySource, type RegistryTheme } from '@/lib/ui/theme/registry-browser';
+import {
+  filterRegistryThemes,
+  type RegistryReach,
+  type RegistrySource,
+  type RegistryTheme,
+  type UnusableRegistrySource,
+} from '@/lib/ui/theme/registry-browser';
 
 import { ThemeService } from '../../../theme/theme.service';
 import { Icon } from '../../../ui/icon';
@@ -12,7 +18,9 @@ import { RegistryThemeCard } from './registry-theme-card';
 import { StatusMessage, type Status } from './status-message';
 
 const EMPTY_SOURCES: RegistrySource[] = [];
+const EMPTY_UNUSABLE: UnusableRegistrySource[] = [];
 const EMPTY_THEMES: RegistryTheme[] = [];
+const EMPTY_REGISTRIES: RegistryReach[] = [];
 
 /** A POST with a JSON body to one of the themes route's actions. */
 const postJson = (url: string, body: Record<string, string>) =>
@@ -91,23 +99,31 @@ let nextBrowserId = 0;
               <p class="qt-text-small mt-1">{{ message }}</p>
             </div>
           } @else if (shownThemes().length === 0) {
-            <div class="text-center py-8 qt-text-secondary">
-              @if (themes().length === 0) {
+            @if (themes().length === 0 && failedRegistries().length === 0) {
+              <div class="text-center py-8 qt-text-secondary">
                 <p>
                   No themes available from configured registries.
                   <br />
                   <span class="qt-text-small">Add a registry source below, or refresh to check for updates.</span>
                 </p>
-              } @else {
+              </div>
+            } @else if (themes().length > 0) {
+              <div class="text-center py-8 qt-text-secondary">
                 <p>No themes match your search.</p>
-              }
-            </div>
+              </div>
+            }
           } @else {
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               @for (item of shownThemes(); track item.registryUrl + ':' + item.id) {
                 <qt-registry-theme-card [theme]="item" [installing]="installing().has(item.id)" (installed)="install(item)" />
               }
             </div>
+          }
+
+          @if (!registry.isPending() && !registryError() && failedRegistries().length > 0) {
+            <p class="qt-text-small qt-text-secondary">
+              Could not reach {{ failedRegistrySummary() }}.
+            </p>
           }
 
           <!-- Sources -->
@@ -117,7 +133,9 @@ let nextBrowserId = 0;
 
               @if (sourcesQuery.isPending()) {
                 <div class="qt-spinner w-3 h-3"></div>
-              } @else {
+              } @else if (sourcesQuery.isError() && !sourcesQuery.data()) {
+                <span class="qt-text-small qt-text-destructive">The list of theme registries could not be read.</span>
+              } @else if (sources().length > 0 || unusableSources().length > 0) {
                 @for (source of sources(); track source.name) {
                   <span class="inline-flex items-center gap-1.5 px-2 py-1 rounded-md qt-bg-accent text-sm qt-text-on-accent">
                     {{ source.name }}
@@ -136,9 +154,29 @@ let nextBrowserId = 0;
                       <qt-icon name="close" class="w-3 h-3" />
                     </button>
                   </span>
-                } @empty {
-                  <span class="qt-text-small qt-text-secondary">No sources configured</span>
                 }
+                @for (row of unusableSources(); track $index) {
+                  @if (row.name; as badName) {
+                    <span class="inline-flex items-center gap-1.5 px-2 py-1 rounded-md qt-bg-muted text-sm qt-text-destructive">
+                      {{ badName }} (unusable)
+                      <button
+                        type="button"
+                        class="ml-0.5 qt-text-secondary hover:qt-text-destructive transition-colors"
+                        [attr.title]="'Remove ' + badName"
+                        [attr.aria-label]="'Remove ' + badName"
+                        (click)="removeSource(badName)"
+                      >
+                        <qt-icon name="close" class="w-3 h-3" />
+                      </button>
+                    </span>
+                  } @else {
+                    <span class="inline-flex items-center gap-1.5 px-2 py-1 rounded-md qt-bg-muted text-sm qt-text-destructive">
+                      Unnamed entry (unusable — edit sources.json to fix or remove)
+                    </span>
+                  }
+                }
+              } @else {
+                <span class="qt-text-small qt-text-secondary">No sources configured</span>
               }
 
               <span class="qt-text-secondary">|</span>
@@ -237,18 +275,26 @@ export class ThemeBrowser {
   protected readonly sourcesQuery = injectQuery(() => ({
     queryKey: queryKeys.themes.registrySources,
     queryFn: ({ signal: abort }: { signal: AbortSignal }) =>
-      apiFetch<{ sources: RegistrySource[] }>('/api/v1/themes?action=registry-sources', { signal: abort }),
+      apiFetch<{ sources: RegistrySource[]; unusable?: UnusableRegistrySource[] }>('/api/v1/themes?action=registry-sources', { signal: abort }),
     enabled: this.expanded(),
   }));
   protected readonly registry = injectQuery(() => ({
     queryKey: queryKeys.themes.registry,
     queryFn: ({ signal: abort }: { signal: AbortSignal }) =>
-      apiFetch<{ themes: RegistryTheme[] }>('/api/v1/themes?action=registry', { signal: abort }),
+      apiFetch<{ themes: RegistryTheme[]; registries?: RegistryReach[] }>('/api/v1/themes?action=registry', { signal: abort }),
     enabled: this.expanded(),
   }));
 
   protected readonly sources = computed(() => this.sourcesQuery.data()?.sources ?? EMPTY_SOURCES);
+  protected readonly unusableSources = computed(() => this.sourcesQuery.data()?.unusable ?? EMPTY_UNUSABLE);
   protected readonly themes = computed(() => this.registry.data()?.themes ?? EMPTY_THEMES);
+  protected readonly registries = computed(() => this.registry.data()?.registries ?? EMPTY_REGISTRIES);
+  protected readonly failedRegistries = computed(() => this.registries().filter((r) => !r.ok));
+  protected readonly failedRegistrySummary = computed(() =>
+    this.failedRegistries()
+      .map((r) => (r.error ? `${r.name} (${r.error})` : r.name))
+      .join('; '),
+  );
   protected readonly registryError = computed(() => {
     const error = this.registry.error();
     return error ? getErrorMessage(error, 'Failed to load themes') : null;
@@ -258,7 +304,10 @@ export class ThemeBrowser {
   // --- Writing -----------------------------------------------------------------
 
   protected readonly refresher = injectMutation(() => ({
-    mutationFn: () => apiFetch('/api/v1/themes?action=refresh', { method: 'POST' }),
+    mutationFn: () =>
+      apiFetch<{ message?: string; themeCount?: number; registries?: RegistryReach[] }>('/api/v1/themes?action=refresh', {
+        method: 'POST',
+      }),
   }));
   private readonly installer = injectMutation(() => ({
     mutationFn: ({ themeId, registryUrl }: { themeId: string; registryUrl: string }) =>
@@ -278,9 +327,20 @@ export class ThemeBrowser {
   protected async refresh(): Promise<void> {
     this.status.set(null);
     try {
-      await this.refresher.mutateAsync();
+      const result = await this.refresher.mutateAsync();
       await this.registry.refetch();
-      this.status.set({ message: 'Registry indexes refreshed successfully', type: 'success' });
+      const rows = result.registries ?? [];
+      const failed = rows.filter((r) => !r.ok);
+      if (failed.length === 0) {
+        this.status.set({ message: 'Registry indexes refreshed successfully', type: 'success' });
+      } else {
+        const details = failed.map((r) => (r.error ? `${r.name} (${r.error})` : r.name)).join('; ');
+        const rest = rows.length > failed.length ? ' The others were refreshed.' : '';
+        this.status.set({
+          message: `Could not refresh ${details}.${rest}`,
+          type: 'error',
+        });
+      }
     } catch (error) {
       this.fail(error, 'Failed to refresh registries');
     }

@@ -280,5 +280,79 @@ describe('qt-appearance-card', () => {
       button('Refresh').click();
       await bed.until(() => expect(bed.element.textContent).toContain('The post is late.'));
     });
+
+    it('reports failed registries on Refresh and succeeds when all are ok (S15.P8)', async () => {
+      let refreshAnswer: unknown = {
+        message: 'Refreshed registries, found 1 themes',
+        themeCount: 1,
+        registries: [
+          { name: 'Guild', url: 'https://registry.example.com', ok: true, themeCount: 1, error: null },
+          { name: 'Broken', url: 'https://broken.example.com', ok: false, themeCount: null, error: 'HTTP 503' },
+        ],
+      };
+      const bed = await render({
+        ...ROUTES,
+        'POST /api/v1/themes?action=refresh': () => refreshAnswer,
+      });
+      button('Browse Themes').click();
+      await bed.until(() => expect(bed.element.textContent).toContain('Verdigris'));
+
+      button('Refresh').click();
+      await bed.until(() => expect(bed.element.querySelector('.qt-alert-error')?.textContent).toContain('Broken'));
+      expect(bed.element.querySelector('.qt-alert-error')?.textContent).toContain('HTTP 503');
+
+      refreshAnswer = {
+        message: 'Refreshed registries, found 1 themes',
+        themeCount: 1,
+        registries: [{ name: 'Guild', url: 'https://registry.example.com', ok: true, themeCount: 1, error: null }],
+      };
+      button('Refresh').click();
+      await bed.until(() => expect(bed.element.querySelector('.qt-alert-success')?.textContent).toContain('Registry indexes refreshed successfully'));
+    });
+
+    it('names unreachable registries when browsing returns no themes instead of saying none are available (S15.P8)', async () => {
+      const bed = await render({
+        ...ROUTES,
+        'GET /api/v1/themes?action=registry': {
+          themes: [],
+          registries: [{ name: 'Guild', url: 'https://registry.example.com', ok: false, themeCount: null, error: 'HTTP 503' }],
+        },
+      });
+      button('Browse Themes').click();
+      await bed.until(() => expect(bed.element.textContent).toContain('Guild'));
+      expect(bed.element.textContent).not.toContain('No themes available from configured registries.');
+    });
+
+    it('shows named unusable sources with a remove button and nameless ones without one (S15.P8)', async () => {
+      const bed = await render({
+        ...ROUTES,
+        'GET /api/v1/themes?action=registry-sources': {
+          sources: [{ name: 'Guild', url: 'https://registry.example.com', enabled: true }],
+          unusable: [
+            { name: 'Crooked', enabled: true },
+            { name: null, enabled: true },
+          ],
+        },
+      });
+      button('Browse Themes').click();
+      await bed.until(() => expect(bed.element.textContent).toContain('Crooked'));
+      expect(bed.element.textContent).toMatch(/sources\.json|file/i);
+      const removeCrooked = bed.element.querySelector<HTMLButtonElement>('[aria-label="Remove Crooked"]');
+      expect(removeCrooked).not.toBeNull();
+      removeCrooked!.click();
+      await bed.until(() =>
+        expect(bed.requests.find((r) => r.url.endsWith('action=remove-source'))?.body).toEqual({ name: 'Crooked' }),
+      );
+    });
+
+    it('shows an error instead of No sources configured when registry-sources fails (S15.P8)', async () => {
+      const bed = await render({
+        ...ROUTES,
+        'GET /api/v1/themes?action=registry-sources': () => new Response('{"error":"sources.json is not valid JSON"}', { status: 500 }),
+      });
+      button('Browse Themes').click();
+      await bed.until(() => expect(bed.element.textContent).toMatch(/could not be read/i));
+      expect(bed.element.textContent).not.toContain('No sources configured');
+    });
   });
 });

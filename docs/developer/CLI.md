@@ -421,14 +421,18 @@ the hook catalogue) with esbuild (through `scripts/lib/cli-bundle.mjs`) into `pa
 and packing (`zip` run with an argument list) are therefore the app's own, byte for byte.
 
 The bundle also carries `lib/themes/theme-files.ts`, the one reader and writer of the list of theme
-registries (`themes/sources.json`). `registry list`, `add`, `remove` and `refresh` use it on the
-instance's themes folder, and the server uses it through `registry-client.ts`. A list that cannot be
-read fails the command (exit 1) with a message that names the file, and the file is not changed. An
-entry that does not fit is left where it is; `registry list` names it in an `UNUSABLE_REGISTRY` warning.
-`registry add` refuses what the list could not read back (`BAD_VALUE`, exit 2). With no list yet, the CLI
-starts it as the server does: with the official registry when `QTAP_OFFICIAL_REGISTRY_PUBLIC_KEY` (or its
-`QUILLTAP_` fallback) is in the CLI's own environment. `install` and `validate` take a file and refuse an
-http(s) address (`BAD_VALUE`, exit 2).
+registries (`themes/sources.json`) and the shared registry cache (`themes/.cache/`). `registry list`,
+`add`, `remove` and `refresh` use it on the instance's themes folder, and the server uses it through
+`registry-client.ts`. A list that cannot be read fails the command (exit 1) with a message that names
+the file, and the file is not changed. An entry that does not fit is left where it is; `registry list`
+names it in an `UNUSABLE_REGISTRY` warning, and `registry refresh` reports any non-disabled unusable
+entry as failed. `registry add` refuses what the list could not read back (`BAD_VALUE`, exit 2). With
+no list yet, the CLI starts it as the server does: with the official registry when
+`QTAP_OFFICIAL_REGISTRY_PUBLIC_KEY` (or its `QUILLTAP_` fallback) is in the CLI's own environment.
+`registry refresh` validates each fetched index against `RegistryIndexSchema` before writing through
+`registryCache`, sweeps stale cache files afterwards, and warns rather than dropping results if saving
+fetch dates fails; `search` and `update` read whatever the app or CLI has cached without making a
+network request. `install` and `validate` take a file and refuse an http(s) address (`BAD_VALUE`, exit 2).
 
 Never edit the generated file. After any change to what it bundles, run
 `npm run build:cli-theme-engine`; `npm run lint` runs the build with `--check` and fails while the

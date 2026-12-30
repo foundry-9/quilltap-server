@@ -153,18 +153,18 @@ async function handleGetRegistry(request: Request) {
 
   // searchThemes uses cached indexes (with 1-hour TTL), returning all if query is empty
   const { searchThemes } = await getRegistryClient();
-  const themes = await searchThemes(query);
+  const { themes, registries } = await searchThemes(query);
 
-  return successResponse({ themes });
+  return successResponse({ themes, registries });
 }
 
 /**
- * GET ?action=registry-sources — list configured registries
+ * GET ?action=registry-sources — list configured registries and unusable rows
  */
 async function handleGetRegistrySources() {
-  const { getSources } = await getRegistryClient();
-  const sources = await getSources();
-  return successResponse({ sources });
+  const { getSources, getUnusableSources } = await getRegistryClient();
+  const [sources, unusable] = await Promise.all([getSources(), getUnusableSources()]);
+  return successResponse({ sources, unusable });
 }
 
 /**
@@ -348,10 +348,11 @@ async function handleRemoveSource(request: Request) {
  */
 async function handleRefresh() {
   const { refreshAllRegistries } = await getRegistryClient();
-  const themes = await refreshAllRegistries();
+  const { themes, registries } = await refreshAllRegistries();
   return successResponse({
     message: `Refreshed registries, found ${themes.length} themes`,
     themeCount: themes.length,
+    registries,
   });
 }
 

@@ -290,7 +290,19 @@ describe('--json: the envelope and the exit-code table', () => {
     await run(['registry', 'add', bad, '--name', 'bad']);
     const fetchSpy = jest.spyOn(global, 'fetch').mockImplementation(async (url) => {
       if (url === bad) return { ok: false, status: 503 };
-      const body = { themes: [{ id: 'brass-lamp', name: 'Brass Lamp', version: '2.0.0', description: 'A warm parlour glow' }] };
+      const body = {
+        registry: { name: 'good', url: good, version: 1 },
+        themes: [{
+          id: 'brass-lamp',
+          name: 'Brass Lamp',
+          version: '2.0.0',
+          author: 'Maker',
+          description: 'A warm parlour glow',
+          downloadUrl: 'https://good.example.com/brass-lamp.qtap-theme',
+          sha256: 'a'.repeat(64),
+          publishedAt: '2026-01-01T00:00:00.000Z',
+        }],
+      };
       return { ok: true, status: 200, text: async () => JSON.stringify(body) };
     });
     try {
@@ -321,6 +333,88 @@ describe('--json: the envelope and the exit-code table', () => {
     const res = await run(['search', 'anything', '--json']);
     expect(expectData(res, 'ThemeSearchResults')).toEqual([]);
     expect(res.json.warnings).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'NO_REGISTRY_CACHE' })]));
+  });
+
+  it('registry refresh prints per-registry results with a warning when recording fetch dates fails (S15.P8)', async () => {
+    const url = 'https://good.example.com/index.json';
+    await run(['registry', 'add', url, '--name', 'good']);
+    const validIndex = {
+      registry: { name: 'good', url, version: 1 },
+      themes: [{
+        id: 'brass-lamp',
+        name: 'Brass Lamp',
+        version: '2.0.0',
+        author: { name: 'Maker' },
+        description: 'A warm parlour glow',
+        downloadUrl: 'https://good.example.com/brass-lamp.qtap-theme',
+        sha256: 'a'.repeat(64),
+        publishedAt: '2026-01-01T00:00:00.000Z',
+      }],
+    };
+    const fetchSpy = jest.spyOn(global, 'fetch').mockImplementation(async () => {
+      // Corrupt sources.json before markThemeSourcesFetched runs so saving dates fails.
+      await fsp.writeFile(path.join(themesDir(), 'sources.json'), '{ damaged');
+      return { ok: true, status: 200, text: async () => JSON.stringify(validIndex) };
+    });
+    try {
+      const res = await run(['registry', 'refresh', '--json']);
+      expect(res.code).toBe(0);
+      expect(res.json.data).toEqual([
+        { name: 'good', url, ok: true, themeCount: 1, error: null },
+      ]);
+      expect(res.json.warnings.length).toBeGreaterThan(0);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('registry refresh fails a registry whose index does not fit the schema and leaves its older cache unchanged (S15.P8)', async () => {
+    const url = 'https://good.example.com/index.json';
+    await run(['registry', 'add', url, '--name', 'good']);
+    const validIndex = {
+      registry: { name: 'good', url, version: 1 },
+      themes: [{
+        id: 'brass-lamp',
+        name: 'Brass Lamp',
+        version: '2.0.0',
+        author: 'Maker',
+        description: 'A warm parlour glow',
+        downloadUrl: 'https://good.example.com/brass-lamp.qtap-theme',
+        sha256: 'a'.repeat(64),
+        publishedAt: '2026-01-01T00:00:00.000Z',
+      }],
+    };
+    const fetchSpy = jest.spyOn(global, 'fetch')
+      .mockResolvedValueOnce({ ok: true, status: 200, text: async () => JSON.stringify(validIndex) })
+      .mockResolvedValueOnce({ ok: true, status: 200, text: async () => JSON.stringify({ themes: [{ id: 'bad' }] }) });
+    try {
+      expect((await run(['registry', 'refresh'])).code).toBe(0);
+      const cacheDir = path.join(themesDir(), '.cache');
+      const files = (await fsp.readdir(cacheDir)).filter((f) => f.endsWith('.json'));
+      expect(files).toHaveLength(1);
+      const before = await fsp.readFile(path.join(cacheDir, files[0]), 'utf-8');
+
+      const badRes = await run(['registry', 'refresh', '--json']);
+      expect(badRes.code).toBe(1);
+      expect(badRes.json.error.details[0].ok).toBe(false);
+      expect(await fsp.readFile(path.join(cacheDir, files[0]), 'utf-8')).toBe(before);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('search ignores an old-format cache file and reads only the new shared cache format (S15.P8)', async () => {
+    const url = 'https://good.example.com/index.json';
+    await run(['registry', 'add', url, '--name', 'good']);
+    const cacheDir = path.join(themesDir(), '.cache');
+    await fsp.mkdir(cacheDir, { recursive: true });
+    await fsp.writeFile(
+      path.join(cacheDir, 'good.json'),
+      JSON.stringify({ themes: [{ id: 'old-only', name: 'Old Only', version: '1.0.0', description: 'parlour' }] }),
+    );
+
+    const oldSearch = await run(['search', 'parlour', '--json']);
+    expect(expectData(oldSearch, 'ThemeSearchResults')).toEqual([]);
   });
 
   it('registry keygen and sign; a bad key is BAD_VALUE (2)', async () => {

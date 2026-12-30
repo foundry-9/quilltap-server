@@ -29,6 +29,21 @@ export interface RegistrySource {
   publicKey?: string
 }
 
+/** Per-registry outcome reported by browse and refresh answers. */
+export interface RegistryReach {
+  name: string
+  url: string
+  ok: boolean
+  themeCount: number | null
+  error: string | null
+}
+
+/** Sanitized summary of an unusable entry in `sources.json`. */
+export interface UnusableRegistrySource {
+  name: string | null
+  enabled: boolean
+}
+
 /** The themes whose name, description, tags or author hold the search; all of them for an empty one. */
 export function filterRegistryThemes(themes: RegistryTheme[], searchQuery: string): RegistryTheme[] {
   const query = searchQuery.trim().toLowerCase()

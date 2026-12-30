@@ -36,6 +36,7 @@ import { generateKeyPair, signData } from '@/lib/themes/crypto'
 import { sha256OfBuffer } from '@/lib/utils/sha256'
 import { checkBundleSignature, RegistryVerificationError } from '@/lib/themes/registry-trust'
 import { fetchRegistryIndex, installFromRegistry } from '@/lib/themes/registry-client'
+import { registryCache } from '@/lib/themes/theme-files'
 import type { RegistrySource } from '@/lib/themes/types'
 
 const REGISTRY_URL = 'https://registry.example.com/index.json'
@@ -53,7 +54,7 @@ function themeEntry(sha256 = 'abc') {
   }
 }
 
-function makeIndex(themes: unknown[], privateKey?: string) {
+function makeIndex(themes: Array<ReturnType<typeof themeEntry>>, privateKey?: string) {
   return {
     registry: { name: 'Example', url: REGISTRY_URL, version: 1 as const },
     themes,
@@ -121,7 +122,9 @@ describe('fetchRegistryIndex', () => {
     const other = generateKeyPair()
     mockSafeFetch.mockResolvedValue(jsonResponse(makeIndex([themeEntry()], other.privateKey)))
     await expect(fetchRegistryIndex(source(publicKey))).rejects.toBeInstanceOf(RegistryVerificationError)
-    expect(fs.existsSync(path.join(themesDir, '.cache', 'Example.json'))).toBe(false)
+    expect(await registryCache(themesDir).read(source(publicKey))).toBeNull()
+    const cacheDir = path.join(themesDir, '.cache')
+    expect(fs.existsSync(cacheDir) ? fs.readdirSync(cacheDir) : []).toEqual([])
   })
 
   it('refuses an unsigned index when the source has a key', async () => {
@@ -138,12 +141,8 @@ describe('fetchRegistryIndex', () => {
 
   it('re-verifies a cached index instead of trusting its stored flag', async () => {
     const { publicKey } = generateKeyPair()
-    // A cache entry claiming verification, but carrying no valid signature.
-    fs.mkdirSync(path.join(themesDir, '.cache'), { recursive: true })
-    fs.writeFileSync(
-      path.join(themesDir, '.cache', 'Example.json'),
-      JSON.stringify({ index: makeIndex([themeEntry()]), verified: true })
-    )
+    // A cached entry carrying no valid signature for a keyed source must be refused.
+    await registryCache(themesDir).write(source(publicKey), makeIndex([themeEntry()]), new Date().toISOString())
     // The refetch also fails, so the call must throw rather than use the cache.
     mockSafeFetch.mockResolvedValue(jsonResponse(makeIndex([themeEntry()])))
     await expect(fetchRegistryIndex(source(publicKey))).rejects.toBeInstanceOf(RegistryVerificationError)
@@ -151,11 +150,7 @@ describe('fetchRegistryIndex', () => {
   })
 
   it('reports a cached index from a keyless source as unverified, whatever the stored flag says', async () => {
-    fs.mkdirSync(path.join(themesDir, '.cache'), { recursive: true })
-    fs.writeFileSync(
-      path.join(themesDir, '.cache', 'Example.json'),
-      JSON.stringify({ index: makeIndex([themeEntry()]), verified: true })
-    )
+    await registryCache(themesDir).write(source(), makeIndex([themeEntry()]), new Date().toISOString())
     const result = await fetchRegistryIndex(source())
     expect(result.verified).toBe(false)
     expect(mockSafeFetch).not.toHaveBeenCalled()

@@ -20,8 +20,8 @@ export const themes = defineResource({
       GET: {
         default: read('List the installed themes, those refused, and counts'),
         actions: {
-          registry: read('Search the enabled registries\' themes (cached indexes); an empty `q` lists them all', { query: registryQuery }),
-          'registry-sources': read('List the configured registry sources'),
+          registry: read('Search the enabled registries\' themes (cached indexes) and per-registry reach; an empty `q` lists them all', { query: registryQuery }),
+          'registry-sources': read('List the configured registry sources and any unusable entries'),
           updates: read('Check the registries for newer versions of installed themes'),
         },
       },
@@ -31,7 +31,7 @@ export const themes = defineResource({
           'install-from-url': write('Download and install a .qtap-theme bundle from a URL and load it', { agentOnly: true, input: installFromUrlSchema }),
           'add-source': write('Add a registry source', { input: addSourceSchema }),
           'remove-source': write('Remove a registry source by name', { input: removeSourceSchema }),
-          refresh: write('Fetch every registry\'s index again and cache it'),
+          refresh: write('Fetch every enabled registry\'s index fresh, cache it, sweep old cache files, and return per-registry reach'),
           'install-registry': write('Install a theme from a registry and load it', { input: installRegistrySchema }),
         },
       },

@@ -42,7 +42,7 @@ const ALLOWED_FS_IMPORTERS = new Set<string>([
   'lib/file-storage/backends/local/index.ts',
   'lib/file-storage/scanner.ts',
   'lib/files/atomic-write-core.ts', // the atomic-write door's body (atomic-write.ts binds the logger)
-  'lib/files/json-store.ts', // the door for a JSON state file (theme-files.ts, on top of it, touches no disk itself)
+  'lib/files/json-store.ts', // the door for a JSON state file (theme-files.ts builds on it, and uses fs only for cache removal/sweep)
   'lib/files/staged-swap.ts', // the door for staged `.staging` / `.previous` folder swaps and recovery
   'lib/files/recursive-watcher.ts',
   'lib/files/walk.ts',
@@ -134,6 +134,7 @@ const ALLOWED_FS_IMPORTERS = new Set<string>([
   'lib/themes/drafts/service.ts',
   'lib/themes/registry-client.ts',
   'lib/themes/theme-bundle.ts',
+  'lib/themes/theme-files.ts', // shared registry cache removal and sweep under themes/.cache/
   'server/routes/themes/assets/[...path]/route.ts',
   'server/routes/themes/fonts/[...path]/route.ts',
   'server/routes/v1/themes/[themeId]/route.ts',

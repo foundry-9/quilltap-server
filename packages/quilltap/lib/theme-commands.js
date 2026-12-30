@@ -418,10 +418,6 @@ async function exportTheme(themeId, outputPath, dataDir) {
 // SOURCES / REGISTRY HELPERS
 // ============================================================================
 
-function getCacheDir(dataDir) {
-  return path.join(getThemesDir(dataDir), '.cache');
-}
-
 /** The official registry's public key, from the variables the server reads it from (lib/themes/crypto.ts). */
 function officialRegistryKey() {
   return process.env.QTAP_OFFICIAL_REGISTRY_PUBLIC_KEY ?? process.env.QUILLTAP_OFFICIAL_REGISTRY_PUBLIC_KEY;
@@ -465,21 +461,22 @@ function noRegistryCache() {
   o.line(`\n  ${c.dim}No cached registry data. Run "quilltap themes registry refresh" first.${c.reset}\n`);
 }
 
-/** The themes of every cached registry index: `[{ theme, registry }]`. */
-async function readCachedThemes(cacheDir, cacheFiles) {
+/** Read cached themes for every enabled registry through the shared engine cache. */
+async function readEnabledCachedThemes(dataDir) {
+  const sources = await withSources(dataDir, store => store.read());
+  const enabledSources = sources.sources.filter(s => s.enabled !== false);
+  const cache = engine.registryCache(getThemesDir(dataDir));
   const found = [];
-  for (const file of cacheFiles) {
-    if (!file.endsWith('.json')) continue;
-    const registryName = path.basename(file, '.json');
-    try {
-      const data = JSON.parse(await fsp.readFile(path.join(cacheDir, file), 'utf-8'));
-      if (!data.themes || !Array.isArray(data.themes)) continue;
-      for (const theme of data.themes) found.push({ theme, registry: registryName });
-    } catch {
-      // Skip malformed cache files
+  let hasCache = false;
+  for (const source of enabledSources) {
+    const entry = await cache.read(source);
+    if (!entry) continue;
+    hasCache = true;
+    for (const theme of entry.index.themes) {
+      found.push({ theme, registry: source.name, registryUrl: source.url });
     }
   }
-  return found;
+  return { hasCache, themes: found };
 }
 
 // ============================================================================
@@ -496,9 +493,10 @@ async function registryList(dataDir) {
 
   for (const row of sources.unusable) {
     const name = engine.unusableSourceName(row);
+    const sentence = engine.unusableSourceSentence(name);
     o.warn('UNUSABLE_REGISTRY', name
-      ? `The registry "${name}" has a mistake in its entry and is not used. Remove it with "quilltap themes registry remove" and add it again.`
-      : 'An entry in the list of registries has a mistake in it and no name, and is not used.');
+      ? `${sentence} Remove it with "quilltap themes registry remove" and add it again.`
+      : sentence);
   }
 
   o.line(`\n${c.bold}Configured Theme Registries${c.reset}\n`);
@@ -590,11 +588,12 @@ async function registryRemove(name, dataDir) {
   }
 
   // Also remove cached index if present
-  const cacheFile = path.join(getCacheDir(dataDir), `${name}.json`);
-  try {
-    await fsp.unlink(cacheFile);
-  } catch {
-    // Ignore if not cached
+  if (typeof removed.name === 'string' && typeof removed.url === 'string' && removed.url) {
+    try {
+      await engine.registryCache(getThemesDir(dataDir)).remove({ name: removed.name, url: removed.url });
+    } catch {
+      // Ignore if cache removal fails
+    }
   }
 
   o.line(`\n  ${c.green}Registry "${name}" removed.${c.reset}\n`);
@@ -611,14 +610,14 @@ async function registryRemove(name, dataDir) {
 async function registryRefresh(dataDir) {
   const o = out();
   const sources = await withSources(dataDir, store => store.read());
-  const cacheDir = getCacheDir(dataDir);
-  await fsp.mkdir(cacheDir, { recursive: true });
+  const cache = engine.registryCache(getThemesDir(dataDir));
 
   const enabledSources = sources.sources.filter(s => s.enabled !== false);
+  const activeUnusable = sources.unusable.filter(row => !row || row.enabled !== false);
   const results = [];
   const fetched = [];
 
-  if (enabledSources.length === 0) {
+  if (enabledSources.length === 0 && activeUnusable.length === 0) {
     o.line(`\n  ${c.dim}No enabled registries to refresh.${c.reset}\n`);
     return results;
   }
@@ -647,29 +646,62 @@ async function registryRefresh(dataDir) {
         continue;
       }
 
-      // Basic structure validation
-      if (!data.themes || !Array.isArray(data.themes)) {
-        entry.error = 'invalid registry format (missing themes array)';
-        o.line(`${c.red}invalid registry format (missing themes array)${c.reset}`);
+      const parsed = engine.RegistryIndexSchema.safeParse(data);
+      if (!parsed.success) {
+        const issue = parsed.error.issues[0];
+        const where = issue && issue.path.length ? `${issue.path.join('.')}: ` : '';
+        entry.error = `invalid registry format (${where}${issue ? issue.message : 'schema mismatch'})`;
+        o.line(`${c.red}${entry.error}${c.reset}`);
         continue;
       }
 
-      // Write cache
-      const cacheFile = path.join(cacheDir, `${source.name}.json`);
-      await fsp.writeFile(cacheFile, JSON.stringify(data, null, 2), 'utf-8');
-
-      fetched.push({ name: source.name, url: source.url, at: new Date().toISOString() });
+      const now = new Date().toISOString();
+      await cache.write(source, parsed.data, now);
+      fetched.push({ name: source.name, url: source.url, at: now });
 
       entry.ok = true;
-      entry.themeCount = data.themes.length;
-      o.line(`${c.green}OK${c.reset} (${data.themes.length} themes)`);
+      entry.themeCount = parsed.data.themes.length;
+      o.line(`${c.green}OK${c.reset} (${parsed.data.themes.length} themes)`);
     } catch (err) {
       entry.error = err.message;
       o.line(`${c.red}${err.message}${c.reset}`);
     }
   }
 
-  await withSources(dataDir, store => engine.markThemeSourcesFetched(store, fetched));
+  for (const row of activeUnusable) {
+    const rawName = engine.unusableSourceName(row);
+    const displayName = rawName || '(no name)';
+    const sentence = engine.unusableSourceSentence(rawName);
+    results.push({
+      name: displayName,
+      url: textOrNull(row && row.url) || '',
+      ok: false,
+      themeCount: null,
+      error: sentence,
+    });
+    o.line(`  ${displayName}: ${c.red}${sentence}${c.reset}`);
+  }
+
+  if (fetched.length > 0) {
+    try {
+      await withSources(dataDir, store => engine.markThemeSourcesFetched(store, fetched));
+    } catch (err) {
+      o.warn('FETCH_DATES_NOT_SAVED', `Could not record when registries were fetched: ${err.message}`);
+    }
+  }
+
+  const owners = [
+    ...sources.sources.map(s => ({ name: s.name, url: s.url })),
+    ...sources.unusable
+      .map(row => {
+        const name = engine.unusableSourceName(row);
+        const url = textOrNull(row && row.url);
+        return name && url ? { name, url } : null;
+      })
+      .filter(Boolean),
+  ];
+  await cache.sweep(owners);
+
   o.line('');
 
   const failed = results.filter(r => !r.ok).length;
@@ -692,19 +724,16 @@ async function searchThemes(query, dataDir) {
     throw new CliUsageError('MISSING_ARGUMENT', 'search requires a query\nUsage: quilltap themes search <query>');
   }
 
-  const cacheDir = getCacheDir(dataDir);
   const queryLower = query.toLowerCase();
   const results = [];
+  const { hasCache, themes } = await readEnabledCachedThemes(dataDir);
 
-  let cacheFiles;
-  try {
-    cacheFiles = await fsp.readdir(cacheDir);
-  } catch {
+  if (!hasCache) {
     noRegistryCache();
     return results;
   }
 
-  for (const { theme, registry } of await readCachedThemes(cacheDir, cacheFiles)) {
+  for (const { theme, registry } of themes) {
     const searchable = [
       theme.id || '',
       theme.name || '',
@@ -725,8 +754,9 @@ async function searchThemes(query, dataDir) {
   }
 
   for (const theme of results) {
+    const author = authorName(theme.author) || 'unknown';
     o.line(`  ${c.bold}${theme.name || theme.id}${c.reset} ${c.dim}(${theme.id})${c.reset}`);
-    o.line(`    Version: ${theme.version || 'unknown'}  Author: ${theme.author || 'unknown'}  Registry: ${theme.registry}`);
+    o.line(`    Version: ${theme.version || 'unknown'}  Author: ${author}  Registry: ${theme.registry}`);
     if (theme.description) {
       o.line(`    ${c.dim}${theme.description.substring(0, 80)}${theme.description.length > 80 ? '...' : ''}${c.reset}`);
     }
@@ -745,28 +775,9 @@ async function searchThemes(query, dataDir) {
  */
 async function updateThemes(themeId, dataDir) {
   const o = out();
-  const cacheDir = getCacheDir(dataDir);
   const index = await readIndex(dataDir);
   const record = { updates: [] };
 
-  // Build registry lookup from cached indexes
-  const registryThemes = {};
-  let cacheFiles;
-  try {
-    cacheFiles = await fsp.readdir(cacheDir);
-  } catch {
-    noRegistryCache();
-    return record;
-  }
-
-  for (const { theme, registry } of await readCachedThemes(cacheDir, cacheFiles)) {
-    if (theme.id) {
-      registryThemes[theme.id] = { ...theme, _registry: registry };
-    }
-  }
-
-  // Find updates
-  const updates = [];
   const themesToCheck = themeId
     ? index.themes.filter(t => t.id === themeId)
     : index.themes;
@@ -774,6 +785,23 @@ async function updateThemes(themeId, dataDir) {
   if (themeId && themesToCheck.length === 0) {
     throw new CliError('NOT_FOUND', `Theme "${themeId}" is not installed.`);
   }
+
+  // Build registry lookup from cached indexes
+  const { hasCache, themes } = await readEnabledCachedThemes(dataDir);
+  if (!hasCache) {
+    noRegistryCache();
+    return record;
+  }
+
+  const registryThemes = {};
+  for (const { theme, registry } of themes) {
+    if (theme.id) {
+      registryThemes[theme.id] = { ...theme, _registry: registry };
+    }
+  }
+
+  // Find updates
+  const updates = [];
 
   for (const installed of themesToCheck) {
     const available = registryThemes[installed.id];

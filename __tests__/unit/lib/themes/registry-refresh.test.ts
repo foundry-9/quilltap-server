@@ -1,0 +1,243 @@
+/**
+ * Registry refresh always fetches every enabled registry, browsing uses a
+ * 1-hour cache, each cache file belongs to name + url, unusable rows are
+ * reported, and stale/old-format cache files are handled cleanly (S15.P8).
+ */
+
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+let themesDir = '';
+jest.mock('@/lib/paths', () => ({
+  getThemesDir: () => themesDir,
+}));
+
+jest.mock('@/lib/logger', () => {
+  const l: Record<string, unknown> = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() };
+  l.child = jest.fn(() => l);
+  return { logger: l };
+});
+
+const mockSafeFetch = jest.fn();
+jest.mock('@/lib/net/safe-fetch', () => ({
+  safeFetch: (...args: unknown[]) => mockSafeFetch(...args),
+  SafeFetchError: class SafeFetchError extends Error {
+    code = 'BLOCKED';
+  },
+}));
+
+import {
+  addSource,
+  refreshAllRegistries,
+  removeSource,
+  searchThemes,
+} from '@/lib/themes/registry-client';
+
+function makeTheme(id: string, name: string) {
+  return {
+    id,
+    name,
+    version: '1.0.0',
+    author: 'Tester',
+    description: `${name} description`,
+    tags: [id],
+    supportsDarkMode: true,
+    formatVersion: 2,
+    downloadUrl: `https://example.com/themes/${id}.qtap-theme`,
+    sha256: 'a'.repeat(64),
+    publishedAt: '2026-01-01T00:00:00.000Z',
+  };
+}
+
+function makeIndex(name: string, url: string, themes: Array<ReturnType<typeof makeTheme>>) {
+  return {
+    registry: { name, url, version: 1 as const },
+    themes,
+  };
+}
+
+function okResponse(body: unknown) {
+  return { ok: true, status: 200, json: () => body };
+}
+
+function errorResponse(status: number) {
+  return { ok: false, status, json: () => ({ error: `HTTP ${status}` }) };
+}
+
+beforeEach(() => {
+  themesDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qt-registry-refresh-'));
+  mockSafeFetch.mockReset();
+});
+
+afterEach(() => {
+  fs.rmSync(themesDir, { recursive: true, force: true });
+});
+
+describe('registry refresh and shared cache (S15.P8)', () => {
+  it('refreshAllRegistries fetches twice within an hour and picks up newly added themes', async () => {
+    const url = 'https://example.com/index.json';
+    await addSource({ name: 'Example', url });
+
+    mockSafeFetch
+      .mockResolvedValueOnce(okResponse(makeIndex('Example', url, [makeTheme('moss', 'Moss')])))
+      .mockResolvedValueOnce(okResponse(makeIndex('Example', url, [makeTheme('moss', 'Moss'), makeTheme('fern', 'Fern')])));
+
+    const first = await refreshAllRegistries();
+    const second = await refreshAllRegistries();
+
+    expect(mockSafeFetch).toHaveBeenCalledTimes(2);
+    expect(first.themes.map((t) => t.id)).toEqual(['moss']);
+    expect(second.themes.map((t) => t.id)).toEqual(['moss', 'fern']);
+  });
+
+  it('searchThemes uses the cache on a second call within an hour', async () => {
+    const url = 'https://example.com/index.json';
+    await addSource({ name: 'Example', url });
+    mockSafeFetch.mockResolvedValue(okResponse(makeIndex('Example', url, [makeTheme('moss', 'Moss')])));
+
+    await searchThemes('');
+    await searchThemes('');
+
+    expect(mockSafeFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports per-registry reach and keeps older cached themes when one registry fails with HTTP 500', async () => {
+    const url1 = 'https://first.example.com/index.json';
+    const url2 = 'https://second.example.com/index.json';
+    await addSource({ name: 'First', url: url1 });
+    await addSource({ name: 'Second', url: url2 });
+
+    mockSafeFetch.mockImplementation(async (url: string) => {
+      if (url === url1) return okResponse(makeIndex('First', url1, [makeTheme('moss', 'Moss')]));
+      return okResponse(makeIndex('Second', url2, [makeTheme('fern', 'Fern')]));
+    });
+    await refreshAllRegistries();
+
+    mockSafeFetch.mockImplementation(async (url: string) => {
+      if (url === url1) return okResponse(makeIndex('First', url1, [makeTheme('moss', 'Moss')]));
+      return errorResponse(500);
+    });
+
+    const refreshed = await refreshAllRegistries();
+
+    expect(refreshed.registries).toEqual([
+      expect.objectContaining({ name: 'First', ok: true, themeCount: 1, error: null }),
+      expect.objectContaining({ name: 'Second', ok: false, themeCount: 1, error: expect.stringMatching(/500/) }),
+    ]);
+    expect(refreshed.themes.map((t) => t.id).sort()).toEqual(['fern', 'moss']);
+  });
+
+  it('reports ok: false and themeCount: null when a registry fails with no earlier cached copy', async () => {
+    const url = 'https://down.example.com/index.json';
+    await addSource({ name: 'Down', url });
+    mockSafeFetch.mockResolvedValue(errorResponse(503));
+
+    const refreshed = await refreshAllRegistries();
+
+    expect(refreshed.registries).toEqual([
+      expect.objectContaining({ name: 'Down', ok: false, themeCount: null, error: expect.stringMatching(/503/) }),
+    ]);
+    expect(refreshed.themes).toEqual([]);
+  });
+
+  it('keeps separate cache files for registries whose sanitized names collide ("My Registry" vs "My_Registry")', async () => {
+    const urlA = 'https://a.example.com/index.json';
+    const urlB = 'https://b.example.com/index.json';
+    await addSource({ name: 'My Registry', url: urlA });
+    await addSource({ name: 'My_Registry', url: urlB });
+
+    mockSafeFetch.mockImplementation(async (url: string) => {
+      if (url === urlA) return okResponse(makeIndex('My Registry', urlA, [makeTheme('alpha', 'Alpha')]));
+      return okResponse(makeIndex('My_Registry', urlB, [makeTheme('beta', 'Beta')]));
+    });
+
+    await refreshAllRegistries();
+    const cacheFiles = fs.readdirSync(path.join(themesDir, '.cache')).filter((f) => f.endsWith('.json'));
+    expect(cacheFiles).toHaveLength(2);
+
+    mockSafeFetch.mockClear();
+    const browsed = await searchThemes('');
+    expect(mockSafeFetch).not.toHaveBeenCalled();
+    expect(browsed.themes.map((t) => [t.registryName, t.id]).sort()).toEqual([
+      ['My Registry', 'alpha'],
+      ['My_Registry', 'beta'],
+    ]);
+  });
+
+  it('treats a non-JSON cache file as a miss and refetches without throwing', async () => {
+    const url = 'https://example.com/index.json';
+    await addSource({ name: 'Example', url });
+    mockSafeFetch.mockResolvedValue(okResponse(makeIndex('Example', url, [makeTheme('moss', 'Moss')])));
+
+    await refreshAllRegistries();
+    const cacheDir = path.join(themesDir, '.cache');
+    for (const file of fs.readdirSync(cacheDir)) {
+      fs.writeFileSync(path.join(cacheDir, file), '{ not json');
+    }
+
+    mockSafeFetch.mockClear();
+    const browsed = await searchThemes('');
+    expect(mockSafeFetch).toHaveBeenCalledTimes(1);
+    expect(browsed.themes.map((t) => t.id)).toEqual(['moss']);
+  });
+
+  it('refetches a cached entry whose fetchedAt lies in the future', async () => {
+    const url = 'https://example.com/index.json';
+    await addSource({ name: 'Example', url });
+    mockSafeFetch.mockResolvedValue(okResponse(makeIndex('Example', url, [makeTheme('moss', 'Moss')])));
+
+    await refreshAllRegistries();
+    const cacheDir = path.join(themesDir, '.cache');
+    const files = fs.readdirSync(cacheDir).filter((f) => f.endsWith('.json'));
+    expect(files).toHaveLength(1);
+    const cachePath = path.join(cacheDir, files[0]);
+    const entry = JSON.parse(fs.readFileSync(cachePath, 'utf-8')) as Record<string, unknown>;
+    entry.fetchedAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+    fs.writeFileSync(cachePath, JSON.stringify(entry));
+
+    mockSafeFetch.mockClear();
+    await searchThemes('');
+    expect(mockSafeFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('deletes old-format cache files such as .cache/Example.json on refresh', async () => {
+    const url = 'https://example.com/index.json';
+    await addSource({ name: 'Example', url });
+    const oldCache = path.join(themesDir, '.cache', 'Example.json');
+    fs.mkdirSync(path.dirname(oldCache), { recursive: true });
+    fs.writeFileSync(oldCache, JSON.stringify({ index: makeIndex('Example', url, []), verified: false }));
+
+    mockSafeFetch.mockResolvedValue(okResponse(makeIndex('Example', url, [])));
+    await refreshAllRegistries();
+
+    expect(fs.existsSync(oldCache)).toBe(false);
+  });
+
+  it('reports an unusable, non-disabled source row as ok: false during refresh', async () => {
+    fs.writeFileSync(
+      path.join(themesDir, 'sources.json'),
+      JSON.stringify({ version: 1, sources: [{ name: 'Broken', url: 42 }] }),
+    );
+
+    const refreshed = await refreshAllRegistries();
+
+    expect(refreshed.registries).toEqual([
+      expect.objectContaining({ name: 'Broken', ok: false, themeCount: null, error: expect.any(String) }),
+    ]);
+  });
+
+  it('removes the source cache file when removeSource is called', async () => {
+    const url = 'https://example.com/index.json';
+    await addSource({ name: 'Example', url });
+    mockSafeFetch.mockResolvedValue(okResponse(makeIndex('Example', url, [makeTheme('moss', 'Moss')])));
+    await refreshAllRegistries();
+
+    const cacheDir = path.join(themesDir, '.cache');
+    expect(fs.readdirSync(cacheDir).filter((f) => f.endsWith('.json'))).toHaveLength(1);
+
+    await removeSource('Example');
+
+    expect(fs.readdirSync(cacheDir).filter((f) => f.endsWith('.json'))).toEqual([]);
+  });
+});

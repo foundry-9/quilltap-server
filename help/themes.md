@@ -79,7 +79,7 @@ Quilltap checks every bundle before it installs anything. A bundle is refused, w
 A registry is a web-hosted list of themes you can browse and install.
 
 1. Open **Settings** and go to the **Appearance** group.
-2. Expand **Browse Themes** and wait for the list to load. **Refresh** reloads the registries.
+2. Expand **Browse Themes** and wait for the list to load. **Refresh** asks every enabled registry right away, and names any it could not reach while still offering that registry's earlier cached list.
 3. Search by name, description, tag or author.
 4. Click **Install** on a theme. Themes you already have show **Installed**. Themes marked **Incompatible** cannot be installed on this version of Quilltap.
 
@@ -226,7 +226,7 @@ A registry index is a JSON file listing themes with download addresses, SHA-256 
 
 **Installing failed.** The message gives the reason. The usual ones are a file over the size limits, a bundle in the old format, or a bundle with a bad manifest. Run `npx quilltap themes validate` on it for the exact line.
 
-**A message says the list of theme registries cannot be used.** Quilltap keeps your registries in `sources.json`, in the instance's `themes/` folder. If that file is damaged, Quilltap leaves it alone and shows this message. Repair the file in a text editor, or move it somewhere else and add your registries again. If only one registry in the file has a mistake, the others keep working. `npx quilltap themes registry list` names the one with the mistake; remove it with `registry remove` and add it again.
+**A message says the list of theme registries cannot be used.** Quilltap keeps your registries in `sources.json`, in the instance's `themes/` folder. If that file is damaged, Quilltap leaves it alone and shows this message. Repair the file in a text editor, or move it somewhere else and add your registries again. If only one registry in the file has a mistake, the others keep working. The app shows unusable registries in the Sources list, where a named one can be removed (a nameless entry has to be corrected in the file); `npx quilltap themes registry list` also names the one with the mistake so you can remove it with `registry remove` and add it again.
 
 **The colors look wrong.** Check the color mode: in **System** mode the result depends on your computer's setting. Then check that the theme you meant is the **Active** one.
 

@@ -2,9 +2,9 @@
  * Theme Registry Client
  *
  * Manages remote theme registries that users can add to discover and install themes.
- * Registry sources are stored in `<base>/themes/sources.json`, which only
- * `theme-files.ts` reads and writes (for the CLI too), and registry indexes are
- * cached in `<base>/themes/.cache/<name>.json` with a 1-hour TTL.
+ * Registry sources are stored in `<base>/themes/sources.json`, and registry
+ * indexes are cached under `<base>/themes/.cache/` through `theme-files.ts`,
+ * shared with the CLI.
  *
  * @module themes/registry-client
  */
@@ -13,7 +13,6 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { logger } from '@/lib/logger';
-import { writeFileAtomic } from '@/lib/files/atomic-write';
 import { safeFetch, SafeFetchError } from '@/lib/net/safe-fetch';
 import { getThemesDir } from '@/lib/paths';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -25,12 +24,15 @@ import { OFFICIAL_REGISTRY_PUBLIC_KEY } from '@/lib/themes/crypto';
 import { assessRegistryIndex, checkBundleSignature, RegistryVerificationError } from '@/lib/themes/registry-trust';
 import {
   addThemeSource,
+  cacheEntryAgeMs,
   markThemeSourcesFetched,
   mergeThemeSources,
+  registryCache,
   removeThemeSource,
   startingThemeSources,
   themeSourcesStore,
   unusableSourceName,
+  unusableSourceSentence,
   type ThemeSources,
   type ThemeSourcesStore,
 } from '@/lib/themes/theme-files';
@@ -49,23 +51,23 @@ const registryLogger = logger.child({ module: 'theme-registry-client' });
 // CONSTANTS
 // ============================================================================
 
-const CACHE_DIR_NAME = '.cache';
 const CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
 const MAX_INDEX_BYTES = 10 * 1024 * 1024; // registry index
 const MAX_BUNDLE_DOWNLOAD_BYTES = 50 * 1024 * 1024; // matches the bundle loader's limit
 
-// ============================================================================
-// PATH HELPERS
-// ============================================================================
-
-function getCacheDir(): string {
-  return path.join(getThemesDir(), CACHE_DIR_NAME);
+/** Outcome of reaching one registry (for refresh and browse answers). */
+export interface RegistryReach {
+  name: string;
+  url: string;
+  ok: boolean;
+  themeCount: number | null;
+  error: string | null;
 }
 
-function getCachePath(sourceName: string): string {
-  // Sanitize the source name for use as a filename
-  const safeName = sourceName.replace(/[^a-zA-Z0-9_-]/g, '_');
-  return path.join(getCacheDir(), `${safeName}.json`);
+/** Sanitized view of an unusable row in `sources.json` (never exposes raw fields). */
+export interface UnusableRegistrySource {
+  name: string | null;
+  enabled: boolean;
 }
 
 // ============================================================================
@@ -150,18 +152,23 @@ export async function addSource(source: { name: string; url: string; publicKey?:
  * @returns true if the source was found and removed
  */
 export async function removeSource(name: string): Promise<boolean> {
-  if (!(await removeThemeSource(sourcesStore(), name))) {
+  const removed = await removeThemeSource(sourcesStore(), name);
+  if (!removed) {
     registryLogger.debug('Registry source not found for removal', { name });
     return false;
   }
 
-  // Remove cached index for this source
-  const cachePath = getCachePath(name);
-  try {
-    await fs.unlink(cachePath);
-    registryLogger.debug('Removed cached index for source', { name });
-  } catch {
-    // Cache file may not exist
+  // Remove cached index for this source when it had a name and address
+  if (typeof removed.name === 'string' && typeof removed.url === 'string' && removed.url) {
+    try {
+      await registryCache(getThemesDir()).remove({ name: removed.name, url: removed.url });
+      registryLogger.debug('Removed cached index for source', { name: removed.name });
+    } catch (err) {
+      registryLogger.debug('Could not remove cached index for source', {
+        name: removed.name,
+        error: getErrorMessage(err),
+      });
+    }
   }
 
   registryLogger.info('Removed registry source', { name });
@@ -169,11 +176,22 @@ export async function removeSource(name: string): Promise<boolean> {
 }
 
 /**
- * Get all registry sources.
+ * Get all usable registry sources.
  */
 export async function getSources(): Promise<RegistrySource[]> {
   const sources = await readSources();
   return sources.sources;
+}
+
+/**
+ * Get sanitized metadata for unusable rows in `sources.json` (never raw fields).
+ */
+export async function getUnusableSources(): Promise<UnusableRegistrySource[]> {
+  const sources = await readSources();
+  return sources.unusable.map((row) => ({
+    name: unusableSourceName(row),
+    enabled: (row as { enabled?: unknown } | null | undefined)?.enabled !== false,
+  }));
 }
 
 /**
@@ -196,81 +214,111 @@ export async function mergeRestoredSources(archiveThemesDir: string): Promise<nu
 // REGISTRY FETCHING
 // ============================================================================
 
+function unusableReachRows(unusable: readonly unknown[]): RegistryReach[] {
+  const rows: RegistryReach[] = [];
+  for (const row of unusable) {
+    const rec = row as { enabled?: unknown; url?: unknown } | null | undefined;
+    if (rec?.enabled === false) continue;
+    const rawName = unusableSourceName(row);
+    rows.push({
+      name: rawName ?? '(no name)',
+      url: typeof rec?.url === 'string' ? rec.url : '',
+      ok: false,
+      themeCount: null,
+      error: unusableSourceSentence(rawName),
+    });
+  }
+  return rows;
+}
+
 /**
  * Fetch and validate a registry index from a source.
- * Uses cache if available and fresh (within TTL).
+ * Uses cache if available and younger than `maxAgeMs`.
  * Verifies Ed25519 signature if the source has a publicKey.
+ * If a fresh fetch fails and an older verified cache copy exists, answers
+ * that copy with `stale` explaining why the fetch failed.
  */
 export async function fetchRegistryIndex(
-  source: RegistrySource
-): Promise<{ index: RegistryIndex; verified: boolean }> {
-  const cachePath = getCachePath(source.name);
+  source: RegistrySource,
+  options: { maxAgeMs?: number } = {},
+): Promise<{ index: RegistryIndex; verified: boolean; stale?: string }> {
+  const maxAgeMs = options.maxAgeMs ?? CACHE_TTL_MS;
+  const cache = registryCache(getThemesDir());
 
-  // Check cache freshness
-  try {
-    const stat = await fs.stat(cachePath);
-    const age = Date.now() - stat.mtimeMs;
-    if (age < CACHE_TTL_MS) {
-      const cachedData = await fs.readFile(cachePath, 'utf-8');
-      const cached = JSON.parse(cachedData) as { index?: unknown };
-      // A cached index is re-validated and re-verified on every read; the
-      // stored `verified` flag is never trusted.
-      const cachedParse = RegistryIndexSchema.safeParse(cached?.index);
-      if (cachedParse.success) {
-        try {
-          const { verified } = assessRegistryIndex(cachedParse.data, source);
-          registryLogger.debug('Using cached registry index', {
-            source: source.name,
-            ageMs: age,
-            verified,
-          });
-          return { index: cachedParse.data, verified };
-        } catch (err) {
-          if (!(err instanceof RegistryVerificationError)) throw err;
-          registryLogger.debug('Cached registry index failed verification; refetching', { source: source.name });
-        }
-      } else {
-        registryLogger.debug('Cached registry index is invalid; refetching', { source: source.name });
+  let validCached: { index: RegistryIndex; verified: boolean } | null = null;
+  const cached = await cache.read(source);
+  if (cached) {
+    try {
+      const { verified } = assessRegistryIndex(cached.index, source);
+      validCached = { index: cached.index, verified };
+      const age = cacheEntryAgeMs(cached);
+      if (age < maxAgeMs) {
+        registryLogger.debug('Using cached registry index', {
+          source: source.name,
+          ageMs: age,
+          verified,
+        });
+        return validCached;
       }
-      await fs.unlink(cachePath).catch(() => undefined);
-    } else {
-      registryLogger.debug('Cache expired for registry', { source: source.name, ageMs: age });
+      registryLogger.debug('Cached registry index is older than maxAgeMs; refetching', {
+        source: source.name,
+        ageMs: age,
+        maxAgeMs,
+      });
+    } catch (err) {
+      if (!(err instanceof RegistryVerificationError)) throw err;
+      registryLogger.debug('Cached registry index failed verification; removing and refetching', {
+        source: source.name,
+      });
+      await cache.remove(source).catch(() => undefined);
     }
-  } catch {
-    registryLogger.debug('No cache found for registry', { source: source.name });
+  } else {
+    registryLogger.debug('No valid cache entry found for registry', { source: source.name });
   }
 
-  // Fetch from remote
-  registryLogger.info('Fetching registry index', { source: source.name, url: source.url });
-  // Registries are public hosts; private and loopback destinations are refused.
-  const response = await safeFetch(source.url, { maxBytes: MAX_INDEX_BYTES, timeoutMs: 30_000 });
-  if (!response.ok) {
-    throw new Error(`Failed to fetch registry index: HTTP ${response.status} from ${source.url}`);
+  let index: RegistryIndex;
+  let verified: boolean;
+  try {
+    // Fetch from remote
+    registryLogger.info('Fetching registry index', { source: source.name, url: source.url });
+    // Registries are public hosts; private and loopback destinations are refused.
+    const response = await safeFetch(source.url, { maxBytes: MAX_INDEX_BYTES, timeoutMs: 30_000 });
+    if (!response.ok) {
+      throw new Error(`Failed to fetch registry index: HTTP ${response.status} from ${source.url}`);
+    }
+
+    const rawData = response.json();
+    const parseResult = RegistryIndexSchema.safeParse(rawData);
+    if (!parseResult.success) {
+      const errors = parseResult.error.issues.map(e => `${e.path.join('.')}: ${e.message}`);
+      registryLogger.warn('Invalid registry index data', { source: source.name, errors });
+      throw new Error(`Invalid registry index from ${source.name}: ${errors.join('; ')}`);
+    }
+
+    index = parseResult.data;
+
+    // A source with a public key must verify; a failure throws here, before
+    // anything is cached, so the index is never used.
+    ({ verified } = assessRegistryIndex(index, source));
+  } catch (err) {
+    if (validCached) {
+      const reason = getErrorMessage(err);
+      registryLogger.warn('Registry fetch failed; serving older cached index', {
+        source: source.name,
+        error: reason,
+      });
+      return { ...validCached, stale: reason };
+    }
+    throw err;
   }
 
-  const rawData = response.json();
-  const parseResult = RegistryIndexSchema.safeParse(rawData);
-  if (!parseResult.success) {
-    const errors = parseResult.error.issues.map(e => `${e.path.join('.')}: ${e.message}`);
-    registryLogger.warn('Invalid registry index data', { source: source.name, errors });
-    throw new Error(`Invalid registry index from ${source.name}: ${errors.join('; ')}`);
-  }
-
-  const index = parseResult.data;
-
-  // A source with a public key must verify; a failure throws here, before
-  // anything is cached, so the index is never used.
-  const { verified } = assessRegistryIndex(index, source);
-
-  // Cache the result
-  const cacheData = { index, verified };
-  await fs.mkdir(getCacheDir(), { recursive: true });
-  await writeFileAtomic(cachePath, JSON.stringify(cacheData, null, 2));
+  const fetchedAt = new Date().toISOString();
+  await cache.write(source, index, fetchedAt);
   registryLogger.debug('Cached registry index', { source: source.name, themeCount: index.themes.length });
 
   // The index is fetched and cached; a date that cannot be recorded does not undo that.
   try {
-    await markThemeSourcesFetched(sourcesStore(), [{ name: source.name, url: source.url, at: new Date().toISOString() }]);
+    await markThemeSourcesFetched(sourcesStore(), [{ name: source.name, url: source.url, at: fetchedAt }]);
   } catch (err) {
     registryLogger.warn('Could not record when a registry was fetched', { source: source.name, error: getErrorMessage(err) });
   }
@@ -279,63 +327,125 @@ export async function fetchRegistryIndex(
 }
 
 /**
- * Refresh all enabled registries and return a combined list of themes.
+ * Refresh all enabled registries (always fetching fresh, `maxAgeMs: 0`) and
+ * return per-registry outcomes and the combined list of offerable themes.
+ * Sweeps stale cache files afterwards.
  */
-export async function refreshAllRegistries(): Promise<RegistryTheme[]> {
+export async function refreshAllRegistries(): Promise<{ registries: RegistryReach[]; themes: RegistryTheme[] }> {
   const sources = await readSources();
   const enabledSources = sources.sources.filter(s => s.enabled);
   const allThemes: RegistryTheme[] = [];
+  const registries: RegistryReach[] = [];
 
   registryLogger.info('Refreshing all registries', { count: enabledSources.length });
 
   for (const source of enabledSources) {
     try {
-      const { index } = await fetchRegistryIndex(source);
-      allThemes.push(...index.themes.filter(isOfferableRegistryTheme));
-      registryLogger.debug('Refreshed registry', {
-        source: source.name,
-        themeCount: index.themes.length,
-      });
+      const { index, stale } = await fetchRegistryIndex(source, { maxAgeMs: 0 });
+      const offerable = index.themes.filter(isOfferableRegistryTheme);
+      allThemes.push(...offerable);
+      if (stale) {
+        registries.push({
+          name: source.name,
+          url: source.url,
+          ok: false,
+          themeCount: offerable.length,
+          error: stale,
+        });
+      } else {
+        registries.push({
+          name: source.name,
+          url: source.url,
+          ok: true,
+          themeCount: offerable.length,
+          error: null,
+        });
+        registryLogger.debug('Refreshed registry', {
+          source: source.name,
+          themeCount: offerable.length,
+        });
+      }
     } catch (err) {
+      const reason = getErrorMessage(err);
       registryLogger.warn('Failed to refresh registry', {
         source: source.name,
-        error: getErrorMessage(err),
+        error: reason,
       });
-      // Continue with other registries
+      registries.push({
+        name: source.name,
+        url: source.url,
+        ok: false,
+        themeCount: null,
+        error: reason,
+      });
     }
   }
 
-  registryLogger.info('Registry refresh complete', { totalThemes: allThemes.length });
-  return allThemes;
+  registries.push(...unusableReachRows(sources.unusable));
+
+  // Sweep stale or old-format cache files; keep entries for all listed rows
+  // (disabled ones included).
+  const owners = [
+    ...sources.sources.map((s) => ({ name: s.name, url: s.url })),
+    ...sources.unusable
+      .map((row) => {
+        const name = unusableSourceName(row);
+        const url = (row as { url?: unknown } | null | undefined)?.url;
+        return name && typeof url === 'string' && url ? { name, url } : null;
+      })
+      .filter((o): o is { name: string; url: string } => o !== null),
+  ];
+  await registryCache(getThemesDir()).sweep(owners);
+
+  registryLogger.info('Registry refresh complete', {
+    totalThemes: allThemes.length,
+    registries: registries.length,
+    failed: registries.filter((r) => !r.ok).length,
+  });
+  return { registries, themes: allThemes };
 }
 
 /**
- * Search for themes across all enabled registries' cached indexes.
- * Matches against theme id, name, description, and tags.
+ * Search for themes across all enabled registries' cached indexes (1-hour TTL).
+ * Matches against theme id, name, description, and tags, and reports whether
+ * each registry was reached.
  */
 export async function searchThemes(
   query: string
-): Promise<Array<RegistryTheme & { registryName: string; registryUrl: string; verified: boolean }>> {
+): Promise<{
+  themes: Array<RegistryTheme & { registryName: string; registryUrl: string; verified: boolean }>;
+  registries: RegistryReach[];
+}> {
   const sources = await readSources();
   const enabledSources = sources.sources.filter(s => s.enabled);
   const results: Array<RegistryTheme & { registryName: string; registryUrl: string; verified: boolean }> = [];
+  const registries: RegistryReach[] = [];
   const lowerQuery = query.toLowerCase();
 
   registryLogger.debug('Searching themes across registries', { query, sourceCount: enabledSources.length });
 
   for (const source of enabledSources) {
     try {
-      const { index, verified } = await fetchRegistryIndex(source);
-
-      for (const theme of index.themes) {
+      const { index, verified, stale } = await fetchRegistryIndex(source, { maxAgeMs: CACHE_TTL_MS });
+      const offerable = index.themes.filter((theme) => {
         if (!isOfferableRegistryTheme(theme)) {
           registryLogger.debug('Not offering registry theme of an earlier format', {
             source: source.name,
             themeId: theme.id,
             formatVersion: theme.formatVersion,
           });
-          continue;
+          return false;
         }
+        return true;
+      });
+
+      registries.push(
+        stale
+          ? { name: source.name, url: source.url, ok: false, themeCount: offerable.length, error: stale }
+          : { name: source.name, url: source.url, ok: true, themeCount: offerable.length, error: null },
+      );
+
+      for (const theme of offerable) {
         const searchableFields = [
           theme.id,
           theme.name,
@@ -357,16 +467,25 @@ export async function searchThemes(
         }
       }
     } catch (err) {
+      const reason = getErrorMessage(err);
       registryLogger.warn('Failed to search registry', {
         source: source.name,
-        error: getErrorMessage(err),
+        error: reason,
       });
-      // Continue with other registries
+      registries.push({
+        name: source.name,
+        url: source.url,
+        ok: false,
+        themeCount: null,
+        error: reason,
+      });
     }
   }
 
-  registryLogger.debug('Theme search complete', { query, resultCount: results.length });
-  return results;
+  registries.push(...unusableReachRows(sources.unusable));
+
+  registryLogger.debug('Theme search complete', { query, resultCount: results.length, registries: registries.length });
+  return { themes: results, registries };
 }
 
 // ============================================================================
@@ -396,7 +515,7 @@ export async function installFromRegistry(
   let index: RegistryIndex;
   let verified: boolean;
   try {
-    const result = await fetchRegistryIndex(source);
+    const result = await fetchRegistryIndex(source, { maxAgeMs: CACHE_TTL_MS });
     index = result.index;
     verified = result.verified;
   } catch (err) {
@@ -550,7 +669,7 @@ export async function checkForUpdates(): Promise<ThemeUpdate[]> {
 
   for (const source of enabledSources) {
     try {
-      const { index } = await fetchRegistryIndex(source);
+      const { index } = await fetchRegistryIndex(source, { maxAgeMs: CACHE_TTL_MS });
       for (const theme of index.themes) {
         if (!isOfferableRegistryTheme(theme)) continue;
         // Prefer the theme entry from the source it was originally installed from

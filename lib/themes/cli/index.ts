@@ -31,6 +31,10 @@ export {
   removeThemeSource,
   markThemeSourcesFetched,
   unusableSourceName,
+  unusableSourceSentence,
+  registryCache,
+  cacheEntryAgeMs,
   ThemeSourceError,
 } from '../theme-files';
+export { RegistryIndexSchema } from '../types';
 export { JsonStoreError } from '@/lib/files/json-store';

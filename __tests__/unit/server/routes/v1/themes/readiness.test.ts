@@ -56,8 +56,9 @@ jest.mock('@/lib/themes/registry-client', () => ({
   removeSource: jest.fn(),
   installFromRegistry: jest.fn(),
   searchThemes: jest.fn(),
-  refreshAllIndexes: jest.fn(),
+  refreshAllRegistries: jest.fn(),
   getSources: jest.fn(),
+  getUnusableSources: jest.fn(),
   checkForUpdates: jest.fn(),
 }))
 

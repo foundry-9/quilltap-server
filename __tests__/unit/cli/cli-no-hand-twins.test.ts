@@ -92,6 +92,9 @@ const TWINS: Twin[] = [
   // S15.P2: the list of theme registries is read and written by the server's
   // lib/themes/theme-files.ts, through the theme engine bundle.
   { phase: 'S15.P2', what: "the theme registry list named by hand (the theme engine's themeSourcesStore)", pattern: /\bsources\.json\b/, sample: "return path.join(getThemesDir(dataDir), 'sources.json');" },
+  // S15.P8: the theme registry cache folder is owned by the server's
+  // lib/themes/theme-files.ts (registryCache), through the theme engine bundle.
+  { phase: 'S15.P8', what: "the theme registry cache folder named by hand (the theme engine's registryCache)", pattern: /Themes?Dir\([^)]*\),\s*['"]\.cache['"]/, sample: "return path.join(getThemesDir(dataDir), '.cache');" },
   // S16.P1: store path equality and folder membership in SQL come from
   // store-path-sql.ts, through the core bundle.
   {

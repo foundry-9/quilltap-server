@@ -515,7 +515,6 @@ const BLOCKS: Block[] = [
       'lib/mount-index/sync/manifest.ts': 'written whole from a finished sync run, and read by its own strict reader',
     },
     baseline: {
-      'lib/themes/registry-client.ts': 1, // the registry cache; S15.P8
       'lib/themes/bundle-loader.ts': 1, // the theme index; S15.P10
     },
     catches: [

@@ -14,11 +14,13 @@
  * @module themes/theme-files
  */
 
+import { createHash } from 'node:crypto';
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import { z } from 'zod';
-import { defineJsonStore, type JsonStore } from '@/lib/files/json-store';
+import { defineJsonStore, JsonStoreError, type JsonStore } from '@/lib/files/json-store';
 import { logger } from '@/lib/logger';
-import { RegistrySourceSchema, type RegistrySource } from './types';
+import { RegistryIndexSchema, RegistrySourceSchema, type RegistryIndex, type RegistrySource } from './types';
 
 const filesLogger = logger.child({ module: 'theme-files' });
 
@@ -94,6 +96,13 @@ export function startingThemeSources(officialPublicKey: string | undefined): Reg
 export function unusableSourceName(row: unknown): string | null {
   const name = (row as { name?: unknown } | null | undefined)?.name;
   return typeof name === 'string' && name !== '' ? name : null;
+}
+
+/** Plain-language explanation of an unusable registry row (shared by server and CLI). */
+export function unusableSourceSentence(name: string | null): string {
+  return name
+    ? `The registry "${name}" has a mistake in its entry and is not used.`
+    : 'An entry in the list of registries has a mistake in it and no name, and is not used.';
 }
 
 /** A registry that may not be added: its name is taken, or the list could not read it back. */
@@ -219,4 +228,136 @@ export async function mergeThemeSources(store: ThemeSourcesStore, incoming: Them
   });
   filesLogger.debug('Merged theme registries into the list', { added });
   return added;
+}
+
+// ============================================================================
+// REGISTRY INDEX CACHE
+// ============================================================================
+
+const CACHE_DIR_NAME = '.cache';
+
+export interface CacheSourceRef {
+  name: string;
+  url: string;
+}
+
+/** One cached registry index file under `<themesDir>/.cache/`. No `verified` flag is stored. */
+export const CachedRegistryEntrySchema = z.object({
+  name: z.string(),
+  url: z.string(),
+  fetchedAt: z.string(),
+  index: RegistryIndexSchema,
+});
+
+export type CachedRegistryEntry = z.infer<typeof CachedRegistryEntrySchema>;
+
+export interface RegistryCache {
+  read(source: CacheSourceRef): Promise<CachedRegistryEntry | null>;
+  write(source: CacheSourceRef, index: RegistryIndex, at?: string): Promise<void>;
+  remove(source: CacheSourceRef): Promise<void>;
+  sweep(owners: ReadonlyArray<CacheSourceRef>): Promise<string[]>;
+}
+
+/** Age of a cached entry in milliseconds. An unreadable or future `fetchedAt` counts as infinitely old. */
+export function cacheEntryAgeMs(entry: CachedRegistryEntry, now = Date.now()): number {
+  const fetchedAtMs = Date.parse(entry.fetchedAt);
+  if (!Number.isFinite(fetchedAtMs) || fetchedAtMs > now) {
+    return Number.POSITIVE_INFINITY;
+  }
+  return now - fetchedAtMs;
+}
+
+function cacheFileName(source: CacheSourceRef): string {
+  const safeName = source.name.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const hash = createHash('sha256').update(source.url).digest('hex').slice(0, 8);
+  return `${safeName}-${hash}.json`;
+}
+
+/**
+ * Shared cache of fetched theme registry indexes under `<themesDir>/.cache/`.
+ * Used by both the server (`lib/themes/registry-client.ts`) and the CLI.
+ */
+export function registryCache(themesDir: string): RegistryCache {
+  const cacheDir = path.join(themesDir, CACHE_DIR_NAME);
+
+  const entryStore = (filePath: string) =>
+    defineJsonStore<CachedRegistryEntry | null>('cached theme registry index', {
+      path: () => filePath,
+      schema: CachedRegistryEntrySchema.nullable(),
+      initial: () => null,
+      whenInvalid: 'discard',
+    });
+
+  return {
+    async read(source: CacheSourceRef): Promise<CachedRegistryEntry | null> {
+      const filePath = path.join(cacheDir, cacheFileName(source));
+      let entry: CachedRegistryEntry | null;
+      try {
+        entry = await entryStore(filePath).read();
+      } catch (err) {
+        if (err instanceof JsonStoreError) {
+          filesLogger.debug('Registry cache file could not be read; treating as miss', {
+            name: source.name,
+            code: err.code,
+          });
+          return null;
+        }
+        throw err;
+      }
+      if (!entry || entry.name !== source.name || entry.url !== source.url) {
+        return null;
+      }
+      return entry;
+    },
+
+    async write(source: CacheSourceRef, index: RegistryIndex, at: string = new Date().toISOString()): Promise<void> {
+      const filePath = path.join(cacheDir, cacheFileName(source));
+      await entryStore(filePath).update(() => ({
+        next: {
+          name: source.name,
+          url: source.url,
+          fetchedAt: at,
+          index,
+        },
+        result: undefined,
+      }));
+      filesLogger.debug('Wrote registry cache entry', {
+        name: source.name,
+        url: source.url,
+        themes: index.themes.length,
+      });
+    },
+
+    async remove(source: CacheSourceRef): Promise<void> {
+      const filePath = path.join(cacheDir, cacheFileName(source));
+      try {
+        await fs.unlink(filePath);
+        filesLogger.debug('Removed registry cache entry', { name: source.name, url: source.url });
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+      }
+    },
+
+    async sweep(owners: ReadonlyArray<CacheSourceRef>): Promise<string[]> {
+      const keep = new Set(owners.map(cacheFileName));
+      let entries: string[];
+      try {
+        entries = await fs.readdir(cacheDir);
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
+        filesLogger.debug('Could not read registry cache directory for sweep', { error: (err as Error).message });
+        return [];
+      }
+      const removed: string[] = [];
+      for (const file of entries) {
+        if (keep.has(file)) continue;
+        await fs.rm(path.join(cacheDir, file), { recursive: true, force: true }).catch(() => undefined);
+        removed.push(file);
+      }
+      if (removed.length > 0) {
+        filesLogger.debug('Swept stale registry cache files', { removed });
+      }
+      return removed;
+    },
+  };
 }
