@@ -495,9 +495,13 @@ const BLOCKS: Block[] = [
   {
     name: 'staged-swap',
     door: 'createStagedSwap(name, root) (lib/files/staged-swap.ts) to replace an installed folder',
-    find: [/['"`\/]\.(?:staging|previous)\b/],
+    find: [/['"`\/]\.(?:staging|previous|locks)\b/],
     homes: ['lib/files/staged-swap.ts'],
-    catches: ["const STAGING = '.staging'", 'const old = `${root}/.previous/${dir}`'],
+    catches: [
+      "const STAGING = '.staging'",
+      'const old = `${root}/.previous/${dir}`',
+      "const lock = path.join(root, '.locks', `${id}.lock`)",
+    ],
     passes: ["createStagedSwap('plugins', root)", 'const next = { ...previous, a: 1 }'],
   },
   {

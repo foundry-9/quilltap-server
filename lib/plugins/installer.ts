@@ -187,7 +187,7 @@ async function pathExists(target: string): Promise<boolean> {
  */
 export async function recoverInterruptedPluginInstalls(
   baseDir: string = getPluginsNpmDir(),
-): Promise<{ restored: string[]; stagingRemoved: string[] }> {
+): Promise<{ restored: string[]; stagingRemoved: string[]; skippedHeld: string[] }> {
   return createStagedSwap('plugins', () => baseDir).recoverInterrupted();
 }
 

@@ -1555,7 +1555,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `1f4357905d28af647efce5a29845f6b986d72042315e8e946f79fc38cd0aff98`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `7eac4f81db0e4425dd132081a778c68bd914f9617ef7696e2605a21a67333855`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -4014,9 +4014,9 @@ Tags on characters, chats, connection, image and embedding profiles, and files.
 | GET | `registry-sources` | read | List the configured registry sources and any unusable entries |  | json |
 | GET | `updates` | read | Check the registries for newer versions of installed themes |  | json |
 | POST | `add-source` | write | Add a registry source (409 when the name is already taken) |  | json |
-| POST | `install` | write | Install a .qtap-theme bundle from a multipart upload and load it |  | json |
-| POST | `install-from-url` | write | Download and install a .qtap-theme bundle from a URL and load it | yes | json |
-| POST | `install-registry` | write | Install a theme from a registry and load it |  | json |
+| POST | `install` | write | Install a .qtap-theme bundle from a multipart upload and load it (409 when another process is installing or removing it) |  | json |
+| POST | `install-from-url` | write | Download and install a .qtap-theme bundle from a URL and load it (409 when busy) | yes | json |
+| POST | `install-registry` | write | Install a theme from a registry and load it (409 when busy) |  | json |
 | POST | `refresh` | write | Fetch every enabled registry's index fresh, cache it, sweep old cache files, and return per-registry reach |  | json |
 | POST | `remove-source` | write | Remove a registry source by name (404 when unknown; returns the removed source) |  | json |
 
@@ -4033,7 +4033,7 @@ Tags on characters, chats, connection, image and embedding profiles, and files.
 | GET | — | read | Get one installed theme's metadata |  | json |
 | GET | `export` | read | Download a bundle theme as a .qtap-theme archive |  | bytes |
 | GET | `tokens` | read | Get what the client needs to apply a theme: compiled CSS, choices, features, fonts, icons and images |  | json |
-| DELETE | — | destructive | Uninstall a bundle theme, forget a refused one, or remove an installed theme folder on disk |  | json |
+| DELETE | — | destructive | Uninstall a bundle theme, forget a refused one, or remove an installed theme folder on disk (409 when busy) |  | json |
 
 ### `tools`
 

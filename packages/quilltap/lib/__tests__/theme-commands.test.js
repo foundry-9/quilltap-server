@@ -275,6 +275,46 @@ describe('quilltap themes install / uninstall / export', () => {
     expect(res.json.error.details).toMatchObject({ valid: false });
   });
 
+  it('offline install exits 7 (CONFLICT) and changes nothing when another live process holds the theme lock (#1457)', async () => {
+    const v1 = await makeBundle('moss-v1', { ...MANIFEST, id: 'moss', name: 'Moss', version: '1.0.0' });
+    expect((await run(['install', v1])).code).toBe(0);
+
+    const lockDir = path.join(themesDir(), '.locks');
+    await fsp.mkdir(lockDir, { recursive: true });
+    const now = new Date().toISOString();
+    await fsp.writeFile(
+      path.join(lockDir, 'moss.lock'),
+      JSON.stringify({ pid: process.ppid, hostname: os.hostname(), startedAt: now, lastHeartbeat: now }),
+    );
+
+    const listDir = (dir) => {
+      const entries = [];
+      const walk = (curr) => {
+        for (const e of fs.readdirSync(curr, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+          const full = path.join(curr, e.name);
+          const stat = fs.lstatSync(full);
+          if (e.isDirectory()) {
+            entries.push({ rel: path.relative(dir, full), dir: true });
+            walk(full);
+          } else {
+            entries.push({ rel: path.relative(dir, full), size: stat.size, mtimeMs: stat.mtimeMs });
+          }
+        }
+      };
+      walk(dir);
+      return entries;
+    };
+
+    const before = listDir(themesDir());
+    const v2 = await makeBundle('moss-v2', { ...MANIFEST, id: 'moss', name: 'Moss', version: '2.0.0' });
+    const res = await run(['install', v2, '--json']);
+    const after = listDir(themesDir());
+
+    expect(res.code).toBe(7);
+    expect(res.json.error.code).toBe('CONFLICT');
+    expect(after).toEqual(before);
+  });
+
   it('update of a registry theme records the registry name and download address (S15.P10)', async () => {
     const v1 = await makeBundle('moss-v1', { ...MANIFEST, id: 'moss', name: 'Moss', version: '1.0.0' });
     expect((await run(['install', v1])).code).toBe(0);

@@ -521,7 +521,7 @@ export async function searchThemes(
 export async function installFromRegistry(
   themeId: string,
   registryUrl: string
-): Promise<{ success: boolean; error?: string; refused?: RefusedTheme; fault?: true; themeId?: string; version?: string }> {
+): Promise<{ success: boolean; error?: string; refused?: RefusedTheme; fault?: true; busy?: true; themeId?: string; version?: string }> {
   registryLogger.info('Installing theme from registry', { themeId, registryUrl });
 
   // Find the registry source
@@ -631,7 +631,13 @@ export async function installFromRegistry(
       signatureVerified: verified,
     });
     if (!installResult.success) {
-      return { success: false, error: installResult.error, refused: installResult.refused, fault: installResult.fault };
+      return {
+        success: false,
+        error: installResult.error,
+        refused: installResult.refused,
+        fault: installResult.fault,
+        ...(installResult.busy ? { busy: true as const } : {}),
+      };
     }
 
     registryLogger.info('Theme installed from registry', {

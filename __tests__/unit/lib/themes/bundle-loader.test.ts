@@ -24,6 +24,22 @@ jest.mock('@/lib/logger', () => {
   return { logger: { ...log, child: () => log } };
 });
 
+jest.mock('@/lib/utils/sleep', () => {
+  const actual = jest.requireActual('@/lib/utils/sleep');
+  return {
+    ...actual,
+    sleep: jest.fn(async () => undefined),
+  };
+});
+
+jest.mock('@/lib/database/backends/sqlite/instance-lock-core', () => {
+  const actual = jest.requireActual('@/lib/database/backends/sqlite/instance-lock-core');
+  return {
+    ...actual,
+    pidLooksLikeNode: jest.fn((...args: unknown[]) => actual.pidLooksLikeNode(...args)),
+  };
+});
+
 const mockSafeFetch = jest.fn();
 jest.mock('@/lib/net/safe-fetch', () => ({
   safeFetch: (...args: unknown[]) => mockSafeFetch(...args),
@@ -608,6 +624,102 @@ describe('Theme Bundle Loader', () => {
 
       expect(await exists(path.join(mockThemesDir, '.previous', 'moss', 'theme.json'))).toBe(true);
       expect(await fs.readFile(path.join(mockThemesDir, 'moss', 'marker.txt'), 'utf-8')).toBe('untouched');
+    });
+
+    test('recovery that skipped a held folder runs again on the next call, while one that skipped nothing does not (#1457)', async () => {
+      resetThemeSwapRecoveryForTest();
+
+      await writeBundleDir(path.join(mockThemesDir, '.previous', 'moss'), mossManifest('1.0.0'));
+      await fs.mkdir(path.join(mockThemesDir, 'moss'), { recursive: true });
+      await fs.writeFile(path.join(mockThemesDir, 'moss', 'partial.txt'), 'half');
+      await fs.mkdir(path.join(mockThemesDir, '.locks'), { recursive: true });
+      const now = new Date().toISOString();
+      await fs.writeFile(
+        path.join(mockThemesDir, '.locks', 'moss.lock'),
+        JSON.stringify({ pid: process.ppid, hostname: os.hostname(), startedAt: now, lastHeartbeat: now }),
+      );
+
+      const first = (await recoverInterruptedThemeInstalls()) as {
+        restored: string[];
+        stagingRemoved: string[];
+        skippedHeld?: string[];
+      };
+      expect(first.skippedHeld).toEqual(['moss']);
+      expect(first.restored).toEqual([]);
+
+      // Holder dies (lock replaced with a dead PID)
+      const deadPid = 2 ** 22 + 4321;
+      await fs.writeFile(
+        path.join(mockThemesDir, '.locks', 'moss.lock'),
+        JSON.stringify({ pid: deadPid, hostname: os.hostname(), startedAt: now, lastHeartbeat: now }),
+      );
+
+      const second = (await recoverInterruptedThemeInstalls()) as {
+        restored: string[];
+        stagingRemoved: string[];
+        skippedHeld?: string[];
+      };
+      expect(second.restored).toEqual(['moss']);
+      expect(second.skippedHeld).toEqual([]);
+
+      // Now that nothing was skipped, a third call does nothing
+      await writeBundleDir(path.join(mockThemesDir, '.previous', 'fern'), fernManifest('1.0.0'));
+      const third = await recoverInterruptedThemeInstalls();
+      expect(third.restored).toEqual([]);
+      expect(await exists(path.join(mockThemesDir, '.previous', 'fern', 'theme.json'))).toBe(true);
+    });
+
+    test('installThemeBundle runs deferred recovery before installing when an earlier recovery skipped a folder (#1457)', async () => {
+      resetThemeSwapRecoveryForTest();
+
+      await writeBundleDir(path.join(mockThemesDir, '.previous', 'moss'), mossManifest('1.0.0'));
+      await fs.mkdir(path.join(mockThemesDir, '.locks'), { recursive: true });
+      const now = new Date().toISOString();
+      await fs.writeFile(
+        path.join(mockThemesDir, '.locks', 'moss.lock'),
+        JSON.stringify({ pid: process.ppid, hostname: os.hostname(), startedAt: now, lastHeartbeat: now }),
+      );
+
+      const skipped = (await recoverInterruptedThemeInstalls()) as { skippedHeld?: string[] };
+      expect(skipped.skippedHeld).toEqual(['moss']);
+
+      // Holder dies before the next install (of fern)
+      const deadPid = 2 ** 22 + 4321;
+      await fs.writeFile(
+        path.join(mockThemesDir, '.locks', 'moss.lock'),
+        JSON.stringify({ pid: deadPid, hostname: os.hostname(), startedAt: now, lastHeartbeat: now }),
+      );
+
+      const fernZip = await createTestBundle(path.join(tempDir, 'fern'), fernManifest('1.0.0'));
+      const res = await installThemeBundle(fernZip);
+      expect(res.success).toBe(true);
+
+      // moss was recovered before fern installed
+      expect(await exists(path.join(mockThemesDir, 'moss', 'theme.json'))).toBe(true);
+      expect(await exists(path.join(mockThemesDir, '.previous', 'moss'))).toBe(false);
+    });
+
+    test('installThemeBundle returns busy: true and leaves installed moss untouched when another live process holds moss lock (#1457)', async () => {
+      const v1Zip = await createTestBundle(path.join(tempDir, 'v1'), mossManifest('1.0.0'));
+      expect((await installThemeBundle(v1Zip)).success).toBe(true);
+
+      await fs.mkdir(path.join(mockThemesDir, '.locks'), { recursive: true });
+      const now = new Date().toISOString();
+      await fs.writeFile(
+        path.join(mockThemesDir, '.locks', 'moss.lock'),
+        JSON.stringify({ pid: process.ppid, hostname: os.hostname(), startedAt: now, lastHeartbeat: now }),
+      );
+
+      const v2Zip = await createTestBundle(path.join(tempDir, 'v2'), mossManifest('2.0.0'));
+      const result = (await installThemeBundle(v2Zip)) as { success: boolean; busy?: boolean; fault?: boolean; error?: string };
+
+      expect(result.success).toBe(false);
+      expect(result.busy).toBe(true);
+      expect(result.fault).toBeUndefined();
+      expect(result.error).toMatch(/moss/i);
+
+      const manifestOnDisk = JSON.parse(await fs.readFile(path.join(mockThemesDir, 'moss', 'theme.json'), 'utf-8'));
+      expect(manifestOnDisk.version).toBe('1.0.0');
     });
   });
 });

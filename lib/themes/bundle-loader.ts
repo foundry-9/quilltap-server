@@ -67,12 +67,16 @@ export interface InstallResult {
   refused?: RefusedTheme;
   /** Set when the bundle was sound and the install itself could not be completed: the server's failure, not the request's. */
   fault?: true;
+  /** Set when another process is currently installing or removing this theme. */
+  busy?: true;
 }
 
 export interface UninstallResult {
   success: boolean;
   themeId: string;
   error?: string;
+  /** Set when another process is currently installing or removing this theme. */
+  busy?: true;
 }
 
 /** A loaded bundle, validated and compiled by the theme engine. */
@@ -164,17 +168,28 @@ export async function mergeRestoredThemesIntoIndex(
 /**
  * Once per process (outside the job child), recover any theme install or
  * uninstall interrupted mid-swap and reconcile each restored folder's version
- * in `themes-index.json`.
+ * in `themes-index.json`. If any folder was skipped because another process
+ * held its lock, the flag stays unset so the next call tries again.
  */
-export async function recoverInterruptedThemeInstalls(): Promise<{ restored: string[]; stagingRemoved: string[] }> {
-  const empty = { restored: [] as string[], stagingRemoved: [] as string[] };
+export async function recoverInterruptedThemeInstalls(): Promise<{
+  restored: string[];
+  stagingRemoved: string[];
+  skippedHeld: string[];
+}> {
+  const empty = {
+    restored: [] as string[],
+    stagingRemoved: [] as string[],
+    skippedHeld: [] as string[],
+  };
   if (isJobChild() || recoveryState.ran) {
     return empty;
   }
-  recoveryState.ran = true;
 
   const themesDir = getThemesDir();
   const outcome = await createStagedSwap('themes', () => themesDir).recoverInterrupted();
+  if (outcome.skippedHeld.length === 0) {
+    recoveryState.ran = true;
+  }
 
   if (outcome.restored.length > 0) {
     const restoredInfo = new Map<string, { id: string; version: string }>();
@@ -236,12 +251,18 @@ export async function installThemeBundle(
   source: ThemeInstallSource = { kind: 'file' },
 ): Promise<InstallResult> {
   bundleLogger.info('Installing theme bundle', { zipPath, source: source.kind });
+  await recoverInterruptedThemeInstalls();
 
   const result = await installThemeBundleIntoDir(getThemesDir(), zipPath, source);
   if (!result.ok) {
     if (result.error) {
       bundleLogger.error('Failed to install theme bundle', { zipPath, error: result.error });
-      return { success: false, error: result.error, ...(result.fault ? { fault: true as const } : {}) };
+      return {
+        success: false,
+        error: result.error,
+        ...(result.fault ? { fault: true as const } : {}),
+        ...(result.busy ? { busy: true as const } : {}),
+      };
     }
     const errorMsg = result.validation.errors.join('; ');
     bundleLogger.error('Theme bundle validation failed', { zipPath, errors: result.validation.errors });
@@ -312,6 +333,7 @@ export async function installThemeBundleFromUrl(url: string): Promise<InstallRes
  */
 export async function uninstallThemeBundle(themeId: string): Promise<UninstallResult> {
   bundleLogger.info('Uninstalling theme bundle', { themeId });
+  await recoverInterruptedThemeInstalls();
 
   try {
     const themesDir = getThemesDir();
@@ -327,7 +349,12 @@ export async function uninstallThemeBundle(themeId: string): Promise<UninstallRe
       if (!result.notFound) {
         bundleLogger.error('Failed to uninstall theme bundle', { themeId, error: result.error });
       }
-      return { success: false, themeId, error: result.error };
+      return {
+        success: false,
+        themeId,
+        error: result.error,
+        ...(result.busy ? { busy: true as const } : {}),
+      };
     }
 
     bundleLogger.info('Theme bundle uninstalled successfully', { themeId });

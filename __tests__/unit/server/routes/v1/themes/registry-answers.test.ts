@@ -221,4 +221,37 @@ describe('CLI-aligned route statuses and disk fallback (S15.P18)', () => {
     expect(res.status).toBe(404);
     expect(uninstallThemeBundle).not.toHaveBeenCalled();
   });
+
+  it('POST ?action=install and DELETE answer 409 when the theme is busy in another process (#1457)', async () => {
+    const { installThemeBundle } = await import('@/lib/themes/bundle-loader');
+    jest.mocked(installThemeBundle).mockResolvedValue({
+      success: false,
+      busy: true,
+      error: 'Another install or removal of "moss" is under way (process 1234).',
+    } as never);
+
+    const form = new FormData();
+    form.append('theme', new File([new Uint8Array([1, 2, 3])], 'moss.qtap-theme'));
+    const installRes = await POST(new Request('http://localhost/api/v1/themes?action=install', {
+      method: 'POST',
+      body: form,
+    }));
+    expect(installRes.status).toBe(409);
+
+    fs.mkdirSync(path.join(mockThemesDir, 'moss'), { recursive: true });
+    jest.mocked(themeRegistry.get).mockReturnValue(null);
+    jest.mocked(themeRegistry.getRefusedTheme).mockReturnValue(null);
+    jest.mocked(uninstallThemeBundle).mockResolvedValue({
+      success: false,
+      themeId: 'moss',
+      busy: true,
+      error: 'Another install or removal of "moss" is under way (process 1234).',
+    } as never);
+
+    const deleteRes = await DELETE(
+      new Request('http://localhost/api/v1/themes/moss', { method: 'DELETE' }),
+      { params: Promise.resolve({ themeId: 'moss' }) },
+    );
+    expect(deleteRes.status).toBe(409);
+  });
 });

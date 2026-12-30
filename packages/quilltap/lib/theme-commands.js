@@ -175,6 +175,8 @@ function problemsFound(summary, details) {
   return new CliError('PROBLEMS_FOUND', summary, { details });
 }
 
+const BUSY_THEME_HINT = 'Another quilltap themes command, or Quilltap starting up, is working on this theme. Try again in a moment.';
+
 // ============================================================================
 // COMMANDS
 // ============================================================================
@@ -336,6 +338,9 @@ async function installTheme(source, dataDir, ctx) {
   } else {
     const result = await engine.installThemeBundleIntoDir(getThemesDir(dataDir), resolvedSource, { kind: 'file' });
     if (!result.ok) {
+      if (result.busy) {
+        throw new CliError('CONFLICT', result.error, { hint: BUSY_THEME_HINT });
+      }
       if (result.storeError) {
         throw cliErrorFromStore(result.storeError);
       }
@@ -397,6 +402,9 @@ async function uninstallTheme(themeId, dataDir, ctx) {
     if (!result.ok) {
       if (result.notFound) {
         throw new CliError('NOT_FOUND', `Theme "${themeId}" not found.`);
+      }
+      if (result.busy) {
+        throw new CliError('CONFLICT', result.error, { hint: BUSY_THEME_HINT });
       }
       if (result.storeError) {
         throw cliErrorFromStore(result.storeError);

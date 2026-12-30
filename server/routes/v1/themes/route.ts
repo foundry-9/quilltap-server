@@ -146,8 +146,9 @@ async function hotLoadInstalledTheme(themeId: string | undefined): Promise<void>
  * A sound bundle the server could not put in place (the disk, the index) is a
  * 500, so the command line reports it as it does the same failure offline.
  */
-function installFailure(prefix: string, result: { error?: string; refused?: { message: string }; fault?: true }) {
+function installFailure(prefix: string, result: { error?: string; refused?: { message: string }; fault?: true; busy?: true }) {
   if (result.refused) return badRequest(result.refused.message);
+  if (result.busy) return conflict(publicErrorMessage(result.error));
   const sentence = `${prefix}: ${publicErrorMessage(result.error)}`;
   return result.fault ? serverError(sentence) : badRequest(sentence);
 }

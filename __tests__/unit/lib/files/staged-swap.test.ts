@@ -20,7 +20,26 @@ jest.mock('@/lib/logger', () => {
   return { logger: makeLogger() };
 });
 
+jest.mock('@/lib/database/backends/sqlite/instance-lock-core', () => {
+  const actual = jest.requireActual('@/lib/database/backends/sqlite/instance-lock-core');
+  return {
+    ...actual,
+    pidLooksLikeNode: jest.fn((...args: unknown[]) => actual.pidLooksLikeNode(...args)),
+  };
+});
+
+jest.mock('@/lib/utils/sleep', () => {
+  const actual = jest.requireActual('@/lib/utils/sleep');
+  return {
+    ...actual,
+    sleep: jest.fn(async () => undefined),
+  };
+});
+
+import * as stagedSwapModule from '@/lib/files/staged-swap';
 import { createStagedSwap } from '@/lib/files/staged-swap';
+import { pidLooksLikeNode } from '@/lib/database/backends/sqlite/instance-lock-core';
+import { sleep } from '@/lib/utils/sleep';
 
 let tempRoot: string;
 let root: string;
@@ -138,7 +157,7 @@ describe('createStagedSwap (S15.P9)', () => {
     const swapper = createStagedSwap('test', () => root);
     const outcome = await swapper.recoverInterrupted();
 
-    expect(outcome).toEqual({ restored: ['a'], stagingRemoved: ['b-123'] });
+    expect(outcome).toEqual({ restored: ['a'], stagingRemoved: ['b-123'], skippedHeld: [] });
     expect(readMarker(path.join(root, 'a'))).toBe('v1-good');
     expect(fs.readdirSync(path.join(root, '.previous'))).toEqual([]);
     expect(fs.readdirSync(path.join(root, '.staging'))).toEqual([]);
@@ -155,7 +174,7 @@ describe('createStagedSwap (S15.P9)', () => {
     const swap = await swapper.swapIn('a', staged);
     const outcome = await swapper.recoverInterrupted();
 
-    expect(outcome).toEqual({ restored: [], stagingRemoved: [] });
+    expect(outcome).toEqual({ restored: [], stagingRemoved: [], skippedHeld: [] });
     expect(readMarker(path.join(root, 'a'))).toBe('v2');
     expect(fs.existsSync(extraStaged)).toBe(true);
 
@@ -171,7 +190,7 @@ describe('createStagedSwap (S15.P9)', () => {
     try {
       const swapper = createStagedSwap('test', () => root);
       const outcome = await swapper.recoverInterrupted();
-      expect(outcome).toEqual({ restored: [], stagingRemoved: [] });
+      expect(outcome).toEqual({ restored: [], stagingRemoved: [], skippedHeld: [] });
       expect(fs.existsSync(path.join(root, '.previous', 'a'))).toBe(true);
       expect(fs.existsSync(path.join(root, '.staging', 'b-123'))).toBe(true);
     } finally {
@@ -203,7 +222,7 @@ describe('createStagedSwap (S15.P9)', () => {
     const swapA = await swapperA.swapIn('a', stagedA);
 
     const outcomeB = await swapperB.recoverInterrupted();
-    expect(outcomeB).toEqual({ restored: ['a'], stagingRemoved: [] });
+    expect(outcomeB).toEqual({ restored: ['a'], stagingRemoved: [], skippedHeld: [] });
     expect(readMarker(path.join(rootB, 'a'))).toBe('b-v1');
     expect(readMarker(path.join(rootA, 'a'))).toBe('a-v2');
 
@@ -241,7 +260,7 @@ describe('createStagedSwap (S15.P9)', () => {
 
     const swap = await swapper.moveOut('a');
     const outcome = await swapper.recoverInterrupted();
-    expect(outcome).toEqual({ restored: [], stagingRemoved: [] });
+    expect(outcome).toEqual({ restored: [], stagingRemoved: [], skippedHeld: [] });
     expect(fs.existsSync(path.join(root, 'a'))).toBe(false);
     expect(readMarker(path.join(root, '.previous', 'a'))).toBe('v1');
 
@@ -376,6 +395,199 @@ describe('createStagedSwap (S15.P9)', () => {
     const outcome = await swapper.recoverInterrupted();
     expect(outcome.restored).toEqual(['a']);
     expect(readMarker(path.join(root, 'a'))).toBe('only-copy');
+  });
+
+  describe('the lock on disk (#1454, #1457)', () => {
+    const DEAD_PID = 2 ** 22 + 4321;
+
+    function lockPathFor(dirName: string): string {
+      return path.join(root, '.locks', `${dirName}.lock`);
+    }
+
+    function writeLock(dirName: string, pid: number, startedAt = new Date().toISOString()): void {
+      const file = lockPathFor(dirName);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(
+        file,
+        JSON.stringify({ pid, hostname: os.hostname(), startedAt, lastHeartbeat: startedAt }),
+        'utf-8',
+      );
+    }
+
+    beforeEach(() => {
+      jest.mocked(pidLooksLikeNode).mockReset().mockReturnValue(true);
+      jest.mocked(sleep).mockReset().mockResolvedValue(undefined);
+    });
+
+    it('stage marks the folder in flight so recoverInterrupted leaves its staging folder alone (#1454)', async () => {
+      const swapper = createStagedSwap('test', () => root);
+      const staged = await swapper.stage('a');
+      writeMarker(staged, 'downloading');
+
+      const outcome = await swapper.recoverInterrupted();
+      expect(outcome.stagingRemoved).toEqual([]);
+      expect(fs.existsSync(staged)).toBe(true);
+      expect(readMarker(staged)).toBe('downloading');
+
+      await swapper.discard(staged);
+    });
+
+    it('stage creates .locks/<a>.lock naming this process and discard removes it', async () => {
+      const swapper = createStagedSwap('test', () => root);
+      const staged = await swapper.stage('a');
+
+      expect(fs.existsSync(lockPathFor('a'))).toBe(true);
+      const record = JSON.parse(fs.readFileSync(lockPathFor('a'), 'utf-8'));
+      expect(record.pid).toBe(process.pid);
+      expect(record.hostname).toBe(os.hostname());
+      expect(record.lastHeartbeat).toBe(record.startedAt);
+
+      await swapper.discard(staged);
+      expect(fs.existsSync(lockPathFor('a'))).toBe(false);
+    });
+
+    it('removes the lock after commit, after rollBack, and after a swapIn whose rename fails', async () => {
+      const swapper = createStagedSwap('test', () => root);
+
+      // commit
+      let staged = await swapper.stage('a');
+      expect(fs.existsSync(lockPathFor('a'))).toBe(true);
+      writeMarker(staged, 'v1');
+      let swap = await swapper.swapIn('a', staged);
+      await swap.commit();
+      expect(fs.existsSync(lockPathFor('a'))).toBe(false);
+
+      // rollBack
+      staged = await swapper.stage('a');
+      expect(fs.existsSync(lockPathFor('a'))).toBe(true);
+      writeMarker(staged, 'v2');
+      swap = await swapper.swapIn('a', staged);
+      await swap.rollBack();
+      expect(fs.existsSync(lockPathFor('a'))).toBe(false);
+
+      // failed swapIn rename
+      staged = await swapper.stage('a');
+      expect(fs.existsSync(lockPathFor('a'))).toBe(true);
+      writeMarker(staged, 'v3');
+      const realRename = fsPromises.rename.bind(fsPromises);
+      let calls = 0;
+      const renameSpy = jest.spyOn(fsPromises, 'rename').mockImplementation(async (oldPath, newPath) => {
+        calls++;
+        if (calls === 2) throw new Error('simulated second rename failure');
+        return realRename(oldPath, newPath);
+      });
+      await expect(swapper.swapIn('a', staged)).rejects.toThrow('simulated second rename failure');
+      renameSpy.mockRestore();
+      expect(fs.existsSync(lockPathFor('a'))).toBe(false);
+    });
+
+    it('stage throws StagedSwapBusyError and creates nothing under .staging when a live holder holds the lock', async () => {
+      writeLock('a', process.ppid);
+      const swapper = createStagedSwap('test', () => root);
+
+      const BusyCtor = (stagedSwapModule as Record<string, unknown>).StagedSwapBusyError as
+        | (new (...args: never[]) => Error & { code: string; dirName: string })
+        | undefined;
+      expect(typeof BusyCtor).toBe('function');
+
+      await expect(swapper.stage('a')).rejects.toMatchObject({
+        code: 'BUSY',
+        dirName: 'a',
+      });
+      expect(fs.existsSync(path.join(root, '.staging'))).toBe(false);
+    });
+
+    it('moveOut throws StagedSwapBusyError and leaves the folder untouched when a live holder holds the lock', async () => {
+      writeMarker(path.join(root, 'a'), 'v1');
+      writeLock('a', process.ppid);
+      const swapper = createStagedSwap('test', () => root);
+
+      await expect(swapper.moveOut('a')).rejects.toMatchObject({
+        code: 'BUSY',
+        dirName: 'a',
+      });
+      expect(readMarker(path.join(root, 'a'))).toBe('v1');
+      expect(fs.existsSync(path.join(root, '.previous', 'a'))).toBe(false);
+    });
+
+    it('stage replaces a dead holder lock with one naming this process', async () => {
+      writeLock('a', DEAD_PID);
+      const swapper = createStagedSwap('test', () => root);
+
+      const staged = await swapper.stage('a');
+      const record = JSON.parse(fs.readFileSync(lockPathFor('a'), 'utf-8'));
+      expect(record.pid).toBe(process.pid);
+      await swapper.discard(staged);
+    });
+
+    it('recoverInterrupted waits up to ~2 seconds then puts a still-held folder in skippedHeld without restoring it', async () => {
+      writeMarker(path.join(root, '.previous', 'a'), 'v1');
+      writeMarker(path.join(root, 'a'), 'v2');
+      writeLock('a', process.ppid);
+
+      const swapper = createStagedSwap('test', () => root);
+      const outcome = (await swapper.recoverInterrupted()) as {
+        restored: string[];
+        stagingRemoved: string[];
+        skippedHeld?: string[];
+      };
+
+      expect(outcome.restored).toEqual([]);
+      expect(outcome.skippedHeld).toEqual(['a']);
+      expect(readMarker(path.join(root, 'a'))).toBe('v2');
+      expect(readMarker(path.join(root, '.previous', 'a'))).toBe('v1');
+      expect(jest.mocked(sleep).mock.calls.length).toBeGreaterThanOrEqual(15);
+    });
+
+    it('recoverInterrupted does not restore when the holder releases its lock and finishes during the wait', async () => {
+      writeMarker(path.join(root, '.previous', 'a'), 'v1');
+      writeMarker(path.join(root, 'a'), 'v2');
+      writeLock('a', process.ppid);
+
+      let ticks = 0;
+      jest.mocked(sleep).mockImplementation(async () => {
+        ticks++;
+        if (ticks === 3) {
+          // Holder commits: deletes .previous/a and releases its lock.
+          fs.rmSync(path.join(root, '.previous', 'a'), { recursive: true, force: true });
+          fs.rmSync(lockPathFor('a'), { force: true });
+        }
+      });
+
+      const swapper = createStagedSwap('test', () => root);
+      const outcome = (await swapper.recoverInterrupted()) as {
+        restored: string[];
+        stagingRemoved: string[];
+        skippedHeld?: string[];
+      };
+
+      expect(outcome.restored).toEqual([]);
+      expect(outcome.skippedHeld).toEqual([]);
+      expect(readMarker(path.join(root, 'a'))).toBe('v2');
+    });
+
+    it('recoverInterrupted restores .previous and removes the lock when the holder is dead', async () => {
+      writeMarker(path.join(root, '.previous', 'a'), 'v1');
+      writeMarker(path.join(root, 'a'), 'v2-half');
+      writeLock('a', DEAD_PID);
+
+      const swapper = createStagedSwap('test', () => root);
+      const outcome = (await swapper.recoverInterrupted()) as {
+        restored: string[];
+        stagingRemoved: string[];
+        skippedHeld?: string[];
+      };
+
+      expect(outcome.restored).toEqual(['a']);
+      expect(outcome.skippedHeld).toEqual([]);
+      expect(readMarker(path.join(root, 'a'))).toBe('v1');
+      expect(fs.existsSync(lockPathFor('a'))).toBe(false);
+    });
+
+    it('stage refuses .locks as a folder name', async () => {
+      const swapper = createStagedSwap('test', () => root);
+      await expect(swapper.stage('.locks')).rejects.toThrow();
+    });
   });
 
   it.each(['', '.', '..', 'a/b', 'a\\b', '.staging', '.previous'])(

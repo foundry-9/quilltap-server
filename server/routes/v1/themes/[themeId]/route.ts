@@ -11,7 +11,7 @@ import { themeRegistry } from '@/lib/themes/theme-registry';
 import { initializePlugins, isPluginSystemInitialized } from '@/lib/startup/plugin-initialization';
 import { logger } from '@/lib/logger';
 import { buildContentDisposition } from '@/lib/api/content-disposition';
-import { successResponse, notFound, badRequest, serverError, messageResponse } from '@/lib/api/responses';
+import { successResponse, notFound, badRequest, conflict, serverError, messageResponse } from '@/lib/api/responses';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { uninstallThemeBundle, exportThemeAsBundle } from '@/lib/themes/bundle-loader';
 import { compiledThemeCss } from '@/lib/themes/engine/compile';
@@ -253,6 +253,9 @@ async function handleUninstall(themeId: string): Promise<Response> {
 
   const result = await uninstallThemeBundle(themeId);
   if (!result.success) {
+    if (result.busy) {
+      return conflict(publicErrorMessage(result.error));
+    }
     return serverError(`Failed to uninstall theme: ${publicErrorMessage(result.error)}`);
   }
 

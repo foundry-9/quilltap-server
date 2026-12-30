@@ -319,7 +319,7 @@ describe('staged plugin install (#477)', () => {
     const result = await installPlugin(PKG);
 
     expect(result.success).toBe(true);
-    expect(recovered).toEqual({ restored: [], stagingRemoved: [] });
+    expect(recovered).toEqual({ restored: [], stagingRemoved: [], skippedHeld: [] });
     expect(seenDuringReload).toBe('1.1.0');
     expect(installedVersion(npmDir)).toBe('1.1.0');
   });
@@ -720,6 +720,25 @@ describe('staged plugin install (#477)', () => {
 
       expect(result.success).toBe(true);
       expect(fs.statSync(registryPath).mtimeMs).toBe(oldTime.getTime());
+    });
+  });
+
+  describe('recovery during a plugin download (#1454)', () => {
+    it('keeps the staging folder and finishes the install when recoverInterruptedPluginInstalls runs mid-download', async () => {
+      packumentLists('1.1.0', { '1.1.0': GOOD_STAMP });
+      jest.mocked(installPackageFromRegistry).mockImplementation(async (_name: string, targetDir: string) => {
+        writePackage(targetDir, '1.1.0');
+        // A reload triggered for another reason runs recovery while this download is still in .staging.
+        await recoverInterruptedPluginInstalls(npmDir);
+        expect(fs.existsSync(targetDir)).toBe(true);
+        return { success: true, version: '1.1.0' };
+      });
+      jest.mocked(reloadPlugins).mockResolvedValue(okReload());
+
+      const result = await installPlugin(PKG);
+
+      expect(result.success).toBe(true);
+      expect(installedVersion(npmDir)).toBe('1.1.0');
     });
   });
 });

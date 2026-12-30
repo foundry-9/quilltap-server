@@ -20,7 +20,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { getErrorMessage } from '@/lib/error-utils';
 import { defineJsonStore, JsonStoreError, type JsonStore } from '@/lib/files/json-store';
-import { createStagedSwap, type Swap } from '@/lib/files/staged-swap';
+import { createStagedSwap, StagedSwapBusyError, type Swap } from '@/lib/files/staged-swap';
 import { logger } from '@/lib/logger';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import { extractThemeBundle, validateThemeBundle, type ValidationResult } from './bundle-archive';
@@ -406,13 +406,15 @@ export type SharedThemeInstallResult =
       error?: string;
       /** The bundle was sound; the install itself could not be completed (the disk, the index). */
       fault?: true;
+      /** Another process is currently installing or removing this theme. */
+      busy?: true;
       storeError?: JsonStoreError;
     };
 
 /** Outcome of the shared staged theme uninstall. */
 export type SharedThemeUninstallResult =
   | { ok: true; themeId: string; path: string }
-  | { ok: false; themeId: string; notFound?: boolean; error: string; storeError?: JsonStoreError };
+  | { ok: false; themeId: string; notFound?: boolean; error: string; busy?: true; storeError?: JsonStoreError };
 
 /** A fresh index entry for a bundle found on disk without one. */
 export function themeEntryFromDisk(id: string, version: string): ThemeBundleIndexEntry {
@@ -577,6 +579,14 @@ export async function installThemeBundleIntoDir(
       } else if (staged) {
         await swapper.discard(staged);
       }
+      if (err instanceof StagedSwapBusyError) {
+        return {
+          ok: false,
+          validation,
+          error: err.message,
+          busy: true,
+        };
+      }
       return {
         ok: false,
         validation,
@@ -632,6 +642,14 @@ export async function uninstallThemeFromDir(
             error: getErrorMessage(rbErr),
           });
         });
+      }
+      if (err instanceof StagedSwapBusyError) {
+        return {
+          ok: false,
+          themeId: dirName,
+          error: err.message,
+          busy: true,
+        };
       }
       return {
         ok: false,
