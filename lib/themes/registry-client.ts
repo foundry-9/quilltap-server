@@ -26,6 +26,7 @@ import { assessRegistryIndex, checkBundleSignature, RegistryVerificationError } 
 import {
   addThemeSource,
   markThemeSourcesFetched,
+  mergeThemeSources,
   removeThemeSource,
   startingThemeSources,
   themeSourcesStore,
@@ -173,6 +174,22 @@ export async function removeSource(name: string): Promise<boolean> {
 export async function getSources(): Promise<RegistrySource[]> {
   const sources = await readSources();
   return sources.sources;
+}
+
+/**
+ * Merge the theme registries from an extracted backup's `themes` folder into
+ * this instance's list. An archive with no `sources.json` reads as an empty
+ * list. Throws when either file cannot be read or does not fit the schema.
+ */
+export async function mergeRestoredSources(archiveThemesDir: string): Promise<number> {
+  const incoming = await themeSourcesStore(archiveThemesDir).read();
+  if (incoming.sources.length === 0 && incoming.unusable.length === 0) {
+    registryLogger.debug('No theme registries in backup to merge', { archiveThemesDir });
+    return 0;
+  }
+  const added = await mergeThemeSources(sourcesStore(), incoming);
+  registryLogger.info('Merged theme registries from backup', { added });
+  return added;
 }
 
 // ============================================================================

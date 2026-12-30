@@ -109,7 +109,11 @@ stores again)
 - Plugin configuration settings
 
 **Themes**
-- User-installed theme bundles (from `<data-dir>/themes/`)
+- User-installed theme bundles (from `<data-dir>/themes/`), skipping working dot-folders (`.cache`, `.staging`, `.previous`)
+- Installed-theme index (`themes-index.json`), merged by theme ID on restore so other installed themes keep their entries
+- Added theme registries (`sources.json`), merged by name on restore so existing registries on this instance stand
+- In Replace Existing Data mode, a restored theme replaces an already-installed theme of the same folder name; in Import as New Data mode, an already-installed theme stays as it is
+- Restored themes are loaded into the theme registry at once so they can be chosen without a restart
 - Bundled/built-in themes are not included (they ship with the app)
 
 **Not included**

@@ -19,6 +19,7 @@ import { safeFetch, SafeFetchError } from '@/lib/net/safe-fetch';
 import { getThemesDir } from '@/lib/paths';
 import { resolveInside } from '@/lib/paths/resolve-inside';
 import { getErrorMessage } from '@/lib/error-utils';
+import { parseJsonOr } from '@/lib/utils/safe-json';
 import { loadThemeFromDir } from './theme-bundle';
 import {
   extractThemeBundle,
@@ -177,6 +178,56 @@ async function removeFromIndex(themeId: string): Promise<void> {
   const index = await readIndex();
   index.themes = index.themes.filter(t => t.id !== themeId);
   await writeIndex(index);
+}
+
+/**
+ * After a restore copied these theme folders: take each one's entry from the
+ * archive's index, and leave every other entry alone. Writes nothing when
+ * `copiedFolders` is empty.
+ */
+export async function mergeRestoredThemesIntoIndex(
+  archiveThemesDir: string,
+  copiedFolders: string[],
+): Promise<void> {
+  if (copiedFolders.length === 0) return;
+
+  const archiveEntries = new Map<string, ThemeBundleIndexEntry>();
+  try {
+    const raw = await fs.readFile(path.join(archiveThemesDir, INDEX_FILENAME), 'utf-8');
+    const parsed = ThemeBundleIndexSchema.safeParse(parseJsonOr(raw, null));
+    if (parsed.success) {
+      for (const entry of parsed.data.themes) {
+        archiveEntries.set(entry.id, entry);
+      }
+    }
+  } catch {
+    // Missing or unreadable archive index: fall back to entryFromDisk per copied theme.
+  }
+
+  const incoming = new Map<string, ThemeBundleIndexEntry>();
+  const themesDir = getThemesDir();
+  for (const folder of copiedFolders) {
+    let id = folder;
+    let version = 'unknown';
+    try {
+      const rawManifest = await fs.readFile(path.join(themesDir, folder, 'theme.json'), 'utf-8');
+      const manifest = parseJsonOr<Record<string, unknown> | null>(rawManifest, null);
+      if (manifest && typeof manifest.id === 'string' && manifest.id.length > 0) id = manifest.id;
+      if (manifest && typeof manifest.version === 'string' && manifest.version.length > 0) version = manifest.version;
+    } catch {
+      bundleLogger.debug('Could not read theme.json for restored theme folder; using folder name', { folder });
+    }
+    incoming.set(id, archiveEntries.get(id) ?? entryFromDisk(id, version));
+  }
+
+  const index = await readIndex();
+  const merged = index.themes.filter((t) => !incoming.has(t.id));
+  merged.push(...incoming.values());
+  await writeIndex({ ...index, themes: merged });
+  bundleLogger.debug('Merged restored themes into themes-index.json', {
+    restored: incoming.size,
+    total: merged.length,
+  });
 }
 
 // ============================================================================

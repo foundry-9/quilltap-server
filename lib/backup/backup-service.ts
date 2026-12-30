@@ -225,7 +225,7 @@ async function stageInstalled(from: string, to: string, kind: 'plugin' | 'theme'
   let names: string[];
   try {
     const entries = await fs.promises.readdir(from, { withFileTypes: true });
-    names = entries.filter((entry) => entry.isDirectory() && entry.name !== '.cache').map((entry) => entry.name);
+    names = entries.filter((entry) => entry.isDirectory() && !entry.name.startsWith('.')).map((entry) => entry.name);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 0;
     moduleLogger.warn('Could not list what is installed for the backup', { kind, error: getErrorMessage(error) });
@@ -1055,6 +1055,14 @@ export async function createBackup(
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
         moduleLogger.warn('Could not copy the index of the installed themes into the backup', { error: getErrorMessage(error) });
         gaps.note('The list of the installed themes could not be copied and is not in this backup');
+      }
+    }
+    try {
+      await fs.promises.cp(path.join(themesDir, 'sources.json'), path.join(stagingDir, 'themes', 'sources.json'));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        moduleLogger.warn('Could not copy the list of theme registries into the backup', { error: getErrorMessage(error) });
+        gaps.note('The list of theme registries could not be copied and is not in this backup');
       }
     }
 

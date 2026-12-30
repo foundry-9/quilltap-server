@@ -172,3 +172,51 @@ export async function markThemeSourcesFetched(
   });
   filesLogger.debug('Recorded fetched theme registries', { names: fetched.map((f) => f.name) });
 }
+
+/**
+ * Merge incoming theme registries into `store` in one update.
+ *
+ * A row whose name the store already holds (usable or unusable) stands.
+ * Every other usable incoming row is added. An incoming unusable row is added
+ * only when it carries a name that is not yet taken; nameless ones are skipped
+ * so a repeated merge never duplicates them.
+ *
+ * @returns how many rows were added (writes nothing when 0)
+ */
+export async function mergeThemeSources(store: ThemeSourcesStore, incoming: ThemeSources): Promise<number> {
+  const added = await store.update((current) => {
+    const taken = new Set<string>();
+    for (const source of current.sources) taken.add(source.name);
+    for (const row of current.unusable) {
+      const name = unusableSourceName(row);
+      if (name !== null) taken.add(name);
+    }
+
+    const addedSources: RegistrySource[] = [];
+    for (const source of incoming.sources) {
+      if (taken.has(source.name)) continue;
+      taken.add(source.name);
+      addedSources.push(source);
+    }
+
+    const addedUnusable: unknown[] = [];
+    for (const row of incoming.unusable) {
+      const name = unusableSourceName(row);
+      if (name === null || taken.has(name)) continue;
+      taken.add(name);
+      addedUnusable.push(row);
+    }
+
+    const totalAdded = addedSources.length + addedUnusable.length;
+    if (totalAdded === 0) return { next: null, result: 0 };
+    return {
+      next: {
+        sources: [...current.sources, ...addedSources],
+        unusable: [...current.unusable, ...addedUnusable],
+      },
+      result: totalAdded,
+    };
+  });
+  filesLogger.debug('Merged theme registries into the list', { added });
+  return added;
+}

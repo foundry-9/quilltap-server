@@ -25,7 +25,7 @@ A full backup includes:
 - Chat and display settings, text replacement rules, plugin settings and your instance-wide settings.
 - Your own prompt templates, roleplay templates and tags.
 - The LLM request logs and the Log (entries your characters wrote with their log tool).
-- Themes you installed yourself, and a list of your plugins.
+- Themes you installed yourself, the theme registries you added, and a list of your plugins.
 
 ## What a backup leaves out
 
@@ -93,7 +93,8 @@ Archives that contain symbolic links, or an unreasonable number of entries or am
 **Import as New Data** keeps what you have and adds the backup's contents alongside it, with new internal IDs.
 
 - Use it to merge data from another instance, or to try a backup out safely.
-- Existing data is left untouched. Items from the backup become additional copies.
+- Existing data is left untouched. Items from the backup become additional copies. A theme already installed here is kept as it is.
+- Restored themes are loaded right away, so you can choose them without restarting Quilltap.
 - Background tasks keep running, and none are removed.
 - Your chat and display settings stay as they are. On a new installation where some of them have never been saved, those take the backup's values. A backup setting that points at a profile, template, tag or character points at that item's new copy.
 - A profile from the backup whose name is already used by a profile of the same kind here arrives with a number added, for example "Flux (2)". Names are compared ignoring capital letters and extra spaces.

@@ -32,6 +32,9 @@ import {
   writeArchiveSidecar,
 } from '@/lib/characters/archive-bundles';
 import { getFilesDir, getThemesDir } from '@/lib/paths';
+import { mergeRestoredThemesIntoIndex } from '@/lib/themes/bundle-loader';
+import { mergeRestoredSources } from '@/lib/themes/registry-client';
+import { initializeThemeRegistry, themeRegistry } from '@/lib/themes/theme-registry';
 import { isLLMLogsDegraded } from '@/lib/database/backends/sqlite/llm-logs-client';
 import { restoreInstanceSettingRows } from '@/lib/instance-settings/restore-rows';
 import {
@@ -1878,48 +1881,106 @@ async function restoreArchive(
     moduleLogger.debug('No npm plugins in backup');
   }
 
-  // 24. User-installed theme bundles (copy from extracted dir to themes directory)
+  // 24. User-installed theme bundles and theme registries
   let userInstalledThemesRestored = 0;
+  const copiedThemeFolders: string[] = [];
   const themesSrcDir = path.join(rootPath, 'themes');
+  const themesDir = getThemesDir();
 
+  let themeEntries: fs.Dirent[] | null = null;
   try {
-    const themeEntries = await fs.promises.readdir(themesSrcDir, { withFileTypes: true });
-    const themesDir = getThemesDir();
+    themeEntries = await fs.promises.readdir(themesSrcDir, { withFileTypes: true });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      moduleLogger.debug('No themes directory in backup');
+    } else {
+      moduleLogger.warn('Could not read themes directory in backup', { error: getErrorMessage(error) });
+      warnings.push(`Could not read theme bundles from backup: ${publicErrorMessage(error)}`);
+    }
+  }
 
-    // Ensure the themes directory exists
-    await fs.promises.mkdir(themesDir, { recursive: true });
+  if (themeEntries !== null) {
+    const themeDirs = themeEntries.filter((entry) => entry.isDirectory() && !entry.name.startsWith('.'));
+    if (themeDirs.length > 0) {
+      let themesDirReady = true;
+      try {
+        await fs.promises.mkdir(themesDir, { recursive: true });
+      } catch (error) {
+        themesDirReady = false;
+        moduleLogger.warn('Could not prepare themes directory for restore', { error: getErrorMessage(error) });
+        warnings.push(`Could not restore theme bundles: ${publicErrorMessage(error)}`);
+      }
 
-    for (const entry of themeEntries) {
-      if (entry.isDirectory() && entry.name !== '.cache') {
-        try {
+      if (themesDirReady) {
+        for (const entry of themeDirs) {
           const srcPath = path.join(themesSrcDir, entry.name);
           const destPath = path.join(themesDir, entry.name);
-          await fs.promises.cp(srcPath, destPath, { recursive: true, force: true });
-          userInstalledThemesRestored++;
-          moduleLogger.debug('Restored theme bundle', { themeId: entry.name });
-        } catch (error) {
-          warnings.push(`Failed to restore theme bundle "${entry.name}": ${publicErrorMessage(error)}`);
-          moduleLogger.warn('Failed to restore theme bundle', { themeId: entry.name, error });
-        }
-      } else if (entry.isFile() && entry.name === 'themes-index.json') {
-        // Restore the themes index file
-        try {
-          const themesDir2 = getThemesDir();
-          await fs.promises.cp(path.join(themesSrcDir, 'themes-index.json'), path.join(themesDir2, 'themes-index.json'), { force: true });
-        } catch (error) {
-          moduleLogger.warn('Failed to restore themes-index.json', { error });
+          if (mode === 'new-account') {
+            const exists = await fs.promises.access(destPath).then(() => true).catch(() => false);
+            if (exists) {
+              moduleLogger.debug('Theme already installed; keeping existing copy in new-account mode', { themeId: entry.name });
+              continue;
+            }
+          }
+          try {
+            await fs.promises.cp(srcPath, destPath, { recursive: true, force: true });
+            copiedThemeFolders.push(entry.name);
+            userInstalledThemesRestored++;
+            moduleLogger.debug('Restored theme bundle', { themeId: entry.name });
+          } catch (error) {
+            warnings.push(`Failed to restore theme bundle "${entry.name}": ${publicErrorMessage(error)}`);
+            moduleLogger.warn('Failed to restore theme bundle', { themeId: entry.name, error });
+          }
         }
       }
     }
 
-    if (userInstalledThemesRestored > 0) {
-      moduleLogger.info('Restored user-installed theme bundles', {
-        count: userInstalledThemesRestored,
-      });
+    if (copiedThemeFolders.length > 0) {
+      try {
+        await mergeRestoredThemesIntoIndex(themesSrcDir, copiedThemeFolders);
+      } catch (error) {
+        moduleLogger.warn('Failed to merge restored themes into themes-index.json', { error: getErrorMessage(error) });
+        warnings.push(`Restored themes could not be recorded in the theme index: ${publicErrorMessage(error)}`);
+      }
     }
-  } catch {
-    // No themes directory in the backup — that's fine
-    moduleLogger.debug('No themes directory in backup');
+  }
+
+  // Merge theme registries from the backup in both modes, whether or not any
+  // theme folder was copied.
+  try {
+    await mergeRestoredSources(themesSrcDir);
+  } catch (error) {
+    moduleLogger.warn('Failed to merge theme registries from backup', { error: getErrorMessage(error) });
+    warnings.push(`The theme registries in the backup could not be added: ${publicErrorMessage(error)}`);
+  }
+
+  // Load restored themes into the live registry immediately so they can be
+  // chosen without a restart.
+  if (copiedThemeFolders.length > 0) {
+    try {
+      await initializeThemeRegistry();
+      for (const folder of copiedThemeFolders) {
+        let themeId = folder;
+        try {
+          const rawManifest = await fs.promises.readFile(path.join(themesDir, folder, 'theme.json'), 'utf-8');
+          const parsed = parseJsonOr<Record<string, unknown> | null>(rawManifest, null);
+          if (parsed && typeof parsed.id === 'string' && parsed.id.length > 0) themeId = parsed.id;
+        } catch {
+          // Fall back to folder name.
+        }
+        if (!themeRegistry.has(themeId) && !themeRegistry.getRefusedTheme(themeId)) {
+          moduleLogger.warn('Restored theme was not loaded into the theme registry', { themeId, folder });
+          warnings.push(`Theme "${themeId}" was restored but could not be loaded.`);
+        }
+      }
+    } catch (error) {
+      moduleLogger.warn('Failed to reload theme registry after restoring themes', { error: getErrorMessage(error) });
+      warnings.push(`Restored themes could not be loaded at once; they take effect after a restart: ${publicErrorMessage(error)}`);
+    }
+
+    moduleLogger.info('Restored user-installed theme bundles', {
+      count: userInstalledThemesRestored,
+    });
   }
 
   moduleLogger.info('All entities restored with preserved IDs - no reconciliation needed');
