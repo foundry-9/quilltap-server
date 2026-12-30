@@ -40,6 +40,14 @@ jest.mock('@/lib/database/backends/sqlite/instance-lock-core', () => {
   };
 });
 
+jest.mock('@/lib/process/runtime', () => {
+  const actual = jest.requireActual('@/lib/process/runtime');
+  return {
+    ...actual,
+    isJobChild: jest.fn(() => false),
+  };
+});
+
 const mockSafeFetch = jest.fn();
 jest.mock('@/lib/net/safe-fetch', () => ({
   safeFetch: (...args: unknown[]) => mockSafeFetch(...args),
@@ -58,6 +66,7 @@ import {
   resetThemeSwapRecoveryForTest,
 } from '@/lib/themes/bundle-loader';
 import { themeIndexStore } from '@/lib/themes/theme-files';
+import { isJobChild } from '@/lib/process/runtime';
 import { safeValidateQtapThemeManifest } from '@/lib/themes/types';
 import { earlierThemeMessage } from '@/lib/themes/refused';
 
@@ -720,6 +729,22 @@ describe('Theme Bundle Loader', () => {
 
       const manifestOnDisk = JSON.parse(await fs.readFile(path.join(mockThemesDir, 'moss', 'theme.json'), 'utf-8'));
       expect(manifestOnDisk.version).toBe('1.0.0');
+    });
+
+    test('recoverInterruptedThemeInstalls does nothing in the job child (#1463)', async () => {
+      resetThemeSwapRecoveryForTest();
+      await writeBundleDir(path.join(mockThemesDir, '.previous', 'moss'), mossManifest('1.0.0'));
+
+      jest.mocked(isJobChild).mockReturnValueOnce(true);
+      const outcome = await recoverInterruptedThemeInstalls();
+
+      expect(outcome).toEqual({ restored: [], stagingRemoved: [], skippedHeld: [] });
+      expect(await exists(path.join(mockThemesDir, '.previous', 'moss', 'theme.json'))).toBe(true);
+      expect(await exists(path.join(mockThemesDir, 'moss'))).toBe(false);
+
+      // The job-child skip did not mark recovery as run, so a normal call still recovers.
+      const after = await recoverInterruptedThemeInstalls();
+      expect(after.restored).toEqual(['moss']);
     });
   });
 });

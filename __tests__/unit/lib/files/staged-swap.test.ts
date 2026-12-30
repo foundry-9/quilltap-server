@@ -588,6 +588,27 @@ describe('createStagedSwap (S15.P9)', () => {
       const swapper = createStagedSwap('test', () => root);
       await expect(swapper.stage('.locks')).rejects.toThrow();
     });
+
+    it('moveOut leaves the folder in place and clears the lock and in-flight mark when rename fails (#1463)', async () => {
+      writeMarker(path.join(root, 'a'), 'v1');
+      const swapper = createStagedSwap('test', () => root);
+
+      const renameSpy = jest
+        .spyOn(fsPromises, 'rename')
+        .mockRejectedValueOnce(Object.assign(new Error('EBUSY: resource busy'), { code: 'EBUSY' }));
+
+      await expect(swapper.moveOut('a')).rejects.toThrow('EBUSY');
+      renameSpy.mockRestore();
+
+      expect(readMarker(path.join(root, 'a'))).toBe('v1');
+      expect(fs.existsSync(path.join(root, '.previous', 'a'))).toBe(false);
+      expect(fs.existsSync(lockPathFor('a'))).toBe(false);
+
+      // The in-flight mark is gone: a leftover staging folder for 'a' is now cleaned by recovery.
+      writeMarker(path.join(root, '.staging', 'a-000000000000'), 'leftover');
+      const outcome = await swapper.recoverInterrupted();
+      expect(outcome.stagingRemoved).toEqual(['a-000000000000']);
+    });
   });
 
   it.each(['', '.', '..', 'a/b', 'a\\b', '.staging', '.previous'])(

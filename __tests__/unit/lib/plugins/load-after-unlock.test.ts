@@ -52,6 +52,10 @@ jest.mock('@/lib/themes/theme-registry', () => ({
   themeRegistry: { reset: jest.fn(), getAll: jest.fn(() => []), getServedAssets: jest.fn(() => new Set()) },
 }));
 
+jest.mock('@/lib/themes/bundle-loader', () => ({
+  recoverInterruptedThemeInstalls: jest.fn(async () => ({ restored: [], stagingRemoved: [], skippedHeld: [] })),
+}));
+
 jest.mock('@/lib/themes/drafts/serve', () => ({
   registryAnswers: jest.fn(() => false),
   serveDraftThemeFile: jest.fn(async () => null),
@@ -88,6 +92,7 @@ import { GET as getThemeAsset } from '@/server/routes/themes/assets/[...path]/ro
 import { initializePlugins, isPluginSystemInitialized, resetPluginSystem } from '@/lib/startup/plugin-initialization';
 import { scanPlugins, type LoadedPlugin } from '@/lib/plugins/manifest-loader';
 import { initializeThemeRegistry } from '@/lib/themes/theme-registry';
+import { recoverInterruptedThemeInstalls } from '@/lib/themes/bundle-loader';
 import { toolRegistry } from '@/lib/plugins/tool-registry';
 import { pluginRegistry } from '@/lib/plugins/registry';
 import { reloadPlugins, setPluginReloadListener, PLUGIN_CHOICES_RETRY_MS } from '@/lib/plugins/loader';
@@ -506,5 +511,24 @@ describe('a reload that ends theme-only', () => {
 
     expect(result.kind).toBe('loaded');
     expect(listener).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('theme swap recovery during plugin load (#1463)', () => {
+  it('calls recoverInterruptedThemeInstalls on a full initializePlugins()', async () => {
+    jest.mocked(recoverInterruptedThemeInstalls).mockClear();
+
+    await initializePlugins();
+
+    expect(recoverInterruptedThemeInstalls).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not call recoverInterruptedThemeInstalls on a theme-only load while the instance is locked', async () => {
+    jest.mocked(recoverInterruptedThemeInstalls).mockClear();
+    setLocked(true);
+
+    await initializePlugins();
+
+    expect(recoverInterruptedThemeInstalls).not.toHaveBeenCalled();
   });
 });
