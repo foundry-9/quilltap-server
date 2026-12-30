@@ -811,6 +811,74 @@ describe('createStagedSwap (S15.P9)', () => {
       await swap.rollBack();
       expect(readMarker(path.join(root, 'a'))).toBe('old');
     });
+
+    it('swapIn rejects and releases the lock when lstat of the installed folder fails with EACCES (#1467)', async () => {
+      writeMarker(path.join(root, 'a'), 'v1');
+      const swapper = createStagedSwap('test', () => root);
+      const staged = await swapper.stage('a');
+      writeMarker(staged, 'v2');
+
+      const targetPath = path.join(root, 'a');
+      const realLstat = fsPromises.lstat.bind(fsPromises);
+      const lstatSpy = jest.spyOn(fsPromises, 'lstat').mockImplementation(async (p, opts) => {
+        if (String(p) === targetPath) {
+          throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+        }
+        return realLstat(p, opts);
+      });
+
+      try {
+        await expect(swapper.swapIn('a', staged)).rejects.toMatchObject({ code: 'EACCES' });
+      } finally {
+        lstatSpy.mockRestore();
+      }
+
+      expect(readMarker(targetPath)).toBe('v1');
+      expect(fs.existsSync(lockPathFor('a'))).toBe(false);
+
+      const nextStaged = await swapper.stage('a');
+      await swapper.discard(nextStaged);
+    });
+
+    it('recoverInterrupted records a folder in failed and keeps its target intact when lstat of .previous/<name> fails with EACCES (#1467)', async () => {
+      writeMarker(path.join(root, 'a'), 'a-current');
+      writeMarker(path.join(root, '.previous', 'a'), 'a-old');
+      writeMarker(path.join(root, '.previous', 'b'), 'b-old');
+
+      const prevA = path.join(root, '.previous', 'a');
+      const realLstat = fsPromises.lstat.bind(fsPromises);
+      const lstatSpy = jest.spyOn(fsPromises, 'lstat').mockImplementation(async (p, opts) => {
+        if (String(p) === prevA) {
+          throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+        }
+        return realLstat(p, opts);
+      });
+
+      const swapper = createStagedSwap('test', () => root);
+      let outcome: Awaited<ReturnType<typeof swapper.recoverInterrupted>>;
+      try {
+        outcome = await swapper.recoverInterrupted();
+      } finally {
+        lstatSpy.mockRestore();
+      }
+
+      expect(outcome.failed).toEqual(['a']);
+      expect(outcome.restored).toEqual(['b']);
+      expect(readMarker(prevA)).toBe('a-old');
+      expect(readMarker(path.join(root, 'a'))).toBe('a-current');
+      expect(readMarker(path.join(root, 'b'))).toBe('b-old');
+    });
+
+    it('swapIn installs the staged copy with no previous when nothing is at the target (#1467)', async () => {
+      const swapper = createStagedSwap('test', () => root);
+      const staged = await swapper.stage('a');
+      writeMarker(staged, 'v1');
+
+      const swap = await swapper.swapIn('a', staged);
+      expect(fs.existsSync(path.join(root, '.previous', 'a'))).toBe(false);
+      await swap.rollBack();
+      expect(fs.existsSync(path.join(root, 'a'))).toBe(false);
+    });
   });
 
   it.each(['', '.', '..', 'a/b', 'a\\b', '.staging', '.previous'])(

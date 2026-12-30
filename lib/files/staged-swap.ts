@@ -156,7 +156,16 @@ export interface StagedSwap {
 }
 
 async function pathExists(target: string): Promise<boolean> {
-  return fs.access(target).then(() => true).catch(() => false);
+  try {
+    await fs.lstat(target);
+    return true;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException)?.code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') {
+      return false;
+    }
+    throw error;
+  }
 }
 
 /**
