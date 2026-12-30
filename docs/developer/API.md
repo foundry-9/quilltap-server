@@ -1555,7 +1555,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `536480984d03f86088e3c5e316aa86d316e831b255c70d5d31f3fc4ac922d271`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `538761afaf56afc0c9237b5f4c440e76d71c1a3afaa16eea868bded8314e2cd6`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -3979,7 +3979,7 @@ Tags on characters, chats, connection, image and embedding profiles, and files.
 | POST | `add-licence-file` | write | Add a .txt or .md licence file (multipart) to the draft |  | json |
 | POST | `clear-icon` | destructive | Clear an icon override; its file goes too when nothing else uses it |  | json |
 | POST | `clear-styles-file` | destructive | Stop using the custom stylesheet; `deleteFile` deletes the file too |  | json |
-| POST | `install` | write | Install the draft as a theme; 422 when it has errors |  | json |
+| POST | `install` | write | Install the draft as a theme; 422 when it has errors, 409 when another install or removal of that theme is under way |  | json |
 | POST | `read-font` | read | Read what an uploaded font (multipart) says it is; writes nothing |  | json |
 | POST | `remove-file` | destructive | Delete a file from the draft; 409 with `usedBy` while anything uses it |  | json |
 | POST | `remove-font` | destructive | Remove a font entry; its file goes too when nothing else uses it |  | json |

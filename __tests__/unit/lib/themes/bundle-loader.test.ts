@@ -708,6 +708,18 @@ describe('Theme Bundle Loader', () => {
       expect(await exists(path.join(mockThemesDir, '.previous', 'moss'))).toBe(false);
     });
 
+    test('two recoveries at once are one recovery (#1457)', async () => {
+      resetThemeSwapRecoveryForTest();
+      await writeBundleDir(path.join(mockThemesDir, '.previous', 'moss'), mossManifest('1.0.0'));
+
+      const [one, two] = await Promise.all([recoverInterruptedThemeInstalls(), recoverInterruptedThemeInstalls()]);
+
+      expect(two).toBe(one);
+      expect(one.restored).toEqual(['moss']);
+      expect(one.failed).toEqual([]);
+      expect(await exists(path.join(mockThemesDir, 'moss', 'theme.json'))).toBe(true);
+    });
+
     test('installThemeBundle returns busy: true and leaves installed moss untouched when another live process holds moss lock (#1457)', async () => {
       const v1Zip = await createTestBundle(path.join(tempDir, 'v1'), mossManifest('1.0.0'));
       expect((await installThemeBundle(v1Zip)).success).toBe(true);
@@ -738,7 +750,7 @@ describe('Theme Bundle Loader', () => {
       jest.mocked(isJobChild).mockReturnValueOnce(true);
       const outcome = await recoverInterruptedThemeInstalls();
 
-      expect(outcome).toEqual({ restored: [], stagingRemoved: [], skippedHeld: [] });
+      expect(outcome).toEqual({ restored: [], stagingRemoved: [], skippedHeld: [], failed: [] });
       expect(await exists(path.join(mockThemesDir, '.previous', 'moss', 'theme.json'))).toBe(true);
       expect(await exists(path.join(mockThemesDir, 'moss'))).toBe(false);
 

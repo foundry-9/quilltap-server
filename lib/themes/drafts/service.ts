@@ -156,6 +156,14 @@ export class DraftNotInstallableError extends Error {
   }
 }
 
+/** Install put off: another install or removal of the same theme is under way. Nothing was changed; trying again is right. */
+export class DraftInstallBusyError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'DraftInstallBusyError';
+  }
+}
+
 /** Export refused: the draft has validation errors, so its archive would not install or open. */
 export class DraftNotExportableError extends Error {
   constructor(readonly errors: string[]) {
@@ -873,6 +881,9 @@ export async function installDraft(id: string): Promise<DraftInstallResult> {
     const archive = path.join(work, `${id}.qtap-theme`);
     await packThemeDirectory(dir, archive);
     const result = await installThemeBundle(archive);
+    if (result.busy) {
+      throw new DraftInstallBusyError(result.error ?? 'Another install or removal of this theme is under way.');
+    }
     if (!result.success || !result.themeId) {
       throw new DraftNotInstallableError([result.refused?.message ?? result.error ?? 'the install failed']);
     }

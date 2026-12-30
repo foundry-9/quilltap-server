@@ -26,6 +26,7 @@ export {
   DraftOperationRefusedError,
   DraftFileInUseError,
   DraftNotInstallableError,
+  DraftInstallBusyError,
   DraftNotExportableError,
   DraftSourceNotFoundError,
   DraftImportRefusedError,

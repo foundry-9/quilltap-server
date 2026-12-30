@@ -53,7 +53,7 @@ jest.mock('@/lib/themes/theme-registry', () => ({
 }));
 
 jest.mock('@/lib/themes/bundle-loader', () => ({
-  recoverInterruptedThemeInstalls: jest.fn(async () => ({ restored: [], stagingRemoved: [], skippedHeld: [] })),
+  recoverInterruptedThemeInstalls: jest.fn(async () => ({ restored: [], stagingRemoved: [], skippedHeld: [], failed: [] })),
 }));
 
 jest.mock('@/lib/themes/drafts/serve', () => ({

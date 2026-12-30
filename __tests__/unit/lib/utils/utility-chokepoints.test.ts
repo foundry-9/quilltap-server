@@ -241,7 +241,13 @@ function findStateFileWrites(calleePattern: string): (file: FenceFile) => Hit[] 
       const start = m.index ?? 0
       const openParen = start + m[0].length - 1
       const parsed = readCallArgs(code, openParen)
-      if (!parsed || parsed.args.length < 2) continue
+      if (!parsed) {
+        // A call the scanner could not close (a quote inside a regex literal
+        // opens a "string" it never ends) is reported, never passed over.
+        hits.push(hitAt(file, start, m[0].length))
+        continue
+      }
+      if (parsed.args.length < 2) continue
       const dataArg = parsed.args[1].trim()
       const nameMatch = IDENT_ARG.exec(dataArg)
       if (INLINE_JSON_ARG.test(dataArg) || (nameMatch && jsonBodies.has(nameMatch[1]))) {
@@ -407,6 +413,8 @@ const BLOCKS: Block[] = [
       "await fs.writeFile(path.join(getThemesDir(), 'x.json'), JSON.stringify(v))",
       "const body = JSON.stringify(v); await fs.writeFile(path.join(getThemesDir(), 'x.json'), body)",
       'await fs.writeFile(target, Buffer.from(JSON.stringify(v)))',
+      // A quote inside a regex literal in the target: the call is still seen.
+      `await fs.writeFile(name.replace(/"/g, ''), JSON.stringify(v))`,
     ],
     passes: [
       'await writeFileAtomic(registryPath, JSON.stringify(registry, null, 2))',
@@ -635,6 +643,7 @@ const BLOCKS: Block[] = [
       "await writeFileAtomic(path.join(getThemesDir(), 'x.json'), JSON.stringify(v))",
       "const body = JSON.stringify(v); await writeFileAtomic(path.join(getThemesDir(), 'x.json'), body)",
       'await writeFileAtomic(target, Buffer.from(JSON.stringify(v)))',
+      `await writeFileAtomic(name.replace(/"/g, ''), JSON.stringify(v))`,
     ],
     passes: [
       'const store = defineJsonStore("plugins.installed", { path, schema, initial, whenInvalid })',

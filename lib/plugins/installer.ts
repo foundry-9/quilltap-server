@@ -13,7 +13,7 @@ import fs from 'fs/promises';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { defineJsonStore } from '@/lib/files/json-store';
-import { createStagedSwap, type Swap } from '@/lib/files/staged-swap';
+import { createStagedSwap, type RecoverInterruptedOutcome, type Swap } from '@/lib/files/staged-swap';
 import { assessContract } from '@quilltap/plugin-sdk';
 import { safeValidateManifest, type PluginManifest } from '@/lib/schemas/plugin-manifest';
 import { getNpmPluginsDir } from '@/lib/paths';
@@ -187,7 +187,7 @@ async function pathExists(target: string): Promise<boolean> {
  */
 export async function recoverInterruptedPluginInstalls(
   baseDir: string = getPluginsNpmDir(),
-): Promise<{ restored: string[]; stagingRemoved: string[]; skippedHeld: string[] }> {
+): Promise<RecoverInterruptedOutcome> {
   return createStagedSwap('plugins', () => baseDir).recoverInterrupted();
 }
 

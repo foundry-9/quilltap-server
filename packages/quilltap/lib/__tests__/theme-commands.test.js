@@ -375,6 +375,62 @@ describe('quilltap themes install / uninstall / export', () => {
     ]);
   });
 
+  it('offline update exits 7 (CONFLICT) when the only thing in the way is another process working on the theme (#1457)', async () => {
+    const v1 = await makeBundle('moss-v1', { ...MANIFEST, id: 'moss', name: 'Moss', version: '1.0.0' });
+    const regUrl = 'https://reg.example.com/index.json';
+    await run(['registry', 'add', regUrl, '--name', 'reg']);
+    // Installed from the registry, as an update needs.
+    const installedV1 = await engine.installThemeBundleIntoDir(themesDir(), v1, {
+      kind: 'registry',
+      name: 'reg',
+      url: 'https://reg.example.com/moss-1.0.0.qtap-theme',
+      signatureVerified: false,
+    });
+    expect(installedV1.ok).toBe(true);
+
+    const v2 = await makeBundle('moss-v2', { ...MANIFEST, id: 'moss', name: 'Moss', version: '2.0.0' });
+    const v2Bytes = await fsp.readFile(v2);
+    await engine.registryCache(themesDir()).write(
+      { name: 'reg', url: regUrl },
+      {
+        registry: { name: 'reg', url: regUrl, version: 1 },
+        themes: [{
+          id: 'moss',
+          name: 'Moss',
+          version: '2.0.0',
+          author: 'Test Author',
+          downloadUrl: 'https://reg.example.com/moss-2.0.0.qtap-theme',
+          sha256: require('crypto').createHash('sha256').update(v2Bytes).digest('hex'),
+          publishedAt: '2026-01-01T00:00:00.000Z',
+        }],
+      },
+      new Date().toISOString(),
+    );
+
+    const lockDir = path.join(themesDir(), '.locks');
+    await fsp.mkdir(lockDir, { recursive: true });
+    const now = new Date().toISOString();
+    await fsp.writeFile(
+      path.join(lockDir, 'moss.lock'),
+      JSON.stringify({ pid: process.ppid, hostname: os.hostname(), startedAt: now, lastHeartbeat: now }),
+    );
+
+    const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      arrayBuffer: async () => v2Bytes.buffer.slice(v2Bytes.byteOffset, v2Bytes.byteOffset + v2Bytes.byteLength),
+    });
+    try {
+      const res = await run(['update', 'moss', '--json']);
+      expect(res.code).toBe(7);
+      expect(res.json.error.code).toBe('CONFLICT');
+    } finally {
+      fetchSpy.mockRestore();
+    }
+    const manifest = JSON.parse(await fsp.readFile(path.join(themesDir(), 'moss', 'theme.json'), 'utf-8'));
+    expect(manifest.version).toBe('1.0.0');
+  });
+
   it('update does not offer a lower version than the installed registry theme (#1455)', async () => {
     const v2 = await makeBundle('moss-v2', { ...MANIFEST, id: 'moss', name: 'Moss', version: '2.0.0' });
     const regUrl = 'https://reg.example.com/index.json';

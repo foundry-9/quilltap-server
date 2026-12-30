@@ -52,6 +52,7 @@ import {
   deleteDraft,
   draftIdFromName,
   DraftNotInstallableError,
+  DraftInstallBusyError,
   DraftRevisionConflictError,
   installDraft,
   listDrafts,
@@ -265,6 +266,23 @@ describe('install', () => {
 
     expect(themeRegistry.get('sample')?.version).toBe('0.4.0');
     expect(publishRealtime).toHaveBeenCalledWith('themes', 'sample');
+  });
+
+  it('says the theme is busy, not that the draft is invalid, when another process holds the theme (#1457)', async () => {
+    await fake.seedFromDir('sample', FIXTURE);
+    const manifest = JSON.parse(fake.get('sample', 'theme.json')!.toString());
+    fake.put('Themes/sample/theme.json', JSON.stringify({ ...manifest, id: 'sample', version: '0.4.0' }));
+    expect(errorsOf(await readDraft('sample'))).toEqual([]);
+
+    await fs.mkdir(path.join(mockThemesDir, '.locks'), { recursive: true });
+    const now = new Date().toISOString();
+    await fs.writeFile(
+      path.join(mockThemesDir, '.locks', 'sample.lock'),
+      JSON.stringify({ pid: process.ppid, hostname: os.hostname(), startedAt: now, lastHeartbeat: now }),
+    );
+
+    await expect(installDraft('sample')).rejects.toBeInstanceOf(DraftInstallBusyError);
+    expect((await readDraft('sample')).version).toBe('0.4.0');
   });
 });
 

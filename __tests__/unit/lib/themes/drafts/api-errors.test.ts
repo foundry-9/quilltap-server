@@ -7,6 +7,7 @@ import {
   DraftManifestUnreadableError,
   DraftNotExportableError,
   DraftNotInstallableError,
+  DraftInstallBusyError,
   DraftOperationRefusedError,
   DraftRevisionConflictError,
   DraftSourceNotFoundError,
@@ -75,6 +76,11 @@ describe('draftErrorResponse', () => {
     const r = await parts(new DraftNotInstallableError(['x']));
     expect(r?.status).toBe(422);
     expect(r?.body.details).toEqual({ errors: ['x'] });
+  });
+
+  it('maps an install put off by a busy theme to 409', async () => {
+    const r = await parts(new DraftInstallBusyError('Another install or removal of "moss" is under way.'));
+    expect(r?.status).toBe(409);
   });
 
   it('maps a non-exportable draft to 422 with the errors', async () => {

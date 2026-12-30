@@ -1058,6 +1058,7 @@ async function updateThemes(themeId, dataDir, ctx) {
       await fsp.unlink(tmpFile).catch(() => {});
       if (!result.ok) {
         item.error = result.error || 'validation failed';
+        if (result.busy) item.busy = true;
         o.line(`${c.red}${result.error || 'validation failed'}${c.reset}`);
         if (!result.error) printProblems(result.validation, '      ');
         o.line('');
@@ -1076,6 +1077,14 @@ async function updateThemes(themeId, dataDir, ctx) {
   }
 
   const failed = record.updates.filter(u => u.status === 'failed').length;
+  const busy = record.updates.filter(u => u.status === 'failed' && u.busy).length;
+  if (failed > 0 && busy === failed) {
+    // Every failure was a theme another process is installing or removing:
+    // nothing is wrong, and running the command again is the answer.
+    throw new CliError('CONFLICT',
+      `${busy} of ${record.updates.length} theme update${record.updates.length === 1 ? '' : 's'} could not start: another install or removal of the theme is under way.`,
+      { hint: BUSY_THEME_HINT, details: record });
+  }
   if (failed > 0) {
     throw new CliError('ERROR',
       `${failed} of ${record.updates.length} theme update${record.updates.length === 1 ? '' : 's'} failed.`,

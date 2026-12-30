@@ -15,7 +15,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { logger } from '@/lib/logger';
 import { JsonStoreError } from '@/lib/files/json-store';
-import { createStagedSwap } from '@/lib/files/staged-swap';
+import { createStagedSwap, type RecoverInterruptedOutcome } from '@/lib/files/staged-swap';
 import { safeFetch, SafeFetchError } from '@/lib/net/safe-fetch';
 import { getThemesDir } from '@/lib/paths';
 import { resolveInside } from '@/lib/paths/resolve-inside';
@@ -48,7 +48,11 @@ import {
 } from './types';
 
 const bundleLogger = logger.child({ module: 'theme-bundle-loader' });
-const recoveryState = processSingleton('themes.swap-recovery', () => ({ ran: false }));
+const recoveryState = processSingleton('themes.swap-recovery', () => ({ ran: false })) as {
+  ran: boolean;
+  /** The recovery under way, shared by every caller that arrives while it runs. */
+  running?: Promise<RecoverInterruptedOutcome>;
+};
 
 export { validateThemeBundle, validateThemeDirectory, type ValidationResult } from './bundle-archive';
 export type { ThemeInstallSource } from './theme-files';
@@ -170,21 +174,39 @@ export async function mergeRestoredThemesIntoIndex(
  * uninstall interrupted mid-swap and reconcile each restored folder's version
  * in `themes-index.json`. If any folder was skipped because another process
  * held its lock, the flag stays unset so the next call tries again.
+ *
+ * One recovery runs at a time: callers that arrive while it runs (the plugin
+ * load, and every install and uninstall) share its promise.
  */
-export async function recoverInterruptedThemeInstalls(): Promise<{
-  restored: string[];
-  stagingRemoved: string[];
-  skippedHeld: string[];
-}> {
-  const empty = {
-    restored: [] as string[],
-    stagingRemoved: [] as string[],
-    skippedHeld: [] as string[],
-  };
+export function recoverInterruptedThemeInstalls(): Promise<RecoverInterruptedOutcome> {
   if (isJobChild() || recoveryState.ran) {
-    return empty;
+    return Promise.resolve({ restored: [], stagingRemoved: [], skippedHeld: [], failed: [] });
   }
+  if (!recoveryState.running) {
+    const run = runThemeSwapRecovery().finally(() => {
+      if (recoveryState.running === run) recoveryState.running = undefined;
+    });
+    recoveryState.running = run;
+  }
+  return recoveryState.running;
+}
 
+/**
+ * Recovery before an install or uninstall. A recovery that fails is logged
+ * and tried again by the next call; it never stops the install or uninstall
+ * of another theme.
+ */
+async function recoverBeforeThemeChange(): Promise<void> {
+  try {
+    await recoverInterruptedThemeInstalls();
+  } catch (error) {
+    bundleLogger.warn('Could not recover interrupted theme installs; carrying on', {
+      error: getErrorMessage(error),
+    });
+  }
+}
+
+async function runThemeSwapRecovery(): Promise<RecoverInterruptedOutcome> {
   const themesDir = getThemesDir();
   const outcome = await createStagedSwap('themes', () => themesDir).recoverInterrupted();
   if (outcome.skippedHeld.length === 0) {
@@ -237,6 +259,7 @@ export async function recoverInterruptedThemeInstalls(): Promise<{
 /** Reset the once-per-process theme swap recovery flag (tests only). */
 export function resetThemeSwapRecoveryForTest(): void {
   recoveryState.ran = false;
+  recoveryState.running = undefined;
 }
 
 // ============================================================================
@@ -251,7 +274,7 @@ export async function installThemeBundle(
   source: ThemeInstallSource = { kind: 'file' },
 ): Promise<InstallResult> {
   bundleLogger.info('Installing theme bundle', { zipPath, source: source.kind });
-  await recoverInterruptedThemeInstalls();
+  await recoverBeforeThemeChange();
 
   const result = await installThemeBundleIntoDir(getThemesDir(), zipPath, source);
   if (!result.ok) {
@@ -333,7 +356,7 @@ export async function installThemeBundleFromUrl(url: string): Promise<InstallRes
  */
 export async function uninstallThemeBundle(themeId: string): Promise<UninstallResult> {
   bundleLogger.info('Uninstalling theme bundle', { themeId });
-  await recoverInterruptedThemeInstalls();
+  await recoverBeforeThemeChange();
 
   try {
     const themesDir = getThemesDir();

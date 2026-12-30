@@ -14,6 +14,7 @@ import {
   DraftManifestUnreadableError,
   DraftOperationRefusedError,
   DraftNotInstallableError,
+  DraftInstallBusyError,
   DraftNotExportableError,
   DraftRevisionConflictError,
   DraftSourceNotFoundError,
@@ -38,6 +39,7 @@ export function draftErrorResponse(error: unknown): ApiResponse<ErrorResponse> |
   if (error instanceof DraftOperationRefusedError) return badRequest(error.message);
   if (error instanceof DraftUploadRefusedError) return errorResponse(error.message, error.reason === 'limit' ? 413 : 422);
   if (error instanceof DraftNotInstallableError) return errorResponse(withoutDiskPaths(error.message), 422, { details: { errors: error.errors.map((text) => withoutDiskPaths(text)) } });
+  if (error instanceof DraftInstallBusyError) return conflict(withoutDiskPaths(error.message));
   if (error instanceof DraftNotExportableError) return errorResponse(withoutDiskPaths(error.message), 422, { details: { errors: error.errors.map((text) => withoutDiskPaths(text)) } });
   if (error instanceof DraftSourceNotFoundError) return badRequest(error.message);
   if (error instanceof DraftImportRefusedError) {

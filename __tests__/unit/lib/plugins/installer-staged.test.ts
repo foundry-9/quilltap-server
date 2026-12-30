@@ -319,7 +319,7 @@ describe('staged plugin install (#477)', () => {
     const result = await installPlugin(PKG);
 
     expect(result.success).toBe(true);
-    expect(recovered).toEqual({ restored: [], stagingRemoved: [], skippedHeld: [] });
+    expect(recovered).toEqual({ restored: [], stagingRemoved: [], skippedHeld: [], failed: [] });
     expect(seenDuringReload).toBe('1.1.0');
     expect(installedVersion(npmDir)).toBe('1.1.0');
   });

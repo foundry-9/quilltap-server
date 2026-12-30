@@ -455,7 +455,8 @@ read whatever the app or CLI has cached without making a network request; `updat
 `uninstall` run through the engine's staged swap so a failure leaves the previous theme and index
 entry intact; if another process is already installing or removing the same theme (holding its
 `.locks/<id>.lock` file), `install` and `uninstall` fail with `CONFLICT` (exit 7, matching the
-server's HTTP 409) without touching disk. An unreadable `themes-index.json` fails the command and is left alone, while a
+server's HTTP 409) without touching disk, and so does an `update` in which every theme that failed
+was busy (an update with any other failure exits 1). An unreadable `themes-index.json` fails the command and is left alone, while a
 malformed one is set aside as `themes-index.json.damaged-<time>` and rebuilt from the theme folders
 (including on `themes list`, which is an accepted write during a read command). `install` and
 `validate` take a file and refuse an http(s) address (`BAD_VALUE`, exit 2).

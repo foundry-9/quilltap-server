@@ -39,7 +39,7 @@ export const themeDrafts = defineResource({
       },
       POST: {
         actions: {
-          install: write('Install the draft as a theme; 422 when it has errors'),
+          install: write('Install the draft as a theme; 422 when it has errors, 409 when another install or removal of that theme is under way'),
           'read-font': read('Read what an uploaded font (multipart) says it is; writes nothing'),
           'add-font': write('Add a font (multipart) to the draft with its licence'),
           'update-font': write('Change a font entry\'s family, weight, style, display or licence', { input: UpdateFontSchema }),
