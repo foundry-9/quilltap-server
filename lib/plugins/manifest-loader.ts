@@ -57,6 +57,8 @@ export interface PluginLoadError {
   source?: PluginSource;
   /** Its package name (`@scope/name` for a scoped npm plugin), when a scan refused it. */
   packageName?: string;
+  /** Set when the entry itself could not be read (e.g. EACCES on stat). */
+  unreadable?: true;
 }
 
 export interface FolderScan {
@@ -332,8 +334,10 @@ async function isPluginDirectory(dirPath: string): Promise<boolean> {
 }
 
 /**
- * Checks whether a symlink resolves to a directory. A dangling link, or a
- * link to a file, is logged and skipped.
+ * Checks whether a symlink resolves to a directory. A dangling link (`ENOENT`
+ * or `ENOTDIR`), or a link to a file, is logged and skipped. Any other error
+ * (such as `EACCES` or `ELOOP`) is thrown so the entry's scan catch records it
+ * as that plugin's error.
  * @param linkPath - Path of the symlink
  */
 async function isSymlinkToDirectory(linkPath: string): Promise<boolean> {
@@ -343,11 +347,15 @@ async function isSymlinkToDirectory(linkPath: string): Promise<boolean> {
     logger.debug('Skipping development plugin symlink that is not a directory', { linkPath });
     return false;
   } catch (error) {
-    logger.warn('Skipping development plugin symlink whose target cannot be read', {
-      linkPath,
-      error: getErrorMessage(error),
-    });
-    return false;
+    const code = errnoCode(error);
+    if (code === 'ENOENT' || code === 'ENOTDIR') {
+      logger.warn('Skipping development plugin symlink whose target is missing', {
+        linkPath,
+        error: getErrorMessage(error),
+      });
+      return false;
+    }
+    throw error;
   }
 }
 
@@ -531,6 +539,7 @@ export async function scanPlugins(): Promise<PluginScanResult> {
           error: `Could not read plugin folder: ${publicErrorMessage(error)}`,
           source,
           packageName,
+          unreadable: true,
         });
       }
     }

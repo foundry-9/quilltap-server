@@ -312,4 +312,81 @@ describe('unreadable plugin folders (S15.P6)', () => {
     }
     expect(pluginRegistry.getAll().filter((p) => p.source === 'npm')).toEqual([]);
   });
+
+  describe('development symlink targets (#1458)', () => {
+    it('reports an error naming the plugin when fs.stat on a dev symlink rejects with EACCES', async () => {
+      const targetDir = path.join(root, 'targets', 'qtap-plugin-devlink');
+      writeToolPlugin(targetDir, 'qtap-plugin-devlink', 'devlink_tool');
+      const linkPath = path.join(devDir, 'qtap-plugin-devlink');
+      fs.symlinkSync(targetDir, linkPath);
+
+      const realStat = fsPromises.stat.bind(fsPromises);
+      jest.spyOn(fsPromises, 'stat').mockImplementation((async (target: fs.PathLike, options?: unknown) => {
+        if (String(target) === linkPath) {
+          throw fsError('EACCES', `EACCES: permission denied, stat '${linkPath}'`);
+        }
+        return realStat(target, options as never);
+      }) as typeof fsPromises.stat);
+
+      const scan = await scanPlugins();
+
+      expect(scan.plugins.find((p) => p.manifest.name === 'qtap-plugin-devlink')).toBeUndefined();
+      expect(scan.errors).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            pluginName: 'qtap-plugin-devlink',
+            source: 'linked',
+          }),
+        ]),
+      );
+    });
+
+    it('keeps a loaded dev-linked plugin registered and undisposed on reload when its symlink stat fails with EACCES', async () => {
+      const targetDir = path.join(root, 'targets', 'qtap-plugin-devlink');
+      writeToolPlugin(targetDir, 'qtap-plugin-devlink', 'devlink_tool');
+      const linkPath = path.join(devDir, 'qtap-plugin-devlink');
+      fs.symlinkSync(targetDir, linkPath);
+
+      const initial = await initializePlugins();
+      expect(initial.kind).toBe('loaded');
+      expect(pluginRegistry.get('qtap-plugin-devlink')?.enabled).toBe(true);
+      expect(toolRegistry.hasPlugin('devlink_tool')).toBe(true);
+
+      const realStat = fsPromises.stat.bind(fsPromises);
+      jest.spyOn(fsPromises, 'stat').mockImplementation((async (target: fs.PathLike, options?: unknown) => {
+        if (String(target) === linkPath) {
+          throw fsError('EACCES', `EACCES: permission denied, stat '${linkPath}'`);
+        }
+        return realStat(target, options as never);
+      }) as typeof fsPromises.stat);
+
+      await reloadPlugins();
+
+      expect(pluginRegistry.get('qtap-plugin-devlink')?.enabled).toBe(true);
+      expect(toolRegistry.hasPlugin('devlink_tool')).toBe(true);
+      expect(readEvents(targetDir)).toEqual([]);
+    });
+
+    it('skips a dangling dev symlink (ENOENT) with no error', async () => {
+      const linkPath = path.join(devDir, 'qtap-plugin-dangling');
+      fs.symlinkSync(path.join(root, 'does-not-exist'), linkPath);
+
+      const scan = await scanPlugins();
+
+      expect(scan.plugins.find((p) => p.manifest.name === 'qtap-plugin-dangling')).toBeUndefined();
+      expect(scan.errors.find((e) => e.pluginName === 'qtap-plugin-dangling')).toBeUndefined();
+    });
+
+    it('skips a dev symlink pointing to a plain file with no error', async () => {
+      const plainFile = path.join(root, 'not-a-dir.txt');
+      fs.writeFileSync(plainFile, 'hello');
+      const linkPath = path.join(devDir, 'qtap-plugin-filelink');
+      fs.symlinkSync(plainFile, linkPath);
+
+      const scan = await scanPlugins();
+
+      expect(scan.plugins.find((p) => p.manifest.name === 'qtap-plugin-filelink')).toBeUndefined();
+      expect(scan.errors.find((e) => e.pluginName === 'qtap-plugin-filelink')).toBeUndefined();
+    });
+  });
 });

@@ -938,7 +938,9 @@ async function performLoad(load: Promise<PluginInitializationResult>): Promise<P
 
     for (const folder of scanResult.folders) {
       if (folder.status !== 'unreadable') {
-        validatedPlugins.push(...scanResult.plugins.filter((p) => p.source === folder.source));
+        const folderPlugins = scanResult.plugins.filter((p) => p.source === folder.source);
+        validatedPlugins.push(...folderPlugins);
+        const seenNames = new Set(folderPlugins.map((p) => p.manifest.name));
         for (const err of scanResult.errors) {
           if (err.source === folder.source) {
             scanErrors.push({
@@ -947,6 +949,27 @@ async function performLoad(load: Promise<PluginInitializationResult>): Promise<P
               source: err.source,
               packageName: err.packageName,
             });
+            if (err.unreadable) {
+              const prev = previousPlugins.find(
+                (p) =>
+                  p.source === folder.source &&
+                  !seenNames.has(p.manifest.name) &&
+                  (p.pluginPath === err.pluginPath || p.manifest.name === err.pluginName),
+              );
+              if (prev) {
+                seenNames.add(prev.manifest.name);
+                validatedPlugins.push({
+                  ...prev,
+                  enabled: prev.manifest.enabledByDefault ?? false,
+                });
+                logger.debug('Carried plugin over whose entry could not be read', {
+                  context: CONTEXT,
+                  plugin: prev.manifest.name,
+                  pluginPath: prev.pluginPath,
+                  source: folder.source,
+                });
+              }
+            }
           }
         }
         continue;

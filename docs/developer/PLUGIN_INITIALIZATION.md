@@ -17,7 +17,7 @@ This document describes how Quilltap finds, checks, loads and unloads plugins. I
 |---|---|---|
 | `included` | `<app>/plugins/dist/` | The plugins bundled with Quilltap. Read-only; they ship with every release. |
 | `npm` | `<data>/plugins/npm/` | Plugins installed from npm (Settings > Plugins > Browse, or the API). The installer owns this folder. |
-| `linked` | `<data>/plugins/dev/` | Development plugins, placed by `quilltap plugins link`. The only folder where a symbolic link to a directory is followed. Shown with a "Development" badge. |
+| `linked` | `<data>/plugins/dev/` | Development plugins, placed by `quilltap plugins link`. The only folder where a symbolic link to a directory is followed; a dangling link (`ENOENT`/`ENOTDIR`) or a link to a plain file is skipped, while a link whose target cannot be read (e.g. `EACCES`) is recorded as that plugin's scan error and any already-loaded copy stays registered. Shown with a "Development" badge. |
 
 A folder is a plugin when its name starts with `qtap-plugin-` (or is a scoped name written `@scope--qtap-plugin-...`) and it holds a `manifest.json`. An npm install keeps the package at `<npm>/<dir>/node_modules/<package name>/`; the scan finds it there. The folders `.staging` and `.previous` inside the npm folder belong to the installer, and the scan ignores them. Each scanned folder has one of three outcomes (`FolderScan`): `read`, `absent` (`ENOENT`, which creates the `npm` folder on first use and logs no warning), or `unreadable` (any other error, logged at `warn`). An unreadable folder is never treated as empty: plugins already loaded from it are carried over without being disposed, and the load result's `unreadFolders` names it.
 
