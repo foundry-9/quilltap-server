@@ -161,7 +161,7 @@ If updates are available, a short notice appears once in the corner of the scree
 ## The Browse npm view
 
 1. Open **Browse npm**.
-2. Type a word such as `theme` or `openai` and click **Search**. Leaving the box empty and clicking **Search** lists the Quilltap plugins on npm.
+2. Type a word such as `theme` or `openai` and click **Search**. Leaving the box empty and clicking **Search** lists the Quilltap plugins on npm. If npm cannot be reached or does not answer within 15 seconds, you see an error message instead of results. Try again later.
 3. Each result shows its name, description, version, author, update date and keywords.
 4. Click **Install**. Quilltap installs the newest version of the plugin that this Quilltap can run, and switches to the **Installed** view. If no version can run, you see why (for example, the plugin was built for an older version of Quilltap) and nothing is installed.
 

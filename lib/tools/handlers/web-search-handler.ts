@@ -27,6 +27,7 @@ import { getRepositories } from '@/lib/repositories/factory'
 import { getWebSearchSettings } from '@/lib/instance-settings'
 import { chatSettingCandidates } from '@/lib/settings/chat-ladder'
 import { getErrorMessage, toError } from '@/lib/error-utils'
+import { safeFetch, SafeFetchError, type SafeFetchResponse } from '@/lib/net/safe-fetch'
 import { publicErrorMessage } from '@/lib/public-error-text'
 import { toolFailureText } from '@/lib/tool-failure'
 
@@ -95,6 +96,8 @@ export class WebSearchError extends Error {
 
 /** Legacy Serper API endpoint (for env var fallback) */
 const SERPER_API_URL = 'https://google.serper.dev/search'
+const SERPER_FALLBACK_TIMEOUT_MS = 15_000
+const SERPER_FALLBACK_MAX_BYTES = 5 * 1024 * 1024
 
 /**
  * Whether a web search would actually have a backend to run on for this user.
@@ -540,20 +543,30 @@ async function executeSerperFallback(
   })
 
   // Call Serper API directly (legacy path)
-  const response = await fetch(SERPER_API_URL, {
-    method: 'POST',
-    headers: {
-      'X-API-KEY': apiKey,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      q: query,
-      num: maxResults,
-    }),
-  })
+  let response: SafeFetchResponse
+  try {
+    response = await safeFetch(SERPER_API_URL, {
+      method: 'POST',
+      headers: {
+        'X-API-KEY': apiKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        q: query,
+        num: maxResults,
+      }),
+      maxBytes: SERPER_FALLBACK_MAX_BYTES,
+      timeoutMs: SERPER_FALLBACK_TIMEOUT_MS,
+    })
+  } catch (error) {
+    if (error instanceof SafeFetchError && error.code === 'TIMEOUT') {
+      throw new Error(`Serper did not answer the search within ${SERPER_FALLBACK_TIMEOUT_MS / 1000} seconds`)
+    }
+    throw error
+  }
 
   if (!response.ok) {
-    const errorText = await response.text()
+    const errorText = response.text()
     logger.error('Serper API request failed (legacy fallback)', {
       userId: context.userId,
       status: response.status,
@@ -587,7 +600,7 @@ async function executeSerperFallback(
     }
   }
 
-  const data: SerperResponse = await response.json()
+  const data = response.json<SerperResponse>()
 
   // Map Serper results to our format
   const results: WebSearchResult[] = (data.organic ?? []).map((result) => ({

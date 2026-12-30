@@ -3,7 +3,14 @@
  * Tests lib/tools/handlers/web-search-handler.ts
  */
 
-import { describe, it, expect, beforeEach, afterEach, jest } from '@jest/globals'
+import { describe, it, expect, beforeEach, afterEach } from '@jest/globals'
+
+jest.mock('@/lib/net/safe-fetch', () => ({
+  ...jest.requireActual('@/lib/net/safe-fetch'),
+  safeFetch: jest.fn(),
+}))
+
+import { safeFetch, SafeFetchError } from '@/lib/net/safe-fetch'
 import {
   WebSearchError,
   executeWebSearchTool,
@@ -13,9 +20,7 @@ import {
 } from '@/lib/tools/handlers/web-search-handler'
 import { WebSearchResult } from '@/lib/tools/web-search-tool'
 
-// Mock fetch globally
-const mockFetch = jest.fn() as jest.MockedFunction<typeof fetch>
-global.fetch = mockFetch
+const mockFetch = safeFetch as jest.MockedFunction<typeof safeFetch>
 
 // Store original env
 const originalEnv = process.env
@@ -117,10 +122,10 @@ describe('executeWebSearchTool', () => {
     it('should execute with valid query and return results', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,
-        json: async () => createMockSerperResponse([
+        json: () => createMockSerperResponse([
           { title: 'AI Article', link: 'https://example.com/ai', snippet: 'Info about AI' },
         ]),
-      } as Response)
+      } as never)
 
       const input = { query: 'what is artificial intelligence' }
       const context: WebSearchToolContext = { userId: 'user-123' }
@@ -138,12 +143,12 @@ describe('executeWebSearchTool', () => {
     it('should execute with custom maxResults', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,
-        json: async () => createMockSerperResponse([
+        json: () => createMockSerperResponse([
           { title: 'Result 1', link: 'https://example.com/1', snippet: 'Snippet 1' },
           { title: 'Result 2', link: 'https://example.com/2', snippet: 'Snippet 2' },
           { title: 'Result 3', link: 'https://example.com/3', snippet: 'Snippet 3' },
         ]),
-      } as Response)
+      } as never)
 
       const input = { query: 'latest AI news', maxResults: 3 }
       const context: WebSearchToolContext = { userId: 'user-456' }
@@ -164,10 +169,10 @@ describe('executeWebSearchTool', () => {
     it('should log search with user ID and query', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,
-        json: async () => createMockSerperResponse([
+        json: () => createMockSerperResponse([
           { title: 'ML Article', link: 'https://example.com/ml', snippet: 'About ML' },
         ]),
-      } as Response)
+      } as never)
 
       const input = { query: 'machine learning', maxResults: 5 }
       const context: WebSearchToolContext = { userId: 'user-789' }
@@ -181,10 +186,10 @@ describe('executeWebSearchTool', () => {
     it('should map Serper response to WebSearchResult format', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,
-        json: async () => createMockSerperResponse([
+        json: () => createMockSerperResponse([
           { title: 'Test Title', link: 'https://test.com', snippet: 'Test snippet', date: '2024-01-15' },
         ]),
-      } as Response)
+      } as never)
 
       const input = { query: 'test query' }
       const context: WebSearchToolContext = { userId: 'test-user' }
@@ -205,7 +210,7 @@ describe('executeWebSearchTool', () => {
     it('should include knowledge graph when available', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,
-        json: async () => ({
+        json: () => ({
           organic: [],
           knowledgeGraph: {
             title: 'Knowledge Graph Title',
@@ -213,7 +218,7 @@ describe('executeWebSearchTool', () => {
             source: { name: 'Wikipedia', link: 'https://wikipedia.org/test' },
           },
         }),
-      } as Response)
+      } as never)
 
       const input = { query: 'test query', maxResults: 5 }
       const context: WebSearchToolContext = { userId: 'user-kg' }
@@ -231,10 +236,10 @@ describe('executeWebSearchTool', () => {
     it('should use default maxResults when not provided', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,
-        json: async () => createMockSerperResponse([
+        json: () => createMockSerperResponse([
           { title: 'Result', link: 'https://example.com', snippet: 'Snippet' },
         ]),
-      } as Response)
+      } as never)
 
       const input = { query: 'default max results test' }
       const context: WebSearchToolContext = { userId: 'user-default' }
@@ -254,8 +259,8 @@ describe('executeWebSearchTool', () => {
     it('should send correct headers to Serper API', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,
-        json: async () => createMockSerperResponse([]),
-      } as Response)
+        json: () => createMockSerperResponse([]),
+      } as never)
 
       const input = { query: 'test headers' }
       const context: WebSearchToolContext = { userId: 'user-headers' }
@@ -285,8 +290,8 @@ describe('executeWebSearchTool', () => {
         ok: false,
         status: 401,
         statusText: 'Unauthorized',
-        text: async () => 'Invalid API key',
-      } as Response)
+        text: () => 'Invalid API key',
+      } as never)
 
       const input = { query: 'test query' }
       const context: WebSearchToolContext = { userId: 'user-401' }
@@ -302,8 +307,8 @@ describe('executeWebSearchTool', () => {
         ok: false,
         status: 403,
         statusText: 'Forbidden',
-        text: async () => 'Access denied',
-      } as Response)
+        text: () => 'Access denied',
+      } as never)
 
       const input = { query: 'test query' }
       const context: WebSearchToolContext = { userId: 'user-403' }
@@ -319,8 +324,8 @@ describe('executeWebSearchTool', () => {
         ok: false,
         status: 429,
         statusText: 'Too Many Requests',
-        text: async () => 'Rate limit exceeded',
-      } as Response)
+        text: () => 'Rate limit exceeded',
+      } as never)
 
       const input = { query: 'test query' }
       const context: WebSearchToolContext = { userId: 'user-429' }
@@ -336,8 +341,8 @@ describe('executeWebSearchTool', () => {
         ok: false,
         status: 500,
         statusText: 'Internal Server Error',
-        text: async () => 'Server error',
-      } as Response)
+        text: () => 'Server error',
+      } as never)
 
       const input = { query: 'test query' }
       const context: WebSearchToolContext = { userId: 'user-500' }
@@ -359,6 +364,41 @@ describe('executeWebSearchTool', () => {
 
       expect(result.success).toBe(false)
       expect(result.error).toContain('Network error')
+    })
+
+    it('should fail with a clear timeout message when Serper never answers', async () => {
+      mockFetch.mockRejectedValueOnce(new SafeFetchError('TIMEOUT', 'Request timed out'))
+
+      const result = await executeWebSearchTool(
+        { query: 'brass gears' },
+        { userId: 'user-timeout' },
+      )
+
+      expect(result.success).toBe(false)
+      expect(result.query).toBe('brass gears')
+      expect(result.totalFound).toBe(0)
+      expect(result.error).toContain('did not answer the search within 15 seconds')
+    })
+
+    it('should ask safeFetch for the 15-second timeout and 5 MiB byte limit', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: true,
+        json: () => createMockSerperResponse([]),
+      } as never)
+
+      const result = await executeWebSearchTool(
+        { query: 'brass gears' },
+        { userId: 'user-limits' },
+      )
+
+      expect(result.success).toBe(true)
+      expect(mockFetch).toHaveBeenCalledWith(
+        'https://google.serper.dev/search',
+        expect.objectContaining({
+          timeoutMs: 15_000,
+          maxBytes: 5 * 1024 * 1024,
+        }),
+      )
     })
   })
 
@@ -516,8 +556,8 @@ describe('executeWebSearchTool', () => {
     it('should handle valid execution without errors', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,
-        json: async () => ({ organic: [{ title: 'Test', link: 'https://test.com', snippet: 'Test snippet' }] }),
-      } as Response)
+        json: () => ({ organic: [{ title: 'Test', link: 'https://test.com', snippet: 'Test snippet' }] }),
+      } as never)
 
       const input = { query: 'normal test query' }
       const context: WebSearchToolContext = { userId: 'user-error' }
@@ -541,8 +581,8 @@ describe('executeWebSearchTool', () => {
     it('should succeed with valid query when API key is configured', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,
-        json: async () => ({ organic: [{ title: 'Result', link: 'https://example.com', snippet: 'Snippet' }] }),
-      } as Response)
+        json: () => ({ organic: [{ title: 'Result', link: 'https://example.com', snippet: 'Snippet' }] }),
+      } as never)
 
       const input = { query: 'valid query' }
       const context: WebSearchToolContext = { userId: 'user-valid' }
@@ -564,8 +604,8 @@ describe('executeWebSearchTool', () => {
     it('should handle errors in error response with query extraction from catch block', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,
-        json: async () => ({ organic: [{ title: 'Test', link: 'https://test.com', snippet: 'Test snippet' }] }),
-      } as Response)
+        json: () => ({ organic: [{ title: 'Test', link: 'https://test.com', snippet: 'Test snippet' }] }),
+      } as never)
 
       const input = { query: 'testable query', extraData: 'some data' }
       const context: WebSearchToolContext = { userId: 'user-catch-test' }
@@ -595,8 +635,8 @@ describe('executeWebSearchTool', () => {
     it('should use provided userId in logging', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: true,
-        json: async () => ({ organic: [{ title: 'Test', link: 'https://test.com', snippet: 'Snippet' }] }),
-      } as Response)
+        json: () => ({ organic: [{ title: 'Test', link: 'https://test.com', snippet: 'Snippet' }] }),
+      } as never)
 
       const input = { query: 'test' }
       const context: WebSearchToolContext = { userId: 'specific-user-id' }
@@ -609,8 +649,8 @@ describe('executeWebSearchTool', () => {
     it('should handle different userId formats', async () => {
       mockFetch.mockResolvedValue({
         ok: true,
-        json: async () => ({ organic: [{ title: 'Test', link: 'https://test.com', snippet: 'Snippet' }] }),
-      } as Response)
+        json: () => ({ organic: [{ title: 'Test', link: 'https://test.com', snippet: 'Snippet' }] }),
+      } as never)
 
       const input = { query: 'test' }
 

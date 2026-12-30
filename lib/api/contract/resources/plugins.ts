@@ -24,7 +24,7 @@ export const plugins = defineResource({
       },
       POST: {
         actions: {
-          search: read('Search the npm registry for Quilltap plugins', { input: searchPluginsSchema }),
+          search: read('Search the npm registry for Quilltap plugins; a 502 when npm cannot be searched', { input: searchPluginsSchema }),
           install: write('Install or upgrade a plugin from npm (a version exactly, else the newest whose contract stamp this Quilltap accepts, refused when older than the installed one) and reload the plugins', { input: installPluginSchema }),
           uninstall: destructive('Uninstall a plugin and reload the plugins', { input: uninstallPluginSchema }),
           reload: write('Rescan the plugin folders and reload every plugin, as a switch or an install does (quilltap plugins link)'),

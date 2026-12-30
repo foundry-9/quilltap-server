@@ -4,7 +4,7 @@
  * GET /api/v1/plugins - List all registered plugins (each with its contract stamp, registry and load errors)
  * GET /api/v1/plugins?filter=installed - List only installed plugins
  * GET /api/v1/plugins?action=check-upgrades - Ask npm for newer versions (`upgrades`, and `failed`: plugins it could not check)
- * POST /api/v1/plugins?action=search - Search npm registry for plugins
+ * POST /api/v1/plugins?action=search - Search npm registry for plugins (502 when npm cannot be searched)
  * POST /api/v1/plugins?action=install - Install or upgrade a plugin (`version` exactly; else the newest installable, never older than the installed one: 409 WOULD_DOWNGRADE, or 200 `unchanged`)
  * POST /api/v1/plugins?action=uninstall - Uninstall a plugin
  * POST /api/v1/plugins?action=reload - Rescan the plugin folders and reload every plugin
@@ -22,7 +22,8 @@ import { logger } from '@/lib/logger';
 import { badRequest, errorResponse, serverError, successResponse, created, type ApiResponse } from '@/lib/api/responses';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { API } from '@/lib/api/contract';
-import { toError } from '@/lib/error-utils';
+import { getErrorMessage, toError } from '@/lib/error-utils';
+import { safeFetch, SafeFetchError } from '@/lib/net/safe-fetch';
 import { publicErrorMessage, withoutDiskPaths } from '@/lib/public-error-text';
 
 
@@ -39,6 +40,9 @@ function isQuilltapPlugin(name: string): boolean {
   return false;
 }
 
+const NPM_SEARCH_TIMEOUT_MS = 15_000;
+const NPM_SEARCH_MAX_BYTES = 5 * 1024 * 1024;
+
 /**
  * Perform npm registry search
  */
@@ -47,20 +51,22 @@ async function searchNpm(searchText: string): Promise<any[]> {
   searchUrl.searchParams.set('text', searchText);
   searchUrl.searchParams.set('size', '50');
 
-  const response = await fetch(searchUrl.toString(), {
-    headers: { 'Accept': 'application/json' },
+  const response = await safeFetch(searchUrl.toString(), {
+    maxBytes: NPM_SEARCH_MAX_BYTES,
+    timeoutMs: NPM_SEARCH_TIMEOUT_MS,
+    headers: { Accept: 'application/json' },
   });
 
   if (!response.ok) {
-    logger.warn('[Plugins v1] npm search request failed', {
-      searchText,
-      status: response.status,
-    });
-    return [];
+    throw new Error(`npm search returned HTTP ${response.status}`);
   }
 
-  const data = await response.json();
-  return data.objects || [];
+  const data = response.json<{ objects?: unknown }>();
+  if (data === null || typeof data !== 'object' || !Array.isArray(data.objects)) {
+    throw new Error("The npm registry's answer holds no list of results");
+  }
+
+  return data.objects;
 }
 
 async function handleSearch(req: Request, context: any) {
@@ -79,8 +85,35 @@ async function handleSearch(req: Request, context: any) {
       ];
 
   // Run searches in parallel
-  const searchPromises = searchQueries.map(q => searchNpm(q));
-  const results = await Promise.all(searchPromises);
+  const settled = await Promise.allSettled(searchQueries.map(q => searchNpm(q)));
+
+  const results: any[][] = [];
+  const failures: unknown[] = [];
+
+  for (let i = 0; i < settled.length; i++) {
+    const outcome = settled[i];
+    if (outcome.status === 'fulfilled') {
+      results.push(outcome.value);
+    } else {
+      const reason = outcome.reason;
+      failures.push(reason);
+      logger.warn('[Plugins v1] npm search request failed', {
+        searchText: searchQueries[i],
+        error: getErrorMessage(reason),
+        code: reason instanceof SafeFetchError ? reason.code : undefined,
+      });
+    }
+  }
+
+  if (results.length === 0) {
+    const allTimedOut =
+      failures.length > 0 &&
+      failures.every((reason) => reason instanceof SafeFetchError && reason.code === 'TIMEOUT');
+    const sentence = allTimedOut
+      ? `The npm registry did not answer within ${NPM_SEARCH_TIMEOUT_MS / 1000} seconds. Try again later.`
+      : 'The npm registry could not be searched. Try again later.';
+    return errorResponse(sentence, 502);
+  }
 
   // Combine and deduplicate results
   const allObjects = results.flat();
@@ -107,6 +140,12 @@ async function handleSearch(req: Request, context: any) {
       score: obj.score?.final || 0,
       links: obj.package.links,
     }));
+
+  logger.debug('[Plugins v1] npm search complete', {
+    answered: results.length,
+    failed: failures.length,
+    found: plugins.length,
+  });
 
   return successResponse({
     results: plugins,
