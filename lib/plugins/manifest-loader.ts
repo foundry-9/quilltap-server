@@ -17,6 +17,7 @@ import {
 import { isSitePluginEnabled } from './site-plugins';
 import { getNpmPluginsDir, getDevPluginsDir } from '@/lib/paths';
 import { getErrorMessage } from '@/lib/error-utils';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { bundledPluginsDir } from '@/lib/cli-core/plugins/load-module';
 
 // ============================================================================
@@ -518,17 +519,16 @@ export async function scanPlugins(): Promise<PluginScanResult> {
           packageName: npmPackageName,
         });
       } catch (error) {
-        const reason = getErrorMessage(error);
         logger.warn('Could not read plugin folder', {
           plugin: entry.name,
           pluginPath: entryPath,
           source,
-          error: reason,
+          error: getErrorMessage(error),
         });
         result.errors.push({
           pluginName: entry.name,
           pluginPath: entryPath,
-          error: `Could not read plugin folder: ${reason}`,
+          error: `Could not read plugin folder: ${publicErrorMessage(error)}`,
           source,
           packageName,
         });

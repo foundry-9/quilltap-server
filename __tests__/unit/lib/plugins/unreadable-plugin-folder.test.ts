@@ -116,8 +116,8 @@ let savedChoices: Array<{ pluginName: string; enabled: boolean }>;
 beforeEach(() => {
   jest.clearAllMocks();
   root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'qt-unreadable-folder-')));
-  npmDir = path.join(root, 'plugins', 'npm');
-  devDir = path.join(root, 'plugins', 'dev');
+  npmDir = path.join(root, 'p', 'npm');
+  devDir = path.join(root, 'p', 'dev');
   fs.mkdirSync(npmDir, { recursive: true });
   fs.mkdirSync(devDir, { recursive: true });
 
