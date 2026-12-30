@@ -208,6 +208,45 @@ describe('failed plugin load retry (S15.P7)', () => {
 
     expect(result.kind).toBe('failed');
   });
+
+  it('does not wait to load the plugins after a theme-only load failed, once the choices can be read', async () => {
+    jest.mocked(startupState.isLockedMode).mockReturnValue(true);
+    jest.mocked(initializeThemeRegistry).mockRejectedValueOnce(new Error('themes disk error'));
+    expect((await initializePlugins()).kind).toBe('failed');
+
+    jest.mocked(startupState.isLockedMode).mockReturnValue(false);
+    advanceClock(1);
+    const afterUnlock = await initializePlugins();
+
+    expect(afterUnlock.kind).toBe('loaded');
+    expect(toolRegistry.hasPlugin('moss_tool')).toBe(true);
+  });
+
+  it('retries a reload that failed behind one that loaded, and does not answer from the earlier load', async () => {
+    await initializePlugins();
+    const realInitialize = pluginRegistry.initialize.bind(pluginRegistry);
+    let calls = 0;
+    jest.spyOn(pluginRegistry, 'initialize').mockImplementation(async (...args) => {
+      calls += 1;
+      if (calls === 2) throw new Error('registry failure');
+      return realInitialize(...args);
+    });
+
+    // Two reloads overlap: the first loads, the second fails.
+    const first = reloadPlugins();
+    const second = reloadPlugins();
+
+    expect((await first).kind).toBe('loaded');
+    expect((await second).kind).toBe('failed');
+
+    advanceClock(PLUGIN_CHOICES_RETRY_MS - 1);
+    expect((await initializePlugins()).kind).toBe('failed');
+
+    advanceClock(1);
+    const retried = await initializePlugins();
+    expect(retried.kind).toBe('loaded');
+    expect(calls).toBe(3);
+  });
 });
 
 describe('one bad plugin does not stop the others (S15.P7)', () => {

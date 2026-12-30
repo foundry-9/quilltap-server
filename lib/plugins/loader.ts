@@ -321,6 +321,8 @@ interface LoaderState {
   choicesReadFailedAt?: number | null;
   /** When a load last ended as `'failed'` (`Date.now()`), or null. */
   loadFailedAt?: number | null;
+  /** Whether the load that last ended as `failed` was a theme-only one (it tried no plugin). */
+  failedLoadWasThemeOnly?: boolean;
   /** Unreadable folders reported by the last completed full load. */
   unreadFolders?: PluginSource[];
 }
@@ -734,10 +736,11 @@ async function disposeDeparted(nowActive: Map<object, string>): Promise<void> {
   const departed = [...state.active].filter(([exported]) => !nowActive.has(exported));
   state.active = nowActive;
   for (const [exported, plugin] of departed) {
-    const dispose = (exported as { dispose?: unknown }).dispose;
-    if (typeof dispose !== 'function') continue;
-    logger.debug('Disposing a plugin export that left its registries', { context: CONTEXT, plugin });
     try {
+      // Read inside the try: a getter that throws is this plugin's failure.
+      const dispose = (exported as { dispose?: unknown }).dispose;
+      if (typeof dispose !== 'function') continue;
+      logger.debug('Disposing a plugin export that left its registries', { context: CONTEXT, plugin });
       await withTimeout(
         Promise.resolve((dispose as () => unknown).call(exported)),
         DISPOSE_TIMEOUT_MS,
@@ -794,6 +797,7 @@ function runLoad(
   const recordOutcome = (result: PluginInitializationResult): PluginInitializationResult => {
     if (result.kind === 'failed') {
       state.loadFailedAt = Date.now();
+      state.failedLoadWasThemeOnly = kind !== 'full';
       if (state.loading === load) state.loadingKind = 'failed';
     } else if (result.kind === 'themesOnly') {
       if (state.loading === load) state.loadingKind = 'themes';
@@ -801,6 +805,10 @@ function runLoad(
       state.loadFailedAt = null;
       if (state.loading === load) state.loadingKind = 'full';
     }
+    // A reload that did not load is owed a full load, whatever an earlier load
+    // queued before it left behind: two reloads can overlap, the first marks
+    // the loader initialized, and the second must not be answered from it.
+    if (result.kind !== 'loaded') state.initialized = false;
     return result;
   };
   if (kind !== 'full') return performThemeOnlyLoad().then(recordOutcome);
@@ -844,12 +852,6 @@ async function runOwedReloadTail(result: PluginInitializationResult, seq: number
   });
 }
 
-/**
- * The load while the saved choices cannot be read: the theme registry (the
- * default theme and every installed theme bundle, which are data), for the
- * unlock page and the start-up screens. No plugin is scanned, no module is evaluated, no capability or route
- * is registered, and the loader is not marked initialized.
- */
 function pluginFolderLabel(source: PluginSource): string {
   switch (source) {
     case 'included':
@@ -861,6 +863,12 @@ function pluginFolderLabel(source: PluginSource): string {
   }
 }
 
+/**
+ * The load while the saved choices cannot be read: the theme registry (the
+ * default theme and every installed theme bundle, which are data), for the
+ * unlock page and the start-up screens. No plugin is scanned, no module is evaluated, no capability or route
+ * is registered, and the loader is not marked initialized.
+ */
 async function performThemeOnlyLoad(): Promise<PluginInitializationResult> {
   try {
     await initializeThemeRegistry();
@@ -1169,7 +1177,10 @@ export async function initializePlugins(forceRescan: boolean = false): Promise<P
   if (state.loading) {
     if (state.loadingKind === 'failed') {
       const failedAt = (state.loadFailedAt ??= null);
-      if (failedAt !== null && Date.now() - failedAt < PLUGIN_CHOICES_RETRY_MS) {
+      // A theme-only load that failed says nothing about the plugins: once the
+      // saved choices can be read, the full load does not wait.
+      const fullLoadNowPossible = state.failedLoadWasThemeOnly === true && loadKindNow() === 'full';
+      if (!fullLoadNowPossible && failedAt !== null && Date.now() - failedAt < PLUGIN_CHOICES_RETRY_MS) {
         logger.debug('The last plugin load failed recently; not retrying yet', {
           context: CONTEXT,
           retryInMs: PLUGIN_CHOICES_RETRY_MS - (Date.now() - failedAt),
@@ -1223,6 +1234,12 @@ export async function initializePlugins(forceRescan: boolean = false): Promise<P
  * is theme-only: the capability registries are left as they are, the loader
  * is no longer initialized, and the next {@link initializePlugins} that can
  * read them loads the plugins.
+ *
+ * A reload that ends as `failed` leaves the loader not initialized too, also
+ * when an earlier reload queued before it loaded. It may have stopped part
+ * way, with some registries already refilled. The next
+ * {@link initializePlugins} once `PLUGIN_CHOICES_RETRY_MS` has passed loads
+ * again; there is no timer.
  */
 export async function reloadPlugins(): Promise<PluginInitializationResult> {
   const kind = loadKindNow();

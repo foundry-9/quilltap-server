@@ -676,6 +676,17 @@ describe('staged plugin install (#477)', () => {
       expect(fs.existsSync(path.join(npmDir, PKG))).toBe(false);
     });
 
+    it('succeeds on uninstall when registry.json holds {}', async () => {
+      // Before the store, `registry.plugins.length` threw here and the
+      // uninstall was reported as failed with the folder already gone.
+      fs.writeFileSync(path.join(npmDir, 'registry.json'), '{}', 'utf-8');
+
+      const result = await uninstallPlugin(PKG);
+
+      expect(result.success).toBe(true);
+      expect(fs.existsSync(path.join(npmDir, PKG))).toBe(false);
+    });
+
     it('preserves unknown fields on existing rows when installing another plugin', async () => {
       const registryPath = path.join(npmDir, 'registry.json');
       fs.writeFileSync(

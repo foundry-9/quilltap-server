@@ -143,13 +143,21 @@ class SystemPromptRegistry extends AbstractMapRegistry<
         this.loadPromptsFromPlugin(plugin);
       } catch (error) {
         const errorMessage = getErrorMessage(error);
+        // The metadata read can be what threw: one bad plugin is its own
+        // error, never the whole load's.
+        let pluginId = 'unknown';
+        try {
+          pluginId = plugin.metadata.pluginId;
+        } catch {
+          // keep 'unknown'
+        }
         this.registryLogger.error('Failed to load system prompts from plugin', {
-          plugin: plugin.metadata.pluginId,
+          plugin: pluginId,
           error: errorMessage,
         });
-        this.state.errors.set(plugin.metadata.pluginId, {
-          promptId: plugin.metadata.pluginId,
-          pluginName: plugin.metadata.pluginId,
+        this.state.errors.set(pluginId, {
+          promptId: pluginId,
+          pluginName: pluginId,
           error: errorMessage,
         });
       }
