@@ -35,6 +35,8 @@ export {
   registryCache,
   cacheEntryAgeMs,
   themeIndexStore,
+  isNewerVersion,
+  isThemeUpdate,
   installThemeBundleIntoDir,
   uninstallThemeFromDir,
   ThemeSourceError,

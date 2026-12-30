@@ -18,7 +18,7 @@ import { getThemesDir } from '@/lib/paths';
 import { JsonStoreError } from '@/lib/files/json-store';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
-import { compareVersions, parseVersion } from '@/lib/utils/semver';
+import { parseVersion } from '@/lib/utils/semver';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { installThemeBundle } from '@/lib/themes/bundle-loader';
 import { CURRENT_THEME_FORMAT_VERSION, type RefusedTheme } from '@/lib/themes/refused';
@@ -27,6 +27,8 @@ import { assessRegistryIndex, checkBundleSignature, RegistryVerificationError } 
 import {
   addThemeSource,
   cacheEntryAgeMs,
+  isNewerVersion,
+  isThemeUpdate,
   markThemeSourcesFetched,
   mergeThemeSources,
   registryCache,
@@ -76,18 +78,7 @@ export interface UnusableRegistrySource {
 // VERSION COMPARISON
 // ============================================================================
 
-export { parseVersion };
-
-/**
- * Returns true if versionB is newer than versionA, by semver 2.0.0 precedence
- * (`compareVersions`), so a prerelease is older than its release and
- * `-beta.1` is older than `-beta.2`. When either version does not parse, any
- * difference counts as newer.
- */
-export function isNewerVersion(versionA: string, versionB: string): boolean {
-  if (!parseVersion(versionA) || !parseVersion(versionB)) return versionA !== versionB;
-  return compareVersions(versionA, versionB) < 0;
-}
+export { parseVersion, isNewerVersion };
 
 // ============================================================================
 // REGISTRY FILTERING
@@ -751,7 +742,7 @@ export async function checkForUpdates(): Promise<ThemeUpdate[]> {
       continue;
     }
 
-    if (isNewerVersion(installed.version, registryEntry.theme.version)) {
+    if (isThemeUpdate(installed, registryEntry.theme.version)) {
       updates.push({
         themeId: installed.id,
         currentVersion: installed.version,

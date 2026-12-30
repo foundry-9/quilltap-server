@@ -99,6 +99,13 @@ const TWINS: Twin[] = [
   // lib/themes/theme-files.ts, through the theme engine bundle.
   { phase: 'S15.P10', what: "the theme index named by hand (the theme engine's themeIndexStore)", pattern: /themes-index\.json/, sample: "return path.join(getThemesDir(instanceRoot), 'themes-index.json');" },
   { phase: 'S15.P10', what: "a theme folder removed by hand (the theme engine's staged install/uninstall)", pattern: /\brm\(\s*installPath\b/, sample: 'await fsp.rm(installPath, { recursive: true, force: true });' },
+  // #1455: theme update eligibility comes from isThemeUpdate in theme-files.ts.
+  {
+    phase: 'S15.P10',
+    what: "a hand theme version inequality (the theme engine's isThemeUpdate)",
+    pattern: /\b(?:available\.version\s*!==\s*installed\.version|installed\.version\s*!==\s*available\.version)\b/,
+    sample: 'if (available && available.version && available.version !== installed.version) {',
+  },
   // S16.P1: store path equality and folder membership in SQL come from
   // store-path-sql.ts, through the core bundle.
   {

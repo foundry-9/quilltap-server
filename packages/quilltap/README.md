@@ -812,7 +812,7 @@ quilltap themes uninstall my-theme      # Uninstall a bundle theme
 quilltap themes export earl-grey        # Export any theme as a bundle
 quilltap themes create sunset           # Write a blank theme bundle to ./sunset/
 quilltap themes search "dark"           # Search registries
-quilltap themes update                  # Check for theme updates
+quilltap themes update                  # Update registry-installed themes when a newer version is cached
 quilltap themes registry list           # List configured registries
 quilltap themes registry add <url>      # Add a registry source (--key <pubkey>, --name <name>)
 quilltap themes registry remove <name>  # Remove a registry source

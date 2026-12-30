@@ -317,15 +317,20 @@ describe('quilltap themes install / uninstall / export', () => {
 
   it('update of a registry theme records the registry name and download address (S15.P10)', async () => {
     const v1 = await makeBundle('moss-v1', { ...MANIFEST, id: 'moss', name: 'Moss', version: '1.0.0' });
-    expect((await run(['install', v1])).code).toBe(0);
+    const regUrl = 'https://reg.example.com/index.json';
+    const dlUrl = 'https://reg.example.com/moss-2.0.0.qtap-theme';
+    await run(['registry', 'add', regUrl, '--name', 'reg']);
+    const installedV1 = await engine.installThemeBundleIntoDir(themesDir(), v1, {
+      kind: 'registry',
+      name: 'reg',
+      url: 'https://reg.example.com/moss-1.0.0.qtap-theme',
+      signatureVerified: false,
+    });
+    expect(installedV1.ok).toBe(true);
 
     const v2 = await makeBundle('moss-v2', { ...MANIFEST, id: 'moss', name: 'Moss', version: '2.0.0' });
     const v2Bytes = await fsp.readFile(v2);
     const v2Sha = require('crypto').createHash('sha256').update(v2Bytes).digest('hex');
-
-    const regUrl = 'https://reg.example.com/index.json';
-    const dlUrl = 'https://reg.example.com/moss-2.0.0.qtap-theme';
-    await run(['registry', 'add', regUrl, '--name', 'reg']);
     await engine.registryCache(themesDir()).write(
       { name: 'reg', url: regUrl },
       {
@@ -368,6 +373,72 @@ describe('quilltap themes install / uninstall / export', () => {
         registrySource: 'reg',
       }),
     ]);
+  });
+
+  it('update does not offer a lower version than the installed registry theme (#1455)', async () => {
+    const v2 = await makeBundle('moss-v2', { ...MANIFEST, id: 'moss', name: 'Moss', version: '2.0.0' });
+    const regUrl = 'https://reg.example.com/index.json';
+    await run(['registry', 'add', regUrl, '--name', 'reg']);
+    const installed = await engine.installThemeBundleIntoDir(themesDir(), v2, {
+      kind: 'registry',
+      name: 'reg',
+      url: 'https://reg.example.com/moss-2.0.0.qtap-theme',
+      signatureVerified: false,
+    });
+    expect(installed.ok).toBe(true);
+
+    await engine.registryCache(themesDir()).write(
+      { name: 'reg', url: regUrl },
+      {
+        registry: { name: 'reg', url: regUrl, version: 1 },
+        themes: [{
+          id: 'moss',
+          name: 'Moss',
+          version: '1.0.0',
+          author: 'Test Author',
+          downloadUrl: 'https://reg.example.com/moss-1.0.0.qtap-theme',
+          sha256: '0'.repeat(64),
+          publishedAt: '2026-01-01T00:00:00.000Z',
+        }],
+      },
+      new Date().toISOString(),
+    );
+
+    const res = await run(['update', '--json']);
+    expect(res.code).toBe(0);
+    expect(res.json.data.updates).toEqual([]);
+  });
+
+  it('update does not offer a theme installed from a file; update <id> says why and exits 0 (#1455)', async () => {
+    const v1 = await makeBundle('moss-v1', { ...MANIFEST, id: 'moss', name: 'Moss', version: '1.0.0' });
+    expect((await run(['install', v1])).code).toBe(0);
+
+    const regUrl = 'https://reg.example.com/index.json';
+    await run(['registry', 'add', regUrl, '--name', 'reg']);
+    await engine.registryCache(themesDir()).write(
+      { name: 'reg', url: regUrl },
+      {
+        registry: { name: 'reg', url: regUrl, version: 1 },
+        themes: [{
+          id: 'moss',
+          name: 'Moss',
+          version: '2.0.0',
+          author: 'Test Author',
+          downloadUrl: 'https://reg.example.com/moss-2.0.0.qtap-theme',
+          sha256: '0'.repeat(64),
+          publishedAt: '2026-01-01T00:00:00.000Z',
+        }],
+      },
+      new Date().toISOString(),
+    );
+
+    const all = await run(['update', '--json']);
+    expect(all.code).toBe(0);
+    expect(all.json.data.updates).toEqual([]);
+
+    const one = await run(['update', 'moss']);
+    expect(one.code).toBe(0);
+    expect(one.output).toContain('"moss" was installed from a file, so it has no registry to update from.');
   });
 });
 
@@ -962,7 +1033,12 @@ describe('when a server is running for the instance (S15.P18)', () => {
     const offlineRoot = path.join(tempDir, 'offline-update');
     await fsp.mkdir(offlineRoot, { recursive: true });
     for (const root of [offlineRoot, dataDir]) {
-      await runOffline(['install', v1], root);
+      await engine.installThemeBundleIntoDir(path.join(root, 'themes'), v1, {
+        kind: 'registry',
+        name: 'reg',
+        url: 'https://reg.example.com/moss-1.0.0.qtap-theme',
+        signatureVerified: false,
+      });
       await runOffline(['registry', 'add', regUrl, '--name', 'reg'], root);
       await engine.registryCache(path.join(root, 'themes')).write({ name: 'reg', url: regUrl }, indexDoc, new Date().toISOString());
     }
@@ -1126,7 +1202,12 @@ describe('when a server is running for the instance (S15.P18)', () => {
     const bundle = await makeBundle('moss', { ...MANIFEST, id: 'moss', name: 'Moss', version: '1.0.0' });
     const regUrl = 'https://reg.example.com/index.json';
     const dlUrl = 'https://reg.example.com/moss-2.0.0.qtap-theme';
-    await runOffline(['install', bundle], dataDir);
+    await engine.installThemeBundleIntoDir(themesDir(), bundle, {
+      kind: 'registry',
+      name: 'reg',
+      url: 'https://reg.example.com/moss-1.0.0.qtap-theme',
+      signatureVerified: false,
+    });
     await runOffline(['registry', 'add', regUrl, '--name', 'reg'], dataDir);
     await engine.registryCache(themesDir()).write(
       { name: 'reg', url: regUrl },
@@ -1206,7 +1287,12 @@ describe('when a server is running for the instance (S15.P18)', () => {
     const regUrl = 'https://reg.example.com/index.json';
     for (const id of ['fern', 'moss']) {
       const bundle = await makeBundle(id, { ...MANIFEST, id, name: id, version: '1.0.0' });
-      await runOffline(['install', bundle], dataDir);
+      await engine.installThemeBundleIntoDir(themesDir(), bundle, {
+        kind: 'registry',
+        name: 'reg',
+        url: `https://reg.example.com/${id}-1.0.0.qtap-theme`,
+        signatureVerified: false,
+      });
     }
     await runOffline(['registry', 'add', regUrl, '--name', 'reg'], dataDir);
     const offered = (id) => ({

@@ -451,7 +451,7 @@ as the server does: with the official registry when `QTAP_OFFICIAL_REGISTRY_PUBL
 `QUILLTAP_` fallback) is in the CLI's own environment. `registry refresh` validates each fetched index
 against `RegistryIndexSchema` before writing through `registryCache`, sweeps stale cache files
 afterwards, and warns rather than dropping results if saving fetch dates fails; `search` and `update`
-read whatever the app or CLI has cached without making a network request. `install`, `update` and
+read whatever the app or CLI has cached without making a network request; `update` offers only a newer version of a theme installed from a registry (`isThemeUpdate` in `theme-files.ts`, matching the app's update check), and prints why when a named theme was installed from a file. `install`, `update` and
 `uninstall` run through the engine's staged swap so a failure leaves the previous theme and index
 entry intact; if another process is already installing or removing the same theme (holding its
 `.locks/<id>.lock` file), `install` and `uninstall` fail with `CONFLICT` (exit 7, matching the

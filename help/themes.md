@@ -202,7 +202,7 @@ npx quilltap themes registry add https://example.com/registry.json --key ed25519
 npx quilltap themes registry remove "My Registry"
 npx quilltap themes registry refresh
 npx quilltap themes search "dark modern"
-npx quilltap themes update                       # check all; add a name for one theme
+npx quilltap themes update                       # update registry-installed themes when a newer version is cached; add a name for one theme
 ```
 
 The command line and the app use the same list of registries and the same cache, so a registry you add or refresh in one appears in the other. While Quilltap is running, `registry add`, `remove` and `refresh` go through the running server (and fail without changing files if it cannot be reached); if the app already has its list open, reload the page to see the change.

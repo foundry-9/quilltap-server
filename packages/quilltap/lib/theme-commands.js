@@ -924,6 +924,12 @@ async function updateThemes(themeId, dataDir, ctx) {
     throw new CliError('NOT_FOUND', `Theme "${themeId}" is not installed.`);
   }
 
+  if (themeId && themesToCheck[0].source !== 'registry') {
+    const origin = themesToCheck[0].source === 'url' ? 'a URL' : 'a file';
+    o.line(`\n  "${themesToCheck[0].id}" was installed from ${origin}, so it has no registry to update from.\n`);
+    return record;
+  }
+
   // Build registry lookup from cached indexes
   const { hasCache, themes } = await readEnabledCachedThemes(dataDir);
   if (!hasCache) {
@@ -943,7 +949,7 @@ async function updateThemes(themeId, dataDir, ctx) {
 
   for (const installed of themesToCheck) {
     const available = registryThemes[installed.id];
-    if (available && available.version && available.version !== installed.version) {
+    if (available && available.version && engine.isThemeUpdate(installed, available.version)) {
       updates.push({ installed, available });
     }
   }

@@ -23,6 +23,7 @@ import { defineJsonStore, JsonStoreError, type JsonStore } from '@/lib/files/jso
 import { createStagedSwap, StagedSwapBusyError, type Swap } from '@/lib/files/staged-swap';
 import { logger } from '@/lib/logger';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
+import { compareVersions, parseVersion } from '@/lib/utils/semver';
 import { extractThemeBundle, validateThemeBundle, type ValidationResult } from './bundle-archive';
 import {
   RegistryIndexSchema,
@@ -415,6 +416,22 @@ export type SharedThemeInstallResult =
 export type SharedThemeUninstallResult =
   | { ok: true; themeId: string; path: string }
   | { ok: false; themeId: string; notFound?: boolean; error: string; busy?: true; storeError?: JsonStoreError };
+
+/**
+ * Returns true if versionB is newer than versionA, by semver 2.0.0 precedence
+ * (`compareVersions`), so a prerelease is older than its release and
+ * `-beta.1` is older than `-beta.2`. When either version does not parse, any
+ * difference counts as newer.
+ */
+export function isNewerVersion(versionA: string, versionB: string): boolean {
+  if (!parseVersion(versionA) || !parseVersion(versionB)) return versionA !== versionB;
+  return compareVersions(versionA, versionB) < 0;
+}
+
+/** Whether `available` is an update the app offers for this installed theme. */
+export function isThemeUpdate(installed: ThemeBundleIndexEntry, availableVersion: string): boolean {
+  return installed.source === 'registry' && isNewerVersion(installed.version, availableVersion);
+}
 
 /** A fresh index entry for a bundle found on disk without one. */
 export function themeEntryFromDisk(id: string, version: string): ThemeBundleIndexEntry {

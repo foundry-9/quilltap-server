@@ -3,6 +3,8 @@
  */
 
 import { parseVersion, isNewerVersion } from '@/lib/themes/registry-client'
+import { isThemeUpdate } from '@/lib/themes/theme-files'
+import type { ThemeBundleIndexEntry } from '@/lib/themes/types'
 
 describe('parseVersion', () => {
   describe('valid versions', () => {
@@ -148,5 +150,37 @@ describe('isNewerVersion', () => {
     it('does not offer an older prerelease "1.2.0-beta.2" vs "1.2.0-beta.1"', () => {
       expect(isNewerVersion('1.2.0-beta.2', '1.2.0-beta.1')).toBe(false)
     })
+  })
+})
+
+describe('isThemeUpdate (#1455)', () => {
+  const entry = (overrides: Partial<ThemeBundleIndexEntry>): ThemeBundleIndexEntry => ({
+    id: 'moss',
+    version: '1.0.0',
+    installedAt: '2026-01-01T00:00:00.000Z',
+    source: 'registry',
+    sourceUrl: null,
+    registrySource: 'Official',
+    signatureVerified: false,
+    ...overrides,
+  })
+
+  it('offers a newer version of a registry-installed theme', () => {
+    expect(isThemeUpdate(entry({ version: '1.0.0', source: 'registry' }), '2.0.0')).toBe(true)
+  })
+
+  it('does not offer a lower or equal version of a registry-installed theme', () => {
+    expect(isThemeUpdate(entry({ version: '2.0.0', source: 'registry' }), '1.0.0')).toBe(false)
+    expect(isThemeUpdate(entry({ version: '2.0.0', source: 'registry' }), '2.0.0')).toBe(false)
+  })
+
+  it('does not offer an update for a theme installed from a file or url', () => {
+    expect(isThemeUpdate(entry({ version: '1.0.0', source: 'file' }), '2.0.0')).toBe(false)
+    expect(isThemeUpdate(entry({ version: '1.0.0', source: 'url' }), '2.0.0')).toBe(false)
+  })
+
+  it('offers a differing non-semver version for a registry-installed theme, as isNewerVersion does', () => {
+    expect(isThemeUpdate(entry({ version: 'nightly-1', source: 'registry' }), 'nightly-2')).toBe(true)
+    expect(isThemeUpdate(entry({ version: 'nightly-1', source: 'registry' }), 'nightly-1')).toBe(false)
   })
 })
