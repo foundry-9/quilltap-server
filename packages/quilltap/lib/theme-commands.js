@@ -32,6 +32,7 @@ const crypto = require('crypto');
 const engine = require('./theme-engine.generated');
 const { out } = require('./cli/output');
 const { CliError, CliUsageError } = require('./cli/errors');
+const { locateServer, LONG_TIMEOUT_MS } = require('./cli/server-client');
 
 // ============================================================================
 // COLOR HELPERS
@@ -56,6 +57,17 @@ function getThemesDir(instanceRoot) {
 
 function cliErrorFromStore(err) {
   return new CliError(err.code === 'CONTENDED' ? 'CONFLICT' : 'ERROR', err.message, { hint: `The file is ${err.path}` });
+}
+
+/**
+ * If a server can be located for this instance (by --server-url, QUILLTAP_URL,
+ * --port, or a live instance lock), connect with `need: 'always'` so any
+ * failure to reach or confirm it stops the command rather than falling back to
+ * writing files beside the server. Returns null only when no server is located.
+ */
+async function runningServerClient(ctx, resolved, why) {
+  if (!ctx || !locateServer(ctx.globals, resolved).baseUrl) return null;
+  return ctx.server({ need: 'always', why });
 }
 
 async function withThemeIndex(instanceRoot, work) {
@@ -269,40 +281,78 @@ async function validateTheme(filePath) {
  * Install a .qtap-theme file.
  * `data`: `{ id, name, version, path, warnings }`.
  */
-async function installTheme(source, dataDir) {
+async function installTheme(source, dataDir, ctx) {
   const o = out();
   const resolvedSource = localPath(source, 'themes install');
 
   o.line(`\n${c.bold}Installing theme from:${c.reset} ${resolvedSource}\n`);
 
   const missing = !(await exists(resolvedSource));
-  const result = await engine.installThemeBundleIntoDir(getThemesDir(dataDir), resolvedSource, { kind: 'file' });
-  if (!result.ok) {
-    if (result.storeError) {
-      throw cliErrorFromStore(result.storeError);
-    }
-    if (result.error) {
-      throw new CliError('ERROR', `Installation failed: ${result.error}`);
-    }
+  const validation = await engine.validateThemeBundle(resolvedSource);
+  if (!validation.valid || !validation.manifest) {
     o.line(`  ${c.red}Validation failed:${c.reset}`);
-    printProblems(result.validation, '    ');
+    printProblems(validation, '    ');
     o.line('');
-    const details = { path: resolvedSource, ...validationData(result.validation) };
+    const details = { path: resolvedSource, ...validationData(validation) };
     if (missing) throw new CliError('NOT_FOUND', `No theme bundle at ${resolvedSource}.`, { details });
     throw problemsFound('The theme bundle did not pass validation; nothing was installed.', details);
   }
 
+  const client = await runningServerClient(
+    ctx,
+    ctx ? ctx.instance() : null,
+    'When Quilltap is running, themes are installed through the server so they take effect at once.',
+  );
+
+  let themeId;
+  let version;
+  let installPath;
+  let name = validation.manifest.name;
+
+  if (client) {
+    const bytes = await fsp.readFile(resolvedSource);
+    const form = new FormData();
+    form.append('theme', new File([bytes], path.basename(resolvedSource), { type: 'application/zip' }));
+    const body = await client.request('POST', '/api/v1/themes?action=install', {
+      body: form,
+      timeoutMs: LONG_TIMEOUT_MS,
+      action: 'install',
+    });
+    themeId = (body && body.themeId) || validation.manifest.id;
+    version = (body && body.version) || validation.manifest.version;
+    installPath = path.join(getThemesDir(dataDir), themeId);
+  } else {
+    const result = await engine.installThemeBundleIntoDir(getThemesDir(dataDir), resolvedSource, { kind: 'file' });
+    if (!result.ok) {
+      if (result.storeError) {
+        throw cliErrorFromStore(result.storeError);
+      }
+      if (result.error) {
+        throw new CliError('ERROR', `Installation failed: ${result.error}`);
+      }
+      o.line(`  ${c.red}Validation failed:${c.reset}`);
+      printProblems(result.validation, '    ');
+      o.line('');
+      const details = { path: resolvedSource, ...validationData(result.validation) };
+      throw problemsFound('The theme bundle did not pass validation; nothing was installed.', details);
+    }
+    themeId = result.manifest.id;
+    version = result.manifest.version;
+    installPath = result.installPath;
+    name = result.manifest.name;
+  }
+
   o.line(`  ${c.green}Installed successfully${c.reset}`);
-  o.line(`  Theme: ${result.manifest.name} (${result.manifest.id}) v${result.manifest.version}`);
-  o.line(`  Path:  ${result.installPath}`);
-  printWarnings(result.validation, '  ');
+  o.line(`  Theme: ${name} (${themeId}) v${version}`);
+  o.line(`  Path:  ${installPath}`);
+  printWarnings(validation, '  ');
   o.line('');
   return {
-    id: result.manifest.id,
-    name: result.manifest.name,
-    version: result.manifest.version,
-    path: result.installPath,
-    warnings: result.validation.warnings || [],
+    id: themeId,
+    name,
+    version,
+    path: installPath,
+    warnings: validation.warnings || [],
   };
 }
 
@@ -311,25 +361,42 @@ async function installTheme(source, dataDir) {
  * `data`: `{ id, path }`. An id with no install (or one that is no theme id)
  * is NOT_FOUND (3).
  */
-async function uninstallTheme(themeId, dataDir) {
+async function uninstallTheme(themeId, dataDir, ctx) {
   const o = out();
 
   o.line(`\n${c.bold}Uninstalling theme:${c.reset} ${themeId}\n`);
 
-  const result = await engine.uninstallThemeFromDir(getThemesDir(dataDir), themeId);
-  if (!result.ok) {
-    if (result.notFound) {
-      throw new CliError('NOT_FOUND', `Theme "${themeId}" not found.`);
+  const installPath = installPathFor(themeId, dataDir);
+  if (!installPath || !(await exists(installPath))) {
+    throw new CliError('NOT_FOUND', `Theme "${themeId}" not found.`);
+  }
+
+  const client = await runningServerClient(
+    ctx,
+    ctx ? ctx.instance() : null,
+    'When Quilltap is running, themes are uninstalled through the server so it unloads them at once.',
+  );
+
+  let finalPath = installPath;
+  if (client) {
+    await client.request('DELETE', `/api/v1/themes/${encodeURIComponent(themeId)}`);
+  } else {
+    const result = await engine.uninstallThemeFromDir(getThemesDir(dataDir), themeId);
+    if (!result.ok) {
+      if (result.notFound) {
+        throw new CliError('NOT_FOUND', `Theme "${themeId}" not found.`);
+      }
+      if (result.storeError) {
+        throw cliErrorFromStore(result.storeError);
+      }
+      throw new CliError('ERROR', `Uninstall failed: ${result.error}`);
     }
-    if (result.storeError) {
-      throw cliErrorFromStore(result.storeError);
-    }
-    throw new CliError('ERROR', `Uninstall failed: ${result.error}`);
+    finalPath = result.path;
   }
 
   o.line(`  ${c.green}Uninstalled successfully.${c.reset}`);
   o.line('');
-  return { id: themeId, path: result.path };
+  return { id: themeId, path: finalPath };
 }
 
 /**
@@ -486,7 +553,7 @@ async function registryList(dataDir) {
  * `data`: the source added, `{ name, url, enabled, publicKey, lastFetched }`.
  * A name already taken is CONFLICT (7).
  */
-async function registryAdd(url, options, dataDir) {
+async function registryAdd(url, options, dataDir, ctx) {
   const o = out();
   if (!url) {
     throw new CliUsageError('MISSING_ARGUMENT',
@@ -504,25 +571,42 @@ async function registryAdd(url, options, dataDir) {
     }
   }
 
+  const client = await runningServerClient(
+    ctx,
+    ctx ? ctx.instance() : null,
+    'When Quilltap is running, theme registries are changed through the server.',
+  );
+
   let newSource;
-  try {
-    newSource = await withSources(dataDir, store => engine.addThemeSource(store, { name, url, publicKey: options.key }));
-  } catch (err) {
-    if (!(err instanceof engine.ThemeSourceError)) throw err;
-    if (err.code !== 'NAME_TAKEN') throw new CliUsageError('BAD_VALUE', err.message);
-    throw new CliError('CONFLICT', `A registry named "${name}" already exists.`, {
-      hint: `Use "quilltap themes registry remove ${name}" first, or choose a different --name.`,
+  if (client) {
+    const payload = { url, name };
+    if (options.key) payload.publicKey = options.key;
+    const body = await client.request('POST', '/api/v1/themes?action=add-source', {
+      body: payload,
+      action: 'add-source',
     });
+    newSource = (body && body.source) || { name, url, enabled: true, publicKey: options.key || null, lastFetched: null };
+  } else {
+    try {
+      newSource = await withSources(dataDir, store => engine.addThemeSource(store, { name, url, publicKey: options.key }));
+    } catch (err) {
+      if (!(err instanceof engine.ThemeSourceError)) throw err;
+      if (err.code !== 'NAME_TAKEN') throw new CliUsageError('BAD_VALUE', err.message);
+      throw new CliError('CONFLICT', `A registry named "${name}" already exists.`, {
+        hint: `Use "quilltap themes registry remove ${name}" first, or choose a different --name.`,
+      });
+    }
   }
 
+  const added = sourceData(newSource);
   o.line(`\n  ${c.green}Registry added successfully${c.reset}`);
-  o.line(`  Name: ${name}`);
-  o.line(`  URL:  ${url}`);
-  if (options.key) {
-    o.line(`  Key:  ${options.key.substring(0, 20)}...`);
+  o.line(`  Name: ${added.name}`);
+  o.line(`  URL:  ${added.url}`);
+  if (added.publicKey) {
+    o.line(`  Key:  ${added.publicKey.substring(0, 20)}...`);
   }
   o.line('');
-  return sourceData(newSource);
+  return added;
 }
 
 /**
@@ -530,24 +614,39 @@ async function registryAdd(url, options, dataDir) {
  * `data`: the source removed, `{ name, url, enabled, publicKey, lastFetched }`.
  * An unknown name is NOT_FOUND (3).
  */
-async function registryRemove(name, dataDir) {
+async function registryRemove(name, dataDir, ctx) {
   const o = out();
   if (!name) {
     throw new CliUsageError('MISSING_ARGUMENT',
       'registry remove requires a registry name\nUsage: quilltap themes registry remove <name>');
   }
 
-  const removed = await withSources(dataDir, store => engine.removeThemeSource(store, name));
-  if (!removed) {
-    throw new CliError('NOT_FOUND', `No registry named "${name}" found.`);
-  }
+  const client = await runningServerClient(
+    ctx,
+    ctx ? ctx.instance() : null,
+    'When Quilltap is running, theme registries are changed through the server.',
+  );
 
-  // Also remove cached index if present
-  if (typeof removed.name === 'string' && typeof removed.url === 'string' && removed.url) {
-    try {
-      await engine.registryCache(getThemesDir(dataDir)).remove({ name: removed.name, url: removed.url });
-    } catch {
-      // Ignore if cache removal fails
+  let removed;
+  if (client) {
+    const body = await client.request('POST', '/api/v1/themes?action=remove-source', {
+      body: { name },
+      action: 'remove-source',
+    });
+    removed = (body && body.source) || { name };
+  } else {
+    removed = await withSources(dataDir, store => engine.removeThemeSource(store, name));
+    if (!removed) {
+      throw new CliError('NOT_FOUND', `No registry named "${name}" found.`);
+    }
+
+    // Also remove cached index if present
+    if (typeof removed.name === 'string' && typeof removed.url === 'string' && removed.url) {
+      try {
+        await engine.registryCache(getThemesDir(dataDir)).remove({ name: removed.name, url: removed.url });
+      } catch {
+        // Ignore if cache removal fails
+      }
     }
   }
 
@@ -562,8 +661,52 @@ async function registryRemove(name, dataDir) {
  * per-registry results as `details`.
  * `data`: `[{ name, url, ok, themeCount, error }]`.
  */
-async function registryRefresh(dataDir) {
+async function registryRefresh(dataDir, ctx) {
   const o = out();
+  const client = await runningServerClient(
+    ctx,
+    ctx ? ctx.instance() : null,
+    'When Quilltap is running, theme registries are refreshed through the server.',
+  );
+
+  if (client) {
+    const body = await client.request('POST', '/api/v1/themes?action=refresh', {
+      timeoutMs: LONG_TIMEOUT_MS,
+      action: 'refresh',
+    });
+    if (!body || !Array.isArray(body.registries)) {
+      throw new CliError(
+        'ERROR',
+        'The running Quilltap server is older than this CLI and does not report per-registry refresh results. Update Quilltap or stop it before refreshing registries.',
+      );
+    }
+
+    const results = body.registries;
+    if (results.length === 0) {
+      o.line(`\n  ${c.dim}No enabled registries to refresh.${c.reset}\n`);
+      return results;
+    }
+
+    o.line(`\n${c.bold}Refreshing registries...${c.reset}\n`);
+    for (const entry of results) {
+      o.write(`  ${entry.name}: `);
+      if (entry.ok) {
+        o.line(`${c.green}OK${c.reset} (${entry.themeCount} themes)`);
+      } else {
+        o.line(`${c.red}${entry.error || 'failed'}${c.reset}`);
+      }
+    }
+    o.line('');
+
+    const failed = results.filter(r => !r.ok).length;
+    if (failed > 0) {
+      throw new CliError('ERROR',
+        `${failed} of ${results.length} registr${results.length === 1 ? 'y' : 'ies'} could not be refreshed.`,
+        { details: results });
+    }
+    return results;
+  }
+
   const sources = await withSources(dataDir, store => store.read());
   const cache = engine.registryCache(getThemesDir(dataDir));
 
@@ -728,7 +871,7 @@ async function searchThemes(query, dataDir) {
  * `data`: `{ updates: [{ id, name, from, to, registry, status, error }] }`,
  * `status` one of updated, skipped (no download URL), failed.
  */
-async function updateThemes(themeId, dataDir) {
+async function updateThemes(themeId, dataDir, ctx) {
   const o = out();
   const index = await withThemeIndex(dataDir, (store) => store.read());
   const record = { updates: [] };
@@ -749,9 +892,9 @@ async function updateThemes(themeId, dataDir) {
   }
 
   const registryThemes = {};
-  for (const { theme, registry } of themes) {
+  for (const { theme, registry, registryUrl } of themes) {
     if (theme.id) {
-      registryThemes[theme.id] = { ...theme, _registry: registry };
+      registryThemes[theme.id] = { ...theme, _registry: registry, _registryUrl: registryUrl };
     }
   }
 
@@ -770,6 +913,12 @@ async function updateThemes(themeId, dataDir) {
     return record;
   }
 
+  const client = await runningServerClient(
+    ctx,
+    ctx ? ctx.instance() : null,
+    'When Quilltap is running, themes are updated through the server so they take effect at once.',
+  );
+
   o.line(`\n${c.bold}Available Updates${c.reset}\n`);
 
   for (const { installed, available } of updates) {
@@ -786,6 +935,31 @@ async function updateThemes(themeId, dataDir) {
 
     o.line(`  ${c.bold}${available.name || installed.id}${c.reset}`);
     o.line(`    ${installed.version} -> ${c.green}${available.version}${c.reset}`);
+
+    if (client) {
+      try {
+        const body = await client.request('POST', '/api/v1/themes?action=install-registry', {
+          body: { themeId: installed.id, registryUrl: available._registryUrl },
+          timeoutMs: LONG_TIMEOUT_MS,
+          action: 'install-registry',
+        });
+        const installedVersion = (body && body.version) || available.version;
+        o.write(`    Downloading... `);
+        o.line(`${c.green}OK${c.reset}`);
+        o.write(`    Installing... `);
+        item.status = 'updated';
+        item.to = installedVersion;
+        o.line(`${c.green}OK${c.reset} (v${installedVersion})`);
+      } catch (err) {
+        if (err instanceof CliError && (err.exitCode === 6 || err.exitCode === 5 || (err.details && err.details.status >= 500))) {
+          throw err;
+        }
+        item.error = err.message;
+        o.line(`    ${c.red}${err.message}${c.reset}`);
+      }
+      o.line('');
+      continue;
+    }
 
     if (!available.downloadUrl) {
       item.status = 'skipped';
@@ -1072,12 +1246,12 @@ const handlers = {
   install: async (input, ctx) => {
     const root = instanceRoot(ctx);
     const file = required(input.args[0], 'install requires a file path', 'quilltap themes install <file.qtap-theme>');
-    return installTheme(file, root);
+    return installTheme(file, root, ctx);
   },
   uninstall: async (input, ctx) => {
     const root = instanceRoot(ctx);
     const id = required(input.args[0], 'uninstall requires a theme ID', 'quilltap themes uninstall <theme-id>');
-    return uninstallTheme(id, root);
+    return uninstallTheme(id, root, ctx);
   },
   export: async (input, ctx) => {
     const root = instanceRoot(ctx);
@@ -1089,17 +1263,17 @@ const handlers = {
     return createTheme(input.args.join(' '));
   },
   search: async (input, ctx) => searchThemes(input.args[0], instanceRoot(ctx)),
-  update: async (input, ctx) => updateThemes(input.args[0] || null, instanceRoot(ctx)),
+  update: async (input, ctx) => updateThemes(input.args[0] || null, instanceRoot(ctx), ctx),
   registryList: async (input, ctx) => registryList(instanceRoot(ctx)),
   registryAdd: async (input, ctx) => {
     const root = instanceRoot(ctx);
     const options = {};
     if (input.flags.key !== undefined) options.key = input.flags.key;
     if (input.flags.name !== undefined) options.name = input.flags.name;
-    return registryAdd(input.args[0], options, root);
+    return registryAdd(input.args[0], options, root, ctx);
   },
-  registryRemove: async (input, ctx) => registryRemove(input.args[0], instanceRoot(ctx)),
-  registryRefresh: async (input, ctx) => registryRefresh(instanceRoot(ctx)),
+  registryRemove: async (input, ctx) => registryRemove(input.args[0], instanceRoot(ctx), ctx),
+  registryRefresh: async (input, ctx) => registryRefresh(instanceRoot(ctx), ctx),
   // The registry tools work on the files named on the command line only, and
   // address no instance (#566; `instance: 'none'` in the catalogue).
   registryKeygen: async (input) => registryKeygen(input.flags.output),

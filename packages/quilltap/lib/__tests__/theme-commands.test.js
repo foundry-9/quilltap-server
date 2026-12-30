@@ -745,3 +745,487 @@ describe('which instance `themes` addresses (#505)', () => {
     expect(result.output).toContain('not both');
   });
 });
+
+describe('when a server is running for the instance (S15.P18)', () => {
+  const { writeServerLock, fetchWithStatus, jsonResponse, apiCalls } = require('./helpers/server-stub');
+
+  let savedFetch;
+
+  beforeEach(() => {
+    savedFetch = global.fetch;
+  });
+
+  afterEach(() => {
+    if (savedFetch === undefined) delete global.fetch;
+    else global.fetch = savedFetch;
+  });
+
+  function snapshotTree(dir) {
+    if (!fs.existsSync(dir)) return null;
+    const out = [];
+    const walk = (curr) => {
+      for (const entry of fs.readdirSync(curr, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+        const full = path.join(curr, entry.name);
+        const stat = fs.lstatSync(full);
+        out.push({
+          rel: path.relative(dir, full),
+          kind: entry.isDirectory() ? 'dir' : 'file',
+          size: stat.size,
+          mtimeMs: stat.mtimeMs,
+        });
+        if (entry.isDirectory()) walk(full);
+      }
+    };
+    walk(dir);
+    return out;
+  }
+
+  async function runServer(args, root = dataDir) {
+    const res = await runLine(['themes', ...args, '--data-dir', root, '-p', '3999']);
+    return {
+      code: res.code,
+      stdout: res.stdout.replace(/\x1b\[[0-9;]*m/g, ''),
+      stderr: res.stderr.replace(/\x1b\[[0-9;]*m/g, ''),
+      json: res.json,
+    };
+  }
+
+  async function runOffline(args, root) {
+    const res = await runLine(['themes', ...args, '--data-dir', root]);
+    return {
+      code: res.code,
+      stdout: res.stdout.replace(/\x1b\[[0-9;]*m/g, ''),
+      stderr: res.stderr.replace(/\x1b\[[0-9;]*m/g, ''),
+      json: res.json,
+    };
+  }
+
+  it('install delegates multipart upload to POST ?action=install, writes nothing locally, and matches offline output', async () => {
+    const bundle = await makeBundle('moss', { ...MANIFEST, id: 'moss', name: 'Moss', version: '1.0.0' });
+    const offlineRoot = path.join(tempDir, 'offline-install');
+    await fsp.mkdir(offlineRoot, { recursive: true });
+    const offline = await runOffline(['install', bundle], offlineRoot);
+
+    const lock = writeServerLock(dataDir);
+    let capturedForm = null;
+    global.fetch = fetchWithStatus(lock, async (url, init) => {
+      const u = new URL(url);
+      if (u.pathname === '/api/v1/themes' && u.searchParams.get('action') === 'install' && init.method === 'POST') {
+        capturedForm = init.body;
+        return jsonResponse(201, { message: 'Theme installed successfully', themeId: 'moss', version: '1.0.0' });
+      }
+      return jsonResponse(404, { error: 'unexpected route' });
+    });
+
+    const before = snapshotTree(themesDir());
+    const online = await runServer(['install', bundle]);
+    const after = snapshotTree(themesDir());
+
+    expect(online.code).toBe(0);
+    expect(online.code).toBe(offline.code);
+    expect(online.stdout).toBe(offline.stdout.replace(offlineRoot, dataDir));
+    expect(after).toEqual(before);
+    expect(apiCalls(global.fetch)).toHaveLength(1);
+    expect(capturedForm).toBeInstanceOf(FormData);
+    const uploaded = capturedForm.get('theme');
+    expect(uploaded).toBeTruthy();
+    expect(uploaded.name).toBe('moss.qtap-theme');
+  });
+
+  it('uninstall delegates to DELETE /api/v1/themes/<id>, writes nothing locally, and matches offline output', async () => {
+    const bundle = await makeBundle('moss', { ...MANIFEST, id: 'moss', name: 'Moss', version: '1.0.0' });
+    const offlineRoot = path.join(tempDir, 'offline-uninstall');
+    await fsp.mkdir(offlineRoot, { recursive: true });
+    await runOffline(['install', bundle], offlineRoot);
+    await runOffline(['install', bundle], dataDir);
+
+    const offline = await runOffline(['uninstall', 'moss'], offlineRoot);
+
+    const lock = writeServerLock(dataDir);
+    global.fetch = fetchWithStatus(lock, async (url, init) => {
+      const u = new URL(url);
+      if (u.pathname === '/api/v1/themes/moss' && init.method === 'DELETE') {
+        return jsonResponse(200, { message: 'Theme "Moss" uninstalled successfully' });
+      }
+      return jsonResponse(404, { error: 'unexpected route' });
+    });
+
+    const before = snapshotTree(themesDir());
+    const online = await runServer(['uninstall', 'moss']);
+    const after = snapshotTree(themesDir());
+
+    expect(online.code).toBe(0);
+    expect(online.code).toBe(offline.code);
+    expect(online.stdout).toBe(offline.stdout);
+    expect(after).toEqual(before);
+    expect(apiCalls(global.fetch)).toHaveLength(1);
+  });
+
+  it('update delegates to POST ?action=install-registry, uses the server version, writes nothing locally, and matches offline output', async () => {
+    const v1 = await makeBundle('moss-v1', { ...MANIFEST, id: 'moss', name: 'Moss', version: '1.0.0' });
+    const v2 = await makeBundle('moss-v2', { ...MANIFEST, id: 'moss', name: 'Moss', version: '2.0.0' });
+    const v2Bytes = await fsp.readFile(v2);
+    const v2Sha = require('crypto').createHash('sha256').update(v2Bytes).digest('hex');
+    const regUrl = 'https://reg.example.com/index.json';
+    const dlUrl = 'https://reg.example.com/moss-2.0.0.qtap-theme';
+    const indexDoc = {
+      registry: { name: 'reg', url: regUrl, version: 1 },
+      themes: [{
+        id: 'moss',
+        name: 'Moss',
+        version: '2.0.0',
+        author: 'Test Author',
+        downloadUrl: dlUrl,
+        sha256: v2Sha,
+        publishedAt: '2026-01-01T00:00:00.000Z',
+      }],
+    };
+
+    const offlineRoot = path.join(tempDir, 'offline-update');
+    await fsp.mkdir(offlineRoot, { recursive: true });
+    for (const root of [offlineRoot, dataDir]) {
+      await runOffline(['install', v1], root);
+      await runOffline(['registry', 'add', regUrl, '--name', 'reg'], root);
+      await engine.registryCache(path.join(root, 'themes')).write({ name: 'reg', url: regUrl }, indexDoc, new Date().toISOString());
+    }
+
+    global.fetch = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      arrayBuffer: async () => v2Bytes.buffer.slice(v2Bytes.byteOffset, v2Bytes.byteOffset + v2Bytes.byteLength),
+    }));
+    const offline = await runOffline(['update', 'moss'], offlineRoot);
+
+    const lock = writeServerLock(dataDir);
+    const bodies = [];
+    global.fetch = fetchWithStatus(lock, async (url, init) => {
+      const u = new URL(url);
+      if (u.pathname === '/api/v1/themes' && u.searchParams.get('action') === 'install-registry' && init.method === 'POST') {
+        bodies.push(JSON.parse(init.body));
+        return jsonResponse(201, { message: 'Theme installed from registry', themeId: 'moss', version: '2.0.0' });
+      }
+      return jsonResponse(404, { error: 'unexpected route' });
+    });
+
+    const before = snapshotTree(themesDir());
+    const online = await runServer(['update', 'moss']);
+    const after = snapshotTree(themesDir());
+
+    expect(online.code).toBe(0);
+    expect(online.code).toBe(offline.code);
+    expect(online.stdout).toBe(offline.stdout);
+    expect(after).toEqual(before);
+    expect(bodies).toEqual([{ themeId: 'moss', registryUrl: regUrl }]);
+
+    // Verify update reports the version the server answered (e.g. 2.1.0), not just the cached 2.0.0
+    global.fetch = fetchWithStatus(lock, async (url, init) => {
+      const u = new URL(url);
+      if (u.pathname === '/api/v1/themes' && u.searchParams.get('action') === 'install-registry' && init.method === 'POST') {
+        return jsonResponse(201, { message: 'Theme installed from registry', themeId: 'moss', version: '2.1.0' });
+      }
+      return jsonResponse(404, { error: 'unexpected route' });
+    });
+    const bumped = await runServer(['update', 'moss', '--json']);
+    expect(bumped.code).toBe(0);
+    expect(bumped.json.data.updates).toEqual([
+      expect.objectContaining({ id: 'moss', from: '1.0.0', to: '2.1.0', status: 'updated' }),
+    ]);
+  });
+
+  it('registry add delegates to POST ?action=add-source with derived name, writes nothing locally, and matches offline output', async () => {
+    const url = 'https://themes.example.com/index.json';
+    const offlineRoot = path.join(tempDir, 'offline-reg-add');
+    await fsp.mkdir(offlineRoot, { recursive: true });
+    const offline = await runOffline(['registry', 'add', url], offlineRoot);
+
+    const lock = writeServerLock(dataDir);
+    const bodies = [];
+    global.fetch = fetchWithStatus(lock, async (reqUrl, init) => {
+      const u = new URL(reqUrl);
+      if (u.pathname === '/api/v1/themes' && u.searchParams.get('action') === 'add-source' && init.method === 'POST') {
+        const body = JSON.parse(init.body);
+        bodies.push(body);
+        return jsonResponse(201, {
+          message: 'Registry source added',
+          source: { name: body.name, url: body.url, enabled: true, publicKey: body.publicKey || null, lastFetched: null },
+        });
+      }
+      return jsonResponse(404, { error: 'unexpected route' });
+    });
+
+    const before = snapshotTree(themesDir());
+    const online = await runServer(['registry', 'add', url]);
+    const after = snapshotTree(themesDir());
+
+    expect(online.code).toBe(0);
+    expect(online.code).toBe(offline.code);
+    expect(online.stdout).toBe(offline.stdout);
+    expect(after).toEqual(before);
+    expect(bodies).toEqual([{ url, name: 'themes-example-com' }]);
+  });
+
+  it('registry remove delegates to POST ?action=remove-source, writes nothing locally, and matches offline output', async () => {
+    const url = 'https://themes.example.com/index.json';
+    const offlineRoot = path.join(tempDir, 'offline-reg-remove');
+    await fsp.mkdir(offlineRoot, { recursive: true });
+    await runOffline(['registry', 'add', url, '--name', 'example'], offlineRoot);
+    const offline = await runOffline(['registry', 'remove', 'example'], offlineRoot);
+
+    const lock = writeServerLock(dataDir);
+    const bodies = [];
+    global.fetch = fetchWithStatus(lock, async (reqUrl, init) => {
+      const u = new URL(reqUrl);
+      if (u.pathname === '/api/v1/themes' && u.searchParams.get('action') === 'remove-source' && init.method === 'POST') {
+        const body = JSON.parse(init.body);
+        bodies.push(body);
+        return jsonResponse(200, {
+          message: `Registry source "${body.name}" removed`,
+          source: { name: 'example', url, enabled: true, publicKey: null, lastFetched: null },
+        });
+      }
+      return jsonResponse(404, { error: 'unexpected route' });
+    });
+
+    const before = snapshotTree(themesDir());
+    const online = await runServer(['registry', 'remove', 'example']);
+    const after = snapshotTree(themesDir());
+
+    expect(online.code).toBe(0);
+    expect(online.code).toBe(offline.code);
+    expect(online.stdout).toBe(offline.stdout);
+    expect(after).toEqual(before);
+    expect(bodies).toEqual([{ name: 'example' }]);
+  });
+
+  it('registry refresh delegates to POST ?action=refresh, writes nothing locally, and matches offline output', async () => {
+    const url = 'https://good.example.com/index.json';
+    const offlineRoot = path.join(tempDir, 'offline-reg-refresh');
+    await fsp.mkdir(offlineRoot, { recursive: true });
+    await runOffline(['registry', 'add', url, '--name', 'good'], offlineRoot);
+    global.fetch = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({
+        registry: { name: 'good', url, version: 1 },
+        themes: [{
+          id: 'moss',
+          name: 'Moss',
+          version: '1.0.0',
+          author: 'Maker',
+          downloadUrl: 'https://good.example.com/moss.qtap-theme',
+          sha256: 'a'.repeat(64),
+          publishedAt: '2026-01-01T00:00:00.000Z',
+        }],
+      }),
+    }));
+    const offline = await runOffline(['registry', 'refresh'], offlineRoot);
+
+    const lock = writeServerLock(dataDir);
+    global.fetch = fetchWithStatus(lock, async (reqUrl, init) => {
+      const u = new URL(reqUrl);
+      if (u.pathname === '/api/v1/themes' && u.searchParams.get('action') === 'refresh' && init.method === 'POST') {
+        return jsonResponse(200, {
+          message: 'Refreshed registries, found 1 themes',
+          themeCount: 1,
+          registries: [{ name: 'good', url, ok: true, themeCount: 1, error: null }],
+        });
+      }
+      return jsonResponse(404, { error: 'unexpected route' });
+    });
+
+    const before = snapshotTree(themesDir());
+    const online = await runServer(['registry', 'refresh']);
+    const after = snapshotTree(themesDir());
+
+    expect(online.code).toBe(0);
+    expect(online.code).toBe(offline.code);
+    expect(online.stdout).toBe(offline.stdout);
+    expect(after).toEqual(before);
+    expect(apiCalls(global.fetch)).toHaveLength(1);
+  });
+
+  it('fails without writing anything when a server is located and unreachable, or answers 500', async () => {
+    const bundle = await makeBundle('moss', { ...MANIFEST, id: 'moss', name: 'Moss', version: '1.0.0' });
+    const regUrl = 'https://reg.example.com/index.json';
+    const dlUrl = 'https://reg.example.com/moss-2.0.0.qtap-theme';
+    await runOffline(['install', bundle], dataDir);
+    await runOffline(['registry', 'add', regUrl, '--name', 'reg'], dataDir);
+    await engine.registryCache(themesDir()).write(
+      { name: 'reg', url: regUrl },
+      {
+        registry: { name: 'reg', url: regUrl, version: 1 },
+        themes: [{
+          id: 'moss',
+          name: 'Moss',
+          version: '2.0.0',
+          author: 'Maker',
+          downloadUrl: dlUrl,
+          sha256: 'a'.repeat(64),
+          publishedAt: '2026-01-01T00:00:00.000Z',
+        }],
+      },
+      new Date().toISOString(),
+    );
+    const lock = writeServerLock(dataDir);
+
+    const commands = [
+      ['install', bundle],
+      ['uninstall', 'moss'],
+      ['update', 'moss'],
+      ['registry', 'add', 'https://other.example.com/index.json', '--name', 'other'],
+      ['registry', 'remove', 'reg'],
+      ['registry', 'refresh'],
+    ];
+
+    global.fetch = jest.fn(async () => {
+      const err = new Error('connect ECONNREFUSED');
+      err.cause = { code: 'ECONNREFUSED' };
+      throw err;
+    });
+    const beforeUnreachable = snapshotTree(themesDir());
+    for (const cmd of commands) {
+      const res = await runServer(cmd);
+      expect(res.code).toBe(6);
+      expect(res.stderr).toMatch(/Nothing answered|connection was refused/i);
+    }
+    expect(snapshotTree(themesDir())).toEqual(beforeUnreachable);
+
+    global.fetch = fetchWithStatus(lock, async () => jsonResponse(500, { error: 'Server refused theme write' }));
+    const before500 = snapshotTree(themesDir());
+    for (const cmd of commands) {
+      const res = await runServer(cmd);
+      expect(res.code).toBe(1);
+      expect(res.stderr).toContain('Server refused theme write');
+    }
+    expect(snapshotTree(themesDir())).toEqual(before500);
+  });
+
+  it('maps 409 on registry add to exit 7 and 404 on registry remove to exit 3', async () => {
+    const lock = writeServerLock(dataDir);
+    global.fetch = fetchWithStatus(lock, async (reqUrl) => {
+      const u = new URL(reqUrl);
+      if (u.searchParams.get('action') === 'add-source') {
+        return jsonResponse(409, { error: 'A registry source named "dup" already exists' });
+      }
+      if (u.searchParams.get('action') === 'remove-source') {
+        return jsonResponse(404, { error: 'Registry source "ghost" not found' });
+      }
+      return jsonResponse(404, { error: 'unexpected' });
+    });
+
+    const dup = await runServer(['registry', 'add', 'https://dup.example.com/index.json', '--name', 'dup']);
+    expect(dup.code).toBe(7);
+
+    const ghost = await runServer(['registry', 'remove', 'ghost']);
+    expect(ghost.code).toBe(3);
+  });
+
+  it('fails with an older-server message when registry refresh answers without registries', async () => {
+    const lock = writeServerLock(dataDir);
+    global.fetch = fetchWithStatus(lock, async () => jsonResponse(200, { message: 'Refreshed', themeCount: 2 }));
+
+    const res = await runServer(['registry', 'refresh']);
+    expect(res.code).toBe(1);
+    expect(res.stderr).toMatch(/older than this CLI/i);
+  });
+
+  it('fails install of an invalid bundle with PROBLEMS_FOUND without calling any server route', async () => {
+    const bad = await makeBundle('bad', { ...MANIFEST, format: 'wrong' });
+    const lock = writeServerLock(dataDir);
+    global.fetch = fetchWithStatus(lock, async () => jsonResponse(201, { themeId: 'bad', version: '1.0.0' }));
+
+    const res = await runServer(['install', bad]);
+    expect(res.code).toBe(8);
+    expect(apiCalls(global.fetch)).toEqual([]);
+  });
+
+  it('gate: every mutating command succeeds against a stub server even when themes/ is read-only', async () => {
+    if (typeof process.getuid === 'function' && process.getuid() === 0) return;
+
+    const v1 = await makeBundle('moss', { ...MANIFEST, id: 'moss', name: 'Moss', version: '1.0.0' });
+    const regUrl = 'https://reg.example.com/index.json';
+    const dlUrl = 'https://reg.example.com/moss-2.0.0.qtap-theme';
+    await runOffline(['install', v1], dataDir);
+    await runOffline(['registry', 'add', regUrl, '--name', 'reg'], dataDir);
+    await engine.registryCache(themesDir()).write(
+      { name: 'reg', url: regUrl },
+      {
+        registry: { name: 'reg', url: regUrl, version: 1 },
+        themes: [{
+          id: 'moss',
+          name: 'Moss',
+          version: '2.0.0',
+          author: 'Maker',
+          downloadUrl: dlUrl,
+          sha256: 'a'.repeat(64),
+          publishedAt: '2026-01-01T00:00:00.000Z',
+        }],
+      },
+      new Date().toISOString(),
+    );
+
+    const lock = writeServerLock(dataDir);
+    global.fetch = fetchWithStatus(lock, async (reqUrl, init) => {
+      const u = new URL(reqUrl);
+      const action = u.searchParams.get('action');
+      if (u.pathname === '/api/v1/themes' && init.method === 'POST') {
+        if (action === 'install') return jsonResponse(201, { message: 'ok', themeId: 'moss', version: '1.0.0' });
+        if (action === 'install-registry') return jsonResponse(201, { message: 'ok', themeId: 'moss', version: '2.0.0' });
+        if (action === 'add-source') {
+          const b = JSON.parse(init.body);
+          return jsonResponse(201, { message: 'ok', source: { name: b.name, url: b.url, enabled: true, publicKey: null, lastFetched: null } });
+        }
+        if (action === 'remove-source') {
+          const b = JSON.parse(init.body);
+          return jsonResponse(200, { message: 'ok', source: { name: b.name, url: regUrl, enabled: true, publicKey: null, lastFetched: null } });
+        }
+        if (action === 'refresh') {
+          return jsonResponse(200, {
+            message: 'ok',
+            themeCount: 1,
+            registries: [{ name: 'reg', url: regUrl, ok: true, themeCount: 1, error: null }],
+          });
+        }
+      }
+      if (u.pathname === '/api/v1/themes/moss' && init.method === 'DELETE') {
+        return jsonResponse(200, { message: 'ok' });
+      }
+      return jsonResponse(404, { error: 'unexpected' });
+    });
+
+    const chmodTree = (dir, dirMode, fileMode) => {
+      const entries = fs.readdirSync(dir, { withFileTypes: true });
+      for (const e of entries) {
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) {
+          chmodTree(full, dirMode, fileMode);
+          fs.chmodSync(full, dirMode);
+        } else {
+          fs.chmodSync(full, fileMode);
+        }
+      }
+      fs.chmodSync(dir, dirMode);
+    };
+
+    const restoreTree = (dir) => {
+      fs.chmodSync(dir, 0o755);
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) restoreTree(full);
+        else fs.chmodSync(full, 0o644);
+      }
+    };
+
+    chmodTree(themesDir(), 0o555, 0o444);
+    try {
+      expect((await runServer(['install', v1])).code).toBe(0);
+      expect((await runServer(['uninstall', 'moss'])).code).toBe(0);
+      expect((await runServer(['update', 'moss'])).code).toBe(0);
+      expect((await runServer(['registry', 'add', 'https://new.example.com/index.json', '--name', 'added'])).code).toBe(0);
+      expect((await runServer(['registry', 'remove', 'reg'])).code).toBe(0);
+      expect((await runServer(['registry', 'refresh'])).code).toBe(0);
+    } finally {
+      restoreTree(themesDir());
+    }
+  });
+});

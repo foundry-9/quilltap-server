@@ -15,6 +15,8 @@ import { successResponse, notFound, badRequest, serverError, messageResponse } f
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { uninstallThemeBundle, exportThemeAsBundle } from '@/lib/themes/bundle-loader';
 import { compiledThemeCss } from '@/lib/themes/engine/compile';
+import { getThemesDir } from '@/lib/paths';
+import { resolveInside } from '@/lib/paths/resolve-inside';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
@@ -199,14 +201,28 @@ export const DELETE = createContextFreeHandler(async (
   }
 });
 
-/** Uninstall a bundle theme, or forget a refused one. */
+/** Check whether `themeId` names an existing direct child folder under the themes directory. */
+async function themeFolderExistsOnDisk(themeId: string): Promise<boolean> {
+  if (!themeId || themeId.startsWith('.')) return false;
+  try {
+    const themesDir = getThemesDir();
+    const folderPath = await resolveInside(themesDir, themeId, { realpath: true });
+    if (path.dirname(folderPath) !== path.resolve(themesDir)) return false;
+    const stat = await fs.stat(folderPath);
+    return stat.isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** Uninstall a bundle theme, a refused one, or a folder on disk not yet in the registry. */
 async function handleUninstall(themeId: string): Promise<Response> {
   const theme = themeRegistry.get(themeId);
   const refused = theme ? null : themeRegistry.getRefusedTheme(themeId);
-  if (!theme && !refused) {
+  if (!theme && !refused && !(await themeFolderExistsOnDisk(themeId))) {
     return notFound('Theme');
   }
-  const name = theme?.name ?? refused!.name;
+  const name = theme?.name ?? refused?.name ?? themeId;
 
   if (theme && theme.source !== 'bundle') {
     return badRequest(
@@ -218,6 +234,7 @@ async function handleUninstall(themeId: string): Promise<Response> {
     context: 'DELETE /api/v1/themes/[themeId]',
     themeId,
     refused: !!refused,
+    unregisteredOnDisk: !theme && !refused,
   });
 
   const result = await uninstallThemeBundle(themeId);
@@ -230,8 +247,10 @@ async function handleUninstall(themeId: string): Promise<Response> {
     return messageResponse(`Theme "${name}" uninstalled successfully`);
   }
 
-  // Hot-unload from registry
-  themeRegistry.unregisterTheme(themeId);
+  if (theme) {
+    // Hot-unload from registry
+    themeRegistry.unregisterTheme(themeId);
+  }
 
   return messageResponse(`Theme "${name}" uninstalled successfully`);
 }

@@ -2,6 +2,9 @@
 
 /** `quilltap themes`: theme bundles and the registries they come from. */
 
+const SERVER_OPTIONAL_DETAILS =
+  'When Quilltap is running for the instance, the server makes the change itself so it takes effect at once; when no server is running, the files are changed directly.';
+
 function themeVerb(name, summary, grammar, args, flags, examples, extra = {}) {
   return {
     name: `themes ${name}`,
@@ -32,11 +35,11 @@ module.exports = [
   themeVerb('install', 'Install a .qtap-theme bundle', '<file>',
     [{ name: 'file', required: true, complete: 'file', summary: 'A .qtap-theme file' }], [],
     ['quilltap themes install my-theme.qtap-theme --instance Sandbox'],
-    { handler: ['theme-commands', 'install'], output: 'ThemeInstalled' }),
+    { needsServer: 'optional', details: SERVER_OPTIONAL_DETAILS, handler: ['theme-commands', 'install'], output: 'ThemeInstalled' }),
   themeVerb('uninstall', 'Uninstall a theme bundle', '<id>',
     [{ name: 'id', required: true, summary: 'The theme id' }], [],
     ['quilltap themes uninstall my-theme --instance Sandbox'],
-    { handler: ['theme-commands', 'uninstall'], output: 'ThemeUninstalled' }),
+    { needsServer: 'optional', details: SERVER_OPTIONAL_DETAILS, handler: ['theme-commands', 'uninstall'], output: 'ThemeUninstalled' }),
   themeVerb('validate', 'Check a .qtap-theme file or a bundle directory', '<file|dir>',
     [{ name: 'path', required: true, complete: 'file', summary: 'A .qtap-theme file or a bundle directory' }], [],
     ['quilltap themes validate my-theme.qtap-theme', 'quilltap themes validate ./my-theme/'],
@@ -65,7 +68,7 @@ module.exports = [
   themeVerb('update', 'Update one theme, or all, from the registries', '[id]',
     [{ name: 'id', summary: 'The theme id (default all)' }], [],
     ['quilltap themes update my-theme --instance Sandbox'],
-    { handler: ['theme-commands', 'update'], output: 'ThemeUpdates' }),
+    { needsServer: 'optional', details: SERVER_OPTIONAL_DETAILS, handler: ['theme-commands', 'update'], output: 'ThemeUpdates' }),
   {
     name: 'themes registry',
     summary: 'The registries themes are searched and installed from',
@@ -81,14 +84,14 @@ module.exports = [
       { name: 'name', short: 'n', type: 'string', value: 'name', summary: 'Display name (default: from the URL)' },
     ],
     ['quilltap themes registry add https://themes.example.com/index.json --name example --instance Sandbox'],
-    { handler: ['theme-commands', 'registryAdd'], output: 'ThemeRegistry' }),
+    { needsServer: 'optional', details: SERVER_OPTIONAL_DETAILS, handler: ['theme-commands', 'registryAdd'], output: 'ThemeRegistry' }),
   themeVerb('registry remove', 'Remove a registry', '<name>',
     [{ name: 'name', summary: 'The registry name' }], [],
     ['quilltap themes registry remove example --instance Sandbox'],
-    { handler: ['theme-commands', 'registryRemove'], output: 'ThemeRegistry' }),
+    { needsServer: 'optional', details: SERVER_OPTIONAL_DETAILS, handler: ['theme-commands', 'registryRemove'], output: 'ThemeRegistry' }),
   themeVerb('registry refresh', 'Refresh every registry index', '', [], [],
     ['quilltap themes registry refresh --instance Sandbox'],
-    { handler: ['theme-commands', 'registryRefresh'], output: 'ThemeRegistryRefresh' }),
+    { needsServer: 'optional', details: SERVER_OPTIONAL_DETAILS, handler: ['theme-commands', 'registryRefresh'], output: 'ThemeRegistryRefresh' }),
   themeVerb('registry keygen', 'Generate an Ed25519 key pair (for registry operators)', '[--output <dir>]', [],
     [{ name: 'output', short: 'o', type: 'string', value: 'dir', complete: 'dir', summary: 'Where to write the keys' }],
     ['quilltap themes registry keygen --output ./keys'],

@@ -189,7 +189,7 @@ npx quilltap themes export earl-grey --output ./my-export.qtap-theme
 npx quilltap themes create sunset                # writes ./sunset/
 ```
 
-`list`, `install`, `uninstall`, `export` and the registry commands work in one instance's `themes/` folder. Choose the instance with `--instance <name>` or `--data-dir <path>`. Without either, they use the same instance as every other `quilltap` command: `QUILLTAP_DATA_DIR` if it is set, then your registered default instance, then the standard location. See [Managing Instances with quilltap instances](cli-instances.md). `validate` and `create` work on the paths you give them and do not use an instance.
+`list`, `install`, `uninstall`, `export` and the registry commands work in one instance's `themes/` folder. Choose the instance with `--instance <name>` or `--data-dir <path>`. Without either, they use the same instance as every other `quilltap` command: `QUILLTAP_DATA_DIR` if it is set, then your registered default instance, then the standard location. See [Managing Instances with quilltap instances](cli-instances.md). When Quilltap is running for that instance, `install`, `uninstall`, `update`, and `registry add`, `remove` and `refresh` ask the running server to make the change, so a theme you install or remove from the command line takes effect at once without a restart; if Quilltap is running and cannot be reached, the command fails and changes nothing. `validate` and `create` work on the paths you give them and do not use an instance.
 
 `validate` runs the same checks the app runs on install and reports each problem with its file and line. A bundle in the old format is refused here too. `install` and `validate` do not take a web address. If the theme is on a website, download the `.qtap-theme` file first, then give its path.
 
@@ -205,7 +205,7 @@ npx quilltap themes search "dark modern"
 npx quilltap themes update                       # check all; add a name for one theme
 ```
 
-The command line and the app use the same list of registries, so a registry you add in one appears in the other. If the app already has its list open, reload the page to see the change.
+The command line and the app use the same list of registries and the same cache, so a registry you add or refresh in one appears in the other. While Quilltap is running, `registry add`, `remove` and `refresh` go through the running server (and fail without changing files if it cannot be reached); if the app already has its list open, reload the page to see the change.
 
 People who host a registry can sign it:
 

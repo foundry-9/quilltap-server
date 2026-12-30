@@ -142,15 +142,24 @@ export async function addSource(source: { name: string; url: string; publicKey?:
   return newSource;
 }
 
+/** Sanitized row returned when a registry source is removed. */
+export interface RemovedRegistrySource {
+  name: string;
+  url: string;
+  enabled: boolean;
+  publicKey: string | null;
+  lastFetched: string | null;
+}
+
 /**
  * Remove a registry source by name.
- * @returns true if the source was found and removed
+ * @returns Sanitized removed row, or null if no source with that name existed
  */
-export async function removeSource(name: string): Promise<boolean> {
+export async function removeSource(name: string): Promise<RemovedRegistrySource | null> {
   const removed = await removeThemeSource(sourcesStore(), name);
   if (!removed) {
     registryLogger.debug('Registry source not found for removal', { name });
-    return false;
+    return null;
   }
 
   // Remove cached index for this source when it had a name and address
@@ -167,7 +176,13 @@ export async function removeSource(name: string): Promise<boolean> {
   }
 
   registryLogger.info('Removed registry source', { name });
-  return true;
+  return {
+    name: typeof removed.name === 'string' && removed.name !== '' ? removed.name : name,
+    url: typeof removed.url === 'string' ? removed.url : '',
+    enabled: typeof removed.enabled === 'boolean' ? removed.enabled : true,
+    publicKey: typeof removed.publicKey === 'string' && removed.publicKey !== '' ? removed.publicKey : null,
+    lastFetched: typeof removed.lastFetched === 'string' && removed.lastFetched !== '' ? removed.lastFetched : null,
+  };
 }
 
 /**

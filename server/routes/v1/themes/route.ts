@@ -16,7 +16,7 @@
 import { requestUrl } from '@/lib/api/request-url';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
-import { successResponse, badRequest, serverError, created, type ApiResponse } from '@/lib/api/responses';
+import { successResponse, badRequest, conflict, notFound, serverError, created, type ApiResponse } from '@/lib/api/responses';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { API } from '@/lib/api/contract';
 import {
@@ -28,6 +28,7 @@ import {
 import { createContextFreeHandler, whenServerReady } from '@/lib/api/middleware';
 import { getErrorMessage, toError } from '@/lib/error-utils';
 import { JsonStoreError } from '@/lib/files/json-store';
+import { ThemeSourceError } from '@/lib/themes/theme-files';
 import { publicErrorMessage } from '@/lib/public-error-text';
 // Loaded on first use, so importing this route does not load the plugin and
 // theme systems.
@@ -321,6 +322,9 @@ async function handleAddSource(request: Request) {
     });
   } catch (error) {
     if (error instanceof JsonStoreError) throw error;
+    if (error instanceof ThemeSourceError && error.code === 'NAME_TAKEN') {
+      return conflict(error.message);
+    }
     return badRequest(publicErrorMessage(error, 'Failed to add source'));
   }
 }
@@ -336,10 +340,13 @@ async function handleRemoveSource(request: Request) {
   const { removeSource } = await getRegistryClient();
   const removed = await removeSource(body.name);
   if (!removed) {
-    return badRequest(`Registry source "${body.name}" not found`);
+    return notFound(`Registry source "${body.name}"`);
   }
 
-  return successResponse({ message: `Registry source "${body.name}" removed` });
+  return successResponse({
+    message: `Registry source "${body.name}" removed`,
+    source: removed,
+  });
 }
 
 /**

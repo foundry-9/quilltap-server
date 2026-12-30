@@ -1431,7 +1431,7 @@ Deleting a draft removes only its folder; a theme installed from it stays instal
 
 #### Refused themes
 
-`GET /api/v1/themes` answers `{ themes, refused, stats }`. `themes` includes the default theme. A refused theme was made for an earlier Quilltap and is never registered or applied: a version 1 bundle among the installed themes, `reason: "earlier-format"`, `source: "bundle"`. `DELETE /api/v1/themes/[themeId]` uninstalls it.
+`GET /api/v1/themes` answers `{ themes, refused, stats }`. `themes` includes the default theme. A refused theme was made for an earlier Quilltap and is never registered or applied: a version 1 bundle among the installed themes, `reason: "earlier-format"`, `source: "bundle"`. `DELETE /api/v1/themes/[themeId]` uninstalls a bundle theme, forgets a refused one, or removes a matching bundle folder on disk even if it was not yet registered in memory.
 
 #### Install
 
@@ -1447,6 +1447,8 @@ Deleting a draft removes only its folder; a theme installed from it stays instal
 - `GET /api/v1/themes?action=registry` answers `{ themes, registries }`. Browsing may use a cached index up to an hour old; `registries` holds one `{ name, url, ok, themeCount, error }` reach row per enabled registry (and non-disabled unusable source). When a fetch fails but an older verified cache copy exists, its themes stay in `themes` while its reach row reports `ok: false`, the earlier count, and the reason in `error`.
 - `POST /api/v1/themes?action=refresh` always asks every enabled registry (bypassing the cache TTL) and answers `200 { message, themeCount, registries }`, even when one or more registries failed (`registries` reports each outcome).
 - `GET /api/v1/themes?action=registry-sources` answers `{ sources, unusable }`, where `unusable` lists rows of `sources.json` that did not fit the schema as sanitized `{ name, enabled }` objects (never raw rows).
+- `POST /api/v1/themes?action=add-source` answers `201 { message, source }`, `409` when the name is already taken (including by an unusable row), or `400` for other validation failures.
+- `POST /api/v1/themes?action=remove-source` answers `200 { message, source }` with the sanitized removed row (`name`, `url`, `enabled`, `publicKey`, `lastFetched`), or `404` when no registry has that name.
 
 ### Notes: tools
 
@@ -1553,7 +1555,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `abccf9b4d309f97430ff1a68b46df19a437bc326f96d96d9bc52671c04e8d3f5`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `1f4357905d28af647efce5a29845f6b986d72042315e8e946f79fc38cd0aff98`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -4011,12 +4013,12 @@ Tags on characters, chats, connection, image and embedding profiles, and files.
 | GET | `registry` | read | Search the enabled registries' themes (cached indexes) and per-registry reach; an empty `q` lists them all |  | json |
 | GET | `registry-sources` | read | List the configured registry sources and any unusable entries |  | json |
 | GET | `updates` | read | Check the registries for newer versions of installed themes |  | json |
-| POST | `add-source` | write | Add a registry source |  | json |
+| POST | `add-source` | write | Add a registry source (409 when the name is already taken) |  | json |
 | POST | `install` | write | Install a .qtap-theme bundle from a multipart upload and load it |  | json |
 | POST | `install-from-url` | write | Download and install a .qtap-theme bundle from a URL and load it | yes | json |
 | POST | `install-registry` | write | Install a theme from a registry and load it |  | json |
 | POST | `refresh` | write | Fetch every enabled registry's index fresh, cache it, sweep old cache files, and return per-registry reach |  | json |
-| POST | `remove-source` | write | Remove a registry source by name |  | json |
+| POST | `remove-source` | write | Remove a registry source by name (404 when unknown; returns the removed source) |  | json |
 
 - `GET ?action=registry` query: `q` string
 - `POST ?action=add-source` body: `url` string, required; `name` string; `publicKey` string
@@ -4031,7 +4033,7 @@ Tags on characters, chats, connection, image and embedding profiles, and files.
 | GET | — | read | Get one installed theme's metadata |  | json |
 | GET | `export` | read | Download a bundle theme as a .qtap-theme archive |  | bytes |
 | GET | `tokens` | read | Get what the client needs to apply a theme: compiled CSS, choices, features, fonts, icons and images |  | json |
-| DELETE | — | destructive | Uninstall a bundle theme, or forget a refused one |  | json |
+| DELETE | — | destructive | Uninstall a bundle theme, forget a refused one, or remove an installed theme folder on disk |  | json |
 
 ### `tools`
 

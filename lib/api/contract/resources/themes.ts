@@ -29,8 +29,8 @@ export const themes = defineResource({
         actions: {
           install: write('Install a .qtap-theme bundle from a multipart upload and load it'),
           'install-from-url': write('Download and install a .qtap-theme bundle from a URL and load it', { agentOnly: true, input: installFromUrlSchema }),
-          'add-source': write('Add a registry source', { input: addSourceSchema }),
-          'remove-source': write('Remove a registry source by name', { input: removeSourceSchema }),
+          'add-source': write('Add a registry source (409 when the name is already taken)', { input: addSourceSchema }),
+          'remove-source': write('Remove a registry source by name (404 when unknown; returns the removed source)', { input: removeSourceSchema }),
           refresh: write('Fetch every enabled registry\'s index fresh, cache it, sweep old cache files, and return per-registry reach'),
           'install-registry': write('Install a theme from a registry and load it', { input: installRegistrySchema }),
         },
@@ -44,7 +44,7 @@ export const themes = defineResource({
           export: read('Download a bundle theme as a .qtap-theme archive', { returns: 'bytes' }),
         },
       },
-      DELETE: { default: destructive('Uninstall a bundle theme, or forget a refused one') },
+      DELETE: { default: destructive('Uninstall a bundle theme, forget a refused one, or remove an installed theme folder on disk') },
     },
   },
 });

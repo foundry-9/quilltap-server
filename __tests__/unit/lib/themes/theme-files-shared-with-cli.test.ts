@@ -120,7 +120,7 @@ describe('a row that does not fit', () => {
     ]))
     expect((await cli('add', urlOf('odd'), '--name', 'odd')).code).toBe(7)
 
-    expect(await removeSource('odd')).toBe(true)
+    expect(await removeSource('odd')).toMatchObject({ name: 'odd' })
     expect(readFile().sources.map((s: any) => s.name)).toEqual(['good'])
   })
 

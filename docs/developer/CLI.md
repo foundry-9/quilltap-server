@@ -412,13 +412,24 @@ bundle's `chatMessageVisibilitySql`, query plan and snippet to the server's.
 
 ## Themes: the app's engine, bundled
 
-`quilltap themes` works without a server, so it cannot call the app — instead it carries the app's
-theme engine. `scripts/build-cli-theme-engine.mjs` bundles `lib/themes/cli/index.ts` (the archive
-module `lib/themes/bundle-archive.ts`, the engine under `lib/themes/engine/`, the refusal rules and
-the hook catalogue) with esbuild (through `scripts/lib/cli-bundle.mjs`) into `packages/quilltap/lib/theme-engine.generated.js`, with
-`yauzl` left external (a CLI dependency) and `@/lib/logger` replaced by a stub that is silent unless
-`QUILLTAP_THEME_DEBUG` is set. Validation, extraction (one routine, realpath-aware, refusing links)
-and packing (`zip` run with an argument list) are therefore the app's own, byte for byte.
+`quilltap themes` works both with and without a running server. When a server for the instance can be
+found (from `--server-url`, `QUILLTAP_URL`, `--port`, or the instance lock), the six mutating verbs
+that change an instance's themes or registries — `install`, `uninstall`, `update`, `registry add`,
+`registry remove` and `registry refresh` — ask the running server to make the change through the
+`/api/v1/themes` routes so it takes effect at once and no two processes write `<data>/themes/` side
+by side (`needsServer: 'optional'` in the catalogue). If a server is located and cannot be reached,
+is locked, belongs to another instance, or refuses the request, the command fails with the server's
+reason and writes nothing locally (never falling back to writing the files). Note that setting
+`QUILLTAP_URL` or passing `--server-url` sends these changes to that server. When no server is
+running, the CLI makes the change directly through the app's bundled theme engine. `list`, `search`,
+`validate`, `create`, `export`, `registry list`, `registry keygen` and `registry sign` never need a
+server. `scripts/build-cli-theme-engine.mjs` bundles `lib/themes/cli/index.ts` (the archive module
+`lib/themes/bundle-archive.ts`, the engine under `lib/themes/engine/`, the refusal rules and the hook
+catalogue) with esbuild (through `scripts/lib/cli-bundle.mjs`) into
+`packages/quilltap/lib/theme-engine.generated.js`, with `yauzl` left external (a CLI dependency) and
+`@/lib/logger` replaced by a stub that is silent unless `QUILLTAP_THEME_DEBUG` is set. Validation,
+extraction (one routine, realpath-aware, refusing links) and packing (`zip` run with an argument
+list) are therefore the app's own, byte for byte.
 
 The bundle also carries `lib/themes/theme-files.ts` (and `lib/files/staged-swap.ts`), the one reader
 and writer of the list of theme registries (`themes/sources.json`), the shared registry cache

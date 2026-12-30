@@ -5,6 +5,16 @@
  * - GET ?action=registry-sources answers `{ sources, unusable }` with only `{ name, enabled }` per unusable row
  */
 
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+let mockThemesDir = '';
+jest.mock('@/lib/paths', () => ({
+  ...jest.requireActual('@/lib/paths'),
+  getThemesDir: () => mockThemesDir,
+}));
+
 jest.mock('@/lib/logger', () => {
   const mock: Record<string, unknown> = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() };
   mock.child = jest.fn(() => mock);
@@ -26,11 +36,20 @@ jest.mock('@/lib/startup/startup-state', () => ({
   },
 }));
 
-jest.mock('@/lib/themes/theme-registry', () => ({ themeRegistry: {} }));
+jest.mock('@/lib/themes/theme-registry', () => ({
+  themeRegistry: {
+    get: jest.fn(),
+    getRefusedTheme: jest.fn(),
+    unregisterTheme: jest.fn(),
+    forgetRefused: jest.fn(),
+  },
+}));
 jest.mock('@/lib/themes/hot-load', () => ({ hotLoadInstalledTheme: jest.fn() }));
 jest.mock('@/lib/themes/bundle-loader', () => ({
   installThemeBundle: jest.fn(),
   installThemeBundleFromUrl: jest.fn(),
+  uninstallThemeBundle: jest.fn(),
+  exportThemeAsBundle: jest.fn(),
 }));
 
 jest.mock('@/lib/themes/registry-client', () => ({
@@ -45,7 +64,11 @@ jest.mock('@/lib/themes/registry-client', () => ({
 }));
 
 import { GET, POST } from '@/server/routes/v1/themes/route';
+import { DELETE } from '@/server/routes/v1/themes/[themeId]/route';
 import * as registryClient from '@/lib/themes/registry-client';
+import { uninstallThemeBundle } from '@/lib/themes/bundle-loader';
+import { themeRegistry } from '@/lib/themes/theme-registry';
+import { ThemeSourceError } from '@/lib/themes/theme-files';
 
 describe('theme registry route answers (S15.P8)', () => {
   beforeEach(() => jest.clearAllMocks());
@@ -105,5 +128,75 @@ describe('theme registry route answers (S15.P8)', () => {
     for (const row of body.unusable) {
       expect(Object.keys(row).sort()).toEqual(['enabled', 'name']);
     }
+  });
+});
+
+describe('CLI-aligned route statuses and disk fallback (S15.P18)', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockThemesDir = fs.mkdtempSync(path.join(os.tmpdir(), 'qt-theme-routes-p18-'));
+  });
+
+  afterEach(() => {
+    fs.rmSync(mockThemesDir, { recursive: true, force: true });
+  });
+
+  it('POST ?action=add-source answers 409 when the registry name is taken', async () => {
+    jest.mocked(registryClient.addSource).mockRejectedValue(
+      new ThemeSourceError('NAME_TAKEN', 'A registry source named "example" already exists'),
+    );
+
+    const res = await POST(new Request('http://localhost/api/v1/themes?action=add-source', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'example', url: 'https://example.com/index.json' }),
+    }));
+    const body = await res.json();
+
+    expect(res.status).toBe(409);
+    expect(body.error).toBe('A registry source named "example" already exists');
+  });
+
+  it('POST ?action=remove-source answers 404 for an unknown name and 200 with source for a known one', async () => {
+    jest.mocked(registryClient.removeSource).mockResolvedValueOnce(null as never);
+    const missing = await POST(new Request('http://localhost/api/v1/themes?action=remove-source', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'missing' }),
+    }));
+    expect(missing.status).toBe(404);
+
+    const removed = {
+      name: 'example',
+      url: 'https://example.com/index.json',
+      enabled: true,
+      publicKey: null,
+      lastFetched: null,
+    };
+    jest.mocked(registryClient.removeSource).mockResolvedValueOnce(removed as never);
+    const ok = await POST(new Request('http://localhost/api/v1/themes?action=remove-source', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'example' }),
+    }));
+    const body = await ok.json();
+
+    expect(ok.status).toBe(200);
+    expect(body.source).toEqual(removed);
+  });
+
+  it('DELETE /api/v1/themes/[themeId] uninstalls a theme whose folder exists on disk even when the registry does not know it', async () => {
+    fs.mkdirSync(path.join(mockThemesDir, 'off-registry'), { recursive: true });
+    jest.mocked(themeRegistry.get).mockReturnValue(null);
+    jest.mocked(themeRegistry.getRefusedTheme).mockReturnValue(null);
+    jest.mocked(uninstallThemeBundle).mockResolvedValue({ success: true, themeId: 'off-registry' });
+
+    const res = await DELETE(
+      new Request('http://localhost/api/v1/themes/off-registry', { method: 'DELETE' }),
+      { params: Promise.resolve({ themeId: 'off-registry' }) },
+    );
+
+    expect(res.status).toBe(200);
+    expect(uninstallThemeBundle).toHaveBeenCalledWith('off-registry');
   });
 });

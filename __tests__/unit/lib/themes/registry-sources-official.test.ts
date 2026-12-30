@@ -45,6 +45,6 @@ it('is kept by an add that comes first', async () => {
 })
 
 it('stays removed', async () => {
-  expect(await removeSource('Quilltap Official')).toBe(true)
+  expect(await removeSource('Quilltap Official')).toMatchObject({ name: 'Quilltap Official' })
   expect(await names()).toEqual([])
 })

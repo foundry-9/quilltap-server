@@ -139,7 +139,13 @@ describe('POST /api/v1/themes — JSON bodies', () => {
     expect(await errorOf(await post('remove-source', { name: '' }))).toBe('Missing or invalid "name" field')
     expect(removeSourceMock).not.toHaveBeenCalled()
 
-    removeSourceMock.mockResolvedValue(true)
+    removeSourceMock.mockResolvedValue({
+      name: 'mine',
+      url: 'https://example.com/index.json',
+      enabled: true,
+      publicKey: null,
+      lastFetched: null,
+    })
     expect((await post('remove-source', { name: 'mine' })).status).toBe(200)
     expect(removeSourceMock).toHaveBeenCalledWith('mine')
   })
