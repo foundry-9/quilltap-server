@@ -40,6 +40,7 @@ jest.mock('@/lib/plugins/loader', () => ({
 
 import { stampManifest, stampPackageJson, SDK_VERSION } from '@quilltap/plugin-sdk';
 import { getNpmPluginsDir } from '@/lib/paths';
+import { SafeFetchError } from '@/lib/net/safe-fetch';
 import { getPublishedVersions, installPackageFromRegistry } from '@/lib/plugins/registry-client';
 import { reloadPlugins } from '@/lib/plugins/loader';
 
@@ -745,6 +746,69 @@ describe('staged plugin install (#477)', () => {
 
       expect(result.success).toBe(true);
       expect(installedVersion(npmDir)).toBe('1.1.0');
+    });
+  });
+
+  describe('error classification by error type, not message text (#1468)', () => {
+    const TIMEOUT_NAMED_PKG = 'qtap-plugin-timeout-tools';
+
+    it('reports the real error message when an install of a plugin named with "timeout" fails with an ordinary error', async () => {
+      jest
+        .mocked(installPackageFromRegistry)
+        .mockRejectedValueOnce(new Error(`Download failed for ${TIMEOUT_NAMED_PKG}: 404 Not Found`));
+
+      const result = await installPlugin(TIMEOUT_NAMED_PKG);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toBe(`Download failed for ${TIMEOUT_NAMED_PKG}: 404 Not Found`);
+      expect(result.error).not.toMatch(/timed out/i);
+    });
+
+    it('reports the busy message when a plugin named with "timeout" meets a held swap lock', async () => {
+      const lockPath = path.join(npmDir, '.locks', `${TIMEOUT_NAMED_PKG}.lock`);
+      fs.mkdirSync(path.dirname(lockPath), { recursive: true });
+      const now = new Date().toISOString();
+      fs.writeFileSync(
+        lockPath,
+        JSON.stringify({ pid: process.ppid, hostname: os.hostname(), startedAt: now, lastHeartbeat: now }),
+        'utf-8',
+      );
+
+      const result = await installPlugin(TIMEOUT_NAMED_PKG);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(new RegExp(`Another install or removal of "${TIMEOUT_NAMED_PKG}" is under way`));
+    });
+
+    it('still reports a real timeout error as "Installation timed out"', async () => {
+      const timedOut = Object.assign(new Error('connect ETIMEDOUT 104.16.0.0:443'), { code: 'ETIMEDOUT' });
+      jest.mocked(installPackageFromRegistry).mockRejectedValueOnce(timedOut);
+
+      const result = await installPlugin(PKG);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(/^Installation timed out/);
+    });
+
+    it('reports a SafeFetchError TIMEOUT as "Installation timed out"', async () => {
+      jest
+        .mocked(installPackageFromRegistry)
+        .mockRejectedValueOnce(new SafeFetchError('TIMEOUT', 'Request timed out or was aborted (registry.npmjs.org)'));
+
+      const result = await installPlugin(PKG);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(/^Installation timed out/);
+    });
+
+    it('still reports a real ENOTFOUND error as "Could not reach npm registry"', async () => {
+      const notFound = Object.assign(new Error('getaddrinfo ENOTFOUND registry.npmjs.org'), { code: 'ENOTFOUND' });
+      jest.mocked(installPackageFromRegistry).mockRejectedValueOnce(notFound);
+
+      const result = await installPlugin(PKG);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(/^Could not reach npm registry/);
     });
   });
 });

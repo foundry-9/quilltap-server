@@ -13,7 +13,8 @@ import fs from 'fs/promises';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { defineJsonStore } from '@/lib/files/json-store';
-import { createStagedSwap, type RecoverInterruptedOutcome, type Swap } from '@/lib/files/staged-swap';
+import { createStagedSwap, StagedSwapBusyError, type RecoverInterruptedOutcome, type Swap } from '@/lib/files/staged-swap';
+import { SafeFetchError } from '@/lib/net/safe-fetch';
 import { assessContract } from '@quilltap/plugin-sdk';
 import { safeValidateManifest, type PluginManifest } from '@/lib/schemas/plugin-manifest';
 import { getNpmPluginsDir } from '@/lib/paths';
@@ -649,11 +650,15 @@ async function runInstall(packageName: string, options: InstallOptions): Promise
       });
     }
 
+    if (error instanceof StagedSwapBusyError) {
+      return { success: false, error: error.message };
+    }
+
     if (error instanceof Error) {
-      if (error.message.includes('ETIMEDOUT') || error.message.includes('timeout')) {
+      if (isTimeoutError(error)) {
         return { success: false, error: 'Installation timed out - please try again' };
       }
-      if (error.message.includes('ENOTFOUND')) {
+      if (isRegistryUnreachableError(error)) {
         return { success: false, error: 'Could not reach npm registry - check your internet connection' };
       }
       return { success: false, error: error.message };
@@ -661,6 +666,34 @@ async function runInstall(packageName: string, options: InstallOptions): Promise
 
     return { success: false, error: 'Unknown error during installation' };
   }
+}
+
+function errorCodeOf(error: unknown): string | undefined {
+  if (!error || typeof error !== 'object') return undefined;
+  const code = (error as { code?: unknown }).code;
+  if (typeof code === 'string') return code;
+  const cause = (error as { cause?: unknown }).cause;
+  if (cause && typeof cause === 'object') {
+    const causeCode = (cause as { code?: unknown }).code;
+    if (typeof causeCode === 'string') return causeCode;
+  }
+  return undefined;
+}
+
+function isTimeoutError(error: Error): boolean {
+  if (error instanceof SafeFetchError) return error.code === 'TIMEOUT';
+  if (error.name === 'AbortError' || error.name === 'TimeoutError') return true;
+  const cause = (error as { cause?: unknown }).cause;
+  if (cause instanceof SafeFetchError && cause.code === 'TIMEOUT') return true;
+  if (cause instanceof Error && (cause.name === 'AbortError' || cause.name === 'TimeoutError')) return true;
+  return errorCodeOf(error) === 'ETIMEDOUT';
+}
+
+function isRegistryUnreachableError(error: Error): boolean {
+  if (error instanceof SafeFetchError) return error.code === 'DNS_FAILED';
+  const cause = (error as { cause?: unknown }).cause;
+  if (cause instanceof SafeFetchError && cause.code === 'DNS_FAILED') return true;
+  return errorCodeOf(error) === 'ENOTFOUND';
 }
 
 // ============================================================================
