@@ -125,7 +125,7 @@ const FIXTURES: Fixture[] = [
 let pluginsDir: string;
 
 /** A fresh scan result, as `scanPlugins` builds it: each plugin on its manifest default. */
-function scanResult(): { plugins: LoadedPlugin[]; errors: [] } {
+function scanResult(): { plugins: LoadedPlugin[]; errors: []; folders: Array<{ source: 'included' | 'npm' | 'linked'; status: 'read' }> } {
   return {
     plugins: FIXTURES.map((f) => {
       const pluginPath = path.join(pluginsDir, f.name);
@@ -151,6 +151,11 @@ function scanResult(): { plugins: LoadedPlugin[]; errors: [] } {
       } as unknown as LoadedPlugin;
     }),
     errors: [],
+    folders: [
+      { source: 'included', status: 'read' },
+      { source: 'npm', status: 'read' },
+      { source: 'linked', status: 'read' },
+    ],
   };
 }
 

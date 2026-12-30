@@ -426,17 +426,23 @@ function findLoadError(
  * none). Imported lazily: the loader imports this module for its install
  * recovery.
  */
-async function reloadAfterInstallStep(): Promise<{ errors: Array<{ plugin: string; error: string }>; loaded: boolean }> {
+async function reloadAfterInstallStep(): Promise<{
+  errors: Array<{ plugin: string; error: string }>;
+  loaded: boolean;
+  npmUnreadable: boolean;
+}> {
   const { reloadPlugins } = await import('./loader');
   const result = await reloadPlugins();
-  const loaded = !result.themesOnly;
+  const npmUnreadable = result.unreadFolders.includes('npm');
+  const loaded = !result.themesOnly && !npmUnreadable;
   logger.debug('Plugins reloaded after install step', {
     context: 'PluginInstaller.reloadAfterInstallStep',
     success: result.success,
     loaded,
+    npmUnreadable,
     errors: result.errors.length,
   });
-  return { errors: result.errors, loaded };
+  return { errors: result.errors, loaded, npmUnreadable };
 }
 
 // ============================================================================
@@ -603,13 +609,16 @@ async function runInstall(packageName: string, options: InstallOptions): Promise
     let loadError: string | undefined;
     try {
       const reload = await reloadAfterInstallStep();
-      // A reload that loaded no plugin has not shown the new version loads:
-      // it is not a verified install, so the previous version is kept.
+      // A reload that loaded no plugin (or could not read the installed-plugins
+      // folder) has not shown the new version loads: it is not a verified
+      // install, so the previous version is kept.
       loadError = reload.loaded
         ? findLoadError(reload.errors, packageName, safeDirName)
-        : `the plugins could not be loaded to check the new version (${
-            reload.errors.map((e) => e.error).join('; ') || 'the saved plugin on/off choices could not be read'
-          }). Try again in a moment.`;
+        : reload.npmUnreadable
+          ? 'the installed-plugins folder could not be read to check the new version. Try again in a moment.'
+          : `the plugins could not be loaded to check the new version (${
+              reload.errors.map((e) => e.error).join('; ') || 'the saved plugin on/off choices could not be read'
+            }). Try again in a moment.`;
     } catch (reloadError) {
       loadError = getErrorMessage(reloadError);
     }

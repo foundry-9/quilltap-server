@@ -1,0 +1,300 @@
+/**
+ * Unreadable plugin folders (S15.P6): a plugin folder that cannot be read
+ * (e.g. EACCES on readdir) is never treated as empty. Plugins already loaded
+ * from it stay loaded, their exports are not disposed, the saved on/off
+ * choices are still re-applied, and the load result names the unreadable
+ * folder.
+ */
+
+import fs from 'node:fs';
+import fsPromises from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+jest.mock('@/lib/logger', () => {
+  const makeLogger = (): Record<string, unknown> => ({
+    debug: jest.fn(),
+    info: jest.fn(),
+    warn: jest.fn(),
+    error: jest.fn(),
+    child: jest.fn(() => makeLogger()),
+  });
+  return { logger: makeLogger() };
+});
+
+jest.mock('@/lib/paths', () => ({
+  ...jest.requireActual('@/lib/paths'),
+  getNpmPluginsDir: jest.fn(),
+  getDevPluginsDir: jest.fn(),
+}));
+
+jest.mock('@/lib/cli-core/plugins/load-module', () => {
+  const actual = jest.requireActual('@/lib/cli-core/plugins/load-module');
+  const nodeOs = require('node:os') as typeof import('node:os');
+  const nodePath = require('node:path') as typeof import('node:path');
+  return {
+    ...actual,
+    bundledPluginsDir: () => nodePath.join(nodeOs.tmpdir(), 'qt-unreadable-folder-no-bundled-plugins'),
+  };
+});
+
+jest.mock('@/lib/file-storage/manager', () => ({
+  fileStorageManager: { initialize: jest.fn(async () => undefined) },
+}));
+
+jest.mock('@/lib/themes/theme-registry', () => ({
+  initializeThemeRegistry: jest.fn(async () => undefined),
+  themeRegistry: { reset: jest.fn() },
+}));
+
+import { stampManifest } from '@quilltap/plugin-sdk';
+import { logger } from '@/lib/logger';
+import * as paths from '@/lib/paths';
+import { initializePlugins, reloadPlugins, resetPluginSystem } from '@/lib/plugins/loader';
+import { scanPlugins } from '@/lib/plugins/manifest-loader';
+import { pluginRegistry } from '@/lib/plugins/registry';
+import { toolRegistry } from '@/lib/plugins/tool-registry';
+import { useFakeRepositories } from '../../../helpers/fake-repositories';
+
+function fsError(code: string, message: string): NodeJS.ErrnoException {
+  const err = new Error(message) as NodeJS.ErrnoException;
+  err.code = code;
+  return err;
+}
+
+/** Write a small contract-1 tool plugin into a folder, recording dispose() calls in events.log. */
+function writeToolPlugin(pluginDir: string, name: string, toolName: string): void {
+  fs.mkdirSync(pluginDir, { recursive: true });
+  const manifest = stampManifest({
+    name,
+    title: name,
+    description: 'Fixture tool plugin for unreadable folder tests',
+    version: '1.0.0',
+    author: { name: 'Test Author' },
+    license: 'MIT',
+    capabilities: ['TOOL_PROVIDER'],
+    category: 'TOOLS',
+    main: 'index.js',
+    enabledByDefault: true,
+  });
+  fs.writeFileSync(path.join(pluginDir, 'manifest.json'), JSON.stringify(manifest));
+  fs.writeFileSync(
+    path.join(pluginDir, 'package.json'),
+    JSON.stringify({ name, version: '1.0.0', main: 'index.js' }),
+  );
+  const eventsFile = path.join(pluginDir, 'events.log');
+  fs.writeFileSync(
+    path.join(pluginDir, 'index.js'),
+    `const fs = require('node:fs');
+const record = (event) => fs.appendFileSync(${JSON.stringify(eventsFile)}, event + '\\n');
+module.exports = {
+  plugin: {
+    metadata: { toolName: '${toolName}', displayName: '${toolName}', description: 'fixture tool' },
+    getToolDefinitions: () => [{ type: 'function', function: { name: '${toolName}', description: 'x', parameters: { type: 'object', properties: {} } } }],
+    executeByName: async () => ({ success: true }),
+    validateInput: () => true,
+    formatResults: () => '',
+    dispose: async () => record('dispose:${toolName}'),
+  },
+};
+`,
+  );
+}
+
+function readEvents(pluginDir: string): string[] {
+  const eventsFile = path.join(pluginDir, 'events.log');
+  return fs.existsSync(eventsFile)
+    ? fs.readFileSync(eventsFile, 'utf-8').split('\n').filter(Boolean)
+    : [];
+}
+
+let root: string;
+let npmDir: string;
+let devDir: string;
+let savedChoices: Array<{ pluginName: string; enabled: boolean }>;
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'qt-unreadable-folder-')));
+  npmDir = path.join(root, 'plugins', 'npm');
+  devDir = path.join(root, 'plugins', 'dev');
+  fs.mkdirSync(npmDir, { recursive: true });
+  fs.mkdirSync(devDir, { recursive: true });
+
+  jest.mocked(paths.getNpmPluginsDir).mockReturnValue(npmDir);
+  jest.mocked(paths.getDevPluginsDir).mockReturnValue(devDir);
+
+  savedChoices = [];
+  useFakeRepositories({
+    pluginConfigs: {
+      findEnablementChoicesOrThrow: async () => savedChoices,
+    },
+    promptTemplates: {
+      seedSamplePrompts: async () => undefined,
+    },
+  });
+
+  resetPluginSystem();
+});
+
+afterEach(() => {
+  jest.restoreAllMocks();
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+describe('unreadable plugin folders (S15.P6)', () => {
+  it('keeps loaded plugins from an unreadable npm folder on reload, without disposing them', async () => {
+    const pluginDir = path.join(npmDir, 'qtap-plugin-moss');
+    writeToolPlugin(pluginDir, 'qtap-plugin-moss', 'moss_tool');
+
+    const initial = await initializePlugins();
+    expect(initial.success).toBe(true);
+    expect(pluginRegistry.get('qtap-plugin-moss')?.enabled).toBe(true);
+    expect(toolRegistry.hasPlugin('moss_tool')).toBe(true);
+
+    const realReaddir = fsPromises.readdir.bind(fsPromises);
+    jest.spyOn(fsPromises, 'readdir').mockImplementation((async (target: fs.PathLike, options?: unknown) => {
+      if (String(target) === npmDir) {
+        throw fsError('EACCES', `EACCES: permission denied, scandir '${npmDir}'`);
+      }
+      return realReaddir(target, options as never);
+    }) as typeof fsPromises.readdir);
+
+    const reloaded = await reloadPlugins();
+
+    expect(pluginRegistry.get('qtap-plugin-moss')?.enabled).toBe(true);
+    expect(toolRegistry.hasPlugin('moss_tool')).toBe(true);
+    expect(readEvents(pluginDir)).toEqual([]);
+    expect(reloaded.unreadFolders).toEqual(['npm']);
+    expect(reloaded.warnings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          plugin: 'system',
+          warnings: expect.arrayContaining([expect.stringMatching(/installed/i)]),
+        }),
+      ]),
+    );
+  });
+
+  it('re-applies saved on/off choices to carried-over plugins from an unreadable folder', async () => {
+    const pluginDir = path.join(npmDir, 'qtap-plugin-moss');
+    writeToolPlugin(pluginDir, 'qtap-plugin-moss', 'moss_tool');
+
+    await initializePlugins();
+    expect(pluginRegistry.get('qtap-plugin-moss')?.enabled).toBe(true);
+    expect(toolRegistry.hasPlugin('moss_tool')).toBe(true);
+
+    // Switch the plugin off in saved choices between the two loads.
+    savedChoices = [{ pluginName: 'qtap-plugin-moss', enabled: false }];
+
+    const realReaddir = fsPromises.readdir.bind(fsPromises);
+    jest.spyOn(fsPromises, 'readdir').mockImplementation((async (target: fs.PathLike, options?: unknown) => {
+      if (String(target) === npmDir) {
+        throw fsError('EACCES', `EACCES: permission denied, scandir '${npmDir}'`);
+      }
+      return realReaddir(target, options as never);
+    }) as typeof fsPromises.readdir);
+
+    const reloaded = await reloadPlugins();
+
+    expect(pluginRegistry.get('qtap-plugin-moss')).not.toBeNull();
+    expect(pluginRegistry.get('qtap-plugin-moss')?.enabled).toBe(false);
+    expect(toolRegistry.hasPlugin('moss_tool')).toBe(false);
+    expect(readEvents(pluginDir)).toEqual(['dispose:moss_tool']);
+    expect(reloaded.unreadFolders).toEqual(['npm']);
+  });
+
+  it('reports an absent dev folder as absent with no warning and empty unreadFolders', async () => {
+    fs.rmSync(devDir, { recursive: true, force: true });
+
+    const scan = await scanPlugins();
+    expect(scan.folders).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ source: 'linked', status: 'absent' }),
+      ]),
+    );
+
+    const warnCalls = jest.mocked(logger.warn).mock.calls;
+    expect(
+      warnCalls.some(([, meta]) => (meta as { source?: string } | undefined)?.source === 'linked'),
+    ).toBe(false);
+
+    const loaded = await initializePlugins();
+    expect(loaded.unreadFolders).toEqual([]);
+  });
+
+  it('records an error for one unreadable plugin folder while loading the other', async () => {
+    const firstDir = path.join(npmDir, 'qtap-plugin-first');
+    const secondDir = path.join(npmDir, 'qtap-plugin-second');
+    writeToolPlugin(firstDir, 'qtap-plugin-first', 'first_tool');
+    writeToolPlugin(secondDir, 'qtap-plugin-second', 'second_tool');
+
+    const realStat = fsPromises.stat.bind(fsPromises);
+    jest.spyOn(fsPromises, 'stat').mockImplementation((async (target: fs.PathLike, options?: unknown) => {
+      if (String(target) === firstDir) {
+        throw fsError('EACCES', `EACCES: permission denied, stat '${firstDir}'`);
+      }
+      return realStat(target, options as never);
+    }) as typeof fsPromises.stat);
+
+    const result = await initializePlugins();
+
+    expect(result.errors).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          plugin: 'qtap-plugin-first',
+          source: 'npm',
+        }),
+      ]),
+    );
+    expect(pluginRegistry.get('qtap-plugin-second')?.enabled).toBe(true);
+    expect(toolRegistry.hasPlugin('second_tool')).toBe(true);
+  });
+
+  it('drops and disposes a carried plugin whose own path is gone (ENOENT) while its parent folder is unreadable', async () => {
+    const pluginDir = path.join(npmDir, 'qtap-plugin-moss');
+    writeToolPlugin(pluginDir, 'qtap-plugin-moss', 'moss_tool');
+
+    await initializePlugins();
+    expect(pluginRegistry.get('qtap-plugin-moss')?.enabled).toBe(true);
+    expect(toolRegistry.hasPlugin('moss_tool')).toBe(true);
+
+    const realReaddir = fsPromises.readdir.bind(fsPromises);
+    jest.spyOn(fsPromises, 'readdir').mockImplementation((async (target: fs.PathLike, options?: unknown) => {
+      if (String(target) === npmDir) {
+        throw fsError('EACCES', `EACCES: permission denied, scandir '${npmDir}'`);
+      }
+      return realReaddir(target, options as never);
+    }) as typeof fsPromises.readdir);
+
+    const realStat = fsPromises.stat.bind(fsPromises);
+    jest.spyOn(fsPromises, 'stat').mockImplementation((async (target: fs.PathLike, options?: unknown) => {
+      if (String(target) === pluginDir) {
+        throw fsError('ENOENT', `ENOENT: no such file or directory, stat '${pluginDir}'`);
+      }
+      return realStat(target, options as never);
+    }) as typeof fsPromises.stat);
+
+    const reloaded = await reloadPlugins();
+
+    expect(pluginRegistry.get('qtap-plugin-moss')).toBeNull();
+    expect(toolRegistry.hasPlugin('moss_tool')).toBe(false);
+    expect(readEvents(pluginDir)).toEqual(['dispose:moss_tool']);
+    expect(reloaded.unreadFolders).toEqual(['npm']);
+  });
+
+  it('does not throw on a first load when the npm folder is unreadable', async () => {
+    const realReaddir = fsPromises.readdir.bind(fsPromises);
+    jest.spyOn(fsPromises, 'readdir').mockImplementation((async (target: fs.PathLike, options?: unknown) => {
+      if (String(target) === npmDir) {
+        throw fsError('EACCES', `EACCES: permission denied, scandir '${npmDir}'`);
+      }
+      return realReaddir(target, options as never);
+    }) as typeof fsPromises.readdir);
+
+    const result = await initializePlugins();
+
+    expect(result.unreadFolders).toEqual(['npm']);
+    expect(pluginRegistry.getAll().filter((p) => p.source === 'npm')).toEqual([]);
+  });
+});

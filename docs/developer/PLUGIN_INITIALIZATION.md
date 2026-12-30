@@ -19,7 +19,7 @@ This document describes how Quilltap finds, checks, loads and unloads plugins. I
 | `npm` | `<data>/plugins/npm/` | Plugins installed from npm (Settings > Plugins > Browse, or the API). The installer owns this folder. |
 | `linked` | `<data>/plugins/dev/` | Development plugins, placed by `quilltap plugins link`. The only folder where a symbolic link to a directory is followed. Shown with a "Development" badge. |
 
-A folder is a plugin when its name starts with `qtap-plugin-` (or is a scoped name written `@scope--qtap-plugin-...`) and it holds a `manifest.json`. An npm install keeps the package at `<npm>/<dir>/node_modules/<package name>/`; the scan finds it there. The folders `.staging` and `.previous` inside the npm folder belong to the installer, and the scan ignores them.
+A folder is a plugin when its name starts with `qtap-plugin-` (or is a scoped name written `@scope--qtap-plugin-...`) and it holds a `manifest.json`. An npm install keeps the package at `<npm>/<dir>/node_modules/<package name>/`; the scan finds it there. The folders `.staging` and `.previous` inside the npm folder belong to the installer, and the scan ignores them. Each scanned folder has one of three outcomes (`FolderScan`): `read`, `absent` (`ENOENT`, which creates the `npm` folder on first use and logs no warning), or `unreadable` (any other error, logged at `warn`). An unreadable folder is never treated as empty: plugins already loaded from it are carried over without being disposed, and the load result's `unreadFolders` names it.
 
 There is no `plugins/installed/`, no `plugins/site/`, no scan of the checkout's top-level `plugins/` folder, and no `git` or `manual` source. The environment variables `SITE_PLUGINS_ENABLED` and `SITE_PLUGINS_DISABLED` (`lib/plugins/site-plugins.ts`) still filter the scan by plugin name: a plugin the filter excludes is skipped before it is registered.
 
@@ -65,7 +65,7 @@ One full load (`performLoad`) runs these steps:
 
 1. **Host services.** `provideHostServicesToPlugins()` (`lib/plugins/host-services.ts`) hands plugins the logger that writes into Quilltap's log, the app version, the reserved-tool-name check, and the guarded fetch. It runs first because a plugin creates its logger when its module loads.
 2. **Recover interrupted installs** (`recoverInterruptedPluginInstalls`, below).
-3. **Scan** the three folders. Scan errors become load errors.
+3. **Scan** the three folders. Each folder is reported as `read`, `absent` or `unreadable` (`FolderScan`). For an unreadable folder, plugins already loaded from it (unless their own path is gone) and its scan errors are carried over without disposing their exports, a system warning is recorded, and `unreadFolders` names the folder. Scan errors become load errors.
 4. **Prune the module cache** of plugins that are gone, and drop every `linked` plugin's route handlers.
 5. **Apply the saved on/off choices** (`lib/plugins/enablement.ts`). A manifest's `enabledByDefault` is only the default; the switch in Settings > Plugins overrides it and is stored in `plugin_configs.enabled`.
 6. **Fill the plugin registry** (`pluginRegistry.initialize`), including the scan errors.
@@ -132,7 +132,7 @@ After each fresh load of a main file or a route handler, `loadFresh` in `loader.
 2. **Download** the tarball and check it against the registry's integrity value for that version (`installPackageFromRegistry`: the bytes must match one of `dist.integrity`'s entries of its strongest algorithm, sha512 / sha384 / sha256, or, when `integrity` is absent or holds none of those, `dist.shasum` (sha1)). A mismatch, or no value that can be checked, is refused before anything is extracted, and staging is deleted. Then extract into `<npm>/.staging/<dir>-<random>/`.
 3. **Check the staged package.** The package name matches, `manifest.json` parses, an unstamped manifest is refused with `CONTRACT_MISSING`, a stamped one must pass the schema and `assessContract`, and the main file exists. Any failure deletes staging and leaves the installed copy alone.
 4. **Swap.** The working copy moves to `<npm>/.previous/<dir>/` and the staged one is renamed into place.
-5. **Reload** (`reloadPlugins()`, which also tells the job child). If the reload reports a load error for this plugin, or loaded no plugin at all (`themesOnly`: the saved choices could not be read, so the new version was not checked), the previous copy is put back (a first install is removed), the plugins reload again, and the error is "Kept version X: ...".
+5. **Reload** (`reloadPlugins()`, which also tells the job child). If the reload reports a load error for this plugin, loaded no plugin at all (`themesOnly`: the saved choices could not be read), or could not read the installed-plugins folder (`unreadFolders` includes `'npm'`), the new version was not checked, so the previous copy is put back (a first install is removed), the plugins reload again, and the error is "Kept version X: ...".
 6. **Clean up** `.previous`, record the install in `registry.json`.
 
 Installs and uninstalls run one at a time, through one lock (`serializeInstall`): an uninstall started during an install waits for it (#608). `recoverInterruptedPluginInstalls()` runs at the start of every load: a leftover `.previous/<dir>` is the copy that was working before an interrupted swap, so it is restored over whatever is at `<dir>`, and leftover staging folders are deleted. An install currently between its swap and its cleanup is exempt (its own reload runs while `.previous` still exists, and that copy is its rollback).
@@ -159,6 +159,7 @@ Callers go through the registries, never a plugin module: `createLLMProvider`, `
 
 | Where | Failure | What the user sees |
 |---|---|---|
+| Scan | The plugin's own folder cannot be read (for example `EACCES`) | "Not loaded" card with the reason; the rest of the folder still loads |
 | Scan | Invalid JSON, a failed schema check, an unknown top-level key | "Not loaded" card with the reason |
 | Scan | `CONTRACT_MISSING`, `CONTRACT_MISMATCH`, `SDK_TOO_NEW` | "Not loaded" card with the `assessContract` message |
 | Module load | The require throws | The plugin's load error |

@@ -4,6 +4,7 @@
  * Utilities for loading and validating plugin manifests from the filesystem.
  */
 
+import type { Dirent } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { logger } from '@/lib/logger';
@@ -57,9 +58,17 @@ export interface PluginLoadError {
   packageName?: string;
 }
 
+export interface FolderScan {
+  source: PluginSource;
+  status: 'read' | 'absent' | 'unreadable';
+  /** Set when status is 'unreadable'. */
+  error?: string;
+}
+
 export interface PluginScanResult {
   plugins: LoadedPlugin[];
   errors: PluginLoadError[];
+  folders: FolderScan[];
   /**
    * The `providerConfig.providerName` of every manifest the scan read whose
    * `providerConfig.runsLocally` is true: the plugins listed in `plugins`,
@@ -78,11 +87,39 @@ export interface PluginScanResult {
 const PLUGINS_DIST_DIR = bundledPluginsDir();
 const MANIFEST_FILENAME = 'manifest.json';
 
+function errnoCode(error: unknown): string | undefined {
+  return error && typeof error === 'object' && 'code' in error && typeof (error as { code?: unknown }).code === 'string'
+    ? (error as { code: string }).code
+    : undefined;
+}
+
 async function pathExists(filePath: string): Promise<boolean> {
   try {
     await fs.access(filePath);
     return true;
-  } catch {
+  } catch (error) {
+    const code = errnoCode(error);
+    if (code === 'ENOENT' || code === 'ENOTDIR') return false;
+    throw error;
+  }
+}
+
+/** True only when the path is known to be gone (ENOENT or ENOTDIR). An unreadable path is not gone. */
+export async function pluginPathIsGone(pluginPath: string): Promise<boolean> {
+  try {
+    await fs.stat(pluginPath);
+    return false;
+  } catch (error) {
+    const code = errnoCode(error);
+    if (code === 'ENOENT' || code === 'ENOTDIR') {
+      logger.debug('Carried plugin path is gone', { pluginPath, code });
+      return true;
+    }
+    logger.debug('Could not stat carried plugin path; keeping plugin', {
+      pluginPath,
+      code,
+      error: getErrorMessage(error),
+    });
     return false;
   }
 }
@@ -286,8 +323,10 @@ async function isPluginDirectory(dirPath: string): Promise<boolean> {
     const manifestPath = path.join(dirPath, MANIFEST_FILENAME);
     const manifestStat = await fs.stat(manifestPath);
     return manifestStat.isFile();
-  } catch {
-    return false;
+  } catch (error) {
+    const code = errnoCode(error);
+    if (code === 'ENOENT' || code === 'ENOTDIR') return false;
+    throw error;
   }
 }
 
@@ -363,6 +402,7 @@ export async function scanPlugins(): Promise<PluginScanResult> {
   const result: PluginScanResult = {
     plugins: [],
     errors: [],
+    folders: [],
     localProviderNames: [],
   };
 
@@ -381,26 +421,52 @@ export async function scanPlugins(): Promise<PluginScanResult> {
 
   const scanDirectory = async (folder: PluginFolder) => {
     const { dirPath, source } = folder;
+    let entries: Dirent[];
     try {
-      if (!(await pathExists(dirPath))) {
-        // The npm folder is created on first use; the others are skipped when absent.
-        if (source !== 'npm') return;
-        await fs.mkdir(dirPath, { recursive: true });
+      entries = await fs.readdir(dirPath, { withFileTypes: true });
+    } catch (error) {
+      if (errnoCode(error) === 'ENOENT') {
+        result.folders.push({ source, status: 'absent' });
+        if (source === 'npm') {
+          try {
+            await fs.mkdir(dirPath, { recursive: true });
+          } catch (mkdirError) {
+            logger.debug('Could not create absent npm plugins directory', {
+              dirPath,
+              source,
+              error: getErrorMessage(mkdirError),
+            });
+          }
+        }
+        return;
       }
+      const message = getErrorMessage(error);
+      logger.warn('Failed to scan plugin directory', {
+        dirPath,
+        source,
+        error: message,
+      });
+      result.folders.push({ source, status: 'unreadable', error: message });
+      return;
+    }
 
-      const entries = await fs.readdir(dirPath, { withFileTypes: true });
+    result.folders.push({ source, status: 'read' });
 
-      for (const entry of entries) {
-        // Skip non-plugin directories (handles both unscoped and scoped directory names)
-        if (!isPluginDirectoryName(entry.name)) continue;
+    for (const entry of entries) {
+      // Skip non-plugin directories (handles both unscoped and scoped directory names)
+      if (!isPluginDirectoryName(entry.name)) continue;
+      const entryPath = path.join(dirPath, entry.name);
+      const packageName = dirToPackageName(entry.name);
+
+      try {
         // A Dirent for a symlink reports isDirectory() false. Symlinks are
         // followed in the dev folder only, and only to a directory.
         if (!entry.isDirectory()) {
           if (source !== 'linked' || !entry.isSymbolicLink()) continue;
-          if (!(await isSymlinkToDirectory(path.join(dirPath, entry.name)))) continue;
+          if (!(await isSymlinkToDirectory(entryPath))) continue;
         }
 
-        const { pluginPath, manifestPath } = await locatePlugin(folder, entry.name, dirToPackageName(entry.name));
+        const { pluginPath, manifestPath } = await locatePlugin(folder, entry.name, packageName);
 
         if (!(await isPluginDirectory(pluginPath))) {
           continue;
@@ -417,7 +483,7 @@ export async function scanPlugins(): Promise<PluginScanResult> {
             error: loadResult.error,
             details: loadResult.details,
             source,
-            packageName: dirToPackageName(entry.name),
+            packageName,
           });
           continue;
         }
@@ -451,13 +517,22 @@ export async function scanPlugins(): Promise<PluginScanResult> {
           packageVersion,
           packageName: npmPackageName,
         });
+      } catch (error) {
+        const reason = getErrorMessage(error);
+        logger.warn('Could not read plugin folder', {
+          plugin: entry.name,
+          pluginPath: entryPath,
+          source,
+          error: reason,
+        });
+        result.errors.push({
+          pluginName: entry.name,
+          pluginPath: entryPath,
+          error: `Could not read plugin folder: ${reason}`,
+          source,
+          packageName,
+        });
       }
-    } catch (error) {
-      logger.warn('Failed to scan plugin directory', {
-        dirPath,
-        source,
-        error: getErrorMessage(error),
-      });
     }
   };
 
@@ -468,6 +543,7 @@ export async function scanPlugins(): Promise<PluginScanResult> {
   logger.debug('Plugin folders scanned', {
     plugins: result.plugins.length,
     errors: result.errors.length,
+    folders: result.folders.map((f) => `${f.source}:${f.status}`),
   });
 
   return result;

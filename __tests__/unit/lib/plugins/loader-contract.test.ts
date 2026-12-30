@@ -72,7 +72,7 @@ function install(fixture: Fixture): void {
   fixtures.push(fixture);
 }
 
-function scanResult(): { plugins: LoadedPlugin[]; errors: [] } {
+function scanResult(): { plugins: LoadedPlugin[]; errors: []; folders: Array<{ source: 'included' | 'npm' | 'linked'; status: 'read' }> } {
   return {
     plugins: fixtures.map((f) => {
       const pluginPath = path.join(root, f.name);
@@ -100,6 +100,11 @@ function scanResult(): { plugins: LoadedPlugin[]; errors: [] } {
       } as unknown as LoadedPlugin;
     }),
     errors: [],
+    folders: [
+      { source: 'included', status: 'read' },
+      { source: 'npm', status: 'read' },
+      { source: 'linked', status: 'read' },
+    ],
   };
 }
 

@@ -72,7 +72,15 @@ jest.mock('@/lib/plugins/route-loader', () => ({
 // in the scan, no saved choices.
 jest.mock('@/lib/plugins/manifest-loader', () => ({
   ...jest.requireActual('@/lib/plugins/manifest-loader'),
-  scanPlugins: jest.fn(async () => ({ plugins: [], errors: [] })),
+  scanPlugins: jest.fn(async () => ({
+    plugins: [],
+    errors: [],
+    folders: [
+      { source: 'included', status: 'read' },
+      { source: 'npm', status: 'read' },
+      { source: 'linked', status: 'read' },
+    ],
+  })),
 }));
 jest.mock('@/lib/plugins/installer', () => ({
   recoverInterruptedPluginInstalls: jest.fn(async () => undefined),

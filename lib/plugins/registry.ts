@@ -64,7 +64,7 @@ class PluginRegistry extends AbstractRegistry<PluginRegistryState> {
   /**
    * Initialize the registry with scanned plugins
    */
-  async initialize(scanResult: PluginScanResult): Promise<void> {
+  async initialize(scanResult: Omit<PluginScanResult, 'folders'>): Promise<void> {
     // Clear existing state
     this.state.plugins.clear();
     this.state.errors.clear();

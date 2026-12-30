@@ -119,6 +119,11 @@ module.exports = { plugin: {
       },
     ],
     errors: [],
+    folders: [
+      { source: 'included', status: 'read' },
+      { source: 'npm', status: 'read' },
+      { source: 'linked', status: 'read' },
+    ],
   }));
 });
 

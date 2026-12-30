@@ -113,7 +113,13 @@ function registryServes(version: string, opts: Parameters<typeof writePackage>[2
 }
 
 function okReload() {
-  return { success: true, stats: { total: 1, enabled: 1, disabled: 0, errors: 0 }, warnings: [], errors: [] };
+  return {
+    success: true,
+    unreadFolders: [] as Array<'included' | 'npm' | 'linked'>,
+    stats: { total: 1, enabled: 1, disabled: 0, errors: 0 },
+    warnings: [],
+    errors: [],
+  };
 }
 
 describe('staged plugin install (#477)', () => {
@@ -259,6 +265,23 @@ describe('staged plugin install (#477)', () => {
     expect(result.success).toBe(false);
     expect(result.error).toMatch(/^Kept version 1\.0\.0: /);
     expect(result.error).toMatch(/could not be loaded to check/);
+    expect(installedVersion(npmDir)).toBe('1.0.0');
+    expect(reloadPlugins).toHaveBeenCalledTimes(2);
+  });
+
+  it('a reload whose npm folder was unreadable rolls back to the previous version', async () => {
+    registryServes('1.1.0');
+    jest.mocked(reloadPlugins)
+      .mockResolvedValueOnce({
+        ...okReload(),
+        unreadFolders: ['npm'],
+      })
+      .mockResolvedValueOnce(okReload());
+
+    const result = await installPlugin(PKG);
+
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/^Kept version 1\.0\.0: /);
     expect(installedVersion(npmDir)).toBe('1.0.0');
     expect(reloadPlugins).toHaveBeenCalledTimes(2);
   });

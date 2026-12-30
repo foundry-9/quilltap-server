@@ -132,7 +132,7 @@ function providerFields(providerName: string): string {
   config: { requiresApiKey: false, requiresBaseUrl: false },`;
 }
 
-function scanResult(): { plugins: LoadedPlugin[]; errors: [] } {
+function scanResult(): { plugins: LoadedPlugin[]; errors: []; folders: Array<{ source: PluginSource; status: 'read' }> } {
   return {
     plugins: fixtures.map((f) => {
       const pluginPath = pluginDir(f.name);
@@ -160,6 +160,11 @@ function scanResult(): { plugins: LoadedPlugin[]; errors: [] } {
       } as unknown as LoadedPlugin;
     }),
     errors: [],
+    folders: [
+      { source: 'included', status: 'read' },
+      { source: 'npm', status: 'read' },
+      { source: 'linked', status: 'read' },
+    ],
   };
 }
 

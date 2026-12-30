@@ -55,8 +55,15 @@ import {
   type LentModuleFormat,
 } from '@/lib/cli-core/plugins/load-module';
 import type { PluginCapability } from '@/lib/schemas/plugin-manifest';
-import { scanPlugins, type LoadedPlugin, type PluginLoadError } from './manifest-loader';
+import {
+  pluginPathIsGone,
+  scanPlugins,
+  type LoadedPlugin,
+  type PluginLoadError,
+  type PluginSource,
+} from './manifest-loader';
 import { pluginRegistry } from './registry';
+import { listLocalProviders } from './provider-locality';
 import { applyStoredPluginEnablement, canReadStoredPluginEnablement } from './enablement';
 import { registerPluginRoutes, getPluginRouteRegistry, pluginRouteRegistry } from './route-loader';
 import { initializeProviderRegistry, providerRegistry } from './provider-registry';
@@ -149,6 +156,8 @@ export interface PluginInitializationResult {
    * as asked; they load at the next full load.
    */
   themesOnly?: true;
+  /** Plugin folders whose directory could not be read during the scan. */
+  unreadFolders: PluginSource[];
   stats: {
     total: number;
     enabled: number;
@@ -312,6 +321,8 @@ interface LoaderState {
   reloadTailOwedFrom?: number | null;
   /** When a full load last failed to read the saved choices (`Date.now()`), or null. */
   choicesReadFailedAt?: number | null;
+  /** Unreadable folders reported by the last completed full load. */
+  unreadFolders?: PluginSource[];
 }
 
 const state = processSingleton<LoaderState>('plugins.loader.state', () => ({
@@ -326,6 +337,7 @@ const state = processSingleton<LoaderState>('plugins.loader.state', () => ({
   heldFiles: new Map(),
   restartNeeded: new Set(),
   listeners: new Map(),
+  unreadFolders: [],
 }));
 
 // ============================================================================
@@ -807,9 +819,21 @@ async function runOwedReloadTail(result: PluginInitializationResult, seq: number
  * unlock page and the start-up screens. No plugin is scanned, no module is evaluated, no capability or route
  * is registered, and the loader is not marked initialized.
  */
+function pluginFolderLabel(source: PluginSource): string {
+  switch (source) {
+    case 'included':
+      return 'bundled';
+    case 'npm':
+      return 'installed';
+    case 'linked':
+      return 'development';
+  }
+}
+
 async function performThemeOnlyLoad(): Promise<PluginInitializationResult> {
   const result: PluginInitializationResult = {
     success: false,
+    unreadFolders: [],
     stats: pluginRegistry.getStats(),
     warnings: [],
     errors: [],
@@ -830,6 +854,7 @@ async function performLoad(load: Promise<PluginInitializationResult>): Promise<P
   const startTime = Date.now();
   const result: PluginInitializationResult = {
     success: false,
+    unreadFolders: [],
     stats: { total: 0, enabled: 0, disabled: 0, errors: 0 },
     warnings: [],
     errors: [],
@@ -855,17 +880,99 @@ async function performLoad(load: Promise<PluginInitializationResult>): Promise<P
     }
 
     const scanResult = await scanPlugins();
-    result.errors = scanResult.errors.map((err) => ({
-      plugin: err.pluginName,
-      error: err.error,
-      source: err.source,
-      packageName: err.packageName,
-    }));
+    const previousPlugins = pluginRegistry.getAll();
+    const previousErrors = pluginRegistry.exportState().errors;
 
     // A manifest's declared `permissions` are a declaration, not a sandbox:
     // nothing is enforced, so nothing is warned about at load (#582).
-    const validatedPlugins: LoadedPlugin[] = [...scanResult.plugins];
-    logger.debug('Plugins scanned', { context: CONTEXT, plugins: validatedPlugins.length, refused: result.errors.length });
+    const validatedPlugins: LoadedPlugin[] = [];
+    const scanErrors: PluginInitializationResult['errors'] = [];
+    const unreadFolders: PluginSource[] = [];
+
+    for (const folder of scanResult.folders) {
+      if (folder.status !== 'unreadable') {
+        validatedPlugins.push(...scanResult.plugins.filter((p) => p.source === folder.source));
+        for (const err of scanResult.errors) {
+          if (err.source === folder.source) {
+            scanErrors.push({
+              plugin: err.pluginName,
+              error: err.error,
+              source: err.source,
+              packageName: err.packageName,
+            });
+          }
+        }
+        continue;
+      }
+
+      unreadFolders.push(folder.source);
+      const label = pluginFolderLabel(folder.source);
+      const reason = publicErrorMessage(folder.error ?? 'Unknown error');
+      result.warnings.push({
+        plugin: 'system',
+        warnings: [
+          `Could not read the ${label} plugins folder (${reason}); plugins already loaded from it were kept as they were.`,
+        ],
+      });
+
+      let carried = 0;
+      for (const prev of previousPlugins) {
+        if (prev.source !== folder.source) continue;
+        if (await pluginPathIsGone(prev.pluginPath)) {
+          logger.debug('Dropping carried plugin whose path is gone', {
+            context: CONTEXT,
+            plugin: prev.manifest.name,
+            pluginPath: prev.pluginPath,
+            source: folder.source,
+          });
+          continue;
+        }
+        // Shallow copy with manifest default enabled so applyStoredPluginEnablement
+        // re-applies saved choices without mutating what the registry currently holds.
+        validatedPlugins.push({
+          ...prev,
+          enabled: prev.manifest.enabledByDefault ?? false,
+        });
+        carried++;
+      }
+
+      for (const prevErr of previousErrors) {
+        if (prevErr.source !== folder.source) continue;
+        scanErrors.push({
+          plugin: prevErr.name,
+          error: prevErr.error,
+          source: prevErr.source,
+          packageName: prevErr.packageName,
+        });
+      }
+
+      logger.debug('Carried plugins over from unreadable folder', {
+        context: CONTEXT,
+        source: folder.source,
+        carried,
+      });
+    }
+
+    // Include any scan errors whose source was omitted (e.g. from test stubs).
+    for (const err of scanResult.errors) {
+      if (err.source === undefined) {
+        scanErrors.push({
+          plugin: err.pluginName,
+          error: err.error,
+          source: err.source,
+          packageName: err.packageName,
+        });
+      }
+    }
+
+    result.errors = scanErrors;
+    result.unreadFolders = unreadFolders;
+    logger.debug('Plugins scanned', {
+      context: CONTEXT,
+      plugins: validatedPlugins.length,
+      refused: result.errors.length,
+      unreadFolders,
+    });
     pruneModuleCache(validatedPlugins);
 
     // The operator's saved on/off choices win over each manifest's default.
@@ -892,6 +999,20 @@ async function performLoad(load: Promise<PluginInitializationResult>): Promise<P
       return themesOnly;
     }
 
+    const localProviderNames =
+      unreadFolders.length > 0
+        ? Array.from(
+            new Set([
+              ...(scanResult.localProviderNames ??
+                validatedPlugins
+                  .map((p) => p.manifest.providerConfig)
+                  .filter((c) => c?.runsLocally === true && !!c.providerName)
+                  .map((c) => c!.providerName)),
+              ...listLocalProviders(),
+            ]),
+          )
+        : scanResult.localProviderNames;
+
     await pluginRegistry.initialize({
       plugins: validatedPlugins,
       errors: result.errors.map((e) => ({
@@ -901,7 +1022,7 @@ async function performLoad(load: Promise<PluginInitializationResult>): Promise<P
         source: e.source,
         packageName: e.packageName,
       })),
-      localProviderNames: scanResult.localProviderNames,
+      localProviderNames,
     });
 
     const stats = pluginRegistry.getStats();
@@ -936,6 +1057,7 @@ async function performLoad(load: Promise<PluginInitializationResult>): Promise<P
     // returns early into a half-built registry.
     result.success = true;
     state.initialized = true;
+    state.unreadFolders = [...unreadFolders];
 
     logger.info('Plugin system initialized', {
       context: CONTEXT,
@@ -945,11 +1067,13 @@ async function performLoad(load: Promise<PluginInitializationResult>): Promise<P
       disabled: stats.disabled,
       errors: result.errors.length,
       warnings: result.warnings.length,
+      unreadFolders,
     });
     return result;
   } catch (error) {
     logger.error('Failed to initialize plugin system', { context: CONTEXT, error: getErrorMessage(error) });
     result.success = false;
+    result.unreadFolders = [];
     result.errors.push({ plugin: 'system', error: publicErrorMessage(error) });
     return result;
   }
@@ -959,6 +1083,7 @@ async function performLoad(load: Promise<PluginInitializationResult>): Promise<P
 function currentResult(): PluginInitializationResult {
   return {
     success: true,
+    unreadFolders: [...(state.unreadFolders ??= [])],
     stats: pluginRegistry.getStats(),
     warnings: [],
     errors: pluginRegistry.getErrors(),
@@ -1140,6 +1265,7 @@ export function resetPluginSystem(): void {
   state.loadingKind = null;
   state.reloadTailOwedFrom = null;
   state.choicesReadFailedAt = null;
+  state.unreadFolders = [];
   state.modules.clear();
   state.routeHandlers = new Map();
   state.clearedFolders = new Set();

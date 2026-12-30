@@ -217,7 +217,7 @@ To write your own plugin, start with `quilltap plugins create`, which writes a w
 
 **A tool plugin I had switched on is off after an import.** The `.qtap` import changed that plugin's settings, so Quilltap switched it off for you to check them. Open its **Settings**, review them, and switch it on. See [Import & Export](system-import-export.md).
 
-**An install or upgrade says the plugins could not be loaded to check the new version.** Quilltap could not read your on/off choices at that moment, so it could not load the new version to check it. It put the previous version back (for a first install, it removed the new plugin). Wait a moment and try again; if it keeps happening, restart Quilltap and check the log.
+**An install or upgrade says the plugins could not be loaded to check the new version.** Quilltap could not read your on/off choices at that moment, or it could not read the folder of installed plugins, so it could not load the new version to check it. It put the previous version back (for a first install, it removed the new plugin). Wait a moment and try again; if it keeps happening, restart Quilltap and check the log.
 
 **An upgrade says "Kept version" and an error.** The new version was downloaded but failed to load, so Quilltap put the previous version back. The plugin keeps working as before. Check the plugin's changelog or repository for a fix, or try again after a later release.
 

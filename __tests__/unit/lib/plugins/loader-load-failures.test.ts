@@ -97,7 +97,15 @@ function stubScan(): void {
         packageVersion: '1.0.0',
       } as unknown as LoadedPlugin;
     });
-    return { plugins, errors: [] } as never;
+    return {
+      plugins,
+      errors: [],
+      folders: [
+        { source: 'included', status: 'read' },
+        { source: 'npm', status: 'read' },
+        { source: 'linked', status: 'read' },
+      ],
+    } as never;
   });
 }
 
