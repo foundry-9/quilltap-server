@@ -256,7 +256,27 @@ async function handleUninstall(req: Request, context: any) {
   });
 
   // Reload the plugins (registries, the built-in prompts, the job child)
-  await reloadPlugins();
+  const reload = await reloadPlugins();
+
+  if (reload.kind !== 'loaded') {
+    logger.warn(
+      '[Plugins v1] Plugin files removed, but the plugins could not be reloaded; it stops running at the next load',
+      {
+        packageName: validatedData.packageName,
+        kind: reload.kind,
+        reloadErrors: reload.errors.map((e) => e.error),
+      },
+    );
+    return Response.json(
+      {
+        success: true,
+        pending: true,
+        message:
+          "The plugin's files are removed, but the plugins could not be reloaded just now. It stops running at the next load.",
+      },
+      { status: 202 },
+    );
+  }
 
   return successResponse({
     success: true,

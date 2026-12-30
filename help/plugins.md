@@ -112,7 +112,7 @@ Your MCP servers do not have to be running before Quilltap. These settings of th
 
 1. Click **Uninstall** on the plugin's card.
 2. A confirmation asks first. Click the red **Uninstall plugin** button to go ahead, or **Cancel** to keep the plugin. The plugin's saved settings stay behind, but to use it again you have to install it again, and a version that is no longer published on npm cannot be installed again.
-3. The button reads "Removing..." while it works, and a message confirms when it is done. If a plugin install or upgrade is still running, the uninstall waits for it to finish first.
+3. The button reads "Removing..." while it works, and a message confirms when it is done. If a plugin install or upgrade is still running, the uninstall waits for it to finish first. If Quilltap removed the plugin's files but could not reload the plugins right away, the message says so and the plugin stops running the next time the plugins load (or when you restart Quilltap).
 
 The button appears only for plugins installed from npm (the **NPM** and **Installed** badges). Bundled plugins cannot be uninstalled, and plugins labelled **Development** have no **Uninstall** button either, because Quilltap did not put their files there. You can turn any of them off.
 

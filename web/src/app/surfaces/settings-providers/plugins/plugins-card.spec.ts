@@ -78,6 +78,17 @@ describe('qt-plugins-card', () => {
     await until(() => expect(toasts()).toEqual([{ type: 'info', message }]));
   });
 
+  it('shows an info toast with the server message when uninstall is pending reload (#1459)', async () => {
+    const message = "The plugin's files are removed, but the plugins could not be reloaded just now. It stops running at the next load.";
+    const { until } = await open({
+      routes: {
+        [UNINSTALL]: () => new Response(JSON.stringify({ success: true, pending: true, message }), { status: 202 }),
+      },
+    });
+    button('Uninstall').click();
+    await until(() => expect(toasts()).toEqual([{ type: 'info', message }]));
+  });
+
   it('leaves the switch where it was when the server refuses', async () => {
     const { until } = await open({ routes: { [PUT]: refuse(500, { error: 'The fuse has blown' }) } });
     toggle().click();

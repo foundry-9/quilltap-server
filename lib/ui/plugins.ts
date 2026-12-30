@@ -86,6 +86,8 @@ export interface PackageActionResponse {
   message?: string
   /** An install with no version found the installed version already the newest (#576). */
   unchanged?: boolean
+  /** An uninstall removed the plugin's files, but the reload afterwards did not finish (#1459). */
+  pending?: boolean
   plugin?: { version?: string }
 }
 

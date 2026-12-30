@@ -319,7 +319,14 @@ export class PluginsCard {
     this.busyPackage.set(packageName);
     try {
       const answer = await this.packages.mutateAsync({ action: 'uninstall', packageName });
-      this.toasts.success(answer.message || 'Plugin uninstalled successfully!');
+      if (answer.pending) {
+        this.toasts.info(
+          answer.message ||
+            "The plugin's files are removed, but the plugins could not be reloaded just now. It stops running at the next load.",
+        );
+      } else {
+        this.toasts.success(answer.message || 'Plugin uninstalled successfully!');
+      }
       await this.refreshAll();
     } catch (error) {
       this.toasts.error(apiErrorMessage(error, 'Uninstall failed'));
