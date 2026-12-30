@@ -184,6 +184,14 @@ describe('listNpmPluginsInExtractedBackup', () => {
     expect(await listNpmPluginsInExtractedBackup(root)).toEqual(['@org/qtap-plugin-a', 'qtap-plugin-b'])
   })
 
+  it('leaves out the installer\'s own dot folders, which older backups carry', async () => {
+    const root = path.join(work, 'plugins-dot-root')
+    fs.mkdirSync(path.join(root, 'plugins', 'npm', 'qtap-plugin-b'), { recursive: true })
+    fs.mkdirSync(path.join(root, 'plugins', 'npm', '.staging', 'qtap-plugin-c-1a2b3c'), { recursive: true })
+    fs.mkdirSync(path.join(root, 'plugins', 'npm', '.previous', 'qtap-plugin-b'), { recursive: true })
+    expect(await listNpmPluginsInExtractedBackup(root)).toEqual(['qtap-plugin-b'])
+  })
+
   it('returns an empty list when the backup holds no plugins', async () => {
     expect(await listNpmPluginsInExtractedBackup(work)).toEqual([])
   })

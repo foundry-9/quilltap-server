@@ -17,7 +17,7 @@ import { restore } from '@/lib/backup/restore/restore';
 import { getNpmPluginsDir, getThemesDir } from '@/lib/paths';
 import { themeIndexStore } from '@/lib/themes/theme-files';
 import { addSource, getSources, removeSource } from '@/lib/themes/registry-client';
-import { themeRegistry } from '@/lib/themes/theme-registry';
+import { initializeThemeRegistry, themeRegistry } from '@/lib/themes/theme-registry';
 
 const readIndex = () => themeIndexStore(getThemesDir()).read();
 const writeIndex = (next: { version: 1; themes: ReturnType<typeof registryIndexEntry>[] }) =>
@@ -181,6 +181,39 @@ describe('restored themes and theme registries (S15.P5)', () => {
     expect(readThemeVersion(themesDir, 'moss')).toBe('1.0.0');
     const index = await readIndex();
     expect(index.themes).toEqual([expect.objectContaining({ id: 'moss', version: '1.0.0', registrySource: 'Example' })]);
+  }, 120_000);
+
+  it('swaps the restored copy in for one that was already loaded', async () => {
+    const themesDir = getThemesDir();
+    writeThemeFolder(themesDir, 'moss', '1.0.0');
+    const zipPath = await makeBackupZip();
+
+    clearThemesDir();
+    writeThemeFolder(themesDir, 'moss', '2.0.0');
+    await initializeThemeRegistry();
+    expect(themeRegistry.get('moss')?.version).toBe('2.0.0');
+
+    const summary = await restore(zipPath, { mode: 'replace' });
+
+    expect(themeRegistry.get('moss')?.version).toBe('1.0.0');
+    expect(summary.warnings.filter((w) => /could not be loaded/.test(w))).toEqual([]);
+  }, 120_000);
+
+  it('warns, and stops serving the old copy, when a restored theme that was already loaded does not load', async () => {
+    const themesDir = getThemesDir();
+    writeThemeFolder(themesDir, 'moss', '1.0.0');
+    fs.writeFileSync(path.join(themesDir, 'moss', 'tokens.json'), '{ not valid json');
+    const zipPath = await makeBackupZip();
+
+    clearThemesDir();
+    writeThemeFolder(themesDir, 'moss', '2.0.0');
+    await initializeThemeRegistry();
+    expect(themeRegistry.has('moss')).toBe(true);
+
+    const summary = await restore(zipPath, { mode: 'replace' });
+
+    expect(summary.warnings).toContain('Theme "moss" was restored but could not be loaded.');
+    expect(themeRegistry.has('moss')).toBe(false);
   }, 120_000);
 
   it('removes files that only the replaced installed copy had in replace mode (S15.P10)', async () => {

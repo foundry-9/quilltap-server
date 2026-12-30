@@ -1916,7 +1916,23 @@ async function restoreArchive(
           const srcPath = path.join(themesSrcDir, entry.name);
           const destPath = path.join(themesDir, entry.name);
           if (mode === 'new-account') {
-            const exists = await fs.promises.access(destPath).then(() => true).catch(() => false);
+            // Only "not there" lets the backup's copy in: a folder that could
+            // not be looked at may hold the theme this mode promises to keep.
+            let exists = true;
+            try {
+              await fs.promises.lstat(destPath);
+            } catch (error) {
+              if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+                exists = false;
+              } else {
+                moduleLogger.warn('Could not look for an installed theme; leaving it alone', {
+                  themeId: entry.name,
+                  error: getErrorMessage(error),
+                });
+                warnings.push(`Theme "${entry.name}" was not restored: ${publicErrorMessage(error)}`);
+                continue;
+              }
+            }
             if (exists) {
               moduleLogger.debug('Theme already installed; keeping existing copy in new-account mode', { themeId: entry.name });
               continue;
@@ -1958,7 +1974,7 @@ async function restoreArchive(
   // chosen without a restart.
   if (copiedThemeFolders.length > 0) {
     try {
-      await initializeThemeRegistry();
+      const restoredThemeIds: Array<{ themeId: string; folder: string }> = [];
       for (const folder of copiedThemeFolders) {
         let themeId = folder;
         try {
@@ -1968,6 +1984,19 @@ async function restoreArchive(
         } catch {
           // Fall back to folder name.
         }
+        restoredThemeIds.push({ themeId, folder });
+        // The reload below adds and replaces themes but drops none. Take the
+        // copy that was loaded before out first: its folder has been
+        // replaced, and if the restored one does not load, the registry must
+        // not go on serving the old one as though it had.
+        const loadedBefore = themeRegistry.get(themeId);
+        if (loadedBefore && loadedBefore.source === 'bundle') {
+          themeRegistry.unregisterTheme(themeId);
+        }
+        themeRegistry.forgetRefused(themeId);
+      }
+      await initializeThemeRegistry();
+      for (const { themeId, folder } of restoredThemeIds) {
         if (!themeRegistry.has(themeId) && !themeRegistry.getRefusedTheme(themeId)) {
           moduleLogger.warn('Restored theme was not loaded into the theme registry', { themeId, folder });
           warnings.push(`Theme "${themeId}" was restored but could not be loaded.`);

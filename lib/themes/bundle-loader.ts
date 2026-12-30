@@ -120,9 +120,18 @@ export async function mergeRestoredThemesIntoIndex(
       for (const entry of parsed.data.themes) {
         archiveEntries.set(entry.id, entry);
       }
+    } else {
+      bundleLogger.warn('The backup\'s theme index is not one; restored themes are recorded as installed from a file', {
+        copied: copiedFolders.length,
+      });
     }
-  } catch {
+  } catch (err) {
     // Missing or unreadable archive index: fall back to themeEntryFromDisk per copied theme.
+    const missing = (err as NodeJS.ErrnoException).code === 'ENOENT';
+    bundleLogger[missing ? 'debug' : 'warn'](
+      'The backup carries no readable theme index; restored themes are recorded as installed from a file',
+      { copied: copiedFolders.length, error: getErrorMessage(err) },
+    );
   }
 
   const incoming = new Map<string, ThemeBundleIndexEntry>();

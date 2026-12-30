@@ -197,7 +197,9 @@ export async function listNpmPluginsInExtractedBackup(rootPath: string): Promise
   try {
     const entries = await fs.promises.readdir(pluginsPath, { withFileTypes: true });
     return entries
-      .filter((e) => e.isDirectory())
+      // `.staging` and `.previous` are the installer's own folders, which
+      // backups made before 5.1 carried.
+      .filter((e) => e.isDirectory() && !e.name.startsWith('.'))
       // Scoped packages are stored as `@org--name`.
       .map((e) => (e.name.startsWith('@') && e.name.includes('--') ? e.name.replace('--', '/') : e.name))
       .sort();
