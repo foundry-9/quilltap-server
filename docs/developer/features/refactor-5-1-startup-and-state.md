@@ -802,6 +802,8 @@ Six issues, handed out as two briefs (the swap helper and the installer; plugins
 - **#1465.** The Plugins tab shows a kept plugin's scan error on its own card (`partitionPluginLoadFailures` in `lib/ui/plugins.ts`); the server's answer is unchanged.
 - **#1469.** A kept local provider, the shared load with the real loader, the built-in embedding path, the retry window.
 
+**#1470, the same day.** `ensurePluginsLoaded()` in front of the readers that use a provider without making one: the key test, the chat connection probe (`probeChatConnection`; not `testProviderConnection`, where the import closed a cycle through the connection-profiles repository), the reachability check, the model-management route, the web-search provider list and the profile save's provider check. The gate also holds `validateApiKey(`. `detectToolCalls` is not a case: the provider that produced its response was already made through the door.
+
 Left open, with an issue:
 
-- #1470: provider readers that do not make a provider (key tests, the reachability check, model management, two synchronous checks) are not behind `ensurePluginsLoaded()`.
+- #1471: after a first plugin load that failed, the list of local providers is empty, so no provider counts as local until another load succeeds, and the reachability check gives up before it can start one.

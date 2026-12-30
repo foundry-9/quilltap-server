@@ -13,6 +13,7 @@
 
 #### Fixes
 
+- After a plugin load that failed, testing an API key, testing a connection, managing a local server's models, listing the web-search providers and saving a profile now load the plugins again. Before, they answered as if the provider were not installed until something else triggered the retry. (#1470)
 - After a plugin load that failed, generating an image, checking a message with a moderation provider and searching the web now load the plugins again, as a chat request and an embedding job already did. Before, they answered as if the provider were not installed until something else triggered the retry. (#1464)
 - A plugin that is still running, but whose files could not be read at the last reload, is shown once on the Plugins tab, with the reason on its own card. Before, it was likely shown a second time as "Not loaded". (#1465)
 - A failed plugin install is reported as "timed out" or "could not reach npm" only when that is what happened. Before, any failure of a plugin whose name contains "timeout" or "abort" was reported as a timeout. (#1468)
