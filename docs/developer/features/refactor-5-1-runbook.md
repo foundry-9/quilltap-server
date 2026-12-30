@@ -248,13 +248,13 @@ Faults in tool loops and one-answer services, in the copies a turn reads, and in
 | S12.P3 | Stop halts the rest of a batch, and a stopped inline Brahma posts nothing |  | B |  | L237, L239 | |
 | S12.P6 | Request-limit recovery files only a reply |  | B |  | L243 | |
 | S12.P7 | A classification that failed is unknown |  | B |  | L233, L247 | |
-| S12.P9 | A plugin tool has five minutes, and Stop ends the wait |  | B |  | L224 | |
+| S12.P9 | A plugin tool has five minutes, and Stop ends the wait |  | B |  | #1444 (L224; fixed by a hand-off on 2026-12-30, and the row stays open for the limit on `getToolDefinitions`) | |
 | S12.P10 | Auto-Configure leaves a saved profile's own choices alone |  | B W |  | L230 | |
 | S12.P11 | Summon and the Wizard say what they left out |  | B W |  | L231 | |
 | S12.P12 | One door for a profile that is ready to call |  | B W |  | L246 | |
 | S6.P1 | A memory vector says which text it was made from |  | B |  | L100 | |
 | S6.P2 | One way to queue a full re-embed |  | B |  | L102 | |
-| S6.P4 | The stored compression is checked against the lines it covers |  | B |  | L097 | |
+| S6.P4 | The stored compression is checked against the lines it covers |  | B |  | L097 (a hand-off on 2026-12-30 placed the window by what the summary covers and made a wipe drop the summaries in memory; the check itself is not built) | |
 | S6.P5 | The turn builds the identity stack |  | B | deferrable | L098, L101 | |
 | S6.P6 | The job child drops its frozen archive |  | B |  | L099 | |
 | S6.P7 | Whole-instance writes and theme changes are announced |  | B W |  | L103, L113 | |
@@ -262,7 +262,7 @@ Faults in tool loops and one-answer services, in the copies a turn reads, and in
 | S13.P7 | Recall counts and scores by id |  | B | deferrable | #1361 (L257) | 2026-12-29 |
 | S13.P8 | A conversation search scores before it reads |  | B |  | #1363 (L255) | 2026-12-29 |
 | S13.P9 | The Conversations tab asks the index |  | B |  | L253 | |
-| S13.P10 | No request without a limit |  | B |  | L261 | |
+| S13.P10 | No request without a limit |  | B |  | #1445 (L261; fixed by a hand-off on 2026-12-30, and the row stays open for the `callHost` warning) | |
 
 ### Stage 6a: fixes in place: settings, the API, jobs and deletes
 

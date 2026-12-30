@@ -6,6 +6,9 @@
 
 #### Fixes
 
+- A tool from a plugin that does not answer is now given up after five minutes, where it used to hold the reply open until the server restarted. Pressing Stop or locking Quilltap ends the wait at once. In both cases the result says that the tool may still have done its work. A plugin tool call that failed no longer asks the plugins for the tool's owner a second time.
+- Searching npm for plugins now stops after 15 seconds and shows an error when npm cannot be searched, instead of showing no results. A web search through the old `SERPER_API_KEY` variable has the same limit. A new test fails on a server-side `fetch` that has no time limit.
+- Changing the Sliding Window Size no longer leaves a few messages out of both the summary and the recent messages a character is sent, or sends them twice. Delete All Data and a replace restore now also clear the chat summaries kept in memory, so a restored chat is not given a summary of the conversation it replaced.
 - Deleting a character with **Delete exclusive images** no longer deletes a picture that something else still uses: a message in a chat you keep, the background or a portrait of such a chat, or the background of a project. Before, the picture went if it was attached in one of the character's own chats and was not filed for anything else. The pictures now go last, after a second check. When Quilltap cannot tell what uses the pictures, for example because the document store of a project cannot be read, it keeps them. (Pull request 1357, from mikemikimike)
 - The delete dialog now shows what goes with a character whose vault cannot be read or whose database record is damaged. If the damage is in the character's list of chat avatars, the character can be deleted and all of the pictures are kept. (Pull request 1357, from mikemikimike)
 - When a character is deleted from two windows at once, the second delete now answers that there is no such character.

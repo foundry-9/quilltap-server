@@ -110,7 +110,7 @@ Also left out, with the reason:
 | L257 (#1361) | medium | Recall loads every memory that mentions an anchor name, on each turn | `lib/memory/recall/gather.ts` `gather`, `gatherText` | traced | S13.P7 |
 | L255 (#1363) | medium | A conversation search decompresses the text of every chunk to return about ten | `lib/scriptorium/conversation-search.ts` `searchConversationChunks` | traced | S13.P8 |
 | L253 | medium | Searching a character's conversations decompresses all their messages in one statement | `lib/database/repositories/chats-search.ops.ts` `findChatIdsWithMessageText` | traced | S13.P9 |
-| L261 | low | Two outbound requests have no time limit | `lib/tools/handlers/web-search-handler.ts` `executeSerperFallback`; `server/routes/v1/plugins/route.ts` `searchNpm` | traced | S13.P10 |
+| L261 (#1445) | low | Two outbound requests have no time limit | `lib/tools/handlers/web-search-handler.ts` `executeSerperFallback`; `server/routes/v1/plugins/route.ts` `searchNpm` | traced | S13.P10 |
 | L262 | low | Listing a message's memories reads every chat until it finds the message | `server/routes/v1/memories/route.ts` `getMemoriesByMessage` | traced; no caller in `web/` or the CLI | S13.P11 |
 | L263 | low | A chat's LLM log list reports 500 as the total and has no second page | `server/routes/v1/llm-logs/route.ts` `GET` | traced | S13.P12 |
 | L314 (#1244) | low | Search says it is showing all 100 results when more messages or documents match | `server/routes/v1/ui/search/route.ts` `GET` | traced | S13.P29 |
@@ -863,4 +863,13 @@ Each gate uses `__tests__/helpers/source-tree.ts`, strips comments with its `str
 - **Departure: no yield between holders.** This spec asked for one. A consolidation that wrote in that turn could leave a digest deleted although it had just gained a living member, or a new digest that names only a deleted memory. The planning reads of `retireMemories` and its delete must see one state, and one statement takes about 12 ms on 30,000 memories. A test holds that no turn falls between two holders.
 - **What can differ from before.** A digest whose stored list is not valid JSON is no longer returned. It used to come back with a null list when its text held the id, and the cascade kept it with a warning. It is still kept, without the warning. A list that is valid JSON and not an array still comes back as null.
 - **Changed test:** `memory-regenerate-unreadable-chat.test.ts` makes this read fail by its SQL text, so its pattern follows the new statement.
+- Items struck: none.
+
+**S13.P10 (part), 2026-12-30. The two requests have a limit.** L261 is closed. The phase stays open for the `callHost` warning of §5.8. An outside coding tool wrote this part from a brief.
+
+- `searchNpm` and the Serper fallback go through `safeFetch` with 15 seconds and 5 MiB. `searchNpm` throws on every failure, and an answer with no list of results is one. `handleSearch` answers 502 with a sentence when no search could be made, and goes on with the searches that answered when one failed alone. The Plugins card already shows an API error.
+- The gate is `bare-fetch.test.ts`, on `defineFence`, reading the syntax tree. Its list holds five files of browser code that sit in a lower layer.
+- **Departure: the plugin templates in `lib/cli-core` are not on the list.** §5.8 expected them there. They hold `fetch(` only inside strings, which a fence over the syntax tree does not see, and an allowance that matches nothing fails.
+- **Left out on purpose: `callHost`.** S4.P12 and S4.P18 change that function. Its warning at 60 seconds is still owed, with one of them or as the rest of this phase.
+- **Changed test:** `web-search-handler.test.ts` mocks `safeFetch` in place of the global `fetch`; every case and assertion is kept.
 - Items struck: none.

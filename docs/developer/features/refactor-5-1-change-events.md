@@ -780,3 +780,12 @@ Additions to the plan, both in `saveRenamed`:
 - The definition is taken once, before the first request. The rename adds two requests before the write, and a name typed during them would have been written into a file named for the earlier one.
 
 Left for later rows: a scenario deleted from its own page goes through the scenario door (`lib/scenarios/location.ts`), which does not ask what uses the file.
+
+### S6.P4 (part) — 2026-12-30
+
+Two edges of the phase have landed. L097 and the phase stay open: the check of a stored summary against the lines it covers is not built. An outside coding tool wrote this part from a brief.
+
+- **The window.** `effectiveWindowSize` takes the number of lines the summary in force covers (`compressionDetails.compressedMessageCount`), and the window is every visible line after them. Before, a summary made under one Sliding Window Size and used under another left lines in neither the summary nor the window, or sent them in both. With an unchanged setting the window starts where it did. A summary that does not say what it covers is treated as before.
+- **The wipe.** `wipe()` in `delete-service.ts` calls `clearCompressionCache()` beside the other in-memory copies it drops. A pass still running cannot store its summary afterwards, because `mayPersist` refuses one whose entry is gone.
+- After the setting is changed, the new size takes effect when the next summary is made.
+- Items struck: none.

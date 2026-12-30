@@ -97,7 +97,7 @@ Severity is after the second reading. "Traced" means read end to end, not run in
 | L221 (#1212) | high | A room's token, spend and daily limits never apply while the LLM log is off or unreadable | `lib/background-jobs/handlers/autonomous-room-turn.ts` | traced | P36 |
 | L222 (#1216) | high | A help chat fails on Anthropic after a silent tool call, and most providers lose earlier tool results | `lib/services/help-chat/orchestrator.service.ts`, history built from `getMessages` | traced; the provider's refusal not tested | P4 |
 | L223 (#1200) | high | A Simple JSON tool call cut off at the output limit is repaired and run | `lib/services/chat-message/text-tool-loop.service.ts` `runTextToolPass` | traced; `jsonrepair` was run | P2 |
-| L224 | medium | A plugin tool that never answers holds the turn with no limit | `lib/plugins/tool-registry.ts` `executeTool` | traced | P9 |
+| L224 (#1444) | medium | A plugin tool that never answers holds the turn with no limit | `lib/plugins/tool-registry.ts` `executeTool` | traced | P9 |
 | L225 | medium | A reply cut off at the output limit is filed with no notice | `lib/services/chat-message/message-finalizer.service.ts` | traced | P15 |
 | L226 | medium | Ollama, Google, Anthropic, OpenAI and Grok replies closed partway get no notice | `lib/llm/extract-finish-reason.ts` `endedWithoutFinishReason` | traced | P14 (plugin half in P5) |
 | L227 | medium | Answer confirmation can replace a whole reply with a cut-off correction | `lib/services/chat-message/answer-confirmation.service.ts` `parseReaffirmationVerdict` | traced | P17 |
@@ -1224,3 +1224,15 @@ Departures and choices:
 - S12.P43 item 2 has nothing left to do: the model is now told in both cases that it lists, and `help/connection-profiles.md` says what happens.
 
 Left for S12.P28: in a Simple JSON turn, a call with an XML body in a continuation of the Simple JSON pass is still taken out without an answer, because the provider pass has already run.
+
+### S12.P9 (part) — 2026-12-30
+
+L224 is closed for a tool that hangs while it runs. The phase stays open for the limit on `getToolDefinitions`. An outside coding tool wrote this part from a brief.
+
+- `ToolRegistry.executeTool` waits for `executeByName` at most `PLUGIN_TOOL_TIMEOUT_MS` (five minutes) and never past the stop signal it is handed. The executor hands it `currentTurnStopSignal() ?? currentRunStopSignal()`, because `lib/plugins` may not import from `lib/chat`. A run's signal also fires when the background job it is part of is stopped.
+- Three results: not run (stopped before it began), timed out, and stopped. The last two say that the tool may still have done its work. The plugin's work is not cancelled; its late answer or rejection is logged without its content and dropped.
+- The search for the tool's owner ends on a Stop and has no time limit. A Stop that lands between the search and the call is caught by a second look at the signal.
+- A failed call no longer asks `formatToolResults`, which searched for the owner a second time and whose text was thrown away.
+- **Left out on purpose: the 30 seconds for lookups through `getToolDefinitions`.** The bundled MCP connector connects to its servers and lists their tools inside that call, with 30 seconds for each step by default and up to 120 by setting, so a flat 30 seconds would drop the tools of healthy servers. Someone must decide what the limit covers (the owner search alone, or a turn's offer and `GET /api/v1/tools` too) and what value fits. Until then a plugin that hangs while it lists its tools has no limit when a turn's offer is built.
+- Left: the exported `executeTool` helper now takes its saved settings as optional, like the method; nothing calls it without them. After a timeout, `withTimeout` leaves its abort listener on the turn's signal until the turn ends.
+- Items struck: none.
