@@ -77,14 +77,14 @@ None was run. "Traced" means read in the code and confirmed by a second reading.
 |---|---|---|---|---|---|
 | L282 (#1207) | high | A theme registry added with the CLI makes the server ignore every registry, and the next in-app add erases them | `loadSources`, `addSource`, `lib/themes/registry-client.ts`; `registryAdd`, `packages/quilltap/lib/theme-commands.js` writes `publicKey: null` and no `addedAt` | traced | S15.P2 |
 | L283 (#1188) | high | Delete All Data removes Quilltap General, Quilltap Uploads and Lantern Backgrounds for good | `clearFormat3Entities`, `lib/backup/restore/delete-service.ts`; `MigrationRunner.runMigrations`, `migrations/index.ts` skips recorded ids | traced | S15.P1 |
-| L284 | medium | A theme install or update that fails deletes the theme already installed | `installThemeBundle`, `lib/themes/bundle-loader.ts`; `installBundleFile`, `theme-commands.js` | traced | S15.P10 |
-| L285 | medium | Refresh in the theme browser fetches nothing for an hour | `refreshAllRegistries`, `fetchRegistryIndex`, `lib/themes/registry-client.ts` | traced | S15.P8 |
+| L284 (#1447) | medium | A theme install or update that fails deletes the theme already installed | `installThemeBundle`, `lib/themes/bundle-loader.ts`; `installBundleFile`, `theme-commands.js` | traced | S15.P10 |
+| L285 (#1448) | medium | Refresh in the theme browser fetches nothing for an hour | `refreshAllRegistries`, `fetchRegistryIndex`, `lib/themes/registry-client.ts` | traced | S15.P8 |
 | L286 | medium | Restore and Delete All Data neither start nor stop folder watchers | `restore`, `lib/backup/restore/restore.ts`; `clearFormat3Entities`. Only `lib/mount-index/store-admin.ts` attaches and detaches | traced | S15.P4 |
-| L287 | medium | A plugin folder that cannot be read unloads its plugins, and the load reports success | `scanDirectory` in `scanPlugins`, `lib/plugins/manifest-loader.ts`; `performLoad`, `loader.ts` | traced | S15.P6 |
+| L287 (#1450) | medium | A plugin folder that cannot be read unloads its plugins, and the load reports success | `scanDirectory` in `scanPlugins`, `lib/plugins/manifest-loader.ts`; `performLoad`, `loader.ts` | traced | S15.P6 |
 | L288 | medium | A replace restore overwrites the version guard's marker with the backup's | `restoreInstanceSettingRows`, `lib/instance-settings/restore-rows.ts` | traced | S15.P3 |
-| L289 | medium | Themes restored from a backup do not exist for the server until a restart | `restore`: plugins and themes reload at step 15a, the theme folders are copied at step 24 | traced | S15.P5 |
-| L290 | low | The CLI and the server cannot read each other's registry cache | `readCachedThemes`, `registryRefresh`, `theme-commands.js`; `fetchRegistryIndex` | traced | S15.P8 |
-| L291 | low | A failed first plugin load is returned to every later caller | `performLoad`, `initializePlugins`, `lib/plugins/loader.ts` | unproven: no throw was found that reaches the catch | S15.P7 |
+| L289 (#1452) | medium | Themes restored from a backup do not exist for the server until a restart | `restore`: plugins and themes reload at step 15a, the theme folders are copied at step 24 | traced | S15.P5 |
+| L290 (#1449) | low | The CLI and the server cannot read each other's registry cache | `readCachedThemes`, `registryRefresh`, `theme-commands.js`; `fetchRegistryIndex` | traced | S15.P8 |
+| L291 (#1451) | low | A failed first plugin load is returned to every later caller | `performLoad`, `initializePlugins`, `lib/plugins/loader.ts` | reproduced: `pluginRegistry.initialize` rejecting reaches it | S15.P7 |
 
 ### Further candidates
 
@@ -731,3 +731,48 @@ Left open:
 - The check comes before the write and is not part of its transaction, so a store deleted between the two, or before a job's buffered writes land, can still collect a file. S9.P7 to S9.P9 close that with the lease.
 - The wardrobe and Inventory routes answer these refusals, like the `CONFLICT` of a store being converted, with a plain 500 and not with the sentence.
 - For P20 (L375): the CLI now passes a starting row, so what is left of that item is a list first made by a process without the key.
+
+### S15.P5 to S15.P11 and S15.P18 — 2026-12-30
+
+Eight phases landed as one chain. An outside coding tool wrote them from briefs, one commit a phase on one branch. The coordinator reviewed the nine commits against the briefs with four readers, fixed what the review found in five commits on top, and landed all fourteen. L284, L285, L287, L289, L290 and L291 were each reproduced by a test that failed first, and are fixed. L291, which §4 called unproven, is real: `pluginRegistry.initialize` rejecting reaches the catch. Nothing was struck.
+
+**S15.P6 (L287, #1450).** `scanPlugins` answers `folders`, one `{ source, status, error? }` for each of the three, and only ENOENT is `absent`. `performLoad` carries the plugins of an unreadable folder over as shallow copies with their saved choice applied again, re-evaluates a development link, drops one whose own path is gone, and answers `unreadFolders`. The installer rolls an install back when the reload could not read the npm folder. A plugin whose own folder cannot be read is that plugin's error and is not carried.
+
+**S15.P7 (L291, #1451).** The result is `kind: 'loaded' | 'themesOnly' | 'failed'`; `success` and `themesOnly` are gone from it, and the JSON answers keep `success` beside `kind`. A load that ended as `failed` is run again by the first `initializePlugins()` once `PLUGIN_CHOICES_RETRY_MS` has passed; callers that arrive together share it. There is no timer. A second bug was in the row from the brief on: one plugin whose export threw when read failed the whole load, which with a retry would have rescanned for ever. `syncRegistries` now records it as that plugin's error. The installer, the on/off switch, restore step 15a and the configuration import read a failed reload.
+
+**S15.P9.** `createStagedSwap(name, root)` in `lib/files/staged-swap.ts`, as §5.7, with two additions the theme work needed: `discard` and, in P10, `moveOut`. The installer's tests passed unedited.
+
+**S15.P11.** `registry.json` is `installedPluginsStore` on `defineJsonStore` with `setAside`. None of its three users can fail its caller. The `json-store` fence is the `atomic-write` finder with a parameter. Two state files stay off the store, each with its reason in the fence: the database-optimize note (written synchronously in a path that cannot await) and the sync manifest.
+
+**S15.P5 (L289, #1452).** Step 24 skips dot folders, places each theme folder, merges the index by theme id and the registries by name, and reloads the theme registry. Decision 12 of §8 is kept. One ruling beyond the spec: Import as New Data keeps an installed theme of the same folder name, as the help page already said; a replace restore takes the backup's.
+
+**S15.P8 (L285, #1448; L290, #1449).** `registryCache(themesDir)` in `theme-files.ts`; `fetchRegistryIndex(source, { maxAgeMs })`; `refreshAllRegistries()` and `searchThemes()` answer a `registries` list of `{ name, url, ok, themeCount, error }`. The theme browser shows it, and the unusable rows of `sources.json` that P2 left for this phase.
+
+**S15.P10 (L284, #1447).** Install, uninstall and the restore's placing are one implementation in `theme-files.ts` over the staged swap, under `createKeyedLock('themes.install')`, used by the server and the CLI. `themes-index.json` is `themeIndexStore` with `setAside`, rebuilt from the folders. Recovery of an interrupted swap runs once a process, in the first full plugin load, never in the job child or the CLI.
+
+**S15.P18 (#1453).** The six verbs that change theme files send the change to a located server with `need: 'always'` and never fall back. For the exit codes to stay as they were, two routes changed status: a taken registry name is 409 and an unknown one 404 (both were 400).
+
+Found by the review and fixed before landing:
+
+- A swap's `commit` deleted `.previous/<name>` in place. When that delete failed part way, the theme callers rolled back: the complete new copy was deleted and a partial old one put in its place. The same partial copy was what recovery restored after a stop during the delete, which is older than the helper. `commit` now renames the old copy into `.staging` and deletes it there, and never throws; a swap settles once, so a roll back after it does nothing. `moveOut` checks its folder first, and a name must be one path segment.
+- Two reloads that overlap, the first loading and the second failing, left the loader marked initialized, so the failed one was never tried again. A load that does not end as `loaded` now clears the mark. A theme-only load that failed no longer delays the full load after unlock. The system-prompt registry and `disposeDeparted` could still let one bad plugin fail the load.
+- A registry that answered was reported as failed when its cache could not be written. The reason in a registry's row was the raw error text and could carry a disk path onto the page. The sweep could delete another writer's temporary file.
+- The offline `registry refresh` did not check a keyed registry's signature and now wrote the cache the app reads. It, `search` and `update` now run `assessRegistryIndex`.
+- A sound bundle the server could not install was answered 400, which the CLI reports as a usage error; it is 500 now. `themes update` lost its record when the server failed part way. A held lock with no address was read as "no server". The DELETE route matched a folder name without regard to letter case.
+- A restored theme that did not load gave no warning when the same theme had been loaded before, because the reload drops nothing; the restore now takes the restored themes out of the live registry first. The check came from the brief.
+
+Departures the commits declared: the `theme-folder-removal` fence has no `homes`, since neither home matches its pattern; `registry-client.ts` stays on the fs allowlist for its temporary bundle files.
+
+Left open, each with an issue:
+
+- #1454: a reload during another plugin's download can delete its staging folder (the mark is set at the swap, not at staging; older than the helper).
+- #1455: `quilltap themes update` offers a lower version, and themes installed from a file.
+- #1456: the state-file fences miss a target with nested parentheses.
+- #1457: a server that starts during an offline `themes install` can undo it; marks and locks are per process.
+- #1458: a development link whose target cannot be read is unloaded with no error.
+- #1459: uninstalling a plugin answers success when the reload after it failed.
+- #1460: a damaged index and a failed second write leave the index and the folder disagreeing.
+- #1461: two registries at one address with like names share a cache file.
+- #1462: the job child does not try a failed load again for embedding jobs.
+- #1463: thin tests, listed there.
+- #1446, filed while the briefs were written: the theme browser cannot install a registry theme, because the card reads `compatible` and `installed`, which the server does not send. It is in no phase.

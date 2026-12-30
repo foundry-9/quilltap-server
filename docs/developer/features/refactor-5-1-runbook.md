@@ -311,14 +311,14 @@ The remaining faults in import, in heavy reads and in start-up, and two CLI rows
 | S13.P12 | The LLM log list has pages |  | B W |  | L263 | |
 | S15.P3 | State keys say whose fact they are | S15.P1, S11.P12 | B W |  | L288 | |
 | S15.P4 | Watchers follow a restore and a wipe | S9.P1 | B |  | L286 | |
-| S15.P5 | Restored themes are there at once |  | B |  | L289 | |
-| S15.P6 | A plugin folder that cannot be read keeps its plugins |  | B |  | L287 | |
-| S15.P7 | A failed load is not the answer | S15.P6 | B |  | L291 | |
-| S15.P8 | Refresh fetches, and there is one cache | S15.P2 | B C W |  | L285, L290 | |
-| S15.P9 | The staged swap is a shared helper |  | n |  |  | |
-| S15.P10 | A failed theme install leaves the old theme | S15.P2, S15.P5, S15.P9 | B C |  | L284 | |
-| S15.P11 | Every JSON state file goes through the store | S15.P2, S15.P9 | B |  |  | |
-| S15.P18 | The CLI's theme commands ask a running server | S15.P8, S15.P10 | B C |  |  | |
+| S15.P5 | Restored themes are there at once |  | B |  | #1452 (L289) | 2026-12-30 |
+| S15.P6 | A plugin folder that cannot be read keeps its plugins |  | B |  | #1450 (L287) | 2026-12-30 |
+| S15.P7 | A failed load is not the answer | S15.P6 | B |  | #1451 (L291) | 2026-12-30 |
+| S15.P8 | Refresh fetches, and there is one cache | S15.P2 | B C W |  | #1448 (L285), #1449 (L290) | 2026-12-30 |
+| S15.P9 | The staged swap is a shared helper |  | n |  |  | 2026-12-30 |
+| S15.P10 | A failed theme install leaves the old theme | S15.P2, S15.P5, S15.P9 | B C |  | #1447 (L284) | 2026-12-30 |
+| S15.P11 | Every JSON state file goes through the store | S15.P2, S15.P9 | B |  |  | 2026-12-30 |
+| S15.P18 | The CLI's theme commands ask a running server | S15.P8, S15.P10 | B C |  | #1453 | 2026-12-30 |
 | S15.P12 | A key file that cannot be used is its own state |  | B W ! | deferrable |  | |
 | S16.P7 | Rules held by a comment are imported | S16.P5, S4.P5 | C n |  |  | |
 | S16.P8 | restore-key judges a database file as the server does | S16.P7 | B C |  |  | |
