@@ -10,7 +10,7 @@ import type { Page } from '@playwright/test';
 
 import { expect, test } from '../support/harness';
 import { plainPicture } from '../support/provider-stand-in';
-import { PLAYED, VOICED, action, composer, latch, line, makeChat, openChat, quiet, saved, say, speak, stopButton } from './support';
+import { PLAYED, VOICED, action, composer, holdOnceSent, latch, line, makeChat, openChat, quiet, saved, say, speak, stopButton } from './support';
 
 /** One of the choices under the caret. */
 const suggestion = (page: Page, text: string) => page.locator('.qt-typeahead-option').filter({ hasText: text }).first();
@@ -189,13 +189,9 @@ test.describe('a picture whose line the server has not given back yet', () => {
     await openChat(page, chatId, OPENING);
     await attachSquare(page);
     // The reads that bring the saved line, held back.
-    const held = latch();
-    await page.route(
+    const held = await holdOnceSent(
+      page,
       (url) => url.searchParams.get('action') === 'transcript' || url.pathname === `/api/v1/chats/${chatId}`,
-      async (route) => {
-        await held.settled;
-        await route.fallback();
-      },
     );
     await say(page, 'What do you make of this?');
     const keep = action(line(page, 'What do you make of this?'), 'Save image to a photo album');

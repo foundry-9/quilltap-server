@@ -8,7 +8,7 @@ import type { Page } from '@playwright/test';
 
 import { expect, test, type Instance } from '../support/harness';
 import type { ProviderStandIn } from '../support/provider-stand-in';
-import { composer, latch, line, makeChat, openChat, quiet, say, sendButton, speak, stopButton } from './support';
+import { composer, holdOnceSent, line, makeChat, openChat, quiet, say, sendButton, speak, stopButton } from './support';
 
 const OPENING = 'The kettle is on.';
 /** Plain words, a name still being completed, an emoji's, and a slash. */
@@ -48,13 +48,9 @@ test.describe('while the last turn is closing', () => {
     await openChat(page, chatId, OPENING);
     await expect(sendButton(page)).toBeDisabled();
     // The read that ends a turn, held back.
-    const held = latch();
-    await page.route(
+    const held = await holdOnceSent(
+      page,
       (url) => url.pathname === `/api/v1/chats/${chatId}` && url.search === '',
-      async (route) => {
-        await held.settled;
-        await route.fallback();
-      },
     );
     await say(page, 'First.');
     await expect(line(page, 'Quite so.')).toBeVisible();

@@ -83,6 +83,26 @@ export async function openChat(page: Page, chatId: string, opening: string): Pro
   await expect(composer(page)).toBeEditable();
 }
 
+/**
+ * Holds back the reads `held` picks, from the next line sent until the latch is
+ * released. Never hold them from the start: {@link openChat} can return before
+ * the read that ends the opening turn has gone out (Stop is dim by then, and
+ * nothing on the page tells the two apart), and with that read held the floor
+ * is never free and the line never leaves the composer.
+ */
+export async function holdOnceSent(page: Page, held: (url: URL) => boolean): Promise<ReturnType<typeof latch>> {
+  const hold = latch();
+  let sent = false;
+  page.on('request', (request) => {
+    sent ||= request.method() === 'POST' && new URL(request.url()).pathname === '/api/v1/messages';
+  });
+  await page.route(held, async (route) => {
+    if (sent) await hold.settled;
+    await route.fallback();
+  });
+  return hold;
+}
+
 /** Types a line and sends it with the button. */
 export async function say(page: Page, text: string): Promise<void> {
   // A composer still shut after a turn takes no keys.

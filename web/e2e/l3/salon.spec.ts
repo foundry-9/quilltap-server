@@ -6,7 +6,7 @@
  */
 
 import { expect, test } from '../support/harness';
-import { action, composer, isTurn, latch, line, makeChat, openChat, quiet, say, saved, sendButton, speak, stopButton } from './support';
+import { action, composer, holdOnceSent, isTurn, latch, line, makeChat, openChat, quiet, say, saved, sendButton, speak, stopButton } from './support';
 
 const OPENING = 'The kettle is on.';
 
@@ -125,13 +125,9 @@ test.describe('a line the server has not given back yet', () => {
     speak(provider, OPENING, 'Noted.');
     await openChat(page, chatId, OPENING);
     // The reads that bring the saved line, held back.
-    const held = latch();
-    await page.route(
+    const held = await holdOnceSent(
+      page,
       (url) => url.searchParams.get('action') === 'transcript' || url.pathname === `/api/v1/chats/${chatId}`,
-      async (route) => {
-        await held.settled;
-        await route.fallback();
-      },
     );
     await say(page, 'The train leaves at nine.');
     const mine = line(page, 'The train leaves at nine.');

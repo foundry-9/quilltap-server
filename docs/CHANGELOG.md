@@ -375,6 +375,7 @@
 
 #### Internal
 
+- Three end-to-end tests of the Salon no longer fail now and then on CI. They held back the chat's reads as soon as the chat was open, which could catch the read that ends the opening turn, so the test's own line was never sent. They now start holding when the line is sent (`holdOnceSent`).
 - The state-file fences (`utility-chokepoints.test.ts`) read a write call's arguments by counting brackets, so a target built with nested calls, or a body wrapped in `Buffer.from(…)`, is seen; a call the scanner cannot close is reported. (#1456)
 - `ensurePluginsLoaded()` (`lib/plugins/ensure-loaded.ts`) is the one check for "are the plugins loaded" before a provider is made; it asks the loader, not the provider registry, and waits at most 60 seconds. `isOfferableRegistryTheme` and `isThemeUpdate` live in `lib/themes/theme-files.ts`, shared by the app and the CLI. Thin tests named in #1463 were strengthened.
 - The plugin installer's stage, swap, roll back and recovery moved to a shared helper, `createStagedSwap` (`lib/files/staged-swap.ts`), which theme installs, uninstalls and restores now use too. A swap settles once, and keeping the new copy never deletes inside `.previous`. `registry.json`, `themes-index.json` and the registry cache are on `defineJsonStore`. New fences (`staged-swap`, `json-store`, `theme-folder-removal`) and three rows of the CLI's hand-twin test hold these. (5.1 refactor, S15.P5 to S15.P11 and S15.P18, written by an outside coding tool from briefs, then reviewed)

@@ -86,6 +86,8 @@ await expect.poll(() => provider.chatRequests.length).toBe(1);
 
 Read a list in one call (`locator.allTextContents()`, `locator.evaluateAll(…)`), not item by item in a loop: an item that leaves while you are reading stalls the read. When the thing you wait for is not on screen (a debounced save), poll what it changes (`expect.poll`) and say so in a comment.
 
+To hold back a chat's reads while a line is on its way, use `holdOnceSent` (`l3/support.ts`), which starts at the send. A hold set up straight after `openChat` can catch the read that ends the opening turn; the line then waits in the composer for ever.
+
 A spec that passes only sometimes is a bug in the spec or the app; there are no retries to hide it.
 
 ## Nothing leaves the machine
