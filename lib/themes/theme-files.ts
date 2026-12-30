@@ -448,7 +448,12 @@ export function themeEntryFromDisk(id: string, version: string): ThemeBundleInde
 
 /**
  * Rebuild the index from the installed bundle directories under `themesDir`.
- * Skips dot folders (`.cache`, `.staging`, `.previous`). Never calls the store.
+ * Skips dot folders (`.cache`, `.staging`, `.previous`, `.locks`). Never calls
+ * the store.
+ *
+ * Every theme of a rebuilt index is recorded as installed from a file, because
+ * where each came from is not known any more, so none is offered a registry
+ * update until it is installed again.
  */
 async function rebuildThemeIndexFromDisk(themesDir: string): Promise<ThemeBundleIndex> {
   const themes: ThemeBundleIndexEntry[] = [];
@@ -457,7 +462,10 @@ async function rebuildThemeIndexFromDisk(themesDir: string): Promise<ThemeBundle
     dirs = (await fs.readdir(themesDir, { withFileTypes: true }))
       .filter((e) => e.isDirectory() && !e.name.startsWith('.'))
       .map((e) => e.name);
-  } catch {
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+      throw err;
+    }
     // No themes directory: an empty index.
   }
   for (const dir of dirs) {
@@ -563,6 +571,11 @@ export async function installThemeBundleIntoDir(
     let staged: string | null = null;
     let swap: Swap | null = null;
     try {
+      // Read the index before touching disk so a damaged index is set aside
+      // and rebuilt from the pre-swap folders, and an unreadable index fails
+      // before anything is staged or swapped (#1460).
+      await themeIndexStore(themesDir).read();
+
       staged = await swapper.stage(themeId);
       await extractThemeBundle(zipPath, staged);
       swap = await swapper.swapIn(themeId, staged);
@@ -640,6 +653,10 @@ export async function uninstallThemeFromDir(
     const swapper = createStagedSwap('themes', () => themesDir);
     let swap: Swap | null = null;
     try {
+      // Read the index before moving the folder out so a damaged index is set
+      // aside and rebuilt while the folder is still in place (#1460).
+      await themeIndexStore(themesDir).read();
+
       swap = await swapper.moveOut(dirName);
       await themeIndexStore(themesDir).update((index) => ({
         next: {

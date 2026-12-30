@@ -746,5 +746,93 @@ describe('Theme Bundle Loader', () => {
       const after = await recoverInterruptedThemeInstalls();
       expect(after.restored).toEqual(['moss']);
     });
+
+    test('rebuilds a non-JSON index before swapping on install, so a failed update leaves folder and index at 1.0.0 (#1460)', async () => {
+      const v1Zip = await createTestBundle(path.join(tempDir, 'v1'), mossManifest('1.0.0'));
+      expect((await installThemeBundle(v1Zip)).success).toBe(true);
+
+      const indexPath = path.resolve(mockThemesDir, 'themes-index.json');
+      await fs.writeFile(indexPath, '{ not valid json');
+
+      const v2Zip = await createTestBundle(path.join(tempDir, 'v2'), mossManifest('2.0.0'));
+      const realRename = fsSync.promises.rename.bind(fsSync.promises);
+      let indexWrites = 0;
+      jest.spyOn(fsSync.promises, 'rename').mockImplementation(async (oldPath, newPath) => {
+        if (path.resolve(String(newPath)) === indexPath) {
+          indexWrites++;
+          if (indexWrites === 2) {
+            throw Object.assign(new Error('EIO: index update failed'), { code: 'EIO' });
+          }
+        }
+        return realRename(oldPath, newPath);
+      });
+
+      const failed = await installThemeBundle(v2Zip);
+      expect(failed.success).toBe(false);
+
+      const manifestOnDisk = JSON.parse(await fs.readFile(path.join(mockThemesDir, 'moss', 'theme.json'), 'utf-8'));
+      expect(manifestOnDisk.version).toBe('1.0.0');
+
+      const index = JSON.parse(await fs.readFile(indexPath, 'utf-8'));
+      expect(index.themes).toEqual([expect.objectContaining({ id: 'moss', version: '1.0.0' })]);
+    });
+
+    test('rebuilds a non-JSON index before moving out on uninstall, so a failed update leaves folder and index intact (#1460)', async () => {
+      const v1Zip = await createTestBundle(path.join(tempDir, 'v1'), mossManifest('1.0.0'));
+      expect((await installThemeBundle(v1Zip)).success).toBe(true);
+
+      const indexPath = path.resolve(mockThemesDir, 'themes-index.json');
+      await fs.writeFile(indexPath, '{ not valid json');
+
+      const realRename = fsSync.promises.rename.bind(fsSync.promises);
+      let indexWrites = 0;
+      jest.spyOn(fsSync.promises, 'rename').mockImplementation(async (oldPath, newPath) => {
+        if (path.resolve(String(newPath)) === indexPath) {
+          indexWrites++;
+          if (indexWrites === 2) {
+            throw Object.assign(new Error('EIO: index update failed'), { code: 'EIO' });
+          }
+        }
+        return realRename(oldPath, newPath);
+      });
+
+      const failed = await uninstallThemeBundle('moss');
+      expect(failed.success).toBe(false);
+
+      expect(await exists(path.join(mockThemesDir, 'moss', 'theme.json'))).toBe(true);
+      const index = JSON.parse(await fs.readFile(indexPath, 'utf-8'));
+      expect(index.themes).toEqual([expect.objectContaining({ id: 'moss', version: '1.0.0' })]);
+    });
+
+    test('leaves a damaged index untouched and swaps nothing when readdir fails with EACCES during rebuild (#1460)', async () => {
+      const v1Zip = await createTestBundle(path.join(tempDir, 'v1'), mossManifest('1.0.0'));
+      expect((await installThemeBundle(v1Zip)).success).toBe(true);
+
+      const indexPath = path.resolve(mockThemesDir, 'themes-index.json');
+      const damagedBody = '{ damaged index';
+      await fs.writeFile(indexPath, damagedBody);
+
+      const v2Zip = await createTestBundle(path.join(tempDir, 'v2'), mossManifest('2.0.0'));
+      const realReaddir = fsSync.promises.readdir.bind(fsSync.promises);
+      jest.spyOn(fsSync.promises, 'readdir').mockImplementation((async (dir: fsSync.PathLike, opts?: unknown) => {
+        if (path.resolve(String(dir)) === path.resolve(mockThemesDir)) {
+          throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+        }
+        return realReaddir(dir, opts as never);
+      }) as typeof fsSync.promises.readdir);
+
+      const failed = await installThemeBundle(v2Zip);
+      expect(failed.success).toBe(false);
+
+      expect(await fs.readFile(indexPath, 'utf-8')).toBe(damagedBody);
+      const manifestOnDisk = JSON.parse(await fs.readFile(path.join(mockThemesDir, 'moss', 'theme.json'), 'utf-8'));
+      expect(manifestOnDisk.version).toBe('1.0.0');
+    });
+
+    test('rebuilding from a missing themes folder yields an empty index (#1460)', async () => {
+      const missingDir = path.join(tempDir, 'does-not-exist');
+      const index = await themeIndexStore(missingDir).read();
+      expect(index).toEqual({ version: 1, themes: [] });
+    });
   });
 });
