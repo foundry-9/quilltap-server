@@ -70,6 +70,18 @@ describe('InventoryReferencePicker', () => {
     expect(fixture.componentInstance.closed).toHaveBeenCalledTimes(1);
   });
 
+  it('puts a starred object first among those the gesture wants, and marks it', async () => {
+    await show([BOW, LAMP, { ...KIT, starred: true }, { ...BOW, id: 'staff', name: 'oak staff', starred: true }]);
+    await vi.waitFor(() => expect(buttons()).toHaveLength(4));
+    expect(buttons().map((row) => row.querySelector('.break-words')!.textContent!.trim())).toEqual([
+      "ranger's loadout",
+      'lantern',
+      'oak staff',
+      'magic bow',
+    ]);
+    expect(buttons().map((row) => row.querySelector('[data-testid="star-mark"]') !== null)).toEqual([true, false, true, false]);
+  });
+
   it('to pick up, wants archetypes, and writes the id when asked', async () => {
     await show(undefined, (host) => host.action.set('pick_up'));
     await vi.waitFor(() => expect(names()[0]).toBe('magic bow'));

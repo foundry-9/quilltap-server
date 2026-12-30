@@ -11,6 +11,7 @@ import {
   signal,
 } from '@angular/core';
 
+import { compareStarredFirst } from '@/lib/mount-index/item-rules';
 import type { WardrobeVantage } from '@/lib/pascal/wardrobe-vantage.types';
 import { WARDROBE_SLOT_META, WARDROBE_SLOT_TYPES, isComposite, type WardrobeItemType } from '@/lib/schemas/wardrobe.types';
 import type { TierItem } from '@/lib/ui/wardrobe/tier-item.types';
@@ -27,6 +28,7 @@ import { ItemThumbnail } from '../item-browser/item-thumbnail';
 import { SlotBadge } from './slot-ui';
 import { injectWardrobeVantageItems } from './wardrobe-data';
 import { WardrobeDialog } from './wardrobe-dialog';
+import { StarMark } from '../item-browser/star-mark';
 
 /** How a picked item is written down: by its title or its exact id. */
 export type WardrobeReferenceForm = 'title' | 'id';
@@ -48,7 +50,7 @@ export const REFERENCE_FORM_HINT =
 @Component({
   selector: 'qt-wardrobe-reference-picker',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Autofocus, Icon, ItemThumbnail, Modal, ModalFooter, NgTemplateOutlet, SlotBadge],
+  imports: [Autofocus, Icon, ItemThumbnail, Modal, ModalFooter, NgTemplateOutlet, SlotBadge, StarMark],
   host: { class: 'contents' },
   template: `
     <ng-template #row let-line>
@@ -65,6 +67,7 @@ export const REFERENCE_FORM_HINT =
             <qt-item-thumbnail [fileId]="line.item.imageFileId" [size]="40" />
             <span class="min-w-0 flex-1 space-y-1">
               <span class="block break-words text-sm qt-text">
+                <qt-star-mark [starred]="line.item.starred" />
                 {{ line.item.title }}@if (line.composite) {<span class="qt-text-secondary"> · outfit</span>}@if (line.item.isDefault) {<span class="qt-text-secondary"> · default</span>}
               </span>
               <span class="flex flex-wrap items-center gap-1">
@@ -250,7 +253,9 @@ export class WardrobeReferencePicker {
   });
   protected readonly outfits = computed(() => selectComposedOutfits(this.visible()).map((item) => this.lineOf(item)));
   protected readonly garments = computed(() => {
-    const garments = selectGarments(this.visible()).sort((a, b) => compareTitles(a.title, b.title));
+    const garments = selectGarments(this.visible()).sort(
+      (a, b) => compareStarredFirst(a, b) || compareTitles(a.title, b.title),
+    );
     return WARDROBE_SLOT_TYPES.map((slot) => ({
       slot,
       // A garment of several slots hangs under its first only, every badge shown.

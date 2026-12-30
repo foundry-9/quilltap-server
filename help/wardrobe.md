@@ -50,7 +50,7 @@ The item list has a **Search wardrobe…** box, **Items** and **Outfits** tabs (
 
 ### Star the items you use most
 
-Each row has a star in front of its title. Click the empty star (☆) to star an item or an outfit, and click the filled star (★) to remove it. Starred items are listed first, above everything else in the same folder, whichever order **Sort** is set to. Among themselves they follow that order too. Starred outfits are also listed first in the **Wear an outfit…** pull-down.
+Each row has a star in front of its title. Click the empty star (☆) to star an item or an outfit, and click the filled star (★) to remove it. Starred items are listed first, above everything else in the same folder, whichever order **Sort** is set to. Among themselves they follow that order too. Starred items and outfits are also listed first, with a small star beside them, wherever you pick one from a list: the **Wear an outfit…** pull-down, the per-slot **+** pickers, the component list in the outfit editor, and the wardrobe picker in Pascal's Workbench. In the pickers that group items (by slot, or outfits apart from garments), starred items come first within each group.
 
 - The star belongs to the item, not to a character. If you star an item in Quilltap General, a project or a group, every character who can reach it sees it starred.
 - You can only change the star in the wardrobe the item is kept in. When a character's list shows an item borrowed from a shared wardrobe, the row shows a filled star if the item has one, and you cannot click it. Pick that wardrobe in the **Wardrobe:** dropdown to change it. The same goes for the pieces listed under an outfit: star a piece from its own row.

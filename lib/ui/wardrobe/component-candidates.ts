@@ -20,6 +20,8 @@ export interface CandidateItem {
    * arrived without an origin) — those get no chip.
    */
   origin: WardrobeOrigin | null
+  /** The operator's star: starred candidates lead their group. */
+  starred?: boolean
   /** Archived: still resolves a composite's slots, but can't be newly bundled. */
   archived?: boolean
 }

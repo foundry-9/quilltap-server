@@ -13,6 +13,7 @@ import { ContainerSelect } from '../item-browser/container-select';
 import { injectInventoryArchetypes, type InventoryMutations } from './inventory-data';
 import { InventoryPicture } from './inventory-glyph';
 import { describeInventoryRefusal, type InstantiateRequest } from './inventory-item-actions';
+import { StarMark } from '../item-browser/star-mark';
 
 /**
  * Make an instance of an archetype, two ways in: from a tier ("+ From
@@ -27,7 +28,7 @@ import { describeInventoryRefusal, type InstantiateRequest } from './inventory-i
 @Component({
   selector: 'qt-inventory-instantiate-dialog',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ContainerSelect, InventoryPicture, Modal, ModalFooter],
+  imports: [ContainerSelect, InventoryPicture, Modal, ModalFooter, StarMark],
   host: { class: 'contents' },
   template: `
     <qt-modal
@@ -71,6 +72,7 @@ import { describeInventoryRefusal, type InstantiateRequest } from './inventory-i
                 [class]="chosenId() === archetype.id ? 'qt-bg-muted' : ''"
               >
                 <qt-inventory-picture [item]="archetype" />
+                <qt-star-mark [starred]="archetype.starred" />
                 <span class="flex-1 min-w-0">
                   <span class="block text-sm qt-text truncate">{{ archetype.title || archetype.name }}</span>
                   @if (archetype.description) {

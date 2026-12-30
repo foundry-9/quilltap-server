@@ -54,11 +54,20 @@ export interface Starrable {
 
 /**
  * Starred items before the rest: the first key of every item list's ordering
- * (the Wardrobe's and the Inventory's browsers, the outfit pull-down). Returns
+ * (the Wardrobe's and the Inventory's browsers and every picker). Returns
  * 0 for two items alike, so the list's own order decides among them.
  */
 export function compareStarredFirst(a: Starrable, b: Starrable): number {
   return Number(b.starred === true) - Number(a.starred === true);
+}
+
+/**
+ * A list with its starred items moved to the front and its order otherwise
+ * kept: for a picker whose list has an order of its own (or none). Never
+ * mutates the input.
+ */
+export function starredFirst<T extends Starrable>(items: readonly T[]): T[] {
+  return [...items].sort(compareStarredFirst);
 }
 
 /**

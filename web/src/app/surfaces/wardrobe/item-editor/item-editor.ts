@@ -458,6 +458,7 @@ export class WardrobeItemEditor {
         componentItemIds: Array.isArray(item.componentItemIds) ? item.componentItemIds : [],
         origin: local ? null : (item.origin ?? null),
         archived: Boolean(item.archivedAt),
+        ...(item.starred === true && { starred: true }),
       };
     });
   });

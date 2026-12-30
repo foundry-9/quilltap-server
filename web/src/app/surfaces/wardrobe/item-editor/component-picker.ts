@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
 
+import { starredFirst } from '@/lib/mount-index/item-rules';
 import { formatSlotLabels, isComposite, type WardrobeItemType } from '@/lib/schemas/wardrobe.types';
 import {
   GROUP_LABEL,
@@ -11,6 +12,7 @@ import {
 import { wardrobeOriginLabel } from '@/lib/wardrobe/wardrobe-container';
 
 import { SlotBadge, SlotCheckboxGroup } from '../slot-ui';
+import { StarMark } from '../../item-browser/star-mark';
 
 /**
  * The outfit half of the item editor: the slots its components cover, what is
@@ -21,7 +23,7 @@ import { SlotBadge, SlotCheckboxGroup } from '../slot-ui';
 @Component({
   selector: 'qt-wardrobe-component-picker',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [SlotBadge, SlotCheckboxGroup],
+  imports: [SlotBadge, SlotCheckboxGroup, StarMark],
   host: { class: 'block' },
   template: `
     <div class="flex items-center justify-between mb-1 gap-2">
@@ -100,6 +102,7 @@ import { SlotBadge, SlotCheckboxGroup } from '../slot-ui';
                         [checked]="row.checked"
                         (change)="componentToggled.emit(row.item.id)"
                       />
+                      <qt-star-mark [starred]="row.item.starred" />
                       <span class="min-w-0 flex-1 break-words text-sm qt-text">{{ row.item.title }}</span>
                       @if (row.origin) {
                         <span class="qt-badge qt-badge-wardrobe-shared shrink-0">{{ row.origin }}</span>
@@ -184,7 +187,7 @@ export class WardrobeComponentPicker {
       key,
       label: GROUP_LABEL[key],
       expanded: !this.folded().has(key),
-      rows: this.eligible()
+      rows: starredFirst(this.eligible())
         .filter((item) => getCandidateGroup(item) === key)
         .map((item) => ({
           item,

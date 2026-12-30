@@ -1,11 +1,13 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 
+import { starredFirst } from '@/lib/mount-index/item-rules';
 import type { CarriedEntry } from '@/lib/inventory/browse';
 import { inventoryDisplayName } from '@/lib/inventory/display';
 import type { ResolvedInventoryItem } from '@/lib/schemas/inventory.types';
 
 import { Modal, ModalFooter } from '../../ui/modal';
 import { InventoryGlyph, InventoryPicture } from './inventory-glyph';
+import { StarMark } from '../item-browser/star-mark';
 
 /**
  * *Carrying now*: what one cast member carries in this chat, beside the
@@ -17,7 +19,7 @@ import { InventoryGlyph, InventoryPicture } from './inventory-glyph';
 @Component({
   selector: 'qt-carrying-now-pane',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [InventoryGlyph, InventoryPicture, Modal, ModalFooter],
+  imports: [InventoryGlyph, InventoryPicture, Modal, ModalFooter, StarMark],
   host: { class: 'contents' },
   template: `
     <section class="flex flex-col min-h-0 gap-2" data-testid="inventory-carrying-now">
@@ -85,6 +87,7 @@ import { InventoryGlyph, InventoryPicture } from './inventory-glyph';
                     (click)="takeUp(item)"
                   >
                     <qt-inventory-picture [item]="item" />
+                    <qt-star-mark [starred]="item.starred" />
                     <span class="flex-1 min-w-0">
                       <span class="block text-sm qt-text truncate">{{ nameOf(item) }}</span>
                       @if (item.description) {
@@ -130,8 +133,8 @@ export class CarryingNowPane {
   });
   protected readonly choices = computed(() => {
     const carried = new Set(this.carried().equipped.map((item) => item.id));
-    return this.pool().filter(
-      (item) => !item.isArchetype && !item.archivedAt && item.kind !== 'kit' && !carried.has(item.id),
+    return starredFirst(
+      this.pool().filter((item) => !item.isArchetype && !item.archivedAt && item.kind !== 'kit' && !carried.has(item.id)),
     );
   });
 

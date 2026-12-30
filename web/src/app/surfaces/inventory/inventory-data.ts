@@ -19,6 +19,7 @@
 import { computed, inject, type Signal } from '@angular/core';
 import { injectMutation, injectQuery, QueryClient } from '@tanstack/angular-query';
 
+import { starredFirst } from '@/lib/mount-index/item-rules';
 import type { CarriedEntry } from '@/lib/inventory/browse';
 import {
   encodeInventoryContainer,
@@ -120,7 +121,7 @@ export function injectInventoryArchetypes(
       enabled: at !== null,
     };
   });
-  return { archetypes: computed(() => query.data() ?? NO_ITEMS), loading: query.isLoading };
+  return { archetypes: computed(() => starredFirst(query.data() ?? NO_ITEMS)), loading: query.isLoading };
 }
 
 /** A collection or item URL with the project context a kit's pool reads. */

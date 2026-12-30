@@ -1,6 +1,7 @@
 import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, output, signal } from '@angular/core';
 
+import { starredFirst } from '@/lib/mount-index/item-rules';
 import { glyphSvgBytes } from '@/lib/glyph/svg';
 import {
   GENERAL_INVENTORY_CONTAINER,
@@ -34,6 +35,7 @@ import { ItemPicturesSection, type ItemPicturesSpec } from '../item-browser/item
 import { injectInventoryFolders, injectInventoryList, type InventoryMutations } from './inventory-data';
 import { InventoryPicture } from './inventory-glyph';
 import { describeInventoryRefusal, type InventoryCreateMode } from './inventory-item-actions';
+import { StarMark } from '../item-browser/star-mark';
 
 type TextKey = 'name' | 'title' | 'description' | 'imageDescription' | 'metadataText';
 type CheckKey = 'showInAvatar' | 'equippedByDefault' | 'canCopy' | 'isArchetype';
@@ -79,6 +81,7 @@ const INVENTORY_PICTURES: ItemPicturesSpec = {
     Modal,
     ModalFooter,
     NgTemplateOutlet,
+    StarMark,
   ],
   host: { class: 'contents' },
   template: `
@@ -201,6 +204,7 @@ const INVENTORY_PICTURES: ItemPicturesSpec = {
                       (change)="toggleMember(choice.id)"
                     />
                     <qt-inventory-picture [item]="choice" [size]="32" />
+                    <qt-star-mark [starred]="choice.starred" />
                     <span class="flex-1 min-w-0 truncate">{{ choice.title || choice.name }}</span>
                     @if (choice.isArchetype) {
                       <span class="qt-badge qt-badge-primary">Archetype</span>
@@ -397,11 +401,13 @@ export class InventoryItemEditor {
   );
   protected readonly memberChoices = computed(() => {
     const seen = new Set<string>();
-    return [...this.poolItems(), ...this.generalExtra.items()].filter((candidate) => {
-      if (candidate.kind === 'kit' || candidate.archivedAt || seen.has(candidate.id)) return false;
-      seen.add(candidate.id);
-      return true;
-    });
+    return starredFirst(
+      [...this.poolItems(), ...this.generalExtra.items()].filter((candidate) => {
+        if (candidate.kind === 'kit' || candidate.archivedAt || seen.has(candidate.id)) return false;
+        seen.add(candidate.id);
+        return true;
+      }),
+    );
   });
 
   protected readonly title = computed(() => {

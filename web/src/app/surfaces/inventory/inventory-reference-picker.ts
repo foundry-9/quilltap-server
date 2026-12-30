@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, Directive, computed, contentChild, input, output, signal } from '@angular/core';
 
+import { compareStarredFirst } from '@/lib/mount-index/item-rules';
 import { inventoryOriginLabel } from '@/lib/inventory/container';
 import { inventoryDisplayName, inventoryPickRule } from '@/lib/inventory/display';
 import type { InventoryEffectAction } from '@/lib/pascal/custom-tool.types';
@@ -9,6 +10,7 @@ import type { ResolvedInventoryItem } from '@/lib/schemas/inventory.types';
 import { Modal, ModalFooter } from '../../ui/modal';
 import { injectInventoryVantageItems } from './inventory-data';
 import { InventoryPicture } from './inventory-glyph';
+import { StarMark } from '../item-browser/star-mark';
 
 /** How a picked object is written down: by its label (title, else name) or its exact id. */
 export type InventoryReferenceForm = 'label' | 'id';
@@ -30,7 +32,7 @@ export class ReferencePickerHeader {}
 @Component({
   selector: 'qt-inventory-reference-picker',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [InventoryPicture, Modal, ModalFooter],
+  imports: [InventoryPicture, Modal, ModalFooter, StarMark],
   host: { class: 'contents' },
   template: `
     <qt-modal title="Choose an object" maxWidth="2xl" [dirty]="false" [showCloseButton]="true" (closed)="closed.emit()">
@@ -74,6 +76,7 @@ export class ReferencePickerHeader {}
                   (click)="pick(row.item)"
                 >
                   <qt-inventory-picture [item]="row.item" [size]="40" />
+                  <qt-star-mark [starred]="row.item.starred" />
                   <span class="min-w-0 flex-1">
                     <span class="block break-words text-sm qt-text">{{ row.name }}</span>
                     <span class="flex flex-wrap items-center gap-1">
@@ -140,7 +143,7 @@ export class InventoryReferencePicker {
       .items()
       .filter((item) => this.showArchived() || !item.archivedAt)
       .filter((item) => !term || inventoryDisplayName(item).toLowerCase().includes(term))
-      .sort((a, b) => wanted(b) - wanted(a))
+      .sort((a, b) => wanted(b) - wanted(a) || compareStarredFirst(a, b))
       .map((item) => {
         const refusal = inventoryPickRule(item, action);
         const border = item.id === this.highlightId() ? 'qt-border-primary' : 'qt-border-default';

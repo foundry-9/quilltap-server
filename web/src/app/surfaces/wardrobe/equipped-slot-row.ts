@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, ElementRef, computed, input, output, signal, viewChild } from '@angular/core';
 
+import { starredFirst } from '@/lib/mount-index/item-rules';
 import { WARDROBE_SLOT_META, formatSlotLabels, isComposite, type WardrobeItemType } from '@/lib/schemas/wardrobe.types';
 import { selectGarments } from '@/lib/wardrobe/composed-outfits';
 import { wardrobeOriginLabel, type ListedWardrobeItem } from '@/lib/wardrobe/wardrobe-container';
@@ -8,6 +9,7 @@ import { Autofocus } from '../../ui/autofocus';
 import { clickOutside } from '../../ui/click-outside';
 import { ItemThumbnail } from '../item-browser/item-thumbnail';
 import { SlotBadge } from './slot-ui';
+import { StarMark } from '../item-browser/star-mark';
 
 /**
  * One slot of an outfit being composed: what fills it, as removable chips, and
@@ -17,7 +19,7 @@ import { SlotBadge } from './slot-ui';
 @Component({
   selector: 'qt-equipped-slot-row',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Autofocus, ItemThumbnail, SlotBadge],
+  imports: [Autofocus, ItemThumbnail, SlotBadge, StarMark],
   // A block, not `contents`: the composer spaces its direct children.
   host: { class: 'block qt-card py-2 px-3' },
   template: `
@@ -87,6 +89,7 @@ import { SlotBadge } from './slot-ui';
                   class="flex w-full items-start justify-between gap-3 px-3 py-2 text-left hover:qt-bg-muted"
                 >
                   <qt-item-thumbnail [fileId]="candidate.item.imageFileId" [size]="28" />
+                  <qt-star-mark [starred]="candidate.item.starred" />
                   <span class="min-w-0 flex-1 break-words text-sm qt-text">{{ candidate.item.title }}</span>
                   <span class="shrink-0 max-w-[45%] text-right qt-text-xs qt-text-secondary">{{ candidate.detail }}</span>
                 </button>
@@ -127,7 +130,7 @@ export class EquippedSlotRow {
     const equipped = new Set(this.equippedIds());
     const slot = this.slot();
     const term = this.search().trim().toLowerCase();
-    return selectGarments([...(this.pickableItems() ?? this.allItems())])
+    return starredFirst(selectGarments([...(this.pickableItems() ?? this.allItems())]))
       .filter((item) => item.types.includes(slot) && !equipped.has(item.id))
       .filter((item) => !term || item.title.toLowerCase().includes(term))
       .map((item) => {

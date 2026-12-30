@@ -21,7 +21,7 @@ The dropdown labeled **Inventory:** at the top of the tab or dialog chooses what
 
 ### Star the items you use most
 
-Each row has a star in front of it. Click the empty star (☆) to star an item, a kit or an archetype, and click the filled star (★) to remove it. Starred rows are listed first, above everything else in the same folder, under either **Sort** order.
+Each row has a star in front of it. Click the empty star (☆) to star an item, a kit or an archetype, and click the filled star (★) to remove it. Starred rows are listed first, above everything else in the same folder, under either **Sort** order. Starred items are also listed first, with a small star beside them, in the pickers: **Take up…**, the kit member list, the archetype list of **+ From archetype**, and the inventory picker in Pascal's Workbench. That last one still puts the kind of item the action needs first, and starred items lead within each kind.
 
 - The star belongs to the item, not to a character. If you star an item on Quilltap General, a project's shelf or a group's shelf, every character who can reach it sees it starred.
 - You can only change the star on the shelf the item is kept on. When a character's list shows an item borrowed from a shared shelf, the row shows a filled star if the item has one, and you cannot click it. Pick that shelf in the **Inventory:** dropdown to change it.

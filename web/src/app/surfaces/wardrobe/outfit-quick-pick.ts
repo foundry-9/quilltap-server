@@ -8,6 +8,7 @@ import { Autofocus } from '../../ui/autofocus';
 import { clickOutside } from '../../ui/click-outside';
 import { Icon } from '../../ui/icon';
 import { ItemThumbnail } from '../item-browser/item-thumbnail';
+import { StarMark } from '../item-browser/star-mark';
 
 /**
  * The "Wear an outfit…" pull-down above the slot rows: every composed outfit in
@@ -17,7 +18,7 @@ import { ItemThumbnail } from '../item-browser/item-thumbnail';
 @Component({
   selector: 'qt-outfit-quick-pick',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Autofocus, Icon, ItemThumbnail],
+  imports: [Autofocus, Icon, ItemThumbnail, StarMark],
   host: { '[class]': "outfits().length > 0 ? 'block relative mb-2' : 'hidden'" },
   template: `
     @if (outfits().length > 0) {
@@ -63,6 +64,7 @@ import { ItemThumbnail } from '../item-browser/item-thumbnail';
                     class="flex w-full items-start justify-between gap-3 px-3 py-2 text-left hover:qt-bg-muted"
                   >
                     <qt-item-thumbnail [fileId]="candidate.outfit.imageFileId" [size]="28" />
+                    <qt-star-mark [starred]="candidate.outfit.starred" />
                     <span class="min-w-0 flex-1 break-words text-sm qt-text">{{ candidate.outfit.title }}</span>
                     <span class="shrink-0 max-w-[45%] text-right qt-text-xs qt-text-secondary">{{ candidate.detail }}</span>
                   </button>

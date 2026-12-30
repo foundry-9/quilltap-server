@@ -85,6 +85,19 @@ describe('CarryingNowPane', () => {
     expect(host.picking()).toBe(false);
   });
 
+  it('Take up… lists starred objects first and marks them', async () => {
+    const lamp = host.pool.find((item) => item.id === 'lamp')!;
+    Object.assign(lamp, { starred: true });
+    try {
+      await click(byText('Take up…'));
+      const options = [...list('Objects within reach')!.querySelectorAll<HTMLElement>('[role="option"]')];
+      expect(options.map((option) => option.querySelector('.truncate')!.textContent!.trim())).toEqual(['lantern', 'Excalibur (sword)']);
+      expect(options.map((option) => option.querySelector('[data-testid="star-mark"]') !== null)).toEqual([true, false]);
+    } finally {
+      delete (lamp as { starred?: boolean }).starred;
+    }
+  });
+
   it('resets, and holds still while busy', async () => {
     await click(byText('Reset to defaults'));
     expect(host.reset).toHaveBeenCalledTimes(1);

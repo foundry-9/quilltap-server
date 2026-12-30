@@ -81,6 +81,21 @@ describe('the wardrobe reference picker', () => {
     expect(server.requests[0].url).toContain('includeArchived=true');
   });
 
+  it('lists starred outfits and garments first in their sections, and marks them', async () => {
+    const VEST = garment('vest', 'Velvet Vest', { starred: true });
+    const BALL = garment('ball', 'Winter Ball', { types: ['top'], componentItemIds: ['dress'], starred: true });
+    await show(() => {}, [BOOTS, SHIRT, DRESS, COAT, PARTY, VEST, BALL]);
+    expect(options()).toEqual([
+      'Pick Winter Ball',
+      'Pick Garden Party',
+      'Pick Velvet Vest',
+      'Pick Linen Shirt',
+      'Pick Sundress',
+      'Pick Riding Boots',
+    ]);
+    expect(document.querySelectorAll('[data-testid="star-mark"]')).toHaveLength(2);
+  });
+
   it('opens an outfit to what it is made of, the missing piece too', async () => {
     await show();
     await click(button('Show what Garden Party is made of'));
