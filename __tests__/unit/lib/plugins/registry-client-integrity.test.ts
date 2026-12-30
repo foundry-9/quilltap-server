@@ -26,11 +26,13 @@ jest.mock('@/lib/logger', () => {
 });
 
 jest.mock('@/lib/net/safe-fetch', () => ({
+  ...jest.requireActual('@/lib/net/safe-fetch'),
   safeFetch: jest.fn(),
 }));
 
 import { safeFetch } from '@/lib/net/safe-fetch';
-import { installPackageFromRegistry } from '@/lib/plugins/registry-client';
+import { SafeFetchError } from '@/lib/net/safe-fetch';
+import { installPackageFromRegistry, registryFailureKind } from '@/lib/plugins/registry-client';
 
 const PKG = 'qtap-plugin-integrity-fixture';
 const TARBALL_URL = `https://registry.npmjs.org/${PKG}/-/${PKG}-1.0.0.tgz`;
@@ -185,5 +187,42 @@ describe('installPackageFromRegistry checks the download before unpacking it', (
 
     expect(result.success).toBe(false);
     expect(fs.existsSync(extractDir(targetDir))).toBe(false);
+  });
+});
+
+describe('a failed registry call is named by what failed, not by words in its message (#1468)', () => {
+  it('reads a timeout, an unreachable registry and anything else from the error itself', () => {
+    expect(registryFailureKind(new SafeFetchError('TIMEOUT', 'Request timed out or was aborted (registry.npmjs.org)'))).toBe('timeout');
+    expect(registryFailureKind(new SafeFetchError('DNS_FAILED', 'DNS lookup failed'))).toBe('unreachable');
+    expect(registryFailureKind(new SafeFetchError('NETWORK', 'socket hang up'))).toBe('unreachable');
+    expect(registryFailureKind(Object.assign(new Error('x'), { name: 'AbortError' }))).toBe('timeout');
+    expect(registryFailureKind(new Error('wrapped', { cause: Object.assign(new Error('getaddrinfo'), { code: 'ENOTFOUND' }) }))).toBe('unreachable');
+    // Words alone decide nothing.
+    expect(registryFailureKind(new Error('Download failed for qtap-plugin-abort-timeout: fetch failed ENOTFOUND 404'))).toBe('other');
+    expect(registryFailureKind(new SafeFetchError('TOO_LARGE', 'aborted: body too large'))).toBe('other');
+    expect(registryFailureKind('not an error')).toBe('other');
+  });
+
+  it('answers with the real reason for a package whose name contains "abort"', async () => {
+    jest.mocked(safeFetch).mockRejectedValue(new SafeFetchError('TOO_LARGE', 'The answer for qtap-plugin-abort-tools is too large'));
+    const target = fs.mkdtempSync(path.join(os.tmpdir(), 'qt-registry-kind-'));
+    try {
+      const result = await installPackageFromRegistry('qtap-plugin-abort-tools', target);
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('The answer for qtap-plugin-abort-tools is too large');
+    } finally {
+      fs.rmSync(target, { recursive: true, force: true });
+    }
+  });
+
+  it('still says a real timeout timed out', async () => {
+    jest.mocked(safeFetch).mockRejectedValue(new SafeFetchError('TIMEOUT', 'Request timed out or was aborted (registry.npmjs.org)'));
+    const target = fs.mkdtempSync(path.join(os.tmpdir(), 'qt-registry-kind-'));
+    try {
+      const result = await installPackageFromRegistry('qtap-plugin-moss', target);
+      expect(result).toEqual({ success: false, error: 'Installation timed out - please try again' });
+    } finally {
+      fs.rmSync(target, { recursive: true, force: true });
+    }
   });
 });

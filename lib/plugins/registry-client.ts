@@ -16,7 +16,7 @@ import path from 'path';
 import fs from 'fs/promises';
 import * as tar from 'tar';
 import { logger } from '@/lib/logger';
-import { safeFetch } from '@/lib/net/safe-fetch';
+import { SafeFetchError, safeFetch } from '@/lib/net/safe-fetch';
 import type { PublishedVersion } from './published-versions';
 import { getErrorMessage } from '@/lib/error-utils';
 
@@ -166,9 +166,10 @@ export async function getLatestVersion(
     return latest;
   } catch (error) {
     if (error instanceof Error) {
-      if (error.name === 'AbortError' || error.message.includes('abort')) {
+      const kind = registryFailureKind(error);
+      if (kind === 'timeout') {
         log.warn('Timeout checking registry for package version', { packageName });
-      } else if (error.message.includes('ENOTFOUND') || error.message.includes('fetch failed')) {
+      } else if (kind === 'unreachable') {
         log.warn('Cannot reach npm registry', { packageName });
       } else if (error.message.includes('404')) {
         log.warn('Package not found on npm registry', { packageName });
@@ -365,6 +366,28 @@ export async function getPublishedVersions(
  * @param options     - The version to install (else `latest`) and the registry URL
  * @returns Result object with success flag, optional error, and installed version
  */
+/**
+ * What kind of failure a registry call ended in, from the error's class, name
+ * or code. Never from its message: a message quotes the package's name, and a
+ * package called `qtap-plugin-abort-x` is not a timeout (#1468).
+ */
+export function registryFailureKind(error: unknown): 'timeout' | 'unreachable' | 'other' {
+  const seen = new Set<unknown>();
+  for (let current: unknown = error; current instanceof Error && !seen.has(current); current = current.cause) {
+    seen.add(current);
+    if (current instanceof SafeFetchError) {
+      if (current.code === 'TIMEOUT') return 'timeout';
+      if (current.code === 'DNS_FAILED' || current.code === 'NETWORK') return 'unreachable';
+      continue;
+    }
+    if (current.name === 'AbortError' || current.name === 'TimeoutError') return 'timeout';
+    const code = (current as NodeJS.ErrnoException).code;
+    if (code === 'ETIMEDOUT') return 'timeout';
+    if (code === 'ENOTFOUND' || code === 'ECONNREFUSED' || code === 'EAI_AGAIN') return 'unreachable';
+  }
+  return 'other';
+}
+
 export async function installPackageFromRegistry(
   packageName: string,
   targetDir: string,
@@ -425,11 +448,12 @@ export async function installPackageFromRegistry(
     const message = getErrorMessage(error);
 
     if (error instanceof Error) {
-      if (error.name === 'AbortError' || message.includes('abort')) {
+      const kind = registryFailureKind(error);
+      if (kind === 'timeout') {
         log.error('Installation timed out', { packageName });
         return { success: false, error: 'Installation timed out - please try again' };
       }
-      if (message.includes('ENOTFOUND') || message.includes('fetch failed')) {
+      if (kind === 'unreachable') {
         log.error('Could not reach npm registry', { packageName });
         return { success: false, error: 'Could not reach npm registry - check your internet connection' };
       }

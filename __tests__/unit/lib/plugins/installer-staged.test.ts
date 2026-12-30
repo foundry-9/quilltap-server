@@ -29,6 +29,8 @@ jest.mock('@/lib/paths', () => ({
 }));
 
 jest.mock('@/lib/plugins/registry-client', () => ({
+  // The real classifier: the installer's answers are decided by it.
+  registryFailureKind: jest.requireActual('@/lib/plugins/registry-client').registryFailureKind,
   installPackageFromRegistry: jest.fn(),
   getPublishedVersions: jest.fn(),
   getLatestVersion: jest.fn(),
