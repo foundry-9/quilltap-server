@@ -18,11 +18,80 @@ import type {
   ToolExecutionResult,
 } from '@quilltap/plugin-sdk';
 import { getErrorMessage } from '@/lib/error-utils';
+import { withTimeout } from '@/lib/promise-timeout';
 import { toolEffectSpecFromDeclaration, type ToolEffectSpec } from '@/lib/tools/effect-types';
 import { isReservedToolName } from '@/lib/constants/reserved-tool-names';
 import { AbstractMapRegistry } from './abstract-map-registry';
 import { effectivePluginConfig } from './effective-config';
 import type { BaseRegistryState } from './base-registry';
+
+// ============================================================================
+// CONSTANTS & TIMEOUT / STOP HELPERS
+// ============================================================================
+
+/** Maximum time Quilltap waits for a plugin tool's `executeByName` to answer (5 minutes). */
+export const PLUGIN_TOOL_TIMEOUT_MS = 300_000;
+
+/** Private marker error distinguishing a plugin tool timeout from a plugin's own error. */
+class PluginToolTimeoutError extends Error {
+  constructor() {
+    super('Plugin tool timed out');
+    this.name = 'PluginToolTimeoutError';
+  }
+}
+
+type RaceWithStopResult<T> =
+  | { stopped: false; value: T }
+  | { stopped: true };
+
+/**
+ * Wait for `promise` to settle, or settle with `{ stopped: true }` as soon as
+ * `stopSignal` aborts. Treats an already-aborted signal as a stop at once,
+ * removes its abort listener as soon as the race ends, and prevents an
+ * unhandled rejection if the abandoned promise rejects later.
+ */
+async function raceWithStop<T>(
+  promise: Promise<T>,
+  stopSignal?: AbortSignal
+): Promise<RaceWithStopResult<T>> {
+  if (!stopSignal) {
+    return { stopped: false, value: await promise };
+  }
+  if (stopSignal.aborted) {
+    promise.catch(() => {});
+    return { stopped: true };
+  }
+
+  let onAbort!: () => void;
+  const stopped = new Promise<RaceWithStopResult<T>>((resolve) => {
+    onAbort = () => resolve({ stopped: true });
+    stopSignal.addEventListener('abort', onAbort, { once: true });
+  });
+
+  // Prevent an unhandled rejection if `stopped` wins and `promise` rejects later.
+  promise.catch(() => {});
+
+  try {
+    return await Promise.race([
+      promise.then((value): RaceWithStopResult<T> => ({ stopped: false, value })),
+      stopped,
+    ]);
+  } finally {
+    stopSignal.removeEventListener('abort', onAbort);
+  }
+}
+
+function toolNotRunError(toolName: string): string {
+  return `The tool '${toolName}' was not run, because it was stopped before it began.`;
+}
+
+function toolTimedOutError(toolName: string): string {
+  return `The tool '${toolName}' did not answer within 5 minutes, so Quilltap stopped waiting for it. It may still have done its work, so check before running it again.`;
+}
+
+function toolStoppedError(toolName: string): string {
+  return `The tool '${toolName}' was stopped before it answered. It may still have done its work, so check before running it again.`;
+}
 
 // ============================================================================
 // TYPES
@@ -399,16 +468,43 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
    *   returns it. Each plugin consulted (the owner search included) gets only
    *   its own settings, or its own defaults; omitted, every plugin gets its
    *   defaults
+   * @param options Optional execution controls: `stopSignal` ends waiting for
+   *   both the owner search and the plugin call when aborted (e.g. operator
+   *   Stop or instance lock)
    * @returns Promise resolving to the execution result
    */
   async executeTool(
     toolName: string,
     input: Record<string, unknown>,
     context: Omit<ToolExecutionContext, 'toolConfig'>,
-    toolConfigs: ReadonlyMap<string, Record<string, unknown>> = new Map()
+    toolConfigs: ReadonlyMap<string, Record<string, unknown>> = new Map(),
+    options: { stopSignal?: AbortSignal } = {}
   ): Promise<ToolExecutionResult> {
-    // Find which plugin owns this tool
-    const found = await this.findPluginForTool(toolName, toolConfigs);
+    const { stopSignal } = options;
+
+    // Already stopped on entry: do not search or call any plugin.
+    if (stopSignal?.aborted) {
+      this.registryLogger.info('Plugin tool not run: stopped before it began', {
+        toolName,
+      });
+      return {
+        success: false,
+        error: toolNotRunError(toolName),
+      };
+    }
+
+    // Find which plugin owns this tool; stop ends the wait, with no time limit.
+    const search = await raceWithStop(this.findPluginForTool(toolName, toolConfigs), stopSignal);
+    if (search.stopped) {
+      this.registryLogger.info('Plugin tool not run: stopped during owner search', {
+        toolName,
+      });
+      return {
+        success: false,
+        error: toolNotRunError(toolName),
+      };
+    }
+    const found = search.value;
 
     if (!found) {
       const error = `Tool '${toolName}' not found in any registered plugin`;
@@ -420,10 +516,11 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
     }
 
     const { plugin, config } = found;
+    const pluginName = plugin.metadata.toolName;
     this.registryLogger.debug('Tool plugin found for the call', {
       toolName,
-      plugin: plugin.metadata.toolName,
-      savedSettings: toolConfigs.has(plugin.metadata.toolName),
+      plugin: pluginName,
+      savedSettings: toolConfigs.has(pluginName),
     });
 
     // Validate input; the tool's name tells a multi-tool plugin which schema applies
@@ -436,20 +533,94 @@ class ToolRegistry extends AbstractMapRegistry<ToolPlugin, ToolRegistryState> {
       };
     }
 
+    // Check again directly before calling the plugin: a Stop may have fired as
+    // the owner search or validation finished.
+    if (stopSignal?.aborted) {
+      this.registryLogger.info('Plugin tool not run: stopped before it began', {
+        toolName,
+        pluginName,
+      });
+      return {
+        success: false,
+        error: toolNotRunError(toolName),
+      };
+    }
+
+    const startedAt = Date.now();
+    let abandoned = false;
+
     try {
       // Execute with the plugin's own configuration, as the one flat object it receives
       const pluginContext = {
         ...context,
         toolConfig: config,
       } satisfies ToolExecutionContext;
-      const result = await plugin.executeByName(toolName, input, pluginContext);
+      const callPromise = Promise.resolve(plugin.executeByName(toolName, input, pluginContext));
 
-      return result;
+      // Log and drop any settlement that arrives after Quilltap stopped waiting,
+      // and ensure a late rejection never becomes an unhandled rejection.
+      callPromise.then(
+        (lateResult) => {
+          if (!abandoned) return;
+          this.registryLogger.info('Plugin tool settled after Quilltap stopped waiting for it', {
+            toolName,
+            pluginName,
+            elapsedMs: Date.now() - startedAt,
+            success: lateResult?.success,
+          });
+        },
+        (lateError) => {
+          if (!abandoned) return;
+          this.registryLogger.info('Plugin tool rejected after Quilltap stopped waiting for it', {
+            toolName,
+            pluginName,
+            elapsedMs: Date.now() - startedAt,
+            error: getErrorMessage(lateError),
+          });
+        }
+      );
+
+      const outcome = await raceWithStop(
+        withTimeout(
+          callPromise,
+          PLUGIN_TOOL_TIMEOUT_MS,
+          () => new PluginToolTimeoutError(),
+          stopSignal
+        ),
+        stopSignal
+      );
+
+      if (outcome.stopped) {
+        abandoned = true;
+        this.registryLogger.info('Plugin tool stopped before it answered', {
+          toolName,
+          pluginName,
+        });
+        return {
+          success: false,
+          error: toolStoppedError(toolName),
+        };
+      }
+
+      return outcome.value;
     } catch (error) {
+      if (error instanceof PluginToolTimeoutError) {
+        abandoned = true;
+        this.registryLogger.warn('Plugin tool timed out', {
+          toolName,
+          pluginName,
+          timeoutMs: PLUGIN_TOOL_TIMEOUT_MS,
+        });
+        return {
+          success: false,
+          error: toolTimedOutError(toolName),
+        };
+      }
+
       const errorMessage = getErrorMessage(error);
       this.registryLogger.error('Tool execution failed', {
         toolName,
-        pluginName: plugin.metadata.toolName,
+        pluginName,
         error: errorMessage,
       });
       return {
@@ -708,15 +879,17 @@ export async function getConfiguredToolDefinitions(
  * @param input The input arguments
  * @param context Execution context (the plugin's own configuration is added)
  * @param toolConfigs Registry key → saved settings
+ * @param options Optional execution controls (`stopSignal` ends waiting on Stop/lock)
  * @returns Execution result
  */
 export async function executeTool(
   toolName: string,
   input: Record<string, unknown>,
   context: Omit<ToolExecutionContext, 'toolConfig'>,
-  toolConfigs: ReadonlyMap<string, Record<string, unknown>>
+  toolConfigs: ReadonlyMap<string, Record<string, unknown>> = new Map(),
+  options: { stopSignal?: AbortSignal } = {}
 ): Promise<ToolExecutionResult> {
-  return toolRegistry.executeTool(toolName, input, context, toolConfigs);
+  return toolRegistry.executeTool(toolName, input, context, toolConfigs, options);
 }
 
 /**

@@ -11,6 +11,8 @@ import { toolRegistry } from '@/lib/plugins/tool-registry'
 import { loadSavedToolConfigs } from '@/lib/plugins/tool-configs'
 import { getRepositories } from '@/lib/repositories/factory'
 import { loadSpeakerNames, nameInForce } from '@/lib/chat/speaker-names'
+import { currentTurnStopSignal } from '@/lib/chat/turn-control'
+import { currentRunStopSignal } from '@/lib/process/stoppable-runs'
 import type { ToolExecutionContext as PluginToolContext } from '@quilltap/plugin-sdk'
 import type { MessageEvent } from '@/lib/schemas/types'
 import {
@@ -494,26 +496,37 @@ async function runToolCall(
         toolCall.name,
         toolCall.arguments,
         pluginContext,
-        savedConfigs
+        savedConfigs,
+        { stopSignal: currentTurnStopSignal() ?? currentRunStopSignal() }
       );
+
+      if (!result.success) {
+        return {
+          toolName: toolCall.name,
+          success: false,
+          result: null,
+          error: result.error,
+          metadata: result.metadata,
+        };
+      }
 
       // Format results for LLM. The formatter is async (it finds the owning
       // plugin first): without the await the model was handed a pending promise.
       const formattedResult = await toolRegistry.formatToolResults(toolCall.name, result, savedConfigs);
 
       // Build result object - only spread if result.result is a plain object
-      const resultData = result.success ? {
+      const resultData = {
         formattedText: formattedResult,
         ...(result.result && typeof result.result === 'object' && !Array.isArray(result.result)
           ? result.result as object
           : { rawResult: result.result }),
-      } : null;
+      };
 
       return {
         toolName: toolCall.name,
-        success: result.success,
+        success: true,
         result: resultData,
-        error: result.success ? undefined : result.error,
+        error: undefined,
         metadata: result.metadata,
       };
     }

@@ -237,6 +237,8 @@ To write your own plugin, start with `quilltap plugins create`, which writes a w
 
 **A tool call says the connection to an MCP server was lost.** The connection broke while the tool was running. The tool may or may not have finished, so Quilltap did not run it again. Check the result on the server's side before you ask the model to repeat it. The connector reconnects the next time it is used.
 
+**A tool call says the tool did not answer within 5 minutes.** Quilltap waits up to five minutes for a tool from a plugin, then goes on without it. Pressing Stop ends the wait at once. In both cases the tool may still have finished its work, so check the result before you ask the model to run it again.
+
 **An MCP server's tool has a different name in Quilltap.** The tool's name matched one of Quilltap's own tools or a tool on another of your servers, so the connector put the server's name in front of it. The model sees and calls the new name; the server still receives its own name.
 
 **A new provider shows no models.** Add its API key first (see [API Keys](api-keys-settings.md)), then create a connection profile.

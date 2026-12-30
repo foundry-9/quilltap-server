@@ -61,7 +61,11 @@ interface ToolExecutionResult {
 interface ToolPlugin {
   metadata: ToolMetadata
   getToolDefinitions: (config: Record<string, unknown>) => Promise<UniversalTool[]>
-  executeByName: (toolName: string, input: unknown, context: ToolExecutionContext) => Promise<ToolExecutionResult>
+  executeByName: (
+    toolName: string,
+    input: unknown,
+    context: ToolExecutionContext
+  ) => ToolExecutionResult | Promise<ToolExecutionResult>
   validateInput: (input: unknown) => boolean
   formatResults: (result: ToolExecutionResult) => string
   isConfigured?: (config: Record<string, unknown>) => boolean
@@ -78,7 +82,13 @@ interface ToolRegistryType {
   getPluginMetadata: (name: string) => ToolMetadata | null
   getAllPluginMetadata: () => ToolMetadata[]
   getConfiguredToolDefinitions: (configs: Map<string, Record<string, unknown>>) => Promise<UniversalTool[]>
-  executeTool: (name: string, input: unknown, context: ToolExecutionContext) => Promise<ToolExecutionResult>
+  executeTool: (
+    name: string,
+    input: unknown,
+    context: ToolExecutionContext,
+    toolConfigs?: ReadonlyMap<string, Record<string, unknown>>,
+    options?: { stopSignal?: AbortSignal }
+  ) => Promise<ToolExecutionResult>
   formatToolResults: (name: string, result: ToolExecutionResult) => Promise<string>
   getDefaultConfig: (name: string) => Record<string, unknown>
   initialize: (tools: ToolPlugin[]) => Promise<void>
@@ -402,6 +412,199 @@ describe('Tool Registry', () => {
 
       expect(result.success).toBe(false)
       expect(result.error).toContain('Execution failed')
+    })
+
+    describe('timeout and stop handling', () => {
+      const tick = () => new Promise<void>((resolve) => setImmediate(resolve))
+
+      afterEach(() => {
+        jest.useRealTimers()
+      })
+
+      it('gives up after five minutes when executeByName never settles', async () => {
+        jest.useFakeTimers()
+        toolRegistry.registerPlugin(makeToolPlugin({
+          executeByName: jest.fn(() => new Promise<ToolExecutionResult>(() => {})),
+        }))
+
+        let recorded: ToolExecutionResult | undefined
+        void toolRegistry
+          .executeTool('test-tool', { input: 'test' }, makeExecutionContext())
+          .then((result) => { recorded = result })
+
+        await jest.advanceTimersByTimeAsync(299_999)
+        expect(recorded).toBeUndefined()
+
+        await jest.advanceTimersByTimeAsync(1)
+        expect(recorded).toEqual({
+          success: false,
+          error:
+            "The tool 'test-tool' did not answer within 5 minutes, so Quilltap stopped waiting for it. It may still have done its work, so check before running it again.",
+        })
+      })
+
+      it('ends the wait at once when stopped while the tool runs, leaving no timer', async () => {
+        jest.useFakeTimers()
+        const executeByName = jest.fn(() => new Promise<ToolExecutionResult>(() => {}))
+        toolRegistry.registerPlugin(makeToolPlugin({ executeByName }))
+
+        const controller = new AbortController()
+        let recorded: ToolExecutionResult | undefined
+        void toolRegistry
+          .executeTool('test-tool', { input: 'test' }, makeExecutionContext(), new Map(), {
+            stopSignal: controller.signal,
+          })
+          .then((result) => { recorded = result })
+
+        await jest.advanceTimersByTimeAsync(0)
+        expect(executeByName).toHaveBeenCalledTimes(1)
+
+        controller.abort()
+        await jest.advanceTimersByTimeAsync(0)
+
+        expect(recorded).toEqual({
+          success: false,
+          error:
+            "The tool 'test-tool' was stopped before it answered. It may still have done its work, so check before running it again.",
+        })
+        expect(jest.getTimerCount()).toBe(0)
+      })
+
+      it('does not search or run the plugin when already stopped on entry', async () => {
+        const getToolDefinitions = jest.fn(async () => [makeToolDefinition()])
+        const executeByName = jest.fn(async () => ({ success: true, result: 'executed' }))
+        toolRegistry.registerPlugin(makeToolPlugin({ getToolDefinitions, executeByName }))
+
+        const controller = new AbortController()
+        controller.abort()
+
+        let recorded: ToolExecutionResult | undefined
+        void toolRegistry
+          .executeTool('test-tool', { input: 'test' }, makeExecutionContext(), new Map(), {
+            stopSignal: controller.signal,
+          })
+          .then((result) => { recorded = result })
+
+        await tick()
+
+        expect(recorded).toEqual({
+          success: false,
+          error: "The tool 'test-tool' was not run, because it was stopped before it began.",
+        })
+        expect(getToolDefinitions).not.toHaveBeenCalled()
+        expect(executeByName).not.toHaveBeenCalled()
+      })
+
+      it('stops during the owner search without calling executeByName', async () => {
+        const getToolDefinitions = jest.fn(() => new Promise<UniversalTool[]>(() => {}))
+        const executeByName = jest.fn(async () => ({ success: true, result: 'executed' }))
+        toolRegistry.registerPlugin(makeToolPlugin({ getToolDefinitions, executeByName }))
+
+        const controller = new AbortController()
+        let recorded: ToolExecutionResult | undefined
+        void toolRegistry
+          .executeTool('test-tool', { input: 'test' }, makeExecutionContext(), new Map(), {
+            stopSignal: controller.signal,
+          })
+          .then((result) => { recorded = result })
+
+        await tick()
+        expect(getToolDefinitions).toHaveBeenCalledTimes(1)
+
+        controller.abort()
+        await tick()
+
+        expect(recorded).toEqual({
+          success: false,
+          error: "The tool 'test-tool' was not run, because it was stopped before it began.",
+        })
+        expect(executeByName).not.toHaveBeenCalled()
+      })
+
+      it('does not call executeByName when stopped between the owner search and the call', async () => {
+        const controller = new AbortController()
+        const executeByName = jest.fn(async () => ({ success: true, result: 'executed' }))
+        toolRegistry.registerPlugin(makeToolPlugin({
+          validateInput: () => {
+            controller.abort()
+            return true
+          },
+          executeByName,
+        }))
+
+        let recorded: ToolExecutionResult | undefined
+        void toolRegistry
+          .executeTool('test-tool', { input: 'test' }, makeExecutionContext(), new Map(), {
+            stopSignal: controller.signal,
+          })
+          .then((result) => { recorded = result })
+
+        await tick()
+
+        expect(recorded).toEqual({
+          success: false,
+          error: "The tool 'test-tool' was not run, because it was stopped before it began.",
+        })
+        expect(executeByName).not.toHaveBeenCalled()
+      })
+
+      it('leaves no unhandled rejection when an abandoned call rejects later', async () => {
+        const unhandled = jest.fn()
+        process.on('unhandledRejection', unhandled)
+        try {
+          let rejectPlugin!: (error: Error) => void
+          let markCalled!: () => void
+          const called = new Promise<void>((resolve) => { markCalled = resolve })
+
+          toolRegistry.registerPlugin(makeToolPlugin({
+            executeByName: jest.fn(() => {
+              markCalled()
+              return new Promise<ToolExecutionResult>((_resolve, reject) => {
+                rejectPlugin = reject
+              })
+            }),
+          }))
+
+          const controller = new AbortController()
+          let recorded: ToolExecutionResult | undefined
+          void toolRegistry
+            .executeTool('test-tool', { input: 'test' }, makeExecutionContext(), new Map(), {
+              stopSignal: controller.signal,
+            })
+            .then((result) => { recorded = result })
+
+          await called
+          controller.abort()
+          await tick()
+
+          const expected = {
+            success: false,
+            error:
+              "The tool 'test-tool' was stopped before it answered. It may still have done its work, so check before running it again.",
+          }
+          expect(recorded).toEqual(expected)
+
+          rejectPlugin(new Error('socket closed late'))
+          await tick()
+
+          expect(recorded).toEqual(expected)
+          expect(unhandled).not.toHaveBeenCalled()
+        } finally {
+          process.off('unhandledRejection', unhandled)
+        }
+      })
+
+      it('still returns a plain-object answer from a synchronous plugin and leaves no timer behind', async () => {
+        jest.useFakeTimers()
+        toolRegistry.registerPlugin(makeToolPlugin({
+          executeByName: () => ({ success: true, result: { tide: 'high' } }),
+        }))
+
+        const result = await toolRegistry.executeTool('test-tool', { input: 'test' }, makeExecutionContext())
+
+        expect(result).toEqual({ success: true, result: { tide: 'high' } })
+        expect(jest.getTimerCount()).toBe(0)
+      })
     })
   })
 

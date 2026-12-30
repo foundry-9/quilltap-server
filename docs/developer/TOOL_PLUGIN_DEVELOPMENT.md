@@ -127,7 +127,7 @@ It bundles `src/index.ts` to `index.js` (CommonJS, Node 20) with `HOST_PROVIDED_
 |---|---|---|
 | `metadata` | yes | `toolName`, `displayName`, `description`, optional `category` |
 | `getToolDefinitions(config)` | yes | The tools, as OpenAI-format `UniversalTool` objects. Async, so a plugin can discover tools at run time |
-| `executeByName(toolName, input, context)` | yes | Run one tool |
+| `executeByName(toolName, input, context)` | yes | Run one tool. Quilltap waits at most five minutes, or until the user presses Stop; the call is not cancelled, so a plugin should set a shorter limit of its own on anything it waits for |
 | `validateInput(input, toolName)` | yes | `true` if the model's arguments are acceptable. Called before `executeByName` |
 | `formatResults(result)` | yes | Turn a `ToolExecutionResult` into the text the model reads |
 | `getToolEffects(config)` | declare it | Each tool's effect (see below) |
