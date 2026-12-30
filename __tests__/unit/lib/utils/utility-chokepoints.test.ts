@@ -125,35 +125,127 @@ function findOwnTtls(file: FenceFile): Hit[] {
   return hits
 }
 
-/**
- * The first argument of a write call: a name, or an expression with one
- * level of parentheses (`path.join(dir, 'x.json')`), up to its comma
- * (S3.P11 rework 8).
- */
-const WRITE_TARGET = String.raw`(?:[^,()]|\([^()]*\))+`
 /** A name given a `JSON.stringify(…)` body in the file (`const content = JSON.stringify(data)`). */
-const JSON_BODY_NAME = /\b(?:(?:const|let|var)\s+)?([A-Za-z_$][\w$]*)\s*(?::[^=\n]+)?=\s*(?:`\$\{)?JSON\.stringify\(/g
+const JSON_BODY_NAME =
+  /\b(?:(?:const|let|var)\s+)?([A-Za-z_$][\w$]*)\s*(?::[^=\n]+)?=\s*(?:Buffer\.from\(\s*)?(?:`\$\{\s*)?JSON\.stringify\(/g
 
 /**
- * §1 row 5, widened by refactor-4-17-instance-core.md §6 Phase 11 (#562) and
- * shared with `json-store` (S15.P11): matches a call to `calleePattern` whose
- * data argument is an inline `JSON.stringify(…)` or a name the same file gave
- * a `JSON.stringify(…)` body. A write of any other name (a buffer, a body read
- * from elsewhere) is not counted: it is not known to be a state file.
+ * Read the top-level arguments of a call whose opening `(` is at `openParen`,
+ * counting nested `()`, `[]`, and `{}` while skipping string and template
+ * literals. Returns `null` if the call is unclosed.
+ */
+function readCallArgs(code: string, openParen: number): { args: string[]; end: number } | null {
+  const args: string[] = []
+  let depth = 1
+  let argStart = openParen + 1
+  let i = openParen + 1
+  // Stack of template-literal brace depths when inside `${...}`.
+  const templateBraceDepths: number[] = []
+
+  const skipQuoted = (quote: string): void => {
+    i++
+    while (i < code.length) {
+      const ch = code[i]
+      if (ch === '\\') {
+        i += 2
+        continue
+      }
+      if (ch === quote) {
+        i++
+        return
+      }
+      i++
+    }
+  }
+
+  const scanTemplateBody = (): void => {
+    while (i < code.length) {
+      const ch = code[i]
+      if (ch === '\\') {
+        i += 2
+        continue
+      }
+      if (ch === '`') {
+        i++
+        return
+      }
+      if (ch === '$' && code[i + 1] === '{') {
+        templateBraceDepths.push(depth)
+        depth++
+        i += 2
+        return
+      }
+      i++
+    }
+  }
+
+  while (i < code.length) {
+    const ch = code[i]
+    if (ch === "'" || ch === '"') {
+      skipQuoted(ch)
+      continue
+    }
+    if (ch === '`') {
+      i++
+      scanTemplateBody()
+      continue
+    }
+    if (ch === '(' || ch === '[' || ch === '{') {
+      depth++
+      i++
+      continue
+    }
+    if (ch === '}' && templateBraceDepths.length > 0 && depth - 1 === templateBraceDepths[templateBraceDepths.length - 1]) {
+      templateBraceDepths.pop()
+      depth--
+      i++
+      scanTemplateBody()
+      continue
+    }
+    if (ch === ')' || ch === ']' || ch === '}') {
+      depth--
+      if (depth === 0) {
+        args.push(code.slice(argStart, i))
+        return { args, end: i + 1 }
+      }
+      i++
+      continue
+    }
+    if (ch === ',' && depth === 1) {
+      args.push(code.slice(argStart, i))
+      argStart = i + 1
+    }
+    i++
+  }
+  return null
+}
+
+const INLINE_JSON_ARG = /^(?:Buffer\.from\(\s*)?(?:`\$\{\s*)?JSON\.stringify\b/
+const IDENT_ARG = /^([A-Za-z_$][\w$]*)$/
+
+/**
+ * §1 row 5, widened by refactor-4-17-instance-core.md §6 Phase 11 (#562),
+ * shared with `json-store` (S15.P11), and extended to nested target calls and
+ * `Buffer.from(JSON.stringify(…))` (#1456): matches a call to `calleePattern`
+ * whose data argument is an inline `JSON.stringify(…)` or a name the same file
+ * gave a `JSON.stringify(…)` body. A write of any other name (a buffer, a body
+ * read from elsewhere) is not counted: it is not known to be a state file.
  */
 function findStateFileWrites(calleePattern: string): (file: FenceFile) => Hit[] {
-  const inline = new RegExp(String.raw`\b${calleePattern}\(${WRITE_TARGET},\s*(?:\`\$\{)?JSON\.stringify`, 'g')
-  const ofName = new RegExp(String.raw`\b${calleePattern}\(\s*${WRITE_TARGET},\s*([A-Za-z_$][\w$]*)\s*[,)]`, 'g')
+  const callee = new RegExp(String.raw`\b${calleePattern}\s*\(`, 'g')
   return (file: FenceFile): Hit[] => {
     const { code } = file
     const hits: Hit[] = []
-    for (const m of code.matchAll(inline)) {
-      hits.push(hitAt(file, m.index ?? 0, m[0].length))
-    }
     const jsonBodies = new Set([...code.matchAll(JSON_BODY_NAME)].map((m) => m[1]))
-    for (const m of code.matchAll(ofName)) {
-      if (jsonBodies.has(m[1])) {
-        hits.push(hitAt(file, m.index ?? 0, m[0].length))
+    for (const m of code.matchAll(callee)) {
+      const start = m.index ?? 0
+      const openParen = start + m[0].length - 1
+      const parsed = readCallArgs(code, openParen)
+      if (!parsed || parsed.args.length < 2) continue
+      const dataArg = parsed.args[1].trim()
+      const nameMatch = IDENT_ARG.exec(dataArg)
+      if (INLINE_JSON_ARG.test(dataArg) || (nameMatch && jsonBodies.has(nameMatch[1]))) {
+        hits.push(hitAt(file, start, parsed.end - start))
       }
     }
     return hits.sort((a, b) => a.line - b.line)
@@ -311,12 +403,17 @@ const BLOCKS: Block[] = [
       // S3.P11 rework 8: a target built with path.join.
       "const body = JSON.stringify(state)\nfs.writeFileSync(path.join(dir, 'x.json'), body)",
       "fs.writeFileSync(path.join(dir, 'x.json'), JSON.stringify(state))",
+      // #1456: nested calls in target, and Buffer.from(JSON.stringify(...)).
+      "await fs.writeFile(path.join(getThemesDir(), 'x.json'), JSON.stringify(v))",
+      "const body = JSON.stringify(v); await fs.writeFile(path.join(getThemesDir(), 'x.json'), body)",
+      'await fs.writeFile(target, Buffer.from(JSON.stringify(v)))',
     ],
     passes: [
       'await writeFileAtomic(registryPath, JSON.stringify(registry, null, 2))',
       'const body = JSON.stringify(state)\nwriteFileAtomicSync(target, body, { mode: 0o600 })',
       'fs.writeFileSync(outPath, buffer)',
       'const meta = JSON.stringify(m)\nfs.writeFileSync(outPath, bytes)',
+      'await fs.writeFile(path.join(dir, name(a, b)), bytes)',
     ],
   },
   {
@@ -522,17 +619,27 @@ const BLOCKS: Block[] = [
     find: findStateFileWrites('writeFileAtomic(?:Sync)?(?:Core)?'),
     homes: ['lib/files/json-store.ts'],
     allowed: {
-      'lib/startup/daily-db-optimize.ts': 'one start-up writer that must not wait; a lost or damaged note costs one more optimize',
-      'lib/mount-index/sync/manifest.ts': 'written whole from a finished sync run, and read by its own strict reader',
+      'lib/startup/daily-db-optimize.ts': {
+        reason: 'one start-up writer that must not wait; a lost or damaged note costs one more optimize',
+        matches: 1,
+      },
+      'lib/mount-index/sync/manifest.ts': {
+        reason: 'written whole from a finished sync run, and read by its own strict reader',
+        matches: 1,
+      },
     },
     catches: [
       'await writeFileAtomic(registryPath, JSON.stringify(registry, null, 2))',
       'const body = JSON.stringify(state)\nwriteFileAtomicSync(target, body)',
       'await writeFileAtomicCore(target, JSON.stringify(data))',
+      "await writeFileAtomic(path.join(getThemesDir(), 'x.json'), JSON.stringify(v))",
+      "const body = JSON.stringify(v); await writeFileAtomic(path.join(getThemesDir(), 'x.json'), body)",
+      'await writeFileAtomic(target, Buffer.from(JSON.stringify(v)))',
     ],
     passes: [
       'const store = defineJsonStore("plugins.installed", { path, schema, initial, whenInvalid })',
       'await writeFileAtomic(target, bytes)',
+      'await writeFileAtomic(path.join(dir, name(a, b)), bytes)',
     ],
   },
 ]
