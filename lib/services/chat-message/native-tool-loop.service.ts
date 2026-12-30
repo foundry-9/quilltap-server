@@ -35,7 +35,8 @@
  *
  * Mutations: `streaming.fullResponse`, `streaming.usage`, `streaming.cacheUsage`,
  * `streaming.attachmentResults`, `streaming.rawResponse`, `streaming.thoughtSignature`,
- * `streaming.reasoningContent` are all written in place. `toolMessages` and
+ * `streaming.reasoningContent` are all written in place (the two usage counts
+ * are added to, through `addCallUsage`). `toolMessages` and
  * `generatedImagePaths` are appended via `.push(...)` so the orchestrator's
  * bindings stay live.
  */
@@ -57,6 +58,7 @@ import { buildAssistantTextMessages, buildAssistantToolCallMessages, buildToolRe
 import { buildForceFinalMessage, generateIterationSummary, type ResolvedAgentMode } from './agent-mode-resolver.service'
 import { allArgumentsUnreadable, callsCanBeActedOn, createCutOffRetryRule, cutOffToolResults, readRequestedToolCalls, repeatedOpeningLength } from './requested-tool-calls'
 import { submitFinalResponseText } from '@/lib/services/agent-loop/submit-final-response'
+import { addCallUsage } from './turn-usage'
 
 import type { getRepositories } from '@/lib/repositories/factory'
 import type { Character } from '@/lib/schemas/types'
@@ -423,8 +425,7 @@ export async function runNativeToolLoop(opts: RunNativeToolLoopOptions): Promise
         }
 
         if (chunk.done) {
-          streaming.usage = chunk.usage || null
-          streaming.cacheUsage = chunk.cacheUsage || null
+          addCallUsage(streaming, chunk)
           streaming.attachmentResults = chunk.attachmentResults || null
           currentRawResponse = chunk.rawResponse
           streaming.rawResponse = chunk.rawResponse
@@ -520,8 +521,7 @@ export async function runNativeToolLoop(opts: RunNativeToolLoopOptions): Promise
           }
 
           if (chunk.done) {
-            streaming.usage = chunk.usage || null
-            streaming.cacheUsage = chunk.cacheUsage || null
+            addCallUsage(streaming, chunk)
             streaming.attachmentResults = chunk.attachmentResults || null
             streaming.rawResponse = chunk.rawResponse
             streaming.thinkingBlocks = chunk.thinkingBlocks

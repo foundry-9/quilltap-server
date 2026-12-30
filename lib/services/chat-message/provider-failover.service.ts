@@ -93,6 +93,7 @@ import type {
   TurnToolMode,
 } from './types'
 import { recordRouteFailure, setRouteVia, classifyEmptyBody, viaOf } from './route-trail'
+import { addCallUsage } from './turn-usage'
 import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('ProviderFailover')
@@ -1098,8 +1099,7 @@ async function restreamInto(
     }
 
     if (chunk.done) {
-      state.usage = chunk.usage || null
-      state.cacheUsage = chunk.cacheUsage || null
+      addCallUsage(state, chunk)
       state.attachmentResults = chunk.attachmentResults || null
       state.rawResponse = chunk.rawResponse
       // This response's own thinking blocks, beside its raw response (#548).
@@ -1128,11 +1128,12 @@ async function restreamInto(
  * Reasoning is display-only and the client replaces its buffer wholesale on
  * each cumulative update, so clearing it server-side and re-streaming lands
  * correctly on the client too.
+ *
+ * `usage` and `cacheUsage` stay: the call that is being replaced was made, and
+ * the message's counts are of every call of the turn (`turn-usage.ts`).
  */
 function resetStreamingBuffersForSwap(state: StreamingState): void {
   state.fullResponse = ''
-  state.usage = null
-  state.cacheUsage = null
   state.attachmentResults = null
   state.rawResponse = undefined
   state.thinkingBlocks = undefined

@@ -421,6 +421,7 @@ export interface StreamingState {
   fullResponse: string
   effectiveProfile: ConnectionProfile
   effectiveApiKey: string
+  /** Summed over every model call of the turn; written only by `addCallUsage`, as is `cacheUsage`. */
   usage: { promptTokens?: number; completionTokens?: number; totalTokens?: number } | null
   cacheUsage: { cacheCreationInputTokens?: number; cacheReadInputTokens?: number } | null
   attachmentResults: { sent: string[]; failed: { id: string; error: string }[] } | null

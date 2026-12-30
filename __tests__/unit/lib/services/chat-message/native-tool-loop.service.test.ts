@@ -161,7 +161,7 @@ describe('native-tool-loop.service', () => {
     ]]
     nextStreamMessageBehaviours = ['happy']
 
-    const opts = makeBaseOpts({ streaming: makeStreaming({ fullResponse: 'I should open it. ', rawResponse: { id: 'raw-1' } }) })
+    const opts = makeBaseOpts({ streaming: makeStreaming({ fullResponse: 'I should open it. ', rawResponse: { id: 'raw-1' }, usage: { promptTokens: 7 } }) })
     await runNativeToolLoop(opts as any)
 
     expect(mockProcessToolCalls).toHaveBeenCalledTimes(1)
@@ -171,7 +171,8 @@ describe('native-tool-loop.service', () => {
     // response 'I should open it. ', before the continuation appended).
     expect(opts.toolMessages[0]?.anchorOffset).toBe('I should open it. '.length)
     expect(opts.streaming.fullResponse).toBe('I should open it. after-tool-response')
-    expect(opts.streaming.usage).toEqual({ promptTokens: 9 })
+    // The first call's 7 and the continuation's 9: the turn's counts are the sum.
+    expect(opts.streaming.usage).toEqual({ promptTokens: 16 })
     expect(opts.streaming.rawResponse).toEqual({ id: 'raw-2' })
 
     const sent = streamMessageCalls[0]!

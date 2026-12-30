@@ -263,6 +263,17 @@ describe('runAnswerConfirmation', () => {
     expect(onAffirming).toHaveBeenCalledTimes(1)
   })
 
+  it('reports what each of its two calls used', async () => {
+    const onUsage = jest.fn()
+    const checkUsage = { promptTokens: 300, completionTokens: 20, totalTokens: 320 }
+    const rewriteUsage = { promptTokens: 500, completionTokens: 60, totalTokens: 560 }
+    mockExecute
+      .mockResolvedValueOnce({ success: true, result: { consistent: false, discrepancies: 'height wrong' }, usage: checkUsage } as any)
+      .mockResolvedValueOnce({ success: true, result: { revise: false }, usage: rewriteUsage } as any)
+    await runAnswerConfirmation(baseOpts({ onUsage }))
+    expect(onUsage.mock.calls).toEqual([[checkUsage], [rewriteUsage]])
+  })
+
   it('re-affirmation prompt carries the conversation scene + character name, and frames reference as background', async () => {
     mockExecute
       .mockResolvedValueOnce({ success: true, result: { consistent: false, discrepancies: 'height wrong' } } as any)

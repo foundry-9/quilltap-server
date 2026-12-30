@@ -109,9 +109,11 @@ Each summary is a call to the cheap model, so compression costs a little to save
 
 Token display shows what a chat uses and what it costs. The **Token Display** card, titled **Token & Cost Display**, is in the **Composer & Display** group. It has three checkboxes, all off by default:
 
-- **Show Token Count on Messages**: the prompt and completion tokens for each message.
+- **Show Token Count on Messages**: the prompt and completion tokens for each message, such as `93.5K / 1.3K tokens`. The first number is what was sent to the model and the second is what it wrote.
 - **Show Cost Estimate on Messages**: an estimated cost for each message. This needs pricing data.
 - **Show Chat Token Totals**: total tokens and cost at the top of the chat.
+
+One reply can take several calls to the model. Each time a character uses a tool, the whole conversation is sent again with the tool's result. The numbers under a message add up all of those calls, including retries, a substitute model and the answer check, so the first number can be larger than the conversation itself. Input that the provider read from its cache is not in the first number.
 
 Background calls, such as memory extraction and summarization, are not drawn in the chat. To see them, use the LLM logs (see [LLM Logs](system-llm-logs.md)).
 
@@ -171,7 +173,7 @@ Characters with a physical description, and with outfits recorded in the wardrob
 4. If nothing appears and no error is shown, look in the LLM logs for an **IMAGE_DESCRIPTION** entry. A call that ends after about a minute with a timeout means the model is too slow.
 5. Pictures that Quilltap generated are described by their original prompt, not by a describer, so they can read differently from what you see.
 
-**Token counts look wrong.** Chats from before release 4.14.2 undercount. Providers also count tokens in slightly different ways, so small differences from your provider's bill are normal.
+**Token counts look wrong.** Chats from before release 4.14.2 undercount. Messages written before release 5.1 show only the last call to the model, so a reply that used tools shows too few tokens; the chat's total is not affected. Providers also count tokens in slightly different ways, so small differences from your provider's bill are normal.
 
 **A long chat is expensive.** Turn on **Context Compression** and lower the **Sliding Window Size**. Turn on **Show Chat Token Totals** to watch the cost, and check the LLM logs to see which calls are the biggest.
 

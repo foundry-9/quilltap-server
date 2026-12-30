@@ -26,8 +26,8 @@
  *
  * Mutations: `streaming.fullResponse` is rewritten to `<stripped>\n\n<continuation>`
  * (re-stripped at the end so any markers in the continuation are gone), and
- * `streaming.usage` / `cacheUsage` / `rawResponse` / `thoughtSignature` track
- * the continuation chunks. `toolMessages` and `generatedImagePaths` are
+ * `streaming.rawResponse` / `thoughtSignature` track the continuation chunks;
+ * each continuation is added to `streaming.usage` / `cacheUsage`. `toolMessages` and `generatedImagePaths` are
  * pushed to in place. The orchestrator's bindings are passed by reference.
  */
 
@@ -44,6 +44,7 @@ import {
 import { processToolCalls } from './tool-execution.service'
 import { allArgumentsUnreadable, callsCanBeActedOn, createCutOffRetryRule, cutOffToolResults, repeatedOpeningLength, textToolCallCutOff } from './requested-tool-calls'
 import { buildAssistantTextMessages } from './tool-call-threading'
+import { addCallUsage } from './turn-usage'
 
 import type { UnreadableCallForm } from '@/lib/tools/unreadable-call'
 import type { ToolExecutionContext } from '@/lib/chat/tool-executor'
@@ -515,8 +516,7 @@ async function streamContinuation(args: StreamContinuationArgs): Promise<void> {
     }
 
     if (chunk.done) {
-      streaming.usage = chunk.usage || null
-      streaming.cacheUsage = chunk.cacheUsage || null
+      addCallUsage(streaming, chunk)
       streaming.rawResponse = chunk.rawResponse
       providerResponses[idx] = chunk.rawResponse
       // Kept beside the raw response it came with (#548). Text tools thread

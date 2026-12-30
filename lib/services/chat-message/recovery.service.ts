@@ -18,7 +18,8 @@ import {
 } from '@/lib/llm/errors'
 import { profileParams } from '@/lib/llm/cheap-llm'
 import type { ConnectionProfile, Character } from '@/lib/schemas/types'
-import type { AttachedFile } from './types'
+import type { AttachedFile, StreamingState } from './types'
+import { addCallUsage } from './turn-usage'
 import type { getRepositories } from '@/lib/repositories/factory'
 import { getErrorMessage } from '@/lib/error-utils'
 
@@ -317,6 +318,7 @@ export async function attemptRequestLimitRecovery(
     // Minted up front so the recovery call's LLM log row points at the message
     // it produces — the Inspector's per-message button finds it by this id.
     const messageId = crypto.randomUUID()
+    const spent: Pick<StreamingState, 'usage' | 'cacheUsage'> = { usage: null, cacheUsage: null }
 
     for await (const chunk of streamMessage({
       messages: recoveryMessages,
@@ -340,6 +342,7 @@ export async function attemptRequestLimitRecovery(
         fullResponse += chunk.content
         safeEnqueue(controller, encodeContentChunk(encoder, chunk.content))
       }
+      if (chunk.done) addCallUsage(spent, chunk)
     }
 
     // Save the recovery response as a message
@@ -353,14 +356,17 @@ export async function attemptRequestLimitRecovery(
       attachments: [],
       createdAt: now,
       participantId: characterParticipantId,
+      tokenCount: spent.usage?.totalTokens || null,
+      promptTokens: spent.usage?.promptTokens || null,
+      completionTokens: spent.usage?.completionTokens || null,
       recoveryType,
     })
 
     // Send done event
     safeEnqueue(controller, encodeDoneEvent(encoder, {
       messageId,
-      usage: null,
-      cacheUsage: null,
+      usage: spent.usage,
+      cacheUsage: spent.cacheUsage,
       attachmentResults: null,
       toolsExecuted: false,
     }))

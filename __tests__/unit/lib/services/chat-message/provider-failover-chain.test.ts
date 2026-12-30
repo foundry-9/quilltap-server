@@ -90,7 +90,7 @@ function makeRepos(profiles: ConnectionProfile[]) {
   }
 }
 
-function streamYielding(chunks: Array<{ content?: string; done?: boolean; rawResponse?: unknown }>) {
+function streamYielding(chunks: Array<{ content?: string; done?: boolean; rawResponse?: unknown; usage?: StreamingState['usage'] }>) {
   return async function* () {
     for (const c of chunks) yield c
   }
@@ -172,6 +172,26 @@ describe('attemptHardErrorFailover', () => {
     expect(state.effectiveApiKey).toBe('key-for-k1')
     // The primary's failure still leads the trail.
     expect(result.attempts.map((a) => a.profileName)).toEqual(['Primary'])
+  })
+
+  it('keeps what the replaced call used in the turn\'s counts', async () => {
+    const primary = makeProfile({ fallbackProfileId: 'p-understudy' })
+    const understudy = makeProfile({ id: 'p-understudy', name: 'Understudy', provider: 'OPENAI' })
+    const state = makeState(primary, { usage: { promptTokens: 100, completionTokens: 5, totalTokens: 105 } })
+
+    mockStreamMessageImpl.mockImplementation(
+      streamYielding([
+        { content: 'The understudy speaks.' },
+        { done: true, usage: { promptTokens: 90, completionTokens: 20, totalTokens: 110 } },
+      ]) as never
+    )
+
+    await attemptHardErrorFailover({
+      ...baseOpts(state, makeRepos([primary, understudy])),
+      error: pluginError(PLUGIN_ERROR_CODES.AUTH, 'Invalid or missing API key'),
+    })
+
+    expect(state.usage).toEqual({ promptTokens: 190, completionTokens: 25, totalTokens: 215 })
   })
 
   it('emits a failing-over status naming the understudy', async () => {

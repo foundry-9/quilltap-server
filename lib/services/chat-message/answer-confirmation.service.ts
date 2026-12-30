@@ -315,6 +315,8 @@ export interface RunAnswerConfirmationOptions {
   uncensoredFallback?: UncensoredFallbackOptions
   /** Emitted just before the re-affirmation pass (only when a rewrite is invited). */
   onAffirming?: () => void
+  /** What each answered call used, so that the message's counts include it. */
+  onUsage?: (usage: CheapLLMTaskResult<unknown>['usage']) => void
 }
 
 /**
@@ -326,7 +328,7 @@ export async function runAnswerConfirmation(
 ): Promise<AnswerConfirmationOutcome> {
   const {
     reply, reference, userId, chatId, messageId, characterId, characterName, conversationContext,
-    cheapLLMSelection, connectionProfile, isDangerousChat, uncensoredFallback, onAffirming,
+    cheapLLMSelection, connectionProfile, isDangerousChat, uncensoredFallback, onAffirming, onUsage,
   } = opts
 
   if (!cheapLLMSelection) {
@@ -371,6 +373,8 @@ export async function runAnswerConfirmation(
     })
     return { confirmed: null, revised: false, notes: null, revisedContent: null }
   }
+
+  onUsage?.(check.usage)
 
   if (!check.success || !check.result) {
     logger.warn('Answer confirmation check errored; marking unverified', { chatId, error: check.error })
@@ -445,6 +449,8 @@ export async function runAnswerConfirmation(
     return { confirmed: null, revised: false, notes: discrepancies, revisedContent: null }
   }
 
+  onUsage?.(reaff.usage)
+
   if (!reaff.success || !reaff.result) {
     logger.warn('Answer re-affirmation errored; marking unverified', { chatId, error: reaff.error })
     return { confirmed: null, revised: false, notes: discrepancies, revisedContent: null }
@@ -492,6 +498,8 @@ export interface MaybeConfirmAnswerOptions {
   onConfirming?: () => void
   /** Emitted just before the re-affirmation pass (only when a rewrite is invited). */
   onAffirming?: () => void
+  /** What each answered call used, so that the message's counts include it. */
+  onUsage?: (usage: CheapLLMTaskResult<unknown>['usage']) => void
 }
 
 /**
@@ -516,7 +524,7 @@ export async function maybeConfirmAnswer(opts: MaybeConfirmAnswerOptions): Promi
   const {
     repos, chatId, userId, chat, character, characterParticipant, reply, messageId, toolMessages,
     participantCharacters, globalEnabled, cheapLLMSelection, connectionProfile, conciergePolicy,
-    allProfiles, onConfirming, onAffirming,
+    allProfiles, onConfirming, onAffirming, onUsage,
   } = opts
 
   if (isUserDrivenTurn(chat, characterParticipant.id)) {
@@ -581,5 +589,6 @@ export async function maybeConfirmAnswer(opts: MaybeConfirmAnswerOptions): Promi
       isDangerousChat,
     },
     onAffirming,
+    onUsage,
   })
 }

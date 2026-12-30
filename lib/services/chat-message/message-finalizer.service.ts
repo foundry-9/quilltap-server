@@ -42,6 +42,7 @@ import { detectAndConvertRngPatterns } from './rng-pattern-detector.service'
 import { runCarinaMarkupQuery } from '@/lib/services/carina/markup-runner'
 import { runReplyTriggers } from './trigger-phrase-sites'
 import { buildRouteTrail } from './route-trail'
+import { addCallUsage } from './turn-usage'
 import type { RouteAttempt } from '@/lib/schemas/chat.types'
 import type { StorytellerTurnContext } from '@/lib/storyteller/types'
 import type { ToolEffect } from '@/lib/tools/effects'
@@ -110,7 +111,7 @@ export async function finalizeMessageResponse({
   storyteller,
   effectCeiling,
 }: FinalizeMessageResponseOptions): Promise<ProcessMessageResult> {
-  const { fullResponse, effectiveProfile, usage, cacheUsage, attachmentResults, rawResponse, thoughtSignature, reasoningContent, reasoningSegments } = streaming
+  const { fullResponse, effectiveProfile, attachmentResults, rawResponse, thoughtSignature, reasoningContent, reasoningSegments } = streaming
   const { seatConversation, content, builtContext, compressionEnabled, cheapLLMSelection, contextCompressionSettings, allProfiles } = compression
   const { conciergePolicy, chatSettings, participantCharacters, resolvedIdentity, userCharacterId } = triggers
   // A reply the operator hard-stopped is kept as it streamed: nothing here may
@@ -233,7 +234,10 @@ export async function finalizeMessageResponse({
       characterName: character.name,
       characterId: character.id,
     })),
+    onUsage: (usage) => addCallUsage(streaming, { usage }),
   })
+  // Read here and not before: the check above adds the calls it made.
+  const { usage, cacheUsage } = streaming
   if (confirmation) {
     confirmed = confirmation.confirmed
     if ('revised' in confirmation) {

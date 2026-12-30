@@ -49,6 +49,7 @@ import { saveAssistantMessage } from './message-finalizer.service'
 import { stripBrokenReplyMarkers } from './text-tool-strategies'
 import { saveToolMessages, type ToolWhisperContext } from './tool-execution.service'
 import { buildRouteTrail } from './route-trail'
+import { addCallUsage } from './turn-usage'
 import { attemptRequestLimitRecovery } from './recovery.service'
 import { attemptHardErrorFailover } from './provider-failover.service'
 import { collectAttachmentMimeTypes } from '@/lib/chat/image-transport-budget'
@@ -353,8 +354,7 @@ export async function runPrimaryStream(opts: RunPrimaryStreamOptions): Promise<P
       }
 
       if (chunk.done) {
-        streaming.usage = chunk.usage || null
-        streaming.cacheUsage = chunk.cacheUsage || null
+        addCallUsage(streaming, chunk)
         streaming.attachmentResults = chunk.attachmentResults || null
         streaming.rawResponse = chunk.rawResponse
         // This response's own thinking blocks, beside the raw response they
