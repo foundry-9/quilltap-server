@@ -232,7 +232,7 @@ defineFence({
     'lib/mount-index/scanner.ts#removeMountFile': { matches: 1, reason: 'the index follows what another program did on disk' },
     'lib/mount-index/conversion.ts#convertMountPointToDatabase': { matches: 1, reason: 'the entry of a file that had gone from disk when its store was converted' },
     // Files that nobody keeps open, or that go with what they belong to.
-    'lib/cascade-delete.ts#deleteFileCompletely': { matches: 1, reason: 'the chats and characters that used the pictures are being deleted with them' },
+    'lib/cascade-delete.ts#deleteOwnedImages': { matches: 1, reason: 'the chats and characters that used the pictures are being deleted with them' },
     'lib/background-jobs/maintenance/collapse-stale-chat-assets.ts#deleteCandidate': { matches: 1, reason: 'generated pictures of a chat nobody has used for a while' },
     'lib/characters/archive-service.ts#pruneVault': { matches: 1, reason: 'generated pictures of a character that is being archived' },
     'lib/console-engine/attachments.ts#discardConsoleAttachment': { matches: 1, reason: 'a file attached to a Console message that is discarded with it' },

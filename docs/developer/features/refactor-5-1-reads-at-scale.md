@@ -103,8 +103,8 @@ Also left out, with the reason:
 | L260 (#1192) | medium | The chats export picker compares every memory with every chat | `lib/system-tools/export.ts` `handleExportEntities` | traced | S13.P1 |
 | L258 (#1432) | medium | Deleting or archiving a character with tens of thousands of memories stops the server for many seconds | `lib/database/repositories/memories.repository.ts` `findDigestsContainingMembers` | run (scratch benchmark) | S13.P2 |
 | L259 (#1211) | medium | Each posted line re-reads the whole chat, and a failed re-read stores a message count of zero | `lib/database/repositories/chats-messages.ops.ts` `addMessage`, `deleteMessagesByIds` | traced | S13.P3 |
-| L252 | high | Deleting one filed picture decodes every message of every chat | `lib/files/get-file-associations.ts` `getFileAssociations`; `lib/files/dissociate-stored-file.ts` | traced | S13.P4 |
-| L254 | medium | Opening the character delete dialog reads every one of its chats in full | `lib/cascade-delete.ts` `findExclusiveImagesForChats` | traced | S13.P4 |
+| L252 | high | Deleting one filed picture decodes every message of every chat | `lib/files/get-file-associations.ts` `getFileAssociations`; `lib/files/dissociate-stored-file.ts` | traced | S13.P4 (#1519) |
+| L254 | medium | Opening the character delete dialog reads every one of its chats in full | `lib/cascade-delete.ts` `findExclusiveImagesForChats` | struck: its test passed before the change (S11.P1 had fixed it) | S13.P4 |
 | L256 (#1349) | medium | Console and help chat lists read every transcript to show counts | `handleList` in `server/routes/v1/brahma-console/route.ts`, `help-chats/route.ts`, `calliope/route.ts` | traced | S13.P5 |
 | L251 (#1186) | high | Global search loads every matching memory of every character, vectors included | `server/routes/v1/ui/search/route.ts` `GET` | traced | S13.P6 |
 | L257 (#1361) | medium | Recall loads every memory that mentions an anchor name, on each turn | `lib/memory/recall/gather.ts` `gather`, `gatherText` | traced | S13.P7 |
@@ -198,13 +198,13 @@ findMessageIds(chatId): Promise<string[]>                              // in tra
 countVisibleMessages(chatId): Promise<number>
 countVisibleByChatIds(chatIds): Promise<Map<string, number>>
 countAttachmentsByChatIds(chatIds): Promise<Map<string, number>>
-findAttachmentIdsInChats(chatIds): Promise<string[]>
+findAttachmentIdsInChats(chatIds): Promise<{ ids: string[]; unreadable: string[] }>
 ```
 
 - `MessageHeader` is a `Pick` of the message without its heavy columns, and `isParked`, worked out in SQL from whether `pendingExternalPrompt` is set. The turn state of S7.P24 needs that to pass over a seat with a parked Courier turn. A caller that turns out to need text does not compile.
 - `findTail`'s `where` is a closed set: `'any'`, `'visible'`, `'spoken'`, or a staff sender with a kind. `before` is a place (`createdAt`, `id`), so a caller can go further back.
 - A caller that wants "the last 20 lines the room heard" cannot say that in SQL, because `extractRoomConversation` decides it. It uses `readTailUntil(chatId, enough)` in `lib/chat/transcript-tail.ts`. That reads tails of 60 and goes back until `enough(events)` says so, or the chat ends.
-- `findAttachmentIdsInChats` gives every id the lines of these chats name, in one query with `json_each`. A list that will not parse throws and names the row, because a picture it holds would otherwise be missed. It says nothing about use: which messages use a file is S6.P3's `findAttachmentUses`, and this spec adds no second answer.
+- `findAttachmentIdsInChats` gives every id the lines of these chats name, in one query with `json_each`. A message whose list is damaged is named in `unreadable`, and gives no ids. It says nothing about use: which messages use a file is S6.P3's `findAttachmentUses`, and this spec adds no second answer.
 - `getMessages` keeps its name and its meaning: every event, in order.
 
 **Two readers keep the whole transcript on purpose:** the seat view in `conversation-search.ts` and the one in `read-conversation-handler.ts`. `heardBySeat` tells an old running summary by its first words. A header without text would let a character read a summary it must not see.
@@ -384,10 +384,10 @@ Every phase leaves `npm run lint`, `npx tsc`, `npm run typecheck:tests` and the 
 - Docs: `salon-turn.md`; the comment in `conversation-render.ts`. CHANGELOG.
 
 **S13.P4 — A chat's pictures are listed in one query and deleted in batches.** Flags B. Closes L252, L254. Size small, risk medium.
-- What: `findAttachmentIdsInChats` (§5.3). `findPicturesOnlyIn` (S11.P1) takes from it the pictures that the deleted chats' lines name, and `deleteConsoleAttachmentsForChat` takes its ids from it. `executeCascadeDelete` deletes its pictures through `deleteStoredFiles`, a batch at a time, so the messages are read once for a batch and not once for a picture. S11.P1's rule stands: the delete asks again just before each batch.
+- What: `findAttachmentIdsInChats` (§5.3). `readConsoleAttachmentIds` (S11.P2) takes its ids from it, before the chat is deleted; `deleteConsoleAttachments` discards them after it. The character delete does not ask it: a picture that a line only names is never one that may go (S11.P1). `executeCascadeDelete` deletes its pictures through `deleteStoredFiles`, a batch at a time, so the messages are read once for a batch and not once for a picture. S11.P1's rule stands: the delete asks again just before each batch.
 - Not here: `findAttachmentUses` and the rule for what is a use (S6.P3), `findPictureUsers` (S1.P2) and `findPicturesOnlyIn` (S11.P1). This phase calls them and changes no answer they give. S6.P3 takes most of the cost out of L252, because its lookup reads no transcript; the item closes here, when the last reader of whole transcripts on this path has gone.
 - Needs: S1.P2, S6.P3, S11.P1.
-- Test first: new cases in `cascade-delete.test.ts`, on real in-memory SQLite: with 20 chats the preview does not call `getMessages` (L254); with 40 pictures the number of statements on `chat_messages` follows the batches and not the pictures (L252). A new case in `lib/brahma-console/__tests__/attachments-store.test.ts`: deleting a console chat does not call `getMessages`. A list that does not parse stops the character delete's pictures. In a console chat's own delete, which its files never hold up, every file is kept and the failure is logged. S6.P3's `file-uses-from-messages.test.ts` holds the lookup itself to no transcript, and S11.P1's integration suite passes unedited.
+- Test first: new cases in `cascade-delete.test.ts`, on real in-memory SQLite: with 20 chats the preview does not call `getMessages` (L254); with 40 pictures the number of statements on `chat_messages` follows the batches and not the pictures (L252). A new case in `lib/brahma-console/__tests__/attachments-store.test.ts`: deleting a console chat does not call `getMessages`. A list that does not parse does not stop the character delete's pictures, and neither do messages that cannot be read when no picture is in question. In a console chat's own delete the files of the readable lists go and the damaged lists are counted; when the messages cannot be read, every file is kept and the failure is logged. S6.P3's `file-uses-from-messages.test.ts` holds the lookup itself to no transcript. S11.P1's integration suites pass; three cases of `cascade-delete-own-pictures.integration.test.ts` act at the door's one read of a batch's links, with their assertions unchanged.
 - Gate: `__tests__/unit/lib/files/file-uses-read.test.ts` fails on `getMessages(` under `lib/files/`, in `lib/cascade-delete.ts` and in `lib/console-engine/attachments.ts`. When S11.P19 moves the cascade to `lib/ownership/`, the gate's list follows it.
 - Docs: `document-stores.md`, `concierge-and-images.md`. CHANGELOG.
 
@@ -656,7 +656,7 @@ Each gate uses `__tests__/helpers/source-tree.ts`, strips comments with its `str
 |---|---|---|
 | A count that cannot be read leaves the stored count alone, until S3.P16 makes the line and its count one act. | The line is saved. A zero is wrong, and an error would make the caller post it twice. | P3 |
 | A damaged line counts as a visible message. | It is a line of the chat. SQL cannot validate a row. | P3 |
-| A chat line whose list of attachments cannot be read stops the delete of that chat's pictures. | The picture may be in it. S1.P2 and S6.P3 judge a doubt the same way: the picture stays. | P4 |
+| A damaged list of attachments on a line of a chat being deleted does not stop the delete of the pictures, or of a console conversation's other files. The console delete logs it and counts it in its answer (during the run, 2026-12-31). | Since S11.P1 a picture that a line merely names is never one that may go, and `findAttachmentUses` judges the doubt about use elsewhere, so a stop would protect nothing. | P4 |
 | Global search leaves out memories whose character is gone. | Today it asks character by character, so it does too. | P6 |
 | At most 500 anchor hits join the recall pool, and at most 500 rows per word without vectors. | A name in 8,000 memories does not narrow anything. The replay shows whether it matters. | P7 |
 | The Conversations tab matches whole words, the last one by its beginning, and no longer searches posts by Quilltap's staff. | It is what the search bar does. Matching inside words means decompressing every message. | P9 |
@@ -875,3 +875,16 @@ Each gate uses `__tests__/helpers/source-tree.ts`, strips comments with its `str
 - Items struck: none.
 
 **S13.P11, 2026-12-31. The list mode by `messageId` is retired.** L262 is closed (#1513). The route and the contract no longer take the parameter; a request with neither `characterId` nor `chatId` is a 400 that names those two. `messageId` beside either of them is ignored, as it was. No departure from the plan. An outside coding tool wrote this row from a brief.
+
+**S13.P4, 2026-12-31. A chat's pictures are listed in one query and deleted in batches.** L252 is closed (#1519). On the old code 40 pictures of a deleted character took 42 passes over `chat_messages`, and 26 took 28. Now each batch of up to 25 takes two: the check just before it, and the door's own.
+
+- `findAttachmentIdsInChats` is on `ChatMessagesOps` and `ChatsRepository`. A list counts as damaged by S6.P3's definition: anything but an array of text and nothing else. The answer names those messages beside the ids of the others. Only a failed read throws, because no caller wants a throw for one damaged list.
+- `deleteStoredFiles` takes `eachAt`, the place where the caller found each file. With it the uses are asked once for all, and each file is then judged by itself: one in use, moved or refused is kept, and the rest go. Without it the function is as it was, all or nothing, because a folder's delete needs that. `findFileUses` also answers which of the files are used (`usedIds`). `deleteFileCompletely` is gone.
+- **Struck: L254.** Its test passed before the change: S11.P1 had already taken the transcripts out of the preview. Nothing was changed for it. The gate covers its file.
+- **Departure: `findPicturesOnlyIn` does not ask `findAttachmentIdsInChats`**, whose one caller is the console delete. Under S11.P1's rule a picture that only a line names is never one that may go, since it was not made there. `files-of-deleted-chats.ts` is as it was before this row.
+- **Decided anew (§8): a damaged list holds nothing back.** The first version of this row stopped the pictures of the character delete, its own portraits too, and kept every file of a console conversation. The preview and the delete answer as they did before this row. `attachmentListsUnreadable` is new in the answer of the two console deletes, and null when the messages could not be read; the app does not read it yet.
+- **What can differ from before.** The door used to ask what uses a picture just before each one, and now asks just before each batch. The readers of this row measured that no turn of the event loop happens within a batch, so a request that has to wait for a turn cannot take a picture up between the batch's question and its delete.
+- **Measured by the same readers:** with 2,000 pictures in 300 chats the delete took 4.1 s against 37.9 s, and the longest hold was 68 ms against 537 ms.
+- `concierge-and-images.md` says nothing that this phase changes and is as it was. `characters.md` is changed instead.
+- **Changed tests:** `cascade-delete.test.ts` stands in for `deleteStoredFiles` and no longer for `deleteStoredFile`; the stand-in chats of `attachments-store.test.ts` answer the new method; the allowance in `deletes-close-open-documents.test.ts` names `deleteOwnedImages`. Three cases of `cascade-delete-own-pictures.integration.test.ts` act when the door has read the links of its batch, which is one read now; what they assert is unchanged, and each also asserts that its moment came. `cascade-delete-pictures.integration.test.ts` and `file-uses-from-messages.test.ts` pass unedited.
+- Items struck: L254.

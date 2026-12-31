@@ -46,6 +46,14 @@ export interface AttachmentUse {
   messageId: string;
 }
 
+/** What the messages of some chats carry ({@link ChatMessagesOps.findAttachmentIdsInChats}). */
+export interface AttachmentsOfChats {
+  /** Every file the readable lists name, once, in transcript order. */
+  ids: string[];
+  /** The messages whose list is damaged. What they carry is in no part of `ids`. */
+  unreadable: string[];
+}
+
 /** A line's text, and the chat it is in. */
 export interface LineText {
   chatId: string;
@@ -458,6 +466,44 @@ export class ChatMessagesOps {
       logger.debug('Chat attachment counts', { chats: chatIds.length, withAttachments: rows.length });
       return new Map(rows.map((r) => [r.chatId, Number(r.total)]));
     }, 'Failed to count the attachments of chats', { chatCount: chatIds.length });
+  }
+
+  /**
+   * Every file id the messages of these chats name in their `attachments`, each
+   * once, in transcript order, in one query that reads no message text. It says
+   * what the lines carry and nothing about who else uses a file: that is
+   * {@link findAttachmentUses}. A list that is damaged (not an array of text and
+   * nothing else) gives no ids, and its message is named beside them.
+   *
+   * @throws when the messages cannot be read: that is not "no files"
+   */
+  async findAttachmentIdsInChats(chatIds: readonly string[]): Promise<AttachmentsOfChats> {
+    if (chatIds.length === 0) return { ids: [], unreadable: [] };
+    return safeQuery(async () => {
+      const list = sqlInList(chatIds);
+      // A list that cannot be unpacked is read as `[0]`, so its message comes
+      // back with an entry that is not text. The CASE keeps `json_type` and
+      // `json_each` off text that is not JSON.
+      const rows = await rawQuery<Array<{ messageId: string; fileId: string; sound: number }>>(
+        `SELECT m."id" AS "messageId", named.value AS "fileId", named.type = 'text' AS "sound"
+           FROM "chat_messages" AS m
+          CROSS JOIN json_each(
+            CASE WHEN NOT json_valid(m."attachments") THEN '[0]'
+                 WHEN json_type(m."attachments") <> 'array' THEN '[0]'
+                 ELSE m."attachments" END
+          ) AS named
+          WHERE m."chatId" IN ${list.sql}
+            AND m."type" = 'message'
+            AND m."attachments" IS NOT NULL
+            AND m."attachments" NOT IN ('', '[]', 'null')
+          ORDER BY m."createdAt", m."id", named.key`,
+        list.params,
+      );
+      const damaged = new Set(rows.filter((row) => !row.sound).map((row) => row.messageId));
+      const ids = [...new Set(rows.filter((row) => !damaged.has(row.messageId)).map((row) => row.fileId))];
+      logger.debug('Attachments the messages of some chats name', { chats: chatIds.length, attachments: ids.length, unreadable: damaged.size });
+      return { ids, unreadable: [...damaged] };
+    }, 'Failed to list the attachments of chats', { collection: 'chat_messages', chatCount: chatIds.length });
   }
 
   /**

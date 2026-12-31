@@ -148,7 +148,7 @@
     "lib/database/repositories/text-replacement-rules.repository.ts": 1,
     "lib/export/library-files.ts": 2,
     "lib/export/ndjson-writer.ts": 2,
-    "lib/files/delete-stored-file.ts": 2,
+    "lib/files/delete-stored-file.ts": 3,
     "lib/files/files-of-deleted-chats.ts": 5,
     "lib/files/stray-files.ts": 1,
     "lib/inventory/dependents.ts": 2,

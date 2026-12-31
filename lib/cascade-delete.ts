@@ -9,7 +9,7 @@ import { logger } from '@/lib/logger'
 import { getRepositories } from '@/lib/repositories/factory'
 import { retireMemories } from '@/lib/memory/retire'
 import { memoryIndex } from '@/lib/memory/index-store'
-import { deleteStoredFile } from '@/lib/files/delete-stored-file'
+import { deleteStoredFiles } from '@/lib/files/delete-stored-file'
 import {
   findPicturesOnlyIn,
   picturesStillOnlyIn,
@@ -20,26 +20,6 @@ import { pictureLineReader } from '@/lib/files/pictures-in-lines'
 import { forEachRow } from '@/lib/utils/for-each-row'
 import type { ChatMetadata } from '@/lib/schemas/types'
 import { toError } from '@/lib/error-utils'
-
-/**
- * Delete one of a cascade's exclusive files: by its link id through the one
- * delete door, `deleteStoredFile` (refactor 4.17 Phase 8 part 2), which takes
- * its meta, subjects and aliases, and the content when no other link holds it.
- * This is called after the owning rows have gone, so the door still refuses a
- * file that any remaining character or message names, including one added after
- * the check. With `onlyAt` it also keeps a file that has left that place.
- * `gone`: somebody else had deleted it already.
- */
-export async function deleteFileCompletely(
-  linkId: string,
-  onlyAt?: Pick<OwnedPicture, 'mountPointId' | 'relativePath'>,
-): Promise<'deleted' | 'kept' | 'gone'> {
-  const repos = getRepositories()
-  const result = await deleteStoredFile(linkId, onlyAt ? { onlyAt } : {}, repos)
-  logger.debug('[CascadeDelete] Stored file delete through the door', { context: { linkId, status: result.status } })
-  if (result.status === 'not-found') return result.movedAway ? 'kept' : 'gone'
-  return result.status === 'deleted' ? 'deleted' : 'kept'
-}
 
 export interface ExclusiveChatInfo {
   chat: ChatMetadata
@@ -173,8 +153,11 @@ export async function getCascadeDeletePreview(
 /**
  * Delete the images that belonged to a deleted character and its chats: the
  * cascade's last step, when no failure can leave a chat or a character without
- * them. What uses them is asked again before each batch. An image that cannot
- * be asked about, or whose delete fails, is kept.
+ * them. What uses them is asked again before each batch. The batch then goes
+ * through the one delete door, `deleteStoredFiles`, which asks once more for the
+ * whole batch, refuses each image that anything still names, and keeps one that
+ * has left its place. An image that cannot be asked about, or whose delete
+ * fails, is kept.
  */
 async function deleteOwnedImages(
   images: readonly OwnedPicture[],
@@ -205,14 +188,17 @@ async function deleteOwnedImages(
         context: { characterId, planned: images.length, deletedImages },
       }, error)
     }
-    for (const image of still) {
-      try {
-        const outcome = await deleteFileCompletely(image.linkId, image)
-        if (outcome === 'deleted') deletedImages++
-        else if (outcome === 'gone') goneImages++
-      } catch (err) {
-        logger.error(`Failed to delete image ${image.linkId}`, { context: { characterId, linkId: image.linkId } }, toError(err))
-      }
+    if (still.length === 0) return
+    try {
+      const linkIds = still.map(image => image.linkId)
+      const eachAt = new Map(still.map(image => [image.linkId, image]))
+      const outcome = await deleteStoredFiles(linkIds, { eachAt }, getRepositories())
+      deletedImages += outcome.deleted.length
+      goneImages += outcome.gone.length
+    } catch (err) {
+      logger.error('[CascadeDelete] Failed to delete a batch of images; keeping them', {
+        context: { characterId, images: still.length },
+      }, toError(err))
     }
   })
   const keptImages = images.length - deletedImages - goneImages

@@ -38,7 +38,8 @@
  * /api/v1/mount-points/[id]?action=delete-file`, the CLI's `stores delete`,
  * through the same function. A folder
  * deleted with everything in it (`folder-ops.deleteFolder`, `recursive`) goes
- * through {@link deleteStoredFiles}, which asks once for all of its files.
+ * through {@link deleteStoredFiles}, which asks once for all of its files. So do
+ * the pictures of a deleted character, a batch at a time (`lib/cascade-delete.ts`).
  *
  * Server-only.
  *
@@ -243,9 +244,59 @@ export async function deleteStoredFile(
   };
 }
 
+export interface DeleteStoredFilesOptions extends Pick<DeleteStoredFileOptions, 'dissociate' | 'watchRemoval'> {
+  /** Judge each file by itself. Where the caller found each one, by link id: it goes only from there (`onlyAt`). */
+  eachAt?: ReadonlyMap<string, NonNullable<DeleteStoredFileOptions['onlyAt']>>;
+}
+
 export type DeleteStoredFilesResult =
   | { status: 'deleted'; deleted: number; dissociated: boolean }
   | { status: 'in-use'; associations: FileAssociation };
+
+/** What became of each file of a `deleteStoredFiles` with `eachAt`. Every link id is in one of the lists. */
+export interface DeleteEachResult {
+  status: 'each';
+  deleted: string[];
+  /** Still there: in use, moved since the caller found it, or its delete failed, which is logged. */
+  kept: string[];
+  /** Somebody else had deleted it already. */
+  gone: string[];
+}
+
+/** {@link deleteStoredFiles} with `eachAt`. */
+async function deleteEachUnused(
+  linkIds: readonly string[],
+  eachAt: NonNullable<DeleteStoredFilesOptions['eachAt']>,
+  repos: RepositoryContainer,
+): Promise<DeleteEachResult> {
+  const result: DeleteEachResult = { status: 'each', deleted: [], kept: [], gone: [] };
+  const there = (await repos.docMountFileLinks.findByIdsWithContentOrThrow([...linkIds])).map((link) => link.id);
+  const found = new Set(there);
+  result.gone.push(...new Set(linkIds.filter((linkId) => !found.has(linkId))));
+
+  const { usedIds } = await findFileUses(there, repos);
+  for (const linkId of there) {
+    const onlyAt = eachAt.get(linkId);
+    if (!onlyAt || usedIds.has(linkId)) {
+      logger.debug('A stored file is in use, so it is kept', { context: LOG_CONTEXT, linkId });
+      result.kept.push(linkId);
+      continue;
+    }
+    try {
+      const outcome = await removeStoredLink(linkId, { dissociated: false, onlyAt }, repos);
+      if (outcome.status === 'removed') result.deleted.push(linkId);
+      else if (outcome.status === 'gone') result.gone.push(linkId);
+      else result.kept.push(linkId);
+    } catch (error) {
+      logger.error('Could not delete one of several stored files; it is kept', { context: LOG_CONTEXT, linkId, error: getErrorMessage(error) });
+      result.kept.push(linkId);
+    }
+  }
+  logger.info('Stored files deleted, each by itself', {
+    context: LOG_CONTEXT, requested: linkIds.length, deleted: result.deleted.length, kept: result.kept.length, gone: result.gone.length,
+  });
+  return result;
+}
 
 /**
  * Delete several stored files as one: what a recursive folder delete does.
@@ -260,12 +311,28 @@ export type DeleteStoredFilesResult =
  * files already gone, and the ones still there keep every use they had (#1139).
  * So does a file that was moved somewhere else after the uses were asked: it is
  * no longer where the caller found it, and it is not deleted.
+ *
+ * With `eachAt` (a character's delete) each file is judged by itself: the uses
+ * are still asked once for all, but one that is in use, has left its place or
+ * cannot be deleted is kept and the rest go. When the uses cannot be read it
+ * throws, and nothing is deleted.
  */
 export async function deleteStoredFiles(
   linkIds: readonly string[],
-  opts: Pick<DeleteStoredFileOptions, 'dissociate' | 'watchRemoval'> = {},
+  opts: { eachAt: NonNullable<DeleteStoredFilesOptions['eachAt']> },
+  repos?: RepositoryContainer,
+): Promise<DeleteEachResult>;
+export async function deleteStoredFiles(
+  linkIds: readonly string[],
+  opts?: Pick<DeleteStoredFilesOptions, 'dissociate' | 'watchRemoval'>,
+  repos?: RepositoryContainer,
+): Promise<DeleteStoredFilesResult>;
+export async function deleteStoredFiles(
+  linkIds: readonly string[],
+  opts: DeleteStoredFilesOptions = {},
   repos: RepositoryContainer = getRepositories(),
-): Promise<DeleteStoredFilesResult> {
+): Promise<DeleteStoredFilesResult | DeleteEachResult> {
+  if (opts.eachAt) return deleteEachUnused(linkIds, opts.eachAt, repos);
   const dissociate = opts.dissociate === true;
   if (linkIds.length === 0) return { status: 'deleted', deleted: 0, dissociated: false };
 

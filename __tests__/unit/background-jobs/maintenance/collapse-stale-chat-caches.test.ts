@@ -21,10 +21,9 @@ jest.mock('@/lib/services/chat-message/compression-cache.service', () => ({
 }));
 jest.mock('@/lib/instance-settings', () => ({ getDataRetentionSettings: jest.fn() }));
 // Transitive imports of the shared isStale gate (collapse-stale-chat-assets);
-// mocked so this unit test never touches photo/link/cascade machinery.
+// mocked so this unit test never touches photo/link machinery.
 jest.mock('@/lib/files/stored-file-ref', () => ({ resolveStoredFileImage: jest.fn() }));
 jest.mock('@/lib/photos/photo-link-summary', () => ({ readPhotoLinkSummaryBySha256: jest.fn() }));
-jest.mock('@/lib/cascade-delete', () => ({ deleteFileCompletely: jest.fn() }));
 
 const mockGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>;
 const mockRawQuery = rawQuery as jest.MockedFunction<typeof rawQuery>;

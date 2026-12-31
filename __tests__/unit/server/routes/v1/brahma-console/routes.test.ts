@@ -31,7 +31,7 @@ jest.mock('@/lib/brahma-console/attachments', () => ({
   discardConsoleAttachment: jest.fn(),
   findConsoleAttachmentLink: jest.fn(),
   describeConsoleAttachments: jest.fn(async () => new Map()),
-  readConsoleAttachmentIds: jest.fn(async () => ['file-1', 'file-2', 'file-3']),
+  readConsoleAttachmentIds: jest.fn(async () => ({ ids: ['file-1', 'file-2', 'file-3'], unreadableLists: 1 })),
   deleteConsoleAttachments: jest.fn(async () => ({ deleted: 2, kept: 1 })),
 }))
 
@@ -379,7 +379,7 @@ describe('DELETE', () => {
     expect(res.status).toBe(200)
     expect(deleteConsoleAttachments).toHaveBeenCalledWith(repos, CHAT, ['file-1', 'file-2', 'file-3'])
     expect(repos.chats.delete).toHaveBeenCalledWith(CHAT, { discardAttachments: false })
-    await expect(res.json()).resolves.toMatchObject({ attachmentsDeleted: 2, attachmentsKept: 1 })
+    await expect(res.json()).resolves.toMatchObject({ attachmentsDeleted: 2, attachmentsKept: 1, attachmentListsUnreadable: 1 })
   })
 
   it('keeps the attachments when the delete throws', async () => {

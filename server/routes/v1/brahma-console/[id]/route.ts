@@ -335,7 +335,7 @@ async function handleDelete(
   // moved ones are kept. They go last, so a conversation that could not be
   // deleted keeps its files. (`chats.delete` discards them on every other path
   // that deletes a Brahma chat; here the answer counts them.)
-  const attachmentIds = await readConsoleAttachmentIds(repos, id);
+  const { ids: attachmentIds, unreadableLists } = await readConsoleAttachmentIds(repos, id);
 
   const deleted = await repos.chats.delete(id, { discardAttachments: false });
   if (!deleted) {
@@ -343,12 +343,13 @@ async function handleDelete(
   }
   const attachments = await deleteConsoleAttachments(repos, id, attachmentIds);
 
-  logger.info('Brahma Console chat deleted', { chatId: id, attachmentsDeleted: attachments.deleted, attachmentsKept: attachments.kept });
+  logger.info('Brahma Console chat deleted', { chatId: id, attachmentsDeleted: attachments.deleted, attachmentsKept: attachments.kept, attachmentListsUnreadable: unreadableLists });
 
   return successResponse({
     message: 'Brahma Console chat deleted successfully',
     attachmentsDeleted: attachments.deleted,
     attachmentsKept: attachments.kept,
+    attachmentListsUnreadable: unreadableLists,
   });
 }
 

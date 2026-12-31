@@ -476,22 +476,35 @@ export function collectAttachmentIds(
   return ids
 }
 
+/** What a conversation takes with it when it is deleted ({@link readConsoleAttachmentIds}). */
+export interface ConsoleChatAttachments {
+  /** The files its messages name. */
+  ids: string[]
+  /** How many messages have a damaged list, whose files stay; null when the messages could not be read at all, and every file stays. */
+  unreadableLists: number | null
+}
+
 /**
- * The attachments a chat's messages name. Read before the chat is deleted, for
- * {@link deleteConsoleAttachments} after it. A transcript that cannot be read
- * is logged and names none: it never blocks the chat's own deletion.
+ * The attachments a chat's messages name, from that column alone. Read before
+ * the chat is deleted, for {@link deleteConsoleAttachments} after it. What
+ * cannot be read is logged and counted, and never blocks the chat's own
+ * deletion or that of the files the other messages name.
  */
-export async function readConsoleAttachmentIds(repos: Repos, chatId: string): Promise<string[]> {
+export async function readConsoleAttachmentIds(repos: Repos, chatId: string): Promise<ConsoleChatAttachments> {
   try {
-    const ids = collectAttachmentIds(await repos.chats.getMessages(chatId))
-    logger.debug('readConsoleAttachmentIds: done', { chatId, attachments: ids.length })
-    return ids
+    const { ids, unreadable } = await repos.chats.findAttachmentIdsInChats([chatId])
+    const unreadableLists = unreadable.length
+    if (unreadableLists > 0) {
+      logger.warn('readConsoleAttachmentIds: some messages have a damaged list of attachments; the files only they name are kept', { chatId, unreadableLists })
+    }
+    logger.debug('readConsoleAttachmentIds: done', { chatId, attachments: ids.length, unreadableLists })
+    return { ids, unreadableLists }
   } catch (error) {
-    logger.warn('readConsoleAttachmentIds: could not read the transcript', {
+    logger.warn('readConsoleAttachmentIds: could not read which files the messages name; keeping them all', {
       chatId,
       error: getErrorMessage(error),
     })
-    return []
+    return { ids: [], unreadableLists: null }
   }
 }
 

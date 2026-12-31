@@ -165,6 +165,35 @@ function failWith(table: string, repository: () => object, method: string) {
     }
   });
 }
+/**
+ * Do something when the delete door has read the links of its batch and has not
+ * asked yet what uses them. That is the first read of links after the check
+ * before the batch is over, whose last question is which characters use them.
+ */
+function whenTheDoorHasReadItsLinks(act: () => Promise<unknown>) {
+  const { characters, docMountFileLinks } = repos();
+  let at: 'before' | 'checking' | 'checked' | 'done' = 'before';
+  const drop = characters.delete.bind(characters);
+  jest.spyOn(characters, 'delete').mockImplementationOnce(async (id: string) => {
+    at = 'checking';
+    return drop(id);
+  });
+  const users = characters.findPictureUsers.bind(characters);
+  jest.spyOn(characters, 'findPictureUsers').mockImplementation(async (ids) => {
+    if (at === 'checking') at = 'checked';
+    return users(ids);
+  });
+  const read = docMountFileLinks.findByIdsWithContentOrThrow.bind(docMountFileLinks);
+  jest.spyOn(docMountFileLinks, 'findByIdsWithContentOrThrow').mockImplementation(async (ids) => {
+    const links = await read(ids);
+    if (at === 'checked') {
+      at = 'done';
+      await act();
+    }
+    return links;
+  });
+  return () => at === 'done';
+}
 const damagePortraits = (characterId: string, stored: string) =>
   getRawDatabase()!.prepare('UPDATE characters SET avatarOverrides = ? WHERE id = ?').run(stored, characterId);
 const setChatPortraitsRaw = (chatId: string, stored: string) =>
@@ -540,13 +569,11 @@ describe('the rule and its neighbours', () => {
   it('one moved into an album while the door reads its uses stays', async () => {
     const moved = await uploadInComposer(chat);
     const destPath = `photos/${randomUUID()}.webp`;
-    const read = repos().docMountFileLinks.findByIdWithContent.bind(repos().docMountFileLinks);
-    jest.spyOn(repos().docMountFileLinks, 'findByIdWithContent').mockImplementationOnce(async (id: string) => {
-      const link = (await read(id))!;
-      await moveFile({ sourceMountPointId: link.mountPointId, sourcePath: link.relativePath, destMountPointId: link.mountPointId, destPath });
-      return link;
-    });
+    const link = await linkOf(moved);
+    const happened = whenTheDoorHasReadItsLinks(() =>
+      moveFile({ sourceMountPointId: link.mountPointId, sourcePath: link.relativePath, destMountPointId: link.mountPointId, destPath }));
     expect(await deleteWith()).toMatchObject({ success: true, deletedImages: 0, keptImages: 1 });
+    expect(happened()).toBe(true);
     expect((await linkOf(moved)).relativePath).toBe(destPath);
   });
 
@@ -619,6 +646,7 @@ describe('the rule and its neighbours', () => {
 
   it.each(['before the second check', 'while the door reads'])('one that another window deletes %s is neither deleted here nor kept', async (when) => {
     const [taken, free] = [await uploadInComposer(chat), await uploadInComposer(chat)];
+    let happened = () => true;
     if (when === 'before the second check') {
       const drop = repos().characters.delete.bind(repos().characters);
       jest.spyOn(repos().characters, 'delete').mockImplementationOnce(async (id: string) => {
@@ -626,18 +654,10 @@ describe('the rule and its neighbours', () => {
         return drop(id);
       });
     } else {
-      const read = repos().docMountFileLinks.findByIdWithContent.bind(repos().docMountFileLinks);
-      let first = true;
-      jest.spyOn(repos().docMountFileLinks, 'findByIdWithContent').mockImplementation(async (id: string) => {
-        const link = await read(id);
-        if (first && id === taken) {
-          first = false;
-          await deleteStoredFile(taken, { dissociate: true });
-        }
-        return link;
-      });
+      happened = whenTheDoorHasReadItsLinks(() => deleteStoredFile(taken, { dissociate: true }));
     }
     expect(await deleteWith()).toMatchObject({ success: true, deletedImages: 1, keptImages: 0, imagesUnchecked: null });
+    expect(happened()).toBe(true);
     expect([await isThere(taken), await isThere(free)]).toEqual([false, false]);
   });
 
@@ -871,12 +891,9 @@ describe('the operator\'s profile picture', () => {
 
   it('chosen between the check and the delete, it is refused by the door too', async () => {
     const mine = await generateIn([chat]);
-    const read = repos().docMountFileLinks.findByIdWithContent.bind(repos().docMountFileLinks);
-    jest.spyOn(repos().docMountFileLinks, 'findByIdWithContent').mockImplementationOnce(async (id: string) => {
-      setProfile(`/api/v1/files/${mine}`);
-      return read(id);
-    });
+    const happened = whenTheDoorHasReadItsLinks(async () => setProfile(`/api/v1/files/${mine}`));
     expect(await deleteWith()).toMatchObject({ success: true, deletedImages: 0, keptImages: 1 });
+    expect(happened()).toBe(true);
     expect(await isThere(mine)).toBe(true);
   });
 

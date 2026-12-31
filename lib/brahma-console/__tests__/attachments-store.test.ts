@@ -14,6 +14,11 @@ jest.mock('@/lib/documents/operator-doc-actions', () => ({
 }))
 jest.mock('@/lib/doc-edit/uri-producers', () => ({ docStoreUriFor: jest.fn() }))
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
+jest.mock('@/lib/logger', () => {
+  const logger: Record<string, unknown> = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }
+  logger.child = jest.fn(() => logger)
+  return { logger }
+})
 
 import { storeConsoleAttachment, discardConsoleAttachment, deleteConsoleAttachments, readConsoleAttachmentIds } from '../attachments'
 import { resolveOwnerStore } from '@/lib/mount-index/reach'
@@ -22,6 +27,9 @@ import { getGeneralMountPointId, recordConsoleUpload } from '@/lib/instance-sett
 import { deleteDocument } from '@/lib/documents/core'
 import { resolveOperatorDocPath } from '@/lib/documents/operator-doc-actions'
 import { getRepositories } from '@/lib/repositories/factory'
+import { logger } from '@/lib/logger'
+import { chatRows } from '@/__tests__/helpers/chat-rows'
+import { fakeRepositories } from '@/__tests__/helpers/fake-repositories'
 
 const GENERAL = 'general-mp'
 
@@ -45,10 +53,7 @@ function makeRepos() {
       ]),
     },
     chats: {
-      getMessages: jest.fn(async () => [
-        { type: 'message', attachments: ['inBrahma', 'moved'] },
-        { type: 'message', attachments: ['otherStore', 'gone', 'inBrahma'] },
-      ]),
+      findAttachmentIdsInChats: jest.fn(async () => ({ ids: ['inBrahma', 'moved', 'otherStore', 'gone'], unreadable: [] as string[] })),
     },
   }
 }
@@ -145,13 +150,56 @@ describe('discardConsoleAttachment', () => {
 
 describe('deleteConsoleAttachments', () => {
   it('deletes what is still under Brahma/ and spares the rest', async () => {
-    const out = await deleteConsoleAttachments(repos as never, 'chat-1', await readConsoleAttachmentIds(repos as never, 'chat-1'))
+    const out = await deleteConsoleAttachments(repos as never, 'chat-1', (await readConsoleAttachmentIds(repos as never, 'chat-1')).ids)
     expect(out).toEqual({ deleted: 1, kept: 2 })
     expect(deleteDocument).toHaveBeenCalledTimes(1)
   })
 
   it('never throws when a delete fails', async () => {
     jest.mocked(deleteDocument).mockRejectedValue(new Error('disk on fire'))
-    await expect(deleteConsoleAttachments(repos as never, 'chat-1', await readConsoleAttachmentIds(repos as never, 'chat-1'))).resolves.toEqual({ deleted: 0, kept: 3 })
+    await expect(deleteConsoleAttachments(repos as never, 'chat-1', (await readConsoleAttachmentIds(repos as never, 'chat-1')).ids)).resolves.toEqual({ deleted: 0, kept: 3 })
+  })
+})
+
+/** Refactor 5.1, S13.P4: the ids are asked of the messages' `attachments` alone, on a real database. */
+describe('readConsoleAttachmentIds', () => {
+  let chats: ReturnType<typeof chatRows>
+  beforeEach(() => { chats = chatRows() })
+  afterEach(() => chats.close())
+
+  const readIds = async (chatId: string) => {
+    const container = fakeRepositories({ chats: chats.stubs })
+    const ids = await readConsoleAttachmentIds(container.container, chatId)
+    expect(container.mocks.chats.getMessages).not.toHaveBeenCalled()
+    return ids
+  }
+
+  const warnings = () => jest.mocked(logger.warn).mock.calls.filter(([message]) => message.startsWith('readConsoleAttachmentIds'))
+
+  it('names each file once, in transcript order, and reads no transcript', async () => {
+    const chatId = chats.addChat('The Console')
+    chats.addMessage(chatId, { attachments: ['zinnia', 'aster'] })
+    chats.addMessage(chatId, { attachments: ['fern', 'zinnia'] })
+    chats.addMessage(chats.addChat('Another'), { attachments: ['elsewhere'] })
+    expect(await readIds(chatId)).toEqual({ ids: ['zinnia', 'aster', 'fern'], unreadableLists: 0 })
+    expect(warnings()).toEqual([])
+  })
+
+  it('a damaged list does not hold back the files of the other messages, and is counted', async () => {
+    const chatId = chats.addChat('The Console')
+    chats.addMessage(chatId, { attachments: ['inBrahma'] })
+    chats.addMessage(chatId, { attachments: '["other", "' })
+    const read = await readIds(chatId)
+    expect(read).toEqual({ ids: ['inBrahma'], unreadableLists: 1 })
+    expect(await deleteConsoleAttachments(repos as never, chatId, read.ids)).toEqual({ deleted: 1, kept: 0 })
+    expect(deleteDocument).toHaveBeenCalledWith(expect.objectContaining({ relativePath: 'Brahma/a.webp' }), { linkId: 'inBrahma' })
+    expect(warnings()).toEqual([[expect.any(String), { chatId, unreadableLists: 1 }]])
+  })
+
+  it('names none, and says that it cannot tell how many, when the messages cannot be read', async () => {
+    const chatId = chats.addChat('The Console')
+    chats.breakReads()
+    expect(await readIds(chatId)).toEqual({ ids: [], unreadableLists: null })
+    expect(warnings()).toEqual([[expect.any(String), { chatId, error: expect.stringContaining('chat_messages') }]])
   })
 })

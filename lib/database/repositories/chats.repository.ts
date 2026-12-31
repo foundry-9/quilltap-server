@@ -50,7 +50,7 @@ import { ChatImpersonationOps } from './chats-impersonation.ops';
 import { ChatTokenTrackingOps } from './chats-tokens.ops';
 import type { UsageTally } from '@/lib/llm/profile-usage';
 import { ChatMessageRowSchema } from '@/lib/schemas/chat-message-row.types';
-import { ChatMessagesOps, type AttachmentUse, type LineText } from './chats-messages.ops';
+import { ChatMessagesOps, type AttachmentsOfChats, type AttachmentUse, type LineText } from './chats-messages.ops';
 import {
   ChatTranscriptOps,
   type TranscriptInsertOptions,
@@ -490,7 +490,7 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
                 const { consoleAttachmentFolderFor, readConsoleAttachmentIds, deleteConsoleAttachments } = await import('@/lib/console-engine/attachments');
                 const folder = consoleAttachmentFolderFor(chat.chatType);
                 if (folder) {
-                  const ids = await readConsoleAttachmentIds(getRepositories(), id);
+                  const { ids } = await readConsoleAttachmentIds(getRepositories(), id);
                   discardFiles = () => deleteConsoleAttachments(folder, getRepositories(), id, ids);
                 }
               }
@@ -699,6 +699,11 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
   /** How many different files each chat's messages name; absent means 0. Throws when that cannot be read. */
   async countAttachmentsByChatIds(chatIds: readonly string[]): Promise<Map<string, number>> {
     return this.messagesOps.countAttachmentsByChatIds(chatIds);
+  }
+
+  /** Every file id the messages of these chats name, and the messages whose list is damaged; throws when they cannot be read. */
+  async findAttachmentIdsInChats(chatIds: readonly string[]): Promise<AttachmentsOfChats> {
+    return this.messagesOps.findAttachmentIdsInChats(chatIds);
   }
 
   /** When these messages were said, by id; absent means not here. Throws when that cannot be read. */

@@ -202,13 +202,14 @@ async function handleDelete(_req: Request, context: RequestContext, id: string):
   // kept. They go last, so a conversation that could not be deleted keeps its
   // files. (`chats.delete` discards them on every other path; here the answer
   // counts them.)
-  const attachmentIds = await readConsoleAttachmentIds(repos, id);
+  const { ids: attachmentIds, unreadableLists } = await readConsoleAttachmentIds(repos, id);
   const deleted = await repos.chats.delete(id, { discardAttachments: false });
   if (!deleted) return serverError('Failed to delete the conversation');
   const attachments = await deleteConsoleAttachments(CALLIOPE_ATTACHMENT_FOLDER, repos, id, attachmentIds);
 
-  logger.info('Calliope conversation deleted', { chatId: id, attachmentsDeleted: attachments.deleted, attachmentsKept: attachments.kept });
-  return successResponse({ deleted: true, attachmentsDeleted: attachments.deleted, attachmentsKept: attachments.kept });
+  const counts = { attachmentsDeleted: attachments.deleted, attachmentsKept: attachments.kept, attachmentListsUnreadable: unreadableLists };
+  logger.info('Calliope conversation deleted', { chatId: id, ...counts });
+  return successResponse({ deleted: true, ...counts });
 }
 
 // ============================================================================

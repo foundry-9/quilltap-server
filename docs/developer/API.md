@@ -229,7 +229,7 @@ Routes: [`brahma-console`](#brahma-console). Engine: `lib/services/brahma-consol
 - `POST /api/v1/brahma-console?action=upload` takes multipart field `file` (the Salon's size limit, any type). It is not bound to a chat: the file is stored flat at `Brahma/<free name>` in Quilltap General, and the attachment id is the mount-file link id (`lib/brahma-console/attachments.ts`). Images are transcoded as everywhere, so the stored name follows the stored bytes. An `.svg` kept as a document answers `mimeType: 'text/plain'` and `isImage: false`, because the model is sent its code (#1014).
 - `?action=discard-upload` deletes the file only while it is still directly under `Brahma/`; it answers `{ outcome: 'deleted' | 'kept-moved' | 'missing' }`. The daily maintenance deletes an upload that was neither sent nor discarded a week after it was made, unless it was moved, renamed or edited, is filed for something, or is a character's portrait (`sweepUnsentConsoleUploads`, #1055).
 - Each `fileIds` entry on `POST /api/v1/brahma-console/[id]/messages` must be a link under `Brahma/` in General, else 400. `content` may be empty when `fileIds` is not.
-- Deleting a chat deletes its attachments that are still directly under `Brahma/`; a file the user moved elsewhere is kept. The answer counts `attachmentsDeleted` and `attachmentsKept`.
+- Deleting a chat deletes its attachments that are still directly under `Brahma/`; a file the user moved elsewhere is kept. The answer counts `attachmentsDeleted` and `attachmentsKept`. `attachmentListsUnreadable` is the number of messages whose list of attachments is damaged; a file that only such a message names stays, and the files of the other messages go. It is `null` when the messages could not be read, and every file then stays.
 
 #### Saving output
 
@@ -245,7 +245,7 @@ Routes: [`calliope`](#calliope). Same console engine as Brahma (`lib/services/co
 
 #### Conversations
 
-A conversation (`chatType: 'calliope'`) is about one theme draft (`chats.themeDraftId`) and is deleted with its draft. It has no memory and no Concierge, and is kept out of global search. `POST /api/v1/calliope` is a 404 when the draft does not exist; the profile defaults to Calliope's own setting, then the default profile. Reference pictures upload, discard and delete, and are swept when never sent, exactly as the Console's attachments are, under `Calliope/` in Quilltap General (`lib/console-engine/attachments.ts`). `POST /api/v1/calliope/[id]?action=stop-turn` stops her reply as the Console's does.
+A conversation (`chatType: 'calliope'`) is about one theme draft (`chats.themeDraftId`) and is deleted with its draft. It has no memory and no Concierge, and is kept out of global search. `POST /api/v1/calliope` is a 404 when the draft does not exist; the profile defaults to Calliope's own setting, then the default profile. Reference pictures upload, discard and delete, and are swept when never sent, exactly as the Console's attachments are, under `Calliope/` in Quilltap General (`lib/console-engine/attachments.ts`), and deleting a conversation answers the same three counts. `POST /api/v1/calliope/[id]?action=stop-turn` stops her reply as the Console's does.
 
 #### Proposals
 

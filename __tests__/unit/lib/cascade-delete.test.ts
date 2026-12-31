@@ -25,19 +25,39 @@ jest.mock('@/lib/memory/index-store', () => ({
 // Loaded once, in `beforeAll` below: these stand in for the rule and the door in that copy.
 const mockFindPictures = jest.fn<typeof import('@/lib/files/files-of-deleted-chats').findPicturesOnlyIn>(async () => [])
 const mockStillOnlyIn = jest.fn<typeof import('@/lib/files/files-of-deleted-chats').picturesStillOnlyIn>(async () => ({ still: [], gone: 0 }))
-const mockDeleteStoredFile = jest.fn<typeof import('@/lib/files/delete-stored-file').deleteStoredFile>()
-jest.mock('@/lib/files/files-of-deleted-chats', () => ({
-  ...jest.requireActual<typeof import('@/lib/files/files-of-deleted-chats')>('@/lib/files/files-of-deleted-chats'),
-  findPicturesOnlyIn: (...args: Parameters<typeof mockFindPictures>) => mockFindPictures(...args),
-  picturesStillOnlyIn: (...args: Parameters<typeof mockStillOnlyIn>) => mockStillOnlyIn(...args),
-}))
-jest.mock('@/lib/files/delete-stored-file', () => ({
-  deleteStoredFile: (...args: Parameters<typeof mockDeleteStoredFile>) => mockDeleteStoredFile(...args),
+type DeleteStoredFiles = typeof import('@/lib/files/delete-stored-file').deleteStoredFiles
+const mockDeleteStoredFiles = jest.fn<(linkIds: readonly string[], opts: unknown, repos: unknown) => Promise<unknown>>()
+/** The real ones, as that copy of the module has them, for the cases on a real database. */
+const mockReal = {} as {
+  files: typeof import('@/lib/files/files-of-deleted-chats')
+  door: typeof import('@/lib/files/delete-stored-file')
+}
+jest.mock('@/lib/files/files-of-deleted-chats', () => {
+  mockReal.files = jest.requireActual<typeof import('@/lib/files/files-of-deleted-chats')>('@/lib/files/files-of-deleted-chats')
+  return {
+    ...mockReal.files,
+    findPicturesOnlyIn: (...args: Parameters<typeof mockFindPictures>) => mockFindPictures(...args),
+    picturesStillOnlyIn: (...args: Parameters<typeof mockStillOnlyIn>) => mockStillOnlyIn(...args),
+  }
+})
+jest.mock('@/lib/files/delete-stored-file', () => {
+  mockReal.door = jest.requireActual<typeof import('@/lib/files/delete-stored-file')>('@/lib/files/delete-stored-file')
+  return {
+    ...mockReal.door,
+    deleteStoredFiles: (...args: Parameters<typeof mockDeleteStoredFiles>) => mockDeleteStoredFiles(...args),
+  }
+})
+const mockDeleteFile = jest.fn<typeof import('@/lib/mount-index/file-ops').deleteFile>()
+jest.mock('@/lib/mount-index/file-ops', () => ({ deleteFile: (...args: Parameters<typeof mockDeleteFile>) => mockDeleteFile(...args) }))
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual<typeof import('@/lib/instance-settings')>('@/lib/instance-settings'),
+  getBuiltInStoreIdOrThrow: async (key: string) => key,
 }))
 
 import { useFakeRepositories, type FakeRepositories } from '@/__tests__/helpers/fake-repositories'
 import { getRepositories } from '@/lib/repositories/factory'
 import type { ChatMetadata } from '@/lib/schemas/types'
+import { chatRows } from '@/__tests__/helpers/chat-rows'
 import { createMockChat as createChatFixture } from '@/__tests__/unit/lib/fixtures/test-factories'
 
 // Mock dependencies - these are already set up in jest.setup.ts
@@ -335,9 +355,9 @@ describe('Cascade Delete Utilities', () => {
       })
       mockFindPictures.mockImplementation(async ({ chatIds }) => [picture('portrait'), ...(chatIds.length > 0 ? [picture('upload')] : [])])
       mockStillOnlyIn.mockImplementation(async (pictures) => ({ still: [...pictures], gone: 0 }))
-      mockDeleteStoredFile.mockImplementation(async (linkId) => {
-        order.push(linkId)
-        return { status: 'deleted', linkId, mountPointId: 'mp-vault', relativePath: '', dissociated: false }
+      mockDeleteStoredFiles.mockImplementation(async (linkIds) => {
+        order.push(...linkIds)
+        return { status: 'each', deleted: [...linkIds], kept: [], gone: [] }
       })
     })
 
@@ -354,13 +374,15 @@ describe('Cascade Delete Utilities', () => {
       expect(order).toEqual(['chat', 'character', 'portrait', 'upload'])
       expect(result).toMatchObject({ success: true, deletedChats: 1, deletedImages: 2, keptImages: 0, imagesUnchecked: null })
       // The door is told where the picture was, and still refuses one that is named.
-      expect(mockDeleteStoredFile).toHaveBeenCalledWith('portrait', { onlyAt: picture('portrait') }, repos.container)
+      expect(mockDeleteStoredFiles).toHaveBeenCalledTimes(1)
+      expect(mockDeleteStoredFiles).toHaveBeenCalledWith(['portrait', 'upload'],
+        { eachAt: new Map([['portrait', picture('portrait')], ['upload', picture('upload')]]) }, repos.container)
     })
 
     it('and not at all when no images are asked for', async () => {
       await executeCascadeDelete('char-1', { deleteExclusiveChats: true, deleteExclusiveImages: false })
       expect(mockFindPictures).not.toHaveBeenCalled()
-      expect(mockDeleteStoredFile).not.toHaveBeenCalled()
+      expect(mockDeleteStoredFiles).not.toHaveBeenCalled()
     })
 
     it('for the portraits alone when the chats are kept', async () => {
@@ -369,12 +391,173 @@ describe('Cascade Delete Utilities', () => {
     })
 
     it('an image that the door no longer finds is in neither number, and one it finds elsewhere is kept', async () => {
-      mockDeleteStoredFile.mockResolvedValueOnce({ status: 'not-found' })
+      mockDeleteStoredFiles.mockResolvedValueOnce({ status: 'each', deleted: ['upload'], kept: [], gone: ['portrait'] })
       expect(await executeCascadeDelete('char-1', { deleteExclusiveChats: true, deleteExclusiveImages: true }))
         .toMatchObject({ success: true, deletedImages: 1, keptImages: 0 })
-      mockDeleteStoredFile.mockResolvedValueOnce({ status: 'not-found', movedAway: true })
+      mockDeleteStoredFiles.mockResolvedValueOnce({ status: 'each', deleted: ['upload'], kept: ['portrait'], gone: [] })
       expect(await executeCascadeDelete('char-1', { deleteExclusiveChats: true, deleteExclusiveImages: true }))
         .toMatchObject({ success: true, deletedImages: 1, keptImages: 1 })
+    })
+  })
+
+  /**
+   * Refactor 5.1, S13.P4. The chats and their lines are the real repository on
+   * a real database, and the rule and the door are the real ones.
+   */
+  describe('reads no transcript, and the messages once for a batch of images', () => {
+    const LANTERN = 'lanternBackgroundsMountPointId'
+    let rows: ReturnType<typeof chatRows>
+    let repos: FakeRepositories
+    let links: Map<string, { id: string; mountPointId: string; relativePath: string; originalMimeType: string; sha256: string }>
+    let seated: ChatMetadata[]
+    let statements: string[]
+
+    beforeEach(() => {
+      rows = chatRows()
+      links = new Map()
+      seated = []
+      statements = []
+      const prepare = rows.db.prepare.bind(rows.db)
+      rows.db.prepare = ((sql: string) => { statements.push(sql); return prepare(sql) }) as typeof rows.db.prepare
+      repos = useFakeRepositories({
+        characters: {
+          findForDelete: async () => ({ ...rowForDelete(createMockCharacter('char-1')), pictureIds: [] }),
+          findPictureUsers: async () => [],
+          findIdsAmong: async () => new Set(),
+          delete: async () => true,
+        },
+        chats: {
+          ...rows.stubs,
+          findByCharacterId: async () => seated,
+          delete: async (id) => {
+            rows.db.prepare('DELETE FROM chat_messages WHERE chatId = ?').run(id)
+            return true
+          },
+          // The message index is not in this database; what a text names has its own cases, in the integration suite.
+          findLastLineNumber: async () => 0,
+          findSaidLinesNamingPictures: async () => [],
+        },
+        memories: { countByCharacterId: async () => 0 },
+        users: { findImages: async () => [] },
+        projects: { findNamesAndStores: async () => [] },
+        docMountPoints: { findAllOrThrow: async () => [{ id: LANTERN, mountType: 'database' }, { id: 'mp-vault', mountType: 'database' }] as never },
+        docMountDocuments: { findManyByMountPointsAndPath: async () => [] },
+        docMountLinkMeta: {
+          findLinkIdsFiledFor: async (chatIds) => (chatIds.length > 0 ? [...links.keys()] : []),
+          findByLinkIdsOrThrow: async (ids) => new Map(ids.map((id) => [id, { source: 'GENERATED', category: 'IMAGE' }])) as never,
+          findSubjectsByLinkIdsOrThrow: async (ids) => new Map(ids.map((id) => [id, [] as string[]])),
+        },
+        docMountFileLinks: {
+          findByIdWithContent: async (id) => (links.get(id) ?? null) as never,
+          findByIdsWithContentOrThrow: async (ids) => ids.flatMap((id) => links.get(id) ?? []) as never,
+        },
+      })
+      mockFindPictures.mockImplementation((...args) => mockReal.files.findPicturesOnlyIn(...args))
+      mockStillOnlyIn.mockImplementation((...args) => mockReal.files.picturesStillOnlyIn(...args))
+      mockDeleteStoredFiles.mockImplementation((...args) => mockReal.door.deleteStoredFiles(...(args as unknown as Parameters<DeleteStoredFiles>)))
+      mockDeleteFile.mockImplementation(async ({ mountPointId, relativePath }) => {
+        for (const link of links.values()) if (link.relativePath === relativePath) links.delete(link.id)
+        return { deleted: true, mountPointId, path: relativePath }
+      })
+    })
+
+    afterEach(() => {
+      rows.close()
+      mockFindPictures.mockImplementation(async () => [])
+    })
+
+    /** A chat of the character's own whose one line carries these pictures, made in it. */
+    function chatWith(pictures: string[], attachments: string[] | string = pictures): string {
+      for (const id of pictures) {
+        links.set(id, { id, mountPointId: LANTERN, relativePath: `tool/${id}.webp`, originalMimeType: 'text/plain', sha256: 'a'.repeat(64) })
+      }
+      const id = rows.addChat('The Orangery')
+      rows.addMessage(id, { attachments })
+      seated.push(createMockChat(id))
+      return id
+    }
+    const named = (count: number) => Array.from({ length: count }, (_, n) => `picture-${n}`)
+    const deleteAll = () => executeCascadeDelete('char-1', { deleteExclusiveChats: true, deleteExclusiveImages: true })
+    /** How often the messages are read once the chats and the character are gone. */
+    async function readsWhileDeleting(count: number): Promise<number> {
+      chatWith(named(count))
+      let before = 0
+      repos.mocks.characters.delete.mockImplementation(async () => {
+        before = statements.length
+        return true
+      })
+      expect(await deleteAll()).toMatchObject({ success: true, deletedImages: count, keptImages: 0, imagesUnchecked: null })
+      expect(links.size).toBe(0)
+      return statements.slice(before).filter((sql) => /chat_messages/.test(sql)).length
+    }
+
+    it.each([[1, 1], [25, 1], [26, 2], [40, 2]])('%i images are deleted in %i batches: the messages are read twice for each', async (count, batches) => {
+      expect(await readsWhileDeleting(count)).toBe(2 * batches)
+      expect(repos.mocks.chats.getMessages).not.toHaveBeenCalled()
+      // The links of a batch are read together, too.
+      expect(repos.mocks.docMountFileLinks.findByIdWithContent).not.toHaveBeenCalled()
+    })
+
+    it('one image taken up while the door reads, one it cannot delete and one that has gone cost only themselves', async () => {
+      const [taken, refused, gone, free] = ['taken', 'refused', 'gone', 'free']
+      chatWith([taken, refused, gone, free])
+      const kept = rows.addChat('The Boathouse')
+      mockDeleteStoredFiles.mockImplementationOnce((...args) => {
+        rows.addMessage(kept, { attachments: [taken] })
+        links.delete(gone)
+        return mockReal.door.deleteStoredFiles(...(args as unknown as Parameters<DeleteStoredFiles>))
+      })
+      mockDeleteFile.mockImplementation(async ({ mountPointId, relativePath }) => {
+        if (relativePath.includes(refused)) throw new Error('EACCES')
+        links.delete(free)
+        return { deleted: true, mountPointId, path: relativePath }
+      })
+      expect(await deleteAll()).toMatchObject({ success: true, deletedImages: 1, keptImages: 2, imagesUnchecked: null })
+      expect([...links.keys()]).toEqual([taken, refused])
+    })
+
+    it('a batch whose uses the door cannot read is kept, and the next one goes', async () => {
+      chatWith(named(26))
+      mockDeleteStoredFiles.mockImplementationOnce(async (...args) => {
+        repos.failReads('characters', 'findPictureUsers')
+        try {
+          return await mockReal.door.deleteStoredFiles(...(args as unknown as Parameters<DeleteStoredFiles>))
+        } finally {
+          repos.mocks.characters.findPictureUsers.mockImplementation(async () => [])
+        }
+      })
+      expect(await deleteAll()).toMatchObject({ success: true, deletedImages: 1, keptImages: 25 })
+      expect(links.size).toBe(25)
+    })
+
+    it.each([['cut short', '["a", "'], ['no list', '{"file":"a"}'], ['a list with an entry that is no id', '["a", 7]']])(
+      'a line of a deleted chat whose list of attachments is %s holds nothing back, and is not asked about', async (_what, stored) => {
+        chatWith(['a', 'elsewhere'])
+        chatWith([], stored)
+        rows.addMessage(rows.addChat('The Boathouse'), { attachments: ['elsewhere'] })
+        links.set('portrait', { ...links.get('a')!, id: 'portrait', mountPointId: 'mp-vault', relativePath: 'images/history/portrait.webp' })
+        repos.mocks.characters.findForDelete.mockResolvedValue({ ...rowForDelete(createMockCharacter('char-1')), pictureIds: ['portrait'] })
+
+        const preview = await getCascadeDeletePreview('char-1')
+        expect(preview?.imagesUnchecked).toBeNull()
+        expect(preview?.exclusiveCharacterImages.map((image) => image.linkId)).toEqual(['portrait'])
+        expect(preview?.exclusiveChatImages.map((image) => image.linkId)).toEqual(['a'])
+
+        expect(await deleteAll()).toMatchObject({ success: true, deletedChats: 2, deletedImages: 2, keptImages: 0, imagesUnchecked: null })
+        expect([...links.keys()]).toEqual(['elsewhere'])
+        expect(repos.mocks.chats.findAttachmentIdsInChats).not.toHaveBeenCalled()
+      })
+
+    it('messages that cannot be read refuse nothing when no image is in question', async () => {
+      chatWith([])
+      links.set('album', { id: 'album', mountPointId: 'mp-vault', relativePath: 'photos/album.webp', originalMimeType: 'image/webp', sha256: 'a'.repeat(64) })
+      repos.mocks.characters.findForDelete.mockResolvedValue({ ...rowForDelete(createMockCharacter('char-1')), pictureIds: ['album'] })
+      repos.mocks.chats.delete.mockResolvedValue(true)
+      rows.breakReads()
+
+      expect(await getCascadeDeletePreview('char-1')).toMatchObject({ exclusiveCharacterImages: [], exclusiveChatImages: [], imagesUnchecked: null })
+      expect(await deleteAll()).toMatchObject({ success: true, deletedChats: 1, deletedImages: 0, keptImages: 0, imagesUnchecked: null })
+      expect([...links.keys()]).toEqual(['album'])
     })
   })
 

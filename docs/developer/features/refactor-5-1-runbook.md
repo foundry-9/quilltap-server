@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 181 of 548 rows have landed; the last is S12.P6 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 182 of 548 rows have landed; the last is S13.P4 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -157,7 +157,7 @@ The other high faults that can be fixed now, held out of stage 1 because they ca
 | S1.P2 | Who uses a picture is asked of the row | S1.P1 | B |  | #1203 (L008), #1204 (L011), #1205 (L014), #1206 (L023) | 2026-12-28 |
 | S6.P3 | Which messages use a file is read from the messages | S1.P2 | B |  | #1215 (L110) | 2026-12-28 |
 | S11.P1 | A character delete takes only its own pictures | S1.P2, S6.P3 | B W ! |  | #1309 (L198; fixed by pull request 1357 on 2026-12-29 and the row builds on it), #1310 (L199), #1311 (L207) | 2026-12-31 |
-| S13.P4 | A chat's pictures are listed in one query and deleted in batches | S1.P2, S6.P3, S11.P1 | B |  | L252, L254 | |
+| S13.P4 | A chat's pictures are listed in one query and deleted in batches | S1.P2, S6.P3, S11.P1 | B |  | L252 (#1519), L254 (struck) | 2026-12-31 |
 | S12.P5 | OpenRouter errors are errors, and Ollama always closes its stream |  | B P |  | #1223 (L220) | 2026-12-28 |
 | S15.P2 | One source list for the server and the CLI |  | B C |  | #1207 (L282) | 2026-12-28 |
 | S11.P2 | A chat delete is one transaction |  | B |  | #1301 (L200), #1302 (L211) | 2026-12-28 |
@@ -1056,6 +1056,7 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2026-12-31 — Row S9.P31 added for #1499. The owner ruled that a sync into a store that is switched off is refused. It runs after S9.P30, in stage 4a. The queue has 546 rows.
 - 2026-12-31 — Row S9.P32 added for #1507. The owner ruled that a store that is switched off takes no write of Quilltap's own records either. It is high-risk: it changes what many features do when their store is off. It runs after S9.P31, in stage 4a. The queue has 547 rows. The planner faults a reader found while S9.P31 was read are #1508.
 - 2026-12-31 — S9.P31 landed after one rework. Its first version stopped a run when the store was switched off during it; a reader showed that a stop between the two halves of one change loses text on the next run (#1508), so a sync that has begun to change files finishes, and the store is asked at the start and once more just before the first change. A dry run of a store that is off, and a sync towards the disk, are refused too; the owner has been asked whether to allow them.
+- 2026-12-31 — S13.P4 landed, with a decision of the spec's own changed during the run: a damaged list of attachments on a line of a chat being deleted no longer stops the pictures of a character delete. Since S11.P1 a picture that a line merely names is never offered, so the stop protected nothing and refused a delete that worked before. L254 was struck: S11.P1 had already taken the transcripts out of the preview. Measured by a reader: 2,000 pictures in 300 chats, 4.1 s against 37.9 s.
 - 2026-12-31 — S12.P6 landed from a hand-off, with the owner's ruling of the same day: a Stop after words keeps them. A reviewer ran the four endings of a recovery on the real turn stream (an answer, no words, a Stop before the first word, a Stop after words) and planted three faults, each caught. Left for filing: a recovery that fails after words shows them and saves only the standard text; a recovery reply is saved without the seat's clean-up.
 - 2026-12-31 — S13.P11 landed from a hand-off: the list mode by `messageId` is gone from the route and the contract. A reviewer put the old route and contract back and three of the four new tests failed; nothing in the app, the CLI or the plugins sent the parameter. `messageId` beside `characterId` or `chatId` is ignored, as before.
 - 2026-12-31 — S16.P7, a part: a hand-off has the CLI read four small rules from the server's own modules through the core bundle (text file types, finished job statuses, log levels, the test for a file evicted to the cloud). A reviewer ran 21 CLI command lines with the old and the new code: the same output each time. The row stays open for the rules its brief left out.

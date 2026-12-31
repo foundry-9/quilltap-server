@@ -22,7 +22,7 @@ jest.mock('@/lib/api/middleware', () => {
 })
 
 jest.mock('@/lib/console-engine/attachments', () => ({
-  readConsoleAttachmentIds: jest.fn(async () => ['file-1', 'file-2', 'file-3']),
+  readConsoleAttachmentIds: jest.fn(async () => ({ ids: ['file-1', 'file-2', 'file-3'], unreadableLists: 1 })),
   deleteConsoleAttachments: jest.fn(async () => ({ deleted: 2, kept: 1 })),
 }))
 
@@ -266,7 +266,7 @@ describe('DELETE', () => {
   it('deletes the conversation with its attachments', async () => {
     const res = await DELETE(jsonReq(base, 'DELETE'), params())
     expect(res.status).toBe(200)
-    expect(await res.json()).toEqual({ deleted: true, attachmentsDeleted: 2, attachmentsKept: 1 })
+    expect(await res.json()).toEqual({ deleted: true, attachmentsDeleted: 2, attachmentsKept: 1, attachmentListsUnreadable: 1 })
     expect(deleteConsoleAttachments).toHaveBeenCalledWith('Calliope', repos, CHAT, ['file-1', 'file-2', 'file-3'])
     expect(repos.chats.delete).toHaveBeenCalledWith(CHAT, { discardAttachments: false })
   })

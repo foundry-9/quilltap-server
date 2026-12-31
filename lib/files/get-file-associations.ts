@@ -34,6 +34,8 @@ export interface FileUses {
   attachments: AttachmentUse[];
   /** The profile's addresses of each file that is its picture, for a caller that clears them. */
   profileAddresses: ReadonlyMap<string, readonly string[]>;
+  /** The files that anything uses, for a caller that judges each by itself. */
+  usedIds: ReadonlySet<string>;
 }
 
 /** What a chat is called when its row is gone or does not validate. Its message uses the file all the same. */
@@ -70,8 +72,9 @@ export async function findFileUses(fileIds: readonly string[], repos: Repository
   return withStrictRepositoryFailures(async () => {
     const attachments = await repos.chats.findAttachmentUses(refIds);
     const profileAddresses = await findProfilePictures(refIds, repos);
+    const characterUses = await repos.characters.findPictureUsers(refIds);
     const associations: FileAssociation = {
-      characters: charactersOf(await repos.characters.findPictureUsers(refIds)),
+      characters: charactersOf(characterUses),
       messages: await messagesOf(attachments, repos),
       ...(profileAddresses.size > 0 ? { profile: true as const } : {}),
     };
@@ -82,7 +85,10 @@ export async function findFileUses(fileIds: readonly string[], repos: Repository
       messages: associations.messages.length,
       profile: associations.profile === true,
     });
-    return { associations, attachments, profileAddresses };
+    const usedIds = new Set([
+      ...attachments.map((use) => use.fileId), ...characterUses.map((use) => use.linkId), ...profileAddresses.keys(),
+    ]);
+    return { associations, attachments, profileAddresses, usedIds };
   });
 }
 

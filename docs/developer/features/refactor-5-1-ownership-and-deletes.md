@@ -282,7 +282,7 @@ A character's own portraits follow rules 3, 5, 6 and 7. The store rule for them 
 
 Rule 4 does not depend on a line being a subject, so it holds before and after S6.P24 stops writing those. An older picture keeps such rows, and a line of a deleted chat is not another owner. This is the one place under `lib/files/` that compares a subject with a line's id, and it goes on the list of S6.P3's gate with that reason.
 
-The candidates are the pictures filed for the deleted chats and those their lines name. S13.P4 later reads the second list in one query.
+The candidates are the pictures filed for the deleted chats. A picture that a line only names is not one (S13.P4 confirmed this and reads no list of attachments on this path).
 
 The preview and the delete call the same function. When it throws, the preview still answers its other figures, says that the pictures could not be checked, and turns that option off, so one damaged row does not keep a character from being deleted. The delete asks again just before each batch of files goes, because another chat may have named one since.
 
