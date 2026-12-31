@@ -11,6 +11,10 @@
 
 import '../../../helpers/real-instance-mocks';
 
+// Each case builds a store on disk and scans it. Alone the file takes 21 s; beside
+// other test runs on a loaded machine single cases passed the default 30 s.
+jest.setTimeout(120_000);
+
 // Started and not waited for by a write, and it would outlive the suite.
 jest.mock('@/lib/mount-index/embedding-scheduler', () => ({
   ...jest.requireActual('@/lib/mount-index/embedding-scheduler'),
