@@ -406,21 +406,21 @@ flowchart TD
 
     subgraph Classification["Content Classification"]
         MSG["Content to classify<br/><i>User message, image prompt,<br/>or chat summary</i>"]
-        MSG --> CACHE{"SHA256 cache hit?<br/><i>5-min TTL, 200-item LRU</i>"}
-        CACHE -->|Yes| CACHED[Return cached result]
-        CACHE -->|No| MOD["1. Try OpenAI Moderation API<br/><i>Free, fast, purpose-built</i>"]
-        MOD --> MOD1{"Available?"}
-        MOD1 -->|Yes| MOD2[Return classification]
-        MOD1 -->|No| LLM["2. Fallback: Cheap LLM classification"]
-        LLM --> LLM1[Return classification]
-        MOD2 --> RESULT
-        LLM1 --> RESULT
+        MSG --> MOD{"Moderation provider<br/>with a key?"}
+        MOD -->|Yes| CLS["1. Moderation provider<br/><i>free ones first</i>"]
+        MOD -->|No| LLM["2. Fallback: cheap LLM"]
+        CLS --> CACHE{"Scores remembered for this text,<br/>instructions and classifier?<br/><i>5-min TTL, 200-item LRU</i>"}
+        LLM --> CACHE
+        CACHE -->|Yes| RESULT
+        CACHE -->|No| ASK[Ask the classifier]
+        ASK -->|A verdict: scores remembered| RESULT
+        ASK -->|Failed, cut off, refused, unreadable| UNKNOWN["unknown: never remembered.<br/>A turn or picture goes on unflagged;<br/>the chat job stores nothing and is retried"]
 
-        RESULT["Classification Result:<br/>isDangerous: boolean<br/>categories: nsfw, violence, hate_speech,<br/>self_harm, illegal_activity, disturbing<br/>scores: 0-1 per category"]
+        RESULT["Threshold applied:<br/>clear or flagged<br/>categories: nsfw, violence, hate_speech,<br/>self_harm, illegal_activity, disturbing<br/>scores: 0-1 per category"]
     end
 
     subgraph Routing["Provider Routing (pre-screen flag)"]
-        RESULT --> ROUTE{"isDangerous<br/>AND failoverAllowed?"}
+        RESULT --> ROUTE{"flagged<br/>AND failoverAllowed?"}
         ROUTE -->|No| ORIG[Use original provider]
         ROUTE -->|Yes| R1{"Explicit uncensored<br/>profile configured?"}
         R1 -->|Yes| R2[Use configured uncensored profile]
@@ -450,7 +450,7 @@ flowchart TD
         BG["Scheduled danger scan<br/><i>Every 10 minutes</i>"]
         BG --> BG1{"Any user opted into<br/>preScreen.summaryClassification?"}
         BG1 -->|No| BG2[Skip]
-        BG1 -->|Yes| BG3[Find unclassified chats]
+        BG1 -->|Yes| BG3[Find unclassified chats that are due<br/><i>a failing chat waits longer each time</i>]
         BG3 --> BG4["Enqueue CHAT_DANGER_CLASSIFICATION<br/>jobs for each"]
     end
 ```

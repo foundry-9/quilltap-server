@@ -199,13 +199,27 @@ export function escapeControlCharsInStrings(text: string): string {
  * Throws when nothing parses.
  */
 export function parseLLMJsonObject<T>(text: string, options?: ParseLLMJsonOptions): T {
+  return parseLLMJsonObjectDetailed<T>(text, options).value;
+}
+
+/** {@link parseLLMJsonObject}, which also says how the text was read and whether it was cut off. */
+export function parseLLMJsonObjectDetailed<T>(text: string, options?: ParseLLMJsonOptions): ParsedLLMJson<T> {
   const trimmed = text.trim();
+  // A whole object is itself, whatever its strings hold: a code fence quoted in
+  // one is not the answer.
+  if (trimmed.startsWith('{')) {
+    try {
+      return { value: JSON.parse(trimmed) as T, stage: 'strict', truncated: false };
+    } catch {
+      // Dug out below.
+    }
+  }
   const fenceMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
   const body = fenceMatch ? fenceMatch[1].trim() : trimmed;
   const start = body.indexOf('{');
   const end = body.lastIndexOf('}');
   const jsonText = start >= 0 && end > start ? body.slice(start, end + 1) : body;
-  return parseLLMJson<T>(jsonText, options);
+  return parseLLMJsonDetailed<T>(jsonText, options);
 }
 
 /**

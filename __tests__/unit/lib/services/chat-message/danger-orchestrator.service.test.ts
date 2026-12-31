@@ -2,6 +2,8 @@ import { resolveMessageDangerState } from '@/lib/services/chat-message/danger-or
 import * as gatekeeperService from '@/lib/services/dangerous-content/gatekeeper.service'
 import * as providerRoutingService from '@/lib/services/dangerous-content/provider-routing.service'
 import * as streamingService from '@/lib/services/chat-message/streaming.service'
+import { createServiceLogger } from '@/lib/logging/create-logger'
+import { fakeRepositories } from '../../../../helpers/fake-repositories'
 
 jest.mock('@/lib/logging/create-logger', () => ({
   createServiceLogger: jest.fn(() => ({
@@ -26,6 +28,12 @@ jest.mock('@/lib/services/chat-message/streaming.service', () => ({
     controller.enqueue(chunk)
   }),
 }))
+
+// The subject's logger, found before a test clears the record of who made which.
+const makeLogger = jest.mocked(createServiceLogger)
+const subjectLogger = makeLogger.mock.results[
+  makeLogger.mock.calls.findIndex(([name]) => name === 'ChatDangerOrchestrator')
+].value as { warn: jest.Mock }
 
 describe('danger-orchestrator.service', () => {
   const encoder = new TextEncoder()
@@ -182,7 +190,8 @@ describe('danger-orchestrator.service', () => {
       reason: 'no uncensored profile',
     })
     ;(gatekeeperService.classifyContent as jest.Mock).mockResolvedValue({
-      isDangerous: true,
+      verdict: 'flagged',
+      source: 'llm',
       score: 0.92,
       categories: [{ category: 'violence', score: 0.92, label: 'Violence' }],
       usage: { promptTokens: 10, completionTokens: 4, totalTokens: 14 },
@@ -225,6 +234,37 @@ describe('danger-orchestrator.service', () => {
         provider: 'OPENAI',
         modelName: 'gpt-4.1-mini',
       })
+    )
+  })
+
+  it('sends a message whose check failed as unflagged, and says so in the log', async () => {
+    const repos = fakeRepositories()
+    jest.mocked(gatekeeperService.classifyContent).mockResolvedValue({
+      verdict: 'unknown', why: 'cut-off', usage: { promptTokens: 10, completionTokens: 4, totalTokens: 14 },
+    })
+
+    const result = await resolveMessageDangerState({
+      repos: repos.container,
+      chatId: 'chat-1',
+      userId: 'user-1',
+      chat: { isDangerousChat: false, dangerCategories: [] } as any,
+      chatSettings: conciergeOn(),
+      character: { id: 'char-1', name: 'Alice' } as any,
+      isContinueMode: false,
+      content: 'graphic scene',
+      cheapLLMSelection: { provider: 'OPENAI', modelName: 'gpt-4.1-mini', isLocal: false },
+      connectionProfile: baseProfile,
+      apiKey: 'sk-safe',
+      controller,
+      encoder,
+    })
+
+    expect(result).toMatchObject({ effectiveProfile: baseProfile, effectiveApiKey: 'sk-safe', routedDirect: false })
+    expect(result.dangerFlags).toBeUndefined()
+    expect(providerRoutingService.resolveProviderForDangerousContent).not.toHaveBeenCalled()
+    expect(repos.mocks.chats.addMessage).not.toHaveBeenCalled()
+    expect(subjectLogger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('could not be classified'), { chatId: 'chat-1', why: 'cut-off' },
     )
   })
 

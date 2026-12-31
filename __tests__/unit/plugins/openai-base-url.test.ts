@@ -16,7 +16,7 @@ jest.mock('openai', () => jest.requireActual('../../../node_modules/openai/index
 
 const ANSWERS: Record<string, unknown> = {
   '/embeddings': { data: [{ embedding: [0.1, 0.2] }] },
-  '/moderations': { results: [] },
+  '/moderations': { results: [{ flagged: false, categories: {}, category_scores: {} }] },
   '/models': { object: 'list', data: [{ id: 'gpt-4o' }, { id: 'gpt-image-1' }, { id: 'text-embedding-3-small' }] },
   '/images/generations': { created: 0, data: [{ b64_json: 'AAAA' }] },
   '/responses': { id: 'r', object: 'response', status: 'completed', model: 'gpt-4o', output: [], usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } },

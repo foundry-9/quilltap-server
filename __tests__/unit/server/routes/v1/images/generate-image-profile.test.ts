@@ -293,7 +293,7 @@ describe('POST /api/v1/images?action=generate — image profiles (#634)', () => 
     jest.mocked(resolveConciergeSettings).mockReturnValue(policy({
       preScreen: { enabled: true, scanImagePrompts: true, scanImageGeneration: false },
     }) as never)
-    jest.mocked(classifyContent).mockResolvedValue({ isDangerous: true, score: 0.9, categories: [] } as never)
+    jest.mocked(classifyContent).mockResolvedValue({ verdict: 'flagged', score: 0.9, categories: [], source: 'llm' } as never)
     jest.mocked(resolveImageProviderForDangerousContent).mockResolvedValue({
       rerouted: true,
       imageProfile: understudy as never,
@@ -309,12 +309,26 @@ describe('POST /api/v1/images?action=generate — image profiles (#634)', () => 
     expect(failoverCall()?.options.primaryVia).toBe('concierge')
   })
 
+  it('draws a prompt the pre-screen could not judge on its own profile', async () => {
+    jest.mocked(resolveConciergeSettings).mockReturnValue(policy({
+      preScreen: { enabled: true, scanImagePrompts: true, scanImageGeneration: false },
+    }) as never)
+    jest.mocked(classifyContent).mockResolvedValue({ verdict: 'unknown', why: 'failed' })
+
+    const response = await POST(request({ prompt: 'a lighthouse at dusk', profileId: PROFILE_ID }))
+
+    expect(response.status).toBe(201)
+    expect(classifyContent).toHaveBeenCalledTimes(1)
+    expect(resolveImageProviderForDangerousContent).not.toHaveBeenCalled()
+    expect(failoverCall()?.primary).toEqual({ profile: imageProfile, apiKey: 'sk-test' })
+  })
+
   it('leaves a flagged prompt on its own profile when failover is not allowed', async () => {
     jest.mocked(resolveConciergeSettings).mockReturnValue(policy({
       failoverAllowed: false,
       preScreen: { enabled: true, scanImagePrompts: true, scanImageGeneration: false },
     }) as never)
-    jest.mocked(classifyContent).mockResolvedValue({ isDangerous: true, score: 0.9, categories: [] } as never)
+    jest.mocked(classifyContent).mockResolvedValue({ verdict: 'flagged', score: 0.9, categories: [], source: 'llm' } as never)
 
     const response = await POST(request({ prompt: 'a lighthouse at dusk', profileId: PROFILE_ID }))
 

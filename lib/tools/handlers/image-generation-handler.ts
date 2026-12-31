@@ -1000,7 +1000,12 @@ async function classifyAndRouteForDangerousContent(
         context.chatId
       );
 
-      if (promptClassification.isDangerous) {
+      if (promptClassification.verdict === 'unknown') {
+        logger.warn('[Image Generation] The image prompt could not be classified; it goes on as unflagged', {
+          chatId: context.chatId,
+          why: promptClassification.why,
+        });
+      } else if (promptClassification.verdict === 'flagged') {
         imagePromptDangerous = true;
         logger.info('[Image Generation] User image prompt classified as dangerous', {
           chatId: context.chatId,
@@ -1276,7 +1281,12 @@ async function expandPromptWithContext(
         context.chatId
       );
 
-      if (expandedClassification.isDangerous && !imagePromptDangerous) {
+      if (expandedClassification.verdict === 'unknown') {
+        logger.warn('[Image Generation] The expanded prompt could not be classified; it goes on as unflagged', {
+          chatId: context.chatId,
+          why: expandedClassification.why,
+        });
+      } else if (expandedClassification.verdict === 'flagged' && !imagePromptDangerous) {
         // The expanded prompt is dangerous but original wasn't - still try to reroute
         logger.info('[Image Generation] Expanded prompt classified as dangerous', {
           chatId: context.chatId,

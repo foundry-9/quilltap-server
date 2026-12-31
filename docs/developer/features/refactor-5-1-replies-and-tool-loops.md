@@ -106,7 +106,7 @@ Severity is after the second reading. "Traced" means read end to end, not run in
 | L230 | medium | Auto-Configure clears a saved profile's Uncensored mark when no model could judge it | `lib/services/auto-configure.service.ts` `profileUpdateFromAutoConfigure` | traced | P10 |
 | L231 | medium | Summon From Lore and the AI Wizard cut long sources, and Summon skips unreadable files, without saying so | `lib/services/file-content-extractor.ts` `truncated`; `ai-import.service.ts` `buildSourceContext` | traced | P11 |
 | L232 | medium | Auto-Configure saves invented settings from an empty, cut-off or misshapen answer | `lib/services/auto-configure.service.ts` `validateResult`, `analyzeWithProfile` | traced | P21 |
-| L233 | medium | A failed danger classification is stored as the chat having been judged safe | `lib/background-jobs/handlers/chat-danger-classification.ts` | traced | P7 |
+| L233 (#1552) | medium | A failed danger classification is stored as the chat having been judged safe | `lib/background-jobs/handlers/chat-danger-classification.ts` | traced | P7 |
 | L234 | medium | A generated standalone prompt cut off at the output limit is returned as finished | `lib/services/external-prompt-generator.service.ts` | traced | P21 |
 | L235 | medium | Summon From Lore cannot assemble a character when the model wraps its system prompts in an object | `lib/services/ai-import.service.ts`, step `system_prompts` | traced | P22 |
 | L236 | medium | The Character Optimizer loses the whole run when its analysis has no pattern list | `lib/services/character-optimizer.service.ts` `analysis.behavioralPatterns` | traced | P22 |
@@ -120,7 +120,7 @@ Severity is after the second reading. "Traced" means read end to end, not run in
 | L244 | medium | A running summary or history compression cut off at the output limit is stored as whole | `lib/memory/cheap-llm-tasks/core-execution.ts` `runCheapLLMTask` | traced | P17 |
 | L245 | low | Answer confirmation gives up, but its model calls go on and are billed | `lib/services/chat-message/answer-confirmation.service.ts` `runAnswerConfirmation` | traced | P24 |
 | L246 | low | Six services call the provider with no key when a profile's key has been deleted | `carina`, `ai-import`, `character-wizard`, `character-optimizer`, `external-prompt-generator`, `auto-configure` services | traced | P12 |
-| L247 | low | The danger classification cache ignores the threshold and custom instructions, and keeps failures | `lib/services/dangerous-content/gatekeeper.service.ts` `classificationCache` | traced | P7 |
+| L247 (#1553) | low | The danger classification cache ignores the threshold and custom instructions, and keeps failures | `lib/services/dangerous-content/gatekeeper.service.ts` `classificationCache` | traced | P7 |
 | L248 (#1202) | low | A final answer sent as an object instead of text breaks the Salon and help replies | `lib/services/chat-message/native-tool-loop.service.ts` `runNativeToolLoop` | traced | P2 |
 | L249 | low | A custom tool whose announcement fails is reported failed after its effects landed | `lib/tools/handlers/run-custom-handler.ts` `executeRunCustomTool` | traced | P31 |
 
@@ -479,7 +479,7 @@ It has 8 call sites in 7 modules. What `unknown` means at each:
 |---|---|
 | The turn's pre-screen (`danger-orchestrator.service.ts`) | the turn goes on as unflagged, with a warning in the log |
 | Scene state, avatar, appearance, `generate_image` (two calls), the images route | not flagged, with a warning in the log |
-| The chat classification job | nothing is stored; the job fails and is retried; when its attempts are spent the chat stays unclassified and the next scan takes it again |
+| The chat classification job | nothing is stored; the job fails and is retried; when its attempts are spent the chat stays unclassified and a later scan takes it again, less often after each failed job (§8) |
 
 The cache stores the scores, not the verdict. Its key covers the text, the custom instructions and which classifier answered; the threshold is applied when an entry is read. An unknown is never cached. A cached answer carries no `usage`, so a use is not counted twice.
 
@@ -953,6 +953,8 @@ These are cases that rows already landed left behind, found by their own reports
 | Titles and the memory recap accept a partial answer. Memory extraction accepts the whole items of one, on the last attempt only. No other background task does | A short title or a shorter recap still does its job, and finished memories are whole in themselves; anything else that is stored or acted on is not | P17 |
 | A cut-off background answer is tried once more with twice the room, then on the stand-ins, then by the job | The same request at the same limit would be cut off again | P17 |
 | A stretch that can never be read whole is halved, and at the smallest size its whole items are kept and it is marked read | Otherwise one long turn stops a chat's memories for good | P37 |
+| A chat whose classification keeps failing is asked about less and less often: 10 minutes after the first failed job, twice as long after each one, at most 24 hours. While the last ten chats classified all failed, the scan tries the chats with failures one at a time, in turn; a chat without failures is never held back (during the run, 2026-12-31) | An unknown stores nothing, so the ten-minute scan would ask about a text a provider refuses, or with an expired key, 432 times a day and never stop | P7 |
+| Evidence of danger stands however untidy the rest of the answer is; an unknown replaces only an answer that would read as clear (during the run, 2026-12-31) | A dangerous verdict with a wrong field or an odd ending is still one, and was taken as one before | P7 |
 | An unknown classification stores nothing and does not hold up a turn or a picture | A failed check is not evidence; the pre-screen is an opt-in extra and the provider still judges | P7 |
 | Auto-Configure never writes the Uncensored mark to a saved profile, and fills sampling only where it is empty | The mark decides where refused content is sent. In the editor the person sees the suggestion before saving | P10 |
 | Inline Brahma that is stopped posts nothing. One that runs out of turns is reported by Prospero, without the tool results | Raw query rows are for an operator, never for a scene; custom-tool research already has this rule | P3 |
@@ -1244,4 +1246,36 @@ L224 is closed for a tool that hangs while it runs. The phase stays open for the
 Request-limit recovery files only a reply. L243 is closed (#1514). An empty answer saves the standard explanation in a chat and fails the turn in an autonomous room. A Stop before the first word files nothing and ends the turn as stopped, with no failover. A Stop after words files those words once (the owner, 2026-12-31). The budget is `withReasoningHeadroom(1000)`. An outside coding tool wrote this row from a brief.
 - Departures: none.
 - Left: a recovery whose stream fails after words, with no Stop, shows the words and then the standard text and saves only the standard text. A recovery reply is saved without `cleanReplyAsSeat`. Both are older than this row.
+- Items struck: none.
+
+### S12.P7 — 2026-12-31
+
+A classification that failed is `unknown`. L233 and L247 were reproduced and are fixed. §5.10 landed in full, on the present `sendMessage` call.
+
+- `classifyContent` answers `DangerVerdict`. The chat classification job writes nothing on an unknown and throws; the queue retries it. The other seven call sites go on as unflagged, with a warning in the log.
+- The gatekeeper remembers a `DangerReading` (scores and the classifier's own flag) and applies the threshold when it reads one. The key covers the text, the custom instructions and the classifier: the moderation provider, or the cheap model's provider, name, base URL and profile. The classifier is therefore chosen before the memory is asked, which costs two small database reads on a hit.
+- **What an answer says comes before how it ended.** The object is dug out of prose, a code fence or a thinking block by `parseLLMJsonObjectDetailed`, the door behind `parseLLMJsonObject`, which now also says whether the text was cut off. A yes ("true", "yes" and 1 too) or any score at the threshold, overall or in a category, in a list or a map, flags the text. A score over 10 and up to 100 is a percent; any other above 1 counts as 1, except that from 1 to 10 beside a plain no it is a guess at a scale and only a doubt. A number that ends a cut-off text is left out, since the cut may have fallen inside it. Loose categories are read: a bare name, `false` or "none" for a score, "none" for the list, one entry in place of the list. What is wrong with the answer travels as the reading's `doubt`: it makes an answer without such evidence `unknown`, and it keeps any answer from being remembered. Moderation answers are read by the same rule.
+- **A reply with several objects** (an example or a draft beside the answer) is read by the last one that can be read. When that one shows danger, the text is flagged. When it does not, and another one does or a later one cannot be read, the answer is `unknown`. Such a reply is never remembered. The gatekeeper splits the reply and gives the shared door one object at a time.
+- **What bounds the asking.** The job has three attempts, one and then two minutes apart. Then `scheduled-danger-scan.ts` holds the chat back: 10 minutes after the first job that used all its attempts, twice as long after each one since the last that worked, at most 24 hours. The count comes from `backgroundJobs.findDangerClassificationRecords`, one statement over the queue's rows and the chat's `dangerClassifiedAt`. Only a verdict is a success: a job that completes because a chat has nothing to read is neither a success nor a failure, and neither is one given up for a newer request or cancelled. A time in the future, from before the clock was set back, is ignored. A chat that is never readable is asked about 24 times on the first day (432 without the bound) and then about once a day, three calls each time. When the latest classification of each of the last ten chats classified failed, the scan queues one of the chats with failures that are due, the one whose last job ended first, so that they take turns. Chats without failures, and those that are summarized first, are queued as ever.
+- **What is not bounded.** A long chat with neither a summary nor a scenario is summarized first, and its classification follows. When the summary job itself keeps failing, each scan queues another one, as before this phase. A chat with nothing to read is queued by every scan, and its job ends without a call.
+- **The scan leaves a queued job alone.** Only a `PENDING` job takes a request in. A `FAILED` one that waits for its next attempt is marked `DEAD` when a newer request is claimed, whose attempts start afresh. On a slow queue the scan would have done that to its own jobs every ten minutes, and none would ever have counted as failed.
+- A turn, a new summary and the `reclassify-danger` action queue their own job, whatever the scan would do.
+- The OpenAI and NanoGPT moderation plugins throw when the endpoint returns no result, and NanoGPT's also for a result without a flag or a category. They answered "not flagged", which was stored as safe.
+
+Departures and choices:
+
+- `cut-off` covers a reply stopped at the output limit and one whose JSON never closed. A reply whose connection closed early is seen only by the latter; §5.1's `closed-early` comes with P14 and P21.
+- Without evidence of danger, a field that is there and cannot be read (a score written as text, categories that are neither a list nor a map) makes the reply `misshapen`, and so does one with neither a yes or no nor an overall score. It used to count as 0, which read as safe.
+- A flag without any usable score is recorded as a score of 1.
+- A whole reply in loose JSON (single quotes, a trailing comma) is now read, by the `truncated` flag of P37.
+- `parseClassificationResponse` and `mapModerationResult` no longer take a threshold.
+- No system event is written for a failed check. Its cost is counted with the call.
+
+Left:
+
+- The `reclassify-danger` action clears `dangerClassifiedAt`, so failures from before the chat's last verdict count again, as long as their rows are kept (30 days). The action's own job is queued at once; only the scan would wait longer.
+- The job reads the message count after the classifier answers, so a message that arrives during the call counts as read.
+- A chat with neither a summary nor a scenario is read only by the scan, so after failures its new messages wait for the scan too.
+- A moderation provider that fails is not followed by the cheap model.
+- A chat put back to Moderated is stored with `isDangerousChat: false` and no message count. The scan passes over it, and the turn's trigger skips a chat with no summary and no scenario, so such a chat is not read again until it has a summary.
 - Items struck: none.

@@ -139,7 +139,12 @@ export async function resolveMessageDangerState({
         chatId
       )
 
-      if (classificationResult.isDangerous) {
+      if (classificationResult.verdict === 'unknown') {
+        logger.warn('[DangerousContent] The message could not be classified; it goes on as unflagged', {
+          chatId,
+          why: classificationResult.why,
+        })
+      } else if (classificationResult.verdict === 'flagged') {
         dangerFlags = classificationResult.categories.map(cat => ({
           category: cat.category,
           score: cat.score,

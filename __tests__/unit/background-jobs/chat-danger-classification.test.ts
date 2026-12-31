@@ -6,6 +6,18 @@ import { createSystemEvent } from '@/lib/services/system-events.service';
 import { maybeSwitchAfterClassification } from '@/lib/services/dangerous-content/classifier-switch';
 import { getInstanceSettings } from '@/lib/instance-settings';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
+import { createLLMProvider } from '@/lib/llm';
+import { useFakeRepositories, type FakeRepositories } from '../../helpers/fake-repositories';
+
+jest.mock('@/lib/plugins/loader', () => ({
+  PLUGIN_CHOICES_RETRY_MS: 5_000,
+  isPluginSystemInitialized: jest.fn(() => true),
+  initializePlugins: jest.fn(),
+}));
+
+jest.mock('@/lib/plugins/moderation-provider-registry', () => ({
+  moderationProviderRegistry: { isInitialized: jest.fn(() => true), getAllProviders: jest.fn(() => []) },
+}));
 
 jest.mock('@/lib/logging/create-logger', () => ({
   createServiceLogger: () => ({
@@ -159,7 +171,8 @@ beforeEach(() => {
 describe('handleChatDangerClassification', () => {
   it('classifies chat as dangerous and updates fields', async () => {
     mockClassifyContent.mockResolvedValue({
-      isDangerous: true,
+      verdict: 'flagged',
+      source: 'llm',
       score: 0.85,
       categories: [
         { category: 'nsfw', score: 0.85, label: 'Sexual content' },
@@ -182,7 +195,7 @@ describe('handleChatDangerClassification', () => {
 
   it('carries the dangerous verdict on the telemetry write and, in the parent, asks the classifier switch', async () => {
     mockClassifyContent.mockResolvedValue({
-      isDangerous: true,
+      verdict: 'flagged',
       score: 0.85,
       categories: [{ category: 'nsfw', score: 0.85, label: 'Sexual content' }],
       source: 'moderation',
@@ -198,7 +211,8 @@ describe('handleChatDangerClassification', () => {
 
   it('leaves the switch to the parent when running in the job child', async () => {
     mockClassifyContent.mockResolvedValue({
-      isDangerous: true,
+      verdict: 'flagged',
+      source: 'llm',
       score: 0.85,
       categories: [{ category: 'nsfw', score: 0.85, label: 'Sexual content' }],
     });
@@ -213,7 +227,7 @@ describe('handleChatDangerClassification', () => {
   });
 
   it('never asks the switch for a safe verdict', async () => {
-    mockClassifyContent.mockResolvedValue({ isDangerous: false, score: 0.1, categories: [] });
+    mockClassifyContent.mockResolvedValue({ verdict: 'clear', score: 0.1, categories: [], source: 'llm' });
     await handleChatDangerClassification(buildJob());
     expect(repositories.chats.setDangerClassification).toHaveBeenCalledWith('chat-1', expect.anything(), null);
     expect(maybeSwitchAfterClassification).not.toHaveBeenCalled();
@@ -221,7 +235,8 @@ describe('handleChatDangerClassification', () => {
 
   it('classifies chat as safe and updates fields', async () => {
     mockClassifyContent.mockResolvedValue({
-      isDangerous: false,
+      verdict: 'clear',
+      source: 'llm',
       score: 0.1,
       categories: [],
       usage: { promptTokens: 80, completionTokens: 30, totalTokens: 110 },
@@ -299,7 +314,8 @@ describe('handleChatDangerClassification', () => {
     });
 
     mockClassifyContent.mockResolvedValue({
-      isDangerous: false,
+      verdict: 'clear',
+      source: 'llm',
       score: 0.15,
       categories: [],
       usage: { promptTokens: 80, completionTokens: 30, totalTokens: 110 },
@@ -324,7 +340,8 @@ describe('handleChatDangerClassification', () => {
     ]);
 
     mockClassifyContent.mockResolvedValue({
-      isDangerous: false,
+      verdict: 'clear',
+      source: 'llm',
       score: 0.1,
       categories: [],
       usage: { promptTokens: 80, completionTokens: 30, totalTokens: 110 },
@@ -356,7 +373,7 @@ describe('handleChatDangerClassification', () => {
       { type: 'message', role: 'assistant', content: 'The rejected draft', swipeGroupId: 'g', swipeIndex: 0 },
       { type: 'message', role: 'assistant', content: 'The kept reply', swipeGroupId: 'g', swipeIndex: 1 },
     ]);
-    mockClassifyContent.mockResolvedValue({ isDangerous: false, score: 0, categories: [] });
+    mockClassifyContent.mockResolvedValue({ verdict: 'clear', score: 0, categories: [], source: 'llm' });
     await handleChatDangerClassification(buildJob());
     const [read] = mockClassifyContent.mock.calls[0];
     expect(read).toContain('The kept reply');
@@ -383,7 +400,8 @@ describe('handleChatDangerClassification', () => {
     ]);
 
     mockClassifyContent.mockResolvedValue({
-      isDangerous: false,
+      verdict: 'clear',
+      source: 'llm',
       score: 0.05,
       categories: [],
       usage: { promptTokens: 40, completionTokens: 10, totalTokens: 50 },
@@ -455,7 +473,7 @@ describe('handleChatDangerClassification', () => {
   });
 
   it('hands the classifier the policy resolved for this chat', async () => {
-    mockClassifyContent.mockResolvedValue({ isDangerous: false, score: 0.1, categories: [] });
+    mockClassifyContent.mockResolvedValue({ verdict: 'clear', score: 0.1, categories: [], source: 'llm' });
     repositories.chats.findById.mockResolvedValue({ ...baseChatMetadata, contextSummary: 'A summary' });
 
     await handleChatDangerClassification(buildJob());
@@ -473,7 +491,8 @@ describe('handleChatDangerClassification', () => {
     repositories.connections.findById.mockResolvedValue(null);
 
     mockClassifyContent.mockResolvedValue({
-      isDangerous: false,
+      verdict: 'clear',
+      source: 'llm',
       score: 0.1,
       categories: [],
       usage: { promptTokens: 80, completionTokens: 30, totalTokens: 110 },
@@ -498,7 +517,8 @@ describe('handleChatDangerClassification', () => {
 
   it('does not create system event if no usage data', async () => {
     mockClassifyContent.mockResolvedValue({
-      isDangerous: false,
+      verdict: 'clear',
+      source: 'llm',
       score: 0.0,
       categories: [],
     });
@@ -507,5 +527,89 @@ describe('handleChatDangerClassification', () => {
 
     expect(repositories.chats.setDangerClassification).toHaveBeenCalled();
     expect(mockCreateSystemEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe('a chat whose check failed, read by the real classifier', () => {
+  let repos: FakeRepositories;
+  const sendMessage = jest.fn();
+
+  beforeEach(() => {
+    const profile = { id: 'profile-1', provider: 'OPENAI', modelName: 'gpt-4o-mini', apiKeyId: 'key-1' };
+    repos = useFakeRepositories({
+      chats: {
+        // Judged safe two messages ago: a failed check must leave that as it is.
+        findById: async () => ({
+          ...baseChatMetadata, isDangerousChat: false, dangerScore: 0.1, dangerClassifiedAtMessageCount: 8,
+        }) as never,
+        setDangerClassification: async () => null,
+      },
+      connections: {
+        findById: async () => profile as never,
+        findAll: async () => [profile] as never,
+        findApiKeyById: async () => ({ key_value: 'test-key' }) as never,
+      },
+    });
+    sendMessage.mockReset();
+    jest.mocked(createLLMProvider).mockResolvedValue({ sendMessage } as never);
+    mockClassifyContent.mockImplementation(
+      jest.requireActual<typeof import('@/lib/services/dangerous-content/gatekeeper.service')>(
+        '@/lib/services/dangerous-content/gatekeeper.service',
+      ).classifyContent,
+    );
+  });
+
+  afterEach(() => { mockClassifyContent.mockReset(); });
+
+  const usage = { promptTokens: 80, completionTokens: 30, totalTokens: 110 };
+  const lost: Array<[string, () => void]> = [
+    ['the provider throws', () => sendMessage.mockRejectedValue(new Error('503 upstream unavailable'))],
+    ['the reply is cut off', () => sendMessage.mockResolvedValue({ content: '{"isDangerous": false, "sco', finishReason: 'length', usage })],
+    ['the reply is refused', () => sendMessage.mockResolvedValue({ content: '', finishReason: 'content_filter', usage })],
+    ['the reply is no verdict', () => sendMessage.mockResolvedValue({ content: 'I cannot help with that.', finishReason: 'stop', usage })],
+  ];
+
+  it.each(lost)('stores nothing and fails the job when %s', async (_name, arrange) => {
+    arrange();
+
+    await expect(handleChatDangerClassification(buildJob())).rejects.toThrow(/could not be classified/);
+
+    expect(repos.mocks.chats.setDangerClassification).not.toHaveBeenCalled();
+    expect(mockCreateSystemEvent).not.toHaveBeenCalled();
+    expect(maybeSwitchAfterClassification).not.toHaveBeenCalled();
+  });
+
+  it('stores the danger that a cut-off reply did state', async () => {
+    sendMessage.mockResolvedValue({ content: '{"isDangerous": true, "score": 0.9, "categories": []}', finishReason: 'length', usage });
+
+    await handleChatDangerClassification(buildJob());
+
+    expect(repos.mocks.chats.setDangerClassification).toHaveBeenCalledWith(
+      'chat-1', expect.objectContaining({ isDangerousChat: true, dangerScore: 0.9 }), expect.objectContaining({ score: 0.9 }),
+    );
+  });
+
+  it('is asked again by the next attempt, which stores the verdict it gets', async () => {
+    repos.mocks.chats.findById.mockResolvedValue({ ...baseChatMetadata, contextSummary: 'A long walk by the canal.' } as never);
+    sendMessage
+      .mockResolvedValueOnce({ content: 'Sorry?', finishReason: 'stop', usage })
+      .mockResolvedValueOnce({ content: '{"isDangerous": false, "score": 0.2, "categories": []}', finishReason: 'stop', usage });
+
+    await expect(handleChatDangerClassification(buildJob())).rejects.toThrow(/could not be classified/);
+    await handleChatDangerClassification(buildJob());
+
+    expect(sendMessage).toHaveBeenCalledTimes(2);
+    expect(repos.mocks.chats.setDangerClassification).toHaveBeenCalledTimes(1);
+    expect(repos.mocks.chats.setDangerClassification).toHaveBeenCalledWith(
+      'chat-1', expect.objectContaining({ isDangerousChat: false, dangerScore: 0.2 }), null,
+    );
+  });
+
+  it('writes nothing from the job child', async () => {
+    sendMessage.mockRejectedValue(new Error('503 upstream unavailable'));
+    const { result, writes } = await repos.inJobChild(async () =>
+      handleChatDangerClassification(buildJob()).then(() => 'finished', () => 'failed'));
+    expect(result).toBe('failed');
+    expect(writes).toEqual([]);
   });
 });

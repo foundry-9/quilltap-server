@@ -28,7 +28,7 @@ jest.mock('@/lib/llm/cheap-llm-user-selection', () => ({
   selectCheapLLMFromProfiles: jest.fn(() => null),
 }))
 jest.mock('@/lib/services/dangerous-content/gatekeeper.service', () => ({
-  classifyContent: jest.fn(async () => ({ isDangerous: false, score: 0.1, categories: [] })),
+  classifyContent: jest.fn(async () => ({ verdict: 'clear', score: 0.1, categories: [], source: 'llm' })),
 }))
 jest.mock('@/lib/image-gen/params-builder', () => ({
   buildImageGenParams: jest.fn(({ prompt }: { prompt: string }) => ({ params: { prompt, n: 1 } })),

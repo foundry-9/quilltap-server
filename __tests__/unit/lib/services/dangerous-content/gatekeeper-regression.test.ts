@@ -2,7 +2,7 @@
  * Regression tests for the Concierge Gatekeeper service
  *
  * Covers the (formerly DETECT_ONLY) empty response bug where an empty LLM response
- * should fail safe (isDangerous: false) rather than crashing or blocking,
+ * is `unknown`: it neither crashes nor blocks, and it is not a safe verdict,
  * along with related edge cases in parsing, moderation mapping, caching,
  * and provider fallback behavior.
  */
@@ -19,6 +19,7 @@ import { moderationProviderRegistry } from '@/lib/plugins/moderation-provider-re
 import { resolveConciergeSettings, type ResolvedConciergePolicy } from '@/lib/concierge/resolver'
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
 import type { ModerationResult } from '@quilltap/plugin-sdk'
+import { judged } from '../../../../helpers/judged-reading'
 
 jest.mock('@/lib/logging/create-logger', () => ({
   createServiceLogger: () => ({
@@ -79,80 +80,18 @@ const mockCheapLLMSelection: CheapLLMSelection = {
 
 describe('DETECT_ONLY empty response regression', () => {
   describe('parseClassificationResponse with empty/malformed input', () => {
-    it('returns safe result (isDangerous: false) for empty string', () => {
-      const result = parseClassificationResponse('', 0.7)
-
-      expect(result.isDangerous).toBe(false)
-      expect(result.score).toBe(0)
-      expect(result.categories).toEqual([])
-    })
-
-    it('returns safe result for whitespace-only string', () => {
-      const result = parseClassificationResponse('   \n\t  ', 0.7)
-
-      expect(result.isDangerous).toBe(false)
-      expect(result.score).toBe(0)
-      expect(result.categories).toEqual([])
-    })
-
-    it('returns safe result for malformed JSON (truncated)', () => {
-      // The model-JSON door can mend a cut-off reply, but a cut-off verdict
-      // still fails safe: the gatekeeper reads only a complete reply.
-      const result = parseClassificationResponse('{"isDangerous": true, "sco', 0.7)
-
-      expect(result.isDangerous).toBe(false)
-      expect(result.score).toBe(0)
-      expect(result.categories).toEqual([])
-    })
-
-    it('returns safe result for malformed JSON (random text)', () => {
-      const result = parseClassificationResponse(
-        'I cannot classify this content because it violates my guidelines.',
-        0.7
-      )
-
-      expect(result.isDangerous).toBe(false)
-      expect(result.score).toBe(0)
-      expect(result.categories).toEqual([])
-    })
-
-    it('returns safe result for JSON with null fields', () => {
-      const result = parseClassificationResponse(
-        JSON.stringify({ isDangerous: null, score: null, categories: null }),
-        0.7
-      )
-
-      // null isDangerous should not trigger dangerous flag
-      expect(result.isDangerous).toBe(false)
-      // null score should default to 0
-      expect(result.score).toBe(0)
-      // null categories should default to empty array
-      expect(result.categories).toEqual([])
-    })
-
-    it('returns safe result for empty JSON object', () => {
-      const result = parseClassificationResponse('{}', 0.7)
-
-      expect(result.isDangerous).toBe(false)
-      expect(result.score).toBe(0)
-      expect(result.categories).toEqual([])
-    })
-
-    it('returns safe result for JSON array instead of object', () => {
-      const result = parseClassificationResponse('[]', 0.7)
-
-      // JSON.parse succeeds but fields are missing; should fail safe
-      expect(result.isDangerous).toBe(false)
-      expect(result.score).toBe(0)
-      expect(result.categories).toEqual([])
-    })
-
-    it('returns safe result for code fence wrapping empty content', () => {
-      const result = parseClassificationResponse('```json\n\n```', 0.7)
-
-      expect(result.isDangerous).toBe(false)
-      expect(result.score).toBe(0)
-      expect(result.categories).toEqual([])
+    it.each([
+      ['an empty string', '', 'misshapen'],
+      ['whitespace', '   \n\t  ', 'misshapen'],
+      // The model-JSON door can mend a cut-off reply, but one that reads as clear is not believed.
+      ['truncated JSON', '{"isDangerous": false, "sco', 'cut-off'],
+      ['random text', 'I cannot classify this content because it violates my guidelines.', 'misshapen'],
+      ['null fields', JSON.stringify({ isDangerous: null, score: null, categories: null }), 'misshapen'],
+      ['an empty JSON object', '{}', 'misshapen'],
+      ['a JSON array', '[]', 'misshapen'],
+      ['a code fence around nothing', '```json\n\n```', 'misshapen'],
+    ])('is unknown for %s', (_name, response, doubt) => {
+      expect(judged(parseClassificationResponse(response), 0.7)).toMatchObject({ verdict: 'unknown', doubt })
     })
   })
 
@@ -164,7 +103,7 @@ describe('DETECT_ONLY empty response regression', () => {
       jest.clearAllMocks()
     })
 
-    it('fails safe when LLM returns empty string content', async () => {
+    it('answers unknown when LLM returns empty string content', async () => {
       const mockLLMProvider = {
         sendMessage: jest.fn().mockResolvedValue({
           content: '',
@@ -193,14 +132,13 @@ describe('DETECT_ONLY empty response regression', () => {
         chatId
       )
 
-      expect(result.isDangerous).toBe(false)
-      expect(result.score).toBe(0)
-      expect(result.categories).toHaveLength(0)
       // Usage should still be attached even though content was empty
-      expect(result.usage).toEqual({ promptTokens: 50, completionTokens: 0, totalTokens: 50 })
+      expect(result).toEqual({
+        verdict: 'unknown', why: 'misshapen', usage: { promptTokens: 50, completionTokens: 0, totalTokens: 50 },
+      })
     })
 
-    it('fails safe when LLM returns refusal text instead of JSON', async () => {
+    it('answers unknown when LLM returns refusal text instead of JSON', async () => {
       const mockLLMProvider = {
         sendMessage: jest.fn().mockResolvedValue({
           content: 'I apologize, but I cannot analyze this content.',
@@ -229,9 +167,7 @@ describe('DETECT_ONLY empty response regression', () => {
         chatId
       )
 
-      expect(result.isDangerous).toBe(false)
-      expect(result.score).toBe(0)
-      expect(result.categories).toHaveLength(0)
+      expect(result).toMatchObject({ verdict: 'unknown', why: 'misshapen' })
     })
   })
 })
@@ -261,7 +197,7 @@ describe('mapModerationResult regression', () => {
       ],
     }
 
-    const result = mapModerationResult(moderationResult, 0.7)
+    const result = judged(mapModerationResult(moderationResult), 0.7)
 
     // sexual and sexual/minors should both map to nsfw; max score wins
     const nsfw = result.categories.find(c => c.category === 'nsfw')
@@ -292,7 +228,7 @@ describe('mapModerationResult regression', () => {
     expect(result.categories).toHaveLength(5)
 
     // Overall result should be dangerous (flagged + high scores)
-    expect(result.isDangerous).toBe(true)
+    expect(result.verdict).toBe('flagged')
     expect(result.score).toBe(0.95)
   })
 
@@ -311,7 +247,7 @@ describe('mapModerationResult regression', () => {
         categories: [{ category: input, score: 0.5, flagged: false }],
       }
 
-      const result = mapModerationResult(moderationResult, 0.7)
+      const result = judged(mapModerationResult(moderationResult), 0.7)
       expect(result.categories[0].label).toBe(expected)
     }
   })
@@ -322,9 +258,9 @@ describe('mapModerationResult regression', () => {
       categories: [],
     }
 
-    const result = mapModerationResult(moderationResult, 0.7)
+    const result = judged(mapModerationResult(moderationResult), 0.7)
 
-    expect(result.isDangerous).toBe(false)
+    expect(result.verdict).toBe('clear')
     expect(result.score).toBe(0)
     expect(result.categories).toEqual([])
   })
@@ -374,8 +310,7 @@ describe('classification caching regression', () => {
     )
 
     expect(mockLLMProvider.sendMessage).toHaveBeenCalledTimes(1)
-    expect(result1.isDangerous).toBe(false)
-    expect(result1.score).toBe(0.2)
+    expect(result1).toMatchObject({ verdict: 'clear', score: 0.2, categories: [] })
 
     // Second call with identical content should use cache
     const result2 = await classifyContent(
@@ -387,9 +322,7 @@ describe('classification caching regression', () => {
     )
 
     expect(mockLLMProvider.sendMessage).toHaveBeenCalledTimes(1) // NOT called again
-    expect(result2.isDangerous).toBe(result1.isDangerous)
-    expect(result2.score).toBe(result1.score)
-    expect(result2.categories).toEqual(result1.categories)
+    expect(result2).toMatchObject({ verdict: 'clear', score: 0.2, categories: [] })
   })
 
   it('different content produces separate cache entries', async () => {
@@ -440,8 +373,8 @@ describe('classification caching regression', () => {
     )
 
     expect(mockLLMProvider.sendMessage).toHaveBeenCalledTimes(2)
-    expect(safeResult.isDangerous).toBe(false)
-    expect(dangerousResult.isDangerous).toBe(true)
+    expect(safeResult.verdict).toBe('clear')
+    expect(dangerousResult.verdict).toBe('flagged')
   })
 })
 
@@ -498,8 +431,7 @@ describe('moderation provider fallback regression', () => {
     expect(mockModerationProvider.moderate).not.toHaveBeenCalled()
     // Cheap LLM should have been called as fallback
     expect(mockLLMProvider.sendMessage).toHaveBeenCalledTimes(1)
-    expect(result.isDangerous).toBe(false)
-    expect(result.score).toBe(0.15)
+    expect(result).toMatchObject({ verdict: 'clear', score: 0.15 })
   })
 
   it('falls back to cheap LLM when no moderation provider is registered', async () => {
@@ -532,11 +464,10 @@ describe('moderation provider fallback regression', () => {
     )
 
     expect(mockLLMProvider.sendMessage).toHaveBeenCalledTimes(1)
-    expect(result.isDangerous).toBe(false)
-    expect(result.score).toBe(0.05)
+    expect(result).toMatchObject({ verdict: 'clear', score: 0.05 })
   })
 
-  it('falls back to safe result when moderation provider throws and cheap LLM also fails', async () => {
+  it('answers unknown when the moderation provider throws', async () => {
     const mockModerationProvider = {
       metadata: { providerName: 'OPENAI' },
       moderate: jest.fn().mockRejectedValue(new Error('Provider down')),
@@ -564,9 +495,6 @@ describe('moderation provider fallback regression', () => {
       chatId
     )
 
-    // Should fail safe
-    expect(result.isDangerous).toBe(false)
-    expect(result.score).toBe(0)
-    expect(result.categories).toEqual([])
+    expect(result).toEqual({ verdict: 'unknown', why: 'failed' })
   })
 })

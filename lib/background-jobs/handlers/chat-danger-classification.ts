@@ -13,6 +13,9 @@
  *   the classifier only runs on Moderated chats, so it never re-checks one it
  *   has moved
  * - Once classified as safe, stays safe (sticky) unless new messages are added
+ * - A check that failed (`unknown`) stores nothing and fails the job: the queue
+ *   retries it, and when its attempts are spent the chat stays as it was and
+ *   the next scan takes it again
  * - Bails unless the chat's Concierge policy has `summaryClassification` on
  *   (on duty, Moderated, opted in), or when no content is available
  */
@@ -21,7 +24,7 @@ import { BackgroundJob, MessageEvent } from '@/lib/schemas/types';
 import { isModerationExemptChatType } from '@/lib/schemas/chat.types';
 import { getRepositories } from '@/lib/repositories/factory';
 import { getCheapLLMProvider, CheapLLMConfig } from '@/lib/llm/cheap-llm';
-import { classifyContent } from '@/lib/services/dangerous-content/gatekeeper.service';
+import { classifyContent, type UnknownDangerReason } from '@/lib/services/dangerous-content/gatekeeper.service';
 import { resolveConciergeSettings } from '@/lib/concierge/resolver';
 import { isClassifierOnDuty } from '@/lib/concierge/chat-override';
 import { maybeSwitchAfterClassification } from '@/lib/services/dangerous-content/classifier-switch';
@@ -34,6 +37,15 @@ import { isJobChild } from '@/lib/process/runtime';
 import { withoutSupersededSwipes } from '@/lib/chat/swipe-variants';
 
 const logger = createServiceLogger('ChatDangerClassificationHandler');
+
+/** The end of the failed job's message, which the Tasks Queue shows. */
+const UNKNOWN_REASONS: Record<UnknownDangerReason, string> = {
+  'no-route': 'the background model has no API key that can be used.',
+  failed: 'the call to the classifier failed.',
+  'cut-off': 'the classifier\'s answer was cut off.',
+  refused: 'the classifier\'s provider refused to read it.',
+  misshapen: 'the classifier\'s answer was not a verdict.',
+};
 
 /**
  * Handle a chat danger classification job
@@ -199,6 +211,22 @@ export async function handleChatDangerClassification(job: BackgroundJob): Promis
     payload.chatId
   );
 
+  // A failed check is not evidence. Nothing is written, so the chat keeps the
+  // verdict it had, or none. The call's cost is already counted (`logLLMCall`,
+  // whose writes travel outside this job's batch).
+  if (result.verdict === 'unknown') {
+    logger.warn('[ChatDangerClassification] The check failed; nothing is stored', {
+      jobId: job.id,
+      chatId: payload.chatId,
+      why: result.why,
+      inputSource,
+      attempt: job.attempts,
+      maxAttempts: job.maxAttempts,
+    });
+    throw new Error(`The chat could not be classified: ${UNKNOWN_REASONS[result.why]}`);
+  }
+  const isDangerous = result.verdict === 'flagged';
+
   // Create a system event for tracking FIRST, since addMessage increments messageCount.
   // We need to store dangerClassifiedAtMessageCount AFTER the system event so the
   // count includes the classification event itself — otherwise the +1 from the system
@@ -206,7 +234,7 @@ export async function handleChatDangerClassification(job: BackgroundJob): Promis
   if (result.usage) {
     await createSystemEvent(payload.chatId, {
       systemEventType: 'DANGER_CLASSIFICATION',
-      description: `Chat-level danger classification: ${result.isDangerous ? 'dangerous' : 'safe'} (score: ${result.score.toFixed(2)})`,
+      description: `Chat-level danger classification: ${isDangerous ? 'dangerous' : 'safe'} (score: ${result.score.toFixed(2)})`,
       promptTokens: result.usage.promptTokens,
       completionTokens: result.usage.completionTokens,
       totalTokens: result.usage.totalTokens,
@@ -226,7 +254,7 @@ export async function handleChatDangerClassification(job: BackgroundJob): Promis
   // the verdict off this write and calls `maybeSwitchAfterClassification`.
   // Run in the parent instead, we call it ourselves.
   const now = new Date().toISOString();
-  const verdict = result.isDangerous
+  const verdict = isDangerous
     ? {
         score: result.score,
         threshold: conciergePolicy.preScreen.threshold,
@@ -236,7 +264,7 @@ export async function handleChatDangerClassification(job: BackgroundJob): Promis
       }
     : null;
   await repos.chats.setDangerClassification(payload.chatId, {
-    isDangerousChat: result.isDangerous,
+    isDangerousChat: isDangerous,
     dangerScore: result.score,
     dangerCategories: result.categories.map(c => c.category),
     dangerClassifiedAt: now,
@@ -255,7 +283,7 @@ export async function handleChatDangerClassification(job: BackgroundJob): Promis
   logger.info('[ChatDangerClassification] Chat classified', {
     jobId: job.id,
     chatId: payload.chatId,
-    isDangerous: result.isDangerous,
+    isDangerous,
     score: result.score,
     categories: result.categories.map(c => c.category),
     messageCount: chat.messageCount,

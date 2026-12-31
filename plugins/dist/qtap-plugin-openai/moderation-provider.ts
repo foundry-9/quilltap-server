@@ -114,8 +114,9 @@ export const moderationPlugin: ModerationProviderPlugin = {
     }
 
     if (!data.results || data.results.length === 0) {
-      logger.warn('OpenAI moderation returned empty results');
-      return { flagged: false, categories: [] };
+      // Nothing was judged, so this is a failed check and not a clean one.
+      logger.warn('OpenAI moderation returned no result', { context: 'moderationPlugin.moderate' });
+      throw new Error('OpenAI moderation returned no result');
     }
 
     const result = data.results[0];

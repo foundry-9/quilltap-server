@@ -79,7 +79,7 @@ function policy(overrides: Record<string, unknown> = {}) {
 jest.mock('@/lib/services/dangerous-content/gatekeeper.service', () => ({
   classifyContent: jest
     .fn()
-    .mockResolvedValue({ isDangerous: false, score: 0, categories: [] }),
+    .mockResolvedValue({ verdict: 'clear', score: 0, categories: [], source: 'llm' }),
 }))
 
 jest.mock('@/lib/schemas/chat.types', () => ({
@@ -201,7 +201,7 @@ describe('handleSceneStateTracking', () => {
     mockExtractRoomConversation.mockReturnValue(twoMessages as any)
     mockUpdateSceneState.mockResolvedValue(successResult as any)
     mockResolveConciergeSettings.mockReturnValue(policy() as any)
-    mockClassifyContent.mockResolvedValue({ isDangerous: false, score: 0, categories: [] } as any)
+    mockClassifyContent.mockResolvedValue({ verdict: 'clear', score: 0, categories: [], source: 'llm' } as any)
   })
 
   // ─── 1: Skips when chat not found ───────────────────────────────────────────
@@ -625,6 +625,27 @@ describe('handleSceneStateTracking', () => {
     }) as any)
     await handleSceneStateTracking(buildJob() as any)
     expect(mockClassifyContent).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    [{ verdict: 'flagged' as const, score: 0.9, categories: [], source: 'llm' as const }, 'OLLAMA'],
+    [{ verdict: 'unknown' as const, why: 'failed' as const }, 'OPENAI'],
+  ])('reads the scene with the profile the pre-screen leaves it: %j', async (verdict, provider) => {
+    mockGetCheapLLMProvider.mockImplementation(profile => ({
+      provider: profile.provider, modelName: profile.modelName, connectionProfileId: profile.id, isLocal: false,
+    }))
+    repos.connections.findAll.mockResolvedValue([
+      { id: 'profile-1', provider: 'OPENAI', modelName: 'gpt-4o-mini' },
+      { id: 'profile-uncensored', provider: 'OLLAMA', modelName: 'llama3' },
+    ])
+    mockResolveConciergeSettings.mockReturnValue(withCrafter({
+      preScreen: { ...policy().preScreen, enabled: true, scanTextChat: true },
+    }) as any)
+    mockClassifyContent.mockResolvedValue(verdict)
+
+    await handleSceneStateTracking(buildJob() as any)
+
+    expect(mockUpdateSceneState.mock.calls[0]).toContainEqual(expect.objectContaining({ provider }))
   })
 
   it('offers the uncensored fallback only where the policy allows failover', async () => {

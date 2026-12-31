@@ -369,7 +369,13 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
           payload.chatId
         );
 
-        if (classification.isDangerous) {
+        if (classification.verdict === 'unknown') {
+          logger.warn('[CharacterAvatar] The avatar prompt could not be classified; it goes on as unflagged', {
+            context: 'background-jobs.character-avatar',
+            jobId: job.id,
+            why: classification.why,
+          });
+        } else if (classification.verdict === 'flagged') {
           logger.info('[CharacterAvatar] Avatar prompt classified as dangerous', {
             context: 'background-jobs.character-avatar',
             jobId: job.id,

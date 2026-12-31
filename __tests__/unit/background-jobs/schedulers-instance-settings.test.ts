@@ -120,7 +120,9 @@ function useRows(rows: Row[]): void {
     : [];
   jest.mocked(rawQuery).mockImplementation((async (sql: string) =>
     /"instance_settings" WHERE "key" IN/.test(sql) ? stored : []) as never);
-  jest.mocked(getRepositories).mockReturnValue({ chats, connections, llmLogs } as never);
+  jest.mocked(getRepositories).mockReturnValue({
+    chats, connections, llmLogs, backgroundJobs: { findDangerClassificationRecords: async () => [] },
+  } as never);
 }
 
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));

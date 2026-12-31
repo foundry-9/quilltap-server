@@ -191,7 +191,13 @@ export async function handleSceneStateTracking(job: BackgroundJob): Promise<void
           payload.chatId
         );
 
-        if (classification.isDangerous) {
+        if (classification.verdict === 'unknown') {
+          logger.warn('[SceneStateTracking] The recent messages could not be classified; using the standard provider', {
+            jobId: job.id,
+            chatId: payload.chatId,
+            why: classification.why,
+          });
+        } else if (classification.verdict === 'flagged') {
           logger.info('[SceneStateTracking] Content pre-classified as dangerous, routing to uncensored provider', {
             jobId: job.id,
             chatId: payload.chatId,

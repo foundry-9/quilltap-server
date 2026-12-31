@@ -24,7 +24,7 @@ jest.mock('@/lib/llm/cheap-llm-user-selection', () => ({
 jest.mock('@/lib/services/dangerous-content/gatekeeper.service', () => ({
   // Every prompt the pre-screen sees is flagged.
   classifyContent: jest.fn(async () => ({
-    isDangerous: true, score: 0.9, categories: [{ category: 'sexual', score: 0.9 }],
+    verdict: 'flagged', source: 'llm', score: 0.9, categories: [{ category: 'sexual', score: 0.9 }],
   })),
 }))
 jest.mock('@/lib/image-gen/params-builder', () => ({
@@ -89,6 +89,9 @@ import { executeImageGenerationTool } from '@/lib/tools/handlers/image-generatio
 import { getRepositories } from '@/lib/repositories/factory'
 import { getInstanceSettings } from '@/lib/instance-settings'
 import { createImageProvider } from '@/lib/llm/plugin-factory'
+import { classifyContent } from '@/lib/services/dangerous-content/gatekeeper.service'
+import { selectCheapLLMFromProfiles } from '@/lib/llm/cheap-llm-user-selection'
+import { craftImagePrompt } from '@/lib/memory/cheap-llm-tasks'
 import { sanitizeAppearancesIfNeeded } from '@/lib/image-gen/appearance-resolution'
 
 const USER = 'user-1'
@@ -191,6 +194,31 @@ describe('generate_image — the image target decides the cleaning', () => {
     expect(result.success).toBe(true)
     expect(result.model).toBe('merlin-image')
     expect(sanitizeTargetFlag()).toBe(true)
+  })
+
+  it('a Moderated chat whose prompts could not be judged keeps its own painter', async () => {
+    wire('moderated')
+    const settings = await getInstanceSettings()
+    settings.conciergeSettings.preScreen.scanImageGeneration = true
+    jest.mocked(selectCheapLLMFromProfiles).mockReturnValueOnce({
+      selection: { provider: 'OPENAI', modelName: 'cheap', connectionProfileId: 'cheap-1', isLocal: false },
+    } as never)
+    jest.mocked(craftImagePrompt).mockResolvedValueOnce({ success: true, result: 'Amy by the harbour at dawn' })
+    jest.mocked(getInstanceSettings).mockResolvedValue(settings)
+    jest.mocked(classifyContent)
+      .mockResolvedValueOnce({ verdict: 'unknown', why: 'refused' })
+      .mockResolvedValueOnce({ verdict: 'unknown', why: 'failed' })
+
+    const result = await executeImageGenerationTool(
+      { prompt: '{{Amy}} by the harbour' },
+      { userId: USER, profileId: HOUSE.id, chatId: CHAT },
+    )
+
+    // The prompt as asked, then the prompt as expanded.
+    expect(classifyContent).toHaveBeenCalledTimes(2)
+    expect(result.success).toBe(true)
+    expect(result.model).toBe('gemini-2.5-flash-image')
+    expect(sanitizeTargetFlag()).toBe(false)
   })
 
   it('a Locked chat on a moderated painter stays there, and the sanitizer is told so', async () => {

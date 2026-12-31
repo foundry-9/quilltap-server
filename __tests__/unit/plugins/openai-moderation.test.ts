@@ -58,12 +58,17 @@ describe('OpenAI moderation', () => {
   })
 
   it('uses a Base URL it is given, an API root like the embedding provider\'s', async () => {
-    answer({ results: [] })
+    answer({ results: [{ flagged: false, categories: {}, category_scores: {} }] })
     await expect(moderationPlugin.moderate('text', 'key', 'https://proxy.example/v1/')).resolves.toEqual({
       flagged: false,
       categories: [],
     })
     expect(fetchMock.mock.calls[0][0]).toBe('https://proxy.example/v1/moderations')
+  })
+
+  it.each([[{ results: [] }], [{}]])('throws when the answer holds no result, which is not a clean one: %j', async (body) => {
+    answer(body)
+    await expect(moderationPlugin.moderate('text', 'key')).rejects.toThrow('OpenAI moderation returned no result')
   })
 
   it('throws on an API error', async () => {

@@ -270,16 +270,28 @@ describe('NanoGPT moderation', () => {
     ]);
   });
 
-  it('reads an empty result as not flagged and throws on an API error', async () => {
-    answer({ results: [] });
-    await expect(moderationPlugin.moderate('text', 'key')).resolves.toEqual({ flagged: false, categories: [] });
+  it.each([[{ results: [] }], [{}], [{ results: [{}] }], [{ results: [{ categories: {} }] }], [{ results: [{ flagged: 'maybe' }] }]])('throws when the answer holds no result, which is not a clean one: %j', async (body) => {
+    answer(body);
+    await expect(moderationPlugin.moderate('text', 'key')).rejects.toThrow('NanoGPT moderation returned no result');
+  });
 
+  it('reads a flag written as text, and one that is missing by its categories', async () => {
+    answer({ results: [{ flagged: 'true' }] });
+    await expect(moderationPlugin.moderate('text', 'key')).resolves.toEqual({ flagged: true, categories: [] });
+
+    answer({ results: [{ categories: { hate: true } }] });
+    await expect(moderationPlugin.moderate('text', 'key')).resolves.toEqual({
+      flagged: true, categories: [{ category: 'hate', flagged: true, score: 1 }],
+    });
+  });
+
+  it('throws on an API error', async () => {
     answer({ error: { message: 'Insufficient balance' } }, 402);
     await expect(moderationPlugin.moderate('text', 'key')).rejects.toThrow('402');
   });
 
   it('bounds the call with a deadline and says so when it passes', async () => {
-    answer({ results: [] });
+    answer({ results: [{ flagged: false }] });
     await moderationPlugin.moderate('text', 'key', 'https://proxy.example/v1/');
     expect(fetchMock.mock.calls[0][0]).toBe('https://proxy.example/v1/moderations');
     expect(fetchMock.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);

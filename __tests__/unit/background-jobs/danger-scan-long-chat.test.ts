@@ -65,7 +65,7 @@ beforeEach(() => {
       },
     },
   } as never);
-  jest.mocked(classifyContent).mockResolvedValue({ isDangerous: false, score: 0.1, categories: [] } as never);
+  jest.mocked(classifyContent).mockResolvedValue({ verdict: 'clear', score: 0.1, categories: [], source: 'llm' } as never);
   jest.mocked(getRepositories).mockReturnValue({
     chats: {
       findAll: async () => [chat],
@@ -76,6 +76,7 @@ beforeEach(() => {
     },
     connections: { findAll: async () => [PROFILE], findById: async () => PROFILE },
     backgroundJobs: {
+      findDangerClassificationRecords: async () => [],
       findAbsorbers: async (type: string, statuses: string[]) => jobs.filter(j => j.type === type && statuses.includes(j.status)),
       create: async (row: Omit<BackgroundJob, 'id'>) => {
         const job = { ...row, id: `job-${jobs.length + 1}` } as BackgroundJob;

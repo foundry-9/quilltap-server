@@ -109,7 +109,7 @@ beforeEach(() => {
   cheapSelection.resolveCheapLLMSelectionForUser.mockResolvedValue(CHEAP)
   cheapSelection.selectCheapLLMFromProfiles.mockReturnValue(CHEAP)
   jest.requireMock('@/lib/services/dangerous-content/gatekeeper.service').classifyContent
-    .mockResolvedValue({ isDangerous: false, score: 0, categories: [] })
+    .mockResolvedValue({ verdict: 'clear', score: 0, categories: [], source: 'llm' })
   const params = jest.requireMock('@/lib/image-gen/params-builder')
   params.buildImageGenParams.mockImplementation(({ prompt }: { prompt: string }) => ({ params: { prompt, n: 1 } }))
   params.resolveProfileLoras.mockReturnValue({ triggerPhrase: null })

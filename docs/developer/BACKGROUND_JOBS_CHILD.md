@@ -346,7 +346,7 @@ Three consequences worth knowing before adding a seventh:
 | title-update | No | Yes (deterministic) | LLM call (before-batch) | `chats.update`, enqueue story-background |
 | llm-log-cleanup | No | Yes (delete-by-date) | None | `llmLogs.cleanupOldLogs`, `logEntries.cleanupOldEntries` |
 | story-background | No | Yes (a retry draws a new picture; the first stays in its store) | LLM appearance + prompt + image generation; the picture and its link meta over host-RPC (before-batch; they commit at once and stay if the job later fails) | `chats.update`, `projects.update` |
-| chat-danger-classification | No | Yes (sticky classification) | LLM call (before-batch) | `createSystemEvent`, `chats.update`, enqueue concierge announcement |
+| chat-danger-classification | No | Yes (sticky classification). A check that failed writes nothing and fails the job, which is retried | LLM call (before-batch) | `createSystemEvent`, `chats.update`, enqueue concierge announcement |
 | scene-state-tracking | No | Yes (deterministic derivation) | LLM call (before-batch) | `createSystemEvent`, `chats.update` |
 | character-avatar | No | Yes (a retry normally finds the picture by its configuration and binds it, unless the job was a forced redraw) | Danger classification LLM, image generation; the picture and its link meta over host-RPC (before-batch; they commit at once and stay if the job later fails) | `avatarTimeline.record`, `chats.setCharacterAvatar`, `characters.setChatAvatarOverride` |
 | character-headshoulders-backfill | No | Yes (idempotent overwrite; skips if already set) | Cheap-LLM `generateField` (before-batch) | `characters.update` (→ `linkDocumentContent` ×2 via `writeDatabaseDocument` — text docs only) |

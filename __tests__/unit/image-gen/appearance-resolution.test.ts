@@ -23,6 +23,7 @@ jest.mock('@/lib/logger')
 // Import the mocked modules and cast to get typed mock functions
 import { resolveAppearance, sanitizeAppearance } from '@/lib/memory/cheap-llm-tasks'
 import { classifyContent } from '@/lib/services/dangerous-content/gatekeeper.service'
+import { logger } from '@/lib/logger'
 
 const mockResolveAppearance = resolveAppearance as jest.MockedFunction<typeof resolveAppearance>
 const mockSanitizeAppearance = sanitizeAppearance as jest.MockedFunction<typeof sanitizeAppearance>
@@ -547,7 +548,8 @@ describe('Appearance Resolution Module', () => {
     describe('Content classification', () => {
       it('should classify concatenated appearance text', async () => {
         mockClassifyContent.mockResolvedValue({
-          isDangerous: false,
+          verdict: 'clear',
+          source: 'llm',
           score: 0.2,
           categories: [],
         })
@@ -570,9 +572,24 @@ describe('Appearance Resolution Module', () => {
         )
       })
 
+      it('leaves the appearances as written when the check failed, and says so in the log', async () => {
+        mockClassifyContent.mockResolvedValue({ verdict: 'unknown', why: 'failed' })
+
+        const result = await sanitizeAppearancesIfNeeded(
+          sampleAppearances, dangerOnSettings, false, testSelection, testUserId, testChatId
+        )
+
+        expect(mockSanitizeAppearance).not.toHaveBeenCalled()
+        expect(result).toBe(sampleAppearances)
+        expect(logger.warn).toHaveBeenCalledWith(
+          expect.stringContaining('could not be classified'), expect.objectContaining({ why: 'failed' })
+        )
+      })
+
       it('should return unchanged when content classified as safe', async () => {
         mockClassifyContent.mockResolvedValue({
-          isDangerous: false,
+          verdict: 'clear',
+          source: 'llm',
           score: 0.1,
           categories: [],
         })
@@ -594,7 +611,8 @@ describe('Appearance Resolution Module', () => {
     describe('Sanitization triggered', () => {
       it('should sanitize when content is dangerous and no uncensored provider', async () => {
         mockClassifyContent.mockResolvedValue({
-          isDangerous: true,
+          verdict: 'flagged',
+          source: 'llm',
           score: 0.9,
           categories: [{ category: 'sexual', score: 0.9, label: 'Sexual content' }],
         })
@@ -644,7 +662,8 @@ describe('Appearance Resolution Module', () => {
           { ...sampleAppearances[0], carryingDescription: 'carrying a severed head on a pike' },
         ]
         mockClassifyContent.mockResolvedValue({
-          isDangerous: true,
+          verdict: 'flagged',
+          source: 'llm',
           score: 0.9,
           categories: [{ category: 'violence', score: 0.9, label: 'Violence' }],
         })
@@ -671,7 +690,8 @@ describe('Appearance Resolution Module', () => {
 
       it('should flag an undressed character for concealment in conceal mode', async () => {
         mockClassifyContent.mockResolvedValue({
-          isDangerous: true,
+          verdict: 'flagged',
+          source: 'llm',
           score: 0.9,
           categories: [{ category: 'sexual', score: 0.9, label: 'Sexual content' }],
         })
@@ -701,7 +721,8 @@ describe('Appearance Resolution Module', () => {
 
       it('should flag concealment even when the rewrite leaves the text unchanged', async () => {
         mockClassifyContent.mockResolvedValue({
-          isDangerous: true,
+          verdict: 'flagged',
+          source: 'llm',
           score: 0.9,
           categories: [{ category: 'sexual', score: 0.9, label: 'Sexual content' }],
         })
@@ -769,7 +790,8 @@ describe('Appearance Resolution Module', () => {
       // handed raw "naked, barefoot" appearance text straight to the crafter.
       it('should sanitize a moderated scene even when an uncensored profile exists elsewhere', async () => {
         mockClassifyContent.mockResolvedValue({
-          isDangerous: true,
+          verdict: 'flagged',
+          source: 'llm',
           score: 0.9,
           categories: [{ category: 'sexual', score: 0.9, label: 'Sexual content' }],
         })
@@ -818,7 +840,8 @@ describe('Appearance Resolution Module', () => {
         ]
 
         mockClassifyContent.mockResolvedValue({
-          isDangerous: true,
+          verdict: 'flagged',
+          source: 'llm',
           score: 0.9,
           categories: [{ category: 'sexual', score: 0.9, label: 'Sexual content' }],
         })
@@ -873,7 +896,8 @@ describe('Appearance Resolution Module', () => {
 
       it('should return original when sanitization fails', async () => {
         mockClassifyContent.mockResolvedValue({
-          isDangerous: true,
+          verdict: 'flagged',
+          source: 'llm',
           score: 0.9,
           categories: [{ category: 'sexual', score: 0.9, label: 'Sexual content' }],
         })
@@ -897,7 +921,8 @@ describe('Appearance Resolution Module', () => {
 
       it('should return original when sanitization result is undefined', async () => {
         mockClassifyContent.mockResolvedValue({
-          isDangerous: true,
+          verdict: 'flagged',
+          source: 'llm',
           score: 0.9,
           categories: [{ category: 'sexual', score: 0.9, label: 'Sexual content' }],
         })

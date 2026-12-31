@@ -35,6 +35,12 @@ interface NanoGPTModerationResponse {
   }>;
 }
 
+/** A yes or no, also when a model writes it as text. Undefined when it is neither. */
+function readFlag(value: unknown): boolean | undefined {
+  const word = String(value).toLowerCase();
+  return word === 'true' ? true : word === 'false' ? false : undefined;
+}
+
 export const moderationPlugin: ModerationProviderPlugin = {
   metadata: {
     providerName: 'NANOGPT',
@@ -92,31 +98,36 @@ export const moderationPlugin: ModerationProviderPlugin = {
     }
 
     const result = data.results?.[0];
-    if (!result) {
-      logger.warn('NanoGPT moderation returned empty results', { context: 'moderationPlugin.moderate' });
-      return { flagged: false, categories: [] };
+    const names = new Set([
+      ...Object.keys(result?.categories ?? {}),
+      ...Object.keys(result?.category_scores ?? {}),
+    ]);
+    const answered = readFlag(result?.flagged);
+    if (!result || (answered === undefined && names.size === 0)) {
+      // Nothing was judged, so this is a failed check and not a clean one.
+      logger.warn('NanoGPT moderation returned no result', { context: 'moderationPlugin.moderate' });
+      throw new Error('NanoGPT moderation returned no result');
     }
 
-    const names = new Set([
-      ...Object.keys(result.categories ?? {}),
-      ...Object.keys(result.category_scores ?? {}),
-    ]);
     const categories: ModerationCategoryResult[] = [];
     for (const category of names) {
-      const flagged = result.categories?.[category] === true;
+      const flagged = readFlag(result.categories?.[category]) === true;
       // A model that sends no score still says whether the category tripped.
       const score = result.category_scores?.[category] ?? (flagged ? 1 : 0);
       categories.push({ category, flagged, score });
     }
 
+    // Without a word of its own, a result is flagged when one of its categories is.
+    const flagged = answered ?? categories.some((entry) => entry.flagged);
+
     logger.debug('NanoGPT moderation complete', {
       context: 'moderationPlugin.moderate',
       model: data.model,
-      flagged: result.flagged,
+      flagged,
       categoryCount: categories.length,
     });
 
-    return { flagged: result.flagged === true, categories };
+    return { flagged, categories };
   },
 
   // The usage route checks the key without paying for a moderation call.

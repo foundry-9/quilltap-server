@@ -25,6 +25,7 @@
 import { handleCharacterAvatarGeneration } from '@/lib/background-jobs/handlers/character-avatar'
 import { getRepositories } from '@/lib/repositories/factory'
 import { createImageProvider } from '@/lib/llm/plugin-factory'
+import { createLLMProvider } from '@/lib/llm'
 import { convertToWebP } from '@/lib/files/webp-conversion'
 import { buildCharacterAvatarPrompt } from '@/lib/image-gen/avatar-prompt'
 import { resolveConciergeSettings } from '@/lib/concierge/resolver'
@@ -33,6 +34,7 @@ import { resolveImageProviderForDangerousContent } from '@/lib/services/dangerou
 import { deriveAvatarCacheKey, lookupCachedAvatar } from '@/lib/image-gen/avatar-cache'
 import { postLanternImageNotification } from '@/lib/services/lantern-notifications/writer'
 import { rawQuery } from '@/lib/database/manager'
+import { useFakeRepositories } from '../../../../helpers/fake-repositories'
 import { openInstanceSettingsTable } from '../../../../helpers/instance-settings-table'
 
 jest.mock('@/lib/logger', () => {
@@ -527,6 +529,45 @@ describe('character-avatar handler — a refused portrait', () => {
     } as any)
 
     await expect(handleCharacterAvatarGeneration(makeJob())).rejects.toThrow(/Avatar image generation failed/)
+  })
+})
+
+describe('character-avatar handler — a prompt the pre-screen could not judge', () => {
+  it('draws the portrait on the profile that was asked for', async () => {
+    const policy = mockResolveDanger({} as never, null)
+    mockResolveDanger.mockReturnValue({
+      ...policy, onDuty: true, failoverAllowed: true, preScreen: { ...policy.preScreen, enabled: true, scanImagePrompts: true },
+    })
+    const profile = { id: 'cheap-1', name: 'Cheap', provider: 'OPENAI', modelName: 'gpt-4o-mini', apiKeyId: 'key-1', isCheap: true }
+    const tess = { id: CHARACTER_ID, name: 'Tess', pronouns: null, avatarOverrides: [] }
+    useFakeRepositories({
+      chats: {
+        findById: async () => ({
+          id: CHAT_ID, projectId: null, characterAvatars: {}, messageCount: 0, title: 'A Chat',
+          participants: [{ id: 'p-tess', type: 'CHARACTER', characterId: CHARACTER_ID, status: 'active', controlledBy: 'llm', displayOrder: 0 }],
+        }) as never,
+        setCharacterAvatar,
+      },
+      avatarTimeline: { record: avatarTimelineRecord },
+      characters: { findById: async () => tess as never, findByIds: async () => [tess] as never, setChatAvatarOverride },
+      imageProfiles: {
+        findById: async () => ({ id: 'profile-1', apiKeyId: 'key-1', modelName: 'image-model', provider: 'openai', name: 'Default Image Profile' }) as never,
+      },
+      connections: {
+        findAll: async () => [profile] as never,
+        findById: async () => profile as never,
+        findApiKeyById: async () => ({ key_value: 'sk-test' }) as never,
+      },
+    })
+    const sendMessage = jest.fn().mockRejectedValue(new Error('503 upstream unavailable'))
+    jest.mocked(createLLMProvider).mockResolvedValue({ sendMessage } as any)
+
+    await handleCharacterAvatarGeneration(makeJob())
+
+    expect(sendMessage).toHaveBeenCalledTimes(1)
+    expect(resolveImageProviderForDangerousContent).not.toHaveBeenCalled()
+    expect(mockCreateImageProvider).toHaveBeenCalledWith('openai')
+    expect(mockWriteVault).toHaveBeenCalledTimes(1)
   })
 })
 

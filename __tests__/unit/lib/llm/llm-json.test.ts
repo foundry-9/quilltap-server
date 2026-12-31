@@ -14,6 +14,11 @@ import {
 } from '@/lib/llm/llm-json'
 
 describe('parseLLMJsonObject', () => {
+  it('reads a whole object whose string quotes a code fence', () => {
+    const answer = { found: true, note: 'It says ```rm -rf``` twice.' }
+    expect(parseLLMJsonObject(JSON.stringify(answer))).toEqual(answer)
+  })
+
   it('parses a bare JSON object', () => {
     expect(parseLLMJsonObject<{ consistent: boolean }>('{"consistent": true}')).toEqual({ consistent: true })
   })

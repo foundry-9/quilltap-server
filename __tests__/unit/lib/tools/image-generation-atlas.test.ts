@@ -21,7 +21,7 @@ jest.mock('@/lib/llm/cheap-llm-user-selection', () => ({
 }))
 jest.mock('@/lib/services/dangerous-content/gatekeeper.service', () => ({
   // Every prompt the pre-screen sees is flagged.
-  classifyContent: jest.fn(async () => ({ isDangerous: false, score: 0, categories: [] })),
+  classifyContent: jest.fn(async () => ({ verdict: 'clear', score: 0, categories: [], source: 'llm' })),
 }))
 jest.mock('@/lib/image-gen/params-builder', () => ({
   buildImageGenParams: jest.fn(({ prompt }: { prompt: string }) => ({ params: { prompt, n: 1 } })),

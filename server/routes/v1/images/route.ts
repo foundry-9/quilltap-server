@@ -358,7 +358,13 @@ async function handleGenerateImage(request: Request, user: { id: string }, repos
             conciergePolicy
           );
 
-          if (classification.isDangerous) {
+          if (classification.verdict === 'unknown') {
+            logger.warn('[Images v1] The image prompt could not be classified; it goes on as unflagged', {
+              userId: user.id,
+              chatId: chatId ?? null,
+              why: classification.why,
+            });
+          } else if (classification.verdict === 'flagged') {
             logger.info('[Images v1] Front page image prompt classified as dangerous', {
               userId: user.id,
               score: classification.score,

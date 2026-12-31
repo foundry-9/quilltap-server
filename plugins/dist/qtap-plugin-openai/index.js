@@ -1418,8 +1418,8 @@ var moderationPlugin = {
       throw describeTimeout(error);
     }
     if (!data.results || data.results.length === 0) {
-      logger3.warn("OpenAI moderation returned empty results");
-      return { flagged: false, categories: [] };
+      logger3.warn("OpenAI moderation returned no result", { context: "moderationPlugin.moderate" });
+      throw new Error("OpenAI moderation returned no result");
     }
     const result = data.results[0];
     const categories = [];

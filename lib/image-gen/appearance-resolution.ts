@@ -528,8 +528,18 @@ export async function sanitizeAppearancesIfNeeded(
     return appearances
   }
 
-  // Not dangerous → pass through
-  if (!classification.isDangerous) {
+  // A failed check is not evidence → pass through
+  if (classification.verdict === 'unknown') {
+    logger.warn('[AppearanceResolution] The appearances could not be classified; passing through as unflagged', {
+      context: 'image-gen.appearance-resolution',
+      chatId,
+      why: classification.why,
+    })
+    return appearances
+  }
+
+  // Not flagged → pass through
+  if (classification.verdict !== 'flagged') {
     return appearances
   }
 

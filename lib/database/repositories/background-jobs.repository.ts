@@ -11,8 +11,9 @@ import type { Database as DatabaseType } from 'better-sqlite3';
 import { BackgroundJob, BackgroundJobType, BackgroundJobStatus } from '@/lib/schemas/types';
 import { BackgroundJobSchema, BackgroundJobTypeEnum } from '@/lib/schemas/job.types';
 import type { JoinedTurn, MemoryExtractionPayload } from '@/lib/schemas/job-payloads';
-import { CLAIMABLE, RUNNING, UNFINISHED, WAITING } from '@/lib/schemas/job-status-sets';
+import { CLAIMABLE, FINISHED, QUEUED_OR_RUNNING, RUNNING, UNFINISHED, WAITING } from '@/lib/schemas/job-status-sets';
 import { AbstractBaseRepository, CreateOptions } from './base.repository';
+import { rawQuery } from '../manager';
 import { unitOfWork } from '../unit-of-work';
 import { QueryFilter, TypedQueryFilter } from '../interfaces';
 import { logger } from '@/lib/logger';
@@ -115,6 +116,21 @@ const CLAIM_PAGE = 25;
 
 /** The error of a failed job whose place a newer one took. */
 const NEWER_REQUEST = 'A newer request took its place';
+
+/** What the job queue remembers of one chat's danger classification. */
+export interface DangerClassificationRecord {
+  chatId: string;
+  /** A classification waits, runs, or waits for its next attempt. */
+  queued: boolean;
+  /** Jobs that used all their attempts since the chat last got a verdict. */
+  failures: number;
+  /** When the last of those gave up; null when there is none. */
+  lastFailedAt: string | null;
+  /** When the chat got the verdict it has (`dangerClassifiedAt`); null when it has none. */
+  lastVerdictAt: string | null;
+  /** When a job last ended, however it ended; null when none has. */
+  lastEndedAt: string | null;
+}
 
 /** A turn extraction's payload, as far as finding its turn needs it. */
 type TurnJobPayload = Parameters<typeof isOpenEndedTurnExtraction>[0] & { joinedTurn?: JoinedTurn };
@@ -431,6 +447,56 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
       },
       'Error finding jobs that may absorb an enqueue',
       { type, statuses }
+    );
+  }
+
+  /**
+   * How each chat's danger classification has gone, one row per chat that has a
+   * job of that type: whether one is queued, and how many have used up their
+   * attempts since the chat's last verdict. Only a verdict is a success: a job
+   * also completes when there was nothing to read. A job given up for a newer
+   * request, or cancelled, had attempts left and is no failure.
+   *
+   * A time in the future, from before the clock was set back, is left out. It
+   * would hold a chat back until the clock is there again.
+   *
+   * One statement, whatever the number of chats. No fallback: a failed read
+   * throws, because "no failures" would have every chat asked about again.
+   */
+  async findDangerClassificationRecords(): Promise<DangerClassificationRecord[]> {
+    return this.safeQuery(
+      async () => {
+        const type: BackgroundJobType = 'CHAT_DANGER_CLASSIFICATION';
+        const now = this.getCurrentTimestamp();
+        const marks = (statuses: readonly BackgroundJobStatus[]) => statuses.map(() => '?').join(', ');
+        const rows = await rawQuery<Array<Omit<DangerClassificationRecord, 'queued'> & { queued: number }>>(
+          `WITH runs AS (
+             SELECT CASE WHEN json_valid("payload") THEN json_extract("payload", '$.chatId') END AS chatId,
+                    "status" IN (${marks(QUEUED_OR_RUNNING)}) AS queued,
+                    "status" = 'DEAD' AND "attempts" >= "maxAttempts" AS usedUp,
+                    CASE WHEN "completedAt" <= ? THEN "completedAt" END AS endedAt
+               FROM "background_jobs"
+              WHERE "type" = ? AND "status" IN (${marks([...QUEUED_OR_RUNNING, ...FINISHED])})
+           ), judged AS (
+             SELECT runs.chatId, queued, endedAt,
+                    CASE WHEN "chats"."dangerClassifiedAt" <= ? THEN "chats"."dangerClassifiedAt" END AS verdictAt,
+                    usedUp AND endedAt IS NOT NULL
+                      AND ("chats"."dangerClassifiedAt" IS NULL OR "chats"."dangerClassifiedAt" > ? OR endedAt > "chats"."dangerClassifiedAt") AS failed
+               FROM runs JOIN "chats" ON "chats"."id" = runs.chatId
+           )
+           SELECT chatId, MAX(queued) AS queued, SUM(failed) AS failures,
+                  MAX(CASE WHEN failed THEN endedAt END) AS lastFailedAt,
+                  MAX(verdictAt) AS lastVerdictAt, MAX(endedAt) AS lastEndedAt
+             FROM judged GROUP BY chatId`,
+          [...QUEUED_OR_RUNNING, now, type, ...QUEUED_OR_RUNNING, ...FINISHED, now, now],
+        );
+        logger.debug('Read how the danger classification of each chat has gone', {
+          chats: rows.length,
+          failing: rows.filter(row => row.failures > 0).length,
+        });
+        return rows.map(row => ({ ...row, queued: row.queued === 1 }));
+      },
+      'Error reading how danger classifications have gone',
     );
   }
 

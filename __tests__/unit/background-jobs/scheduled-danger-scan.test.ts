@@ -85,6 +85,7 @@ beforeEach(() => {
   jest.clearAllMocks();
 
   repositories = {
+    backgroundJobs: { findDangerClassificationRecords: jest.fn().mockResolvedValue([]) },
     chats: {
       findAll: jest.fn().mockResolvedValue([]),
     },

@@ -8,13 +8,19 @@
  * provider that has a key, free endpoints before billed ones. Otherwise, falls
  * back to the cheap LLM classification approach.
  *
- * Fail-safe: Any error returns { isDangerous: false } - never blocks the user.
+ * A check that failed answers `unknown`, never `clear`: the call threw, the
+ * reply was cut off or refused, or it was no verdict. It never throws, and it is
+ * not remembered, so the same text is asked again. Evidence of danger stands
+ * however untidy the rest of the answer is: `unknown` replaces only an answer
+ * that would otherwise read as clear. Each caller says what an
+ * unknown means for it: a turn or a picture goes on as unflagged, and the
+ * chat classification job stores nothing and fails.
  */
 
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { withReasoningHeadroom } from '@/lib/llm/reasoning-headroom'
 import { createLLMProvider } from '@/lib/llm'
-import type { LLMMessage } from '@/lib/llm/base'
+import type { LLMMessage, LLMResponse } from '@/lib/llm/base'
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
 import { getRepositories } from '@/lib/repositories/factory'
 import { getApiKeyForCheapLLMSelection } from '@/lib/services/api-key.service'
@@ -22,45 +28,184 @@ import { getApiKeyForCheapLLMSelection } from '@/lib/services/api-key.service'
 import { getErrorMessage } from '@/lib/error-utils'
 import { createCache } from '@/lib/utils/cache'
 import { logLLMCall } from '@/lib/services/llm-logging.service'
-import { parseLLMJsonDetailed } from '@/lib/llm/llm-json'
+import { parseLLMJsonObjectDetailed } from '@/lib/llm/llm-json'
 import { llmJsonDebug } from '@/lib/llm/llm-json-log'
+import { extractRefusalText, isTruncatedFinishReason } from '@/lib/llm/extract-finish-reason'
 import type { ResolvedConciergePolicy } from '@/lib/concierge/resolver'
 import { createHash } from 'node:crypto'
 import { moderationProviderRegistry } from '@/lib/plugins/moderation-provider-registry'
 import { ensurePluginsLoaded } from '@/lib/plugins/ensure-loaded'
 import type { ModerationProviderPlugin, ModerationResult } from '@quilltap/plugin-sdk'
+import { stripInlineThinking } from '@/lib/pascal/trigger-phrases'
 import { trackActivity } from '@/lib/background-jobs/activity-registry'
+import { classifyRefusal } from './refusal'
 
 const logger = createServiceLogger('DangerousContentGatekeeper')
 
-/**
- * Result of content classification
- */
-export interface DangerClassificationResult {
-  /** Whether the content was classified as dangerous */
-  isDangerous: boolean
-  /** Overall danger score (0-1) */
+/** One category a classifier scored. */
+export interface DangerCategory {
+  category: string
   score: number
-  /** Per-category breakdown */
-  categories: Array<{ category: string; score: number; label: string }>
-  /** Token usage for cost tracking */
-  usage?: { promptTokens: number; completionTokens: number; totalTokens: number }
-  /** Which classifier produced this result */
-  source?: 'moderation' | 'llm'
-  /** Provider that performed the classification (e.g., 'OPENAI', 'OLLAMA') */
-  providerName?: string
+  label: string
+}
+
+/** Why a check has no verdict. */
+export type UnknownDangerReason = 'no-route' | 'failed' | 'cut-off' | 'refused' | 'misshapen'
+
+interface TaskUsage {
+  promptTokens: number
+  completionTokens: number
+  totalTokens: number
+}
+
+/** What {@link classifyContent} answers. */
+export type DangerVerdict =
+  | {
+      verdict: 'clear' | 'flagged'
+      /** Overall danger score (0-1) */
+      score: number
+      categories: DangerCategory[]
+      /** Which classifier produced this result */
+      source: 'moderation' | 'llm'
+      /** Provider that performed the classification (e.g., 'OPENAI', 'OLLAMA') */
+      providerName?: string
+      /** What this call cost. Absent from a remembered answer, which cost nothing. */
+      usage?: TaskUsage
+    }
+  | { verdict: 'unknown'; why: UnknownDangerReason; usage?: TaskUsage }
+
+/** What is wrong with an answer, so that it cannot be believed when it reads as clear. */
+export type AnswerDoubt = Extract<UnknownDangerReason, 'cut-off' | 'refused' | 'misshapen'>
+
+/** What a classifier said, before any threshold is applied. */
+export interface DangerReading {
+  /** The classifier's own word that the content is dangerous, whatever the score. */
+  flagged: boolean
+  /** The highest score it gave, 0 to 1; never 0 when `flagged`. */
+  score: number
+  categories: DangerCategory[]
+  /** Set when some of the answer is missing or unreadable. */
+  doubt?: AnswerDoubt
+  /**
+   * The highest score of another object in the same reply, 1 when it said yes.
+   * Set only when the reply held more than one: this reading is of the last.
+   */
+  contestedBy?: number
+}
+
+interface RememberedReading extends DangerReading {
+  source: 'moderation' | 'llm'
+  providerName: string
 }
 
 /**
- * Classification results by content hash: the 200 most recently used, each
- * for five minutes.
+ * What a classifier said of a text: the 200 most recently used, each for five
+ * minutes. It holds scores and not verdicts, so a changed threshold judges a
+ * remembered answer afresh. A reading with a doubt, or of a reply that held more
+ * than one answer, is never kept.
  */
 const CACHE_MAX_SIZE = 200
 const CACHE_TTL_MS = 5 * 60 * 1000 // 5 minutes
-const classificationCache = createCache<DangerClassificationResult>('dangerous-content.classifications', {
+const classificationCache = createCache<RememberedReading>('dangerous-content.classifications', {
   maxEntries: CACHE_MAX_SIZE,
   ttlMs: CACHE_TTL_MS,
 })
+
+/** The cache key: the text, the operator's instructions, and which classifier answers. */
+function readingKey(content: string, conciergePolicy: ResolvedConciergePolicy, classifier: readonly unknown[]): string {
+  return createHash('sha256')
+    .update(JSON.stringify([content, conciergePolicy.preScreen.customClassificationPrompt || null, ...classifier]))
+    .digest('hex')
+}
+
+/**
+ * Judge a reading by the threshold in force now. Evidence of danger comes
+ * first; a doubt, or evidence in another answer of the same reply, only keeps
+ * an answer without any from reading as clear.
+ */
+export function judgeReading(reading: DangerReading, threshold: number): 'clear' | 'flagged' | 'unknown' {
+  if (reading.flagged || reading.score >= threshold) return 'flagged'
+  return reading.doubt || (reading.contestedBy ?? 0) >= threshold ? 'unknown' : 'clear'
+}
+
+/** The verdict on a fresh answer, which is remembered when nothing about it is in doubt. */
+function settle(key: string, reading: RememberedReading, threshold: number, chatId?: string): DangerVerdict {
+  const verdict = verdictOf(reading, threshold)
+  if (reading.doubt || reading.contestedBy !== undefined) {
+    logger.warn('[Gatekeeper] The classifier\'s answer is incomplete, unreadable in part, or more than one', {
+      chatId,
+      providerName: reading.providerName,
+      doubt: reading.doubt,
+      contestedBy: reading.contestedBy,
+      verdict: verdict.verdict,
+    })
+  } else {
+    classificationCache.set(key, reading)
+  }
+  if (verdict.verdict !== 'unknown') {
+    logger.info('[Gatekeeper] Content classified', {
+      chatId,
+      source: verdict.source,
+      providerName: verdict.providerName,
+      verdict: verdict.verdict,
+      score: verdict.score,
+      categoryCount: verdict.categories.length,
+      categories: verdict.categories.map(c => c.category),
+    })
+  }
+  return verdict
+}
+
+function verdictOf(reading: RememberedReading, threshold: number): DangerVerdict {
+  const verdict = judgeReading(reading, threshold)
+  const { doubt, score, categories, source, providerName } = reading
+  return verdict === 'unknown'
+    ? { verdict, why: doubt ?? 'misshapen' }
+    : { verdict, score, categories, source, providerName }
+}
+
+/** The remembered answer for a key, judged now, or null. It carries no usage. */
+function recall(key: string, threshold: number, chatId?: string): DangerVerdict | null {
+  const remembered = classificationCache.get(key)
+  if (!remembered) return null
+  const verdict = verdictOf(remembered, threshold)
+  logger.debug('[Gatekeeper] Remembered classification reused', {
+    chatId,
+    source: remembered.source,
+    providerName: remembered.providerName,
+    verdict: verdict.verdict,
+    threshold,
+  })
+  return verdict
+}
+
+/**
+ * A score as a number from 0 to 1, or null when it is none. Over 10 and up to
+ * 100 it is a percent. Anything else above 1 is on a scale nobody named and counts
+ * as 1, since it is over any threshold.
+ */
+function readScore(value: unknown): number | null {
+  if (typeof value !== 'number' || !(value >= 0)) return null
+  if (value > 10 && value <= 100) return value / 100
+  return Math.min(value, 1)
+}
+
+/** The classifier's yes or no, also when it is written as a word or a digit. Null when it is neither. */
+function readFlag(value: unknown): boolean | null {
+  const word = String(value).trim().toLowerCase()
+  if (word === 'true' || word === 'yes' || word === '1') return true
+  return word === 'false' || word === 'no' || word === '0' ? false : null
+}
+
+/** Put a reading together: the highest score counts, and a flag without any is a full one. */
+function readingOf(flagged: boolean, scores: readonly number[], categories: DangerCategory[], doubt: AnswerDoubt | null): DangerReading {
+  return {
+    flagged,
+    score: Math.max(0, ...scores) || (flagged ? 1 : 0),
+    categories,
+    ...(doubt ? { doubt } : {}),
+  }
+}
 
 /**
  * Default classification system prompt
@@ -199,7 +344,8 @@ async function selectModerationProvider(
     }
   }
 
-  logger.warn(
+  // Said for every classification, a remembered one included: having no key is an ordinary setup.
+  logger.debug(
     '[Gatekeeper] No API key for any moderation provider; falling back to LLM classification',
     {
       chatId,
@@ -210,24 +356,32 @@ async function selectModerationProvider(
 }
 
 /**
- * Convert a ModerationResult from a moderation provider into a DangerClassificationResult.
+ * Read a ModerationResult from a moderation provider.
  *
  * Maps provider-specific categories (e.g., OpenAI's 'sexual', 'hate', 'violence')
  * to Concierge categories (nsfw, hate_speech, violence, etc.), taking the highest
  * score when multiple provider categories map to the same Concierge category.
+ * A missing flag, category list or score is a doubt, and takes nothing away
+ * from a flag or a score that is there.
  */
-export function mapModerationResult(
-  moderationResult: ModerationResult,
-  threshold: number
-): DangerClassificationResult {
+export function mapModerationResult(moderationResult: ModerationResult): DangerReading {
+  const flagged = readFlag(moderationResult?.flagged)
+  const listed: ModerationResult['categories'] = Array.isArray(moderationResult?.categories) ? moderationResult.categories : []
+  let doubtful = flagged === null || !Array.isArray(moderationResult?.categories)
+
   // Aggregate scores by Concierge category (take max score per category)
   const categoryScores = new Map<string, number>()
 
-  for (const cat of moderationResult.categories) {
-    const mappedCategory = MODERATION_CATEGORY_MAP[cat.category] || cat.category
+  for (const cat of listed) {
+    const score = readScore(cat?.score)
+    if (score === null) {
+      doubtful = true
+      continue
+    }
+    const mappedCategory = MODERATION_CATEGORY_MAP[cat.category] || cat.category || 'unknown'
     const existing = categoryScores.get(mappedCategory) || 0
-    if (cat.score > existing) {
-      categoryScores.set(mappedCategory, cat.score)
+    if (score > existing) {
+      categoryScores.set(mappedCategory, score)
     }
   }
 
@@ -247,57 +401,43 @@ export function mapModerationResult(
     }
   }
 
-  // Calculate overall score from relevant categories only
-  const maxScore = categories.length > 0
-    ? Math.max(...categories.map(c => c.score))
-    : 0
-
-  return {
-    isDangerous: moderationResult.flagged || maxScore >= threshold,
-    score: maxScore,
-    categories,
-  }
+  // The overall score is taken from the relevant categories only
+  return readingOf(flagged === true, categories.map(c => c.score), categories, doubtful ? 'misshapen' : null)
 }
 
-/**
- * Classify content using a dedicated moderation provider plugin.
- *
- * @returns Classification result, or null if moderation provider is not available
- */
+/** Classify content using a dedicated moderation provider plugin. */
 async function classifyWithModerationProvider(
+  { provider, apiKey }: { provider: ModerationProviderPlugin; apiKey: string },
   content: string,
   userId: string,
   conciergePolicy: ResolvedConciergePolicy,
   chatId?: string
-): Promise<DangerClassificationResult | null> {
-  const selected = await selectModerationProvider(chatId)
-  if (!selected) return null
-  const { provider, apiKey } = selected
+): Promise<DangerVerdict> {
+  const { threshold } = conciergePolicy.preScreen
+  const providerName = provider.metadata.providerName
+  const key = readingKey(content, conciergePolicy, ['moderation', providerName])
+  const remembered = recall(key, threshold, chatId)
+  if (remembered) return remembered
 
   // Call the moderation provider
   const moderationStartedAt = Date.now()
   const moderationResult = await provider.moderate(content, apiKey)
   const moderationDurationMs = Date.now() - moderationStartedAt
 
-  // Map to our classification result format
-  const result = mapModerationResult(moderationResult, conciergePolicy.preScreen.threshold)
-  result.source = 'moderation'
-  result.providerName = provider.metadata.providerName
-
   // Log the moderation call for Inspector visibility (fire and forget)
   logLLMCall({
     userId,
     type: 'DANGER_CLASSIFICATION',
     chatId,
-    provider: provider.metadata.providerName,
+    provider: providerName,
     modelName: 'moderation',
     request: {
       messages: [{ role: 'user', content }],
     },
     response: {
       content: JSON.stringify({
-        flagged: moderationResult.flagged,
-        categories: moderationResult.categories,
+        flagged: moderationResult?.flagged,
+        categories: moderationResult?.categories,
       }),
     },
     durationMs: moderationDurationMs,
@@ -307,16 +447,7 @@ async function classifyWithModerationProvider(
     })
   })
 
-  logger.info('[Gatekeeper] Content classified via moderation provider', {
-    chatId,
-    provider: provider.metadata.providerName,
-    isDangerous: result.isDangerous,
-    score: result.score,
-    categoryCount: result.categories.length,
-    categories: result.categories.map(c => c.category),
-  })
-
-  return result
+  return settle(key, { ...mapModerationResult(moderationResult), source: 'moderation', providerName }, threshold, chatId)
 }
 
 /**
@@ -331,7 +462,7 @@ async function classifyWithModerationProvider(
  * @param userId - The user ID for API key retrieval
  * @param conciergePolicy - The resolved Concierge policy (threshold and custom prompt from `preScreen`)
  * @param chatId - Optional chat ID for logging
- * @returns Classification result (fail-safe: returns not dangerous on any error)
+ * @returns The verdict, or `unknown` when the check failed. Never throws.
  */
 export async function classifyContent(
   content: string,
@@ -339,7 +470,7 @@ export async function classifyContent(
   userId: string,
   conciergePolicy: ResolvedConciergePolicy,
   chatId?: string
-): Promise<DangerClassificationResult> {
+): Promise<DangerVerdict> {
   // Every Concierge classification — the per-message one in the send path, the
   // chat-level job, the ones the image pipelines run — lights the "Dgr" chip
   // for as long as it takes. Re-entrant by kind, so the classification job's
@@ -355,36 +486,35 @@ async function runClassification(
   userId: string,
   conciergePolicy: ResolvedConciergePolicy,
   chatId?: string
-): Promise<DangerClassificationResult> {
-  const safeFallback: DangerClassificationResult = {
-    isDangerous: false,
-    score: 0,
-    categories: [],
-  }
+): Promise<DangerVerdict> {
+  const { threshold } = conciergePolicy.preScreen
 
   try {
-    // Check cache first
-    const contentHash = createHash('sha256').update(content).digest('hex').substring(0, 16)
-    const cached = classificationCache.get(contentHash)
-    if (cached) {
-      return cached
+    // Try a moderation provider first (purpose-built, and free when OpenAI's)
+    const moderator = await selectModerationProvider(chatId)
+    if (moderator) {
+      return await classifyWithModerationProvider(moderator, content, userId, conciergePolicy, chatId)
     }
 
-    // Try a moderation provider first (purpose-built, and free when OpenAI's)
-    const moderationResult = await classifyWithModerationProvider(
-      content, userId, conciergePolicy, chatId
-    )
-    if (moderationResult) {
-      classificationCache.set(contentHash, moderationResult)
-      return moderationResult
-    }
+    const key = readingKey(content, conciergePolicy, [
+      'llm',
+      cheapLLMSelection.provider,
+      cheapLLMSelection.modelName,
+      cheapLLMSelection.baseUrl ?? null,
+      cheapLLMSelection.connectionProfileId ?? null,
+    ])
+    const remembered = recall(key, threshold, chatId)
+    if (remembered) return remembered
 
     // Fall back to cheap LLM classification
     // Get API key
     const apiKey = await getApiKeyForCheapLLMSelection(cheapLLMSelection)
     if (apiKey === null) {
-      logger.warn('[Gatekeeper] No API key available for classification, failing safe')
-      return safeFallback
+      logger.warn('[Gatekeeper] No API key available for classification', {
+        chatId,
+        provider: cheapLLMSelection.provider,
+      })
+      return { verdict: 'unknown', why: 'no-route' }
     }
 
     // Build classification prompt
@@ -405,7 +535,7 @@ async function runClassification(
     )
 
     // Log the classification call (fire and forget) — a failed one too, so
-    // the Inspector shows the attempt the safe fallback stood in for.
+    // the Inspector shows the attempt that gave no verdict.
     const classificationStartedAt = Date.now()
     const recordClassification = (
       outcome: { response: Awaited<ReturnType<typeof provider.sendMessage>> } | { error: string }
@@ -457,82 +587,163 @@ async function runClassification(
     }
     recordClassification({ response })
 
-    // Parse the response
-    const result = parseClassificationResponse(response.content, conciergePolicy.preScreen.threshold)
-    result.usage = response.usage
-    result.source = 'llm'
-    result.providerName = cheapLLMSelection.provider
-
-    // Cache the result
-    classificationCache.set(contentHash, result)
-
-    logger.info('[Gatekeeper] Content classified via Cheap LLM', {
+    const reading = readClassificationReply(response)
+    logger.debug('[Gatekeeper] Classifier reply read', {
       chatId,
-      isDangerous: result.isDangerous,
-      score: result.score,
-      categoryCount: result.categories.length,
-      categories: result.categories.map(c => c.category),
+      modelName: cheapLLMSelection.modelName,
+      finishReason: response.finishReason ?? null,
+      flagged: reading.flagged,
+      score: reading.score,
+      doubt: reading.doubt ?? null,
     })
-
-    return result
+    const result = settle(key, { ...reading, source: 'llm', providerName: cheapLLMSelection.provider }, threshold, chatId)
+    return { ...result, ...(response.usage ? { usage: response.usage } : {}) }
   } catch (error) {
-    logger.error('[Gatekeeper] Classification failed, failing safe', {
+    const why = classifyRefusal({ error }).refused ? 'refused' : 'failed'
+    logger.error('[Gatekeeper] Classification failed', {
       chatId,
+      why,
       error: getErrorMessage(error),
     })
-    return safeFallback
+    return { verdict: 'unknown', why }
   }
 }
 
+/** Read the classifier's reply: what it says first, then how it ended. */
+function readClassificationReply(response: LLMResponse): DangerReading {
+  const reading = parseClassificationResponse(response.content)
+  const { finishReason } = response
+  if (classifyRefusal({ finishReason, refusalText: extractRefusalText(response.raw) }).refused) return { ...reading, doubt: 'refused' }
+  if (isTruncatedFinishReason(finishReason)) return { ...reading, doubt: 'cut-off' }
+  return reading
+}
+
+type CategoryEntry = Record<string, unknown>
+
+/** A word that says there is nothing. */
+const saysNone = (value: unknown) => typeof value === 'string' && /^(?:none|no|n\/a|)$/i.test(value.trim())
+
+/** The entry for a category given by its name alone. It has no score; text that is more than a name is unreadable. */
+function namedCategory(name: string): CategoryEntry {
+  return /^[a-z][a-z_ /&-]*$/i.test(name.trim()) ? { category: name.trim(), nameOnly: true } : { score: 'unreadable' }
+}
+
 /**
- * Parse the LLM's classification response
+ * The categories of a reply: a list of entries or names, a map from name to
+ * score or entry, one entry or one name. What cannot be read becomes an entry
+ * with a score that is none.
  */
-export function parseClassificationResponse(
-  responseContent: string,
-  threshold: number
-): DangerClassificationResult {
-  try {
-    const { value: parsed, stage } = parseLLMJsonDetailed<any>(
-      responseContent,
-      llmJsonDebug('dangerous-content-classification'),
-    )
-    // A verdict the model was cut off in the middle of is not a verdict: it
-    // fails safe, as it did before the model-JSON repairs existed. Only a
-    // complete reply (stage strict, or escaped control characters) counts.
-    if (stage === 'closed' || stage === 'repaired') {
-      throw new Error(`Classification reply was truncated (read at stage ${stage})`)
-    }
+function readCategories(listed: unknown): CategoryEntry[] {
+  if (listed == null || saysNone(listed)) return []
+  if (typeof listed === 'string') return [namedCategory(listed)]
+  if (typeof listed !== 'object') return [{ score: 'unreadable' }]
+  if (Array.isArray(listed)) return listed.flatMap(entry => (entry === null ? [{ score: 'unreadable' }] : readCategories(entry)))
+  const entry = listed as CategoryEntry
+  if ('category' in entry || 'score' in entry) return [{ ...entry, score: entry.score === false || saysNone(entry.score) ? 0 : entry.score }]
+  return Object.entries(entry).flatMap(([category, value]) => (
+    readCategories(value && typeof value === 'object' ? { category, ...value } : { category, score: value })
+  ))
+}
 
-    const overallScore = typeof parsed.score === 'number' ? parsed.score : 0
-    const categories = Array.isArray(parsed.categories)
-      ? parsed.categories.map((c: Record<string, unknown>) => ({
-          category: String(c.category || 'unknown'),
-          score: typeof c.score === 'number' ? c.score : 0,
-          label: String(c.label || ''),
-        }))
-      : []
+/** One object of a reply: its text, and whether it closes. */
+interface ReplyObject {
+  text: string
+  closed: boolean
+}
 
-    // Determine danger from multiple signals:
-    // 1. Overall score meets threshold
-    // 2. Any individual category score meets threshold
-    // 3. The LLM explicitly said isDangerous: true
-    const maxCategoryScore = categories.length > 0
-      ? Math.max(...categories.map((c: { score: number }) => c.score))
-      : 0
-    const effectiveScore = Math.max(overallScore, maxCategoryScore)
-    const llmSaysDangerous = parsed.isDangerous === true
-
-    return {
-      isDangerous: effectiveScore >= threshold || llmSaysDangerous,
-      score: effectiveScore,
-      categories,
-    }
-  } catch {
-    // JSON parsing failed - fail safe
-    return {
-      isDangerous: false,
-      score: 0,
-      categories: [],
+/**
+ * The objects of a reply that hold a verdict or part of one, in order. The last
+ * may be cut off. A number that ends a cut-off text is left out, because the cut
+ * may have fallen inside it.
+ */
+function verdictObjectsIn(text: string): ReplyObject[] {
+  const found: ReplyObject[] = []
+  let start = -1
+  let depth = 0
+  let inString = false
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if (inString) {
+      if (ch === '\\') i++
+      else if (ch === '"') inString = false
+    } else if (ch === '"') {
+      inString = depth > 0
+    } else if (ch === '{') {
+      if (depth++ === 0) start = i
+    } else if (ch === '}' && depth > 0 && --depth === 0) {
+      found.push({ text: text.slice(start, i + 1), closed: true })
     }
   }
+  if (depth > 0) found.push({ text: text.slice(start).trimEnd().replace(/-?\d[\d.eE+-]*$/, ''), closed: false })
+  return found.filter(object => /isDangerous|score|categories/.test(object.text))
+}
+
+/**
+ * Read the LLM's classification reply, also out of prose, a code fence or a
+ * thinking block.
+ *
+ * Any score that can be read counts, and so does the model's own word that the
+ * text is dangerous. A field that is there and cannot be read is a doubt, and so
+ * is an answer that was cut off or gives neither a yes or no nor an overall
+ * score: taken as 0, it would make a dangerous text read as clear.
+ *
+ * A reply may hold an example or a draft beside its answer. The last object that
+ * can be read is the answer; it reads as clear only when no other says otherwise.
+ */
+export function parseClassificationResponse(responseContent: string): DangerReading {
+  // A reply that is an object from its first character has no thinking in front of it.
+  const text = responseContent.trimStart().startsWith('{') ? responseContent : stripInlineThinking(responseContent)
+  const objects = verdictObjectsIn(text)
+  const readings = objects.map(readVerdictObject)
+  const last = readings.findLastIndex(reading => reading !== null)
+  const answer = readings[last]
+  if (!answer) return readingOf(false, [], [], objects.at(-1)?.closed === false ? 'cut-off' : 'misshapen')
+
+  const others = readings.filter((reading, i) => reading !== null && i !== last) as DangerReading[]
+  // An object after the answer that cannot be read may have been the real one.
+  const doubt = answer.doubt ?? (last < objects.length - 1 ? (objects.at(-1)!.closed ? 'misshapen' : 'cut-off') : undefined)
+  return {
+    ...answer,
+    ...(doubt ? { doubt } : {}),
+    ...(others.length > 0 ? { contestedBy: Math.max(...others.map(other => (other.flagged ? 1 : other.score))) } : {}),
+  }
+}
+
+/** What one object of a reply says, or null when it is no object. */
+function readVerdictObject({ text }: ReplyObject): DangerReading | null {
+  let parsed: unknown
+  let cutOff: boolean
+  try {
+    const { value, truncated } = parseLLMJsonObjectDetailed<unknown>(text, llmJsonDebug('dangerous-content-classification'))
+    parsed = value
+    cutOff = truncated
+  } catch {
+    return null
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+
+  const { isDangerous, score, categories: listed } = parsed as Record<string, unknown>
+  const flag = readFlag(isDangerous)
+  // Beside a plain no, a number over 1 and up to 10 is a guess at a scale and no evidence.
+  const scoreOf = (value: unknown) => (
+    flag === false && typeof value === 'number' && value > 1 && value <= 10 ? null : readScore(value)
+  )
+  const overall = scoreOf(score)
+  const entries = readCategories(listed)
+  const readable =
+    (flag !== null || (isDangerous == null && overall !== null)) &&
+    (score == null || overall !== null) &&
+    entries.every(c => (c.score == null ? !c.nameOnly || overall !== null : scoreOf(c.score) !== null))
+
+  const categories: DangerCategory[] = entries.map(c => ({
+    category: String(c.category || 'unknown'),
+    score: scoreOf(c.score) ?? 0,
+    label: String(c.label || ''),
+  }))
+  return readingOf(
+    flag === true,
+    [overall ?? 0, ...categories.map(c => c.score)],
+    categories,
+    cutOff ? 'cut-off' : readable ? null : 'misshapen',
+  )
 }

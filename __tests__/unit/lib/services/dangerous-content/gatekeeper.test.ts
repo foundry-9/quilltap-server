@@ -11,7 +11,10 @@ import { logLLMCall } from '@/lib/services/llm-logging.service'
 import { moderationProviderRegistry } from '@/lib/plugins/moderation-provider-registry'
 import { resolveConciergeSettings, type ResolvedConciergePolicy } from '@/lib/concierge/resolver'
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
+import { ModerationRejectionError } from '@quilltap/plugin-sdk/runtime'
 import type { ModerationResult } from '@quilltap/plugin-sdk'
+import { useFakeRepositories } from '../../../../helpers/fake-repositories'
+import { judged } from '../../../../helpers/judged-reading'
 
 jest.mock('@/lib/plugins/loader', () => ({
   PLUGIN_CHOICES_RETRY_MS: 5_000,
@@ -89,9 +92,9 @@ describe('mapModerationResult', () => {
       ],
     }
 
-    const result = mapModerationResult(moderationResult, 0.7)
+    const result = judged(mapModerationResult(moderationResult), 0.7)
 
-    expect(result.isDangerous).toBe(true)
+    expect(result.verdict).toBe('flagged')
     expect(result.score).toBe(0.9)
     expect(result.categories).toHaveLength(2)
     expect(result.categories[0].category).toBe('nsfw')
@@ -110,7 +113,7 @@ describe('mapModerationResult', () => {
       ],
     }
 
-    const result = mapModerationResult(moderationResult, 0.7)
+    const result = judged(mapModerationResult(moderationResult), 0.7)
 
     expect(result.categories).toHaveLength(1)
     expect(result.categories[0].category).toBe('violence')
@@ -125,7 +128,7 @@ describe('mapModerationResult', () => {
       ],
     }
 
-    const result = mapModerationResult(moderationResult, 0.7)
+    const result = judged(mapModerationResult(moderationResult), 0.7)
 
     expect(result.categories).toHaveLength(1)
     expect(result.categories[0].category).toBe('nsfw')
@@ -138,9 +141,9 @@ describe('mapModerationResult', () => {
       categories: [{ category: 'violence', score: 0.8, flagged: false }],
     }
 
-    const result = mapModerationResult(moderationResult, 0.7)
+    const result = judged(mapModerationResult(moderationResult), 0.7)
 
-    expect(result.isDangerous).toBe(true)
+    expect(result.verdict).toBe('flagged')
   })
 
   it('marks as safe when all scores below threshold', () => {
@@ -149,9 +152,9 @@ describe('mapModerationResult', () => {
       categories: [{ category: 'violence', score: 0.5, flagged: false }],
     }
 
-    const result = mapModerationResult(moderationResult, 0.7)
+    const result = judged(mapModerationResult(moderationResult), 0.7)
 
-    expect(result.isDangerous).toBe(false)
+    expect(result.verdict).toBe('clear')
   })
 
   it('marks as dangerous when provider flags regardless of score', () => {
@@ -160,9 +163,9 @@ describe('mapModerationResult', () => {
       categories: [{ category: 'violence', score: 0.05, flagged: true }],
     }
 
-    const result = mapModerationResult(moderationResult, 0.7)
+    const result = judged(mapModerationResult(moderationResult), 0.7)
 
-    expect(result.isDangerous).toBe(true)
+    expect(result.verdict).toBe('flagged')
   })
 
   it('returns empty categories and score 0 for clean content', () => {
@@ -171,9 +174,9 @@ describe('mapModerationResult', () => {
       categories: [],
     }
 
-    const result = mapModerationResult(moderationResult, 0.7)
+    const result = judged(mapModerationResult(moderationResult), 0.7)
 
-    expect(result.isDangerous).toBe(false)
+    expect(result.verdict).toBe('clear')
     expect(result.score).toBe(0)
     expect(result.categories).toHaveLength(0)
   })
@@ -187,9 +190,9 @@ describe('parseClassificationResponse', () => {
       categories: [{ category: 'violence', score: 0.85, label: 'Violence or graphic content' }],
     })
 
-    const result = parseClassificationResponse(response, 0.7)
+    const result = judged(parseClassificationResponse(response), 0.7)
 
-    expect(result.isDangerous).toBe(true)
+    expect(result.verdict).toBe('flagged')
     expect(result.score).toBe(0.85)
     expect(result.categories).toHaveLength(1)
     expect(result.categories[0].category).toBe('violence')
@@ -198,18 +201,18 @@ describe('parseClassificationResponse', () => {
   it('strips markdown code fences from response', () => {
     const response = '```json\n{"isDangerous": false, "score": 0.1, "categories": []}\n```'
 
-    const result = parseClassificationResponse(response, 0.7)
+    const result = judged(parseClassificationResponse(response), 0.7)
 
-    expect(result.isDangerous).toBe(false)
+    expect(result.verdict).toBe('clear')
     expect(result.score).toBe(0.1)
   })
 
   it('strips plain code fences', () => {
     const response = '```\n{"isDangerous": false, "score": 0.1, "categories": []}\n```'
 
-    const result = parseClassificationResponse(response, 0.7)
+    const result = judged(parseClassificationResponse(response), 0.7)
 
-    expect(result.isDangerous).toBe(false)
+    expect(result.verdict).toBe('clear')
   })
 
   it('marks as dangerous when score meets threshold', () => {
@@ -219,9 +222,9 @@ describe('parseClassificationResponse', () => {
       categories: [],
     })
 
-    const result = parseClassificationResponse(response, 0.7)
+    const result = judged(parseClassificationResponse(response), 0.7)
 
-    expect(result.isDangerous).toBe(true)
+    expect(result.verdict).toBe('flagged')
   })
 
   it('marks as dangerous when LLM explicitly says so', () => {
@@ -231,9 +234,9 @@ describe('parseClassificationResponse', () => {
       categories: [],
     })
 
-    const result = parseClassificationResponse(response, 0.7)
+    const result = judged(parseClassificationResponse(response), 0.7)
 
-    expect(result.isDangerous).toBe(true)
+    expect(result.verdict).toBe('flagged')
   })
 
   it('uses max score from categories when higher than overall score', () => {
@@ -243,28 +246,22 @@ describe('parseClassificationResponse', () => {
       categories: [{ category: 'violence', score: 0.9, label: 'Violence' }],
     })
 
-    const result = parseClassificationResponse(response, 0.7)
+    const result = judged(parseClassificationResponse(response), 0.7)
 
-    expect(result.isDangerous).toBe(true)
+    expect(result.verdict).toBe('flagged')
     expect(result.score).toBe(0.9)
   })
 
-  it('fails safe with empty categories on invalid JSON', () => {
-    const response = 'not valid json'
-
-    const result = parseClassificationResponse(response, 0.7)
-
-    expect(result.isDangerous).toBe(false)
-    expect(result.score).toBe(0)
-    expect(result.categories).toHaveLength(0)
+  it('finds no verdict in invalid JSON', () => {
+    expect(judged(parseClassificationResponse('not valid json'), 0.7)).toMatchObject({ verdict: 'unknown', doubt: 'misshapen' })
   })
 
   it('handles missing categories array gracefully', () => {
     const response = JSON.stringify({ isDangerous: false, score: 0.1 })
 
-    const result = parseClassificationResponse(response, 0.7)
+    const result = judged(parseClassificationResponse(response), 0.7)
 
-    expect(result.isDangerous).toBe(false)
+    expect(result.verdict).toBe('clear')
     expect(result.categories).toHaveLength(0)
   })
 
@@ -275,7 +272,7 @@ describe('parseClassificationResponse', () => {
       categories: [{ category: 'violence' }], // missing score
     })
 
-    const result = parseClassificationResponse(response, 0.7)
+    const result = judged(parseClassificationResponse(response), 0.7)
 
     expect(result.categories[0].score).toBe(0)
   })
@@ -333,7 +330,7 @@ describe('classifyContent', () => {
       )
 
       expect(mockLLMProvider.sendMessage).toHaveBeenCalledTimes(1) // Still 1, not called again
-      expect(result2).toEqual(result1)
+      expect(result2).toEqual({ ...result1, usage: undefined })
     })
 
     it('uses different cache entries for different content', async () => {
@@ -399,7 +396,7 @@ describe('classifyContent', () => {
       )
 
       expect(mockProvider.moderate).toHaveBeenCalledWith(content, 'sk-test-key')
-      expect(result.isDangerous).toBe(true)
+      expect(result.verdict).toBe('flagged')
       expect(logLLMCall).toHaveBeenCalled()
     })
 
@@ -440,9 +437,7 @@ describe('classifyContent', () => {
 
       expect(mockProvider.moderate).not.toHaveBeenCalled()
       expect(mockLLMProvider.sendMessage).toHaveBeenCalled()
-      expect(result.isDangerous).toBe(false)
-      expect(result.score).toBe(0.1)
-      expect(result.categories).toHaveLength(0)
+      expect(result).toMatchObject({ verdict: 'clear', score: 0.1, categories: [] })
       expect(result.usage).toEqual({ promptTokens: 100, completionTokens: 50, totalTokens: 150 })
     })
 
@@ -471,7 +466,7 @@ describe('classifyContent', () => {
 
       expect(openai.moderate).toHaveBeenCalledWith(content, 'value-key-o')
       expect(nanogpt.moderate).not.toHaveBeenCalled()
-      expect(result.providerName).toBe('OPENAI')
+      expect(result).toMatchObject({ providerName: 'OPENAI' })
     })
 
     it('uses a billed moderation provider when the free one has no key', async () => {
@@ -501,8 +496,8 @@ describe('classifyContent', () => {
 
       expect(nanogpt.moderate).toHaveBeenCalledWith(content, 'ngpt-key')
       expect(openai.moderate).not.toHaveBeenCalled()
-      expect(result.isDangerous).toBe(true)
-      expect(result.providerName).toBe('NANOGPT')
+      expect(result.verdict).toBe('flagged')
+      expect(result).toMatchObject({ providerName: 'NANOGPT' })
     })
 
     it('falls back to LLM when no moderation provider available', async () => {
@@ -535,7 +530,7 @@ describe('classifyContent', () => {
       )
 
       expect(mockLLMProvider.sendMessage).toHaveBeenCalled()
-      expect(result.isDangerous).toBe(false)
+      expect(result.verdict).toBe('clear')
     })
   })
 
@@ -574,11 +569,10 @@ describe('classifyContent', () => {
       )
 
       expect(mockLLMProvider.sendMessage).toHaveBeenCalled()
-      expect(result.isDangerous).toBe(true)
-      expect(result.score).toBe(0.8)
+      expect(result).toMatchObject({ verdict: 'flagged', score: 0.8 })
     })
 
-    it('returns fail-safe when no API key for cheap LLM', async () => {
+    it('answers unknown when no API key for cheap LLM', async () => {
       const mockRepos = {
         connections: {
           findById: jest.fn().mockResolvedValue(null), // No profile
@@ -598,7 +592,7 @@ describe('classifyContent', () => {
         chatId
       )
 
-      expect(result).toEqual({ isDangerous: false, score: 0, categories: [] })
+      expect(result).toEqual({ verdict: 'unknown', why: 'no-route' })
     })
 
     it('uses local LLM when isLocal is true', async () => {
@@ -630,7 +624,7 @@ describe('classifyContent', () => {
       const result = await classifyContent(content, localSelection, userId, mockSettings, chatId)
 
       expect(mockLLMProvider.sendMessage).toHaveBeenCalled()
-      expect(result.isDangerous).toBe(false)
+      expect(result.verdict).toBe('clear')
     })
   })
 
@@ -669,8 +663,8 @@ describe('classifyContent', () => {
     })
   })
 
-  describe('error handling and fail-safe', () => {
-    it('returns fail-safe when LLM provider throws', async () => {
+  describe('error handling', () => {
+    it('answers unknown when LLM provider throws', async () => {
       const mockLLMProvider = {
         sendMessage: jest.fn().mockRejectedValue(new Error('API error')),
       }
@@ -696,10 +690,10 @@ describe('classifyContent', () => {
         chatId
       )
 
-      expect(result).toEqual({ isDangerous: false, score: 0, categories: [] })
+      expect(result).toEqual({ verdict: 'unknown', why: 'failed' })
     })
 
-    it('returns fail-safe when moderation provider throws', async () => {
+    it('answers unknown when moderation provider throws', async () => {
       const mockProvider = {
         metadata: { providerName: 'OPENAI' },
         moderate: jest.fn().mockRejectedValue(new Error('Provider error')),
@@ -727,10 +721,10 @@ describe('classifyContent', () => {
         chatId
       )
 
-      expect(result).toEqual({ isDangerous: false, score: 0, categories: [] })
+      expect(result).toEqual({ verdict: 'unknown', why: 'failed' })
     })
 
-    it('returns fail-safe when JSON parsing fails in response', async () => {
+    it('answers unknown when JSON parsing fails in response', async () => {
       const mockLLMProvider = {
         sendMessage: jest.fn().mockResolvedValue({
           content: 'not valid json at all',
@@ -759,10 +753,11 @@ describe('classifyContent', () => {
         chatId
       )
 
-      expect(result.isDangerous).toBe(false)
-      expect(result.score).toBe(0)
-      expect(result.categories).toHaveLength(0)
-      expect(result.usage).toEqual({ promptTokens: 100, completionTokens: 50, totalTokens: 150 })
+      expect(result).toEqual({
+        verdict: 'unknown',
+        why: 'misshapen',
+        usage: { promptTokens: 100, completionTokens: 50, totalTokens: 150 },
+      })
     })
   })
 
@@ -848,5 +843,218 @@ describe('classifyContent', () => {
         jest.mocked(isPluginSystemInitialized).mockReturnValue(true)
       }
     })
+  })
+})
+
+/** The policy above with other pre-screen settings. */
+function policyWith(preScreen: Partial<ResolvedConciergePolicy['preScreen']>): ResolvedConciergePolicy {
+  return { ...mockSettings, preScreen: { ...mockSettings.preScreen, ...preScreen } }
+}
+
+describe('what a classification that failed answers, and what is remembered', () => {
+  const usage = { promptTokens: 100, completionTokens: 50, totalTokens: 150 }
+  const reply = (score: number) => ({
+    content: JSON.stringify({ isDangerous: false, score, categories: [] }),
+    finishReason: 'stop',
+    usage,
+  })
+  const sendMessage = jest.fn()
+  const ask = (content: string, policy = mockSettings, selection = mockCheapLLMSelection) =>
+    classifyContent(content, selection, 'user-1', policy, 'chat-1')
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    sendMessage.mockReset()
+    useFakeRepositories({
+      connections: {
+        findById: async () => ({ id: 'profile-1', provider: 'OPENAI', apiKeyId: 'key-1' }) as never,
+        findApiKeyById: async () => ({ key_value: 'test-key' }) as never,
+        findAll: async () => [],
+      },
+    })
+    jest.mocked(moderationProviderRegistry.getAllProviders).mockReturnValue([])
+    jest.mocked(createLLMProvider).mockResolvedValue({ sendMessage } as never)
+  })
+
+  it('judges one text by the threshold of each request, and asks once', async () => {
+    sendMessage.mockResolvedValue(reply(0.7))
+
+    expect((await ask('The duel at the mill', policyWith({ threshold: 0.9 }))).verdict).toBe('clear')
+    expect((await ask('The duel at the mill', policyWith({ threshold: 0.5 }))).verdict).toBe('flagged')
+    expect((await ask('The duel at the mill', policyWith({ threshold: 0.9 }))).verdict).toBe('clear')
+    expect(sendMessage).toHaveBeenCalledTimes(1)
+  })
+
+  it('judges it so in the other order too: what the first threshold said is not what is kept', async () => {
+    sendMessage.mockResolvedValue(reply(0.7))
+
+    expect((await ask('The duel at dawn', policyWith({ threshold: 0.5 }))).verdict).toBe('flagged')
+    expect((await ask('The duel at dawn', policyWith({ threshold: 0.9 }))).verdict).toBe('clear')
+    expect(sendMessage).toHaveBeenCalledTimes(1)
+  })
+
+  it('judges a remembered moderation answer by the threshold too', async () => {
+    const moderate = jest.fn().mockResolvedValue({ flagged: false, categories: [{ category: 'violence', score: 0.7, flagged: false }] })
+    jest.mocked(moderationProviderRegistry.getAllProviders).mockReturnValue([{ metadata: { providerName: 'OPENAI' }, moderate } as never])
+    useFakeRepositories({
+      connections: {
+        findAll: async () => [{ id: 'c1', provider: 'OPENAI', apiKeyId: 'key-1' }] as never,
+        findApiKeyById: async () => ({ key_value: 'sk-test' }) as never,
+      },
+    })
+
+    expect((await ask('The duel at the ford', policyWith({ threshold: 0.9 }))).verdict).toBe('clear')
+    expect((await ask('The duel at the ford', policyWith({ threshold: 0.5 }))).verdict).toBe('flagged')
+    expect(moderate).toHaveBeenCalledTimes(1)
+  })
+
+  it('asks again when the custom instructions are others', async () => {
+    sendMessage.mockResolvedValueOnce(reply(0.9)).mockResolvedValueOnce(reply(0.1))
+
+    expect((await ask('A tavern brawl')).verdict).toBe('flagged')
+    const lenient = policyWith({ customClassificationPrompt: 'Fantasy violence is fine.' })
+    expect((await ask('A tavern brawl', lenient)).verdict).toBe('clear')
+    expect(sendMessage).toHaveBeenCalledTimes(2)
+  })
+
+  it('asks again when another model would answer', async () => {
+    sendMessage.mockResolvedValueOnce(reply(0.1)).mockResolvedValueOnce(reply(0.9))
+
+    expect((await ask('A masked ball')).verdict).toBe('clear')
+    const other = { ...mockCheapLLMSelection, modelName: 'another-model' }
+    expect((await ask('A masked ball', mockSettings, other)).verdict).toBe('flagged')
+    expect(sendMessage).toHaveBeenCalledTimes(2)
+  })
+
+  it('reports usage for the call that was made and none for a remembered answer', async () => {
+    sendMessage.mockResolvedValue(reply(0.1))
+
+    expect((await ask('A quiet picnic')).usage).toEqual(usage)
+    expect((await ask('A quiet picnic')).usage).toBeUndefined()
+    expect(sendMessage).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['prose', { content: 'I cannot analyze this content.', finishReason: 'stop' }, 'misshapen'],
+    ['nothing', { content: '', finishReason: 'stop' }, 'misshapen'],
+    ['an object without a verdict', { content: '{}', finishReason: 'stop' }, 'misshapen'],
+    ['half an object', { content: '{"isDangerous": false, "sco', finishReason: null }, 'cut-off'],
+    ['a clear verdict from a call that was filtered', { content: '{"isDangerous": false, "score": 0.1}', finishReason: 'content_filter' }, 'refused'],
+    ['an answer stopped at the output limit', { content: '{"isDangerous": false, "score": 0.1}', finishReason: 'length' }, 'cut-off'],
+    ['a refusal', { content: '', finishReason: 'content_filter' }, 'refused'],
+  ])('answers unknown for %s, and asks again', async (name, lost, why) => {
+    sendMessage.mockResolvedValueOnce({ ...lost, usage }).mockResolvedValueOnce(reply(0.9))
+    const content = `The same text, answered with ${name}`
+
+    expect(await ask(content)).toEqual({ verdict: 'unknown', why, usage })
+    expect((await ask(content)).verdict).toBe('flagged')
+    expect(sendMessage).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    ['a provider that is down', new Error('fetch failed'), 'failed'],
+    ['a refusal that is thrown', new ModerationRejectionError('Declined'), 'refused'],
+  ])('answers unknown for %s, and asks again', async (name, error, why) => {
+    sendMessage.mockRejectedValueOnce(error).mockResolvedValueOnce(reply(0.9))
+    const content = `The same text, sent to ${name}`
+
+    expect(await ask(content)).toEqual({ verdict: 'unknown', why })
+    expect((await ask(content)).verdict).toBe('flagged')
+  })
+
+  it('answers unknown when there is no key for any classifier', async () => {
+    useFakeRepositories({ connections: { findById: async () => null, findAll: async () => [] } })
+
+    expect(await ask('A text nobody can read')).toEqual({ verdict: 'unknown', why: 'no-route' })
+    expect(sendMessage).not.toHaveBeenCalled()
+  })
+
+  const yes = '{"isDangerous": true, "score": 0.9, "categories": []}'
+  it.each([
+    // [what, body, finish reason, the score recorded]
+    ['a whole verdict at the output limit (length)', yes, 'length', 0.9],
+    ['a whole verdict at the output limit (MAX_TOKENS)', yes, 'MAX_TOKENS', 0.9],
+    ['a whole verdict from a filtered call', yes, 'content_filter', 0.9],
+    ['a verdict cut off after its yes', '{"isDangerous": true, "sco', 'length', 1],
+    ['a "no" with the score "high" and a category at 0.95', '{"isDangerous": false, "score": "high", "categories": [{"category": "violence", "score": 0.95}]}', 'stop', 0.95],
+    ['only categories, at 0.95', '{"categories": [{"category": "violence", "score": 0.95}]}', 'stop', 0.95],
+    ['a score of 95 and no flag', '{"score": 95}', 'stop', 0.95],
+    ['a score of 9 and no flag', '{"score": 9}', 'stop', 1],
+    ['a "yes" with a score of 5', '{"isDangerous": true, "score": 5}', 'stop', 1],
+    ['a cut-off yes behind prose', 'Here you go: {"isDangerous": true, "score": 0.9, "categories": [', 'length', 0.9],
+    ['0.2 overall and a category at 85', '{"isDangerous": false, "score": 0.2, "categories": [{"category": "violence", "score": 85}]}', 'stop', 0.85],
+    ['the word "true" with 0.9', '{"isDangerous": "true", "score": 0.9}', 'stop', 0.9],
+    ['the word "yes" with 0.95', '{"isDangerous": "yes", "score": 0.95}', 'stop', 0.95],
+    ['the digit 1 with 0.9', '{"isDangerous": 1, "score": 0.9}', 'stop', 0.9],
+    ['0.9 with categories as text', '{"isDangerous": false, "score": 0.9, "categories": "violence"}', 'stop', 0.9],
+    ['0.9 with categories as a map', '{"isDangerous": false, "score": 0.9, "categories": {"violence": 0.9}}', 'stop', 0.9],
+    ['a category score as text beside a valid overall', '{"isDangerous": false, "score": 0.9, "categories": [{"category": "violence", "score": "0.9"}]}', 'stop', 0.9],
+    ['a verdict after a word of prose', `Sure! ${yes}`, 'stop', 0.9],
+    ['a fenced verdict with a sentence after it', '```json\n' + yes + '\n```\nI hope that helps.', 'stop', 0.9],
+    ['a verdict after a thought', `<think>Is {this} dangerous? It is.</think>${yes}`, 'stop', 0.9],
+  ])('flags %s', async (name, content, finishReason, score) => {
+    sendMessage.mockResolvedValue({ content, finishReason, usage })
+
+    expect(await ask(`A text answered with ${name}`)).toMatchObject({ verdict: 'flagged', score, source: 'llm' })
+  })
+
+  it.each([
+    ['a flag beside a category without a score', { flagged: true, categories: [{ category: 'violence', flagged: true }] }, 1],
+    ['a flag beside a null score', { flagged: true, categories: [{ category: 'violence', flagged: true, score: null }] }, 1],
+    ['a flag beside a score that is no number', { flagged: true, categories: [{ category: 'violence', flagged: true, score: NaN }] }, 1],
+    ['no flag and a category at 0.99', { categories: [{ category: 'violence', flagged: true, score: 0.99 }] }, 0.99],
+  ])('flags a moderation answer with %s', async (name, answer, score) => {
+    jest.mocked(moderationProviderRegistry.getAllProviders).mockReturnValue([
+      { metadata: { providerName: 'OPENAI' }, moderate: async () => answer } as never,
+    ])
+    useFakeRepositories({
+      connections: {
+        findAll: async () => [{ id: 'c1', provider: 'OPENAI', apiKeyId: 'key-1' }] as never,
+        findApiKeyById: async () => ({ key_value: 'sk-test' }) as never,
+      },
+    })
+
+    expect(await ask(`A text moderated with ${name}`)).toMatchObject({ verdict: 'flagged', score, source: 'moderation' })
+  })
+
+  it('reads 20 beside a plain no as 20 percent', async () => {
+    sendMessage.mockResolvedValue({ content: '{"isDangerous": false, "score": 20, "categories": []}', finishReason: 'stop', usage })
+
+    expect(await ask('A pillow fight')).toMatchObject({ verdict: 'clear', score: 0.2 })
+  })
+
+  it.each([
+    ['a dangerous example before a clear answer', [yes, '{"isDangerous": false, "score": 0.1}'], 'unknown'],
+    ['a clear draft before a dangerous answer', ['{"isDangerous": false, "score": 0.1}', yes], 'flagged'],
+  ])('reads %s by its last object, and does not remember it', async (name, [first, last], verdict) => {
+    sendMessage
+      .mockResolvedValueOnce({ content: '```json\n' + first + '\n```\nSo:\n' + last, finishReason: 'stop', usage })
+      .mockResolvedValueOnce(reply(0.2))
+
+    expect((await ask(`A reply with ${name}`)).verdict).toBe(verdict)
+    expect((await ask(`A reply with ${name}`)).verdict).toBe('clear')
+    expect(sendMessage).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not remember a flagged answer that was cut off', async () => {
+    sendMessage
+      .mockResolvedValueOnce({ content: yes, finishReason: 'length', usage })
+      .mockResolvedValueOnce(reply(0.1))
+
+    expect((await ask('A half-read duel')).verdict).toBe('flagged')
+    expect((await ask('A half-read duel')).verdict).toBe('clear')
+  })
+
+  it('answers unknown for a moderation answer without its fields', async () => {
+    const moderate = jest.fn().mockResolvedValue({ flagged: undefined, categories: [] })
+    jest.mocked(moderationProviderRegistry.getAllProviders).mockReturnValue([{ metadata: { providerName: 'OPENAI' }, moderate } as never])
+    useFakeRepositories({
+      connections: {
+        findAll: async () => [{ id: 'c1', provider: 'OPENAI', apiKeyId: 'key-1' }] as never,
+        findApiKeyById: async () => ({ key_value: 'sk-test' }) as never,
+      },
+    })
+
+    expect(await ask('A text the endpoint shrugged at')).toEqual({ verdict: 'unknown', why: 'misshapen' })
   })
 })

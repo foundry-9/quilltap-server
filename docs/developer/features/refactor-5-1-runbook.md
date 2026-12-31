@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 188 of 548 rows have landed; the last is S16.P4 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 189 of 548 rows have landed; the last is S12.P7 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -247,7 +247,7 @@ Faults in tool loops and one-answer services, in the copies a turn reads, and in
 |---|---|---|---|---|---|---|
 | S12.P3 | Stop halts the rest of a batch, and a stopped inline Brahma posts nothing |  | B |  | L237, L239 | |
 | S12.P6 | Request-limit recovery files only a reply |  | B |  | L243 (#1514) | 2026-12-31 |
-| S12.P7 | A classification that failed is unknown |  | B |  | L233, L247 | |
+| S12.P7 | A classification that failed is unknown |  | B |  | L233 (#1552), L247 (#1553) | 2026-12-31 |
 | S12.P9 | A plugin tool has five minutes, and Stop ends the wait |  | B |  | #1444 (L224; fixed by a hand-off on 2026-12-30, and the row stays open for the limit on `getToolDefinitions`) | |
 | S12.P10 | Auto-Configure leaves a saved profile's own choices alone |  | B W |  | L230 | |
 | S12.P11 | Summon and the Wizard say what they left out |  | B W |  | L231 | |
@@ -1103,3 +1103,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2026-12-28 — The first twelve of the fifteen decisions taken by the owner, D1 to D12 (see [the index](refactor-5-1.md#decisions)).
 - 2026-12-28 — The audit: 33 read-only lanes over the backend, each with a second reader. 433 bug candidates returned, 406 confirmed, 16 refuted, 11 unproven.
 - 2026-12-31 — S16.P4 landed after one rework round. Its readers found that a copy made through a read-only connection could not roll back the journal a killed process leaves, which would have stopped a cutover migration's safety copy; the copy door now recovers such a file first. What the row leaves is #1545 (snapshot folders are never cleaned up, no limit or free-space check on snapshot calls, Ctrl-C during an offline copy) and #1546 (`db integrity` beside a running server). The live pass ran on a copy of the scratch instance: the CLI asked the running server for all three copies, and with the server stopped it took the lock and copied.
+- 2026-12-31 — S12.P7 landed after two rework rounds, with two decisions made during the run (the spec's §8 has both). A check that keeps failing is asked again less and less often, up to once a day, and while the classifier fails for everyone only one chat with failures is tried per scan: without a bound, one chat cost 432 classifier calls a day. And evidence of danger in a reply stands however untidy the rest of it is; "unknown" replaces only an answer that would otherwise read as clear. Both moderation plugins now fail on an empty result. What the row leaves is #1554.

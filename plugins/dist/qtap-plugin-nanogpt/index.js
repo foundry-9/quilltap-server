@@ -1311,6 +1311,10 @@ function createNanoGPTEmbeddingProvider(baseUrl) {
 // plugins/dist/qtap-plugin-nanogpt/moderation-provider.ts
 var import_runtime6 = require("@quilltap/plugin-sdk/runtime");
 var logger5 = (0, import_runtime6.createPluginLogger)("qtap-plugin-nanogpt:moderation");
+function readFlag(value) {
+  const word = String(value).toLowerCase();
+  return word === "true" ? true : word === "false" ? false : void 0;
+}
 var moderationPlugin = {
   metadata: {
     providerName: "NANOGPT",
@@ -1360,27 +1364,29 @@ var moderationPlugin = {
       throw new Error(`NanoGPT moderation API error (${response.status}): ${errorText}`);
     }
     const result = data.results?.[0];
-    if (!result) {
-      logger5.warn("NanoGPT moderation returned empty results", { context: "moderationPlugin.moderate" });
-      return { flagged: false, categories: [] };
-    }
     const names = /* @__PURE__ */ new Set([
-      ...Object.keys(result.categories ?? {}),
-      ...Object.keys(result.category_scores ?? {})
+      ...Object.keys(result?.categories ?? {}),
+      ...Object.keys(result?.category_scores ?? {})
     ]);
+    const answered = readFlag(result?.flagged);
+    if (!result || answered === void 0 && names.size === 0) {
+      logger5.warn("NanoGPT moderation returned no result", { context: "moderationPlugin.moderate" });
+      throw new Error("NanoGPT moderation returned no result");
+    }
     const categories = [];
     for (const category of names) {
-      const flagged = result.categories?.[category] === true;
-      const score = result.category_scores?.[category] ?? (flagged ? 1 : 0);
-      categories.push({ category, flagged, score });
+      const flagged2 = readFlag(result.categories?.[category]) === true;
+      const score = result.category_scores?.[category] ?? (flagged2 ? 1 : 0);
+      categories.push({ category, flagged: flagged2, score });
     }
+    const flagged = answered ?? categories.some((entry) => entry.flagged);
     logger5.debug("NanoGPT moderation complete", {
       context: "moderationPlugin.moderate",
       model: data.model,
-      flagged: result.flagged,
+      flagged,
       categoryCount: categories.length
     });
-    return { flagged: result.flagged === true, categories };
+    return { flagged, categories };
   },
   // The usage route checks the key without paying for a moderation call.
   validateApiKey: (apiKey, baseUrl) => validateNanoGPTApiKey(apiKey, baseUrl)
