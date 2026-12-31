@@ -573,3 +573,26 @@ describe('SVG blobs from before 5.0 (#1002)', () => {
     expect(warnings).toEqual([expect.stringMatching(/^2 SVG files from an older version could not be made editable/)]);
   });
 });
+
+describe('a hard link that cannot be made again (5.1, S8.P10)', () => {
+  const doc = (name: string) => ({
+    mountPointId: 'store-X', relativePath: name, fileName: name, fileType: 'markdown', content: 'x', contentSha256: 'sha-x', plainTextLength: 1,
+    lastModified: '2026-08-10T00:00:00.000Z', folderId: null, fileId: 'file-shared', linkId: `link-${name}`, linkGroupId: 'group-1',
+  });
+
+  it.each([
+    ['a file of it has gone', () => globalRepos.docMountFileLinks.bindLinkGroup.mockResolvedValueOnce(null), /no longer in its store/],
+    ['the group cannot be written', () => globalRepos.docMountFileLinks.bindLinkGroup.mockRejectedValueOnce(new Error('locked')), /separate files/],
+  ])('is named, and the files are said to be separate, when %s', async (_why, arrange, reason) => {
+    globalRepos.docMountPoints.findAll.mockResolvedValue([]);
+    arrange();
+    const warnings: string[] = [];
+    const idMaps = makeIdMaps();
+    const counts = await importDocumentStores(
+      [store()], [], [doc('a.md'), doc('b.md')] as never, [], [], { ...opts('skip'), preserveIds: true }, {} as never, idMaps, warnings);
+
+    expect(counts.documents).toBe(2);
+    expect(warnings).toEqual([expect.stringMatching(/"b\.md" was a hard link of "a\.md".*separate files/)]);
+    expect(warnings[0]).toMatch(reason);
+  });
+});

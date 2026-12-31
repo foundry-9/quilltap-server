@@ -102,6 +102,32 @@ async function takeBack(to: string, placed: BigIntStats): Promise<void> {
   }
 }
 
+/**
+ * Remove the name a hard link was just given (`placed`), when the link cannot
+ * stand. Never the last name of a file: when the other one has gone or was saved
+ * over meanwhile, this one holds the only copy of the bytes. Answers false when
+ * the file is still there under the name.
+ */
+export async function removeSecondName(name: string, placed: BigIntStats): Promise<boolean> {
+  try {
+    const now = await fs.lstat(name, { bigint: true });
+    if (!sameInode(now, placed)) {
+      logger.warn('Another file replaced a hard link that was to be taken back; leaving it', { name });
+      return true;
+    }
+    if (now.nlink < BigInt(2)) {
+      logger.warn('A hard link that was to be taken back is the only name of its file by now; leaving it', { name });
+      return false;
+    }
+    await fs.unlink(name);
+    return true;
+  } catch (err) {
+    if (errorCode(err) === 'ENOENT') return true;
+    logger.error('Could not take back the new name of a hard link', { name, error: getErrorMessage(err) });
+    return false;
+  }
+}
+
 /** The refusal of a move whose source is not what was read any more. `from` is any path of the file. */
 export const sourceChanged = (from: string) => new FileOpError(
   `${path.basename(from)} was changed while it was being moved. The newer file was left where it is, and nothing was moved.`,

@@ -229,7 +229,7 @@
     "lib/mount-index/conversion.ts": 1,
     "lib/mount-index/converted-entries.ts": 1,
     "lib/mount-index/database-store.ts": 2,
-    "lib/mount-index/file-ops.ts": 10,
+    "lib/mount-index/file-ops.ts": 13,
     "lib/mount-index/folder-ops.ts": 7,
     "lib/mount-index/folder-paths.ts": 4,
     "lib/mount-index/folder-store-index.ts": 19,

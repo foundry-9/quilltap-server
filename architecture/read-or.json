@@ -21,7 +21,7 @@
     "lib/inventory/title-lint.ts": 1,
     "lib/memory/extraction/context.ts": 1,
     "lib/mount-index/backfill-upload-blob-text.ts": 1,
-    "lib/mount-index/file-ops.ts": 2,
+    "lib/mount-index/file-ops.ts": 1,
     "lib/mount-index/item-images-route.ts": 1,
     "lib/mount-index/store-admin.ts": 2,
     "lib/mount-index/store-file.ts": 3,

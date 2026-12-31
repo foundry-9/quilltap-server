@@ -444,7 +444,7 @@ describe('what was done is not reported as failed when the read after it fails',
     expect(deleted.result).toMatchObject({ deleted: true });
   });
 
-  it('a store converted, and a hard link made, on disk', async () => {
+  it('a store converted; but a hard link on disk that cannot be recorded is taken back, and is an error (S8.P10)', async () => {
     const basePath = await fs.mkdtemp(path.join(os.tmpdir(), 'failed-reads-shelf-'));
     try {
       await fs.writeFile(path.join(basePath, 'tide.md'), 'High at six.');
@@ -460,7 +460,9 @@ describe('what was done is not reported as failed when the read after it fails',
         sourceMountPointId: id, sourcePath: 'tide.md', destMountPointId: id, destPath: 'ebb.md',
       } as never)));
       expect(linked.hits).toBeGreaterThan(0);
-      expect(linked.error).toBeUndefined();
+      expect(linked.error).toMatchObject({ code: 'VERIFY_FAILED' });
+      expect(existsSync(made)).toBe(false);
+      expect(await repos().docMountFileLinks.findByMountPointAndPath(id, 'ebb.md')).toBeNull();
 
       const row = mountIndex().prepare('SELECT mountType, conversionStatus FROM doc_mount_points WHERE id = ?');
       const isConverted: Matches = (sql, args) => rowOf('doc_mount_points', id)(sql, args)

@@ -358,7 +358,7 @@ describe.each(['database', 'filesystem'] as const)('an uploaded Markdown file in
     await upload('Letters/k.md', text('character_read: false'));
     const { docMountFileLinks } = getRepositories();
     const first = (await linkAt('Letters/k.md'))!.id;
-    const second = (await docMountFileLinks.addLinkAt(first, { mountPointId: store, relativePath: 'k.bin', fileName: 'k.bin', folderId: null }))!;
+    const second = await docMountFileLinks.addLinkAt(first, { mountPointId: store, relativePath: 'k.bin', fileName: 'k.bin', folderId: null }) as string;
     await docMountFileLinks.bindLinkGroup(first, second);
     expect(await flagsAt('k.bin')).toEqual(CLOSED);
     const said = async (at: string) => (await useTool('doc_open_document', { path: at, create: true })).error!.replace(at, '<path>');
@@ -500,9 +500,9 @@ describe.each(['database', 'filesystem'] as const)('a hard link of an upload in 
   const closing = text('character_read: false');
   const addLink = async (from: string, to: string) => {
     const first = (await linkAt(from))!.id;
-    const second = (await links().addLinkAt(first, {
+    const second = await links().addLinkAt(first, {
       mountPointId: store, relativePath: to, fileName: path.posix.basename(to), folderId: null,
-    }))!;
+    }) as string;
     await links().bindLinkGroup(first, second);
   };
   const reopen = (...paths: string[]) => {
@@ -958,9 +958,9 @@ describe('a hard link', () => {
   const addLink = async (from: string, to: string) => {
     const { docMountFileLinks } = getRepositories();
     const first = (await linkAt(from))!.id;
-    const second = (await docMountFileLinks.addLinkAt(first, {
+    const second = await docMountFileLinks.addLinkAt(first, {
       mountPointId: store, relativePath: to, fileName: path.posix.basename(to), folderId: null,
-    }))!;
+    }) as string;
     await docMountFileLinks.bindLinkGroup(first, second);
   };
 
@@ -1011,9 +1011,9 @@ describe('a hard link', () => {
     });
     await write('notes.md', 'The first text.');
     const first = (await linkAt('notes.md'))!.id;
-    const masked = (await docMountFileLinks.addLinkAt(first, {
+    const masked = await docMountFileLinks.addLinkAt(first, {
       mountPointId: store, relativePath: 'Disguises/notes.md', fileName: 'notes.md', folderId: null,
-    }))!;
+    }) as string;
     await docMountFileLinks.bindLinkGroup(first, masked);
 
     await write('notes.md', 'The second text.');

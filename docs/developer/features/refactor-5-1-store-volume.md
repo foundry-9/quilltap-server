@@ -99,7 +99,7 @@ Counts are matching lines from `rg` over the `.ts` files in `lib/` and `server/`
 | L169 (#1237) | low | In an autonomous room, a folder differing only in accented case is taken for one the job already used | `folder-paths.ts` `ensureFolder` | traced | S8.P1 |
 | L170 (#1348) | low | A broken symbolic link holds its path in a folder store and cannot be deleted | `file-ops.ts` `isAtPath`, `deleteFileUnpublished`; `lib/documents/core/delete.ts` `deleteDocument` | traced | S8.P8 |
 | L171 (#1482) | low | Three album saves never check whether the store may be written | `lib/photos/save-image-to-album.ts`, `user-gallery-service.ts`, `character-gallery-service.ts` | traced | S8.P9 |
-| L172 | low | A hard link can be reported when only an independent copy was made | `database-store.ts` `copyDatabaseFile`; `file-ops.ts` `linkFileUnpublished` | traced | S8.P10 |
+| L172 (#1484) | low | A hard link can be reported when only an independent copy was made | `database-store.ts` `copyDatabaseFile`; `file-ops.ts` `linkFileUnpublished` | traced | S8.P10 |
 | L309 (#1242) | medium | Filing or discarding stray files deletes one that was saved again in the meantime | `lib/files/stray-files.ts` `fileIntoUploads`, `discardFile` | traced | S8.P33 |
 | L310 (#1243) | medium | A directory sync deletes or overwrites a file that was edited while it was running | `lib/mount-index/sync/apply-disk.ts`; `apply-store.ts` `applyStoreAction` | traced | S8.P33 |
 | L337 (#1267) | low | After a hard-linked PDF, Word or text upload is replaced, its other names have no text until a restart | `lib/mount-index/store-file.ts` `storeMountFile`; `sync/apply-store.ts` `writeStoreFile` | traced | S8.P34 |
@@ -1108,3 +1108,34 @@ Left as they are:
 - A conversion that begins, or a store that is switched off, between the second question and the link is not seen, and the chunks are written after the link, outside the lock; the lease closes that (S9.P7 to S9.P9).
 - The fence does not see `links['linkBlobContent'](…)`, a nested or typed destructure or a destructured parameter, and does not check that the guard comes before the write.
 - An archived character's vault still takes a picture (S10.P8).
+
+### S8.P10 — 2026-12-31
+
+L172 was reproduced and is fixed. Between database stores, a source that was deleted after the copy was linked and before the group was bound left a second file with no group, reported as linked. On disk, a bind that threw, a bind that found an entry gone, and a new name that could not be indexed were all reported as linked. The rest of the coordinator's note was reproduced too: a file that arrived at the destination was `CONFLICT` or a raw `SQLITE_CONSTRAINT_UNIQUE` error.
+
+Three halves were struck. Between database stores, a source that goes before the link is added was already an error with no second file. A bind that throws between database stores was already taken back (S1.P12); only the new folder row stayed. A file that is at the destination from the start was already `DEST_EXISTS`.
+
+Landed as planned: `addLinkAt` takes `bindGroup`, in one unit with the link; `copyDatabaseFile` no longer deletes its own copy; the name on disk is taken back with its entry, and the call is `VERIFY_FAILED`; the importer warns.
+
+Departures and additions:
+
+- **The whole of `addLinkAt` is one unit**: the folder rows, which it now finds from the path as `moveLink` does, and the flags of the new path. The flags were written after the commit, so a failure there left a copy that could be more open than it should be.
+- **`addLinkAt` answers `{ pathTaken: true }`**. `copyDatabaseFile` throws `PATH_TAKEN` without `noRoom` for it, and `file-ops.ts` turns that into `DEST_EXISTS`. `PATH_TAKEN` with a `noRoom` (S8.P7) passes as it is.
+- **Between database stores, a hard link of a file that was edited after it was looked at** was reported as a checksum mismatch, although it had been made. It is now answered with what was linked. On disk, a source that is edited in place between the read and the link is still a checksum mismatch, and the link is undone.
+- **The undo after a checksum mismatch on disk** removes only the name that was just made, as the undo of an unrecorded link does. It deleted another program's file that had taken the name, and did not say when the name could not be removed.
+- **Two tests that held the opposite are changed.** S1.P12 and S1.P19 let a hard link on disk stand when its group could not be recorded or an entry could not be read. Decision 11 says that it is undone.
+- **The rule of S9.P2 holds**, and its gate is as it was. Recording the link goes through `afterChange`, and the failure is reported only once the change has been taken back.
+- **A hard link on disk still stands without a group where a store keeps no entry of the file for one of the names**: its patterns leave the name out, the file has no text or none that can be read (an invalid PDF or DOCX), or the entry is an upload's (S9.P2). There are no two entries to bind at that moment. §5.1 names only the link that leads to the source's own entry.
+- **The last name of a file is never taken back.** When the source was deleted or saved over by replacing it meanwhile, the new name holds the only copy of those bytes. It stays, and the error says that it was left.
+
+What a stop between the steps leaves: nothing, or a whole link, in the database. On disk, a true hard link with no group, which the next scan indexes; a second try is refused as `DEST_EXISTS`. A stop between taking back the name and its entry leaves an entry without a file, which the next scan drops.
+
+Left as they are:
+
+- No job makes a hard link: `linkFile` is called by the route alone. `bindLinkGroup` is refused in the job child. A buffered `addLinkAt` would be one write, its group included.
+- A move within or between database stores still answers `CONFLICT`, or the raw error, for a file that arrives at the destination between the look and the write (S8.P22).
+- Exports carry no `linkGroupId` for uploads (`ExportedDocumentStoreBlob`), so hard-linked uploads are imported as separate files, with no warning.
+- An empty file that is hard-linked on disk and gets its text later has both names indexed by the next scan, and neither in a group.
+- Folders made on disk for a new name that is taken back stay, empty, with their rows if they were indexed. Another program may have made one of them at the same moment, or mean to use it, and the call does not know which it made. The next try uses them.
+- `settleHardLinkGroup` and `leaveOtherFiles` do not say so when a bind answers null: the name has gone, and the conversion goes on without it.
+- An unfinished group on disk, after a stop, is not bound by a later scan.

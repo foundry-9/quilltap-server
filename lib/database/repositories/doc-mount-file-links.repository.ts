@@ -90,7 +90,7 @@ export interface GroupSibling {
 
 /**
  * Where a link sits: its store, its path there, and the folder row that path
- * names. `moveLink` finds that row itself and does not store `folderId`.
+ * names. `moveLink` and `addLinkAt` find that row themselves and do not store `folderId`.
  */
 export interface LinkLocation {
   mountPointId: string;
@@ -911,6 +911,24 @@ function closeGroupMembersByText(db: SyncDb, linkId: string): void {
 }
 
 /**
+ * Put two links in one hard-link group, the source's when it has one. Answers the
+ * group, or null with nothing changed when either link is gone. Runs inside the
+ * caller's transaction.
+ */
+function bindLinkGroupTx(db: SyncDb, sourceLinkId: string, destLinkId: string, now: string): string | null {
+  const find = db.prepare('SELECT linkGroupId FROM doc_mount_file_links WHERE id = ?');
+  const source = find.get(sourceLinkId) as { linkGroupId: string | null } | undefined;
+  if (!source || !find.get(destLinkId)) return null;
+
+  const groupId = source.linkGroupId ?? randomUUID();
+  const join = db.prepare('UPDATE doc_mount_file_links SET linkGroupId = ?, updatedAt = ? WHERE id = ?');
+  if (!source.linkGroupId) join.run(groupId, now, sourceLinkId);
+  join.run(groupId, now, destLinkId);
+  closeGroupMembersByText(db, destLinkId);
+  return groupId;
+}
+
+/**
  * Re-derive a link's policy flags after it changed path (`policyFor`): a file
  * moved or copied under `Disguises/` is closed, one moved out takes what its
  * content says, and so does one that is Markdown by its new name, since
@@ -1251,7 +1269,8 @@ class MtimeConflictRollback extends Error {}
 /**
  * Thrown inside a writer's transaction to roll it back when the document an edit
  * was made from (`linkDocumentContent`), or the file an upload replaces
- * (`linkBlobContent`), is no longer at its path. Never leaves the method.
+ * (`linkBlobContent`), is no longer at its path, or the source of a hard link has
+ * gone (`addLinkAt`). Never leaves the method.
  */
 class PathGoneRollback extends Error {}
 
@@ -1874,39 +1893,24 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
    * group when it already has one, so linking a third location to an
    * already-linked file extends the group rather than splitting it.
    *
-   * Only `docs link` calls this. `docs copy` deliberately does not: a copy that
-   * happens to share a content row through sha dedup must still fork on the
-   * next write, which is exactly what a null group gives you.
+   * For links that exist: two names of one file on disk, and an import's. A hard
+   * link between database-backed stores is made and bound at once, by
+   * {@link addLinkAt}. A copy is in no group: one that happens to share a content
+   * row through sha dedup must still fork on the next write.
    *
    * A member with no policy of its own is closed at once by what the text says
    * for the group's Markdown names ({@link closeGroupMembersByText}).
    *
-   * @returns the group id both links now carry, or null if either link is gone
+   * @returns the group id both links now carry, or null if either link is gone:
+   *   the two are then no hard link, and the caller has to say so
    * @throws when the write failed; neither link has then changed
    */
   async bindLinkGroup(sourceLinkId: string, destLinkId: string): Promise<string | null> {
     return this.withRawDb(
       null,
-      async (db) => {
-        const now = new Date().toISOString();
-        const groupId = unitOfWork('mountIndex', 'Hard-link group', ({ db }) => {
-          const source = db.prepare(
-            'SELECT id, linkGroupId FROM doc_mount_file_links WHERE id = ?'
-          ).get(sourceLinkId) as { id: string; linkGroupId: string | null } | undefined;
-          const dest = db.prepare(
-            'SELECT id FROM doc_mount_file_links WHERE id = ?'
-          ).get(destLinkId) as { id: string } | undefined;
-          if (!source || !dest) return null;
-
-          const groupId = source.linkGroupId ?? randomUUID();
-          const stmt = db.prepare(
-            'UPDATE doc_mount_file_links SET linkGroupId = ?, updatedAt = ? WHERE id = ?'
-          );
-          if (!source.linkGroupId) stmt.run(groupId, now, sourceLinkId);
-          stmt.run(groupId, now, destLinkId);
-          closeGroupMembersByText(db, destLinkId);
-          return groupId;
-        });
+      () => {
+        const groupId = unitOfWork('mountIndex', 'Hard-link group', ({ db }) =>
+          bindLinkGroupTx(db, sourceLinkId, destLinkId, new Date().toISOString()));
         if (groupId) {
           logger.debug('Bound links into hard-link group', { sourceLinkId, destLinkId, groupId });
         }
@@ -2162,77 +2166,92 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
    * it was readable, writable and embeddable until something re-read its
    * frontmatter, and for a file with no frontmatter that was never.
    *
-   * It carries no chunks (they are keyed by link) and joins no hard-link
-   * group; the caller chunks it and, for a deliberate link, binds the group
-   * ({@link bindLinkGroup}). `lastModified` is the source's: the bytes have
-   * not changed.
+   * It carries no chunks (they are keyed by link); the caller chunks it.
+   * `lastModified` is the source's: the bytes have not changed. With
+   * `bindGroup` it is a hard link: the two links are in one group. Without, it
+   * is a copy, in no group.
    *
-   * The destination must be free: a taken path fails on the unique
-   * `(mountPointId, relativePath NOCASE)` index.
+   * All of it is one unit, the folder rows of the new path (from the path, as
+   * for {@link moveLink}), the flags the new path asks for and the group
+   * included. So the new link is there whole, or nothing was made (S8.P10).
    *
-   * @returns the new link's id, or null when there is no such source link
+   * @returns the new link's id; null when there is no such source link; or
+   *   `{ pathTaken: true }` when another file has the destination, in any casing
+   * @throws when it could not be written
    */
-  async addLinkAt(sourceLinkId: string, dest: LinkLocation): Promise<string | null> {
+  async addLinkAt(
+    sourceLinkId: string,
+    dest: LinkLocation,
+    { bindGroup = false }: { bindGroup?: boolean } = {},
+  ): Promise<string | null | PathTaken> {
     if (!dest.relativePath || !dest.fileName) {
       throw new Error(`addLinkAt: a destination needs a path and a file name (link ${sourceLinkId})`);
     }
-    const db = await this.ensureRawDb();
+    await this.ensureRawDb();
     const linkId = randomUUID();
     const now = new Date().toISOString();
+    const where = { sourceLinkId, toMountPointId: dest.mountPointId, toRelativePath: dest.relativePath, bindGroup };
 
-    const inserted = await this.safeWrite(
-      async () => unitOfWork('mountIndex', 'File link copy', ({ db }) => {
-        const changes = db.prepare(
-        `INSERT INTO doc_mount_file_links (
-           id, fileId, mountPointId, relativePath, fileName, folderId,
-           originalFileName, originalMimeType, description, descriptionUpdatedAt,
-           conversionStatus, conversionError, plainTextLength,
-           extractedText, extractedTextSha256, extractionStatus, extractionError,
-           chunkCount, allowEmbed, allowCharacterRead, allowCharacterWrite,
-           lastModified, createdAt, updatedAt
-         )
-         SELECT ?, fileId, ?, ?, ?, ?,
-                originalFileName, originalMimeType, description, descriptionUpdatedAt,
-                conversionStatus, NULLIF(conversionError, ?), plainTextLength,
-                extractedText, extractedTextSha256, extractionStatus, extractionError,
-                0, allowEmbed, allowCharacterRead, allowCharacterWrite,
-                lastModified, ?, ?
-           FROM doc_mount_file_links
-          WHERE id = ?`
-        ).run(linkId, dest.mountPointId, dest.relativePath, dest.fileName, dest.folderId, MOVED_BY_CONVERSION, now, now, sourceLinkId).changes;
-        // The descriptive meta travels with the copy, in the same transaction
-        // (refactor 4.17 Phase 7): not `generationKey` (a roll is one link) and
-        // not the subjects (a copy filed in an album is not the chat's
-        // attachment). A mount index with no meta table yet has none to copy.
-        const metaCopied = changes > 0 && tableExists(db, 'doc_mount_link_meta')
-          ? db.prepare(DOC_MOUNT_LINK_META_COPY_SQL).run(linkId, now, now, sourceLinkId).changes
-          : 0;
-        return { changes, metaCopied };
-      }),
+    const added = await this.safeWrite(
+      async () => {
+        try {
+          return unitOfWork('mountIndex', 'File link copy', ({ db }) => {
+            const source = db.prepare('SELECT relativePath FROM doc_mount_file_links WHERE id = ?')
+              .get(sourceLinkId) as { relativePath: string } | undefined;
+            if (!source) return null;
+            if (findLinkAtPath(db, dest.mountPointId, dest.relativePath)) return { pathTaken: true as const };
+
+            const { folderId } = ensureLinkFolderId(db, dest.mountPointId, dest.relativePath, now);
+            db.prepare(
+              `INSERT INTO doc_mount_file_links (
+                 id, fileId, mountPointId, relativePath, fileName, folderId,
+                 originalFileName, originalMimeType, description, descriptionUpdatedAt,
+                 conversionStatus, conversionError, plainTextLength,
+                 extractedText, extractedTextSha256, extractionStatus, extractionError,
+                 chunkCount, allowEmbed, allowCharacterRead, allowCharacterWrite,
+                 lastModified, createdAt, updatedAt
+               )
+               SELECT ?, fileId, ?, ?, ?, ?,
+                      originalFileName, originalMimeType, description, descriptionUpdatedAt,
+                      conversionStatus, NULLIF(conversionError, ?), plainTextLength,
+                      extractedText, extractedTextSha256, extractionStatus, extractionError,
+                      0, allowEmbed, allowCharacterRead, allowCharacterWrite,
+                      lastModified, ?, ?
+                 FROM doc_mount_file_links
+                WHERE id = ?`
+            ).run(linkId, dest.mountPointId, dest.relativePath, dest.fileName, folderId, MOVED_BY_CONVERSION, now, now, sourceLinkId);
+            // The descriptive meta travels with the copy (refactor 4.17 Phase 7):
+            // not `generationKey` (a roll is one link) and not the subjects (a
+            // copy filed in an album is not the chat's attachment). A mount
+            // index with no meta table yet has none to copy.
+            const metaCopied = tableExists(db, 'doc_mount_link_meta')
+              ? db.prepare(DOC_MOUNT_LINK_META_COPY_SQL).run(linkId, now, now, sourceLinkId).changes
+              : 0;
+            // The copy carries the source's flags; its own path may say otherwise
+            // (a copy into `Disguises/` is closed, one out of it re-derives).
+            rederivePolicyForMove(db, linkId, source.relativePath, dest.relativePath);
+            const groupId = bindGroup ? bindLinkGroupTx(db, sourceLinkId, linkId, now) : null;
+            if (bindGroup && groupId === null) throw new PathGoneRollback();
+            return { metaCopied: metaCopied > 0, groupId };
+          });
+        } catch (error) {
+          if (error instanceof PathGoneRollback) return null;
+          throw error;
+        }
+      },
       'Error adding a link to existing content',
-      { sourceLinkId, toMountPointId: dest.mountPointId, toRelativePath: dest.relativePath },
+      where,
     );
 
-    if (!inserted.changes) {
-      logger.debug('addLinkAt: no such source link', { sourceLinkId });
+    if (added === null) {
+      logger.debug('addLinkAt: no such source link; nothing added', where);
       return null;
     }
-    // The copy carries the source's flags; its own path may say otherwise
-    // (a copy into `Disguises/` is closed, one out of it re-derives).
-    const sourcePath = (db.prepare('SELECT relativePath FROM doc_mount_file_links WHERE id = ?')
-      .get(sourceLinkId) as { relativePath: string } | undefined)?.relativePath ?? '';
-    await this.safeWrite(
-      async () => rederivePolicyForMove(db, linkId, sourcePath, dest.relativePath),
-      'Error re-deriving a copied link\'s policy',
-      { linkId, toRelativePath: dest.relativePath },
-    );
-    logger.debug('Added a link to existing content', {
-      sourceLinkId,
-      linkId,
-      metaCopied: inserted.metaCopied > 0,
-      toMountPointId: dest.mountPointId,
-      toRelativePath: dest.relativePath,
-    });
+    if (added.pathTaken) {
+      logger.debug('addLinkAt: another file has the path; nothing added', where);
+      return { pathTaken: true };
+    }
+    logger.debug('Added a link to existing content', { ...where, linkId, ...added });
     return linkId;
   }
 

@@ -73,7 +73,7 @@ import { DocMountFoldersRepository } from '@/lib/database/repositories/doc-mount
 import { DocMountDocumentsRepository } from '@/lib/database/repositories/doc-mount-documents.repository';
 import { DocMountChunksRepository } from '@/lib/database/repositories/doc-mount-chunks.repository';
 import { DocMountBlobsRepository } from '@/lib/database/repositories/doc-mount-blobs.repository';
-import { copyFile, deleteFile, moveFile, writeFile } from '@/lib/mount-index/file-ops';
+import { copyFile, deleteFile, linkFile, moveFile, writeFile } from '@/lib/mount-index/file-ops';
 import { lintInventoryDocumentChange } from '@/lib/inventory/title-lint-documents';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 
@@ -429,5 +429,220 @@ describe('a forced write over a file that is there', () => {
 
     expect(await fs.readFile(path.join(workDir, 'locked/old.md'), 'utf-8')).toBe('# Old');
     expect(linkAt(FS_A, 'locked/old.md')?.id).toBe(before!.id);
+  });
+});
+
+/**
+ * A hard link is one, or it fails and leaves nothing (5.1, S8.P10, L172). Two
+ * files that look linked and are not drift apart at the next edit.
+ */
+describe('a hard link', () => {
+  const rowsOf = (table: string) => (db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
+  const contents = () => ({
+    links: rowsOf('doc_mount_file_links'), files: rowsOf('doc_mount_files'), documents: rowsOf('doc_mount_documents'), folders: rowsOf('doc_mount_folders'),
+  });
+  const groupAt = (mountPointId: string, relativePath: string) =>
+    (db.prepare('SELECT linkGroupId FROM doc_mount_file_links WHERE mountPointId = ? AND relativePath = ?')
+      .get(mountPointId, relativePath) as { linkGroupId: string | null } | undefined)?.linkGroupId;
+
+  describe('between database stores', () => {
+    const ends = { sourceMountPointId: DB_A, sourcePath: 'notes.md', destMountPointId: DB_B, destPath: 'Kept/twin.md' };
+
+    /** Do `work` once the file operation has looked at both ends, just before the new link goes in. */
+    const beforeTheInsert = (work: () => Promise<unknown>) => {
+      const add = links.addLinkAt.bind(links) as (...args: unknown[]) => Promise<never>;
+      jest.spyOn(links, 'addLinkAt').mockImplementationOnce(async (...args: unknown[]) => {
+        await work();
+        return add(...args);
+      });
+    };
+
+    it('puts both names in one group', async () => {
+      await writeDoc(DB_A, 'notes.md', '# Words');
+      await expect(linkFile(ends)).resolves.toMatchObject({ strategy: 'db-link', destPath: 'Kept/twin.md' });
+      expect(groupAt(DB_A, 'notes.md')).toBeTruthy();
+      expect(groupAt(DB_B, 'Kept/twin.md')).toBe(groupAt(DB_A, 'notes.md'));
+      expect(await links.findByMountPointAndPath(DB_B, 'Kept/twin.md')).toMatchObject({ folderId: expect.any(String) });
+    });
+
+    it('fails, and leaves no second file and no folder, when the source goes before the two are bound', async () => {
+      await writeDoc(DB_A, 'notes.md', '# Words');
+      const before = contents();
+      // The delete lands after the new link and before the group.
+      db.exec(`CREATE TRIGGER source_goes AFTER INSERT ON doc_mount_file_links WHEN NEW.fileName = 'twin.md'
+               BEGIN DELETE FROM doc_mount_file_links WHERE fileName = 'notes.md'; END`);
+
+      await expect(linkFile(ends)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
+      expect(linkAt(DB_B, 'Kept/twin.md')).toBeUndefined();
+      expect(contents().folders).toBe(before.folders);
+      expect(contents().files).toBe(before.files);
+    });
+
+    it('fails, and leaves everything as it was, when the group cannot be written', async () => {
+      await writeDoc(DB_A, 'notes.md', '# Words');
+      const before = contents();
+      db.exec(`CREATE TRIGGER no_group BEFORE UPDATE OF linkGroupId ON doc_mount_file_links WHEN NEW.linkGroupId IS NOT NULL
+               BEGIN SELECT RAISE(ABORT, 'the disk is full'); END`);
+
+      await expect(linkFile(ends)).rejects.toThrow('the disk is full');
+      expect(contents()).toEqual(before);
+      expect(groupAt(DB_A, 'notes.md')).toBeNull();
+
+      db.exec('DROP TRIGGER no_group');
+      await expect(linkFile(ends)).resolves.toMatchObject({ strategy: 'db-link' });
+    });
+
+    it('is made of what the source holds by then, when it was edited after it was looked at', async () => {
+      await writeDoc(DB_A, 'notes.md', '# Words');
+      beforeTheInsert(() => writeDoc(DB_A, 'notes.md', '# Other words'));
+
+      await expect(linkFile(ends)).resolves.toMatchObject({
+        sourceSha256: sha('# Other words'), destSha256: sha('# Other words'), sizeBytes: '# Other words'.length,
+      });
+      expect(groupAt(DB_B, 'Kept/twin.md')).toBe(groupAt(DB_A, 'notes.md'));
+    });
+
+    /** Do `work` as soon as something has looked at the destination for the first time. */
+    const afterTheFirstLook = (work: () => Promise<unknown>) => {
+      const find = links.findByMountPointAndPath.bind(links);
+      let looked = false;
+      jest.spyOn(links, 'findByMountPointAndPath').mockImplementation(async (mountPointId, relativePath) => {
+        const found = await find(mountPointId, relativePath);
+        if (!looked && mountPointId === DB_B && relativePath === ends.destPath) {
+          looked = true;
+          await work();
+        }
+        return found;
+      });
+    };
+
+    describe.each([
+      ['a hard link', () => linkFile(ends)],
+      ['a copy', () => copyFile(ends)],
+    ])('%s answers DEST_EXISTS for a file', (_what, run) => {
+      it.each([
+        ['that is there', async (put: () => Promise<unknown>) => { await put(); }],
+        ['that arrives after the first look', async (put: () => Promise<unknown>) => afterTheFirstLook(put)],
+        ['that arrives between the look and the insert', async (put: () => Promise<unknown>) => beforeTheInsert(put)],
+      ])('%s', async (_when, arrange) => {
+        await writeDoc(DB_A, 'notes.md', '# Words');
+        await arrange(() => writeDoc(DB_B, 'KEPT/Twin.md', '# Theirs'));
+
+        await expect(run()).rejects.toMatchObject({ code: 'DEST_EXISTS', refusal: { status: 409 } });
+
+        expect(await links.findByMountPointAndPath(DB_B, 'Kept/twin.md')).toMatchObject({ relativePath: 'KEPT/Twin.md', sha256: sha('# Theirs') });
+        expect(groupAt(DB_A, 'notes.md')).toBeNull();
+      });
+    });
+  });
+
+  describe('in a folder store', () => {
+    const ends = { sourceMountPointId: FS_A, sourcePath: 'notes.md', destMountPointId: FS_A, destPath: 'twin.md' };
+    const onDisk = (name: string) => path.join(workDir, name);
+    beforeEach(async () => { await fs.writeFile(onDisk('notes.md'), '# Words'); });
+
+    const expectTakenBack = async () => {
+      expect(await exists(onDisk('twin.md'))).toBe(false);
+      expect(linkAt(FS_A, 'twin.md')).toBeUndefined();
+      expect(await fs.readFile(onDisk('notes.md'), 'utf-8')).toBe('# Words');
+      expect(linkAt(FS_A, 'notes.md')).toBeDefined();
+      expect(groupAt(FS_A, 'notes.md')).toBeNull();
+      // Nothing is in the way of the next try.
+      await expect(linkFile(ends)).resolves.toMatchObject({ strategy: 'fs-link' });
+      expect(groupAt(FS_A, 'twin.md')).toBe(groupAt(FS_A, 'notes.md'));
+      expect(groupAt(FS_A, 'twin.md')).toBeTruthy();
+    };
+
+    it('is taken back when the bind throws', async () => {
+      jest.spyOn(links, 'bindLinkGroup').mockRejectedValueOnce(new Error('database is locked'));
+      await expect(linkFile(ends)).rejects.toMatchObject({ code: 'VERIFY_FAILED', refusal: { status: 500 } });
+      await expectTakenBack();
+    });
+
+    it('is taken back when an entry has gone by the time of the bind', async () => {
+      jest.spyOn(links, 'bindLinkGroup').mockResolvedValueOnce(null);
+      await expect(linkFile(ends)).rejects.toMatchObject({ code: 'VERIFY_FAILED' });
+      await expectTakenBack();
+    });
+
+    it('is taken back when the new name cannot be indexed', async () => {
+      await links.linkFilesystemFile({
+        mountPointId: FS_A, relativePath: 'notes.md', fileName: 'notes.md', fileType: 'markdown', sha256: sha('# Words'),
+        fileSizeBytes: 7, lastModified: new Date().toISOString(),
+      });
+      jest.spyOn(links, 'linkFilesystemFile').mockRejectedValueOnce(new Error('disk I/O error'));
+      await expect(linkFile(ends)).rejects.toMatchObject({ code: 'VERIFY_FAILED' });
+      await expectTakenBack();
+    });
+
+    it('keeps the new name, and is an error, when the source was deleted meanwhile and it is the only copy', async () => {
+      const index = links.linkFilesystemFile.bind(links);
+      jest.spyOn(links, 'linkFilesystemFile').mockImplementationOnce(async (input) => {
+        await fs.unlink(onDisk('notes.md'));
+        return index(input);
+      });
+      await expect(linkFile(ends)).rejects.toMatchObject({ code: 'VERIFY_FAILED', message: expect.stringContaining('twin.md was left where it is') });
+      expect(await fs.readFile(onDisk('twin.md'), 'utf-8')).toBe('# Words');
+    });
+
+    it('leaves another file that has taken the new name before the checksum is made', async () => {
+      const read = fs.readFile.bind(fs) as (...args: unknown[]) => Promise<never>;
+      let replaced = false;
+      jest.spyOn(fs, 'readFile').mockImplementation(async (...args: unknown[]) => {
+        if (!replaced && String(args[0]).endsWith('twin.md')) {
+          replaced = true;
+          await fs.unlink(onDisk('twin.md'));
+          await fs.writeFile(onDisk('twin.md'), '# Theirs');
+        }
+        return read(...args);
+      });
+      await expect(linkFile(ends)).rejects.toMatchObject({ code: 'VERIFY_FAILED' });
+      expect(replaced).toBe(true);
+      expect(await fs.readFile(onDisk('twin.md'), 'utf-8')).toBe('# Theirs');
+    });
+
+    it.each([
+      ['goes again', false],
+      ['is named in the error when it cannot be removed', true],
+    ])('whose checksum does not match is an error, and the new name %s', async (_what, stuck) => {
+      const link = fs.link.bind(fs);
+      // Saved in place after it was read and before it is linked.
+      jest.spyOn(fs, 'link').mockImplementationOnce(async (from, to) => {
+        await fs.writeFile(onDisk('notes.md'), '# Other words');
+        await link(from, to);
+      });
+      if (stuck) jest.spyOn(fs, 'unlink').mockRejectedValueOnce(Object.assign(new Error('not permitted'), { code: 'EPERM' }));
+      const wording = stuck ? 'twin.md was left where it is' : 'Nothing was linked';
+      await expect(linkFile(ends)).rejects.toMatchObject({ code: 'VERIFY_FAILED', message: expect.stringContaining(wording) });
+      expect(await exists(onDisk('twin.md'))).toBe(stuck);
+    });
+
+    it('leaves the folders it made, empty, when it is taken back, and the next try uses them', async () => {
+      const deep = { ...ends, destPath: 'New/Deep/twin.md' };
+      jest.spyOn(links, 'bindLinkGroup').mockRejectedValueOnce(new Error('database is locked'));
+      await expect(linkFile(deep)).rejects.toMatchObject({ code: 'VERIFY_FAILED' });
+      expect(await fs.readdir(onDisk('New'))).toEqual(['Deep']);
+      expect(await fs.readdir(onDisk('New/Deep'))).toEqual([]);
+      await expect(linkFile(deep)).resolves.toMatchObject({ strategy: 'fs-link' });
+      expect(groupAt(FS_A, 'New/Deep/twin.md')).toBe(groupAt(FS_A, 'notes.md'));
+    });
+
+    it('leaves another file that has taken the new name meanwhile', async () => {
+      jest.spyOn(links, 'bindLinkGroup').mockImplementationOnce(async () => {
+        await fs.unlink(onDisk('twin.md'));
+        await fs.writeFile(onDisk('twin.md'), '# Theirs');
+        throw new Error('database is locked');
+      });
+      await expect(linkFile(ends)).rejects.toMatchObject({ code: 'VERIFY_FAILED' });
+      expect(await fs.readFile(onDisk('twin.md'), 'utf-8')).toBe('# Theirs');
+    });
+
+    it('stands with no group where the store does not index the new name', async () => {
+      stores.set(FS_A, store(FS_A, 'Notes', { mountType: 'filesystem', basePath: workDir, includePatterns: ['*.md'] }));
+      await expect(linkFile({ ...ends, destPath: 'twin.txt' })).resolves.toMatchObject({ strategy: 'fs-link' });
+      expect((await fs.stat(onDisk('twin.txt'))).nlink).toBe(2);
+      expect(linkAt(FS_A, 'twin.txt')).toBeUndefined();
+    });
   });
 });

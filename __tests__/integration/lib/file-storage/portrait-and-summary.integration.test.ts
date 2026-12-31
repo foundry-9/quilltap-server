@@ -133,10 +133,10 @@ describe('the main portrait', () => {
 
   it('leaves the old picture to a hard link of it', async () => {
     const first = await setPortrait(15);
-    const kept = await links().addLinkAt(first.linkId, { mountPointId: vault, relativePath: 'photos/kept.webp', fileName: 'kept.webp', folderId: null });
+    const kept = await links().addLinkAt(first.linkId, { mountPointId: vault, relativePath: 'photos/kept.webp', fileName: 'kept.webp', folderId: null }) as string;
     await setPortrait(204);
 
-    expect(await shaOf(kept!)).toBe(first.sha256);
+    expect(await shaOf(kept)).toBe(first.sha256);
   }, 240_000);
 });
 

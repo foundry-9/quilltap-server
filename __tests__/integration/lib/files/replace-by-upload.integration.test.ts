@@ -340,7 +340,7 @@ describe('what a replaced file keeps, and what goes with the old bytes', () => {
 
   it('gives the hard links of a picture the new one and nothing of the old, and refuses one of another type', async () => {
     const id = await describedPicture();
-    const sibling = (await links().addLinkAt(id, { mountPointId: projectStore, relativePath: 'kept.webp', fileName: 'kept.webp', folderId: null }))!;
+    const sibling = await links().addLinkAt(id, { mountPointId: projectStore, relativePath: 'kept.webp', fileName: 'kept.webp', folderId: null }) as string;
     await links().bindLinkGroup(id, sibling);
 
     const refused = await replaceInChat(secondChat, fileOf('map.pdf', '%PDF-1.4 a chart', 'application/pdf'), id);
@@ -357,7 +357,7 @@ describe('what a replaced file keeps, and what goes with the old bytes', () => {
 
   it('leaves the caption of another file that holds the same bytes', async () => {
     const id = await describedPicture();
-    const copy = (await links().addLinkAt(id, { mountPointId: projectStore, relativePath: 'copy.webp', fileName: 'copy.webp', folderId: null }))!;
+    const copy = await links().addLinkAt(id, { mountPointId: projectStore, relativePath: 'copy.webp', fileName: 'copy.webp', folderId: null }) as string;
     const before = await bytesOf(copy);
     await replaceInChat(secondChat, fileOf('map.png', await png(200), 'image/png'), id);
     expect(await linkOf(copy)).toMatchObject({ description: 'A red harbour' });

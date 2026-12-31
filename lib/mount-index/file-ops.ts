@@ -43,7 +43,7 @@
 
 import path from 'path';
 import { foldDiskPath, isAnotherFileOnDisk } from './same-disk-file';
-import { constants as fsConstants, promises as fs } from 'fs';
+import { constants as fsConstants, promises as fs, type BigIntStats } from 'fs';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
@@ -63,10 +63,10 @@ import { processMountFile } from './scanner';
 import { afterChange } from './after-change';
 import { publishMountChange } from './realtime';
 import { FileOpError } from './file-op-error';
-import { entryIsThere, isAsSeen, isPathHeld, isSameEntryInAnotherCase, moveFileOnDisk, seeOnDisk, sourceChanged, sourceGone, unlinkUnchanged, type SeenOnDisk } from './move-file-on-disk';
+import { entryIsThere, isAsSeen, isPathHeld, isSameEntryInAnotherCase, moveFileOnDisk, removeSecondName, seeOnDisk, sourceChanged, sourceGone, unlinkUnchanged, type SeenOnDisk } from './move-file-on-disk';
 import { detectNativeText, normaliseRelativePath } from './path-utils';
 import { sameStorePath } from './store-path-fold';
-import { assertNameSuitsContent, copyDatabaseFile, deleteDatabaseDocument, moveDatabaseFile } from './database-store';
+import { assertNameSuitsContent, copyDatabaseFile, DatabaseStoreError, deleteDatabaseDocument, moveDatabaseFile } from './database-store';
 import { assertStoreFolderReachable, resolveFsAbsolute, resolveFsEntry } from './resolve-fs-absolute';
 import { reindexLinkGroupSiblings } from './link-groups';
 import { guardStoreWrite } from './store-write-guard';
@@ -208,37 +208,66 @@ async function indexFsDestination(
   abs: string,
   relativePath: string,
   after: string,
-  { overUpload = false, closedAs }: { overUpload?: boolean; closedAs?: DocumentPolicy } = {},
+  options: PlacedFile = {},
 ): Promise<string> {
   let indexedPath = relativePath;
   try {
-    if (isJobChild()) {
-      logger.debug('Having the parent index a file placed in a folder-backed store', { mountPointId: mp.id, relativePath, after });
-      indexedPath = (await indexedPlaceOf(mp, relativePath)).relativePath;
-      await changeFolderStoreIndex({ kind: 'file-written', file: { mountPointId: mp.id, relativePath }, ...(overUpload ? { overUpload } : {}), ...(closedAs ? { closedAs } : {}) });
-      return indexedPath;
-    }
-    const place = await settleWrittenPlace(mp, relativePath, { overUpload });
-    indexedPath = place.relativePath;
-    const outcome = await processMountFile(mp, place.elsewhere ? place.absolutePath : abs, indexedPath, { overUpload, closedAs });
-    const chunksCreated = outcome.status === 'new' || outcome.status === 'modified' ? outcome.chunksCreated : 0;
-    logger.debug('Indexed a file placed in a folder-backed store', {
-      mountPointId: mp.id,
-      relativePath: indexedPath,
-      after,
-      status: outcome.status,
-      chunksCreated,
-    });
-    if (chunksCreated > 0) {
-      const { enqueueEmbeddingJobsForMountPoint } = await import('./embedding-scheduler');
-      await enqueueEmbeddingJobsForMountPoint(mp.id);
-    }
+    return await indexPlacedFile(mp, abs, relativePath, after, { ...options, foundAt: (at) => { indexedPath = at; } });
   } catch (err) {
     logger.warn(`Indexing after ${after} failed`, {
       mountPointId: mp.id,
       relativePath,
       error: getErrorMessage(err),
     });
+    return indexedPath;
+  }
+}
+
+interface PlacedFile {
+  overUpload?: boolean;
+  closedAs?: DocumentPolicy;
+}
+
+/**
+ * {@link indexFsDestination}, throwing when the file could not be indexed, for a
+ * hard link, which is taken back then. Chunks that could not be queued for
+ * embedding are no such failure. `foundAt` is told the entry's path as soon as it is known.
+ */
+async function indexPlacedFile(
+  mp: DocMountPoint,
+  abs: string,
+  relativePath: string,
+  after: string,
+  { overUpload = false, closedAs, foundAt }: PlacedFile & { foundAt?: (indexedPath: string) => void } = {},
+): Promise<string> {
+  if (isJobChild()) {
+    logger.debug('Having the parent index a file placed in a folder-backed store', { mountPointId: mp.id, relativePath, after });
+    const indexedPath = (await indexedPlaceOf(mp, relativePath)).relativePath;
+    foundAt?.(indexedPath);
+    await changeFolderStoreIndex({ kind: 'file-written', file: { mountPointId: mp.id, relativePath }, ...(overUpload ? { overUpload } : {}), ...(closedAs ? { closedAs } : {}) });
+    return indexedPath;
+  }
+  const place = await settleWrittenPlace(mp, relativePath, { overUpload });
+  const indexedPath = place.relativePath;
+  foundAt?.(indexedPath);
+  const outcome = await processMountFile(mp, place.elsewhere ? place.absolutePath : abs, indexedPath, { overUpload, closedAs });
+  const chunksCreated = outcome.status === 'new' || outcome.status === 'modified' ? outcome.chunksCreated : 0;
+  logger.debug('Indexed a file placed in a folder-backed store', {
+    mountPointId: mp.id,
+    relativePath: indexedPath,
+    after,
+    status: outcome.status,
+    chunksCreated,
+  });
+  if (chunksCreated > 0) {
+    try {
+      const { enqueueEmbeddingJobsForMountPoint } = await import('./embedding-scheduler');
+      await enqueueEmbeddingJobsForMountPoint(mp.id);
+    } catch (err) {
+      logger.warn('The chunks of a file just indexed could not be queued for embedding', {
+        mountPointId: mp.id, relativePath: indexedPath, after, error: getErrorMessage(err),
+      });
+    }
   }
   return indexedPath;
 }
@@ -540,7 +569,7 @@ async function copyFileUnpublished(opts: CopyOpts): Promise<FileOpResult> {
       destMountPointId: destMount.id,
       destRelativePath: destRel,
       bindGroup: false,
-    });
+    }, writeDestExists);
     written = { relativePath: destRel, sha256: sourceInfo.sha256, converted: false, sizeBytes: sourceInfo.sizeBytes };
     strategy = 'db-link';
   } else if (sourceIsFs && destIsFs && !sourceInfo.heldInDatabase) {
@@ -928,12 +957,90 @@ async function moveFileUnpublished(opts: MoveOpts, puttingBack: boolean): Promis
 }
 
 /**
+ * What makes two names on disk one file for the index too: the new name's entry,
+ * the source's when it has none or is out of date, and the group of the two. The
+ * OS shares the bytes through the inode, so no content is fanned out. But the
+ * index would not know of it: a write through one name would leave the other's
+ * entry (sha, size, chunks) behind. Throws when any of it failed.
+ *
+ * A name for which the store keeps no entry of the file has nothing to bind, and
+ * the hard link on disk stands: the store's patterns leave it out, it has no
+ * text, or the entry at its path is an upload's, and an upload is in no group.
+ * So does a link that leads to the source's own entry.
+ */
+async function recordHardLink({ sourceMount, sourceRel, sourceInfo, sourceWasStale, destMount, destRel, destAbs }: {
+  sourceMount: DocMountPoint;
+  sourceRel: string;
+  sourceInfo: SourceInfo;
+  sourceWasStale: boolean;
+  destMount: DocMountPoint;
+  destRel: string;
+  destAbs: string;
+}): Promise<{ sourceIndexedAt: string }> {
+  const destIndexedAt = await indexPlacedFile(destMount, destAbs, destRel, 'a hard link');
+  const indexedPath = sourceInfo.indexedPath ?? sourceRel;
+  let sourceIndexedAt = indexedPath;
+  if (!sourceInfo.linkId || sourceWasStale) {
+    logger.debug('Re-indexing the source of a hard link: its index entry was missing or out of date', {
+      sourceMountPointId: sourceMount.id,
+      sourcePath: indexedPath,
+      wasIndexed: Boolean(sourceInfo.linkId),
+    });
+    sourceIndexedAt = await indexPlacedFile(sourceMount, resolveFsAbsolute(sourceMount, indexedPath), indexedPath, 'being hard-linked');
+  }
+  const { docMountFileLinks } = getRepositories();
+  const entryOfFile = async (mountPointId: string, relativePath: string) => {
+    const entry = await withStrictRepositoryFailures(() => docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath));
+    return entry?.source === 'database' ? null : entry;
+  };
+  const destLink = await entryOfFile(destMount.id, destIndexedAt);
+  // Looked up again: indexing a source reached through a symbolic link moves
+  // or drops the entry it was found by.
+  const sourceLink = await entryOfFile(sourceMount.id, sourceIndexedAt);
+  if (!sourceLink && !(await entryIsThere(sourceInfo.absolutePath!))) {
+    throw new Error('The source of a new hard link went before the two could be bound into a group');
+  }
+  if (!sourceLink || !destLink || sourceLink.id === destLink.id) {
+    logger.debug('A hard link on disk has no two entries to bind into a group', {
+      sourceMountPointId: sourceMount.id, sourcePath: sourceRel, sourceLinkId: sourceLink?.id,
+      destMountPointId: destMount.id, destPath: destRel, destLinkId: destLink?.id,
+    });
+  } else if (await docMountFileLinks.bindLinkGroup(sourceLink.id, destLink.id) === null) {
+    throw new Error('An index entry of a new hard link went before it could be bound into a group');
+  }
+  return { sourceIndexedAt };
+}
+
+/**
+ * Take back the new name of a hard link that could not be recorded, and its
+ * index entry. Folders made for it stay, empty: by now another program or a
+ * person may mean to use them. The name first: an entry left without its file goes at the next
+ * scan, and a file left without its entry would be in the way for good. Answers
+ * whether the name is free of it.
+ */
+async function takeBackHardLink(mp: DocMountPoint, relativePath: string, abs: string, placed: BigIntStats | null): Promise<boolean> {
+  if (!placed || !(await removeSecondName(abs, placed))) return false;
+  await afterChange('drop the index entry of a hard link taken back', { mountPointId: mp.id, relativePath }, async () => {
+    const indexedAt = await indexedEntryPathOf(mp, abs);
+    const entry = await withStrictRepositoryFailures(() => getRepositories().docMountFileLinks.findByMountPointAndPath(mp.id, indexedAt));
+    if (!entry || entry.source === 'database' || await entryIsThere(abs)) return;
+    await changeFolderStoreIndex({ kind: 'file-removed', linkId: entry.id, file: { mountPointId: mp.id, relativePath: indexedAt } });
+  }, undefined);
+  logger.debug('Took back a hard link that could not be recorded', { mountPointId: mp.id, relativePath });
+  return true;
+}
+
+/**
  * Create a true hard link: a second (mountPointId, relativePath) that shares
  * the source's bytes with NO copy. Database mounts insert a link row pointing
  * at the existing fileId; filesystem mounts use POSIX `fs.link`. Cross-storage
  * and cross-device links are impossible, so they raise `UNSUPPORTED` rather
  * than silently degrading to a byte copy — that distinction is the whole point
  * of `link` versus `copy`. Never overwrites an existing destination.
+ *
+ * It is one or it fails (S8.P10). In the database the new link and the group are
+ * one transaction; on disk the OS link is made first, and taken back when the
+ * index cannot record it.
  */
 async function linkFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
   const sourceMount = await loadMount(opts.sourceMountPointId);
@@ -983,15 +1090,16 @@ async function linkFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
       destMountPointId: destMount.id,
       destRelativePath: destRel,
       bindGroup: true,
-    });
-    destSha = await afterChange('look at a new hard link', { destMountPointId: destMount.id, destPath: destRel },
-      () => computeDestSha256(destMount, destRel), sourceSha);
-    if (destSha !== sourceSha) {
-      throw new FileOpError(
-        `Checksum mismatch after link: source ${sourceSha} != dest ${destSha}`,
-        'VERIFY_FAILED'
-      );
+    }, linkDestExists);
+    // What was linked is what the source held then, which can be newer than what
+    // was seen of it above. The two share it, so there is nothing to compare.
+    const made = await afterChange('look at a new hard link', { destMountPointId: destMount.id, destPath: destRel },
+      () => withStrictRepositoryFailures(() => getRepositories().docMountFileLinks.findByMountPointAndPath(destMount.id, destRel)), null);
+    if (made) {
+      sourceSha = made.sha256;
+      sizeBytes = made.fileSizeBytes;
     }
+    destSha = sourceSha;
     strategy = 'db-link';
   } else if (sourceIsFs && destIsFs) {
     const sourceAbs = sourceInfo.absolutePath!;
@@ -1027,78 +1135,45 @@ async function linkFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
       }
       throw err;
     }
+    const placed = await fs.lstat(destAbs, { bigint: true }).catch(() => null);
+    const outcomeOf = (gone: boolean) => (gone ? 'Nothing was linked; try again.' : `${destRel} was left where it is.`);
     // Checked before anything is indexed or bound, and undone on a mismatch:
     // a link reported as failed must not be there on the next try.
     destSha = await afterChange('look at a new hard link', { destMountPointId: destMount.id, destPath: destRel },
       () => computeDestSha256(destMount, destRel), sourceSha);
     if (destSha !== sourceSha) {
-      await fs.unlink(destAbs).catch(() => undefined);
+      const gone = placed !== null && await removeSecondName(destAbs, placed);
+      logger.debug('A new hard link does not hold what was read of its source', { destMountPointId: destMount.id, destPath: destRel, gone });
       throw new FileOpError(
-        `Checksum mismatch after link: source ${sourceSha} != dest ${destSha}`,
+        `Checksum mismatch after link: source ${sourceSha} != dest ${destSha}. ${outcomeOf(gone)}`,
         'VERIFY_FAILED'
       );
     }
-    const destIndexedAt = await indexFsDestination(destMount, destAbs, destRel, 'a hard link');
-    // A source the index has not caught up with is brought up to date, so the
-    // two rows bound below describe the same bytes.
-    const indexedPath = sourceInfo.indexedPath ?? sourceRel;
     const sourceWasStale = Boolean(sourceInfo.linkId) && sourceSha !== sourceInfo.sha256;
-    let sourceIndexedAt = indexedPath;
-    if (!sourceInfo.linkId || sourceWasStale) {
-      logger.debug('Re-indexing the source of a hard link: its index entry was missing or out of date', {
-        sourceMountPointId: sourceMount.id,
-        sourcePath: indexedPath,
-        wasIndexed: Boolean(sourceInfo.linkId),
-      });
-      sourceIndexedAt = await indexFsDestination(
-        sourceMount, resolveFsAbsolute(sourceMount, indexedPath), indexedPath, 'being hard-linked',
-      );
-    }
-    // The OS already shares the bytes through the inode, so no content fan-out
-    // is needed here — but the index doesn't know the two paths are the same
-    // file, and a write through one would leave the other's row (sha, size,
-    // chunks) stale. Record the group so the sibling gets re-indexed.
-    // The link is on disk by now, and a scan finds out that the two are one file.
-    // An entry that is an upload's is not the file's, and an upload is in no group.
-    const entryOfFile = async (mountPointId: string, relativePath: string) => {
-      const entry = await readOr(
-        null,
-        () => getRepositories().docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath),
-        'the hard link is made; its group waits for the next scan',
-      );
-      return entry?.source === 'database' ? null : entry;
-    };
-    const destLink = await entryOfFile(destMount.id, destIndexedAt);
-    // Looked up again: indexing a source reached through a symbolic link moves
-    // or drops the entry it was found by.
-    const sourceLinkId = (await entryOfFile(sourceMount.id, sourceIndexedAt))?.id;
-    if (sourceLinkId && sourceLinkId === destLink?.id) {
-      logger.debug('A hard link to a symbolic link leads to the file already indexed; no group to bind', {
-        mountPointId: destMount.id, sourcePath: sourceRel, destPath: destRel,
-      });
-    } else if (sourceLinkId && destLink) {
-      // The hard link is on disk and stands; when this fails, only the index does not know of it.
-      await afterChange('bind two hard links into a group',
-        { sourceLinkId, destLinkId: destLink.id, destMountPointId: destMount.id, destPath: destRel },
-        () => getRepositories().docMountFileLinks.bindLinkGroup(sourceLinkId, destLink.id), undefined);
-    } else {
-      logger.warn('fs link created but could not be bound into a link group', {
-        sourceMountPointId: sourceMount.id,
-        sourcePath: sourceRel,
-        destMountPointId: destMount.id,
-        destPath: destRel,
-      });
-    }
+    // The new name can still be taken back, so a failure of what records it is a
+    // failure of the hard link, and the name goes again (S8.P10).
+    const recorded = await afterChange('record two names as one hard-linked file',
+      { sourceMountPointId: sourceMount.id, sourcePath: sourceRel, destMountPointId: destMount.id, destPath: destRel },
+      () => recordHardLink({ sourceMount, sourceRel, sourceInfo, sourceWasStale, destMount, destRel, destAbs }), null);
     // The names the source already had hold the same edited bytes, and their
     // entries are as far behind as the source's was (#1036). The watcher will
-    // find the source up to date, so nothing else comes back for them.
+    // find the source up to date, so nothing else comes back for them, also
+    // when the link was not made.
     if (sourceWasStale) {
+      const sourceIndexedAt = recorded?.sourceIndexedAt ?? sourceInfo.indexedPath ?? sourceRel;
       const siblings = await reindexLinkGroupSiblings(sourceMount.id, sourceIndexedAt);
       logger.debug('Brought the other names of a hard-linked source up to date', {
         sourceMountPointId: sourceMount.id,
-        sourcePath: indexedPath,
+        sourcePath: sourceIndexedAt,
         siblings,
       });
+    }
+    if (!recorded) {
+      const gone = await takeBackHardLink(destMount, destRel, destAbs, placed);
+      throw new FileOpError(
+        `${sourceRel} and ${destRel} could not be recorded as one hard-linked file. ${outcomeOf(gone)}`,
+        'VERIFY_FAILED'
+      );
     }
     strategy = 'fs-link';
   } else {
@@ -1519,6 +1594,9 @@ function refreshStatsUnwatched(mountPointId: string): void {
  * content row. Without that distinction a `copy` would inherit edits from its
  * original, and two unrelated files with identical bytes would rewrite each
  * other.
+ *
+ * Another file at the destination, there before or arrived meanwhile, is the
+ * caller's `destTaken`.
  */
 async function hardLinkDbToDb(input: {
   sourceMountPointId: string;
@@ -1526,12 +1604,19 @@ async function hardLinkDbToDb(input: {
   destMountPointId: string;
   destRelativePath: string;
   bindGroup: boolean;
-}): Promise<void> {
+}, destTaken: (destRel: string) => FileOpError): Promise<void> {
   const linkId = await copyDatabaseFile(
     { mountPointId: input.sourceMountPointId, relativePath: input.sourceRelativePath },
     { mountPointId: input.destMountPointId, relativePath: input.destRelativePath },
     { bindGroup: input.bindGroup },
-  );
+  ).catch((error: unknown) => {
+    // Another file, found late. One that leaves no room (`noRoom`) says itself what is in the way.
+    if (!(error instanceof DatabaseStoreError) || error.code !== 'PATH_TAKEN' || error.noRoom) throw error;
+    logger.debug('A file arrived at the destination in a database-backed store; nothing was added', {
+      destMountPointId: input.destMountPointId, destRelativePath: input.destRelativePath, bindGroup: input.bindGroup,
+    });
+    throw destTaken(input.destRelativePath);
+  });
   logger.debug('Added a link between database-backed stores', {
     linkId,
     destMountPointId: input.destMountPointId,

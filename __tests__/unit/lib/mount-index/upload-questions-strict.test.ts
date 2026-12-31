@@ -92,7 +92,6 @@ defineFence({
     'lib/photos/album-places.ts#searchAlbums': { matches: 1, reason: 'where a search looks; nothing is written by it' },
     'lib/themes/drafts/location.ts#themeDraftPlaces': { matches: 1, reason: 'which folders hold theme drafts, not what is at a path' },
     'lib/mount-index/conversion.ts#writeStoreToDirectory': { matches: 1, reason: 'only names the files that a count which throws has found missing' },
-    'lib/mount-index/file-ops.ts#entryOfFile': { matches: 1, reason: 'the hard link is made by then; with no entry no group is bound, which is logged' },
     'lib/mount-index/file-ops.ts#sweepOpenDocumentsAfterMove': { matches: 1, reason: 'only the name of the store, after the move' },
     'server/routes/v1/mount-points/[id]/files/[...path]/route.ts#handleLinks': { matches: 1, reason: 'only the name of a store in a list of places; the read goes on through `readOr`' },
     'lib/mount-index/store-file.ts#storeMountFile': { matches: 2, reason: 'the file is stored by then; without its entry the answer has no link id' },

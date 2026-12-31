@@ -197,29 +197,48 @@ describe('a caption and an extracted text', () => {
 });
 
 describe('a hard link whose group could not be recorded', () => {
-  const refuse = () => jest.spyOn(links(), 'bindLinkGroup').mockRejectedValueOnce(Object.assign(new Error('database is locked'), BUSY));
-
   it('is an error in the database, and leaves no copy behind to be in the way of the next try', async () => {
     const link = () => linkFile({ sourceMountPointId: store, sourcePath: 'ledger.md', destMountPointId: store, destPath: 'twin.md' });
-    refuse();
 
-    await expect(link()).rejects.toThrow('database is locked');
+    await expect(whileLocked('mountIndex', link)).rejects.toMatchObject(BUSY);
     expect(await linkAt('twin.md')).toBeNull();
 
     await link();
     expect((await linkAt('twin.md')).linkGroupId).toEqual((await linkAt('ledger.md')).linkGroupId);
   });
 
-  it('stands on disk, where the link was made', async () => {
+  it('is an error on disk too, where the new name is taken back (S8.P10)', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'failed-store-writes-'));
     try {
       const folder = await makeStore('filesystem', root);
       await fs.writeFile(path.join(root, 'ledger.md'), '# Ledger');
-      refuse();
+      const link = () => linkFile({ sourceMountPointId: folder, sourcePath: 'ledger.md', destMountPointId: folder, destPath: 'twin.md' });
 
-      await expect(linkFile({ sourceMountPointId: folder, sourcePath: 'ledger.md', destMountPointId: folder, destPath: 'twin.md' }))
-        .resolves.toMatchObject({ strategy: 'fs-link' });
+      await expect(whileLocked('mountIndex', link)).rejects.toMatchObject({ code: 'VERIFY_FAILED' });
+      expect(await fs.readdir(root)).toEqual(['ledger.md']);
+
+      await expect(link()).resolves.toMatchObject({ strategy: 'fs-link' });
       expect((await fs.stat(path.join(root, 'twin.md'))).nlink).toBe(2);
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('a hard link on disk of a file whose text cannot be read', () => {
+  it.each(['chart.pdf', 'letter.docx'])('is made, with no group: %s', async (name) => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'failed-store-writes-'));
+    try {
+      const folder = await makeStore('filesystem', root);
+      await fs.writeFile(path.join(root, name), 'not what its name says');
+
+      await expect(linkFile({ sourceMountPointId: folder, sourcePath: name, destMountPointId: folder, destPath: `twin-${name}` }))
+        .resolves.toMatchObject({ strategy: 'fs-link' });
+
+      expect((await fs.stat(path.join(root, `twin-${name}`))).nlink).toBe(2);
+      for (const at of [name, `twin-${name}`]) {
+        expect((await links().findByMountPointAndPath(folder, at))?.linkGroupId ?? null).toBeNull();
+      }
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }

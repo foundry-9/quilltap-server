@@ -750,11 +750,13 @@ export async function moveDatabaseDocument(
  * Copy a file (a document or an uploaded blob) to another path in a
  * database-backed store, or into another one: a second link on the same
  * content row (`addLinkAt`), carrying the source's caption, extracted text
- * and policy flags. With `bindGroup` it is a hard link instead
- * (`bindLinkGroup`): a write through either path then changes both. The new
- * name must suit the content and the destination must be free, as for a
- * move, and the Inventory title lint sees the file arrive. The copy is
- * chunked before this returns, so search finds it at once.
+ * and policy flags. With `bindGroup` it is a hard link instead: a write
+ * through either path then changes both. The link and its group are written
+ * together, so a hard link that could not be made leaves no copy (S8.P10).
+ * The new name must suit the content, and the Inventory title lint sees the
+ * file arrive. The destination must be free: another file there is
+ * `PATH_TAKEN` with no `noRoom`, whether it was found first or arrived during
+ * the copy. The copy is chunked before this returns, so search finds it at once.
  *
  * @returns the new link's id
  */
@@ -766,6 +768,7 @@ export async function copyDatabaseFile(
   const repos = getRepositories();
   const fromRel = normaliseRelativePath(from.relativePath);
   const toRel = normaliseRelativePath(to.relativePath);
+  const taken = () => new DatabaseStoreError(`Target already exists: ${toRel}`, 'PATH_TAKEN');
   // The source is only read; the destination takes a new link.
   await guardDatabaseStoreWrite(to.mountPointId, 'moveIn', 'copyDatabaseFile', toRel);
 
@@ -775,39 +778,22 @@ export async function copyDatabaseFile(
   }
   assertNameSuitsContent(!!file.document, fromRel, toRel);
   if (await repos.docMountFileLinks.findByMountPointAndPath(to.mountPointId, toRel)) {
-    throw new DatabaseStoreError(`Target already exists: ${toRel}`, 'CONFLICT');
+    throw taken();
   }
   await assertRoomInStore(to.mountPointId, toRel, 'file');
 
   const afterLint = await lintArrival(file, { mountPointId: to.mountPointId, relativePath: toRel });
 
-  const folderId = await destinationFolderId(to.mountPointId, toRel);
   const linkId = await repos.docMountFileLinks.addLinkAt(file.link.id, {
     mountPointId: to.mountPointId,
     relativePath: toRel,
     fileName: path.basename(toRel),
-    folderId,
-  });
+    folderId: null,
+  }, opts);
   if (!linkId) {
     throw new DatabaseStoreError(`Source file disappeared: ${fromRel}`, 'NOT_FOUND');
   }
-  if (opts.bindGroup) {
-    try {
-      await repos.docMountFileLinks.bindLinkGroup(file.link.id, linkId);
-    } catch (error) {
-      // What was made is a copy and no hard link. Left there, it would hold the
-      // path against the next try.
-      logger.warn('A copy could not be made a hard link; taking it away again', {
-        sourceLinkId: file.link.id, linkId, toMountPointId: to.mountPointId, toRelativePath: toRel, error: getErrorMessage(error),
-      });
-      await repos.docMountFileLinks.deleteWithGC(linkId).catch((undoError: unknown) => {
-        logger.error('The copy could not be taken away; it stays as a file of its own', {
-          linkId, toMountPointId: to.mountPointId, toRelativePath: toRel, error: getErrorMessage(undoError),
-        });
-      });
-      throw error;
-    }
-  }
+  if (typeof linkId !== 'string') throw taken();
 
   // Chunks are per link, and the new link has none: without this the file was
   // missing from search at its new address until the next start-up rescan.

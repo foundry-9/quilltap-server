@@ -430,7 +430,7 @@ export async function importDocumentStores(
   // only a grouping token here, and re-binding through bindLinkGroup mints a
   // fresh id, so importing the same archive twice can't fuse the two copies
   // into one group.
-  const membersByExportedGroup = new Map<string, string[]>();
+  const membersByExportedGroup = new Map<string, Array<{ linkId: string; relativePath: string }>>();
 
   for (const doc of documents) {
     const targetMountId = idMap.get(doc.mountPointId);
@@ -481,8 +481,9 @@ export async function importDocumentStores(
       }
       if (doc.linkGroupId) {
         const existing = membersByExportedGroup.get(doc.linkGroupId);
-        if (existing) existing.push(link.id);
-        else membersByExportedGroup.set(doc.linkGroupId, [link.id]);
+        const member = { linkId: link.id, relativePath };
+        if (existing) existing.push(member);
+        else membersByExportedGroup.set(doc.linkGroupId, [member]);
       }
       counts.documents++;
     } catch (error) {
@@ -493,15 +494,20 @@ export async function importDocumentStores(
 
   // A group whose other members fell outside the export's scope arrives with a
   // single member and is simply left un-linked — a group of one is not a link.
-  for (const [exportedGroupId, memberLinkIds] of membersByExportedGroup) {
-    if (memberLinkIds.length < 2) continue;
-    const [anchor, ...rest] = memberLinkIds;
-    for (const memberId of rest) {
+  for (const [exportedGroupId, members] of membersByExportedGroup) {
+    const [anchor, ...rest] = members;
+    for (const member of rest) {
+      const warnSeparate = (reason: string) => warnings.push(
+        `"${member.relativePath}" was a hard link of "${anchor.relativePath}" and could not be linked again, so they are now separate files: ${reason}`);
+      const where = { exportedGroupId, anchorLinkId: anchor.linkId, linkId: member.linkId };
       try {
-        await globalRepos.docMountFileLinks.bindLinkGroup(anchor, memberId);
+        if (await globalRepos.docMountFileLinks.bindLinkGroup(anchor.linkId, member.linkId) === null) {
+          moduleLogger.warn('A hard link of an imported document store could not be made again: a link has gone', where);
+          warnSeparate('one of them is no longer in its store');
+        }
       } catch (error) {
-        moduleLogger.warn('Part of an imported document store was left out', { error: getErrorMessage(error) });
-        warnings.push(`Failed to restore hard link for group "${exportedGroupId}": ${publicErrorMessage(error)}`);
+        moduleLogger.warn('A hard link of an imported document store could not be made again', { ...where, error: getErrorMessage(error) });
+        warnSeparate(publicErrorMessage(error));
       }
     }
   }

@@ -454,10 +454,10 @@ describe('a link\'s meta and subjects go with it, stay with a move, and are copi
     const [chat, tag] = [randomUUID(), randomUUID()];
     await meta.upsertLinkMeta(source.id, { meta: { ...ROLL, tags: [tag] }, subjects: [chat] });
 
-    const copyId = await links.addLinkAt(source.id, { mountPointId: MP_A, relativePath: 'photos/roll.png', fileName: 'roll.png', folderId: null });
+    const copyId = await links.addLinkAt(source.id, { mountPointId: MP_A, relativePath: 'photos/roll.png', fileName: 'roll.png', folderId: null }) as string;
 
     expect(copyId).toBeTruthy();
-    const copied = (await meta.findByLinkIds([copyId!])).get(copyId!);
+    const copied = (await meta.findByLinkIds([copyId])).get(copyId);
     expect(copied).toMatchObject({
       linkId: copyId,
       category: 'IMAGE',
@@ -471,7 +471,7 @@ describe('a link\'s meta and subjects go with it, stay with a move, and are copi
       tags: [tag],
       generationKey: null,
     });
-    expect(subjectsOf(copyId!)).toEqual([]);
+    expect(subjectsOf(copyId)).toEqual([]);
     // The source keeps its own: the roll is still the one link with the key.
     expect((await meta.findByGenerationKey('roll-key')).map(m => m.linkId)).toEqual([source.id]);
     expect(subjectsOf(source.id)).toEqual([chat]);
@@ -502,13 +502,13 @@ describe('a link\'s meta and subjects go with it, stay with a move, and are copi
 
   it('addLinkAt of a link with no meta, or before the meta tables exist, copies nothing and still adds the link', async () => {
     const source = await writeBlob(MP_A, 'chat/plain.png');
-    const first = await links.addLinkAt(source.id, { mountPointId: MP_B, relativePath: 'chat/plain.png', fileName: 'plain.png', folderId: null });
+    const first = await links.addLinkAt(source.id, { mountPointId: MP_B, relativePath: 'chat/plain.png', fileName: 'plain.png', folderId: null }) as string;
     expect(first).toBeTruthy();
 
     await meta.verifyStructure();
-    const second = await links.addLinkAt(source.id, { mountPointId: MP_B, relativePath: 'chat/plain-2.png', fileName: 'plain-2.png', folderId: null });
+    const second = await links.addLinkAt(source.id, { mountPointId: MP_B, relativePath: 'chat/plain-2.png', fileName: 'plain-2.png', folderId: null }) as string;
     expect(second).toBeTruthy();
-    expect(metaRow(second!)).toBeUndefined();
+    expect(metaRow(second)).toBeUndefined();
   });
 });
 

@@ -76,7 +76,7 @@ beforeAll(async () => {
   // A hard link with another ending, and a content row that still says its file came from disk.
   const { docMountFileLinks } = getRepositories();
   const keeper = (await docMountFileLinks.findByMountPointAndPath(store, 'Letters/keeper.md'))!;
-  const linked = (await docMountFileLinks.addLinkAt(keeper.id, { mountPointId: store, relativePath: 'keeper.txt', fileName: 'keeper.txt', folderId: null }))!;
+  const linked = await docMountFileLinks.addLinkAt(keeper.id, { mountPointId: store, relativePath: 'keeper.txt', fileName: 'keeper.txt', folderId: null }) as string;
   await docMountFileLinks.bindLinkGroup(keeper.id, linked);
   const hours = (await docMountFileLinks.findByMountPointAndPath(store, 'Letters/hours.md'))!;
   db().prepare("UPDATE doc_mount_files SET source = 'filesystem' WHERE id = ?").run(hours.fileId);

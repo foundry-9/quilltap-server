@@ -7,6 +7,9 @@
  * caller would not close the documents open on the file, or take it out of what
  * uses it, and a second try finds nothing left to do (S9.P2).
  *
+ * A hard link is the exception, since it can be undone: when it cannot be recorded, it
+ * is taken back, and only then reported as failed (`linkFile`, S8.P10).
+ *
  * So such a step goes through {@link afterChange}, and `steps-after-a-change.test.ts`
  * fails on one that does not. Questions that decide whether the change is made are
  * asked before it, and strictly (`withStrictRepositoryFailures`).

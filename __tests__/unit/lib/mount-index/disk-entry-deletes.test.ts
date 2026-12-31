@@ -46,7 +46,6 @@ defineFence({
     'lib/mount-index/disk-entry.ts#dropDiskEntry': { matches: 1, reason: 'the door itself, which passes `forGoneFile`' },
     'lib/mount-index/folder-store-index.ts#removeUpload': { matches: 2, reason: 'it is the upload that somebody deletes or has moved, by its id' },
     'lib/mount-index/database-store.ts#deleteDatabaseDocument': { matches: 1, reason: 'a delete that was asked for, in a store that has no disk' },
-    'lib/mount-index/database-store.ts#copyDatabaseFile': { matches: 1, reason: 'takes back the copy it has just made when it cannot be made a hard link, in a store that has no disk' },
     'lib/mount-index/sync/apply-store.ts': { matches: 1, reason: 'a sync writes to database stores only, and `onlyIf` keeps a file changed since it looked' },
     'lib/file-storage/wardrobe-image-bridge.ts#deleteWardrobeItemImageLink': { matches: 1, reason: 'a picture that a person takes off an item' },
     'lib/characters/archive-service.ts': { matches: 1, reason: 'files of a vault that the archive now holds' },
