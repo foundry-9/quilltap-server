@@ -312,8 +312,10 @@ describe('db backup and the instance lock', () => {
 
     const r = await backup('--out', path.join(root, 'elsewhere'));
 
-    expect(r.code).toBe(1);
-    expect(r.json.error.code).toBe('SERVER_ERROR');
+    // One object, so that a failure shows the CLI's own message: this case
+    // has answered exit 5 on CI twice, and the log did not say why.
+    expect({ exit: r.code, code: r.json?.error?.code, message: r.json?.error?.message })
+      .toMatchObject({ exit: 1, code: 'SERVER_ERROR' });
     expect(fs.existsSync(path.join(root, 'elsewhere', 'quilltap.db'))).toBe(false);
   });
 
