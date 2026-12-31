@@ -17,7 +17,7 @@
 
 import { ESTABLISHED_FACT_SPEAKER_LABEL, framedEstablishedFactBody, isEstablishedFact, isEstablishedFactAnnouncement } from '@/lib/chat/established-fact'
 import { loadSpeakerNames, nameInForce, nameOfSeatNow } from '@/lib/chat/speaker-names'
-import { filterMessagesByHistoryAccess, historyCutFor } from '@/lib/chat/context/message-attribution'
+import { filterMessagesByHistoryAccess, filterWhisperMessages, historyCutFor } from '@/lib/chat/context/message-attribution'
 import { withoutSummaryPastCut } from '@/lib/chat/context/running-summary'
 import { withoutSupersededSwipes } from '@/lib/chat/swipe-variants'
 import { createServiceLogger } from '@/lib/logging/create-logger'
@@ -278,7 +278,8 @@ async function buildCourierDeltaEvents(
     { chatId, participantId: respondingParticipantId, via: 'courier-delta' },
   )
   const readable = filterMessagesByHistoryAccess(
-    withoutSummary.map(event => ({ event, createdAt: event.createdAt, isEstablishedFact: isEstablishedFact(event) })),
+    // Whispers and private tool results this seat is no party to are left out.
+    filterWhisperMessages(withoutSummary, respondingParticipantId).map(event => ({ event, createdAt: event.createdAt, isEstablishedFact: isEstablishedFact(event) })),
     historyCut,
   )
 
@@ -306,7 +307,8 @@ async function buildCourierDeltaEvents(
       return nameInForce(speakerNames, event.participantId, event.createdAt) || resolvedIdentityName || 'User'
     }
     if (event.role === 'TOOL') {
-      return 'Tool result'
+      const runner = nameInForce(speakerNames, event.participantId, event.createdAt)
+      return runner && event.participantId !== respondingParticipantId ? `Tool result, run by ${runner}` : 'Tool result'
     }
     if (event.role === 'ASSISTANT') {
       return nameInForce(speakerNames, event.participantId, event.createdAt) || 'Assistant'
@@ -332,18 +334,6 @@ async function buildCourierDeltaEvents(
     // reach here — without this guard the Courier would be the one transport
     // that hands the record to a model.
     if (event.systemKind === 'inform') continue
-
-    // Filter targeted whispers the same way `filterWhisperMessages` does for
-    // the normal API context. Without this, every other character's
-    // Commonplace Book recall / Aurora outfit / Librarian summary whisper
-    // would leak into the responding character's delta — they were never
-    // meant to see those.
-    const targetIds = (event.targetParticipantIds as string[] | null | undefined) ?? null
-    if (targetIds && targetIds.length > 0) {
-      const isSender = event.participantId === respondingParticipantId
-      const isTarget = targetIds.includes(respondingParticipantId)
-      if (!isSender && !isTarget) continue
-    }
 
     // Look up attachment descriptors. Each id resolves through the stored-file
     // door; the descriptor names the link (`fileId`, `downloadUrl`), with its

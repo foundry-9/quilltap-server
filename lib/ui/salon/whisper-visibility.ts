@@ -151,5 +151,9 @@ export function isMessageVisibleToOperator(
 
   if (isOperatorFacingStaffWhisper(msg)) return true
 
+  // What a character's tool did is private from the other characters, never
+  // from the person running the table, seat of their own or not.
+  if (msg.role === 'TOOL') return true
+
   return isOperatorPartyToWhisper(msg, seats)
 }

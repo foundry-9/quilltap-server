@@ -196,6 +196,13 @@ describe('a seat the operator has taken over', () => {
   })
 })
 
+describe('a character\'s private tool result', () => {
+  it('is shown to the operator who has no seat in the room', () => {
+    const row = { role: 'TOOL' as const, systemSender: null, systemKind: null, participantId: CHARACTER_A, targetParticipantIds: [CHARACTER_A] }
+    expect(isMessageVisibleToOperator(row, { showAllWhispers: false, userParticipantIds: new Set<string>() })).toBe(true)
+  })
+})
+
 describe('isOperatorAuthoredAnnouncement', () => {
   it('recognizes only the ad-hoc announcer kind', () => {
     expect(isOperatorAuthoredAnnouncement({ systemKind: 'announcement' })).toBe(true)

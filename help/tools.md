@@ -77,6 +77,24 @@ The **Tools…** dialog sorts built-in tools into groups. These are the tools an
 
 Some tools are never listed because they are not yours to switch: the tools only the Brahma Console, Calliope or the Scenario Builder use, the context-expansion safety valve, and agent mode's final-response tool.
 
+## Who sees a tool's result
+
+In a chat with several characters, a tool's result normally goes only to the character that used the tool, and to you. The other characters are not sent it. This covers private things such as a letter, a whisper, a memory search or a character's report on itself, and also the results of tools from plugins and MCP servers.
+
+A few results go to everyone in the chat:
+
+- dice rolls, and pictures that were made or shown in the chat
+- web searches, and pages fetched with the `curl` tool
+- the chat's terminals
+- [chat state](chat-state.md), except state that belongs to a group
+- document reads, while [Shared Vaults](shared-character-vaults.md) is on
+
+When a character reads a result that another character's tool produced, it is told who used the tool.
+
+Some actions are also announced in the chat. For example, the Librarian posts a note when a character changes a document. Those notes follow their own rules.
+
+A result you produce yourself with [Run Tool](run-tool.md) is public unless you tick **Private (whisper)**.
+
 ## Plugin tools
 
 Installed plugins can add tools. They appear as their own group in **Tools…**, with a subgroup for each server or sub-feature where the plugin has them (the MCP connector, for example, has one subgroup per server). Their availability depends on the plugin's configuration. See [Plugins](plugins.md).

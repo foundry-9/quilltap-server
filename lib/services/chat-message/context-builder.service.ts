@@ -19,6 +19,8 @@ import {
   historyCutFor,
   type MessageWithParticipant,
 } from '@/lib/chat/context/message-attribution'
+import { loadSpeakerNames } from '@/lib/chat/speaker-names'
+import { nameInForce, type SpeakerNames } from '@/lib/chat/speaker-name-book'
 import { withoutSummaryPastCut } from '@/lib/chat/context/running-summary'
 import { learnContextWindow } from '@/lib/llm/model-context-data'
 import { currentTurnStopSignal } from '@/lib/chat/turn-control'
@@ -757,14 +759,20 @@ export async function attachDocReferences(args: {
  * @param assistantAfter  Number of ASSISTANT messages that follow this TOOL msg
  *                         in the filtered sequence.
  * @param verbatimTurns   Turns a result stays in full; 0 = never elide.
+ * @param ranBy           The other character who ran the tool, when the reader
+ *                         did not: without the name a model takes the result
+ *                         for its own work.
  * @returns          Formatted content string, role will be USER in the output.
  */
 function renderToolResultContent(
   toolData: { toolName?: string; tool?: string; result?: unknown; arguments?: unknown },
   assistantAfter: number,
   verbatimTurns: number,
+  ranBy?: string,
 ): string {
-  const toolName = toolData.toolName || toolData.tool || 'Unknown'
+  // Readers of the frame find its end at the first `]` on the line.
+  const runner = ranBy?.replace(/[[\]\s]+/g, ' ').trim()
+  const toolName = `${toolData.toolName || toolData.tool || 'Unknown'}${runner ? `, run by ${runner}` : ''}`
   if (verbatimTurns > 0 && assistantAfter >= verbatimTurns) {
     // Elide: include compact argument summary so context is not opaque.
     let compactArgs = ''
@@ -791,11 +799,15 @@ function renderToolResultContent(
  * before it is elided (0 = never); callers pass the responding profile's
  * value from `resolveToolResultVerbatimTurns`, and it defaults to the
  * documented default when omitted.
+ *
+ * With `reader`, a tool result that another seat's character ran names that
+ * character, by the name it went by then.
  */
 export function buildConversationMessages(
   existingMessages: Array<{ type: string; role?: string; content?: string; id?: string; thoughtSignature?: string | null; participantId?: string | null; targetParticipantIds?: string[] | null; createdAt?: string }>,
   isMultiCharacter: boolean,
   toolResultVerbatimTurns: number = DEFAULT_TOOL_RESULT_VERBATIM_TURNS,
+  reader?: { participantId: string; names: SpeakerNames },
 ): {
   conversationMessages: Array<{ role: string; content: string; id?: string; thoughtSignature?: string | null; participantId?: string | null; targetParticipantIds?: string[] | null; createdAt?: string }>
   messagesWithParticipants?: MessageWithParticipant[]
@@ -818,6 +830,11 @@ export function buildConversationMessages(
     if (filtered[i].role === 'ASSISTANT') trailingAssistants++
   }
 
+  const ranByAnother = (msg: { participantId?: string | null; createdAt?: string }): string | undefined =>
+    reader && msg.participantId && msg.participantId !== reader.participantId
+      ? nameInForce(reader.names, msg.participantId, msg.createdAt)
+      : undefined
+
   // Map to output shape, using renderToolResultContent for TOOL messages.
   const conversationMessages = filtered
     .map((msg, i) => {
@@ -826,7 +843,7 @@ export function buildConversationMessages(
           const toolData = JSON.parse(msg.content || '{}')
           return {
             role: 'USER' as const,
-            content: renderToolResultContent(toolData, assistantAfter[i], toolResultVerbatimTurns),
+            content: renderToolResultContent(toolData, assistantAfter[i], toolResultVerbatimTurns, ranByAnother(msg)),
             id: msg.id,
           }
         } catch {
@@ -861,7 +878,7 @@ export function buildConversationMessages(
             const toolData = JSON.parse(msg.content || '{}')
             return {
               role: 'USER' as const,
-              content: renderToolResultContent(toolData, assistantAfter[i], toolResultVerbatimTurns),
+              content: renderToolResultContent(toolData, assistantAfter[i], toolResultVerbatimTurns, ranByAnother(msg)),
               id: msg.id,
               createdAt: msg.createdAt,
               participantId: null,
@@ -1087,7 +1104,7 @@ export interface SeatConversation {
   scope: string
 }
 
-const SEAT_CONVERSATION_RULE = 2
+const SEAT_CONVERSATION_RULE = 3
 
 /**
  * The visible conversation of {@link seatReadableRows}, from the seat's history
@@ -1383,6 +1400,9 @@ export async function buildMessageContext(
     messagesForConversation,
     isMultiCharacter,
     toolResultVerbatimTurns,
+    isMultiCharacter && respondingParticipantId && messagesForConversation.some(m => m.role === 'TOOL')
+      ? { participantId: respondingParticipantId, names: await loadSpeakerNames(chat) }
+      : undefined,
   )
   // Mark fact rows on the multi-character sequence: everybody knows an
   // established fact, so the history-access cut must not hide one from a seat
