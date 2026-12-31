@@ -43,7 +43,7 @@ import {
 } from '@/lib/disguises/vault-writes';
 import { parseDisguiseFile } from '@/lib/disguises/vault-readers';
 import { classifyMount, resolveOwnerStore } from '@/lib/mount-index/reach';
-import { cleanPatch, locationWriter } from '@/lib/mount-index/item-store';
+import { cleanPatch, locationWriter, type ItemDeleteOptions } from '@/lib/mount-index/item-store';
 import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import {
   DISGUISES_FOLDER,
@@ -79,7 +79,7 @@ export interface DisguiseLocation extends ItemFolderLocation {
     patches: DisguiseRecordPatch[],
     opts?: { requireAll?: boolean; guard?: DisguiseWriteGuard },
   ): Promise<DisguiseRecord[]>;
-  delete(ids: readonly string[]): Promise<string[]>;
+  delete(ids: readonly string[], opts?: ItemDeleteOptions<DisguiseRecord>): Promise<string[]>;
   listFolders(): Promise<DisguiseFolder[]>;
 }
 
@@ -112,7 +112,7 @@ function disguiseLocationForMount(mount: DisguiseMount, id: string | null, origi
       return updated ?? null;
     },
     updateMany,
-    delete: (ids) => write((target) => deleteDisguisesInMount(target, ids), nonEmpty),
+    delete: (ids, opts) => write((target) => deleteDisguisesInMount(target, ids, opts), nonEmpty),
     listFolders: () => listDisguiseFoldersInMount(mount),
     async resolveFolder(requested) {
       if (!requested || !requested.trim()) return '';

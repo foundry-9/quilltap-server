@@ -164,7 +164,7 @@ describe('location operations', () => {
     mockDeleteInMount.mockResolvedValue(['a']);
     await loc.delete(['a']);
     expect(mockResolveWardrobeMount).toHaveBeenCalledWith('char-1');
-    expect(mockDeleteInMount).toHaveBeenCalledWith(mount, ['a']);
+    expect(mockDeleteInMount).toHaveBeenCalledWith(mount, ['a'], undefined);
   });
 });
 

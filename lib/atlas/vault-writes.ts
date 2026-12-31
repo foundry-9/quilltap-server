@@ -41,7 +41,8 @@ import {
   type AtlasFolderScan,
 } from '@/lib/atlas/vault-readers';
 import type { VaultFolderMount } from '@/lib/mount-index/item-folder-ops';
-import { createItemFolderStore, type ItemPatch, type ItemWriteGuard } from '@/lib/mount-index/item-store';
+import type { ProjectionResult } from '@/lib/mount-index/vault-projection';
+import { createItemFolderStore, type ItemDeleteOptions, type ItemPatch, type ItemWriteGuard } from '@/lib/mount-index/item-store';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 
@@ -133,7 +134,7 @@ export const resolveAtlasMount: (characterId: string | null | undefined) => Prom
 export const readMountAtlas: (mount: AtlasMount) => Promise<AtlasRecord[]> = store.read;
 
 /** Re-project the folder from an authoritative record list (sweeping only the files the scan owns). */
-export const projectMountAtlas: (mount: AtlasMount, records: readonly AtlasRecord[], scan?: AtlasFolderScan) => Promise<void> =
+export const projectMountAtlas: (mount: AtlasMount, records: readonly AtlasRecord[], scan?: AtlasFolderScan) => Promise<ProjectionResult> =
   embedAfter(store.project);
 
 /** Create a record in the folder; `guard` runs inside the write chain first. */
@@ -156,11 +157,15 @@ export const guardAtlasRewritesInMount = store.guardRewrites;
 export const guardAtlasDeleteInMount = store.guardDelete;
 
 /** Delete records from the folder. Returns the ids actually deleted. */
-export function deleteAtlasInMount(mount: AtlasMount, ids: readonly string[]): Promise<string[]> {
-  return removeAtlas(mount, ids);
+export function deleteAtlasInMount(
+  mount: AtlasMount,
+  ids: readonly string[],
+  opts?: ItemDeleteOptions<AtlasRecord>,
+): Promise<string[]> {
+  return removeAtlas(mount, ids, opts);
 }
 
-const removeAtlas = embedAfter((mount: AtlasMount, ids: readonly string[]) => store.delete(mount, ids));
+const removeAtlas = embedAfter((mount: AtlasMount, ids: readonly string[], opts?: ItemDeleteOptions<AtlasRecord>) => store.delete(mount, ids, opts));
 
 /** Every folder under the tier's `Atlas/`, with direct entry counts. */
 export const listAtlasFoldersInMount: (mount: AtlasMount) => Promise<AtlasFolder[]> = store.listFolders;

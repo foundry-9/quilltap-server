@@ -39,7 +39,7 @@ import {
   type AtlasWriteGuard,
 } from '@/lib/atlas/vault-writes';
 import { resolveOwnerStore } from '@/lib/mount-index/reach';
-import { cleanPatch, locationWriter, type ItemCreateManyResult } from '@/lib/mount-index/item-store';
+import { cleanPatch, locationWriter, type ItemCreateManyResult, type ItemDeleteOptions } from '@/lib/mount-index/item-store';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import { ATLAS_FOLDER, type AtlasOrigin, type AtlasRecord, type AtlasScope } from '@/lib/schemas/atlas.types';
 import { resolveAtlasFolder, type AtlasFolder } from '@/lib/atlas/folders';
@@ -68,7 +68,7 @@ export interface AtlasLocation extends ItemFolderLocation {
   createMany(items: ReadonlyArray<{ record: AtlasRecord; guard?: AtlasWriteGuard }>): Promise<ItemCreateManyResult<AtlasRecord>>;
   update(id: string, patch: Partial<AtlasRecord>, opts?: { guard?: AtlasWriteGuard }): Promise<AtlasRecord | null>;
   updateMany(patches: AtlasRecordPatch[], opts?: { requireAll?: boolean; guard?: AtlasWriteGuard }): Promise<AtlasRecord[]>;
-  delete(ids: readonly string[]): Promise<string[]>;
+  delete(ids: readonly string[], opts?: ItemDeleteOptions<AtlasRecord>): Promise<string[]>;
   listFolders(): Promise<AtlasFolder[]>;
 }
 
@@ -99,7 +99,7 @@ export function atlasLocationForMount(mount: AtlasMount, id: string | null, orig
       return updated ?? null;
     },
     updateMany,
-    delete: (ids) => write((target) => deleteAtlasInMount(target, ids), nonEmpty),
+    delete: (ids, opts) => write((target) => deleteAtlasInMount(target, ids, opts), nonEmpty),
     listFolders: () => listAtlasFoldersInMount(mount),
     async resolveFolder(requested) {
       if (!requested || !requested.trim()) return '';

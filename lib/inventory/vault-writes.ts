@@ -31,7 +31,7 @@ import {
   scanInventoryFolder,
 } from '@/lib/inventory/vault-readers';
 import type { VaultFolderMount } from '@/lib/mount-index/item-folder-ops';
-import { createItemFolderStore, type ItemPatch } from '@/lib/mount-index/item-store';
+import { createItemFolderStore, type ItemPatch, type ItemPatchSource } from '@/lib/mount-index/item-store';
 import { withInventoryWritesLinted } from '@/lib/inventory/lint-scope';
 
 /** An Inventory tier's folder on disk. */
@@ -52,6 +52,15 @@ export function serializeInventoryRecord(record: InventoryRecord): string {
   }
   return `${JSON.stringify(out, null, 2)}\n`;
 }
+
+/** Whether two readings of an object say the same, its dates left out: one written again with nothing changed is no edit. */
+export function sameInventoryContent(a: InventoryRecord, b: InventoryRecord): boolean {
+  const text = (record: InventoryRecord) => serializeInventoryRecord({ ...record, createdAt: '', updatedAt: '' });
+  return (a.folder ?? '') === (b.folder ?? '') && text(a) === text(b);
+}
+
+/** Fixed patches, or a plan of them made from the folder's records inside its write chain. */
+export type InventoryPatchSource = ItemPatchSource<InventoryRecord>;
 
 const store = createItemFolderStore<InventoryRecord>({
   kind: 'inventory',
@@ -103,9 +112,9 @@ export const guardInventoryRewritesInMount = store.guardRewrites;
 export const guardInventoryDeleteInMount = store.guardDelete;
 
 /**
- * Delete records from the folder, and in the same projection apply any
+ * Delete records from the folder, and once their files are gone apply any
  * follow-on patches (a deleted kit member dropped from the kits that named
- * it). Returns the ids actually deleted.
+ * it). Returns the ids actually deleted; throws when a file could not be removed.
  */
 export const deleteInventoryInMount = store.delete;
 

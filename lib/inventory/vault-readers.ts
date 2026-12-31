@@ -185,7 +185,7 @@ export interface InventoryFolderScan {
    * copy made in the Scriptorium, say), and sweeping them would delete them
    * silently.
    */
-  duplicatePaths: Set<string>;
+  duplicatePaths: Map<string, string>;
   /** The files that became {@link InventoryFolderScan.records}: the only ones a projection may sweep. */
   ownedPaths: Set<string>;
   /** Each record's file, by id. */
@@ -223,7 +223,7 @@ export async function scanInventoryFolder(mountPointId: string): Promise<Invento
   }
   const winnerPath = chooseIdWinners(parsed, (record) => `${INVENTORY_FOLDER}/${inventoryFileNameFor(record)}`);
   const records: InventoryRecord[] = [];
-  const duplicatePaths = new Set<string>();
+  const duplicatePaths = new Map<string, string>();
   const ownedPaths = new Set<string>();
   const pathById = new Map<string, string>();
   for (const { path, record } of parsed) {
@@ -240,7 +240,7 @@ export async function scanInventoryFolder(mountPointId: string): Promise<Invento
       itemId: record.id,
       context: 'inventory',
     });
-    duplicatePaths.add(path);
+    duplicatePaths.set(path, record.id);
   }
   logger.debug('Inventory folder read', {
     mountPointId,

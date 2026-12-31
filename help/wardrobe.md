@@ -167,7 +167,7 @@ To hide borrowed items, untick **Show shared** beneath the slot filters. It star
 From an item's **⋮** menu, choose **Move to another wardrobe…** or **Copy to another wardrobe…**. A picker lists General, Projects, Groups and Users (character vaults).
 
 - **Copy** makes a new item with a new ID. Its wear count starts at zero. A copy of an archived item is not archived.
-- **Move** keeps the item's ID and removes it from the source after the write succeeds. The wear count goes with it, and so does archived status. If the same item is moved somewhere else at the same moment (for example, from another window), only one move goes through. The other is refused with a message saying the item was moved elsewhere, and nothing it did is kept.
+- **Move** keeps the item's ID and removes it from the source after the write succeeds. The wear count goes with it, and so does archived status. If the same item is moved somewhere else at the same moment (for example, from another window), only one move goes through. The other is refused with a message saying the item was moved elsewhere, and nothing it did is kept. A move is also refused, with nothing changed, if the item is edited while it is being moved. Move it again to take the edit along.
 - The item keeps its folder path. If the folder does not exist at the destination, it is created.
 
 When the item is an outfit, the picker also asks what to do with its component items: move them too, copy them too (moving an outfit only), or leave them. This applies to nested components as well. Only components stored in the same wardrobe as the outfit travel; borrowed ones stay where they are. The outfit's component list is rewired to the pieces that arrived with it. The outfit and its components arrive together or not at all: if the destination refuses one of them, any that had already arrived are removed again and the originals stay where they were.
@@ -363,7 +363,9 @@ Each character has three settings, in the **Wardrobe & inventory** card of the *
 
 ### Duplicate files
 
-If you copy a garment's file inside the same wardrobe through the Scriptorium, two files claim the same item ID. The Wardrobe uses the file whose name matches the item (or, if both do, the more recently changed one) and ignores the other: it is not listed, not worn, and not overwritten or removed when the item is edited or archived. Delete the extra file or give it its own `id:` in the Scriptorium.
+If you copy a garment's file inside the same wardrobe through the Scriptorium, two files claim the same item ID. The Wardrobe uses the file whose name matches the item. If both names match, it uses the one with the later `updatedAt` date inside the file, and if those are the same, as they are in a fresh copy, the one whose path comes first in alphabetical order. The other file is ignored: it is not listed or worn, and it stays as it is when you edit or archive the item.
+
+Deleting the item, or moving it to another wardrobe, is refused until the other file is dealt with. The message names the files, and nothing is deleted or moved. Delete the extra file in the Scriptorium, or give it its own `id:`, then try again.
 
 ## Wear counts
 

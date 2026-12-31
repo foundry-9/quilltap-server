@@ -114,7 +114,7 @@ it('resolves the item in the vault folder, not the stale wardrobe_items table', 
   const res: any = await DELETE(req, params)
 
   expect(readMountItems).toHaveBeenCalledWith(VAULT)
-  expect(deleteInMount).toHaveBeenCalledWith(VAULT, [ITEM_ID])
+  expect(deleteInMount).toHaveBeenCalledWith(VAULT, [ITEM_ID], undefined)
   expect(repos.wardrobeWear.deleteByItemIds).toHaveBeenCalledWith([ITEM_ID])
   expect(res.body).toEqual({ success: true })
 })

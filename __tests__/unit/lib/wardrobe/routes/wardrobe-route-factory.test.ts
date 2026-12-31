@@ -129,6 +129,7 @@ import {
   renameFolderInMount,
   deleteFolderInMount,
 } from '@/lib/wardrobe/vault-writes';
+import { sqliteError } from '@/__tests__/helpers/sqlite-fault';
 import { CharacterArchivedError } from '@/lib/characters/archive-guard';
 import { getGeneralMountPointId } from '@/lib/instance-settings';
 import { ensureOwnerOfficialStore } from '@/lib/mount-index/ensure-owner-store';
@@ -1111,7 +1112,7 @@ describe('item DELETE', () => {
     });
   }
 
-  it('clears equipped references before deleting', async () => {
+  it('clears equipped references after deleting', async () => {
     const order: string[] = [];
     removeEquippedItemFromAllChats.mockImplementation(async () => {
       order.push('cleanup');
@@ -1123,12 +1124,12 @@ describe('item DELETE', () => {
 
     const res = await del();
 
-    expect(order).toEqual(['cleanup', 'delete']);
+    expect(order).toEqual(['delete', 'cleanup']);
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toEqual({ success: true });
   });
 
-  it("drops the item's wear-ledger rows before deleting", async () => {
+  it("drops the item's wear-ledger rows after deleting", async () => {
     const order: string[] = [];
     deleteByItemIds.mockImplementation(async () => {
       order.push('ledger');
@@ -1141,7 +1142,18 @@ describe('item DELETE', () => {
     await del();
 
     expect(deleteByItemIds).toHaveBeenCalledWith(['item-1']);
-    expect(order).toEqual(['ledger', 'delete']);
+    expect(order).toEqual(['delete', 'ledger']);
+  });
+
+  it('a refused delete leaves the slots and the ledger alone', async () => {
+    mockDelete.mockRejectedValue(sqliteError('SQLITE_IOERR_WRITE'));
+
+    await expect(del()).rejects.toThrow('disk I/O error');
+
+    expect(mockDelete).toHaveBeenCalled();
+    expect(removeEquippedItemFromAllChats).not.toHaveBeenCalled();
+    expect(deleteByItemIds).not.toHaveBeenCalled();
+    expect(mockCleanupItemImages).not.toHaveBeenCalled();
   });
 
   it('deletes anyway when the ledger cleanup fails', async () => {
@@ -1153,6 +1165,7 @@ describe('item DELETE', () => {
     expect(mockDelete).toHaveBeenCalledWith(
       { mountPointId: 'mount-1', scope: 'project', characterId: null },
       ['item-1'],
+      undefined,
     );
     expect(res.status).toBe(200);
   });
@@ -1172,6 +1185,9 @@ describe('item DELETE', () => {
     const res = await del();
 
     expect(res.status).toBe(404);
+    // It may be in another tier by now, and worn from there.
+    expect(removeEquippedItemFromAllChats).not.toHaveBeenCalled();
+    expect(deleteByItemIds).not.toHaveBeenCalled();
   });
 
   it("409s an archived character's item before touching any chat", async () => {

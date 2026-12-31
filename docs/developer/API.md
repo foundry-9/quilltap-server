@@ -849,11 +849,12 @@ Refusals answer 409 (or 400) with `details.code`: `ARCHETYPE_IN_USE` (with `depe
 - `POST` creates a standalone object, archetype or kit. A kit's members must resolve from this tier and cannot be kits. `svg` is sanitized (16 KB max).
 - `?action=instantiate` makes a sparse instance of a reachable archetype. `?action=duplicate` copies beside the original, titled "(copy)" and keeping its name; `NOT_COPYABLE` when `canCopy` is false. `copy-items` refuses any object with `canCopy: false`.
 - `PUT` with `archived: true` also puts the object down in every chat that carries it (`dropCarriedByEveryone`), so a restore does not re-equip it. `imageFileId` must be one of the object's own pictures.
-- `DELETE` of an archetype with dependents is `ARCHETYPE_IN_USE` unless `force=true`, which bakes every instance first (refused with `ARCHIVED_DEPENDENTS` while an archived character holds one). A deleted object leaves its tier's kits. Answers `{ success, detached }`.
+- `DELETE` of an object, and a move of one, is a 409 `ID_SHARED` while another file in the same store carries its id; `error` names the files, and nothing is changed. The Wardrobe, the Atlas and the Disguises answer the same.
+- `DELETE` of an archetype with dependents is `ARCHETYPE_IN_USE` unless `force=true`, which bakes every instance and then deletes it. When it cannot be deleted, or was edited meanwhile (409 `CHANGED_MEANWHILE`), the instances are linked to it again (refused with `ARCHIVED_DEPENDENTS` while an archived character holds one). A deleted object leaves its tier's kits. Answers `{ success, detached }`.
 
 #### Transfers between tiers
 
-`POST /api/v1/inventory?action=move-to-tier` / `?action=copy-to-tier` take `{ itemId, from: { scope, id }, to: { scope, id } }`. A move keeps the id (equipped sets and kits still name it); a copy mints one and is refused when the resolved `canCopy` is false. The folder path is kept and pictures travel. A move beaten to the source by another move is taken back and answered 409 `code: 'MOVED_ELSEWHERE'`.
+`POST /api/v1/inventory?action=move-to-tier` / `?action=copy-to-tier` take `{ itemId, from: { scope, id }, to: { scope, id } }`. A move keeps the id (equipped sets and kits still name it); a copy mints one and is refused when the resolved `canCopy` is false. The folder path is kept and pictures travel. A move beaten to the source by another move is taken back and answered 409 `code: 'MOVED_ELSEWHERE'`, and so is one whose item was edited at the source meanwhile (`CHANGED_MEANWHILE`).
 
 #### Pictures
 
@@ -1539,7 +1540,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 #### Transfers between tiers
 
 - `POST /api/v1/wardrobe?action=move-to-tier` / `?action=copy-to-tier` (`transferWardrobeItem`, `lib/wardrobe/transfers.ts`). The source is either `sourceCharacterId` (probed in order: the character's vault, the source project's store, the character's group stores, General) or an explicit `source: { scope, id? }`; the destination is `{ scope, id }`.
-- Refusals: 404 when the item is in none of the probed tiers; 400 for an invalid destination, the same source and destination, or an id already taken there; 409 `code: 'MOVED_ELSEWHERE'` when another move took the item first (this move is taken back); 409 for an archived character.
+- Refusals: 404 when the item is in none of the probed tiers; 400 for an invalid destination, the same source and destination, or an id already taken there; 409 `code: 'MOVED_ELSEWHERE'` when another move took the item first, or `code: 'CHANGED_MEANWHILE'` when the item or a component that moves with it was edited meanwhile (either way this move is taken back); 409 for an archived character.
 - For a composite, `components: 'move' | 'copy' | 'none'` brings the same-container closure of its components, all or nothing. `copy` mints new ids and rewrites `componentItemIds`; a copy-to-tier with `components: 'move'` is refused. Pictures travel: a move re-links them and re-points the `files` rows of pictures stored before 4.18; a copy gives the new item its own copies (links with their meta, no rows). Every planned id is checked at the destination before any write; a post-write check reports `componentsTransferred` (and `unresolvedComponentIds` if it fails).
 
 #### Import from Instructions
@@ -1559,7 +1560,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `f046df5e44d7f9e65c9a36d159ae97422c547993784aff6066c62e39d15f3f45`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `5d23eeb56a8d20ef78a8c6172351b579b811acbc37c862720059065ab4b1c986`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -1971,7 +1972,7 @@ Each route lists its verbs. A row with no action (—) is what the verb does wit
 | PUT | — | write | Update an Inventory object; `archived` archives it |  | json |
 | PUT | `clear-override` | write | Clear an instance's overrides of the named archetype fields |  | json |
 | PUT | `detach` | write | Detach an instance from its archetype, baking in the inherited fields |  | json |
-| DELETE | — | destructive | Delete an Inventory object; `force=true` first bakes an archetype's instances |  | json |
+| DELETE | — | destructive | Delete an Inventory object; `force=true` also detaches an archetype's instances |  | json |
 
 - `PUT` query: `projectId` string; `chatId` string
 - `DELETE` query: `force` string
@@ -2688,7 +2689,7 @@ Character groups: members, standing instructions, state, and a document store wi
 | PUT | — | write | Update an Inventory object; `archived` archives it |  | json |
 | PUT | `clear-override` | write | Clear an instance's overrides of the named archetype fields |  | json |
 | PUT | `detach` | write | Detach an instance from its archetype, baking in the inherited fields |  | json |
-| DELETE | — | destructive | Delete an Inventory object; `force=true` first bakes an archetype's instances |  | json |
+| DELETE | — | destructive | Delete an Inventory object; `force=true` also detaches an archetype's instances |  | json |
 
 - `PUT` query: `projectId` string; `chatId` string
 - `DELETE` query: `force` string
@@ -2922,7 +2923,7 @@ The bundled help documents the Guide shows and searches.
 | PUT | — | write | Update an Inventory object; `archived` archives it |  | json |
 | PUT | `clear-override` | write | Clear an instance's overrides of the named archetype fields |  | json |
 | PUT | `detach` | write | Detach an instance from its archetype, baking in the inherited fields |  | json |
-| DELETE | — | destructive | Delete an Inventory object; `force=true` first bakes an archetype's instances |  | json |
+| DELETE | — | destructive | Delete an Inventory object; `force=true` also detaches an archetype's instances |  | json |
 
 - `PUT` query: `projectId` string; `chatId` string
 - `DELETE` query: `force` string
@@ -3411,7 +3412,7 @@ Stored files as gallery entries: the /photos view, the user's saved pictures and
 | PUT | — | write | Update an Inventory object; `archived` archives it |  | json |
 | PUT | `clear-override` | write | Clear an instance's overrides of the named archetype fields |  | json |
 | PUT | `detach` | write | Detach an instance from its archetype, baking in the inherited fields |  | json |
-| DELETE | — | destructive | Delete an Inventory object; `force=true` first bakes an archetype's instances |  | json |
+| DELETE | — | destructive | Delete an Inventory object; `force=true` also detaches an archetype's instances |  | json |
 
 - `PUT` query: `projectId` string; `chatId` string
 - `DELETE` query: `force` string

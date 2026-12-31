@@ -556,15 +556,13 @@ export function createWardrobeItemHandlers<P extends Params & { itemId: string }
     const { location } = found;
     const meta = { [logIdKey]: location.id, itemId: params.itemId, context: 'wardrobe' };
 
-    // Refuse before touching any chat: an archived character's vault, a store that
+    // Refuse before anything changes: an archived character's vault, a store that
     // takes no write, or an outfit naming the item that could not be saved without it.
     try {
       await location.assertDeletable([params.itemId]);
     } catch (error) {
       return errorResponse(error);
     }
-
-    await cleanupEquippedRefs(ctx.repos, params.itemId, logTag, meta);
 
     let success: boolean;
     try {
@@ -574,6 +572,8 @@ export function createWardrobeItemHandlers<P extends Params & { itemId: string }
     }
     if (!success) return notFound(labels.item);
 
+    // Its file is gone: only now what names it.
+    await cleanupEquippedRefs(ctx.repos, params.itemId, logTag, meta);
     await cleanupItemImages(ctx.repos, params.itemId, logTag, { ...meta, mountPointId: location.mountPointId });
 
     logger.info(`${logTag} Deleted wardrobe item`, { ...meta, mountPointId: location.mountPointId });

@@ -426,19 +426,25 @@ describe('a filing or a move that stops after something was made', () => {
     }
   });
 
-  it('an archetype whose delete stops after its instances were saved is told of in a sentence that agrees', async () => {
-    const { id } = await repos().characters.create({ userId: SINGLE_USER_ID, name: `Ottoline Marsh ${counter}` } as never);
-    const own = (await resolveInventoryLocation('character', id, repos()))!;
+  it('an archetype whose delete stops after some of its instances were saved stays, and they are linked to it again, so the message is true', async () => {
+    const [own, other] = await Promise.all(['Ottoline Marsh', 'Basil Fenn'].map(async (name) => {
+      const { id } = await repos().characters.create({ userId: SINGLE_USER_ID, name: `${name} ${counter}` } as never);
+      return (await resolveInventoryLocation('character', id, repos()))!;
+    }));
     const general = (await resolveInventoryLocation('general', null, repos()))!;
     const lamp = await createInventoryItem(repos(), general, { title: `The lamp of the pier ${counter}`, kind: 'item', isArchetype: true } as never);
-    await instantiate(repos(), own, lamp.id);
-    try {
-      const said = await whileTrigger(`AFTER UPDATE ON doc_mount_file_links WHEN NEW.mountPointId = '${own.mountPointId}' ${off(general.mountPointId)}`,
-        () => refusalOf(() => deleteInventoryItem(repos(), general, lamp, { force: true })));
-      expect(said).toMatch(/: every instance of it was saved, and the rest was not\.$/);
-    } finally {
-      await repos().docMountPoints.update(general.mountPointId, { enabled: true } as never);
-    }
+    const held = [];
+    for (const location of [own, other]) held.push({ location, id: (await instantiate(repos(), location, lamp.id)).record.id });
+    // Whichever vault is saved first, the other is switched off then.
+    const said = await whileTrigger(
+      `AFTER UPDATE ON doc_mount_file_links WHEN NEW.mountPointId IN ('${own.mountPointId}', '${other.mountPointId}')
+        BEGIN UPDATE doc_mount_points SET enabled = 0 WHERE id IN ('${own.mountPointId}', '${other.mountPointId}') AND id <> NEW.mountPointId; END`,
+      () => refusalOf(() => deleteInventoryItem(repos(), general, lamp, { force: true })));
+    const shut = held.map(({ location }) => `Cannot write to the document store "${location.origin.name} Character Vault": the store is frozen. Unfreeze it and try again.`);
+    expect(shut).toContain(said);
+    expect(await general.findItem(lamp.id)).not.toBeNull();
+    const parents = await Promise.all(held.map(async ({ location, id }) => (await location.findItem(id))!.parentId));
+    expect(parents).toEqual([lamp.id, lamp.id]);
   });
 });
 

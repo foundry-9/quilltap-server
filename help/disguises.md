@@ -86,6 +86,8 @@ An existing disguise also shows **Archived**, its pictures and its **Letters wai
 - **Copy to another shelf…** makes a new, separate disguise with copies of the portraits. Letters waiting for the original stay with the original.
 - **Delete** removes the disguise and its portraits for good. The confirmation tells you how many letters are waiting for it, because they are deleted too.
 
+If you copy a disguise's file inside the same store in the Scriptorium, both files have the same ID, and Quilltap uses the one whose name matches (then the one with the later `updatedAt` date, then the first by path); editing and archiving change only that one. Deleting the disguise or moving it to another shelf is refused until you delete the other file or give it an `id` of its own.
+
 A chat that is already using a disguise keeps its own copy of the disguise as it was when it was put on. Editing, archiving, moving or deleting the file does not change that chat until you press **Refresh from the File** there.
 
 ## How do I put a disguise on a character in a chat?

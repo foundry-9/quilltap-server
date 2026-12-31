@@ -232,6 +232,18 @@ describe('own-only mutations', () => {
     expect(carried('chat-2', 'c-viv')).toEqual([])
   })
 
+  it('archived again, an object that an earlier archive left in a carried set is put down', async () => {
+    const compass = await createInventoryItem(repos(), await loc('character', 'c-viv'), body({ name: 'compass' }))
+    const archive = () => run('inventory_archive', { ref: 'compass', archived: true })
+    expect((await archive()).success).toBe(true)
+    // What an archive leaves whose drop failed.
+    state.chats.get('chat-1')!.equippedInventory = { 'c-viv': [compass.id] }
+
+    expect(await archive()).toMatchObject({ success: true, result: { changed: true } })
+    expect(carried('chat-1', 'c-viv')).toEqual([])
+    expect(await archive()).toMatchObject({ success: true, result: { changed: false } })
+  })
+
   it('create makes a plain own object and can equip it', async () => {
     const r = await run('inventory_create', { name: 'compass', title: 'The Navigator', equip: true, metadata: { damage: '1d4' } })
     expect(r.success).toBe(true)

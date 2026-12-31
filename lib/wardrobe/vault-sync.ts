@@ -27,7 +27,7 @@ import { WARDROBE_RESERVED_FOLDER_SEGMENTS } from '@/lib/wardrobe/folders';
 import { hasLinkedVault } from '@/lib/characters/vault/parsers';
 import { isWardrobeItemDocument, wardrobeItemFileName } from '@/lib/wardrobe/vault-parsers';
 import { readCharacterVaultWardrobe } from '@/lib/wardrobe/vault-readers';
-import { projectArrayIntoVaultFolder } from '@/lib/mount-index/vault-projection';
+import { projectArrayIntoVaultFolder, type ProjectionResult } from '@/lib/mount-index/vault-projection';
 import { getErrorMessage } from '@/lib/error-utils';
 
 export interface WardrobeOverlayOptions {
@@ -109,6 +109,8 @@ export interface ProjectVaultWardrobeOptions {
    * duplicates (or that read is made for it).
    */
   pathById?: ReadonlyMap<string, string>;
+  /** The files of items that are being deleted. */
+  removing?: ReadonlySet<string>;
   /** Ask all that the projection asks, and write nothing. */
   checkOnly?: boolean;
 }
@@ -124,17 +126,19 @@ export interface ProjectVaultWardrobeOptions {
  * The retired `Outfits/` folder is intentionally not touched — pre-rework
  * preset files left on disk are removed by a separate database-side
  * migration, not by every wardrobe write.
+ *
+ * Answers the files it was to remove and could not, the legacy one included.
  */
 export async function projectVaultWardrobe(
   mountPointId: string,
   characterId: string,
   items: readonly WardrobeItem[],
   opts: ProjectVaultWardrobeOptions = {},
-): Promise<void> {
+): Promise<ProjectionResult> {
   const slugByItemId = buildSlugByItemIdMap(items);
   // Files that lose an id to another file are the operator's (a Scriptorium
-  // copy): never swept, and their names are claimed so nothing is written
-  // over them. A caller that just read the folder passes them; otherwise read.
+  // copy): never swept, and each keeps its own path, so nothing is written
+  // over it (`ownsFile`). A caller that just read the folder passes them; otherwise read.
   const read = opts.duplicatePaths && opts.pathById
     ? null
     : await readCharacterVaultWardrobe(mountPointId, characterId);
@@ -150,7 +154,7 @@ export async function projectVaultWardrobe(
   }
 
   const scannedPaths = new Set(pathById.values());
-  await projectArrayIntoVaultFolder(
+  const result = await projectArrayIntoVaultFolder(
     mountPointId,
     CHARACTER_WARDROBE_FOLDER,
     items,
@@ -165,10 +169,7 @@ export async function projectVaultWardrobe(
     {
       // The dressing-instructions file is not a garment: the sweep must never
       // delete it, and an item titled "Instructions" must land on a suffix.
-      preserveFileNames: [
-        WARDROBE_INSTRUCTIONS_FILENAME,
-        ...Array.from(duplicatePaths, (path) => path.slice(path.lastIndexOf('/') + 1)),
-      ],
+      preserveFileNames: [WARDROBE_INSTRUCTIONS_FILENAME],
       // Subfolders are the operator's filing; `images/` holds item pictures
       // and is never swept.
       recursive: { excludeSubfolders: WARDROBE_RESERVED_FOLDER_SEGMENTS },
@@ -187,10 +188,11 @@ export async function projectVaultWardrobe(
       },
       // Two items sharing a title keep their own files on every write.
       currentPathOf: (item) => pathById.get(item.id),
+      removing: opts.removing,
       checkOnly: opts.checkOnly,
     },
   );
-  if (opts.checkOnly) return;
+  if (opts.checkOnly) return result;
 
   // The legacy single-JSON file is always cleaned up after a successful
   // projection so it can't drift back to authoritative-on-read.
@@ -203,6 +205,8 @@ export async function projectVaultWardrobe(
         mountPointId,
         error: getErrorMessage(err),
       });
+      result.notRemoved.push({ relativePath: CHARACTER_WARDROBE_JSON_PATH, error: err });
     }
   }
+  return result;
 }

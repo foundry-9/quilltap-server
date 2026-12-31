@@ -100,8 +100,8 @@ All were traced in the code and confirmed by a second reading. None was run.
 | L203 (#1229) | medium | An overwrite import of a prompt template that is refused deletes the person's own | `importPromptTemplates`, `lib/import/quilltap-import/import-configuration.ts` | traced | P6 |
 | L204 | medium | An error just after a character is archived deletes the bundle it needs | `archiveCharacter`, `lib/characters/archive-service.ts` | traced | P7 |
 | L205 (#1487) | medium | An overwrite import of a store empties it before anything is written | `importDocumentStores`, `lib/import/quilltap-import/import-document-stores.ts` | traced | P8 |
-| L215 | low | A wardrobe item is taken off everyone before its delete can fail | `DELETE`, `lib/wardrobe/routes/wardrobe-route-factory.ts`. A failed file delete is also answered as success, in all four item families | traced | P9 |
-| L214 | low | An inventory object can end up archived but still carried | `handleUpdate`, `lib/inventory/routes/inventory-route-factory.ts`; `findInventoryCarriers`, `removeEquippedInventoryId` | traced | P9 |
+| L215 | low | A wardrobe item is taken off everyone before its delete can fail | `DELETE`, `lib/wardrobe/routes/wardrobe-route-factory.ts`. A failed file delete is also answered as success, in all four item families | traced | P9 (#1542) |
+| L214 | low | An inventory object can end up archived but still carried | `handleUpdate`, `lib/inventory/routes/inventory-route-factory.ts`; `findInventoryCarriers`, `removeEquippedInventoryId` | traced | P9 (#1541) |
 | L210 | low | private findings: see .claude/plans/ | private findings: see .claude/plans/ | traced | P10 |
 | L212 | low | The stale-chat sweep never removes superseded avatars | `skipReason`, `lib/background-jobs/maintenance/collapse-stale-chat-assets.ts` | traced | P11 |
 | L358 | medium | The nightly clean-up of a quiet chat deletes generated pictures that messages still show (found by S6.P26; its detail is in the S6 spec) | `collapseOneChat`, `lib/background-jobs/maintenance/collapse-stale-chat-assets.ts` | reproduced | P11 |
@@ -119,7 +119,7 @@ Each gets a failing test first, in the phase named. One that passes on HEAD is s
 | Candidate | Site | Status | Phase |
 |---|---|---|---|
 | A chat delete leaves its `chat_documents` rows | `chats.repository.ts` `delete`; only the overwrite import clears them | confirmed by P2's test, and fixed there | P2; rows already left behind, P25 |
-| A forced delete of an inventory archetype detaches its instances even when the delete then fails | `deleteInventoryItem`, `lib/inventory/item-mutations.ts` | unverified | P9 |
+| A forced delete of an inventory archetype detaches its instances even when the delete then fails | `deleteInventoryItem`, `lib/inventory/item-mutations.ts` | confirmed by P9's test, and fixed there: the instances are linked again | P9 |
 | A moved item can land as it was before its pictures were copied | `lib/mount-index/item-transfer.ts` | unverified | P9 |
 | A deleted tag stays on roleplay templates, prompt templates and memories | `server/routes/v1/tags/[id]/route.ts` | unverified | P14 |
 | A deleted image profile or roleplay template stays in every pointer; a connection profile in all but one | `image-profiles`, `roleplay-templates`, `connection-profiles` repositories | unverified | P16 |
@@ -479,7 +479,7 @@ A need written `P<n>` is in this spec. Flags: **B** a fix a user could notice, *
 
 ### S11.P9 — Items: the file first, then what names it
 
-- **Changes:** the wardrobe `DELETE` deletes the file and then clears slots and ledger. `projectArrayIntoVaultFolder` reports files it could not delete, and the four families' deletes throw on one instead of answering success. The inventory `PUT` drops an archived object from carried sets on every archive request, not only the first. `findInventoryCarriers` and `removeEquippedInventoryId` lose their fallbacks. If its candidate is proved, a forced archetype delete bakes its instances after the archetype is gone, from values worked out before. If its candidate is proved, an item transfer writes the target record with the copied pictures before the source goes.
+- **Changes:** the wardrobe `DELETE` deletes the file and then clears slots and ledger. `projectArrayIntoVaultFolder` reports files it could not delete, and the four families' deletes throw on one instead of answering success. The inventory `PUT` drops an archived object from carried sets on every archive request, not only the first. `findInventoryCarriers` and `removeEquippedInventoryId` lose their fallbacks. If its candidate is proved, a forced archetype delete bakes its instances first and, when the archetype then stays, links them to it again (settled during the run, §8). If its candidate is proved, an item transfer writes the target record with the copied pictures before the source goes.
 - **Needs:** nothing. S2.P15 later stops one save from rewriting the shelf.
 - **Closes:** L214, L215.
 - **Tests first:** in `wardrobe-route-factory.test.ts`: a refused delete leaves slots and ledger alone. The two tests that assert "before deleting" are changed to "after". In `__tests__/unit/lib/inventory/routes.test.ts`: a failed drop is an error, and a second archive drops the object. In `__tests__/integration/lib/mount-index/item-delete-failed.integration.test.ts`: a garment whose file could not be deleted is not reported as deleted.
@@ -754,6 +754,8 @@ These are cases that rows already landed left behind, found by their own reports
 | A safety copy is always taken, unless space is short and the person says to go on | Nothing else can undo the wipe; a full disk must not trap a person who needs the restore | P23 |
 | The copy is kept seven days after a restore and removed at once after a full delete | A restore can succeed with warnings; a person who deletes everything means it | P23 |
 | A restore or wipe cut off by a stop is put back at the next start, not continued | The old state is whole; the half-written one cannot be judged | P23 |
+| A forced archetype delete bakes the instances first, deletes the archetype second, and links them again when it stays (during the run, 2026-12-31) | An instance takes its text from the archetype: this way a stop or a failed undo costs links, and the other way it costs text | P9 |
+| A delete or a move of an item is refused while another file in the same store carries its id (the owner, 2026-12-31) | A delete removes only what the person named | P9 |
 | A project's or group's store is offered for deletion, off by default; a character's vault is not | The person is not asked today. A vault is the last copy of a character, and help already says where it is kept | P24 |
 
 ## 9. Outcome
@@ -902,3 +904,30 @@ Left:
 - A full backup made while an import builds a store carries the built store. A Replace restore brings the list with it, and the next start removes the store; an Import as New Data restore does not, and the store stays, switched off, until somebody deletes it.
 - The mark `converting` stands in for the lease of S9.P7 to S9.P12, which also move the swap behind the index writer.
 - `docMountFolders.deleteByMountPointId` has no caller outside the tests now.
+
+### S11.P9 — Items: the file first, then what names it (2026-12-31)
+
+L214 and L215 were reproduced on real stores and are fixed, and so is #1525. Both candidates of §4 were proved by a failing test, and both conditional parts are built.
+
+Landed as the phase has it. The rule and its details are in `docs/developer/rules/item-families.md` ("An item's file goes first, and what names it only after"), and `item-file-first.test.ts` holds it. S9.P32's asking (`assertDeletable`) stays, before everything.
+
+Departures and additions:
+
+- **The Wardrobe writes its outfits before the file goes; the other three families after.** A kit loses a member by that write. An outfit loses nothing: a piece named by its title is then named by its id. After the file had gone, a failure would leave a title that names nothing, and a garment that only moved would be lost to its outfit.
+- **A forced archetype delete bakes first and undoes the bake when the archetype stays** (§8). The phase first had the archetype go before the bakes, and a first version put it back when one failed. That lost an edit made to the archetype meanwhile, and a stop in between lost the inherited text.
+- **An item whose id another file in the store carries is neither deleted nor moved** (the owner's decision, §8). The Wardrobe's sweep skipped a garment's own file when a copy of any garment had the same file name, and answered success. With that cured, the copy would have been read as the item once the item's own file had gone. The skip also renamed a garment's file (`A/Coat-1.md`) at each write to its wardrobe while such a copy was there, and left the old one; that is cured, for all four families.
+- **Deletes of one object run one at a time.** While its instances are baked an archetype has none, so a second delete needed no `force` and removed the archetype as the first linked the instances again: they had neither the link nor the text. The undo also looks for the archetype again after it, and bakes again from the text kept when it has gone.
+- **A take-back that fails is told with the refusal that caused it**, and the pictures of what did go are dropped.
+- **The transfer candidate is wider than §4 says.** The record already landed with its copied pictures. What was lost was any edit made at the source while the move ran. The source's `delete` now takes a guard, which refuses an item that was edited or taken. `refuseLostRace`, which put items back after a lost race, is gone, because nothing is removed any more in that case.
+- `findChatIdsCarryingInventoryId` loses its fallback with the other two: `inventory_archive` had the same fault through it. A give goes on when the drop after it fails, and logs it.
+- A kit or an outfit that cannot be saved once the item's file is gone does not make the delete a failure.
+
+A delete in a wardrobe of 400 takes as long as before.
+
+Left:
+
+- A stop between the bakes and the archetype's delete leaves its instances detached, with every detail. An instance made from the archetype in that moment keeps a link to nothing, as before.
+- A move made in a background job compares with what the job read. An edit made before the parent makes the job's writes is lost, as before.
+- Nothing runs a failed clearing of worn slots or ledger rows again. The readers pass over an id that is in no tier.
+- An item renamed or filed elsewhere whose old file could not be removed is answered as saved, with the old file left beside the new one. The same holds for a character's prompt or scenario that was deleted (`projectFolderEntry`, `lib/characters/vault/write.ts`): there the deleted one comes back.
+- A file under an item folder that is deleted as a document (the Scriptorium, `doc_delete_file`, a store sync) clears nothing that names the item, as before.

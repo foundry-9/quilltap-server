@@ -125,9 +125,11 @@ The Atlas browser works like the Inventory browser:
 - **Folders:** make, rename, delete and file into folders.
 - **Select** several entries at once.
 - **Duplicate**, **Move to folder…** and **Copy to folder…**.
-- **Move to another atlas…** and **Copy to another atlas…**. Pictures travel along. A move keeps the entry's identity. A shelf that already has a live entry of that name refuses the entry. If the same entry is moved somewhere else at the same moment, only one move goes through, and the other is refused with nothing changed.
+- **Move to another atlas…** and **Copy to another atlas…**. Pictures travel along. A move keeps the entry's identity. A shelf that already has a live entry of that name refuses the entry. If the same entry is moved somewhere else at the same moment, only one move goes through, and the other is refused with nothing changed. A move is also refused, with nothing changed, if the entry is edited while it is being moved. Move it again to take the edit along.
 - **Archive.** An archived entry is passed to no one and shows no chip. Tick **Show archived** to see archived entries, and use **Restore** to bring one back.
 - **Delete.**
+
+If you copy an entry's file inside the same store in the Scriptorium, both files have the same ID, and Quilltap uses the one whose name matches (then the one with the later `updatedAt` date, then the first by path); editing and archiving change only that one. Deleting the entry or moving it to another atlas is refused until you delete the other file or give it an `id` of its own.
 
 Entries are listed alphabetically, ignoring capitals and a leading "The", so "The Covenant" is filed under C. You can search by name, alias or appearance in the search box.
 

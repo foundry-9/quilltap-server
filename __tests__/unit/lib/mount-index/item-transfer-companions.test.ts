@@ -18,7 +18,11 @@ jest.mock('@/lib/logger', () => {
 import type { RepositoryContainer } from '@/lib/repositories/factory'
 import type { ItemWriteGuard } from '@/lib/mount-index/item-store'
 import { createItemTransfer, type ItemTransferLocation } from '@/lib/mount-index/item-transfer'
-import { ItemMovedElsewhereError } from '@/lib/mount-index/item-refusals'
+import { DomainError } from '@/lib/domain-error'
+import { StoppedPartWayError } from '@/lib/mount-index/file-op-error'
+import { fakeRepositories } from '../../../helpers/fake-repositories'
+import { sqliteError } from '../../../helpers/sqlite-fault'
+import { ItemMovedElsewhereError, ItemRefusal } from '@/lib/mount-index/item-refusals'
 
 interface Rec {
   id: string
@@ -50,7 +54,8 @@ function memLocation(scope: string, records: Rec[] = []): MemLocation {
       location.records.push(record)
       return record
     },
-    async delete(ids: readonly string[]) {
+    async delete(ids: readonly string[], opts: { guard?: ItemWriteGuard<Rec> } = {}) {
+      opts.guard?.(location.records)
       const removed = location.records.filter((r) => ids.includes(r.id)).map((r) => r.id)
       location.records = location.records.filter((r) => !ids.includes(r.id))
       return removed
@@ -77,10 +82,12 @@ const carry = jest.fn()
 const commitMoved = jest.fn(async () => undefined)
 const discardMoved = jest.fn(async () => undefined)
 const cleanup = jest.fn(async () => undefined)
-const repos = {} as RepositoryContainer
+const repos = fakeRepositories({ docMountPoints: { findById: async () => null } }).container
 
 class IdTaken extends Error {}
-class NameTaken extends Error {}
+class NameTaken extends DomainError {
+  constructor() { super('The name is taken.', { status: 409, code: null }) }
+}
 
 function bind(opts: { nameRule?: boolean; remap?: boolean } = {}) {
   return createItemTransfer<Rec, MemLocation, Rec>({
@@ -92,7 +99,7 @@ function bind(opts: { nameRule?: boolean; remap?: boolean } = {}) {
     errors: {
       sameLocation: () => new Error('same'),
       idTaken: (id) => new IdTaken(id),
-      ...(opts.nameRule && { nameTaken: (name: string) => new NameTaken(name) }),
+      ...(opts.nameRule && { nameTaken: () => new NameTaken() }),
     },
     ...(opts.nameRule && { nameOf: (record: Rec) => record.name }),
     ...(opts.remap !== false && {
@@ -107,7 +114,7 @@ function bind(opts: { nameRule?: boolean; remap?: boolean } = {}) {
 }
 
 let uuid = 0
-jest.mock('crypto', () => ({ randomUUID: () => `fresh-${++uuid}` }))
+jest.mock('crypto', () => ({ ...jest.requireActual('crypto'), randomUUID: () => `fresh-${++uuid}` }))
 
 beforeEach(() => {
   jest.clearAllMocks()
@@ -161,7 +168,7 @@ it('a move with moved companions keeps every id and leaves the source in one del
   expect(stored.id).toBe('outfit')
   expect(stored.refs).toEqual(['coat'])
   expect(deleteSpy).toHaveBeenCalledTimes(1)
-  expect(deleteSpy).toHaveBeenCalledWith(['coat', 'outfit'])
+  expect(deleteSpy).toHaveBeenCalledWith(['coat', 'outfit'], { guard: expect.any(Function) })
   expect(source.records).toEqual([])
   expect(commitMoved).toHaveBeenCalledTimes(2)
 })
@@ -281,16 +288,16 @@ it('of two concurrent moves of one item to different tiers, the loser takes back
   expect(commitMoved).toHaveBeenCalledTimes(2)
 })
 
-it('a move whose companion another move did not take puts that companion back at the source', async () => {
+it('a move whose companion another move did not take leaves that companion at the source', async () => {
   const outfit = rec('outfit', { refs: ['coat'] })
   const coat = rec('coat')
   const source = memLocation('source', [outfit, coat])
   const destination = memLocation('destination')
   // Another move takes the outfit alone out of the source just before this one's delete.
   const realDelete = source.delete.bind(source)
-  source.delete = async (ids) => {
+  source.delete = async (ids, opts) => {
     source.records = source.records.filter((r) => r.id !== 'outfit')
-    return realDelete(ids)
+    return realDelete(ids, opts)
   }
 
   const failure = await bind()(repos, {
@@ -305,9 +312,95 @@ it('a move whose companion another move did not take puts that companion back at
   expect(commitMoved).not.toHaveBeenCalled()
 })
 
+describe('an item that is edited at the source while it moves', () => {
+  /** An outfit and its coat, both moving; `edit` renames one of them at the source, as a save does. */
+  function world() {
+    const source = memLocation('source', [rec('outfit', { refs: ['coat'] }), rec('coat')])
+    const destination = memLocation('destination')
+    const edit = (id: string) => {
+      source.records = source.records.map((r) => (r.id === id ? { ...r, name: `${id}, mended`, updatedAt: '2026-01-02T00:00:00.000Z' } : r))
+    }
+    const move = () => bind()(repos, {
+      action: 'move', source, destination, record: rec('outfit', { refs: ['coat'] }), userId: 'u',
+      companions: { records: [rec('coat')], mode: 'move' },
+    })
+    const names = () => source.records.map((r) => r.name)
+    return { source, destination, edit, move, names }
+  }
+
+  it.each(['outfit', 'coat'])('its pictures being carried: the edit of the %s stays, and nothing is left at the destination', async (id) => {
+    const { destination, edit, move, names } = world()
+    const real = carry.getMockImplementation()!
+    carry.mockImplementation(async (...args) => { edit(id); return real(...args) })
+
+    const failure = await move().catch((e) => e)
+
+    expect(failure).toBeInstanceOf(ItemRefusal)
+    expect(failure).toMatchObject({ code: 'CHANGED_MEANWHILE', status: 409, details: { itemIds: [id] } })
+    expect(names()).toEqual(['outfit', 'coat'].map((name) => (name === id ? `${name}, mended` : name)))
+    expect(destination.records).toEqual([])
+    expect(discardMoved).toHaveBeenCalledTimes(2)
+    expect(commitMoved).not.toHaveBeenCalled()
+  })
+
+  it('once it has landed: the same', async () => {
+    const { destination, edit, move, names } = world()
+    destination.beforeCreate = (record) => { if (record.id === 'outfit') edit('outfit') }
+    await expect(move()).rejects.toMatchObject({ code: 'CHANGED_MEANWHILE' })
+    expect(names()).toEqual(['outfit, mended', 'coat'])
+    expect(destination.records).toEqual([])
+  })
+
+  it('before the move had begun, after its caller had read it: it arrives as edited', async () => {
+    const { source, destination, edit, move } = world()
+    edit('coat')
+    await move()
+    expect(destination.records.map((r) => r.name)).toEqual(['coat, mended', 'outfit'])
+    expect(source.records).toEqual([])
+  })
+
+  it('written again with nothing changed: it moves', async () => {
+    const { source, destination, move } = world()
+    destination.beforeCreate = () => { source.records = source.records.map((r) => ({ ...r, updatedAt: '2026-01-02T00:00:00.000Z' })) }
+    await move()
+    expect(source.records).toEqual([])
+  })
+})
+
 // I2: a carry that threw on a later traveller left the earlier travellers'
 // pictures at the destination, and a refused move's carried links were never
 // dropped (only a copy's were).
+it('what could not be taken back is told with the refusal, and the pictures of the rest are dropped', async () => {
+  const source = memLocation('source', [rec('outfit', { refs: ['coat', 'hat'] }), rec('coat'), rec('hat')])
+  const destination = memLocation('destination')
+  // The outfit's name is taken as it lands, and the coat that landed before it is held.
+  destination.beforeCreate = (record) => { if (record.id === 'outfit') destination.records.push(rec('other', { name: 'outfit' })) }
+  destination.delete = async () => {
+    destination.records = destination.records.filter(({ id }) => id !== 'hat')
+    throw sqliteError('SQLITE_IOERR_WRITE')
+  }
+  const [outfit, coat, hat] = source.records
+
+  const failure = await bind({ nameRule: true })(repos, {
+    action: 'move', source, destination, record: outfit, userId: 'u', companions: { records: [coat, hat], mode: 'move' },
+  }).catch((e) => e)
+
+  expect(failure).toBeInstanceOf(StoppedPartWayError)
+  expect(failure.message).toBe('The name is taken. The move had begun by then and could not be taken back, so part of what was moving is now in both the source tier and the destination tier.')
+  expect(source.records.map((r) => r.id)).toEqual(['outfit', 'coat', 'hat'])
+  // The coat is there and keeps its picture.
+  expect(discardMoved.mock.calls.map(([id]: unknown[]) => id).sort()).toEqual(['hat', 'outfit'])
+})
+
+it('an edit during a move that could not be taken back is told in one true sentence', async () => {
+  const source = memLocation('source', [rec('coat')])
+  const destination = memLocation('destination')
+  destination.beforeCreate = () => { source.records = [rec('coat', { name: 'coat, mended' })] }
+  destination.delete = async () => { throw sqliteError('SQLITE_IOERR_WRITE') }
+  const failure = await bind()(repos, { action: 'move', source, destination, record: rec('coat'), userId: 'u' }).catch((e) => e)
+  expect(failure.message).toBe('That thing was changed while it was being moved. The move had begun by then and could not be taken back, so the thing is now in both the source tier and the destination tier.')
+})
+
 it('a picture carry that fails part-way drops what it had carried, for a move and a copy alike', async () => {
   const outfit = rec('outfit', { refs: ['coat', 'hat'] })
   const coat = rec('coat')

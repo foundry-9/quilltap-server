@@ -24,6 +24,7 @@
  */
 
 import { logger } from '@/lib/logger';
+import { getErrorMessage } from '@/lib/error-utils';
 import { publishRealtime } from '@/lib/realtime/bus';
 import {
   isSafeItemFolderPath,
@@ -43,8 +44,9 @@ import {
   type ItemFolderTree,
   type VaultFolderMount,
 } from '@/lib/mount-index/item-folder-ops';
-import { projectArrayIntoVaultFolder } from '@/lib/mount-index/vault-projection';
+import { assertFilesRemoved, projectArrayIntoVaultFolder, type ProjectionResult } from '@/lib/mount-index/vault-projection';
 import { guardDocumentWrites } from '@/lib/mount-index/database-store';
+import { ItemIdSharedError } from '@/lib/mount-index/item-refusals';
 import type { ItemFamilyKind } from '@/lib/mount-index/item-tiers';
 
 // ============================================================================
@@ -83,8 +85,8 @@ export interface StoredItem {
 export interface ItemFolderScan<T> {
   /** Every record, archived included; the first file to claim an id wins it. */
   records: T[];
-  /** Files that parse as records but lose to another claiming the same id: never swept. */
-  duplicatePaths: Set<string>;
+  /** Files that parse as records but lose to another claiming the same id, each with that id. Never swept, and while there is one the item is neither deleted nor moved. */
+  duplicatePaths: Map<string, string>;
   /** The files that became `records`: the only ones a projection may sweep. */
   ownedPaths: Set<string>;
   /** Each record's file, by id: a projection keeps a record at its current name. */
@@ -98,12 +100,26 @@ export interface ItemPatch<T> {
   remove?: readonly string[];
 }
 
+/** Fixed patches, or a plan run on the folder's records inside its write chain, for a change that depends on what they say. */
+export type ItemPatchSource<T> = readonly ItemPatch<T>[] | ((records: readonly T[]) => readonly ItemPatch<T>[]);
+
 /**
  * A check run inside the folder's write chain against the records as they
  * are now, before anything is written; it throws to refuse. What makes a
  * read-then-write rule (a free name) hold under concurrent writers.
  */
 export type ItemWriteGuard<T> = (records: readonly T[]) => void;
+
+/** What a delete is given beside the ids. */
+export interface ItemDeleteOptions<T> {
+  /** Run inside the folder's write chain before anything goes; it throws to refuse. */
+  guard?: ItemWriteGuard<T>;
+}
+
+/** The same, with the changes the items that stay need for it (a kit drops the member that went). */
+export interface ItemDeleteWithFollowOn<T> extends ItemDeleteOptions<T> {
+  followOn?: (remaining: T[]) => ItemPatch<T>[];
+}
 
 /** The four folder errors a family's routes map to statuses. */
 export interface ItemFolderErrorFactory {
@@ -157,8 +173,8 @@ export interface ItemFolderStore<T extends StoredItem> {
     mount: VaultFolderMount,
     records: readonly T[],
     scan?: ItemFolderScan<T>,
-    opts?: { checkOnly?: boolean },
-  ): Promise<void>;
+    opts?: { checkOnly?: boolean; removeFirst?: ReadonlySet<string> },
+  ): Promise<ProjectionResult>;
   /** Refuse now what an update of these records would be refused for; write nothing. */
   guardRewrites(mount: VaultFolderMount, ids: readonly string[]): Promise<void>;
   create(mount: VaultFolderMount, record: T, opts?: { guard?: ItemWriteGuard<T> }): Promise<T>;
@@ -176,14 +192,17 @@ export interface ItemFolderStore<T extends StoredItem> {
    */
   updateMany(
     mount: VaultFolderMount,
-    patches: readonly ItemPatch<T>[],
+    patches: ItemPatchSource<T>,
     opts?: { requireAll?: boolean; guard?: ItemWriteGuard<T> },
   ): Promise<T[]>;
   /**
-   * Delete records, applying any `followOn` patches to the survivors in the
-   * same projection. Returns the ids actually deleted.
+   * Delete records: their files first, then the survivors with any `followOn`
+   * patches, in one projection. Returns the ids actually deleted. Throws, with the
+   * survivors as they were, when a file could not be removed. Refused
+   * while another file carries the id of one ({@link filesOfItems}). A survivor that could
+   * not be saved once the files had gone is logged: the records are deleted.
    */
-  delete(mount: VaultFolderMount, ids: readonly string[], followOn?: (remaining: T[]) => ItemPatch<T>[]): Promise<string[]>;
+  delete(mount: VaultFolderMount, ids: readonly string[], opts?: ItemDeleteWithFollowOn<T>): Promise<string[]>;
   /** Refuse now what that delete would be refused for; write nothing. */
   guardDelete(mount: VaultFolderMount, ids: readonly string[], followOn?: (remaining: T[]) => ItemPatch<T>[]): Promise<void>;
   listFolders(mount: VaultFolderMount): Promise<ItemFolder[]>;
@@ -194,6 +213,25 @@ export interface ItemFolderStore<T extends StoredItem> {
     mount: VaultFolderMount,
     folder: string,
   ): Promise<{ movedItems: number; movedFolders: number; parent: string }>;
+}
+
+/**
+ * The files a delete of these items removes: each item's own. Refuses with an
+ * {@link ItemIdSharedError} when another file in the store carries one of the ids:
+ * a delete removes only what the person named, and with the item's own file gone
+ * the other would be read as the item. Asked before the first change, by a delete
+ * and by whoever asks what one would be refused for.
+ */
+export function filesOfItems(pathById: ReadonlyMap<string, string>, copies: ReadonlyMap<string, string>, ids: readonly string[]): Set<string> {
+  const wanted = new Set(ids);
+  const others = Array.from(copies).filter(([, id]) => wanted.has(id));
+  if (others.length > 0) {
+    const shared = Array.from(new Set(others.map(([, id]) => id)));
+    const own = shared.flatMap((id) => pathById.get(id) ?? []);
+    logger.info('[ItemStore] Refused to remove an item whose id another file carries', { ids: shared, own, others: others.map(([path]) => path) });
+    throw new ItemIdSharedError(shared, own, others.map(([path]) => path));
+  }
+  return new Set(ids.flatMap((id) => pathById.get(id) ?? []));
 }
 
 /** The files the named items are in, each as one whose text is to change. */
@@ -230,11 +268,11 @@ export function createItemFolderStore<T extends StoredItem>(config: ItemFolderSt
       logger.debug('[ItemStore] Projection leaving duplicate-id files alone', {
         kind,
         mountPointId: mount.mountPointId,
-        paths: Array.from(duplicatePaths),
+        paths: Array.from(duplicatePaths.keys()),
         context: kind,
       });
     }
-    await projectArrayIntoVaultFolder(
+    return projectArrayIntoVaultFolder(
       mount.mountPointId,
       rules.root,
       records,
@@ -245,10 +283,10 @@ export function createItemFolderStore<T extends StoredItem>(config: ItemFolderSt
         ownsFile: (doc) => ownedPaths.has(doc.relativePath),
         // Two records whose names collide keep their own files.
         currentPathOf: (record) => pathById.get(record.id),
-        // Claimed so no projected record is written over one.
-        preserveFileNames: Array.from(duplicatePaths, (path) => path.slice(path.lastIndexOf('/') + 1)),
         ext: config.ext,
         checkOnly: opts.checkOnly,
+        removing: opts.removeFirst,
+        removeFirst: opts.removeFirst !== undefined,
       },
     );
   };
@@ -290,12 +328,13 @@ export function createItemFolderStore<T extends StoredItem>(config: ItemFolderSt
 
   const updateManyUnserialized = async (
     mount: VaultFolderMount,
-    patches: readonly ItemPatch<T>[],
+    source: ItemPatchSource<T>,
     opts: { requireAll?: boolean; guard?: ItemWriteGuard<T> } = {},
     scanned?: ItemFolderScan<T>,
   ): Promise<T[]> => {
     const scan = scanned ?? (await config.scan(mount.mountPointId));
     opts.guard?.(scan.records);
+    const patches = typeof source === 'function' ? source(scan.records) : source;
     if (opts.requireAll) {
       const present = new Set(scan.records.map((record) => record.id));
       const missing = patches.map((p) => p.id).filter((id) => !present.has(id));
@@ -332,7 +371,9 @@ export function createItemFolderStore<T extends StoredItem>(config: ItemFolderSt
       treeScans.set(scan.records, scan);
       return scan.records;
     },
-    reproject: (mount, records) => project(mount, records, treeScans.get(records)),
+    reproject: async (mount, records) => {
+      await project(mount, records, treeScans.get(records));
+    },
     refile: (mount, patches, current) =>
       updateManyUnserialized(
         mount,
@@ -407,17 +448,30 @@ export function createItemFolderStore<T extends StoredItem>(config: ItemFolderSt
             return { created, refused };
           }),
     updateMany: (mount, patches, opts = {}) =>
-      patches.length === 0
+      typeof patches !== 'function' && patches.length === 0
         ? Promise.resolve([])
         : serialized(mount.mountPointId, () => updateManyUnserialized(mount, patches, opts)),
-    delete: (mount, ids, followOn = () => []) =>
+    delete: (mount, ids, { followOn = () => [], guard } = {}) =>
       serialized(mount.mountPointId, async () => {
         const doomed = new Set(ids);
         const scan = await config.scan(mount.mountPointId);
+        guard?.(scan.records);
         const deleted = scan.records.filter((record) => doomed.has(record.id)).map((record) => record.id);
         if (deleted.length === 0) return [];
         const { remaining, patches } = afterDelete(scan.records, doomed, followOn);
-        await project(mount, remaining, scan);
+        const files = filesOfItems(scan.pathById, scan.duplicatePaths, deleted);
+        const { notRemoved, notSaved } = await project(mount, remaining, scan, { removeFirst: files });
+        assertFilesRemoved(notRemoved, files);
+        if (notSaved) {
+          logger.error(`[ItemStore] ${noun.many} deleted, but what is left in the folder could not be saved after it`, {
+            kind,
+            mountPointId: mount.mountPointId,
+            [`${noun.idKey}s`]: deleted,
+            followOn: patches.map(({ id }) => id),
+            error: getErrorMessage(notSaved),
+            context: kind,
+          });
+        }
         logger.debug(`[ItemStore] ${noun.many} deleted from folder`, {
           kind,
           scope: mount.scope,
@@ -431,6 +485,7 @@ export function createItemFolderStore<T extends StoredItem>(config: ItemFolderSt
       }),
     guardDelete: async (mount, ids, followOn = () => []) => {
       const scan = await config.scan(mount.mountPointId);
+      filesOfItems(scan.pathById, scan.duplicatePaths, ids);
       const { remaining } = afterDelete(scan.records, new Set(ids), followOn);
       await project(mount, remaining, scan, { checkOnly: true });
     },

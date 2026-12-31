@@ -50,9 +50,11 @@ export async function executeInventoryArchiveTool(
     if (!own) return { success: false, error: inventoryNotFoundMessage(parsed.ref) };
     const { vault, record } = own;
 
-    const { changed } = await setInventoryItemArchived(vault, record, parsed.archived);
-    if (changed && parsed.archived) {
-      await dropCarriedEverywhere(repos, context.characterId, record.id, [context.chatId]);
+    let { changed } = await setInventoryItemArchived(vault, record, parsed.archived);
+    // Every archive asks, so that one whose drop failed is finished by the next.
+    if (parsed.archived) {
+      const dropped = await dropCarriedEverywhere(repos, context.characterId, record.id, [context.chatId]);
+      changed ||= dropped > 0;
       if (match.equipped) {
         await notifyInventoryChanged(repos, { id: context.chatId }, context.characterId, { equipped: [], unequipped: [match.item] }, characterChangeContext(context));
       }

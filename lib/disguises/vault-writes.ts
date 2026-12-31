@@ -42,7 +42,7 @@ import {
   serializeDisguiseBody,
 } from '@/lib/disguises/vault-readers';
 import type { VaultFolderMount } from '@/lib/mount-index/item-folder-ops';
-import { createItemFolderStore, type ItemPatch, type ItemWriteGuard } from '@/lib/mount-index/item-store';
+import { createItemFolderStore, type ItemDeleteOptions, type ItemPatch, type ItemWriteGuard } from '@/lib/mount-index/item-store';
 
 /** A disguise shelf's folder on disk. */
 export type DisguiseMount = VaultFolderMount;
@@ -112,8 +112,12 @@ export const guardDisguiseRewritesInMount = store.guardRewrites;
 export const guardDisguiseDeleteInMount = store.guardDelete;
 
 /** Delete records from the folder. Returns the ids actually deleted. */
-export function deleteDisguisesInMount(mount: DisguiseMount, ids: readonly string[]): Promise<string[]> {
-  return store.delete(mount, ids);
+export function deleteDisguisesInMount(
+  mount: DisguiseMount,
+  ids: readonly string[],
+  opts?: ItemDeleteOptions<DisguiseRecord>,
+): Promise<string[]> {
+  return store.delete(mount, ids, opts);
 }
 
 /** Every folder under the shelf's `Disguises/`, with direct disguise counts. */

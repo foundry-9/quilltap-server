@@ -1259,7 +1259,8 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
   }
 
   /**
-   * The chats whose carried set for `characterId` lists `itemId`. A read; the
+   * The chats whose carried set for `characterId` lists `itemId`. A read that
+   * throws when it fails: no chat found means there is nothing to drop. The
    * caller rewrites each one under its chat's carried-set lock
    * (`dropCarriedEverywhere`, `lib/inventory/equip.ts`).
    */
@@ -1270,7 +1271,7 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
       return (rows as Array<{ id: string; equippedInventory?: unknown }>)
         .filter((row) => normalizeEquippedInventory(row.equippedInventory)[characterId]?.includes(itemId))
         .map((row) => row.id);
-    }, 'Failed to find chats carrying an inventory id', { characterId, itemId, context: 'inventory' }, [] as string[]);
+    }, 'Failed to find chats carrying an inventory id', { characterId, itemId, context: 'inventory' });
     logger.debug('Chats carrying an inventory id', { characterId, itemId, chats: ids.length, context: 'inventory' });
     return ids;
   }
@@ -1278,7 +1279,7 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
   /**
    * Every (chat, character) whose carried set lists `itemId`, whoever carries
    * it: an object in a shared tier (General, a project, a group) can be
-   * carried by many characters. A read; the caller rewrites each under its
+   * carried by many characters. A read that throws when it fails; the caller rewrites each under its
    * chat's carried-set lock (`dropCarriedByEveryone`, `lib/inventory/equip.ts`).
    */
   async findInventoryCarriers(itemId: string): Promise<Array<{ chatId: string; characterId: string }>> {
@@ -1290,7 +1291,7 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
           .filter(([, ids]) => ids.includes(itemId))
           .map(([characterId]) => ({ chatId: row.id, characterId })),
       );
-    }, 'Failed to find carriers of an inventory id', { itemId, context: 'inventory' }, [] as Array<{ chatId: string; characterId: string }>);
+    }, 'Failed to find carriers of an inventory id', { itemId, context: 'inventory' });
     logger.debug('Carriers of an inventory id', { itemId, carriers: carriers.length, context: 'inventory' });
     return carriers;
   }
@@ -1299,13 +1300,14 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
    * Drop one object id from one character's carried set in one chat — a
    * read-modify-write of the whole map, so the caller holds that chat's
    * carried-set lock, as every `setEquippedInventory` caller does. Other
-   * characters' entries are untouched. Returns whether the row changed.
+   * characters' entries are untouched. Returns whether the row changed, and
+   * throws when it could not be read or written.
    *
    * In the forked job child this is a buffered write (`remove*` prefix),
    * replayed in the parent.
    */
   async removeEquippedInventoryId(chatId: string, characterId: string, itemId: string): Promise<boolean> {
-    const written = await this.safeQuery(async () => {
+    const written = await this.safeWrite(async () => {
       const collection = await this.getCollection();
       const row = await collection.findOne({ id: chatId } as QueryFilter);
       if (!row) return false;
@@ -1318,7 +1320,7 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
         { $set: { [EQUIPPED_INVENTORY_FIELD]: state } } as never,
       );
       return result.matchedCount > 0;
-    }, 'Failed to remove an id from equipped inventory', { chatId, characterId, itemId, context: 'inventory' }, false);
+    }, 'Failed to remove an id from equipped inventory', { chatId, characterId, itemId, context: 'inventory' });
     logger.debug('Equipped inventory id removed', { chatId, characterId, itemId, written, context: 'inventory' });
     return written;
   }

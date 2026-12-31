@@ -37,6 +37,9 @@ export class ItemRefusal<C extends string = string> extends DomainError {
  * is wherever the other move put it. A 409, for every family.
  */
 export class ItemMovedElsewhereError extends ItemRefusal<'MOVED_ELSEWHERE'> {
+  /** Why alone, for a sentence that goes on to say what is there now (`StoppedPartWayError`). */
+  readonly because: string;
+
   constructor(readonly itemIds: readonly string[], noun = 'item') {
     super(
       'MOVED_ELSEWHERE',
@@ -45,6 +48,60 @@ export class ItemMovedElsewhereError extends ItemRefusal<'MOVED_ELSEWHERE'> {
       { itemIds: [...itemIds] },
     );
     this.name = 'ItemMovedElsewhereError';
+    this.because = `That ${noun} was moved somewhere else while this move was under way.`;
+  }
+}
+
+/**
+ * A move of an item that was edited at its source after the move had read it, or a
+ * delete of an archetype edited after its instances were given its details. The
+ * item stays where it is, with the edit. A 409, for every family.
+ */
+export class ItemChangedMeanwhileError extends ItemRefusal<'CHANGED_MEANWHILE'> {
+  readonly because: string;
+
+  constructor(readonly itemIds: readonly string[], noun = 'item', during: 'move' | 'delete' = 'move') {
+    super(
+      'CHANGED_MEANWHILE',
+      during === 'move'
+        ? `That ${noun} was changed while it was being moved, so it was left where it is, with the change. Move it again.`
+        : `That ${noun} was changed while it was being deleted, so it was kept, with the change. Delete it again.`,
+      409,
+      { itemIds: [...itemIds] },
+    );
+    this.name = 'ItemChangedMeanwhileError';
+    this.because = `That ${noun} was changed while it was being ${during === 'move' ? 'moved' : 'deleted'}.`;
+  }
+}
+
+/** Up to this many files are named in a refusal. */
+const PATHS_NAMED = 5;
+
+/**
+ * A delete or a move of an item whose id another file in the same store carries (a
+ * copy made in the Scriptorium, or two items with one id by accident). With the
+ * item's own file gone the other would be read as the item, and to remove both would
+ * delete a file that nobody named. So nothing is removed, and the person is told
+ * which files they are. A 409, for every family.
+ */
+export class ItemIdSharedError extends ItemRefusal<'ID_SHARED'> {
+  readonly because = 'Another file has the same ID as the item.';
+  /** What a character is told: no path and no store. */
+  readonly forCharacter = 'Another file in the same place has the same ID as this item, so nothing was deleted or moved. Do not try again in this turn; its owner can see which file it is.';
+
+  /** @param own the items' files; @param others the other files that carry one of their ids */
+  constructor(readonly itemIds: readonly string[], readonly own: readonly string[], readonly others: readonly string[]) {
+    const named = (paths: readonly string[]) => paths.slice(0, PATHS_NAMED).map((path) => `"${path}"`).join(', ')
+      + (paths.length > PATHS_NAMED ? ` and ${paths.length - PATHS_NAMED} more` : '');
+    const one = others.length === 1;
+    super(
+      'ID_SHARED',
+      `${named(own)} ${own.length === 1 ? 'has' : 'have'} the same ID as ${one ? 'another file' : `${others.length} other files`} in the same document store: ${named(others)}. `
+      + `Nothing was deleted or moved. In the Scriptorium, remove the other ${one ? 'file' : 'files'} or give ${one ? 'it' : 'each'} an ID of its own, then try again.`,
+      409,
+      { itemIds: [...itemIds], paths: [...own, ...others.slice(0, PATHS_NAMED)], others: others.length },
+    );
+    this.name = 'ItemIdSharedError';
   }
 }
 

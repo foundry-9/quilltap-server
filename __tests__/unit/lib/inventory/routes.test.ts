@@ -227,6 +227,17 @@ describe('chat actions', () => {
     expect(state.chats.get('chat-2')!.equippedInventory).toEqual({ 'c-bertie': [] })
   })
 
+  // A drop that fails is an error (`item-delete-failed.integration.test.ts`), and the object is archived by then.
+  it('archived again, an object that an earlier archive left in a carried set is dropped', async () => {
+    const lamp = await createIn(project, 'project-1', { name: 'lamp' })
+    const archive = () => projectItem.PUT(req('/x', 'PUT', { archived: true }), ctx(), { id: 'project-1', itemId: lamp.id })
+    expect((await archive()).status).toBe(200)
+    state.chats.set('chat-1', { id: 'chat-1', projectId: 'project-1', participants: [], equippedInventory: { 'c-viv': [lamp.id] } } as never)
+
+    expect((await archive()).status).toBe(200)
+    expect(state.chats.get('chat-1')!.equippedInventory).toEqual({ 'c-viv': [] })
+  })
+
   it('refuses a character who is not in the chat with NOT_A_PARTICIPANT', async () => {
     state.chats.set('chat-1', { id: 'chat-1', projectId: null, participants: [] })
     const ring = await createIn(character, 'c-viv', { name: 'ring' })

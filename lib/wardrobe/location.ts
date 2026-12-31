@@ -54,7 +54,7 @@ import {
   type WardrobePatchSource,
 } from '@/lib/wardrobe/vault-writes';
 import type { ItemFolderLocation } from '@/lib/mount-index/item-folder-location';
-import type { ItemWriteGuard } from '@/lib/mount-index/item-store';
+import type { ItemDeleteOptions, ItemWriteGuard } from '@/lib/mount-index/item-store';
 import { groupMountsFor, groupOriginMap, resolveOwnerStore } from '@/lib/mount-index/reach';
 import { requireWholeReach } from '@/lib/mount-index/unread-tier';
 import { SHARED_WARDROBE_FOLDER } from '@/lib/mount-index/shared-wardrobe';
@@ -96,7 +96,7 @@ export interface WardrobeLocation extends ItemFolderLocation {
    */
   updateMany(patches: WardrobePatchSource, opts?: { requireAll?: boolean }): Promise<WardrobeItem[]>;
   /** Delete items in one write; the ids that were there and are gone. */
-  delete(ids: readonly string[]): Promise<string[]>;
+  delete(ids: readonly string[], opts?: ItemDeleteOptions<WardrobeItem>): Promise<string[]>;
   listFolders(): Promise<WardrobeFolder[]>;
 }
 
@@ -180,7 +180,7 @@ export function locationForMount(
       return updated ?? null;
     },
     updateMany,
-    delete: (ids) => write('delete', (target) => deleteInMount(target, ids), (removed) => removed.length > 0),
+    delete: (ids, opts) => write('delete', (target) => deleteInMount(target, ids, opts), (removed) => removed.length > 0),
     async listFolders() {
       return listFoldersInMount(mount);
     },

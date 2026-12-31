@@ -92,7 +92,7 @@ An **instance** is a real item made from an archetype. It inherits everything fr
 - In an instance's editor, each inheritable field shows the archetype's value in italics, with an **Inherit** checkbox. Clear the checkbox to give the instance its own value. Tick it again to follow the archetype.
 - If you edit the archetype, every instance that has not overridden that field changes with it.
 - **Detach from archetype…** (on the instance's **⋮** menu) copies the current values into the instance, which then stands alone.
-- An archetype cannot be deleted while anything derives from it. Quilltap tells you how many instances exist and who holds them, and offers **Detach all and delete**, which turns every instance into a standalone item first. If one of the holders is an archived character, the delete is refused and the character is named. Archived characters' vaults are sealed, so restore the character first.
+- An archetype cannot be deleted while anything derives from it. Quilltap tells you how many instances exist and who holds them, and offers **Detach all and delete**, which turns every instance into a standalone item and then deletes the archetype. If an instance cannot be changed, or the archetype cannot be deleted, the archetype is kept and its instances still follow it. If one of them cannot be put back that way, the message names it; it keeps all its details. If one of the holders is an archived character, the delete is refused and the character is named. Archived characters' vaults are sealed, so restore the character first.
 - An instance and its archetype may live on different shelves. Moving either one keeps the link.
 
 ## Kits
@@ -165,11 +165,11 @@ An item's **⋮** menu has **Move to folder…**, and **Copy to folder…** for 
 
 ## Moving and copying between shelves
 
-An item's **⋮** menu has **Move to another inventory…** and **Copy to another inventory…**. The item keeps its folder path. Moving keeps the item's identity, so every chat that carries it keeps carrying it. Copying makes a new item and is refused if the item cannot be copied. An instance moved elsewhere still follows its archetype. An item moved out of a character's reach stops counting as carried. If the same item is moved somewhere else at the same moment (for example, from another window), only one move goes through, and the other is refused with nothing changed.
+An item's **⋮** menu has **Move to another inventory…** and **Copy to another inventory…**. The item keeps its folder path. Moving keeps the item's identity, so every chat that carries it keeps carrying it. Copying makes a new item and is refused if the item cannot be copied. An instance moved elsewhere still follows its archetype. An item moved out of a character's reach stops counting as carried. If the same item is moved somewhere else at the same moment (for example, from another window), only one move goes through, and the other is refused with nothing changed. A move is also refused, with nothing changed, if the item is edited while it is being moved. Move it again to take the edit along.
 
 Kits are kept intact. If you send a kit to a shelf from which it could not reach all its members, the move is refused and the members it would lose are listed. Moving an item that a kit names onto a shelf that kit cannot reach is also refused, naming the kit. Move the kit first, or take the item out of the kit.
 
-If you duplicate an item's file in the Scriptorium, the copy has the same identity as the original. Quilltap keeps the original (the file at the item's own name) and leaves the copy alone until you give it its own identity or delete it.
+If you duplicate an item's file in the Scriptorium, the copy has the same identity as the original. Quilltap uses the file whose name matches the item. If both names match, it uses the one with the later `updatedAt` date inside the file, and if those are the same, as they are in a fresh copy, the one whose path comes first in alphabetical order. Editing and archiving change that file and leave the other alone. Deleting the item, or moving it to another inventory, is refused until you delete the other file or give it an `id` of its own in the Scriptorium. The message names the files, and nothing is deleted or moved.
 
 ## Using menus from the keyboard
 

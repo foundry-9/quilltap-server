@@ -10,7 +10,7 @@
  * working.
  */
 
-import { DomainError, type RefusalStatus } from '@/lib/domain-error';
+import { DomainError, isDomainError, type RefusalStatus } from '@/lib/domain-error';
 
 export type FileOpErrorCode =
   | 'SOURCE_NOT_FOUND'
@@ -89,9 +89,14 @@ export class ReachesElsewhereError extends FileOpError {
 export class StoppedPartWayError extends FileOpError {
   static readonly NAME = 'StoppedPartWayError';
 
-  /** `cause` is what stopped it; a store's own reason is told, any other is in the log alone. */
+  /**
+   * `cause` is what stopped it. A refusal's own reason is told: its `because` when it
+   * has one, since its sentence says that nothing changed. Any other is in the log alone.
+   */
   constructor(cause: unknown, whatIsThere: string, readonly forCharacter: string) {
-    const why = isStoreShut(cause) ? cause.message.replace(/ Nothing was written\.$/, '') : 'The change could not be finished.';
+    const why = isDomainError(cause)
+      ? (cause as { because?: string }).because ?? cause.sentence.replace(/ Nothing was written\.$/, '')
+      : 'The change could not be finished.';
     super(`${why} ${whatIsThere}`, 'CONFLICT');
     this.name = StoppedPartWayError.NAME;
   }

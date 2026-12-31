@@ -79,7 +79,7 @@ export function inventoryItemRoute() {
       },
     },
     DELETE: {
-      default: destructive('Delete an Inventory object; `force=true` first bakes an archetype\'s instances', { query: inventoryDeleteQuery }),
+      default: destructive('Delete an Inventory object; `force=true` also detaches an archetype\'s instances', { query: inventoryDeleteQuery }),
     },
   } as const;
 }

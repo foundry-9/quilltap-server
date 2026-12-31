@@ -218,8 +218,8 @@ export function hasStableDisguiseId(content: string | null | undefined): boolean
  */
 export interface DisguiseFolderScan {
   records: DisguiseRecord[];
-  /** Files that parse as disguises but lose to another file claiming the same id. Never swept. */
-  duplicatePaths: Set<string>;
+  /** Files that parse as disguises but lose to another file claiming the same id. Path → id. Never swept. */
+  duplicatePaths: Map<string, string>;
   /** The files that became {@link DisguiseFolderScan.records}: the only ones a projection may sweep. */
   ownedPaths: Set<string>;
   /** Each record's file, by id. */
@@ -250,7 +250,7 @@ export async function scanDisguiseFolder(mountPointId: string): Promise<Disguise
   }
   const winnerPath = chooseIdWinners(parsed, (record) => `${DISGUISES_FOLDER}/${disguiseFileNameFor(record)}`);
   const records: DisguiseRecord[] = [];
-  const duplicatePaths = new Set<string>();
+  const duplicatePaths = new Map<string, string>();
   const ownedPaths = new Set<string>();
   const pathById = new Map<string, string>();
   const liveNames = new Map<string, string>();
@@ -263,7 +263,7 @@ export async function scanDisguiseFolder(mountPointId: string): Promise<Disguise
         disguiseId: record.id,
         context: 'disguises',
       });
-      duplicatePaths.add(path);
+      duplicatePaths.set(path, record.id);
       continue;
     }
     records.push(record);

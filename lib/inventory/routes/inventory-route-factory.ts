@@ -17,7 +17,7 @@
  *
  * Item: `GET` one resolved object, `?action=dependents`; `PUT` an edit
  * (`archived` archives), `?action=clear-override`, `?action=detach`;
- * `DELETE` (`?force=true` bakes an archetype's instances first).
+ * `DELETE` (`?force=true` deletes an archetype in use and bakes its instances).
  *
  * The config shape, the per-tier labels, the resolver, the read probe,
  * `?action=folders` and the error mapping are the shared item-route preamble
@@ -322,8 +322,9 @@ export function createInventoryItemHandlers<P extends Params & { itemId: string 
     // An archive puts the object away for everyone who carries it, as the
     // inventory_archive tool does for its character: left in a carried set, a
     // later restore would quietly re-equip it. (A move between tiers keeps
-    // the id carried on purpose; this is the archive alone.)
-    if (body.archived === true && !found.record.archivedAt && record?.archivedAt) {
+    // the id carried on purpose; this is the archive alone.) Every archive asks,
+    // so that one whose drop failed is finished by the next.
+    if (body.archived === true && record?.archivedAt) {
       const dropped = await dropCarriedByEveryone(ctx.repos, found.record.id);
       logger.debug(`${logTag} Archived object dropped from carried sets`, {
         itemId: found.record.id,

@@ -35,6 +35,7 @@
  * @module lib/wardrobe/transfers
  */
 
+import { DomainError } from '@/lib/domain-error'
 import { z } from 'zod'
 import { logger } from '@/lib/logger'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
@@ -65,9 +66,9 @@ export class WardrobeTransferSourceNotFoundError extends Error {
 }
 
 /** The transfer is refused: before anything is written, or inside the destination's write chain (a 400). */
-export class WardrobeTransferRefusedError extends Error {
+export class WardrobeTransferRefusedError extends DomainError {
   constructor(message: string) {
-    super(message)
+    super(message, { status: 400, code: null })
     this.name = 'WardrobeTransferRefusedError'
   }
 }

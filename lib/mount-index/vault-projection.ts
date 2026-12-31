@@ -8,6 +8,7 @@
 import { logger } from '@/lib/logger';
 import { getRepositories, type RepositoryContainer } from '@/lib/repositories/locator';
 import {
+  DatabaseStoreError,
   guardDocumentWrites,
   writeDatabaseDocument,
   deleteDatabaseDocument,
@@ -15,7 +16,7 @@ import {
 } from '@/lib/mount-index/database-store';
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
 import { FixedPathOccupiedError } from '@/lib/mount-index/fixed-path-occupied-error';
-import { saveEach } from '@/lib/mount-index/save-each';
+import { afterSaving, saveEach } from '@/lib/mount-index/save-each';
 import { foldStorePath } from '@/lib/mount-index/store-path-fold';
 import { getErrorMessage } from '@/lib/error-utils';
 import { parseFrontmatter, updateFrontmatterInContent } from '@/lib/doc-edit/markdown-parser';
@@ -63,6 +64,71 @@ export interface ProjectArrayOptions<T = unknown> {
   currentPathOf?: (item: T) => string | null | undefined;
   /** Ask all that the projection asks, and write nothing: for a caller with other things to save first. */
   checkOnly?: boolean;
+  /**
+   * The files of items that are being deleted (store-relative paths). No other option keeps one of these: it is
+   * removed, written over by an item that takes its name, or in
+   * {@link ProjectionResult.notRemoved}. They go in the set's order, and the first
+   * that cannot be removed keeps those after it.
+   */
+  removing?: ReadonlySet<string>;
+  /**
+   * Remove the files of `removing` before anything is written, so that an item
+   * naming a deleted one is changed only after it is gone. When one cannot be
+   * removed, nothing is written. When a write fails after they are gone, the
+   * projection answers with {@link ProjectionResult.notSaved} and does not throw:
+   * the items are deleted.
+   */
+  removeFirst?: boolean;
+}
+
+/** A file that a projection was to remove and could not. */
+export interface NotRemovedFile {
+  relativePath: string;
+  error: unknown;
+}
+
+/** What a projection could not do. */
+export interface ProjectionResult {
+  /** The files it was to remove that are still there. A delete must not be answered as done with one of its own here. */
+  notRemoved: NotRemovedFile[];
+  /** With `removeFirst`, what stopped the writes after those files had gone. */
+  notSaved?: unknown;
+}
+
+/** Throw what kept a file of a deleted item from being removed, when one of `paths` is among those left. */
+export function assertFilesRemoved(notRemoved: readonly NotRemovedFile[], paths: Iterable<string>): void {
+  const wanted = new Set(Array.from(paths, foldStorePath));
+  const left = notRemoved.find(({ relativePath }) => wanted.has(foldStorePath(relativePath)));
+  if (left) throw left.error;
+}
+
+/**
+ * Remove one file of a projection, closing the documents open on it. Answers what
+ * kept it from going, or null when it is gone, also when the documents open on it
+ * could not be closed after it.
+ */
+async function removeProjectedFile(mountPointId: string, relativePath: string, meta: Record<string, unknown>): Promise<NotRemovedFile | null> {
+  let gone = false;
+  try {
+    const { deleteClosingDocuments } = await import('@/lib/documents/core');
+    // In the job child the delete is buffered, and the parent closes what is
+    // still open on the file once the renames have been followed.
+    await deleteClosingDocuments({ mountPointId, relativePath }, async () => {
+      const deleted = await deleteDatabaseDocument(mountPointId, relativePath);
+      gone = true;
+      return deleted;
+    });
+    return null;
+  } catch (error) {
+    gone ||= error instanceof DatabaseStoreError && error.code === 'NOT_FOUND';
+    logger.warn(gone ? 'A vault file is deleted, but not all that follows it was done' : 'Failed to delete a vault file during folder projection', {
+      ...meta,
+      mountPointId,
+      relativePath,
+      error: getErrorMessage(error),
+    });
+    return gone ? null : { relativePath, error };
+  }
 }
 
 /** `fileName` with a `-n` suffix before its extension (`A/Coat.md` → `A/Coat-2.md`). */
@@ -277,6 +343,9 @@ export function withPolicyLinesOf(previous: string | null | undefined, rendered:
  * of the item's current file where the caller says which it is
  * (`opts.currentPathOf`; an item that is new has none, whatever file had its
  * name), else those of the file at the path written.
+ *
+ * Answers the files it was to remove and could not: whoever deletes an item asks
+ * {@link assertFilesRemoved} before it says so, and before it changes what names it.
  */
 export async function projectArrayIntoVaultFolder<T>(
   mountPointId: string,
@@ -285,7 +354,7 @@ export async function projectArrayIntoVaultFolder<T>(
   mapper: (item: T) => { fileName: string; content: string },
   characterId: string,
   opts?: ProjectArrayOptions<T>,
-): Promise<void> {
+): Promise<ProjectionResult> {
   const repos = getRepositories();
   const preserved = new Set((opts?.preserveFileNames ?? []).map((name) => foldStorePath(name)));
   const recursive = opts?.recursive;
@@ -297,6 +366,7 @@ export async function projectArrayIntoVaultFolder<T>(
     recursive ? { recursive: true } : undefined,
   );
   const existingByPath = new Map(existing.map((d) => [d.relativePath, d]));
+  const removing = new Set(Array.from(opts?.removing ?? [], foldStorePath));
 
   const mappedItems = items.map((item) => mapper(item));
 
@@ -329,7 +399,7 @@ export async function projectArrayIntoVaultFolder<T>(
   // A file the family does not own keeps its name too: a write would replace
   // it, and nothing keeps the old text.
   if (opts?.ownsFile) {
-    const foreign = existing.filter((doc) => !opts.ownsFile!(doc));
+    const foreign = existing.filter((doc) => !removing.has(foldStorePath(doc.relativePath)) && !opts.ownsFile!(doc));
     for (const doc of foreign) seen.add(foldStorePath(doc.relativePath.slice(folder.length + 1)));
     if (foreign.length > 0) {
       logger.debug('Vault projection leaving files it does not own alone', {
@@ -424,42 +494,71 @@ export async function projectArrayIntoVaultFolder<T>(
   // Before the first folder or file is made: one of them can be a hard link into a
   // store that takes no write, and the items are saved together or not at all.
   await guardDocumentWrites(mountPointId, files, 'projectArrayIntoVaultFolder');
-  if (opts?.checkOnly) return;
+  if (opts?.checkOnly) return { notRemoved: [] };
 
-  for (const sub of subfolders.values()) {
-    const target = sub ? `${folder}/${sub}` : folder;
-    if (recursive && occupied.has(foldStorePath(target))) continue;
-    await ensureFolderPath(mountPointId, target);
-  }
-  if (subfolders.size > 1 || (recursive && subfolders.size === 1 && !subfolders.has(''))) {
-    logger.debug('Recursive vault projection ensured subfolders', {
-      characterId,
-      mountPointId,
-      folder,
-      subfolderCount: subfolders.size,
-    });
+  /** Remove the files of the deleted items, but one that `written` holds; stops at the first that stays. */
+  const removeDeleted = async (written: ReadonlySet<string>): Promise<NotRemovedFile | null> => {
+    for (const relativePath of opts?.removing ?? []) {
+      if (written.has(foldStorePath(relativePath))) continue;
+      const kept = await removeProjectedFile(mountPointId, relativePath, { characterId, folder });
+      if (kept) return kept;
+    }
+    return null;
+  };
+  const removeFirst = opts?.removeFirst === true && removing.size > 0;
+  if (removeFirst) {
+    const kept = await removeDeleted(new Set());
+    if (kept) return { notRemoved: [kept] };
   }
 
   const documents = files.map((file) => ({ ...file, before: existingByFoldedPath.get(foldStorePath(file.relativePath))?.content }));
-  await saveEach(documents, async ({ relativePath, content }, idx) => {
-    if (idx === 0 && moves.length > 0) {
-      await writeDatabaseDocument(mountPointId, relativePath, content, undefined, { renames: moves });
-    } else {
-      await writeDatabaseDocument(mountPointId, relativePath, content);
+  try {
+    for (const sub of subfolders.values()) {
+      const target = sub ? `${folder}/${sub}` : folder;
+      if (recursive && occupied.has(foldStorePath(target))) continue;
+      await ensureFolderPath(mountPointId, target);
     }
-  });
-  const writtenPaths = new Set(files.map(({ relativePath }) => foldStorePath(relativePath)));
-  if (policyLinesKept > 0) {
-    logger.debug('Vault projection kept the policy lines of files it rendered again', { characterId, mountPointId, folder, files: policyLinesKept });
+    if (subfolders.size > 1 || (recursive && subfolders.size === 1 && !subfolders.has(''))) {
+      logger.debug('Recursive vault projection ensured subfolders', {
+        characterId,
+        mountPointId,
+        folder,
+        subfolderCount: subfolders.size,
+      });
+    }
+
+    await saveEach(documents, async ({ relativePath, content }, idx) => {
+      if (idx === 0 && moves.length > 0) {
+        await writeDatabaseDocument(mountPointId, relativePath, content, undefined, { renames: moves });
+      } else {
+        await writeDatabaseDocument(mountPointId, relativePath, content);
+      }
+    });
+    if (policyLinesKept > 0) {
+      logger.debug('Vault projection kept the policy lines of files it rendered again', { characterId, mountPointId, folder, files: policyLinesKept });
+    }
+
+    // Before the sweep below, which closes what is still open on a file it deletes.
+    await followMovedFiles(mountPointId, moves);
+  } catch (error) {
+    if (!removeFirst) throw error;
+    logger.warn('A vault folder could not be written after the files to be deleted had gone', {
+      characterId, mountPointId, folder, removed: removing.size, error: getErrorMessage(error),
+    });
+    return { notRemoved: [], notSaved: error };
   }
 
-  // Before the sweep below, which closes what is still open on a file it deletes.
-  await followMovedFiles(mountPointId, moves);
-
+  const writtenPaths = new Set(files.map(({ relativePath }) => foldStorePath(relativePath)));
+  const changed = documents.filter(({ before, content }) => before !== content).map(({ relativePath }) => relativePath);
+  const notRemoved: NotRemovedFile[] = [];
+  if (!removeFirst) {
+    const kept = await removeDeleted(writtenPaths);
+    if (kept) notRemoved.push({ ...kept, error: afterSaving(kept.error, changed) });
+  }
   const folderPrefixLength = folder.length + 1;
   const writtenLower = new Set([...writtenPaths].map((p) => p.toLowerCase()));
   for (const [relPath, doc] of existingByPath) {
-    if (writtenPaths.has(foldStorePath(relPath))) continue;
+    if (writtenPaths.has(foldStorePath(relPath)) || removing.has(foldStorePath(relPath))) continue;
     const fileSegment = foldStorePath(relPath.slice(relPath.lastIndexOf('/') + 1));
     if (preserved.has(fileSegment)) continue;
     if (opts?.ownsFile && !opts.ownsFile(doc)) continue;
@@ -477,19 +576,8 @@ export async function projectArrayIntoVaultFolder<T>(
       // rename (#224).
       unicodeCaseVariant: writtenLower.has(relPath.toLowerCase()),
     });
-    try {
-      const { deleteClosingDocuments } = await import('@/lib/documents/core');
-      // In the job child the delete is buffered, and the parent closes what is
-      // still open on the file once the renames have been followed.
-      await deleteClosingDocuments({ mountPointId, relativePath: relPath }, () => deleteDatabaseDocument(mountPointId, relPath));
-    } catch (err) {
-      logger.warn('Failed to delete stale vault file during folder projection', {
-        characterId,
-        mountPointId,
-        relativePath: relPath,
-        docId: doc.id,
-        error: getErrorMessage(err),
-      });
-    }
+    const kept = await removeProjectedFile(mountPointId, relPath, { characterId, docId: doc.id });
+    if (kept) notRemoved.push({ ...kept, error: afterSaving(kept.error, changed) });
   }
+  return { notRemoved };
 }

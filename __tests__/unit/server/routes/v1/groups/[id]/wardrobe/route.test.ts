@@ -271,13 +271,13 @@ it('PUT updates the item through the group mount', async () => {
   })
 })
 
-it('DELETE scrubs equipped references then deletes from the group mount', async () => {
+it('DELETE deletes from the group mount, then scrubs equipped references', async () => {
   const res: any = await DELETE({} as any, routeCtx({ id: GROUP_ID, itemId: ITEM_ID }))
 
   expect(res.status).toBe(200)
   expect(mockCtx.repos.chats.removeEquippedItemFromAllChats).toHaveBeenCalledWith(ITEM_ID)
   expect(mockCtx.repos.wardrobeWear.deleteByItemIds).toHaveBeenCalledWith([ITEM_ID])
-  expect(deleteInMount).toHaveBeenCalledWith(GROUP_MOUNT, [ITEM_ID])
+  expect(deleteInMount).toHaveBeenCalledWith(GROUP_MOUNT, [ITEM_ID], undefined)
 })
 
 it('DELETE 404s when the item is not in the group mount, before scrubbing anything', async () => {

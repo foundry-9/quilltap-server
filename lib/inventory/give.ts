@@ -25,6 +25,7 @@
  */
 
 import { logger } from '@/lib/logger';
+import { getErrorMessage } from '@/lib/error-utils';
 import { asOneChange } from '@/lib/process/one-change';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { ResolvedInventoryItem } from '@/lib/schemas/inventory.types';
@@ -157,7 +158,13 @@ async function handOver(repos: RepositoryContainer, params: GiveInventoryItemPar
     record,
     userId,
   });
-  await dropCarriedEverywhere(repos, giverId, itemId, [chatId]);
+  // The object has changed hands, so the gesture is finished and told of whatever
+  // becomes of this. An id left in the giver's set names nothing in their reach.
+  await dropCarriedEverywhere(repos, giverId, itemId, [chatId]).catch((error: unknown) => {
+    logger.error('[InventoryGive] The object was given, but could not be dropped from every carried set of its giver', {
+      chatId, giverId, itemId, to: receiver.id, error: getErrorMessage(error), context: 'inventory',
+    });
+  });
   await notifyInventoryChanged(
     repos,
     { id: chatId },

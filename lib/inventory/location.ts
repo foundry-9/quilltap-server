@@ -41,11 +41,12 @@ import {
   guardInventoryRewritesInMount,
   updateInventoryManyInMount,
   type InventoryMount,
+  type InventoryPatchSource,
   type InventoryRecordPatch,
 } from '@/lib/inventory/vault-writes';
 import { groupMountsFor, groupOriginMap, resolveOwnerStore } from '@/lib/mount-index/reach';
 import { requireWholeReach } from '@/lib/mount-index/unread-tier';
-import { cleanPatch, locationWriter, type ItemWriteGuard } from '@/lib/mount-index/item-store';
+import { cleanPatch, locationWriter, type ItemDeleteWithFollowOn, type ItemWriteGuard } from '@/lib/mount-index/item-store';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import {
   INVENTORY_FOLDER,
@@ -78,12 +79,12 @@ export interface InventoryLocation extends ItemFolderLocation {
   create(record: InventoryRecord, opts?: { guard?: ItemWriteGuard<InventoryRecord> }): Promise<InventoryRecord>;
   update(id: string, patch: Partial<InventoryRecord>, remove?: readonly string[]): Promise<InventoryRecord | null>;
   /** Patch several records with one read and one projection. */
-  updateMany(patches: InventoryRecordPatch[], opts?: { requireAll?: boolean }): Promise<InventoryRecord[]>;
+  updateMany(patches: InventoryPatchSource, opts?: { requireAll?: boolean }): Promise<InventoryRecord[]>;
   /**
-   * Delete records; `followOn` patches the survivors in the same projection
+   * Delete records; `followOn` patches the survivors once the files are gone
    * (a deleted kit member dropped from the kits that named it).
    */
-  delete(ids: readonly string[], followOn?: (remaining: InventoryRecord[]) => InventoryRecordPatch[]): Promise<string[]>;
+  delete(ids: readonly string[], opts?: ItemDeleteWithFollowOn<InventoryRecord>): Promise<string[]>;
   /** `followOn` as the delete will be given it. */
   assertDeletable(ids: readonly string[], followOn?: (remaining: InventoryRecord[]) => InventoryRecordPatch[]): Promise<void>;
   listFolders(): Promise<InventoryFolder[]>;
@@ -103,9 +104,10 @@ export function inventoryLocationForMount(
 ): InventoryLocation {
   const { writableMount, write, nonEmpty } = locationWriter('inventory', mount, resolveInventoryMount);
 
+  const clean = (patches: readonly InventoryRecordPatch[]) => patches.map((p) => ({ ...p, patch: cleanPatch(p.patch) }));
   const updateMany: InventoryLocation['updateMany'] = (patches, opts) =>
     write(
-      (target) => updateInventoryManyInMount(target, patches.map((p) => ({ ...p, patch: cleanPatch(p.patch) })), opts),
+      (target) => updateInventoryManyInMount(target, typeof patches === 'function' ? (records) => clean(patches(records)) : clean(patches), opts),
       nonEmpty,
     );
 
@@ -128,7 +130,7 @@ export function inventoryLocationForMount(
       return updated ?? null;
     },
     updateMany,
-    delete: (ids, followOn) => write((target) => deleteInventoryInMount(target, ids, followOn), nonEmpty),
+    delete: (ids, opts) => write((target) => deleteInventoryInMount(target, ids, opts), nonEmpty),
     async listFolders() {
       return listInventoryFoldersInMount(mount);
     },

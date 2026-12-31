@@ -5,9 +5,9 @@
  *
  *   - PUT: refuse an `imageFileId` that is not one of the item's own pictures
  *     (`imageChoiceError`);
- *   - DELETE: scrub equipped references to the item from every chat, and drop
- *     its wear-ledger rows, before the row/file goes — logging (never failing)
- *     when either clean-up hiccups — and drop its pictures once it is gone
+ *   - DELETE: once the item's file is gone, scrub equipped references to it
+ *     from every chat and drop its wear-ledger rows — logging (never failing)
+ *     when either clean-up hiccups — and drop its pictures
  *     (`cleanupItemImages`, re-exported here).
  *
  * Server-only (logs through the app logger).
@@ -50,12 +50,14 @@ export async function imageChoiceError(
 
 /**
  * Remove `itemId` from every chat's equipped slots, and drop its wear-ledger
- * rows (`wardrobe_wear_stats`), ahead of deleting it.
+ * rows (`wardrobe_wear_stats`), once its file is gone and never before: a delete
+ * that fails must leave it worn and counted.
  * Composite items that still reference the id in `componentItemIds` are left
  * alone on purpose: `expandComposites` tolerates unknown ids. Likewise a
  * composite's deletion drops only its own ledger rows, never its components'.
- * A failure in either step is logged under `logTag` with `meta` and the delete
- * proceeds regardless.
+ * A failure in either step is logged under `logTag` with `meta`, and the item is
+ * deleted all the same. Both steps may be run again. What they left names an item
+ * that is in no tier: whoever reads the slots passes over it.
  */
 export async function cleanupEquippedRefs(
   repos: {
@@ -69,7 +71,7 @@ export async function cleanupEquippedRefs(
   try {
     await repos.chats.removeEquippedItemFromAllChats(itemId);
   } catch (cleanupError) {
-    logger.warn(`${logTag} Cleanup of equipped references had issues, proceeding with delete`, {
+    logger.warn(`${logTag} The item is deleted, but some chats may still name it as worn`, {
       ...meta,
       cleanupError: getErrorMessage(cleanupError),
     });
@@ -79,7 +81,7 @@ export async function cleanupEquippedRefs(
     await repos.wardrobeWear.deleteByItemIds([itemId]);
     logger.debug(`${logTag} Dropped wear-ledger rows for deleted item`, { ...meta, itemId });
   } catch (ledgerError) {
-    logger.warn(`${logTag} Cleanup of wear-ledger rows had issues, proceeding with delete`, {
+    logger.warn(`${logTag} The item is deleted, but its wear-ledger rows could not be dropped`, {
       ...meta,
       ledgerError: getErrorMessage(ledgerError),
     });

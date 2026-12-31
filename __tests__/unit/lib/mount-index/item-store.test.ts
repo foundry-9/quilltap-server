@@ -117,7 +117,7 @@ const mount: VaultFolderMount = { mountPointId: MP, scope: 'project', characterI
 /** Toy files are `<name>.toy.json`, one JSON object each; the first file to claim an id wins it. */
 async function scanToys(mountPointId: string): Promise<ItemFolderScan<Toy>> {
   const records: Toy[] = []
-  const duplicatePaths = new Set<string>()
+  const duplicatePaths = new Map<string, string>()
   const ownedPaths = new Set<string>()
   const pathById = new Map<string, string>()
   const seen = new Set<string>()
@@ -125,7 +125,7 @@ async function scanToys(mountPointId: string): Promise<ItemFolderScan<Toy>> {
     if (!isItemDocumentPath(TOY_RULES, path, '.json')) continue
     const raw = JSON.parse(state.docs.get(`${mountPointId}::${path}`) as string)
     if (seen.has(raw.id)) {
-      duplicatePaths.add(path)
+      duplicatePaths.set(path, raw.id)
       continue
     }
     seen.add(raw.id)
@@ -216,12 +216,12 @@ describe('createItemFolderStore', () => {
     expect(pathsIn(MP)).toHaveLength(1)
   })
 
-  it('deletes, applying follow-on patches to the survivors in the same projection', async () => {
+  it('deletes, applying follow-on patches to the survivors once the file is gone', async () => {
     await store.create(mount, toy('t1', 'top', { colour: 'red' }))
     await store.create(mount, toy('t2', 'kite'))
-    const deleted = await store.delete(mount, ['t1', 'missing'], (remaining) =>
-      remaining.map((t) => ({ id: t.id, patch: { colour: 'orphaned' } })),
-    )
+    const deleted = await store.delete(mount, ['t1', 'missing'], {
+      followOn: (remaining) => remaining.map((t) => ({ id: t.id, patch: { colour: 'orphaned' } })),
+    })
     expect(deleted).toEqual(['t1'])
     expect((await store.read(mount)).map((t) => [t.id, t.colour])).toEqual([['t2', 'orphaned']])
     expect(await store.delete(mount, ['missing'])).toEqual([])

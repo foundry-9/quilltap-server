@@ -28,6 +28,13 @@
  * transfers of one name to one tier cannot both land. A copy refused there
  * drops the pictures it had carried.
  *
+ * **A move takes away only what it brought.** The items that leave are read again as
+ * it begins, and the source's delete compares them with that reading inside its own
+ * write chain: one that was edited or taken meanwhile refuses the move, with nothing
+ * deleted and what had landed taken back. That holds for a move made by a request. One
+ * made in a background job compares with what the job read, and the parent makes its
+ * writes later without asking again: an edit made in between is lost.
+ *
  * **One transfer is one change** (`asOneChange`, `lib/process/one-change.ts`): in
  * the job child its writes are only buffered, and the parent makes them all or none.
  *
@@ -37,13 +44,14 @@
  */
 
 import { randomUUID } from 'crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { logger } from '@/lib/logger';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { PendingImageMove } from '@/lib/wardrobe/item-images';
 import { foldItemName } from '@/lib/mount-index/item-rules';
 import { locationKey, type ItemFolderLocation } from '@/lib/mount-index/item-folder-location';
-import type { ItemWriteGuard } from '@/lib/mount-index/item-store';
-import { ItemMovedElsewhereError } from '@/lib/mount-index/item-refusals';
+import type { ItemDeleteOptions, ItemWriteGuard } from '@/lib/mount-index/item-store';
+import { ItemChangedMeanwhileError, ItemMovedElsewhereError } from '@/lib/mount-index/item-refusals';
 import { StoppedPartWayError } from '@/lib/mount-index/file-op-error';
 import { readEach } from '@/lib/database/repositories/read-each';
 import { asOneChange } from '@/lib/process/one-change';
@@ -64,7 +72,8 @@ export interface TransferableItem {
 /** The location half a transfer needs: the folder identity, the guarded create and the delete. */
 export interface ItemTransferLocation<R> extends Pick<ItemFolderLocation, 'scope' | 'mountPointId' | 'writableMountPointId' | 'assertDeletable'> {
   create(record: R, opts?: { guard?: ItemWriteGuard<R> }): Promise<R>;
-  delete(ids: readonly string[]): Promise<string[]>;
+  /** `guard` runs inside the folder's write chain before anything goes; it throws to refuse. */
+  delete(ids: readonly string[], opts?: ItemDeleteOptions<R>): Promise<string[]>;
 }
 
 /** Items travelling with the one transferred, and whether they move or are copied. */
@@ -162,6 +171,12 @@ interface Carried<R> {
   pendingMove: PendingImageMove;
 }
 
+/** Whether two readings of an item say the same. Its dates are left out: a file written again in Quilltap's own form is no edit. */
+function sameContent<R extends TransferableItem>(a: R, b: R): boolean {
+  const dates = { createdAt: '', updatedAt: '' };
+  return isDeepStrictEqual({ ...a, ...dates }, { ...b, ...dates });
+}
+
 /** Bind the transfer for one family. */
 export function createItemTransfer<R extends TransferableItem, L extends ItemTransferLocation<R>, Out>(
   config: ItemTransferConfig<R, L, Out>,
@@ -184,19 +199,45 @@ export function createItemTransfer<R extends TransferableItem, L extends ItemTra
     };
   };
 
-  const transfer: ItemTransfer<R, L, Out> = async (repos, params) => {
-    const { action, source, destination, record, userId } = params;
-    const companions = params.companions && params.companions.records.length > 0 ? params.companions : null;
-    if (companions && !config.remapReferences) throw new Error(`${tag} Companions need remapReferences`);
+  /** The records of `leaving` as the source has them now; an id that is not there any more was moved by another. */
+  const readLeaving = async (source: L, leaving: readonly string[]): Promise<Map<string, R>> => {
+    if (leaving.length === 0) return new Map();
+    const wanted = new Set(leaving);
+    const there = new Map((await config.readAll(source)).filter(({ id }) => wanted.has(id)).map((record) => [record.id, record]));
+    const missing = leaving.filter((id) => !there.has(id));
+    if (missing.length > 0) throw new ItemMovedElsewhereError(missing, noun.short);
+    return there;
+  };
+
+  /** Refuses a delete at the source unless every item that leaves is there as this move read it. */
+  const stillAsRead = (asRead: readonly R[], meta: Record<string, unknown>): ItemWriteGuard<R> => (records) => {
+    const now = new Map(records.map((record) => [record.id, record]));
+    const missing = asRead.filter(({ id }) => !now.has(id)).map(({ id }) => id);
+    const changed = asRead.filter((record) => now.has(record.id) && !sameContent(record, now.get(record.id) as R)).map(({ id }) => id);
+    if (missing.length === 0 && changed.length === 0) return;
+    logger.info(`${tag} Move refused at its source: an item was edited or taken while it was under way`, { ...meta, missing, changed, context });
+    throw missing.length > 0 ? new ItemMovedElsewhereError(missing, noun.short) : new ItemChangedMeanwhileError(changed, noun.short);
+  };
+
+  const transfer: ItemTransfer<R, L, Out> = async (repos, asked) => {
+    const { action, source, destination, userId } = asked;
+    if (asked.companions?.records.length && !config.remapReferences) throw new Error(`${tag} Companions need remapReferences`);
     if (locationKey(source) === locationKey(destination)) throw errors.sameLocation();
     // A move writes the source too, the items that name one that leaves
     // included: an archived source character, or a file there that could not be
     // saved, refuses here, before anything lands at the destination.
     const leaving = [
-      ...(companions?.mode === 'move' ? companions.records.map(({ id }) => id) : []),
-      ...(action === 'move' ? [record.id] : []),
+      ...(asked.companions?.mode === 'move' ? asked.companions.records.map(({ id }) => id) : []),
+      ...(action === 'move' ? [asked.record.id] : []),
     ];
     if (leaving.length > 0) await source.assertDeletable(leaving);
+    // What the caller read may have been edited since.
+    const asRead = await readLeaving(source, leaving);
+    const record = asRead.get(asked.record.id) ?? asked.record;
+    const companions = asked.companions && asked.companions.records.length > 0
+      ? { ...asked.companions, records: asked.companions.records.map((companion) => asRead.get(companion.id) ?? companion) }
+      : null;
+    const params = { ...asked, record, companions: companions ?? undefined };
     await config.preflight?.(repos, params);
 
     // Plan every traveller before anything is written, so each copy's fresh
@@ -268,26 +309,21 @@ export function createItemTransfer<R extends TransferableItem, L extends ItemTra
         error: getErrorMessage(error),
         context,
       });
-      await takeBack(repos, destination, [], carried, meta);
-      throw error;
+      throw await refuseTakenBack(repos, params, [], carried, meta, error);
     }
 
     const landed: R[] = [];
     try {
       for (const { planned, guard } of travellers) landed.push(await destination.create(planned, { guard }));
     } catch (error) {
-      await takeBack(repos, destination, landed, carried, meta);
-      throw error;
+      throw await refuseTakenBack(repos, params, landed, carried, meta, error);
     }
 
     const moved = travellers.filter((traveller) => traveller.mode === 'move').map(({ original }) => original.id);
     if (moved.length > 0) {
-      const removed = await source.delete(moved).catch(async (error: unknown) => {
-        throw await takeBackUnmoved(repos, source, destination, moved, landed, carried, meta, error);
+      await source.delete(moved, { guard: stillAsRead([...asRead.values()], meta) }).catch(async (error: unknown) => {
+        throw await takeBackUnmoved(repos, params, moved, landed, carried, meta, error);
       });
-      if (removed.length < moved.length) {
-        await refuseLostRace(repos, source, destination, travellers, landed, carried, removed, meta);
-      }
       for (const { traveller, pendingMove } of carried) {
         if (traveller.mode === 'move') await config.images.commitMoved(traveller.original.id, pendingMove);
       }
@@ -311,102 +347,71 @@ export function createItemTransfer<R extends TransferableItem, L extends ItemTra
   return (repos, params) => asOneChange(() => transfer(repos, params));
 
   /**
-   * Another move took one or more of this move's items out of the source
-   * first, so they are now in two tiers. Put back at the source what this
-   * move did remove (a companion the other move did not take), take back
-   * everything this move landed, drop the pictures it carried, and refuse
-   * with a 409. A put-back that fails leaves that item where it landed (its
-   * only copy), with its pictures committed there.
-   */
-  async function refuseLostRace(
-    repos: RepositoryContainer,
-    source: L,
-    destination: L,
-    travellers: readonly Traveller<R>[],
-    landed: readonly R[],
-    carried: readonly Carried<R>[],
-    removed: readonly string[],
-    meta: Record<string, unknown>,
-  ): Promise<never> {
-    const removedHere = new Set(removed);
-    const missing = travellers
-      .filter(({ mode, original }) => mode === 'move' && !removedHere.has(original.id))
-      .map(({ original }) => original.id);
-    logger.info(`${tag} Move lost a race: another move took items out of the source first; taking this one back`, {
-      ...meta,
-      missing,
-      removedHere: [...removedHere],
-      context,
-    });
-
-    const stranded = new Set<string>();
-    for (const { original, mode } of travellers) {
-      if (mode !== 'move' || !removedHere.has(original.id)) continue;
-      try {
-        await source.create(original);
-        logger.debug(`${tag} Put an item back at its source after a lost race`, { ...meta, travellerId: original.id, context });
-      } catch (error) {
-        stranded.add(original.id);
-        logger.error(`${tag} Could not put an item back at its source after a lost race; it stays where it landed`, {
-          ...meta,
-          travellerId: original.id,
-          error: getErrorMessage(error),
-          context,
-        });
-      }
-    }
-
-    await takeBack(
-      repos,
-      destination,
-      landed.filter(({ id }) => !stranded.has(id)),
-      carried.filter(({ traveller }) => !stranded.has(traveller.original.id)),
-      meta,
-    );
-    for (const { traveller, pendingMove } of carried) {
-      if (stranded.has(traveller.original.id)) {
-        await config.images.commitMoved(traveller.original.id, pendingMove);
-      }
-    }
-    throw new ItemMovedElsewhereError(missing, noun.short);
-  }
-
-  /**
-   * The source would not let the items go (its store was switched off since it was
-   * asked, say): they are in two tiers. What landed is taken back, but only when
-   * every one of them is seen to be at the source still. Never throws: it answers
+   * The source would not let the items go: one was edited or taken since
+   * ({@link stillAsRead}), its file could not be removed, or its store was switched
+   * off since it was asked. They are in two tiers. What landed is taken back, but
+   * only when every one of them is seen to be at the source still, or another move
+   * has taken one and nothing was removed here. Never throws: it answers
    * the error to refuse with, `cause` itself when nothing is left of the move.
    */
   async function takeBackUnmoved(
     repos: RepositoryContainer,
-    source: L,
-    destination: L,
+    params: ItemTransferParams<R, L>,
     moved: readonly string[],
     landed: readonly R[],
     carried: readonly Carried<R>[],
     meta: Record<string, unknown>,
     cause: unknown,
   ): Promise<unknown> {
-    let inBoth = false;
     try {
-      const there = new Set((await config.readAll(source)).map(({ id }) => id));
-      inBoth = moved.every((id) => there.has(id));
-      if (inBoth) {
-        await takeBack(repos, destination, landed, carried, meta);
-        return cause;
+      const there = new Set((await config.readAll(params.source)).map(({ id }) => id));
+      if (cause instanceof ItemMovedElsewhereError || moved.every((id) => there.has(id))) {
+        return await refuseTakenBack(repos, params, landed, carried, meta, cause);
       }
       logger.error(`${tag} A move stopped after some of its items had left the source; they stay where they landed`, { ...meta, context });
     } catch (error) {
-      logger.error(`${tag} A move stopped, and what had landed could not be taken back`, { ...meta, cause: getErrorMessage(cause), error: getErrorMessage(error), context });
+      logger.error(`${tag} A move stopped, and its source could not be read; what had landed stays`, { ...meta, cause: getErrorMessage(cause), error: getErrorMessage(error), context });
     }
-    const [from, to] = await placeNames(repos, [source, destination]);
+    const [from, to] = await placeNames(repos, [params.source, params.destination]);
     const items = moved.length === 1 ? `the ${noun.short} is` : `the ${noun.short} and what travels with it are`;
     return new StoppedPartWayError(
       cause,
-      inBoth
-        ? `The move had begun by then and could not be taken back, so ${items} now in both ${from} and ${to}.`
-        : `The move had begun by then and could not be taken back. Look for the ${noun.short} in both ${from} and ${to}.`,
-      `The move stopped part-way and could not be taken back: ${items} ${inBoth ? 'now in both places' : 'in one of the two places, or in both'}, where it came from and where it was going. Do not try again in this turn; its owner can put it right.`,
+      `The move had begun by then and could not be taken back. Look for the ${noun.short} in both ${from} and ${to}.`,
+      `The move stopped part-way and could not be taken back: ${items} in one of the two places, or in both, where it came from and where it was going. Do not try again in this turn; its owner can put it right.`,
+    );
+  }
+
+  /**
+   * Take back what a transfer had landed and carried, and answer the error to refuse
+   * with: `cause` when nothing is left of the transfer, else `cause` with what is
+   * still at the destination. Never throws.
+   */
+  async function refuseTakenBack(
+    repos: RepositoryContainer,
+    params: ItemTransferParams<R, L>,
+    landed: readonly R[],
+    carried: readonly Carried<R>[],
+    meta: Record<string, unknown>,
+    cause: unknown,
+  ): Promise<unknown> {
+    const left = await takeBack(repos, params.destination, landed, carried, meta);
+    if (left.size === 0) return cause;
+    logger.error(`${tag} A transfer stopped, and what had landed could not all be taken back`, { ...meta, left: [...left], cause: getErrorMessage(cause), context });
+    const [from, to] = await placeNames(repos, [params.source, params.destination]);
+    const inBoth = carried.some(({ traveller }) => traveller.mode === 'move' && left.has(traveller.planned.id));
+    if (!inBoth) {
+      return new StoppedPartWayError(
+        cause,
+        `Copies had landed by then and could not be taken back, so they are still in ${to}.`,
+        'The copying stopped part-way, and copies that had landed could not be removed again. Do not try again in this turn; its owner can put it right.',
+      );
+    }
+    const whole = left.size === carried.length;
+    const items = !whole ? 'part of what was moving is' : left.size === 1 ? `the ${noun.short} is` : `the ${noun.short} and what travels with it are`;
+    return new StoppedPartWayError(
+      cause,
+      `The move had begun by then and could not be taken back, so ${items} now in both ${from} and ${to}.`,
+      `The move stopped part-way and could not be taken back: ${items} now in both places, where it came from and where it was going. Do not try again in this turn; its owner can put it right.`,
     );
   }
 
@@ -423,9 +428,10 @@ export function createItemTransfer<R extends TransferableItem, L extends ItemTra
    * A transfer that does not finish: take back what it landed at the
    * destination (the source still holds every original), and drop the
    * pictures it carried there — a copy's new rows and links, a move's
-   * destination links (its `files` rows were never repointed). A move's links
-   * are left when the destination holds the item's id after the take-back:
-   * another transfer of the same item landed it there, and they are its.
+   * destination links (its `files` rows were never repointed). The pictures of
+   * an item the destination holds after the take-back are left: it could not be
+   * removed, or another transfer of the same item landed it there. Answers the
+   * ids that landed and are still there. Never throws.
    */
   async function takeBack(
     repos: RepositoryContainer,
@@ -433,49 +439,49 @@ export function createItemTransfer<R extends TransferableItem, L extends ItemTra
     landed: readonly R[],
     carried: readonly Carried<R>[],
     meta: Record<string, unknown>,
-  ): Promise<void> {
-    if (landed.length > 0) {
-      logger.info(`${tag} Transfer refused part-way; taking back what had landed`, {
-        ...meta,
-        landedIds: landed.map(({ id }) => id),
-        context,
-      });
-      await destination.delete(landed.map(({ id }) => id));
+  ): Promise<Set<string>> {
+    const landedIds = landed.map(({ id }) => id);
+    let failed = false;
+    if (landedIds.length > 0) {
+      logger.info(`${tag} Transfer refused part-way; taking back what had landed`, { ...meta, landedIds, context });
+      try {
+        await destination.delete(landedIds);
+      } catch (error) {
+        failed = true;
+        logger.error(`${tag} Could not take back what had landed`, { ...meta, landedIds, error: getErrorMessage(error), context });
+      }
     }
 
     const withPictures = carried.filter(({ pictures }) => pictures > 0);
     let heldAtDestination: Set<string> | null = new Set();
-    if (withPictures.some(({ traveller }) => traveller.mode === 'move')) {
+    if (failed || withPictures.some(({ traveller }) => traveller.mode === 'move')) {
       try {
         heldAtDestination = new Set((await config.readAll(destination)).map(({ id }) => id));
       } catch (error) {
         // Unsure whose links they are: leave them rather than break an item that landed.
         heldAtDestination = null;
-        logger.warn(`${tag} Could not read the destination; leaving a move's carried pictures linked`, {
+        logger.warn(`${tag} Could not read the destination; leaving the carried pictures of what may be there`, {
           ...meta,
           error: getErrorMessage(error),
           context,
         });
       }
     }
+    const held = heldAtDestination;
+    const left = new Set(failed ? landedIds.filter((id) => !held || held.has(id)) : []);
 
     for (const { traveller, pendingMove } of withPictures) {
-      if (traveller.mode === 'copy') {
-        logger.debug(`${tag} Copy refused at the destination; dropping its carried pictures`, {
-          ...meta,
-          resultId: traveller.planned.id,
-          context,
-        });
-        await config.images.cleanup(repos, traveller.planned.id, tag, { ...meta, context });
+      const { mode, planned, original } = traveller;
+      if (left.has(planned.id)) continue;
+      if (mode === 'copy') {
+        logger.debug(`${tag} Copy refused at the destination; dropping its carried pictures`, { ...meta, resultId: planned.id, context });
+        await config.images.cleanup(repos, planned.id, tag, { ...meta, context });
         continue;
       }
-      if (!heldAtDestination || heldAtDestination.has(traveller.planned.id)) continue;
-      logger.debug(`${tag} Move did not finish; dropping its carried picture links`, {
-        ...meta,
-        travellerId: traveller.original.id,
-        context,
-      });
-      await config.images.discardMoved(traveller.original.id, pendingMove);
+      if (!held || held.has(planned.id)) continue;
+      logger.debug(`${tag} Move did not finish; dropping its carried picture links`, { ...meta, travellerId: original.id, context });
+      await config.images.discardMoved(original.id, pendingMove);
     }
+    return left;
   }
 }

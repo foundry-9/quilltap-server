@@ -11,9 +11,10 @@
  *   - an instance's edit stores only the keys patched; `clearOverrides`
  *     removes keys (a JSON PUT cannot say "remove");
  *   - `detach` bakes the resolved values in and nulls `parentId`;
- *     `detachAll` does it everywhere, refusing when an archived character
- *     holds an instance (`ARCHIVED_DEPENDENTS`);
- *   - an archetype with dependents is deleted only with `force` (bake first),
+ *     a forced delete does it for every instance, refusing when an archived
+ *     character holds one (`ARCHIVED_DEPENDENTS`);
+ *   - an archetype with dependents is deleted only with `force`,, its
+ *     instances baked first (they are linked again when it then stays),
  *     and a deleted kit member is dropped from the kits of its tier;
  *   - `canCopy: false` refuses every copy (`NOT_COPYABLE`); move and
  *     instantiate stay allowed;
@@ -44,7 +45,9 @@ import {
   type InventoryUpdateBody,
   type ResolvedInventoryItem,
 } from '@/lib/schemas/inventory.types';
-import { afterSaving } from '@/lib/mount-index/save-each';
+import { getErrorMessage } from '@/lib/error-utils';
+import { StoppedPartWayError } from '@/lib/mount-index/file-op-error';
+import { ItemChangedMeanwhileError } from '@/lib/mount-index/item-refusals';
 import { archivedPatch, nextCopyTitle } from '@/lib/mount-index/item-rules';
 import {
   INVENTORY_FOLDER_RULES,
@@ -56,7 +59,7 @@ import {
   moveItemsToFolderIn,
   type ItemFolderKind,
 } from '@/lib/mount-index/item-folder-location';
-import { findDependents, type InventoryDependent } from '@/lib/inventory/dependents';
+import { findDependents, findRecordsAnywhere, type InventoryDependent } from '@/lib/inventory/dependents';
 import {
   InventoryArchetypeInUseError,
   InventoryArchivedDependentsError,
@@ -66,7 +69,8 @@ import {
   InventoryRefusal,
   InventoryShapeError,
 } from '@/lib/inventory/errors';
-import { resolveInventoryMount } from '@/lib/inventory/vault-writes';
+import { runSerialized } from '@/lib/mount-index/item-folder-ops';
+import { resolveInventoryMount, sameInventoryContent } from '@/lib/inventory/vault-writes';
 import { inventoryLocationForMount, type InventoryLocation } from '@/lib/inventory/location';
 import { loadPoolForLocation, type InventoryPool } from '@/lib/inventory/pool';
 import { resolveItem, withInventoryDefaults } from '@/lib/inventory/resolve';
@@ -430,30 +434,32 @@ async function dependentLocation(dependent: InventoryDependent): Promise<Invento
   return inventoryLocationForMount({ mountPointId: dependent.mountPointId, scope, characterId: null }, dependent.ownerId, origin);
 }
 
+/** The instances of an archetype in one mount, and where to write them. */
+interface DetachTarget {
+  mountPointId: string;
+  group: InventoryDependent[];
+  location: InventoryLocation;
+}
+
 /**
- * Detach every instance of an archetype, wherever it lives — one write per
- * mount. Refused (`ARCHIVED_DEPENDENTS`) when any instance lives in an
- * archived character's vault, and stopped by any read that fails. The caller
- * passes the archetype it holds, so the values baked in never depend on finding
- * it again. Returns how many were baked.
+ * Where these instances of an archetype are written when they are detached;
+ * changes nothing. Refused (`ARCHIVED_DEPENDENTS`) when any lives in an archived
+ * character's vault, and for a store that takes no write.
  */
-export async function detachAll(archetype: InventoryRecord): Promise<number> {
-  const archetypeId = archetype.id;
+async function planDetachAll(archetypeId: string, dependents: readonly InventoryDependent[]): Promise<DetachTarget[]> {
   const meta = { itemId: archetypeId, op: 'detach-all' };
-  const dependents = await findDependents(archetypeId);
   const archived = dependents.filter((d) => d.ownerArchived);
   if (archived.length > 0) {
     const characters = Array.from(new Map(archived.map((d) => [d.ownerId, { id: d.ownerId, name: d.ownerName }])).values());
     refuse(new InventoryArchivedDependentsError(characters), meta);
   }
-  if (dependents.length === 0) return 0;
 
   const byMount = new Map<string, InventoryDependent[]>();
   for (const d of dependents) byMount.set(d.mountPointId, [...(byMount.get(d.mountPointId) ?? []), d]);
 
   // Every mount is resolved before any is written, so a dependent that cannot
   // be reached is skipped rather than failing the bake halfway.
-  const targets: Array<{ mountPointId: string; group: InventoryDependent[]; location: InventoryLocation }> = [];
+  const targets: DetachTarget[] = [];
   for (const [mountPointId, group] of byMount) {
     const location = await dependentLocation(group[0]);
     if (location) targets.push({ mountPointId, group, location });
@@ -470,31 +476,153 @@ export async function detachAll(archetype: InventoryRecord): Promise<number> {
   // And every mount is asked for its instances' files, so that a store that
   // takes no write refuses the bake whole.
   for (const { group, location } of targets) await location.writableMountPointId(group.map((d) => d.id));
+  return targets;
+}
 
-  let baked = 0;
-  const saved: string[] = [];
-  for (const { mountPointId, group, location } of targets) {
-    const records = new Map((await location.readItems(true)).map((r) => [r.id, r]));
-    const patches = group
-      .map((d) => records.get(d.id))
-      .filter((r): r is InventoryRecord => !!r)
-      .map((record) => ({
-        id: record.id,
-        patch: bakedFields(record, resolveItem(record, (id) => (id === archetypeId ? archetype : undefined))),
+/** An instance as it was before its bake, and as the bake wrote it. */
+interface BakedInstance {
+  location: InventoryLocation;
+  before: InventoryRecord;
+  after: InventoryRecord;
+}
+
+/**
+ * Bake every instance of an archetype, one write per mount, from the archetype its
+ * caller holds. Each is noted in `baked` as its write is planned, inside the
+ * folder's write chain, so that {@link relink} can undo a bake that stops part-way.
+ */
+async function bakeInstances(archetype: InventoryRecord, targets: readonly DetachTarget[], baked: BakedInstance[]): Promise<void> {
+  for (const { mountPointId, location } of targets) {
+    const written = await location.updateMany((records) => records
+      .filter((record) => record.parentId === archetype.id)
+      .map((before) => {
+        const patch = bakedFields(before, resolveItem(before, (id) => (id === archetype.id ? archetype : undefined)));
+        baked.push({ location, before, after: { ...before, ...patch } });
+        return { id: before.id, patch };
       }));
-    const written = await location.updateMany(patches).catch((error: unknown) => { throw afterSaving(error, saved); });
-    if (written.length > 0) saved.push(`every instance in ${location.origin.name}`);
-    baked += written.length;
     logger.debug('[InventoryMutations] Baked instances in one mount', {
       op: 'detach-all',
       mountPointId,
       scope: location.scope,
-      itemId: archetypeId,
+      itemId: archetype.id,
       count: written.length,
       context: 'inventory',
     });
   }
-  return baked;
+}
+
+/** What became of the instances of an archetype whose delete did not go through. */
+interface Relinked {
+  /** Whether the archetype is in some store: null when it could not be looked for. */
+  there: boolean | null;
+  /** Detached, with every detail. */
+  detached: BakedInstance[];
+  /** Tied to an archetype that has gone, without the details they took from it. */
+  bare: BakedInstance[];
+}
+
+const keyed = (record: InventoryRecord) => record as unknown as Record<string, unknown>;
+
+/** What turns `from` into `to`, the file name of an object that has no name of its own included. */
+function changeInto(from: InventoryRecord, to: InventoryRecord) {
+  const changed = Array.from(new Set([...Object.keys(from), ...Object.keys(to)])).filter((key) => keyed(from)[key] !== keyed(to)[key]);
+  return {
+    id: to.id,
+    patch: {
+      ...Object.fromEntries(changed.filter((key) => keyed(to)[key] !== undefined).map((key) => [key, keyed(to)[key]])),
+      fileStem: to.fileStem,
+    } as Partial<InventoryRecord>,
+    remove: changed.filter((key) => keyed(to)[key] === undefined),
+  };
+}
+
+/** Write each instance that still says what it says at `from` as it was at `to`. Logs a mount that could not be written; never throws. */
+async function turnBack(baked: readonly BakedInstance[], from: 'before' | 'after', to: 'before' | 'after', meta: Record<string, unknown>): Promise<void> {
+  for (const location of new Set(baked.map((instance) => instance.location))) {
+    const here = baked.filter((instance) => instance.location === location);
+    try {
+      await location.updateMany((records) => {
+        const now = new Map(records.map((record) => [record.id, record]));
+        return here
+          .filter((instance) => now.has(instance.before.id) && sameInventoryContent(now.get(instance.before.id) as InventoryRecord, instance[from]))
+          .map((instance) => changeInto(instance[from], instance[to]));
+      });
+    } catch (error) {
+      logger.error('[InventoryMutations] Could not write the instances of an archetype in one mount', {
+        ...meta, to, mountPointId: location.mountPointId, count: here.length, error: getErrorMessage(error),
+      });
+    }
+  }
+}
+
+/** The parent each instance names now; an instance whose store could not be read is absent. */
+async function parentsNow(baked: readonly BakedInstance[], meta: Record<string, unknown>): Promise<Map<string, string | null>> {
+  const parents = new Map<string, string | null>();
+  for (const location of new Set(baked.map((instance) => instance.location))) {
+    try {
+      for (const record of await location.readItems(true)) parents.set(record.id, record.parentId ?? null);
+    } catch (error) {
+      logger.error('[InventoryMutations] Could not read back the instances of an archetype', { ...meta, mountPointId: location.mountPointId, error: getErrorMessage(error) });
+    }
+  }
+  return parents;
+}
+
+/**
+ * Undo a bake whose archetype was not deleted: each instance that is as the bake
+ * left it is written as it was before. One edited since keeps what it has. Nothing
+ * is linked to an archetype that is in no store, since the baked text would be lost;
+ * and the archetype is looked for again once the links are written, so that when it
+ * went in between, the text is put back. Never throws.
+ */
+async function relink(archetypeId: string, baked: readonly BakedInstance[]): Promise<Relinked> {
+  const meta = { op: 'relink', itemId: archetypeId, context: 'inventory' };
+  const look = async (): Promise<boolean | null> => {
+    try {
+      return (await findRecordsAnywhere([archetypeId])).has(archetypeId);
+    } catch (error) {
+      logger.error('[InventoryMutations] Could not look for an archetype', { ...meta, error: getErrorMessage(error) });
+      return null;
+    }
+  };
+
+  let there = await look();
+  if (there) {
+    await turnBack(baked, 'after', 'before', meta);
+    there = await look();
+    // Gone, or nobody can say: detached and whole is the state that loses nothing.
+    if (!there) await turnBack(baked, 'before', 'after', meta);
+  }
+  const parents = await parentsNow(baked, meta);
+  const linked = baked.filter(({ before }) => parents.get(before.id) === archetypeId);
+  const detached = baked.filter(({ before }) => parents.get(before.id) !== archetypeId);
+  logger.info('[InventoryMutations] Settled the instances of an archetype that this delete did not remove', {
+    ...meta, there, baked: baked.length, linked: linked.length, detached: detached.length,
+  });
+  return { there, detached, bare: there ? [] : linked };
+}
+
+/** Which instances, by title and holder, up to five. */
+function namesOf(instances: readonly BakedInstance[]): string {
+  const shown = instances.slice(0, 5).map(({ after, location }) => `"${after.title || after.name}" in ${location.origin.name}`);
+  if (instances.length > shown.length) shown.push(`${instances.length - shown.length} more`);
+  return shown.join(', ');
+}
+
+/** The error to answer when a delete whose instances were baked did not go through: `cause` when they are all as they were, else with what is there now. */
+function refusalOf(cause: unknown, { there, detached, bare }: Relinked): unknown {
+  if (bare.length > 0) {
+    const what = `${there === null ? 'The archetype could not be looked for' : 'The archetype has gone'}, and the details that ${bare.length === 1 ? 'one object' : `${bare.length} objects`} took from it could not be saved`;
+    return new StoppedPartWayError(cause, `${what}: ${namesOf(bare)}.`, `${what}. Do not try again in this turn; its owner can see to it.`);
+  }
+  if (detached.length === 0) return cause;
+  const one = detached.length === 1;
+  const state = there ? 'The archetype was not deleted' : 'It could not be seen whether the archetype is still there';
+  return new StoppedPartWayError(
+    cause,
+    `${state}, but ${one ? 'one of its instances is' : 'some of its instances are'} detached from it now, with every detail kept: ${namesOf(detached)}.`,
+    `${state}, but ${detached.length} of its instances ${one ? 'is' : 'are'} detached from it now, with every detail kept. Do not try again in this turn; its owner can see to it.`,
+  );
 }
 
 // ============================================================================
@@ -502,18 +630,36 @@ export async function detachAll(archetype: InventoryRecord): Promise<number> {
 // ============================================================================
 
 /**
- * Delete an object. An archetype with dependents needs `force` (every
- * instance is baked first); without it, `ARCHETYPE_IN_USE`. A deleted object
- * is dropped from every kit in the same tier that named it (a kit never
- * empties: its last member stays named and is skipped at equip time). Its
- * pictures go with it. Chats' equipped sets are not scrubbed — the reader
+ * Delete an object. Its file goes first, and its kits are changed only after: a
+ * deleted object is dropped from every kit in the same tier that named it (a kit
+ * never empties: its last member stays named and is skipped at equip time). Its
+ * pictures go last. Chats' equipped sets are not scrubbed — the reader
  * drops the id and the next equip write prunes it.
+ *
+ * An archetype with dependents needs `force`; without it, `ARCHETYPE_IN_USE`. Its
+ * instances are the one thing changed before its file goes: they take their text
+ * from it, so each is baked first, and a stop in between costs links and no text.
+ * The delete is refused when the archetype is not the one they were baked from. When
+ * it stays, for that or any other reason, they are linked to it again
+ * ({@link relink}), and the error names those that could not be.
+ *
+ * Deletes of one object run one at a time, whole: while its instances are baked an
+ * archetype has none, so a second delete would find nothing in its way.
  */
-export async function deleteInventoryItem(
+export function deleteInventoryItem(
   repos: RepositoryContainer,
   location: InventoryLocation,
   current: InventoryRecord,
   opts: { force?: boolean } = {},
+): Promise<{ deleted: boolean; detached: number }> {
+  return runSerialized(`inventory-delete:${current.id}`, () => deleteHoldingLock(repos, location, current, opts));
+}
+
+async function deleteHoldingLock(
+  repos: RepositoryContainer,
+  location: InventoryLocation,
+  current: InventoryRecord,
+  opts: { force?: boolean },
 ): Promise<{ deleted: boolean; detached: number }> {
   const meta = { scope: location.scope, mountPointId: location.mountPointId, itemId: current.id, op: 'delete' };
   const droppedFromKits = (remaining: readonly InventoryRecord[]) => remaining
@@ -522,24 +668,44 @@ export async function deleteInventoryItem(
   // Refuse a tombstone, or a kit that could not be saved, before anything else is touched.
   await location.assertDeletable([current.id], droppedFromKits);
 
-  let detached = 0;
-  if (current.isArchetype) {
-    const dependents = await findDependents(current.id);
-    if (dependents.length > 0) {
-      if (!opts.force) refuse(new InventoryArchetypeInUseError(dependents.length, holdersOf(dependents)), meta);
-      detached = await detachAll(current);
-    }
-  }
+  const dependents = current.isArchetype ? await findDependents(current.id) : [];
+  const inUse = dependents.length > 0;
+  if (inUse && !opts.force) refuse(new InventoryArchetypeInUseError(dependents.length, holdersOf(dependents)), meta);
+  const targets = inUse ? await planDetachAll(current.id, dependents) : [];
 
   const verdict = await lintInventoryTitle(repos, location, { door: 'delete', before: current, after: null });
-  const deleted = await location.delete([current.id], droppedFromKits)
-    .catch((error: unknown) => { throw afterSaving(error, detached > 0 ? ['every instance of it'] : []); });
-  if (deleted.length > 0) {
-    writeTitleLintRows(verdict, current.id, location);
-    await cleanupInventoryItemImages(repos, current.id, '[InventoryMutations]', meta);
+  const baked: BakedInstance[] = [];
+  /** Inside the delete's write chain: the instances have the archetype's text as it was read. */
+  const asBaked = (records: readonly InventoryRecord[]): void => {
+    const now = records.find((record) => record.id === current.id);
+    if (now && !sameInventoryContent(now, current)) {
+      logger.info('[InventoryMutations] Delete refused: the archetype was edited after its instances were baked', { ...meta, context: 'inventory' });
+      throw new ItemChangedMeanwhileError([current.id], 'archetype', 'delete');
+    }
+  };
+  /**
+   * Refused, or not at this location any more. An archetype that is still somewhere
+   * gets its instances back; one that has gone by another hand leaves nothing to refuse.
+   */
+  const notDeleted = async (cause: unknown): Promise<{ deleted: false; detached: number }> => {
+    const left = baked.length > 0 ? await relink(current.id, baked) : { there: null, detached: [], bare: [] };
+    if (left.bare.length > 0 || (cause && left.there !== false)) throw refusalOf(cause, left);
+    logOp('Object not deleted', location, { itemId: current.id, detached: left.detached.length, cause: cause ? getErrorMessage(cause) : null });
+    return { deleted: false, detached: left.detached.length };
+  };
+  let deleted: string[];
+  try {
+    await bakeInstances(current, targets, baked);
+    deleted = await location.delete([current.id], { followOn: droppedFromKits, ...(inUse && { guard: asBaked }) });
+  } catch (error) {
+    return await notDeleted(error);
   }
-  logOp('Deleted object', location, { itemId: current.id, deleted: deleted.length > 0, forced: !!opts.force, detached });
-  return { deleted: deleted.length > 0, detached };
+  if (deleted.length === 0) return notDeleted(null);
+
+  writeTitleLintRows(verdict, current.id, location);
+  await cleanupInventoryItemImages(repos, current.id, '[InventoryMutations]', meta);
+  logOp('Deleted object', location, { itemId: current.id, forced: !!opts.force, detached: baked.length });
+  return { deleted: true, detached: baked.length };
 }
 
 // ============================================================================

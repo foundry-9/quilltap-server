@@ -151,8 +151,8 @@ export function hasStableAtlasEntryId(content: string | null | undefined): boole
  */
 export interface AtlasFolderScan {
   records: AtlasRecord[];
-  /** Files that parse as entries but lose to another file claiming the same id. Never swept. */
-  duplicatePaths: Set<string>;
+  /** Files that parse as entries but lose to another file claiming the same id. Path → id. Never swept. */
+  duplicatePaths: Map<string, string>;
   /** The files that became {@link AtlasFolderScan.records}: the only ones a projection may sweep. */
   ownedPaths: Set<string>;
   /** Each record's file, by id. */
@@ -198,7 +198,7 @@ export async function scanAtlasFolder(mountPointId: string): Promise<AtlasFolder
   }
   const winnerPath = chooseIdWinners(parsed, (record) => `${ATLAS_FOLDER}/${atlasFileNameFor(record)}`);
   const records: AtlasRecord[] = [];
-  const duplicatePaths = new Set<string>();
+  const duplicatePaths = new Map<string, string>();
   const ownedPaths = new Set<string>();
   const pathById = new Map<string, string>();
   const closedPaths = new Set(entryDocs.filter((doc) => !isMarkdownOpenToCharacters(doc)).map((doc) => doc.relativePath));
@@ -213,7 +213,7 @@ export async function scanAtlasFolder(mountPointId: string): Promise<AtlasFolder
         entryId: record.id,
         context: 'atlas',
       });
-      duplicatePaths.add(path);
+      duplicatePaths.set(path, record.id);
       continue;
     }
     records.push(record);

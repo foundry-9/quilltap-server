@@ -55,7 +55,9 @@ import {
   type VaultFolderMountScope,
 } from '@/lib/mount-index/item-folder-ops';
 import { readGeneralWardrobe } from '@/lib/mount-index/general-wardrobe';
-import { itemFilesOf, type ItemWriteGuard } from '@/lib/mount-index/item-store';
+import { filesOfItems, itemFilesOf, type ItemDeleteOptions, type ItemWriteGuard } from '@/lib/mount-index/item-store';
+import { assertFilesRemoved, type ProjectionResult } from '@/lib/mount-index/vault-projection';
+import { CHARACTER_WARDROBE_JSON_PATH } from '@/lib/characters/vault/layout';
 import { guardDocumentWrites } from '@/lib/mount-index/database-store';
 import { getErrorMessage } from '@/lib/error-utils';
 import { processSingleton } from '@/lib/utils/process-singleton';
@@ -104,6 +106,8 @@ export async function readMountItems(mount: WardrobeMount): Promise<WardrobeItem
 interface WardrobeMountScan {
   items: WardrobeItem[];
   duplicatePaths: Set<string>;
+  /** The id each of those carries. */
+  copyIds: Map<string, string>;
   /** Each item's current file, by id. */
   pathById: Map<string, string>;
 }
@@ -113,10 +117,11 @@ async function scanMountItems(mount: WardrobeMount): Promise<WardrobeMountScan> 
     mount.mountPointId,
     mount.characterId ?? undefined,
   );
-  if (!vault) return { items: [], duplicatePaths: new Set(), pathById: new Map() };
+  if (!vault) return { items: [], duplicatePaths: new Set(), copyIds: new Map(), pathById: new Map() };
   return {
     items: vault.items.map((item) => ({ ...item, characterId: mount.characterId })),
     duplicatePaths: vault.duplicatePaths ?? new Set(),
+    copyIds: new Map((vault.duplicates ?? []).map(({ path, itemId }) => [path, itemId])),
     pathById: vault.pathById ?? new Map(),
   };
 }
@@ -126,8 +131,8 @@ function projectScanned(
   mount: WardrobeMount,
   scan: WardrobeMountScan,
   items: readonly WardrobeItem[],
-  opts: { checkOnly?: boolean } = {},
-): Promise<void> {
+  opts: { checkOnly?: boolean; removing?: ReadonlySet<string> } = {},
+): Promise<ProjectionResult> {
   return projectVaultWardrobe(mount.mountPointId, mount.characterId ?? mount.mountPointId, items, {
     duplicatePaths: scan.duplicatePaths,
     pathById: scan.pathById,
@@ -396,7 +401,9 @@ const WARDROBE_TREE: ItemFolderTree<WardrobeItem> = {
     treeScans.set(scan.items, scan);
     return scan.items;
   },
-  reproject: async (mount, items) => projectScanned(mount, treeScans.get(items) ?? await scanMountItems(mount), items),
+  reproject: async (mount, items) => {
+    await projectScanned(mount, treeScans.get(items) ?? await scanMountItems(mount), items);
+  },
   refile: (mount, patches, current) =>
     updateManyUnserialized(
       mount,
@@ -458,19 +465,38 @@ export function deleteFolderInMount(
 /** Refuse now what a delete of these items would be refused for; write nothing. An outfit that names one is written again. */
 export async function guardDeleteInMount(mount: WardrobeMount, ids: readonly string[]): Promise<void> {
   const scan = await scanMountItems(mount);
+  filesOfItems(scan.pathById, scan.copyIds, ids);
   const doomed = new Set(ids);
   await projectScanned(mount, scan, scan.items.filter((item) => !doomed.has(item.id)), { checkOnly: true });
 }
 
-/** Delete items from the folder in one write; the ids that were there and are gone. */
-export async function deleteInMount(mount: WardrobeMount, ids: readonly string[]): Promise<string[]> {
+/**
+ * Delete items from the folder in one write; the ids that were there and are gone.
+ * Throws when a file could not be removed: nothing that names the item may change then.
+ * Refused while another file carries the id of one (`filesOfItems`).
+ *
+ * An outfit that names a deleted item is written before the file goes, unlike a kit
+ * in the item-store kernel, because that write takes nothing from it: the piece it
+ * had by its title it then has by its id, which is right whether the file goes, stays
+ * or moves to another tier. A title whose file has gone would name nothing.
+ */
+export async function deleteInMount(
+  mount: WardrobeMount,
+  ids: readonly string[],
+  { guard }: ItemDeleteOptions<WardrobeItem> = {},
+): Promise<string[]> {
   return runSerialized(mount.mountPointId, async () => {
     const scan = await scanMountItems(mount);
     const current = scan.items;
+    guard?.(current);
     const wanted = new Set(ids);
     const removed = current.filter((i) => wanted.has(i.id)).map((i) => i.id);
     if (removed.length === 0) return [];
-    await projectScanned(mount, scan, current.filter((i) => !wanted.has(i.id)));
+    const files = filesOfItems(scan.pathById, scan.copyIds, removed);
+    const { notRemoved } = await projectScanned(mount, scan, current.filter((i) => !wanted.has(i.id)), { removing: files });
+    // An item with no file of its own was read from the legacy file.
+    const legacy = removed.some((id) => !scan.pathById.has(id)) ? [CHARACTER_WARDROBE_JSON_PATH] : [];
+    assertFilesRemoved(notRemoved, [...files, ...legacy]);
     logger.debug('Wardrobe items deleted from folder', {
       mountPointId: mount.mountPointId,
       scope: mount.scope,
