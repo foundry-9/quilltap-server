@@ -382,7 +382,7 @@ Flags: **B** a bug fix a user could notice; **C** a change under `packages/quill
 
 - What: §5.5 in `previewStatement`, `execute` and `printResult`, and the output schema.
 - Needs: nothing.
-- Test first, in `db-raw-sql-qt-text.integration.test.js`: a dry-run delete of a chat reports the rows the database itself ties to it (its conversation chunks; corrected 2027-01-01: `chat_messages` has no foreign key, so a chat's messages are not removed by SQL and are not listed). A delete with nothing below it reports no other rows and counts nothing. The search index's own tables are never listed. A `RETURNING` statement and one that sets a reference to null are covered.
+- Test first, in `db-raw-sql-qt-text.integration.test.js`: a dry-run delete of a chat reports the rows the database itself ties to it (its conversation chunks; corrected 2026-12-31: `chat_messages` has no foreign key, so a chat's messages are not removed by SQL and are not listed). A delete with nothing below it reports no other rows and counts nothing. The search index's own tables are never listed. A `RETURNING` statement and one that sets a reference to null are covered.
 - Docs: README, `help/database-protection.md`.
 
 **S16.P4. A backup beside a running server is made by the server.** Flags: B C. Medium, medium risk. Closes L294.
@@ -620,4 +620,4 @@ Left:
 - **A row that `INSERT OR REPLACE` or `UPDATE OR REPLACE` removes from the statement's own table is not reported** when nothing else changes with it. SQLite counts it nowhere. What cascades from it is reported.
 - **`maintenance run`'s preview leaves out what goes with the rows it counts:** the payload rows of an orphaned file and the transcript files of closed terminals. S16.P13 replaces that preview.
 
-Added at the landing by the coordinator (2027-01-01), from the last reading: what is left is filed as #1511. A table that a trigger edits in place can go unnamed when another table's replace uses up the total; a replace that overwrites in place with no other index is counted one too high; `EXPLAIN <statement>` typed in `db repl --write` prints a false "unknown"; the preview and a real run can disagree for a table with an empty cascade child. None is reachable in today's schema.
+Added at the landing by the coordinator (2026-12-31), from the last reading: what is left is filed as #1511. A table that a trigger edits in place can go unnamed when another table's replace uses up the total; a replace that overwrites in place with no other index is counted one too high; `EXPLAIN <statement>` typed in `db repl --write` prints a false "unknown"; the preview and a real run can disagree for a table with an empty cascade child. None is reachable in today's schema.

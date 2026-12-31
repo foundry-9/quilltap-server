@@ -591,7 +591,7 @@ A phase of another spec is written with its number, such as S3.P9. Phase entries
 - Bundles rebuilt. No SDK change. Docs: `salon-turn.md`.
 
 **S12.P6 Request-limit recovery files only a reply.** Flags B. Needs: none. Closes L243.
-- After the stream: a Stop before the first word files nothing and hands back `stopped`, which `runPrimaryStream` treats as a stopped turn and not as a failure to fail over from. No text falls through to the static message, or to `{ success: false }` in an autonomous room. The budget becomes `withReasoningHeadroom(1000)`. A Stop after some words are on screen keeps them: the partial reply is filed once, with no static text after it and no failover (the owner, 2027-01-01).
+- After the stream: a Stop before the first word files nothing and hands back `stopped`, which `runPrimaryStream` treats as a stopped turn and not as a failure to fail over from. No text falls through to the static message, or to `{ success: false }` in an autonomous room. The budget becomes `withReasoningHeadroom(1000)`. A Stop after some words are on screen keeps them: the partial reply is filed once, with no static text after it and no failover (the owner, 2026-12-31).
 - Test first: `recovery.service.test.ts` (an empty stream adds no empty message and uses the static text; the same with `staticFallback: false` answers `success: false`; Stop before the first word adds nothing).
 - Docs: `salon-turn.md`.
 
@@ -942,7 +942,7 @@ These are cases that rows already landed left behind, found by their own reports
 
 **The owner's, 2026-12-28.** D1 (commits, and the stops for P8 and P29), D2 (scope: the SDK, the plugins and `web/` callers are in), D3 (an issue per item), D4 (change the defaults), D5 (rooms run in the server process, which is why a tool declares no process), D6 (a failed read throws, which P8 and P36 rely on), D8 (the rule this spec builds), D12 (order).
 
-**The owner's, 2027-01-01.** A Stop during request-limit recovery keeps the words already on screen, as the help page promises for every Stop; only a Stop before the first word files nothing. This overrules the first sentence of P6 as it was written ("a Stop files nothing").
+**The owner's, 2026-12-31.** A Stop during request-limit recovery keeps the words already on screen, as the help page promises for every Stop; only a Stop before the first word files nothing. This overrules the first sentence of P6 as it was written ("a Stop files nothing").
 
 **Settled in this spec.** Each can be overruled before the phase named.
 
@@ -1239,9 +1239,9 @@ L224 is closed for a tool that hangs while it runs. The phase stays open for the
 - Left: the exported `executeTool` helper now takes its saved settings as optional, like the method; nothing calls it without them. After a timeout, `withTimeout` leaves its abort listener on the turn's signal until the turn ends.
 - Items struck: none.
 
-### S12.P6 — 2027-01-01
+### S12.P6 — 2026-12-31
 
-Request-limit recovery files only a reply. L243 is closed (#1514). An empty answer saves the standard explanation in a chat and fails the turn in an autonomous room. A Stop before the first word files nothing and ends the turn as stopped, with no failover. A Stop after words files those words once (the owner, 2027-01-01). The budget is `withReasoningHeadroom(1000)`. An outside coding tool wrote this row from a brief.
+Request-limit recovery files only a reply. L243 is closed (#1514). An empty answer saves the standard explanation in a chat and fails the turn in an autonomous room. A Stop before the first word files nothing and ends the turn as stopped, with no failover. A Stop after words files those words once (the owner, 2026-12-31). The budget is `withReasoningHeadroom(1000)`. An outside coding tool wrote this row from a brief.
 - Departures: none.
 - Left: a recovery whose stream fails after words, with no Stop, shows the words and then the standard text and saves only the standard text. A recovery reply is saved without `cleanReplyAsSeat`. Both are older than this row.
 - Items struck: none.

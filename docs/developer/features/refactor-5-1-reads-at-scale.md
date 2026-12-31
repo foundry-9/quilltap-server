@@ -874,4 +874,4 @@ Each gate uses `__tests__/helpers/source-tree.ts`, strips comments with its `str
 - **Changed test:** `web-search-handler.test.ts` mocks `safeFetch` in place of the global `fetch`; every case and assertion is kept.
 - Items struck: none.
 
-**S13.P11, 2027-01-01. The list mode by `messageId` is retired.** L262 is closed (#1513). The route and the contract no longer take the parameter; a request with neither `characterId` nor `chatId` is a 400 that names those two. `messageId` beside either of them is ignored, as it was. No departure from the plan. An outside coding tool wrote this row from a brief.
+**S13.P11, 2026-12-31. The list mode by `messageId` is retired.** L262 is closed (#1513). The route and the contract no longer take the parameter; a request with neither `characterId` nor `chatId` is a 400 that names those two. `messageId` beside either of them is ignored, as it was. No departure from the plan. An outside coding tool wrote this row from a brief.

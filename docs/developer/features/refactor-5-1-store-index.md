@@ -755,7 +755,7 @@ The owner ruled on 2026-12-31 that a store that is switched off takes no write, 
 
 Flags: B W C !. Closes #1512. Needs S9.P32.
 
-The owner settled on 2027-01-01 what switching a store off means; the issue holds it in full. It freezes the store: the contents stay exactly as they are until it is switched on, and nothing that would have gone into it is silently lost. S9.P32 is the half that stops every write. This row does the rest, and reverses two things that landed before the meaning was settled (S9.P31 refuses a dry run and a sync towards the disk; S9.P32 lets an overwriting import replace such a store).
+The owner settled on 2026-12-31 what switching a store off means; the issue holds it in full. It freezes the store: the contents stay exactly as they are until it is switched on, and nothing that would have gone into it is silently lost. S9.P32 is the half that stops every write. This row does the rest, and reverses two things that landed before the meaning was settled (S9.P31 refuses a dry run and a sync towards the disk; S9.P32 lets an overwriting import replace such a store).
 
 1. **Still readable.** Quilltap, characters and search read a frozen store. The readers that ask the reach functions (`lib/mount-index/reach.ts`) for `enabled: 'require'` are judged one by one. A scan and the embedding of a frozen store stay off: the index is frozen with it.
 2. **Read-only operations pass:** a dry run of a sync, a sync towards the disk, an export.
@@ -789,7 +789,7 @@ By hand on the scratch instance, each deferrable but S9.P14's: S9.P7 (a folder s
 
 **Owner decisions that bind this spec:** D1 (each row is committed as it passes; migrations and high-risk diffs stop), D2 (scope), D3 (an issue for each bug; security findings stay private), D4 (change the defaults), D5 (autonomous turns in the server process, so their document writes take leases like any other), D6 (failed reads throw), D9 (symbolic links stay as they are, in S8), D10 (held uploads stay in the database), D11 (frontmatter closes any text file, and the link records why), D12 (the order of the runbook), D14 (a block that does not parse and shows a closing policy line closes the file, and so does a block that never ends; both with a warning).
 
-**The owner's, 2026-12-31 and 2027-01-01, on a store that is switched off.** It is frozen: its contents stay exactly as they are until it is switched on, and nothing that would have gone into it is silently lost. No write reaches it: not a sync, not a save through a hard link, not Quilltap's own records (S9.P31, S9.P32). It stays readable by Quilltap, characters and search; read-only operations pass; an overwriting import is refused; removals wait for switch-on; the three built-in stores refuse to be switched off; the switch is named Frozen (S9.P33, #1512). Hiding a store from some characters is not this switch's job (#1509).
+**The owner's, 2026-12-31 and 2026-12-31, on a store that is switched off.** It is frozen: its contents stay exactly as they are until it is switched on, and nothing that would have gone into it is silently lost. No write reaches it: not a sync, not a save through a hard link, not Quilltap's own records (S9.P31, S9.P32). It stays readable by Quilltap, characters and search; read-only operations pass; an overwriting import is refused; removals wait for switch-on; the three built-in stores refuse to be switched off; the switch is named Frozen (S9.P33, #1512). Hiding a store from some characters is not this switch's job (#1509).
 
 **Settled in this spec:**
 
