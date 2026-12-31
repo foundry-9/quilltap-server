@@ -13,40 +13,29 @@
  * skipped or ignored.
  */
 
-import { readSourceFiles } from '../../../helpers/source-tree'
+import { isRetiredChatEventType } from '@/lib/schemas/chat.types'
 
-const ROOTS = ['lib', 'server', 'web/src']
-const PREDICATE_FILE = 'lib/schemas/chat.types.ts'
-const LITERAL = /['"]context-summary['"]/g
+import { defineFence } from '../../../helpers/fence'
 
-describe('no context-summary rows', () => {
-  const files = readSourceFiles({ roots: ROOTS, extensions: ['.ts', '.tsx', '.js', '.mjs'] })
+defineFence({
+  name: 'the retired context-summary row type',
+  door: 'isRetiredChatEventType (lib/schemas/chat.types.ts)',
+  roots: ['lib', 'server', 'web/src'],
+  extensions: ['.ts', '.tsx', '.js', '.mjs'],
+  sees: ['lib/schemas/chat.types.ts', 'server/main.ts', 'web/src/app/app.ts'],
+  find: /['"]context-summary['"]/,
+  allowed: {
+    'lib/schemas/chat.types.ts': { reason: 'the one list of retired types', matches: 1 },
+  },
+  catches: ["await addMessage({ type: 'context-summary', context })", 'if (row.type === "context-summary") skip()'],
+  passes: [
+    "import { x } from '@/lib/chat/context-summary'",
+    "task('update-context-summary')",
+    'isRetiredChatEventType(row.type)',
+  ],
+})
 
-  it('scans the production tree', () => {
-    expect(files.length).toBeGreaterThan(500)
-  })
-
-  it("names 'context-summary' only in the retired-type set", () => {
-    const offenders: string[] = []
-    for (const { rel, text } of files) {
-      if (rel === PREDICATE_FILE) continue
-      text.split('\n').forEach((line, i) => {
-        if (LITERAL.test(line)) offenders.push(`${rel}:${i + 1}: ${line.trim()}`)
-        LITERAL.lastIndex = 0
-      })
-    }
-    expect(offenders).toEqual([])
-  })
-
-  it('the predicate file spells it once, in RETIRED_CHAT_EVENT_TYPES', () => {
-    const file = files.find((f) => f.rel === PREDICATE_FILE)
-    expect(file).toBeDefined()
-    const lines = file!.text.split('\n').filter((line) => {
-      const hit = LITERAL.test(line)
-      LITERAL.lastIndex = 0
-      return hit
-    })
-    expect(lines).toHaveLength(1)
-    expect(lines[0]).toMatch(/RETIRED_CHAT_EVENT_TYPES[^=]*=\s*new Set\(\['context-summary'\]\)/)
-  })
+it('the predicate knows the retired type, and no live one', () => {
+  expect(isRetiredChatEventType('context-summary')).toBe(true)
+  expect(isRetiredChatEventType('message')).toBe(false)
 })

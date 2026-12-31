@@ -393,6 +393,7 @@
 
 #### Internal
 
+- Ten tests that hold a rule in the source are written with `defineFence`, so an allowance that is no longer needed fails. Eight such allowances are gone. Nothing in the app changed.
 - Recovery of interrupted installs removes temp files a crash left beside a swap lock (`.locks/*.lock.<pid>.<hex>.tmp`, once settled). (#1466) A new gate, `ensure-loaded-callers.test.ts`, fails for a file that makes a provider without calling `ensurePluginsLoaded()`. `registryFailureKind` in `lib/plugins/registry-client.ts` is the one reading of a failed registry call. Thin tests named in #1469 were strengthened.
 - Three end-to-end tests of the Salon no longer fail now and then on CI. They held back the chat's reads as soon as the chat was open, which could catch the read that ends the opening turn, so the test's own line was never sent. They now start holding when the line is sent (`holdOnceSent`).
 - The state-file fences (`utility-chokepoints.test.ts`) read a write call's arguments by counting brackets, so a target built with nested calls, or a body wrapped in `Buffer.from(…)`, is seen; a call the scanner cannot close is reported. (#1456)

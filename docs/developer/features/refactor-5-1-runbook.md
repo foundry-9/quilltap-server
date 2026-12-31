@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 164 of 544 rows have landed; the last is S9.P2 (2026-12-30). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 165 of 544 rows have landed; the last is S17.P7 (2026-12-30). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -139,7 +139,7 @@ One comment stripper, one helper for a fence and the gate over the gates; a chea
 | S17.P3 | The write-return gate covers what the child loads |  |  |  | #1230 (L303) | 2026-12-28 |
 | S17.P4 | One way to the container |  |  |  | #1430 (L304) | 2026-12-29 |
 | S17.P5 | One helper for a fence, and the gate over the gates | S17.P1 |  |  |  | 2026-12-28 |
-| S17.P7 | Stale allowances, first half | S17.P5 |  |  |  | |
+| S17.P7 | Stale allowances, first half | S17.P5 |  |  |  | 2026-12-30 |
 | S17.P9 | Fences for the doors that have none | S17.P5 |  |  |  | 2026-12-29 |
 | S17.P10 | A real instance from a template |  |  |  |  | 2026-12-28 |
 | S17.P11 | fakeRepositories |  |  |  |  | 2026-12-28 |

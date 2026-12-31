@@ -12,88 +12,88 @@
  *   (d) no file hand-lists the managed fields as a literal set.
  */
 
-import { readSourceFiles, stripComments as code } from '../../../helpers/source-tree'
+import { defineFence, hitAt, type FenceFile, type Hit } from '../../../helpers/fence'
 
-const SCAN_DIRS = ['lib', 'server', 'web/src']
-const VAULT_DIR = 'lib/characters/vault/'
+const SOURCE = ['lib', 'server', 'web/src'] as const
+const VAULT_DIR = 'lib/characters/vault'
+const SEES = ['lib/characters/kind.ts', 'server/main.ts', 'web/src/app/app.ts'] as const
+
+/** The managed set mixes text fields with the vault's settings and sub-collections. */
+const TEXT_FIELDS = ['identity', 'description', 'manifesto', 'personality', 'exampleDialogues', 'firstMessage', 'title']
+const SETTINGS = [
+  'talkativeness', 'systemPrompts', 'scenarios', 'metadata', 'pronouns', 'aliases', 'birthday',
+  'canChooseOutfit', 'canDrawDiagrams', 'diagramStyle', 'kind', 'physicalDescription',
+]
 
 /**
- * Other stores with their own layouts that happen to share a file name
- * (a project's or a group's `description.md` / `properties.json`).
+ * Each list that names three text fields and three settings: a hand-kept copy of
+ * the managed set. A list of text fields alone (a template scan, a wizard's field
+ * picker) is a different concept and fine.
  */
-const OTHER_LAYOUTS = ['lib/projects/project-store/', 'lib/groups/group-store/']
+function managedFieldLists(file: FenceFile): Hit[] {
+  const hits: Hit[] = []
+  for (const list of file.code.matchAll(/\[([^\[\]]{0,800})\]/g)) {
+    const named = (fields: string[]) => fields.filter((field) => new RegExp(`['"]${field}['"]`).test(list[1])).length
+    if (named(TEXT_FIELDS) >= 3 && named(SETTINGS) >= 3) hits.push(hitAt(file, list.index, list[0].length))
+  }
+  return hits
+}
 
-const VAULT_PATHS = [
-  'properties.json', 'metadata.json', 'identity.md', 'description.md', 'manifesto.md',
-  'personality.md', 'example-dialogues.md', 'physical-description.md', 'physical-prompts.json',
-]
+defineFence({
+  name: 'character vault file paths',
+  door: 'the constants of lib/characters/vault/paths.ts',
+  roots: SOURCE,
+  exclude: [VAULT_DIR],
+  sees: SEES,
+  find: /(['"])(?:properties\.json|metadata\.json|identity\.md|description\.md|manifesto\.md|personality\.md|example-dialogues\.md|physical-description\.md|physical-prompts\.json)\1/,
+  // Other stores with their own layouts that happen to share a file name.
+  allowed: {
+    'lib/projects/project-store/schema.ts': { reason: "a project's own store layout", matches: 2 },
+    'lib/groups/group-store/schema.ts': { reason: "a group's own store layout", matches: 2 },
+  },
+  catches: ["const PATH = 'properties.json'", 'await readDocument(mountPointId, "identity.md")'],
+  passes: ['await readDocument(mountPointId, CHARACTER_IDENTITY_MD_PATH)', "const PATH = 'Knowledge/identity.md'"],
+})
 
-const LAYOUT_CONSTANTS = [
-  'CHARACTER_PROPERTIES_JSON_PATH', 'CHARACTER_METADATA_JSON_PATH', 'CHARACTER_IDENTITY_MD_PATH',
-  'CHARACTER_DESCRIPTION_MD_PATH', 'CHARACTER_MANIFESTO_MD_PATH', 'CHARACTER_PERSONALITY_MD_PATH',
-  'CHARACTER_EXAMPLE_DIALOGUES_MD_PATH', 'CHARACTER_PHYSICAL_DESCRIPTION_MD_PATH', 'CHARACTER_PHYSICAL_PROMPTS_JSON_PATH',
-]
+defineFence({
+  name: 'character layout files written through the document store',
+  door: 'the vault module (lib/characters/vault/write.ts)',
+  roots: SOURCE,
+  exclude: [VAULT_DIR],
+  sees: SEES,
+  find: /writeDatabaseDocument\(\s*[^,]+,\s*CHARACTER_(?:PROPERTIES_JSON|METADATA_JSON|IDENTITY_MD|DESCRIPTION_MD|MANIFESTO_MD|PERSONALITY_MD|EXAMPLE_DIALOGUES_MD|PHYSICAL_DESCRIPTION_MD|PHYSICAL_PROMPTS_JSON)_PATH\b/,
+  catches: [
+    'await writeDatabaseDocument(mountPointId, CHARACTER_IDENTITY_MD_PATH, text)',
+    'await writeDatabaseDocument(\n  character.vaultId,\n  CHARACTER_PROPERTIES_JSON_PATH,\n  json,\n)',
+  ],
+  passes: ['await writeDatabaseDocument(mountPointId, PROJECT_DESCRIPTION_MD_PATH, text)'],
+})
 
-// Comments are stripped (`code`), so a docblock naming a file is not a spelling.
-const sourceFiles = () => readSourceFiles({ roots: SCAN_DIRS })
+defineFence({
+  name: 'the whole-character projection',
+  door: "the repository's binding (lib/characters/vault/binding.ts), never with a raw row",
+  roots: [...SOURCE, 'migrations/scripts'],
+  sees: ['lib/characters/vault/write.ts', 'server/main.ts', 'web/src/app/app.ts'],
+  find: /\bwriteCharacterVaultManagedFields\(/,
+  allowed: {
+    'lib/characters/vault/write.ts': { reason: 'the function itself, declared once', matches: 1 },
+    'lib/characters/vault/binding.ts': { reason: 'the repository binding: create, and the restore fallback', matches: 1 },
+    'migrations/scripts/cutover-characters-to-vault.ts': { reason: 'the frozen 4.6 cutover', matches: 1 },
+  },
+  catches: ['await writeCharacterVaultManagedFields(mountPointId, { character })'],
+  passes: ["import { writeCharacterVaultManagedFields } from '@/lib/characters/vault/write'"],
+})
 
-const outsideVault = () => sourceFiles().filter(({ rel }) => !rel.startsWith(VAULT_DIR))
-
-describe('the character vault layout is spelled once', () => {
-  it('(a) no file outside lib/characters/vault/ spells a vault file path', () => {
-    const offenders: string[] = []
-    for (const { rel, text } of outsideVault()) {
-      if (OTHER_LAYOUTS.some((dir) => rel.startsWith(dir))) continue
-      const body = code(text)
-      for (const p of VAULT_PATHS) {
-        if (body.includes(`'${p}'`) || body.includes(`"${p}"`)) offenders.push(`${rel}: ${p}`)
-      }
-    }
-    expect(offenders).toEqual([])
-  })
-
-  it('(b) no file outside lib/characters/vault/ writes a layout file through the document store', () => {
-    const offenders: string[] = []
-    const write = /writeDatabaseDocument\(\s*[^,]+,\s*([A-Z_]+)/g
-    for (const { rel, text } of outsideVault()) {
-      for (const m of code(text).matchAll(write)) {
-        if (LAYOUT_CONSTANTS.includes(m[1])) offenders.push(`${rel}: ${m[1]}`)
-      }
-    }
-    expect(offenders).toEqual([])
-  })
-
-  it('(c) the whole-character projection has exactly its two sanctioned callers', () => {
-    const callers: string[] = []
-    const files = [...sourceFiles(), ...readSourceFiles({ roots: ['migrations/scripts'], extensions: ['.ts'], includeTests: true })]
-    for (const { rel, text } of files) {
-      const count = (code(text).match(/\bwriteCharacterVaultManagedFields\(/g) ?? []).length
-      const declared = rel === `${VAULT_DIR}write.ts` ? 1 : 0
-      for (let i = declared; i < count; i++) callers.push(rel)
-    }
-    expect(callers.sort()).toEqual([
-      'lib/characters/vault/binding.ts', // the repository binding: create, and the restore fallback
-      'migrations/scripts/cutover-characters-to-vault.ts', // the frozen 4.6 cutover
-    ])
-  })
-
-  it('(d) no file hand-lists the managed fields', () => {
-    const offenders: string[] = []
-    // A list of TEXT fields (a template scan, a wizard's field picker) is a
-    // different concept and fine. The managed SET mixes text fields with the
-    // vault's settings and sub-collections: three of each in one list is a
-    // hand-kept copy of it.
-    const text = ['identity', 'description', 'manifesto', 'personality', 'exampleDialogues', 'firstMessage', 'title']
-    const settings = ['talkativeness', 'systemPrompts', 'scenarios', 'metadata', 'pronouns', 'aliases', 'birthday', 'canChooseOutfit', 'canDrawDiagrams', 'diagramStyle', 'kind', 'physicalDescription']
-    const quoted = (body: string, n: string) => new RegExp(`['"]${n}['"]`).test(body)
-    for (const { rel, text: src } of outsideVault()) {
-      if (rel === 'lib/schemas/character.types.ts') continue
-      for (const list of code(src).matchAll(/\[([^\[\]]{0,800})\]/g)) {
-        const t = text.filter((n) => quoted(list[1], n))
-        const v = settings.filter((n) => quoted(list[1], n))
-        if (t.length >= 3 && v.length >= 3) offenders.push(`${rel}: ${[...t, ...v].join(', ')}`)
-      }
-    }
-    expect(offenders).toEqual([])
-  })
+defineFence({
+  name: 'the managed fields listed by hand',
+  door: 'the layout (lib/characters/vault/layout.ts)',
+  roots: SOURCE,
+  exclude: [VAULT_DIR],
+  sees: SEES,
+  find: managedFieldLists,
+  catches: ["const MANAGED = ['identity', 'description', 'title', 'aliases', \"pronouns\", 'scenarios']"],
+  passes: [
+    "const TEXTS = ['identity', 'description', 'manifesto', 'personality', 'title']",
+    "const SOME = ['identity', 'description', 'title', 'aliases', 'pronouns']",
+  ],
 })

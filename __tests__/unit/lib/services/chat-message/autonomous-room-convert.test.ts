@@ -73,15 +73,27 @@ describe('ChatsRepository.convertAutonomousRoomToSalon', () => {
     const self = { readValidForUpdate: jest.fn(async () => ({ id: CHAT, chatType: 'autonomous' })), update }
     await ChatsRepository.prototype.convertAutonomousRoomToSalon.call(self as never, CHAT)
     expect(update).toHaveBeenCalledTimes(1)
-    expect(update.mock.calls[0][1]).toMatchObject({
+    // Every field of the block, so that a narrower write cannot leave a budget or a run behind.
+    expect(update.mock.calls[0][1]).toEqual({
       chatType: 'salon',
-      scheduleCron: null,
-      scheduleNextRunAt: null,
       budgetMaxTurns: null,
       budgetMaxTokens: null,
+      budgetMaxWallClockMs: null,
+      budgetEstimatedSpendCapUSD: null,
+      scheduleCron: null,
+      scheduleFreshnessWindowMs: null,
+      scheduleNextRunAt: null,
+      scheduleLastRunAt: null,
       runState: null,
       currentRunId: null,
+      runStateMessage: null,
+      runStartedAt: null,
+      runEndedAt: null,
+      runPausedAt: null,
+      runPausedAccumMs: null,
       runTurnsConsumed: null,
+      runTokensConsumed: null,
+      runSpendUSD: null,
       runMilestonesAnnounced: 0,
       runDestructiveToolsAllowed: 0,
       budgetExcludeCacheHits: 1,

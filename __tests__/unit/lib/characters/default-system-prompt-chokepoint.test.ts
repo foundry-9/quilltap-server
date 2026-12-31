@@ -11,25 +11,17 @@
  * re-deriving the order.
  */
 
-import { readSourceFiles } from '../../../helpers/source-tree'
+import { defineFence } from '../../../helpers/fence'
 
-const DOOR = 'lib/schemas/default-system-prompt.ts'
-const RAW_FLAG_READ = /systemPrompts\s*\??\.\s*find\(\s*\(?\s*\w+(\s*:[^)]*)?\)?\s*=>\s*\w+\.isDefault\s*\)/
-
-describe('default system prompt chokepoint', () => {
-  it('no server file picks a character default by the isDefault flag alone', () => {
-    const offenders: string[] = []
-    for (const { rel, text } of readSourceFiles({ roots: ['lib', 'server/routes'] })) {
-      if (rel === DOOR) continue
-      text.split('\n').forEach((line, i) => {
-        if (RAW_FLAG_READ.test(line)) offenders.push(`${rel}:${i + 1}`)
-      })
-    }
-    expect(offenders).toEqual([])
-  })
-
-  it('the pattern still catches the shape it guards against', () => {
-    expect(RAW_FLAG_READ.test('character.systemPrompts.find(p => p.isDefault)')).toBe(true)
-    expect(RAW_FLAG_READ.test('character.systemPrompts?.find((p: { isDefault: boolean }) => p.isDefault)')).toBe(true)
-  })
+defineFence({
+  name: 'default system prompt by its flag',
+  door: 'resolveDefaultSystemPrompt (lib/schemas/default-system-prompt.ts)',
+  roots: ['lib', 'server/routes'],
+  sees: ['lib/schemas/default-system-prompt.ts', 'server/routes/v1/characters/[id]/prompts/[promptId]/route.ts'],
+  find: /systemPrompts\s*\??\.\s*find\(\s*\(?\s*\w+(\s*:[^)]*)?\)?\s*=>\s*\w+\.isDefault\s*\)/,
+  catches: [
+    'character.systemPrompts.find(p => p.isDefault)',
+    'character.systemPrompts?.find((p: { isDefault: boolean }) => p.isDefault)',
+  ],
+  passes: ['character.systemPrompts?.find((p) => p.id === promptId)', 'resolveDefaultSystemPrompt(character)'],
 })

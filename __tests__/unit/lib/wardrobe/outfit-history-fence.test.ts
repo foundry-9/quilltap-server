@@ -4,62 +4,77 @@
  * - `chat_wardrobe_history` DDL is spelled only by its DDL module.
  * - The only runtime writer is `wardrobeHistory.settle`; `upsertRows` is for
  *   restore and import only.
- * - `settle` is a buffered write in the job child.
+ * - `settle` is classified as a write, so the job child buffers it.
  * - The per-turn wardrobe containers are made only by
  *   `newWardrobeTurnContainers`, so no orchestrator forgets the history map.
  */
 
-import fs from 'fs'
-import path from 'path'
-import { readSourceFiles } from '../../../helpers/source-tree'
+import { classifyRepositoryMethod } from '@/lib/repositories/method-classification'
 
-const ROOT = process.cwd()
-const SCAN_DIRS = ['lib', 'server', 'migrations', 'web/src']
+import { defineFence } from '../../../helpers/fence'
 
-const sourceFiles = () =>
-  readSourceFiles({ roots: SCAN_DIRS, includeTests: true, exclude: [/(^|\/)__tests__\//] })
+const SOURCE = ['lib', 'server', 'migrations', 'web/src'] as const
+const DDL = 'lib/database/backends/sqlite/chat-wardrobe-history-ddl.ts'
 
-describe('outfit history fences', () => {
-  const files = sourceFiles()
+defineFence({
+  name: 'the chat_wardrobe_history table',
+  door: 'the DDL module (chat-wardrobe-history-ddl.ts)',
+  roots: SOURCE,
+  sees: [DDL, 'server/main.ts'],
+  find: /CREATE (?:TABLE|UNIQUE INDEX|INDEX)[^`]*chat_wardrobe_history/,
+  allowed: { [DDL]: { reason: 'the one spelling of the table', matches: 3 } },
+  catches: [
+    'db.exec(`CREATE TABLE IF NOT EXISTS "chat_wardrobe_history" ("id" TEXT)`)',
+    'db.exec(`CREATE INDEX "i" ON "chat_wardrobe_history" ("chatId")`)',
+  ],
+  passes: [
+    'db.exec(`CREATE TABLE "chat_avatar_timeline" ("id" TEXT)`)',
+    'db.exec(`SELECT * FROM "chat_wardrobe_history"`)',
+  ],
+})
 
-  it('no code outside the DDL module creates chat_wardrobe_history', () => {
-    const offenders = files
-      .filter(({ rel }) => rel !== 'lib/database/backends/sqlite/chat-wardrobe-history-ddl.ts')
-      .filter(({ text }) => /CREATE (TABLE|UNIQUE INDEX|INDEX)[^`]*chat_wardrobe_history/.test(text))
-      .map(({ rel }) => rel)
-    expect(offenders).toEqual([])
-  })
+defineFence({
+  name: 'chat_wardrobe_history rows written by hand',
+  door: 'the wardrobeHistory repository',
+  roots: SOURCE,
+  sees: [DDL, 'server/main.ts'],
+  find: /(?:INSERT INTO|UPDATE|DELETE FROM)\s+"?chat_wardrobe_history/,
+  allowed: { [DDL]: { reason: 'holds the shared insert statement', matches: 1 } },
+  catches: [
+    'db.prepare(`INSERT INTO "chat_wardrobe_history" ("id") VALUES (?)`)',
+    "db.exec('DELETE FROM chat_wardrobe_history')",
+  ],
+  passes: ['db.prepare(`SELECT * FROM "chat_wardrobe_history"`)'],
+})
 
-  it('no code outside the repository, the seed migration and the DDL module inserts history rows by hand', () => {
-    const sanctioned = new Set([
-      'lib/database/backends/sqlite/chat-wardrobe-history-ddl.ts',
-      'lib/database/repositories/chat-wardrobe-history.repository.ts',
-    ])
-    const offenders = files
-      .filter(({ rel }) => !sanctioned.has(rel))
-      .filter(({ text }) => /(INSERT INTO|UPDATE|DELETE FROM)\s+"?chat_wardrobe_history/.test(text))
-      .map(({ rel }) => rel)
-    expect(offenders).toEqual([])
-  })
+defineFence({
+  name: 'wardrobeHistory.upsertRows',
+  door: 'wardrobeHistory.settle: upsertRows is for restore and import',
+  roots: SOURCE,
+  sees: ['lib/backup/restore/restore.ts', 'server/main.ts'],
+  find: /wardrobeHistory\.upsertRows\(/,
+  allowed: {
+    'lib/backup/restore/restore.ts': { reason: 'a restore puts the rows back', matches: 1 },
+    'lib/import/quilltap-import/import-wardrobe-history.ts': { reason: 'an import puts the rows back', matches: 1 },
+  },
+  catches: ['await repos.wardrobeHistory.upsertRows(rows)'],
+  passes: [
+    'await repos.wardrobeHistory.settle(chatId, characterId, entry)',
+    'await repos.avatarTimeline.upsertRows(rows)',
+  ],
+})
 
-  it('wardrobeHistory.upsertRows is called only from restore and import', () => {
-    const offenders = files
-      .filter(({ text }) => /wardrobeHistory\.upsertRows\(/.test(text))
-      .map(({ rel }) => rel)
-      .filter((rel) => !rel.startsWith('lib/backup/restore/') && !rel.startsWith('lib/import/'))
-    expect(offenders).toEqual([])
-  })
+defineFence({
+  name: 'the wardrobe containers of a turn',
+  door: 'newWardrobeTurnContainers (lib/wardrobe/turn-containers.ts)',
+  roots: SOURCE,
+  sees: ['lib/wardrobe/turn-containers.ts', 'server/main.ts'],
+  find: /pendingWardrobeAnnouncements:\s*new Set/,
+  allowed: { 'lib/wardrobe/turn-containers.ts': { reason: 'the door itself, makes them all', matches: 1 } },
+  catches: ['const context = { pendingWardrobeAnnouncements: new Set<string>() }'],
+  passes: ['const context = { ...newWardrobeTurnContainers() }'],
+})
 
-  it('no turn creates the announcement set by hand (newWardrobeTurnContainers makes both)', () => {
-    const offenders = files
-      .filter(({ rel }) => rel !== 'lib/wardrobe/turn-containers.ts')
-      .filter(({ text }) => /pendingWardrobeAnnouncements:\s*new Set/.test(text))
-      .map(({ rel }) => rel)
-    expect(offenders).toEqual([])
-  })
-
-  it('settle is a buffered write in the job child', () => {
-    const proxy = fs.readFileSync(path.join(ROOT, 'lib/repositories/method-classification.ts'), 'utf8')
-    expect(proxy).toMatch(/'wardrobeHistory\.settle':\s*'write'/)
-  })
+it('settle is classified as a write', () => {
+  expect(classifyRepositoryMethod('wardrobeHistory', 'settle')).toBe('write')
 })

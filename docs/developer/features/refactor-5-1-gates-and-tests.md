@@ -822,3 +822,28 @@ Departures from the plan:
 - **`doc-mount-points` `create` is allowed.** It reads every store to refuse a name that is taken, and never answers an existing row.
 
 What the fences cannot see: a `setTimeout` that arms itself again, or `setInterval` under another name; a listener on `process` under another name, or chained after another; and a find or a create that is moved into a helper method or made on the raw collection, as the built-in template seeders do.
+
+**S17.P7 — Stale allowances, first half (2026-12-30).** Landed: ten tests in `api`, `characters`, `chat`, `history` and `wardrobe` are written with `defineFence`, and their lines in `architecture/gate-hygiene.json` are gone. `atlas` and `disguises` had no entry left. The fences found no live violation, and no production code changed. Each stale allowance was shown failing before it was deleted.
+
+Stale allowances removed, eight:
+
+- `content-disposition-chokepoint.test.ts`: `lib/api/content-disposition.ts`.
+- `error-body-chokepoint.test.ts`: `lib/api/responses.ts`.
+- `default-system-prompt-chokepoint.test.ts`: `lib/schemas/default-system-prompt.ts`.
+- `kind-chokepoint.test.ts`: `lib/characters/kind.ts`.
+- `vault-chokepoint.test.ts`: `lib/schemas/character.types.ts`, for the list of managed fields.
+- `tool-permit-chokepoint.test.ts`: `lib/chat/tool-executor.ts` and `lib/services/chat-message/orchestrator.service.ts`, for a tool loop without an offer.
+- `outfit-history-fence.test.ts`: `lib/database/repositories/chat-wardrobe-history.repository.ts`, for rows written by hand.
+
+`chat-type-writer-chokepoint`, `no-context-summary-rows` and `history-chokepoints` had none.
+
+Departures from the plan:
+
+- **Folders that were excused whole are now files with counts:** restore and import in the history and outfit fences, and the project and group stores in the vault fence. The folders that own a table or the vault stay out of the scan, by `exclude`.
+- **Checks on one file's text became allowances or behavior cases.** The checks that the executor asks the permit and that the Salon turn takes its offer from the slate are allowances that must match, so `resolveToolPermit` may now be called in `runToolCall` alone. `settle` is asked of `classifyRepositoryMethod`, and the retired row type of `isRetiredChatEventType`. The checks that the repository door writes `chatType` and that both readers call `errorSentence` are gone: `autonomous-room-convert.test.ts`, `api-error-message.test.ts` and `fetch-helpers.test.ts` test what those do. `autonomous-room-convert.test.ts` now asserts every field the door writes, where it asserted half of them.
+
+Left, with their lines on the list:
+
+- **For S2.P11:** `equip-chokepoint-fence.test.ts`, which that phase rewrites.
+- **The helper cannot hold the whole test:** `opening-chokepoints.test.ts` has fences with allowances and no stale check, but it also counts the mocks in the route tests, and `defineFence` never scans tests. `web-standard-handlers.test.ts` scans the tests too, and excuses only itself. The row that takes `opening-chokepoints` has to split it or give its case (f) another home.
+- **No allowlist without a stale check:** `raw-error-text.test.ts` has its own stale check. `client-action-literals.test.ts` compares URLs with the route registry, and its table is checked both ways. `stream-frames-chokepoint.test.ts` and the last block of `labelled-transcript.test.ts` search for forbidden forms and excuse no file. `vault-paths-client-safe.test.ts` walks an import graph. `readiness-gate.test.ts` and `slot-guidance.test.ts` test behavior and the text of a few named files.

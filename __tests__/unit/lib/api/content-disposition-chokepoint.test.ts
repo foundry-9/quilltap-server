@@ -8,20 +8,17 @@
  * `filename*` form; every route that names a download calls it.
  */
 
-import { readSourceFiles } from '../../../helpers/source-tree'
+import { defineFence } from '../../../helpers/fence'
 
-const SCAN_DIRS = ['server', 'lib']
-const BUILDER = 'lib/api/content-disposition.ts'
-
-describe('Content-Disposition chokepoint', () => {
-  it('no server file spells a filename= header by hand', () => {
-    const offenders: string[] = []
-    for (const { rel, text } of readSourceFiles({ roots: SCAN_DIRS, includeTests: true })) {
-      if (rel === BUILDER) continue
-      text.split('\n').forEach((line, i) => {
-        if (/(attachment|inline);\s*filename=/.test(line)) offenders.push(`${rel}:${i + 1}`)
-      })
-    }
-    expect(offenders).toEqual([])
-  })
+defineFence({
+  name: 'Content-Disposition headers',
+  door: 'buildContentDisposition (lib/api/content-disposition.ts)',
+  roots: ['server', 'lib'],
+  sees: ['lib/api/content-disposition.ts', 'server/main.ts'],
+  find: /(?:attachment|inline);\s*filename=/,
+  catches: [
+    "headers.set('Content-Disposition', `attachment; filename=\"${name}\"`)",
+    "const header = 'inline; filename=' + name",
+  ],
+  passes: ["headers.set('Content-Disposition', buildContentDisposition(name))"],
 })

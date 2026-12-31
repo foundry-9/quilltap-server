@@ -10,53 +10,59 @@
  *  - on the prompt path, only the standing-facts module reads `standing.md`.
  */
 
-import { readSourceFiles } from '../../../helpers/source-tree'
+import { defineFence } from '../../../helpers/fence'
 
-const files = readSourceFiles({
-  roots: ['lib', 'server', 'web/src'],
-  extensions: ['.ts', '.tsx'],
-  includeTests: false,
-  exclude: [/(^|\/)__tests__\//],
+const SOURCE = ['lib', 'server', 'web/src'] as const
+const WRITE = '(?:create|update|delete|set|mark|upsert|clear)[A-Za-z]*\\('
+
+defineFence({
+  name: 'writes of the history tables',
+  door: 'lib/history/ or lib/scene-close/',
+  roots: SOURCE,
+  exclude: ['lib/history', 'lib/scene-close', 'lib/database/repositories'],
+  sees: ['lib/backup/restore/restore.ts', 'server/main.ts', 'web/src/app/app.ts'],
+  find: new RegExp(`\\.(?:histories|historyFilings|historySweepCursors)\\.${WRITE}`),
+  allowed: {
+    'lib/backup/restore/restore.ts': { reason: 'a restore puts the rows back', matches: 3 },
+  },
+  catches: [
+    'await repos.histories.update(id, patch)',
+    "await repos.historyFilings.markSettled(id, 'accepted', now)",
+    'await repos.historySweepCursors.setCursor(id, chatId, messageId, at)',
+  ],
+  passes: ['await repos.histories.findById(id)', 'await setHistoryMode(id, mode)'],
 })
 
-const WRITE = '(create|update|delete|set|mark|upsert|clear)[A-Za-z]*\\('
+defineFence({
+  name: 'writes of the scene-close ledger',
+  door: 'lib/scene-close/',
+  roots: SOURCE,
+  exclude: ['lib/scene-close', 'lib/database/repositories'],
+  sees: [
+    'lib/backup/restore/restore.ts',
+    'lib/import/quilltap-import/import-chat-sidecars.ts',
+    'server/main.ts',
+    'web/src/app/app.ts',
+  ],
+  find: new RegExp(`\\.chatSceneCloses\\.${WRITE}`),
+  allowed: {
+    'lib/backup/restore/restore.ts': { reason: 'a restore puts the rows back', matches: 1 },
+    'lib/import/quilltap-import/import-chat-sidecars.ts': { reason: 'an import puts the rows back', matches: 1 },
+  },
+  catches: ['await repos.chatSceneCloses.create(row)', 'await repos.chatSceneCloses.delete(id)'],
+  passes: ['await repos.chatSceneCloses.findLatest(chatId)'],
+})
 
-function offenders(repoKeys: string[], allowed: string[]): string[] {
-  const pattern = new RegExp(`\\.(${repoKeys.join('|')})\\.${WRITE}`)
-  return files
-    .filter(({ rel }) => !allowed.some(prefix => rel.startsWith(prefix)))
-    .filter(({ text }) => pattern.test(text))
-    .map(({ rel }) => rel)
-}
-
-describe('history and scene-close chokepoints', () => {
-  it('scans the tree', () => {
-    expect(files.length).toBeGreaterThan(100)
-  })
-
-  it('only lib/history/ and lib/scene-close/ write the history tables', () => {
-    expect(offenders(['histories', 'historyFilings', 'historySweepCursors'], [
-      'lib/history/',
-      'lib/scene-close/',
-      'lib/database/repositories/',
-      'lib/backup/restore/',
-    ])).toEqual([])
-  })
-
-  it('only lib/scene-close/ writes the close ledger', () => {
-    expect(offenders(['chatSceneCloses'], [
-      'lib/scene-close/',
-      'lib/database/repositories/',
-      'lib/backup/restore/',
-      'lib/import/quilltap-import/',
-    ])).toEqual([])
-  })
-
-  it('on the prompt path only the standing-facts module reads standing.md', () => {
-    const readers = files
-      .filter(({ rel }) => rel.startsWith('lib/chat/') || rel.startsWith('lib/services/') || rel.startsWith('lib/memory/'))
-      .filter(({ text }) => /HISTORY_STANDING_PATH|standing\.md/.test(text))
-      .map(({ rel }) => rel)
-    expect(readers).toEqual(['lib/chat/context/standing-facts.ts'])
-  })
+defineFence({
+  name: 'standing.md on the prompt path',
+  door: 'the standing-facts module (lib/chat/context/standing-facts.ts)',
+  roots: ['lib/chat', 'lib/services', 'lib/memory'],
+  sees: ['lib/chat/context/standing-facts.ts'],
+  find: /HISTORY_STANDING_PATH|standing\.md/,
+  allowed: { 'lib/chat/context/standing-facts.ts': 'the door itself, the only reader' },
+  catches: [
+    'await readHistoryDocument(mountPointId, HISTORY_STANDING_PATH)',
+    "await readDocument(mountPointId, 'Knowledge/History/standing.md')",
+  ],
+  passes: ['const facts = await loadStandingFacts(chat)'],
 })
