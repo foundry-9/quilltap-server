@@ -134,10 +134,10 @@ To delete a character:
 
 1. Click the trash icon on their card on the Characters page, or open their page and click **⋯** then **Delete…**.
 2. Wait for the dialog to list what the character has. It shows:
-   - **Exclusive chats**: chats in which this is the only AI-controlled character. Chats with other characters, or with a character you play (some apps call this a persona), are not exclusive.
-   - **Exclusive images**: images used nowhere else. An image stays if another character uses it, if a chat you keep attaches it or shows it as a background or portrait, or if a project uses it as a background. If Quilltap cannot check, it keeps the images.
+   - **Exclusive chats**: chats in which this is the only AI-controlled character. A chat with another AI-controlled character is not exclusive. A character you play (some apps call this a persona) does not count, so a chat between only the two of you is exclusive.
+   - **Exclusive images**: images that belong only to this character and its exclusive chats. The dialog counts two kinds: the character's own portraits, and images that were generated in an exclusive chat or uploaded into its message box. An image is not counted if another character uses it, if a chat you keep attaches it or shows it as a background or portrait, if a project uses it as a background, if a message in a chat you keep shows it as an image, or if it is your own profile picture.
    - The number of memories.
-3. Tick **Delete exclusive chats** or **Delete exclusive images** if you want those to go too. Both boxes start unticked, so by default only the character and their memories are deleted, and the chats and images are kept.
+3. Tick **Delete exclusive chats** or **Delete exclusive images** if you want those to go too. Both boxes start unticked, so by default only the character and their memories are deleted, and the chats and images are kept. Images that were made in the exclusive chats are deleted only if you tick both boxes. With only the images box ticked, just the character's own portraits go.
 4. Click the red button. Its label names everything that will be deleted, and changes as you tick the boxes:
    - **Delete character** when no box is ticked.
    - **Delete character and 3 chats** when only the chats box is ticked.
@@ -145,6 +145,12 @@ To delete a character:
    - **Delete character, 3 chats and 12 images** when both are ticked.
 
 **Cancel** is selected when the dialog opens, so pressing Enter cancels. Memories are always deleted with the character; the dialog's text says so, and the button does not count them. If the dialog says "Failed to load preview", the button reads **Delete character** and removes only the character. Every chat and image is kept, because the dialog could not show you what was there.
+
+**Delete exclusive images** never deletes a file that you only attached to a chat. A picture or document picked with **Attach file from library** stays where it is, in your files, a photo album or a document store. So does a picture from one of those places that you chose as the character's portrait. A portrait counts as the character's own only if it is where Quilltap itself stores portraits, in the `images` folder of the character's vault: portraits made in chats, and the picture that came with an imported or built-in character. Images in a project's document store and uploaded documents such as PDFs also stay. An avatar that was made while the character wore a disguise is kept. So are older portraits in the character's vault that the character is not wearing now and that were not made in one of the deleted chats. A picture that a document only mentions by its address is not protected.
+
+If the dialog says that the pictures could not be accounted for, Quilltap could not read something it needs to tell which images are used elsewhere, for example a damaged list of portraits. The dialog gives the reason and does not offer to delete images. If the reason is a project whose settings are missing, restart Quilltap: it repairs such a project when it starts. You can still delete the character and its chats. If Quilltap finds this out only after you click the red button, it deletes nothing and shows the reason. Untick **Delete exclusive images** and click the button again.
+
+After the character is gone, Quilltap checks once more before it deletes the images. If an image has been moved or put to use somewhere else in the meantime, or cannot be checked or deleted, it is kept. The message that confirms the deletion then says how many images were kept.
 
 ### What Deleting Leaves Behind
 

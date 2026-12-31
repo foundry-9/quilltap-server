@@ -14,6 +14,26 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { normaliseRelativePath } from '@/lib/mount-index/path-utils';
 
 /**
+ * The folder of Quilltap Uploads that composer uploads are stored in, and that
+ * Quilltap puts nothing else in. It tells a picture that was uploaded in its
+ * chat from one that was there before (`lib/files/files-of-deleted-chats.ts`),
+ * so the writer and that rule share the name.
+ */
+export const CHAT_UPLOADS_FOLDER = 'chat';
+
+/** Where a character's vault keeps its main portrait, and every generated one (`writeCharacterAvatarToVault`). */
+export const VAULT_MAIN_AVATAR_PATH = 'images/avatar.webp';
+export const VAULT_AVATAR_HISTORY_FOLDER = 'images/history';
+
+/**
+ * Whether a path in a character's vault is where Quilltap stores a portrait. A
+ * picture anywhere else in the vault was put there by somebody.
+ */
+export function isVaultAvatarPath(relativePath: string): boolean {
+  return relativePath === VAULT_MAIN_AVATAR_PATH || path.posix.dirname(relativePath) === VAULT_AVATAR_HISTORY_FOLDER;
+}
+
+/**
  * Characters disallowed in a leaf filename. Mirrors the cross-platform
  * superset of unsafe characters (Windows + POSIX + control bytes).
  */

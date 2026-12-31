@@ -113,13 +113,15 @@ async function handleResetBuiltins(_req: Request, context: RequestContext) {
         deleteExclusiveImages: false,
       });
 
+      // Somebody else deleted it since it was read. It is gone, which is all the
+      // reset needs; stopping here would leave the other one deleted and neither back.
       if (!deleteResult.success) {
-        logger.error('[Characters v1] Failed deleting built-in character during reset', {
+        logger.info('[Characters v1] A built-in character was already gone during reset', {
           context: actionContext,
           characterName,
           characterId: existingCharacter.id,
         });
-        return serverError(`Failed to delete ${characterName} during reset`);
+        continue;
       }
 
       deletedCharacters.push(existingCharacter.id);

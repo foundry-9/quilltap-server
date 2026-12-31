@@ -113,6 +113,9 @@ describe('sweepUnsentConsoleUploads', () => {
         messages: [],
       });
     }],
+    ['it is the profile picture', () => {
+      jest.mocked(getFileAssociations).mockResolvedValue({ characters: [], messages: [], profile: true });
+    }],
     ['it is already gone', () => { links.delete('kept'); }],
     ['its date cannot be read', () => { ledger.kept.uploadedAt = 'last Tuesday'; }],
   ])('deletes nothing and forgets the mark when %s', async (_why, arrange) => {

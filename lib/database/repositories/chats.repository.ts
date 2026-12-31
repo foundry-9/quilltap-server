@@ -50,7 +50,7 @@ import { ChatImpersonationOps } from './chats-impersonation.ops';
 import { ChatTokenTrackingOps } from './chats-tokens.ops';
 import type { UsageTally } from '@/lib/llm/profile-usage';
 import { ChatMessageRowSchema } from '@/lib/schemas/chat-message-row.types';
-import { ChatMessagesOps, type AttachmentUse } from './chats-messages.ops';
+import { ChatMessagesOps, type AttachmentUse, type LineText } from './chats-messages.ops';
 import {
   ChatTranscriptOps,
   type TranscriptInsertOptions,
@@ -64,9 +64,8 @@ import { getErrorMessage } from '@/lib/error-utils';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { lightColumns, type HeavyColumn } from '../heavy-columns';
 import { chatMessages, chats } from '../tables/chats';
-import { loggedUnreadable } from '../log-unreadable';
-import { InvalidRowError } from '../repository-errors';
 import { parseJsonOr } from '@/lib/utils/safe-json';
+import { idsInText } from '@/lib/utils/ids-in-text';
 
 /** A chat as a list reads it: without the heavy columns. */
 export type ChatListRow = Omit<ChatMetadata, HeavyColumn<'chats'>>;
@@ -99,29 +98,6 @@ function readOpeningPlan(value: unknown): unknown {
   } catch {
     return null;
   }
-}
-
-/**
- * The pictures a stored `characterAvatars` names, each once. An entry is an
- * object with an `imageId`; one that is the bare id is read as that id. A list
- * is read by its entries, like the map it should be.
- *
- * @throws InvalidRowError when it is not JSON, or holds no entries: which
- *   pictures the chat shows is not known then, and none can be called unused
- */
-function shownPortraitIds(row: { id: string; characterAvatars: string | null }): Set<string> {
-  const stored = row.characterAvatars ? parseJsonOr<unknown>(row.characterAvatars, undefined) : null;
-  if (stored === null) return new Set();
-  if (typeof stored !== 'object') {
-    throw loggedUnreadable(
-      new InvalidRowError('chats', row.id, ['characterAvatars: the portraits shown in the chat are not a JSON object']),
-      'A chat\'s list of portraits is damaged, so the pictures in use cannot be told',
-      { chatId: row.id },
-    );
-  }
-  const ids = Object.values(stored)
-    .map((entry) => (typeof entry === 'string' ? entry : (entry as { imageId?: unknown } | null)?.imageId));
-  return new Set(ids.filter((id): id is string => typeof id === 'string'));
 }
 
 /**
@@ -740,6 +716,21 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
     return this.messagesOps.findAttachmentUses(ids);
   }
 
+  /** The said lines whose text may name a stored picture, found through the message index; throws when they cannot be read. */
+  async findSaidLinesNamingPictures(): Promise<LineText[]> {
+    return this.messagesOps.findSaidLinesNamingPictures();
+  }
+
+  /** The number of the last stored line; throws when it cannot be read. */
+  async findLastLineNumber(): Promise<number> {
+    return this.messagesOps.findLastLineNumber();
+  }
+
+  /** The lines outside the message index, in one stretch of lines, whose text holds a Markdown image; throws when they cannot be read. */
+  async findUnindexedLinesWithImages(after: number, upTo: number): Promise<LineText[]> {
+    return this.messagesOps.findUnindexedLinesWithImages(after, upTo);
+  }
+
   /**
    * Which chats show these pictures, as the backdrop or as a character's
    * portrait there, whether or not a message names them: one entry for each
@@ -747,12 +738,11 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
    *
    * It runs on the server's one thread, so what it does is bounded: one pass
    * over the chats that show anything, however many pictures are asked about,
-   * reading two short columns. `characterAvatars` holds one entry for each
-   * character with a portrait in that chat, and each entry is one set lookup.
+   * reading two short columns. Every id in the text of `characterAvatars` counts
+   * and is one set lookup, so a chat whose portraits do not parse, or are
+   * stored in an older form, still shows the ones its text names.
    *
-   * @throws when the chats cannot be read, and an `InvalidRowError` for one
-   *   whose portraits do not parse: any picture may be among them, and a
-   *   picture nothing shows is deleted
+   * @throws when the chats cannot be read: a picture nothing shows is deleted
    */
   async findShownPictures(ids: readonly string[]): Promise<Array<{ fileId: string; chatId: string }>> {
     const wanted = new Set(ids.filter(Boolean));
@@ -764,8 +754,11 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
       );
       const shown: Array<{ fileId: string; chatId: string }> = [];
       for (const row of rows) {
-        const named = shownPortraitIds(row);
+        const named = idsInText(row.characterAvatars);
         if (row.storyBackgroundImageId) named.add(row.storyBackgroundImageId);
+        if (row.characterAvatars && parseJsonOr<unknown>(row.characterAvatars, undefined) === undefined) {
+          logger.warn('A chat\'s list of portraits is damaged; the ids in its text count as pictures in use', { chatId: row.id, ids: named.size });
+        }
         for (const fileId of named) if (wanted.has(fileId)) shown.push({ fileId, chatId: row.id });
       }
       logger.debug('Chats showing some pictures', { asked: wanted.size, chats: rows.length, shown: shown.length });

@@ -46,6 +46,12 @@ export interface AttachmentUse {
   messageId: string;
 }
 
+/** A line's text, and the chat it is in. */
+export interface LineText {
+  chatId: string;
+  content: string;
+}
+
 /** Stands for the targets of a message whose list cannot be read ({@link ChatMessagesOps.findWhisperTargets}). */
 const UNREADABLE_TARGET = 'unreadable';
 
@@ -542,6 +548,70 @@ export class ChatMessagesOps {
       logger.debug('Messages using some files', { asked: wanted.length, uses: uses.length });
       return uses;
     }, 'Failed to find which messages use some files', { count: wanted.length, firstId: wanted[0] });
+  }
+
+  /**
+   * The lines that were said and may name a stored picture in their text, by
+   * the message index: a file's address, a store's, or the folder of a vault
+   * that portraits are in. The caller looks at the text itself; the index does
+   * not see punctuation, so it finds a little more. Only what it finds is decoded.
+   *
+   * @throws when the lines cannot be read
+   */
+  async findSaidLinesNamingPictures(): Promise<LineText[]> {
+    return safeQuery(async () => {
+      const rows = await rawQuery<LineText[]>(
+        `SELECT m."chatId" AS "chatId", qt_text(m."content") AS "content"
+           FROM "chat_messages_fts" f
+           JOIN "chat_messages_fts_map" x ON x."ftsId" = f.rowid
+           JOIN "chat_messages" m ON m."id" = x."messageId"
+          WHERE "chat_messages_fts" MATCH ?`,
+        ['"api v1 files" OR "api v1 mount points" OR "images history" OR "images avatar webp"'],
+      );
+      logger.debug('Said lines that may name a picture', { lines: rows.length });
+      return rows;
+    }, 'Failed to find which said lines name pictures');
+  }
+
+  /** The number of the last stored line, 0 for none; {@link findUnindexedLinesWithImages} goes by it. */
+  async findLastLineNumber(): Promise<number> {
+    return safeQuery(async () => {
+      const [row] = await rawQuery<Array<{ last: number | null }>>('SELECT MAX(rowid) AS "last" FROM "chat_messages"');
+      logger.debug('Last stored line', { last: row?.last ?? 0 });
+      return row?.last ?? 0;
+    }, 'Failed to read the last stored line');
+  }
+
+  /**
+   * The lines that are not in the message index and whose text holds a Markdown
+   * image, among those numbered above `after` and up to `upTo`. That is asked of
+   * the index and not of the rule for what belongs in it: beside the staff's,
+   * announcements and a tool's, a line is out of it when a rebuild stopped
+   * part-way. So this and {@link findSaidLinesNamingPictures} cover every line
+   * between them, whatever state the index is in. A line is in it when the map
+   * and the index both have it (`…_docsize` holds a row for each entry; a table
+   * without its text cannot be asked which entries it has). The text of each
+   * line out of it is decoded, so ask a stretch at a time; the CASE keeps SQLite
+   * from decoding the others before it has looked them up.
+   *
+   * @throws when the lines cannot be read
+   */
+  async findUnindexedLinesWithImages(after: number, upTo: number): Promise<LineText[]> {
+    return safeQuery(async () => {
+      const rows = await rawQuery<LineText[]>(
+        `SELECT m."chatId" AS "chatId", qt_text(m."content") AS "content"
+           FROM "chat_messages" m
+          WHERE m.rowid > ? AND m.rowid <= ?
+            AND m."type" = 'message' AND COALESCE(m."role", '') <> 'SYSTEM'
+            AND CASE WHEN EXISTS (SELECT 1 FROM "chat_messages_fts_map" x
+                                    JOIN "chat_messages_fts_docsize" d ON d."id" = x."ftsId"
+                                   WHERE x."messageId" = m."id")
+                     THEN 0 ELSE instr(qt_text(m."content"), '![') > 0 END`,
+        [after, upTo],
+      );
+      logger.debug('Lines outside the message index with images', { after, upTo, lines: rows.length });
+      return rows;
+    }, 'Failed to read the lines outside the message index', { after, upTo });
   }
 
   /**

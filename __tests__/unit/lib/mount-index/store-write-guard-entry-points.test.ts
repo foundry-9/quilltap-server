@@ -438,6 +438,7 @@ describe('a store that is enabled and idle', () => {
     jest.mocked(getRepositories).mockReturnValue({
       ...getRepositories(),
       chats: { findAttachmentUses: async () => [] },
+      users: { findImages: async () => [] },
       characters: {
         findPictureUsers: async (ids: readonly string[]) => ids.filter((id) => id === ottoline.defaultImageId)
           .map((linkId) => ({ linkId, characterId: ottoline.id, name: ottoline.name, usage: 'default' })),

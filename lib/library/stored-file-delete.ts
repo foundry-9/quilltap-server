@@ -26,6 +26,8 @@ import type { ConfirmFn } from '@/lib/ui/confirm'
 export interface StoredFileUses {
   characters: Array<{ id: string; name: string; usage: string }>
   messages: Array<{ chatId: string; chatName: string; messageId: string }>
+  /** It is the operator's profile picture. */
+  profile?: true
   /** The chats the file was uploaded to or made in; only a delete through a chat's file says so. */
   filedForChats?: string[]
 }
@@ -44,6 +46,7 @@ function useLines(uses: StoredFileUses): string[] {
   for (const character of uses.characters) {
     lines.push(character.usage === 'default' ? `• ${character.name}’s portrait` : `• ${character.name}’s avatar in a chat`)
   }
+  if (uses.profile) lines.push('• your own portrait, on your profile')
   const byChat = new Map<string, { name: string; count: number }>()
   for (const message of uses.messages) {
     const entry = byChat.get(message.chatId) ?? { name: message.chatName, count: 0 }
@@ -110,7 +113,7 @@ export interface DeleteStoredFileRequestOptions {
  * chat's own, and its original never goes on the chat's question alone.
  */
 export function onlyInChat(chatId: string | null | undefined): (uses: StoredFileUses) => boolean {
-  return (uses) => !!chatId && isChatsOwn(uses, chatId) && uses.characters.length === 0 && uses.messages.every((m) => m.chatId === chatId)
+  return (uses) => !!chatId && isChatsOwn(uses, chatId) && uses.characters.length === 0 && !uses.profile && uses.messages.every((m) => m.chatId === chatId)
 }
 
 /**

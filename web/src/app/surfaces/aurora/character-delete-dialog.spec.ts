@@ -12,6 +12,7 @@ const PREVIEW: CascadePreview = {
   exclusiveCharacterImageCount: 2,
   exclusiveChatImageCount: 0,
   totalExclusiveImageCount: 2,
+  imagesUnchecked: null,
   memoryCount: 1,
 };
 
@@ -39,7 +40,7 @@ describe('qt-character-delete-dialog', () => {
     expect(text(document.getElementById(shell.getAttribute('aria-labelledby')!))).toBe('Delete Character');
     expect(text(shell)).toContain('Ada is to be shown the door for good, with every memory they hold, and no butler in the land can fetch them back.');
     expect(text(shell.querySelector('.qt-alert-warning'))).toBe(
-      'This character has associated data: 1 exclusive chat (only with this character): Tea (3 messages) 2 exclusive images (not used elsewhere) 1 memory (will always be deleted)',
+      'This character has associated data: 1 exclusive chat (only with this character): Tea (3 messages) 2 exclusive images (not used elsewhere): 2 of the character’s own portraits Whatever was merely attached or chosen from the Library, an album or a document store stays upon its shelf. 1 memory (will always be deleted)',
     );
   });
 
@@ -69,10 +70,47 @@ describe('qt-character-delete-dialog', () => {
     expect(chosen).toEqual([{ cascadeChats: false, cascadeImages: true }]);
   });
 
+  it('counts the chats’ own images only when the chats go too', async () => {
+    const chosen: CharacterDeleteOptions[] = [];
+    const preview = { ...PREVIEW, exclusiveCharacterImageCount: 1, exclusiveChatImageCount: 4, totalExclusiveImageCount: 5 };
+    const { fixture } = await show(preview, async (options) => void chosen.push(options));
+    expect(text(dialog())).toContain('4 made in the exclusive chats or uploaded there, which leave only when the chats do');
+    tick('Delete exclusive images');
+    await settle(fixture);
+    expect(button('Delete character and 1 image')).toBeTruthy();
+    tick('Delete exclusive chats');
+    await settle(fixture);
+    button('Delete character, 1 chat and 5 images').click();
+    await settle(fixture);
+    expect(chosen).toEqual([{ cascadeChats: true, cascadeImages: true }]);
+  });
+
+  it('says why no image can go, and still takes the character and its chats', async () => {
+    const chosen: CharacterDeleteOptions[] = [];
+    const preview = { ...PREVIEW, exclusiveCharacterImageCount: 0, totalExclusiveImageCount: 0, imagesUnchecked: 'the list of chat avatars of "Tobiah" is damaged' };
+    const { fixture } = await show(preview, async (options) => void chosen.push(options));
+    expect(text(dialog())).toContain(
+      'The pictures could not be accounted for, so not one of them will be touched. The trouble: the list of chat avatars of "Tobiah" is damaged.',
+    );
+    expect(document.querySelectorAll('input')).toHaveLength(1);
+    tick('Delete exclusive chats');
+    await settle(fixture);
+    button('Delete character and 1 chat').click();
+    await settle(fixture);
+    expect(chosen).toEqual([{ cascadeChats: true, cascadeImages: false }]);
+  });
+
   it('offers no choice when nothing is the character’s alone', async () => {
     await show({ ...PREVIEW, exclusiveChats: [], totalExclusiveImageCount: 0, memoryCount: 0 });
     expect(text(dialog())).toContain('This character has no exclusive chats or images that would be deleted.');
     expect(document.querySelector('input')).toBeNull();
+  });
+
+  it('claims nothing about images it could not check when there is nothing else to list', async () => {
+    await show({ ...PREVIEW, exclusiveChats: [], exclusiveCharacterImageCount: 0, totalExclusiveImageCount: 0, memoryCount: 0, imagesUnchecked: 'a list is damaged' });
+    expect(text(dialog())).toContain('The pictures could not be accounted for');
+    expect(text(dialog())).toContain('This character has no exclusive chats that would be deleted.');
+    expect(text(dialog())).not.toContain('or images');
   });
 
   it('cascades nothing when the preview failed (#241)', async () => {

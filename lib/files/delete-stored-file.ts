@@ -5,7 +5,8 @@
  * link id. `deleteStoredFile(linkId, { dissociate })`:
  *
  *  1. asks what uses the file (`getFileAssociations`: portraits, per-chat
- *     avatar overrides, the messages whose attachments name it). With
+ *     avatar overrides, the messages whose attachments name it, the operator's
+ *     profile picture). With
  *     uses and no `dissociate`, it deletes nothing and answers `in-use` with
  *     the list, which a route returns as `FILE_HAS_ASSOCIATIONS`; the client
  *     shows the list and asks again with `dissociate`. Deletes stay permanent
@@ -75,6 +76,12 @@ export interface DeleteStoredFileOptions {
    */
   dissociate?: boolean;
   /**
+   * Delete the file only where the caller found it. One that has been moved
+   * since, into an album for example, is kept with its uses, and the answer is
+   * `not-found` with `movedAway`.
+   */
+  onlyAt?: Pick<DocMountFileLinkWithContent, 'mountPointId' | 'relativePath'>;
+  /**
    * Work of the caller's own that must happen because the file is gone (the
    * avatar-roll delete unbinds the chat seats showing the roll). Runs after the
    * link is removed and the file taken out of its uses, and never for a delete
@@ -98,12 +105,13 @@ export type DeleteStoredFileResult =
       relativePath: string;
       dissociated: boolean;
     }
-  | { status: 'not-found' }
+  /** `movedAway`, only with `onlyAt`: the file is somewhere else now, and is still there. */
+  | { status: 'not-found'; movedAway?: true }
   | { status: 'in-use'; linkId: string; associations: FileAssociation };
 
-/** True when the associations name a character or a message. */
+/** True when the associations name anything. */
 export function hasAssociations(associations: FileAssociation): boolean {
-  return associations.characters.length > 0 || associations.messages.length > 0;
+  return associations.characters.length > 0 || associations.messages.length > 0 || associations.profile === true;
 }
 
 /** What became of a link whose delete went ahead. */
@@ -200,7 +208,7 @@ export async function deleteStoredFile(
   }
 
   const refIds = [linkId];
-  const { associations, attachments } = await findFileUses(refIds, repos);
+  const { associations, attachments, profileAddresses } = await findFileUses(refIds, repos);
   const inUse = hasAssociations(associations);
   logger.debug('Stored file delete read its associations', {
     context: LOG_CONTEXT,
@@ -217,10 +225,11 @@ export async function deleteStoredFile(
   }
 
   const dissociated = opts.dissociate === true;
-  const removed = await removeStoredLink(linkId, { dissociated, watchRemoval: opts.watchRemoval }, repos);
+  const removed = await removeStoredLink(linkId, { dissociated, onlyAt: opts.onlyAt, watchRemoval: opts.watchRemoval }, repos);
+  if (removed.status === 'moved-away') return { status: 'not-found', movedAway: true };
   // A file that somebody else deleted meanwhile is as gone as one deleted here.
   if (dissociated) {
-    await dissociateStoredFile({ linkId, refIds, fileName: storedFileNameOf(link), uses: attachments }, repos);
+    await dissociateStoredFile({ linkId, refIds, fileName: storedFileNameOf(link), uses: attachments, profileAddresses: profileAddresses.get(linkId) }, repos);
   }
   await opts.afterRemove?.();
 
@@ -263,7 +272,7 @@ export async function deleteStoredFiles(
   // A failed read must not pass for "no such files": the folder would then go on being emptied.
   const links = await repos.docMountFileLinks.findByIdsWithContentOrThrow([...linkIds]);
   const ids = links.map((link) => link.id);
-  const { associations, attachments } = await findFileUses(ids, repos);
+  const { associations, attachments, profileAddresses } = await findFileUses(ids, repos);
   logger.debug('Delete of several stored files read their associations', {
     context: LOG_CONTEXT,
     requested: linkIds.length,
@@ -297,6 +306,7 @@ export async function deleteStoredFiles(
             fileName: storedFileNameOf(link),
             uses: usesByFile.get(link.id) ?? [],
             charactersDone: true,
+            profileAddresses: profileAddresses.get(link.id),
           },
           repos,
         );

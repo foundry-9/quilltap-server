@@ -32,7 +32,7 @@ const LOG_CONTEXT = 'files.dissociate';
 
 export type DissociateRepos = Pick<
   RepositoryContainer,
-  'chats' | 'characters' | 'docMountFileLinks'
+  'chats' | 'characters' | 'docMountFileLinks' | 'users'
 >;
 
 export interface DissociateStoredFileInput {
@@ -50,6 +50,11 @@ export interface DissociateStoredFileInput {
    * looked up again.
    */
   charactersDone?: boolean;
+  /**
+   * The addresses the profile named this file by, as the delete found them. The
+   * aliases of a retired id have gone with the file, so they cannot be asked now.
+   */
+  profileAddresses?: readonly string[];
 }
 
 /** What was changed: a write that failed is not counted. */
@@ -202,6 +207,16 @@ export async function dissociateStoredFile(
     const cleared = await dissociateCharacters(refIds, repos);
     result.portraitsCleared = cleared.portraitsCleared;
     result.overridesCleared = cleared.overridesCleared;
+  }
+
+  if (input.profileAddresses?.length) {
+    try {
+      await repos.users.clearImages(input.profileAddresses);
+    } catch (error) {
+      logger.warn('Could not clear the profile picture while dissociating a stored file', {
+        context: LOG_CONTEXT, linkId: input.linkId, error: getErrorMessage(error),
+      });
+    }
   }
 
   try {

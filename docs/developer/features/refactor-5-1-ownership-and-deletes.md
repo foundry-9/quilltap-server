@@ -833,3 +833,37 @@ For S11.P27: `archiveBundles` is now the number deleted when the bundles go too,
 **What the removal does to other work.** An overwrite import deletes the chat under its own id, so the waiting jobs of the replaced chat go with it, and come back if the import is rolled back. This includes a memory extraction still waiting for lines that the import brings back. A garment's picture queued from a chat goes with that chat, though the garment stays; it can be drawn from the wardrobe.
 
 **Left.** Lines and open-document rows left by earlier deletes are P25's. A job already running goes on until S4.P14.
+
+### S11.P1 — A character delete takes only its own pictures (2026-12-30)
+
+L199 (#1310) and L207 (#1311) were reproduced and are fixed. L198 (#1309) was fixed before this phase by pull request 1357 and its follow-up; its cases pass without this change and are kept. This phase is built on that code: the order (chats, memories, the character, pictures last), the count of chats really deleted, the preview without the hydrated character, `characters.findForDelete` and `chats.findShownPictures` are from there.
+
+Landed: `findPicturesOnlyIn` and `picturesStillOnlyIn` (`lib/files/files-of-deleted-chats.ts`), asked by the preview and the delete alike. The two older lookups are gone. Suites on a real instance: `cascade-delete-own-pictures.integration.test.ts`, and `cascade-delete-pictures.integration.test.ts` as extended.
+
+Departures from §5.4, and additions:
+
+- **The place is a second witness of "made here"** (rule 4). An upload whose bytes are already stored, and a `.qtap` import, file the chat on a file that was here before, so the subject alone would let the option take a Library picture. A composer upload counts only directly in `chat/` of Quilltap Uploads, and a generated picture only in Lantern Backgrounds or the character's vault. The cost: one that was moved, imported or restored elsewhere is kept.
+- **A portrait goes only from where Quilltap stores one in the character's own vault** (`images/avatar.webp` and `images/history/`), not from Quilltap Uploads, which is the Library: one that was chosen there is the person's file. The cost: a portrait uploaded while a character was being created is stored there and is kept. Portraits are held to rule 4's second half too, and need no meta: a starter's or an imported card's portrait has none.
+- **An uploaded picture that is filed for another character stays.** A generated one may name other characters, who are in it.
+- **Candidates are the pictures filed for the chats and the portraits.** Those that only a line names can never go under rule 4, so no transcript is loaded.
+- **No strict scope.** Every read throws by itself. `docMountLinkMeta.findLinkIdsFiledFor` and `characters.findIdsAmong` are new for that.
+- **Damage casts less doubt.** A chat's damaged portraits and a project's damaged `properties.json` count for the ids in their text, and an odd entry in a character's list of avatars counts for every id in it. A character's list that does not parse still turns the option off, as §8 says, and so does a project with no settings to be found (no store, or no `properties.json`): there is no text to look in. When no picture is in question neither is asked.
+- **A delete that asks for the pictures when they cannot be checked is refused** with a `409`, and nothing is deleted. When the second check fails, the character is gone, and the answer counts the kept pictures and gives the reason.
+- **A picture that is moved after the check stays**: `deleteStoredFile` takes `onlyAt`.
+- Reset Built-in Characters goes on when a built-in is already gone.
+
+- **The operator's profile picture and the text of other chats' lines protect a picture** (two rules §5.4 lacks). The profile is asked by the rule and by the delete door, which now refuses such a file for every delete, names the use, and clears the profile when the person goes ahead. What a text names is the chat gallery's rule, moved to `lib/files/picture-references.ts` and shared; it now also reads an address with a pair of parentheses or an escaped character in the file name. It reads brackets in the alt text and an address in angle brackets as well. Lines are found through the message index, and the ones that are not in it (staff, tools, and any it lacks because a rebuild stopped part-way) are decoded a thousand at a time.
+- A generated picture in the vault counts as made in its chat only where portraits are stored.
+
+Left:
+
+- A backdrop, chat portrait, project background or line of text that is set while a batch of up to 25 pictures is being deleted, after that batch was checked, is not seen; an attachment, a portrait of a character or the profile picture that takes one up in that time is, by the door. A line that is not in the message index is read once, before the first batch.
+- (#1478) A document in a store that only mentions a picture by its address does not protect it. No repository read asks the text of every document at once.
+- (#1478) A line that names a picture in a form the recogniser does not read does not protect it: a `/mount-points/…/files/…?raw=1` address, an absolute address of this server, a store address with a query, and any image in a `SYSTEM` line.
+- An open Profile view beside the Library goes on showing a deleted profile picture until its tab is activated: no realtime topic covers the profile.
+- (#1476) The same bytes uploaded again by hand are answered with the chat's own link (`createFile`, `lib/images.ts`), so an untagged, unused upload by hand goes with the chat. A test records this.
+- (#1476) Another chat's composer that uploads the same bytes after the batch check and before the delete: the door does not read the subjects again.
+- (#1477) A delete that stops after the chats have gone leaves their pictures filed for chats that nothing knows, and no later delete takes them.
+- (#1477) More can go than the dialog showed, when a picture or a chat was added after the preview.
+- The door reads every line and every character once for each picture; that is S13.P4's.
+- The nightly removal of a quiet chat's generated pictures (`collapse-stale-chat-assets`) is S11.P11's.

@@ -9,6 +9,8 @@
  * @module lib/characters/delete-character
  */
 
+import { errorSentence } from '@/lib/api/contract/errors'
+
 export interface CharacterDeleteOptions {
   cascadeChats: boolean
   cascadeImages: boolean
@@ -19,10 +21,15 @@ export interface CharacterDeleteResult {
   deletedChats?: number
   deletedImages?: number
   deletedMemories?: number
+  /** Images that were to go and are still there. */
+  keptImages?: number
+  /** Why, when what uses them could not be read once the character was gone. */
+  imagesUnchecked?: string | null
 }
 
 /**
- * Send the delete. Throws `Error(failureMessage)` on a non-2xx answer; an
+ * Send the delete. Throws `Error(failureMessage)` on a non-2xx answer, except a
+ * 409: that is a refusal, and its own sentence says why and what can be done. An
  * unreadable success body reads as nothing else removed.
  */
 export async function deleteCharacter(
@@ -35,11 +42,15 @@ export async function deleteCharacter(
   if (options.cascadeImages) params.set('cascadeImages', 'true')
   const qs = params.toString()
   const res = await fetch(`/api/v1/characters/${characterId}${qs ? `?${qs}` : ''}`, { method: 'DELETE' })
+  if (res.status === 409) throw new Error(errorSentence(await res.json().catch(() => null)) ?? failureMessage)
   if (!res.ok) throw new Error(failureMessage)
   return (await res.json().catch(() => ({}))) as CharacterDeleteResult
 }
 
-/** "Name deleted. 2 chats deleted. 1 memory deleted" — only the counts above zero. */
+/**
+ * "Name deleted. 2 chats deleted. 1 memory deleted" — only the counts above
+ * zero, and the images that were to go and did not.
+ */
 export function deletionSummary(result: CharacterDeleteResult, name: string): string {
   const parts = [`${name} deleted`]
   const chats = result.deletedChats ?? 0
@@ -48,6 +59,12 @@ export function deletionSummary(result: CharacterDeleteResult, name: string): st
   if (chats > 0) parts.push(`${chats} chat${chats === 1 ? '' : 's'} deleted`)
   if (images > 0) parts.push(`${images} image${images === 1 ? '' : 's'} deleted`)
   if (memories > 0) parts.push(`${memories} memor${memories === 1 ? 'y' : 'ies'} deleted`)
+  const kept = result.keptImages ?? 0
+  if (kept > 0) {
+    parts.push(result.imagesUnchecked
+      ? `${counted(kept, 'image')} kept, for it could not be told who else has need of ${kept === 1 ? 'it' : 'them'}: ${result.imagesUnchecked}`
+      : `${counted(kept, 'image')} kept, being wanted elsewhere or unwilling to go`)
+  }
   return parts.join('. ')
 }
 
@@ -64,9 +81,13 @@ export interface CascadePreview {
   characterId: string
   characterName: string
   exclusiveChats: ExclusiveChat[]
+  /** The character's own portraits, which go whether or not the chats do. */
   exclusiveCharacterImageCount: number
+  /** What goes as well when the exclusive chats do. */
   exclusiveChatImageCount: number
   totalExclusiveImageCount: number
+  /** Why it cannot be told which images may go, or null. None is counted or offered then. */
+  imagesUnchecked: string | null
   memoryCount: number
 }
 

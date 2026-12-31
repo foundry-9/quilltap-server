@@ -6,9 +6,9 @@
 
 import { requestUrl } from '@/lib/api/request-url';
 import { exists } from '@/lib/api/middleware';
-import { executeCascadeDelete } from '@/lib/cascade-delete';
+import { CascadeImagesUncheckedError, executeCascadeDelete } from '@/lib/cascade-delete';
 import { logger } from '@/lib/logger';
-import { notFound, serverError, type ApiResponse } from '@/lib/api/responses';
+import { conflict, notFound, serverError, type ApiResponse } from '@/lib/api/responses';
 import type { RequestContext } from '@/lib/api/middleware';
 import { toError } from '@/lib/error-utils';
 
@@ -46,6 +46,8 @@ export async function handleDelete(
       deletedChats: result.deletedChats,
       deletedImages: result.deletedImages,
       deletedMemories: result.deletedMemories,
+      keptImages: result.keptImages,
+      imagesUnchecked: result.imagesUnchecked,
     });
 
     return Response.json({
@@ -53,8 +55,14 @@ export async function handleDelete(
       deletedChats: result.deletedChats,
       deletedImages: result.deletedImages,
       deletedMemories: result.deletedMemories,
+      keptImages: result.keptImages,
+      imagesUnchecked: result.imagesUnchecked,
     });
   } catch (error) {
+    if (error instanceof CascadeImagesUncheckedError) {
+      logger.warn('[Characters v1] Character kept: it cannot be told which images may go with it', { characterId: id, error: error.message });
+      return conflict(`Nothing whatever has been deleted, for it cannot be told which pictures may go: ${error.reason}. Leave the pictures unticked, and the character may still depart.`);
+    }
     logger.error('[Characters v1] Error deleting character', { characterId: id }, toError(error));
     return serverError('Failed to delete character');
   }

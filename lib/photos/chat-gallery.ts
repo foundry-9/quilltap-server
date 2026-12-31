@@ -53,6 +53,7 @@ import {
   storedFileNameOf,
   storedMimeTypeOf,
 } from '@/lib/files/stored-file-records';
+import { pictureReferencesIn } from '@/lib/files/picture-references';
 import { filedFolderPaths, folderPathOfLink } from '@/lib/files/refiled-folder';
 import type { GenerationModeration } from '@/lib/schemas/mount-index.types';
 import { withGenerationModeration } from './uncensored-images';
@@ -702,17 +703,9 @@ async function passCastPortraits(
 // Pass 4 — images woven into the prose
 // ============================================================================
 
-/** `![alt](url)` — the url runs to the first whitespace or closing paren. */
-const MARKDOWN_IMAGE_RE = /!\[[^\]]*\]\(\s*([^)\s]+)/g;
-// The id segment is matched loosely and `resolveStoredFile` is the arbiter: a
-// path that looks like a file URL but names nothing is a skip, and a stricter
-// pattern here would only turn "not found" into "not even looked for".
-const FILE_URL_RE = /^\/api\/v1\/files\/([A-Za-z0-9_-]+)(?:[/?#]|$)/;
-const BLOB_URL_RE = /^\/api\/v1\/mount-points\/([^/]+)\/blobs\/(.+)$/;
-const IMAGE_EXTENSIONS = new Set(['.webp', '.png', '.jpg', '.jpeg', '.gif', '.avif', '.svg']);
-
 /**
- * Scan message prose for Markdown image references.
+ * Scan message prose for Markdown image references (`pictureReferencesIn`,
+ * which a character's delete asks too).
  *
  * Absolute `/api/v1/files/<uuid>` and `/api/v1/mount-points/<id>/blobs/<path>`
  * URLs are taken as written. A relative path is resolved against the author's
@@ -743,52 +736,19 @@ async function passInlineMarkdown(
     if (event.role === 'SYSTEM') continue;
     if (!event.content) continue;
 
-    for (const match of event.content.matchAll(MARKDOWN_IMAGE_RE)) {
-      const raw = match[1];
-      if (!raw || raw.startsWith('data:') || /^([a-z]+:)?\/\//i.test(raw)) continue;
-
-      const fileMatch = FILE_URL_RE.exec(raw);
-      if (fileMatch) {
-        const added = await addFileReference(fileMatch[1], event.id, collector, repos);
-        if (added) found += 1; else skipped += 1;
-        continue;
+    for (const reference of pictureReferencesIn(event.content)) {
+      let added = false;
+      if (reference.kind === 'file') {
+        added = await addFileReference(reference.id, event.id, collector, repos);
+      } else if (reference.kind === 'blob') {
+        added = await addBlobReference(reference.mountPointId, reference.relativePath, event.id, collector, repos);
+      } else if (reference.kind === 'relative') {
+        // Resolved against the author's vault, the way the renderer does. An
+        // author with no vault (or a message with no author) leaves the
+        // reference unresolvable, which is a skip, never an error.
+        const mountPointId = event.participantId ? vaultByParticipant.get(event.participantId) : undefined;
+        added = !!mountPointId && await addBlobReference(mountPointId, reference.relativePath, event.id, collector, repos);
       }
-
-      const blobMatch = BLOB_URL_RE.exec(raw);
-      if (blobMatch) {
-        const added = await addBlobReference(
-          blobMatch[1],
-          safeDecodeUri(blobMatch[2]),
-          event.id,
-          collector,
-          repos,
-        );
-        if (added) found += 1; else skipped += 1;
-        continue;
-      }
-
-      if (raw.startsWith('/')) {
-        // Some other absolute path in the app. Nothing here can resolve it to
-        // a record, so it is not a gallery entry.
-        skipped += 1;
-        continue;
-      }
-
-      // Relative — resolve against the author's vault, the way the renderer
-      // does. An author with no vault (or a message with no author) leaves the
-      // reference unresolvable, which is a skip, never an error.
-      const mountPointId = event.participantId
-        ? vaultByParticipant.get(event.participantId)
-        : undefined;
-      if (!mountPointId) {
-        skipped += 1;
-        continue;
-      }
-      if (!IMAGE_EXTENSIONS.has(path.posix.extname(raw).toLowerCase())) {
-        skipped += 1;
-        continue;
-      }
-      const added = await addBlobReference(mountPointId, raw, event.id, collector, repos);
       if (added) found += 1; else skipped += 1;
     }
   }
@@ -906,14 +866,6 @@ async function addFileReference(
     deletable: false,
   }, resolved.linkId !== fileId ? [fileId] : []);
   return true;
-}
-
-function safeDecodeUri(value: string): string {
-  try {
-    return decodeURI(value);
-  } catch {
-    return value;
-  }
 }
 
 /**

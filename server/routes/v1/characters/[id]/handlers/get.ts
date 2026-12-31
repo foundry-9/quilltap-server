@@ -104,6 +104,7 @@ async function handleCascadePreview(id: string): Promise<ApiResponse> {
       exclusiveChats: preview.exclusiveChats.length,
       exclusiveCharacterImages: preview.exclusiveCharacterImages.length,
       exclusiveChatImages: preview.exclusiveChatImages.length,
+      imagesUnchecked: preview.imagesUnchecked,
       memories: preview.memoryCount,
     });
     return Response.json({
@@ -119,6 +120,7 @@ async function handleCascadePreview(id: string): Promise<ApiResponse> {
       exclusiveChatImageCount: preview.exclusiveChatImages.length,
       totalExclusiveImageCount:
         preview.exclusiveCharacterImages.length + preview.exclusiveChatImages.length,
+      imagesUnchecked: preview.imagesUnchecked,
       memoryCount: preview.memoryCount,
     });
   } catch (error) {

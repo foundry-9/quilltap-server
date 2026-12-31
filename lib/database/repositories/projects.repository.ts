@@ -37,6 +37,7 @@ import {
 import { sanitizeGlyphSvgForWrite } from '@/lib/glyph/write';
 import { ensureOwnerOfficialStore } from '@/lib/mount-index/ensure-owner-store';
 import { projects } from '../tables/characters';
+import { rawQuery } from '../manager';
 
 /**
  * Tell every open window that a project changed (#866). Every way a project
@@ -106,6 +107,22 @@ export class ProjectsRepository extends AbstractStoreBackedRepository<Project> {
   protected cleanWrite<T extends Partial<Project>>(data: T, id: string | null): T {
     if (data.iconSvg === undefined) return data;
     return { ...data, iconSvg: sanitizeGlyphSvgForWrite(data.iconSvg, { surface: 'project', id }) };
+  }
+
+  /**
+   * Every project's name and store, from the columns alone: a row that does not
+   * validate is among them, for a caller that must not miss one.
+   *
+   * @throws when the projects cannot be read
+   */
+  async findNamesAndStores(): Promise<Array<{ id: string; name: string | null; storeId: string | null }>> {
+    return this.safeQuery(async () => {
+      const rows = await rawQuery<Array<{ id: string; name: string | null; storeId: string | null }>>(
+        'SELECT "id", "name", "officialMountPointId" AS "storeId" FROM "projects"',
+      );
+      logger.debug('Read the names and stores of the projects', { projects: rows.length });
+      return rows;
+    }, 'Error reading the names and stores of the projects');
   }
 
   // ==========================================================================

@@ -50,6 +50,12 @@ import { Modal, ModalTitle } from '../../ui/modal';
           <strong class="qt-text">{{ characterName() }}</strong> is to be shown the door for good, with every memory they hold, and no butler in the land can fetch them back.
         </p>
 
+        @if (preview.imagesUnchecked; as reason) {
+          <p class="qt-alert-warning text-sm mb-4">
+            The pictures could not be accounted for, so not one of them will be touched. The trouble: {{ reason }}.
+          </p>
+        }
+
         @if (hasExclusiveData()) {
           <div class="qt-alert-warning mb-4">
             <p class="font-medium mb-3">This character has associated data:</p>
@@ -69,8 +75,17 @@ import { Modal, ModalTitle } from '../../ui/modal';
 
             @if (preview.totalExclusiveImageCount > 0) {
               <p class="text-sm">
-                <strong>{{ preview.totalExclusiveImageCount }}</strong> exclusive image{{ preview.totalExclusiveImageCount !== 1 ? 's' : '' }} (not used elsewhere)
+                <strong>{{ preview.totalExclusiveImageCount }}</strong> exclusive image{{ preview.totalExclusiveImageCount !== 1 ? 's' : '' }} (not used elsewhere):
               </p>
+              <ul class="text-sm ml-4 list-disc">
+                @if (preview.exclusiveCharacterImageCount > 0) {
+                  <li>{{ preview.exclusiveCharacterImageCount }} of the character’s own portraits</li>
+                }
+                @if (preview.exclusiveChatImageCount > 0) {
+                  <li>{{ preview.exclusiveChatImageCount }} made in the exclusive chats or uploaded there, which leave only when the chats do</li>
+                }
+              </ul>
+              <p class="text-sm mb-3">Whatever was merely attached or chosen from the Library, an album or a document store stays upon its shelf.</p>
             }
 
             @if (preview.memoryCount > 0) {
@@ -106,7 +121,7 @@ import { Modal, ModalTitle } from '../../ui/modal';
             }
           </div>
         } @else {
-          <p class="qt-text-small mb-4">This character has no exclusive chats or images that would be deleted.</p>
+          <p class="qt-text-small mb-4">This character has no exclusive chats{{ preview.imagesUnchecked ? '' : ' or images' }} that would be deleted.</p>
         }
       }
 
@@ -155,7 +170,12 @@ export class CharacterDeleteDialog {
   // Cascade only what the preview showed and offered a choice over (#241).
   // When it failed, or showed nothing of a kind, the character goes alone.
   private readonly chatsTaken = computed(() => (this.chatsTicked() ? (this.query.data()?.exclusiveChats.length ?? 0) : 0));
-  private readonly imagesTaken = computed(() => (this.imagesTicked() ? (this.query.data()?.totalExclusiveImageCount ?? 0) : 0));
+  // The chats' own images go only with the chats.
+  private readonly imagesTaken = computed(() => {
+    const preview = this.query.data();
+    if (!preview || !this.imagesTicked()) return 0;
+    return this.chatsTicked() ? preview.totalExclusiveImageCount : preview.exclusiveCharacterImageCount;
+  });
   protected readonly confirmLabel = computed(() => characterDeleteLabel(this.chatsTaken(), this.imagesTaken()));
 
   protected async confirm(): Promise<void> {

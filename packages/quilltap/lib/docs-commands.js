@@ -1930,11 +1930,12 @@ function shortList(items, max = 10) {
 function fileInUse(http, where) {
   const refused = http.body && http.body.details;
   if (http.status !== 400 || !refused || refused.code !== 'FILE_HAS_ASSOCIATIONS') return null;
-  const { characters = [], messages = [] } = refused.associations || {};
+  const { characters = [], messages = [], profile } = refused.associations || {};
   const lines = [`${where} is in use, so it was not deleted.`];
   if (characters.length) {
     lines.push(`  Characters: ${shortList(characters.map((c) => `${c.name} (${c.usage === 'default' ? 'portrait' : 'chat avatar'})`))}`);
   }
+  if (profile) lines.push('  Your profile picture.');
   if (messages.length) {
     const byChat = new Map();
     for (const m of messages) {
@@ -1946,7 +1947,7 @@ function fileInUse(http, where) {
   }
   return new CliError('CONFLICT', lines.join('\n'), {
     hint: 'To clear these uses and delete the file, run it again with --dissociate --write.',
-    details: { status: http.status, code: refused.code, associations: { characters, messages } },
+    details: { status: http.status, code: refused.code, associations: { characters, messages, ...(profile && { profile }) } },
   });
 }
 

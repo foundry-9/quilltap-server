@@ -32,6 +32,15 @@ describe('deleteCharacter', () => {
     )
   })
 
+  it('says why the server refused (409), and falls back to the caller’s message', async () => {
+    mockFetch.mockResolvedValueOnce({ ok: false, status: 409, json: async () => ({ error: 'Nothing has been deleted: the list is damaged.' }) })
+    await expect(deleteCharacter('c1', { cascadeChats: true, cascadeImages: true }, 'Could not delete')).rejects.toThrow(
+      'Nothing has been deleted: the list is damaged.',
+    )
+    mockFetch.mockResolvedValueOnce({ ok: false, status: 409, json: async () => { throw new Error('bad json') } })
+    await expect(deleteCharacter('c1', { cascadeChats: true, cascadeImages: true }, 'Could not delete')).rejects.toThrow('Could not delete')
+  })
+
   it('reads an unparseable success body as nothing else removed', async () => {
     mockFetch.mockResolvedValue({ ok: true, json: async () => { throw new Error('bad json') } })
     await expect(deleteCharacter('c1', { cascadeChats: false, cascadeImages: false }, 'nope')).resolves.toEqual({})
@@ -46,6 +55,14 @@ describe('deletionSummary', () => {
     )
     expect(deletionSummary({ deletedChats: 2, deletedImages: 1, deletedMemories: 1 }, 'Character')).toBe(
       'Character deleted. 2 chats deleted. 1 image deleted. 1 memory deleted',
+    )
+  })
+  it('names the images that were to go and were kept', () => {
+    expect(deletionSummary({ deletedImages: 2, keptImages: 1, imagesUnchecked: null }, 'Gatsby')).toBe(
+      'Gatsby deleted. 2 images deleted. 1 image kept, being wanted elsewhere or unwilling to go',
+    )
+    expect(deletionSummary({ deletedImages: 0, keptImages: 3, imagesUnchecked: 'Quilltap could not read what else uses them' }, 'Gatsby')).toBe(
+      'Gatsby deleted. 3 images kept, for it could not be told who else has need of them: Quilltap could not read what else uses them',
     )
   })
 })

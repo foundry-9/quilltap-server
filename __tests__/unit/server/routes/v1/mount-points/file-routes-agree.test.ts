@@ -347,7 +347,7 @@ describe('POST ?action=delete-file (#397)', () => {
         update: jest.fn(async (_id: string, patch: object) => Object.assign(ottoline, patch)),
       };
       jest.mocked(getRepositories).mockReturnValue({ characters } as never);
-      Object.assign(repos, { characters, chats: { findAttachmentUses: jest.fn(async () => []) } });
+      Object.assign(repos, { characters, users: { findImages: async () => [] }, chats: { findAttachmentUses: jest.fn(async () => []) } });
       Object.assign(repos.docMountFileLinks, {
         findByIdWithContent: jest.fn(async () => LINK),
         findByIdsWithContentOrThrow: jest.fn(async () => [LINK]),

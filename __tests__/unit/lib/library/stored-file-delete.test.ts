@@ -20,6 +20,12 @@ const USES: StoredFileUses = {
 }
 
 describe('describeStoredFileUses', () => {
+  it('names the profile picture, which a chat’s own delete does not expect', () => {
+    const uses: StoredFileUses = { characters: [], messages: [], profile: true, filedForChats: ['c1'] }
+    expect(describeStoredFileUses('tea.webp', uses)).toContain('• your own portrait, on your profile')
+    expect(onlyInChat('c1')(uses)).toBe(false)
+  })
+
   it('lists each use on its own line', () => {
     const text = describeStoredFileUses('tea.webp', USES)
     expect(text).toContain('“tea.webp” is still in use:')

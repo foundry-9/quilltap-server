@@ -112,6 +112,7 @@ function setup(opts: {
         return had
       }),
     },
+    users: { findImages: async () => [] },
     characters: {
       findPictureUsers: jest.fn(async (ids: readonly string[]) => characters.flatMap((c) => {
         const use = (linkId: string, usage: string) => ({ linkId, characterId: c.id, name: c.name, usage })

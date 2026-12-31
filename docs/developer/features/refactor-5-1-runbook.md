@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 165 of 544 rows have landed; the last is S17.P7 (2026-12-30). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 166 of 544 rows have landed; the last is S11.P1 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -156,7 +156,7 @@ The other high faults that can be fixed now, held out of stage 1 because they ca
 |---|---|---|---|---|---|---|
 | S1.P2 | Who uses a picture is asked of the row | S1.P1 | B |  | #1203 (L008), #1204 (L011), #1205 (L014), #1206 (L023) | 2026-12-28 |
 | S6.P3 | Which messages use a file is read from the messages | S1.P2 | B |  | #1215 (L110) | 2026-12-28 |
-| S11.P1 | A character delete takes only its own pictures | S1.P2, S6.P3 | B W ! |  | #1309 (L198; fixed by pull request 1357 on 2026-12-29 and the row builds on it), #1310 (L199), #1311 (L207) | |
+| S11.P1 | A character delete takes only its own pictures | S1.P2, S6.P3 | B W ! |  | #1309 (L198; fixed by pull request 1357 on 2026-12-29 and the row builds on it), #1310 (L199), #1311 (L207) | 2026-12-31 |
 | S13.P4 | A chat's pictures are listed in one query and deleted in batches | S1.P2, S6.P3, S11.P1 | B |  | L252, L254 | |
 | S12.P5 | OpenRouter errors are errors, and Ollama always closes its stream |  | B P |  | #1223 (L220) | 2026-12-28 |
 | S15.P2 | One source list for the server and the CLI |  | B C |  | #1207 (L282) | 2026-12-28 |
@@ -1044,6 +1044,7 @@ Two more faults came out of these passes, each with a follow-up row: a backup le
 
 Decisions made or changed during the run, rows struck or added, and stage reports. Newest first.
 
+- 2026-12-31 — S11.P1 landed, rebuilt on the code of pull request 1357. Its risk reader found, before it landed, that a picture set as the profile picture, and one that a line of another chat shows as an image, would have been deleted with the character; the row now keeps both. The second was a choice the spec had not made (it counted attachments only), and the coordinator took the cautious side: a line of a chat that stays, which shows the picture as an image, protects it. A document that only mentions a picture by its address does not (#1478). The row was tried on a copy of the scratch instance: one character deleted with its eleven chats, and of all stored files only the one picture uploaded in those chats and the chats' own summaries were gone. Cases left: #1476 to #1478.
 - 2026-12-30 — S9.P2 landed, brought up to date with `main` from the commit kept on 2026-12-28. Its readers found one regression before it landed (a file moved out of a deconverted store stayed listed there), which the row fixes. Five cases it leaves are filed as #1472 to #1475; #1472 is a fault in what the row itself changed, so it has a row, S9.P29 (D22).
 - 2026-12-30 — The owner slowed the run (D24): one row at a time for the rest of the week, with no lane runs. A row is built, read by its two readers, gated on `main`, landed and pushed before the next one starts, and the coordinator looks at each push's CI while the next row is built.
 - 2026-12-29 — The owner reviewed the run before the fifth lane run and ruled on three things (D21 to D23): the foundations go first, a case that a landed row leaves is filed as an issue and not queued, and basic rows that no foundation touches may go to a coding tool outside the run. By then 67 of the 164 rows of stages 1 to 6 had landed, 7 of the 299 of stages 7 to 26, and 42 of the 80 follow-up rows. Ten rows that the fourth run had finished and parked were landed by hand, which made 116 of 543. The fifth run takes stages 7 to 10 with the rows they need, 59 rows. Five of them wait for the next run: S4.P18 requires a live measurement of the server's event loop once room turns run there (S4.P17), and S4.P19, S4.P20, S4.P25 and S4.P26 need S4.P18. At most two rows of a spec are now in flight at once, three in S1, and the landing settles conflicts in documents and count lists itself. The machine slept for six hours of the night of the fourth run.

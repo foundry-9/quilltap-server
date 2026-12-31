@@ -525,7 +525,7 @@ The URI authority is matched name-first, then UUID, then a former name — the s
 
 ### `delete`
 
-`delete` calls `POST /api/v1/mount-points/{mountId}?action=delete-file` with `{path}`. A file that a character uses as a portrait or chat avatar, or that is attached to a message, is refused: nothing is deleted, the error names the uses, and the exit code is 7 (`CONFLICT`). `error.details` then has `code: "FILE_HAS_ASSOCIATIONS"` and the uses in `associations`: `{ characters: [{ id, name, usage }], messages: [{ chatId, chatName, messageId }] }`. `--dissociate` clears those uses and deletes the file.
+`delete` calls `POST /api/v1/mount-points/{mountId}?action=delete-file` with `{path}`. A file that a character uses as a portrait or chat avatar, that is attached to a message, or that is your profile picture, is refused: nothing is deleted, the error names the uses, and the exit code is 7 (`CONFLICT`). `error.details` then has `code: "FILE_HAS_ASSOCIATIONS"` and the uses in `associations`: `{ characters: [{ id, name, usage }], messages: [{ chatId, chatName, messageId }] }`, with `profile: true` when it is your profile picture. `--dissociate` clears those uses and deletes the file.
 
 ### `link`, `rmdir`, `mvdir`
 

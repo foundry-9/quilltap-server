@@ -22,6 +22,20 @@ jest.mock('@/lib/memory/index-store', () => ({
   memoryIndex: { reload: jest.fn() },
 }))
 
+// Loaded once, in `beforeAll` below: these stand in for the rule and the door in that copy.
+const mockFindPictures = jest.fn<typeof import('@/lib/files/files-of-deleted-chats').findPicturesOnlyIn>(async () => [])
+const mockStillOnlyIn = jest.fn<typeof import('@/lib/files/files-of-deleted-chats').picturesStillOnlyIn>(async () => ({ still: [], gone: 0 }))
+const mockDeleteStoredFile = jest.fn<typeof import('@/lib/files/delete-stored-file').deleteStoredFile>()
+jest.mock('@/lib/files/files-of-deleted-chats', () => ({
+  ...jest.requireActual<typeof import('@/lib/files/files-of-deleted-chats')>('@/lib/files/files-of-deleted-chats'),
+  findPicturesOnlyIn: (...args: Parameters<typeof mockFindPictures>) => mockFindPictures(...args),
+  picturesStillOnlyIn: (...args: Parameters<typeof mockStillOnlyIn>) => mockStillOnlyIn(...args),
+}))
+jest.mock('@/lib/files/delete-stored-file', () => ({
+  deleteStoredFile: (...args: Parameters<typeof mockDeleteStoredFile>) => mockDeleteStoredFile(...args),
+}))
+
+import { useFakeRepositories, type FakeRepositories } from '@/__tests__/helpers/fake-repositories'
 import { getRepositories } from '@/lib/repositories/factory'
 import type { ChatMetadata } from '@/lib/schemas/types'
 import { createMockChat as createChatFixture } from '@/__tests__/unit/lib/fixtures/test-factories'
@@ -35,8 +49,6 @@ const mockGetRepositories = jest.mocked(getRepositories)
 // The cascade-delete module needs to be loaded *after* the retire mock is
 // registered so the import inside it picks up the mocked chokepoint. Loading via isolateModules + require keeps it tidy.
 let findExclusiveChatsForCharacter: typeof import('@/lib/cascade-delete').findExclusiveChatsForCharacter
-let findExclusiveImagesForCharacter: typeof import('@/lib/cascade-delete').findExclusiveImagesForCharacter
-let findExclusiveImagesForChats: typeof import('@/lib/cascade-delete').findExclusiveImagesForChats
 let getCascadeDeletePreview: typeof import('@/lib/cascade-delete').getCascadeDeletePreview
 let executeCascadeDelete: typeof import('@/lib/cascade-delete').executeCascadeDelete
 const { retireMemories: mockRetireMemories } = jest.requireMock('@/lib/memory/retire') as {
@@ -50,8 +62,6 @@ beforeAll(() => {
   jest.isolateModules(() => {
     const mod = require('@/lib/cascade-delete') as typeof import('@/lib/cascade-delete')
     findExclusiveChatsForCharacter = mod.findExclusiveChatsForCharacter
-    findExclusiveImagesForCharacter = mod.findExclusiveImagesForCharacter
-    findExclusiveImagesForChats = mod.findExclusiveImagesForChats
     getCascadeDeletePreview = mod.getCascadeDeletePreview
     executeCascadeDelete = mod.executeCascadeDelete
   })
@@ -82,8 +92,9 @@ describe('Cascade Delete Utilities', () => {
     return {
       id: character.id,
       name: character.name,
-      pictureIds: [character.defaultImageId, ...character.avatarOverrides.map((override) => override.imageId)].filter(Boolean),
+      pictureIds: [character.defaultImageId, ...character.avatarOverrides.map((override) => override.imageId)].filter((id): id is string => !!id),
       picturesUnreadable: false,
+      vaultMountPointId: 'mp-vault',
     }
   }
 
@@ -116,18 +127,6 @@ describe('Cascade Delete Utilities', () => {
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     })
-  }
-
-  // Helper function to create mock message
-  function createMockMessage(id: string = 'msg-1', attachmentIds: string[] = []) {
-    return {
-      id,
-      type: 'message',
-      role: 'ASSISTANT',
-      content: 'Test message',
-      attachments: attachmentIds.length > 0 ? attachmentIds : undefined,
-      createdAt: new Date().toISOString(),
-    }
   }
 
   beforeEach(() => {
@@ -311,158 +310,71 @@ describe('Cascade Delete Utilities', () => {
     })
   })
 
-  describe('findExclusiveImagesForCharacter', () => {
-    it('should return empty array when character not found', async () => {
-      const charsRepo = {
-        findForDelete: jest.fn().mockResolvedValue(null),
-      }
+  /**
+   * The gate of refactor 5.1, S11.P1: the preview and the delete share one
+   * function. What the rule itself says is tested on a real instance, in
+   * cascade-delete-own-pictures.integration.test.ts.
+   */
+  describe('which images may go is asked of one rule', () => {
+    const picture = (linkId: string) => ({ linkId, mountPointId: 'mp-vault', relativePath: `images/${linkId}.webp`, subjects: [] })
+    let order: string[]
+    let repos: FakeRepositories
 
-      mockGetRepositories.mockReturnValue({
-        characters: charsRepo as any,
-      } as any)
-
-      const result = await findExclusiveImagesForCharacter('nonexistent-char')
-
-      expect(result).toEqual([])
-      expect(charsRepo.findForDelete).toHaveBeenCalledWith('nonexistent-char')
-    })
-
-    it('should return empty array when character has no images', async () => {
-      const character = { ...createMockCharacter('char-1'), defaultImageId: null, avatarOverrides: [] }
-
-      const charsRepo = {
-        findForDelete: jest.fn().mockResolvedValue(rowForDelete(character)),
-        findPictureUsers: jest.fn().mockResolvedValue([]),
-      }
-
-      mockGetRepositories.mockReturnValue({
-        characters: charsRepo as any,
-      } as any)
-
-      const result = await findExclusiveImagesForCharacter('char-1')
-
-      expect(result).toEqual([])
-    })
-
-    it('should handle non-existent image files gracefully', async () => {
-      const character = createMockCharacter('char-1')
-
-      const charsRepo = {
-        findForDelete: jest.fn().mockResolvedValue(rowForDelete(character)),
-        findPictureUsers: jest.fn().mockResolvedValue([]),
-      }
-
-      const docMountFileLinksRepo = {
-        findByIdsWithContent: jest.fn().mockResolvedValue([]),
-      }
-
-      mockGetRepositories.mockReturnValue({
-        characters: charsRepo as any,
-        docMountFileLinks: docMountFileLinksRepo as any,
-      } as any)
-
-      const result = await findExclusiveImagesForCharacter('char-1')
-
-      expect(result).toEqual([])
-    })
-  })
-
-  describe('findExclusiveImagesForCharacter with a reference that names no link (Phase 5)', () => {
-    it('lists nothing for an avatar no store holds: its reference names nothing', async () => {
-      const character = { ...createMockCharacter('char-1'), defaultImageId: 'disk-img', avatarOverrides: [] }
-
-      mockGetRepositories.mockReturnValue({
+    beforeEach(() => {
+      order = []
+      repos = useFakeRepositories({
         characters: {
-          findForDelete: jest.fn().mockResolvedValue(rowForDelete({ ...character, avatarOverrides: [{ chatId: 'chat-9', imageId: 'disk-shared' }] })),
-          findPictureUsers: jest.fn().mockResolvedValue([]),
+          findForDelete: async () => rowForDelete(createMockCharacter('char-1')),
+          delete: async () => { order.push('character'); return true },
         },
-        docMountFileLinks: {
-          findByIdsWithContent: jest.fn().mockResolvedValue([]),
-        },
-        docMountBlobs: { findById: jest.fn().mockResolvedValue(null) },
-      } as any)
-
-      const result = await findExclusiveImagesForCharacter('char-1')
-
-      // A `files.id` reference no longer resolves, so nothing is listed for deletion.
-      expect(result).toEqual([])
-    })
-  })
-
-  describe('findExclusiveImagesForChats', () => {
-    it('should return empty array for empty chat IDs', async () => {
-      const result = await findExclusiveImagesForChats([])
-
-      expect(result).toEqual([])
-    })
-
-    it('should return empty array when chats have no messages', async () => {
-      const chatsRepo = {
-        getMessages: jest.fn().mockResolvedValue([]),
-        findAll: jest.fn().mockResolvedValue([]),
-      }
-
-      mockGetRepositories.mockReturnValue({
-        chats: chatsRepo as any,
-      } as any)
-
-      const result = await findExclusiveImagesForChats(['chat-1'])
-
-      expect(result).toEqual([])
-    })
-
-    it('lists nothing for an attachment holding a retired files.id: it names no link (Phase 11)', async () => {
-      const findSubjectsByLinkIdsOrThrow = jest.fn(async (_ids: readonly string[]) => new Map())
-      mockGetRepositories.mockReturnValue({
-        chats: { getMessages: jest.fn().mockResolvedValue([createMockMessage('msg-1', ['row-old'])]) },
-        docMountFileLinks: { findByIdsWithContent: jest.fn(async () => []) },
-        docMountLinkMeta: { findSubjectsByLinkIdsOrThrow },
-        characters: {
-          findPictureUsers: jest.fn().mockResolvedValue([]),
-        },
-      } as any)
-
-      const result = await findExclusiveImagesForChats(['chat-1'])
-
-      expect(result).toEqual([])
-      expect(findSubjectsByLinkIdsOrThrow).not.toHaveBeenCalled()
-    })
-  })
-
-  describe('findExclusiveImagesForChats by link (refactor 4.17 Phase 8 part 2)', () => {
-    function install(subjects: Record<string, string[]>, defaultImageIds: string[] = []) {
-      mockGetRepositories.mockReturnValue({
         chats: {
-          getMessages: jest.fn().mockResolvedValue([createMockMessage('msg-1', ['link-new', 'link-shared'])]),
-          findAttachmentUses: jest.fn(async (ids: readonly string[]) =>
-            ids.map((fileId) => ({ fileId, chatId: 'chat-1', messageId: 'msg-1' }))),
-          findShownPictures: jest.fn(async () => []),
+          findByCharacterId: async () => [createMockChat('chat-1')],
+          delete: async () => { order.push('chat'); return true },
         },
-        projects: { readEvery: jest.fn(async () => ({ rows: [], skipped: [] })) },
-        docMountFileLinks: {
-          findByIdsWithContent: jest.fn(async (ids: string[]) => ids.map((id) => ({ id, mountPointId: 'uploads', relativePath: `chat/${id}.webp` }))),
-        },
-        docMountLinkMeta: {
-          findSubjectsByLinkIdsOrThrow: jest.fn(async (ids: readonly string[]) =>
-            new Map(ids.filter((id) => subjects[id]).map((id) => [id, subjects[id]]))),
-        },
-        characters: {
-          findPictureUsers: jest.fn(async (ids: readonly string[]) =>
-            ids.filter((id) => defaultImageIds.includes(id)).map((linkId) => ({ linkId, characterId: 'char-1', name: 'Test Character', usage: 'default' }))),
-        },
-      } as any)
-    }
-
-    it('lists an attachment filed only for the chat, by its link', async () => {
-      install({ 'link-new': ['chat-1'], 'link-shared': ['chat-1', 'chat-elsewhere'] })
-      const result = await findExclusiveImagesForChats(['chat-1'])
-      expect(result).toEqual([{ id: 'link-new', linkId: 'link-new' }])
+        memories: { countByCharacterId: async () => 0 },
+      })
+      mockFindPictures.mockImplementation(async ({ chatIds }) => [picture('portrait'), ...(chatIds.length > 0 ? [picture('upload')] : [])])
+      mockStillOnlyIn.mockImplementation(async (pictures) => ({ still: [...pictures], gone: 0 }))
+      mockDeleteStoredFile.mockImplementation(async (linkId) => {
+        order.push(linkId)
+        return { status: 'deleted', linkId, mountPointId: 'mp-vault', relativePath: '', dissociated: false }
+      })
     })
 
-    it('keeps one a character uses', async () => {
-      install({ 'link-new': ['chat-1'], 'link-shared': ['chat-1'] }, ['link-new'])
-      const result = await findExclusiveImagesForChats(['chat-1'])
-      expect(result.map((f) => f.id)).toEqual(['link-shared'])
+    it('by the preview and by the delete, and the images go last, through the door', async () => {
+      const preview = await getCascadeDeletePreview('char-1')
+      expect(preview?.exclusiveCharacterImages.map((image) => image.linkId)).toEqual(['portrait'])
+      expect(preview?.exclusiveChatImages.map((image) => image.linkId)).toEqual(['upload'])
+      expect(preview?.imagesUnchecked).toBeNull()
+      const asked = mockFindPictures.mock.calls.at(-1)
+
+      const result = await executeCascadeDelete('char-1', { deleteExclusiveChats: true, deleteExclusiveImages: true })
+      expect(mockFindPictures.mock.calls.at(-1)?.[0]).toEqual(asked?.[0])
+      expect(asked?.[0]).toEqual({ chatIds: ['chat-1'], characterId: 'char-1' })
+      expect(order).toEqual(['chat', 'character', 'portrait', 'upload'])
+      expect(result).toMatchObject({ success: true, deletedChats: 1, deletedImages: 2, keptImages: 0, imagesUnchecked: null })
+      // The door is told where the picture was, and still refuses one that is named.
+      expect(mockDeleteStoredFile).toHaveBeenCalledWith('portrait', { onlyAt: picture('portrait') }, repos.container)
+    })
+
+    it('and not at all when no images are asked for', async () => {
+      await executeCascadeDelete('char-1', { deleteExclusiveChats: true, deleteExclusiveImages: false })
+      expect(mockFindPictures).not.toHaveBeenCalled()
+      expect(mockDeleteStoredFile).not.toHaveBeenCalled()
+    })
+
+    it('for the portraits alone when the chats are kept', async () => {
+      await executeCascadeDelete('char-1', { deleteExclusiveChats: false, deleteExclusiveImages: true })
+      expect(order).toEqual(['character', 'portrait'])
+    })
+
+    it('an image that the door no longer finds is in neither number, and one it finds elsewhere is kept', async () => {
+      mockDeleteStoredFile.mockResolvedValueOnce({ status: 'not-found' })
+      expect(await executeCascadeDelete('char-1', { deleteExclusiveChats: true, deleteExclusiveImages: true }))
+        .toMatchObject({ success: true, deletedImages: 1, keptImages: 0 })
+      mockDeleteStoredFile.mockResolvedValueOnce({ status: 'not-found', movedAway: true })
+      expect(await executeCascadeDelete('char-1', { deleteExclusiveChats: true, deleteExclusiveImages: true }))
+        .toMatchObject({ success: true, deletedImages: 1, keptImages: 1 })
     })
   })
 

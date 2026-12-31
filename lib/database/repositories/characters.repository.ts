@@ -41,6 +41,8 @@ import {
 import { ensureCharacterVault } from '@/lib/mount-index/character-vault';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import { parseJsonOr } from '@/lib/utils/safe-json';
+import { idsInText } from '@/lib/utils/ids-in-text';
+import { sqlInList } from '../backends/sqlite/in-list';
 import { readCharacterVaultMetadataForWrite } from '@/lib/characters/vault/readers';
 
 // The archive guard lives with the character domain so non-repository code
@@ -108,14 +110,30 @@ export interface CharacterForDelete {
   pictureIds: string[];
   /** Its list of chat avatars is damaged, so `pictureIds` may lack some. No picture may be deleted on such a list. */
   picturesUnreadable: boolean;
+  /** Its vault, whether or not that can be read. */
+  vaultMountPointId: string | null;
 }
 
-/** The pictures a stored `avatarOverrides` names, each once; null when it is not a JSON list. */
-function namedOverrideImageIds(avatarOverrides: string | null): Set<string> | null {
-  const stored = avatarOverrides ? parseJsonOr<unknown>(avatarOverrides, undefined) : null;
-  if (stored === null) return new Set();
+/**
+ * The pictures a stored `avatarOverrides` names, each once; null when it is not
+ * a JSON list. `odd` holds every id in an entry that has no `imageId` to read:
+ * one of them may be a picture, so no picture among them is unused.
+ */
+function namedOverrideImageIds(row: { id: string; avatarOverrides: string | null }): { named: Set<string>; odd: Set<string> } | null {
+  const stored = row.avatarOverrides ? parseJsonOr<unknown>(row.avatarOverrides, undefined) : null;
+  if (stored === null) return { named: new Set(), odd: new Set() };
   if (!Array.isArray(stored)) return null;
-  return new Set(stored.map((entry: { imageId?: unknown } | null) => entry?.imageId).filter((id): id is string => typeof id === 'string'));
+  const imageIdOf = (entry: unknown) => (entry as { imageId?: unknown } | null)?.imageId;
+  const oddEntries = stored.filter((entry) => typeof imageIdOf(entry) !== 'string');
+  if (oddEntries.length > 0) {
+    logger.warn('A character\'s list of chat avatars has entries of an odd form; every id in them counts as a picture in use', {
+      characterId: row.id, entries: stored.length, odd: oddEntries.length,
+    });
+  }
+  return {
+    named: new Set(stored.map(imageIdOf).filter((id): id is string => typeof id === 'string')),
+    odd: idsInText(JSON.stringify(oddEntries)),
+  };
 }
 
 /**
@@ -126,15 +144,15 @@ function namedOverrideImageIds(avatarOverrides: string | null): Set<string> | nu
  *   be called unused
  */
 function overrideImageIds(row: { id: string; avatarOverrides: string | null }): Set<string> {
-  const named = namedOverrideImageIds(row.avatarOverrides);
-  if (!named) {
+  const ids = namedOverrideImageIds(row);
+  if (!ids) {
     throw loggedUnreadable(
       new InvalidRowError('characters', row.id, ['avatarOverrides: the list of chat avatars is not a JSON list']),
       'A character\'s list of chat avatars is damaged, so the pictures in use cannot be told',
       { characterId: row.id },
     );
   }
-  return named;
+  return new Set([...ids.named, ...ids.odd]);
 }
 
 /** A row's `avatarOverrides` as a list, whether the column arrived parsed or as JSON text. */
@@ -434,16 +452,36 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
         name: string;
         defaultImageId: string | null;
         avatarOverrides: string | null;
-      }>>('SELECT "id", "name", "defaultImageId", "avatarOverrides" FROM "characters" WHERE "id" = ?', [id]);
-      const overrides = row ? namedOverrideImageIds(row.avatarOverrides) : null;
-      const pictureIds = new Set(overrides ?? []);
+        characterDocumentMountPointId: string | null;
+      }>>('SELECT "id", "name", "defaultImageId", "avatarOverrides", "characterDocumentMountPointId" FROM "characters" WHERE "id" = ?', [id]);
+      const overrides = row ? namedOverrideImageIds(row) : null;
+      // An entry of an odd form lists no picture of its own: what it means is not known, so nothing goes by it.
+      const pictureIds = new Set(overrides?.named ?? []);
       if (row?.defaultImageId) pictureIds.add(row.defaultImageId);
       const picturesUnreadable = !!row && !overrides;
       logger.debug('Read a character for its delete', {
         characterId: id, found: !!row, pictures: pictureIds.size, picturesUnreadable,
       });
-      return row ? { id: row.id, name: row.name, pictureIds: [...pictureIds], picturesUnreadable } : null;
+      return row
+        ? { id: row.id, name: row.name, pictureIds: [...pictureIds], picturesUnreadable, vaultMountPointId: row.characterDocumentMountPointId }
+        : null;
     }, 'Error reading a character for its delete', { characterId: id });
+  }
+
+  /**
+   * Which of these ids are characters, from the column alone: one whose vault
+   * cannot be read, or whose row does not validate, is a character all the same.
+   *
+   * @throws when the characters cannot be read
+   */
+  async findIdsAmong(ids: readonly string[]): Promise<Set<string>> {
+    if (ids.length === 0) return new Set();
+    return this.safeQuery(async () => {
+      const list = sqlInList([...new Set(ids)]);
+      const rows = await rawQuery<Array<{ id: string }>>(`SELECT "id" FROM "characters" WHERE "id" IN ${list.sql}`, list.params);
+      logger.debug('Looked up which ids are characters', { asked: ids.length, characters: rows.length });
+      return new Set(rows.map((row) => row.id));
+    }, 'Error looking up which ids are characters', { asked: ids.length });
   }
 
   // ============================================================================

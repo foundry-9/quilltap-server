@@ -41,6 +41,7 @@ beforeEach(() => {
   }]))
   repos = useFakeRepositories({
     chats: chats.stubs,
+    users: { findImages: async () => [] },
     characters: { findPictureUsers: async () => [] },
     docMountLinkMeta: { findSubjectsByLinkIds: async () => new Map(), findSubjectsByLinkIdsOrThrow: async () => new Map() },
     docMountFileLinks: {
@@ -227,6 +228,9 @@ defineFence({
     /\bfindSubjectsByLinkIds(?:OrThrow)?\(/,
     /subject\w*\.(?:has|includes)\(\s*(?:message\w*|msg|line|event)\.?(?:id|Id)?\s*\)/i,
   ],
+  allowed: {
+    'lib/files/files-of-deleted-chats.ts': { matches: 2, reason: 'asks what a picture is filed for, which says where it was made and whose it is, and compares those subjects with the ids of the lines of the deleted chats, which older pictures are filed for; what uses it is asked of chats.findAttachmentUses beside it' },
+  },
   catches: [
     'const subjects = await repos.docMountLinkMeta.findSubjectsByLinkIds(refIds)',
     'const subjects = await repos.docMountLinkMeta.findSubjectsByLinkIdsOrThrow([linkId])',

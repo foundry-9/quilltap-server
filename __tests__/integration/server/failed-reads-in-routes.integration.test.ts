@@ -365,4 +365,22 @@ describe('once a read that fails throws', () => {
     mend = undefined;
     expect(await repos().characters.findById(lorian.id)).not.toBeNull();
   });
+
+  it('a reset of the built-ins goes on when one of them is deleted elsewhere meanwhile (S11.P1)', async () => {
+    for (const character of await repos().characters.findAll()) {
+      if (['Lorian', 'Riya'].includes(character.name)) await repos().characters.delete(character.id);
+    }
+    const riya = await repos().characters.create({ name: 'Riya', controlledBy: 'llm' } as any);
+    const lorian = await repos().characters.create({ name: 'Lorian', controlledBy: 'llm' } as any);
+    const drop = repos().characters.delete.bind(repos().characters);
+    jest.spyOn(repos().characters, 'delete').mockImplementationOnce(async (id: string) => {
+      // The other window's delete lands first.
+      await drop(id);
+      return drop(id);
+    });
+    const res = await charactersPost(post('characters?action=reset-builtins', {}), ctx());
+    expect(res.status).toBe(200);
+    const now = (await repos().characters.findAll()).filter((character) => ['Lorian', 'Riya'].includes(character.name));
+    expect(now.map((character) => character.id).sort()).toEqual([lorian.id, riya.id].sort());
+  });
 });

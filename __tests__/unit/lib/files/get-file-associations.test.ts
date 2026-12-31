@@ -31,6 +31,7 @@ beforeEach(() => {
   rows = characterRows()
   chats = chatRows(rows.db)
   repos = useFakeRepositories({
+    users: { findImages: async () => [] },
     characters: rows.stubs,
     chats: chats.stubs,
     // Every vault is empty: a character with one cannot be hydrated.

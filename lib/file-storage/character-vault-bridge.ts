@@ -41,7 +41,7 @@ import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
 import { resolveOwnerStore } from '@/lib/mount-index/reach';
 import { emitDocumentWritten } from '@/lib/mount-index/db-store-events';
 import { buildMountBlobStorageKey } from './mount-blob-key';
-import { sanitizeLeafName } from './bridge-path-helpers';
+import { sanitizeLeafName, VAULT_AVATAR_HISTORY_FOLDER, VAULT_MAIN_AVATAR_PATH } from './bridge-path-helpers';
 import { writeStoreBlob, type StoredBlob } from './store-blob';
 import type { LinkMetaWrite } from '@/lib/schemas/mount-index.types';
 import { linkMetaWriteOf } from './link-meta-write';
@@ -53,9 +53,6 @@ interface CharacterVaultTarget {
   mountPointId: string;
   mountPointName: string;
 }
-
-const MAIN_AVATAR_PATH = 'images/avatar.webp';
-const HISTORY_FOLDER = 'images/history';
 
 /**
  * Look up the database-backed character vault for the given character, if any.
@@ -164,7 +161,7 @@ export async function writeCharacterAvatarToVault(
     const repos = getRepositories();
     const transcoded = await transcodeToWebP(input.content, input.contentType);
 
-    const relativePath = MAIN_AVATAR_PATH;
+    const relativePath = VAULT_MAIN_AVATAR_PATH;
     const folderId = await ensureFolderPath(target.mountPointId, 'images');
 
     const safeOriginalName = sanitizeLeafName(input.filename);
@@ -211,7 +208,7 @@ export async function writeCharacterAvatarToVault(
   const safeName = sanitizeLeafName(input.filename);
   return writeStoreBlob({
     mountPointId: target.mountPointId,
-    relativePath: `${HISTORY_FOLDER}/${safeName}`,
+    relativePath: `${VAULT_AVATAR_HISTORY_FOLDER}/${safeName}`,
     content: input.content,
     contentType: input.contentType,
     originalFileName: safeName,

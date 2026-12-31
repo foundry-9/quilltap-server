@@ -376,6 +376,26 @@ export class DocMountLinkMetaRepository {
   }
 
   /**
+   * The links filed for any of these subjects, each once: what
+   * {@link findLinksBySubjects} finds, for a caller that must know when it
+   * could not be read (a delete).
+   *
+   * @throws when the subjects cannot be read
+   */
+  async findLinkIdsFiledFor(subjectIds: readonly string[]): Promise<string[]> {
+    const unique = Array.from(new Set(subjectIds.filter(Boolean)));
+    if (unique.length === 0) return [];
+    return safeQuery(async () => {
+      const list = sqlInList(unique);
+      const rows = this.db()
+        .prepare(`SELECT DISTINCT "linkId" FROM "${SUBJECTS}" WHERE "subjectId" IN ${list.sql} ORDER BY "linkId"`)
+        .all(...list.params) as Array<{ linkId: string }>;
+      logger.debug('Read the links filed for some subjects', { context: LOG_CONTEXT, requested: unique.length, found: rows.length });
+      return rows.map((row) => row.linkId);
+    }, 'Lookup of the links filed for some subjects failed', { context: LOG_CONTEXT, requested: unique.length });
+  }
+
+  /**
    * The subjects of each link in `linkIds` that has some: a map from link id
    * to its subject ids (oldest first), links with none absent. The reverse of
    * {@link findLinksBySubjects}: what a file is "for", which is not what uses

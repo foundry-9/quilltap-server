@@ -8,6 +8,7 @@ import { transcodeToWebP } from './mount-index/blob-transcode';
 import { FileAttachment } from './llm/base';
 import { getRepositories } from './repositories/factory';
 import { writeLibraryFileBytes } from './file-storage/library-file-writer';
+import { CHAT_UPLOADS_FOLDER } from './file-storage/bridge-path-helpers';
 import { linkMetaFromFileRow } from './files/link-meta-from-row';
 import { detectTextContent, getBestMimeType } from './files/text-detection';
 import type { Provider } from './schemas/types';
@@ -499,7 +500,7 @@ async function uploadFileToProject(
     contentType: mimeType,
     projectId,
     folderPath: '/',
-    subfolder: 'chat',
+    subfolder: CHAT_UPLOADS_FOLDER,
     ...linkMetaFromFileRow({ source: 'UPLOADED', category, linkedTo, tags: inheritedTags }),
   });
 

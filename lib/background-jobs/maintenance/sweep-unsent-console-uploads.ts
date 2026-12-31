@@ -30,6 +30,7 @@ import {
   type ConsoleUploadEntry,
 } from '@/lib/instance-settings';
 import { discardConsoleAttachment } from '@/lib/console-engine/attachments';
+import { hasAssociations } from '@/lib/files/delete-stored-file';
 import { getFileAssociations } from '@/lib/files/get-file-associations';
 import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -70,7 +71,8 @@ async function reasonToKeep(
   // read before the delete: one sent since the sweep began is named by a message.
   const uses = await withStrictRepositoryFailures(() => getFileAssociations(linkId, repos));
   if (uses.messages.length > 0) return 'sent while the sweep ran';
-  return uses.characters.length > 0 ? 'a character portrait' : null;
+  // Any use at all, so that a kind of use added later is not missed here.
+  return hasAssociations(uses) ? 'in use as a picture' : null;
 }
 
 /**

@@ -504,7 +504,8 @@ export class LoadedCharacterPage {
     const result = await this.page.autosave.run(() => deleteCharacter(id, options, failure), failure);
     if (!result) return;
     this.dialog.set(null);
-    this.toasts.success(deletionSummary(result, name));
+    // Images that were to go and did not are no plain success.
+    this.toasts[result.keptImages ? 'warning' : 'success'](deletionSummary(result, name));
     this.invalidateLists();
     // The page goes first: while it is up it would only read the character again.
     this.back.emit();

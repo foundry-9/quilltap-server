@@ -257,6 +257,29 @@ describe('qt-aurora-view', () => {
     expect(bed.toasts()).toEqual(['Character deleted. 1 chat deleted. 2 memories deleted']);
   });
 
+  it('says which images were kept when a delete could not take them, and why a delete was refused', async () => {
+    let answer: unknown = jsonResponse({ error: 'Nothing whatever has been deleted, for a list is damaged.' }, 409);
+    const bed = await show({
+      routes: {
+        'GET /api/v1/characters/c1?action=cascade-preview': {
+          exclusiveChats: [], exclusiveCharacterImageCount: 2, exclusiveChatImageCount: 0, totalExclusiveImageCount: 2, imagesUnchecked: null, memoryCount: 0,
+        },
+        'DELETE /api/v1/characters/c1?cascadeImages=true': () => answer,
+      },
+    });
+    button('Delete Ada').click();
+    await bed.until(() => field<HTMLInputElement>('Delete exclusive images').click());
+    await settle(bed.fixture);
+    button('Delete character and 2 images').click();
+    await bed.until(() => expect(bed.toasts()).toEqual(['Nothing whatever has been deleted, for a list is damaged.']));
+    expect(dialog()).not.toBeNull();
+
+    answer = { deletedImages: 1, keptImages: 1, imagesUnchecked: null };
+    button('Delete character and 2 images').click();
+    await bed.until(() => expect(dialog()).toBeNull());
+    expect(bed.toasts()).toContain('Character deleted. 1 image deleted. 1 image kept, being wanted elsewhere or unwilling to go');
+  });
+
   it('makes a group and opens it in place, then comes back to the shelf', async () => {
     const groups = [group('g1', 'The Regatta Set', 1)];
     const bed = await show({

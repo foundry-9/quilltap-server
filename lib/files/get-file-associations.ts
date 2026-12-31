@@ -2,8 +2,8 @@
  * Get File Associations
  *
  * Helper function to resolve file association details, including which characters
- * use the file as a default or override image, and which messages have attachments
- * linking to the file.
+ * use the file as a default or override image, which messages have attachments
+ * linking to the file, and whether it is the operator's profile picture.
  *
  * Which messages use a file is read from the messages
  * (`chats.findAttachmentUses`), never from what the file is filed for: its
@@ -18,10 +18,13 @@ import type { CharacterPictureUse } from '@/lib/database/repositories/characters
 import type { AttachmentUse } from '@/lib/database/repositories/chats-messages.ops';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
+import { findProfilePictures } from './picture-references';
 
 export interface FileAssociation {
   characters: { id: string; name: string; usage: 'default' | 'override' }[];
   messages: { chatId: string; chatName: string; messageId: string }[];
+  /** It is the operator's profile picture. Absent when it is not. */
+  profile?: true;
 }
 
 /** What uses some files, and which message holds which of them. */
@@ -29,6 +32,8 @@ export interface FileUses {
   associations: FileAssociation;
   /** An entry for each message and file, for a caller that takes the files off the messages. */
   attachments: AttachmentUse[];
+  /** The profile's addresses of each file that is its picture, for a caller that clears them. */
+  profileAddresses: ReadonlyMap<string, readonly string[]>;
 }
 
 /** What a chat is called when its row is gone or does not validate. Its message uses the file all the same. */
@@ -64,17 +69,20 @@ export async function findFileUses(fileIds: readonly string[], repos: Repository
   // Strict: a file is deleted when nothing uses it, so a failed read must throw.
   return withStrictRepositoryFailures(async () => {
     const attachments = await repos.chats.findAttachmentUses(refIds);
+    const profileAddresses = await findProfilePictures(refIds, repos);
     const associations: FileAssociation = {
       characters: charactersOf(await repos.characters.findPictureUsers(refIds)),
       messages: await messagesOf(attachments, repos),
+      ...(profileAddresses.size > 0 ? { profile: true as const } : {}),
     };
     logger.debug('Resolved file associations', {
       context: 'getFileAssociations',
       fileId: refIds.join(','),
       characters: associations.characters.length,
       messages: associations.messages.length,
+      profile: associations.profile === true,
     });
-    return { associations, attachments };
+    return { associations, attachments, profileAddresses };
   });
 }
 

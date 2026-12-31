@@ -20,6 +20,7 @@ import {
   type RehomeTableResult,
 } from '../rehome-owner-rows';
 import { users } from '../tables/settings';
+import { rawQuery } from '../manager';
 
 /**
  * Users Repository
@@ -87,6 +88,31 @@ export class UsersRepository extends AbstractBaseRepository<User> {
       'Error finding all users',
       {}
     );
+  }
+
+  /**
+   * The profile pictures that are set, as stored (an address). From the column
+   * alone, so a row that does not validate still has its picture.
+   *
+   * @throws when it cannot be read: a picture nothing uses is deleted
+   */
+  async findImages(): Promise<string[]> {
+    return this.safeQuery(async () => {
+      const rows = await rawQuery<Array<{ image: string }>>(`SELECT "image" FROM "users" WHERE COALESCE("image", '') <> ''`);
+      logger.debug('Read the profile pictures', { set: rows.length });
+      return rows.map((row) => row.image);
+    }, 'Error reading the profile pictures');
+  }
+
+  /**
+   * Take these addresses off the profile, wherever one is still its picture.
+   * By the column, so a row that does not validate is cleared too, and a
+   * picture chosen since stays. Returns how many rows changed.
+   */
+  async clearImages(addresses: readonly string[]): Promise<number> {
+    const cleared = await this.updateMany({ image: { $in: [...addresses] } }, { image: null });
+    logger.debug('Cleared the profile picture', { addresses: addresses.length, cleared });
+    return cleared;
   }
 
   /**

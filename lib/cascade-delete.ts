@@ -9,25 +9,36 @@ import { logger } from '@/lib/logger'
 import { getRepositories } from '@/lib/repositories/factory'
 import { retireMemories } from '@/lib/memory/retire'
 import { memoryIndex } from '@/lib/memory/index-store'
-import { resolveStoredFiles } from '@/lib/files/stored-file-ref'
 import { deleteStoredFile } from '@/lib/files/delete-stored-file'
+import {
+  findPicturesOnlyIn,
+  picturesStillOnlyIn,
+  PicturesUncheckedError,
+  type OwnedPicture,
+} from '@/lib/files/files-of-deleted-chats'
+import { pictureLineReader } from '@/lib/files/pictures-in-lines'
+import { forEachRow } from '@/lib/utils/for-each-row'
 import type { ChatMetadata } from '@/lib/schemas/types'
-import { getErrorMessage, toError } from '@/lib/error-utils'
+import { toError } from '@/lib/error-utils'
 
 /**
  * Delete one of a cascade's exclusive files: by its link id through the one
  * delete door, `deleteStoredFile` (refactor 4.17 Phase 8 part 2), which takes
- * the link where it now is (a link moved since it was written is deleted in
- * its new store), its meta, subjects and aliases, and the content when no
- * other link holds it. This is called after the owning rows have gone. The
- * delete door must still refuse a file named by any remaining character or
- * message, including one added after the preview.
+ * its meta, subjects and aliases, and the content when no other link holds it.
+ * This is called after the owning rows have gone, so the door still refuses a
+ * file that any remaining character or message names, including one added after
+ * the check. With `onlyAt` it also keeps a file that has left that place.
+ * `gone`: somebody else had deleted it already.
  */
-export async function deleteFileCompletely(linkId: string): Promise<boolean> {
+export async function deleteFileCompletely(
+  linkId: string,
+  onlyAt?: Pick<OwnedPicture, 'mountPointId' | 'relativePath'>,
+): Promise<'deleted' | 'kept' | 'gone'> {
   const repos = getRepositories()
-  const result = await deleteStoredFile(linkId, {}, repos)
+  const result = await deleteStoredFile(linkId, onlyAt ? { onlyAt } : {}, repos)
   logger.debug('[CascadeDelete] Stored file delete through the door', { context: { linkId, status: result.status } })
-  return result.status === 'deleted'
+  if (result.status === 'not-found') return result.movedAway ? 'kept' : 'gone'
+  return result.status === 'deleted' ? 'deleted' : 'kept'
 }
 
 export interface ExclusiveChatInfo {
@@ -35,42 +46,45 @@ export interface ExclusiveChatInfo {
   messageCount: number
 }
 
-/**
- * One entry in the cascade-delete preview for "images exclusively used by this
- * character": the link a character reference resolves to (`resolveStoredFile`),
- * deleted by that link through {@link deleteFileCompletely}.
- */
-export interface ExclusiveCharacterImage {
-  /** The id the character's reference holds. */
-  id: string
-  /** The link it resolved to. */
-  linkId: string
-  characterId: string
-  /** One of its exclusive chats uses the picture too, so it goes only when those chats go. */
-  goesWithChats?: true
-}
-
-/**
- * One entry in the preview for the images that go when the exclusive chats go
- * too: a stored file their messages attach, or a picture of the character that
- * those chats use as well.
- */
-export interface ExclusiveChatImage {
-  /** What the delete is handed: the link id. */
-  id: string
-  linkId: string
-}
-
 export interface CascadeDeletePreview {
   characterId: string
   characterName: string
   exclusiveChats: ExclusiveChatInfo[]
   /** Go with the character, whether or not its chats go. */
-  exclusiveCharacterImages: ExclusiveCharacterImage[]
+  exclusiveCharacterImages: OwnedPicture[]
   /** Go only when the exclusive chats go. No picture is in both lists. */
-  exclusiveChatImages: ExclusiveChatImage[]
+  exclusiveChatImages: OwnedPicture[]
+  /** Why it cannot be told which images may go, or null. Both lists are then empty, and a delete that asks for the images is refused. */
+  imagesUnchecked: string | null
   memoryCount: number
 }
+
+export interface CascadeDeleteResult {
+  /** False when there is no such character: there was none, or another delete took it while this one ran. */
+  success: boolean
+  deletedChats: number
+  deletedImages: number
+  deletedMemories: number
+  /**
+   * Images that were to go and are still there: something took them up or moved
+   * them meanwhile, or their delete failed. One that somebody else deleted
+   * meanwhile is in neither number.
+   */
+  keptImages: number
+  /** Why images were kept, when what uses them could not be read again; else null. */
+  imagesUnchecked: string | null
+}
+
+/** A delete that was to take images, when it cannot be told which may go. Nothing has been deleted. */
+export class CascadeImagesUncheckedError extends Error {
+  constructor(readonly reason: string, options?: { cause?: unknown }) {
+    super(`It cannot be told which images may go with the character: ${reason}`, options)
+    this.name = 'CascadeImagesUncheckedError'
+  }
+}
+
+/** How many images are deleted between one look at what uses them and the next. */
+const IMAGES_PER_CHECK = 25
 
 /**
  * Find chats that are exclusively associated with a character.
@@ -107,157 +121,6 @@ export async function findExclusiveChatsForCharacter(
   return exclusiveChats
 }
 
-/** What names some stored pictures now, by link id. */
-interface PictureUses {
-  /** The chats, characters and projects that use a picture, by their ids. */
-  users: Map<string, Set<string>>
-  /** What a picture is filed for: its link's subjects. */
-  subjects: Map<string, string[]>
-}
-
-/**
- * Read everything that uses these pictures. Each of these reads throws by
- * itself, and so does a project that cannot be read whole: any picture may be
- * its background, so a doubt keeps them all.
- *
- * @throws when any of it cannot be read
- */
-async function readPictureUses(linkIds: readonly string[]): Promise<PictureUses> {
-  const users = new Map<string, Set<string>>(linkIds.map(linkId => [linkId, new Set()]))
-  if (linkIds.length === 0) return { users, subjects: new Map() }
-  const repos = getRepositories()
-  const subjects = await repos.docMountLinkMeta.findSubjectsByLinkIdsOrThrow(linkIds)
-  for (const use of await repos.chats.findAttachmentUses(linkIds)) users.get(use.fileId)?.add(use.chatId)
-  for (const use of await repos.chats.findShownPictures(linkIds)) users.get(use.fileId)?.add(use.chatId)
-  for (const use of await repos.characters.findPictureUsers(linkIds)) users.get(use.linkId)?.add(use.characterId)
-  const { rows: projects, skipped } = await repos.projects.readEvery()
-  if (skipped.length > 0) {
-    throw new Error(`The backgrounds of ${skipped.length} project(s) could not be read (${skipped.map(row => row.id ?? 'no id').join(', ')})`)
-  }
-  for (const project of projects) {
-    for (const linkId of [project.storyBackgroundImageId, project.staticBackgroundImageId]) {
-      if (linkId) users.get(linkId)?.add(project.id)
-    }
-  }
-  return { users, subjects }
-}
-
-/**
- * The pictures that nothing keeps: everything that uses one is in `going`, and
- * everything it is filed for is in `owners`.
- */
-function unsharedPictureLinks(
-  { users, subjects }: PictureUses,
-  going: ReadonlySet<string>,
-  owners: ReadonlySet<string> = going
-): Set<string> {
-  const unshared = [...users.keys()].filter(linkId =>
-    [...users.get(linkId)!].every(id => going.has(id)) &&
-    (subjects.get(linkId) ?? []).every(id => owners.has(id))
-  )
-  return new Set(unshared)
-}
-
-/**
- * Find images that are exclusively associated with a character: its portrait
- * and its chat avatars that are filed for this character or for nothing, and
- * that nothing else uses. One that the character's exclusive chats use as well
- * is listed with `goesWithChats`.
- *
- * @throws when what else uses the images cannot be read, or which images are
- *   the character's
- */
-export async function findExclusiveImagesForCharacter(
-  characterId: string,
-  exclusiveChatIds: readonly string[] = []
-): Promise<ExclusiveCharacterImage[]> {
-  const repos = getRepositories()
-  const character = await repos.characters.findForDelete(characterId)
-  if (!character) return []
-  if (character.picturesUnreadable) {
-    throw new Error("The character's list of chat avatars is damaged, so which pictures are its own cannot be told")
-  }
-
-  const files = await resolveStoredFiles(character.pictureIds, repos)
-  const uses = await readPictureUses([...new Set(Array.from(files.values(), file => file.linkId))])
-  const owners = new Set([characterId])
-  const goAlone = unsharedPictureLinks(uses, owners)
-  const goWithChats = unsharedPictureLinks(uses, new Set([characterId, ...exclusiveChatIds]), owners)
-
-  const exclusiveImages: ExclusiveCharacterImage[] = []
-  for (const [id, { linkId }] of files) {
-    // Taken out as it is listed: two references may name one link.
-    if (!goWithChats.delete(linkId)) continue
-    exclusiveImages.push({ id, linkId, characterId, ...(goAlone.has(linkId) ? {} : { goesWithChats: true as const }) })
-  }
-  logger.debug('[CascadeDelete] Exclusive character images found', {
-    context: {
-      characterId, candidates: uses.users.size, goAlone: goAlone.size, goWithChats: exclusiveImages.length - goAlone.size,
-    },
-  })
-  return exclusiveImages
-}
-
-/**
- * Find images that are exclusively associated with a set of chats.
- * These are images attached to messages in those chats that aren't used elsewhere.
- * Uses batched and targeted queries to avoid N+1 patterns.
- *
- * An attachment holds a link id (refactor 4.17 Phase 4 rewrote older ones);
- * an id that names no link names nothing. Each stored file is judged once,
- * by its link: what it is filed for is its link's subjects.
- *
- * @throws when what else uses the images cannot be read
- */
-export async function findExclusiveImagesForChats(
-  chatIds: string[]
-): Promise<ExclusiveChatImage[]> {
-  if (chatIds.length === 0) {
-    return []
-  }
-
-  const repos = getRepositories()
-  // Collect all attachment ids from messages in these chats
-  const imageIdsInChats = new Set<string>()
-
-  for (const chatId of chatIds) {
-    const messages = await repos.chats.getMessages(chatId)
-    for (const message of messages) {
-      if (message.type === 'message' && message.attachments) {
-        for (const attachmentId of message.attachments) {
-          imageIdsInChats.add(attachmentId)
-        }
-      }
-    }
-  }
-
-  // One candidate per stored file: the links the attachments name. A picture
-  // the chats only show is not a candidate, since they do not own it: it may be
-  // kept in an album, the Library or a document store.
-  const files = await resolveStoredFiles(Array.from(imageIdsInChats), repos)
-  const uses = await readPictureUses([...new Set(Array.from(files.values(), file => file.linkId))])
-  const eligible = unsharedPictureLinks(uses, new Set(chatIds))
-  logger.debug('[CascadeDelete] Exclusive chat images found', {
-    context: { chats: chatIds.length, attachments: imageIdsInChats.size, candidates: uses.users.size, exclusive: eligible.size },
-  })
-  return Array.from(eligible, linkId => ({ id: linkId, linkId }))
-}
-
-/**
- * The images `find` lists, or none when what else uses them cannot be read:
- * those are kept, and the character can still be deleted.
- */
-async function exclusiveImagesOrNone<T>(characterId: string, find: () => Promise<T[]>): Promise<T[]> {
-  try {
-    return await find()
-  } catch (error) {
-    logger.warn('[CascadeDelete] Could not tell which images only this character uses; keeping them', {
-      context: { characterId, error: getErrorMessage(error) },
-    })
-    return []
-  }
-}
-
 /**
  * Get a full preview of what will be deleted if a character is deleted with cascade.
  */
@@ -273,14 +136,25 @@ export async function getCascadeDeletePreview(
 
   const exclusiveChats = await findExclusiveChatsForCharacter(characterId)
   const chatIds = exclusiveChats.map(c => c.chat.id)
-  const characterImages = await exclusiveImagesOrNone(characterId, () => findExclusiveImagesForCharacter(characterId, chatIds))
-  const attachedImages = await exclusiveImagesOrNone(characterId, () => findExclusiveImagesForChats(chatIds))
-  // Never the same picture twice: one the character uses is not among the attached ones.
-  const exclusiveCharacterImages = characterImages.filter(image => !image.goesWithChats)
-  const exclusiveChatImages = [
-    ...characterImages.filter(image => image.goesWithChats).map(({ linkId }) => ({ id: linkId, linkId })),
-    ...attachedImages,
-  ]
+  let exclusiveCharacterImages: OwnedPicture[] = []
+  let exclusiveChatImages: OwnedPicture[] = []
+  let imagesUnchecked: string | null = null
+  try {
+    // Asked twice: a portrait that one of the chats uses as well goes only with the chat.
+    const readLines = pictureLineReader(repos)
+    const alone = await findPicturesOnlyIn({ chatIds: [], characterId }, repos, readLines)
+    const withChats = chatIds.length > 0 ? await findPicturesOnlyIn({ chatIds, characterId }, repos, readLines) : alone
+    const aloneIds = new Set(alone.map(image => image.linkId))
+    exclusiveCharacterImages = alone
+    exclusiveChatImages = withChats.filter(image => !aloneIds.has(image.linkId))
+  } catch (error) {
+    if (!(error instanceof PicturesUncheckedError)) throw error
+    // The character can still be deleted without its images.
+    imagesUnchecked = error.reason
+    logger.warn('[CascadeDelete] Could not tell which images only this character uses; offering none', {
+      context: { characterId, error: error.message },
+    })
+  }
 
   // Get memory count for this character
   const memoryCount = await repos.memories.countByCharacterId(characterId)
@@ -291,16 +165,73 @@ export async function getCascadeDeletePreview(
     exclusiveChats,
     exclusiveCharacterImages,
     exclusiveChatImages,
+    imagesUnchecked,
     memoryCount,
   }
+}
+
+/**
+ * Delete the images that belonged to a deleted character and its chats: the
+ * cascade's last step, when no failure can leave a chat or a character without
+ * them. What uses them is asked again before each batch. An image that cannot
+ * be asked about, or whose delete fails, is kept.
+ */
+async function deleteOwnedImages(
+  images: readonly OwnedPicture[],
+  deleted: { characterId: string; chatIds: readonly string[]; keptChatIds: readonly string[] },
+): Promise<Pick<CascadeDeleteResult, 'deletedImages' | 'keptImages' | 'imagesUnchecked'>> {
+  const { characterId } = deleted
+  const readLines = pictureLineReader(getRepositories())
+  const batches = Array.from(
+    { length: Math.ceil(images.length / IMAGES_PER_CHECK) },
+    (_, n) => images.slice(n * IMAGES_PER_CHECK, (n + 1) * IMAGES_PER_CHECK),
+  )
+  let deletedImages = 0
+  let goneImages = 0
+  let imagesUnchecked: string | null = null
+  // Other work gets its turn between two batches, and never between a batch's
+  // check and its delete.
+  await forEachRow(batches, async (batch) => {
+    if (imagesUnchecked !== null) return
+    let still: OwnedPicture[] = []
+    try {
+      const asked = await picturesStillOnlyIn(batch, deleted, readLines, getRepositories())
+      still = asked.still
+      goneImages += asked.gone
+    } catch (error) {
+      if (!(error instanceof PicturesUncheckedError)) throw error
+      imagesUnchecked = error.reason
+      logger.error('[CascadeDelete] Could not ask again what uses the images; keeping those that are left', {
+        context: { characterId, planned: images.length, deletedImages },
+      }, error)
+    }
+    for (const image of still) {
+      try {
+        const outcome = await deleteFileCompletely(image.linkId, image)
+        if (outcome === 'deleted') deletedImages++
+        else if (outcome === 'gone') goneImages++
+      } catch (err) {
+        logger.error(`Failed to delete image ${image.linkId}`, { context: { characterId, linkId: image.linkId } }, toError(err))
+      }
+    }
+  })
+  const keptImages = images.length - deletedImages - goneImages
+  logger.debug('[CascadeDelete] Images deleted with the character', { context: { characterId, deletedImages, keptImages, goneImages } })
+  return { deletedImages, keptImages, imagesUnchecked }
 }
 
 /**
  * Execute cascade deletion for a character.
  * Deletes the character along with its memories, and optionally deletes exclusive chats and images.
  *
+ * Which images may go is settled first, while the chats and the character are
+ * still there to ask about, and they are deleted last.
+ *
  * `success` is false when there is no such character: there was none, or
  * another delete took it while this one ran. A delete that fails throws.
+ *
+ * @throws CascadeImagesUncheckedError when images are asked for and it cannot
+ *   be told which may go; nothing has been deleted then
  */
 export async function executeCascadeDelete(
   characterId: string,
@@ -308,30 +239,32 @@ export async function executeCascadeDelete(
     deleteExclusiveChats: boolean
     deleteExclusiveImages: boolean
   }
-): Promise<{
-  success: boolean
-  deletedChats: number
-  deletedImages: number
-  deletedMemories: number
-}> {
+): Promise<CascadeDeleteResult> {
   const repos = getRepositories()
+  const nothing = { deletedChats: 0, deletedImages: 0, deletedMemories: 0, keptImages: 0, imagesUnchecked: null }
+  if (!(await repos.characters.findForDelete(characterId))) return { success: false, ...nothing }
+
   const removedChats = new Set<string>()
-  let deletedImages = 0
   let deletedMemories = 0
 
-  // Get preview to know what to delete
-  const preview = await getCascadeDeletePreview(characterId)
-  if (!preview) {
-    return { success: false, deletedChats: 0, deletedImages: 0, deletedMemories: 0 }
+  const exclusiveChats = options.deleteExclusiveChats ? await findExclusiveChatsForCharacter(characterId) : []
+  const chatIds = exclusiveChats.map(({ chat }) => chat.id)
+  const memoryCount = await repos.memories.countByCharacterId(characterId)
+  let images: OwnedPicture[] = []
+  if (options.deleteExclusiveImages) {
+    try {
+      images = await findPicturesOnlyIn({ chatIds, characterId }, repos)
+    } catch (error) {
+      if (!(error instanceof PicturesUncheckedError)) throw error
+      throw new CascadeImagesUncheckedError(error.reason, { cause: error })
+    }
   }
 
-  if (options.deleteExclusiveChats) {
-    for (const { chat } of preview.exclusiveChats) {
-      try {
-        if (await repos.chats.delete(chat.id, { discardAttachments: false })) removedChats.add(chat.id)
-      } catch (err) {
-        logger.error(`Failed to delete chat ${chat.id}`, { context: { chatId: chat.id } }, toError(err))
-      }
+  for (const { chat } of exclusiveChats) {
+    try {
+      if (await repos.chats.delete(chat.id, { discardAttachments: false })) removedChats.add(chat.id)
+    } catch (err) {
+      logger.error(`Failed to delete chat ${chat.id}`, { context: { chatId: chat.id } }, toError(err))
     }
   }
 
@@ -339,7 +272,7 @@ export async function executeCascadeDelete(
   // deletion chokepoint so cross-character links get scrubbed before the rows
   // go away — otherwise every neighbour outside this character keeps a
   // dangling reference to the deleted memory.
-  if (preview.memoryCount > 0) {
+  if (memoryCount > 0) {
     try {
       const memories = await repos.memories.findByCharacterId(characterId)
       const memoryIds = memories.map(m => m.id)
@@ -401,27 +334,14 @@ export async function executeCascadeDelete(
   if (!success) {
     logger.debug('[CascadeDelete] The character was gone before its own delete', { context: { characterId } })
   }
-  if (success && options.deleteExclusiveImages) {
-    const candidates = [...new Set([
-      ...preview.exclusiveCharacterImages,
-      ...(options.deleteExclusiveChats ? preview.exclusiveChatImages : []),
-    ].map(image => image.linkId))]
-    // A chat that failed to delete or a reference added while deleting the
-    // owners still protects its file. A failed read leaves the files alone.
-    const eligible = await exclusiveImagesOrNone(characterId, async () => {
-      return [...unsharedPictureLinks(await readPictureUses(candidates), new Set([characterId, ...removedChats]))]
+  // A character that another delete took is that one's to finish, its images too.
+  const taken = success
+    ? await deleteOwnedImages(images, {
+      characterId,
+      chatIds: [...removedChats],
+      keptChatIds: chatIds.filter(id => !removedChats.has(id)),
     })
-    logger.debug('[CascadeDelete] Images asked about again before they go', {
-      context: { characterId, candidates: candidates.length, eligible: eligible.length, turnedAway: candidates.length - eligible.length },
-    })
-    for (const linkId of eligible) {
-      try {
-        if (await deleteFileCompletely(linkId)) deletedImages++
-      } catch (err) {
-        logger.error(`Failed to delete image ${linkId}`, { context: { linkId } }, toError(err))
-      }
-    }
-  }
+    : { deletedImages: 0, keptImages: images.length, imagesUnchecked: null }
 
-  return { success, deletedChats: removedChats.size, deletedImages, deletedMemories }
+  return { success, deletedChats: removedChats.size, deletedMemories, ...taken }
 }

@@ -348,7 +348,8 @@ export class AuroraView {
       const result = await deleteCharacter(character.id, options, 'Failed to delete character');
       await this.refresh();
       this.deleting.set(null);
-      this.toasts.success(deletionSummary(result, 'Character'));
+      // Images that were to go and did not are no plain success.
+      this.toasts[result.keptImages ? 'warning' : 'success'](deletionSummary(result, 'Character'));
     } catch (err) {
       this.toasts.error(getErrorMessage(err, 'Failed to delete character'));
     }
