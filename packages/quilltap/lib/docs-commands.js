@@ -1369,12 +1369,7 @@ function readRendered(db, mount, relativePath) {
     return null;
   };
 
-  // 2. Extracted text on the link wins.
-  if (file.extractedText) {
-    return emit(file.extractedText);
-  }
-
-  // 3. Database-backed text doc — content IS the rendered form.
+  // 2. Database-backed text doc — content IS the rendered form.
   if (file.source === 'database' && TEXT_FILE_TYPES.has(file.fileType)) {
     const doc = db.prepare(
       `SELECT content FROM doc_mount_documents WHERE fileId = ?`
@@ -1384,12 +1379,17 @@ function readRendered(db, mount, relativePath) {
     }
   }
 
-  // 4. Plain-text filesystem files render to themselves.
+  // 3. Plain-text filesystem files render to themselves.
   if (file.source === 'filesystem' && TEXT_FILE_TYPES.has(file.fileType)) {
     const fullPath = path.join(mount.basePath, storedPath);
     if (fs.existsSync(fullPath)) {
       return emit(fs.readFileSync(fullPath, 'utf8'));
     }
+  }
+
+  // 4. No text of its own: what was extracted from its bytes.
+  if (file.extractedText) {
+    return emit(file.extractedText);
   }
 
   // 5. Fall back to concatenated chunks (now keyed by linkId).
@@ -2658,7 +2658,6 @@ async function handleGrep(flags, positional) {
 // Resolve text for a single link row using the same decision tree as
 // readRendered — so grep sees everything the user can `docs read --rendered`.
 function resolveTextForLink(db, mount, link, docStmt, chunkStmt) {
-  if (link.extractedText) return link.extractedText;
   if (link.source === 'database' && TEXT_FILE_TYPES.has(link.fileType)) {
     const doc = docStmt.get(link.fileId);
     if (doc) return doc.content;
@@ -2671,6 +2670,7 @@ function resolveTextForLink(db, mount, link, docStmt, chunkStmt) {
       }
     } catch { /* unreadable file — skip */ }
   }
+  if (link.extractedText) return link.extractedText;
   const chunks = chunkStmt.all(link.linkId);
   if (chunks.length > 0) return chunks.map(c => c.content).join('\n\n');
   return null;

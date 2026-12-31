@@ -190,6 +190,52 @@ describe('docs read', () => {
   });
 });
 
+describe('a document whose entry still holds the text of an earlier version (L184)', () => {
+  const stale = () => {
+    const db = index();
+    db.prepare("UPDATE doc_mount_file_links SET extractedText = 'An old draft', extractionStatus = 'converted' WHERE id = 'l07'").run();
+    // An upload kept as bytes: the extracted text is the only text it has.
+    db.prepare("UPDATE doc_mount_file_links SET extractedText = 'A chart of the bay' WHERE id = 'limg'").run();
+    return db;
+  };
+  beforeEach(() => { mockOpenIndex = stale; });
+
+  it('docs read --rendered prints the document as it is now', async () => {
+    const r = await runLine(['docs', 'read', 'Notes', 'chapter-07.md', '--rendered']);
+    expect(r.code).toBe(0);
+    expect(r.stdout).toBe('Chapter 07\n');
+  });
+
+  it('docs grep searches the document as it is now', async () => {
+    const found = await runLine(['docs', 'grep', '--mount', 'Notes', 'Chapter 07', '--json']);
+    expect(found.json.data.results.map((x) => x.relativePath)).toEqual(['chapter-07.md']);
+    const old = await runLine(['docs', 'grep', '--mount', 'Notes', 'old draft', '--json']);
+    expect(old.json.data.results).toEqual([]);
+  });
+
+  it('a file on disk is read from the disk', async () => {
+    fs.writeFileSync(path.join(storeDir, 'tides.md'), 'High water at nine\n');
+    mockOpenIndex = () => {
+      const db = stale();
+      db.prepare("INSERT INTO doc_mount_files VALUES ('fd', 'markdown', 'filesystem', 19, NULL)").run();
+      db.prepare(`INSERT INTO doc_mount_file_links (id, fileId, mountPointId, relativePath, fileName, extractedText)
+        VALUES ('ld', 'fd', ?, 'tides.md', 'tides.md', 'High water at six')`).run(ATLAS);
+      return db;
+    };
+    const r = await runLine(['docs', 'read', 'Atlas', 'tides.md', '--rendered']);
+    expect(r.stdout).toBe('High water at nine\n');
+    const old = await runLine(['docs', 'grep', '--mount', 'Atlas', 'at six', '--json']);
+    expect(old.json.data.results).toEqual([]);
+  });
+
+  it('a file with no text of its own still answers with the extracted one', async () => {
+    const r = await runLine(['docs', 'read', 'Notes', 'map.webp', '--rendered']);
+    expect(r.stdout).toBe('A chart of the bay');
+    const found = await runLine(['docs', 'grep', '--mount', 'Notes', 'the bay', '--json']);
+    expect(found.json.data.results.map((x) => x.relativePath)).toEqual(['map.webp']);
+  });
+});
+
 describe('store lookup', () => {
   it('an unknown store is NOT_FOUND (3)', async () => {
     const r = await runLine(['docs', 'show', 'Nonesuch']);

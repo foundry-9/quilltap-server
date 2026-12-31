@@ -80,11 +80,11 @@ Options for `ls`:
 
 ```text
 quilltap stores read <mount> <path>             # the stored contents
-quilltap stores read --rendered <mount> <path>  # the extracted text
+quilltap stores read --rendered <mount> <path>  # the file as plain text
 quilltap stores export <mount> <outputDir>      # a whole store into a folder
 ```
 
-`read` prints the file exactly as stored. It accepts a path in any letter case and tidies it (`./today.md` means `today.md`), so `notes.md` finds `Notes.md`. For a PDF that means binary data. If you try to print a binary file to the terminal, the tool refuses and tells you to redirect the output to a file (`> out.pdf`), or to add `--force`. `read --rendered` prints the plain text that was extracted and indexed, which is what characters actually see for PDFs and DOCX files. For text files, both are the same.
+`read` prints the file exactly as stored. It accepts a path in any letter case and tidies it (`./today.md` means `today.md`), so `notes.md` finds `Notes.md`. For a PDF that means binary data. If you try to print a binary file to the terminal, the tool refuses and tells you to redirect the output to a file (`> out.pdf`), or to add `--force`. `read --rendered` prints plain text instead. For a text document, that is the document's own current text, the same as `read` prints. For a PDF, a Word file (DOCX) or another uploaded file, it is the text Quilltap took out of the file, which is what characters actually see.
 
 Add `--base64` to `read` to fetch the file through the server, which is useful for binary files. This needs the server.
 
@@ -102,7 +102,7 @@ quilltap stores which <file|sha256> [--uri]
 
 **which** tells you whether a file is already stored, and where. Give it a file on your computer (it computes the file's SHA-256 checksum) or a SHA-256 checksum of 64 hex digits. It lists every place in every store that holds exactly those bytes, oldest first, and whether Quilltap filed it (the **filed** column shows the file's category, or `no` for a plain document). `(not stored here)` means no store holds those bytes. A picture converted to WebP when it was stored matches its stored WebP, not the original. It reads the database directly, so the server need not be running. The Quilltap API answers the same question at `GET /api/v1/files?action=find-by-sha256&sha256=<checksum>`.
 
-**grep** looks for your text inside the extracted text of each file. The match is a literal piece of text, not a pattern, and it is case-sensitive unless you add `--ignore-case` (or `-I`). `-l` prints only the file paths. `--max N` limits the matches shown per file (default 5). `--context N` shows N lines around each match.
+**grep** looks for your text inside each file. In a text document, it searches the document's own current text. In a PDF, a Word file or another uploaded file, it searches the text Quilltap took out of the file. The match is a literal piece of text, not a pattern, and it is case-sensitive unless you add `--ignore-case` (or `-I`). `-l` prints only the file paths. `--max N` limits the matches shown per file (default 5). `--context N` shows N lines around each match.
 
 Without `--mount`, both search all stores and show a store column. With `--mount`, the column is left out. Neither verb uses an index, so on a very large set of stores `grep` can take a while.
 

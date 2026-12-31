@@ -13,6 +13,8 @@
 
 #### Fixes
 
+- Editing one of several hard-linked files no longer leaves old text behind on the others when they were uploaded text files, and a file that joins another hard-link group no longer leaves a "group" of one file behind.
+- `quilltap stores read --rendered` and `quilltap stores grep` now use a document's current text. Before, they could use text left over from an earlier upload at the same place.
 - A `.qtap` import that overwrites a document store kept in the database, such as a character's vault, now replaces its files only after all the new ones have been saved. Before, the store was emptied first, so a write that failed or a server that stopped part-way left neither the old files nor all of the new. Now the store keeps its files and settings and a warning names it. It is also left alone while it is being scanned, or if its files change during the import.
 - Moving or renaming a folder inside a database-backed store now moves everything in it or nothing. Before, a write that failed part-way left the folder at its new path and some of its files at the old one. If the destination already holds a file or folder of one of the names, the move is refused before anything changes, also when it arrives at the last moment. A folder that a character moves during a background job can still leave one file behind, if another file took its new path in the meantime; the chat then says so, as before.
 - A hard link between two files is now made completely or not at all. Before, when it could not be recorded, two separate files could be reported as linked. An import that cannot link two files again now names them and says that they are separate files.

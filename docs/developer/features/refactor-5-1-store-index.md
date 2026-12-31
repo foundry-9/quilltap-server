@@ -88,9 +88,9 @@ Private findings: see `.claude/plans/`.
 | L180 (#1199) | medium | An outside edit during a scan releases the scan's claim on the store | `doc-mount-points.repository.ts` `updateLastScanned`, reached from `watcher.ts` through `updateMountPointTotals` | traced | S9.P1 |
 | L181 | medium | A caption edited in the Library does not reach the albums or the characters | `lib/mount-index/link-caption.ts` `writeCaption` | traced | S9.P5, final form in S9.P16 |
 | L182 (#1214) | low | Deconvert drops empty folders without saying so | `lib/mount-index/conversion.ts` `writeStoreToDirectory` | traced | S9.P3 |
-| L183 | low | Moving a file into another hard-link group can leave its former group with a single member | `doc-mount-file-links.repository.ts` `bindLinkGroup` | traced | S9.P4 |
-| L184 | low | Editing one name of a hard-linked text upload leaves the old extracted text on the others | `doc-mount-file-links.repository.ts` `fanOutGroupFileId` | traced | S9.P4 |
-| L185 | low | A slow text extraction can put an older version's text on a newer upload | `lib/mount-index/store-file.ts` `extractBlobText`; `updateExtractedText` in `doc-mount-blobs.repository.ts` | traced | S9.P4, final form in S9.P15 |
+| L183 (#1490) | low | Moving a file into another hard-link group can leave its former group with a single member | `doc-mount-file-links.repository.ts` `bindLinkGroup` | traced | S9.P4 |
+| L184 (#1490) | low | Editing one name of a hard-linked text upload leaves the old extracted text on the others | `doc-mount-file-links.repository.ts` `fanOutGroupFileId` | traced | S9.P4 |
+| L185 (struck in S9.P4: S8.P4 had fixed it) | low | A slow text extraction can put an older version's text on a newer upload | `lib/mount-index/store-file.ts` `extractBlobText`; `updateExtractedText` in `doc-mount-blobs.repository.ts` | traced | S9.P4, final form in S9.P15 |
 
 ### Further candidates, not verified
 
@@ -896,3 +896,21 @@ Also left:
 - (#1475) The refusals of a folder's delete and of its move to another store say "the store does not index" of a file that the store browser lists.
 
 The scan's result is not shown on the store's card or page. S9.P19 adds that.
+
+### S9.P4, 2026-12-31
+
+L183, L184 and the CLI's two readers each had a failing test first. **L185 is struck**: its test passes on `main`.
+
+- **L183.** `bindLinkGroupTx` reads the group of both links and dissolves the one the destination leaves with a single member, in the unit of the bind. The source stays in its own group, so only the destination can leave one. A link bound to itself makes no group and changes nothing; the importer could ask for that with two paths that differ only in letter case. S8.P10 had put the bind in one unit and had not changed this.
+- **L184.** The text branch of `fanOutGroupFileId` clears `extractedText`, its hash, `extractionStatus` and `extractionError` in one statement for all the members it moves. Chunks need nothing more: that branch already drops them for each member whose bytes changed and sets `chunkCount` to 0, and `reindexLinkGroupSiblings` (in the parent, or after a job's batch) makes and queues the new ones. A member whose bytes are the same keeps its chunks, as the writer's own link does.
+- **L185, struck.** S8.P4 had made `updateExtractedText` one statement, conditional on the link still holding the blob that was read, and all four callers of `extractBlobText` go through it. The condition is on the blob's id and not on the content hash. It refuses whatever the hash would, because a blob's bytes never change, and also a link that has become a document with the same bytes, which needs no extracted text. In a job the parent evaluates it when it applies the write, and a refusal is an answer of `false`, which does not touch the other writes. `extraction-source.test.ts` holds both as a guard. The refusal is logged at debug with the blob and link ids, without the hashes.
+- **The CLI.** `readRendered` and `resolveTextForLink` ask for the extracted text after the document's own text and the file on disk, and before the chunks.
+
+Departure: the clearing leaves out members at a path nothing is extracted from (`isExtractableBlobPath`). The text there is the album record of a kept picture (an `.svg`), which is kept nowhere else.
+
+Left:
+
+- `bindLinkGroup` does not say that it dissolved a group, so open browsers of the store of the file left behind show **Hard-linked** on it until they load the list again. `unlinkFileFromGroup` tells them. S9.P11, which takes over the groups, can answer it.
+- Extracted text that earlier versions left on a document stays in its row until the next write. The server never reads it before the document's own text, and now the CLI does not either. S9.P15's migration clears it.
+- Groups of one that earlier versions left behind stay until a later row repairs them, and a restore brings them back.
+- `lib/photos/auto-describe-attachment.ts` writes a picture's description into `extractedText` with an unconditional update by link id, after a model call. It reads the links again first, so the window is small.

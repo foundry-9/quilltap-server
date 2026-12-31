@@ -316,7 +316,8 @@ function retireDerivedBlobState(
  * Dissolve a hard-link group that has at most one member left. A group of one
  * is not a hard link any more: the survivor becomes an ordinary independent
  * file rather than keeping a dangling group id that a future link could join
- * by accident. Called wherever a link leaves a group (a delete, an unlink).
+ * by accident. Called wherever a link leaves a group (a delete, an unlink, a
+ * link that joins another group).
  * Synchronous, inside the caller's transaction; returns whether the group
  * was dissolved.
  */
@@ -510,8 +511,10 @@ function folderStoresAmong(db: SyncDb, mountPointIds: string[]): Set<string> {
  *
  * What a member had DERIVED from the old bytes is another matter: it is
  * retired for each member whose bytes actually changed — a document member's
- * chunks, and a blob member's extracted text, conversion state and chunks
- * where the pipeline extracts text from its path ({@link retireDerivedBlobState}).
+ * chunks (and, whether they changed or not, the text extracted while it was an
+ * upload: a document's content is its text), and a blob member's extracted text,
+ * conversion state and chunks where the pipeline extracts text from its path
+ * ({@link retireDerivedBlobState}).
  * Bytes, not content rows: a member moved onto another row holding the same
  * bytes (a store converted between disk and database) keeps what it derived.
  *
@@ -592,6 +595,22 @@ function fanOutGroupFileId(
       newFileId, textState.plainTextLength,
       lastModified, now, ...list.params
     );
+    // The text once extracted from an upload goes from its other names as it
+    // does from the writer's own: the document is the text now. A picture's
+    // album record is not derived from the bytes, and stays (bug 155).
+    const derived = siblings.filter(sib => isExtractableBlobPath(sib.relativePath)).map(sib => sib.id);
+    if (derived.length > 0) {
+      const derivedList = sqlInList(derived);
+      const cleared = db.prepare(
+        `UPDATE doc_mount_file_links SET
+           extractedText = NULL, extractedTextSha256 = NULL,
+           extractionStatus = 'none', extractionError = NULL
+         WHERE id IN ${derivedList.sql} AND (extractedText IS NOT NULL OR extractionStatus <> 'none')`
+      ).run(...derivedList.params).changes;
+      if (cleared > 0) {
+        logger.debug('Cleared the extracted text of hard links that are a document now', { groupId, writer: excludeLinkId, cleared });
+      }
+    }
   } else {
     // The blob half of the same rule: a member keeps its caption, but the
     // text a member derived from the old bytes (and the chunks built from it)
@@ -1011,19 +1030,30 @@ function closeGroupMembersByText(db: SyncDb, linkId: string): void {
 }
 
 /**
- * Put two links in one hard-link group, the source's when it has one. Answers the
- * group, or null with nothing changed when either link is gone. Runs inside the
+ * Put two links in one hard-link group, the source's when it has one. A group the
+ * destination leaves for it with a single member is dissolved. Answers the group,
+ * or null with nothing changed when either link is gone. A link bound to itself
+ * changes nothing either, and answers the group it is in, if any. Runs inside the
  * caller's transaction.
  */
 function bindLinkGroupTx(db: SyncDb, sourceLinkId: string, destLinkId: string, now: string): string | null {
   const find = db.prepare('SELECT linkGroupId FROM doc_mount_file_links WHERE id = ?');
   const source = find.get(sourceLinkId) as { linkGroupId: string | null } | undefined;
-  if (!source || !find.get(destLinkId)) return null;
+  const dest = find.get(destLinkId) as { linkGroupId: string | null } | undefined;
+  if (!source || !dest) return null;
+  if (sourceLinkId === destLinkId) {
+    logger.debug('A link bound to itself makes no hard-link group', { linkId: sourceLinkId, linkGroupId: source.linkGroupId });
+    return source.linkGroupId;
+  }
 
   const groupId = source.linkGroupId ?? randomUUID();
   const join = db.prepare('UPDATE doc_mount_file_links SET linkGroupId = ?, updatedAt = ? WHERE id = ?');
   if (!source.linkGroupId) join.run(groupId, now, sourceLinkId);
   join.run(groupId, now, destLinkId);
+  if (dest.linkGroupId && dest.linkGroupId !== groupId) {
+    const dissolved = dissolveGroupOfOne(db, dest.linkGroupId, now);
+    logger.debug('A link left its hard-link group for another', { linkId: destLinkId, formerGroupId: dest.linkGroupId, groupId, dissolved });
+  }
   closeGroupMembersByText(db, destLinkId);
   return groupId;
 }
@@ -2001,8 +2031,9 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
    * A member with no policy of its own is closed at once by what the text says
    * for the group's Markdown names ({@link closeGroupMembersByText}).
    *
-   * @returns the group id both links now carry, or null if either link is gone:
-   *   the two are then no hard link, and the caller has to say so
+   * @returns the group id both links now carry, or null if either link is gone,
+   *   or both are one link that is in no group: the two are then no hard link, and
+   *   the caller has to say so
    * @throws when the write failed; neither link has then changed
    */
   async bindLinkGroup(sourceLinkId: string, destLinkId: string): Promise<string | null> {

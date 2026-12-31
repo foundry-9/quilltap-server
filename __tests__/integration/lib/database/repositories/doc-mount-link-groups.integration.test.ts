@@ -335,6 +335,136 @@ describe('the browser listing (listForBrowser)', () => {
   });
 });
 
+describe('a link that moves to another group (S9.P4, L183)', () => {
+  const groupOf = (id: string) => linkRow(id).linkGroupId;
+  const groupsOfOne = () => db.prepare(
+    'SELECT linkGroupId FROM doc_mount_file_links WHERE linkGroupId IS NOT NULL GROUP BY linkGroupId HAVING COUNT(*) = 1'
+  ).all();
+
+  it.each([
+    ['the member that moves is named second', false],
+    ['the member that moves is named first', true],
+  ])('leaves no group of one: %s', async (_order, swapped) => {
+    const [a, b, c, d] = await Promise.all(['a', 'b', 'c', 'd'].map((name) => writeDoc('mp-1', `${name}.md`, V1)));
+    await links.bindLinkGroup(a.id, b.id);
+    await links.bindLinkGroup(c.id, d.id);
+    const [stays, moves] = swapped ? [c, a] : [a, c];
+    const leftBehind = swapped ? b : d;
+
+    const groupId = await links.bindLinkGroup(stays.id, moves.id);
+
+    expect(groupId).toBeTruthy();
+    expect(groupOf(moves.id)).toBe(groupId);
+    expect(groupOf(stays.id)).toBe(groupId);
+    expect(groupOf(leftBehind.id)).toBeNull();
+    expect(groupsOfOne()).toEqual([]);
+    // The one left behind is a file of its own: a write to the group leaves it.
+    await writeDoc('mp-1', stays.relativePath, V2);
+    expect(contentOf(moves.id)).toBe(V2);
+    expect(contentOf(leftBehind.id)).toBe(V1);
+  });
+
+  it('leaves a former group that still has two members as it is', async () => {
+    const [a, b, c, d] = await Promise.all(['a', 'b', 'c', 'd'].map((name) => writeDoc('mp-1', `${name}.md`, V1)));
+    const former = await links.bindLinkGroup(b.id, c.id);
+    await links.bindLinkGroup(b.id, d.id);
+    await links.bindLinkGroup(a.id, b.id);
+    expect(groupOf(c.id)).toBe(former);
+    expect(groupOf(d.id)).toBe(former);
+    expect(groupsOfOne()).toEqual([]);
+  });
+
+  it('makes no group of an ungrouped link that is bound to itself', async () => {
+    const a = await writeDoc('mp-1', 'a.md', V1);
+    const before = db.prepare('SELECT * FROM doc_mount_file_links').all();
+    expect(await links.bindLinkGroup(a.id, a.id)).toBeNull();
+    expect(db.prepare('SELECT * FROM doc_mount_file_links').all()).toEqual(before);
+  });
+
+  it('changes nothing of a grouped link that is bound to itself', async () => {
+    const [a, b] = await Promise.all(['a', 'b'].map((name) => writeDoc('mp-1', `${name}.md`, V1)));
+    const groupId = await links.bindLinkGroup(a.id, b.id);
+    db.prepare("UPDATE doc_mount_file_links SET updatedAt = '2026-01-01T00:00:00.000Z'").run();
+    const before = db.prepare('SELECT * FROM doc_mount_file_links ORDER BY id').all();
+    expect(await links.bindLinkGroup(a.id, a.id)).toBe(groupId);
+    expect(db.prepare('SELECT * FROM doc_mount_file_links ORDER BY id').all()).toEqual(before);
+  });
+
+  it('keeps a group whose two members are bound again', async () => {
+    const [a, b] = await Promise.all(['a', 'b'].map((name) => writeDoc('mp-1', `${name}.md`, V1)));
+    const groupId = await links.bindLinkGroup(a.id, b.id);
+    expect(await links.bindLinkGroup(b.id, a.id)).toBe(groupId);
+    expect([groupOf(a.id), groupOf(b.id)]).toEqual([groupId, groupId]);
+  });
+});
+
+describe('the text extracted from an upload, when a hard link of it is edited (S9.P4, L184)', () => {
+  /** A text file kept as an upload is, with the text and the chunk made from its bytes. */
+  async function uploadText(mountPointId: string, relativePath: string, text = V1) {
+    const data = Buffer.from(text);
+    const { link } = await links.linkBlobContent({
+      mountPointId, relativePath, fileName: path.posix.basename(relativePath), folderId: null,
+      originalFileName: path.posix.basename(relativePath), originalMimeType: 'text/plain', storedMimeType: 'text/plain',
+      sha256: sha(text), data, extractedText: text, extractedTextSha256: sha(text), extractionStatus: 'converted',
+    });
+    db.prepare(`UPDATE doc_mount_file_links SET extractionError = 'an old complaint' WHERE id = ?`).run(link.id);
+    return link;
+  }
+  const derivedOf = (id: string) => db.prepare(
+    'SELECT extractedText, extractedTextSha256, extractionStatus, extractionError FROM doc_mount_file_links WHERE id = ?'
+  ).get(id);
+  const CLEARED = { extractedText: null, extractedTextSha256: null, extractionStatus: 'none', extractionError: null };
+
+  it.each([['other bytes', V2], ['the same bytes', V1]])('is gone from every name, as from the one written: %s', async (_what, text) => {
+    const a = await uploadText('mp-1', 'a.md');
+    const b = await uploadText('mp-2', 'b.md');
+    await links.bindLinkGroup(a.id, b.id);
+
+    await writeDoc('mp-1', 'a.md', text);
+
+    expect(contentOf(b.id)).toBe(text);
+    expect(derivedOf(a.id)).toEqual(CLEARED);
+    expect(derivedOf(b.id)).toEqual(CLEARED);
+  });
+
+  it('is gone from every member of a large group, in one statement', async () => {
+    const a = await uploadText('mp-1', 'a.md');
+    const others = [];
+    for (let i = 0; i < 200; i += 1) others.push(await uploadText('mp-2', `b-${i}.md`));
+    db.prepare(`UPDATE doc_mount_file_links SET linkGroupId = 'large'`).run();
+    const prepared = jest.spyOn(db, 'prepare');
+
+    await writeDoc('mp-1', 'a.md', V2);
+
+    const clearing = prepared.mock.calls.filter(([sql]) => /UPDATE[^;]*extractedText = NULL/.test(sql as string));
+    prepared.mockRestore();
+    expect(clearing).toHaveLength(2); // the writer's own link, and all the others
+    expect(others.map((link) => derivedOf(link.id))).toEqual(others.map(() => CLEARED));
+  });
+
+  it('stays on a member that is a file on disk, which the write passes over', async () => {
+    const a = await uploadText('mp-1', 'a.md');
+    const b = await uploadText('mp-1', 'b.md');
+    const file = await uploadText('mp-3', 'c.md');
+    await links.bindLinkGroup(a.id, b.id);
+    await links.bindLinkGroup(a.id, file.id);
+    db.exec(`CREATE TABLE doc_mount_points (id TEXT PRIMARY KEY, mountType TEXT);
+      INSERT INTO doc_mount_points VALUES ('mp-1', 'database'), ('mp-3', 'filesystem')`);
+    await writeDoc('mp-1', 'a.md', V2);
+    expect(derivedOf(b.id)).toEqual(CLEARED);
+    expect(derivedOf(file.id)).toMatchObject({ extractedText: V1, extractionStatus: 'converted' });
+  });
+
+  it('is not the album record of a picture, which is kept nowhere else', async () => {
+    const a = await uploadText('mp-1', 'a.md');
+    const picture = await uploadText('mp-2', 'kept.svg');
+    db.prepare(`UPDATE doc_mount_file_links SET extractedText = 'Kept by Odalys' WHERE id = ?`).run(picture.id);
+    await links.bindLinkGroup(a.id, picture.id);
+    await writeDoc('mp-1', 'a.md', V2);
+    expect(derivedOf(picture.id)).toMatchObject({ extractedText: 'Kept by Odalys', extractionStatus: 'converted' });
+  });
+});
+
 describe('a group member in a folder-backed store (S9.P2)', () => {
   /** The store table, with the one column the fan-out asks. */
   const stores = (kinds: Record<string, string>) => {
