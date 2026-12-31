@@ -29,8 +29,8 @@ module.exports = [
     details:
       'A statement that reads runs on a read-only connection and prints its rows (a BLOB as { blob: { bytes } } ' +
       'under --json; --blobs base64|hex adds the bytes). A statement that changes anything is destructive: ' +
-      'without --write it runs inside a transaction that is rolled back, reports how many rows it would change, ' +
-      'and changes nothing. On a terminal it then asks whether to apply it; elsewhere it exits 2 ' +
+      'without --write it runs inside a transaction that is rolled back, reports how many rows it would change ' +
+      'and which rows of other tables would go with them (a cascade, a trigger), and changes nothing. On a terminal it then asks whether to apply it; elsewhere it exits 2 ' +
       '(WRITE_REQUIRED, the preview in error.details), or 0 with --dry-run. With --write it runs for real. Both ' +
       'hold the instance lock while they run, and refuse (exit 5, LOCKED) while a running server holds it. ' +
       '--read-only refuses a statement that changes anything. A statement that cannot run inside a transaction ' +

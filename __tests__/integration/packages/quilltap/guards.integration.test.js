@@ -221,7 +221,11 @@ describe('with --dry-run: the preview is the result, exit 0, nothing changed', (
 describe('what the previews say', () => {
   it('db sql rolls its statement back and reports the rows it would change', async () => {
     const r = await run(['db', 'sql', DELETE_RIYA, '--dry-run', '--json', ...d()]);
-    expect(r.json.data).toEqual({ statement: DELETE_RIYA, database: 'main', previewed: true, changes: 1, reason: null, dryRun: true });
+    expect(r.json.data).toEqual({
+      statement: DELETE_RIYA, database: 'main', previewed: true, changes: 1, reason: null, dryRun: true,
+      // Nothing hangs on this character, so nothing else would change.
+      otherRows: {}, otherRowsMayChangeIn: [],
+    });
     expect(riya()).toBe(1);
   });
 
@@ -280,7 +284,7 @@ describe('with --write (or -y, --yes) the change is made', () => {
   it('db sql --write deletes the row and releases the lock', async () => {
     const r = await run(['db', 'sql', DELETE_RIYA, '--write', '--json', ...d()]);
     expect(r.status).toBe(0);
-    expect(r.json.data).toEqual({ changes: 1, lastInsertRowid: expect.any(Number) });
+    expect(r.json.data).toEqual({ changes: 1, lastInsertRowid: expect.any(Number), otherRowsChanged: false });
     expect(riya()).toBe(0);
     expect(fs.existsSync(dataFile('quilltap.lock'))).toBe(false);
   });

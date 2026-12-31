@@ -266,7 +266,9 @@ In the LLM logs database, `REGEXP` matches a regular expression (a text-matching
 npx quilltap db sql "SELECT count(*) FROM log_entries WHERE message REGEXP 'lock(pick|smith)'" --database logs
 ```
 
-A statement that changes data needs `--write`, and it refuses while Quilltap is running. Without `--write`, the command tries the statement inside a transaction that is undone, tells you how many rows it would change, and changes nothing. In a terminal it then asks `Apply? [y/N]`; in a script it exits with status 2. Add `--dry-run` to see the preview and exit with status 0. With `--read-only` (or the `QUILLTAP_READONLY` environment variable) such a statement is refused.
+A statement that changes data needs `--write`, and it refuses while Quilltap is running. Without `--write`, the command tries the statement inside a transaction that is undone, tells you how many rows it would change, and changes nothing. It also tells you which rows of other tables the database itself would add or remove with them. When other rows might be edited, the preview names their table. In a terminal it then asks `Apply? [y/N]`; in a script it exits with status 2. Add `--dry-run` to see the preview and exit with status 0. With `--read-only` (or the `QUILLTAP_READONLY` environment variable) such a statement is refused. A statement that picks rows at random, with `random()`, can count different rows in the preview than it changes when you run it. One case is not counted: a row that `INSERT OR REPLACE` or `UPDATE OR REPLACE` pushes out of the same table.
+
+Do not use SQL to delete a chat. Deleting its row from the `chats` table also removes the few things the database ties to that row, such as the text pieces used for searching conversations, and the preview lists them. It does not remove the chat's messages or anything else that Quilltap itself cleans up, and those stay behind with no chat. To delete a whole chat, use **Delete chat** in Quilltap (see [Chats](chats.md)).
 
 ### Take a snapshot without stopping Quilltap
 

@@ -24,6 +24,9 @@ export {
   prepareConnection,
 } from '@/lib/database/backends/sqlite/prepare-connection';
 
+// What a typed statement changed besides the rows it names, for `db sql`.
+export { INDEX_COMPANION_TABLES, statementChanges, watchStatement } from '@/lib/database/backends/sqlite/statement-effects';
+
 // Compressed text columns.
 export { blobToText, isCompressedTextBlob } from '@/lib/database/text-compression';
 

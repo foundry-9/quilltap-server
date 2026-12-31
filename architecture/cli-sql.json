@@ -6,7 +6,7 @@
     "packages/quilltap/lib/chats-commands.js": 17,
     "packages/quilltap/lib/db-commands.js": 45,
     "packages/quilltap/lib/db-helpers.js": 9,
-    "packages/quilltap/lib/db-raw.js": 12,
+    "packages/quilltap/lib/db-raw.js": 11,
     "packages/quilltap/lib/dbkey-restore.js": 1,
     "packages/quilltap/lib/docs-commands.js": 52,
     "packages/quilltap/lib/graph-integrity.js": 7,

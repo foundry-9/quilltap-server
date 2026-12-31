@@ -78,17 +78,26 @@ const integrityResult = {
 module.exports = {
   /**
    * `db sql`: a query's rows (BLOBs as { blob: { bytes } }), or a statement's
-   * changes; its preview is { statement, database, previewed, changes,
-   * reason } (with --dry-run, marked dryRun).
+   * changes, with whether other rows changed too; its preview is { statement,
+   * database, previewed, changes, reason, otherRows, otherRowsMayChangeIn }
+   * (with --dry-run, marked dryRun). otherRows is a net row count per table.
    */
   DbSql: {
     anyOf: [
       { type: 'array', items: obj },
-      { type: 'object', required: ['changes', 'lastInsertRowid'], properties: { changes: int, lastInsertRowid: { type: 'number' } } },
+      { type: 'object', required: ['changes', 'lastInsertRowid'], properties: { changes: int, lastInsertRowid: { type: 'number' }, otherRowsChanged: { type: ['boolean', 'null'] } } },
       {
         type: 'object',
         required: ['statement', 'database', 'previewed', 'changes'],
-        properties: { statement: str, database: { enum: ['main', 'logs', 'mounts'] }, previewed: bool, changes: intOrNull, reason: strOrNull },
+        properties: {
+          statement: str,
+          database: { enum: ['main', 'logs', 'mounts'] },
+          previewed: bool,
+          changes: intOrNull,
+          reason: strOrNull,
+          otherRows: { type: ['object', 'null'], additionalProperties: int },
+          otherRowsMayChangeIn: { type: ['array', 'null'], items: str },
+        },
       },
     ],
   },

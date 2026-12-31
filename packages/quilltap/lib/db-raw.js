@@ -7,7 +7,9 @@
  * anything is destructive (spec 4.17 CLI surface, §5.5): it holds the
  * instance lock, and without --write it runs inside a transaction that is
  * rolled back, so the preview reports what it would change and changes
- * nothing; the dispatcher's guard (`ctx.confirmWrite`) then decides.
+ * nothing; the dispatcher's guard (`ctx.confirmWrite`) then decides. What else
+ * changes with the statement (a cascade, a trigger) is the core's to measure
+ * (lib/database/backends/sqlite/statement-effects.ts).
  */
 
 const fs = require('fs');
@@ -20,6 +22,11 @@ const {
 } = require('./db-helpers');
 const { out } = require('./cli/output');
 const { CliError } = require('./cli/errors');
+
+/** The server's own modules, bundled for the CLI; loaded on first use. */
+function cliCore() {
+  return require('./cli-core.generated');
+}
 
 /** The three databases, by their --database name. */
 const DATABASES = {
@@ -128,24 +135,53 @@ function sqlError(err) {
   return new CliError('SQL_ERROR', err.message);
 }
 
+/** Say that what else a statement changes is not known. Its own result stands. */
+function warnUnmeasured(problem) {
+  out().warn('OTHER_ROWS_UNKNOWN', `Could not tell what else this statement changes (${problem}).`);
+}
+
 /**
  * Run one prepared statement for real: rows for one that returns data
- * (`… RETURNING` included), else `{ changes, lastInsertRowid }`.
+ * (`… RETURNING` included), else `{ changes, lastInsertRowid }`. One that can
+ * write also has `otherRowsChanged`: whether rows it does not name changed
+ * with it (null when that could not be told).
  */
 function execute(db, sql) {
   const stmt = db.prepare(sql);
+  const watch = stmt.readonly ? null : cliCore().watchStatement(db, sql);
+  let res;
+  // For rows, the watch asks SQLite itself how many there were: from here on
+  // the change is made, and nothing about measuring it may fail the statement.
+  let changes;
   if (stmt.reader) {
     const rows = stmt.all();
-    decodeCompressedTextInRows(rows);
-    return { rows };
+    res = { rows };
+  } else {
+    const info = stmt.run();
+    changes = info.changes;
+    res = { changes, lastInsertRowid: Number(info.lastInsertRowid) };
   }
-  const info = stmt.run();
-  return { changes: info.changes, lastInsertRowid: Number(info.lastInsertRowid) };
+  const { otherRowsChanged, problem } = watch ? watch.changedOthers(changes) : { otherRowsChanged: false, problem: null };
+  if (problem) warnUnmeasured(problem);
+  if (stmt.reader) decodeCompressedTextInRows(res.rows);
+  return { ...res, otherRowsChanged };
+}
+
+/**
+ * After a real run: say that other rows changed with the statement's own.
+ * `previewShown` when the person has just answered the preview that counted them.
+ */
+function warnOtherRowsChanged(res, { previewShown = false } = {}) {
+  if (!res.otherRowsChanged) return;
+  const message = 'Rows that the statement does not name changed with it, through a foreign key or a trigger.'
+    + (previewShown ? '' : ' Next time, --dry-run counts them first.');
+  out().warn('OTHER_ROWS_CHANGED', message, { text: message });
 }
 
 /** Print a statement's result as text; return its data. */
-function printResult(res) {
+function printResult(res, opts) {
   const sink = out();
+  warnOtherRowsChanged(res, opts);
   if (res.rows) {
     if (!sink.json) {
       if (res.rows.length === 0) sink.line('(no results)');
@@ -154,42 +190,92 @@ function printResult(res) {
     return res.rows;
   }
   if (!sink.json) sink.line(`Changes: ${res.changes}`);
-  return { changes: res.changes, lastInsertRowid: res.lastInsertRowid };
+  return { changes: res.changes, lastInsertRowid: res.lastInsertRowid, otherRowsChanged: res.otherRowsChanged };
+}
+
+/** What a statement that was not run changes elsewhere: not measured. */
+const NOT_MEASURED = { otherRows: null, otherRowsMayChangeIn: null };
+
+function rowCount(n) {
+  return `${n} row${n === 1 ? '' : 's'}`;
+}
+
+/** What else a previewed statement would change, as lines of text (none when nothing would). */
+function otherRowsLines({ otherRows, otherRowsMayChangeIn }) {
+  const entries = Object.entries(otherRows || {});
+  const removed = entries.filter(([, n]) => n < 0).map(([table, n]) => `${rowCount(-n)} from ${table}`);
+  const added = entries.filter(([, n]) => n > 0).map(([table, n]) => `${rowCount(n)} to ${table}`);
+  const lines = [];
+  if (removed.length) lines.push(`It would also remove ${removed.join(', ')}.`);
+  if (added.length) lines.push(`It would also add ${added.join(', ')}.`);
+  if (otherRowsMayChangeIn && otherRowsMayChangeIn.length) {
+    lines.push(`Rows of ${otherRowsMayChangeIn.join(', ')} may change too, in a way that is not counted here (such as a reference set to null).`);
+  }
+  return lines;
+}
+
+/** Run `work` in a transaction that is always rolled back. */
+function rolledBack(db, work) {
+  db.exec('BEGIN');
+  try {
+    return work();
+  } finally {
+    if (db.inTransaction) db.exec('ROLLBACK');
+  }
 }
 
 /**
- * The dry run of a statement that changes data: BEGIN, run it, count, ROLLBACK.
+ * The dry run of a statement that changes data: BEGIN, run it, ROLLBACK.
+ * `changes` is the rows the statement names; `otherRows` and
+ * `otherRowsMayChangeIn` are what goes with them, null when not measured. When
+ * other rows did change, a second rolled-back run counts them.
  * A statement that cannot run inside a transaction (VACUUM, ATTACH, a journal
  * mode change) is not previewed, and the preview says why; any other failure
  * is the statement's own (SQL_ERROR).
  */
 function previewStatement(db, sql) {
+  const notPreviewed = (reason) => ({ previewed: false, changes: null, reason, ...NOT_MEASURED });
   const refusal = notPreviewedReason(db, sql);
-  if (refusal) return { previewed: false, changes: null, reason: refusal };
-  db.exec('BEGIN');
-  try {
+  if (refusal) return notPreviewed(refusal);
+  const core = cliCore();
+  const run = () => {
     const stmt = db.prepare(sql);
-    let changes;
-    if (stmt.reader) {
-      stmt.all();
-      changes = db.prepare('SELECT changes() AS n').get().n;
-    } else {
-      changes = stmt.run().changes;
-    }
-    if (!db.inTransaction) {
+    if (!stmt.reader) return stmt.run().changes;
+    stmt.all();
+    return core.statementChanges(db);
+  };
+  let watch;
+  let changes;
+  let first;
+  try {
+    const ended = rolledBack(db, () => {
+      watch = core.watchStatement(db, sql);
+      changes = run();
       // The statement itself ended the transaction (COMMIT, END, ROLLBACK):
       // one statement that does that changes no rows.
-      return { previewed: false, changes: null, reason: 'The statement ends a transaction; there is nothing to preview.' };
-    }
-    return { previewed: true, changes, reason: null };
+      if (!db.inTransaction) return true;
+      first = watch.changedOthers(changes);
+      return false;
+    });
+    if (ended) return notPreviewed('The statement ends a transaction; there is nothing to preview.');
   } catch (err) {
     if (isTransactionRefusal(err)) {
-      return { previewed: false, changes: null, reason: `The statement cannot run inside a transaction (${err.message}), so it was not previewed.` };
+      return notPreviewed(`The statement cannot run inside a transaction (${err.message}), so it was not previewed.`);
     }
     throw sqlError(err);
-  } finally {
-    if (db.inTransaction) db.exec('ROLLBACK');
   }
+  let others = { otherRows: {}, otherRowsMayChangeIn: [], problem: null };
+  if (first.problem) others = { ...NOT_MEASURED, problem: first.problem };
+  else if (first.otherRowsChanged) {
+    try {
+      others = rolledBack(db, () => watch.countOthers(run));
+    } catch (err) {
+      others = { ...NOT_MEASURED, problem: err.message };
+    }
+  }
+  const { problem, ...measured } = others;
+  if (problem) warnUnmeasured(problem);
+  return { previewed: true, changes, reason: null, ...measured };
 }
 
 /** `db sql "<SQL>"`: rows for a read; for a change, the guarded write. */
@@ -241,8 +327,9 @@ async function sql(input, ctx) {
       const sink = out();
       if (!sink.json) {
         sink.line(preview.previewed
-          ? `Dry run (rolled back): this statement would change ${preview.changes} row${preview.changes === 1 ? '' : 's'} in the ${DATABASES[which].friendlyName}.`
+          ? `Dry run (rolled back): this statement would change ${rowCount(preview.changes)} in the ${DATABASES[which].friendlyName}.`
           : `Dry run: ${preview.reason}`);
+        for (const line of otherRowsLines(preview)) sink.line(line);
       }
       if (!(await ctx.confirmWrite(preview))) return ctx.dryRun(preview);
     }
@@ -254,7 +341,7 @@ async function sql(input, ctx) {
       } catch (err) {
         throw sqlError(err);
       }
-      return printResult(res);
+      return printResult(res, { previewShown: !input.flags.write });
     } finally {
       db.close();
     }
@@ -381,6 +468,7 @@ function runRepl(db, { dbPath, writable, input = process.stdin, output = process
         } else {
           sink.line(`Changes: ${res.changes}`);
         }
+        warnOtherRowsChanged(res);
       }
     } catch (err) {
       // One failed line; the prompt carries on.

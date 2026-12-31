@@ -10,6 +10,7 @@
   "lib/database/backends/sqlite/prepare-connection.ts",
   "lib/database/backends/sqlite/regexp-function.ts",
   "lib/database/backends/sqlite/sqlcipher-key.ts",
+  "lib/database/backends/sqlite/statement-effects.ts",
   "lib/database/backends/sqlite/text-codec-function.ts",
   "lib/database/repositories/fts-query.ts",
   "lib/database/repositories/fts-snippet.ts",

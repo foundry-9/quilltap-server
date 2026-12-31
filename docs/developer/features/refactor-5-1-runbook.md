@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 178 of 547 rows have landed; the last is S9.P31 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 179 of 547 rows have landed; the last is S16.P3 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -212,7 +212,7 @@ Medium and low faults in the document tools, in what they read, and in the CLI.
 | S14.P11 | A restored disguise keeps its portrait |  | B |  | L279 | |
 | S16.P1 | Store lookups use the server's path rules |  | B C |  | #1436 (L292), #1437 (L298), #1438 (L300) | 2026-12-29 |
 | S16.P2 | maintenance run leaves the server's sweep time alone, and says when a sweep failed |  | B C |  | #1428 (L293), #1429 (L297) | 2026-12-29 |
-| S16.P3 | db sql says what else would change |  | B C |  | L295 | |
+| S16.P3 | db sql says what else would change |  | B C |  | #1510 (L295) | 2027-01-01 |
 | S16.P4 | A backup beside a running server is made by the server |  | B C | deferrable | L294 | |
 | S16.P6 | One door for writes, with the version checked | S16.P4 | B C |  |  | |
 
@@ -1055,6 +1055,7 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2026-12-31 — Row S9.P31 added for #1499. The owner ruled that a sync into a store that is switched off is refused. It runs after S9.P30, in stage 4a. The queue has 546 rows.
 - 2026-12-31 — Row S9.P32 added for #1507. The owner ruled that a store that is switched off takes no write of Quilltap's own records either. It is high-risk: it changes what many features do when their store is off. It runs after S9.P31, in stage 4a. The queue has 547 rows. The planner faults a reader found while S9.P31 was read are #1508.
 - 2026-12-31 — S9.P31 landed after one rework. Its first version stopped a run when the store was switched off during it; a reader showed that a stop between the two halves of one change loses text on the next run (#1508), so a sync that has begun to change files finishes, and the store is asked at the start and once more just before the first change. A dry run of a store that is off, and a sync towards the disk, are refused too; the owner has been asked whether to allow them.
+- 2027-01-01 — S16.P3 landed after one rework. The spec's example was wrong: `chat_messages` has no foreign key, so a chat deleted by SQL keeps its messages; the preview lists what the database ties to the chat, and the help says to delete a chat in the app. The reading of SQLite's plan answers "unknown" when it cannot be trusted. Left: #1511.
 - 2027-01-01 — S12.P6, before it is built: the owner ruled that a Stop during request-limit recovery keeps the words already on screen; only a Stop before the first word files nothing. The spec's P6 entry and its §8 are changed to match.
 - 2026-12-31 — S8.P12 landed after two reworks and four readings. Decisions beyond its phase: the owner ruled that a save of any kind through a hard link into a store that is switched off or being converted is refused; Document Mode answers a refusal of the write door with a 423, because the editor shows words of its own for a 409; the safety copy is a real copy and never a clone; a leftover temporary file is named by the scan and not deleted. Costs measured: a save takes about 5 ms where it took a fraction of one, a two-name file about 40 ms in a store of 3,000 files, and a disk needs room for a second copy of the file. Left: #1501 to #1504.
 - 2026-12-31 — S9.P4 landed. L185 is struck: its test passed on the code as it stood, because S8.P4 had already made the write of extracted text conditional on the content it was taken from. The test stays as a guard.

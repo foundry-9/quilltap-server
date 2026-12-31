@@ -97,7 +97,7 @@ The five differ from the server's in small ways too: how dead embedding records 
 | L292 (#1436) | medium | A CLI store preview misses an existing file typed in another letter case, and `--force` then replaces it | `DC` `resolveLsTarget`, `previewPath`, `planDestination` | traced; the comparison was run in a scratch database | S16.P1 |
 | L293 (#1428) | medium | `maintenance run` stamps the sweep as done after 5 of 16 sweeps, so the server skips its own | `MC` `handleRun` | traced | S16.P2 |
 | L294 | medium | `db backup` beside a live server locks out its reads for the whole file copy | `DB` `backupOneDb` | traced; the lock was run in a scratch database | S16.P4 |
-| L295 | low | `db sql --dry-run` leaves cascaded deletes out of its row count | `packages/quilltap/lib/db-raw.js` `previewStatement`, `execute` | traced; the count was run in a scratch database | S16.P3 |
+| L295 (#1510) | low | `db sql --dry-run` leaves cascaded deletes out of its row count | `packages/quilltap/lib/db-raw.js` `previewStatement`, `execute` | traced; the count was run in a scratch database | S16.P3 |
 | L296 | low | The CLI maintenance preview's counts are not what the run removes | `MC` `judgeDeadStatusRows`, `handleStatus` | traced | S16.P13 |
 | L297 (#1429) | low | `maintenance run` reports zero orphaned files when that sweep failed | `MC` `handleRun`, `countOrphanedFiles` | traced | S16.P2 |
 | L298 (#1437) | low | `stores read` does not clean its path or fold its case, so an existing file is "not found" | `DC` `handleRead`, `readRaw`, `readRendered` | traced | S16.P1 |
@@ -382,7 +382,7 @@ Flags: **B** a bug fix a user could notice; **C** a change under `packages/quill
 
 - What: §5.5 in `previewStatement`, `execute` and `printResult`, and the output schema.
 - Needs: nothing.
-- Test first, in `db-raw-sql-qt-text.integration.test.js`: a dry-run delete of a chat with three messages reports the messages as well as the chat. A delete with nothing below it reports no other rows and counts nothing. The search index's own tables are never listed. A `RETURNING` statement and one that sets a reference to null are covered.
+- Test first, in `db-raw-sql-qt-text.integration.test.js`: a dry-run delete of a chat reports the rows the database itself ties to it (its conversation chunks; corrected 2027-01-01: `chat_messages` has no foreign key, so a chat's messages are not removed by SQL and are not listed). A delete with nothing below it reports no other rows and counts nothing. The search index's own tables are never listed. A `RETURNING` statement and one that sets a reference to null are covered.
 - Docs: README, `help/database-protection.md`.
 
 **S16.P4. A backup beside a running server is made by the server.** Flags: B C. Medium, medium risk. Closes L294.
@@ -594,3 +594,30 @@ Departures from the plan:
 - **`planDestination` calls a file renamed when the store would change its name** (`photo.png` to `photo.webp`), and no longer when only the letter case differs.
 - **Two spellings are still the typed one, tidied:** `read --base64` reports the path it asked the server for, and a folder with no row of its own has no stored spelling to show.
 - **Six CLI suites still create `doc_mount_*` tables by hand.** They are named in the fixture rule's list, which only gets shorter.
+
+**S16.P3. `db sql` says what else would change (2026-12-31).** Landed: `lib/database/backends/sqlite/statement-effects.ts` (`watchStatement`, `statementChanges`), exported to the CLI through the core bundle and called from `previewStatement` and `execute` in `db-raw.js`. The preview gains `otherRows` and `otherRowsMayChangeIn`; a real run gains `otherRowsChanged` and the warning `OTHER_ROWS_CHANGED`. `db repl --write` prints that warning too. No field was renamed or removed. `db-raw.js` has 11 statements in `architecture/cli-sql.json`, one fewer. `db-raw-sql-qt-text.integration.test.js` holds it, on an encrypted database made from the schema snapshot. Closes L295.
+
+Departures from the plan:
+
+- **The example table does not cascade.** `chat_messages` has no foreign key, so SQL that deletes a chat leaves its messages, and the preview does not list them. What goes with a chat is what eleven other tables tie to it, such as `conversation_chunks`. The test asserts that, and the help and the README say to delete a chat in the app.
+- **Only the tables the statement can reach are counted, not every ordinary table.** SQLite's `EXPLAIN` lists the program of each foreign-key action and trigger after the statement's own, and each names the tables it opens for writing. When there are none, nothing is counted, so an edit of a message, which moves only the search index, is not said to change other rows.
+- **A plan that cannot be read is "unknown", never "nothing else".** SQLite promises no format for `EXPLAIN`. The reader refuses a row without its columns, a page that belongs to no known table, a table opened for writing and not seen written, and totals that moved more than the plan explains. Before each statement it also reads three plans whose answer it knows, on an in-memory database of the same driver, which takes a fraction of a millisecond.
+- **A table that may change without its count showing it is named** (`otherRowsMayChangeIn`), and beside the counts as well as without them. It can name a table that would not change when an index was written too.
+- **The statement's own table is reported** when a cascade or a trigger changes it, less the rows in `changes`. An upsert or a replace leaves no way to tell those apart, and then the table is named and not counted.
+- **`chat_messages_fts_map` is an ordinary table and not a shadow table.** It is on a list of its own (`INDEX_COMPANION_TABLES`), and a test fails when the schema gains another table named after a virtual one.
+- **The note after a real run goes to stderr and `warnings[]`,** so `Changes: N` on stdout stays as it was, and a `RETURNING` statement, whose data is its rows, can carry it.
+
+The five questions:
+
+1. **What can change while this runs?** The two counts and the run between them are in one transaction that is rolled back. The first run, which only says whether to count, is in a transaction of its own. The command also holds the instance lock, so no server writes beside it. A statement that uses `random()` can pick other rows each time it runs, and the help says so.
+2. **What if a step fails?** A statement that fails reports its own error and nothing else. A measurement that fails leaves both fields `null`, with the warning `OTHER_ROWS_UNKNOWN`, and the statement's own result stands. That holds after a real run too: a change that was made is never reported as failed because it could not be measured.
+3. **Who else reads this?** Scripts that read `--json`: the change only adds fields. The output schema names them.
+4. **Where else does it run?** The main, LLM logs and mount-index databases, encrypted or plain, in either journal mode, and `db repl`, where a statement that only reads is not measured. A newer SQLite, which the published CLI's version range allows: see above.
+5. **Zero, many, huge?** On an encrypted scratch file of 1.5 GB made from the schema snapshot, with 200,000 conversation chunks and 1,000,000 annotations (an invented load), the preview of a chat with 200 chunks and 1,000 annotations took 0.07 s, of which one run of the statement was 0.02 s. A statement that changes nothing else took under 1 ms once the process was warm; the first preview of a fresh process, which is what one `db sql` command pays, took about 2 ms.
+
+Left:
+
+- **A row that `INSERT OR REPLACE` or `UPDATE OR REPLACE` removes from the statement's own table is not reported** when nothing else changes with it. SQLite counts it nowhere. What cascades from it is reported.
+- **`maintenance run`'s preview leaves out what goes with the rows it counts:** the payload rows of an orphaned file and the transcript files of closed terminals. S16.P13 replaces that preview.
+
+Added at the landing by the coordinator (2027-01-01), from the last reading: what is left is filed as #1511. A table that a trigger edits in place can go unnamed when another table's replace uses up the total; a replace that overwrites in place with no other index is counted one too high; `EXPLAIN <statement>` typed in `db repl --write` prints a false "unknown"; the preview and a real run can disagree for a table with an empty cascade child. None is reachable in today's schema.
