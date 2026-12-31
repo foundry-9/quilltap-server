@@ -415,6 +415,7 @@ async function handleAttachMountFile(
   const attached: AttachedStoreFile = blob
     ? {
         linkId: blob.linkId,
+        fileId: blob.fileId,
         blobId: blob.id,
         storedMimeType: blob.storedMimeType,
         description: blob.description,
@@ -424,6 +425,7 @@ async function handleAttachMountFile(
       }
     : {
         linkId: mountFile.id,
+        fileId: mountFile.fileId,
         blobId: null,
         storedMimeType: storedMimeTypeOf(mountFile),
         description: mountFile.description ?? '',

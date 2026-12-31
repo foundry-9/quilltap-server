@@ -4,6 +4,7 @@ import {
   buildSlugAndFilename,
   renderSceneStateAsMarkdown,
   sha256OfString,
+  withCaption,
 } from '@/lib/photos/keep-image-markdown';
 import { isPhotosRelativePath, buildPhotosRelativePath, PHOTOS_FOLDER } from '@/lib/photos/photos-paths';
 import type { SceneState } from '@/lib/schemas/chat.types';
@@ -111,6 +112,82 @@ describe('parseKeptImageFrontmatter', () => {
     expect(parsed.tags).toEqual([]);
     expect(parsed.linkedBy).toBeNull();
     expect(parsed.caption).toBeNull();
+  });
+});
+
+describe('withCaption, the inverse of the parser', () => {
+  const LOOKALIKE = 'Friday saved this image at 2026-01-01T00:00:00.000Z with this caption: another one.';
+  const CAPTIONS: Array<[string, string]> = [
+    ['plain words', 'the night we built the sunroom'],
+    ['quotes and a full stop', 'She said "hold the level", and we did.'],
+    ['a newline', 'First light\nand the kettle on'],
+    ['a blank line', 'First light\n\nand the kettle on\n\n- brass\n- copper'],
+    ['Markdown', '## A *heading*, `code`, [a link](x) and $& $1 \\'],
+    ['frontmatter marks', '---\ntags: [x]\n---'],
+    ['a phrase like the sentence itself', LOOKALIKE],
+    ['a line like the sentence itself', `Look:\n${LOOKALIKE}\nFriday saved this image at 2026-01-01T00:00:00.000Z.`],
+    ['the words that go before a caption', 'with this caption: x'],
+    ['one full stop', '.'],
+  ];
+  const build = (over: Partial<Parameters<typeof buildKeptImageMarkdown>[0]> = {}) => buildKeptImageMarkdown({ ...baseInput, sceneState, ...over });
+  const withoutRole = (record: string) => record.replace(/^linkedByRole: .*\n/m, '');
+  const RECORDS: Array<[string, (caption: string | null) => string]> = [
+    ['everything', (caption) => build({ caption })],
+    ['a revised prompt', (caption) => build({ caption, generationRevisedPrompt: 'The same, by candlelight' })],
+    ['no prompt and no scene', (caption) => build({ caption, generationPrompt: null, sceneState: null, tags: [], generationModel: null })],
+    ['a scene that could not be read', (caption) => build({ caption, sceneState: null, sceneStateMalformed: true })],
+    ['no role, as the first records had', (caption) => withoutRole(build({ caption }))],
+    ['a name with special characters', (caption) => build({ caption, linkedByName: 'Dr. A+B (the *first*) $&', linkedByRole: 'user', linkedById: null })],
+    ['a name that reads as a number', (caption) => build({ caption, linkedByName: '42' })],
+    ['a prompt that talks of saving an image', (caption) => build({ caption, generationPrompt: 'A sign: "Amy saved this image at noon with this caption: Hello"' })],
+    ['Windows line ends', (caption) => build({ caption }).replace(/\r?\n/g, '\r\n')],
+    ['no newline at the end', (caption) => build({ caption }).trimEnd()],
+    ['a line added by hand above the sentence', (caption) => build({ caption }).replace('### Scene at', 'My own note.\n\n### Scene at')],
+    ['no frontmatter', (caption) => build({ caption, generationPrompt: null }).replace(/^---\n[\s\S]*?\n---\n/, '')],
+  ];
+  const lines = (text: string | null) => text?.replace(/\r\n/g, '\n') ?? null;
+
+  describe.each(RECORDS)('a record with %s', (_record, record) => {
+    it.each(CAPTIONS)('takes and gives back a caption with %s', (_caption, caption) => {
+      for (const before of [record(null), record('something else'), record('several\n\nparagraphs')]) {
+        const after = withCaption(before, caption)!;
+        expect(parseKeptImageFrontmatter(after)).toEqual({ ...parseKeptImageFrontmatter(before), caption });
+        // Another caption, then none: nothing of the one before is left behind.
+        expect(withCaption(withCaption(before, 'x')!, '')).toBe(withCaption(before, ''));
+        expect(withCaption(after, '')).toBe(withCaption(before, ''));
+      }
+      expect(parseKeptImageFrontmatter(record(caption)).caption && lines(parseKeptImageFrontmatter(record(caption)).caption)).toBe(caption);
+      expect(lines(withCaption(record(null), caption))).toBe(lines(record(caption)));
+    });
+
+    it.each([...CAPTIONS, ['no words at all', null] as [string, null]])('comes back byte for byte with the caption it has: %s', (_caption, caption) => {
+      const text = record(caption);
+      expect(withCaption(text, parseKeptImageFrontmatter(text).caption ?? '')).toBe(text);
+    });
+
+    it('with an empty caption is what the writer writes for none', () => {
+      for (const empty of ['', '  \n ']) {
+        expect(withCaption(record('something'), empty)).toBe(record(null));
+        expect(parseKeptImageFrontmatter(withCaption(record('something'), empty)).caption).toBeNull();
+      }
+    });
+  });
+
+  it('leaves text without the sentence to the caller', () => {
+    for (const text of ['', 'A picture of a harbor.', '---\nlinkedBy: Friday\n---\n\nMy own words.\n', build().replace('saved this image', 'kept this picture')]) {
+      expect(withCaption(text, 'new')).toBeNull();
+    }
+  });
+
+  it('replaces the whole of an older caption, also when the new one is how it began', () => {
+    const older = build({ caption: 'First para.\n\nSecond para.' });
+    for (const caption of ['First para.', 'A new caption', 'Last']) expect(withCaption(older, caption)).toBe(build({ caption }));
+    expect(withCaption(older, '')).toBe(build({ caption: null }));
+  });
+
+  it('keeps the text below the sentence of a record that has no caption', () => {
+    const none = `${build({ caption: null })}\nMy own note.\n`;
+    expect(withCaption(none, 'one')).toBe(`${build({ caption: 'one' })}\nMy own note.\n`);
   });
 });
 

@@ -258,7 +258,7 @@ describe('importFiles — library_file records', () => {
       meta: expect.objectContaining({ category: 'IMAGE', source: 'UPLOADED' }),
     })
     expect(repos.docMountLinkMeta.addSubjects).toHaveBeenCalledWith('link-here', [CHAT_NEW])
-    expect(repos.docMountBlobs.updateDescription).toHaveBeenCalledWith('blob-here', 'The harbour chart', 'link-here')
+    expect(repos.docMountBlobs.updateDescription).toHaveBeenCalledWith('blob-here', 'The harbour chart', 'link-here', expect.any(Function))
     expect(idMaps.storedFiles.get('file-old')).toBe('link-here')
   })
 
@@ -298,7 +298,7 @@ describe('importFiles — library_file records', () => {
       meta: expect.objectContaining({ category: 'IMAGE', generationPrompt: 'oysters on ice' }),
     })
     expect(repos.docMountLinkMeta.addSubjects).toHaveBeenCalledWith('link-old', [CHAT_NEW])
-    expect(repos.docMountBlobs.updateDescription).toHaveBeenCalledWith('blob-here', 'A plate of oysters', 'link-old')
+    expect(repos.docMountBlobs.updateDescription).toHaveBeenCalledWith('blob-here', 'A plate of oysters', 'link-old', expect.any(Function))
     expect(idMaps.storedFiles.get('link-old')).toBe('link-old')
     // The bytes here differ from the bundle's: kept, and said so.
     expect(warnings.some((w) => w.includes('its contents were kept'))).toBe(true)
@@ -393,7 +393,7 @@ describe('importFiles — content already stored here (#659)', () => {
     expect(idMaps.storedFiles.get('link-old')).toBe('link-held')
     // The held link had no meta: the bundle's fills it, and its caption too.
     expect(repos.docMountLinkMeta.upsertLinkMeta).toHaveBeenCalledWith('link-held', expect.objectContaining({ meta: expect.objectContaining({ category: 'IMAGE' }) }))
-    expect(repos.docMountBlobs.updateDescription).toHaveBeenCalledWith('blob-held', 'A plate of oysters', 'link-held')
+    expect(repos.docMountBlobs.updateDescription).toHaveBeenCalledWith('blob-held', 'A plate of oysters', 'link-held', expect.any(Function))
     expect(warnings.some((w) => w.includes('already stored here'))).toBe(true)
   })
 
@@ -416,7 +416,7 @@ describe('importFiles — content already stored here (#659)', () => {
     expect(repos.docMountBlobs.updateDescription).not.toHaveBeenCalled()
 
     await importFiles([], options('overwrite'), repos as never, emptyIdMaps(), warnings, [libraryFile()])
-    expect(repos.docMountBlobs.updateDescription).toHaveBeenCalledWith('blob-held', 'A plate of oysters', 'link-held')
+    expect(repos.docMountBlobs.updateDescription).toHaveBeenCalledWith('blob-held', 'A plate of oysters', 'link-held', expect.any(Function))
   })
 
   it('stores a copy under duplicate', async () => {

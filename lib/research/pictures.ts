@@ -56,7 +56,7 @@ import type { PicturePlace } from './picture-places'
 import { resolveConversationRef } from './conversations'
 import type { ResearchOutcome } from './documents'
 import { windowOf } from './records'
-import { clipLine, dateOf, foldName, joinUnderCeiling } from './text'
+import { captionLine, clipLine, dateOf, foldName, joinUnderCeiling } from './text'
 import { getErrorMessage } from '@/lib/error-utils'
 import { toolFailureText } from '@/lib/tool-failure'
 
@@ -422,7 +422,7 @@ async function pictureInFull(ref: string): Promise<ResearchOutcome<{ count: numb
     `Lives in: ${where.place}`,
     `Made: ${dateOf(madeAt(link, sisters))}${meta?.generationModel ? ` by ${meta.generationModel}` : ''}${meta?.source ? ` (${meta.source.toLowerCase()})` : ''}; kept here: ${dateOf(link.createdAt)}${kept.linkedBy ? ` by ${kept.linkedBy}` : ''}`,
     `Made in: ${subjects.chats.length + subjects.unread.length > 0 ? [...subjects.chats.map(chatLabel), ...subjects.unread].join('; ') : 'no conversation is recorded for it'}`,
-    `Caption: ${caption ? clipLine(caption.replace(/\s+/g, ' '), 400) : '(none)'}`,
+    `Caption: ${caption ? captionLine(caption) : '(none)'}`,
     `Tags: ${tags.length > 0 ? tags.join(', ') : '(none)'}`,
     `Linked to: ${subjects.named.length > 0 ? subjects.named.join('; ') : '(nothing)'}`,
     `Prompt: ${prompt ? clipLine(prompt, PROMPT_EXCERPT_CHARS) : '(not recorded)'}`,
@@ -571,7 +571,7 @@ export async function lookupPictures(
     const parts = [
       `- ${c.linkId} — ${c.owner === 'the chat' ? '' : `${c.owner}'s `}${c.place === 'chat' ? `${c.source ?? 'picture'} in the chat` : PLACE_LABEL[c.place]}`,
       `made ${made}, kept ${dateOf(c.at)}`,
-      ...(c.caption ? [`"${clipLine(c.caption.replace(/\s+/g, ' '), CAPTION_CHARS)}"`] : []),
+      ...(c.caption ? [`"${captionLine(c.caption, CAPTION_CHARS)}"`] : []),
       ...(tags.length > 0 ? [`tags: ${tags.join(', ')}`] : []),
       ...(subjects.chats.length + subjects.unread.length > 0 ? [`from ${[...subjects.chats.map(chatLabel), ...subjects.unread].join('; ')}`] : []),
     ]

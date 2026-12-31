@@ -44,6 +44,7 @@ import { CreateOptions } from './base.repository';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
 import { unitOfWork } from '../unit-of-work';
+import { writeLinkCaption, type RewriteAlbumRecord, type WrittenCaption } from './link-caption-write';
 import { RepositoryReadError } from '../repository-errors';
 import { loggedUnreadable } from '../log-unreadable';
 import { HeldUploadError } from './held-upload-error';
@@ -1590,6 +1591,30 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       'Error updating document policy flags',
       { linkId },
       'write'
+    );
+  }
+
+  /**
+   * Write the caption of a link that has no blob of its own to go by (an SVG
+   * kept as a document, a picture on disk), while it still holds the file
+   * `fileId`: `docMountBlobs.updateDescription` for those. Product code writes a
+   * caption through `writeCaption` (`lib/mount-index/link-caption.ts`). Null, with
+   * nothing written, when the link is gone or holds another file by now.
+   *
+   * @throws when the caption could not be written
+   */
+  async updateDescription(
+    linkId: string,
+    fileId: string,
+    description: string,
+    rewriteRecord?: RewriteAlbumRecord,
+  ): Promise<WrittenCaption | null> {
+    return this.withRawDb(
+      null,
+      () => writeLinkCaption(linkId, fileId, description, rewriteRecord),
+      'Error updating the caption of a link',
+      { linkId, fileId },
+      'write',
     );
   }
 

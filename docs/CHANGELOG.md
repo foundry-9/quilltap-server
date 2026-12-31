@@ -13,6 +13,8 @@
 
 #### Fixes
 
+- Changing or clearing the description of a picture that was saved to an album now also changes its caption in the photo galleries, in the characters' `list_images` tool and in search. Before, they kept the caption the picture was saved with. This also holds for a description that comes from a store sync or a Files import. A caption of several lines is now shown whole in the galleries, where only its first line was shown.
+- A description written for an SVG drawing that was replaced at the same moment is refused, so that the new drawing does not get the old one's description.
 - Editing one of several hard-linked files no longer leaves old text behind on the others when they were uploaded text files, and a file that joins another hard-link group no longer leaves a "group" of one file behind.
 - `quilltap stores read --rendered` and `quilltap stores grep` now use a document's current text. Before, they could use text left over from an earlier upload at the same place.
 - A `.qtap` import that overwrites a document store kept in the database, such as a character's vault, now replaces its files only after all the new ones have been saved. Before, the store was emptied first, so a write that failed or a server that stopped part-way left neither the old files nor all of the new. Now the store keeps its files and settings and a warning names it. It is also left alone while it is being scanned, or if its files change during the import.

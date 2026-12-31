@@ -86,7 +86,7 @@ Private findings: see `.claude/plans/`.
 | L178 | medium | A forced reindex that overlaps Convert undoes the conversion file by file | `lib/mount-index/reindex.ts` `reindexLinks`, `isReadFromDatabase` | traced | S9.P7 |
 | L179 (#1324) | medium | A readable file another program puts at an upload's path destroys the upload's only bytes | `lib/mount-index/scanner.ts` `indexFileOnDisk`; `linkFilesystemFile` in the links repository | traced | S9.P2 |
 | L180 (#1199) | medium | An outside edit during a scan releases the scan's claim on the store | `doc-mount-points.repository.ts` `updateLastScanned`, reached from `watcher.ts` through `updateMountPointTotals` | traced | S9.P1 |
-| L181 | medium | A caption edited in the Library does not reach the albums or the characters | `lib/mount-index/link-caption.ts` `writeCaption` | traced | S9.P5, final form in S9.P16 |
+| L181 (#1491) | medium | A caption edited in the Library does not reach the albums or the characters | `lib/mount-index/link-caption.ts` `writeCaption` | traced | S9.P5, final form in S9.P16 |
 | L182 (#1214) | low | Deconvert drops empty folders without saying so | `lib/mount-index/conversion.ts` `writeStoreToDirectory` | traced | S9.P3 |
 | L183 (#1490) | low | Moving a file into another hard-link group can leave its former group with a single member | `doc-mount-file-links.repository.ts` `bindLinkGroup` | traced | S9.P4 |
 | L184 (#1490) | low | Editing one name of a hard-linked text upload leaves the old extracted text on the others | `doc-mount-file-links.repository.ts` `fanOutGroupFileId` | traced | S9.P4 |
@@ -914,3 +914,25 @@ Left:
 - Extracted text that earlier versions left on a document stays in its row until the next write. The server never reads it before the document's own text, and now the CLI does not either. S9.P15's migration clears it.
 - Groups of one that earlier versions left behind stay until a later row repairs them, and a restore brings them back.
 - `lib/photos/auto-describe-attachment.ts` writes a picture's description into `extractedText` with an unconditional update by link id, after a model call. It reads the links again first, so the window is small.
+
+### S9.P5, 2026-12-31
+
+L181 had a failing test first for both `PATCH` routes, on the user's gallery, the character's gallery, `list_images`, the chunks and the announcement, and for a sync and a Files import. A caption for a drawing that was replaced since it was found (left by S8.P4) also failed first. That a caption is refused while the store is disabled or being converted held on `main` and is kept as a guard.
+
+- `writeLinkCaption` writes the description and the album record in one unit of work, `WHERE id = ? AND fileId = ?`. `docMountBlobs.updateDescription` and the new `docMountFileLinks.updateDescription` both use it, and take the rewriting as a function from `writeCaption`, because the repositories may not import `lib/photos`. `CaptionTarget` carries the `fileId`.
+- `withCaption` is the inverse of the parser, for every record `buildKeptImageMarkdown` has written since 4.4. **The parser had to change for that**: it read a caption's first line only, so the rest of a longer one would have stayed in the record. The caption is now everything after the sentence, which has always been the last thing written, and the sentence is the first one that begins a line with the saver's name.
+- Text without the sentence is left as it is and the caption is saved on the link. Text put below a caption by hand is replaced with the caption.
+- Follow-ups go through `afterChange`: chunks, then the embedding queue. The store is announced for every caption, also one without a record.
+- `writeCaption` refuses in the job child. No job calls it.
+- `caption-chokepoint.test.ts` is the gate.
+
+Left:
+
+- A record whose prompt has a line that is the sentence itself, with the same saver's name, is read from that line.
+- An automatic description is stored as `description` and as plain `extractedText`. A caption typed over it changes the first only, so search keeps the automatic text. S9.P16 makes the caption the searchable text.
+- The user's gallery and `list_images` show no caption for a picture without a record; the character's gallery shows the description. S9.P16.
+- Records that already differ from their description are not corrected until the caption is next written. S9.P16's migration compares the two.
+- `lib/photos/auto-describe-attachment.ts` writes by link id without asking what the link holds, and does not ask the writers' guard. Neither does the attach route in `chats/[id]/files`, which saves a generated description through `writeCaption`.
+- The restore (`applyCarriedRowFacts`) and the start-up pass over retired rows (`moveRowFactsOntoLink`) give a link without a caption the one of its old row, and do not touch its record.
+- `POST …/blobs` with a `description` over a kept picture (`linkBlobContent`'s update branch) sets the description, and the album record keeps the old caption. This is older than the row, and the fence does not look for it.
+- `caption-chokepoint.test.ts` cannot see `docMountFileLinks.update(id, patch)` with the description inside a variable, nor a call on an aliased repository.

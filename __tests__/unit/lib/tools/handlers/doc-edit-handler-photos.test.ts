@@ -709,6 +709,29 @@ describe('photo album handlers', () => {
     });
   });
 
+  describe.each([['list_images', {}], ['show_image', { uuid: 'link-1' }]])('the caption in the text %s answers', (tool, input) => {
+    const said = async (caption: string) => {
+      const kept = buildLink({ extractedText: `---\nlinkedBy: Friday\n---\n\nFriday saved this image at 2026-05-14T07:22:33.000Z with this caption: ${caption}\n` });
+      mockRepos.docMountFileLinks.findByMountPointId.mockResolvedValue([kept]);
+      mockRepos.docMountFileLinks.findByIdWithContent.mockResolvedValue(kept);
+      const result = await executeDocEditTool(tool, input, baseContext);
+      expect(result.success).toBe(true);
+      return result.formattedText!;
+    };
+
+    it('is one line, however many it has', async () => {
+      const text = await said('First light\n\n- brass\n- copper');
+      expect(text).toContain('First light - brass - copper');
+      expect(text).not.toContain('\n');
+    });
+
+    it('is cut at 400 characters', async () => {
+      const text = await said('word '.repeat(400));
+      expect(text).toContain('word word');
+      expect(text.match(/word/g)!.length).toBeLessThanOrEqual(80);
+    });
+  });
+
   describe('show_image', () => {
     it('attaches by link id when the link lives in the caller vault', async () => {
       mockRepos.docMountFileLinks.findByIdWithContent.mockResolvedValue(buildLink());

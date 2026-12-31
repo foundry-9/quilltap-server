@@ -173,7 +173,7 @@ describe('a caption the database refuses to store', () => {
   });
 
   it('is not reported as saved on an SVG whose entry is gone', async () => {
-    await expect(writeCaption({ linkId: '00000000-0000-4000-8000-000000000000', blobId: null }, 'The quay', getRepositories()))
+    await expect(writeCaption({ linkId: '00000000-0000-4000-8000-000000000000', fileId: '00000000-0000-4000-8000-000000000001', blobId: null }, 'The quay', getRepositories()))
       .rejects.toThrow('could not be saved');
   });
 });

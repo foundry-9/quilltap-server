@@ -23,7 +23,8 @@ import path from 'path';
 import { createHash } from 'crypto';
 import YAML from 'yaml';
 import type { SceneState } from '@/lib/schemas/chat.types';
-import { parseFrontmatter } from '@/lib/doc-edit/markdown-parser';
+import { parseFrontmatter, type ParsedFrontmatter } from '@/lib/doc-edit/markdown-parser';
+import { escapeRegex } from '@/lib/utils/regex';
 import { slugify } from '@/lib/utils/slug';
 
 const SLUG_MAX_LENGTH = 60;
@@ -156,7 +157,7 @@ export interface KeptImageFrontmatter {
   /** Role of the saver. Defaults to `'character'` for back-compat with rows written before this field existed. */
   linkedByRole: KeptImageAttributionRole;
   generationModel: string | null;
-  /** The trailing "X saved this image at TS with this caption: …" caption, if any. */
+  /** What follows "X saved this image at TS with this caption: " to the record's end, if anything. */
   caption: string | null;
 }
 
@@ -193,17 +194,60 @@ export function parseKeptImageFrontmatter(extractedText: string | null | undefin
       : 'character';
   const generationModel = typeof data.generationModel === 'string' ? data.generationModel : null;
 
-  const caption = extractCaptionFromBody(extractedText.slice(parsed.bodyStartOffset));
+  const attribution = findAttribution(extractedText, parsed);
+  const caption = attribution?.captioned ? attribution.tail.trim() || null : null;
 
   return { tags, linkedBy, linkedById, linkedByRole, generationModel, caption };
 }
 
-const CAPTION_REGEX = / saved this image at [^\s]+ with this caption: (.+)$/m;
-
-function extractCaptionFromBody(body: string): string | null {
-  const match = body.match(CAPTION_REGEX);
+/**
+ * Where a record says who saved the picture and when: `base` is the offset just
+ * after the time, `tail` what follows the sentence's ending, which is either
+ * " with this caption: " or a full stop.
+ *
+ * It is the last thing `buildKeptImageMarkdown` writes, and a caption may itself
+ * have several lines, blank ones among them, so the caption is all that follows.
+ * The first sentence that begins a line with the saver's own name is the one, so
+ * neither a prompt that talks of saving an image nor a caption that quotes such a
+ * sentence is taken for it. Without such a line, any sentence of that form is.
+ */
+function findAttribution(
+  record: string,
+  { data, bodyStartOffset }: ParsedFrontmatter,
+): { base: number; captioned: boolean; tail: string } | null {
+  const body = record.slice(bodyStartOffset);
+  const sentenceBy = (who: string) => new RegExp(`^(${who} saved this image at \\S+?)( with this caption: |\\.$)`, 'm').exec(body);
+  const named = typeof data?.linkedBy === 'string' ? sentenceBy(escapeRegex(data.linkedBy)) : null;
+  const match = named ?? sentenceBy('.*?');
   if (!match) return null;
-  return match[1].trim();
+  return {
+    base: bodyStartOffset + match.index + match[1].length,
+    captioned: match[2] !== '.',
+    tail: body.slice(match.index + match[0].length),
+  };
+}
+
+/**
+ * The album record with `caption` in place of the one it has: the inverse of
+ * `parseKeptImageFrontmatter`. Nothing else in it changes, and with the caption it
+ * has already it comes back byte for byte. An empty caption leaves the sentence
+ * that `buildKeptImageMarkdown` writes for a picture without one.
+ *
+ * Null when the text has no such sentence (somebody rewrote it, or it is no
+ * record): there is no safe place for the caption, so the text is to stay as it is.
+ *
+ * The new caption replaces all that follows " with this caption: ", since a caption
+ * may have several paragraphs. Below a sentence without a caption, text is kept.
+ */
+export function withCaption(record: string, caption: string): string | null {
+  const found = findAttribution(record, parseFrontmatter(record));
+  if (!found) return null;
+  const { base, captioned, tail } = found;
+  const next = caption.trim();
+  if (next === (captioned ? tail.trim() : '')) return record;
+  // Without a caption the tail is not one: it stays.
+  const rest = captioned ? tail.slice(tail.trimEnd().length) : tail;
+  return `${record.slice(0, base)}${next ? ` with this caption: ${next}` : '.'}${rest}`;
 }
 
 /**

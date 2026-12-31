@@ -10,25 +10,41 @@
  * Both caption `PATCH` routes, the document-store sync and the file imports
  * find the link here and write here, so none of them has to know which of the two an SVG is.
  *
+ * A picture kept in an album says its caption a second time, in its album record,
+ * which the galleries, the photo tools and the search read. {@link writeCaption}
+ * changes both.
+ *
  * @module mount-index/link-caption
  */
 
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import type { DocMountBlobWithLink } from '@/lib/database/repositories/doc-mount-blobs.repository';
+import type { RewriteAlbumRecord } from '@/lib/database/repositories/link-caption-write';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
+import { rechunkPictureText } from '@/lib/photos/chunk-extracted-text';
+import { withCaption } from '@/lib/photos/keep-image-markdown';
+import { afterChange } from './after-change';
+import { emitDocumentWritten } from './db-store-events';
+import { enqueueEmbeddingJobsForMountPoint } from './embedding-scheduler';
 import { findFileEntry } from './indexed-place';
-import { isStoredSvgDocument } from './path-utils';
+import { isExtractableBlobPath, isStoredSvgDocument } from './path-utils';
 import { sameStorePath } from './store-path-fold';
+import { isJobChild } from '@/lib/process/runtime';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 
 const logger = createServiceLogger('MountIndex:LinkCaption');
 
 type CaptionRepos = Pick<RepositoryContainer, 'docMountBlobs' | 'docMountFileLinks'>;
 
-/** A link that may carry a caption. `blobId` is null for an SVG kept as a document. */
+/**
+ * A link that may carry a caption, and the content (`doc_mount_files.id`) it held
+ * when it was found: a file can be replaced under its id. `blobId` is null for an
+ * SVG kept as a document.
+ */
 export interface CaptionTarget {
   linkId: string;
+  fileId: string;
   blobId: string | null;
 }
 
@@ -43,7 +59,7 @@ export async function captionTargetAt(
   repos: CaptionRepos & Pick<RepositoryContainer, 'docMountPoints'>,
 ): Promise<CaptionTarget | null> {
   const blob = await repos.docMountBlobs.findByMountPointAndPath(mountPointId, relativePath);
-  if (blob) return { linkId: blob.linkId, blobId: blob.id };
+  if (blob) return { linkId: blob.linkId, fileId: blob.fileId, blobId: blob.id };
   const store = await withStrictRepositoryFailures(() => repos.docMountPoints.findById(mountPointId));
   const link = store ? await findFileEntry(store, relativePath, repos) : null;
   if (!link) return null;
@@ -70,7 +86,7 @@ export async function captionTargetAfterMove(
   const link = await withStrictRepositoryFailures(() => repos.docMountFileLinks.findByIdWithContent(before.linkId));
   if (link?.mountPointId !== mountPointId || !sameStorePath(link.relativePath, relativePath)) return null;
   logger.debug('The file that carries a caption is one on disk since it moved', { mountPointId, relativePath, linkId: link.id });
-  return { linkId: link.id, blobId: null };
+  return { linkId: link.id, fileId: link.fileId, blobId: null };
 }
 
 /** {@link captionTargetAt} for a link already in hand. */
@@ -79,16 +95,23 @@ export async function captionTargetOf(
   repos: Pick<CaptionRepos, 'docMountBlobs'>,
 ): Promise<CaptionTarget | null> {
   const blob = await repos.docMountBlobs.findByFileId(link.fileId);
-  if (blob) return { linkId: link.id, blobId: blob.id };
+  if (blob) return { linkId: link.id, fileId: link.fileId, blobId: blob.id };
   if (!isStoredSvgDocument(link)) return null;
   logger.debug('Caption target is an SVG kept as a document', { linkId: link.id });
-  return { linkId: link.id, blobId: null };
+  return { linkId: link.id, fileId: link.fileId, blobId: null };
 }
 
 /**
  * Set (or, with `''`, clear) the caption of a link {@link captionTargetAt} or
- * {@link captionTargetOf} found. Answers the blob as it now is; null for an SVG kept as a document,
- * which has no blob to show.
+ * {@link captionTargetOf} found, on the link and in its album record when it has
+ * one, in one transaction. Then the store is announced and the record's search
+ * text made again; a failure there is logged, and the caption stands.
+ *
+ * Answers the blob as it now is; null for an SVG kept as a document, which has
+ * no blob to show. The store's writers' guard is the caller's to ask.
+ *
+ * Parent only: a job's writes are buffered, and the change of the record cannot
+ * be sent with one.
  *
  * @throws when the caption was not stored: the write failed, or the link has
  * gone or holds another file by now, for which the repositories answer null.
@@ -96,20 +119,32 @@ export async function captionTargetOf(
 export async function writeCaption(
   target: CaptionTarget,
   description: string,
-  repos: CaptionRepos,
+  repos: RepositoryContainer,
 ): Promise<DocMountBlobWithLink | null> {
-  let blob: DocMountBlobWithLink | null = null;
-  if (target.blobId) {
-    blob = await repos.docMountBlobs.updateDescription(target.blobId, description, target.linkId);
-    if (!blob) throw captionNotSaved(target);
-  } else {
-    const link = await repos.docMountFileLinks.update(target.linkId, {
-      description,
-      descriptionUpdatedAt: new Date().toISOString(),
-    });
-    if (!link) throw captionNotSaved(target);
+  if (isJobChild()) throw new Error('writeCaption runs in the parent; no job writes a caption through it');
+  const { linkId, fileId, blobId } = target;
+  let recordHasIt = false;
+  const rewriteRecord: RewriteAlbumRecord = (before) => {
+    // Text at such a path was read out of the file, whatever it says; it is no record.
+    if (isExtractableBlobPath(before.relativePath)) return null;
+    const record = withCaption(before.extractedText, description);
+    recordHasIt = record !== null;
+    if (!recordHasIt) logger.debug('The text of a picture has no caption sentence; it is left as it is', { linkId, length: before.extractedText.length });
+    return record;
+  };
+  const blob = blobId ? await repos.docMountBlobs.updateDescription(blobId, description, linkId, rewriteRecord) : null;
+  const written = blobId ? blob : await repos.docMountFileLinks.updateDescription(linkId, fileId, description, rewriteRecord);
+  if (!written) throw captionNotSaved(target);
+  logger.debug('Wrote a caption', { linkId, blobId, length: description.length, recordHasIt });
+
+  const { mountPointId, relativePath } = written;
+  if (recordHasIt) {
+    await afterChange('make the search text of a captioned picture again', { linkId, mountPointId }, async () => {
+      await rechunkPictureText({ id: linkId, mountPointId, relativePath }, repos, { force: true });
+      await enqueueEmbeddingJobsForMountPoint(mountPointId);
+    }, undefined);
   }
-  logger.debug('Wrote a caption', { linkId: target.linkId, blobId: target.blobId, length: description.length });
+  emitDocumentWritten({ mountPointId, relativePath });
   return blob;
 }
 

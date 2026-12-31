@@ -249,11 +249,11 @@ describe('apply-store', () => {
       await expect(applyStoreAction(MP, act({ kind: 'touch' }), null)).rejects.toThrow('No link to touch at a.md');
     });
 
-    it('describe by linkId writes the caption with the three-arg form', async () => {
+    it('describe by linkId writes the caption with the link it was given', async () => {
       links.findById.mockResolvedValue({ id: 'l1', fileId: 'f1' });
       blobs.findByFileId.mockResolvedValue({ id: 'blob-1' });
       await applyStoreAction(MP, act({ kind: 'describe', linkId: 'l1', description: 'cap' }), null);
-      expect(blobs.updateDescription).toHaveBeenCalledWith('blob-1', 'cap', 'l1');
+      expect(blobs.updateDescription).toHaveBeenCalledWith('blob-1', 'cap', 'l1', expect.any(Function));
     });
 
     it('describe without linkId resolves by path and clears on undefined description', async () => {
@@ -261,7 +261,7 @@ describe('apply-store', () => {
       blobs.findByFileId.mockResolvedValue({ id: 'blob-9' });
       await applyStoreAction(MP, act({ kind: 'describe' }), null);
       expect(links.findById).not.toHaveBeenCalled();
-      expect(blobs.updateDescription).toHaveBeenCalledWith('blob-9', '', 'l9');
+      expect(blobs.updateDescription).toHaveBeenCalledWith('blob-9', '', 'l9', expect.any(Function));
     });
 
     it('describe throws when the link or the blob row is missing', async () => {

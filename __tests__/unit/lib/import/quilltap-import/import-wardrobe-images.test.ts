@@ -121,7 +121,7 @@ describe('importWardrobeItemImages', () => {
     ;(character.wardrobeItems![0] as unknown as { _imageFiles: Array<Record<string, unknown>> })._imageFiles[0].description =
       'An emerald opera coat on a dress form'
     await importWardrobeItemImages([character], makeIdMaps(), [])
-    expect(repos.docMountBlobs.updateDescription).toHaveBeenCalledWith('blob-1', 'An emerald opera coat on a dress form', 'vault-link-1')
+    expect(repos.docMountBlobs.updateDescription).toHaveBeenCalledWith('blob-1', 'An emerald opera coat on a dress form', 'vault-link-1', expect.any(Function))
 
     repos.docMountBlobs.updateDescription.mockClear()
     repos.docMountFileLinks.findByMountPointAndPath.mockResolvedValue({
@@ -139,15 +139,15 @@ describe('importWardrobeItemImages', () => {
     repos.docMountFileLinks.findByMountPointAndPath.mockResolvedValue({
       id: 'vault-link-1', fileId: 'mount-file-1', relativePath: `Wardrobe/images/${ITEM_ID}/coat.svg`, fileType: 'txt', source: 'database',
     })
-    repos.docMountFileLinks.update = jest.fn(async () => ({ id: 'vault-link-1' }))
+    repos.docMountFileLinks.updateDescription = jest.fn(async () => ({ mountPointId: 'vault-1', relativePath: 'coat.svg' }))
     repos.docMountBlobs.findByFileId.mockResolvedValue(null)
     const warnings: string[] = []
 
     expect(await importWardrobeItemImages([character], makeIdMaps(), warnings)).toBe(1)
 
     expect(warnings).toEqual([])
-    expect(repos.docMountFileLinks.update).toHaveBeenCalledWith(
-      'vault-link-1', expect.objectContaining({ description: 'A pattern for the coat' }),
+    expect(repos.docMountFileLinks.updateDescription).toHaveBeenCalledWith(
+      'vault-link-1', 'mount-file-1', 'A pattern for the coat', expect.any(Function),
     )
     expect(repos.docMountBlobs.updateDescription).not.toHaveBeenCalled()
     expect(repos.wardrobe.update).toHaveBeenCalledWith(ITEM_ID, { imageFileId: 'vault-link-1' }, NEW_CHAR)

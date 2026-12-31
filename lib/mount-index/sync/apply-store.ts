@@ -241,7 +241,7 @@ export async function applyStoreAction(
       const expected = action.expectedStoreCaptionSha256 ?? descriptionSha256('');
       const found = descriptionSha256(link.description ?? '');
       if (found !== expected) throw new StoreRaceError(`The description of ${action.relativePath}`, expected, found);
-      await writeCaption({ linkId: link.id, blobId }, action.description ?? '', repos);
+      await writeCaption({ linkId: link.id, fileId: link.fileId, blobId }, action.description ?? '', repos);
       return;
     }
 

@@ -103,6 +103,11 @@ export function clipLine(line: string, max: number): string {
   return truncateText(trimmed, max)
 }
 
+/** A picture's caption as a model reads it in a list: on one line, however many it has, and clipped. */
+export function captionLine(caption: string, max = 400): string {
+  return clipLine(caption.replace(/\s+/g, ' '), max)
+}
+
 /** The soft ceiling on a research-kit result, in characters (research kit §5.8). */
 export const RESEARCH_RESULT_CEILING = 6000
 

@@ -80,10 +80,22 @@ Every picture has a **⋮** menu with the same choices as a file on the Files pa
 - **Open**: the detail card (on My Photos) or the enlarged view (in a single album).
 - **Rename**, **Move to…**, **Copy to…** and **Hard link to…**: change the file's name or put it in another store or folder. A hard link puts the same picture in a second place without a second copy.
 - **Where else this appears…**: every album and store that holds the same picture.
-- **Edit description…**: the description Quilltap and characters see for the picture.
+- **Edit description…**: the description Quilltap and characters see for the picture. For a picture that was saved to an album, this is also its caption. See "Changing a caption" below.
 - **Download**, **Share…** and **Delete**.
 
 **Select** lets you tick several pictures to move, copy or delete at once.
+
+## Changing a caption
+
+Choose **Edit description…** in the picture's **⋮** menu, here or on the Files page, and save the new text. For a picture that was saved to an album (with **Save image to album**, to My Photos, or by a character), the new caption then appears:
+
+- on the picture's detail card,
+- in the character's list of kept pictures, if the album belongs to a character, and
+- in search, once the new text has been indexed.
+
+A caption may have several lines. The detail card shows all of it, as one paragraph. Save an empty description to remove it. The change applies to this copy only. If the same picture is also in another album, that copy keeps its own caption.
+
+A caption cannot be changed while the picture's store is disabled or being converted.
 
 ## Searching
 

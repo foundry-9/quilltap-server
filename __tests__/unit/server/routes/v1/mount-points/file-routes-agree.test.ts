@@ -220,7 +220,7 @@ describe('PATCH .../blobs/<path> (#397)', () => {
     for (const description of ['A portrait', '']) {
       const res = await BLOBS_PATCH(jsonReq(`${BASE}/blobs/pic.webp`, 'PATCH', { description }), filesParams('pic.webp') as any);
       expect(res.status).toBe(200);
-      expect(repos.docMountBlobs.updateDescription).toHaveBeenLastCalledWith('blob-1', description, 'link-1');
+      expect(repos.docMountBlobs.updateDescription).toHaveBeenLastCalledWith('blob-1', description, 'link-1', expect.any(Function));
     }
   });
 
@@ -296,7 +296,7 @@ describe('PATCH .../files/<path> with rename and description', () => {
     );
     expect(res.status).toBe(200);
     expect(moveFileMock).toHaveBeenCalledTimes(1);
-    expect(repos.docMountBlobs.updateDescription).toHaveBeenCalledWith('blob-1', 'A portrait', 'link-new');
+    expect(repos.docMountBlobs.updateDescription).toHaveBeenCalledWith('blob-1', 'A portrait', 'link-new', expect.any(Function));
   });
 });
 

@@ -31,6 +31,7 @@ import { logger } from '@/lib/logger';
 import { DocMountBlobMetadata, DocMountBlobMetadataSchema, type DocMountFileLink } from '@/lib/schemas/mount-index.types';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
 import { pathEquals, toldError } from './doc-mount-link-projection';
+import { writeLinkCaption, type RewriteAlbumRecord } from './link-caption-write';
 import { LIKE_ESCAPE_CHAR, escapeLikeLiteral } from './like-escape';
 import { getRepositories } from '@/lib/repositories/locator';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -478,30 +479,26 @@ export class DocMountBlobsRepository {
    * write: nothing after the write can make a saved caption look unsaved. Null,
    * with nothing written, when the link is gone or holds another file by now.
    *
+   * `rewriteRecord` puts the caption into the picture's album record too, in the
+   * same transaction. Product code writes a caption through `writeCaption`
+   * (`lib/mount-index/link-caption.ts`), which passes it.
+   *
    * @throws when the blob could not be read or the caption not written.
    */
   async updateDescription(
     id: string,
     description: string,
-    linkId: string
+    linkId: string,
+    rewriteRecord?: RewriteAlbumRecord,
   ): Promise<DocMountBlobWithLink | null> {
     return safeWrite(async () => {
       const blob = await this.findByLinkId(linkId);
       if (blob?.id !== id) return null;
 
-      const now = new Date().toISOString();
-      const { changes } = this.db().prepare(
-        `UPDATE doc_mount_file_links
-         SET description = ?, descriptionUpdatedAt = ?, updatedAt = ?
-         ${WHERE_LINK_HOLDS_BLOB}`
-      ).run(description, now, now, linkId, id);
-      if (changes === 0) {
-        logger.debug('The link holds another file by now; its caption was not written', { id, linkId });
-        return null;
-      }
-
-      logger.debug('Wrote the caption of a blob', { id, linkId });
-      return { ...blob, description, descriptionUpdatedAt: now };
+      const written = writeLinkCaption(linkId, blob.fileId, description, rewriteRecord);
+      if (!written) return null;
+      const { descriptionUpdatedAt, extractedText, extractedTextSha256 } = written;
+      return { ...blob, description, descriptionUpdatedAt, extractedText, extractedTextSha256 };
     }, 'Failed to update blob description', { id, linkId });
   }
 

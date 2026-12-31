@@ -26,6 +26,7 @@ import {
   basenameOfRelativePath,
 } from '@/lib/photos/keep-image-markdown';
 import { isPhotosRelativePath, PHOTOS_FOLDER } from '@/lib/photos/photos-paths';
+import { captionLine } from '@/lib/research/text';
 import { SaveImageToAlbumError } from '@/lib/photos/save-image-to-album';
 import { linksLeavingAlbum, saveImageToAlbumInParent } from '@/lib/background-jobs/album-save-bridge';
 import { resolveStoredFile } from '@/lib/files/stored-file-ref';
@@ -489,7 +490,7 @@ async function listImages(
 function formatListedImageLine(img: ListedImage): string {
   const score = img.relevance_score !== undefined ? ` [score ${img.relevance_score.toFixed(2)}]` : '';
   const tags = img.tags.length > 0 ? ` [${img.tags.join(', ')}]` : '';
-  const caption = img.caption ? `: ${img.caption}` : '';
+  const caption = img.caption ? `: ${captionLine(img.caption)}` : '';
   return `  ${img.uuid}  ${img.relative_path}  (kept by ${img.linked_by ?? 'unknown'})${score}${tags}${caption}`;
 }
 
@@ -596,7 +597,7 @@ async function showImage(
     characterId: vault.characterId,
   });
 
-  const captionFragment = meta.caption ? ` ("${meta.caption}")` : '';
+  const captionFragment = meta.caption ? ` ("${captionLine(meta.caption)}")` : '';
   const tagsFragment = meta.tags.length > 0 ? ` [${meta.tags.join(', ')}]` : '';
   return {
     success: true,
