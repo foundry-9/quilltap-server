@@ -771,7 +771,9 @@ conformance test. User-facing reference: the README's "MCP" section and `help/cl
   `--allow-writes`; never `destructive`, `stream`, `interactive`/`needsInput`, `dynamicEffect` or
   `json: false`; not in `start`, `mcp`, `help`, `commands`, `completion`, `dev`, `lock`, `instances` or
   `plugins`; and not marked `mcp: false`. The input schema (`toolInputs`) is the entry's visible
-  arguments and flags not marked `mcp: false`, list flags included, minus any argument or flag whose
+  arguments and flags not marked `mcp: false`, list flags included (`required` ones listed as required;
+  a rule such as `db logs`' "one of four" goes in `details`, since some model APIs refuse a top-level
+  `anyOf`), minus any argument or flag whose
   `raises` class is above what is served (`--force` always, `--repair` without `--allow-writes`);
   `--write`/`--dry-run` only when the tool can write here (a `write` entry under `--allow-writes`, or
   one whose served inputs raise it to a write); global flags never. Property names are the flag and argument names. The `complete` hint and the

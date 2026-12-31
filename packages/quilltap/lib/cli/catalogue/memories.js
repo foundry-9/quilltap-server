@@ -13,8 +13,8 @@ const FILTERS = [
   { name: 'project', type: 'string', value: 'id|name', summary: 'Project context' },
   { name: 'since', type: 'time', value: 'time', summary: 'Created at or after: an ISO date or date-time, now, today, yesterday, or a span such as 30m, 12h, 7d, 2w' },
   { name: 'until', type: 'time', value: 'time', summary: 'Created at or before, in the same forms' },
-  { name: 'min-importance', type: 'string', value: 'n', summary: 'Floor on raw importance' },
-  { name: 'min-reinforced', type: 'string', value: 'n', summary: 'Floor on reinforced importance' },
+  { name: 'min-importance', type: 'number', min: 0, value: 'n', summary: 'Floor on raw importance' },
+  { name: 'min-reinforced', type: 'number', min: 0, value: 'n', summary: 'Floor on reinforced importance' },
   { name: 'has-embedding', type: 'boolean', summary: 'Only memories with an embedding' },
   { name: 'no-embedding', type: 'boolean', summary: 'Only memories without an embedding' },
 ];
@@ -79,17 +79,17 @@ module.exports = [
     details:
       '--limit, --offset and --all bound the memories searched; --max bounds the snippets shown for each one. ' +
       '--semantic searches by embedding through the running server (default --top 20, --threshold 0.5), one holder ' +
-      'at a time; there --top is the bound and --limit, --offset and --all do not apply. With --json, data is the ' +
+      'at a time, so it needs --character; there --top is the bound and --limit, --offset and --all do not apply. With --json, data is the ' +
       "server's answer as it came.",
     args: [{ name: 'pattern', required: true, summary: 'Text to find; quote several words' }],
     flags: [
       ...FILTERS,
       { name: 'ignore-case', short: 'I', type: 'boolean', summary: 'Match regardless of case' },
       { name: 'paths-only', short: 'l', type: 'boolean', summary: 'Print only the ids of matching memories' },
-      { name: 'max', type: 'string', value: 'n', summary: 'Most snippets per memory (default 5)' },
-      { name: 'context', type: 'string', value: 'n', summary: 'Lines of context around a match' },
+      { name: 'max', type: 'integer', min: 0, value: 'n', summary: 'Most snippets per memory (default 5)' },
+      { name: 'context', type: 'integer', min: 0, value: 'n', summary: 'Lines of context around a match' },
       { name: 'semantic', type: 'boolean', summary: 'Search by meaning through the running server' },
-      { name: 'top', type: 'string', value: 'n', summary: 'With --semantic: most results (default 20)' },
+      { name: 'top', type: 'integer', min: 0, value: 'n', summary: 'With --semantic: most results (default 20)' },
       { name: 'threshold', type: 'number', min: 0, max: 1, value: '0..1', summary: 'With --semantic: lowest similarity (default 0.5)' },
       ...SORT,
     ],
@@ -109,9 +109,9 @@ module.exports = [
     grammar: '<id|prefix> [--depth N] [--no-related] [--max-nodes N]',
     args: [{ name: 'id', required: true, summary: 'A memory id or the start of one' }],
     flags: [
-      { name: 'depth', type: 'string', value: 'n', summary: 'How far to follow related memories' },
+      { name: 'depth', type: 'integer', min: 0, value: 'n', summary: 'How far to follow related memories' },
       { name: 'no-related', type: 'boolean', summary: 'Leave out related memories' },
-      { name: 'max-nodes', type: 'string', value: 'n', summary: 'Most related memories to show (default 100)' },
+      { name: 'max-nodes', type: 'integer', min: 0, value: 'n', summary: 'Most related memories to show (default 100)' },
     ],
     effect: 'read',
     needsServer: 'never',
@@ -125,8 +125,8 @@ module.exports = [
     grammar: '<id|prefix> [--depth N] [--max-nodes N]',
     args: [{ name: 'id', required: true, summary: 'A memory id or the start of one' }],
     flags: [
-      { name: 'depth', type: 'string', value: 'n', summary: 'How deep to walk (default 2)' },
-      { name: 'max-nodes', type: 'string', value: 'n', summary: 'Most nodes (default 100, at most 1000)' },
+      { name: 'depth', type: 'integer', min: 0, value: 'n', summary: 'How deep to walk (default 2)' },
+      { name: 'max-nodes', type: 'integer', min: 0, value: 'n', summary: 'Most nodes (default 100, at most 1000)' },
     ],
     effect: 'read',
     needsServer: 'never',
@@ -212,7 +212,7 @@ module.exports = [
       { name: 'character', type: 'string', value: 'name|id|all', complete: ['all'], summary: 'Whose memories' },
       { name: 'phases', type: 'string', value: 'a,b,…', complete: { values: ['fold-near-duplicates', 'consolidate', 'demote', 'retire', 'mirror'], comma: true }, summary: 'Which phases (default all)' },
       { name: 'dry-run', type: 'boolean', summary: 'Say what each phase would do; change nothing' },
-      { name: 'max', type: 'string', value: 'n', summary: 'Most clusters to consolidate' },
+      { name: 'max', type: 'integer', min: 0, value: 'n', summary: 'Most clusters to consolidate' },
       { name: 'threshold', type: 'number', min: 0, max: 1, value: '0..1', summary: 'Cluster cosine' },
       { name: 'cap', type: 'integer', value: 'n', summary: 'Hot-row cap for demotion' },
     ],

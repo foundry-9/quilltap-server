@@ -15,9 +15,13 @@
  *   details      a paragraph for its help (optional)
  *   args         [{ name, required, variadic, complete, summary }]; more
  *                words than these is a usage error unless one is variadic
- *   flags        [{ name, short, type, value, min, max, values, hidden,
- *                complete, summary }]; type is boolean | string | integer |
- *                number | enum | time
+ *   flags        [{ name, short, type, value, min, max, values, required,
+ *                hidden, complete, summary }]; type is boolean | string |
+ *                integer | number | enum | time. A flag that takes a number
+ *                is integer or number, never string. `required` marks a flag
+ *                the command fails without; `quilltap mcp` lists it as a
+ *                required input. As with an argument's `required`, the
+ *                handler does the refusing, not the parser
  *   complete     (on an arg or a valued flag) what shell completion offers
  *                for its value: 'file' | 'dir' | 'store' (a document store
  *                of the addressed instance) | 'instance' (a registered name)

@@ -110,6 +110,43 @@ describe('read-only (no --allow-writes)', () => {
     expect(r.structuredContent.data.messages).toHaveLength(2);
   });
 
+  it('settings_get answers every setting, and one by key, whatever its value is', async () => {
+    const all = await call('settings_get', {});
+    expect(all.isError).toBeFalsy();
+    expect(all.structuredContent.data.length).toBeGreaterThan(1);
+    const one = await call('settings_get', { key: 'dataRetention' });
+    expect(one.structuredContent.data.value).toEqual({ staleChatDays: 45 });
+  });
+
+  it('a tool that fails without an input lists it as required', async () => {
+    // Every tool that lists no required input is called bare, but file_verify,
+    // which may download. db_logs needs one of four, which its description says
+    // (a top-level anyOf in an input schema is refused by some model APIs).
+    const undeclared = [];
+    for (const t of tools) {
+      if ((t.inputSchema.required || []).length || t.name === 'file_verify') continue;
+      const r = await call(t.name, {});
+      if (r.isError && r.structuredContent.error.code === 'MISSING_ARGUMENT') undeclared.push(t.name);
+    }
+    expect(undeclared).toEqual(['db_logs']);
+    expect(tool('db_logs').description).toMatch(/Needs one of chat, message, character or tail/);
+    expect(tool('db_find').inputSchema.required).toEqual(['kind']);
+    expect(tool('db_messages').inputSchema.required).toEqual(['chat']);
+    expect(tool('db_memories').inputSchema.required).toEqual(['character']);
+    expect(tool('themes_search').inputSchema.required).toEqual(['query']);
+  });
+
+  it('counts are numbers: db_messages last, memories_ls min-importance, db_logs tail 0', async () => {
+    const messages = await call('db_messages', { chat: IDS.watch, last: 1 });
+    expect(messages.structuredContent.data.messages).toHaveLength(1);
+    expect((await call('memories_ls', { 'min-importance': 0.5 })).isError).toBeFalsy();
+    const none = await call('db_logs', { tail: 0 });
+    expect(none.isError).toBeFalsy();
+    expect(none.structuredContent.data).toEqual([]);
+    const text = await call('db_messages', { chat: IDS.watch, last: '1' });
+    expect(text.structuredContent.error.code).toBe('BAD_VALUE');
+  });
+
   it('a failure is an error result whose content still matches the output schema', async () => {
     const r = await call('characters_show', { character: 'Nobody At All' });
     expect(r.isError).toBe(true);
