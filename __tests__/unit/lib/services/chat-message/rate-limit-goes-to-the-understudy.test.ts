@@ -58,7 +58,7 @@ describe('a message that is too long, when the model cannot be asked for its own
   it('asks an Ollama model at the window its profile states, so it is not loaded again at another', async () => {
     provider.mockReturnValue(TOO_LONG)
     await turn('salon', { provider: 'OLLAMA', modelName: 'm', maxContext: 32768, parameters: { temperature: 0.2 } }).run
-    expect(provider).toHaveBeenLastCalledWith(expect.objectContaining({ modelParams: { num_ctx: 32768, temperature: 0.7, maxTokens: 1000 } }))
+    expect(provider).toHaveBeenLastCalledWith(expect.objectContaining({ modelParams: { num_ctx: 32768, temperature: 0.7, maxTokens: 5000 } }))
   })
 
   it('fails the turn in an autonomous room, so the room stops', async () => {

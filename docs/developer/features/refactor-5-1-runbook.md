@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 180 of 548 rows have landed; the last is S13.P11 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 181 of 548 rows have landed; the last is S12.P6 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -246,7 +246,7 @@ Faults in tool loops and one-answer services, in the copies a turn reads, and in
 | Row | Phase | Needs | Flags | Live | Closes | Done |
 |---|---|---|---|---|---|---|
 | S12.P3 | Stop halts the rest of a batch, and a stopped inline Brahma posts nothing |  | B |  | L237, L239 | |
-| S12.P6 | Request-limit recovery files only a reply |  | B |  | L243 | |
+| S12.P6 | Request-limit recovery files only a reply |  | B |  | L243 (#1514) | 2027-01-01 |
 | S12.P7 | A classification that failed is unknown |  | B |  | L233, L247 | |
 | S12.P9 | A plugin tool has five minutes, and Stop ends the wait |  | B |  | #1444 (L224; fixed by a hand-off on 2026-12-30, and the row stays open for the limit on `getToolDefinitions`) | |
 | S12.P10 | Auto-Configure leaves a saved profile's own choices alone |  | B W |  | L230 | |
@@ -1056,6 +1056,7 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2026-12-31 — Row S9.P31 added for #1499. The owner ruled that a sync into a store that is switched off is refused. It runs after S9.P30, in stage 4a. The queue has 546 rows.
 - 2026-12-31 — Row S9.P32 added for #1507. The owner ruled that a store that is switched off takes no write of Quilltap's own records either. It is high-risk: it changes what many features do when their store is off. It runs after S9.P31, in stage 4a. The queue has 547 rows. The planner faults a reader found while S9.P31 was read are #1508.
 - 2026-12-31 — S9.P31 landed after one rework. Its first version stopped a run when the store was switched off during it; a reader showed that a stop between the two halves of one change loses text on the next run (#1508), so a sync that has begun to change files finishes, and the store is asked at the start and once more just before the first change. A dry run of a store that is off, and a sync towards the disk, are refused too; the owner has been asked whether to allow them.
+- 2027-01-01 — S12.P6 landed from a hand-off, with the owner's ruling of the same day: a Stop after words keeps them. A reviewer ran the four endings of a recovery on the real turn stream (an answer, no words, a Stop before the first word, a Stop after words) and planted three faults, each caught. Left for filing: a recovery that fails after words shows them and saves only the standard text; a recovery reply is saved without the seat's clean-up.
 - 2027-01-01 — S13.P11 landed from a hand-off: the list mode by `messageId` is gone from the route and the contract. A reviewer put the old route and contract back and three of the four new tests failed; nothing in the app, the CLI or the plugins sent the parameter. `messageId` beside `characterId` or `chatId` is ignored, as before.
 - 2027-01-01 — S16.P7, a part: a hand-off has the CLI read four small rules from the server's own modules through the core bundle (text file types, finished job statuses, log levels, the test for a file evicted to the cloud). A reviewer ran 21 CLI command lines with the old and the new code: the same output each time. The row stays open for the rules its brief left out.
 - 2027-01-01 — S17.P6, a part: a hand-off turned the store-reference check into a search of the whole tree, scripts and the CLI included, with a fence against a lookup by current name alone. The row stays open for path containment and stored bytes. The pre-commit hook was changed the same day, at the owner's word, to leave a linked worktree's processes and watches alone: a commit on `main` had ended a hand-off's test run.

@@ -116,7 +116,7 @@ Severity is after the second reading. "Traced" means read end to end, not run in
 | L240 | medium | Carina sends native tool definitions to profiles that cannot use them | `lib/services/carina/carina.service.ts`, `built.tools` | traced | P27 |
 | L241 | medium | At the turn limit, the prose beside an unrun tool call is returned as the answer | `lib/services/agent-loop/tool-loop-core.ts` `runToolLoopCore` | traced | P25 |
 | L242 (#1217) | medium | The help chat drops tool calls sent beside its final answer | `lib/services/help-chat/orchestrator.service.ts` | traced | P4 |
-| L243 | medium | Recovery from a too-long request files an empty reply and reports success | `lib/services/chat-message/recovery.service.ts` `attemptRequestLimitRecovery` | traced | P6 |
+| L243 | medium | Recovery from a too-long request files an empty reply and reports success | `lib/services/chat-message/recovery.service.ts` `attemptRequestLimitRecovery` | traced | P6 (#1514) |
 | L244 | medium | A running summary or history compression cut off at the output limit is stored as whole | `lib/memory/cheap-llm-tasks/core-execution.ts` `runCheapLLMTask` | traced | P17 |
 | L245 | low | Answer confirmation gives up, but its model calls go on and are billed | `lib/services/chat-message/answer-confirmation.service.ts` `runAnswerConfirmation` | traced | P24 |
 | L246 | low | Six services call the provider with no key when a profile's key has been deleted | `carina`, `ai-import`, `character-wizard`, `character-optimizer`, `external-prompt-generator`, `auto-configure` services | traced | P12 |
@@ -1237,4 +1237,11 @@ L224 is closed for a tool that hangs while it runs. The phase stays open for the
 - A failed call no longer asks `formatToolResults`, which searched for the owner a second time and whose text was thrown away.
 - **Left out on purpose: the 30 seconds for lookups through `getToolDefinitions`.** The bundled MCP connector connects to its servers and lists their tools inside that call, with 30 seconds for each step by default and up to 120 by setting, so a flat 30 seconds would drop the tools of healthy servers. Someone must decide what the limit covers (the owner search alone, or a turn's offer and `GET /api/v1/tools` too) and what value fits. Until then a plugin that hangs while it lists its tools has no limit when a turn's offer is built.
 - Left: the exported `executeTool` helper now takes its saved settings as optional, like the method; nothing calls it without them. After a timeout, `withTimeout` leaves its abort listener on the turn's signal until the turn ends.
+- Items struck: none.
+
+### S12.P6 — 2027-01-01
+
+Request-limit recovery files only a reply. L243 is closed (#1514). An empty answer saves the standard explanation in a chat and fails the turn in an autonomous room. A Stop before the first word files nothing and ends the turn as stopped, with no failover. A Stop after words files those words once (the owner, 2027-01-01). The budget is `withReasoningHeadroom(1000)`. An outside coding tool wrote this row from a brief.
+- Departures: none.
+- Left: a recovery whose stream fails after words, with no Stop, shows the words and then the standard text and saves only the standard text. A recovery reply is saved without `cleanReplyAsSeat`. Both are older than this row.
 - Items struck: none.

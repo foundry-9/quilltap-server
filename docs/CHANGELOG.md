@@ -13,6 +13,7 @@
 
 #### Fixes
 
+- When a message or chat was too large for the model and the model's short explanation came back empty, a blank reply was saved. The standard explanation is saved instead, and an autonomous room stops with an error. Pressing Stop before its first word now saves nothing, and pressing it later keeps the words already shown.
 - `GET /api/v1/memories` no longer takes `messageId`, which read the transcript of every chat until it found the message. Nothing in the app or the CLI used it. A request with neither `characterId` nor `chatId` is a 400 that names those two.
 - `quilltap db sql` says what else a statement changes. The preview (`--dry-run`) lists the rows that a foreign key or a trigger would add to or remove from other tables, and names tables whose rows may be edited, such as by a reference set to null. A real run says when other rows changed. Before, only the statement's own rows were counted.
 - `quilltap stores sync` refuses a document store that is switched off, in either direction and with `--dry-run`, and changes nothing. Before, it copied files into and out of the store. A sync that has begun to change files finishes. (#1499)

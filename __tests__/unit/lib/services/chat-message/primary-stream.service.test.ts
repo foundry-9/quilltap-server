@@ -38,7 +38,7 @@ const mockEncodeContentChunk = jest.fn((_encoder: TextEncoder, text: string) => 
 const mockEncodeStatusEvent = jest.fn((_encoder: TextEncoder, payload: unknown) => ({ status: payload }))
 
 const mockSaveAssistantMessage = jest.fn<() => Promise<string>>().mockResolvedValue('preserved-id-1')
-const mockAttemptRequestLimitRecovery = jest.fn<() => Promise<{ success: boolean; messageId?: string; isStaticFallback: boolean }>>()
+const mockAttemptRequestLimitRecovery = jest.fn<() => Promise<{ success: boolean; stopped?: true; messageId?: string; isStaticFallback: boolean }>>()
 const mockAttemptHardErrorFailover = jest.fn<() => Promise<{ recovered: boolean; attempts: unknown[]; tierPickWasOffered: boolean }>>()
 const mockIsToolUnsupportedError = jest.fn<(e: unknown) => boolean>(() => false)
 const mockIsRecoverableRequestError = jest.fn<(e: unknown) => boolean>(() => false)
@@ -618,6 +618,7 @@ describe('primary-stream.service', () => {
         isPaused: true,
       })
       expect(opts.preservePartialOnError).not.toHaveBeenCalled()
+      expect(mockAttemptHardErrorFailover).not.toHaveBeenCalled()
     })
 
     it('recovers on the same connection profile as the turn it recovers', async () => {
@@ -671,6 +672,20 @@ describe('primary-stream.service', () => {
       await expect(runPrimaryStream(opts as any)).rejects.toThrow('CONTEXT_TOO_LONG')
       expect(opts.preservePartialOnError).toHaveBeenCalledTimes(1)
     })
+  })
+
+  it('hands back a stopped turn, and asks no stand-in, when the recovery is stopped before its first word', async () => {
+    mockIsRecoverableRequestError.mockReturnValue(true)
+    mockAttemptRequestLimitRecovery.mockResolvedValueOnce({ success: false, stopped: true, isStaticFallback: false })
+    nextStreamMessageScripts = [[]]
+    nextStreamMessageBehaviours = ['throw']
+    nextStreamMessageErrors = [new Error('CONTEXT_TOO_LONG')]
+
+    const opts = makeBaseOpts()
+    await expect(runPrimaryStream(opts as any)).resolves.toEqual({})
+    expect(mockAttemptHardErrorFailover).not.toHaveBeenCalled()
+    expect(opts.preservePartialOnError).not.toHaveBeenCalled()
+    expect(opts.streaming.fullResponse).toBe('')
   })
 
   // What replaces a reply may run only while none of it has been shown: it would save its own words, not these.

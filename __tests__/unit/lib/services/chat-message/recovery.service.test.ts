@@ -6,6 +6,11 @@
 
 import { describe, it, expect, jest, beforeEach } from '@jest/globals'
 import type { AttachedFile } from '@/lib/services/chat-message/types'
+import type { StreamOptions } from '@/lib/services/chat-message/streaming.service'
+import { runWithTurnControl, stopActiveTurns } from '@/lib/chat/turn-control'
+import { withReasoningHeadroom } from '@/lib/llm/reasoning-headroom'
+import { createMockCharacter, createMockConnectionProfile } from '../../fixtures/test-factories'
+import { useFakeRepositories } from '../../../../helpers/fake-repositories'
 
 // Define mocks at module level
 const mockParseTokenLimitError = jest.fn()
@@ -37,11 +42,20 @@ jest.mock('@/lib/llm/errors', () => ({
   isContentLimitError: (...args: unknown[]) => mockIsContentLimitError(...args),
 }))
 
+// The provider's stream is scripted; the frames are the real ones.
+type Chunk = { content?: string; done?: boolean; usage?: { totalTokens?: number } }
+const mockStreamMessage = jest.fn<(options: StreamOptions) => AsyncGenerator<Chunk>>()
+jest.mock('@/lib/services/chat-message/streaming.service', () => ({
+  ...jest.requireActual<object>('@/lib/services/chat-message/streaming.service'),
+  streamMessage: (options: StreamOptions) => mockStreamMessage(options),
+}))
+
 // Import after mocks using require
 const {
   buildRecoverySystemPrompt,
   buildRecoveryUserMessage,
   buildStaticFallbackMessage,
+  attemptRequestLimitRecovery,
 } = require('@/lib/services/chat-message/recovery.service') as typeof import('@/lib/services/chat-message/recovery.service')
 
 // Test fixtures
@@ -355,6 +369,117 @@ describe('Recovery Service', () => {
       const files = [makeAttachedFile({ size: 5242880 })]
       const message = buildRecoveryUserMessage(new Error('test'), files)
       expect(message).toContain('5.0 MB')
+    })
+  })
+
+  describe('attemptRequestLimitRecovery', () => {
+    const CHAT_ID = 'chat-recovery'
+    const setUp = (staticFallback = true) => {
+      const repos = useFakeRepositories({ chats: { addMessage: async () => undefined as never } })
+      const frames: string[] = []
+      const recover = () => attemptRequestLimitRecovery({
+        controller: { enqueue: (data: Uint8Array) => frames.push(new TextDecoder().decode(data)) } as never,
+        encoder: new TextEncoder(),
+        character: createMockCharacter({ id: 'character-1', name: 'Odalys' }),
+        connectionProfile: createMockConnectionProfile(),
+        apiKey: 'test-key',
+        attachedFiles: [],
+        originalMessage: 'Read me the whole ledger.',
+        error: new Error('Token limit exceeded'),
+        repos: repos.container,
+        chatId: CHAT_ID,
+        userId: 'user-1',
+        characterParticipantId: 'participant-1',
+        staticFallback,
+      })
+      return { repos, addMessage: repos.mocks.chats.addMessage, frames, recover }
+    }
+    const answersWith = (...chunks: Chunk[]) => {
+      mockStreamMessage.mockImplementation(async function* () { yield* chunks })
+    }
+    /** The operator's own Stop, pressed while the recovery streams. The real stream then ends with no error. */
+    const pressStop = () => { void stopActiveTurns(CHAT_ID) }
+
+    it('files the reply the model gave, once', async () => {
+      answersWith({ content: 'That ledger is too long ' }, { content: 'for me.' }, { done: true, usage: { totalTokens: 40 } })
+      const { addMessage, recover } = setUp()
+
+      const result = await recover()
+
+      expect(result).toMatchObject({ success: true, isStaticFallback: false, response: 'That ledger is too long for me.' })
+      expect(addMessage).toHaveBeenCalledTimes(1)
+      expect(addMessage).toHaveBeenCalledWith(CHAT_ID, expect.objectContaining({
+        id: result.messageId, content: 'That ledger is too long for me.', recoveryType: 'token_limit', tokenCount: 40,
+      }))
+    })
+
+    it.each([
+      ['no text', [{ done: true }]],
+      ['only blank text', [{ content: ' \n' }, { done: true }]],
+    ])('files the fixed message, not an empty one, when the model answers with %s', async (_case, chunks) => {
+      answersWith(...chunks)
+      const { addMessage, recover } = setUp()
+
+      const result = await recover()
+
+      expect(result).toMatchObject({ success: true, isStaticFallback: true })
+      expect(addMessage).toHaveBeenCalledTimes(1)
+      expect(addMessage).toHaveBeenCalledWith(CHAT_ID, expect.objectContaining({
+        content: expect.stringContaining('your message could not be processed'), recoveryType: 'token_limit_static',
+      }))
+    })
+
+    it('files nothing and fails when the model answers with no text in an autonomous room', async () => {
+      answersWith({ done: true })
+      const { addMessage, recover } = setUp(false)
+
+      await expect(recover()).resolves.toEqual({ success: false, isStaticFallback: false })
+      expect(addMessage).not.toHaveBeenCalled()
+    })
+
+    it('files nothing and answers stopped when Stop is pressed before the first word', async () => {
+      mockStreamMessage.mockImplementation(async function* () { pressStop() })
+      const { addMessage, frames, recover } = setUp()
+
+      const result = await runWithTurnControl(CHAT_ID, recover)
+
+      expect(result).toEqual({ success: false, stopped: true, isStaticFallback: false })
+      expect(addMessage).not.toHaveBeenCalled()
+      expect(frames.join('')).not.toContain('could not be processed')
+    })
+
+    it.each([
+      ['', async function* () { yield { content: 'That ledger' }; pressStop() }],
+      [' and the stream then fails', async function* () { yield { content: 'That ledger' }; pressStop(); throw new Error('socket closed') }],
+    ] as [string, () => AsyncGenerator<Chunk>][])('files the words already shown, once, when Stop is pressed after them%s', async (_case, stream) => {
+      mockStreamMessage.mockImplementation(stream)
+      const { addMessage, frames, recover } = setUp()
+
+      const result = await runWithTurnControl(CHAT_ID, recover)
+
+      expect(result).toEqual({ success: true, response: 'That ledger', messageId: expect.any(String), isStaticFallback: false })
+      expect(addMessage).toHaveBeenCalledTimes(1)
+      expect(addMessage).toHaveBeenCalledWith(CHAT_ID, expect.objectContaining({
+        id: result.messageId, content: 'That ledger', recoveryType: 'token_limit',
+      }))
+      expect(frames.join('')).not.toContain('could not be processed')
+    })
+
+    it('does not put the fixed message in place of stopped words that could not be saved', async () => {
+      mockStreamMessage.mockImplementation(async function* () { yield { content: 'That ledger' }; pressStop() })
+      const { repos, addMessage, frames, recover } = setUp()
+      repos.failWrite('chats', 'addMessage')
+
+      await expect(runWithTurnControl(CHAT_ID, recover)).rejects.toMatchObject({ code: 'SQLITE_IOERR' })
+      expect(addMessage).toHaveBeenCalledTimes(1)
+      expect(frames.join('')).not.toContain('could not be processed')
+    })
+
+    it('gives the model room to think before its short answer', async () => {
+      answersWith({ content: 'Too long.' }, { done: true })
+      await setUp().recover()
+
+      expect(mockStreamMessage.mock.calls[0][0].modelParams.maxTokens).toBe(withReasoningHeadroom(1000))
     })
   })
 })

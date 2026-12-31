@@ -16,6 +16,8 @@
  *      to `attemptRequestLimitRecovery`. On success that returns a fully-
  *      finalized message, so the orchestrator must short-circuit; this
  *      service surfaces that via the `earlyReturn` field on its result.
+ *      A recovery the operator stopped before its first word filed nothing:
+ *      the result is empty, and the turn closes as a stopped one.
  *
  * Neither starts once prose has been shown: the text is kept, with the reason.
  *
@@ -456,6 +458,14 @@ export async function runPrimaryStream(opts: RunPrimaryStreamOptions): Promise<P
             isPaused: chat.isPaused,
           },
         }
+      }
+
+      // The operator pressed Stop before the recovery's first word. The turn
+      // ends as a stop (`settleTurn`), never as the primary's error, and no
+      // stand-in is asked. Stopped later, its words were filed: see above.
+      if (recoveryResult.stopped) {
+        logger.info('Request limit recovery stopped before the first word; closing the turn as stopped', { chatId })
+        return {}
       }
 
       logger.warn('Request limit recovery failed, propagating error', { chatId })

@@ -22,6 +22,8 @@ import type { AttachedFile, StreamingState } from './types'
 import { addCallUsage } from './turn-usage'
 import type { getRepositories } from '@/lib/repositories/factory'
 import { getErrorMessage } from '@/lib/error-utils'
+import { isCurrentTurnStopped } from '@/lib/chat/turn-control'
+import { withReasoningHeadroom } from '@/lib/llm/reasoning-headroom'
 
 const logger = createServiceLogger('RecoveryService')
 
@@ -42,9 +44,9 @@ export interface RecoveryContext {
   userId: string
   characterParticipantId: string
   /**
-   * Save the fixed apology when the model cannot be asked either. Off in an
-   * autonomous room: no person is there to read it, and a turn that ended so
-   * has failed.
+   * Save the fixed apology when the model cannot be asked either, or answers
+   * with no text. Off in an autonomous room: no person is there to read it, and
+   * a turn that ended so has failed.
    */
   staticFallback: boolean
 }
@@ -53,7 +55,14 @@ export interface RecoveryContext {
  * Result of a recovery attempt
  */
 export interface RecoveryResult {
+  /** A message was filed: the model's reply (cut off by a Stop or not), or the fixed apology. */
   success: boolean
+  /**
+   * The operator pressed Stop before the first word. Nothing was filed, and
+   * nothing failed: the caller closes the turn as a stopped one and asks no
+   * stand-in.
+   */
+  stopped?: true
   response?: string
   messageId?: string
   isStaticFallback: boolean
@@ -255,7 +264,10 @@ function statedWindow(profile: ConnectionProfile): { num_ctx?: unknown } {
  * Attempt to recover from a request limit error (token limit, PDF pages, etc.)
  * by sending a simplified message to the LLM explaining what happened.
  *
- * Returns true if recovery was successful, false if we should fall back to error handling.
+ * Files one message and answers `success: true`, or files none: `stopped` when
+ * the operator pressed Stop before the first word, and otherwise `success:
+ * false`, which the caller handles as the original error. A Stop after some
+ * words files those words. Throws when what it must file cannot be saved.
  */
 export async function attemptRequestLimitRecovery(
   context: RecoveryContext
@@ -320,32 +332,50 @@ export async function attemptRequestLimitRecovery(
     const messageId = crypto.randomUUID()
     const spent: Pick<StreamingState, 'usage' | 'cacheUsage'> = { usage: null, cacheUsage: null }
 
-    for await (const chunk of streamMessage({
-      messages: recoveryMessages,
-      connectionProfile,
-      apiKey,
-      modelParams: {
-        // An Ollama server is told the window this profile states, as on every
-        // other call; another size would have it load the model again.
-        ...statedWindow(connectionProfile),
-        temperature: 0.7,
-        maxTokens: 1000, // Keep response short
-      },
-      tools: [], // No tools for recovery
-      useNativeWebSearch: false,
-      userId,
-      messageId,
-      chatId,
-      characterId: character.id,
-    })) {
-      if (chunk.content) {
-        fullResponse += chunk.content
-        safeEnqueue(controller, encodeContentChunk(encoder, chunk.content))
+    try {
+      for await (const chunk of streamMessage({
+        messages: recoveryMessages,
+        connectionProfile,
+        apiKey,
+        modelParams: {
+          // An Ollama server is told the window this profile states, as on every
+          // other call; another size would have it load the model again.
+          ...statedWindow(connectionProfile),
+          temperature: 0.7,
+          // A short answer, with room for a model that thinks before it writes.
+          maxTokens: withReasoningHeadroom(1000),
+        },
+        tools: [], // No tools for recovery
+        useNativeWebSearch: false,
+        userId,
+        messageId,
+        chatId,
+        characterId: character.id,
+      })) {
+        if (chunk.content) {
+          fullResponse += chunk.content
+          safeEnqueue(controller, encodeContentChunk(encoder, chunk.content))
+        }
+        if (chunk.done) addCallUsage(spent, chunk)
       }
-      if (chunk.done) addCallUsage(spent, chunk)
+    } catch (streamError) {
+      // After a Stop an error is no failure: what streamed is dealt with below.
+      if (!isCurrentTurnStopped()) throw streamError
+      logger.debug('Recovery stream failed after the operator\'s stop', { chatId, error: getErrorMessage(streamError) })
     }
 
-    // Save the recovery response as a message
+    if (!fullResponse.trim()) {
+      // A stopped stream ends quietly, so it looks like a finished one from here.
+      if (isCurrentTurnStopped()) {
+        logger.info('Request limit recovery stopped before the first word; nothing is saved', { chatId })
+        return { success: false, stopped: true, isStaticFallback: false }
+      }
+      // Nothing to save. The catch below decides what stands in for it.
+      throw new Error('The model answered with no text')
+    }
+
+    // Save the recovery response as a message. After a Stop that is the words
+    // already on screen, as for any other reply.
     const now = new Date().toISOString()
 
     await repos.chats.addMessage(chatId, {
@@ -376,6 +406,7 @@ export async function attemptRequestLimitRecovery(
       messageId,
       errorType,
       responseLength: fullResponse.length,
+      stopped: isCurrentTurnStopped(),
     })
 
     return {
@@ -385,6 +416,10 @@ export async function attemptRequestLimitRecovery(
       isStaticFallback: false,
     }
   } catch (recoveryError) {
+    // Stopped, and the words on screen could not be saved: say so, as for any
+    // other reply. The fixed apology is not put in their place.
+    if (isCurrentTurnStopped()) throw recoveryError
+
     logger.warn('LLM recovery failed', {
       chatId,
       staticFallback: context.staticFallback,
