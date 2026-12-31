@@ -740,6 +740,17 @@ The owner ruled on 2026-12-31 that a store that is switched off is off for a rea
 
 **Tests first:** a sync of a switched-off store, each direction, writes nothing on either side. **Docs:** a CHANGELOG line; the sync section of `help/mount-points.md`; the CLI's README if its output changes.
 
+### S9.P32 A switched-off store takes no write of any kind
+
+Flags: B !. Closes #1507. Needs S9.P31.
+
+The owner ruled on 2026-12-31 that a store that is switched off takes no write, of Quilltap's own records either. The issue lists the writers that still reach one, checked by a reader of S9.P31: a person's edits through the `database-store.ts` doors, the hard-link fan-out between database stores (`fanOutGroupFileId`), the writers a character's tool or an autonomous room can reach, Quilltap's own copies and start-up passes, and Scan and Re-chunk. It is checked against the code as it now is before anything changes.
+
+1. **#1507** (a fault; a failing test first for each writer; the issue is filed). The shared doors ask `store-write-guard`: the `database-store.ts` writers, and `fanOutGroupFileId` when the bytes change. Each caller that passes `allowDisabled` is judged again; a restore, an import into a store being built and a conversion keep their own rule. For each refusal the row says what a person or a character sees, and how a write replayed in the parent reports back to an autonomous room.
+2. The three writers that skip the check for a running conversion (the wardrobe picture delete, the archive prune, the main portrait write) ask it.
+
+**Tests first:** one failing test for each writer. **Docs:** a CHANGELOG line; `help/mount-points.md` (what switching a store off means); the help pages of each feature whose write is now refused; the rules file and the chokepoint test's list.
+
 ## 7. Tests and gates
 
 | Test | Phase | Fails on |

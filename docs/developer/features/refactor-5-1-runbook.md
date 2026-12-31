@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 177 of 546 rows have landed; the last is S9.P30 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 177 of 547 rows have landed; the last is S9.P30 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -847,6 +847,7 @@ Rows added during the run. Each gathers cases that landed rows left behind and t
 | S9.P29 | Cases left by S9.P2 | S9.P2 | B |  | #1472 |  |
 | S9.P30 | A private fix | S9.P6 | B C |  | private | 2026-12-31 |
 | S9.P31 | A sync into a switched-off store is refused |  | B C |  | #1499 |  |
+| S9.P32 | A switched-off store takes no write of any kind | S9.P31 | B ! |  | #1507 |  |
 | S14.P31 | Cases left by S14.P28 | S14.P28 | B |  | L435, L436 |  |
 | S3.P29 | Cases left by S3.P24 | S3.P24 |  |  |  |  |
 | S17.P42 | Cases left by S17.P37, S17.P38 | S17.P37, S17.P38 |  |  |  |  |
@@ -1052,6 +1053,7 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2026-12-31 — S9.P6 landed after two reworks and three readings. Beyond its phase: text that failed before is tried again 25 pieces a pass while the provider has accepted nothing since (a pass with no limit made 30,000 calls a day for 10,000 failing chunks); the reads of the store pass are strict and the queueing after a change cannot refuse the change; the partial reindex leaves a chunk with no vector to the pass, so **Re-embed Mismatched** no longer retries such text. On the copies a first start would queue 4 of 918 chunks and 41 of 15,971. Left: #1493 to #1498.
 - 2026-12-31 — Row S9.P30 added (a private fix; private findings: see `.claude/plans/`). The owner asked for it to be done inside the refactor. It runs after S8.P12, in stage 4a. The queue has 545 rows.
 - 2026-12-31 — Row S9.P31 added for #1499. The owner ruled that a sync into a store that is switched off is refused. It runs after S9.P30, in stage 4a. The queue has 546 rows.
+- 2026-12-31 — Row S9.P32 added for #1507. The owner ruled that a store that is switched off takes no write of Quilltap's own records either. It is high-risk: it changes what many features do when their store is off. It runs after S9.P31, in stage 4a. The queue has 547 rows. The planner faults a reader found while S9.P31 was read are #1508.
 - 2026-12-31 — S8.P12 landed after two reworks and four readings. Decisions beyond its phase: the owner ruled that a save of any kind through a hard link into a store that is switched off or being converted is refused; Document Mode answers a refusal of the write door with a 423, because the editor shows words of its own for a 409; the safety copy is a real copy and never a clone; a leftover temporary file is named by the scan and not deleted. Costs measured: a save takes about 5 ms where it took a fraction of one, a two-name file about 40 ms in a store of 3,000 files, and a disk needs room for a second copy of the file. Left: #1501 to #1504.
 - 2026-12-31 — S9.P4 landed. L185 is struck: its test passed on the code as it stood, because S8.P4 had already made the write of extracted text conditional on the content it was taken from. The test stays as a guard.
 - 2026-12-31 — S11.P8 landed after two rounds of rework and three risk readings. An overwriting import now builds a store's new content in a store of its own and swaps it in at the end; the first build of the row, and then its first mending, could each leave a store empty under a message that said it had been left alone (a store that the file lists twice; then such a store whose second read fails). The row now holds one rule in two places: a store that is left alone is never swapped. The last reading failed every database statement of an import in turn, about 335 of them, and each store ended whole, old or new, and was reported truly. Two things changed on purpose and are the owner's to overrule: a change made to a store while a file is imported over it (its content, name, patterns or on/off setting) refuses that store's overwrite, and one damaged record in the file stops its store's overwrite, where before the rest was written. Cases left: #1488, #1489.
