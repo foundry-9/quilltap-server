@@ -12,8 +12,9 @@
  * sets `lastSweptAt`, writes the filing rows, posts the Librarian's line in
  * each chat it drew from, and proposes standing facts for any world changes.
  *
- * A store that cannot take a write fails the job with the reason, and no
- * cursor moves. A slice whose draft failed stops that chat for this run: the
+ * A store that cannot take a write fails the job with the reason, and so does
+ * a rubric or standing-facts file that is there and cannot be read: nothing is
+ * drafted without it, and no cursor moves. A slice whose draft failed stops that chat for this run: the
  * cursor stays before it.
  *
  * @module history/sweep
@@ -109,13 +110,13 @@ export async function findHistoriesDueForSweep(nowMs: number = Date.now()): Prom
   return due
 }
 
-/** Read the rubric's body (frontmatter dropped). */
+/** Read the rubric's body (frontmatter dropped); empty when there is none. A failed read throws. */
 async function readRubric(mountPointId: string): Promise<string> {
   const doc = await readHistoryDocument(mountPointId, HISTORY_RUBRIC_PATH)
   return doc ? splitFrontmatter(doc.content).body : ''
 }
 
-/** Run one sweep job for a history. Throws when the store cannot take a write. */
+/** Run one sweep job for a history. Throws when the store cannot take a write, or its rubric or standing facts cannot be read. */
 export async function runHistorySweep(input: {
   historyId: string
   ignoreWait?: boolean

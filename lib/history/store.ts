@@ -15,11 +15,12 @@
 import { getRepositories } from '@/lib/repositories/factory'
 import { resolveOwnerStore } from '@/lib/mount-index/reach'
 import { assertStoreWritable } from '@/lib/mount-index/capabilities'
-import { resolveDocEditPath, type ResolvedPath } from '@/lib/doc-edit/path-resolver'
+import { PathResolutionError, resolveDocEditPath, type ResolvedPath } from '@/lib/doc-edit/path-resolver'
 import {
   ensureDocument,
   writeDocument,
   readDocument,
+  assertMissingNotUnreachable,
   deleteClosingDocuments,
   deleteDocument,
   pathTaken,
@@ -27,7 +28,10 @@ import {
 } from '@/lib/documents/core'
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
-import { isReadFailure } from '@/lib/database/repository-errors'
+import { loggedUnreadable } from '@/lib/database/log-unreadable'
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
+import { isReadFailure, isUnreadableError, UnreadableError } from '@/lib/database/repository-errors'
+import { classifyDatabaseError } from '@/lib/database/sqlite-errors'
 import type { History, HistoryOwnerKind } from '@/lib/schemas/history.types'
 import { HISTORY_FOLDER } from './entry'
 
@@ -43,17 +47,23 @@ export interface HistoryStore {
  * Resolve an owner's store. `ensure` provisions a project's or group's
  * official store and the History folder (the parent only: starting a
  * history, filing a close). Without it, the store the owner already names.
+ *
+ * Null means that there is no such owner or that it names no store. Without
+ * `ensure`, an owner whose own row cannot be read throws: a caller takes null
+ * for a history that is still empty, and would draft from nothing. With
+ * `ensure` it is null too, and every such caller refuses.
  */
 export async function resolveHistoryOwnerStore(
   ownerKind: HistoryOwnerKind,
   ownerId: string | null,
   opts: { ensure?: boolean } = {},
 ): Promise<HistoryStore | null> {
-  const store = await resolveOwnerStore(ownerKind, ownerId, getRepositories(), {
+  const find = () => resolveOwnerStore(ownerKind, ownerId, getRepositories(), {
     archived: 'allow',
     context: 'history',
     ...(opts.ensure ? { ensure: { folder: HISTORY_FOLDER, onFolderFailure: 'throw' as const } } : {}),
   })
+  const store = await (opts.ensure ? find() : withStrictRepositoryFailures(find))
   if (!store) {
     moduleLogger.debug('No store for history owner', { ownerKind, ownerId })
     return null
@@ -88,24 +98,66 @@ export async function resolveHistoryPath(mountPointId: string, relativePath: str
   return resolveDocEditPath('document_store', relativePath, { mountPoint: mountPointId, operatorOverride: true })
 }
 
-/** A document's text and mtime, or null when there is nothing at the path. */
+/** A history's file is there, or may be, and could not be read. Never "there is none". */
+export class HistoryDocumentUnreadableError extends UnreadableError {
+  readonly code = 'READ_FAILED' as const
+
+  constructor(readonly relativePath: string, options: { cause: unknown }) {
+    super(`The history's file ${relativePath} could not be read`, options)
+    this.name = 'HistoryDocumentUnreadableError'
+  }
+}
+
+/**
+ * Whether a failed look says that there is nothing to read: no file at the
+ * path, or a store that is gone or switched off. A store that may be one whose
+ * row could not be read (`storeUnread`) says nothing of the kind.
+ */
+function saysNothingThere(error: unknown): boolean {
+  if (error instanceof PathResolutionError) {
+    return (error.code === 'NOT_FOUND' || error.code === 'ACCESS_DENIED') && !error.storeUnread
+  }
+  const code = (error as { code?: unknown } | null)?.code
+  return code === 'ENOENT' || code === 'ENOTDIR'
+}
+
+/**
+ * A document's text and mtime, or null when there is nothing to read: no file
+ * at the path, or its store is gone or switched off.
+ *
+ * @throws when the file is there, or may be, and could not be read: the disk or
+ *   the database failed, or the folder of its store is away. What a caller
+ *   would write or draft from an empty text would stand in for the real one.
+ */
 export async function readHistoryDocument(
   mountPointId: string,
   relativePath: string,
 ): Promise<{ content: string; mtime: number } | null> {
   try {
-    const resolved = await resolveHistoryPath(mountPointId, relativePath)
-    const read = await readDocument(resolved)
-    return { content: read.content, mtime: read.mtime }
-  } catch (error) {
-    const code = (error as { code?: string })?.code
-    if (code === 'ENOENT' || code === 'NOT_FOUND') return null
-    moduleLogger.debug('History document read failed; treated as absent', {
-      mountPointId,
-      relativePath,
-      error: getErrorMessage(error),
+    // Strictly: a finder that answers empty for a failed read would say that no file is there.
+    return await withStrictRepositoryFailures(async () => {
+      const resolved = await resolveHistoryPath(mountPointId, relativePath)
+      try {
+        const read = await readDocument(resolved)
+        return { content: read.content, mtime: read.mtime }
+      } catch (error) {
+        if (!saysNothingThere(error)) throw error
+        await assertMissingNotUnreachable(resolved)
+        return null
+      }
     })
-    return null
+  } catch (error) {
+    if (saysNothingThere(error)) {
+      moduleLogger.debug('No history document to read', { mountPointId, relativePath, error: getErrorMessage(error) })
+      return null
+    }
+    // A failed read that has its name already, or a mistake in our own code.
+    if (isUnreadableError(error) || classifyDatabaseError(error) === 'programming') throw error
+    throw loggedUnreadable(
+      new HistoryDocumentUnreadableError(relativePath, { cause: error }),
+      'A history document could not be read; it is not taken for a missing one',
+      { mountPointId, relativePath, causeCode: (error as { code?: unknown } | null)?.code ?? null, cause: getErrorMessage(error) },
+    )
   }
 }
 

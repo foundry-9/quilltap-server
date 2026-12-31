@@ -277,7 +277,7 @@ describe('closing a scene', () => {
     const changed = slice(1, null, 0, { worldChange: 'The mill burned.', worldChangeOn: true });
 
     async function toStanding() {
-      const salon = await open({ [DRAFT]: changed, [STANDING]: { proposals: [proposal] }, [CLOSE]: { ...filed, standingConflicts: ['g'] } });
+      const salon = await open({ [DRAFT]: changed, [STANDING]: { proposals: [proposal], unread: [] }, [CLOSE]: { ...filed, standingConflicts: ['g'] } });
       await salon.until(ready());
       press('Group: The Crew (suggested)');
       await salon.until(ready('Next: standing facts'));
@@ -296,6 +296,32 @@ describe('closing a scene', () => {
       press('Close the scene');
       await until(() => expect(sent(CLOSE)[0]?.['standing']).toEqual([{ scope: proposal.scope, text: 'The mill is ash.', baseMtime: 7 }]));
       await until(() => expect(toasts.error).toHaveBeenCalledWith('Some standing facts changed meanwhile and were not written; review them on the history card.'));
+    });
+
+    it('names a history whose facts could not be read, and asks again after a step back', async () => {
+      const unread = [{ scope: proposal.scope, label: 'Group', reason: 'The file they are kept in declined to be read.' }];
+      const { sent, until } = await open({ [DRAFT]: changed, [STANDING]: { proposals: [], unread }, [CLOSE]: filed });
+      await until(ready());
+      press('Group: The Crew (suggested)');
+      for (const asked of [1, 2]) {
+        await until(ready('Next: standing facts'));
+        press('Next: standing facts');
+        await until(() => expect(words(dialog())).toContain('No amendment is offered to the standing facts of Group: The Crew. The file they are kept in declined to be read.'));
+        expect(words(dialog())).toContain('No change to any standing facts could be proposed.');
+        expect(sent(STANDING)).toHaveLength(asked);
+        press('Back');
+      }
+    });
+
+    it('says that nothing was proposed when the answer names no history either', async () => {
+      const { until } = await open({ [DRAFT]: changed, [STANDING]: { proposals: [] }, [CLOSE]: filed });
+      await until(ready());
+      press('Group: The Crew (suggested)');
+      await until(ready('Next: standing facts'));
+      press('Next: standing facts');
+      await until(() => expect(words(dialog())).toContain('No change to any standing facts could be proposed.'));
+      press('Next: confirm');
+      await until(() => button(dialog()!, 'Close the scene'));
     });
 
     it('keeps an edit to them through a step back', async () => {
@@ -322,7 +348,7 @@ describe('closing a scene', () => {
     });
 
     describe('gone back from while they are being drafted', () => {
-      const proposing = (proposed: string) => ({ proposals: [{ ...proposal, proposed }] });
+      const proposing = (proposed: string) => ({ proposals: [{ ...proposal, proposed }], unread: [] });
       const facts = () => field(dialog()!, 'Standing facts for Group: The Crew').value;
       const drafting = () => expect(words(dialog())).toContain('Drafting the amended standing facts…');
 

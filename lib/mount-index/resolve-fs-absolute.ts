@@ -21,14 +21,19 @@ const logger = createServiceLogger('MountIndex:ResolveFsAbsolute');
  * a file or folder that is still on the drive for one that is gone, and drop or
  * re-file its index entries. Asked before anything is read or changed.
  *
+ * @param refusal what is refused, as the log says it, for a caller that changes nothing
  * @throws FileOpError('CONFLICT') when the store's folder cannot be reached
  */
-export async function assertStoreFolderReachable(mp: DocMountPoint, relativePath: string): Promise<void> {
+export async function assertStoreFolderReachable(
+  mp: DocMountPoint,
+  relativePath: string,
+  refusal = 'Refusing to change a store whose folder cannot be reached',
+): Promise<void> {
   try {
     await assertBasePathAvailable(mp.basePath);
   } catch (err) {
     if (!(err instanceof BasePathUnavailableError)) throw err;
-    logger.warn('Refusing to change a store whose folder cannot be reached', {
+    logger.warn(refusal, {
       mountPointId: mp.id,
       relativePath,
       reason: err.reason,

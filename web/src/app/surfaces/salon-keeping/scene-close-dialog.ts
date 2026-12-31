@@ -160,6 +160,9 @@ const SUBTITLES = {
             } @else if (draft.proposals().length === 0) {
               <p class="qt-text-small qt-text-secondary">No change to any standing facts could be proposed.</p>
             }
+            @for (one of draft.unread(); track $index) {
+              <p class="qt-text-small qt-text-warning">No amendment is offered to the standing facts of {{ one.label }}. {{ one.reason }}</p>
+            }
             @for (proposal of draft.proposals(); track $index) {
               <div class="qt-card p-3 space-y-2">
                 <div class="qt-label">{{ proposal.label }}</div>

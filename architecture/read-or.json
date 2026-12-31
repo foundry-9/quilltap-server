@@ -16,7 +16,7 @@
     "lib/chat/transcript-projection.ts": 1,
     "lib/disguises/wear-effects.ts": 1,
     "lib/export/ndjson-writer.ts": 2,
-    "lib/history/manage.ts": 3,
+    "lib/history/manage.ts": 4,
     "lib/import/sillytavern-import-service.ts": 6,
     "lib/inventory/title-lint.ts": 1,
     "lib/memory/extraction/context.ts": 1,

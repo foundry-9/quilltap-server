@@ -187,7 +187,7 @@ export const chats = defineResource({
           'storyteller-ask': write('Ask one seat to bid on an open storyteller round anyway; calls the LLM provider', { input: StorytellerAskRequestSchema }),
           'storyteller-lie': write('Close an open storyteller round with nobody chosen', { input: StorytellerLieRequestSchema }),
           'scene-close-draft': write('Draft the items of one slice of the stretch through a message, for a scene close; calls the LLM provider', { input: sceneCloseDraftSchema }),
-          'scene-close-standing': write('Propose standing facts for each history a close\'s world changes reach; calls the LLM provider', { input: sceneCloseStandingSchema }),
+          'scene-close-standing': write('Propose standing facts for each history a close\'s world changes reach, and name in `unread` those whose facts could not be read; calls the LLM provider', { input: sceneCloseStandingSchema }),
           'scene-close': write('Close the stretch through a message: file its items to witnesses and histories, or record a dismissal', { input: sceneCloseSchema }),
           'scene-close-dismiss-before': write('Record a dismissal of everything before a message', { input: sceneCloseDismissBeforeSchema }),
         },

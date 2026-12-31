@@ -223,7 +223,6 @@
     "__tests__/unit/lib/files/stray-files.test.ts": { "rejectedRead": 1 },
     "__tests__/unit/lib/help-search.test.ts": { "cast": 1, "rejectedRead": 1 },
     "__tests__/unit/lib/help/help-doc-size.test.ts": { "byHand": 1 },
-    "__tests__/unit/lib/help/help-doc-sync.test.ts": { "cast": 1, "rejectedRead": 1 },
     "__tests__/unit/lib/history/deleted-entry-recent-history.test.ts": { "byHand": 1, "cast": 1 },
     "__tests__/unit/lib/history/history-entry-split-in-child.test.ts": { "byHand": 3, "cast": 1 },
     "__tests__/unit/lib/history/history-sweep-run.test.ts": { "cast": 1 },

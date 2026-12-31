@@ -324,7 +324,11 @@ export async function assertMissingNotUnreachable(resolved: ResolvedPath): Promi
     mountPointId: store.id,
     relativePath: resolved.relativePath,
   });
-  await assertStoreFolderReachable(store, resolved.relativePath);
+  await assertStoreFolderReachable(
+    store,
+    resolved.relativePath,
+    'The folder of a store cannot be reached, so its file is not taken for a missing one',
+  );
 }
 
 /**

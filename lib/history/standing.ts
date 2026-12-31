@@ -48,7 +48,7 @@ export function countWords(text: string): number {
   return splitFrontmatter(text).body.split(/\s+/).filter(Boolean).length
 }
 
-/** The standing-facts file of a history's store: its text and mtime (null when it does not exist). */
+/** The standing-facts file of a history's store: its text and mtime (null when it does not exist). A failed read throws. */
 export async function readStandingFacts(
   mountPointId: string,
 ): Promise<{ content: string; mtime: number | null }> {
@@ -103,21 +103,23 @@ export function composeStandingFile(currentContent: string, proposedBody: string
 }
 
 /**
- * Ask the model for the standing-facts file with `facts` folded in. Returns
- * the proposed file (frontmatter included) and the mtime it was built
- * against, or null when no model could be reached.
+ * Ask the model for the standing-facts file with `facts` folded into
+ * `current`, as `readStandingFacts` answered it (which throws for a file that
+ * cannot be read, so nothing is drafted from one). Returns the proposed file
+ * (frontmatter included) and the mtime it was built against, or null when no
+ * model could be reached.
  */
 export async function draftStandingProposal(input: {
   history: Pick<History, 'id'> | null
-  /** The history's store; null when the owner has none yet (the file is empty). */
-  mountPointId: string | null
+  /** The file as it stands; empty when the owner has no store yet. */
+  current: { content: string; mtime: number | null }
   ownerName: string
   facts: readonly string[]
   chat: ChatMetadata | null
 }): Promise<{ proposedText: string; baseMtime: number | null } | null> {
   if (input.facts.length === 0) return null
-  const [{ content, mtime }, settings, route] = await Promise.all([
-    input.mountPointId ? readStandingFacts(input.mountPointId) : Promise.resolve({ content: '', mtime: null }),
+  const { content, mtime } = input.current
+  const [settings, route] = await Promise.all([
     readDraftingSettings(),
     resolveHistoryRoute(input.chat),
   ])
@@ -176,7 +178,7 @@ export async function planStandingProposal(input: {
   const facts = [...(pending?.facts ?? []), ...input.newFacts].filter((f, i, all) => all.indexOf(f) === i)
   const drafted = await draftStandingProposal({
     history: input.history,
-    mountPointId: input.mountPointId,
+    current: await readStandingFacts(input.mountPointId),
     ownerName: input.ownerName,
     facts,
     chat: input.chat,
@@ -254,7 +256,7 @@ export async function acceptStandingProposal(filingId: string, editedText?: stri
     moduleLogger.info('Standing facts changed since the proposal; proposing again', { filingId })
     const redrafted = await draftStandingProposal({
       history,
-      mountPointId: store.mountPointId,
+      current: await readStandingFacts(store.mountPointId),
       ownerName: store.ownerName,
       facts: filing.facts,
       chat: null,

@@ -37,11 +37,12 @@ jest.mock('@/lib/background-jobs/queue-service', () => ({
 }))
 
 import { syncHelpDocs, reconcileHelpDocs } from '@/lib/help/help-doc-sync'
-import { getRepositories } from '@/lib/repositories/factory'
+import { logger } from '@/lib/logger'
+import { useFakeRepositories, type FakeRepositories } from '../../../helpers/fake-repositories'
 import { enqueueEmbeddingGenerate } from '@/lib/background-jobs/queue-service'
+import type { HelpDoc } from '@/lib/schemas/help-doc.types'
 import { existsSync, readdirSync, statSync, readFileSync } from 'node:fs'
 
-const mockedGetRepositories = getRepositories as jest.Mock
 const mockedEnqueue = enqueueEmbeddingGenerate as jest.Mock
 const mockedExistsSync = existsSync as jest.Mock
 const mockedReaddirSync = readdirSync as jest.Mock
@@ -64,7 +65,21 @@ function givenHelpDirContains(files: Record<string, string>): void {
   })
 }
 
-function helpDocRow(overrides: Record<string, unknown> = {}) {
+/** What the disk answers for a file it cannot give. */
+function diskError(code: string, path: string): Error {
+  return Object.assign(new Error(`${code}: i/o error, open '${path}'`), { code, path })
+}
+
+/** One call of a mocked fs function fails for `name`; the others go on as they were. */
+function failsFor(mock: jest.Mock, name: string, code: string): void {
+  const before = mock.getMockImplementation() ?? (() => ({ isDirectory: () => false }))
+  mock.mockImplementation((path: string, ...rest: unknown[]) => {
+    if (path === join(HELP_DIR, name)) throw diskError(code, path)
+    return before(path, ...rest)
+  })
+}
+
+function helpDocRow(overrides: Record<string, unknown> = {}): HelpDoc {
   return {
     id: 'existing-id',
     title: 'Aurora',
@@ -76,48 +91,41 @@ function helpDocRow(overrides: Record<string, unknown> = {}) {
     createdAt: '2024-01-01',
     updatedAt: '2024-01-01',
     ...overrides,
-  }
+  } as HelpDoc
 }
 
 describe('help-doc-sync', () => {
-  let mockHelpDocs: Record<string, jest.Mock>
-  let mockHelpDocChunks: Record<string, jest.Mock>
-  let mockEmbeddingStatus: Record<string, jest.Mock>
+  let repos: FakeRepositories
+  let mockHelpDocs: FakeRepositories['mocks']['helpDocs']
+  let mockHelpDocChunks: FakeRepositories['mocks']['helpDocChunks']
+  let mockEmbeddingStatus: FakeRepositories['mocks']['embeddingStatus']
 
   beforeEach(() => {
     jest.clearAllMocks()
 
-    mockHelpDocs = {
-      findAll: jest.fn().mockResolvedValue([]),
-      // Both shaped like the job child's buffered writes: `create` hands back
-      // an id of its own rather than the one it was asked to use, and `update`
-      // returns nothing. The sync must key chunks to ids it already knows.
-      create: jest.fn().mockImplementation(async (data: Record<string, unknown>) => ({
-        ...data,
-        id: 'id-returned-by-a-buffered-write',
-      })),
-      update: jest.fn().mockResolvedValue(undefined),
-      clearAllEmbeddingsForDoc: jest.fn().mockResolvedValue(undefined),
-      delete: jest.fn().mockResolvedValue(true),
-    }
-    mockHelpDocChunks = {
-      replaceForDoc: jest.fn().mockResolvedValue(0),
-      deleteByDocId: jest.fn().mockResolvedValue(0),
-      countByDoc: jest.fn().mockResolvedValue(new Map()),
-    }
-    mockEmbeddingStatus = {
-      deleteByEntity: jest.fn().mockResolvedValue(1),
-    }
-
-    mockedGetRepositories.mockReturnValue({
-      helpDocs: mockHelpDocs,
-      helpDocChunks: mockHelpDocChunks,
-      embeddingStatus: mockEmbeddingStatus,
-      embeddingProfiles: {
-        findAll: jest.fn().mockResolvedValue([{ id: 'profile-1', isDefault: true }]),
+    repos = useFakeRepositories({
+      helpDocs: {
+        findAll: async () => [],
+        // Both shaped like the job child's buffered writes: `create` hands back
+        // an id of its own rather than the one it was asked to use, and `update`
+        // returns nothing. The sync must key chunks to ids it already knows.
+        create: async (data) => ({ ...data, id: 'id-returned-by-a-buffered-write' }) as never,
+        update: async () => undefined as never,
+        clearAllEmbeddingsForDoc: async () => undefined,
+        delete: async () => true,
       },
-      users: { findAll: jest.fn().mockResolvedValue([{ id: 'user-1' }]) },
+      helpDocChunks: {
+        replaceForDoc: async () => 0,
+        deleteByDocId: async () => 0,
+        countByDoc: async () => new Map(),
+      },
+      embeddingStatus: { deleteByEntity: async () => 1 as never },
+      embeddingProfiles: { findAll: async () => [{ id: 'profile-1', isDefault: true }] as never },
+      users: { findAll: async () => [{ id: 'user-1' }] as never },
     })
+    mockHelpDocs = repos.mocks.helpDocs
+    mockHelpDocChunks = repos.mocks.helpDocChunks
+    mockEmbeddingStatus = repos.mocks.embeddingStatus
   })
 
   describe('syncHelpDocs', () => {
@@ -188,7 +196,7 @@ describe('help-doc-sync', () => {
 
       await syncHelpDocs()
 
-      const [, options] = mockHelpDocs.create.mock.calls[0]
+      const options = mockHelpDocs.create.mock.calls[0][1] as { id: string }
       expect(options.id).not.toBe('id-returned-by-a-buffered-write')
       expect(mockHelpDocChunks.replaceForDoc).toHaveBeenCalledWith(options.id, expect.any(Array))
     })
@@ -213,7 +221,7 @@ describe('help-doc-sync', () => {
 
       const result = await syncHelpDocs()
 
-      const [, options] = mockHelpDocs.create.mock.calls[0]
+      const options = mockHelpDocs.create.mock.calls[0][1] as { id: string }
       expect(mockHelpDocChunks.replaceForDoc).toHaveBeenCalledWith(
         options.id,
         expect.arrayContaining([
@@ -305,6 +313,105 @@ describe('help-doc-sync', () => {
       expect(result.deleted).toBe(1)
       expect(mockHelpDocs.delete).toHaveBeenCalledWith('gone-id')
       expect(mockHelpDocs.delete).not.toHaveBeenCalledWith('keep')
+    })
+
+    describe('what could not be read is not taken for a page that is gone (L026)', () => {
+      const rows = () => [
+        helpDocRow({ id: 'aurora-id', path: 'help/aurora.md' }),
+        helpDocRow({ id: 'carina-id', path: 'help/carina.md' }),
+        helpDocRow({ id: 'gone-id', path: 'help/retired.md' }),
+      ]
+      const deleted = () => mockHelpDocs.delete.mock.calls.map(([id]) => id)
+
+      beforeEach(() => {
+        givenHelpDirContains({ 'aurora.md': '# Aurora', 'carina.md': '# Carina' })
+        mockHelpDocs.findAll.mockResolvedValue(rows())
+      })
+
+      it.each(['EIO', 'EACCES'])('keeps the row of a page whose read fails with %s, and says so', async (code) => {
+        failsFor(mockedReadFileSync, 'carina.md', code)
+
+        const result = await syncHelpDocs()
+
+        expect(deleted()).toEqual(['gone-id'])
+        expect(mockHelpDocs.update).not.toHaveBeenCalledWith('carina-id', expect.anything())
+        expect(result).toMatchObject({ updated: 1, deleted: 1, failed: 1 })
+        expect(logger.warn).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ path: 'help/carina.md', code }))
+      })
+
+      it('prunes the row of a page that went after the folder was listed', async () => {
+        failsFor(mockedReadFileSync, 'carina.md', 'ENOENT')
+
+        const result = await syncHelpDocs()
+
+        expect(deleted()).toEqual(['carina-id', 'gone-id'])
+        expect(result).toMatchObject({ totalOnDisk: 1, failed: 0 })
+      })
+
+      it('one page whose stat fails keeps its row, and costs the other pages nothing', async () => {
+        failsFor(mockedStatSync, 'aurora.md', 'EIO')
+
+        const result = await syncHelpDocs()
+
+        expect(deleted()).toEqual(['gone-id'])
+        expect(mockHelpDocs.update).toHaveBeenCalledWith('carina-id', expect.anything())
+        expect(result).toMatchObject({ totalOnDisk: 1, updated: 1, deleted: 1, failed: 1 })
+      })
+
+      it('an entry named like a page, whose stat fails, keeps its row and the pages under it', async () => {
+        mockedReaddirSync.mockImplementation((dir: string) => (dir === HELP_DIR ? ['aurora.md', 'guides.md'] : ['tour.md']))
+        failsFor(mockedStatSync, 'guides.md', 'EIO')
+        failsFor(mockedReadFileSync, 'guides.md', 'EISDIR')
+        mockHelpDocs.findAll.mockResolvedValue([
+          helpDocRow({ id: 'guides-id', path: 'help/guides.md' }),
+          helpDocRow({ id: 'tour-id', path: 'help/guides.md/tour.md' }),
+          helpDocRow({ id: 'neighbor-id', path: 'help/guides.md-old.md' }),
+        ])
+
+        await syncHelpDocs()
+
+        expect(deleted()).toEqual(['neighbor-id'])
+      })
+
+      it('prunes the row of a page whose stat says it is gone', async () => {
+        failsFor(mockedStatSync, 'aurora.md', 'ENOENT')
+
+        await syncHelpDocs()
+
+        expect(deleted()).toEqual(['aurora-id', 'gone-id'])
+      })
+
+      it.each([
+        ['cannot be listed', mockedReaddirSync],
+        ['cannot be told from a file', mockedStatSync],
+      ])('keeps every page of a folder that %s, and syncs and prunes the rest', async (_what, call) => {
+        mockedReaddirSync.mockImplementation((dir: string) => (dir === HELP_DIR ? ['aurora.md', 'guides'] : ['tour.md']))
+        mockedStatSync.mockImplementation((path: string) => ({ isDirectory: () => path.endsWith('guides') }))
+        failsFor(call, 'guides', 'EACCES')
+        mockHelpDocs.findAll.mockResolvedValue([...rows(), helpDocRow({ id: 'tour-id', path: 'help/guides/tour.md' })])
+
+        const result = await syncHelpDocs()
+
+        expect(deleted()).toEqual(['carina-id', 'gone-id'])
+        expect(result).toMatchObject({ updated: 1, deleted: 2, failed: 1 })
+      })
+
+      it('still prunes nothing when the only other page is blank', async () => {
+        givenHelpDirContains({ 'aurora.md': '  ', 'carina.md': '# Carina' })
+        failsFor(mockedReadFileSync, 'carina.md', 'EIO')
+
+        await syncHelpDocs()
+
+        expect(deleted()).toEqual([])
+      })
+    })
+
+    it('writes nothing when the index cannot be read (L028)', async () => {
+      givenHelpDirContains({ 'aurora.md': '# Aurora' })
+      repos.failReads('helpDocs', 'findAll')
+
+      await expect(syncHelpDocs()).rejects.toMatchObject({ code: 'READ_FAILED' })
+      expect(mockHelpDocs.create).not.toHaveBeenCalled()
     })
   })
 
@@ -399,10 +506,25 @@ describe('help-doc-sync', () => {
     it('still completes when no embedding profile is configured', async () => {
       givenHelpDirContains({ 'aurora.md': '# Aurora' })
       mockHelpDocs.findAll.mockResolvedValue([helpDocRow({ embedding: null })])
-      mockedGetRepositories().embeddingProfiles.findAll.mockResolvedValue([])
+      repos.mocks.embeddingProfiles.findAll.mockResolvedValue([])
 
       await expect(reconcileHelpDocs()).resolves.toEqual(expect.objectContaining({ incomplete: 1 }))
       expect(mockedEnqueue).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('reconcileHelpDocs, when the sections cannot be counted', () => {
+    it('slices no page again, whose sections and vectors would go', async () => {
+      const { createHash } = await import('node:crypto')
+      const content = '# Aurora\n\nBody.'
+      givenHelpDirContains({ 'aurora.md': content })
+      mockHelpDocs.findAll.mockResolvedValue([
+        helpDocRow({ content, contentHash: createHash('sha256').update(content).digest('hex'), embedding: new Float32Array([1]) }),
+      ])
+      repos.failReads('helpDocChunks', 'countByDoc')
+
+      await expect(reconcileHelpDocs()).rejects.toMatchObject({ code: 'READ_FAILED' })
+      expect(mockHelpDocChunks.replaceForDoc).not.toHaveBeenCalled()
     })
   })
 
@@ -428,12 +550,13 @@ describe('help-doc-sync', () => {
 
     it('never throws, and retries on the next call after a failure', async () => {
       givenHelpDirContains({ 'aurora.md': '# Aurora' })
-      mockHelpDocs.findAll.mockRejectedValueOnce(new Error('database is locked'))
+      repos.failReads('helpDocs', 'findAll')
       const { ensureHelpDocsSynced } = freshModule()
 
       await expect(ensureHelpDocsSynced()).resolves.toBeUndefined()
       expect(mockHelpDocs.create).not.toHaveBeenCalled()
 
+      mockHelpDocs.findAll.mockImplementation(async () => [])
       await ensureHelpDocsSynced()
       expect(mockHelpDocs.create).toHaveBeenCalledTimes(1)
     })

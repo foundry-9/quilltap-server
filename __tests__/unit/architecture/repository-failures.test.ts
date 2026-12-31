@@ -170,7 +170,7 @@ defineFence({
 /** Every class of the family (`UnreadableError`) that has a constructor call somewhere. The fence after this one keeps the list whole. */
 const UNREADABLE_CLASSES = [
   'RepositoryReadError', 'InvalidRowError', 'UnreadableColumnError', 'InvalidSettingError', 'CharacterVaultUnavailableError', 'ProjectStoreUnavailableError', 'GroupStoreUnavailableError',
-  'ImageGuidanceUnreadableError', 'ReachUnreadableError',
+  'ImageGuidanceUnreadableError', 'ReachUnreadableError', 'HistoryDocumentUnreadableError',
 ]
 
 const makesUnreadable = (node: ts.Node): boolean =>

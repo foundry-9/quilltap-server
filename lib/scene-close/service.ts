@@ -30,7 +30,7 @@ import { calculateTimestampAt } from '@/lib/chat/timestamp-utils'
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 import { HISTORY_STANDING_PATH, renderEntryDocuments, type EntryChatPart } from '@/lib/history/entry'
 import { createEntryDocument, historyStoreRefusal, readHistoryDocument, replaceHistoryDocument, resolveHistoryOwnerStore } from '@/lib/history/store'
-import { draftStandingProposal } from '@/lib/history/standing'
+import { draftStandingProposal, readStandingFacts } from '@/lib/history/standing'
 import { startHistory } from '@/lib/history/manage'
 import { resolveHistoryRoute } from '@/lib/history/route'
 import { resolveHistorySourceChats } from '@/lib/history/sources'
@@ -38,6 +38,7 @@ import type { MessageEvent } from '@/lib/schemas/types'
 import type { ChatSceneClose, HistoryFiling, HistoryOwnerKind, SceneRecordItem, SceneScope } from '@/lib/schemas/history.types'
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
+import { isDomainError } from '@/lib/domain-error'
 import {
   CLOSE_SLICE_LINES,
   CLOSE_MIN_SLICE_LINES,
@@ -50,7 +51,7 @@ import { SceneCloseError, closeEndIndex, loadChatLedgerView, stretchThrough, typ
 import { witnessesOfRange } from '@/lib/memory/extraction/window'
 import { holdersKeepingEpisodes } from './pass'
 import { compareTitles } from '@/lib/utils/title-sort'
-import { isUnreadableError } from '@/lib/database/repository-errors'
+import { isInvalidRowError, isUnreadableError } from '@/lib/database/repository-errors'
 import { isEmptyDraftAnswer } from '@/lib/history/draft'
 
 export { SceneCloseError } from './stretch'
@@ -382,8 +383,43 @@ export interface CloseStandingProposal {
   baseMtime: number | null
 }
 
-/** Propose standing facts for each history a world change reaches. Calls the model. */
-export async function proposeCloseStanding(chatId: string, items: readonly SceneRecordItem[]): Promise<CloseStandingProposal[]> {
+/** A history left without a proposal, because its standing facts, or Quilltap's record of it, could not be read. */
+export interface UnreadStanding {
+  scope: SceneScope
+  label: string
+  /** Why, in words a person may see. */
+  reason: string
+}
+
+const KIND_NAMES = { general: 'Quilltap General', group: 'Group', project: 'Project' } as const
+
+/**
+ * Why nothing is proposed for a history, for the person closing the scene. The
+ * error's own words are the driver's and stay in the log.
+ *
+ * @param reading what was being read: the rows of the history and its owner, or the file
+ */
+function unreadReason(error: unknown, reading: 'record' | 'file'): string {
+  const cause = (error as { cause?: unknown }).cause
+  if (isDomainError(cause) && cause.refusal.code === 'CONFLICT') {
+    return 'The folder of its document store is beyond our reach; perhaps a drive has been unplugged.'
+  }
+  const what = reading === 'record' ? "Quilltap's own record of it" : 'The file they are kept in'
+  if (isInvalidRowError(error)) return `${what} has suffered some calamity and can no longer be read.`
+  return reading === 'record' ? `${what} declined to open just now.` : `${what} declined to be read.`
+}
+
+/**
+ * Propose standing facts for each history a world change reaches. Calls the
+ * model, once for each, and only when every file has been read. A history whose
+ * file, own row or owner's row cannot be read loses its own proposal and no
+ * other's, and is answered in `unread`: nothing is drafted from an empty text
+ * unless the history has none.
+ */
+export async function proposeCloseStanding(
+  chatId: string,
+  items: readonly SceneRecordItem[],
+): Promise<{ proposals: CloseStandingProposal[]; unread: UnreadStanding[] }> {
   const repos = getRepositories()
   const chat = await repos.chats.findById(chatId)
   if (!chat) throw new SceneCloseError('No such chat.', 404)
@@ -397,24 +433,43 @@ export async function proposeCloseStanding(chatId: string, items: readonly Scene
       byScope.set(key, entry)
     }
   }
-  const out: CloseStandingProposal[] = []
+
+  const readable: Array<Omit<Parameters<typeof draftStandingProposal>[0], 'chat'> & { scope: SceneScope; label: string }> = []
+  const unread: UnreadStanding[] = []
   for (const { scope, facts } of byScope.values()) {
     const { ownerKind, ownerId } = ownerOf(scope)
-    const history = await repos.histories.findByOwner(ownerKind, ownerId)
-    const store = await resolveHistoryOwnerStore(ownerKind, ownerId)
-    const current = store ? (await readHistoryDocument(store.mountPointId, HISTORY_STANDING_PATH))?.content ?? '' : ''
-    const ownerName = store?.ownerName ?? (scope.kind === 'general' ? 'Quilltap General' : scope.kind === 'group' ? 'Group' : 'Project')
-    const drafted = await draftStandingProposal({ history, mountPointId: store?.mountPointId ?? null, ownerName, facts, chat })
-    if (!drafted) continue
-    out.push({
-      scope,
-      label: scope.kind === 'general' ? 'Quilltap General' : `${scope.kind === 'group' ? 'Group' : 'Project'}: ${ownerName}`,
-      current,
-      proposed: drafted.proposedText,
-      baseMtime: drafted.baseMtime,
-    })
+    const kindName = KIND_NAMES[scope.kind]
+    let name: string | null = null
+    let reading: 'record' | 'file' = 'record'
+    const label = () => (name === null || scope.kind === 'general' ? kindName : `${kindName}: ${name}`)
+    try {
+      const history = await repos.histories.findByOwner(ownerKind, ownerId)
+      const store = await resolveHistoryOwnerStore(ownerKind, ownerId)
+      if (store) name = store.ownerName
+      reading = 'file'
+      const current = store ? await readStandingFacts(store.mountPointId) : { content: '', mtime: null }
+      readable.push({ scope, label: label(), history, ownerName: name ?? kindName, facts, current })
+    } catch (error) {
+      if (!isUnreadableError(error)) throw error
+      unread.push({ scope, label: label(), reason: unreadReason(error, reading) })
+      moduleLogger.warn('A history could not be read at a close; no standing facts are proposed for it', {
+        chatId,
+        scope: scopeKey(scope),
+        reading,
+        code: error.code,
+        error: getErrorMessage(error),
+      })
+    }
   }
-  return out
+
+  const proposals: CloseStandingProposal[] = []
+  for (const { scope, label, ...input } of readable) {
+    const drafted = await draftStandingProposal({ ...input, chat })
+    if (!drafted) continue
+    proposals.push({ scope, label, current: input.current.content, proposed: drafted.proposedText, baseMtime: drafted.baseMtime })
+  }
+  moduleLogger.debug('Standing facts proposed at a close', { chatId, scopes: byScope.size, proposals: proposals.length, unread: unread.length })
+  return { proposals, unread }
 }
 
 // ============================================================================

@@ -91,7 +91,9 @@ export async function readHistoryView(ownerKind: 'project' | 'group', ownerId: s
     store ? historyStoreRefusal(store.mountPointId) : Promise.resolve('The history has no store.'),
     repos.historyFilings.findWantingAttention(history.id),
     readOr(false, () => isHistorySweepInFlight(history.id), 'the card does not say that a sweep is queued'),
-    store ? readStandingFacts(store.mountPointId) : Promise.resolve({ content: '', mtime: null }),
+    store
+      ? readOr({ content: '', mtime: null }, () => readStandingFacts(store.mountPointId), 'the card shows no standing facts')
+      : Promise.resolve({ content: '', mtime: null }),
   ])
   const views: HistoryFilingView[] = []
   for (const filing of filings) {

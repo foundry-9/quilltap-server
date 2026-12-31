@@ -43,6 +43,8 @@ Drafting calls a model, so it may cost money if the model is a paid service. The
 
 When an item is a world change and is filed to a wider scope, **Next: standing facts** shows, for each history it reaches, the proposed new standing facts and the lines that change. Edit the text if you like. Closing the scene writes them; there is no second review.
 
+If a history cannot be read, for example because its store's folder is on a drive that is not connected, or because Quilltap's own record of the project or group is damaged, the dialog names that history and gives the reason, and proposes nothing for it. The other histories are not affected. If nothing at all was proposed, click **Back** and then **Next: standing facts** to try again. Otherwise, add the fact to that history's `standing.md` yourself once the file can be read.
+
 ## What Closing Writes
 
 Click **Next: confirm** to see a summary, then **Close the scene**.

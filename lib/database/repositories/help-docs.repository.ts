@@ -23,6 +23,16 @@ export class HelpDocsRepository extends AbstractBaseRepository<HelpDoc> {
     super(helpDocs);
   }
 
+  /**
+   * Every help document.
+   *
+   * @throws when they cannot be read: the sync makes a page for each one that
+   *   is not in the answer.
+   */
+  async findAll(): Promise<HelpDoc[]> {
+    return (await this.readEvery()).rows;
+  }
+
   // ============================================================================
   // Custom query methods
   // ============================================================================

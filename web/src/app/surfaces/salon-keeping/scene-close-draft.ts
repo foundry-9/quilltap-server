@@ -6,6 +6,7 @@ import {
   type DraftSlice,
   type EditableItem,
   type StandingProposal,
+  type UnreadStanding,
 } from '@/lib/ui/salon/scene-closes';
 
 import { DialogService } from '../../ui/dialog.service';
@@ -61,6 +62,8 @@ export class SceneCloseDraft {
   readonly stoppedShort = computed(() => this.closeThrough() !== this.throughMessageId);
 
   readonly proposals = signal<readonly StandingProposal[]>([]);
+  /** The histories nothing is proposed for, because they could not be read. */
+  readonly unread = signal<readonly UnreadStanding[]>([]);
   /** The items the proposals were drawn from, or are being drawn from, as they were sent. */
   private proposedFor = '';
   /** Numbers the requests for proposals: an answer to any but the latest is not wanted. */
@@ -225,6 +228,7 @@ export class SceneCloseDraft {
   /** Let go of the proposals, and of any still being drawn. Answers the number of the next request. */
   private withdrawProposals(): number {
     this.proposals.set([]);
+    this.unread.set([]);
     this.proposedFor = '';
     this.proposing.set(false);
     return ++this.proposalRun;
@@ -241,13 +245,16 @@ export class SceneCloseDraft {
     this.proposedFor = drawnFrom;
     this.proposing.set(true);
     try {
-      const { proposals } = await this.post<{ proposals: StandingProposal[] }>(
+      const { proposals, unread } = await this.post<{ proposals: StandingProposal[]; unread?: UnreadStanding[] }>(
         'scene-close-standing',
         { items },
         this.abort.signal,
       );
       if (this.abort.signal.aborted || run !== this.proposalRun) return;
-      this.proposals.set(proposals);
+      this.proposals.set(this.asOffered(proposals));
+      this.unread.set(this.asOffered(unread ?? []));
+      // No edit can be lost, so a step back and on again asks anew.
+      if (proposals.length === 0 && unread?.length) this.proposedFor = '';
     } catch (err) {
       if (this.abort.signal.aborted || run !== this.proposalRun) return;
       this.proposedFor = '';
@@ -255,6 +262,15 @@ export class SceneCloseDraft {
     } finally {
       if (run === this.proposalRun) this.proposing.set(false);
     }
+  }
+
+  /** Each under the label its scope had when it was ticked: the answer has no name for an owner it could not read. */
+  private asOffered<T extends { scope: StandingProposal['scope']; label: string }>(answers: readonly T[]): T[] {
+    const idOf = (scope: T['scope']) => (scope.kind === 'general' ? null : scope.id);
+    return answers.map((one) => {
+      const offered = this.scopes().find(({ scope }) => scope.kind === one.scope.kind && idOf(scope) === idOf(one.scope));
+      return offered ? { ...one, label: offered.label } : one;
+    });
   }
 
   editProposal(index: number, proposed: string): void {

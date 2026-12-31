@@ -65,6 +65,9 @@ export class HelpDocChunksRepository extends AbstractBaseRepository<HelpDocChunk
    * sections, in one GROUP BY. Reads no vectors — the embedding column is only
    * tested for NULL — so the startup reconcile can find incomplete docs without
    * decoding ~700 BLOBs. Docs with no sections are absent from the map.
+   *
+   * @throws when they cannot be counted: a doc with no sections is sliced
+   *   again, which removes the ones it has.
    */
   async countByDoc(): Promise<Map<string, { total: number; embedded: number }>> {
     return this.safeQuery(
@@ -83,9 +86,7 @@ export class HelpDocChunksRepository extends AbstractBaseRepository<HelpDocChunk
           rows.map(r => [r.docId, { total: Number(r.total), embedded: Number(r.embedded ?? 0) }])
         );
       },
-      'Error counting help doc chunks by doc',
-      {},
-      new Map<string, { total: number; embedded: number }>()
+      'Error counting help doc chunks by doc'
     );
   }
 

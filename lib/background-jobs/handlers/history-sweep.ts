@@ -4,8 +4,8 @@
  * Reads what is new in one history's source chats and files an entry by the
  * history's rubric (`lib/history/sweep.ts`). A job drafts a bounded number of
  * slices; when more remain it queues its own continuation, numbered so the
- * running job does not absorb it. A store that cannot take a write fails the
- * job with the reason, and no cursor moves.
+ * running job does not absorb it. A store that cannot take a write, or a
+ * rubric that cannot be read, fails the job with the reason, and no cursor moves.
  */
 
 import type { BackgroundJob } from '@/lib/schemas/types';

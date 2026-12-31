@@ -57,7 +57,7 @@ export function handleSceneCloseDraft(req: Request, chatId: string): Promise<Api
 export function handleSceneCloseStanding(req: Request, chatId: string): Promise<ApiResponse> {
   return guarded(async () => {
     const body = sceneCloseStandingSchema.parse(await req.json());
-    return successResponse({ proposals: await proposeCloseStanding(chatId, body.items) });
+    return successResponse(await proposeCloseStanding(chatId, body.items));
   });
 }
 

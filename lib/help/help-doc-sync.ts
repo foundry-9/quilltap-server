@@ -9,7 +9,7 @@
  */
 
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
-import { join, relative } from 'node:path'
+import { join, relative, sep } from 'node:path'
 import { createHash, randomUUID } from 'node:crypto'
 import { getRepositories } from '@/lib/repositories/factory'
 import { buildHelpDocChunks } from '@/lib/help/help-doc-chunking'
@@ -32,7 +32,7 @@ export interface HelpDocSyncResult {
   unchanged: number
   /** Docs deleted (row in the database, file gone from disk) */
   deleted: number
-  /** Docs that failed to sync */
+  /** Docs that failed to sync, and folders that could not be listed */
   failed: number
   /** Section chunk rows written across every created/updated doc */
   chunksWritten: number
@@ -40,32 +40,65 @@ export interface HelpDocSyncResult {
   changedIds: string[]
 }
 
-/**
- * Find all Markdown files in a directory recursively
- */
-function findMarkdownFiles(dir: string): string[] {
-  const files: string[] = []
+/** The code of a file system error, for the log and for {@link isGone}. */
+function errorCode(error: unknown): string | undefined {
+  const code = (error as { code?: unknown } | null)?.code
+  return typeof code === 'string' ? code : undefined
+}
 
-  try {
-    const entries = readdirSync(dir)
-    for (const entry of entries) {
-      const fullPath = join(dir, entry)
-      const stat = statSync(fullPath)
-      if (stat.isDirectory()) {
-        files.push(...findMarkdownFiles(fullPath))
-      } else if (entry.endsWith('.md')) {
-        files.push(fullPath)
-      }
+/** Nothing is at the path: deleted since its folder was listed, or a link to nothing. Any other failure is no such answer. */
+function isGone(error: unknown): boolean {
+  return ['ENOENT', 'ENOTDIR'].includes(errorCode(error) ?? '')
+}
+
+/** What a walk of the help folder found, and what it could not look into. */
+interface HelpFiles {
+  files: string[]
+  /** Entries whose pages are not known: folders that could not be listed, and what could not be told from a folder. */
+  unlisted: string[]
+}
+
+/**
+ * Find all Markdown files in a directory recursively. Each entry stands for
+ * itself: one that cannot be looked at costs the others nothing.
+ */
+function findMarkdownFiles(dir: string, found: HelpFiles = { files: [], unlisted: [] }): HelpFiles {
+  const notListed = (path: string, error: unknown): void => {
+    if (isGone(error)) {
+      logger.debug('[HelpDocSync] An entry went while the help folder was read', { context: 'findMarkdownFiles', path })
+      return
     }
-  } catch (err) {
-    logger.error('[HelpDocSync] Error reading directory', {
+    found.unlisted.push(path)
+    logger.warn('[HelpDocSync] A help folder could not be listed, or an entry in it looked at', {
       context: 'findMarkdownFiles',
-      dir,
-      error: getErrorMessage(err),
+      path,
+      code: errorCode(error),
     })
   }
 
-  return files
+  let entries: string[]
+  try {
+    entries = readdirSync(dir)
+  } catch (error) {
+    notListed(dir, error)
+    return found
+  }
+
+  for (const entry of entries) {
+    const fullPath = join(dir, entry)
+    let isDirectory: boolean
+    try {
+      isDirectory = statSync(fullPath).isDirectory()
+    } catch (error) {
+      // Whatever its name, it may be a folder with pages in it.
+      notListed(fullPath, error)
+      continue
+    }
+    if (isDirectory) findMarkdownFiles(fullPath, found)
+    else if (entry.endsWith('.md')) found.files.push(fullPath)
+  }
+
+  return found
 }
 
 /**
@@ -115,6 +148,13 @@ function hashContent(content: string): string {
  * deleted from disk are pruned. Returns info about which docs changed
  * (need re-embedding).
  *
+ * What cannot be read is not gone. A page whose file fails to read keeps its
+ * row as it is, and so does every page at or under an entry that could not be
+ * examined (a folder that cannot be listed, anything whose `stat` fails). The
+ * other rows are pruned as usual. Each is logged, counted in `failed`, and
+ * looked at again by the next sync (a start, or a full reindex). An index that
+ * cannot be read throws, before any write.
+ *
  * Enqueues nothing — embedding is the caller's business, because the two
  * callers want different things: EMBEDDING_REINDEX_ALL re-embeds every doc
  * regardless of what changed, while {@link reconcileHelpDocs} queues only
@@ -142,12 +182,14 @@ export async function syncHelpDocs(): Promise<HelpDocSyncResult> {
     return result
   }
 
-  const files = findMarkdownFiles(HELP_DIR)
+  const { files, unlisted } = findMarkdownFiles(HELP_DIR)
   result.totalOnDisk = files.length
+  result.failed = unlisted.length
 
   if (files.length === 0) {
     logger.info('[HelpDocSync] No Markdown files found in help directory', {
       context: 'syncHelpDocs',
+      unlisted: unlisted.length,
     })
     return result
   }
@@ -160,18 +202,37 @@ export async function syncHelpDocs(): Promise<HelpDocSyncResult> {
   const existingDocs = await repos.helpDocs.findAll()
   const existingByPath = new Map(existingDocs.map(doc => [doc.path, doc]))
   const pathsOnDisk = new Set<string>()
+  // Pages that are there and could not be read. Their rows stay as they are.
+  const pathsUnread = new Set<string>()
 
   for (const filePath of files) {
+    const relPath = relative(process.cwd(), filePath)
+    let rawContent: string
     try {
-      const relPath = relative(process.cwd(), filePath)
-      const rawContent = readFileSync(filePath, 'utf-8').trim()
-
-      if (!rawContent) {
+      rawContent = readFileSync(filePath, 'utf-8').trim()
+    } catch (error) {
+      if (isGone(error)) {
+        result.totalOnDisk--
+        logger.debug('[HelpDocSync] A help file went before it was read', { context: 'syncHelpDocs', path: relPath })
         continue
       }
+      pathsUnread.add(relPath)
+      result.failed++
+      logger.warn('[HelpDocSync] A help file could not be read; its page stays in the index as it is', {
+        context: 'syncHelpDocs',
+        path: relPath,
+        code: errorCode(error),
+      })
+      continue
+    }
 
-      pathsOnDisk.add(relPath)
+    if (!rawContent) {
+      continue
+    }
 
+    pathsOnDisk.add(relPath)
+
+    try {
       const contentHash = hashContent(rawContent)
       const { url, body } = parseFrontmatter(rawContent)
       const title = extractTitle(body, relPath)
@@ -244,8 +305,8 @@ export async function syncHelpDocs(): Promise<HelpDocSyncResult> {
 
   // Refuse the destructive prune when NOTHING on disk parsed to usable content
   // yet the table is populated. `pathsOnDisk` holds exactly the docs that
-  // survived the `if (!rawContent) continue` guard above — i.e. every file with
-  // usable (non-whitespace) content. The `files.length === 0` early return only
+  // survived the read and the `if (!rawContent) continue` guard above — i.e.
+  // every file with usable (non-whitespace) content. The `files.length === 0` early return only
   // covers a literally empty directory; a directory whose only `.md` is
   // whitespace-only slips past it (`totalOnDisk 1`) but produces no usable
   // content, and the prune below would then delete every row (measured:
@@ -265,9 +326,13 @@ export async function syncHelpDocs(): Promise<HelpDocSyncResult> {
   } else {
     // Prune rows whose file is gone from disk. Only reached once we know the
     // help directory exists and produced at least one file with usable content,
-    // so a missing/unreadable/blank help/ can never empty the table.
+    // so a missing/unreadable/blank help/ can never empty the table. A page at
+    // or under an entry that could not be examined is on disk for all this pass
+    // knows.
+    const unexamined = unlisted.map(path => relative(process.cwd(), path))
+    const mayBeThere = (path: string) => unexamined.some(entry => path === entry || path.startsWith(`${entry}${sep}`))
     for (const doc of existingDocs) {
-      if (pathsOnDisk.has(doc.path)) {
+      if (pathsOnDisk.has(doc.path) || pathsUnread.has(doc.path) || mayBeThere(doc.path)) {
         continue
       }
 
@@ -368,6 +433,7 @@ export async function reconcileHelpDocs(): Promise<HelpDocReconcileResult> {
     updated: sync.updated,
     deleted: sync.deleted,
     unchanged: sync.unchanged,
+    failed: sync.failed,
     sectionsBackfilled,
     incomplete: incompleteIds.length,
   })

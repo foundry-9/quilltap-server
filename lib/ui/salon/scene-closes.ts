@@ -114,6 +114,13 @@ export interface StandingProposal {
   baseMtime: number | null
 }
 
+/** A history for which nothing is proposed, because its standing facts, or Quilltap's record of it, could not be read. */
+export interface UnreadStanding {
+  scope: SceneScope
+  label: string
+  reason: string
+}
+
 /** The items as they are filed: only those with both a lead and a text. */
 export function sceneRecordItems(items: readonly EditableItem[], scopeByKey: ReadonlyMap<string, ScopeOnOffer>) {
   return items

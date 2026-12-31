@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 184 of 548 rows have landed; the last is S14.P11 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 185 of 548 rows have landed; the last is S1.P6 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -206,7 +206,7 @@ Medium and low faults in the document tools, in what they read, and in the CLI.
 | S10.P7 | A file that is not UTF-8 says so |  | B W C | deferrable | L195 | |
 | S10.P9 | An error names only tools the model has |  | B |  | L194 | |
 | S1.P4 | Stores, names and owners | S1.P1 | B |  | L016, L017, L024, L030, L032 | |
-| S1.P6 | Help pages and history files |  | B |  | L026, L027, L028 | |
+| S1.P6 | Help pages and history files |  | B |  | L026 (#1534), L027 (#1535), L028 (#1536) | 2026-12-31 |
 | S11.P9 | Items: the file first, then what names it |  | B |  | L214, L215 | |
 | S11.P10 | A private fix |  | B C |  | L210 | |
 | S14.P11 | A restored disguise keeps its portrait |  | B |  | L279 (#1530) | 2026-12-31 |
@@ -1056,6 +1056,7 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2026-12-31 — Row S9.P31 added for #1499. The owner ruled that a sync into a store that is switched off is refused. It runs after S9.P30, in stage 4a. The queue has 546 rows.
 - 2026-12-31 — Row S9.P32 added for #1507. The owner ruled that a store that is switched off takes no write of Quilltap's own records either. It is high-risk: it changes what many features do when their store is off. It runs after S9.P31, in stage 4a. The queue has 547 rows. The planner faults a reader found while S9.P31 was read are #1508.
 - 2026-12-31 — S9.P31 landed after one rework. Its first version stopped a run when the store was switched off during it; a reader showed that a stop between the two halves of one change loses text on the next run (#1508), so a sync that has begun to change files finishes, and the store is asked at the start and once more just before the first change. A dry run of a store that is off, and a sync towards the disk, are refused too; the owner has been asked whether to allow them.
+- 2026-12-31 — S1.P6 landed. All three items were real. A fourth of the same class was fixed with them (a failed read of the help pages' section counts). The reader found a caller the row had not adapted: a scene close lost every history's proposal when one history's file could not be read; it now reads each file before the first model call and names the one it left out. When S9.P33 lands, a frozen store's history files are read like any other.
 - 2026-12-31 — S14.P11 landed after two rework rounds. Only Disguises were faulty, and only in Import as New Data. The readers found faults beside it and in the row's own first versions: an item whose file had a copy in the same store was given the copy's picture (older, in all four families); a batch per store made one refused outfit cost every garment's picture; a give-up after twenty refusals dropped good items; and the report counted what the writes answered, not what the store held. The restore now writes through the start-up pass's writer, halves a refused batch until the refused item stands alone, and reads the store back before it reports. The step took 124 s for 50 stores of 40 garments and takes under 4 s.
 - 2026-12-31 — S9.P32 landed after two rework rounds and a take-over by the coordinator. The readers of each round proved faults that the round before had not: a save of several files refused halfway; a garment's delete or move refused after other things had changed; and, in a background job, a give whose two halves were replayed apart, so that the object was lost or doubled when a vault went off before the replay. A change of several buffered writes now carries one mark (`asOneChange`) and is replayed whole or left out whole. What it leaves is listed in the spec and filed; S9.P33 follows with the rest of what the owner settled.
 - 2026-12-31 — S13.P4 landed, with a decision of the spec's own changed during the run: a damaged list of attachments on a line of a chat being deleted no longer stops the pictures of a character delete. Since S11.P1 a picture that a line merely names is never offered, so the stop protected nothing and refused a delete that worked before. L254 was struck: S11.P1 had already taken the transcripts out of the preview. Measured by a reader: 2,000 pictures in 300 chats, 4.1 s against 37.9 s.
