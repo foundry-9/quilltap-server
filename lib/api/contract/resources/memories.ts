@@ -28,7 +28,7 @@ export const memories = defineResource({
   routes: {
     '/api/v1/memories': {
       GET: {
-        default: read("List a character's memories (filtered, sorted, paged), count a chat's, or list a message's swipe group's", {
+        default: read("List a character's memories (filtered, sorted, paged), or count a chat's", {
           query: listMemoriesQuery,
           response: 'MemoryListResponse',
         }),

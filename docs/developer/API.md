@@ -873,7 +873,7 @@ Routes: [`memories`](#memories). Rules: [memory.md](rules/memory.md).
 
 #### Listing
 
-- `GET /api/v1/memories` needs one of `characterId`, `chatId` or `messageId`. With `characterId`, `sortBy` is one of `createdAt` (default), `updatedAt`, `importance`, `reinforcedImportance`, `reinforcementCount`, `lastAccessedAt`, `occurredAt`; an unknown value is a 400. An unknown `tier` is ignored (omitted lists both). Without `limit` every match is returned and `offset` is ignored; `totalCount` is always the number of matches.
+- `GET /api/v1/memories` needs `characterId` or `chatId`; without either it is a 400. With `characterId`, `sortBy` is one of `createdAt` (default), `updatedAt`, `importance`, `reinforcedImportance`, `reinforcementCount`, `lastAccessedAt`, `occurredAt`; an unknown value is a 400. An unknown `tier` is ignored (omitted lists both). Without `limit` every match is returned and `offset` is ignored; `totalCount` is always the number of matches.
 - Rows carry `tier` (`hot` / `cold`), `supersededById` (the digest that replaced an archived row), `consolidatedFrom` and `consolidatedAt`.
 - Reading a memory (GET or `?action=search`) never stamps `lastAccessedAt`; only delivery to a model does. Search includes cold rows.
 
@@ -1557,7 +1557,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `7270423e4bc48069e3feebba45860685a28280faceaf647ee8abfb351ec3f30c`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `e249cde14fa6c833b46c5591fb533b1b1233cadab4bf49ab982fddaa45b04816`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -2976,7 +2976,7 @@ Logs of the requests sent to LLM providers and their responses.
 
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
-| GET | — | read | List a character's memories (filtered, sorted, paged), count a chat's, or list a message's swipe group's |  | json |
+| GET | — | read | List a character's memories (filtered, sorted, paged), or count a chat's |  | json |
 | GET | `backfill-embeddings` | read | Report memories still missing embeddings and embedding jobs in flight |  | json |
 | GET | `character-memory-counts` | read | List characters with memory counts by tier, nearest their cap first |  | json |
 | GET | `consolidation-config` | read | Read the consolidation settings |  | json |
@@ -3003,7 +3003,7 @@ Logs of the requests sent to LLM providers and their responses.
 | PUT | `embeddings` | read | Reload a character's vector index from its memory rows and report the counts |  | json |
 | DELETE | — | destructive | Delete a chat's extracted memories; manual, keystone, cold and scene-close memories and digests with surviving members are kept |  | json |
 
-- `GET` query: `characterId` string; `chatId` string; `messageId` string; `search` string; `minImportance` string; `source` string; `tier` string; `keystone` string; `sortBy` string; `sortOrder` string; `limit` string; `offset` string
+- `GET` query: `characterId` string; `chatId` string; `search` string; `minImportance` string; `source` string; `tier` string; `keystone` string; `sortBy` string; `sortOrder` string; `limit` string; `offset` string
 - `GET` response: `MemoryListResponse`
 - `GET ?action=embeddings` query: `characterId` string
 - `GET ?action=maintenance-status` query: `characterId` string

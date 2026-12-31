@@ -107,7 +107,6 @@ export const updateMemorySchema = z.object({
 export const listMemoriesQuery = z.object({
   characterId: z.string().optional(),
   chatId: z.string().optional(),
-  messageId: z.string().optional(),
   search: z.string().optional(),
   minImportance: z.string().optional(),
   source: z.string().optional(),

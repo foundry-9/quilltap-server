@@ -13,6 +13,7 @@
 
 #### Fixes
 
+- `GET /api/v1/memories` no longer takes `messageId`, which read the transcript of every chat until it found the message. Nothing in the app or the CLI used it. A request with neither `characterId` nor `chatId` is a 400 that names those two.
 - `quilltap db sql` says what else a statement changes. The preview (`--dry-run`) lists the rows that a foreign key or a trigger would add to or remove from other tables, and names tables whose rows may be edited, such as by a reference set to null. A real run says when other rows changed. Before, only the statement's own rows were counted.
 - `quilltap stores sync` refuses a document store that is switched off, in either direction and with `--dry-run`, and changes nothing. Before, it copied files into and out of the store. A sync that has begun to change files finishes. (#1499)
 - Text of a document store that is switched off, or is being converted, is not embedded until the store is open again. Asking for search vectors while a folder store's folder is away keeps the vectors the store has. Search by meaning leaves out a vector whose width is not the current profile's and answers with the rest.

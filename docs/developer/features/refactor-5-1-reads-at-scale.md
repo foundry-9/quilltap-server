@@ -111,7 +111,7 @@ Also left out, with the reason:
 | L255 (#1363) | medium | A conversation search decompresses the text of every chunk to return about ten | `lib/scriptorium/conversation-search.ts` `searchConversationChunks` | traced | S13.P8 |
 | L253 | medium | Searching a character's conversations decompresses all their messages in one statement | `lib/database/repositories/chats-search.ops.ts` `findChatIdsWithMessageText` | traced | S13.P9 |
 | L261 (#1445) | low | Two outbound requests have no time limit | `lib/tools/handlers/web-search-handler.ts` `executeSerperFallback`; `server/routes/v1/plugins/route.ts` `searchNpm` | traced | S13.P10 |
-| L262 | low | Listing a message's memories reads every chat until it finds the message | `server/routes/v1/memories/route.ts` `getMemoriesByMessage` | traced; no caller in `web/` or the CLI | S13.P11 |
+| L262 | low | Listing a message's memories reads every chat until it finds the message | `server/routes/v1/memories/route.ts` `getMemoriesByMessage` | traced; no caller in `web/` or the CLI | S13.P11 (#1513) |
 | L263 | low | A chat's LLM log list reports 500 as the total and has no second page | `server/routes/v1/llm-logs/route.ts` `GET` | traced | S13.P12 |
 | L314 (#1244) | low | Search says it is showing all 100 results when more messages or documents match | `server/routes/v1/ui/search/route.ts` `GET` | traced | S13.P29 |
 | L315 (#1245) | low | The Almanack can report a computer's short sleep as Quilltap's longest pause | `lib/process/event-loop-delay.ts` | traced | S13.P29 |
@@ -873,3 +873,5 @@ Each gate uses `__tests__/helpers/source-tree.ts`, strips comments with its `str
 - **Left out on purpose: `callHost`.** S4.P12 and S4.P18 change that function. Its warning at 60 seconds is still owed, with one of them or as the rest of this phase.
 - **Changed test:** `web-search-handler.test.ts` mocks `safeFetch` in place of the global `fetch`; every case and assertion is kept.
 - Items struck: none.
+
+**S13.P11, 2027-01-01. The list mode by `messageId` is retired.** L262 is closed (#1513). The route and the contract no longer take the parameter; a request with neither `characterId` nor `chatId` is a 400 that names those two. `messageId` beside either of them is ignored, as it was. No departure from the plan. An outside coding tool wrote this row from a brief.

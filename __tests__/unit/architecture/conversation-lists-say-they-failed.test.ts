@@ -150,7 +150,6 @@ defineFence({
   allowed: {
     'lib/services/home-data.service.ts#getHomeData': 'the home page draws much besides its recent chats, and one failed read must not take the page (S1.P25 decides)',
     'server/routes/v1/system/autonomous-rooms/route.ts': 'the schedule card and the sidebar badges of the rooms, asked for every few seconds (S1.P25)',
-    'server/routes/v1/memories/route.ts#getMemoriesByMessage': 'no list: it looks for the chat that holds one message',
     'server/routes/v1/projects/[id]/actions/background.ts#handleGetBackground': 'no list: it chooses the picture behind a project',
     'server/routes/v1/projects/[id]/actions/project-crud.ts#enrichProject': 'no list: it counts the chats of a project',
     'server/routes/v1/projects/[id]/actions/project-crud.ts#handleDeleteProject': 'no list: a delete takes the project off its chats (S1.P25)',

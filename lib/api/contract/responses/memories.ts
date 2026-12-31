@@ -36,21 +36,12 @@ export interface ChatMemoryCountResponse {
   memoryCount: number;
 }
 
-/** `GET /api/v1/memories?messageId=…`: the memories extracted from a message, or from its whole swipe group. */
-export interface MessageMemoriesResponse {
-  memoryCount: number;
-  isSwipeGroup: boolean;
-  /** Messages in the swipe group (1 for a message without one). */
-  swipeCount: number;
-  memories: Array<Pick<Memory, 'id' | 'summary' | 'characterId' | 'importance'>>;
-}
-
 /**
- * `GET /api/v1/memories`: one of three answers, by the query parameter given
- * (`characterId` before `chatId` before `messageId`). A client reads the
- * member for the parameter it sent.
+ * `GET /api/v1/memories`: one of two answers, by the query parameter given
+ * (`characterId` before `chatId`). A client reads the member for the parameter
+ * it sent.
  */
-export type MemoryListResponse = MemoryCharacterListResponse | ChatMemoryCountResponse | MessageMemoriesResponse;
+export type MemoryListResponse = MemoryCharacterListResponse | ChatMemoryCountResponse;
 
 /** One row of `POST /api/v1/memories?action=search`: the memory, its relevance and its tags. */
 export type MemorySearchRow = MemoryWithTagDetails & {

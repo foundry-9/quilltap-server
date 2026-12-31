@@ -3,7 +3,7 @@
  *
  * Consolidated REST API for memory operations.
  *
- * GET /api/v1/memories - List memories (requires characterId, chatId, or messageId query param)
+ * GET /api/v1/memories - List memories (requires characterId or chatId query param)
  * POST /api/v1/memories - Create memory (characterId in body) OR actions via ?action=
  * DELETE /api/v1/memories - Delete memories by filter (e.g., ?chatId= for bulk delete)
  *
@@ -71,13 +71,11 @@ import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { MemoryListSortSchema, MemoryListSortOrderSchema } from '@/lib/memory/list-sort';
 import { notFound, badRequest, conflict, serverError, validationError, successResponse, errorResponse, type ApiResponse } from '@/lib/api/responses';
-import type { ChatEvent, MessageEvent, ChatMetadata } from '@/lib/schemas/types';
 import { API } from '@/lib/api/contract';
 import type {
   ChatMemoryCountResponse,
   MemoryCharacterListResponse,
   MemorySearchResponse,
-  MessageMemoriesResponse,
 } from '@/lib/api/contract/responses/memories';
 import {
   anchorGateProbeSchema,
@@ -148,7 +146,6 @@ export const GET = createContextHandler(async (req, { user, repos }) => {
   const { searchParams } = requestUrl(req);
   const characterId = searchParams.get('characterId');
   const chatId = searchParams.get('chatId');
-  const messageId = searchParams.get('messageId');
 
   return dispatchAction(
     req,
@@ -165,20 +162,15 @@ export const GET = createContextHandler(async (req, { user, repos }) => {
       'character-memory-counts': () => handleCharacterMemoryCounts(req, { user, repos }),
       'regenerate-all': () => handleRegenerateAllStatus(req, { user, repos }),
     },
-    () => handleListMemories(req, { user, repos }, { characterId, chatId, messageId })
+    () => handleListMemories(req, { user, repos }, { characterId, chatId })
   );
 });
 
 async function handleListMemories(
   req: Request,
   { user, repos }: Pick<RequestContext, 'user' | 'repos'>,
-  { characterId, chatId, messageId }: { characterId: string | null; chatId: string | null; messageId: string | null }
+  { characterId, chatId }: { characterId: string | null; chatId: string | null }
 ): Promise<ApiResponse> {
-  // Standard list operations - require a filter
-  if (!characterId && !chatId && !messageId) {
-    return badRequest('Query parameter required: characterId, chatId, or messageId');
-  }
-
   try {
     // List by character
     if (characterId) {
@@ -190,12 +182,7 @@ async function handleListMemories(
       return countMemoriesByChat(req, { user, repos }, chatId);
     }
 
-    // Get by message
-    if (messageId) {
-      return getMemoriesByMessage(req, { user, repos }, messageId);
-    }
-
-    return badRequest('Invalid query parameters');
+    return badRequest('Query parameter required: characterId or chatId');
   } catch (error) {
     logger.error('[Memories API] Error listing memories', {}, toError(error));
     return serverError('Failed to list memories');
@@ -339,74 +326,6 @@ async function countMemoriesByChat(
   return successResponse<ChatMemoryCountResponse>({
     chatId,
     memoryCount: count,
-  });
-}
-
-async function getMemoriesByMessage(
-  req: Request,
-  { repos }: { user: { id: string }; repos: any },
-  messageId: string
-) {
-  // Find the message across user's chats
-  const userChats = await repos.chats.findAll();
-  let foundChat: ChatMetadata | null = null;
-  let foundMessage: MessageEvent | null = null;
-  let allMessages: ChatEvent[] = [];
-
-  for (const chat of userChats) {
-    const messages = await repos.chats.getMessages(chat.id);
-    const message = messages.find(
-      (m: ChatEvent): m is MessageEvent => m.type === 'message' && m.id === messageId
-    );
-    if (message) {
-      foundChat = chat;
-      foundMessage = message;
-      allMessages = messages;
-      break;
-    }
-  }
-
-  if (!foundMessage || !foundChat) {
-    return notFound('Message');
-  }
-
-  // Get all message IDs in swipe group if applicable
-  let messageIds: string[] = [messageId];
-  if (foundMessage.swipeGroupId) {
-    messageIds = allMessages
-      .filter(
-        (m): m is MessageEvent =>
-          m.type === 'message' && m.swipeGroupId === foundMessage!.swipeGroupId
-      )
-      .map((m) => m.id);
-  }
-
-  // Get memory count and details
-  const memoryCount = await repos.memories.countBySourceMessageIds(messageIds);
-  let memories: Array<{
-    id: string;
-    summary: string;
-    characterId: string;
-    importance: number;
-  }> = [];
-
-  if (memoryCount > 0) {
-    const memoryResults = await Promise.all(
-      messageIds.map((mid) => repos.memories.findBySourceMessageId(mid))
-    );
-    memories = memoryResults.flat().map((m: any) => ({
-      id: m.id,
-      summary: m.summary,
-      characterId: m.characterId,
-      importance: m.importance,
-    }));
-  }
-
-  return successResponse<MessageMemoriesResponse>({
-    memoryCount,
-    isSwipeGroup: !!foundMessage.swipeGroupId,
-    swipeCount: messageIds.length,
-    memories,
   });
 }
 
