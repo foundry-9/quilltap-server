@@ -8,6 +8,7 @@
  * stores. A delete goes through `deleteStoredFile`, the one delete door.
  */
 
+import { guardLinkStore } from '@/lib/files/link-store-guard';
 import { createContextParamsHandler, type RequestContext } from '@/lib/api/middleware';
 import { withActionDispatch } from '@/lib/api/middleware/actions';
 import { logger } from '@/lib/logger';
@@ -129,6 +130,7 @@ async function handleTag(
   }
 
   // The tag goes on the stored file's meta.
+  await guardLinkStore(linkId, 'chat-files.addTag');
   await repos.docMountLinkMeta.addTag(linkId, tagId);
   logger.debug('POST /api/v1/chat-files/[id]?action=tag - tagged', { id, linkId, tagId });
 

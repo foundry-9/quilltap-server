@@ -37,6 +37,8 @@ import {
   serializeFrontmatter,
   updateFrontmatterInContent,
 } from '@/lib/doc-edit/markdown-parser';
+import { isStoreShut } from '@/lib/mount-index/file-op-error';
+import { storeTakesWrites } from '@/lib/mount-index/store-write-guard';
 import { formatDateTime } from '@/lib/format-time';
 import { slugify } from '@/lib/utils/slug';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -307,10 +309,17 @@ export async function listMailbox(vaultId: string): Promise<DeliveredLetterSumma
  *
  * A letter whose frontmatter cannot be read is left out: its mark is lost and
  * cannot be written ({@link markAlerted}), so it would be announced on every
- * turn. It stays in the mailbox and can be read.
+ * turn. It stays in the mailbox and can be read. For the same reason nothing is
+ * announced from a vault that is switched off or being converted; its letters
+ * are once it takes the mark again.
  */
 export async function collectUnalertedMail(vaultId: string): Promise<DeliveredLetterSummary[]> {
   const all = await listMailbox(vaultId);
+  if (all.every((letter) => letter.alerted === true)) return [];
+  if (!(await storeTakesWrites(vaultId, 'post-office.collectUnalertedMail'))) {
+    logger.debug('Letters are not announced while the vault takes no write', { vaultId });
+    return [];
+  }
   return all.filter((letter) => {
     if (letter.brokenFrontmatter) {
       logger.warn('A letter is not announced: its frontmatter cannot be read', {
@@ -326,7 +335,8 @@ export async function collectUnalertedMail(vaultId: string): Promise<DeliveredLe
  * Flip a letter's `alerted` flag to true (content update; no link/folder GC, so
  * it replays safely from the forked child). No-op + warn if the letter is gone,
  * or if its frontmatter cannot be read: such a letter is never announced, and
- * reading it must not fail for want of a mark. Answers whether the mark was written.
+ * reading it must not fail for want of a mark. Nor may it when the vault takes no
+ * write right now. Answers whether the mark was written.
  */
 export async function markAlerted(vaultId: string, path: string): Promise<boolean> {
   try {
@@ -343,6 +353,10 @@ export async function markAlerted(vaultId: string, path: string): Promise<boolea
       logger.warn('markAlerted: the letter is left as it is; its frontmatter cannot be read', {
         vaultId, path, problem: err.problem, line: err.line,
       });
+      return false;
+    }
+    if (isStoreShut(err)) {
+      logger.debug('markAlerted: the letter is left unmarked; its vault takes no write', { vaultId, path });
       return false;
     }
     throw err;

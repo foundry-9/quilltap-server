@@ -24,6 +24,7 @@
  * @module file-storage/commonplace-digest-vault-bridge
  */
 
+import { storeTakesWrites } from '@/lib/mount-index/store-write-guard';
 import { logger } from '@/lib/logger';
 import { refreshMemoryTimeZone } from '@/lib/memory/time/calendar-refresh';
 import { getRepositories } from '@/lib/repositories/factory';
@@ -79,7 +80,7 @@ export interface WriteCommonplaceDigestsResult {
    */
   failed?: number;
   /** Why the whole mirror was skipped, when it was. */
-  skippedReason?: 'archived' | 'missing-character' | 'no-vault' | 'job-child';
+  skippedReason?: 'archived' | 'missing-character' | 'no-vault' | 'job-child' | 'vault-shut';
 }
 
 /**
@@ -128,6 +129,11 @@ export async function writeCommonplaceDigestsToVault(
         characterId: input.holderCharacterId,
       });
       return { ...result, skipped: input.files.length, skippedReason: 'no-vault' };
+    }
+
+    if (!(await storeTakesWrites(target.mountPointId, 'commonplace-digest-vault-bridge'))) {
+      logger.debug('Skipping Commonplace mirror: the vault takes no write', { context: CONTEXT, characterId: input.holderCharacterId });
+      return { ...result, skipped: input.files.length, skippedReason: 'vault-shut' };
     }
 
     await oneRoundPerVault(target.mountPointId, () => mirrorFiles(input, target.mountPointId, result));

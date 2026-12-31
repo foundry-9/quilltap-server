@@ -15,7 +15,7 @@
 import { z } from 'zod';
 import { createContextParamsHandler, exists } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
-import { notFound, pathTakenErrorResponse, serverError, successResponse, conflict, badRequest } from '@/lib/api/responses';
+import { notFound, storeWriteErrorResponse, serverError, successResponse, conflict, badRequest } from '@/lib/api/responses';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { CharacterArchivedError } from '@/lib/characters/archive-guard';
 import {
@@ -94,7 +94,7 @@ export const PUT = createContextParamsHandler<Params>(
       if (error instanceof SubpromptValidationError) {
         return badRequest(error.message);
       }
-      const noRoom = pathTakenErrorResponse(error);
+      const noRoom = storeWriteErrorResponse(error);
       if (noRoom) return noRoom;
       logger.error('[Characters v1] Error updating subprompt', { characterId, subpromptId }, toError(error));
       return serverError('Failed to update subprompt');
@@ -131,6 +131,8 @@ export const DELETE = createContextParamsHandler<Params>(
       if (error instanceof CharacterArchivedError) {
         return conflict('Character is archived; subprompts cannot be deleted');
       }
+      const refused = storeWriteErrorResponse(error);
+      if (refused) return refused;
       logger.error('[Characters v1] Error deleting subprompt', { characterId, subpromptId }, toError(error));
       return serverError('Failed to delete subprompt');
     }

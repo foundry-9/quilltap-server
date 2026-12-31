@@ -20,6 +20,7 @@ import path from 'path'
 const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'))
 
 let db: any
+jest.mock('@/lib/mount-index/store-write-guard', () => jest.requireActual('@/__tests__/helpers/stores-switched-on').storesSwitchedOn())
 jest.mock('@/lib/database/backends/sqlite/client', () => ({ getRawDatabase: () => db }))
 jest.mock('@/lib/wardrobe/vault-sync', () => ({ projectVaultWardrobe: jest.fn(async () => undefined) }))
 let characters: Array<{ id: string; characterDocumentMountPointId: string | null }>

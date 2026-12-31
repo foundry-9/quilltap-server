@@ -5,6 +5,7 @@
  * Consolidates error response patterns and ensures uniform API shape.
  */
 
+import { isStoreShut } from '@/lib/mount-index/file-op-error';
 import { z } from 'zod';
 import type { ErrorResponse } from '@/lib/api/contract/errors';
 import type { DomainError } from '@/lib/domain-error';
@@ -279,9 +280,11 @@ export function glyphSvgErrorResponse(error: unknown): ApiResponse<ErrorResponse
 }
 
 /**
- * The 409 for a write that a database store refused because its path has no
- * room: a folder is there, or a file is there or above it. The sentence names
- * what is in the way, so the person can rename it. Null for any other error.
+ * The 409 for a write that a document store refused. Either its path has no
+ * room: a folder is there, or a file is there or above it, and the sentence names
+ * what is in the way, so the person can rename it. Or the store takes no write,
+ * being switched off or converted (#1507): the sentence names the store. Null for
+ * any other error.
  * The route middleware answers it as it does every refusal (`mapRouteError`); a
  * route that catches for itself asks here before it answers its own 500, or
  * lets every refusal through (`isDomainError`), and the fence in
@@ -289,7 +292,11 @@ export function glyphSvgErrorResponse(error: unknown): ApiResponse<ErrorResponse
  * answer a 400, because their 409 says that the document changed, and so do the
  * album saves of `saveImageToAlbum`, whose 409 says that the album has the picture.
  */
-export function pathTakenErrorResponse(error: unknown): ApiResponse<ErrorResponse> | null {
+export function storeWriteErrorResponse(error: unknown): ApiResponse<ErrorResponse> | null {
+  if (isStoreShut(error)) {
+    logger.debug('Write refused: the store takes none right now', { error: error.message });
+    return refusalResponse(error);
+  }
   if (!(error instanceof DatabaseStoreError && error.noRoom)) return null;
   logger.debug('Write refused: something else has the path', { error: error.message, noRoom: error.noRoom });
   return refusalResponse(error);

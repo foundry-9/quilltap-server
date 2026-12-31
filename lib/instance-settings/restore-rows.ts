@@ -27,7 +27,7 @@ import { unitOfWork } from '@/lib/database/unit-of-work';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { logger } from '@/lib/logger';
-import { PREFERENCE_KEYS, classOfInstanceSettingKey } from './keys';
+import { PREFERENCE_KEYS, classOfInstanceSettingKey, type StateKey } from './keys';
 import type { StoredSettingRow } from './preference-rows';
 import { publishSettingsChanged } from './realtime';
 
@@ -133,6 +133,10 @@ export async function restoreInstanceSettingRows(
  * and with the rest of the person's data in Delete All Data. Answers how many
  * were stored.
  *
+ * The list of summary copies still to be removed goes with them, uncounted: the
+ * stores it names are wiped, and a backup can bring back a store of the same id
+ * whose copy is of a chat that is here again.
+ *
  * Synchronous, and on the connection it is given, so that it stands or falls
  * with the transaction the wipe has open (`lib/backup/restore/wipe.ts`). It
  * publishes nothing for the same reason: the wipe's caller announces the
@@ -141,6 +145,7 @@ export async function restoreInstanceSettingRows(
 export function deleteInstancePreferences(db: DatabaseType): number {
   const keys = sqlInList(PREFERENCE_KEYS);
   const deleted = db.prepare(`DELETE FROM "instance_settings" WHERE "key" IN ${keys.sql}`).run(...keys.params).changes;
+  db.prepare('DELETE FROM "instance_settings" WHERE "key" = ?').run('summary_removals_owed_v1' satisfies StateKey);
   logger.debug('[InstanceSettings] Deleted the instance preferences', { deleted });
   return deleted;
 }

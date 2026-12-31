@@ -14,6 +14,7 @@
  * @module startup/rekey-project-roleplay-template-pointers
  */
 
+import { isStoreShut } from '@/lib/mount-index/file-op-error';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { deleteInstanceSettingSync, readInstanceSettingTextSync } from '@/lib/instance-settings/raw-sync';
@@ -68,8 +69,9 @@ export async function rekeyProjectRoleplayTemplatePointers(): Promise<ProjectTem
       await repos.projects.update(project.id, { defaultRoleplayTemplateId: rekeys[current] });
       result.updated++;
     } catch (err) {
+      // Counted also when the project's store takes no write: the map is kept, and a later start tries again.
       result.errors++;
-      logger.warn('Failed to re-point a project at a built-in roleplay template', {
+      logger[isStoreShut(err) ? 'debug' : 'warn']('Failed to re-point a project at a built-in roleplay template', {
         projectId: project.id,
         error: getErrorMessage(err),
       });

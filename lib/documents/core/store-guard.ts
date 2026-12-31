@@ -18,13 +18,6 @@ import { guardStoreWriteById } from '@/lib/mount-index/store-write-guard';
 
 export interface DocumentWriteOptions {
   /**
-   * Write even though the store is disabled; a conversion in flight still
-   * refuses. For Quilltap's own record-keeping in a character's vault only,
-   * which has always been written whatever the vault's `enabled` flag says.
-   * Never set from a request body or a tool's input.
-   */
-  allowDisabledStore?: boolean;
-  /**
    * For an edit made with an `expectedMtime`: the text the edit was made from.
    * In this process a stale mtime is refused at once and this is not read. In
    * the job child a database store's write is only buffered, and the document
@@ -52,6 +45,5 @@ export async function guardDocumentWrite(
   await guardStoreWriteById(resolved.mountPointId, verb, {
     door: `documents.core.${door}`,
     relativePath: resolved.relativePath,
-    allowDisabled: opts.allowDisabledStore === true,
   });
 }

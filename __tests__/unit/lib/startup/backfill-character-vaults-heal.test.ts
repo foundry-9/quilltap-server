@@ -16,6 +16,7 @@
  * seeders, so these tests watch every write the backfill makes.
  */
 
+jest.mock('@/lib/mount-index/store-write-guard', () => jest.requireActual('@/__tests__/helpers/stores-switched-on').storesSwitchedOn());
 jest.mock('@/lib/logging/create-logger', () => ({
   createServiceLogger: jest.fn().mockReturnValue({
     debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(),

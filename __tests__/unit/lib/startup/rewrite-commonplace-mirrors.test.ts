@@ -22,7 +22,7 @@ beforeEach(() => {
     { characterId: 'a', aboutCharacterId: 'x' }, { characterId: 'b', aboutCharacterId: 'x' },
     { characterId: 'a', aboutCharacterId: 'a' },
   ]);
-  jest.mocked(rewriteCommonplaceMirror).mockResolvedValue({ written: 1, failed: 0 });
+  jest.mocked(rewriteCommonplaceMirror).mockResolvedValue({ written: 1, failed: 0, waiting: 0 });
 });
 
 it('visits each holder once with all its subjects and records the pass', async () => {
@@ -32,7 +32,7 @@ it('visits each holder once with all its subjects and records the pass', async (
 });
 
 it('leaves the pass unrecorded when a file could not be written', async () => {
-  jest.mocked(rewriteCommonplaceMirror).mockResolvedValueOnce({ written: 0, failed: 1 });
+  jest.mocked(rewriteCommonplaceMirror).mockResolvedValueOnce({ written: 0, failed: 1, waiting: 0 });
   await rewriteCommonplaceMirrorsOnce();
   expect(writeInstanceSettingTextSync).not.toHaveBeenCalled();
 });
@@ -46,7 +46,7 @@ it('leaves the pass unrecorded when the digests cannot be read', async () => {
 it('leaves the pass unrecorded when a restore landed while it ran', async () => {
   jest.mocked(rewriteCommonplaceMirror).mockImplementationOnce(async () => {
     requireCommonplaceMirrorRewrite([]);
-    return { written: 1, failed: 0 };
+    return { written: 1, failed: 0, waiting: 0 };
   });
   await rewriteCommonplaceMirrorsOnce();
   expect(writeInstanceSettingTextSync).not.toHaveBeenCalled();

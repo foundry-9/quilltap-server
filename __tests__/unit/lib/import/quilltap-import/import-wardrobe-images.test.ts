@@ -6,6 +6,7 @@
  * link id). The exported `files.id` maps to that link in `idMaps.storedFiles`.
  */
 
+jest.mock('@/lib/files/link-store-guard', () => jest.requireActual('@/__tests__/helpers/stores-switched-on').linkStoresSwitchedOn())
 jest.mock('@/lib/logger', () => {
   const base: Record<string, unknown> = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }
   base.child = jest.fn(() => base)

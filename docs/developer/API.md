@@ -60,7 +60,7 @@ Status codes in use:
 - `200` OK; `201` Created; `304` Not Modified (stored bytes whose `ETag` matched)
 - `400` Bad Request: a body that fails its schema, an unknown or missing action, or a request the route refuses
 - `404` Not Found
-- `409` Conflict: a name already taken, or a write that lost a race (with a `code` where the route has one). `FIXED_PATH_OCCUPIED`, answered by the middleware, means an uploaded file that is not a document sits where Quilltap keeps a file of its own (a character's vault file, `state.json`, an aesthetic or dressing-instructions file); the message names the file, and nothing was written or cleared (#1033)
+- `409` Conflict: a name already taken, or a write that lost a race (with a `code` where the route has one). `FIXED_PATH_OCCUPIED`, answered by the middleware, means an uploaded file that is not a document sits where Quilltap keeps a file of its own (a character's vault file, `state.json`, an aesthetic or dressing-instructions file); the message names the file, and nothing was written or cleared (#1033). A change that has to be kept in a document store that is switched off or being converted is a `409` too, with the store's name and the reason in `error` and nothing written: a character's, project's or group's fields and state, scenarios, wardrobe and Inventory items, uploads, album saves, captions, tags, and a generation whose picture could not be kept, before the provider is called (#1507). The Document Mode routes answer `423`
 - `410` Gone: a retired route (`/api/v1/system/pepper-vault`)
 - `423` Locked: the database is waiting for its passphrase; the body carries `unlockUrl`. A request let in before a lock gets the same answer if the lock cuts it off
 - `429` Too Many Requests: only the failed-passphrase throttle on `POST /api/v1/system/unlock`; there is no general rate limiter
@@ -1003,7 +1003,7 @@ Create, `PATCH`, `scan`, `convert` and `deconvert` go through `lib/mount-index/s
 
 #### Scan
 
-`POST /api/v1/mount-points/[id]?action=scan` queues embedding jobs for the store's chunks that have no vector. When the files were indexed and those jobs could not be queued, the answer is still a success, with `embeddingJobsEnqueued: 0` and a `warning`. `scanResult` also reports `filesInCloud` (files left unread because a cloud-sync provider evicted them) and `foldersPruned`. An unreadable `basePath` is never treated as empty: the scan is refused `409 UNAVAILABLE`, `scanStatus` becomes `error`, and nothing is removed from the index. An unreadable subdirectory is reported in `scanResult.errors` and its indexed files are kept.
+`POST /api/v1/mount-points/[id]?action=scan` is `409 CONFLICT` for a store that is switched off. It queues embedding jobs for the store's chunks that have no vector. When the files were indexed and those jobs could not be queued, the answer is still a success, with `embeddingJobsEnqueued: 0` and a `warning`. `scanResult` also reports `filesInCloud` (files left unread because a cloud-sync provider evicted them) and `foldersPruned`. An unreadable `basePath` is never treated as empty: the scan is refused `409 UNAVAILABLE`, `scanStatus` becomes `error`, and nothing is removed from the index. An unreadable subdirectory is reported in `scanResult.errors` and its indexed files are kept.
 
 #### Convert and deconvert
 
@@ -1017,7 +1017,7 @@ Create, `PATCH`, `scan`, `convert` and `deconvert` go through `lib/mount-index/s
 
 #### Reindex and embed
 
-- `reindex` re-runs extraction (PDF and DOCX; text files only when they have no chunks) and re-chunks. Without `force` only links that need it are processed; `path` scopes to a file or folder. Engine: `reindexLinks` (`lib/mount-index/reindex.ts`).
+- `reindex` re-runs extraction (PDF and DOCX; text files only when they have no chunks) and re-chunks. Without `force` only links that need it are processed; `path` scopes to a file or folder. Engine: `reindexLinks` (`lib/mount-index/reindex.ts`). It is `409` for a store that is switched off or being converted.
 - `embed` queues `EMBEDDING_GENERATE` jobs with the default embedding profile only; without `force`, only chunks lacking an embedding. Chunks of a file that does not allow embedding, or of a store that is switched off, is being converted or whose folder is away, are not queued and count in `skipped`. Engine: `enqueueEmbeddingJobsScoped`. No default embedding profile is a `500`.
 
 #### Files, folders and blobs

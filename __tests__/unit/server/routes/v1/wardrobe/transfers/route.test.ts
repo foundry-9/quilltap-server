@@ -7,6 +7,7 @@
 
 let mockCtx: any
 
+jest.mock('@/lib/mount-index/store-write-guard', () => jest.requireActual('@/__tests__/helpers/stores-switched-on').storesSwitchedOn())
 jest.mock('crypto', () => ({
   randomUUID: jest.fn(),
 }))
@@ -32,6 +33,7 @@ jest.mock('@/lib/wardrobe/vault-writes', () => ({
   readMountItems: jest.fn(),
   createInMount: jest.fn(),
   updateInMount: jest.fn(),
+  guardDeleteInMount: async () => undefined,
   deleteInMount: jest.fn(),
   resolveWardrobeMount: jest.fn(),
   // A destination with no folders yet: every carried folder is created.

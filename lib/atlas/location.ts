@@ -31,6 +31,8 @@ import {
   readMountAtlas,
   renameAtlasFolderInMount,
   resolveAtlasMount,
+  guardAtlasDeleteInMount,
+  guardAtlasRewritesInMount,
   updateAtlasManyInMount,
   type AtlasMount,
   type AtlasRecordPatch,
@@ -42,6 +44,7 @@ import type { RepositoryContainer } from '@/lib/repositories/factory';
 import { ATLAS_FOLDER, type AtlasOrigin, type AtlasRecord, type AtlasScope } from '@/lib/schemas/atlas.types';
 import { resolveAtlasFolder, type AtlasFolder } from '@/lib/atlas/folders';
 import type { ItemFolderLocation } from '@/lib/mount-index/item-folder-location';
+import { guardStoreWriteById } from '@/lib/mount-index/store-write-guard';
 
 export { AtlasScopeSchema, type AtlasScope } from '@/lib/schemas/atlas.types';
 export { locationKey } from '@/lib/mount-index/item-folder-location';
@@ -105,8 +108,17 @@ export function atlasLocationForMount(mount: AtlasMount, id: string | null, orig
     createFolder: (path) => write((target) => createAtlasFolderInMount(target, path)),
     renameFolder: (path, newName) => write((target) => renameAtlasFolderInMount(target, path, newName)),
     deleteFolder: (path) => write((target) => deleteAtlasFolderInMount(target, path)),
-    async writableMountPointId() {
-      return (await writableMount()).mountPointId;
+    async writableMountPointId(rewriting = []) {
+      const target = await writableMount();
+      const { mountPointId } = target;
+      await guardStoreWriteById(mountPointId, 'write', { door: 'atlas location' });
+      if (rewriting.length > 0) await guardAtlasRewritesInMount(target, rewriting);
+      return mountPointId;
+    },
+    async assertDeletable(ids) {
+      const target = await writableMount();
+      await guardStoreWriteById(target.mountPointId, 'write', { door: 'atlas location' });
+      await guardAtlasDeleteInMount(target, ids);
     },
   };
 }

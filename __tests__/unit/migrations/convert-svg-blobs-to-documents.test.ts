@@ -193,7 +193,6 @@ describe('run', () => {
       mountPointId: 'db',
       relativePath: 'art/logo.svg',
       collisionStrategy: 'overwrite',
-      allowDisabledStore: true,
     });
     expect(Buffer.compare(call.data, SVG)).toBe(0);
     expect(result.message).toContain('left 1 as blobs');

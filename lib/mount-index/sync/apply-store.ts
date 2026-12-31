@@ -2,7 +2,7 @@
  * The store half of the applier.
  *
  * Every write here goes through an existing chokepoint — `linkDocumentContent`
- * / `linkBlobContent`, `ensureFolderPath`, `deleteDatabaseFolder`,
+ * / `linkBlobContent`, `ensureFolderRows`, `deleteDatabaseFolder`,
  * `deleteWithGC`, `writeCaption` — and the sync issues no SQL of its own.
  * That is what buys it the store's own post-write behaviour for free: folder
  * rows, hard-link fan-out, the re-chunk pass, and the debounced embedding
@@ -38,7 +38,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import { sha256OfBuffer, sha256OfString } from '@/lib/utils/sha256';
 import { isExtractableBlobPath, mimeForExtension, textDocumentTypeOf } from '@/lib/mount-index/path-utils';
-import { assertRoomToSave, ensureFolderPath } from '@/lib/mount-index/folder-paths';
+import { assertRoomToSave, ensureFolderRows } from '@/lib/mount-index/folder-paths';
 import { deleteDatabaseFolder } from '@/lib/mount-index/database-store';
 import { reindexAfterDatabaseWrite } from '@/lib/mount-index/post-write-reindex';
 import { emitDocumentWritten } from '@/lib/mount-index/db-store-events';
@@ -47,6 +47,7 @@ import type { DocumentPolicy } from '@/lib/doc-edit/document-policy';
 import type { WatchRemoval } from '@/lib/files/delete-stored-file';
 import { flagsToClose } from '@/lib/mount-index/hard-link-names';
 import { writeCaption } from '@/lib/mount-index/link-caption';
+import { writingThrough } from '@/lib/mount-index/write-through';
 import { isSvgFilePath } from '@/lib/mount-index/text-file-types';
 import type { DocMountFile } from '@/lib/schemas/mount-index.types';
 import { descriptionSha256 } from './sidecar';
@@ -96,7 +97,7 @@ export async function writeStoreFile(
   const fileName = path.posix.basename(relativePath);
   await assertRoomToSave(mountPointId, relativePath);
   const folderDir = path.posix.dirname(relativePath);
-  const folderId = folderDir !== '.' ? await ensureFolderPath(mountPointId, folderDir) : null;
+  const folderId = folderDir !== '.' ? await ensureFolderRows(mountPointId, folderDir) : null;
   const createdAt = times.createdAt ?? undefined;
 
   const nativeText = textDocumentTypeOf(relativePath, bytes);
@@ -202,7 +203,7 @@ export async function applyStoreAction(
 
   switch (action.kind) {
     case 'mkdir':
-      await ensureFolderPath(mountPointId, action.relativePath);
+      await ensureFolderRows(mountPointId, action.relativePath);
       return;
 
     case 'create':
@@ -241,7 +242,7 @@ export async function applyStoreAction(
       const expected = action.expectedStoreCaptionSha256 ?? descriptionSha256('');
       const found = descriptionSha256(link.description ?? '');
       if (found !== expected) throw new StoreRaceError(`The description of ${action.relativePath}`, expected, found);
-      await writeCaption({ linkId: link.id, fileId: link.fileId, blobId }, action.description ?? '', repos);
+      await writingThrough('begun-sync', () => writeCaption({ linkId: link.id, fileId: link.fileId, blobId }, action.description ?? '', repos));
       return;
     }
 
@@ -260,7 +261,7 @@ export async function applyStoreAction(
     case 'rmdir':
       // Refuses a non-empty folder; the planner has already ordered this
       // after every file deletion beneath it.
-      await deleteDatabaseFolder(mountPointId, action.relativePath);
+      await writingThrough('begun-sync', () => deleteDatabaseFolder(mountPointId, action.relativePath));
       return;
 
     default:

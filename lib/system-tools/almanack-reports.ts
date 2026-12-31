@@ -20,7 +20,7 @@ import type { RequestContext } from '@/lib/api/middleware';
 import { readJsonBody } from '@/lib/api/request-body';
 import { buildContentDisposition } from '@/lib/api/content-disposition';
 import { storeRefusalResponse } from '@/lib/api/stored-file-delete';
-import { badRequest, notFound, serverError, successResponse } from '@/lib/api/responses';
+import { badRequest, notFound, serverError, storeWriteErrorResponse, successResponse } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import { generateAndSaveAlmanack } from '@/lib/tools/almanack';
 import { runStoppable } from '@/lib/process/stoppable-runs';
@@ -275,6 +275,8 @@ export async function handleCapabilitiesReportDelete(req: Request, context: Requ
     return successResponse({ success: true });
   } catch (error) {
     if (error instanceof z.ZodError) throw error;
+    const refused = storeWriteErrorResponse(error);
+    if (refused) return refused;
     logger.error(
       '[System Tools v1] Failed to delete capabilities report',
       { userId: user.id },

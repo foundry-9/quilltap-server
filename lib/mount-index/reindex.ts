@@ -19,6 +19,7 @@
  * @module mount-index/reindex
  */
 
+import { guardStoreWriteById } from './store-write-guard';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { getRepositories } from '@/lib/repositories/factory';
@@ -263,6 +264,11 @@ async function isReadFromDatabase(mountPoint: DocMountPoint, link: DocMountFileL
   return held;
 }
 
+/** Refuse to index the files of a store that takes no write now. */
+async function refuseWhenShut(mountPointId: string, relativePath?: string): Promise<void> {
+  await guardStoreWriteById(mountPointId, 'index', { door: 'reindexLinks', relativePath });
+}
+
 /**
  * Hand one link to its store's indexer. A folder-backed store's files are on
  * disk, but for the uploads it keeps in the database, which are read from there
@@ -274,6 +280,8 @@ async function reindexLink(
   link: DocMountFileLinkWithContent,
   force: boolean,
 ): Promise<LinkOutcome> {
+  // Asked again for each: a large store takes a while, and may be switched off meanwhile.
+  await refuseWhenShut(mountPoint.id, link.relativePath);
   try {
     if (isPictureWithText(link)) {
       const outcome = await rechunkPictureText(link, getRepositories(), { force });
@@ -293,6 +301,12 @@ async function reindexLink(
   }
 }
 
+/**
+ * Make the search chunks of a store's files again, or of those in `path`.
+ *
+ * @throws StoreShutError when the store is switched off or being converted, also
+ *   when that happens on the way; what was indexed by then stays
+ */
 export async function reindexLinks(
   mountPoint: DocMountPoint,
   options: ReindexOptions = {},
@@ -310,6 +324,8 @@ export async function reindexLinks(
   let failed = 0;
   let skipped = 0;
   const errors: ReindexResult['errors'] = [];
+
+  await refuseWhenShut(mountPoint.id, scope || undefined);
 
   for (const link of inScope) {
     if (!shouldProcess(mountPoint, link, force)) {

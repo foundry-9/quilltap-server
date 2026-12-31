@@ -27,6 +27,7 @@ jest.mock('@/lib/mount-index/database-store', () => {
   }
   return {
     DatabaseStoreError,
+    guardDocumentWrites: async () => undefined,
     writeDatabaseDocument: jest.fn(async (_mp: string, relativePath: string, content: string) => {
       vault.set(relativePath, content);
       return { mtime: 0 };

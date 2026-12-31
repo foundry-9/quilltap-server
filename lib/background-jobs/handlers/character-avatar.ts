@@ -14,6 +14,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { resolveProfileApiKey } from '@/lib/profiles/resolve-api-key';
 import {
   getCharacterVaultStore,
+  guardCharacterVault,
   writeCharacterAvatarToVault,
 } from '@/lib/file-storage/character-vault-bridge';
 import { logger } from '@/lib/logger';
@@ -46,6 +47,7 @@ import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
 import { figureInCast, seatIdForCharacter } from '@/lib/image-gen/depicted-figure';
 import { MODEL_ROUTE_PREFERENCES, getInstanceSettings } from '@/lib/instance-settings';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
+import { isStoreShut } from '@/lib/mount-index/file-op-error';
 
 /**
  * Point a chat (and the character's per-chat override) at an avatar image.
@@ -294,6 +296,17 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
       });
       return;
     }
+  }
+
+  // A new portrait goes into the vault: a painter is not paid for one it cannot keep.
+  try {
+    await guardCharacterVault(payload.characterId, 'character avatar');
+  } catch (error) {
+    if (!isStoreShut(error)) throw error;
+    logger.debug('[CharacterAvatar] The vault takes no write now; nothing drawn', {
+      context: 'background-jobs.character-avatar', jobId: job.id, chatId: payload.chatId, characterId: payload.characterId,
+    });
+    return;
   }
 
   // Params for the requested profile, used verbatim for generation; only a
@@ -568,6 +581,12 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
       linkId,
     });
   } catch (error) {
+    if (isStoreShut(error)) {
+      logger.info('[CharacterAvatar] The vault was switched off, or a conversion of it began, while the portrait was drawn; it is not kept', {
+        context: 'background-jobs.character-avatar', jobId: job.id, chatId: payload.chatId, characterId: payload.characterId,
+      });
+      return;
+    }
     logger.error('[CharacterAvatar] Failed to save avatar image', {
       context: 'background-jobs.character-avatar',
       jobId: job.id,

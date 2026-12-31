@@ -6,6 +6,7 @@
  * DELETE /api/v1/projects/[id]?action=remove-file - Move a file out to Quilltap Uploads, and unfile it from the project
  */
 
+import { guardLinkStore } from '@/lib/files/link-store-guard';
 import { findStoredFilesBySubject, storedFileNameOf, storedMimeTypeOf } from '@/lib/files/stored-file-records';
 import { folderPathOfLink } from '@/lib/files/refiled-folder';
 import { exists } from '@/lib/api/middleware';
@@ -366,6 +367,7 @@ export async function handleRemoveFile(
       mountPointId: link.mountPointId,
       projectMountPointId: store.ok ? store.mountPointId : null,
     });
+    await guardLinkStore(linkId, 'projects.removeFile');
   }
 
   // Unfiled from the project wherever it now is.

@@ -287,6 +287,8 @@ const ALLOWED: Readonly<Record<string, string>> = {
     'server only: called by handleStorytellerRun, which the storyteller route alone calls',
   'lib/themes/drafts/service.ts#deleteDraftConversations':
     'server only: called by deleteDraft, which the theme-drafts route alone calls',
+  'lib/mount-index/svg-blob-conversion.ts#restoreLastModified':
+    'server only: beside a stored blob, which the child asks for over host-RPC, and in the Console, a restore, an import and a migration',
 
   // ── The child runs it, and `undefined` is done, or only reported ──────────────
   'lib/background-jobs/queue-service.ts#replaceWaitingPayload':

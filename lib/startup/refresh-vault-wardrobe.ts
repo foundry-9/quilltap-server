@@ -29,6 +29,7 @@
  * @module startup/refresh-vault-wardrobe
  */
 
+import { storeTakesWrites } from '@/lib/mount-index/store-write-guard';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
@@ -100,6 +101,12 @@ export async function refreshVaultWardrobe(): Promise<VaultWardrobeRefreshResult
 
     try {
       const items = readLegacyWardrobeRows(character.id);
+      if (!(await storeTakesWrites(mountPointId, 'startup.refreshVaultWardrobe'))) {
+        // Not recorded as projected, so the catch-up pass finds the rows once it does.
+        logger.debug('Vault wardrobe refresh: a vault that takes no write waits', { characterId: character.id, mountPointId, items: items.length });
+        result.skipped++;
+        return;
+      }
 
       // Outfit presets no longer exist as a separate concept — composite
       // wardrobe items (with `componentItemIds`) replace them entirely and
@@ -170,6 +177,11 @@ async function catchUpLateVaults(result: VaultWardrobeRefreshResult): Promise<vo
     }
     result.scanned++;
     try {
+      if (!(await storeTakesWrites(mountPointId, 'startup.refreshVaultWardrobe'))) {
+        logger.debug('Vault wardrobe catch-up: a vault that takes no write waits', { characterId, mountPointId });
+        result.skipped++;
+        return;
+      }
       const legacy = readLegacyWardrobeRows(characterId);
       const vault = await readCharacterVaultWardrobe(mountPointId, characterId);
       const current = vault?.items ?? [];

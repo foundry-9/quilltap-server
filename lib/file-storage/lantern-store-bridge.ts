@@ -27,6 +27,7 @@ import { requireInstanceStore, resolveInstanceStore, writeStoreBlob, type Stored
 import { isJobChild } from '@/lib/process/runtime';
 import type { LinkMetaWrite } from '@/lib/schemas/mount-index.types';
 import { linkMetaWriteOf } from './link-meta-write';
+import { guardStoreWriteById } from '@/lib/mount-index/store-write-guard';
 
 interface LanternStoreTarget {
   mountPointId: string;
@@ -48,6 +49,16 @@ interface WriteLanternBackgroundInput extends LinkMetaWrite {
   /** Top-level folder inside the mount. */
   subfolder: 'generated' | 'tool';
   description?: string;
+}
+
+/**
+ * Refuse a picture the Lantern Backgrounds store cannot take, before a provider
+ * is asked, and paid, to draw it. Throws what the write would. A read, so the
+ * job child asks it itself.
+ */
+export async function guardLanternStore(door: string): Promise<void> {
+  const target = await requireInstanceStore('lanternBackgroundsMountPointId', 'Lantern Backgrounds');
+  await guardStoreWriteById(target.mountPointId, 'write', { door });
 }
 
 /**
@@ -85,8 +96,5 @@ export async function writeLanternBackgroundToMountStore(
     description: input.description,
     ...linkMetaWriteOf(input),
     collision: 'unique-suffix',
-    // A generated background is Quilltap's own write: it lands whatever the
-    // store's `enabled` flag says, and is refused only mid-conversion (#424).
-    allowDisabledStore: true,
   });
 }

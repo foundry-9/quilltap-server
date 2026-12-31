@@ -115,11 +115,11 @@ describe('deriveMountCapabilities', () => {
  * store and says why.
  */
 describe('assertStoreWritable', () => {
-  const VERBS: StoreWriteVerb[] = ['write', 'delete', 'createFolder', 'moveIn', 'moveOut', 'sync'];
+  const VERBS: StoreWriteVerb[] = ['write', 'delete', 'createFolder', 'moveIn', 'moveOut', 'sync', 'index'];
 
-  function refusalOf(mount: DocMountPoint, verb: StoreWriteVerb, opts?: { allowDisabled?: boolean }): FileOpError {
+  function refusalOf(mount: DocMountPoint, verb: StoreWriteVerb): FileOpError {
     try {
-      assertStoreWritable(mount, verb, opts);
+      assertStoreWritable(mount, verb);
     } catch (err) {
       return err as FileOpError;
     }
@@ -161,6 +161,7 @@ describe('assertStoreWritable', () => {
     expect(refusalOf(mount, 'moveIn').message).toMatch(/^Cannot move or copy a file into /);
     expect(refusalOf(mount, 'moveOut').message).toMatch(/^Cannot move a file out of /);
     expect(refusalOf(mount, 'sync').message).toMatch(/^Cannot sync the document store /);
+    expect(refusalOf(mount, 'index').message).toMatch(/^Cannot index the files of the document store /);
   });
 
   it('names the conversion, not the switch, when a disabled store is also mid-conversion', () => {
@@ -181,19 +182,5 @@ describe('assertStoreWritable', () => {
         expect(refusalOf(mount, verb).message).not.toMatch(/mtime mismatch|modified by another process/);
       }
     }
-  });
-
-  describe('allowDisabled (Quilltap\'s own record-keeping)', () => {
-    it.each(VERBS)('lets %s through on a disabled store', (verb) => {
-      expect(() => assertStoreWritable(makeMount({ enabled: false }), verb, { allowDisabled: true })).not.toThrow();
-    });
-
-    it.each(['converting', 'deconverting'] as const)('still refuses while %s', (conversionStatus) => {
-      for (const verb of VERBS) {
-        const err = refusalOf(makeMount({ conversionStatus }), verb, { allowDisabled: true });
-        expect(err.code).toBe('CONFLICT');
-        expect(refusalOf(makeMount({ conversionStatus, enabled: false }), verb, { allowDisabled: true }).code).toBe('CONFLICT');
-      }
-    });
   });
 });

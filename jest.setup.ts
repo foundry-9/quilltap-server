@@ -241,6 +241,7 @@ jest.mock('@/lib/file-storage/manager', () => {
 // post-fallback writers (character avatars, Lantern backgrounds, project files)
 // don't need to spin up real mounts. Tests can override per-suite as needed.
 jest.mock('@/lib/file-storage/lantern-store-bridge', () => ({
+  guardLanternStore: jest.fn().mockResolvedValue(undefined),
   getLanternBackgroundsStore: jest.fn().mockResolvedValue({ mountPointId: 'mock-lantern-mount' }),
   writeLanternBackgroundToMountStore: jest.fn().mockResolvedValue({
     storageKey: 'mount-blob:mock-lantern-mount:mock-blob-id',
@@ -254,6 +255,7 @@ jest.mock('@/lib/file-storage/lantern-store-bridge', () => ({
 }))
 
 jest.mock('@/lib/file-storage/character-vault-bridge', () => ({
+  guardCharacterVault: jest.fn().mockResolvedValue(undefined),
   getCharacterVaultStore: jest.fn().mockResolvedValue({ mountPointId: 'mock-vault-mount', mountPointName: 'Mock Vault' }),
   writeCharacterAvatarToVault: jest.fn().mockResolvedValue({
     storageKey: 'mount-blob:mock-vault-mount:mock-blob-id',

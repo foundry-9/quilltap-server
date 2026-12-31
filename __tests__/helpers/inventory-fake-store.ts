@@ -261,6 +261,7 @@ export function databaseStoreModule() {
   }
   return {
     DatabaseStoreError,
+    guardDocumentWrites: async () => undefined,
     writeDatabaseDocument: jest.fn(async (mp: string, path: string, content: string) => {
       putDoc(mp, path, content);
       return { mtime: Date.now() };

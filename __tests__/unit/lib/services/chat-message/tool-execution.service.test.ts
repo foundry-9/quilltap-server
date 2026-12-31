@@ -13,6 +13,7 @@ import {
 import * as toolExecutor from '@/lib/chat/tool-executor'
 import type { ToolMessage, GeneratedImage } from '@/lib/services/chat-message/types'
 
+jest.mock('@/lib/files/link-store-guard', () => jest.requireActual('@/__tests__/helpers/stores-switched-on').linkStoresSwitchedOn())
 jest.mock('@/lib/logging/create-logger', () => ({
   createServiceLogger: jest.fn(() => ({
     info: jest.fn(),

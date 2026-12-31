@@ -41,7 +41,7 @@ import {
   type WardrobeToolContext,
 } from './wardrobe-handler-shared';
 import { toError } from '@/lib/error-utils';
-import { publicErrorMessage } from '@/lib/public-error-text';
+import { toolErrorMessage } from '@/lib/tool-failure';
 
 /** Every wardrobe tool runs in the same context (see `WardrobeToolContext`). */
 export type WardrobeCreateToolContext = WardrobeToolContext;
@@ -368,7 +368,7 @@ export async function executeWardrobeCreateTool(
       item_id: '',
       title: '',
       equipped: false,
-      error: publicErrorMessage(error, 'Unknown error during wardrobe item creation'),
+      error: toolErrorMessage(error, 'Unknown error during wardrobe item creation'),
     };
   }
 }

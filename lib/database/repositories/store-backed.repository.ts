@@ -60,8 +60,11 @@ export interface StoreOverlayBinding<TRow, TEntity = TRow> {
   /** Hydrate a list. A row whose store cannot be used is left out, logged, and handed to `onDropped`. */
   applyOverlay(rows: TRow[], onDropped?: OnRowDropped): Promise<TEntity[]>;
   applyOverlayOne(row: TRow | null): Promise<TEntity | null>;
-  /** Route the store fields to the store; return what the row should receive. */
-  applyWriteOverlay(id: string, patch: Partial<TEntity>, existing?: TRow | null): Promise<Partial<TRow>>;
+  /**
+   * Route the store fields to the store, all of them or none; return what the row
+   * should receive. With `checkOnly`, ask all that the write asks and write nothing.
+   */
+  applyWriteOverlay(id: string, patch: Partial<TEntity>, existing?: TRow | null, opts?: { checkOnly?: boolean }): Promise<Partial<TRow>>;
   /** Project an in-memory entity into its (fresh) store. */
   writeManagedFields(mountPointId: string, entity: TEntity): Promise<void>;
   /** Provision (or find) the entity's official store and record the pointer. */
@@ -454,6 +457,23 @@ export abstract class AbstractStoreBackedRepository<
       `Error updating ${label.toLowerCase()}`,
       { [this.store.idLogKey]: id },
     );
+  }
+
+  /**
+   * Refuse an {@link update} whose store files could not be written, and write
+   * nothing: the store takes no write, or one of the files is a hard link into
+   * one that takes none. For the job child, which hands an update over instead
+   * of making it. A patch of row fields alone, and a row with no store yet, are
+   * the update's own to answer.
+   *
+   * @throws what the update would, or when the row cannot be read
+   */
+  async assertUpdatable(id: string, data: Partial<TEntity>): Promise<void> {
+    const fields = new Set(this.store.managedFields);
+    if (!Object.keys(data).some(field => fields.has(field))) return;
+    const existing = await this.readForUpdate(id);
+    if (!(existing as Record<string, unknown> | null)?.[this.pointerField]) return;
+    await this.store.applyWriteOverlay(id, data, existing, { checkOnly: true });
   }
 
   /**

@@ -119,6 +119,9 @@ const ASKS_NOTHING: Record<string, string> = {
   'projects.assertCreatable': 'checks the payload in memory',
   'groups.assertCreatable': 'checks the payload in memory',
   'chats.assertCreatable': 'checks the payload in memory',
+  'characters.assertUpdatable': 'a patch of row fields alone names no store',
+  'projects.assertUpdatable': 'a patch of row fields alone names no store',
+  'groups.assertUpdatable': 'a patch of row fields alone names no store',
 }
 
 function argumentFor(type: string): unknown {

@@ -1389,6 +1389,29 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
     },
   },
 
+  // Remove the copies of a deleted or withdrawn chat summary from the vaults that
+  // took no write when they were to go. After the job processor and the vault
+  // backfill, as the phase above. Fire-and-forget: one settings read when nothing
+  // is owed.
+  {
+    id: 'settle-summary-removals',
+    roles: SERVER,
+    needs: ['character-vault-backfill', 'schedulers-and-watchers'],
+    onError: warn('Failed to import the settling of owed summary removals'),
+    async run(ctx) {
+      const { logger } = booted(ctx);
+      const { settleOwedSummaryRemovals } = await import('@/lib/file-storage/conversation-summary-vault-bridge');
+      void Promise.allSettled([ctx.vaultBackfillSettled])
+        .then(() => inBackground('settle-summary-removals', settleOwedSummaryRemovals))
+        .catch((settleError) => {
+          logger.warn('Settling the owed summary removals failed; it runs again next boot', {
+            context: SERVER_STARTUP_LOG_CONTEXT,
+            error: getErrorMessage(settleError),
+          });
+        });
+    },
+  },
+
   // Give memories that a wake before 5.1 stripped their chat, project, subject
   // and dates back from the archive bundles still on disk, once per instance.
   // After the migrations and the file store. Fire-and-forget, and not held by the

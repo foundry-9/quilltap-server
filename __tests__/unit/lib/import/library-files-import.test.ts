@@ -11,6 +11,8 @@
  * a `library_file`, and for a `file` record the live link its alias names.
  */
 
+jest.mock('@/lib/files/link-store-guard', () => jest.requireActual('@/__tests__/helpers/stores-switched-on').linkStoresSwitchedOn())
+jest.mock('@/lib/mount-index/store-write-guard', () => jest.requireActual('@/__tests__/helpers/stores-switched-on').storesSwitchedOn())
 jest.mock('@/lib/logger', () => ({
   logger: {
     debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(),

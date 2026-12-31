@@ -17,7 +17,7 @@
 import { requestUrl } from '@/lib/api/request-url';
 import { createContextHandler, withCollectionActionDispatch, type RequestContext } from '@/lib/api/middleware';
 import { createServiceLogger } from '@/lib/logging/create-logger';
-import { badRequest, created, notFound, pathTakenErrorResponse, serverError, successResponse } from '@/lib/api/responses';
+import { badRequest, created, notFound, storeWriteErrorResponse, serverError, successResponse } from '@/lib/api/responses';
 import { byChatActivityDesc } from '@/lib/chat/chat-activity';
 import {
   discardConsoleAttachment,
@@ -158,7 +158,7 @@ async function handleUpload(req: Request, context: RequestContext) {
     logger.debug('Calliope upload stored', { linkId: attachment.id, path: attachment.path, size: attachment.size });
     return created(attachment);
   } catch (error) {
-    const noRoom = pathTakenErrorResponse(error);
+    const noRoom = storeWriteErrorResponse(error);
     if (noRoom) return noRoom;
     logger.error('Calliope upload failed', { filename: file.name, error: getErrorMessage(error) });
     return serverError('The attachment could not be stored');

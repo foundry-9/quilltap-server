@@ -64,10 +64,38 @@ The buttons on a card are **Scan**, **Convert** (or **Deconvert**, on a database
 
 Click the pencil on a card, or click **Edit** on a store's own page. The dialog changes only the fields you change, so renaming a disabled store leaves it disabled.
 
-- **Enabled**: turn this off and the store is not scanned or searched. Your files are not touched. While it is off, adding, changing, moving or deleting a file in it from the Scriptorium, with a character's document tools or with the `quilltap stores` commands is refused. Quilltap still keeps its own records there, such as a character's files in that character's vault, pictures it generates and files you attach to a chat. When you turn it on again, Quilltap indexes any uploaded files and kept pictures that are not searchable yet, in the background. For other files that changed in the meantime, click **Scan** on the store's card.
+- **Enabled**: turn this off and the store is not scanned or searched. Your files are not touched. While it is off, nothing is written to it: not by you, not by a character, and not by Quilltap itself. See "What stops while a store is off" below. When you turn it on again, Quilltap indexes any uploaded files and kept pictures that are not searchable yet, in the background. For other files that changed in the meantime, click **Scan** on the store's card.
 - **Include Patterns** and **Exclude Patterns**: empty a field to clear its patterns.
 - **Name**, **Contents** and **Path** work as when you add a store. A character's own vault keeps its name, its **Character** classification and its database storage. To rename the vault, rename the character.
 - **Type**: a store that reads a folder can be switched between **Filesystem** and **Obsidian** here. A database-backed store shows a note in place of the choices.
+
+### What stops while a store is off
+
+While a store is off, no file, text or caption in it changes, unless you import a file and tell it to overwrite that store. If you delete a tag or a project, its mark is still taken off the store's files. An action that would change the store is refused with a message that names the store and says it is disabled, and nothing is saved. If you turn a store off while something is being saved, moved or copied, part of it may already be done; the message usually says which part. Changes that characters make in an autonomous room are saved at the end of each turn. If the store is off by then, they are not saved, and an object that one character gave to another stays with the character who gave it. Reading goes on: a character still speaks from the files in its vault, and saved state, scenarios and image styles are still used.
+
+Several features keep what they need in a store. While that store is off, they cannot save:
+
+| Store that is off | What you cannot do until you turn it on |
+|---|---|
+| A character's vault | Edit the character's description, personality, prompts, scenarios or fact sheet. Change its wardrobe or Inventory. Save a portrait or a picture to its album. Send it a letter. Archive it or wake it. |
+| A project's store | Change the project's instructions, settings or saved state. Add or change its files, scenarios, wardrobe or Inventory. |
+| A group's store | The same for the group. |
+| **Quilltap General** | Change the scenarios, wardrobe, Inventory, Atlas entries, image styles and saved state that every chat shares. Attach a file in the Brahma console. |
+| **Quilltap Uploads** | Attach a file to a chat that is not in a project. Save a picture to My Photos. |
+| **Lantern Backgrounds** | Generate a picture. |
+| Any store | Change a file, caption or tag in it. **Scan**, **Re-chunk** or sync it. Save a file in another store that has a hard link in this one. |
+
+A character that tries one of these with a tool is told that it cannot be done right now. It is not told the store's name.
+
+Work that Quilltap does by itself is skipped without a message:
+
+- Story backgrounds and automatic portraits are not drawn, so no image provider is charged for them. They are not drawn later either; the next one is drawn once the store is on.
+- A chat summary is not copied into a vault that is off. The next summary of that chat is.
+- When you delete a chat, or change a message its summary covers, the copy of the summary in a vault that is off stays there for now. Quilltap removes it when you turn the vault on.
+- A character's Commonplace Book files are not updated. Quilltap writes them the next time it starts after you turn the vault on.
+- A new picture description is not saved with a copy of the picture in a store that is off. If every copy is in such a store, the picture is not described, and no model is charged for it.
+
+An import adds nothing to a store that is off, and says so. The exception is an import that you tell to overwrite the store. That import also sets the store's **Enabled** switch to what it was where the file was exported, so a store that was off here can come back on. If the file brings a store in switched off, the import warns you and names the store. Restoring a backup brings back every store as it was in the backup, including the ones that were off.
 
 While a store is being converted, you can rename it, but you cannot change its path, type, patterns or **Enabled** setting. Quilltap refuses such a change and says that a conversion is in progress. Make the change once the **Converting** or **Deconverting** badge clears.
 
@@ -192,7 +220,7 @@ Every file has a ⋮ menu. Which items appear depends on the store and the file:
 
 Each folder has a ⋮ menu with **Rename**, **Move to…**, **Copy to…** and **Delete**. Moving a folder within its store carries everything inside. Documents from the folder that are open in Document Mode stay open at their new place, even if you opened them through a symbolic link to the folder or to the file. The same is true when you rename a scenario, or rename or re-file an Atlas entry, garment, inventory item or disguise, on its own page: its file stays open under the new name. An empty folder can be renamed, moved, copied and deleted too, including one that is left after you delete the uploaded files in it. Copying a folder copies every file the store indexes. If other files or symbolic links are left behind, a message says so, but it does not mention hidden files (names that start with a dot). See [Organizing Files](file-organization.md). Deleting a folder deletes what is inside it, after a confirmation whose button reads **Remove folder**. If any file inside is in use, for example as a character's portrait, Quilltap lists the uses and asks a second time before it deletes anything. On a filesystem store, Quilltap refuses to delete a folder that holds files it does not index, so nothing on your disk disappears unseen. If you move a folder that holds a document open in a chat, the chat follows the document to its new address. If you delete a file or a folder, documents from it are closed in every chat that has them open. The same happens when a sync with a folder deletes the file from the store.
 
-A disabled store, or a store in the middle of a conversion, offers only viewing and downloading. This applies to everything that writes to the store, not only to this page. A save from Document Mode, a character's document tool and a `quilltap stores` command are all refused, with a message that says the store is disabled or is being converted.
+A disabled store, or a store in the middle of a conversion, offers only viewing and downloading. This applies to everything that writes to the store, not only to this page, and to Quilltap's own records too (see "What stops while a store is off" above). A save from Document Mode, a character's document tool and a `quilltap stores` command are all refused, with a message that says the store is disabled or is being converted.
 
 ## Store names and capitalization
 
@@ -387,7 +415,7 @@ Earlier versions of Quilltap allowed this in database-backed stores. **Convert**
 
 **A character says a file does not exist, but I can see it.** Check the file's frontmatter for `character_read: false`. Also check that the store is linked to the project, or is the character's own vault or a group store, because characters only reach stores connected to them.
 
-**A save, an upload or a character's tool says the store is being converted, or is disabled.** Quilltap refuses every change to a store while it is being converted, and to a store you have switched off. Nothing was written. For a conversion, wait until the **Converting** or **Deconverting** badge clears, then try again. For a disabled store, click the pencil on its card, turn **Enabled** on and save.
+**A save, an upload or a character's tool says the store is being converted, or is disabled.** Quilltap refuses every change to a store while it is being converted, and to a store you have switched off. This includes features that keep their files in a store, such as a character's page or the wardrobe; "What stops while a store is off" above lists them. Nothing was written. For a conversion, wait until the **Converting** or **Deconverting** badge clears, then try again. For a disabled store, click the pencil on its card, turn **Enabled** on and save.
 
 **Convert or Deconvert failed.** Hover over **Conversion error** on the card for the reason. A failed Convert leaves your original files on disk unchanged. A failed Deconvert leaves every file in the database. In both cases you can try again.
 

@@ -31,6 +31,7 @@ import { publicErrorMessage } from '@/lib/public-error-text';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { getRepositories } from '@/lib/repositories/factory';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
+import { isStoreShut } from './file-op-error';
 import { ensureFolderPath } from './folder-paths';
 import { nextUniqueMountPointName } from './unique-mount-point-name';
 
@@ -108,7 +109,14 @@ async function ensureOne({ pointer, name, folders }: BuiltInStore): Promise<Buil
   const orphan = all.find((store) => store.name === name && store.mountType === 'database' && store.storeType === 'documents');
   const storeId = orphan?.id ?? (await createStoreNamed(nextUniqueMountPointName(new Set(all.map((store) => store.name)), name)));
 
-  for (const folder of folders) await ensureFolderPath(storeId, folder);
+  try {
+    for (const folder of folders) await ensureFolderPath(storeId, folder);
+  } catch (error) {
+    // One that was here and is switched off is adopted as it is: the pointer is
+    // not a write into it. The writers make the folder of a file as they go.
+    if (!orphan || !isStoreShut(error)) throw error;
+    logger.info('Adopted a built-in store that takes no write now; its missing folders were not made', { pointer, storeId });
+  }
   // Last, so that a pointer never names a store that is half made.
   await setBuiltInStorePointer(pointer, storeId);
 

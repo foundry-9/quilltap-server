@@ -13,6 +13,7 @@
  * @module startup/backfill-character-vaults
  */
 
+import { storeTakesWrites } from '@/lib/mount-index/store-write-guard';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { processSingleton } from '@/lib/utils/process-singleton';
@@ -100,6 +101,10 @@ export async function backfillCharacterVaults(): Promise<BackfillResult> {
         // row has nothing to put back in them.
         try {
           await readCharacterVaultPropertiesForWrite(outcome.mountPointId, character.id);
+          if (!(await storeTakesWrites(outcome.mountPointId, 'startup.backfillCharacterVaults'))) {
+            logger.debug('Nothing is seeded in a vault that takes no write', { characterId: character.id, mountPointId: outcome.mountPointId });
+            return;
+          }
           if (await ensureCharacterPropertiesFile(outcome.mountPointId)) {
             result.propertiesSeeded++;
             logger.warn('Seeded an absent properties.json with defaults', {

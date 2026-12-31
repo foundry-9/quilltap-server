@@ -17,6 +17,9 @@ import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata } from '@/lib/schemas/types';
 import { getInstanceSettings } from '@/lib/instance-settings';
 import { getErrorMessage, toError } from '@/lib/error-utils';
+import { guardBackdropStore } from '@/lib/file-storage/backdrop-store';
+import { storeWriteErrorResponse } from '@/lib/api/responses';
+import { storeRefusalResponse } from '@/lib/api/stored-file-delete';
 
 /**
  * Handle get-background action
@@ -119,6 +122,9 @@ export async function handleRegenerateBackground(
       return badRequest('No characters present in chat to generate background for.');
     }
 
+    // The job skips quietly when the picture has nowhere to go; a person who asks is told.
+    await guardBackdropStore(chat.projectId ?? null, 'regenerate-background');
+
     // Queue the story background generation job
     const { jobId, isNew } = await enqueueStoryBackgroundGeneration({
       chatId: chat.id,
@@ -157,6 +163,9 @@ export async function handleRegenerateBackground(
       jobId,
     });
   } catch (error) {
+    // A store that takes no write, or a project with no store that can keep a picture.
+    const refused = storeWriteErrorResponse(error) ?? storeRefusalResponse(error, 'regenerate background', { chatId });
+    if (refused) return refused;
     logger.error('[Chats v1] Failed to queue story background regeneration', {
       chatId,
       error: getErrorMessage(error),

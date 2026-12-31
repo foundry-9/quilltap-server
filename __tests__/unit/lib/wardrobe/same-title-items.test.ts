@@ -26,6 +26,7 @@ jest.mock('@/lib/repositories/factory', () => ({
   }),
 }));
 jest.mock('@/lib/mount-index/database-store', () => ({
+  guardDocumentWrites: async () => undefined,
   writeDatabaseDocument: async (_m: string, p: string, c: string) => {
     writeCount++;
     if (failOnWrite && writeCount === failOnWrite) throw new Error('simulated failure on write ' + writeCount);

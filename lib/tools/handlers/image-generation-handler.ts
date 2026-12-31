@@ -4,7 +4,7 @@
  */
 
 import { getRepositories } from '@/lib/repositories/factory';
-import { writeLanternBackgroundToMountStore } from '@/lib/file-storage/lantern-store-bridge';
+import { guardLanternStore, writeLanternBackgroundToMountStore } from '@/lib/file-storage/lantern-store-bridge';
 
 import { createImageProvider } from '@/lib/llm/plugin-factory';
 import { ensurePluginsLoaded } from '@/lib/plugins/ensure-loaded';
@@ -40,8 +40,7 @@ import {
 import { logger } from '@/lib/logger';
 import { getInheritedTags } from '@/lib/files/tag-inheritance';
 import { getErrorMessage } from '@/lib/error-utils';
-import { publicErrorMessage } from '@/lib/public-error-text';
-import { toolFailureText } from '@/lib/tool-failure';
+import { toolErrorMessage, toolFailureText } from '@/lib/tool-failure';
 import {
   resolveConciergeSettings,
   type ResolvedConciergePolicy,
@@ -511,6 +510,14 @@ async function generateImagesWithProvider(options: ProviderGenerationOptions): P
     return attemptWith(prompt, profile)(profile, key);
   };
 
+  // Before a provider is paid for pictures that could not be kept.
+  try {
+    await guardLanternStore('generate_image');
+  } catch (error) {
+    logger.debug('[ImageGeneration] Nothing drawn: the pictures have nowhere to go', { chatId, error: getErrorMessage(error) });
+    throw new ImageGenerationError('STORAGE_ERROR', `No image was made: ${toolFailureText(error, 'generate_image')}`);
+  }
+
   let outcome;
   try {
     outcome = await generateImageWithConciergeFailover(
@@ -519,7 +526,7 @@ async function generateImagesWithProvider(options: ProviderGenerationOptions): P
       { userId, chatId, purpose: 'tool', conciergePolicy, chat, primaryVia, excludeProfileIds: excludeImageProfileIds },
     );
   } catch (error) {
-    const errorMessage = publicErrorMessage(error);
+    const errorMessage = toolErrorMessage(error);
     const trail = getConciergeTrail(error);
     logger.error('Image generation failed:', {
       errorMessage: getErrorMessage(error),
@@ -586,7 +593,7 @@ async function generateImagesWithProvider(options: ProviderGenerationOptions): P
     throw new ImageGenerationError(
       'STORAGE_ERROR',
       'Failed to save generated images',
-      publicErrorMessage(error)
+      toolErrorMessage(error)
     );
   }
 }
@@ -1788,7 +1795,7 @@ async function runImageGenerationTool(
     }
 
     // Unexpected error
-    const errorMessage = publicErrorMessage(error);
+    const errorMessage = toolErrorMessage(error);
     errorResponse.message = `An unexpected error occurred: ${errorMessage}`;
     return errorResponse;
   }

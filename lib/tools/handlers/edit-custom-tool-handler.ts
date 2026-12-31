@@ -24,8 +24,7 @@
 
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
-import { publicErrorMessage } from '@/lib/public-error-text';
-import { toolFailureText } from '@/lib/tool-failure';
+import { toolErrorMessage, toolFailureText } from '@/lib/tool-failure';
 import {
   loadToolsFromMount,
   toolDefinitionPathFor,
@@ -238,7 +237,7 @@ export async function executeEditCustomTool(
       definitionPath,
       error: getErrorMessage(error),
     });
-    return failure(publicErrorMessage(error), definitionPath);
+    return failure(toolErrorMessage(error), definitionPath);
   }
 }
 

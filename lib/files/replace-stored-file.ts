@@ -26,6 +26,7 @@
  * @module files/replace-stored-file
  */
 
+import { guardStoreWriteById } from '@/lib/mount-index/store-write-guard';
 import path from 'path';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -108,6 +109,7 @@ async function replaceLink(link: DocMountFileLinkWithContent, input: ReplaceStor
 
 /** The upload holds what the file holds: it is filed for the upload's subjects and tags too. */
 async function refileOnly(link: DocMountFileLinkWithContent, { category, addSubjects, addTags }: RefiledAs): Promise<ReplacedFile> {
+  await guardStoreWriteById(link.mountPointId, 'write', { door: 'replaceStoredFile.refileOnly', relativePath: link.relativePath });
   const { docMountLinkMeta } = getRepositories();
   const filed = linkMetaFromFileRow({ source: 'UPLOADED', category, linkedTo: [...addSubjects], tags: [...addTags] });
   // Meta the file has stands; the tags are then added to it.

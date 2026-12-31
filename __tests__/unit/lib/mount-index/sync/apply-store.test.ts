@@ -7,15 +7,16 @@ import {
 import { sha256OfString, sha256OfBuffer } from '@/lib/utils/sha256';
 import type { SyncAction } from '@/lib/mount-index/sync/types';
 
+jest.mock('@/lib/files/link-store-guard', () => jest.requireActual('@/__tests__/helpers/stores-switched-on').linkStoresSwitchedOn());
 jest.mock('@/lib/repositories/factory');
-jest.mock('@/lib/mount-index/folder-paths', () => ({ ensureFolderPath: jest.fn(), assertRoomToSave: jest.fn() }));
+jest.mock('@/lib/mount-index/folder-paths', () => ({ ensureFolderRows: jest.fn(), assertRoomToSave: jest.fn() }));
 jest.mock('@/lib/mount-index/database-store', () => ({ deleteDatabaseFolder: jest.fn() }));
 jest.mock('@/lib/mount-index/post-write-reindex', () => ({ reindexAfterDatabaseWrite: jest.fn() }));
 jest.mock('@/lib/mount-index/db-store-events', () => ({ emitDocumentWritten: jest.fn() }));
 jest.mock('@/lib/mount-index/store-file', () => ({ extractBlobText: jest.fn() }));
 
 const getRepositoriesMock = jest.requireMock('@/lib/repositories/factory').getRepositories as jest.Mock;
-const ensureFolderPath = jest.requireMock('@/lib/mount-index/folder-paths').ensureFolderPath as jest.Mock;
+const ensureFolderPath = jest.requireMock('@/lib/mount-index/folder-paths').ensureFolderRows as jest.Mock;
 const deleteDatabaseFolder = jest.requireMock('@/lib/mount-index/database-store').deleteDatabaseFolder as jest.Mock;
 const reindex = jest.requireMock('@/lib/mount-index/post-write-reindex').reindexAfterDatabaseWrite as jest.Mock;
 const emitWritten = jest.requireMock('@/lib/mount-index/db-store-events').emitDocumentWritten as jest.Mock;

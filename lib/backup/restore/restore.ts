@@ -58,6 +58,7 @@ import {
   rewriteCommonplaceMirrorsAfterRestore,
 } from '@/lib/startup/rewrite-commonplace-mirrors';
 import { writeDatabaseDocument } from '@/lib/mount-index/database-store';
+import { writingThrough } from '@/lib/mount-index/write-through';
 import { enqueueEmbeddingReindexAll } from '@/lib/background-jobs/queue-service';
 import { getDefaultEmbeddingProfile } from '@/lib/embedding/embedding-service';
 import { findEmbeddingProfilesLackingKey } from '@/lib/embedding/profile-key';
@@ -821,7 +822,7 @@ async function restoreArchive(
     try {
       // The backup's own record carries the content; a fresh vault gets it
       // (the same provisioning a create performs — never a raw row, #148).
-      await globalRepos.characters.provisionOfficialStore({ ...character, characterDocumentMountPointId: null });
+      await writingThrough('restore', () => globalRepos.characters.provisionOfficialStore({ ...character, characterDocumentMountPointId: null }));
       warnings.push(`The character "${character.name}" was given a fresh vault because its own could not be restored`);
       moduleLogger.warn('Re-provisioned a character vault whose archived store failed to restore', { characterId: character.id, mountPointId });
     } catch (error) {
@@ -836,7 +837,7 @@ async function restoreArchive(
   for (const { kind, entity, mountPointId, provision } of reprovisionStores) {
     if (restoredMountPointIds.has(mountPointId)) continue;
     try {
-      await provision();
+      await writingThrough('restore', provision);
       warnings.push(`The ${kind} "${entity.name}" was given a fresh store because its own could not be restored`);
       moduleLogger.warn('Re-provisioned an official store whose archived store failed to restore', { kind, id: entity.id, mountPointId });
     } catch (error) {
@@ -981,7 +982,7 @@ async function restoreArchive(
     const written = linkMetaFromFileRow(file);
     const refiledFromFolder = projectId ? null : recordedFolderOf(file.folderPath);
     const subjects = [...(written?.subjects ?? []), ...(projectId ? [projectId] : [])];
-    const { linkId: restoredLinkId } = await writeLibraryFileBytes({
+    const { linkId: restoredLinkId } = await writingThrough('restore', () => writeLibraryFileBytes({
       filename: file.originalFilename,
       content: fileBuffer,
       contentType: file.mimeType,
@@ -995,7 +996,7 @@ async function restoreArchive(
             subjects: Array.from(new Set(subjects)),
           }
         : {}),
-    });
+    }));
     replayedFileRows.push({ id: file.id, archivedId: originalFile.id, linkId: restoredLinkId });
     moduleLogger.debug('Replayed a backup file row as a stored file', {
       fileId: file.id,
@@ -1272,7 +1273,7 @@ async function restoreArchive(
       if (item.characterId == null && !(await resolveInstanceStore(getGeneralMountPointId, 'Quilltap General'))) {
         throw new Error('Quilltap General is not there');
       }
-      return globalRepos.wardrobe.create(itemData, { id: item.id, ...archivedTimestamps(item) });
+      return writingThrough('restore', () => globalRepos.wardrobe.create(itemData, { id: item.id, ...archivedTimestamps(item) }));
     });
   };
   const sharedWardrobeItems: NonNullable<typeof data.wardrobeItems> = [];
@@ -1299,7 +1300,7 @@ async function restoreArchive(
   for (const fix of wardrobeImagePointerFixes) {
     if (tombstonedVaults.has(fix.mountPointId) || tombstonedVaults.has(fix.sourceMountPointId)) continue;
     try {
-      if (await updateMountWardrobeItem(fix.mountPointId, fix.itemId, { imageFileId: fix.imageFileId })) {
+      if (await writingThrough('restore', () => updateMountWardrobeItem(fix.mountPointId, fix.itemId, { imageFileId: fix.imageFileId }))) {
         wardrobeImagePointersFixed++;
       }
     } catch (error) {
@@ -1350,7 +1351,7 @@ async function restoreArchive(
     }
     for (const [mountPointId, fixes] of byMount) {
       try {
-        fixed += (await kind.write(mountPointId, fixes)).length;
+        fixed += (await writingThrough('restore', () => kind.write(mountPointId, fixes))).length;
       } catch (error) {
         warnings.push(`Failed to repoint ${kind.noun} pictures in a restored store (${mountPointId}): ${publicErrorMessage(error)}`);
         moduleLogger.warn(`Failed to repoint ${kind.noun} pictures after restore`, { mountPointId, count: fixes.length, error });
@@ -1419,7 +1420,7 @@ async function restoreArchive(
   // a numbered suffix, never an overwrite (`legacy-project-files.ts`).
   let legacyProjectFilesRestored = 0;
   if ((data.legacyProjectFiles?.length ?? 0) > 0) {
-    const legacy = await restoreLegacyProjectFiles(rootPath, data.legacyProjectFiles ?? [], warnings);
+    const legacy = await writingThrough('restore', () => restoreLegacyProjectFiles(rootPath, data.legacyProjectFiles ?? [], warnings));
     legacyProjectFilesRestored = legacy.restored;
   }
 
@@ -1731,7 +1732,7 @@ async function restoreArchive(
   // 22o-i. The built-in stores (General, Uploads, Lantern Backgrounds). An
   // archive may carry none, or not the one its pointer names. Made only now:
   // before the archive's rows a new one would take the name theirs needs.
-  const builtInStoresWarning = await ensureBuiltInStoresOrWarning();
+  const builtInStoresWarning = await writingThrough('restore', ensureBuiltInStoresOrWarning);
   if (builtInStoresWarning) warnings.push(builtInStoresWarning);
 
   // 22o-ii. The files that go into Quilltap Uploads (deferred from 22a-bis).
@@ -1775,7 +1776,7 @@ async function restoreArchive(
   for (const { mountPointId, relativePath, content } of readdressed) {
     if (tombstonedVaults.has(mountPointId)) continue;
     try {
-      await writeDatabaseDocument(mountPointId, relativePath, content);
+      await writingThrough('restore', () => writeDatabaseDocument(mountPointId, relativePath, content));
     } catch (error) {
       readdressFailures++;
       moduleLogger.warn('Failed to readdress a restored Commonplace file', { mountPointId, relativePath, error: getErrorMessage(error) });
@@ -1824,7 +1825,7 @@ async function restoreArchive(
   // through them. A newer backup holds link ids already and is unchanged.
   let refoldLinkMetaWritten = 0;
   try {
-    const settled = await applyRestoredFileFold(fileFold, replayedFileRows);
+    const settled = await writingThrough('restore', () => applyRestoredFileFold(fileFold, replayedFileRows));
     warnings.push(...settled.warnings);
     refoldLinkMetaWritten = settled.linkMetaWritten;
     moduleLogger.debug('Re-addressed restored stored-file references', {
@@ -1854,10 +1855,10 @@ async function restoreArchive(
   // After 22p, whose fold still finds files through their blob ids, which
   // the conversion can collect. Only the links this restore wrote are asked
   // about; a newer backup has none to convert.
-  const svgs = await convertWrittenSvgBlobs([
+  const svgs = await writingThrough('restore', () => convertWrittenSvgBlobs([
     ...(data.docMountFileLinks || []).map((link) => link.id),
     ...replayedFileRows.map((row) => row.linkId),
-  ]);
+  ]));
   const svgWarning = svgConversionWarning(svgs.failed);
   if (svgWarning) warnings.push(svgWarning);
 

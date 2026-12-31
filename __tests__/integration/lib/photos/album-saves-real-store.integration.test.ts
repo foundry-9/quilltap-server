@@ -125,7 +125,7 @@ describe.each(WRITERS)('L171: %s', (_name, save, storeOf) => {
   ])('takes no picture while its store is %s, and nothing is stored', async (_state, state, message) => {
     await put(storeOf(), state);
     const before = stored();
-    await expect(save()).rejects.toMatchObject({ name: 'FileOpError', code: 'CONFLICT', message });
+    await expect(save()).rejects.toMatchObject({ name: 'StoreShutError', code: 'CONFLICT', message });
     expect(stored()).toEqual(before);
 
     // The refusal leaves nothing in the way of the next save.
@@ -135,17 +135,11 @@ describe.each(WRITERS)('L171: %s', (_name, save, storeOf) => {
   });
 });
 
-it("L171: a store's album takes no picture while its store is switched off, and nothing is stored", async () => {
-  await put(shelf, OFF);
-  const before = stored();
-  await expect(saveToShelf()).rejects.toMatchObject({ name: 'FileOpError', code: 'CONFLICT', message: SAID.off });
-  expect(stored()).toEqual(before);
-});
-
-it.each(WRITERS.slice(1))('%s still takes a picture while its store is switched off', async (_name, save, storeOf) => {
+it.each(WRITERS)('L171: %s takes no picture while its store is switched off, and nothing is stored', async (_name, save, storeOf) => {
   await put(storeOf(), OFF);
-  const { linkId } = await save();
-  expect((await albumOf(storeOf())).map((link) => link.id)).toContain(linkId);
+  const before = stored();
+  await expect(save()).rejects.toMatchObject({ name: 'StoreShutError', code: 'CONFLICT', message: SAID.off });
+  expect(stored()).toEqual(before);
 });
 
 /** Start a save to the shelf and stop it just before it links its picture; and a picture of its own for the next. */

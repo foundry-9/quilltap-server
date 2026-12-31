@@ -54,8 +54,7 @@ import {
   resolveActorOrigin,
 } from './shared';
 import { getErrorMessage } from '@/lib/error-utils';
-import { publicErrorMessage } from '@/lib/public-error-text';
-import { toolFailureText } from '@/lib/tool-failure';
+import { toolErrorMessage, toolFailureText } from '@/lib/tool-failure';
 
 /**
  * Project a blob tool's optional `uri` onto a `{ mountPoint, path }` pair.
@@ -442,7 +441,7 @@ export async function handleWriteBlob(
       relativePath: target.path,
       error: getErrorMessage(err),
     });
-    return { success: false, error: `Could not store the blob: ${publicErrorMessage(err)}` };
+    return { success: false, error: `Could not store the blob: ${toolErrorMessage(err)}` };
   }
   const sizeBytes = stored.sizeBytes;
   if (!gatedPaths.includes(stored.relativePath)) {

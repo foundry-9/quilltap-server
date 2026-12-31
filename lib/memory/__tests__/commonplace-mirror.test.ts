@@ -92,7 +92,7 @@ describe('mirrorCommonplaceForSubjects', () => {
   it('leaves the file of a bucket it cannot read alone, and counts it as failed (#969)', async () => {
     repos.memories.findHotDigests.mockRejectedValue(new Error('disk I/O error'))
 
-    expect(await rewriteCommonplaceMirror(HOLDER, [LAURA])).toEqual({ written: 0, failed: 1 })
+    expect(await rewriteCommonplaceMirror(HOLDER, [LAURA])).toEqual({ written: 0, failed: 1, waiting: 0 })
 
     // The bridge deletes the file of a bucket handed to it with no digests.
     expect(writeCommonplaceDigestsToVault).not.toHaveBeenCalled()
@@ -106,7 +106,7 @@ describe('mirrorCommonplaceForSubjects', () => {
     })
     ;(writeCommonplaceDigestsToVault as jest.Mock).mockResolvedValue({ written: 1, unchanged: 0, skipped: 0, failed: 1 })
 
-    expect(await rewriteCommonplaceMirror(HOLDER, [LAURA, HOLDER])).toEqual({ written: 1, failed: 2 })
+    expect(await rewriteCommonplaceMirror(HOLDER, [LAURA, HOLDER])).toEqual({ written: 1, failed: 2, waiting: 0 })
 
     const input = (writeCommonplaceDigestsToVault as jest.Mock).mock.calls[0][0]
     expect(input.files.map((f: any) => f.subjectCharacterId)).toEqual([HOLDER])

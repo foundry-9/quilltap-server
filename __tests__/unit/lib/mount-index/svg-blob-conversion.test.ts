@@ -63,7 +63,7 @@ it('converts the links it is given and no other, and puts their dates back', asy
   put('theirs', 'art/theirs.svg');
   await expect(convertWrittenSvgBlobs(['mine', 'never-was'])).resolves.toEqual({ converted: 1, failed: 0 });
   expect(stored()).toEqual(['art/mine.svg']);
-  expect(store.mock.calls[0][0]).toMatchObject({ collisionStrategy: 'overwrite', allowDisabledStore: true, enqueueEmbedding: false });
+  expect(store.mock.calls[0][0]).toMatchObject({ collisionStrategy: 'overwrite', enqueueEmbedding: false });
   expect(setLinkTimestamps.mock.calls).toEqual([['mine', { lastModified: CHANGED }]]);
 });
 

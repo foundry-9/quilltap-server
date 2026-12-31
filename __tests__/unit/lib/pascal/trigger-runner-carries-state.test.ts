@@ -51,8 +51,8 @@ async function fireBoth(
       findById: async () => ({ id: 'char-1', name: 'Ottoline', metadata: {}, characterDocumentMountPointId: 'vault-1' }),
     },
     chats: { findById: async (id: string) => ({ id, projectId: 'project-1', state: structuredClone(stored.chat ?? {}) }), update: jest.fn() },
-    projects: { findById: async (id: string) => ({ id, state: structuredClone(stored.project ?? {}) }), update: jest.fn() },
-    groups: { findById: async (id: string) => ({ id, name: 'The Guild', state: structuredClone(stored.group ?? {}) }), update: jest.fn() },
+    projects: { findById: async (id: string) => ({ id, state: structuredClone(stored.project ?? {}) }), update: jest.fn(), assertUpdatable: async () => undefined },
+    groups: { findById: async (id: string) => ({ id, name: 'The Guild', state: structuredClone(stored.group ?? {}) }), update: jest.fn(), assertUpdatable: async () => undefined },
     groupCharacterMembers: { findByCharacterId: async () => [{ groupId: 'group-1' }] },
   } as never);
   const pair = [tool('a', 'pays the toll', targets[0], 9), tool('b', 'looses an arrow', targets[1], 4)];

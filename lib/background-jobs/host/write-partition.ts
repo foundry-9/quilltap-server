@@ -174,7 +174,7 @@ export function rewriteFolderRefs(
 
   const args = write.args.slice();
   args[at] = next;
-  return { method: write.method, args };
+  return { ...write, args };
 }
 
 /**

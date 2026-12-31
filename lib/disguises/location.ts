@@ -34,6 +34,8 @@ import {
   readMountDisguises,
   renameDisguiseFolderInMount,
   resolveDisguiseMount,
+  guardDisguiseDeleteInMount,
+  guardDisguiseRewritesInMount,
   updateDisguisesManyInMount,
   type DisguiseMount,
   type DisguiseRecordPatch,
@@ -52,6 +54,7 @@ import {
 } from '@/lib/schemas/disguise.types';
 import { isDisguiseDocumentPath, resolveDisguiseFolder, type DisguiseFolder } from '@/lib/disguises/folders';
 import type { ItemFolderLocation } from '@/lib/mount-index/item-folder-location';
+import { guardStoreWriteById } from '@/lib/mount-index/store-write-guard';
 
 export { DisguiseScopeSchema, type DisguiseScope } from '@/lib/schemas/disguise.types';
 export { locationKey } from '@/lib/mount-index/item-folder-location';
@@ -118,8 +121,17 @@ function disguiseLocationForMount(mount: DisguiseMount, id: string | null, origi
     createFolder: (path) => write((target) => createDisguiseFolderInMount(target, path)),
     renameFolder: (path, newName) => write((target) => renameDisguiseFolderInMount(target, path, newName)),
     deleteFolder: (path) => write((target) => deleteDisguiseFolderInMount(target, path)),
-    async writableMountPointId() {
-      return (await writableMount()).mountPointId;
+    async writableMountPointId(rewriting = []) {
+      const target = await writableMount();
+      const { mountPointId } = target;
+      await guardStoreWriteById(mountPointId, 'write', { door: 'disguises location' });
+      if (rewriting.length > 0) await guardDisguiseRewritesInMount(target, rewriting);
+      return mountPointId;
+    },
+    async assertDeletable(ids) {
+      const target = await writableMount();
+      await guardStoreWriteById(target.mountPointId, 'write', { door: 'disguises location' });
+      await guardDisguiseDeleteInMount(target, ids);
     },
   };
 }

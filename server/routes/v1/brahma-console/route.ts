@@ -20,7 +20,7 @@
 import { createContextHandler, withCollectionActionDispatch, type RequestContext } from '@/lib/api/middleware';
 import { readJsonBody } from '@/lib/api/request-body';
 import { createServiceLogger } from '@/lib/logging/create-logger';
-import { badRequest, created, pathTakenErrorResponse, serverError, successResponse } from '@/lib/api/responses';
+import { badRequest, created, storeWriteErrorResponse, serverError, successResponse } from '@/lib/api/responses';
 import { byChatActivityDesc } from '@/lib/chat/chat-activity';
 import { dedupeContextRefs } from '@/lib/brahma-console/writing-context';
 import {
@@ -151,7 +151,7 @@ async function handleUpload(req: Request, context: RequestContext) {
     logger.debug('Console upload stored', { linkId: attachment.id, path: attachment.path, size: attachment.size });
     return created(attachment);
   } catch (error) {
-    const noRoom = pathTakenErrorResponse(error);
+    const noRoom = storeWriteErrorResponse(error);
     if (noRoom) return noRoom;
     logger.error('Console upload failed', { filename: file.name, error: getErrorMessage(error) });
     return serverError('The attachment could not be stored');

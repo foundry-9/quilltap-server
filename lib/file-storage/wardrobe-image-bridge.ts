@@ -33,6 +33,7 @@
  * @module file-storage/wardrobe-image-bridge
  */
 
+import { guardStoreWriteById } from '@/lib/mount-index/store-write-guard';
 import path from 'path';
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
@@ -156,9 +157,6 @@ export async function writeWardrobeItemImage(
     description: input.description ?? '',
     ...linkMetaWriteOf(input),
     collision: input.leafName ? 'overwrite' : 'unique-suffix',
-    // Quilltap's own record of an item's picture: written whatever the
-    // store's `enabled` flag says, refused only mid-conversion (#424).
-    allowDisabledStore: true,
   });
 
   const result: WriteWardrobeItemImageResult = {
@@ -188,7 +186,8 @@ export async function writeWardrobeItemImage(
 /**
  * Remove one picture's link from a mount. `deleteWithGC` drops the blob only
  * when this was its last link — an imported photograph shared with sibling
- * pieces survives. Returns whether a link went; throws when the delete failed.
+ * pieces survives. Returns whether a link went; throws when the delete failed, or the
+ * store takes no write (`StoreShutError`).
  */
 export async function deleteWardrobeItemImageLink(
   mountPointId: string,
@@ -210,6 +209,7 @@ export async function deleteWardrobeItemImageLink(
     return false;
   }
 
+  await guardStoreWriteById(mountPointId, 'delete', { door: 'deleteWardrobeItemImageLink', relativePath });
   const deleted = await repos.docMountFileLinks.deleteWithGC(link.id);
   if (deleted.fileId === null) {
     logger.debug('[WardrobeImageBridge] The link had gone by the time it was deleted', {

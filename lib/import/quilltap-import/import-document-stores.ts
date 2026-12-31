@@ -27,11 +27,12 @@ import {
 } from '@/lib/schemas/mount-index.types';
 import { type ImportOptions, type IdMappingState, type DocumentStoreImportCounts, getPreserveIdsCreateOptions } from './types';
 import { nextUniqueMountPointName } from '@/lib/mount-index/unique-mount-point-name';
-import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
+import { ensureFolderRows } from '@/lib/mount-index/folder-paths';
 import { refreshMountPoint } from '@/lib/mount-index/watcher';
 import { withRepositoryFallbacks, withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { normaliseRelativePath } from '@/lib/mount-index/path-utils';
 import { convertWrittenSvgBlobs, svgConversionWarning } from '@/lib/mount-index/svg-blob-conversion';
+import { storeTakesWrites } from '@/lib/mount-index/store-write-guard';
 import { isSvgFilePath } from '@/lib/mount-index/text-file-types';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
@@ -335,6 +336,10 @@ async function importStoresAndContents(
         },
         createOptions
       );
+      if (!hostPath && mp.enabled === false) {
+        moduleLogger.debug('Imported a store that the file says is switched off', { mountPointId: created.id });
+        warnings.push(`Document store "${name}" was switched off where it was exported, so it is switched off here too. Nothing can be saved in it, and a character or project that keeps its files there cannot be edited, until you enable it in the Scriptorium.`);
+      }
       idMap.set(mp.id, created.id);
       idMaps.writtenRows.add(created.id);
       overwrites.count(created.id, 'mountPoints', created.id);
@@ -343,6 +348,18 @@ async function importStoresAndContents(
       warnings.push(`Failed to import mount point "${mp.name ?? byId.get(mp.id)?.name ?? mp.id}": ${recordFailureText(error)}`);
       moduleLogger.warn('Failed to import mount point', { name: mp.name, error: msg });
     }
+  }
+
+  // A store that was here before and takes no write is left as it is, whatever
+  // the file holds for it. One that is made or built here is filled all the same.
+  for (const targetMountId of new Set(idMap.values())) {
+    if (idMaps.writtenRows.has(targetMountId) || overwrites.has(targetMountId) || takesNothing(targetMountId)) continue;
+    const holds = [folders, documents, blobs].some((records) => records.some((record) => idMap.get(record.mountPointId) === targetMountId));
+    if (!holds || (await storeTakesWrites(targetMountId, 'import.documentStores'))) continue;
+    leftAlone.add(targetMountId);
+    const name = byId.get(targetMountId)?.name ?? targetMountId;
+    moduleLogger.debug('Nothing is imported into a store that takes no write', { mountPointId: targetMountId });
+    warnings.push(`No files were imported into the document store "${name}", because it is switched off or being converted. Enable it and import the file again.`);
   }
 
   // One path of a database store is a file or a folder, and not both: the
@@ -420,7 +437,7 @@ async function importStoresAndContents(
       if (overwrites.has(targetMountId)) {
         // Asked for by its path: the new store may have it already, made for
         // a folder below it, and no other failure is let pass here.
-        const madeId = await ensureFolderPath(targetMountId, folderPath);
+        const madeId = await ensureFolderRows(targetMountId, folderPath);
         if (madeId) {
           rememberFolder(madeId);
           overwrites.count(targetMountId, 'folders', madeId);
@@ -441,7 +458,7 @@ async function importStoresAndContents(
       }
       if (!parentId && parentPath) {
         parentId = folderIdByPath.get(folderPathKey(targetMountId, parentPath))
-          ?? await ensureFolderPath(targetMountId, parentPath);
+          ?? await ensureFolderRows(targetMountId, parentPath);
         moduleLogger.debug('Imported folder filed under its parent by path', { mountPointId: targetMountId, folderPath, parentId });
       }
 

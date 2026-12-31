@@ -35,6 +35,7 @@ import { randomUUID } from 'node:crypto';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { ensureCharacterVault } from '@/lib/mount-index/character-vault';
+import { storeTakesWrites } from '@/lib/mount-index/store-write-guard';
 import { runSerialized } from '@/lib/mount-index/item-folder-ops';
 import type { CharacterRow } from '@/lib/schemas/character.types';
 import type { HeldMailRow } from '@/lib/schemas/held-mail.types';
@@ -135,6 +136,10 @@ export function releaseHeldMailOnHost(input: { disguiseId: string; wearer: HeldM
       logger.debug('Releasing held letters', { disguiseId, wearerId: wearer.id, held: held.length });
       if (held.length === 0) return 0;
       const { mountPointId: vaultId } = await ensureCharacterVault(wearer as CharacterRow);
+      if (!(await storeTakesWrites(vaultId, 'post-office.releaseHeldMail'))) {
+        logger.debug('Held letters wait: the vault of the wearer takes no write', { disguiseId, wearerId: wearer.id, held: held.length });
+        return 0;
+      }
       for (const letter of held) {
         await deliverLetter({
           recipientVaultId: vaultId,

@@ -14,6 +14,7 @@ const { getCharacterVaultStore, writeCharacterAvatarToVault } = jest.requireActu
   '@/lib/file-storage/character-vault-bridge',
 ) as typeof import('@/lib/file-storage/character-vault-bridge');
 
+jest.mock('@/lib/mount-index/store-write-guard', () => jest.requireActual('@/__tests__/helpers/stores-switched-on').storesSwitchedOn());
 jest.mock('@/lib/mount-index/blob-transcode', () => ({
   transcodeToWebP: jest.fn(async () => ({ data: Buffer.from('webp'), storedMimeType: 'image/webp', sha256: 'c'.repeat(64) })),
 }));

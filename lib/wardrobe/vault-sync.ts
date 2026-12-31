@@ -109,6 +109,8 @@ export interface ProjectVaultWardrobeOptions {
    * duplicates (or that read is made for it).
    */
   pathById?: ReadonlyMap<string, string>;
+  /** Ask all that the projection asks, and write nothing. */
+  checkOnly?: boolean;
 }
 
 /**
@@ -185,8 +187,10 @@ export async function projectVaultWardrobe(
       },
       // Two items sharing a title keep their own files on every write.
       currentPathOf: (item) => pathById.get(item.id),
+      checkOnly: opts.checkOnly,
     },
   );
+  if (opts.checkOnly) return;
 
   // The legacy single-JSON file is always cleaned up after a successful
   // projection so it can't drift back to authoritative-on-read.

@@ -122,7 +122,7 @@ Deleting is permanent. Quilltap has no trash to recover from.
 
 **A save says the store is disabled or is being converted.** Nothing was saved. Wait until the conversion has finished, or open the Scriptorium, edit the store and turn **Enabled** back on. Then save the picture again. The dialog does not list the album of a disabled store.
 
-**I saved a picture to My Photos and it is not there.** The Quilltap Uploads store may be disabled. The picture was saved, and it is shown once you enable the store again.
+**I saved a picture to My Photos and it is not there.** The Quilltap Uploads store may be disabled. Its pictures are not listed while it is off, and nothing can be saved to it. Turn **Enabled** on for it in the Scriptorium.
 
 **Search finds nothing.** Try a different wording, or describe the scene rather than a name. If it never finds anything, check that you have an embedding profile set up, and give newly saved pictures a little time to be indexed.
 

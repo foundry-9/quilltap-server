@@ -58,6 +58,7 @@ jest.mock('@/lib/image-gen/prompt-expansion', () => ({
 }))
 jest.mock('@/lib/file-storage/lantern-store-bridge', () => ({
   getLanternBackgroundsStore: jest.fn(),
+  guardLanternStore: async () => undefined,
   writeLanternBackgroundToMountStore: jest.fn(),
 }))
 jest.mock('@/lib/files/webp-conversion', () => ({ convertToWebP: jest.fn() }))

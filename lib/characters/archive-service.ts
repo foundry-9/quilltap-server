@@ -65,6 +65,8 @@ import { assembleExportFromStream } from '@/lib/import/quilltap-import-stream';
 import { readNdjsonLines } from '@/lib/import/ndjson-reader';
 import { executeImport } from '@/lib/import/quilltap-import/execute';
 import { reindexLinks } from '@/lib/mount-index/reindex';
+import { guardStoreWrite, storeTakesWrites } from '@/lib/mount-index/store-write-guard';
+import type { StoreWriteVerb } from '@/lib/mount-index/capabilities';
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
 import { retireMemories } from '@/lib/memory/retire';
 import { memoryIndex } from '@/lib/memory/index-store';
@@ -140,6 +142,9 @@ export async function archiveCharacter(
   if (!character) {
     throw new Error(`Character ${characterId} not found`);
   }
+
+  // Before the bundle is written: the prune deletes from the vault.
+  await guardVault(character, 'delete', 'archiveCharacter');
 
   // Already archived: a previous run committed the tombstone and then failed
   // (or was killed) partway through the prune. Re-run the prune; never rewrite
@@ -245,6 +250,9 @@ export async function rehydrateCharacter(
   if (!character.archivedAt) {
     throw new Error(`Character ${characterId} is not archived`);
   }
+
+  // Before anything is read back: the bundle's files go into the vault.
+  await guardVault(character, 'write', 'rehydrateCharacter');
 
   const archiveFileId = character.archiveFileId ?? null;
   let restored: RehydrateCharacterResult['restored'];
@@ -1014,6 +1022,9 @@ async function pruneVault(characterId: string, bundled: BundledIds): Promise<boo
       return true;
     }
 
+    // Switched off or being converted since the archive began: "prune incomplete", and it can be run again.
+    if (!(await storeTakesWrites(mountPointId, 'archive.pruneVault'))) return false;
+
     const keptLinkIds = new Set<string>();
     if (character?.defaultImageId) keptLinkIds.add(character.defaultImageId);
     for (const override of character?.avatarOverrides ?? []) {
@@ -1089,6 +1100,23 @@ async function pruneVault(characterId: string, bundled: BundledIds): Promise<boo
     });
     return false;
   }
+}
+
+/**
+ * Refuse to archive or to wake a character whose vault takes no write right now.
+ * A character without a vault has none to ask, nor has one whose vault is gone.
+ *
+ * @throws StoreShutError
+ */
+async function guardVault(
+  character: { characterDocumentMountPointId?: string | null },
+  verb: StoreWriteVerb,
+  door: string,
+): Promise<void> {
+  const mountPointId = character.characterDocumentMountPointId;
+  if (!mountPointId) return;
+  const vault = await withStrictRepositoryFailures(() => getRepositories().docMountPoints.findById(mountPointId));
+  if (vault) guardStoreWrite(vault, verb, { door });
 }
 
 /**

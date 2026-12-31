@@ -6,17 +6,25 @@
  * @module mount-index/group-knowledge
  */
 
+import { logger } from '@/lib/logger';
+import { isStoreShut } from '@/lib/mount-index/file-op-error';
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
 
 export const GROUP_KNOWLEDGE_FOLDER = 'Knowledge';
 
 /**
  * Idempotent: ensure the `Knowledge/` folder exists in the given mount point.
- * Returns the folder ID.
+ * Returns the folder ID, or null when it is missing and the store takes no write
+ * right now: the group can still be read.
  */
 export async function ensureGroupKnowledgeFolder(
   mountPointId: string,
 ): Promise<{ folderId: string | null }> {
-  const folderId = await ensureFolderPath(mountPointId, GROUP_KNOWLEDGE_FOLDER);
-  return { folderId };
+  try {
+    return { folderId: await ensureFolderPath(mountPointId, GROUP_KNOWLEDGE_FOLDER) };
+  } catch (error) {
+    if (!isStoreShut(error)) throw error;
+    logger.debug('No Knowledge folder made: the store takes no write', { context: 'mount-index.group-knowledge', mountPointId });
+    return { folderId: null };
+  }
 }

@@ -7,6 +7,7 @@
  * which rows are spliced into the turn's in-memory context.
  */
 
+jest.mock('@/lib/files/link-store-guard', () => jest.requireActual('@/__tests__/helpers/stores-switched-on').linkStoresSwitchedOn())
 jest.mock('@/lib/logging/create-logger', () => {
   const logger = () => ({ debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), child: jest.fn() })
   return { createServiceLogger: jest.fn(logger), createLogger: jest.fn(logger) }

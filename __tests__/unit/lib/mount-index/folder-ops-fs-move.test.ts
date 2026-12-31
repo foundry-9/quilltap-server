@@ -45,6 +45,7 @@ const mockEnsureFolderPath = jest.fn(async (_id: string, p: string) => `row:${p}
 const mockFolderHasContents = jest.fn(async (_id: string, _folderId: string) => false)
 jest.mock('@/lib/mount-index/folder-paths', () => ({
   ensureFolderPath: (id: string, p: string) => mockEnsureFolderPath(id, p),
+  ensureFolderRows: (id: string, p: string) => mockEnsureFolderPath(id, p),
   folderHasContents: (id: string, folderId: string) => mockFolderHasContents(id, folderId),
 }))
 

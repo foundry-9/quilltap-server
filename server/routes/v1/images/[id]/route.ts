@@ -7,6 +7,7 @@
  * POST /api/v1/images/[id]?action=remove-tag - Remove tag from image
  */
 
+import { guardLinkStore } from '@/lib/files/link-store-guard';
 import { createContextParamsHandler, exists } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { logger } from '@/lib/logger';
@@ -277,6 +278,7 @@ async function handleAddTag(req: Request, repos: RepositoryContainer, record: St
   }
 
   // The tag goes on the stored file's meta (refactor 4.17 Phase 8 part 2).
+  await guardLinkStore(imageId, 'images.addTag');
   await repos.docMountLinkMeta.addTag(imageId, tagId);
 
   logger.info('[Images v1] Tag added to image', {
@@ -307,6 +309,7 @@ async function handleRemoveTag(req: Request, repos: RepositoryContainer, record:
   const imageId = record.linkId;
 
   // The tag comes off the stored file's meta (refactor 4.17 Phase 8 part 2).
+  await guardLinkStore(imageId, 'images.removeTag');
   await repos.docMountLinkMeta.removeTag(imageId, tagId);
 
   logger.info('[Images v1] Tag removed from image', {

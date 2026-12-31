@@ -19,7 +19,7 @@ import { letterFileName, markAlerted, readLetter, resolveMailPath } from '@/lib/
 import { formatLetterActions, formatLetterDate } from '@/lib/post-office/instructions';
 import { getRepositories } from '@/lib/repositories/factory';
 import { toError } from '@/lib/error-utils';
-import { publicErrorMessage } from '@/lib/public-error-text';
+import { toolErrorMessage } from '@/lib/tool-failure';
 
 export type { ReadMailToolOutput };
 
@@ -88,7 +88,7 @@ export async function executeReadMailTool(
 
     return { success: true, text, path };
   } catch (error) {
-    const msg = publicErrorMessage(error, 'Unexpected error in read_mail handler');
+    const msg = toolErrorMessage(error, 'Unexpected error in read_mail handler');
     moduleLogger.error(
       'read_mail handler threw unexpectedly',
       { chatId: context.chatId },

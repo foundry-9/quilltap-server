@@ -37,6 +37,7 @@ function docAt(relativePath: string) {
 }
 
 jest.mock('@/lib/mount-index/database-store', () => ({
+  guardDocumentWrites: async () => undefined,
   writeDatabaseDocument: jest.fn(async (_mp: string, p: string, content: string) => {
     const prior = vault.get(p);
     vault.set(p, { content, createdAt: prior?.createdAt ?? NOW, updatedAt: NOW });

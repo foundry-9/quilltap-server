@@ -17,6 +17,7 @@
 
 let mockCtx: any
 
+jest.mock('@/lib/mount-index/store-write-guard', () => jest.requireActual('@/__tests__/helpers/stores-switched-on').storesSwitchedOn())
 jest.mock('@/lib/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn(), child: jest.fn().mockReturnThis() },
 }))
@@ -42,6 +43,7 @@ jest.mock('@/lib/wardrobe/vault-writes', () => ({
   readMountItems: jest.fn(),
   createInMount: jest.fn(),
   updateInMount: jest.fn(),
+  guardDeleteInMount: async () => undefined,
   deleteInMount: jest.fn(),
   resolveWardrobeMount: jest.fn(),
 }))

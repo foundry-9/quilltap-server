@@ -29,6 +29,7 @@ import { getRepositories as getRealRepositories } from '@/lib/database/repositor
 import { classifyRepositoryMethod, syntheticWriteResult, travelsAtOnce } from '@/lib/repositories/method-classification';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { ChildWritePayload } from '../ipc-types';
+import { currentChange } from '@/lib/process/one-change';
 import { logger } from '@/lib/logger';
 import { noteStoreMadeInJob, runWithStoresMadeInJob } from '@/lib/mount-index/stores-made-in-job';
 import { getJobFolderEnsureCache, runWithJobFolderCache, type JobMoves } from './job-folder-cache';
@@ -423,7 +424,8 @@ export function appendWrite(method: string, args: unknown[]): boolean {
     if (sanitized !== a) scope.sanitizedArgs++;
     return sanitized;
   });
-  scope.writes.push({ method, args: safeArgs });
+  const oneChange = currentChange();
+  scope.writes.push({ method, args: safeArgs, ...(oneChange && { oneChange }) });
   scope.recentlyWrittenKeys.add(method);
   return true;
 }
@@ -2068,7 +2070,7 @@ function wrapRepo<T extends object>(repoKey: string, instance: T): T {
       }
 
       if (classification === 'write') {
-        return (...args: unknown[]) => {
+        const buffer = (...args: unknown[]) => {
           // Generate the synthetic result first — for create/upsert this
           // also injects an ID into args[1] (CreateOptions), so the
           // buffered write the parent applies uses the same ID the
@@ -2100,6 +2102,12 @@ function wrapRepo<T extends object>(repoKey: string, instance: T): T {
           // the proxy don't trip on a synchronous `undefined`.
           return Promise.resolve(result);
         };
+        if (!STORE_BACKED_UPDATES.has(`${repoKey}.${key}`)) return buffer;
+        // The parent asks the store again; by then nobody waits for its answer.
+        return async (...args: unknown[]) => {
+          await (target as unknown as ChecksItsUpdate).assertUpdatable(args[0] as string, args[1] as object);
+          return buffer(...args);
+        };
       }
 
       // Unknown — throw at call time so the offending handler is named
@@ -2120,6 +2128,11 @@ function wrapRepo<T extends object>(repoKey: string, instance: T): T {
     },
   });
 }
+
+/** The updates that write a document store as well as a row: `StoreBackedRepository.update`. */
+const STORE_BACKED_UPDATES: ReadonlySet<string> = new Set(['characters.update', 'projects.update', 'groups.update']);
+
+type ChecksItsUpdate = { assertUpdatable(id: string, patch: object): Promise<void> };
 
 let cachedProxyContainer: RepositoryContainer | null = null;
 

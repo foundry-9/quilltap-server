@@ -17,6 +17,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import { replaceStoredFile } from '@/lib/files/replace-stored-file';
 
+jest.mock('@/lib/files/link-store-guard', () => jest.requireActual('@/__tests__/helpers/stores-switched-on').linkStoresSwitchedOn());
 jest.mock('@/lib/photos/auto-describe-attachment', () => ({
   autoDescribeChatImageAttachment: jest.fn().mockResolvedValue({ linksUpdated: 0, description: null }),
 }));

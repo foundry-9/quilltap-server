@@ -134,14 +134,6 @@ export interface StoreFileInput {
   collisionStrategy?: CollisionStrategy;
   assetStorage?: AssetStorageMode;
   /**
-   * Write even though the store is disabled (a conversion in flight still
-   * refuses). For Quilltap's own record-keeping only: generated images,
-   * avatars, restored and imported uploads. Set by the bridge in code, never
-   * from a request body or a tool's input; an operator's upload or a
-   * character's `doc_write_blob` leaves it off and is refused (#424).
-   */
-  allowDisabledStore?: boolean;
-  /**
    * What closed the file the bytes were copied or moved from. Under a name that
    * is not Markdown nothing else says so; the entry is made closed, before its
    * chunks are queued for embedding. It never opens a file.
@@ -484,7 +476,6 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
   guardStoreWrite(mp, 'write', {
     door: 'storeMountFile',
     relativePath: rel,
-    allowDisabled: input.allowDisabledStore === true,
   });
   const strategy: CollisionStrategy = input.collisionStrategy ?? 'error-if-exists';
   const createOnly = strategy === 'error-if-exists' && !input.force;

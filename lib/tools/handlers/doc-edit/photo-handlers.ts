@@ -44,7 +44,7 @@ import {
 } from './shared';
 import { pathsThroughLinks } from '@/lib/mount-index/indexed-place';
 import { getErrorMessage } from '@/lib/error-utils';
-import { publicErrorMessage } from '@/lib/public-error-text';
+import { toolErrorMessage } from '@/lib/tool-failure';
 import { foldStorePath } from '@/lib/mount-index/store-path-fold';
 import { buildMountBlobUrl } from '@/lib/files/mount-file-url';
 import { isCharacterCaller, isHiddenFromCharacterCaller } from '@/lib/doc-edit/path-resolver';
@@ -445,7 +445,7 @@ async function listImages(
         : page.map(img => formatListedImageLine(img)).join('\n');
       return { success: true, result, formattedText: formatted + unreadNote };
     } catch (err) {
-      const msg = publicErrorMessage(err);
+      const msg = toolErrorMessage(err);
       logger.warn('list_images semantic branch failed; falling back to listing', {
         error: getErrorMessage(err),
         characterId: context.characterId,
@@ -753,7 +753,9 @@ export async function handleDescribeImage(
   const { autoDescribeChatImageAttachment } = await import('@/lib/photos/auto-describe-attachment');
   const describeFailed = (skipReason: string | undefined) => ({
     success: false,
-    error: `Could not describe ${filename}: the vision describer produced nothing (${skipReason ?? 'unknown reason'}). Check Settings → Chat → Image Description Profile.`,
+    error: skipReason === 'store-shut'
+      ? `${filename} has no description yet, and it is kept in a place that cannot be changed right now (a document store that is switched off or being converted), so none could be saved. It was not looked at. Try again once its owner has switched that store on.`
+      : `Could not describe ${filename}: the vision describer produced nothing (${skipReason ?? 'unknown reason'}). Check Settings → Chat → Image Description Profile.`,
   });
 
   // look: true (#661) — what the picture actually shows, kept apart from what

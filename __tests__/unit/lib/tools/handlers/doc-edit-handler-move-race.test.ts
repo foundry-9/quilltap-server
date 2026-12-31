@@ -35,7 +35,7 @@ jest.mock('@/lib/doc-edit/uri-producers', () => ({
 }));
 jest.mock('@/lib/mount-index/link-groups', () => ({ reindexLinkGroupSiblings: jest.fn(async () => 0) }));
 jest.mock('@/lib/mount-index/embedding-scheduler', () => ({ enqueueEmbeddingJobsForMountPoint: jest.fn(async () => 0) }));
-jest.mock('@/lib/mount-index/folder-paths', () => ({ ensureFolderPath: jest.fn(async () => 'folder-1') }));
+jest.mock('@/lib/mount-index/folder-paths', () => ({ ensureFolderPath: jest.fn(async () => 'folder-1'), ensureFolderRows: jest.fn(async () => 'folder-1') }));
 jest.mock('@/lib/services/librarian-notifications/writer', () => ({
   postLibrarianMoveAnnouncement: jest.fn(),
   documentHiddenFromCharacters: jest.fn(async () => false),

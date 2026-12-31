@@ -6,9 +6,11 @@
  * rewired to one another, and that a copy cannot move its components.
  */
 
-jest.mock('@/lib/logger', () => ({
-  logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },
-}));
+jest.mock('@/lib/logger', () => {
+  const logger = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), child: jest.fn() };
+  logger.child.mockReturnValue(logger);
+  return { logger };
+});
 
 const mockCarryItemImages = jest.fn();
 const mockCleanupItemImages = jest.fn(async (..._args: unknown[]) => undefined);
@@ -24,6 +26,7 @@ const { fileItemsToFolder, FolderFilingRequestError } =
 const { resolveWardrobeFolder, WardrobeItemNotInLocationError } =
   require('@/lib/wardrobe/folders') as typeof import('@/lib/wardrobe/folders');
 
+import { fakeRepositories } from '@/__tests__/helpers/fake-repositories';
 import type { WardrobeItem, WardrobeItemType } from '@/lib/schemas/wardrobe.types';
 
 const CHAR_ID = 'char-1';
@@ -121,7 +124,8 @@ describe('fileItemsToFolder', () => {
 
   it('a move with components copied lands copies and rewires the moved outfit to them', async () => {
     const location = makeLocation();
-    await fileItemsToFolder({} as never, 'user-1', location as never, {
+    const { container: repos } = fakeRepositories({ docMountDocuments: { findManyByMountPointsInFolder: async () => [] } });
+    await fileItemsToFolder(repos, 'user-1', location as never, {
       action: 'move',
       itemIds: ['outfit'],
       folder: 'Formal',
@@ -135,7 +139,7 @@ describe('fileItemsToFolder', () => {
     expect(suitCopy.componentItemIds).toEqual([shirtCopy.id, trousersCopy.id]);
     expect(shirtCopy.imageFileId).toBe('img-shirt-copy');
     expect(mockCarryItemImages).toHaveBeenCalledWith(
-      {},
+      repos,
       expect.objectContaining({ mode: 'copy', sourceItemId: 'shirt', destinationMountPointId: 'vault-1' }),
     );
 

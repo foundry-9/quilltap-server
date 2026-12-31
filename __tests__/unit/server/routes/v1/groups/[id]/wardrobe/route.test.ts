@@ -15,6 +15,7 @@
 
 let mockCtx: any
 
+jest.mock('@/lib/mount-index/store-write-guard', () => jest.requireActual('@/__tests__/helpers/stores-switched-on').storesSwitchedOn())
 jest.mock('crypto', () => ({
   randomUUID: jest.fn(() => 'new-item-uuid'),
 }))
@@ -91,6 +92,7 @@ jest.mock('@/lib/wardrobe/vault-writes', () => {
       }
       return out
     }),
+    guardDeleteInMount: async () => undefined,
     deleteInMount: jest.fn(),
     resolveWardrobeMount: jest.fn(),
   }

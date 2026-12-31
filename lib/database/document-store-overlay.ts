@@ -34,9 +34,11 @@ import { logger } from '@/lib/logger';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import { getRepositories } from '@/lib/repositories/locator';
 import {
+  guardDocumentWrites,
   writeDatabaseDocument,
   readDatabaseDocumentIfExists,
 } from '@/lib/mount-index/database-store';
+import { saveEach } from '@/lib/mount-index/save-each';
 import { getErrorMessage } from '@/lib/error-utils';
 import { loggedUnreadable } from './log-unreadable';
 import type { UnreadableError } from './repository-errors';
@@ -115,7 +117,8 @@ export interface DocumentStoreOverlay<T extends StoreBackedRow, P> {
    * `existing` is the row the caller is updating, as it read it. Without it the
    * row is read here, by a finder that answers null for a row it could not read.
    */
-  applyWriteOverlay(id: string, patch: Partial<T>, existing?: T | null): Promise<Partial<T>>;
+  /** With `checkOnly`, asks all that the write asks and writes nothing. */
+  applyWriteOverlay(id: string, patch: Partial<T>, existing?: T | null, opts?: { checkOnly?: boolean }): Promise<Partial<T>>;
 }
 
 /** path → (mountPointId → file content) */
@@ -343,7 +346,12 @@ export function createDocumentStoreOverlay<T extends StoreBackedRow, P>(
     });
   }
 
-  async function applyWriteOverlay(id: string, patch: Partial<T>, existing?: T | null): Promise<Partial<T>> {
+  async function applyWriteOverlay(
+    id: string,
+    patch: Partial<T>,
+    existing?: T | null,
+    opts: { checkOnly?: boolean } = {},
+  ): Promise<Partial<T>> {
     const entity = existing !== undefined ? existing : await config.findRawById(id);
     if (!entity) {
       // Caller will hit the same not-found in _update; let it surface there.
@@ -387,18 +395,10 @@ export function createDocumentStoreOverlay<T extends StoreBackedRow, P>(
           ...(touchesState ? [paths.state] : []),
           ...(touchedProps.length > 0 ? [paths.properties] : []),
         ]);
-        if (touchesDescription) {
-          const value = (p.description ?? '') as string;
-          await writeDatabaseDocument(mountPointId, paths.description, value);
-        }
-        if (touchesInstructions) {
-          const value = (p.instructions ?? '') as string;
-          await writeDatabaseDocument(mountPointId, paths.instructions, value);
-        }
-        if (touchesState) {
-          const value = JSON.stringify(p.state ?? {}, null, 2);
-          await writeDatabaseDocument(mountPointId, paths.state, value);
-        }
+        const files: Array<{ relativePath: string; content: string }> = [];
+        if (touchesDescription) files.push({ relativePath: paths.description, content: (p.description ?? '') as string });
+        if (touchesInstructions) files.push({ relativePath: paths.instructions, content: (p.instructions ?? '') as string });
+        if (touchesState) files.push({ relativePath: paths.state, content: JSON.stringify(p.state ?? {}, null, 2) });
         if (touchedProps.length > 0) {
           // Read-modify-write so a partial patch doesn't blow away unspecified
           // keys. `readProperties` throws rather than returning null when the
@@ -413,9 +413,13 @@ export function createDocumentStoreOverlay<T extends StoreBackedRow, P>(
           for (const k of touchedProps) {
             next[k] = p[k];
           }
-          const value = JSON.stringify(config.parseProperties(next), null, 2);
-          await writeDatabaseDocument(mountPointId, paths.properties, value);
+          files.push({ relativePath: paths.properties, content: JSON.stringify(config.parseProperties(next), null, 2) });
         }
+        // And every file is asked about before the first is written: one of them can
+        // be a hard link into a store that takes no write (#1507).
+        await guardDocumentWrites(mountPointId, files, `${label} store overlay`);
+        if (opts.checkOnly) return;
+        await saveEach(files, ({ relativePath, content }) => writeDatabaseDocument(mountPointId, relativePath, content));
       });
     }
 

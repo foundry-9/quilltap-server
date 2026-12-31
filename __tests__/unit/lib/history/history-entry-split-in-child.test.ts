@@ -56,6 +56,7 @@ function fakeRepos() {
   return {
     docMountPoints: { findById: jest.fn(async (id: string) => ({ id, name: 'Store', mountType: 'database', basePath: '', enabled: true, conversionStatus: 'idle', storeType: 'documents' })) },
     docMountFileLinks: {
+      findShutStoreOfHardLink: async () => null,
       findByMountPointAndPath: jest.fn(async (_mp: string, rel: string) => committed.has(rel.toLowerCase()) ? { id: `l-${rel}`, fileType: 'markdown' } : null),
       linkDocumentContent: jest.fn(),
     },

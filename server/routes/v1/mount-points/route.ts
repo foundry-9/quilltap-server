@@ -14,7 +14,7 @@ import { createContextHandler, type RequestContext } from '@/lib/api/middleware'
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
-import { created, pathTakenErrorResponse, serverError, badRequest, conflict, errorResponse, successResponse, type ApiResponse } from '@/lib/api/responses';
+import { created, storeWriteErrorResponse, serverError, badRequest, conflict, errorResponse, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { storeAdminFailure } from '@/lib/api/store-admin-failure';
 import { storesStrandedInFolder, storesThatMayDeconvert } from '@/lib/mount-index/deconvert-rule';
 import { createStore } from '@/lib/mount-index/store-admin';
@@ -169,7 +169,7 @@ async function handleSettleStrayFiles(req: Request, { repos }: RequestContext): 
       logger.debug('[Mount Points v1] Stray files settle refused until the start-up filing finishes', { mode });
       return conflict(error.message);
     }
-    const noRoom = pathTakenErrorResponse(error);
+    const noRoom = storeWriteErrorResponse(error);
     if (noRoom) return noRoom;
     logger.error('[Mount Points v1] Error settling stray files', { mode }, toError(error));
     return serverError('Failed to settle stray files');

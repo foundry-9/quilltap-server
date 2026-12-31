@@ -62,6 +62,8 @@ jest.mock('@/lib/api/middleware', () => {
   };
 });
 
+// The caption's own question about its store; the routes ask theirs of the row they hold.
+jest.mock('@/lib/files/link-store-guard', () => jest.requireActual('@/__tests__/helpers/stores-switched-on').linkStoresSwitchedOn());
 jest.mock('@/lib/mount-index/store-file', () => ({ storeMountFile: jest.fn() }));
 jest.mock('@/lib/mount-index/read-file', () => ({ readMountFile: jest.fn(), readMountFileBytes: jest.fn() }));
 jest.mock('@/lib/mount-index/file-ops', () => ({

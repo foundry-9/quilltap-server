@@ -26,14 +26,17 @@ interface StateRepo {
   update: (id: string, patch: Record<string, unknown>) => Promise<unknown>;
 }
 
-const repo = () => ({
+const chatRepo = () => ({
   findById: jest.fn(async (id: string) => (id === 'gone' ? null : { id, title: 'Stored', state: { old: 1 }, equippedInventory: {} })),
   update: jest.fn(),
 });
 
+const repo = () => ({ ...chatRepo(), assertUpdatable: async () => undefined });
+
 const characterRepo = () => ({
   findById: jest.fn(async (id: string) => (id === 'gone' ? null : { id, name: 'Ottoline', metadata: { lockpicks: 3 } })),
   update: jest.fn(),
+  assertUpdatable: async () => undefined,
 });
 
 const stateRepo = (key: string) => (getChildRepositoriesProxy() as unknown as Record<string, StateRepo>)[key];
@@ -42,7 +45,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   __resetProxyCacheForTesting();
   process.env.QUILLTAP_JOB_CHILD = '1';
-  jest.mocked(mockedRealRepositories).mockReturnValue({ chats: { ...repo(), setEquippedInventory: jest.fn() }, projects: repo(), groups: repo(), characters: characterRepo() } as never);
+  jest.mocked(mockedRealRepositories).mockReturnValue({ chats: { ...chatRepo(), setEquippedInventory: jest.fn() }, projects: repo(), groups: repo(), characters: characterRepo() } as never);
 });
 afterAll(() => {
   delete process.env.QUILLTAP_JOB_CHILD;

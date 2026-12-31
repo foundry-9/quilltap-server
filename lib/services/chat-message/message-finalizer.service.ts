@@ -5,6 +5,7 @@
  * assistant-side RNG auto-detection, and background memory/summary triggers.
  */
 
+import { linkStoreTakesWrites } from '@/lib/files/link-store-guard'
 import { markMailAlertsDelivered } from '@/lib/post-office/mailbox'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { isCurrentTurnStopped } from '@/lib/chat/turn-control'
@@ -918,8 +919,9 @@ export async function saveAssistantMessage(
     try {
       // The message as a subject of the picture's link (refactor 4.17 Phase
       // 7; the only record of it since Phase 8 part 2, no `files` row edit)
-      await repos.docMountLinkMeta.addSubject(imageId, assistantMessageId)
-      logger.debug('Filed a picture for its assistant message', { imageId, messageId: assistantMessageId })
+      const filed = await linkStoreTakesWrites(imageId, 'message-finalizer')
+      if (filed) await repos.docMountLinkMeta.addSubject(imageId, assistantMessageId)
+      logger.debug(filed ? 'Filed a picture for its assistant message' : 'A picture is not filed for its message: its store takes no write', { imageId, messageId: assistantMessageId })
     } catch (error) {
       logger.warn('Failed to link image to assistant message', {
         imageId,

@@ -29,6 +29,7 @@ import type {
 } from '../ipc-types';
 import { hasParentChannel } from '@/lib/process/runtime';
 import { currentJobClaim, JobNoLongerClaimedError } from '../job-claim';
+import { ReachesElsewhereError, StoreShutError } from '@/lib/mount-index/file-op-error';
 
 const log = logger.child({ module: 'jobs:child:host-rpc' });
 
@@ -88,9 +89,20 @@ export function handleHostRpcResponse(msg: ParentHostRpcResponseMessage): void {
     return;
   }
   const message = msg.error?.message ?? 'Host RPC failed';
-  const err = msg.error?.name === JobNoLongerClaimedError.NAME ? new JobNoLongerClaimedError(message) : new Error(message);
+  const err = reviveError(msg.error?.name, message);
   if (msg.error?.stack) {
     (err as Error & { stack?: string }).stack = msg.error.stack;
   }
   entry.reject(err);
+}
+
+/** An error of the parent's as the child's code tells them apart; any other is a plain one. */
+function reviveError(name: string | undefined, message: string): Error {
+  switch (name) {
+    case JobNoLongerClaimedError.NAME: return new JobNoLongerClaimedError(message);
+    // Kept, so that a tool tells the refusal without the store's name.
+    case StoreShutError.NAME: return new StoreShutError(message);
+    case ReachesElsewhereError.NAME: return new ReachesElsewhereError(message, 'CONFLICT');
+    default: return new Error(message);
+  }
 }

@@ -294,7 +294,10 @@ describe('story-background handler — link meta beside the link (refactor 4.17 
       sha256: STORED_SHA,
     })
     const repos = mockGetRepositories() as any
-    repos.projects = { findById: jest.fn().mockResolvedValue(null), update: jest.fn() }
+    repos.docMountPoints = { findById: jest.fn().mockResolvedValue({
+      id: 'project-store', name: 'The harbour', mountType: 'database', storeType: 'documents', enabled: true, conversionStatus: 'idle',
+    }) }
+    repos.projects = { findByIdRaw: jest.fn().mockResolvedValue({ id: 'project-1', name: 'The harbour', officialMountPointId: 'project-store' }), findById: jest.fn().mockResolvedValue(null), update: jest.fn() }
     const job = makeJob()
     job.payload.projectId = 'project-1'
 

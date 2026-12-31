@@ -39,6 +39,9 @@ import { WardrobeItemNotInLocationError } from '@/lib/wardrobe/folders';
 import { carryItemImages, cleanupItemImages } from '@/lib/wardrobe/item-images';
 import { createItem, moveItemsToFolder } from '@/lib/wardrobe/item-mutations';
 import type { WardrobeLocation } from '@/lib/wardrobe/location';
+import { CHARACTER_WARDROBE_FOLDER } from '@/lib/mount-index/character-vault';
+import { StoppedPartWayError } from '@/lib/mount-index/file-op-error';
+import { foldStorePath } from '@/lib/mount-index/store-path-fold';
 import { nextCopyTitle } from '@/lib/mount-index/item-rules';
 
 /** What travels with an outfit filed into a folder: its components, or nothing. */
@@ -120,13 +123,19 @@ export async function fileItemsToFolder(
   const idMap = new Map(toCopy.map((item) => [item.id, randomUUID()]));
   const remap = (ids: readonly string[]): string[] => ids.map((id) => idMap.get(id) ?? id);
   const takenTitles = wardrobeItems.map((item) => item.title);
-  const mountPointId = await location.writableMountPointId();
+  // An outfit is rewired to the copies last: one whose file could not be saved refuses
+  // before the first. In another folder it gets a new file, which has no other name.
+  const rewired = action === 'move' ? requested.filter((item) => foldStorePath(item.folder ?? '') === foldStorePath(target)) : [];
+  const mountPointId = await location.writableMountPointId(rewired.map(({ id }) => id));
   const now = new Date().toISOString();
 
   // Every item's pictures are carried before the first copy lands. When a step
   // fails, what this request made is taken back, so a second try makes no second set.
   const carriedFor: string[] = [];
   const copies = new Map<string, WardrobeItem>();
+  /** The files as they were before the outfits were rewired; null until then. */
+  let filesBefore: string | null = null;
+  let items: WardrobeItem[];
   try {
     const imageIdMaps = new Map<string, Map<string, string>>();
     for (const original of toCopy) {
@@ -167,40 +176,70 @@ export async function fileItemsToFolder(
       );
       copies.set(original.id, stored);
     }
-  } catch (error) {
-    await takeBack(repos, location, Array.from(copies.values(), ({ id }) => id), carriedFor, error);
-    throw error;
-  }
 
-  let items: WardrobeItem[];
-  if (action === 'copy') {
-    items = requested.map((item) => copies.get(item.id) as WardrobeItem);
-  } else {
-    // Move with copied components: the outfits move and are rewired to the copies.
-    items = await location.updateMany(
-      requested.map((item) => ({
-        id: item.id,
-        patch: {
-          folder: target,
-          ...(isComposite(item) ? { componentItemIds: remap(item.componentItemIds) } : {}),
-        },
-      })),
-      { requireAll: true },
-    );
+    if (action === 'copy') {
+      items = requested.map((item) => copies.get(item.id) as WardrobeItem);
+    } else {
+      // Move with copied components: the outfits move and are rewired to the copies.
+      filesBefore = await wardrobeFiles(repos, location);
+      items = await location.updateMany(
+        requested.map((item) => ({
+          id: item.id,
+          patch: {
+            folder: target,
+            ...(isComposite(item) ? { componentItemIds: remap(item.componentItemIds) } : {}),
+          },
+        })),
+        { requireAll: true },
+      );
+    }
+  } catch (error) {
+    // An outfit that was saved names the copies, so then they stay.
+    if (filesBefore !== null && !(await isUnchanged(repos, location, filesBefore))) {
+      logger.error('[FolderFiling] A filing stopped after an outfit may have been rewired; the copies stay', {
+        scope: location.scope, mountPointId: location.mountPointId, copies: copies.size, error: getErrorMessage(error), context: 'wardrobe',
+      });
+      throw stopped(error, 'part of what was to use them may have been changed already');
+    }
+    const gone = await takeBack(repos, location, Array.from(copies.values(), ({ id }) => id), carriedFor, error);
+    throw gone ? error : stopped(error, 'nothing else was changed');
   }
 
   logFiled(location, action, componentMode, target, uniqueIds.length, components.length);
   return { items, componentsCarried: components.length };
 }
 
-/** Remove the copies a request that stopped part-way had landed, and the pictures it had carried. Never throws. */
+/** Every file of the wardrobe and what it holds, to tell whether a write changed any. */
+async function wardrobeFiles(repos: RepositoryContainer, location: WardrobeLocation): Promise<string> {
+  const files = await repos.docMountDocuments.findManyByMountPointsInFolder([location.mountPointId], CHARACTER_WARDROBE_FOLDER, '.md', { recursive: true });
+  return JSON.stringify(files.map(({ relativePath, contentSha256 }) => [relativePath, contentSha256]).sort());
+}
+
+/** Whether the wardrobe's files are as they were; false when they cannot be read, so that nothing is removed on a guess. */
+async function isUnchanged(repos: RepositoryContainer, location: WardrobeLocation, before: string): Promise<boolean> {
+  try {
+    return (await wardrobeFiles(repos, location)) === before;
+  } catch (error) {
+    logger.warn('[FolderFiling] Could not see how far a filing got', { mountPointId: location.mountPointId, error: getErrorMessage(error), context: 'wardrobe' });
+    return false;
+  }
+}
+
+/** The refusal of a filing whose copies are still there. */
+function stopped(cause: unknown, theRest: string): StoppedPartWayError {
+  const made = `Copies had been made by then and are still in the wardrobe; ${theRest}.`;
+  return new StoppedPartWayError(cause, made, `This stopped part-way. ${made} Do not try again in this turn; its owner can put it right.`);
+}
+
+/** Remove the copies a request that stopped part-way had landed, and the pictures it had carried. False when the copies are still there. Never throws. */
 async function takeBack(
   repos: RepositoryContainer,
   location: WardrobeLocation,
   landedIds: string[],
   carriedFor: readonly string[],
   cause: unknown,
-): Promise<void> {
+): Promise<boolean> {
+  let gone = true;
   const meta = { scope: location.scope, mountPointId: location.mountPointId, context: 'wardrobe' };
   logger.warn('[FolderFiling] A copy stopped part-way; taking back what it made', {
     ...meta,
@@ -213,12 +252,14 @@ async function takeBack(
       await location.delete(landedIds);
     } catch (error) {
       // The copies stay, so their pictures do too.
+      gone = false;
       logger.error('[FolderFiling] Could not take back the copies that had landed', { ...meta, landedIds, error: getErrorMessage(error) });
       const landed = new Set(landedIds);
       carriedFor = carriedFor.filter((id) => !landed.has(id));
     }
   }
   for (const id of carriedFor) await cleanupItemImages(repos, id, '[FolderFiling]', meta);
+  return gone;
 }
 
 function logFiled(

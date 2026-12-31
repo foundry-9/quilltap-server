@@ -56,7 +56,7 @@ describe('findInTheWay', () => {
 
 it('a job sees the folder it has just made, which no read shows yet', async () => {
   const repos = useFakeRepositories({
-    docMountPoints: { findById: async () => ({ id: 'store-1', mountType: 'database' }) },
+    docMountPoints: { findById: async () => ({ id: 'store-1', enabled: true, mountType: 'database' }) },
     docMountFolders: { findByMountPointAndPath: async () => null },
     docMountFileLinks: { findByMountPointAndPath: async () => null },
   } as never);
@@ -67,7 +67,7 @@ it('a job sees the folder it has just made, which no read shows yet', async () =
 });
 
 it('asks nothing of a folder-backed store', async () => {
-  useFakeRepositories({ docMountPoints: { findById: async () => ({ id: 'store-1', mountType: 'filesystem' }) } } as never);
+  useFakeRepositories({ docMountPoints: { findById: async () => ({ id: 'store-1', enabled: true, mountType: 'filesystem' }) } } as never);
   await expect(assertRoomInStore('store-1', 'Lore/a.md', 'file')).resolves.toBeUndefined();
 });
 
@@ -78,7 +78,7 @@ describe('a job sees what it has moved, which no read shows yet', () => {
     const folders = [{ id: 'folder-maps', mountPointId: 'store-1', path: 'Maps', name: 'Maps', parentId: null }];
     const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
     return useFakeRepositories({
-      docMountPoints: { findById: async () => ({ id: 'store-1', mountType: 'database' }) },
+      docMountPoints: { findById: async () => ({ id: 'store-1', enabled: true, mountType: 'database' }) },
       docMountFolders: {
         findByMountPointAndPath: async (_store: string, at: string) => folders.find((folder) => same(folder.path, at)) ?? null,
         findById: async (id: string) => folders.find((folder) => folder.id === id) ?? null,

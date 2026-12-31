@@ -43,6 +43,7 @@ function memLocation(scope: string, records: Rec[] = []): MemLocation {
     mountPointId: `mp-${scope}`,
     records,
     writableMountPointId: async () => `mp-${scope}`,
+    assertDeletable: async () => undefined,
     async create(record: Rec, opts: { guard?: ItemWriteGuard<Rec> } = {}) {
       location.beforeCreate?.(record)
       opts.guard?.(location.records)

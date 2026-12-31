@@ -33,6 +33,7 @@
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { writeWardrobeItemImage, type WardrobeImageKind } from '@/lib/file-storage/wardrobe-image-bridge';
+import { afterSaving } from '@/lib/mount-index/save-each';
 import { linkMetaForGenerated, type GeneratedPicture } from '@/lib/files/generated-file-row';
 import { resolveAesthetic, getProjectOfficialMountPointId } from '@/lib/image-gen/aesthetic';
 import { withArtDirection } from '@/lib/image-gen/avatar-prompt';
@@ -78,7 +79,7 @@ export interface ItemImageLocation<R> {
   scope: ItemImagesScope;
   id: string | null;
   characterId: string | null;
-  writableMountPointId(): Promise<string>;
+  writableMountPointId(rewriting?: readonly string[]): Promise<string>;
   update(id: string, patch: { imageFileId: string | null }): Promise<R | null>;
 }
 
@@ -204,7 +205,7 @@ export function createItemImages<
 
   /** Store a new picture for the item and make it current. */
   async function add(repos: RepositoryContainer, home: Home, input: AddItemImageInput): Promise<{ picture: WrittenItemPicture; linkId: string; record: R | null }> {
-    const mountPointId = await home.location.writableMountPointId();
+    const mountPointId = await home.location.writableMountPointId([home.record.id]);
     const picture: GeneratedPicture = {
       width: input.width ?? null,
       height: input.height ?? null,
@@ -232,7 +233,8 @@ export function createItemImages<
     // The item binds the link the bridge wrote (refactor 4.17, Phase 3); the
     // link and its meta are the picture's only record (no `files` row since
     // Phase 8 part 2).
-    const record = await home.location.update(home.record.id, { imageFileId: written.linkId });
+    const record = await home.location.update(home.record.id, { imageFileId: written.linkId })
+      .catch((error: unknown) => { throw afterSaving(error, ['the picture']); });
     logger.info(`${tags.images} Added ${noun} picture`, {
       context: LOG_CONTEXT,
       scope: home.location.scope,
@@ -252,7 +254,7 @@ export function createItemImages<
       logger.debug(`${tags.images} Refused to make a ${noun} picture current`, { context: LOG_CONTEXT, [idKey]: home.record.id, fileId });
       throw new ForeignWardrobeImageError(home.record.id, fileId);
     }
-    await home.location.writableMountPointId();
+    await home.location.writableMountPointId([home.record.id]);
     // Whichever id it was chosen by, the item records the picture's link id.
     const pictureId = pictureIdOf(chosen);
     await home.location.update(home.record.id, { imageFileId: pictureId });
@@ -269,8 +271,8 @@ export function createItemImages<
     const images = await list(repos, home.record.id);
     const target = await findPictureByRef(repos, images, fileId);
     if (!target) throw new ForeignWardrobeImageError(home.record.id, fileId);
-    // A tombstone refuses, and what will be current is settled, before anything goes.
-    await home.location.writableMountPointId();
+    // A tombstone, or an item's file that could not be saved, refuses, and what will be current is settled, before anything goes.
+    await home.location.writableMountPointId([home.record.id]);
     const { current, changed } = await currentAfterRemoval(repos, images, target, home.record.imageFileId ?? null);
     await removeImageFile(home.record.id, target, imagesFolder);
     const parentId = config.parentOf?.(home.item);
@@ -309,7 +311,7 @@ export function createItemImages<
   ): Promise<ItemImageGenerationResult> {
     const { userId, home } = args;
     // Refuse a tombstone before spending a provider call.
-    await home.location.writableMountPointId();
+    await home.location.writableMountPointId([home.record.id]);
 
     const profile = (await resolveWardrobeImageProfile(repos, args.imageProfileId)) as ImageProfile | null;
     if (!profile) throw new NoProfileError();

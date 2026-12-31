@@ -9,10 +9,10 @@
  * One table of writer entry points, run against real SQLite and real
  * directories. For a store marked `converting` or `deconverting`, every entry
  * refuses with `FileOpError('CONFLICT')`, naming the store and the reason, and
- * neither the index nor the disk changes. For a disabled store the doors an
- * operator or a character reaches refuse the same way; the database store's
- * own doors, which sit beneath Quilltap's record-keeping, let a disabled store
- * through on purpose and refuse only a conversion.
+ * neither the index nor the disk changes. A disabled store refuses every one of
+ * them the same way, the database store's own doors beneath Quilltap's
+ * record-keeping included (#1507). Only work that makes a store or puts it back
+ * is let through, and never into one that is being converted.
  */
 
 import os from 'os';
@@ -29,6 +29,7 @@ import { DocMountChunksRepository } from '@/lib/database/repositories/doc-mount-
 import { DocMountBlobsRepository } from '@/lib/database/repositories/doc-mount-blobs.repository';
 import { copyFile, deleteFile, linkFile, moveFile, writeFile } from '@/lib/mount-index/file-ops';
 import { storeMountFile } from '@/lib/mount-index/store-file';
+import { writingThrough } from '@/lib/mount-index/write-through';
 import { copyFolder, createFolder, deleteFolder, moveFolder } from '@/lib/mount-index/folder-ops';
 import {
   copyDatabaseFile,
@@ -187,74 +188,73 @@ type Entry = {
    * through (they are beneath Quilltap's own record-keeping); every door an
    * operator or a character reaches refuses.
    */
-  whenDisabled: 'refused' | 'allowed';
 };
 
 const DATA = Buffer.from('# New\n', 'utf-8');
 
 const ENTRIES: Entry[] = [
   // ── file-ops.ts ──────────────────────────────────────────────────────────
-  { name: 'writeFile into the database store', whenDisabled: 'refused', run: () => writeFile({ mountPointId: T, relativePath: 'new.md', data: DATA }) },
-  { name: 'writeFile over a file (force) in the database store', whenDisabled: 'refused', run: () => writeFile({ mountPointId: T, relativePath: 'notes/a.md', data: DATA, force: true }) },
-  { name: 'writeFile into the folder store', whenDisabled: 'refused', run: () => writeFile({ mountPointId: F, relativePath: 'new.md', data: DATA }) },
-  { name: 'copyFile into the database store', whenDisabled: 'refused', run: () => copyFile({ sourceMountPointId: O, sourcePath: 'other.md', destMountPointId: T, destPath: 'copied.md' }) },
-  { name: 'copyFile into the folder store', whenDisabled: 'refused', run: () => copyFile({ sourceMountPointId: G, sourcePath: 'g.md', destMountPointId: F, destPath: 'copied.md' }) },
-  { name: 'copyFile over a file (force)', whenDisabled: 'refused', run: () => copyFile({ sourceMountPointId: O, sourcePath: 'other.md', destMountPointId: T, destPath: 'notes/a.md', force: true }) },
-  { name: 'moveFile into the database store', whenDisabled: 'refused', run: () => moveFile({ sourceMountPointId: O, sourcePath: 'other.md', destMountPointId: T, destPath: 'moved.md' }) },
-  { name: 'moveFile out of the database store', whenDisabled: 'refused', run: () => moveFile({ sourceMountPointId: T, sourcePath: 'notes/a.md', destMountPointId: O, destPath: 'taken.md' }) },
-  { name: 'moveFile (rename) inside the database store', whenDisabled: 'refused', run: () => moveFile({ sourceMountPointId: T, sourcePath: 'notes/a.md', destMountPointId: T, destPath: 'notes/renamed.md' }) },
-  { name: 'moveFile into the folder store', whenDisabled: 'refused', run: () => moveFile({ sourceMountPointId: G, sourcePath: 'g.md', destMountPointId: F, destPath: 'moved.md' }) },
-  { name: 'moveFile out of the folder store', whenDisabled: 'refused', run: () => moveFile({ sourceMountPointId: F, sourcePath: 'f/a.md', destMountPointId: G, destPath: 'taken.md' }) },
-  { name: 'moveFile from the folder store into a database store', whenDisabled: 'refused', run: () => moveFile({ sourceMountPointId: F, sourcePath: 'f/a.md', destMountPointId: O, destPath: 'taken.md' }) },
-  { name: 'linkFile into the database store', whenDisabled: 'refused', run: () => linkFile({ sourceMountPointId: O, sourcePath: 'other.md', destMountPointId: T, destPath: 'linked.md' }) },
-  { name: 'linkFile from the database store', whenDisabled: 'refused', run: () => linkFile({ sourceMountPointId: T, sourcePath: 'notes/a.md', destMountPointId: O, destPath: 'linked.md' }) },
-  { name: 'linkFile into the folder store', whenDisabled: 'refused', run: () => linkFile({ sourceMountPointId: G, sourcePath: 'g.md', destMountPointId: F, destPath: 'linked.md' }) },
-  { name: 'deleteFile in the database store', whenDisabled: 'refused', run: () => deleteFile({ mountPointId: T, relativePath: 'notes/a.md' }) },
-  { name: 'deleteFile in the folder store', whenDisabled: 'refused', run: () => deleteFile({ mountPointId: F, relativePath: 'f/a.md' }) },
+  { name: 'writeFile into the database store', run: () => writeFile({ mountPointId: T, relativePath: 'new.md', data: DATA }) },
+  { name: 'writeFile over a file (force) in the database store', run: () => writeFile({ mountPointId: T, relativePath: 'notes/a.md', data: DATA, force: true }) },
+  { name: 'writeFile into the folder store', run: () => writeFile({ mountPointId: F, relativePath: 'new.md', data: DATA }) },
+  { name: 'copyFile into the database store', run: () => copyFile({ sourceMountPointId: O, sourcePath: 'other.md', destMountPointId: T, destPath: 'copied.md' }) },
+  { name: 'copyFile into the folder store', run: () => copyFile({ sourceMountPointId: G, sourcePath: 'g.md', destMountPointId: F, destPath: 'copied.md' }) },
+  { name: 'copyFile over a file (force)', run: () => copyFile({ sourceMountPointId: O, sourcePath: 'other.md', destMountPointId: T, destPath: 'notes/a.md', force: true }) },
+  { name: 'moveFile into the database store', run: () => moveFile({ sourceMountPointId: O, sourcePath: 'other.md', destMountPointId: T, destPath: 'moved.md' }) },
+  { name: 'moveFile out of the database store', run: () => moveFile({ sourceMountPointId: T, sourcePath: 'notes/a.md', destMountPointId: O, destPath: 'taken.md' }) },
+  { name: 'moveFile (rename) inside the database store', run: () => moveFile({ sourceMountPointId: T, sourcePath: 'notes/a.md', destMountPointId: T, destPath: 'notes/renamed.md' }) },
+  { name: 'moveFile into the folder store', run: () => moveFile({ sourceMountPointId: G, sourcePath: 'g.md', destMountPointId: F, destPath: 'moved.md' }) },
+  { name: 'moveFile out of the folder store', run: () => moveFile({ sourceMountPointId: F, sourcePath: 'f/a.md', destMountPointId: G, destPath: 'taken.md' }) },
+  { name: 'moveFile from the folder store into a database store', run: () => moveFile({ sourceMountPointId: F, sourcePath: 'f/a.md', destMountPointId: O, destPath: 'taken.md' }) },
+  { name: 'linkFile into the database store', run: () => linkFile({ sourceMountPointId: O, sourcePath: 'other.md', destMountPointId: T, destPath: 'linked.md' }) },
+  { name: 'linkFile from the database store', run: () => linkFile({ sourceMountPointId: T, sourcePath: 'notes/a.md', destMountPointId: O, destPath: 'linked.md' }) },
+  { name: 'linkFile into the folder store', run: () => linkFile({ sourceMountPointId: G, sourcePath: 'g.md', destMountPointId: F, destPath: 'linked.md' }) },
+  { name: 'deleteFile in the database store', run: () => deleteFile({ mountPointId: T, relativePath: 'notes/a.md' }) },
+  { name: 'deleteFile in the folder store', run: () => deleteFile({ mountPointId: F, relativePath: 'f/a.md' }) },
 
   // ── store-file.ts: the files PUT, the blobs POST, the bridges, doc_write_blob ──
-  { name: 'storeMountFile, a document', whenDisabled: 'refused', run: () => storeMountFile({ mountPointId: T, relativePath: 'put.md', data: DATA }) },
-  { name: 'storeMountFile, a document over one that is there', whenDisabled: 'refused', run: () => storeMountFile({ mountPointId: T, relativePath: 'notes/a.md', data: DATA, collisionStrategy: 'overwrite' }) },
-  { name: 'storeMountFile, a blob (the writeStoreBlob shape)', whenDisabled: 'refused', run: () => storeMountFile({ mountPointId: T, relativePath: 'pics/p.bin', data: Buffer.from([1, 2, 3]), assetStorage: 'database', treatNativeTextAsDocument: false, collisionStrategy: 'unique-suffix' }) },
-  { name: 'storeMountFile into the folder store', whenDisabled: 'refused', run: () => storeMountFile({ mountPointId: F, relativePath: 'put.md', data: DATA }) },
+  { name: 'storeMountFile, a document', run: () => storeMountFile({ mountPointId: T, relativePath: 'put.md', data: DATA }) },
+  { name: 'storeMountFile, a document over one that is there', run: () => storeMountFile({ mountPointId: T, relativePath: 'notes/a.md', data: DATA, collisionStrategy: 'overwrite' }) },
+  { name: 'storeMountFile, a blob (the writeStoreBlob shape)', run: () => storeMountFile({ mountPointId: T, relativePath: 'pics/p.bin', data: Buffer.from([1, 2, 3]), assetStorage: 'database', treatNativeTextAsDocument: false, collisionStrategy: 'unique-suffix' }) },
+  { name: 'storeMountFile into the folder store', run: () => storeMountFile({ mountPointId: F, relativePath: 'put.md', data: DATA }) },
 
   // ── folder-ops.ts ────────────────────────────────────────────────────────
-  { name: 'createFolder in the database store', whenDisabled: 'refused', run: () => createFolder({ mountPointId: T, relativePath: 'fresh' }) },
-  { name: 'createFolder in the folder store', whenDisabled: 'refused', run: () => createFolder({ mountPointId: F, relativePath: 'fresh' }) },
-  { name: 'deleteFolder (empty) in the database store', whenDisabled: 'refused', run: () => deleteFolder({ mountPointId: T, relativePath: 'empty' }) },
-  { name: 'deleteFolder (recursive) in the database store', whenDisabled: 'refused', run: () => deleteFolder({ mountPointId: T, relativePath: 'notes', recursive: true }) },
-  { name: 'deleteFolder (recursive) in the folder store', whenDisabled: 'refused', run: () => deleteFolder({ mountPointId: F, relativePath: 'f', recursive: true }) },
-  { name: 'moveFolder inside the database store', whenDisabled: 'refused', run: () => moveFolder({ mountPointId: T, fromPath: 'notes', toPath: 'papers' }) },
-  { name: 'moveFolder inside the folder store', whenDisabled: 'refused', run: () => moveFolder({ mountPointId: F, fromPath: 'f', toPath: 'h' }) },
-  { name: 'moveFolder out of the database store', whenDisabled: 'refused', run: () => moveFolder({ mountPointId: T, fromPath: 'notes', destMountPointId: O, toPath: 'notes' }) },
-  { name: 'moveFolder into the database store', whenDisabled: 'refused', run: () => moveFolder({ mountPointId: O, fromPath: 'stuff', destMountPointId: T, toPath: 'stuff' }) },
-  { name: 'copyFolder into the database store', whenDisabled: 'refused', run: () => copyFolder({ mountPointId: O, fromPath: 'stuff', destMountPointId: T, toPath: 'stuff' }) },
-  { name: 'copyFolder inside the database store', whenDisabled: 'refused', run: () => copyFolder({ mountPointId: T, fromPath: 'notes', toPath: 'notes-2' }) },
+  { name: 'createFolder in the database store', run: () => createFolder({ mountPointId: T, relativePath: 'fresh' }) },
+  { name: 'createFolder in the folder store', run: () => createFolder({ mountPointId: F, relativePath: 'fresh' }) },
+  { name: 'deleteFolder (empty) in the database store', run: () => deleteFolder({ mountPointId: T, relativePath: 'empty' }) },
+  { name: 'deleteFolder (recursive) in the database store', run: () => deleteFolder({ mountPointId: T, relativePath: 'notes', recursive: true }) },
+  { name: 'deleteFolder (recursive) in the folder store', run: () => deleteFolder({ mountPointId: F, relativePath: 'f', recursive: true }) },
+  { name: 'moveFolder inside the database store', run: () => moveFolder({ mountPointId: T, fromPath: 'notes', toPath: 'papers' }) },
+  { name: 'moveFolder inside the folder store', run: () => moveFolder({ mountPointId: F, fromPath: 'f', toPath: 'h' }) },
+  { name: 'moveFolder out of the database store', run: () => moveFolder({ mountPointId: T, fromPath: 'notes', destMountPointId: O, toPath: 'notes' }) },
+  { name: 'moveFolder into the database store', run: () => moveFolder({ mountPointId: O, fromPath: 'stuff', destMountPointId: T, toPath: 'stuff' }) },
+  { name: 'copyFolder into the database store', run: () => copyFolder({ mountPointId: O, fromPath: 'stuff', destMountPointId: T, toPath: 'stuff' }) },
+  { name: 'copyFolder inside the database store', run: () => copyFolder({ mountPointId: T, fromPath: 'notes', toPath: 'notes-2' }) },
 
   // ── database-store.ts: beneath Quilltap's own writers ────────────────────
-  { name: 'writeDatabaseDocument', whenDisabled: 'allowed', run: () => writeDatabaseDocument(T, 'written.md', '# W') },
-  { name: 'writeDatabaseDocument over a document', whenDisabled: 'allowed', run: () => writeDatabaseDocument(T, 'notes/a.md', '# changed') },
-  { name: 'moveDatabaseFile out of the store', whenDisabled: 'allowed', run: () => moveDatabaseFile({ mountPointId: T, relativePath: 'notes/a.md' }, { mountPointId: O, relativePath: 'taken.md' }) },
-  { name: 'moveDatabaseFile into the store', whenDisabled: 'allowed', run: () => moveDatabaseFile({ mountPointId: O, relativePath: 'other.md' }, { mountPointId: T, relativePath: 'moved.md' }) },
-  { name: 'moveDatabaseDocument', whenDisabled: 'allowed', run: () => moveDatabaseDocument(T, 'notes/a.md', 'notes/renamed.md') },
-  { name: 'copyDatabaseFile into the store', whenDisabled: 'allowed', run: () => copyDatabaseFile({ mountPointId: O, relativePath: 'other.md' }, { mountPointId: T, relativePath: 'copied.md' }, { bindGroup: false }) },
-  { name: 'deleteDatabaseDocument', whenDisabled: 'allowed', run: () => deleteDatabaseDocument(T, 'notes/a.md') },
-  { name: 'createDatabaseFolder', whenDisabled: 'allowed', run: () => createDatabaseFolder(T, 'fresh') },
-  { name: 'deleteDatabaseFolder', whenDisabled: 'allowed', run: () => deleteDatabaseFolder(T, 'empty') },
-  { name: 'moveDatabaseFolder', whenDisabled: 'allowed', run: () => moveDatabaseFolder(T, 'notes', 'papers') },
+  { name: 'writeDatabaseDocument', run: () => writeDatabaseDocument(T, 'written.md', '# W') },
+  { name: 'writeDatabaseDocument over a document', run: () => writeDatabaseDocument(T, 'notes/a.md', '# changed') },
+  { name: 'moveDatabaseFile out of the store', run: () => moveDatabaseFile({ mountPointId: T, relativePath: 'notes/a.md' }, { mountPointId: O, relativePath: 'taken.md' }) },
+  { name: 'moveDatabaseFile into the store', run: () => moveDatabaseFile({ mountPointId: O, relativePath: 'other.md' }, { mountPointId: T, relativePath: 'moved.md' }) },
+  { name: 'moveDatabaseDocument', run: () => moveDatabaseDocument(T, 'notes/a.md', 'notes/renamed.md') },
+  { name: 'copyDatabaseFile into the store', run: () => copyDatabaseFile({ mountPointId: O, relativePath: 'other.md' }, { mountPointId: T, relativePath: 'copied.md' }, { bindGroup: false }) },
+  { name: 'deleteDatabaseDocument', run: () => deleteDatabaseDocument(T, 'notes/a.md') },
+  { name: 'createDatabaseFolder', run: () => createDatabaseFolder(T, 'fresh') },
+  { name: 'deleteDatabaseFolder', run: () => deleteDatabaseFolder(T, 'empty') },
+  { name: 'moveDatabaseFolder', run: () => moveDatabaseFolder(T, 'notes', 'papers') },
 
   // ── the document core: the doc tools and Document Mode ───────────────────
-  { name: 'writeDocument (database store)', whenDisabled: 'refused', run: () => writeDocument(resolved(T, 'notes/a.md'), '# autosaved') },
-  { name: 'writeDocument (folder store)', whenDisabled: 'refused', run: () => writeDocument(resolved(F, 'f/a.md'), '# autosaved') },
-  { name: 'ensureDocument (database store)', whenDisabled: 'refused', run: () => ensureDocument(resolved(T, 'Untitled.md')) },
-  { name: 'ensureDocument (folder store)', whenDisabled: 'refused', run: () => ensureDocument(resolved(F, 'Untitled.md')) },
-  { name: 'renameDocument (database store)', whenDisabled: 'refused', run: () => renameDocument(resolved(T, 'notes/a.md'), resolved(T, 'notes/renamed.md')) },
-  { name: 'renameDocument (folder store)', whenDisabled: 'refused', run: () => renameDocument(resolved(F, 'f/a.md'), resolved(F, 'f/renamed.md')) },
-  { name: 'deleteDocument (database store)', whenDisabled: 'refused', run: () => deleteDocument(resolved(T, 'notes/a.md')) },
-  { name: 'deleteDocument (folder store)', whenDisabled: 'refused', run: () => deleteDocument(resolved(F, 'f/a.md')) },
+  { name: 'writeDocument (database store)', run: () => writeDocument(resolved(T, 'notes/a.md'), '# autosaved') },
+  { name: 'writeDocument (folder store)', run: () => writeDocument(resolved(F, 'f/a.md'), '# autosaved') },
+  { name: 'ensureDocument (database store)', run: () => ensureDocument(resolved(T, 'Untitled.md')) },
+  { name: 'ensureDocument (folder store)', run: () => ensureDocument(resolved(F, 'Untitled.md')) },
+  { name: 'renameDocument (database store)', run: () => renameDocument(resolved(T, 'notes/a.md'), resolved(T, 'notes/renamed.md')) },
+  { name: 'renameDocument (folder store)', run: () => renameDocument(resolved(F, 'f/a.md'), resolved(F, 'f/renamed.md')) },
+  { name: 'deleteDocument (database store)', run: () => deleteDocument(resolved(T, 'notes/a.md')) },
+  { name: 'deleteDocument (folder store)', run: () => deleteDocument(resolved(F, 'f/a.md')) },
 
   // ── link-groups.ts ───────────────────────────────────────────────────────
-  { name: 'unlinkFileFromGroup', whenDisabled: 'refused', run: () => unlinkFileFromGroup(T, 'notes/a.md') },
+  { name: 'unlinkFileFromGroup', run: () => unlinkFileFromGroup(T, 'notes/a.md') },
 ];
 
 async function expectRefused(run: () => Promise<unknown>, reason: RegExp): Promise<void> {
@@ -356,16 +356,10 @@ describe.each([
     expect(await links.findByMountPointAndPath(T, 'notes/a.md')).not.toBeNull();
   });
 
-  it('refuses the writers that may write to a disabled store, too', async () => {
-    await expectRefused(
-      () => storeMountFile({ mountPointId: T, relativePath: 'avatar.bin', data: Buffer.from([1]), assetStorage: 'database', treatNativeTextAsDocument: false, allowDisabledStore: true }),
-      reason,
-    );
-    await expectRefused(() => deleteDocument(resolved(T, 'notes/a.md'), { allowDisabledStore: true }), reason);
-    await expectRefused(
-      () => renameDocument(resolved(T, 'notes/a.md'), resolved(T, 'notes/c.md'), { allowDisabledStore: true }),
-      reason,
-    );
+  it('refuses work that may write into a store that is switched off, too', async () => {
+    for (const work of ['restore', 'import', 'migration', 'begun-sync'] as const) {
+      await expectRefused(() => writingThrough(work, async () => writeDatabaseDocument(T, 'notes/a.md', '# changed')), reason);
+    }
   });
 });
 
@@ -376,42 +370,29 @@ describe('a store that is disabled', () => {
     stores[F] = { ...stores[F], enabled: false };
   });
 
-  const refused = ENTRIES.filter(entry => entry.whenDisabled === 'refused');
-  const allowed = ENTRIES.filter(entry => entry.whenDisabled === 'allowed');
-
-  it.each(refused.map(entry => [entry.name, entry] as const))('refuses %s and changes nothing', async (_name, entry) => {
+  it.each(ENTRIES.map(entry => [entry.name, entry] as const))('refuses %s and changes nothing', async (_name, entry) => {
     await expectRefused(entry.run, reason);
   });
 
-  // Quilltap's own records (a character's vault files, scenarios, summaries)
-  // are written through these doors whatever the store's `enabled` flag says.
-  it.each(allowed.map(entry => [entry.name, entry] as const))('still takes %s: the door beneath Quilltap\'s own writers', async (_name, entry) => {
-    const before = await snapshot();
-    await entry.run();
-    expect(await snapshot()).not.toBe(before);
+  it('refuses to make a folder on the way to a file, and answers for one that is there', async () => {
+    await expectRefused(() => ensureFolderPath(T, 'made/on/the/way'), reason);
+    expect(await ensureFolderPath(T, 'notes')).toEqual(expect.any(String));
   });
 
-  it('takes a blob from a writer that says it may write to a disabled store', async () => {
-    const stored = await storeMountFile({
-      mountPointId: T,
-      relativePath: 'images/avatar.bin',
-      data: Buffer.from([1, 2, 3]),
-      assetStorage: 'database',
-      treatNativeTextAsDocument: false,
-      transcodeImages: false,
-      extractText: false,
-      enqueueEmbedding: false,
-      allowDisabledStore: true,
-    });
-    expect(stored.kind).toBe('blob');
-    expect(await links.findByMountPointAndPath(T, 'images/avatar.bin')).not.toBeNull();
+  it('takes what a restore, an import, a migration or a begun sync writes', async () => {
+    for (const work of ['restore', 'import', 'migration', 'begun-sync'] as const) {
+      await writingThrough(work, async () => writeDatabaseDocument(T, `${work}.md`, '# W'));
+      expect(await links.findByMountPointAndPath(T, `${work}.md`)).not.toBeNull();
+    }
   });
 
-  it('lets the document core delete and rename for such a writer', async () => {
-    expect(await renameDocument(resolved(T, 'notes/a.md'), resolved(T, 'notes/c.md'), { allowDisabledStore: true })).toEqual({ ok: true });
-    expect(await deleteDocument(resolved(T, 'notes/b.md'), { allowDisabledStore: true })).toBe('deleted');
-    expect(await links.findByMountPointAndPath(T, 'notes/c.md')).not.toBeNull();
-    expect(await links.findByMountPointAndPath(T, 'notes/b.md')).toBeNull();
+  it('takes an import only into the stores its scope names, and nothing once the scope has ended', async () => {
+    await expectRefused(() => writingThrough('import', async () => writeDatabaseDocument(T, 'new.md', '# W'), id => id !== T), reason);
+    let release = (): void => undefined;
+    const ended = new Promise<void>(resolve => { release = resolve; });
+    let late: Promise<unknown> = Promise.resolve();
+    await writingThrough('restore', async () => { late = ended.then(() => writeDatabaseDocument(T, 'late.md', '# W')); });
+    await expectRefused(() => { release(); return late; }, reason);
   });
 });
 

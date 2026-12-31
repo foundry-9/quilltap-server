@@ -691,9 +691,10 @@ export interface LibrarianEditRefusedAnnouncement {
    * moved to `filePath`, which something else had taken. `kept`: it was a new
    * one for the old address of a document that was to be moved away, and whose
    * move was not made. `lost`: it was not moved from `filePath`, because it
-   * had been deleted; it is at neither path, though another file may be.
+   * had been deleted; it is at neither path, though another file may be. `shut`:
+   * whatever was to be done to it was not, because its store takes no write now.
    */
-  reason?: 'changed' | 'gone' | 'taken' | 'unmoved' | 'kept' | 'lost';
+  reason?: 'changed' | 'gone' | 'taken' | 'unmoved' | 'kept' | 'lost' | 'shut';
   /** For `unmoved`: the path the document is still at. */
   stillAt?: string;
   /** For `unmoved`: it is a folder that was not moved. */
@@ -711,6 +712,9 @@ export interface LibrarianEditRefusedAnnouncement {
 export function buildEditRefusedContent(params: LibrarianEditRefusedAnnouncement): string {
   const { displayTitle, filePath, mountPoint } = params;
   const pathDetails = librarianUri('document_store', mountPoint, filePath);
+  if (params.reason === 'shut') {
+    return `The Librarian regrets to report that the change lately announced to ${params.isFolder ? 'the shelf ' : ''}"${displayTitle}" in ${scopeLabel('document_store', mountPoint)} never, in the event, took place. That wing of the library was closed in the interval, by order of the management, and no pen is admitted while the shutters are down. Everything within stands precisely as it stood before (${pathDetails}); pray wait until the doors are opened again before renewing the attempt.`;
+  }
   if (params.reason === 'gone') {
     return `The Librarian regrets to report that an alteration lately announced to "${displayTitle}" in ${scopeLabel('document_store', mountPoint)} was never, in the event, bound into the volume, for the volume itself had quitted its shelf in the interval: struck from the catalogue, rechristened, or carried off to another alcove. A librarian does not conjure a departed book back into being merely to scribble in it, and so nothing has been set down at the old address (${pathDetails}). Pray discover where it has gone, if indeed it has gone anywhere at all, before attempting the change again.`;
   }
@@ -741,6 +745,9 @@ export function buildEditRefusedContent(params: LibrarianEditRefusedAnnouncement
 export function buildEditRefusedOpaqueContent(params: LibrarianEditRefusedAnnouncement): string {
   const { displayTitle, filePath, mountPoint } = params;
   const pathDetails = librarianUri('document_store', mountPoint, filePath);
+  if (params.reason === 'shut') {
+    return `Change not saved: the change to the ${params.isFolder ? 'folder' : 'file'} "${displayTitle}" in ${scopeLabel('document_store', mountPoint)} announced earlier was not made, because that document store stopped taking changes in the meantime: it was switched off, or a conversion of it began. Nothing in it was changed (${pathDetails}). Do not try again until the store can be changed again.`;
+  }
   if (params.reason === 'gone') {
     return `Edit not saved: an edit to "${displayTitle}" in ${scopeLabel('document_store', mountPoint)} announced earlier was not saved, because the document had been deleted, renamed or moved in the meantime. Nothing was written at the old address (${pathDetails}). Find out whether the document still exists, and where, before editing it again.`;
   }

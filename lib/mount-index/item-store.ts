@@ -44,6 +44,7 @@ import {
   type VaultFolderMount,
 } from '@/lib/mount-index/item-folder-ops';
 import { projectArrayIntoVaultFolder } from '@/lib/mount-index/vault-projection';
+import { guardDocumentWrites } from '@/lib/mount-index/database-store';
 import type { ItemFamilyKind } from '@/lib/mount-index/item-tiers';
 
 // ============================================================================
@@ -152,7 +153,14 @@ export interface ItemFolderStore<T extends StoredItem> {
   /** Every record in the folder, archived included. */
   read(mount: VaultFolderMount): Promise<T[]>;
   /** Re-project the folder from an authoritative list (sweeping only the files the scan owns). */
-  project(mount: VaultFolderMount, records: readonly T[], scan?: ItemFolderScan<T>): Promise<void>;
+  project(
+    mount: VaultFolderMount,
+    records: readonly T[],
+    scan?: ItemFolderScan<T>,
+    opts?: { checkOnly?: boolean },
+  ): Promise<void>;
+  /** Refuse now what an update of these records would be refused for; write nothing. */
+  guardRewrites(mount: VaultFolderMount, ids: readonly string[]): Promise<void>;
   create(mount: VaultFolderMount, record: T, opts?: { guard?: ItemWriteGuard<T> }): Promise<T>;
   /**
    * Create several records with one read and one projection. Each record's
@@ -176,6 +184,8 @@ export interface ItemFolderStore<T extends StoredItem> {
    * same projection. Returns the ids actually deleted.
    */
   delete(mount: VaultFolderMount, ids: readonly string[], followOn?: (remaining: T[]) => ItemPatch<T>[]): Promise<string[]>;
+  /** Refuse now what that delete would be refused for; write nothing. */
+  guardDelete(mount: VaultFolderMount, ids: readonly string[], followOn?: (remaining: T[]) => ItemPatch<T>[]): Promise<void>;
   listFolders(mount: VaultFolderMount): Promise<ItemFolder[]>;
   listFolderPaths(mount: VaultFolderMount): Promise<string[]>;
   createFolder(mount: VaultFolderMount, folder: string): Promise<ItemFolder>;
@@ -184,6 +194,11 @@ export interface ItemFolderStore<T extends StoredItem> {
     mount: VaultFolderMount,
     folder: string,
   ): Promise<{ movedItems: number; movedFolders: number; parent: string }>;
+}
+
+/** The files the named items are in, each as one whose text is to change. */
+export function itemFilesOf(pathById: ReadonlyMap<string, string>, ids: readonly string[]): Array<{ relativePath: string }> {
+  return ids.flatMap((id) => pathById.get(id) ?? []).map((relativePath) => ({ relativePath }));
 }
 
 /**
@@ -209,7 +224,7 @@ export function createItemFolderStore<T extends StoredItem>(config: ItemFolderSt
     return normalised;
   };
 
-  const project: ItemFolderStore<T>['project'] = async (mount, records, scanned) => {
+  const project: ItemFolderStore<T>['project'] = async (mount, records, scanned, opts = {}) => {
     const { duplicatePaths, ownedPaths, pathById } = scanned ?? (await config.scan(mount.mountPointId));
     if (duplicatePaths.size > 0) {
       logger.debug('[ItemStore] Projection leaving duplicate-id files alone', {
@@ -233,6 +248,7 @@ export function createItemFolderStore<T extends StoredItem>(config: ItemFolderSt
         // Claimed so no projected record is written over one.
         preserveFileNames: Array.from(duplicatePaths, (path) => path.slice(path.lastIndexOf('/') + 1)),
         ext: config.ext,
+        checkOnly: opts.checkOnly,
       },
     );
   };
@@ -263,6 +279,13 @@ export function createItemFolderStore<T extends StoredItem>(config: ItemFolderSt
       updatedIds.push(id);
     }
     return { next, updatedIds, indexById };
+  };
+
+  /** The records a delete leaves, as it writes them. */
+  const afterDelete = (records: readonly T[], doomed: ReadonlySet<string>, followOn: (remaining: T[]) => ItemPatch<T>[]) => {
+    const survivors = records.filter((record) => !doomed.has(record.id));
+    const patches = followOn(survivors);
+    return { remaining: patches.length > 0 ? applyPatches(survivors, patches).next : survivors, patches };
   };
 
   const updateManyUnserialized = async (
@@ -328,6 +351,13 @@ export function createItemFolderStore<T extends StoredItem>(config: ItemFolderSt
     resolveMount: (characterId) => resolveVaultFolderMount(characterId),
     read: async (mount) => (await config.scan(mount.mountPointId)).records,
     project,
+    guardRewrites: async (mount, ids) => {
+      const scan = await config.scan(mount.mountPointId);
+      await guardDocumentWrites(mount.mountPointId, itemFilesOf(scan.pathById, ids), 'itemStore.rewrite');
+      // An update writes the whole folder again, and a file edited by hand is
+      // then written in Quilltap's own form.
+      await project(mount, scan.records, scan, { checkOnly: true });
+    },
     create: (mount, record, opts = {}) =>
       serialized(mount.mountPointId, async () => {
         const scan = await config.scan(mount.mountPointId);
@@ -386,9 +416,7 @@ export function createItemFolderStore<T extends StoredItem>(config: ItemFolderSt
         const scan = await config.scan(mount.mountPointId);
         const deleted = scan.records.filter((record) => doomed.has(record.id)).map((record) => record.id);
         if (deleted.length === 0) return [];
-        const survivors = scan.records.filter((record) => !doomed.has(record.id));
-        const patches = followOn(survivors);
-        const remaining = patches.length > 0 ? applyPatches(survivors, patches).next : survivors;
+        const { remaining, patches } = afterDelete(scan.records, doomed, followOn);
         await project(mount, remaining, scan);
         logger.debug(`[ItemStore] ${noun.many} deleted from folder`, {
           kind,
@@ -401,6 +429,11 @@ export function createItemFolderStore<T extends StoredItem>(config: ItemFolderSt
         });
         return deleted;
       }),
+    guardDelete: async (mount, ids, followOn = () => []) => {
+      const scan = await config.scan(mount.mountPointId);
+      const { remaining } = afterDelete(scan.records, new Set(ids), followOn);
+      await project(mount, remaining, scan, { checkOnly: true });
+    },
     listFolders: (mount) => listFoldersIn(tree, mount),
     listFolderPaths: (mount) => listFolderPathsIn(tree, mount),
     createFolder: (mount, folder) => wrap(() => createFolderIn(tree, mount, folder)),

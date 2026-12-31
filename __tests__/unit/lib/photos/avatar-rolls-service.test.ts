@@ -13,6 +13,7 @@ import { readStoredFileBytes } from '@/lib/files/stored-file-ref'
 import { deleteStoredFile } from '@/lib/files/delete-stored-file'
 import { fakeRepositories } from '../../../helpers/fake-repositories'
 
+jest.mock('@/lib/mount-index/store-write-guard', () => jest.requireActual('@/__tests__/helpers/stores-switched-on').storesSwitchedOn())
 jest.mock('@/lib/logger', () => ({
   logger: {
     child: jest.fn(() => ({

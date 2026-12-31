@@ -35,7 +35,7 @@ import {
   type WardrobeToolContext,
 } from './wardrobe-handler-shared';
 import { getErrorMessage } from '@/lib/error-utils';
-import { publicErrorMessage } from '@/lib/public-error-text';
+import { toolErrorMessage } from '@/lib/tool-failure';
 
 /** Every wardrobe tool runs in the same context (see `WardrobeToolContext`). */
 export type WardrobeTakeOffToolContext = WardrobeToolContext;
@@ -125,7 +125,7 @@ export async function executeWardrobeTakeOffTool(
         slotsAffected,
       });
     } catch (error) {
-      const message = publicErrorMessage(error, 'Unknown error taking item off');
+      const message = toolErrorMessage(error, 'Unknown error taking item off');
       results.push({
         mode,
         effect: 'removed',

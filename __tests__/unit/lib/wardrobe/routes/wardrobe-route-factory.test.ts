@@ -27,6 +27,7 @@
  *     first, `origin` and `wear` on every item, nothing provisioned.
  */
 
+jest.mock('@/lib/mount-index/store-write-guard', () => jest.requireActual('@/__tests__/helpers/stores-switched-on').storesSwitchedOn());
 jest.mock('@/lib/logger', () => {
   const logger: Record<string, unknown> = {
     info: jest.fn(),
@@ -57,6 +58,7 @@ jest.mock('@/lib/wardrobe/vault-writes', () => {
     createInMount: jest.fn(),
     updateInMount: jest.fn(),
     updateManyInMount: jest.fn(),
+    guardDeleteInMount: async () => undefined,
     deleteInMount: jest.fn(),
     listFoldersInMount: jest.fn(),
     listFolderPathsInMount: jest.fn(async () => []),

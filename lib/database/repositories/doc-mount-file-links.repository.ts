@@ -75,6 +75,9 @@ import {
   type OrphanedStoreChildrenSwept,
 } from '@/lib/mount-index/orphan-store-reaper';
 import { foldStorePath, isInsideStoreFolder, sameStorePath } from '@/lib/mount-index/store-path-fold';
+import { storeWriteRefusal, type StoreStanding } from '@/lib/mount-index/capabilities';
+import { linkedStoreShutError } from '@/lib/mount-index/file-op-error';
+import { writeThroughReason } from '@/lib/mount-index/write-through';
 import { docMountFileLinks } from '../tables/mount-index';
 
 // Minimal subset of better-sqlite3's Database that the inline folder helper
@@ -486,13 +489,59 @@ export function removeMountLinksTx(db: SyncDb, mountPointId: string): RemovedLin
   return counts;
 }
 
-/** Which of these stores keep their files in a folder. None where the store table is not there yet. */
-function folderStoresAmong(db: SyncDb, mountPointIds: string[]): Set<string> {
-  if (!tableExists(db, 'doc_mount_points')) return new Set();
+/** The stores with these ids. None where the store table is not there yet. */
+function storesAmong(db: SyncDb, mountPointIds: string[]): Map<string, StoreStanding & { inFolder: boolean }> {
+  if (!tableExists(db, 'doc_mount_points')) return new Map();
   const list = sqlInList([...new Set(mountPointIds)]);
-  const rows = db.prepare(`SELECT id FROM doc_mount_points WHERE mountType <> 'database' AND id IN ${list.sql}`)
-    .all(...list.params) as { id: string }[];
-  return new Set(rows.map(row => row.id));
+  const rows = db.prepare(
+    `SELECT id, name, mountType, enabled, conversionStatus, scanStatus FROM doc_mount_points WHERE id IN ${list.sql}`
+  ).all(...list.params) as (Omit<StoreStanding, 'enabled'> & { id: string; mountType: string; enabled: number })[];
+  return new Map(rows.map(({ id, mountType, enabled, ...row }) =>
+    [id, { ...row, enabled: enabled !== 0, inFolder: mountType !== 'database' }]));
+}
+
+/** Another name of a hard-linked file, in a database-backed store that takes no write right now. */
+export interface ShutHardLink {
+  mountPointId: string;
+  relativePath: string;
+  /** The guard's sentence, which names the store. */
+  why: string;
+}
+
+type StoresOfGroup = ReadonlyMap<string, StoreStanding & { inFolder: boolean }>;
+
+/** Why a member's database-backed store, another than the writer's, takes no write now; null when it does. */
+function whyShut(member: GroupSibling, stores: StoresOfGroup, writerMountPointId: string): string | null {
+  const store = stores.get(member.mountPointId);
+  if (!store || store.inFolder || member.mountPointId === writerMountPointId) return null;
+  return storeWriteRefusal(writeThroughReason(member.mountPointId) ? { ...store, enabled: true } : store, 'write');
+}
+
+/**
+ * The first member whose bytes a write would change in another store than the
+ * writer's that is switched off or being converted (#1507). A member that holds
+ * the same bytes already is not changed: a conversion and an import write those.
+ */
+function findShutMember(
+  members: ReadonlyArray<GroupSibling & { sha256: string | null }>,
+  stores: StoresOfGroup,
+  writerMountPointId: string,
+  sha256: string,
+): ShutHardLink | null {
+  for (const member of members) {
+    const why = member.sha256 === sha256 ? null : whyShut(member, stores, writerMountPointId);
+    if (why) return { mountPointId: member.mountPointId, relativePath: member.relativePath, why };
+  }
+  return null;
+}
+
+/** The members of a hard-link group beside one of them, with the hash each holds. */
+function otherGroupMembers(db: SyncDb, groupId: string, linkId: string): (GroupSibling & { fileId: string; sha256: string | null })[] {
+  return db.prepare(
+    `SELECT l.id, l.mountPointId, l.relativePath, l.fileId, f.sha256 AS sha256
+       FROM doc_mount_file_links l LEFT JOIN doc_mount_files f ON f.id = l.fileId
+      WHERE l.linkGroupId = ? AND l.id <> ?`
+  ).all(groupId, linkId) as (GroupSibling & { fileId: string; sha256: string | null })[];
 }
 
 /**
@@ -527,6 +576,8 @@ function folderStoresAmong(db: SyncDb, mountPointIds: string[]): Set<string> {
  *
  * Runs synchronously inside the caller's unit of work.
  *
+ * @throws ReachesElsewhereError when a member in another store would get new bytes
+ *   and that store takes no write; the unit is rolled back with nothing written
  * @returns `siblings`: the members that were repointed (excluding
  *   `excludeLinkId`); `retired`: the blob members whose derived state was
  *   cleared, whose stores' cached chunks the caller must drop
@@ -535,6 +586,8 @@ function fanOutGroupFileId(
   db: SyncDb,
   groupId: string | null,
   excludeLinkId: string,
+  /** Where the writer's own link is: its caller has asked for that store. */
+  writtenAt: { mountPointId: string; relativePath: string },
   newFile: { id: string; sha256: string },
   /** Per-location mtime to stamp on the siblings (the writer's, not the clock's). */
   lastModified: string,
@@ -553,16 +606,21 @@ function fanOutGroupFileId(
   if (!groupId) return { siblings: [], retired: [] };
   const newFileId = newFile.id;
 
-  const members = db.prepare(
-    `SELECT l.id, l.mountPointId, l.relativePath, l.fileId, f.sha256 AS sha256
-       FROM doc_mount_file_links l LEFT JOIN doc_mount_files f ON f.id = l.fileId
-      WHERE l.linkGroupId = ? AND l.id <> ?`
-  ).all(groupId, excludeLinkId) as (GroupSibling & { fileId: string; sha256: string | null })[];
+  const members = otherGroupMembers(db, groupId, excludeLinkId);
   if (members.length === 0) return { siblings: [], retired: [] };
-  const onDisk = folderStoresAmong(db, members.map(member => member.mountPointId));
-  const siblings = members.filter(member => !onDisk.has(member.mountPointId));
+  const stores = storesAmong(db, members.map(member => member.mountPointId));
+  const shut = findShutMember(members, stores, writtenAt.mountPointId, newFile.sha256);
+  if (shut) {
+    logger.debug('Refused a write that a hard link would carry into a store that takes none', {
+      groupId, writer: excludeLinkId, ...writtenAt, otherMountPointId: shut.mountPointId, otherPath: shut.relativePath, why: shut.why,
+    });
+    throw linkedStoreShutError(writtenAt.relativePath, shut.relativePath, shut.why);
+  }
+  // One in a store that takes no write holds these bytes already, and keeps its entry as it is.
+  const siblings = members.filter(member =>
+    !stores.get(member.mountPointId)?.inFolder && whyShut(member, stores, writtenAt.mountPointId) === null);
   if (siblings.length < members.length) {
-    logger.debug('Passed over hard-link group members that are files on disk', {
+    logger.debug('Passed over hard-link group members that are files on disk, or in a store that takes no write', {
       groupId, writer: excludeLinkId, passedOver: members.length - siblings.length, siblings: siblings.length,
     });
   }
@@ -2112,6 +2170,20 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
   }
 
   /**
+   * Where a write of other bytes at a path would also change the file's other
+   * name in a store that takes no write, or null. {@link fanOutGroupFileId} asks
+   * the same inside a write; this is for the job child, whose writes are only
+   * buffered.
+   */
+  async findShutStoreOfHardLink(mountPointId: string, relativePath: string, sha256: string): Promise<ShutHardLink | null> {
+    const db = await this.ensureRawDb();
+    const link = findLinkAtPath(db, mountPointId, relativePath);
+    if (!link?.linkGroupId) return null;
+    const members = otherGroupMembers(db, link.linkGroupId, link.id);
+    return findShutMember(members, storesAmong(db, members.map(member => member.mountPointId)), mountPointId, sha256);
+  }
+
+  /**
    * Every link in a hard-link group, joined with content fields. Used to
    * re-chunk the siblings a write just repointed.
    */
@@ -2848,7 +2920,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
         const apart = input.thisLinkOnly === true;
         if (apart && existingLink.sha256 !== fileRow.sha256) leaveLinkGroupTx(db, linkId, now);
         const fanned = fanOutGroupFileId(
-          db, apart ? null : existingLink.linkGroupId, linkId, fileRow, linkModified, now, null, policyAt, conversionStatus,
+          db, apart ? null : existingLink.linkGroupId, linkId, { mountPointId: input.mountPointId, relativePath: canonicalRel }, fileRow, linkModified, now, null, policyAt, conversionStatus,
         );
         groupSiblings = fanned.siblings;
         retiredSiblings = fanned.retired;
@@ -3176,7 +3248,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
         );
         // Deliberate hard links move together, then the abandoned content row
         // (if this write orphaned it) is collected.
-        groupSiblings = fanOutGroupFileId(db, existingLink.linkGroupId, linkId, fileRow, linkModified, now, {
+        groupSiblings = fanOutGroupFileId(db, existingLink.linkGroupId, linkId, { mountPointId: input.mountPointId, relativePath: canonicalRel }, fileRow, linkModified, now, {
           plainTextLength: input.plainTextLength,
         }, (at) => {
           const own = policyAt(at);

@@ -25,6 +25,8 @@ import { logger } from '@/lib/logger';
 import { holdRealtimeWhile, publishRealtime } from '@/lib/realtime/bus';
 import { topicsForCompletedJob, topicsForWriteBatch } from '@/lib/realtime/job-topics';
 import { getErrorMessage } from '@/lib/error-utils';
+import { isStoreShut } from '@/lib/mount-index/file-op-error';
+import { changesLeftOut, shutStoresAmong, shutStoresOfBatch, type LeftOutChanges } from './shut-stores';
 import { runOperation } from '@/lib/process/open-operations';
 import { mayRunsBegin } from '@/lib/process/stoppable-runs';
 import { whileDigestsChange, type OweCommonplaceFiles } from '@/lib/memory/commonplace-owed';
@@ -56,7 +58,7 @@ import path from 'path';
 import { normalizeLinkBlobImage, type NormalizableBlobInput } from '@/lib/mount-index/normalize-blob-image';
 import { setMountChunkInvalidationListener } from '@/lib/mount-index/mount-chunk-cache';
 import { setMemoryIndexChildListener } from '@/lib/memory/index-store/child-cache';
-import { foldStorePath, isInsideStoreFolder } from '@/lib/mount-index/store-path-fold';
+import { foldStorePath, isInsideStoreFolder, sameStorePath } from '@/lib/mount-index/store-path-fold';
 import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 import type { DeletedLink, MovedFileOrigin, RemovedFileOrigin } from '@/lib/database/repositories/doc-mount-file-links.repository';
 import { mergeDocumentEdit } from '@/lib/doc-edit/merge-edit';
@@ -818,19 +820,23 @@ async function applyUnderClaim(
   // An open that waits for its move is made after the partitions, while the mode
   // the job set for the chat is written with the main one. No hint goes out
   // between the two (#1165); for any other batch the hints go as they come due.
+  let made = writes;
   const applyAll = async (owe: OweCommonplaceFiles): Promise<ReplayedDocuments> => {
     const replayed = await inMainTransaction(jobId, writes, secondaries, async () => {
       if (!(await complete())) throw new ClaimLostError(jobId);
       for (const [holderId, subjects] of deletedDigestBuckets) owe(holderId, subjects);
-      if (mainPrimary) await replayMainWrites(parts.main);
-      const documents = await applyMountIndex();
-      await applyLlmLogs();
-      if (!mainPrimary) await replayMainWrites(parts.main);
+      // Before any write, in either database: a change is made whole or not at all.
+      const leftOut = await changesLeftOut(writes, shutStoresOfBatch(), jobId);
+      if (leftOut.changes.size > 0) made = writes.filter(w => !leftOut.has(w));
+      if (mainPrimary) await replayMainWrites(parts.main, leftOut);
+      const documents = await applyMountIndex(leftOut);
+      await applyLlmLogs(leftOut);
+      if (!mainPrimary) await replayMainWrites(parts.main, leftOut);
       return documents;
     });
     // Before the realtime hints go out, so that what they have read again is right.
     if (movesFiles) {
-      await followOpenDocuments(writes, replayed.made, opens, jobId).catch(err => {
+      await followOpenDocuments(made, replayed.made, opens, jobId).catch(err => {
         log.error('Could not settle the open documents after a committed batch', { jobId, error: getErrorMessage(err) });
       });
     }
@@ -840,7 +846,7 @@ async function applyUnderClaim(
     opens.waiting.size > 0 ? holdRealtimeWhile(() => applyAll(owe)) : applyAll(owe));
 
   try {
-    await followUpCommit(jobId, writes, chatId, { documents, memoryOwners, deletedDigestBuckets, storeWrites: parts.mountIndex });
+    await followUpCommit(jobId, made, chatId, { documents, memoryOwners, deletedDigestBuckets, storeWrites: parts.mountIndex });
   } catch (err) {
     log.error('Work after a committed batch failed; the job stays completed', { jobId, error: getErrorMessage(err) });
   }
@@ -954,15 +960,18 @@ async function rechunkDocumentsAfterCommit(
       });
     }
     const landed = new Set(written.values());
+    // One left out because its store takes no write now was not changed, and its chunks are not to be.
+    const shut = await shutStoresAmong(documents.map(doc => doc.mountPointId));
     const toIndex = [
       ...links.map(({ mountPointId, relativePath }) => ({ mountPointId, relativePath })),
-      ...documents.filter(doc => !landed.has(documentAddress(doc))),
+      ...documents.filter(doc => !landed.has(documentAddress(doc)) && !shut.has(doc.mountPointId)),
     ];
     for (const doc of toIndex) {
       // Never throws: it logs and leaves the link at chunkCount 0.
       await reindexAfterDatabaseWrite(doc.mountPointId, doc.relativePath);
     }
     for (const mountPointId of new Set([...documents, ...toIndex].map(d => d.mountPointId))) {
+      if (shut.has(mountPointId)) continue;
       // Each on its own: a failure for one store is not one for the next.
       await afterChange('queue the vectors of the documents a job wrote', { jobId, mountPointId },
         () => enqueueEmbeddingJobsForMountPoint(mountPointId), 0);
@@ -993,8 +1002,10 @@ interface RefusedDocumentWrite {
    * and that move was not made, so the file is still there (#1114).
    * `lost`: a move found its document deleted; `relativePath` is where that was
    * (#1120).
+   * `shut`: the store takes no write, having been switched off or a conversion
+   * having begun since the tool answered (#1507). Whatever it was, it was not done.
    */
-  reason: 'changed' | 'gone' | 'taken' | 'unmoved' | 'kept' | 'lost';
+  reason: 'changed' | 'gone' | 'taken' | 'unmoved' | 'kept' | 'lost' | 'shut';
   stillAt?: string;
   /** For `unmoved` and `lost`: the link or folder row that did not move. */
   rowId?: string;
@@ -1460,6 +1471,39 @@ async function applyDocumentWrite(
   }
   log.warn('A buffered document edit was not saved: the document changed meanwhile and the edits overlap', where);
   return { mountPointId: input.mountPointId, relativePath: input.relativePath, reason: 'changed', policyTexts: [current] };
+}
+
+/**
+ * What there is to tell of a write that was left out because its store takes none
+ * now: the tool, and for a document the Librarian, had said that it was done. Null
+ * for one that nobody was told of: Quilltap's own record, or one of the moves
+ * that a folder's move makes for the files in it.
+ */
+async function refuseShut(w: ChildWritePayload, readCurrentText: ReadCurrentText | null): Promise<RefusedDocumentWrite | null> {
+  if (w.method === DOCUMENT_CONTENT_WRITE) {
+    const input = w.args[0] as BufferedDocumentInput;
+    if (input.mergeBase === undefined && !createToTellOf(input)) return null;
+    return {
+      mountPointId: input.mountPointId, relativePath: input.relativePath, reason: 'shut',
+      policyTexts: [input.content, readCurrentText ? await readCurrentText(input.mountPointId, input.relativePath) : null],
+    };
+  }
+  if (w.method === FOLDER_UPDATE) {
+    const [folderId, patch] = w.args as [string, { path?: unknown } | undefined];
+    const row = typeof patch?.path === 'string' ? await getRepositories().docMountFolders.findById(folderId) : null;
+    if (!row) return null;
+    return {
+      mountPointId: row.mountPointId, relativePath: row.path, reason: 'shut', isFolder: true,
+      hidden: isUnderDisguisesFolder(row.path) || isUnderDisguisesFolder(patch!.path as string), policyTexts: [],
+    };
+  }
+  const announced = w.method === LINK_MOVE ? w.args[2] : w.method === LINK_DELETE ? (w.args[1] as RemovedFileOrigin | undefined)?.deletedBy : null;
+  const link = announced ? await getRepositories().docMountFileLinks.findByIdWithContent(w.args[0] as string) : null;
+  if (!link) return null;
+  return {
+    mountPointId: link.mountPointId, relativePath: link.relativePath, reason: 'shut',
+    hidden: link.allowCharacterRead === false, policyTexts: [],
+  };
 }
 
 /**
@@ -2088,7 +2132,7 @@ async function reportRefusedDocumentWrites(
     const told = new Set<string>();
     for (const { mountPointId, relativePath, reason, stillAt, isFolder, movedTo, newPathFilled, editLost, hidden, policyTexts } of refused) {
       const address = documentAddress({ mountPointId, relativePath });
-      const key = reason === 'unmoved' || reason === 'kept' || reason === 'lost' ? `${address}\u0000${reason}\u0000${stillAt ?? ''}` : address;
+      const key = reason === 'unmoved' || reason === 'kept' || reason === 'lost' || reason === 'shut' ? `${address}\u0000${reason}\u0000${stillAt ?? ''}` : address;
       if (told.has(key)) {
         log.debug('A refusal for this document was already told', { jobId, mountPointId, relativePath, reason });
         continue;
@@ -2283,12 +2327,29 @@ async function inMainTransaction<R>(
 }
 
 /** The batch's writes to the main database, in order. Its caller has the transaction open. */
-async function replayMainWrites(writes: ChildWritePayload[]): Promise<void> {
-  for (const w of writes) await applyRepositoryWrite(w);
+async function replayMainWrites(writes: ChildWritePayload[], leftOut: LeftOutChanges): Promise<void> {
+  for (const w of writes) {
+    if (leftOut.has(w)) continue;
+    try {
+      await applyRepositoryWrite(w);
+    } catch (error) {
+      // A character's, project's or group's own record, whose store, or one that
+      // a file of it is hard-linked into, was switched off after the job asked.
+      // The update asks about every file before it writes the first
+      // (`guardDocumentWrites`), and writes the row last, so the record is as it
+      // was, or the message says which of its files were saved. The rest of the
+      // job stands.
+      if (!isStoreShut(error)) throw error;
+      log.warn('A buffered change was not made: its store takes no write now', { method: w.method, error: error.message });
+    }
+  }
 }
 
 /** The databases whose partition commits inside the main transaction. */
 type SecondaryTarget = Exclude<WriteDbTarget, 'main'>;
+
+/** Makes one partition's writes, but for the changes that are left out. */
+type ApplyPartition = (leftOut: LeftOutChanges) => Promise<ReplayedDocuments>;
 
 const nothingReplayed = (): ReplayedDocuments => ({ refused: [], written: new Map(), made: new Map(), removed: [], renamed: [] });
 
@@ -2304,7 +2365,7 @@ async function preparePartition(
   db: Database | null,
   writes: ChildWritePayload[],
   jobId: string,
-): Promise<() => Promise<ReplayedDocuments>> {
+): Promise<ApplyPartition> {
   if (writes.length === 0) return async () => nothingReplayed();
   if (!db) {
     throw new DatabaseUnavailableError(
@@ -2314,8 +2375,8 @@ async function preparePartition(
   const ready = await preNormalizeWrites(writes, jobId);
   const readCurrentText = await loadCurrentTextReader(ready);
   const folderHasContents = await loadFolderCheck(ready);
-  return () => inApplyTransaction(partition, jobId, ready, () =>
-    replayWrites(partition, ready, readCurrentText, folderHasContents, jobId));
+  return (leftOut) => inApplyTransaction(partition, jobId, ready, () =>
+    replayWrites(partition, ready, readCurrentText, folderHasContents, leftOut, jobId));
 }
 
 /** The body of {@link preparePartition}'s transaction: the writes, in their order. */
@@ -2324,6 +2385,7 @@ async function replayWrites(
   writes: ChildWritePayload[],
   readCurrentText: ReadCurrentText | null,
   folderHasContents: FolderHasContents | null,
+  leftOut: LeftOutChanges,
   jobId: string,
 ): Promise<ReplayedDocuments> {
   const isMount = partition === 'mountIndex';
@@ -2352,11 +2414,55 @@ async function replayWrites(
     }
     refused = refused.filter(r => (r.reason !== 'unmoved' && r.reason !== 'lost') || r.rowId !== linkId);
   };
+  /** Whether a write may not be made, its store taking none; what was announced of it is then taken back. */
+  const leftOutOfShutStore = async (w: ChildWritePayload): Promise<boolean> => {
+    const shut = isMount ? await leftOut.shutStoreOf(w) : null;
+    if (!shut) return false;
+    log.warn('A buffered change was not made: its store takes no write now', { jobId, method: w.method, ...shut });
+    const refusal = await refuseShut(w, readCurrentText);
+    if (refusal) refused.push(refusal);
+    await noteStillThere(w);
+    return true;
+  };
+  /**
+   * The file of a move or a delete that was left out is still at the path it was to
+   * leave ({@link refuseTakenMove}): what the job wrote there later must not replace
+   * it. One that the job made itself has its real id by now, or was never saved and
+   * is not there.
+   */
+  const noteStillThere = async (left: ChildWritePayload): Promise<void> => {
+    if (left.method !== LINK_MOVE && left.method !== LINK_DELETE) return;
+    const w = resolveBufferedLink(left, addresses, jobId);
+    if (!w) return;
+    const link = await getRepositories().docMountFileLinks.findByIdWithContent(w.args[0] as string);
+    if (link) addresses.unmoved.set(documentAddress(link), link.id);
+    if (w.method === LINK_MOVE) madeForNothing.push(...((w.args[2] as MovedFileOrigin | undefined)?.madeFolderIds ?? []));
+  };
+  /**
+   * Whether this is the old file of a record that a projection gave another name,
+   * and the file of that name was refused: the old one is then all there is of it.
+   */
+  const renameWasRefused = (file: FileAddress): boolean => renamed.some(({ mountPointId, moves }) =>
+    mountPointId === file.mountPointId && moves.some(({ from, to }) =>
+      sameStorePath(from, file.relativePath) && addresses.refusedCreates.has(documentAddress({ mountPointId, relativePath: to }))));
   for (const raw of writes) {
     // Redirect any folder reference an earlier same-batch create reconciled
     // to an existing folder row (no-op when nothing has been remapped).
     let w = isMount ? rewriteFolderRefs(raw, folderRemap) : raw;
     if (w.method !== FOLDER_UPDATE && w.method !== LINK_MOVE) unmovedFolder = null;
+
+    // Another part of the change cannot be made ({@link changesLeftOut}). Where
+    // this one's own store takes writes, nobody is told that it does not.
+    if (leftOut.has(raw)) {
+      if (!(await leftOutOfShutStore(w))) {
+        log.debug('A buffered write was left out with the rest of its change', { jobId, method: w.method, oneChange: w.oneChange });
+        await noteStillThere(w);
+      }
+      continue;
+    }
+
+    // A link's delete or move is asked about below, once its id is the real one.
+    if (w.method !== LINK_DELETE && w.method !== LINK_MOVE && await leftOutOfShutStore(w)) continue;
 
     if (isMount && w.method === DOC_MOUNT_FOLDER_CREATE) {
       await applyFolderCreateIdempotent(w, folderRemap, jobId);
@@ -2370,7 +2476,12 @@ async function replayWrites(
       // Whether or not this write is saved: each rename is checked against its own.
       const told = renamesToldBy(w);
       if (told) renamed.push(told);
-      const refusal = await applyDocumentWrite(w, readCurrentText, addresses, jobId);
+      const refusal = await applyDocumentWrite(w, readCurrentText, addresses, jobId).catch((error: unknown) => {
+        // The document is a hard link, and its other name is in a store that takes no write now.
+        if (!isStoreShut(error)) throw error;
+        log.warn('A buffered document write was not made: a hard link would carry it into a store that takes none', { jobId, error: error.message });
+        return refuseShut(w, readCurrentText);
+      });
       if (refusal && !foldIntoLostMove(refused, refusal)) refused.push(refusal);
       continue;
     }
@@ -2402,6 +2513,7 @@ async function replayWrites(
           madeForNothing.push(...((w.args[2] as MovedFileOrigin | undefined)?.madeFolderIds ?? []));
           continue;
         }
+        if (await leftOutOfShutStore(w)) continue;
         if (unmovedFolder && await insideUnmovedFolder(w, w.args[0] as string, unmovedFolder)) {
           log.debug('A file stays with its folder, which was not moved', { jobId, linkId: w.args[0] });
           const [linkId, dest] = w.args as [string, FileAddress];
@@ -2422,7 +2534,15 @@ async function replayWrites(
         if (move) made.set(raw, move);
         noLongerUnmoved(w.args[0]);
       } else {
+        if (await leftOutOfShutStore(w)) continue;
         deleting = await databaseDeleteOf(w);
+        if (deleting && renameWasRefused(deleting)) {
+          log.warn('A buffered delete was not made: the file was to go because its record has another, and that one was refused', {
+            jobId, linkId: w.args[0], mountPointId: deleting.mountPointId, relativePath: deleting.relativePath,
+          });
+          await noteStillThere(w);
+          continue;
+        }
       }
     }
 
@@ -2468,7 +2588,7 @@ async function prepareBestEffort(
   db: Database | null,
   writes: ChildWritePayload[],
   jobId: string,
-): Promise<() => Promise<ReplayedDocuments>> {
+): Promise<ApplyPartition> {
   const drop = (err: unknown): ReplayedDocuments => {
     log.error('Secondary partition failed; effect dropped, chat preserved', {
       jobId,
@@ -2480,7 +2600,7 @@ async function prepareBestEffort(
   };
   try {
     const apply = await preparePartition(partition, db, writes, jobId);
-    return () => apply().catch(drop);
+    return (leftOut) => apply(leftOut).catch(drop);
   } catch (err) {
     return async () => drop(err);
   }

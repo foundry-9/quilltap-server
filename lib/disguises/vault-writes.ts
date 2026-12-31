@@ -105,6 +105,12 @@ export const createDisguiseInMount = store.create;
  */
 export const updateDisguisesManyInMount = store.updateMany;
 
+/** Refuse now what an update of these records would be refused for; write nothing. */
+export const guardDisguiseRewritesInMount = store.guardRewrites;
+
+/** Refuse now what a delete of these records would be refused for; write nothing. */
+export const guardDisguiseDeleteInMount = store.guardDelete;
+
 /** Delete records from the folder. Returns the ids actually deleted. */
 export function deleteDisguisesInMount(mount: DisguiseMount, ids: readonly string[]): Promise<string[]> {
   return store.delete(mount, ids);

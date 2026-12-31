@@ -205,7 +205,7 @@ export async function saveToUserGallery(
     keptAt,
   });
 
-  const { link } = await runAlbumSave(target.mountPointId, { door: 'photos.saveToUserGallery', allowDisabled: true }, async () => {
+  const { link } = await runAlbumSave(target.mountPointId, { door: 'photos.saveToUserGallery' }, async () => {
     // Re-save guard: refuse a second save of the same picture in the user's
     // photos/ folder. Use the link summary helper to find any existing entry.
     const existingInGallery = await findPhotoLinkerByHashes(

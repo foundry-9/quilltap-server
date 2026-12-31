@@ -22,6 +22,7 @@
  * @module startup/move-shared-wardrobe-to-general
  */
 
+import { storeTakesWrites } from '@/lib/mount-index/store-write-guard';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { unitOfWork } from '@/lib/database/unit-of-work';
@@ -150,6 +151,12 @@ export async function moveSharedWardrobeToGeneral(): Promise<MoveSharedWardrobeR
     logger.warn('Quilltap General mount not provisioned yet; deferring shared-wardrobe move', {
       shared: rows.length,
     });
+    result.skipped = true;
+    return result;
+  }
+
+  if (!(await storeTakesWrites(generalMountPointId, 'startup.moveSharedWardrobeToGeneral'))) {
+    logger.debug('Quilltap General takes no write; the shared wardrobe is moved at a later start', { shared: rows.length });
     result.skipped = true;
     return result;
   }

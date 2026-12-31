@@ -36,6 +36,8 @@ import type { CharacterHeadShouldersBackfillPayload } from '../queue-service';
 import { isHumanoid, pickPhysicalDescription } from '@/lib/characters/physical-description';
 import { getInstanceSettings } from '@/lib/instance-settings';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
+import { isStoreShut } from '@/lib/mount-index/file-op-error';
+import { guardCharacterVault } from '@/lib/file-storage/character-vault-bridge';
 
 const CONTEXT = 'background-jobs.headshoulders-backfill';
 
@@ -71,6 +73,17 @@ export async function handleCharacterHeadShouldersBackfill(job: BackgroundJob): 
 
   // Idempotent: another path (or a prior attempt) may have filled it.
   if (pd.headAndShouldersPrompt && pd.headAndShouldersPrompt.trim()) {
+    return;
+  }
+
+  // Not paid for when the vault cannot take it. The next portrait asks again.
+  try {
+    await guardCharacterVault(payload.characterId, 'head-and-shoulders backfill');
+  } catch (error) {
+    if (!isStoreShut(error)) throw error;
+    logger.debug('[HeadShouldersBackfill] The vault takes no write now, skipping', {
+      context: CONTEXT, jobId: job.id, characterId: payload.characterId,
+    });
     return;
   }
 

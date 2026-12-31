@@ -62,6 +62,8 @@ function makeRepos() {
       findByMountPointAndPath: jest.fn().mockResolvedValue(null),
     },
     docMountFileLinks: { create: rec('docMountFileLinks.create'), linkBlobContent: rec('docMountFileLinks.linkBlobContent') },
+    // The replay asks whether the store takes a write (#1507).
+    docMountPoints: { findById: async (id: string) => ({ id, enabled: true }) },
     llmLogs: { cleanupOldLogs: rec('llmLogs.cleanupOldLogs') },
   };
   return { repos, calls };
@@ -409,7 +411,7 @@ describe('applyWritesUnsafe — document re-chunk commit hook', () => {
         ...repos.docMountFileLinks,
         linkDocumentContent: jest.fn(async () => { order.push('linkDocumentContent'); return {}; }),
       },
-      docMountPoints: { refreshStats },
+      docMountPoints: { refreshStats, findById: async (id: string) => ({ id, enabled: true }) },
     } as never);
     ({ reindexAfterDatabaseWrite } = jest.requireMock('@/lib/mount-index/post-write-reindex'));
     ({ enqueueEmbeddingJobsForMountPoint } = jest.requireMock('@/lib/mount-index/embedding-scheduler'));

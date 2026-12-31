@@ -6,6 +6,7 @@
  * therefore leave one copy of each in the wearer's postbox.
  */
 
+jest.mock('@/lib/mount-index/store-write-guard', () => jest.requireActual('@/__tests__/helpers/stores-switched-on').storesSwitchedOn());
 jest.mock('@/lib/background-jobs/child/host-rpc-client', () => ({
   callHost: jest.fn(),
 }));

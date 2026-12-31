@@ -49,6 +49,7 @@ jest.mock('@/lib/mount-index/ensure-owner-store', () => ({
 }));
 
 jest.mock('@/lib/mount-index/database-store', () => ({
+  guardDocumentWrites: async () => undefined,
   writeDatabaseDocument: jest.fn(),
   deleteDatabaseDocument: jest.fn(),
   moveDatabaseDocument: jest.fn(),

@@ -42,6 +42,21 @@ export class FileOpError extends DomainError {
 }
 
 /**
+ * A write refused because its store is switched off or is being converted
+ * (`assertStoreWritable`). The sentence names the store, which the person may read.
+ * A character may have no way into that store, so a tool gives `forCharacter`.
+ */
+export class StoreShutError extends FileOpError {
+  static readonly NAME = 'StoreShutError';
+  readonly forCharacter = 'The place where this is kept cannot be changed right now, so nothing was saved. Do not try again in this turn; its owner can see the reason in the Scriptorium.';
+
+  constructor(message: string) {
+    super(message, 'CONFLICT');
+    this.name = StoreShutError.NAME;
+  }
+}
+
+/**
  * A write refused for what it would reach through a hard link: a store that takes
  * no write, or a place nobody could look at. Its sentence names that store, a path
  * in it or a folder, which the person who owns the instance may read and a
@@ -49,5 +64,50 @@ export class FileOpError extends DomainError {
  * may be of a file closed to characters. `forCharacter` is the sentence a tool gives.
  */
 export class ReachesElsewhereError extends FileOpError {
-  readonly forCharacter = 'This file has another name on disk (a hard link) in a place that cannot be changed right now, so nothing was written. Its owner can see the reason by saving it themselves.';
+  static readonly NAME = 'ReachesElsewhereError';
+  readonly forCharacter = 'This file is also filed in another place (a hard link) that cannot be changed right now, so nothing was written. Its owner can see the reason by saving it themselves.';
+
+  constructor(message: string, code: FileOpErrorCode) {
+    super(message, code);
+    this.name = ReachesElsewhereError.NAME;
+  }
+}
+
+/**
+ * A change of several writes that stopped after some of them, and could not be taken
+ * back. Both sentences say what is there now, `forCharacter` without a store's name
+ * or a path.
+ */
+export class StoppedPartWayError extends FileOpError {
+  static readonly NAME = 'StoppedPartWayError';
+
+  /** `cause` is what stopped it; a store's own reason is told, any other is in the log alone. */
+  constructor(cause: unknown, whatIsThere: string, readonly forCharacter: string) {
+    const why = isStoreShut(cause) ? cause.message.replace(/ Nothing was written\.$/, '') : 'The change could not be finished.';
+    super(`${why} ${whatIsThere}`, 'CONFLICT');
+    this.name = StoppedPartWayError.NAME;
+  }
+}
+
+/** The refusal of a write that would also change the file's other name in a store that takes none. */
+export function linkedStoreShutError(relativePath: string, otherPath: string, why: string): ReachesElsewhereError {
+  return new ReachesElsewhereError(
+    `${relativePath} is hard-linked to ${otherPath} in another document store, so a write would change both. ${why} Nothing was written.`,
+    'CONFLICT',
+  );
+}
+
+/**
+ * Whether a write failed because a store takes none right now: its own, or one
+ * that a hard link reaches. Background work asks it to tell "leave this for now"
+ * from a fault.
+ */
+export function isStoreShut(error: unknown): error is StoreShutError | ReachesElsewhereError {
+  // By its sentence and not its class: the development server can load this module twice.
+  return error instanceof Error && typeof (error as Partial<StoreShutError>).forCharacter === 'string';
+}
+
+/** What a character is told of such a refusal, without a store's name; null for any other error. */
+export function storeShutForCharacter(error: unknown): string | null {
+  return isStoreShut(error) ? error.forCharacter : null;
 }

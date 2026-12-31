@@ -11,6 +11,7 @@ import { chunkAndInsertExtractedText } from '@/lib/photos/chunk-extracted-text';
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
 import { readStoredFileBytes } from '@/lib/files/stored-file-ref';
 
+jest.mock('@/lib/mount-index/store-write-guard', () => jest.requireActual('@/__tests__/helpers/stores-switched-on').storesSwitchedOn());
 jest.mock('@/lib/chat/file-attachment-fallback', () => ({
   generateImageDescription: jest.fn(),
 }));

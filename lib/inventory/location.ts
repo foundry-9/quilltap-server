@@ -37,6 +37,8 @@ import {
   readMountInventory,
   renameInventoryFolderInMount,
   resolveInventoryMount,
+  guardInventoryDeleteInMount,
+  guardInventoryRewritesInMount,
   updateInventoryManyInMount,
   type InventoryMount,
   type InventoryRecordPatch,
@@ -53,6 +55,7 @@ import {
 } from '@/lib/schemas/inventory.types';
 import { resolveInventoryFolder, type InventoryFolder } from '@/lib/inventory/folders';
 import type { ItemFolderLocation } from '@/lib/mount-index/item-folder-location';
+import { guardStoreWriteById } from '@/lib/mount-index/store-write-guard';
 
 export { InventoryScopeSchema, type InventoryScope } from '@/lib/schemas/inventory.types';
 
@@ -81,6 +84,8 @@ export interface InventoryLocation extends ItemFolderLocation {
    * (a deleted kit member dropped from the kits that named it).
    */
   delete(ids: readonly string[], followOn?: (remaining: InventoryRecord[]) => InventoryRecordPatch[]): Promise<string[]>;
+  /** `followOn` as the delete will be given it. */
+  assertDeletable(ids: readonly string[], followOn?: (remaining: InventoryRecord[]) => InventoryRecordPatch[]): Promise<void>;
   listFolders(): Promise<InventoryFolder[]>;
 }
 
@@ -134,8 +139,17 @@ export function inventoryLocationForMount(
     createFolder: (path) => write((target) => createInventoryFolderInMount(target, path)),
     renameFolder: (path, newName) => write((target) => renameInventoryFolderInMount(target, path, newName)),
     deleteFolder: (path) => write((target) => deleteInventoryFolderInMount(target, path)),
-    async writableMountPointId() {
-      return (await writableMount()).mountPointId;
+    async writableMountPointId(rewriting = []) {
+      const target = await writableMount();
+      const { mountPointId } = target;
+      await guardStoreWriteById(mountPointId, 'write', { door: 'inventory location' });
+      if (rewriting.length > 0) await guardInventoryRewritesInMount(target, rewriting);
+      return mountPointId;
+    },
+    async assertDeletable(ids, followOn) {
+      const target = await writableMount();
+      await guardStoreWriteById(target.mountPointId, 'write', { door: 'inventory location' });
+      await guardInventoryDeleteInMount(target, ids, followOn);
     },
   };
 }

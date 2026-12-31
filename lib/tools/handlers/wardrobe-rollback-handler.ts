@@ -22,7 +22,7 @@ import {
   type WardrobeToolContext,
 } from './wardrobe-handler-shared';
 import { getErrorMessage } from '@/lib/error-utils';
-import { publicErrorMessage } from '@/lib/public-error-text';
+import { toolErrorMessage } from '@/lib/tool-failure';
 
 /** Every wardrobe tool runs in the same context (see `WardrobeToolContext`). */
 export type WardrobeRollbackToolContext = WardrobeToolContext;
@@ -76,7 +76,7 @@ export async function executeWardrobeRollbackTool(
       ...(outcome.unverified.length > 0 ? { unverified_item_ids: outcome.unverified } : {}),
     };
   } catch (error) {
-    const message = publicErrorMessage(error);
+    const message = toolErrorMessage(error);
     logger.warn('Wardrobe rollback failed', {
       context: CONTEXT,
       chatId: context.chatId,

@@ -72,18 +72,12 @@ const oneSaveAtATime = createKeyedLock('photos.album-picture.saves');
  * its turn, and again when its turn comes, since a conversion may have begun or
  * the store been switched off meanwhile. `save` has written nothing by then.
  *
- * `allowDisabled` is for the two albums that are Quilltap's own records, in
- * stores whose other writers pass it too: My Photos (Quilltap Uploads) and the
- * album of a character's vault. They take a picture while their store is
- * switched off. A save whose store comes from a request, or from a character's
- * tool, never passes it.
- *
  * @throws FileOpError `CONFLICT` when the store takes no write right now, and
  *   `MOUNT_NOT_FOUND` when it is not there
  */
 export async function runAlbumSave<T>(
   mountPointId: string,
-  ctx: Pick<StoreWriteGuardContext, 'door' | 'allowDisabled'>,
+  ctx: Pick<StoreWriteGuardContext, 'door'>,
   save: () => Promise<T>,
 ): Promise<T> {
   await guardStoreWriteById(mountPointId, 'write', ctx);

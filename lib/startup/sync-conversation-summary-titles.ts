@@ -40,6 +40,7 @@
  * @module startup/sync-conversation-summary-titles
  */
 
+import { storeTakesWrites } from '@/lib/mount-index/store-write-guard';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { getRepositories } from '@/lib/repositories/factory';
@@ -150,6 +151,10 @@ export async function syncConversationSummaryTitles(): Promise<ConversationSumma
       const mp = await repos.docMountPoints.findById(character.characterDocumentMountPointId);
       if (!mp || mp.mountType !== 'database' || mp.storeType !== 'character') return;
       mountPointId = mp.id;
+      if (!(await storeTakesWrites(mountPointId, 'startup.syncConversationSummaryTitles'))) {
+        logger.debug('The summaries of a vault that takes no write keep their names until a later start', { characterId: character.id, mountPointId });
+        return;
+      }
     } catch (error) {
       result.errors++;
       logger.warn('Could not resolve character vault for summary title sync', {

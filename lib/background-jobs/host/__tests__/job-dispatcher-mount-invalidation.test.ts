@@ -72,6 +72,7 @@ beforeEach(() => {
   jest.mocked(getRepositories).mockReturnValue({
     backgroundJobs: { resetAllProcessingJobs: jest.fn(async () => 0) },
     docMountChunks: {
+      findById: async () => null,
       // The real repository methods drop the store's cached chunks themselves.
       updateEmbedding: jest.fn(async () => { invalidateMountPoint('mp-embedded'); return true; }),
       delete: jest.fn(async () => true),

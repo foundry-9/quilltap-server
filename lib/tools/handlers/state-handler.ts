@@ -39,7 +39,8 @@ import {
 import { readGeneralStateTier, readGeneralStateUnreadable, writeGeneralState } from '@/lib/mount-index/general-state';
 import type { Group } from '@/lib/schemas/group.types';
 import { getErrorMessage, toError } from '@/lib/error-utils';
-import { publicErrorMessage } from '@/lib/public-error-text';
+import { isStoreShut } from '@/lib/mount-index/file-op-error';
+import { toolErrorMessage } from '@/lib/tool-failure';
 
 // Re-export the pure path helpers so existing imports (lib/tools/index.ts,
 // tests) keep resolving through the handler. New code should import them
@@ -107,7 +108,7 @@ export function setAtPath(
     return setAtPathPure(obj, path, value);
   } catch (error) {
     throw new StateError(
-      publicErrorMessage(error, 'Cannot set root state to non-object value'),
+      toolErrorMessage(error, 'Cannot set root state to non-object value'),
       'VALIDATION_ERROR'
     );
   }
@@ -453,6 +454,16 @@ export async function executeStateTool(
         };
     }
   } catch (error) {
+    if (isStoreShut(error)) {
+      logger.debug('State tool refused: the store of that state takes no write', {
+        context: 'state-handler', chatId: context.chatId, error: error.message,
+      });
+      return {
+        success: false,
+        operation: operationOf(input),
+        error: 'That state cannot be changed right now, so nothing was saved. It can still be fetched. Do not try to change it again in this turn.',
+      };
+    }
     logger.error('State tool execution failed', {
       context: 'state-handler',
       userId: context.userId,
@@ -462,7 +473,7 @@ export async function executeStateTool(
     return {
       success: false,
       operation: operationOf(input),
-      error: publicErrorMessage(error, 'Unknown error during state operation'),
+      error: toolErrorMessage(error, 'Unknown error during state operation'),
     };
   }
 }

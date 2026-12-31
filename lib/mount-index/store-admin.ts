@@ -23,10 +23,11 @@ import { MountPointNameTakenError } from '@/lib/database/repositories/doc-mount-
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { readOr } from '@/lib/database/repositories/read-or';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
+import { settleOwedSummaryRemovals } from '@/lib/file-storage/conversation-summary-vault-bridge';
 import { backfillUploadBlobText } from './backfill-upload-blob-text';
 import { checkBasePathAvailability } from './base-path-availability';
 import { replaceDeletedBuiltInStore } from './built-in-stores';
-import { deriveMountCapabilities } from './capabilities';
+import { deriveMountCapabilities, storeWriteRefusal } from './capabilities';
 import {
   adoptDiskAsSource,
   ConvertIncompleteError,
@@ -335,6 +336,8 @@ export async function updateStore(id: string, patch: StoreUpdate): Promise<DocMo
   if (patch.enabled === true && !existing.enabled) {
     logger.debug('The store was switched on; its uploads and pictures are looked at', { mountPointId: id });
     runDetached('store-uploads-when-switched-on', () => backfillUploadBlobText({ mountPointId: id }));
+    // And the copies of a chat's summary that were to go while it was off.
+    runDetached('summary-removals-when-switched-on', settleOwedSummaryRemovals);
   }
 
   // A rename changes what every open store list, picker and document pane
@@ -458,6 +461,7 @@ export async function scanStore(
   if (isMidConversion(mountPoint)) {
     throw new StoreAdminError(SCAN_REFUSED_CONVERTING, 'CONFLICT');
   }
+  refuseWhenOff(mountPoint);
   if (mountPoint.scanStatus === 'scanning') {
     throw new StoreAdminError(SCAN_REFUSED_SCANNING, 'CONFLICT');
   }
@@ -482,8 +486,14 @@ export async function scanStore(
   let scanResult: ScanResult;
   try {
     // Read again under the claim: the store may have changed before it took.
-    scanResult = await scanMountPoint(await loadStore(id), { claimed: true });
+    const claimed = await loadStore(id);
+    refuseWhenOff(claimed);
+    scanResult = await scanMountPoint(claimed, { claimed: true });
   } catch (err) {
+    if (err instanceof StoreAdminError && err.code === 'CONFLICT') {
+      await getRepositories().docMountPoints.updateScanStatus(id, 'idle');
+      throw err;
+    }
     const message = getErrorMessage(err);
     logger.warn('Scan threw after claiming the store; releasing the claim', { mountPointId: id, error: message });
     await getRepositories().docMountPoints.updateScanStatus(id, 'error', publicErrorMessage(err));
@@ -527,6 +537,14 @@ const VECTORS_NOT_QUEUED =
 const SCAN_REFUSED_SCANNING = 'This mount point is already being scanned';
 
 const CONVERT_REFUSED_DISABLED = 'This mount point is disabled; enable it before converting';
+
+/** Nothing is indexed in a store that is switched off, as nothing is written to it (`storeWriteRefusal`). */
+function refuseWhenOff(mountPoint: DocMountPoint): void {
+  const refusal = mountPoint.enabled ? null : storeWriteRefusal(mountPoint, 'index');
+  if (!refusal) return;
+  logger.debug('Scan refused: the store is switched off', { mountPointId: mountPoint.id });
+  throw new StoreAdminError(refusal, 'CONFLICT');
+}
 
 function isMidConversion(mountPoint: DocMountPoint): boolean {
   return mountPoint.conversionStatus === 'converting' || mountPoint.conversionStatus === 'deconverting';

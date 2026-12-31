@@ -28,6 +28,7 @@ import { linkMetaWriteOf } from './link-meta-write';
 import { getErrorMessage } from '@/lib/error-utils';
 import { isJobChild } from '@/lib/process/runtime';
 import { FileContentMissingError } from './errors';
+import { isStoreShut } from '@/lib/mount-index/file-op-error';
 
 const logger = createLogger('file-storage:manager');
 
@@ -258,6 +259,8 @@ class FileStorageManager {
         error: errorMsg,
       });
 
+      // A store that takes no write is told by its own words, and by what each reader may hear of it.
+      if (isStoreShut(error)) throw error;
       throw new Error(`Failed to upload file '${filename}': ${errorMsg}`);
     }
   }

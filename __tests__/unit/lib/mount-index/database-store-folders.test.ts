@@ -94,6 +94,7 @@ interface MockRepos {
     delete: jest.Mock;
   };
   docMountFileLinks: {
+    findShutStoreOfHardLink: () => Promise<null>;
     findByMountPointAndPath: jest.Mock;
     findByMountPointId: jest.Mock;
     update: jest.Mock;
@@ -137,6 +138,7 @@ function createMockRepos(): MockRepos {
     // The writers' guard reads the store before every change (#424).
     docMountPoints: { findById: jest.fn(async (id: string) => ({ id, name: 'Store', mountType: 'database', basePath: '', enabled: true, conversionStatus: 'idle' })) },
     docMountFileLinks: {
+      findShutStoreOfHardLink: async () => null,
       findByMountPointAndPath: jest.fn().mockResolvedValue(null),
       findByMountPointId: jest.fn().mockResolvedValue([]),
       update: jest.fn(),

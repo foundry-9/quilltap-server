@@ -4,6 +4,7 @@
  * the archived-dependent refusal, kit-member scrubbing and canCopy.
  */
 
+jest.mock('@/lib/mount-index/store-write-guard', () => jest.requireActual('@/__tests__/helpers/stores-switched-on').storesSwitchedOn())
 jest.mock('@/lib/logger', () => {
   const mock = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), child: jest.fn() }
   mock.child.mockReturnValue(mock)

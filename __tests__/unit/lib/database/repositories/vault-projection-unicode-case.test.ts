@@ -33,6 +33,7 @@ jest.mock('@/lib/repositories/factory', () => ({
 const writeDatabaseDocumentMock = jest.fn();
 const deleteDatabaseDocumentMock = jest.fn();
 jest.mock('@/lib/mount-index/database-store', () => ({
+  guardDocumentWrites: async () => undefined,
   writeDatabaseDocument: (...args: unknown[]) => writeDatabaseDocumentMock(...args),
   deleteDatabaseDocument: (...args: unknown[]) => deleteDatabaseDocumentMock(...args),
 }));

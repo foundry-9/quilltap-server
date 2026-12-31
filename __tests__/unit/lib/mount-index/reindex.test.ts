@@ -23,6 +23,7 @@ import { describe, it, expect, beforeEach, afterEach } from '@jest/globals';
 // Load the real binding by ABSOLUTE root path (see TESTING_GUIDE.md).
 const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'));
 
+jest.mock('@/lib/mount-index/store-write-guard', () => jest.requireActual('@/__tests__/helpers/stores-switched-on').storesSwitchedOn());
 jest.mock('@/lib/logging/create-logger', () => {
   const quiet = () => ({ debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() });
   return { createServiceLogger: jest.fn(quiet), createLogger: jest.fn(quiet) };

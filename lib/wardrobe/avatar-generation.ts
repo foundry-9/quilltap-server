@@ -14,6 +14,8 @@ import { resolveAvatarImageProfile } from '@/lib/image-gen/profile-resolution';
 import type { EquippedSlots } from '@/lib/schemas/wardrobe.types';
 import type { getRepositories } from '@/lib/repositories/factory';
 import { getErrorMessage } from '@/lib/error-utils';
+import { isStoreShut } from '@/lib/mount-index/file-op-error';
+import { guardCharacterVault } from '@/lib/file-storage/character-vault-bridge';
 
 interface AvatarGenerationParams {
   userId: string;
@@ -48,7 +50,7 @@ interface AvatarGenerationParams {
 
 export type AvatarGenerationResult =
   | { queued: true }
-  | { queued: false; reason: 'chat-not-found' | 'no-image-profile' | 'error'; message: string };
+  | { queued: false; reason: 'chat-not-found' | 'no-image-profile' | 'store-shut' | 'error'; message: string };
 
 /**
  * Unconditionally trigger avatar generation. Resolves the image profile
@@ -100,6 +102,9 @@ export async function triggerAvatarGeneration(
       };
     }
 
+    // The job skips quietly when the vault cannot keep the portrait; a person who asked for one is told.
+    if (force) await guardCharacterVault(characterId, 'regenerate avatar');
+
     await enqueueCharacterAvatarGeneration({
       chatId,
       characterId,
@@ -119,7 +124,7 @@ export async function triggerAvatarGeneration(
     });
     return {
       queued: false,
-      reason: 'error',
+      reason: isStoreShut(error) ? 'store-shut' : 'error',
       message: getErrorMessage(error, 'Failed to queue avatar generation.'),
     };
   }

@@ -33,6 +33,7 @@ import { CHARACTER_VAULT_LAYOUT, type VaultContext } from '@/lib/characters/vaul
 import { resolveDefaultSystemPromptId } from '@/lib/schemas/default-system-prompt';
 import {
   addFolderItem,
+  guardItemRewrites,
   listFolderItems,
   removeFolderItem,
   rewriteFolderItem,
@@ -748,7 +749,14 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
     };
   }
 
-  /** Rewrite every prompt whose on-disk `isDefault` flag disagrees with `defaultId`. */
+  /** The prompts whose on-disk `isDefault` flag disagrees with `defaultId`, each as it is to be. */
+  private flagRewrites(located: LocatedItem<CharacterSystemPrompt>[], defaultId: string | null, skipId?: string) {
+    return located
+      .filter((entry) => entry.item.id !== skipId && entry.onDisk.isDefault !== (entry.item.id === defaultId))
+      .map((entry) => ({ located: entry, next: { ...entry.onDisk, isDefault: entry.item.id === defaultId } }));
+  }
+
+  /** Rewrite every prompt whose on-disk `isDefault` flag disagrees with `defaultId`, or none. */
   private async writeDefaultFlags(
     ctx: VaultContext,
     located: LocatedItem<CharacterSystemPrompt>[],
@@ -756,13 +764,9 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
     skipId?: string,
   ): Promise<void> {
     const prompts = CHARACTER_VAULT_LAYOUT.prompts;
-    for (const entry of located) {
-      if (entry.item.id === skipId) continue;
-      const wanted = entry.item.id === defaultId;
-      if (entry.onDisk.isDefault !== wanted) {
-        await rewriteFolderItem(prompts, ctx, entry, { ...entry.onDisk, isDefault: wanted });
-      }
-    }
+    const rewrites = this.flagRewrites(located, defaultId, skipId);
+    await guardItemRewrites(prompts, ctx, rewrites);
+    for (const rewrite of rewrites) await rewriteFolderItem(prompts, ctx, rewrite.located, rewrite.next);
   }
 
   /** Add a system prompt. The first prompt, or one added as default, becomes the default. */
@@ -823,6 +827,8 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
           createdAt: current.item.createdAt,
           updatedAt: this.getCurrentTimestamp(),
         };
+        // This prompt's file first: refused after the flags, it would leave the character with no default.
+        await guardItemRewrites(prompts, ctx, [{ located: current, next: updated }]);
         if (data.isDefault) await this.writeDefaultFlags(ctx, located, promptId, promptId);
         await rewriteFolderItem(prompts, ctx, current, updated);
         const after = located.map((l) =>
@@ -850,14 +856,14 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
           logger.warn('System prompt not found for removal', { characterId, promptId });
           return false;
         }
-        await removeFolderItem(prompts, ctx, doomed);
         const remaining = located.filter((l) => l !== doomed);
-        let nextDefaultId = defaultId;
-        if (doomed.item.id === defaultId) {
-          const flagged = remaining.find((l) => l.onDisk.isDefault);
-          nextDefaultId = (flagged ?? remaining[0])?.item.id ?? null;
-          if (!flagged) await this.writeDefaultFlags(ctx, remaining, nextDefaultId);
-        }
+        const flagged = remaining.find((l) => l.onDisk.isDefault);
+        const nextDefaultId = doomed.item.id === defaultId ? (flagged ?? remaining[0])?.item.id ?? null : defaultId;
+        const passesOn = doomed.item.id === defaultId && !flagged;
+        // Before the delete, which cannot be taken back.
+        if (passesOn) await guardItemRewrites(prompts, ctx, this.flagRewrites(remaining, nextDefaultId));
+        await removeFolderItem(prompts, ctx, doomed);
+        if (passesOn) await this.writeDefaultFlags(ctx, remaining, nextDefaultId);
         await this.syncDefaultPromptColumn(
           row,
           remaining.map((l) => ({ ...l.item, isDefault: l.item.id === nextDefaultId })),

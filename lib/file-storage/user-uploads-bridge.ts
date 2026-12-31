@@ -119,9 +119,5 @@ export async function writeUserUploadToMountStore(
     collision: 'unique-suffix',
     indexText: true,
     svgAsDocument: true,
-    // Restore, import and stray-file recovery put files back through here, so
-    // a disabled Uploads store still takes them; only a conversion in flight
-    // refuses (#424).
-    allowDisabledStore: true,
   });
 }

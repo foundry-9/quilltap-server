@@ -16,7 +16,8 @@
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/locator';
 import type { Character, CharacterRow } from '@/lib/schemas/character.types';
-import { writeDatabaseDocument } from '@/lib/mount-index/database-store';
+import { guardDocumentWrites, writeDatabaseDocument } from '@/lib/mount-index/database-store';
+import { afterSaving, saveEach } from '@/lib/mount-index/save-each';
 import { ensureCharacterVault } from '@/lib/mount-index/character-vault';
 import { assertFixedPathsFree, projectArrayIntoVaultFolder, setAsideUpload } from '@/lib/mount-index/vault-projection';
 import {
@@ -39,6 +40,7 @@ export async function projectFolderEntry<T extends { id: string }>(
   mountPointId: string,
   items: readonly T[],
   characterId: string,
+  opts: { checkOnly?: boolean } = {},
 ): Promise<void> {
   await projectArrayIntoVaultFolder(
     mountPointId,
@@ -46,7 +48,7 @@ export async function projectFolderEntry<T extends { id: string }>(
     items,
     (item) => ({ fileName: entry.fileNameFor(item), content: entry.renderItem(item) }),
     characterId,
-    { ownsFile: entry.ownsFile },
+    { ownsFile: entry.ownsFile, ...opts },
   );
 }
 
@@ -142,12 +144,15 @@ export async function writeCharacterVaultManagedFields(
  *
  * Every single-file path the patch touches is checked before the first write:
  * an upload that is not a document at any of them refuses the whole save with
- * `FixedPathOccupiedError` (#1033).
+ * `FixedPathOccupiedError` (#1033). Every file is asked about before the first
+ * is written, the folders' too: one of them can be a hard link into a store that
+ * takes no write (#1507). With `checkOnly` that is all it does.
  */
 export async function applyDocumentStoreWriteOverlay(
   characterId: string,
   patch: Partial<Character>,
   existing?: CharacterRow | null,
+  opts: { checkOnly?: boolean } = {},
 ): Promise<Partial<CharacterRow>> {
   const touched = entriesTouchedBy(patch);
   if (touched.length === 0) {
@@ -162,6 +167,7 @@ export async function applyDocumentStoreWriteOverlay(
   }
 
   if (!hasLinkedVault(row)) {
+    if (opts.checkOnly) return withoutManagedFields(patch) as Partial<CharacterRow>;
     logger.error(
       'applyDocumentStoreWriteOverlay: character has no linked vault but the patch carries managed fields; provisioning on the fly',
       { characterId, managedFieldsInPatch: Object.keys(patch).filter((k) => MANAGED_FIELDS.has(k as never)) },
@@ -179,23 +185,26 @@ export async function applyDocumentStoreWriteOverlay(
     touched.flatMap((entry) => (entry.kind === 'file' ? [entry.path] : entry.kind === 'composite' ? entry.paths : [])),
   );
 
+  const files: Array<{ relativePath: string; content: string }> = [];
   for (const entry of touched) {
-    switch (entry.kind) {
-      case 'file':
-        await writeDatabaseDocument(mountPointId, entry.path, await entry.renderPatch(patch, current, ctx));
-        break;
-      case 'composite':
-        for (const [path, content] of await entry.renderPatch(patch, current, ctx)) {
-          await writeDatabaseDocument(mountPointId, path, content);
-        }
-        break;
-      case 'folder': {
-        const items = (patch[entry.field] ?? []) as Array<{ id: string }>;
-        await projectFolderEntry(entry as VaultFolderEntry<{ id: string }>, mountPointId, items, characterId);
-        break;
-      }
+    if (entry.kind === 'file') files.push({ relativePath: entry.path, content: await entry.renderPatch(patch, current, ctx) });
+    if (entry.kind === 'composite') {
+      for (const [relativePath, content] of await entry.renderPatch(patch, current, ctx)) files.push({ relativePath, content });
     }
   }
+  const projectFolders = async (step: { checkOnly?: boolean }) => {
+    for (const entry of touched) {
+      if (entry.kind !== 'folder') continue;
+      const items = (patch[entry.field] ?? []) as Array<{ id: string }>;
+      await projectFolderEntry(entry as VaultFolderEntry<{ id: string }>, mountPointId, items, characterId, step);
+    }
+  };
+  await guardDocumentWrites(mountPointId, files, 'characterVault.patch');
+  if (files.length > 0 || opts.checkOnly) await projectFolders({ checkOnly: true });
+  if (opts.checkOnly) return withoutManagedFields(patch) as Partial<CharacterRow>;
+
+  await saveEach(files, ({ relativePath, content }) => writeDatabaseDocument(mountPointId, relativePath, content));
+  await projectFolders({}).catch((error: unknown) => { throw afterSaving(error, files.map(({ relativePath }) => relativePath)); });
 
   logger.debug('[CharacterVault] Routed a patch to the vault', {
     ...ctx,

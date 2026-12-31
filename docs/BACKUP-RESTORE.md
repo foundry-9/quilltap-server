@@ -57,7 +57,10 @@ The backup creates a ZIP file containing:
   (`commonplace_files_owed_v1`). A
   backup made before 5.1 never carries that marker, only its `_v1`. A Replace
   restore does the same with `woken_memories_repaired_v1`: memories that a wake
-  before 5.1 stripped are repaired from the restored archive bundles.
+  before 5.1 stripped are repaired from the restored archive bundles. A Replace
+  restore also drops the instance's own list of chat summary copies still to be
+  removed from vaults that were off (`summary_removals_owed_v1`) and takes the
+  backup's.
 - Text replacement rules (the global find→replace list)
 - Folder structure
 

@@ -32,6 +32,7 @@ jest.mock('@/lib/repositories/factory');
 const vault = new Map<string, string>();
 
 jest.mock('@/lib/mount-index/database-store', () => ({
+  guardDocumentWrites: async () => undefined,
   writeDatabaseDocument: jest.fn(async (_mountPointId: string, relativePath: string, content: string) => {
     vault.set(relativePath, content);
     return { mtime: 0 };

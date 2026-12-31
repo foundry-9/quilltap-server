@@ -149,6 +149,12 @@ export const createAtlasManyInMount = embedAfter(store.createMany);
  */
 export const updateAtlasManyInMount = embedAfter(store.updateMany);
 
+/** Refuse now what an update of these records would be refused for; write nothing. */
+export const guardAtlasRewritesInMount = store.guardRewrites;
+
+/** Refuse now what a delete of these records would be refused for; write nothing. */
+export const guardAtlasDeleteInMount = store.guardDelete;
+
 /** Delete records from the folder. Returns the ids actually deleted. */
 export function deleteAtlasInMount(mount: AtlasMount, ids: readonly string[]): Promise<string[]> {
   return removeAtlas(mount, ids);

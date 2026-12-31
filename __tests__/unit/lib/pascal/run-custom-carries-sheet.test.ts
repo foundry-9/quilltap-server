@@ -93,6 +93,7 @@ beforeEach(() => {
       }),
       findByIdRaw: async (id: string) => ({ id, name: 'Ottoline', characterDocumentMountPointId: 'vault-1' }),
       update: jest.fn(),
+      assertUpdatable: async () => undefined,
     },
     chats: { findById: async (id: string) => ({ id, state: {} }), update: jest.fn() },
     docMountDocuments: {

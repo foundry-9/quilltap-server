@@ -1,25 +1,20 @@
 /**
  * The writers' guard: no write into a store that is being converted, is
- * disabled (#424) or is not there.
+ * switched off (#424, #1507) or is not there.
  *
  * The rule is `assertStoreWritable` (`capabilities.ts`, pure, derived from
  * `deriveMountCapabilities`). This module is how server code asks it: it
  * loads the store when the caller holds only an id, logs a refusal, and
- * throws the `FileOpError('CONFLICT')` the rule mints. Every door that puts
- * bytes into a store, takes them out, or makes, moves or deletes a file or
- * folder in one calls in here before it changes anything.
+ * throws the `StoreShutError` (a `FileOpError('CONFLICT')`) the rule mints.
+ * Every door that puts bytes into a store, takes them out, or makes, moves or
+ * deletes a file or folder in one calls in here before it changes anything.
  *
- * Two strengths, chosen by the door and never by a request:
- *
- *  - the default refuses a store that is mid-conversion or disabled. The
- *    doors an operator or a character reaches use it: the store browser's and
- *    the CLI's file and folder operations, the upload routes, the document
- *    core, the doc tools, the directory sync.
- *  - `allowDisabled` refuses only a store that is mid-conversion. Quilltap's
- *    own record-keeping uses it (the database store's doors beneath every
- *    vault, scenario and summary writer; the image and upload bridges), since
- *    a character's own files have always been written whatever its vault's
- *    `enabled` flag says, and a restore must be able to put files back.
+ * There is one strength. A store that is switched off takes nobody's write:
+ * not a person's, not a character's tool's, and not Quilltap's own records.
+ * Only work that makes a store or puts it back is let through, and it says so
+ * around itself (`writingThrough`, `write-through.ts`). Background work that
+ * keeps records in a store asks {@link storeTakesWrites} first and leaves the
+ * store alone when the answer is no.
  *
  * The conversions themselves (`conversion.ts`) write through the link
  * repository and the scanner, beneath every guarded door, so nothing here
@@ -35,13 +30,15 @@ import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/locator';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
-import { assertStoreWritable, missingStoreError, type StoreWritableOptions, type StoreWriteVerb } from './capabilities';
+import { assertStoreWritable, missingStoreError, type StoreWriteVerb } from './capabilities';
 import { getErrorMessage } from '@/lib/error-utils';
+import { isStoreShut } from './file-op-error';
 import { isStoreMadeInJob } from './stores-made-in-job';
+import { writeThroughReason } from './write-through';
 
 const LOG_CONTEXT = 'mount-index.store-write-guard';
 
-export interface StoreWriteGuardContext extends StoreWritableOptions {
+export interface StoreWriteGuardContext {
   /** The door asking, for the log: `file-ops.moveFile`, `storeMountFile`, … */
   door: string;
   /** The path the write is for, when the door has one. */
@@ -50,11 +47,12 @@ export interface StoreWriteGuardContext extends StoreWritableOptions {
 
 /**
  * Refuse `verb` on a store the caller has already loaded. Throws
- * `FileOpError('CONFLICT')`, naming the store and the reason, and logs it.
+ * `StoreShutError`, naming the store and the reason, and logs it.
  */
 export function guardStoreWrite(mp: DocMountPoint, verb: StoreWriteVerb, ctx: StoreWriteGuardContext): void {
+  const letThrough = writeThroughReason(mp.id);
   try {
-    assertStoreWritable(mp, verb, { allowDisabled: ctx.allowDisabled });
+    assertStoreWritable(letThrough ? { ...mp, enabled: true } : mp, verb);
   } catch (err) {
     logger.debug('Refused a write the store cannot take right now', {
       context: LOG_CONTEXT,
@@ -64,7 +62,7 @@ export function guardStoreWrite(mp: DocMountPoint, verb: StoreWriteVerb, ctx: St
       relativePath: ctx.relativePath,
       enabled: mp.enabled,
       conversionStatus: mp.conversionStatus,
-      allowDisabled: ctx.allowDisabled === true,
+      letThrough,
       reason: getErrorMessage(err),
     });
     throw err;
@@ -117,4 +115,21 @@ export async function guardStoreWriteById(
   const mp = await loadStoreForWrite(mountPointId, verb, ctx);
   if (mp) guardStoreWrite(mp, verb, ctx);
   return mp;
+}
+
+/**
+ * Whether a store takes a write right now, for background work that keeps
+ * records in it: false when it is switched off or being converted, and the work
+ * then leaves the store alone. Not a leave to write: the door asks again.
+ *
+ * @throws when the store cannot be read, or is not there
+ */
+export async function storeTakesWrites(mountPointId: string, door: string): Promise<boolean> {
+  try {
+    await guardStoreWriteById(mountPointId, 'write', { door });
+    return true;
+  } catch (err) {
+    if (isStoreShut(err)) return false;
+    throw err;
+  }
 }

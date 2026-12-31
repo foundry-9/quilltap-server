@@ -39,6 +39,7 @@ import { assertRoomToSave, assertRoomInStore, ensureFolder, ensureFolderPath, fo
 import { afterChange } from './after-change';
 import { DatabaseStoreError } from './database-store-error';
 import type { StoreWriteVerb } from './capabilities';
+import { linkedStoreShutError } from './file-op-error';
 import { getErrorMessage } from '@/lib/error-utils';
 import { isJobChild } from '@/lib/process/runtime';
 import { yieldToEventLoop } from '@/lib/utils/sleep';
@@ -65,15 +66,12 @@ async function lintInventoryChange(change: InventoryDocumentChange): Promise<() 
 }
 
 /**
- * The writers' guard at this module's doors (#424): no write, delete, move,
- * copy or folder change in a store that is being converted, since a
+ * The writers' guard at this module's doors (#424, #1507): no write, delete,
+ * move, copy or folder change in a store that is being converted, since a
  * conversion has already read (or is about to release) what the write would
- * change. A *disabled* store is let through here on purpose. These doors sit
- * beneath Quilltap's own record-keeping (a character's vault files, scenarios,
- * summaries, mail, the Inventory), which has always been written whatever the
- * store's `enabled` flag says; the doors an operator or a character reaches
- * (`file-ops.ts`, `folder-ops.ts`, `storeMountFile`, the document core, the
- * folders route) refuse a disabled store themselves, before they call in.
+ * change, nor in one that is switched off, whoever's the write is. These doors
+ * sit beneath everything Quilltap keeps in a store (a character's vault files,
+ * scenarios, summaries, mail, the Inventory), so no such writer has to ask.
  */
 async function guardDatabaseStoreWrite(
   mountPointId: string,
@@ -84,8 +82,51 @@ async function guardDatabaseStoreWrite(
   await guardStoreWriteById(mountPointId, verb, {
     door: `database-store.${door}`,
     relativePath,
-    allowDisabled: true,
   });
+}
+
+/**
+ * The same for the other names of a hard link: new bytes go to every name, and
+ * one of them may be in a store that takes no write. For whoever has to know
+ * before the write. `linkDocumentContent` asks inside its own transaction, which is
+ * too late for a tool in the job child, where the write is only buffered, and for
+ * a writer of several documents ({@link guardDocumentWrites}).
+ */
+async function guardLinkedNames(mountPointId: string, relativePath: string, contentSha256: string): Promise<void> {
+  const shut = await getRepositories().docMountFileLinks.findShutStoreOfHardLink(mountPointId, relativePath, contentSha256);
+  if (!shut) return;
+  logger.debug('Refused a write that a hard link would carry into a store that takes none', {
+    mountPointId, relativePath, otherMountPointId: shut.mountPointId, otherPath: shut.relativePath, why: shut.why,
+  });
+  throw linkedStoreShutError(relativePath, shut.relativePath, shut.why);
+}
+
+/** A document that a writer of several is about to save. Without `content`, its text is taken to change. */
+export interface DocumentToWrite {
+  relativePath: string;
+  content?: string;
+}
+
+/**
+ * For a writer that saves more than one thing: ask about every document before
+ * the first is written, so that a refusal leaves nothing half saved. The store's
+ * own guard is one question, but each document can be a hard link into another
+ * store that takes no write, and {@link writeDatabaseDocument} finds that out
+ * only when it comes to it. A store switched off between two of the writes is
+ * still refused there.
+ *
+ * @throws StoreShutError, or ReachesElsewhereError for the other name of a hard link
+ */
+export async function guardDocumentWrites(
+  mountPointId: string,
+  documents: readonly DocumentToWrite[],
+  door: string,
+): Promise<void> {
+  if (documents.length === 0) return;
+  await guardStoreWriteById(mountPointId, 'write', { door, relativePath: documents[0].relativePath });
+  for (const { relativePath, content } of documents) {
+    await guardLinkedNames(mountPointId, normaliseRelativePath(relativePath), content === undefined ? '' : sha256OfString(content));
+  }
 }
 
 /** The store root is `''` here; the shared rule otherwise (`path-utils.ts`). */
@@ -342,6 +383,8 @@ export async function writeDatabaseDocument(
     );
   }
   await guardDatabaseStoreWrite(mountPointId, 'write', 'writeDatabaseDocument', rel);
+  const contentSha256 = sha256OfString(content);
+  if (isJobChild()) await guardLinkedNames(mountPointId, rel, contentSha256);
 
   const existing = await repos.docMountDocuments.findByMountPointAndPath(mountPointId, rel);
   if (expectedMtime !== undefined && existing) {
@@ -362,7 +405,6 @@ export async function writeDatabaseDocument(
   const folderPath = path.dirname(rel);
   const folderId = folderPath !== '.' ? await ensureFolderPath(mountPointId, folderPath) : null;
 
-  const contentSha256 = sha256OfString(content);
   const now = new Date().toISOString();
   const fileName = path.basename(rel);
 

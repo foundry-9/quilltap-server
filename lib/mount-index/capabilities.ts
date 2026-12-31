@@ -26,7 +26,7 @@
  */
 
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
-import { FileOpError } from './file-op-error';
+import { FileOpError, StoreShutError } from './file-op-error';
 
 /**
  * What a given mount currently allows. Every flag is derived; none is persisted.
@@ -67,7 +67,7 @@ export interface MountCapabilities {
  * thread it through here as an additional `&& !mp.readOnly` — this stays the
  * one place the policy lives.
  */
-export function deriveMountCapabilities(mp: DocMountPoint): MountCapabilities {
+export function deriveMountCapabilities(mp: Omit<StoreStanding, 'name'>): MountCapabilities {
   const midConversion =
     mp.conversionStatus === 'converting' || mp.conversionStatus === 'deconverting';
   const quiescent = mp.enabled && !midConversion;
@@ -87,7 +87,7 @@ export function deriveMountCapabilities(mp: DocMountPoint): MountCapabilities {
 // ============================================================================
 
 /** What a writer is about to do to a store; each maps to one capability flag. */
-export type StoreWriteVerb = 'write' | 'delete' | 'createFolder' | 'moveIn' | 'moveOut' | 'sync';
+export type StoreWriteVerb = 'write' | 'delete' | 'createFolder' | 'moveIn' | 'moveOut' | 'sync' | 'index';
 
 const VERB_FLAG: Record<StoreWriteVerb, keyof MountCapabilities> = {
   write: 'canWrite',
@@ -96,6 +96,7 @@ const VERB_FLAG: Record<StoreWriteVerb, keyof MountCapabilities> = {
   moveIn: 'canMoveIn',
   moveOut: 'canMoveOut',
   sync: 'canWrite',
+  index: 'canWrite',
 };
 
 const VERB_PHRASE: Record<StoreWriteVerb, string> = {
@@ -105,19 +106,11 @@ const VERB_PHRASE: Record<StoreWriteVerb, string> = {
   moveIn: 'move or copy a file into',
   moveOut: 'move a file out of',
   sync: 'sync',
+  index: 'index the files of',
 };
 
-export interface StoreWritableOptions {
-  /**
-   * Let the write through when the store is merely disabled; a conversion in
-   * flight still refuses it. For Quilltap's own record-keeping only (a
-   * character's vault files, generated images, restored uploads), which has
-   * always been written whatever the store's `enabled` flag says. Never set
-   * from a request body or a tool's input: an operator's or a character's
-   * write to a disabled store is refused.
-   */
-  allowDisabled?: boolean;
-}
+/** What a store's row says about whether it takes a write. */
+export type StoreStanding = Pick<DocMountPoint, 'name' | 'enabled' | 'conversionStatus' | 'scanStatus'>;
 
 /**
  * Why a store refuses `verb` right now, or null when it allows it. Derived
@@ -125,12 +118,10 @@ export interface StoreWritableOptions {
  * what is in the way.
  */
 export function storeWriteRefusal(
-  mp: DocMountPoint,
+  mp: StoreStanding,
   verb: StoreWriteVerb,
-  opts: StoreWritableOptions = {},
 ): string | null {
-  const judged = opts.allowDisabled ? { ...mp, enabled: true } : mp;
-  if (deriveMountCapabilities(judged)[VERB_FLAG[verb]]) return null;
+  if (deriveMountCapabilities(mp)[VERB_FLAG[verb]]) return null;
 
   const what = `Cannot ${VERB_PHRASE[verb]} the document store "${mp.name}"`;
   if (mp.conversionStatus === 'converting') {
@@ -151,16 +142,15 @@ export function missingStoreError(verb: StoreWriteVerb): FileOpError {
 }
 
 /**
- * Refuse a write the store's present state forbids: a
+ * Refuse a write the store's present state forbids: a {@link StoreShutError},
  * `FileOpError('CONFLICT')` (a 409 at a route, a plain error from a tool) when
  * the store is mid-conversion or disabled. Server writers call it through
  * `guardStoreWrite` / `guardStoreWriteById` (`store-write-guard.ts`).
  */
 export function assertStoreWritable(
-  mp: DocMountPoint,
+  mp: StoreStanding,
   verb: StoreWriteVerb,
-  opts: StoreWritableOptions = {},
 ): void {
-  const refusal = storeWriteRefusal(mp, verb, opts);
-  if (refusal) throw new FileOpError(refusal, 'CONFLICT');
+  const refusal = storeWriteRefusal(mp, verb);
+  if (refusal) throw new StoreShutError(refusal);
 }

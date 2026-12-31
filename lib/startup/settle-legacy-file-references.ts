@@ -73,6 +73,8 @@
  * @module startup/settle-legacy-file-references
  */
 
+import { isStoreShut } from '@/lib/mount-index/file-op-error';
+import { guardStoreWriteById } from '@/lib/mount-index/store-write-guard';
 import { createHash } from 'crypto';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
@@ -498,6 +500,14 @@ async function linkHoldingBytes(
   return likelyLinkOf(row, outsidePhotos.length > 0 ? outsidePhotos : pool);
 }
 
+/** What a row knew goes onto its link, beneath the store's doors, so the guard is asked here. */
+async function guardRowStore(mountPointId: string): Promise<void> {
+  await guardStoreWriteById(mountPointId, 'write', { door: 'startup.settleLegacyFileReferences' });
+}
+
+/** A store that is switched off is no fault: what is for it waits, and is said quietly. */
+const levelOf = (error: unknown): 'debug' | 'warn' => (isStoreShut(error) ? 'debug' : 'warn');
+
 /** How one row was settled. */
 type FilingOutcome = 'filed' | 'found-in-store' | 'no-bytes';
 
@@ -541,6 +551,7 @@ async function fileDiskKeyedRow(
   }
 
   const target = await filingTargetFor(row, projectIds, result);
+  await guardRowStore(target.mountPointId);
   const existing = await linkHoldingBytes(repos, row, target, content, claimed);
   let link: Pick<DocMountFileLinkWithContent, 'id' | 'relativePath' | 'description'>;
   if (existing) {
@@ -674,6 +685,7 @@ async function fileDiskKeyedRows(
       if (aliasedTo) {
         const link = await repos.docMountFileLinks.findByIdWithContent(aliasedTo);
         if (link) {
+          await guardRowStore(link.mountPointId);
           // A pass cut off after the alias may not have given the link the
           // row's meta or facts yet; what is already there stands, and facts
           // already moved (the row is marked) are not moved again.
@@ -692,7 +704,7 @@ async function fileDiskKeyedRows(
     } catch (error) {
       result.errors++;
       if (archivedKeys.has(row.id)) result.archivedNotFiled++;
-      logger.warn('Could not file a disk-keyed file row into a store; trying again next boot', {
+      logger[levelOf(error)]('Could not file a disk-keyed file row into a store; trying again next boot', {
         fileId: row.id,
         archivedKey: archivedKeys.get(row.id),
         error: getErrorMessage(error),
@@ -734,7 +746,7 @@ async function rewriteProjectBackgrounds(
       logger.debug('Re-addressed a project\'s background pointers', { projectId: project.id, ...patch });
     } catch (error) {
       result.errors++;
-      logger.warn('Could not re-address a project\'s background pointers; trying again next boot', {
+      logger[levelOf(error)]('Could not re-address a project\'s background pointers; trying again next boot', {
         projectId: project.id,
         error: getErrorMessage(error),
       });
@@ -764,7 +776,7 @@ async function rewriteItemPictures(
         }
       } catch (error) {
         result.errors++;
-        logger.warn('Could not re-address item pictures in a store; trying again next boot', {
+        logger[levelOf(error)]('Could not re-address item pictures in a store; trying again next boot', {
           family: family.family,
           mountPointId: mount.mountPointId,
           error: getErrorMessage(error),

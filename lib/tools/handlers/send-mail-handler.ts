@@ -17,9 +17,10 @@ import type { SendMailToolOutput } from '../send-mail-tool';
 import { postalIdentityFor, resolveMailRecipient } from '@/lib/post-office/address';
 import { composeAndDeliverLetter } from '@/lib/post-office/deliver';
 import { getRepositories } from '@/lib/repositories/factory';
+import { isStoreShut } from '@/lib/mount-index/file-op-error';
 import { docStoreUriFor } from '@/lib/doc-edit/uri-producers';
 import { toError } from '@/lib/error-utils';
-import { publicErrorMessage } from '@/lib/public-error-text';
+import { toolErrorMessage } from '@/lib/tool-failure';
 
 export type { SendMailToolOutput };
 
@@ -127,7 +128,12 @@ export async function executeSendMailTool(
       path: result.path,
     };
   } catch (error) {
-    const msg = publicErrorMessage(error, 'Unexpected error in send_mail handler');
+    if (isStoreShut(error)) {
+      // The recipient's vault, whose name is not the sender's to know.
+      moduleLogger.debug('send_mail: the postbox takes no letter right now', { chatId: context.chatId, error: error.message });
+      return fail('The letter could not be delivered: that postbox takes no letters right now. Nothing was sent. Do not send it again in this turn.');
+    }
+    const msg = toolErrorMessage(error, 'Unexpected error in send_mail handler');
     moduleLogger.error(
       'send_mail handler threw unexpectedly',
       { chatId: context.chatId },

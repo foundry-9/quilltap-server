@@ -21,6 +21,7 @@
  * announcement couldn't be written.
  */
 
+import { linkStoreTakesWrites } from '@/lib/files/link-store-guard';
 import { randomUUID } from 'node:crypto';
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
@@ -204,8 +205,9 @@ export async function postLanternImageNotification(params: PostParams): Promise<
     try {
       // The message as a subject of the picture's link (refactor 4.17 Phase
       // 7; the only record of it since Phase 8 part 2, no `files` row edit).
-      await repos.docMountLinkMeta.addSubject(linkId, messageId);
-      logger.debug('[LanternNotification] Filed the picture for its announcement', { context: 'lantern-notifications', chatId, linkId, messageId });
+      const filed = await linkStoreTakesWrites(linkId, 'lantern-notifications');
+      if (filed) await repos.docMountLinkMeta.addSubject(linkId, messageId);
+      logger.debug(filed ? '[LanternNotification] Filed the picture for its announcement' : '[LanternNotification] The picture\'s store takes no write; it is not filed for its announcement', { context: 'lantern-notifications', chatId, linkId, messageId });
     } catch (linkError) {
       logger.warn('[LanternNotification] Could not link file to message', {
         context: 'lantern-notifications',

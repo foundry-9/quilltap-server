@@ -37,7 +37,7 @@ import { normaliseRelativePath } from './path-utils';
 import { resolveFsAbsolute } from './resolve-fs-absolute';
 import { findIndexedEntry } from './indexed-place';
 import { FileOpError } from './file-op-error';
-import { guardStoreWriteById } from './store-write-guard';
+import { guardStoreWriteById, storeTakesWrites } from './store-write-guard';
 import { getErrorMessage } from '@/lib/error-utils';
 import { runDetached } from '@/lib/process/stoppable-runs';
 
@@ -223,6 +223,13 @@ async function reindexNames(
       // folder (`resolveFsAbsolute`: containment, symlinks included); a
       // sibling whose path escapes is skipped, never read.
       const mount = await withStrictRepositoryFailures(() => repos.docMountPoints.findById(sibling.mountPointId));
+      if (mount && !(await storeTakesWrites(mount.id, 'link-groups.reindexNames'))) {
+        // Its bytes are as they were: a change of them would have been refused.
+        logger.debug('Another name of the file is in a store that takes no write; its search text stays', {
+          linkGroupId, siblingLinkId: sibling.id, siblingMountPointId: sibling.mountPointId,
+        });
+        continue;
+      }
       let absolutePath = '';
       if (mount && mount.mountType !== 'database' && mount.basePath) {
         try {

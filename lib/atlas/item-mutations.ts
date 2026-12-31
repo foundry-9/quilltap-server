@@ -272,7 +272,7 @@ export async function deleteAtlasEntry(
   current: AtlasRecord,
 ): Promise<{ deleted: boolean }> {
   const meta = { scope: location.scope, mountPointId: location.mountPointId, entryId: current.id, op: 'delete' };
-  await location.writableMountPointId();
+  await location.assertDeletable([current.id]);
   const deleted = await location.delete([current.id]);
   if (deleted.length > 0) await cleanupAtlasEntryImages(repos, current.id, '[AtlasMutations]', meta);
   logOp('Deleted entry', location, { entryId: current.id, deleted: deleted.length > 0 });

@@ -45,6 +45,7 @@
  * @module mount-index/reach
  */
 
+import { isStoreShut } from '@/lib/mount-index/file-op-error';
 import { getGeneralMountPointId } from '@/lib/instance-settings';
 import { logger } from '@/lib/logger';
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
@@ -99,7 +100,9 @@ export interface ResolveOwnerStoreOptions {
    * General, only the folder). For writers only — a read probe omits it and
    * gets null for a store that does not exist yet. `onFolderFailure` decides
    * whether a folder that cannot be made is logged and swallowed (the write
-   * re-creates it) or rethrown (the caller must see it).
+   * re-creates it) or rethrown (the caller must see it). A store that is switched
+   * off or being converted gets no folder and still resolves: it can be read, and
+   * the write that follows is refused by its own door.
    */
   ensure?: { folder: string; onFolderFailure: 'swallow' | 'throw' };
   /**
@@ -129,6 +132,11 @@ async function ensureOwnerFolder(
   try {
     await ensureFolderPath(mountPointId, ensure.folder);
   } catch (error) {
+    // Its owner can still be read; a write into the folder is refused by the store itself.
+    if (isStoreShut(error)) {
+      logger.debug(`[Reach] No ${ensure.folder} folder made: the store takes no write`, { mountPointId, folder: ensure.folder, context });
+      return;
+    }
     logger.warn(`[Reach] Failed to ensure ${ensure.folder} folder`, {
       mountPointId,
       folder: ensure.folder,

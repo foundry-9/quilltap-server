@@ -31,6 +31,7 @@ import {
 } from '@/lib/wardrobe/item-image-generation';
 import { CharacterArchivedError } from '@/lib/characters/archive-guard';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
+import { isStoreShut } from '@/lib/mount-index/file-op-error';
 
 const LOG_CONTEXT = 'background-jobs.wardrobe-item-image';
 
@@ -91,6 +92,14 @@ export async function handleWardrobeItemImageGeneration(job: BackgroundJob): Pro
   } catch (error) {
     if (error instanceof NoWardrobeImageProfileError) {
       logger.warn('[WardrobeItemImage] No usable image profile; skipping', {
+        context: LOG_CONTEXT,
+        jobId: job.id,
+        itemId: payload.itemId,
+      });
+      return;
+    }
+    if (isStoreShut(error)) {
+      logger.debug('[WardrobeItemImage] The wardrobe\'s store takes no write now; skipping', {
         context: LOG_CONTEXT,
         jobId: job.id,
         itemId: payload.itemId,

@@ -21,7 +21,7 @@ const bundled = Array.from({ length: 501 }, (_, i) => ({ id: `m-${i}` }))
 beforeEach(() => {
   restoreStrippedFields.mockReset()
   jest.mocked(getRepositories).mockReturnValue({ memories: { restoreStrippedFields } } as never)
-  jest.mocked(rewriteCommonplaceMirror).mockReset().mockResolvedValue({ written: 1, failed: 0 })
+  jest.mocked(rewriteCommonplaceMirror).mockReset().mockResolvedValue({ written: 1, failed: 0, waiting: 0 })
   jest.mocked(publishRealtime).mockClear()
   jest.mocked(invalidateFrozenArchive).mockClear()
 })

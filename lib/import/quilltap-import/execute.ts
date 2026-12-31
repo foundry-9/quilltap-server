@@ -32,6 +32,7 @@ import {
   importMemories,
 } from './import-entities';
 import { importDocumentStores } from './import-document-stores';
+import { writingThrough } from '@/lib/mount-index/write-through';
 import { buildImportedWardrobeItemIdMap, importWardrobeWear } from './import-wardrobe-wear';
 import {
   CHAT_SIDECAR_KINDS,
@@ -457,13 +458,21 @@ export async function executeImport(
   options: ImportOptions
 ): Promise<ImportResult> {
   assertExportManifest(exportData);
-  return withStrictRepositoryFailures(() => executeImportStrict(userId, exportData, options));
+  // Initialize ID mapping state
+  const idMaps: IdMappingState = createIdMappingState();
+  // A store that this import makes may be one that the file says is switched off.
+  return writingThrough(
+    'import',
+    () => withStrictRepositoryFailures(() => executeImportStrict(userId, exportData, options, idMaps)),
+    (mountPointId) => idMaps.writtenRows.has(mountPointId),
+  );
 }
 
 async function executeImportStrict(
   userId: string,
   exportData: QuilltapExport,
-  options: ImportOptions
+  options: ImportOptions,
+  idMaps: IdMappingState,
 ): Promise<ImportResult> {
   moduleLogger.info('Starting import execution', {
     userId,
@@ -476,9 +485,6 @@ async function executeImportStrict(
   const globalRepos = getRepositories();
   const warnings: string[] = readOmitted(exportData.manifest.omitted).map(omittedWarning);
   if (warnings.length > 0) moduleLogger.info('The file says that damaged rows were left out of it', { entries: warnings.length });
-
-  // Initialize ID mapping state
-  const idMaps: IdMappingState = createIdMappingState();
 
   // Initialize counts
   const imported: QuilltapExportCounts = {

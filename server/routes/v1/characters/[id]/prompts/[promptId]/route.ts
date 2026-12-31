@@ -11,7 +11,7 @@ import { createContextParamsHandler, exists } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { CharacterArchivedError } from '@/lib/characters/archive-guard';
-import { notFound, pathTakenErrorResponse, serverError, successResponse } from '@/lib/api/responses';
+import { notFound, storeWriteErrorResponse, serverError, successResponse } from '@/lib/api/responses';
 import type { CharacterPromptResponse } from '@/lib/api/contract/responses/characters';
 import { toError } from '@/lib/error-utils';
 
@@ -127,7 +127,7 @@ export const DELETE = createContextParamsHandler<{ id: string; promptId: string 
       return successResponse({ success: true });
     } catch (error) {
       if (error instanceof CharacterArchivedError) throw error;
-      const noRoom = pathTakenErrorResponse(error);
+      const noRoom = storeWriteErrorResponse(error);
       if (noRoom) return noRoom;
       logger.error('[Characters v1] Error deleting character system prompt', { characterId, promptId }, toError(error));
       return serverError('Failed to delete character prompt');

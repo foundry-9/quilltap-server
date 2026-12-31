@@ -6,6 +6,7 @@
  * map so renames and writes can be observed.
  */
 
+jest.mock('@/lib/mount-index/store-write-guard', () => jest.requireActual('@/__tests__/helpers/stores-switched-on').storesSwitchedOn());
 jest.mock('@/lib/logger', () => {
   const noop = { info: jest.fn(), debug: jest.fn(), warn: jest.fn(), error: jest.fn() };
   return { logger: { ...noop, child: () => noop } };
@@ -30,6 +31,7 @@ jest.mock('@/lib/repositories/factory', () => ({
 }));
 
 jest.mock('@/lib/file-storage/character-vault-bridge', () => ({
+  guardCharacterVault: async () => undefined,
   getCharacterVaultStore: jest.fn(),
 }));
 

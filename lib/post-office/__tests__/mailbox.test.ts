@@ -38,6 +38,7 @@ import {
 } from '@/lib/mount-index/database-store';
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
 
+jest.mock('@/lib/mount-index/store-write-guard', () => jest.requireActual('@/__tests__/helpers/stores-switched-on').storesSwitchedOn());
 jest.mock('@/lib/mount-index/database-store', () => {
   const actual = jest.requireActual('@/lib/mount-index/database-store');
   return {

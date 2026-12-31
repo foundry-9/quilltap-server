@@ -53,7 +53,7 @@ async function digestWithFile(content = 'Mends clocks.') {
   const holder = await character('Wilhelmina');
   const about = await character('Barnaby');
   const digest = await memory(holder.id, about.id, content);
-  expect(await rewriteCommonplaceMirror(holder.id, [about.id])).toEqual({ written: 1, failed: 0 });
+  expect(await rewriteCommonplaceMirror(holder.id, [about.id])).toEqual({ written: 1, failed: 0, waiting: 0 });
   return { holder, about, digest };
 }
 const failOneWrite = () => jest.mocked(writeDatabaseDocument).mockRejectedValueOnce(new Error('disk I/O error'));

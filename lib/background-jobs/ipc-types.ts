@@ -101,6 +101,8 @@ export type ParentToChildMessage =
 export interface ChildWritePayload {
   method: string;
   args: unknown[];
+  /** The change this write is a part of, the same on each of its writes (`asOneChange`, `lib/process/one-change.ts`). */
+  oneChange?: string;
 }
 
 /**

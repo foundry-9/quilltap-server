@@ -789,7 +789,7 @@ By hand on the scratch instance, each deferrable but S9.P14's: S9.P7 (a folder s
 
 **Owner decisions that bind this spec:** D1 (each row is committed as it passes; migrations and high-risk diffs stop), D2 (scope), D3 (an issue for each bug; security findings stay private), D4 (change the defaults), D5 (autonomous turns in the server process, so their document writes take leases like any other), D6 (failed reads throw), D9 (symbolic links stay as they are, in S8), D10 (held uploads stay in the database), D11 (frontmatter closes any text file, and the link records why), D12 (the order of the runbook), D14 (a block that does not parse and shows a closing policy line closes the file, and so does a block that never ends; both with a warning).
 
-**The owner's, 2026-12-31 and 2026-12-31, on a store that is switched off.** It is frozen: its contents stay exactly as they are until it is switched on, and nothing that would have gone into it is silently lost. No write reaches it: not a sync, not a save through a hard link, not Quilltap's own records (S9.P31, S9.P32). It stays readable by Quilltap, characters and search; read-only operations pass; an overwriting import is refused; removals wait for switch-on; the three built-in stores refuse to be switched off; the switch is named Frozen (S9.P33, #1512). Hiding a store from some characters is not this switch's job (#1509).
+**The owner's, 2026-12-31, on a store that is switched off.** It is frozen: its contents stay exactly as they are until it is switched on, and nothing that would have gone into it is silently lost. No write reaches it: not a sync, not a save through a hard link, not Quilltap's own records (S9.P31, S9.P32). It stays readable by Quilltap, characters and search; read-only operations pass; an overwriting import is refused; removals wait for switch-on; the three built-in stores refuse to be switched off; the switch is named Frozen (S9.P33, #1512). Hiding a store from some characters is not this switch's job (#1509).
 
 **Settled in this spec:**
 
@@ -1057,3 +1057,89 @@ Left, writers that change a store while it is switched off. None is touched by t
 - `deleteWardrobeItemImageLink` (`wardrobe-image-bridge.ts`) and the archive's prune (`archive-service.ts`) delete links without asking, during a conversion too. `writeCharacterAvatarToVault` replaces the main portrait the same way.
 
 Added at the landing by the coordinator (2026-12-31): the writers that do not ask the guard are #1507, which row S9.P32 closes; the fence also refuses a helper of the sync's own inside `applyPlan`; the short sentence in the help, the CHANGELOG and the CLI's README reads "a sync that has begun to change files finishes", since one switched off while its plan is made is refused. Not decided: whether a dry run of a store that is switched off, and a sync towards the disk that only reads it, should be allowed; both are refused.
+
+### S9.P32, 2026-12-31
+
+#1507 had a failing test first for each writer, on a real instance: `switched-off-store-writers.integration.test.ts` (28 writers above the doors, each with its store switched off, being converted, and on), `switched-off-store-own-work.integration.test.ts` (the job child and its replay, background work, a start-up pass, imports) and `switched-off-store-routes.integration.test.ts` (what a person is told), and `switched-off-store-all-or-nothing.integration.test.ts` (saves of several files, and what is owed). On the code before this row 64 of the 86 cases of the first three failed. Of the rest most are the `converting` cases of writers that already refused a conversion; the others hold what must go on: reads, a save of the same bytes, an import that makes its own store.
+
+What landed:
+
+- **One strength.** `allowDisabled` and `allowDisabledStore` are gone. A store that is switched off refuses every writer that asks the guard, and the doors of `database-store.ts`, `ensureFolderPath` and `writeCaption` now ask it themselves. The refusal is a `StoreShutError` (a `FileOpError('CONFLICT')`), whose `forCharacter` names no store.
+- **Four reasons for a write all the same**, each entered once around the work with `writingThrough` (`lib/mount-index/write-through.ts`), and never into a store that is being converted: a restore, an import into a store that it makes, a migration, and a sync that has begun (S9.P31). A conversion and the delete of a store write beneath the doors, as before.
+- **The hard-link fan-out** (`fanOutGroupFileId`) refuses a write that would change the bytes of another name in a database-backed store that takes no write, inside the write and before anything changes. A name there that holds the bytes already is left as it is, its dates and its search text too.
+- **Nothing half written.** The first write of a save is the one to the store, or is asked about ahead: `writableMountPointId(rewriting)` of the four item locations asks (an item and its picture, a move between tiers, a delete that first detaches others), a store-backed record writes its store before its row, an archive asks before its bundle is made, and the keep action of the picture dialog asks for all its pictures before the first.
+- **No picture is paid for that could not be kept**: `generate_image`, the Generate Image dialog, story backgrounds, portraits and their preview, and item pictures ask before a provider is called.
+- **The job child** asks when the tool runs, `characters.update`, `projects.update` and `groups.update` included, which the child only hands over. The parent asks again in the replay (`host/shut-stores.ts`). A write that is refused only there is left out, the rest of the batch stands, and the Librarian tells the room when a document's change had been announced (reason `shut`).
+- **Every file of a save is asked about before the first is written** (`guardDocumentWrites`, `database-store.ts`), because any of them can be a hard link into another store that takes no write. The fields of a character, a project and a group, the items of a folder, a prompt or a scenario that takes the default from another, an item and its picture, and an archetype deleted with its instances go through it. The delete of an item, and its move to another tier, write the outfits and kits that name it, so `assertDeletable` of the four item locations asks for those before a chat's references are cleared or a copy is carried. The job child asks the same with `assertUpdatable`, and the replay asks once more, so a save that is refused there is refused whole too.
+- **The copy of a chat's summary that was to go from a vault that is off is owed** (`summary_removals_owed_v1`, `lib/file-storage/summary-removals-owed.ts`), by its file, so that a summary written since stays, and removed when a store is switched on or at the next start (phase `settle-summary-removals`). Only the list is a reason to remove one: a summary of a chat that was never here stays.
+- **A description is not paid for when no copy of the picture could keep it**: `describe_image` says that the picture is in a place that cannot be changed.
+- **A built-in store that is off is adopted as it is** when its pointer was lost: the pointer is written, and its missing folders are left.
+- **An import warns of each store it brings in switched off**, new or in the place of one here.
+- `pathTakenErrorResponse` is now `storeWriteErrorResponse`, and answers a store that takes no write too.
+
+Every writer now. "Person" is a 409 with the guard's sentence (Document Mode 423); "character" is a refusal the model can read, without the store's name.
+
+| Writer | Asked at | Off or converting |
+|---|---|---|
+| Files, folders, document core, `doc_*`, blobs, unlink | the doors, as before | refused |
+| Fields, prompts, scenarios and subprompts of a character | `writeDatabaseDocument` and its siblings | person refused; the row is not written either |
+| Fields and state of a project or a group | the same | person and character refused |
+| General's state, scenarios, image style, depiction guidelines, dressing instructions, `Suggestions/` | the same | person and character refused |
+| Items of the wardrobe, the Inventory, the Atlas, disguises, and their folders | the same, and `writableMountPointId()` first | person and character refused |
+| Item pictures, their delete, and the transfer of an item | `writableMountPointId()`, `storeMountFile`, `deleteWardrobeItemImageLink` | person refused; the tool's queued picture is skipped |
+| Custom tools' changes to state and fact sheets | the same doors | dropped with a warning in the log; not listed among the changes made |
+| Mail | `writeDatabaseDocument`, `send_mail` | the sender is told it was not delivered; nothing is written |
+| The mark that a letter was announced; letters held for a disguise | `storeTakesWrites` | not announced, or held, until the store is on |
+| Uploads, Console attachments, My Photos, a character's album, `keep_image` | `storeMountFile`, `runAlbumSave` | refused |
+| Main portrait, avatar history | `writeCharacterAvatarToVault`, `guardCharacterVault` | person refused; the job draws nothing |
+| Generated pictures, story backgrounds | `guardLanternStore`, `guardBackdropStore` | person and character refused; the job draws nothing. A backdrop of a chat in a project never goes to the Lantern: the store asked is the one the project's uploads go to, and a project with none is refused before a painter is paid |
+| Captions: the caption routes, the attach route, an import | `writeCaption` | person refused; the attach route answers with the description and does not keep it; the import warns |
+| `auto-describe-attachment.ts` | `storeTakesWrites` for each link, before the model is asked and again after | that link is passed over, the others are written; with none left, nobody is asked |
+| Tags, subjects, `refileOnly` | `guardLinkStore`, `linkStoreTakesWrites` | person refused; a message's own filing of a picture is skipped |
+| Chat summary copies in vaults | `storeTakesWrites` | a new copy is skipped; a removal is owed |
+| Commonplace files | `storeTakesWrites` | skipped, and owed |
+| Start-up passes that write into stores | `storeTakesWrites` | that store is passed over; the pass stays due |
+| Archive and wake of a character, the archive's prune | `guardVault` | person refused; a prune cut off this way is run again |
+| Scan, Re-chunk | `scanStore`, `reindexLinks` (verb `index`) | person refused; Re-chunk stops at the file where the store goes |
+| An import into a store that was here | `storeTakesWrites` for each store | nothing goes in, with a warning |
+| An overwriting import | builds beside the store and swaps (`store-builds`) | off: goes ahead, reason kept; converting: refused |
+| Restore, migrations, a begun sync | `writingThrough` | off: go ahead, reason kept; converting: refused |
+| Conversion, deconversion, delete of a store | beneath the doors | their own claim |
+
+A record that was skipped, once the store is on: the Commonplace files are written at the next start; summary titles, the shared wardrobe and the other start-up passes are finished at the next start; letters are announced at the next turn; a summary is copied when the chat is next summarized. A portrait, a story background, a caption by `auto-describe` and the filing of a picture under its message are **not** made up.
+
+Read-modify-writes that now fail: General's `state.json` (the settings page opens and its Save is a 409; the state tool still fetches), a project's or a group's `properties.json` and `state.json`, a character's `properties.json`, physical description and fact sheet, a wardrobe or Inventory folder, a letter's `alerted` mark, an album record. Reading is untouched, so a chat turn, start-up and the settings pages go on. No writer had to be left as it was for that.
+
+The five questions:
+
+1. *What changes while it runs?* A store switched off between a first look and the write is refused by the door's own question, which is asked with the row read then. In the job child it is the parent's. Between the door's question and its write there is still the length of one write.
+2. *What does a failed step leave?* See "Nothing half written". A folder made on the way to a file that is then refused can stay, empty, when the store goes in between.
+3. *Who else writes?* Every caller of the doors, in the table. `quilltap stores` goes through the server.
+4. *Where else does it run?* The job child, start-up, a restore, an import and a migration each have a test or the scope above. `quilltap db --write` is raw SQL and asks nothing.
+5. *Many?* The guard reads one row: 5,000 questions take about 40 ms. An import of 5,000 files took 2.4 s, 2.3 s before; 60 new wardrobe items 2.6 s, 2.5 s before. The question for every file of a folder of 300 wardrobe items takes about 60 ms, and an edit of one of them, which asks it, as long as before (about 0.5 s). The row is not cached.
+
+Departures:
+
+- The bypass is a scope and not a flag, so that no door has an argument for it.
+- Asking for every file first leaves a gap: a store switched off between two writes of one save still stops it at the second. The door's own question answers then, and `saveEach` has the message say what was saved (`PartlySavedError`). A move to another tier takes back what had landed when its source will not let the item go. The store lease rows close the gap.
+- The repository asks `capabilities.ts` in the fan-out, so three modules have a layer of their own in `architecture/layers.json`.
+- What closes a file to characters does not ask, where it can reach a store that is off: `closeOtherNames` (another name of a file on disk) and `closeGroupMembersByText` (another member of a hard-link group) only ever close. `updatePolicyFlags` itself can open a file as well. Its other callers follow a change that a door has asked for (`folder-store-index.ts`, and `reindex-file.ts`, which sets what the new text says, open or closed), or run in a scan, which a store that is off does not have and which only closes. The replay of a job's batch does not ask for it either, because the file on disk has changed by then.
+
+Left:
+
+- **The id of a deleted tag or project is still taken off the files of a switched-off store** (`tags/[id]`, `handleDeleteProject`). Refused, it would leave the id of a thing that is gone, and nothing takes such an id away later. No file, text or caption changes. The owner settled it on 2026-12-31 (#1512): the removal waits and is made at switch-on, which is S9.P33.
+- **An overwriting import gives a store the switch of the file**: a store that is off here comes on when the file says it was on, whether the file is an export of the store or of the character whose vault it is, and its contents are replaced. A store that points at a folder keeps its own switch. The owner settled it on 2026-12-31 (#1512): an overwriting import of a store that is off is refused, which is S9.P33; until then the help says it as it is.
+- A letter or a garment that is dropped only at the replay is told to nobody; the chat keeps the id of a garment that is not there.
+- A custom tool's model is not told that one of its effects was not applied.
+- Item pictures, portraits, story backgrounds and the filing of a picture under its message are not made up later.
+- A file saved into a folder store just as Convert begins has no content in the converted store (older than this row; the store lease rows).
+- The list of owed summary removals does not come with a restore as new data, whose stores have new ids. A copy that such a backup holds in a vault that was off stays.
+- A vault that a conversion held when a summary was to go is settled at the next start, or when any store is switched on, not when the conversion ends.
+- What the fences do not see: a repository passed on as an argument or a field under another name, a method or a table named by a computed string, an `import()` of a computed path, and whether the guard was asked for the right store and before the write. SQL inside `lib/database/` and the migrations is not looked at.
+- Where the store goes off in the middle of work that is not one save, the message speaks of the last step alone: a picture deleted before its item could be saved, a chat's references cleared before a garment's delete. The sweep of a renamed or deleted item's old file is best-effort, as before: refused there, the file stays, with a warning in the log.
+- A give made in a background job is one change (`asOneChange`), left out whole when either vault takes no write. Its picture is not part of it: the copy is made at once by the parent, so a give that is left out leaves a copy of the picture with the receiver, and a give that is made leaves the giver's copy behind.
+- A second object that the same job saved at the path of a file whose delete was left out is refused, and its id stays in the giver's carried list, naming nothing, until the next write of that list.
+- Moving the last item out of a store that goes off in the middle of the move answers success with the item in both places: nothing else needs writing, so only the sweep is refused, and it only logs.
+- Deleting a garment asks for every file the delete will rewrite, which costs one more folder scan and a hard-link lookup for each file left: about a sixth more time on a wardrobe of 400.
+- A chat made again under the id of one whose summary removal is owed loses its summary copy at the settle.
+- `quilltap db --write` asks nothing.

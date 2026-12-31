@@ -230,7 +230,7 @@ describe('database → folder', () => {
     row = { ...row, conversionStatus: 'deconverting' };
 
     await expect(writeDatabaseDocument(MP, 'late.md', '# late')).rejects.toMatchObject({
-      name: 'FileOpError',
+      name: 'StoreShutError',
       code: 'CONFLICT',
     });
     expect(await documents.findByMountPointAndPath(MP, 'late.md')).toBeNull();
@@ -279,7 +279,7 @@ describe('folder → database', () => {
     row = { ...row, mountType: 'filesystem', basePath: base, conversionStatus: 'converting' };
 
     await expect(writeFile({ mountPointId: MP, relativePath: 'late.md', data: Buffer.from('# late') })).rejects.toMatchObject({
-      name: 'FileOpError',
+      name: 'StoreShutError',
       code: 'CONFLICT',
     });
     await expect(fs.access(path.join(base, 'late.md'))).rejects.toThrow();

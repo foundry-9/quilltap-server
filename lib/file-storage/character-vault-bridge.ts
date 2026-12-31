@@ -33,6 +33,7 @@
  * @module file-storage/character-vault-bridge
  */
 
+import { guardStoreWriteById } from '@/lib/mount-index/store-write-guard';
 import path from 'path';
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
@@ -101,6 +102,16 @@ export async function getCharacterVaultStore(
   });
 }
 
+/**
+ * Refuse a portrait the character's vault cannot take, before a provider is
+ * asked, and paid, to draw it. A character with no vault is let through: the
+ * write tells that. A read, so the job child asks it itself.
+ */
+export async function guardCharacterVault(characterId: string, door: string): Promise<void> {
+  const vault = await getCharacterVaultStore(characterId);
+  if (vault) await guardStoreWriteById(vault.mountPointId, 'write', { door });
+}
+
 interface WriteAvatarInput extends LinkMetaWrite {
   characterId: string;
   /**
@@ -159,9 +170,10 @@ export async function writeCharacterAvatarToVault(
   // -------------------------------------------------------------------------
   if (input.kind === 'main') {
     const repos = getRepositories();
+    const relativePath = VAULT_MAIN_AVATAR_PATH;
+    await guardStoreWriteById(target.mountPointId, 'write', { door: 'writeCharacterAvatarToVault', relativePath });
     const transcoded = await transcodeToWebP(input.content, input.contentType);
 
-    const relativePath = VAULT_MAIN_AVATAR_PATH;
     await assertRoomToSave(target.mountPointId, relativePath);
     const folderId = await ensureFolderPath(target.mountPointId, 'images');
 
@@ -216,8 +228,5 @@ export async function writeCharacterAvatarToVault(
     description: input.description,
     ...linkMetaWriteOf(input),
     collision: 'unique-suffix',
-    // An avatar is the character's own record: it lands whatever the vault's
-    // `enabled` flag says, and is refused only mid-conversion (#424).
-    allowDisabledStore: true,
   });
 }

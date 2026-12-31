@@ -18,10 +18,10 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 /** Where every refusal over a path begins. */
-const REFUSERS = ['assertRoomInStore', 'assertRoomToSave', 'lib/mount-index/folder-paths.ts#assertRoomForFolder'];
+const REFUSERS = ['guardStoreWrite', 'characters.update', 'projects.update', 'groups.update', 'assertRoomInStore', 'assertRoomToSave', 'lib/mount-index/folder-paths.ts#assertRoomForFolder'];
 
 /** Asks for the refusal, hands the error to one of the doors that ask, or lets every refusal through to the middleware (S5.P8). */
-const ASKS = /\bisDomainError\(\w+\)[^;{}]*\) throw \w+;?|\b(?:pathTakenErrorResponse|storeRefusalResponse|fileOpFailure|scenarioErrorResponse|saveImageErrorResponse)\s*\(|'PATH_TAKEN'|\bPATH_REFUSAL_CODES\b/;
+const ASKS = /\bisDomainError\(\w+\)[^;{}]*\) throw \w+;?|\b(?:storeWriteErrorResponse|storeRefusalResponse|fileOpFailure|scenarioErrorResponse|saveImageErrorResponse)\s*\(|'PATH_TAKEN'|\bPATH_REFUSAL_CODES\b/;
 /** Answers that the server failed. */
 const ANSWERS_FAILURE = /\b(?:serverError|serverFailure)\s*\(|\berrorResponse\([^;]*\b500\b/;
 
@@ -180,7 +180,7 @@ function catchesThatDoNotAsk(file: FenceFile): Hit[] {
 
 defineFence({
   name: 'catches that answer a refused path as a failure',
-  door: 'pathTakenErrorResponse (lib/api/responses.ts) before the 500, or let the error go on to the route middleware',
+  door: 'storeWriteErrorResponse (lib/api/responses.ts) before the 500, or let the error go on to the route middleware',
   roots: ['server', 'lib'],
   extensions: ['.ts'],
   sees: ['server/routes/v1/characters/[id]/photos/route.ts', 'lib/mount-index/item-images-route.ts', 'lib/wardrobe/routes/transfer.ts'],
@@ -193,7 +193,7 @@ defineFence({
     "async function rename() { try { await repos.characters.addSystemPrompt(id, {}); } catch (error) { if (error instanceof Known) throw error; return errorResponse('Failed', 500); } }",
   ],
   passes: [
-    "import { saveToUserGallery } from 'x';\nasync function save() { try { await saveToUserGallery({}); } catch (error) { const noRoom = pathTakenErrorResponse(error); if (noRoom) return noRoom; return serverError('Failed'); } }",
+    "import { saveToUserGallery } from 'x';\nasync function save() { try { await saveToUserGallery({}); } catch (error) { const noRoom = storeWriteErrorResponse(error); if (noRoom) return noRoom; return serverError('Failed'); } }",
     "import { saveToUserGallery } from 'x';\nasync function save() { try { await saveToUserGallery({}); } catch (error) { throw error; } }",
     "import { saveToUserGallery } from 'x';\nasync function save() { try { await saveToUserGallery({}); } catch (error) { if (isDomainError(error) || isUnreadableError(error)) throw error; return serverError('Failed'); } }",
     "import { saveToUserGallery } from 'x';\nasync function save() { try { await saveToUserGallery({}).catch(() => null); } catch (error) { return serverError('Failed'); } }",

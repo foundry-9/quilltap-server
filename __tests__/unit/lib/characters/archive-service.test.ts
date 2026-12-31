@@ -424,7 +424,7 @@ function createDefaultMocks(mockGetRepositories: jest.Mock) {
     { processed: 3, succeeded: 3, failed: 0, skipped: 5, errors: [] } as never
   );
   mockEnqueueEmbeddingJobs.mockResolvedValue(3 as never);
-  mockMountPointFindById.mockResolvedValue({ id: MOUNT_ID } as never);
+  mockMountPointFindById.mockResolvedValue({ id: MOUNT_ID, enabled: true } as never);
   mockRefreshStats.mockResolvedValue(undefined as never);
 }
 
@@ -939,7 +939,7 @@ describe('rehydrateCharacter — the restore (§6)', () => {
 
     await rehydrateCharacter('user-1', CHARACTER_ID);
 
-    expect(mockReindexLinks).toHaveBeenCalledWith({ id: MOUNT_ID }, {});
+    expect(mockReindexLinks).toHaveBeenCalledWith({ id: MOUNT_ID, enabled: true }, {});
     expect(mockEnqueueEmbeddingJobs).toHaveBeenCalledWith(MOUNT_ID);
     expect(mockRefreshStats).toHaveBeenCalledWith(MOUNT_ID);
   });

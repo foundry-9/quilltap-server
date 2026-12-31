@@ -96,6 +96,12 @@ export const createInventoryInMount = store.create;
  */
 export const updateInventoryManyInMount = store.updateMany;
 
+/** Refuse now what an update of these records would be refused for; write nothing. */
+export const guardInventoryRewritesInMount = store.guardRewrites;
+
+/** Refuse now what a delete of these records would be refused for; write nothing. */
+export const guardInventoryDeleteInMount = store.guardDelete;
+
 /**
  * Delete records from the folder, and in the same projection apply any
  * follow-on patches (a deleted kit member dropped from the kits that named

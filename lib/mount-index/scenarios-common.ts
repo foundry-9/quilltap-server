@@ -37,7 +37,10 @@ import { resolveFileItemId } from '@/lib/utils/stable-uuid';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
-import { writeDatabaseDocument } from '@/lib/mount-index/database-store';
+import { guardDocumentWrites, writeDatabaseDocument, type DocumentToWrite } from '@/lib/mount-index/database-store';
+import { isStoreShut } from '@/lib/mount-index/file-op-error';
+import { afterSaving } from '@/lib/mount-index/save-each';
+import { sameStorePath } from '@/lib/mount-index/store-path-fold';
 import {
   parseFrontmatter,
   serializeFrontmatter,
@@ -253,14 +256,40 @@ export function buildScenarioList(
   return { scenarios, warnings };
 }
 
+/** The documents of a folder that say they are the default and are not `keep`, each as it reads without. */
+function demotionsOf(docs: readonly DocMountDocument[], keep: string | null): DocumentToWrite[] {
+  return docs
+    .filter((doc) => !(keep !== null && sameStorePath(doc.relativePath, keep)) && parseFrontmatter(doc.content).data?.isDefault === true)
+    .map((doc) => ({ relativePath: doc.relativePath, content: updateFrontmatterInContent(doc.content, { isDefault: false }) }));
+}
+
+const scenarioDocs = (mountPointId: string, folderName: string) =>
+  getRepositories().docMountDocuments.findManyByMountPointsInFolder([mountPointId], folderName, '.md');
+
+/**
+ * For whoever saves a scenario that is to be the default, before the save: refuse
+ * it when the scenario itself, or one that is the default now, could not be
+ * written (a store that takes no write, or a hard link into one).
+ */
+export async function guardScenarioDefault(mountPointId: string, scenario: DocumentToWrite, folderName: string): Promise<void> {
+  await guardDocumentWrites(
+    mountPointId,
+    [scenario, ...demotionsOf(await scenarioDocs(mountPointId, folderName), scenario.relativePath)],
+    'scenarios.default',
+  );
+}
+
 /**
  * Set a single file as the scope's default, or clear the default when
  * `defaultPath` is null. Sequenced multi-file write:
  *   1. Set `isDefault: true` on the chosen file (skipped when clearing).
  *   2. Demote any other files that had `isDefault: true` to `isDefault: false`.
  *
- * No transaction — partial failure leaves the alphabetical-tiebreaker rule
- * to handle the consequence (a soft warning surfaces to the user).
+ * A store that takes no write refuses all of it: every file is asked about before
+ * the first is written. One that is switched off in between stops it, and the error
+ * says what was saved. Any other failure to demote leaves the
+ * alphabetical-tiebreaker rule to handle the consequence (a soft warning surfaces
+ * to the user).
  *
  * @throws FrontmatterUnreadableError when the chosen file has frontmatter that
  *   cannot be read. Nothing is changed: the old default stays.
@@ -270,41 +299,38 @@ export async function setScenarioDefaultInFolder(
   defaultPath: string | null,
   folderName: string,
 ): Promise<void> {
-  const repos = getRepositories();
-  const docs = await repos.docMountDocuments.findManyByMountPointsInFolder(
-    [mountPointId],
-    folderName,
-    '.md',
+  const docs = await scenarioDocs(mountPointId, folderName);
+
+  const chosen = docs.find((doc) => doc.relativePath === defaultPath);
+  if (defaultPath !== null && !chosen) {
+    throw new Error(`Cannot set default — scenario not found: ${defaultPath}`);
+  }
+  const promoted = chosen ? updateFrontmatterInContent(chosen.content, { isDefault: true }) : null;
+  const demotions = demotionsOf(docs, defaultPath);
+  await guardDocumentWrites(
+    mountPointId,
+    [...(chosen && promoted !== null ? [{ relativePath: chosen.relativePath, content: promoted }] : []), ...demotions],
+    'scenarios.default',
   );
 
-  if (defaultPath !== null) {
-    const chosen = docs.find((doc) => doc.relativePath === defaultPath);
-    if (!chosen) {
-      throw new Error(`Cannot set default — scenario not found: ${defaultPath}`);
-    }
-    const updated = updateFrontmatterInContent(chosen.content, { isDefault: true });
-    if (updated !== chosen.content) {
-      await writeDatabaseDocument(mountPointId, chosen.relativePath, updated);
-    }
+  const saved: string[] = [];
+  if (chosen && promoted !== null && promoted !== chosen.content) {
+    await writeDatabaseDocument(mountPointId, chosen.relativePath, promoted);
+    saved.push(chosen.relativePath);
   }
 
-  for (const doc of docs) {
-    if (doc.relativePath === defaultPath) continue;
-    const parsed = parseFrontmatter(doc.content);
-    if (parsed.data?.isDefault === true) {
-      const updated = updateFrontmatterInContent(doc.content, { isDefault: false });
-      if (updated !== doc.content) {
-        try {
-          await writeDatabaseDocument(mountPointId, doc.relativePath, updated);
-        } catch (error) {
-          logger.warn('Failed to demote a previously-default scenario; alphabetical tiebreaker will compensate', {
-            mountPointId,
-            folderName,
-            relativePath: doc.relativePath,
-            error: getErrorMessage(error),
-          });
-        }
-      }
+  for (const { relativePath, content } of demotions) {
+    try {
+      await writeDatabaseDocument(mountPointId, relativePath, content as string);
+      saved.push(relativePath);
+    } catch (error) {
+      if (isStoreShut(error)) throw afterSaving(error, saved);
+      logger.warn('Failed to demote a previously-default scenario; alphabetical tiebreaker will compensate', {
+        mountPointId,
+        folderName,
+        relativePath,
+        error: getErrorMessage(error),
+      });
     }
   }
 }

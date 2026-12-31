@@ -27,6 +27,7 @@ import {
   readDatabaseDocumentIfExists,
   writeDatabaseDocument,
 } from '@/lib/mount-index/database-store';
+import { storeTakesWrites } from '@/lib/mount-index/store-write-guard';
 import { assertFixedPathsFree, isPathLinked } from '@/lib/mount-index/vault-projection';
 import { getErrorMessage } from '@/lib/error-utils';
 import { readStateJsonBody, findUnreadableStateJson, type UnreadableStateJson } from '@/lib/utils/state-json';
@@ -39,7 +40,8 @@ export const GENERAL_STATE_JSON_PATH = 'state.json';
  * General" mount, seeding an empty `{}` if not.
  *
  * Returns true when it created the file, false when the file already existed
- * or the mount is not yet provisioned. Existence is checked directly rather
+ * or the mount is not yet provisioned, or takes no write (the next start asks
+ * again; until then the file reads as empty). Existence is checked directly rather
  * than by parsing: a body the user has hand-edited into invalid JSON is still
  * their state and must never be "healed" into an empty one — mirroring
  * `ensureCharacterMetadataFile`. Any file at the path counts, an upload that is
@@ -53,6 +55,11 @@ export async function ensureGeneralStateFile(): Promise<boolean> {
 
   if (await isPathLinked(mountPointId, GENERAL_STATE_JSON_PATH)) {
     logger.debug('[GeneralState] state.json already present; not seeded', { mountPointId });
+    return false;
+  }
+
+  if (!(await storeTakesWrites(mountPointId, 'general-state.ensureGeneralStateFile'))) {
+    logger.debug('[GeneralState] state.json not seeded: the store takes no write', { mountPointId });
     return false;
   }
 

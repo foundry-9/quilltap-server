@@ -556,9 +556,10 @@ export function createWardrobeItemHandlers<P extends Params & { itemId: string }
     const { location } = found;
     const meta = { [logIdKey]: location.id, itemId: params.itemId, context: 'wardrobe' };
 
-    // Refuse an archived character's vault before touching any chat.
+    // Refuse before touching any chat: an archived character's vault, a store that
+    // takes no write, or an outfit naming the item that could not be saved without it.
     try {
-      await location.writableMountPointId();
+      await location.assertDeletable([params.itemId]);
     } catch (error) {
       return errorResponse(error);
     }

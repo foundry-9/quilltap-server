@@ -34,6 +34,7 @@
  * @module startup/backfill-group-stores
  */
 
+import { storeTakesWrites } from '@/lib/mount-index/store-write-guard';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { ensureOwnerOfficialStore } from '@/lib/mount-index/ensure-owner-store';
@@ -99,6 +100,8 @@ export async function backfillGroupStores(): Promise<GroupStoreBackfillResult> {
       const existingProps = await readGroupStoreProperties(mountPointId, group.id);
       if (existingProps) {
         result.alreadyPopulated++;
+      } else if (!(await storeTakesWrites(mountPointId, 'startup.backfillGroupStores'))) {
+        logger.debug('Group store backfill: a store that takes no write waits for a later start', { groupId: group.id, mountPointId });
       } else {
         // Populate from the raw row. ensureOwnerOfficialStore may have just
         // set officialMountPointId on the row, so point the writer at it.

@@ -1060,7 +1060,7 @@ describe('quilltap-import-service', () => {
         { id: 'mem-1', characterId: 'char-A' },
       ]);
       configureFindById(mockGlobalRepos.docMountPoints.findById as any, [
-        { id: 'vault-A', mountType: 'database' },
+        { id: 'vault-A', mountType: 'database', enabled: true },
       ]);
       configureFindById(mockGlobalRepos.docMountFolders.findById as any, [
         { id: 'folder-1', mountPointId: 'vault-A' },

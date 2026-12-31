@@ -113,6 +113,9 @@ async function startAgain(): Promise<void> {
   await phase.run({} as never);
 }
 
+/** All that is said of a store that the file says was off: it is off here too, whatever it was. */
+const SWITCHED_OFF = [expect.stringMatching(/was switched off where it was exported, so it is switched off here now/)];
+
 /** The file: the store as it was, with other settings. Since then its documents have changed. */
 async function exportThenChange(): Promise<any> {
   const file = await exportOf('document-stores', [shelf]);
@@ -284,7 +287,7 @@ describe('an overwrite is refused', () => {
     justBeforeWriting('Lore/b.md', async () => {
       await repos().docMountChunks.replaceForLink(id, shelf, [{ chunkIndex: 0, content: 'a', tokenCount: 1, headingContext: null }]);
     });
-    expect((await importOver(file)).warnings).toEqual([]);
+    expect((await importOver(file)).warnings).toEqual(SWITCHED_OFF);
   });
 });
 
@@ -345,10 +348,10 @@ describe('the store that is being built', () => {
       expect(await repos().docMountPoints.beginScan(built)).toBe(false);
       expect(await repos().docMountPoints.beginConversion(built, 'deconverting')).toBe(false);
       expect(() => deleteStoreCascade(built, { refuseWhileBusy: true })).toThrow('conversion is in progress');
-      await expect(guardStoreWriteById(built, 'write', { door: 'test', relativePath: 'x.md', allowDisabled: true })).rejects.toMatchObject({ code: 'CONFLICT' });
+      await expect(guardStoreWriteById(built, 'write', { door: 'test', relativePath: 'x.md' })).rejects.toMatchObject({ code: 'CONFLICT' });
       checked = true;
     });
-    expect((await importOver(file)).warnings).toEqual([]);
+    expect((await importOver(file)).warnings).toEqual(SWITCHED_OFF);
     expect(checked).toBe(true);
   });
 });
@@ -367,7 +370,7 @@ describe('a good overwrite', () => {
 
     const result = await importOver(file);
 
-    expect(result.warnings).toEqual([]);
+    expect(result.warnings).toEqual(SWITCHED_OFF);
     expect(await getChunksForMountPoints([shelf])).toEqual([]);
     expect(await pathsOf()).toEqual(['Lore/b.md', 'Lore/reef.bin', 'a.md']);
     expect([await textAt('a.md'), await textAt('Lore/b.md')]).toEqual(['a, as exported', 'b, as exported']);
@@ -468,7 +471,7 @@ describe('a good overwrite', () => {
     const file = await exportThenChange();
     file.data.mountPoints.unshift({ ...file.data.mountPoints[0], mountType: 'filesystem', basePath: '/nowhere' });
     const result = await importOver(file);
-    expect(result.warnings).toEqual([]);
+    expect(result.warnings).toEqual(SWITCHED_OFF);
     expect(await pathsOf()).toEqual(['Lore/b.md', 'Lore/reef.bin', 'a.md']);
     expect(result.imported.documentStores).toBe(1);
   });
@@ -477,7 +480,7 @@ describe('a good overwrite', () => {
     const file = await exportThenChange();
     file.data.mountPoints.push({ ...file.data.mountPoints[0], name: undefined });
     const result = await importOver(file);
-    expect(result.warnings).toEqual([`Failed to import mount point "Shelf ${counter}": the record is damaged or incomplete in the file`]);
+    expect(result.warnings).toEqual([`Failed to import mount point "Shelf ${counter}": the record is damaged or incomplete in the file`, ...SWITCHED_OFF]);
     expect(await textAt('a.md')).toBe('a, as exported');
   });
 
@@ -490,7 +493,7 @@ describe('a good overwrite', () => {
       await repos().projectDocMountLinks.link(crypto.randomUUID(), built);
       await repos().groupDocMountLinks.link(crypto.randomUUID(), built);
     });
-    expect((await importOver(file)).warnings).toEqual([]);
+    expect((await importOver(file)).warnings).toEqual(SWITCHED_OFF);
     for (const table of ['project_doc_mount_links', 'group_doc_mount_links']) {
       expect(index().prepare(`SELECT * FROM ${table} WHERE mountPointId = ?`).all(built)).toEqual([]);
     }
@@ -507,7 +510,7 @@ describe('a good overwrite', () => {
     const file = await exportThenChange();
     file.data.documents.push({ ...file.data.documents[0], relativePath: '../outside.md', linkId: null, fileId: null });
     const result = await importOver(file);
-    expect(result.warnings).toEqual([expect.stringContaining('../outside.md')]);
+    expect(result.warnings).toEqual([expect.stringContaining('../outside.md'), ...SWITCHED_OFF]);
     expect(await pathsOf()).toEqual(['Lore/b.md', 'Lore/reef.bin', 'a.md']);
   });
 });

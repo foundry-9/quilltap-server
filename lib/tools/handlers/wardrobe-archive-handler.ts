@@ -32,7 +32,7 @@ import {
   type WardrobeToolContext,
 } from './wardrobe-handler-shared';
 import { toError } from '@/lib/error-utils';
-import { publicErrorMessage } from '@/lib/public-error-text';
+import { toolErrorMessage } from '@/lib/tool-failure';
 
 /** Every wardrobe tool runs in the same context (see `WardrobeToolContext`). */
 export type WardrobeArchiveToolContext = WardrobeToolContext;
@@ -134,7 +134,7 @@ export async function executeWardrobeArchiveTool(
       characterId: context.characterId,
     }, toError(error));
     return buildFailureResponse(
-      publicErrorMessage(error, 'Unknown error during wardrobe archive'),
+      toolErrorMessage(error, 'Unknown error during wardrobe archive'),
     );
   }
 }

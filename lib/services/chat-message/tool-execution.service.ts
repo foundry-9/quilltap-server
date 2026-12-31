@@ -5,6 +5,7 @@
  * including processing results and saving tool messages.
  */
 
+import { linkStoreTakesWrites } from '@/lib/files/link-store-guard'
 import { generatedPicturesText } from '@/lib/image-gen/generation-record'
 import { isResearchKitResult } from '@/lib/research/result'
 import { newWardrobeTurnContainers } from '@/lib/wardrobe/turn-containers'
@@ -394,6 +395,10 @@ export async function saveToolMessages(
       logger.warn('Generated picture belongs to no tool message; it is filed under none', { chatId, imageId })
     }
     try {
+      if (!(await linkStoreTakesWrites(imageId, 'tool-execution'))) {
+        logger.debug('A generated picture is not filed for its message: its store takes no write', { chatId, imageId })
+        continue
+      }
       // The picture's link meta and subjects are its only record (refactor
       // 4.17 Phase 8 part 2): no `files` row edit.
       for (const messageId of messageIds) {

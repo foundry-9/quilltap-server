@@ -55,7 +55,8 @@ import {
   type VaultFolderMountScope,
 } from '@/lib/mount-index/item-folder-ops';
 import { readGeneralWardrobe } from '@/lib/mount-index/general-wardrobe';
-import type { ItemWriteGuard } from '@/lib/mount-index/item-store';
+import { itemFilesOf, type ItemWriteGuard } from '@/lib/mount-index/item-store';
+import { guardDocumentWrites } from '@/lib/mount-index/database-store';
 import { getErrorMessage } from '@/lib/error-utils';
 import { processSingleton } from '@/lib/utils/process-singleton';
 
@@ -121,11 +122,24 @@ async function scanMountItems(mount: WardrobeMount): Promise<WardrobeMountScan> 
 }
 
 /** Re-project the folder with the duplicate-id files from the scan it was read in. */
-function projectScanned(mount: WardrobeMount, scan: WardrobeMountScan, items: readonly WardrobeItem[]): Promise<void> {
+function projectScanned(
+  mount: WardrobeMount,
+  scan: WardrobeMountScan,
+  items: readonly WardrobeItem[],
+  opts: { checkOnly?: boolean } = {},
+): Promise<void> {
   return projectVaultWardrobe(mount.mountPointId, mount.characterId ?? mount.mountPointId, items, {
     duplicatePaths: scan.duplicatePaths,
     pathById: scan.pathById,
+    ...opts,
   });
+}
+
+/** Refuse now what an update of these items would be refused for; write nothing. */
+export async function guardRewritesInMount(mount: WardrobeMount, ids: readonly string[]): Promise<void> {
+  const scan = await scanMountItems(mount);
+  await guardDocumentWrites(mount.mountPointId, itemFilesOf(scan.pathById, ids), 'wardrobe.rewrite');
+  await projectScanned(mount, scan, scan.items, { checkOnly: true });
 }
 
 /**
@@ -439,6 +453,13 @@ export function deleteFolderInMount(
   folder: string,
 ): Promise<{ movedItems: number; movedFolders: number; parent: string }> {
   return deleteFolderIn(WARDROBE_TREE, mount, folder);
+}
+
+/** Refuse now what a delete of these items would be refused for; write nothing. An outfit that names one is written again. */
+export async function guardDeleteInMount(mount: WardrobeMount, ids: readonly string[]): Promise<void> {
+  const scan = await scanMountItems(mount);
+  const doomed = new Set(ids);
+  await projectScanned(mount, scan, scan.items.filter((item) => !doomed.has(item.id)), { checkOnly: true });
 }
 
 /** Delete items from the folder in one write; the ids that were there and are gone. */

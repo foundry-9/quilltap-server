@@ -34,6 +34,7 @@ import {
 jest.mock('@/lib/repositories/factory');
 jest.mock('@/lib/mount-index/database-store', () => ({
   ...jest.requireActual('@/lib/mount-index/database-store'),
+  guardDocumentWrites: async () => undefined,
   readDatabaseDocumentIfExists: jest.fn(),
   writeDatabaseDocument: jest.fn(),
 }));

@@ -102,29 +102,30 @@ export async function mirrorCommonplaceForSubjects(
 
 /**
  * {@link mirrorCommonplaceForSubjects}, also saying how many buckets could not
- * be read, written or removed. When any was, the files are owed, and the next
- * start tries again; otherwise they are owed no more.
+ * be read, written or removed, and how many wait because the vault is switched
+ * off or being converted. When there are any of either, the files are owed, and the
+ * next start tries again; otherwise they are owed no more.
  */
 export async function rewriteCommonplaceMirror(
   holderCharacterId: string,
   subjectCharacterIds: Iterable<string>,
   updatedAt: string = new Date().toISOString(),
-): Promise<{ written: number; failed: number }> {
+): Promise<{ written: number; failed: number; waiting: number }> {
   const subjects = Array.from(new Set(subjectCharacterIds))
-  if (subjects.length === 0) return { written: 0, failed: 0 }
+  if (subjects.length === 0) return { written: 0, failed: 0, waiting: 0 }
   if (isJobChild()) {
     log.debug('Commonplace mirror is parent-only; the parent writes it', {
       characterId: holderCharacterId,
       subjects: subjects.length,
     })
-    return { written: 0, failed: 0 }
+    return { written: 0, failed: 0, waiting: 0 }
   }
 
   return oneRoundPerHolder(holderCharacterId, async () => {
     const round = startCommonplaceRound(holderCharacterId, subjects)
     const result = await writeBuckets(holderCharacterId, subjects, updatedAt)
     try {
-      round.end(result.failed)
+      round.end(result.failed + result.waiting)
     } catch (error) {
       // A list that still names them costs the next start a second look.
       log.warn('The list of owed Commonplace files could not be brought up to date', {
@@ -141,8 +142,8 @@ async function writeBuckets(
   holderCharacterId: string,
   subjects: readonly string[],
   updatedAt: string,
-): Promise<{ written: number; failed: number }> {
-  const nothing = { written: 0, failed: 0 }
+): Promise<{ written: number; failed: number; waiting: number }> {
+  const nothing = { written: 0, failed: 0, waiting: 0 }
   try {
     const repos = getRepositories()
     // Strict: a holder or a subject that could not be read is not one that is gone.
@@ -217,7 +218,7 @@ async function writeBuckets(
         })),
       })
     }
-    if (files.length === 0) return { written: 0, failed: failedReads }
+    if (files.length === 0) return { ...nothing, failed: failedReads }
 
     const result = await writeCommonplaceDigestsToVault({ holderCharacterId, files, updatedAt })
     log.debug('Commonplace mirror written from committed digests', {
@@ -229,13 +230,17 @@ async function writeBuckets(
       skippedReason: result.skippedReason,
       failedReads,
     })
-    return { written: result.written, failed: (result.failed ?? 0) + failedReads }
+    return {
+      written: result.written,
+      failed: (result.failed ?? 0) + failedReads,
+      waiting: result.skippedReason === 'vault-shut' ? files.length : 0,
+    }
   } catch (error) {
     log.warn('Commonplace mirror failed (the digests are committed regardless)', {
       characterId: holderCharacterId,
       error: getErrorMessage(error),
     })
-    return { written: 0, failed: subjects.length }
+    return { ...nothing, failed: subjects.length }
   }
 }
 

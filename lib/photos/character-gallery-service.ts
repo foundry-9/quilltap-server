@@ -159,7 +159,7 @@ export async function saveToCharacterGallery(
   // otherwise fall back to the timestamped slug.
   const albumFilename = filename && filename.includes('.') ? sanitizeLeafName(filename) : slugFilename;
 
-  const { link } = await runAlbumSave(vault.mountPointId, { door: 'photos.saveToCharacterGallery', allowDisabled: true }, async () => {
+  const { link } = await runAlbumSave(vault.mountPointId, { door: 'photos.saveToCharacterGallery' }, async () => {
     // Re-upload guard: refuse a second copy of the same picture in this
     // character's photos/ folder.
     const existingInVault = await findPhotoLinkerByHashes(

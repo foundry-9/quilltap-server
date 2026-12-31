@@ -21,6 +21,7 @@ function characterMap(entries: Array<[string, { id: string; name: string; pronou
   return new Map(entries) as unknown as Map<string, Character>
 }
 
+jest.mock('@/lib/files/link-store-guard', () => jest.requireActual('@/__tests__/helpers/stores-switched-on').linkStoresSwitchedOn())
 jest.mock('@/lib/pascal/trigger-runner', () => ({
   runTriggeredCustomTools: jest.fn().mockResolvedValue([]),
 }))

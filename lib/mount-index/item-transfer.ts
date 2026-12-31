@@ -28,6 +28,9 @@
  * transfers of one name to one tier cannot both land. A copy refused there
  * drops the pictures it had carried.
  *
+ * **One transfer is one change** (`asOneChange`, `lib/process/one-change.ts`): in
+ * the job child its writes are only buffered, and the parent makes them all or none.
+ *
  * Server-only.
  *
  * @module lib/mount-index/item-transfer
@@ -41,6 +44,9 @@ import { foldItemName } from '@/lib/mount-index/item-rules';
 import { locationKey, type ItemFolderLocation } from '@/lib/mount-index/item-folder-location';
 import type { ItemWriteGuard } from '@/lib/mount-index/item-store';
 import { ItemMovedElsewhereError } from '@/lib/mount-index/item-refusals';
+import { StoppedPartWayError } from '@/lib/mount-index/file-op-error';
+import { readEach } from '@/lib/database/repositories/read-each';
+import { asOneChange } from '@/lib/process/one-change';
 import { getErrorMessage } from '@/lib/error-utils';
 
 export type ItemTransferAction = 'move' | 'copy';
@@ -56,7 +62,7 @@ export interface TransferableItem {
 }
 
 /** The location half a transfer needs: the folder identity, the guarded create and the delete. */
-export interface ItemTransferLocation<R> extends Pick<ItemFolderLocation, 'scope' | 'mountPointId' | 'writableMountPointId'> {
+export interface ItemTransferLocation<R> extends Pick<ItemFolderLocation, 'scope' | 'mountPointId' | 'writableMountPointId' | 'assertDeletable'> {
   create(record: R, opts?: { guard?: ItemWriteGuard<R> }): Promise<R>;
   delete(ids: readonly string[]): Promise<string[]>;
 }
@@ -178,14 +184,19 @@ export function createItemTransfer<R extends TransferableItem, L extends ItemTra
     };
   };
 
-  return async (repos, params) => {
+  const transfer: ItemTransfer<R, L, Out> = async (repos, params) => {
     const { action, source, destination, record, userId } = params;
     const companions = params.companions && params.companions.records.length > 0 ? params.companions : null;
     if (companions && !config.remapReferences) throw new Error(`${tag} Companions need remapReferences`);
     if (locationKey(source) === locationKey(destination)) throw errors.sameLocation();
-    // A move writes the source too: an archived source character refuses
-    // here, before anything lands at the destination.
-    if (action === 'move' || companions?.mode === 'move') await source.writableMountPointId();
+    // A move writes the source too, the items that name one that leaves
+    // included: an archived source character, or a file there that could not be
+    // saved, refuses here, before anything lands at the destination.
+    const leaving = [
+      ...(companions?.mode === 'move' ? companions.records.map(({ id }) => id) : []),
+      ...(action === 'move' ? [record.id] : []),
+    ];
+    if (leaving.length > 0) await source.assertDeletable(leaving);
     await config.preflight?.(repos, params);
 
     // Plan every traveller before anything is written, so each copy's fresh
@@ -271,7 +282,9 @@ export function createItemTransfer<R extends TransferableItem, L extends ItemTra
 
     const moved = travellers.filter((traveller) => traveller.mode === 'move').map(({ original }) => original.id);
     if (moved.length > 0) {
-      const removed = await source.delete(moved);
+      const removed = await source.delete(moved).catch(async (error: unknown) => {
+        throw await takeBackUnmoved(repos, source, destination, moved, landed, carried, meta, error);
+      });
       if (removed.length < moved.length) {
         await refuseLostRace(repos, source, destination, travellers, landed, carried, removed, meta);
       }
@@ -295,6 +308,7 @@ export function createItemTransfer<R extends TransferableItem, L extends ItemTra
     });
     return { stored, landed: await config.landed(repos, destination, stored), companions: landed.slice(0, -1) };
   };
+  return (repos, params) => asOneChange(() => transfer(repos, params));
 
   /**
    * Another move took one or more of this move's items out of the source
@@ -355,6 +369,54 @@ export function createItemTransfer<R extends TransferableItem, L extends ItemTra
       }
     }
     throw new ItemMovedElsewhereError(missing, noun.short);
+  }
+
+  /**
+   * The source would not let the items go (its store was switched off since it was
+   * asked, say): they are in two tiers. What landed is taken back, but only when
+   * every one of them is seen to be at the source still. Never throws: it answers
+   * the error to refuse with, `cause` itself when nothing is left of the move.
+   */
+  async function takeBackUnmoved(
+    repos: RepositoryContainer,
+    source: L,
+    destination: L,
+    moved: readonly string[],
+    landed: readonly R[],
+    carried: readonly Carried<R>[],
+    meta: Record<string, unknown>,
+    cause: unknown,
+  ): Promise<unknown> {
+    let inBoth = false;
+    try {
+      const there = new Set((await config.readAll(source)).map(({ id }) => id));
+      inBoth = moved.every((id) => there.has(id));
+      if (inBoth) {
+        await takeBack(repos, destination, landed, carried, meta);
+        return cause;
+      }
+      logger.error(`${tag} A move stopped after some of its items had left the source; they stay where they landed`, { ...meta, context });
+    } catch (error) {
+      logger.error(`${tag} A move stopped, and what had landed could not be taken back`, { ...meta, cause: getErrorMessage(cause), error: getErrorMessage(error), context });
+    }
+    const [from, to] = await placeNames(repos, [source, destination]);
+    const items = moved.length === 1 ? `the ${noun.short} is` : `the ${noun.short} and what travels with it are`;
+    return new StoppedPartWayError(
+      cause,
+      inBoth
+        ? `The move had begun by then and could not be taken back, so ${items} now in both ${from} and ${to}.`
+        : `The move had begun by then and could not be taken back. Look for the ${noun.short} in both ${from} and ${to}.`,
+      `The move stopped part-way and could not be taken back: ${items} ${inBoth ? 'now in both places' : 'in one of the two places, or in both'}, where it came from and where it was going. Do not try again in this turn; its owner can put it right.`,
+    );
+  }
+
+  /** What the person calls each location: its store's name, else its tier. */
+  async function placeNames(repos: RepositoryContainer, locations: readonly L[]): Promise<string[]> {
+    const { rows } = await readEach(locations.map(({ mountPointId }) => mountPointId), (id) => repos.docMountPoints.findById(id));
+    return locations.map(({ mountPointId, scope }) => {
+      const store = rows.get(mountPointId);
+      return store ? `"${store.name}"` : `the ${scope} tier`;
+    });
   }
 
   /**

@@ -19,7 +19,7 @@ import { isJobChild } from '@/lib/process/runtime';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { DatabaseStoreError, type NoRoomReason } from './database-store-error';
 import { foldStorePath, isInsideStoreFolder } from './store-path-fold';
-import { loadStoreForWrite } from './store-write-guard';
+import { guardStoreWrite, loadStoreForWrite } from './store-write-guard';
 
 /** What keeps a file or a folder from having a path ({@link findInTheWay}). */
 export interface InTheWay {
@@ -161,6 +161,8 @@ async function assertRoomForFolder(mountPointId: string, folderPath: string, lea
  * @returns The leaf folder ID, or null for root
  * @throws FileOpError('MOUNT_NOT_FOUND') when a folder has to be made and the
  *   store is not there, and the read's error when that could not be read
+ * @throws StoreShutError when a folder has to be made and the store is switched
+ *   off or being converted; a folder that is there is answered as it is
  * @throws DatabaseStoreError('PATH_TAKEN') when a folder has to be made at or
  *   below the path of a file ({@link assertRoomInStore}); none is made then
  */
@@ -188,6 +190,25 @@ export async function ensureFolder(
   folderPath: string,
   made?: string[],
   leavingLinkId?: string,
+): Promise<EnsuredFolderMemo | null> {
+  return makeMissingFolders(mountPointId, folderPath, { made, leavingLinkId, guarded: true });
+}
+
+/**
+ * The folder rows of a path, made without asking whether the store takes a write:
+ * for the index of a folder that is on disk already, for a sync that has begun
+ * (it asked before its first change), and for a store that an import is making,
+ * which is marked as being converted. Answers the leaf folder's id. Any other
+ * writer asks {@link ensureFolderPath}.
+ */
+export async function ensureFolderRows(mountPointId: string, folderPath: string): Promise<string | null> {
+  return (await makeMissingFolders(mountPointId, folderPath, { guarded: false }))?.id ?? null;
+}
+
+async function makeMissingFolders(
+  mountPointId: string,
+  folderPath: string,
+  { made, leavingLinkId, guarded }: { made?: string[]; leavingLinkId?: string; guarded: boolean },
 ): Promise<EnsuredFolderMemo | null> {
   const normalized = normalizePath(folderPath);
 
@@ -244,7 +265,9 @@ export async function ensureFolder(
 
     if (!folder) {
       if (!storeIsThere) {
-        const store = await loadStoreForWrite(mountPointId, 'createFolder', { door: 'folder-paths.ensureFolder', relativePath: normalized });
+        const door = { door: 'folder-paths.ensureFolder', relativePath: normalized };
+        const store = await loadStoreForWrite(mountPointId, 'createFolder', door);
+        if (store && guarded) guardStoreWrite(store, 'createFolder', door);
         // The whole path, before the first of its folders is made.
         if (!store || store.mountType === 'database') await assertRoomForFolder(mountPointId, normalized, leavingLinkId);
         storeIsThere = true;

@@ -29,7 +29,7 @@ import type { RequestContext } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { getErrorMessage, toError } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
-import { badRequest, errorResponse, pathTakenErrorResponse, serverError } from '@/lib/api/responses';
+import { badRequest, errorResponse, storeWriteErrorResponse, serverError } from '@/lib/api/responses';
 import { buildCharacterAvatarPrompt } from '@/lib/image-gen/avatar-prompt';
 import { outwardOf, OPERATOR_VIEWER } from '@/lib/characters/outward';
 import { resolveAesthetic } from '@/lib/image-gen/aesthetic';
@@ -42,6 +42,7 @@ import { saveFileToCharacterGallery } from '@/lib/photos/character-gallery-servi
 import { trackActivity } from '@/lib/background-jobs/activity-registry';
 import {
   getCharacterVaultStore,
+  guardCharacterVault,
   writeCharacterAvatarToVault,
 } from '@/lib/file-storage/character-vault-bridge';
 import { resolveConciergeSettings } from '@/lib/concierge/resolver';
@@ -98,6 +99,15 @@ const handlePreviewAvatar = async (req: Request, { user, repos }: RequestContext
   }
   if (!key.ok) {
     return badRequest('API key for image profile is missing or invalid');
+  }
+
+  // Before a provider is paid for a portrait that the vault could not keep.
+  try {
+    await guardCharacterVault(characterId, 'avatar preview');
+  } catch (error) {
+    const refused = storeWriteErrorResponse(error);
+    if (refused) return refused;
+    throw error;
   }
 
   // Aurora character aesthetic (global tier — a preview has no project context).
@@ -258,7 +268,7 @@ const handlePreviewAvatar = async (req: Request, { user, repos }: RequestContext
       trail: failover.trail.length > 0 ? failover.trail : null,
     });
   } catch (error) {
-    const noRoom = pathTakenErrorResponse(error);
+    const noRoom = storeWriteErrorResponse(error);
     if (noRoom) return noRoom;
     logger.error(
       '[Avatar Preview] Failed to save preview image',

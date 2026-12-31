@@ -37,6 +37,7 @@
  * @module import/quilltap-import/import-files
  */
 
+import { guardStoreWriteById, storeTakesWrites } from '@/lib/mount-index/store-write-guard';
 import { bundledClosedAs } from '@/lib/export/closed-flags';
 import type { DocumentPolicy } from '@/lib/doc-edit/document-policy';
 import { logger } from '@/lib/logger';
@@ -432,6 +433,7 @@ async function importIncomingStoredFile(
         const linkId = existing.linkId;
         // The file is here whatever becomes of its details below.
         idMaps.storedFiles.set(file.bundleId, linkId);
+        await guardStoreWriteById(existing.link.mountPointId, 'write', { door: 'import.overwriteStoredFile', relativePath: existing.link.relativePath });
         const kept = await subjectsOf();
         const write = linkMetaWriteFor(file, tags, kept);
         if (write) {
@@ -468,6 +470,12 @@ async function importIncomingStoredFile(
         const same = await findSameContent(sha256OfBuffer(bytes), targetStoreId, repos, state.written);
         if (same) {
           idMaps.storedFiles.set(file.bundleId, same.linkId);
+          if (!(await storeTakesWrites(same.link.mountPointId, 'import.reuseStoredFile'))) {
+            state.reusedByContent += 1;
+            moduleLogger.debug('An imported file is here in a store that takes no write; its details stay out', { bundleId: file.bundleId, linkId: same.linkId });
+            warnings.push(`File "${file.fileName}" is already here. Its details were not imported, because its document store is switched off or being converted.`);
+            return { id: same.linkId };
+          }
           const write = linkMetaWriteFor(file, tags, kept);
           if (write && (!same.meta || options.conflictStrategy === 'overwrite')) {
             await repos.docMountLinkMeta.upsertLinkMeta(same.linkId, { meta: write.meta });

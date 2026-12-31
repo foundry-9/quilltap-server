@@ -68,6 +68,7 @@ const addSubjects = jest.fn(async (_linkId: string, _subjectIds: readonly string
 
 function installRepos() {
   jest.mocked(getRepositories).mockReturnValue({
+    docMountPoints: { findById: jest.fn(async (id: string) => ({ id, enabled: true })) },
     docMountFileLinks: {
       findBySha256: jest.fn(async (sha: string) => links.filter((l) => l.sha256 === sha)),
       findByIdsWithContent: jest.fn(async (ids: string[]) => links.filter((l) => ids.includes(l.id))),

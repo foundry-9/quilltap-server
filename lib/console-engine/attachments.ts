@@ -265,9 +265,6 @@ export async function storeConsoleAttachment(input: {
     extractText: true,
     enqueueEmbedding: true,
     assetStorage: 'database',
-    // As a chat attachment in the Uploads store: kept whatever the store's
-    // `enabled` flag says, refused only mid-conversion (#424).
-    allowDisabledStore: true,
   })
 
   if (!result.linkId) {

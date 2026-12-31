@@ -7,6 +7,7 @@
  * are mocked app-wide in jest.setup.ts — configured per-test here.
  */
 
+jest.mock('@/lib/mount-index/store-write-guard', () => jest.requireActual('@/__tests__/helpers/stores-switched-on').storesSwitchedOn())
 jest.mock('@/lib/mount-index/database-store', () => ({
   writeDatabaseDocument: jest.fn().mockResolvedValue({ mtime: 0 }),
   readDatabaseDocumentIfExists: jest.fn().mockResolvedValue(null),

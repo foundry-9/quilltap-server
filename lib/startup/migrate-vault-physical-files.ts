@@ -30,6 +30,7 @@
  * @module startup/migrate-vault-physical-files
  */
 
+import { storeTakesWrites } from '@/lib/mount-index/store-write-guard';
 import { CHARACTER_PHYSICAL_PROMPTS_JSON_PATH } from '@/lib/characters/vault/layout';
 import { ensureCharacterPhysicalFiles } from '@/lib/characters/vault/scaffold';
 import { createServiceLogger } from '@/lib/logging/create-logger';
@@ -79,6 +80,12 @@ export async function migrateVaultPhysicalFiles(): Promise<VaultPhysicalMigratio
     const mountPointId = character.characterDocumentMountPointId;
 
     try {
+      if (!(await storeTakesWrites(mountPointId, 'startup.migrateVaultPhysicalFiles'))) {
+        logger.debug('A vault that takes no write is left for a later start', { characterId: character.id, mountPointId });
+        result.skipped++;
+        return;
+      }
+
       // Any vault carrying the legacy `.md` name gets it swept regardless of
       // whether the `.json` target is already in place — that way vaults that
       // caught the first (wrong-extension) migration run are cleaned up even

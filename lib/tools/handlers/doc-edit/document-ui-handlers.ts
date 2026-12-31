@@ -49,8 +49,7 @@ import {
   openDocumentStanding,
 } from './shared';
 import { getErrorMessage } from '@/lib/error-utils';
-import { publicErrorMessage } from '@/lib/public-error-text';
-import { toolFailureText } from '@/lib/tool-failure';
+import { toolErrorMessage, toolFailureText } from '@/lib/tool-failure';
 
 /**
  * Resolve which open document a per-document UI tool (doc_focus) targets. With
@@ -233,7 +232,7 @@ export async function handleOpenDocument(
       if (error instanceof PathResolutionError) {
         return { success: false, error: error.message };
       }
-      const errorMsg = publicErrorMessage(error);
+      const errorMsg = toolErrorMessage(error);
       logger.debug('doc_open_document: could not create a document at the path given', {
         chatId: context.chatId,
         filePath,
@@ -353,7 +352,7 @@ export async function handleOpenDocument(
       if (updated === null) throw new Error('the chat is no longer there');
     });
   } catch (error) {
-    const errorMsg = publicErrorMessage(error);
+    const errorMsg = toolErrorMessage(error);
     logger.error('Failed to persist document association', {
       chatId: context.chatId,
       filePath,

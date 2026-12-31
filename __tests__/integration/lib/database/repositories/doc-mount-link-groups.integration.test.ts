@@ -113,6 +113,13 @@ afterEach(() => {
   (globalThis as Record<string, unknown>).__quilltapMountIndexDatabase = undefined;
 });
 
+/** The store table, with the columns the fan-out asks, each store switched on and idle. */
+const stores = (kinds: Record<string, string>) => {
+  db.exec(`CREATE TABLE doc_mount_points
+    (id TEXT PRIMARY KEY, name TEXT, mountType TEXT, enabled INTEGER DEFAULT 1, conversionStatus TEXT DEFAULT 'idle', scanStatus TEXT DEFAULT 'idle')`);
+  for (const [id, kind] of Object.entries(kinds)) db.prepare('INSERT INTO doc_mount_points (id, name, mountType) VALUES (?, ?, ?)').run(id, id, kind);
+};
+
 describe('links that merely share a deduped fileId still fork on write', () => {
   it('writing one of two coincidentally-identical files leaves the other untouched', async () => {
     // Two unrelated documents in two stores that happen to have identical
@@ -448,8 +455,7 @@ describe('the text extracted from an upload, when a hard link of it is edited (S
     const file = await uploadText('mp-3', 'c.md');
     await links.bindLinkGroup(a.id, b.id);
     await links.bindLinkGroup(a.id, file.id);
-    db.exec(`CREATE TABLE doc_mount_points (id TEXT PRIMARY KEY, mountType TEXT);
-      INSERT INTO doc_mount_points VALUES ('mp-1', 'database'), ('mp-3', 'filesystem')`);
+    stores({ 'mp-1': 'database', 'mp-3': 'filesystem' });
     await writeDoc('mp-1', 'a.md', V2);
     expect(derivedOf(b.id)).toEqual(CLEARED);
     expect(derivedOf(file.id)).toMatchObject({ extractedText: V1, extractionStatus: 'converted' });
@@ -466,12 +472,6 @@ describe('the text extracted from an upload, when a hard link of it is edited (S
 });
 
 describe('a group member in a folder-backed store (S9.P2)', () => {
-  /** The store table, with the one column the fan-out asks. */
-  const stores = (kinds: Record<string, string>) => {
-    db.exec('CREATE TABLE doc_mount_points (id TEXT PRIMARY KEY, mountType TEXT)');
-    for (const [id, kind] of Object.entries(kinds)) db.prepare('INSERT INTO doc_mount_points VALUES (?, ?)').run(id, kind);
-  };
-
   it.each(['filesystem', 'obsidian'])('is passed over by a write through a member in the database: %s', async (kind) => {
     const written = await writeDoc('mp-1', 'a.md', V1);
     const other = await writeDoc('mp-2', 'b.md', V1);

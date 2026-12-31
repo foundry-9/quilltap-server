@@ -88,8 +88,7 @@ import {
   leadsIntoDisguises,
 } from './shared';
 import { getErrorMessage } from '@/lib/error-utils';
-import { publicErrorMessage } from '@/lib/public-error-text';
-import { toolFailureText } from '@/lib/tool-failure';
+import { toolErrorMessage, toolFailureText } from '@/lib/tool-failure';
 
 // --- doc_move_file ---
 
@@ -577,7 +576,7 @@ export async function handleCreateFolder(
     try {
       await createFolder({ mountPointId: resolved.mountPointId, relativePath: resolved.relativePath });
     } catch (error) {
-      const errorMsg = publicErrorMessage(error);
+      const errorMsg = toolErrorMessage(error);
       logger.debug('doc_create_folder refused by the store', { path: input.path, scope, error: getErrorMessage(error) });
       return { success: false, error: errorMsg };
     }
@@ -725,7 +724,7 @@ export async function handleDeleteFolder(
     try {
       await deleteFolder({ mountPointId: resolved.mountPointId, relativePath: resolved.relativePath });
     } catch (error) {
-      const errorMsg = publicErrorMessage(error);
+      const errorMsg = toolErrorMessage(error);
       logger.debug('doc_delete_folder refused by the store', { path: input.path, scope, error: getErrorMessage(error) });
       if (error instanceof FileOpError && error.code === 'SOURCE_NOT_FOUND') {
         return { success: false, error: `Folder not found: ${input.path}` };
@@ -914,7 +913,7 @@ export async function handleMoveFolder(
       }, { logFields: { chatId: context.chatId } });
     }
   } catch (error) {
-    const errorMsg = publicErrorMessage(error);
+    const errorMsg = toolErrorMessage(error);
     logger.debug('doc_move_folder refused', { from: input.path, to: input.new_path, scope, error: getErrorMessage(error) });
     if ((error instanceof FileOpError && error.code === 'DEST_EXISTS')
       || (error instanceof PathResolutionError && error.code === 'PATH_TAKEN')) {

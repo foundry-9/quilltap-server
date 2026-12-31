@@ -14,7 +14,7 @@
  */
 
 import { createContextHandler } from '@/lib/api/middleware';
-import { successResponse, pathTakenErrorResponse, serverError, validationError } from '@/lib/api/responses';
+import { successResponse, storeWriteErrorResponse, serverError, validationError } from '@/lib/api/responses';
 import { logger } from '@/lib/logger';
 import { stateBodySchema } from '@/lib/api/state-handlers';
 import { readGeneralStateForEditor, writeGeneralState } from '@/lib/mount-index/general-state';
@@ -49,7 +49,7 @@ export const PUT = createContextHandler(async (req: Request) => {
   } catch (error) {
     // An upload holds state.json's path: the middleware answers the 409.
     if (error instanceof FixedPathOccupiedError) throw error;
-    const noRoom = pathTakenErrorResponse(error);
+    const noRoom = storeWriteErrorResponse(error);
     if (noRoom) return noRoom;
     logger.error('[Settings v1] Error updating general state', {}, toError(error));
     return serverError('Failed to update general state');
@@ -66,7 +66,7 @@ export const DELETE = createContextHandler(async () => {
   } catch (error) {
     // An upload holds state.json's path: the middleware answers the 409.
     if (error instanceof FixedPathOccupiedError) throw error;
-    const noRoom = pathTakenErrorResponse(error);
+    const noRoom = storeWriteErrorResponse(error);
     if (noRoom) return noRoom;
     logger.error('[Settings v1] Error resetting general state', {}, toError(error));
     return serverError('Failed to reset general state');

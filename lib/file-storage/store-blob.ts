@@ -93,15 +93,6 @@ export interface WriteStoreBlobInput extends LinkMetaWrite {
    * overwrite a document and whose reader finds only blobs.
    */
   svgAsDocument?: boolean;
-  /**
-   * Write even though the store is disabled; a conversion in flight still
-   * refuses (`guardStoreWrite`, #424). Quilltap's own writers set it (a
-   * generated image, an avatar, a restored or imported upload), because they
-   * have always written whatever the store's `enabled` flag says. A bridge
-   * that carries an operator's or a character's write into a store they chose
-   * (the project upload, `doc_write_blob`) leaves it off.
-   */
-  allowDisabledStore?: boolean;
   /** What closed an imported file where it came from (`StoreFileInput.closedAs`); its link is made closed. */
   closedAs?: DocumentPolicy;
   /** The running turn's own moves and deletes that have not landed (`StoreFileInput.pendingInTurn`). */
@@ -134,7 +125,6 @@ export async function writeStoreBlob(input: WriteStoreBlobInput): Promise<Stored
     extractText: indexText,
     enqueueEmbedding: indexText,
     assetStorage: 'database',
-    allowDisabledStore: input.allowDisabledStore === true,
     ...(input.closedAs ? { closedAs: input.closedAs } : {}),
     ...(input.pendingInTurn ? { pendingInTurn: input.pendingInTurn } : {}),
     ...(input.onto ? { onto: input.onto } : {}),

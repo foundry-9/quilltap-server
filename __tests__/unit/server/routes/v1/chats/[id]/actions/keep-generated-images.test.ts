@@ -8,6 +8,7 @@
  * Every name and id here is invented.
  */
 
+jest.mock('@/lib/files/link-store-guard', () => jest.requireActual('@/__tests__/helpers/stores-switched-on').linkStoresSwitchedOn())
 jest.mock('@/lib/logger', () => ({ logger: { debug: jest.fn(), warn: jest.fn(), info: jest.fn(), error: jest.fn() } }))
 jest.mock('@/lib/files/stored-file-ref', () => ({ resolveStoredFile: jest.fn() }))
 jest.mock('@/lib/files/stored-file-records', () => ({ findStoredFilesByLinkIds: jest.fn() }))

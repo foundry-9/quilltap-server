@@ -54,9 +54,20 @@ export interface ItemFolderLocation {
   deleteFolder(path: string): Promise<DeletedItemFolder>;
   /**
    * The mount, checked for writing: throws `CharacterArchivedError` for an
-   * archived character.
+   * archived character and `StoreShutError` for a store that takes no write.
+   * A caller that will change something else and then items here (a picture and
+   * the item that names it) passes the items' ids, and is refused now for a file
+   * that could not be saved then: one that is a hard link into a store that takes
+   * no write (`ReachesElsewhereError`).
    */
-  writableMountPointId(): Promise<string>;
+  writableMountPointId(rewriting?: readonly string[]): Promise<string>;
+  /**
+   * Refuse now what `delete(ids)` would be refused for, and change nothing. A
+   * delete writes other items too: an outfit names its parts, a kit its members.
+   * For whoever changes anything else first: a chat's references to the item, a
+   * copy of it in another tier.
+   */
+  assertDeletable(ids: readonly string[]): Promise<void>;
 }
 
 /** A location that can re-file its own items (the batch `move-items`). */

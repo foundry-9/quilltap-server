@@ -16,7 +16,7 @@
 import { createScenarioSchema, updateScenarioSchema } from '@/lib/api/contract/schemas/characters';
 import { createContextParamsHandler, exists } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
-import { successResponse, notFound, serverError, badRequest, created } from '@/lib/api/responses';
+import { successResponse, notFound, serverError, storeWriteErrorResponse, badRequest, created } from '@/lib/api/responses';
 import type { CharacterScenarioResponse } from '@/lib/api/contract/responses/characters';
 import { readIncludeArchived } from '@/lib/api/query-params';
 import { publishRealtime } from '@/lib/realtime/bus';
@@ -157,6 +157,8 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
       return successResponse({ message: 'Scenario removed' });
     } catch (error) {
       if (error instanceof CharacterArchivedError) throw error;
+      const refused = storeWriteErrorResponse(error);
+      if (refused) return refused;
       logger.error('[Characters v1] Error removing character scenario', {}, toError(error));
       return serverError('Failed to remove character scenario');
     }

@@ -22,6 +22,7 @@
  * turn's in-memory context as they land; the database copy covers later turns.
  */
 
+import { linkStoreTakesWrites } from '@/lib/files/link-store-guard'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { postLibrarianUploadAnnouncement } from '@/lib/services/librarian-notifications/writer'
 import { runCarinaMarkupQuery } from '@/lib/services/carina/markup-runner'
@@ -233,8 +234,9 @@ async function linkAttachments(params: OperatorPostParams, userMessageId: string
     try {
       // The message as a subject of the attachment's link (refactor 4.17
       // Phase 7; the only record of it since Phase 8 part 2, no `files` row edit)
-      await params.repos.docMountLinkMeta.addSubject(file.id, userMessageId)
-      logger.debug('[OperatorPost] Filed an attachment for its user message', { chatId: params.chatId, fileId: file.id, messageId: userMessageId })
+      const filed = await linkStoreTakesWrites(file.id, 'operator-post')
+      if (filed) await params.repos.docMountLinkMeta.addSubject(file.id, userMessageId)
+      logger.debug(filed ? '[OperatorPost] Filed an attachment for its user message' : '[OperatorPost] An attachment is not filed for its message: its store takes no write', { chatId: params.chatId, fileId: file.id, messageId: userMessageId })
     } catch (error) {
       logger.warn('[OperatorPost] Failed to link attachment to user message', {
         chatId: params.chatId,

@@ -12,7 +12,7 @@
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { exists } from '@/lib/api/middleware';
-import { notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
+import { notFound, serverError, storeWriteErrorResponse, successResponse, type ApiResponse } from '@/lib/api/responses';
 import type { RequestContext } from '@/lib/api/middleware';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { FixedPathOccupiedError } from '@/lib/mount-index/fixed-path-occupied-error';
@@ -107,6 +107,8 @@ export function createResetStateHandler(cfg: StateHandlerConfig) {
     } catch (error) {
       // An upload holds state.json's path: the middleware answers the 409.
       if (error instanceof FixedPathOccupiedError) throw error;
+      const refused = storeWriteErrorResponse(error);
+      if (refused) return refused;
       logger.error(
         `[${cfg.entityName}s v1] Error resetting state`,
         { [cfg.idLogKey]: entityId },

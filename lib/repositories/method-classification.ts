@@ -36,6 +36,9 @@ export const METHOD_OVERRIDES: Record<string, 'read' | 'write'> = {
   // Would `create` accept this payload? Checks it in memory and touches no
   // table; an overwriting import (parent-side) asks before it clears the old row.
   'characters.assertCreatable': 'read',
+  'characters.assertUpdatable': 'read',
+  'projects.assertUpdatable': 'read',
+  'groups.assertUpdatable': 'read',
   'projects.assertCreatable': 'read',
   'groups.assertCreatable': 'read',
   'chats.assertCreatable': 'read',

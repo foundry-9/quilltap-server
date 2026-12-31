@@ -20,6 +20,7 @@ import { describe, it, expect, beforeEach } from '@jest/globals'
 
 let mockCtx: any
 
+jest.mock('@/lib/files/link-store-guard', () => jest.requireActual('@/__tests__/helpers/stores-switched-on').linkStoresSwitchedOn());
 jest.mock('@/lib/logger', () => ({
   logger: {
     info: jest.fn(),

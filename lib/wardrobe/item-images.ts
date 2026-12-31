@@ -37,6 +37,7 @@ import {
   writeWardrobeItemImage,
   type WardrobeImageKind,
 } from '@/lib/file-storage/wardrobe-image-bridge';
+import { afterSaving } from '@/lib/mount-index/save-each';
 import { linkMetaForGenerated, type GeneratedPicture } from '@/lib/files/generated-file-row';
 import {
   findStoredFilesByLinkIds,
@@ -81,7 +82,9 @@ export interface WardrobeItemHome {
   /**
    * The mount holding the item's markdown — where its pictures go. Throws
    * `CharacterArchivedError` for an archived character's item (the tombstone);
-   * callers let it propagate, never fall back.
+   * callers let it propagate, never fall back. Throws too when the item's file
+   * could not be saved, so that no picture is stored, or removed, that the item
+   * then cannot follow.
    */
   resolveMount(): Promise<string>;
   /** Patch the item through its location. */
@@ -113,7 +116,7 @@ export async function resolveWardrobeItemHome(
     item,
     containerItems,
     location,
-    resolveMount: () => location.writableMountPointId(),
+    resolveMount: () => location.writableMountPointId([itemId]),
     update: (patch) => location.update(itemId, patch),
   };
 }
@@ -452,7 +455,8 @@ export async function addWardrobeItemImage(
   });
 
   // The item binds the link the bridge wrote (refactor 4.17, Phase 3).
-  const item = await home.update({ imageFileId: written.linkId });
+  const item = await home.update({ imageFileId: written.linkId })
+    .catch((error: unknown) => { throw afterSaving(error, ['the picture']); });
 
   logger.info('[WardrobeImages] Added wardrobe item image', {
     context: LOG_CONTEXT,

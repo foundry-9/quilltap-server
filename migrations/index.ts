@@ -19,6 +19,7 @@ import {
 } from './lib/database-utils';
 import { baselineReason, bornVersionOf, INITIAL_SCHEMA_MIGRATION_ID } from './lib/baseline';
 import { createInstanceAtCurrentSchema } from './bootstrap';
+import { writingThrough } from '../lib/mount-index/write-through';
 import { beginMigration, endMigration } from './lib/progress';
 import { addMigrationWarning } from './lib/warnings';
 import {
@@ -339,7 +340,8 @@ export class MigrationRunner {
       beginMigration(migration.id);
 
       try {
-        const result = await migration.run();
+        // The stores that are switched off are migrated with the rest.
+        const result = await writingThrough('migration', () => migration.run());
 
         if (result.success) {
           try {

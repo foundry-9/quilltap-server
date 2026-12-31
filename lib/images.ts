@@ -3,6 +3,7 @@
  * Version 2: Uses repository pattern for metadata storage and file storage manager for file storage
  */
 
+import { storeTakesWrites } from '@/lib/mount-index/store-write-guard';
 import { extname } from 'node:path';
 import { getRepositories } from './repositories/factory';
 import { writeUserUploadToMountStore } from './file-storage/user-uploads-bridge';
@@ -141,7 +142,13 @@ async function createFile(params: CreateFileParams): Promise<StoredFileRecord> {
   // link, so its bytes exist) with meta, the record a `files` row was before
   // Phase 8 part 2. A link with no meta (a document, a store-browser upload)
   // never counted, and still does not.
-  const existing = (await findStoredFilesBySha256(sha256, repos)).find((record) => record.meta) ?? null;
+  let existing: StoredFileRecord | null = null;
+  for (const record of await findStoredFilesBySha256(sha256, repos)) {
+    // One whose store takes no write cannot be filed for anything more; a copy of its own is stored then.
+    if (!record.meta || (linkedTo.length > 0 && !(await storeTakesWrites(record.link.mountPointId, 'images.reuse')))) continue;
+    existing = record;
+    break;
+  }
   if (existing) {
     const added = linkedTo.length > 0 ? await repos.docMountLinkMeta.addSubjects(existing.linkId, linkedTo) : 0;
     logger.debug('Image upload reuses a stored file with the same bytes', {

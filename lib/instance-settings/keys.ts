@@ -116,6 +116,7 @@ export const STATE_KEYS = [
   'wardrobe_folder_migrated_v1',
   'commonplace_mirrors_rewritten_v2',
   'commonplace_files_owed_v1',
+  'summary_removals_owed_v1',
   'store_builds_v1',
   'woken_memories_repaired_v1',
   'fileReferenceRetarget',
@@ -365,6 +366,9 @@ export const INSTANCE_SETTING_KEYS: Readonly<Record<InstanceSettingKey, Instance
   // The vault files a changed memory digest left out of date, as pairs of the
   // holder's and the subject's character id (`lib/memory/commonplace-owed.ts`).
   commonplace_files_owed_v1: state('json', z.array(z.tuple([z.string(), z.string()]))),
+  // The copies of a chat's summary that could not be removed from a store yet, as
+  // chat, store and link id (`lib/file-storage/summary-removals-owed.ts`).
+  summary_removals_owed_v1: state('json', z.array(z.tuple([z.string(), z.string(), z.string().nullable()]))),
   // The document stores an import is filling, to be swapped into the ones it
   // overwrites (`lib/mount-index/store-builds.ts`).
   store_builds_v1: state('json', z.array(z.string())),

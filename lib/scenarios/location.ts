@@ -38,6 +38,7 @@ import {
   writeDatabaseDocument,
 } from '@/lib/mount-index/database-store';
 import { sanitizeFileName } from '@/lib/mount-index/character-vault';
+import { afterSaving } from '@/lib/mount-index/save-each';
 import { sameStorePath } from '@/lib/mount-index/store-path-fold';
 import { isNameTakenInStore } from '@/lib/mount-index/vault-projection';
 import {
@@ -48,6 +49,7 @@ import {
   isScenarioContentArchived,
   parseScenarioDoc,
   resolveScenarioPath,
+  guardScenarioDefault,
   setScenarioDefaultInFolder,
   updateScenarioSchema,
   type ListScenariosResult,
@@ -238,6 +240,15 @@ function storeLocation(
     return doc ? parseScenarioDoc(doc) : null;
   };
 
+  /** Write a scenario's file; one that is to be the default is saved with the old default's, or not at all. */
+  const save = async (path: string, isDefault: boolean, content: string): Promise<void> => {
+    if (isDefault) await guardScenarioDefault(mountPointId, { relativePath: path, content }, SCENARIOS_FOLDER);
+    await writeDatabaseDocument(mountPointId, path, content);
+    if (!isDefault) return;
+    await setScenarioDefaultInFolder(mountPointId, path, SCENARIOS_FOLDER)
+      .catch((error: unknown) => { throw afterSaving(error, [path]); });
+  };
+
   return {
     scope,
     id,
@@ -249,9 +260,7 @@ function storeLocation(
       const cleaned = cleanFilename(input.filename, 'Filename cannot be empty after sanitisation');
       const path = `${SCENARIOS_FOLDER}/${cleaned}.md`;
       if (await isNameTaken(path)) throw new ScenarioConflictError(cleaned);
-      await writeDatabaseDocument(
-        mountPointId,
-        path,
+      await save(path, input.isDefault === true,
         buildScenarioFileContent({
           // A new scenario gets its id now, so it never changes (D5).
           id: crypto.randomUUID(),
@@ -262,7 +271,6 @@ function storeLocation(
           body: input.body,
         }),
       );
-      if (input.isDefault) await setScenarioDefaultInFolder(mountPointId, path, SCENARIOS_FOLDER);
       logger.debug('[ScenarioLocation] Created scenario', { scope, id, mountPointId, path });
       const created = await read(path);
       if (!created) throw new ScenarioNotFoundError(path);
@@ -275,9 +283,7 @@ function storeLocation(
       // The whole file is written again from what the list read in it. Properties
       // that could not be read are in no list, so the save would delete them.
       readFrontmatterForWrite(existing.content);
-      await writeDatabaseDocument(
-        mountPointId,
-        resolved,
+      await save(resolved, patch.isDefault === true,
         buildScenarioFileContent({
           // The serializer rewrites the whole file; keep the id it carries
           // (or stamp the path-derived one a legacy file has been answering to).
@@ -291,7 +297,6 @@ function storeLocation(
           body: patch.body,
         }),
       );
-      if (patch.isDefault) await setScenarioDefaultInFolder(mountPointId, resolved, SCENARIOS_FOLDER);
       logger.debug('[ScenarioLocation] Updated scenario', { scope, id, mountPointId, path: resolved });
       const updated = await read(resolved);
       if (!updated) throw new ScenarioNotFoundError(resolved);

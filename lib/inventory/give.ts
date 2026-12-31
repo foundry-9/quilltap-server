@@ -15,12 +15,17 @@
  *
  * The receiver's carried sets are untouched; they equip it themselves.
  *
+ * All of it is one change (`asOneChange`): the writes of a give made in a background
+ * job wait for the job's end, and with either vault switched off by then the
+ * object stays with the giver, and no line says otherwise.
+ *
  * Server-only.
  *
  * @module lib/inventory/give
  */
 
 import { logger } from '@/lib/logger';
+import { asOneChange } from '@/lib/process/one-change';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { ResolvedInventoryItem } from '@/lib/schemas/inventory.types';
 import { InventoryRefusal } from '@/lib/inventory/errors';
@@ -122,10 +127,14 @@ export interface GiveInventoryItemParams {
  * object is not the giver's own, it is a kit, the receiver has no vault, the
  * move would strand a kit); nothing has changed when it does.
  */
-export async function giveInventoryItem(
+export function giveInventoryItem(
   repos: RepositoryContainer,
   params: GiveInventoryItemParams,
 ): Promise<ResolvedInventoryItem> {
+  return asOneChange(() => handOver(repos, params));
+}
+
+async function handOver(repos: RepositoryContainer, params: GiveInventoryItemParams): Promise<ResolvedInventoryItem> {
   const { chatId, giverId, itemId, receiver, userId, change } = params;
   const vault = await resolveInventoryLocation('character', giverId, repos);
   const record = vault ? await vault.findItem(itemId) : null;

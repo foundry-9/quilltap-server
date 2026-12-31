@@ -36,7 +36,7 @@ import {
   type WardrobeToolContext,
 } from './wardrobe-handler-shared';
 import { getErrorMessage } from '@/lib/error-utils';
-import { publicErrorMessage } from '@/lib/public-error-text';
+import { toolErrorMessage } from '@/lib/tool-failure';
 
 /** Every wardrobe tool runs in the same context (see `WardrobeToolContext`). */
 export type WardrobeWearToolContext = WardrobeToolContext;
@@ -113,7 +113,7 @@ export async function executeWardrobeWearTool(
         slotsAffected,
       });
     } catch (error) {
-      const message = publicErrorMessage(error, 'Unknown error wearing item');
+      const message = toolErrorMessage(error, 'Unknown error wearing item');
       results.push({
         mode,
         effect: 'layered',

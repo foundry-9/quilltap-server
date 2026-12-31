@@ -215,7 +215,7 @@ const failures: Array<[string, () => Promise<void>, RegExp, { editor: number; ot
       await change(state);
       const refused = await doors[door]();
       names(refused.said);
-      if (door === 'doc_write_file') expect(refused.said).toMatch(/another name on disk .* nothing was written/);
+      if (door === 'doc_write_file') expect(refused.said).toMatch(/also filed in another place .* nothing was written/);
       if (refused.status !== null) expect(refused.status).toBe(door.includes('editor') ? 423 : 409);
       expect(await both()).toEqual([OLD, OLD]);
       expect((await fs.readdir(root)).sort()).toEqual(['tides.txt', 'twin.txt']);

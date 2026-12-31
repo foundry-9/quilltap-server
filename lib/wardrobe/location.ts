@@ -46,6 +46,8 @@ import {
   readMountItems,
   renameFolderInMount,
   resolveWardrobeMount,
+  guardDeleteInMount,
+  guardRewritesInMount,
   updateManyInMount,
   type WardrobeItemPatch,
   type WardrobeMount,
@@ -63,6 +65,7 @@ import {
   GENERAL_WARDROBE_ORIGIN,
   type WardrobeOrigin,
 } from '@/lib/wardrobe/wardrobe-container';
+import { guardStoreWriteById } from '@/lib/mount-index/store-write-guard';
 
 /** The four wardrobe tiers, as a Zod enum for request bodies. */
 export const WardrobeScopeSchema = z.enum(['character', 'group', 'project', 'general']);
@@ -188,8 +191,17 @@ export function locationForMount(
     createFolder: (path) => write('createFolder', (target) => createFolderInMount(target, path)),
     renameFolder: (path, newName) => write('renameFolder', (target) => renameFolderInMount(target, path, newName)),
     deleteFolder: (path) => write('deleteFolder', (target) => deleteFolderInMount(target, path)),
-    async writableMountPointId() {
-      return (await writableMount()).mountPointId;
+    async writableMountPointId(rewriting = []) {
+      const target = await writableMount();
+      const { mountPointId } = target;
+      await guardStoreWriteById(mountPointId, 'write', { door: 'wardrobe location' });
+      if (rewriting.length > 0) await guardRewritesInMount(target, rewriting);
+      return mountPointId;
+    },
+    async assertDeletable(ids) {
+      const target = await writableMount();
+      await guardStoreWriteById(target.mountPointId, 'write', { door: 'wardrobe location' });
+      await guardDeleteInMount(target, ids);
     },
   };
 }

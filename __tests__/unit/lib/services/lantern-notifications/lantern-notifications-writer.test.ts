@@ -34,6 +34,8 @@ function makeRepos(opts: {
       findById: jest.fn().mockResolvedValue(opts.project ?? null),
     },
     // The message as a subject of the picture's link (refactor 4.17 Phase 7).
+    docMountFileLinks: { findByIdWithContent: async () => ({ mountPointId: 'lantern' }) },
+    docMountPoints: { findById: async () => ({ id: 'lantern', name: 'Lantern Backgrounds', enabled: true }) },
     docMountLinkMeta: {
       addSubject: opts.addSubject ?? jest.fn().mockResolvedValue(true),
     },

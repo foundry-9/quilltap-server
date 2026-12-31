@@ -59,7 +59,7 @@ interface MockRepos {
 
 function createMockRepos(): MockRepos {
   return {
-    docMountPoints: { findById: jest.fn(async (id: string) => ({ id })) },
+    docMountPoints: { findById: jest.fn(async (id: string) => ({ id, enabled: true })) },
     docMountFolders: {
       findByMountPointAndPath: jest.fn().mockResolvedValue(null),
       findById: jest.fn().mockResolvedValue(null),

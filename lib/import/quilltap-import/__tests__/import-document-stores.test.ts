@@ -8,6 +8,7 @@
  * The mount-point identity logic is exercised directly with mocked repos.
  */
 
+jest.mock('@/lib/mount-index/store-write-guard', () => jest.requireActual('@/__tests__/helpers/stores-switched-on').storesSwitchedOn());
 jest.mock('@/lib/logger', () => {
   const l = { child: jest.fn(), debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() };
   l.child.mockReturnValue(l);

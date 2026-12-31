@@ -213,7 +213,7 @@ export async function deleteDisguise(
   current: DisguiseRecord,
 ): Promise<{ deleted: boolean }> {
   const meta = { scope: location.scope, mountPointId: location.mountPointId, disguiseId: current.id, op: 'delete' };
-  await location.writableMountPointId();
+  await location.assertDeletable([current.id]);
   const deleted = await location.delete([current.id]);
   if (deleted.length > 0) {
     await cleanupDisguiseImages(repos, current.id, '[DisguiseMutations]', meta);

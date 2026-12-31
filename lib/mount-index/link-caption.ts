@@ -17,6 +17,7 @@
  * @module mount-index/link-caption
  */
 
+import { guardLinkStore } from '@/lib/files/link-store-guard';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import type { DocMountBlobWithLink } from '@/lib/database/repositories/doc-mount-blobs.repository';
 import type { RewriteAlbumRecord } from '@/lib/database/repositories/link-caption-write';
@@ -108,11 +109,12 @@ export async function captionTargetOf(
  * text made again; a failure there is logged, and the caption stands.
  *
  * Answers the blob as it now is; null for an SVG kept as a document, which has
- * no blob to show. The store's writers' guard is the caller's to ask.
+ * no blob to show. The store's writers' guard is asked here (`guardLinkStore`).
  *
  * Parent only: a job's writes are buffered, and the change of the record cannot
  * be sent with one.
  *
+ * @throws StoreShutError when the store takes no write
  * @throws when the caption was not stored: the write failed, or the link has
  * gone or holds another file by now, for which the repositories answer null.
  */
@@ -123,6 +125,7 @@ export async function writeCaption(
 ): Promise<DocMountBlobWithLink | null> {
   if (isJobChild()) throw new Error('writeCaption runs in the parent; no job writes a caption through it');
   const { linkId, fileId, blobId } = target;
+  await guardLinkStore(linkId, 'link-caption.writeCaption');
   let recordHasIt = false;
   const rewriteRecord: RewriteAlbumRecord = (before) => {
     // Text at such a path was read out of the file, whatever it says; it is no record.

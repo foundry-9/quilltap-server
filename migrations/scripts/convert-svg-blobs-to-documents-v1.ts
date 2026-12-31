@@ -36,7 +36,8 @@
  *     to convert the migration is not recorded, and is asked again at every
  *     start, over pictures saved since.
  *
- * A disabled store is converted too (`allowDisabledStore`): this is Quilltap
+ * A store that is switched off is converted too by a migration, a restore and an
+ * import (`writingThrough`): this is Quilltap
  * changing how it keeps the operator's bytes, not a write by anyone. A store
  * that is being converted refuses the write; that file is counted as a
  * failure, and as a `resumable` data pass the migration tries again at the

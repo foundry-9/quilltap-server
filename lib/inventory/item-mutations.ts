@@ -44,6 +44,7 @@ import {
   type InventoryUpdateBody,
   type ResolvedInventoryItem,
 } from '@/lib/schemas/inventory.types';
+import { afterSaving } from '@/lib/mount-index/save-each';
 import { archivedPatch, nextCopyTitle } from '@/lib/mount-index/item-rules';
 import {
   INVENTORY_FOLDER_RULES,
@@ -466,7 +467,12 @@ export async function detachAll(archetype: InventoryRecord): Promise<number> {
     });
   }
 
+  // And every mount is asked for its instances' files, so that a store that
+  // takes no write refuses the bake whole.
+  for (const { group, location } of targets) await location.writableMountPointId(group.map((d) => d.id));
+
   let baked = 0;
+  const saved: string[] = [];
   for (const { mountPointId, group, location } of targets) {
     const records = new Map((await location.readItems(true)).map((r) => [r.id, r]));
     const patches = group
@@ -476,7 +482,8 @@ export async function detachAll(archetype: InventoryRecord): Promise<number> {
         id: record.id,
         patch: bakedFields(record, resolveItem(record, (id) => (id === archetypeId ? archetype : undefined))),
       }));
-    const written = await location.updateMany(patches);
+    const written = await location.updateMany(patches).catch((error: unknown) => { throw afterSaving(error, saved); });
+    if (written.length > 0) saved.push(`every instance in ${location.origin.name}`);
     baked += written.length;
     logger.debug('[InventoryMutations] Baked instances in one mount', {
       op: 'detach-all',
@@ -509,8 +516,11 @@ export async function deleteInventoryItem(
   opts: { force?: boolean } = {},
 ): Promise<{ deleted: boolean; detached: number }> {
   const meta = { scope: location.scope, mountPointId: location.mountPointId, itemId: current.id, op: 'delete' };
-  // Refuse a tombstone before anything else is touched.
-  await location.writableMountPointId();
+  const droppedFromKits = (remaining: readonly InventoryRecord[]) => remaining
+    .filter((record) => record.kind === 'kit' && (record.itemIds ?? []).includes(current.id) && (record.itemIds ?? []).length > 1)
+    .map((kit) => ({ id: kit.id, patch: { itemIds: (kit.itemIds ?? []).filter((id) => id !== current.id) } }));
+  // Refuse a tombstone, or a kit that could not be saved, before anything else is touched.
+  await location.assertDeletable([current.id], droppedFromKits);
 
   let detached = 0;
   if (current.isArchetype) {
@@ -522,11 +532,8 @@ export async function deleteInventoryItem(
   }
 
   const verdict = await lintInventoryTitle(repos, location, { door: 'delete', before: current, after: null });
-  const deleted = await location.delete([current.id], (remaining) =>
-    remaining
-      .filter((record) => record.kind === 'kit' && (record.itemIds ?? []).includes(current.id) && (record.itemIds ?? []).length > 1)
-      .map((kit) => ({ id: kit.id, patch: { itemIds: (kit.itemIds ?? []).filter((id) => id !== current.id) } })),
-  );
+  const deleted = await location.delete([current.id], droppedFromKits)
+    .catch((error: unknown) => { throw afterSaving(error, detached > 0 ? ['every instance of it'] : []); });
   if (deleted.length > 0) {
     writeTitleLintRows(verdict, current.id, location);
     await cleanupInventoryItemImages(repos, current.id, '[InventoryMutations]', meta);

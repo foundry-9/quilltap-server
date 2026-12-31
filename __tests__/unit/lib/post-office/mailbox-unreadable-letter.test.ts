@@ -8,6 +8,7 @@ import { listDatabaseFiles, readDatabaseDocument, writeDatabaseDocument } from '
 import { executeListMailTool } from '@/lib/tools/handlers/list-mail-handler';
 import { executeReadMailTool } from '@/lib/tools/handlers/read-mail-handler';
 
+jest.mock('@/lib/mount-index/store-write-guard', () => jest.requireActual('@/__tests__/helpers/stores-switched-on').storesSwitchedOn());
 jest.mock('@/lib/mount-index/database-store', () => ({
   ...jest.requireActual('@/lib/mount-index/database-store'),
   writeDatabaseDocument: jest.fn(),

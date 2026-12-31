@@ -3,6 +3,7 @@
  * Version 2: Uses repository pattern for metadata storage and centralized file storage manager
  */
 
+import { guardLinkStore } from '@/lib/files/link-store-guard';
 import { extname } from 'node:path';
 import { transcodeToWebP } from './mount-index/blob-transcode';
 import { FileAttachment } from './llm/base';
@@ -141,9 +142,11 @@ function uploadResultOfRecord(record: StoredFileRecord): ChatFileUploadResult {
 
 /**
  * Reuse an existing stored file for this chat upload: it gains the chat (and
- * the message) as subjects, and the upload answers with its link.
+ * the message) as subjects, and the upload answers with its link. Refused, as a new
+ * upload into that store is, while it takes no write.
  */
 async function reuseStoredFile(record: StoredFileRecord, subjects: readonly string[]): Promise<ChatFileUploadResult> {
+  await guardLinkStore(record.linkId, 'chat-files.reuseStoredFile');
   const added = await getRepositories().docMountLinkMeta.addSubjects(record.linkId, subjects);
   logger.debug('Chat upload reuses a stored file; it is filed for this chat', {
     context: 'chat-files',

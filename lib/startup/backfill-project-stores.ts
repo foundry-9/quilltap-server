@@ -34,6 +34,7 @@
  * @module startup/backfill-project-stores
  */
 
+import { storeTakesWrites } from '@/lib/mount-index/store-write-guard';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { ensureOwnerOfficialStore } from '@/lib/mount-index/ensure-owner-store';
@@ -99,6 +100,8 @@ export async function backfillProjectStores(): Promise<ProjectStoreBackfillResul
       const existingProps = await readProjectStoreProperties(mountPointId, project.id);
       if (existingProps) {
         result.alreadyPopulated++;
+      } else if (!(await storeTakesWrites(mountPointId, 'startup.backfillProjectStores'))) {
+        logger.debug('Project store backfill: a store that takes no write waits for a later start', { projectId: project.id, mountPointId });
       } else {
         // Populate from the raw row. ensureOwnerOfficialStore may have just
         // set officialMountPointId on the row, so point the writer at it.

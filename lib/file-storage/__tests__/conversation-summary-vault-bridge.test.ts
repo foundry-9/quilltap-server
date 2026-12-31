@@ -9,6 +9,7 @@
  * locally; the markdown-parser and bridge-path-helpers stay real (pure).
  */
 
+jest.mock('@/lib/mount-index/store-write-guard', () => jest.requireActual('@/__tests__/helpers/stores-switched-on').storesSwitchedOn());
 jest.mock('@/lib/mount-index/database-store', () => ({
   writeDatabaseDocument: jest.fn().mockResolvedValue({ mtime: 0 }),
   deleteDatabaseDocument: jest.fn().mockResolvedValue(true),

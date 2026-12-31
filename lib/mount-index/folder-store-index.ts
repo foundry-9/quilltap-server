@@ -40,12 +40,12 @@ import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 import { callParent } from '@/lib/process/parent-call';
 import { isJobChild } from '@/lib/process/runtime';
 import { getErrorMessage } from '@/lib/error-utils';
-import { FileOpError, ReachesElsewhereError } from './file-op-error';
+import { FileOpError, isStoreShut, linkedStoreShutError, ReachesElsewhereError } from './file-op-error';
 import { emitDocumentMoved } from './db-store-events';
 import { dropDiskEntry } from './disk-entry';
 import { afterChange } from './after-change';
 import { directoriesOfRow, isDirectoryAt, membersOfMoved, pathWithin } from './folder-members';
-import { ensureFolderPath } from './folder-paths';
+import { ensureFolderRows } from './folder-paths';
 import { withIndexPathLock } from './index-path-lock';
 import { reindexOtherNamesOnDisk } from './link-groups';
 import { publishMountChange } from './realtime';
@@ -227,11 +227,8 @@ export async function guardOtherNames(ownStoreId: string | undefined, relativePa
     try {
       guardStoreWrite(name.store, 'write', { door: 'folder-store-index.guardOtherNames', relativePath: name.relativePath });
     } catch (err) {
-      if (!(err instanceof FileOpError)) throw err;
-      throw new ReachesElsewhereError(
-        `${relativePath} is hard-linked to ${name.relativePath} in another document store, so a write would change both. ${err.message} Nothing was written.`,
-        err.code,
-      );
+      if (!isStoreShut(err)) throw err;
+      throw linkedStoreShutError(relativePath, name.relativePath, err.message);
     }
   }
 }
@@ -315,7 +312,7 @@ async function applyChange(change: FolderStoreIndexChange): Promise<IndexChangeA
       const { linkId, from } = change;
       const to = await placeOfMovedEntry(linkId, change.to);
       const dir = path.posix.dirname(to.relativePath);
-      const folderId = dir === '.' ? null : await ensureFolderPath(to.mountPointId, dir);
+      const folderId = dir === '.' ? null : await ensureFolderRows(to.mountPointId, dir);
       await moveFileLink(linkId, from, to, folderId);
       // The folder watcher may have dropped the old entry as a file that went.
       if (change.freed) forgetFreedFile(change.freed);
@@ -469,7 +466,7 @@ async function takeHiddenUpload(store: DocMountPoint, place: IndexedPlace): Prom
     await docMountFileLinks.moveLink(upload.id, {
       ...to,
       fileName: path.posix.basename(to.relativePath),
-      folderId: dir === '.' ? null : await ensureFolderPath(store.id, dir),
+      folderId: dir === '.' ? null : await ensureFolderRows(store.id, dir),
     });
     logger.debug('A file written over an upload under another spelling of its name takes its entry', {
       mountPointId: store.id, linkId: upload.id, from: from.relativePath, to: to.relativePath,
@@ -513,7 +510,7 @@ export async function settleWrittenPlace(
       await docMountFileLinks.moveLink(extra.id, {
         ...real,
         fileName: path.posix.basename(real.relativePath),
-        folderId: dir === '.' ? null : await ensureFolderPath(store.id, dir),
+        folderId: dir === '.' ? null : await ensureFolderRows(store.id, dir),
       });
     }
     logger.debug('Settled an index entry that was filed under a symbolic link', {
@@ -828,7 +825,7 @@ async function moveFolderRows(mountPointId: string, fromRel: string, toRel: stri
   const rebase = (p: string): string => path.posix.join(toRel, pathWithin(p, fromRel));
   const parentOf = async (folder: string): Promise<string | null> => {
     const dir = path.posix.dirname(folder);
-    return dir === '.' ? null : ensureFolderPath(mountPointId, dir);
+    return dir === '.' ? null : ensureFolderRows(mountPointId, dir);
   };
 
   // The scanner records a filesystem store's folders as rows too. Carry them
@@ -853,7 +850,7 @@ async function moveFolderRows(mountPointId: string, fromRel: string, toRel: stri
   const joining = overlaps ? [] : shallowFirst.filter(row => held.has(foldStorePath(rebase(row.path))));
   if (overlaps) {
     for (const row of [...shallowFirst].reverse()) await docMountFolders.delete(row.id);
-    for (const row of shallowFirst) await ensureFolderPath(mountPointId, rebase(row.path));
+    for (const row of shallowFirst) await ensureFolderRows(mountPointId, rebase(row.path));
   } else {
     const going = shallowFirst.filter(row => !joining.includes(row));
     const goingPaths = new Set(going.map(row => foldStorePath(row.path)));

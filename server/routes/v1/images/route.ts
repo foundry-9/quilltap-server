@@ -15,7 +15,7 @@ import { createImageProvider } from '@/lib/llm/plugin-factory';
 import { ensurePluginsLoaded } from '@/lib/plugins/ensure-loaded';
 import { trackActivity } from '@/lib/background-jobs/activity-registry';
 import { logger } from '@/lib/logger';
-import { writeLanternBackgroundToMountStore } from '@/lib/file-storage/lantern-store-bridge';
+import { guardLanternStore, writeLanternBackgroundToMountStore } from '@/lib/file-storage/lantern-store-bridge';
 import { getInheritedTags } from '@/lib/files/tag-inheritance';
 import { linkMetaFromFileRow } from '@/lib/files/link-meta-from-row';
 import { z } from 'zod';
@@ -251,6 +251,15 @@ async function handleGenerateImage(request: Request, user: { id: string }, repos
     return badRequest(`Image profile "${profile.name}" does not have a valid API key configured`);
   }
   let apiKey = key.apiKey;
+
+  // Before a provider is paid for pictures that could not be kept.
+  try {
+    await guardLanternStore('images.generate');
+  } catch (error) {
+    const refused = storeRefusalResponse(error, 'save the generated image', { userId: user.id });
+    if (refused) return refused;
+    throw error;
+  }
 
   // Concierge settings, resolved WITH the chat when one asked, so a chat's own
   // Concierge state (Locked, Unmoderated) governs its pictures too.

@@ -8,12 +8,14 @@
 import { logger } from '@/lib/logger';
 import { getRepositories, type RepositoryContainer } from '@/lib/repositories/locator';
 import {
+  guardDocumentWrites,
   writeDatabaseDocument,
   deleteDatabaseDocument,
   moveDatabaseFile,
 } from '@/lib/mount-index/database-store';
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
 import { FixedPathOccupiedError } from '@/lib/mount-index/fixed-path-occupied-error';
+import { saveEach } from '@/lib/mount-index/save-each';
 import { foldStorePath } from '@/lib/mount-index/store-path-fold';
 import { getErrorMessage } from '@/lib/error-utils';
 import { parseFrontmatter, updateFrontmatterInContent } from '@/lib/doc-edit/markdown-parser';
@@ -59,6 +61,8 @@ export interface ProjectArrayOptions<T = unknown> {
    * follow; without this its old file is only a stale one, and they are closed.
    */
   currentPathOf?: (item: T) => string | null | undefined;
+  /** Ask all that the projection asks, and write nothing: for a caller with other things to save first. */
+  checkOnly?: boolean;
 }
 
 /** `fileName` with a `-n` suffix before its extension (`A/Coat.md` → `A/Coat-2.md`). */
@@ -310,19 +314,6 @@ export async function projectArrayIntoVaultFolder<T>(
   const occupied = new Set(
     existing.map((d) => foldStorePath(d.relativePath.slice(0, d.relativePath.lastIndexOf('/')))),
   );
-  for (const sub of subfolders.values()) {
-    const target = sub ? `${folder}/${sub}` : folder;
-    if (recursive && occupied.has(foldStorePath(target))) continue;
-    await ensureFolderPath(mountPointId, target);
-  }
-  if (subfolders.size > 1 || (recursive && subfolders.size === 1 && !subfolders.has(''))) {
-    logger.debug('Recursive vault projection ensured subfolders', {
-      characterId,
-      mountPointId,
-      folder,
-      subfolderCount: subfolders.size,
-    });
-  }
 
   // The name pool is keyed by the full folded path under `folder`, so
   // suffixing is per folder. Every path key here is `foldStorePath` — the
@@ -419,26 +410,45 @@ export async function projectArrayIntoVaultFolder<T>(
   // documents follow the renames once it has made them. The first write tells it
   // of them: a projection that renames anything writes something, while the old
   // path is deleted only when no other record took it (#1159, #1163).
-  const writtenPaths = new Set<string>();
   const existingByFoldedPath = new Map(existing.map((d) => [foldStorePath(d.relativePath), d]));
   const keepsPolicyLines = (opts?.ext ?? '.md').toLowerCase() === '.md';
   let policyLinesKept = 0;
-  for (let idx = 0; idx < mappedItems.length; idx++) {
-    const relPath = `${folder}/${assigned[idx]}`;
-    writtenPaths.add(foldStorePath(relPath));
-    let content = mappedItems[idx].content;
-    if (keepsPolicyLines) {
-      const before = opts?.currentPathOf ? opts.currentPathOf(items[idx]) : relPath;
-      const kept = withPolicyLinesOf(before ? existingByFoldedPath.get(foldStorePath(before))?.content : null, content);
-      if (kept !== content) policyLinesKept++;
-      content = kept;
-    }
-    if (idx === 0 && moves.length > 0) {
-      await writeDatabaseDocument(mountPointId, relPath, content, undefined, { renames: moves });
-    } else {
-      await writeDatabaseDocument(mountPointId, relPath, content);
-    }
+  const files = mappedItems.map((mapped, idx) => {
+    const relativePath = `${folder}/${assigned[idx]}`;
+    if (!keepsPolicyLines) return { relativePath, content: mapped.content };
+    const before = opts?.currentPathOf ? opts.currentPathOf(items[idx]) : relativePath;
+    const content = withPolicyLinesOf(before ? existingByFoldedPath.get(foldStorePath(before))?.content : null, mapped.content);
+    if (content !== mapped.content) policyLinesKept++;
+    return { relativePath, content };
+  });
+  // Before the first folder or file is made: one of them can be a hard link into a
+  // store that takes no write, and the items are saved together or not at all.
+  await guardDocumentWrites(mountPointId, files, 'projectArrayIntoVaultFolder');
+  if (opts?.checkOnly) return;
+
+  for (const sub of subfolders.values()) {
+    const target = sub ? `${folder}/${sub}` : folder;
+    if (recursive && occupied.has(foldStorePath(target))) continue;
+    await ensureFolderPath(mountPointId, target);
   }
+  if (subfolders.size > 1 || (recursive && subfolders.size === 1 && !subfolders.has(''))) {
+    logger.debug('Recursive vault projection ensured subfolders', {
+      characterId,
+      mountPointId,
+      folder,
+      subfolderCount: subfolders.size,
+    });
+  }
+
+  const documents = files.map((file) => ({ ...file, before: existingByFoldedPath.get(foldStorePath(file.relativePath))?.content }));
+  await saveEach(documents, async ({ relativePath, content }, idx) => {
+    if (idx === 0 && moves.length > 0) {
+      await writeDatabaseDocument(mountPointId, relativePath, content, undefined, { renames: moves });
+    } else {
+      await writeDatabaseDocument(mountPointId, relativePath, content);
+    }
+  });
+  const writtenPaths = new Set(files.map(({ relativePath }) => foldStorePath(relativePath)));
   if (policyLinesKept > 0) {
     logger.debug('Vault projection kept the policy lines of files it rendered again', { characterId, mountPointId, folder, files: policyLinesKept });
   }

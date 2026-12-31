@@ -33,7 +33,8 @@
  *     link of such a file stays with it, since a write through one member
  *     moves them all.
  *
- * A disabled store is converted too (`allowDisabledStore`): this is Quilltap
+ * A store that is switched off is converted too by a migration, a restore and an
+ * import (`writingThrough`): this is Quilltap
  * changing how it keeps the operator's bytes, not a write by anyone. A store
  * that is being converted refuses the write, which counts as an error here.
  *
@@ -155,8 +156,7 @@ export function countConvertibleSvgBlobs(db: DatabaseType): number {
 async function restoreLastModified(link: SvgBlobLink, { log, context }: SvgConversionOptions): Promise<boolean> {
   let reason = 'no link was updated';
   try {
-    const links = getRepositories().docMountFileLinks;
-    if (await links.setLinkTimestamps(link.linkId, { lastModified: link.lastModified })) return true;
+    if (await getRepositories().docMountFileLinks.setLinkTimestamps(link.linkId, { lastModified: link.lastModified })) return true;
   } catch (error) {
     reason = getErrorMessage(error);
   }
@@ -243,7 +243,6 @@ export async function convertSvgBlobLinks(
         data,
         originalMimeType: 'image/svg+xml',
         collisionStrategy: 'overwrite',
-        allowDisabledStore: true,
         enqueueEmbedding: false,
       });
       if (stored.kind !== 'document') {

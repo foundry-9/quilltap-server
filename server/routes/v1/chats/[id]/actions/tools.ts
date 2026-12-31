@@ -4,6 +4,7 @@
  * Handles add-tool-result and update-tool-settings actions
  */
 
+import { guardLinkStore } from '@/lib/files/link-store-guard';
 import { randomUUID } from 'node:crypto';
 import { logger } from '@/lib/logger';
 import { successResponse } from '@/lib/api/responses';
@@ -106,6 +107,9 @@ export async function handleKeepGeneratedImages(
     logger.debug('[Chats v1] keep-generated-images: not pictures', { chatId, notPictures });
     return badRequest('Only stored pictures can be kept');
   }
+
+  // Every store is asked before the first picture is filed.
+  for (const linkId of linkIds) await guardLinkStore(linkId, 'chats.keepGeneratedImages');
 
   const chatTags = await getInheritedTags([chatId]);
   // The image-alert setting, read once before the loop writes: every notice

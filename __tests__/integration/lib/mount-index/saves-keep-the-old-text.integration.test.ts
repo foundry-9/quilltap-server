@@ -370,7 +370,7 @@ describe('the index after a save', () => {
   const force = () => writeFile({ mountPointId: store, relativePath: 'notes.md', data: Buffer.from(NEW), force: true });
   const refusal = async () => {
     const error = await force().catch((err: Error) => err) as Error;
-    expect(error).toMatchObject({ name: 'FileOpError', code: 'CONFLICT' });
+    expect(error).toMatchObject({ name: 'ReachesElsewhereError', code: 'CONFLICT' });
     expect(error.message).not.toContain(root);
     expect(error.message).not.toContain('Try again');
     expect(await read('notes.md')).toBe(OLD);

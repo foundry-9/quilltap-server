@@ -64,7 +64,7 @@ export function keptUploadsWarning(name: string, uploadsLeft: readonly string[])
 export async function mayWriteKeptStoreUpload(mountPointId: string, relativePath: string): Promise<boolean> {
   return withStrictRepositoryFailures(async () => {
     const repos = getRepositories();
-    const store = await guardStoreWriteById(mountPointId, 'write', { door: 'import.keptStoreUpload', relativePath, allowDisabled: true });
+    const store = await guardStoreWriteById(mountPointId, 'write', { door: 'import.keptStoreUpload', relativePath });
     // Null only for a store the running job made, and an import runs in no job.
     if (!store) return false;
 

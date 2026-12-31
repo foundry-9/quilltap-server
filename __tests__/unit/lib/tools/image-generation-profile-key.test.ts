@@ -44,6 +44,7 @@ jest.mock('@/lib/mount-index/tiered-mount-pool', () => ({
 jest.mock('@/lib/memory/cheap-llm-tasks', () => ({ craftImagePrompt: jest.fn() }))
 jest.mock('@/lib/file-storage/lantern-store-bridge', () => ({
   getLanternBackgroundsStore: jest.fn(async () => ({ mountPointId: 'lantern' })),
+  guardLanternStore: async () => undefined,
   writeLanternBackgroundToMountStore: jest.fn(async () => ({
     storageKey: 'mount-blob:lantern:b1', storedMimeType: 'image/webp', sizeBytes: 4, linkId: 'link-b1',
   })),

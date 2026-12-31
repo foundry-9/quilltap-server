@@ -51,6 +51,7 @@ jest.mock('@/lib/repositories/factory', () => ({
 }));
 
 jest.mock('@/lib/mount-index/database-store', () => ({
+  guardDocumentWrites: async () => undefined,
   writeDatabaseDocument: jest.fn(async (_mp: string, path: string, content: string) => {
     store.set(path, content);
     return { mtime: 1 };

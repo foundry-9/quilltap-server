@@ -43,6 +43,7 @@ jest.mock('@/lib/mount-index/database-store', () => {
   return {
     readDatabaseDocument,
     readDatabaseDocumentIfExists,
+    guardDocumentWrites: async () => undefined,
     writeDatabaseDocument: jest.fn().mockResolvedValue(undefined),
     deleteDatabaseDocument: jest.fn().mockResolvedValue(undefined),
     DatabaseStoreError,

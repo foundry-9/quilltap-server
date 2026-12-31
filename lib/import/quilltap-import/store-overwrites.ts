@@ -15,6 +15,7 @@ import type { StoreSettings } from '@/lib/database/repositories/doc-mount-points
 import type { ExportedDocumentStore } from '@/lib/export/types';
 import { getErrorMessage } from '@/lib/error-utils';
 import { logger } from '@/lib/logger';
+import { forgetSummaryRemovalsOwedBy } from '@/lib/file-storage/summary-removals-owed';
 import { beginStoreBuild, dropStoreBuild, forgetStoreBuild } from '@/lib/mount-index/store-builds';
 import { isStoreThere, readStoreToOverwrite, StoreSwapRefusedError, swapStoreContents, type SwapRefusal } from '@/lib/mount-index/swap-store';
 import { foldStoreName } from '@/lib/mount-index/store-names';
@@ -254,6 +255,9 @@ export class StoreOverwrites {
       this.stored.mountPoints.add(build.here.id);
       for (const kind of ['folders', 'documents', 'blobs'] as const) for (const id of build.stored[kind]) this.stored[kind].add(id);
       this.counts.linkMeta += build.linkMeta;
+      if (build.settings.enabled === false) {
+        this.warnings.push(`${named(build)} was switched off where it was exported, so it is switched off here now. Nothing can be saved in it, and a character or project that keeps its files there cannot be edited, until you enable it in the Scriptorium.`);
+      }
       await this.settle(builtId, build.here.id);
     }
   }
@@ -268,6 +272,8 @@ export class StoreOverwrites {
   private async settle(builtId: string, mountPointId: string): Promise<void> {
     try {
       forgetStoreBuild(builtId);
+      // What the file brought is not what a removal was owed for.
+      forgetSummaryRemovalsOwedBy(mountPointId);
       await getRepositories().docMountPoints.refreshStats(mountPointId);
     } catch (error) {
       moduleLogger.warn('An overwritten store was swapped in, but not all of its records were brought up to date', {
