@@ -158,3 +158,15 @@ export { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 // An API error body's sentence: `message`, else `error` (the server client's
 // httpError and the commands that read a refusal themselves).
 export { errorSentence } from '@/lib/api/contract/errors';
+
+// Editable text document file types and predicate, for `stores` commands.
+export { EDITABLE_TEXT_FILE_TYPES, isTextDocumentFileType } from '@/lib/schemas/text-document-types';
+
+// Terminal background job statuses, for `stores` job polling.
+export { FINISHED as FINISHED_JOB_STATUSES } from '@/lib/schemas/job-status-sets';
+
+// Log level severity order, for `logs --level`.
+export { LOG_LEVELS } from '@/lib/logging/level';
+
+// Cloud-evicted placeholder check, for `file-verify`, `status` and backups.
+export { isNotFullyMaterialized } from '@/lib/files/cloud-placeholder';

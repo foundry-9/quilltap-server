@@ -192,7 +192,6 @@ const HELD_BY_COMMENT: Readonly<Record<string, string>> = {
   'packages/quilltap/lib/db-commands.js -> lib/characters/archive-bundles.ts': 'the names of a bundle and its sidecar; S16.P7 imports them',
   'packages/quilltap/lib/db-commands.js -> lib/database/repositories/vault-overlay/': 'the lists of vault files; S16.P7 imports them',
   'packages/quilltap/lib/dbkey-restore.js -> lib/startup/db-encryption-state.ts': 'the state of a database file; S16.P8 imports it',
-  'packages/quilltap/lib/file-verify-commands.js -> lib/startup/materialize-cloud-files.ts': 'the test for an evicted file; S16.P7 imports it',
   'packages/quilltap/lib/maintenance-commands.js -> lib/embedding/prune-embedding-status.ts': 'the owners of status rows; S16.P13 deletes it',
   'packages/quilltap/lib/maintenance-commands.js -> lib/mount-index/orphan-store-reaper.ts': 'the sweep of orphaned files; S16.P13 deletes it',
 }

@@ -120,6 +120,33 @@ const TWINS: Twin[] = [
     pattern: /\b(?:relativePath|path)["'`]?\s+(?:NOT\s+)?LIKE\s+\?(?!\s*ESCAPE)/,
     sample: 'AND path NOT LIKE ?',
   },
+  // S16.P7: text file types, finished job statuses, log levels and the
+  // cloud-placeholder check come from the server's own modules, through the
+  // core bundle.
+  {
+    phase: 'S16.P7',
+    what: "a hand list of text file types (the core's EDITABLE_TEXT_FILE_TYPES / isTextDocumentFileType)",
+    pattern: /['"]markdown['"]\s*,\s*['"]txt['"]\s*,\s*['"]json['"]/,
+    sample: "const TEXT_FILE_TYPES = new Set(['markdown', 'txt', 'json', 'jsonl']);",
+  },
+  {
+    phase: 'S16.P7',
+    what: "a hand list of finished job statuses (the core's FINISHED_JOB_STATUSES)",
+    pattern: /\[\s*['"]COMPLETED['"]\s*,\s*['"]DEAD['"]\s*\]/,
+    sample: "const JOB_END_STATUSES = new Set(['COMPLETED', 'DEAD']);",
+  },
+  {
+    phase: 'S16.P7',
+    what: "a hand list of log levels (the core's LOG_LEVELS)",
+    pattern: /\bLEVELS\s*=\s*\[/,
+    sample: "const LEVELS = ['error', 'warn', 'info', 'debug', 'trace'];",
+  },
+  {
+    phase: 'S16.P7',
+    what: "a hand copy of the stat block size (the core's isNotFullyMaterialized)",
+    pattern: /\bSTAT_BLOCK_BYTES\s*=/,
+    sample: 'const STAT_BLOCK_BYTES = 512;',
+  },
 ]
 
 const files = readSourceFiles({

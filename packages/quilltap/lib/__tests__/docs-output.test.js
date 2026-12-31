@@ -253,6 +253,29 @@ describe('store lookup', () => {
   });
 });
 
+describe('stores status', () => {
+  it('counts every editable text file type as text-native and other types as non-text', async () => {
+    const db = index();
+    const file = db.prepare('INSERT INTO doc_mount_files VALUES (?, ?, ?, ?, ?)');
+    const link = db.prepare(
+      'INSERT INTO doc_mount_file_links (id, fileId, mountPointId, relativePath, lastModified, updatedAt, fileName) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    );
+    for (const [i, fileType] of ['txt', 'json', 'jsonl', 'pdf'].entries()) {
+      const name = `extra-${i}.${fileType}`;
+      file.run(`fextra${i}`, fileType, 'database', 10, null);
+      link.run(`lextra${i}`, `fextra${i}`, NOTES, name, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z', name);
+    }
+    mockOpenIndex = () => db;
+
+    const r = await runLine(['stores', 'status', '--mount', 'Notes', '--json']);
+    expect(r.code).toBe(0);
+    expect(r.json.data.mounts[0].files).toMatchObject({
+      'text-native': 63,
+      'non-text-total': 2,
+    });
+  });
+});
+
 describe('the data matches the schemas the catalogue names', () => {
   it.each([
     [['docs', 'list'], 'StoreList'],

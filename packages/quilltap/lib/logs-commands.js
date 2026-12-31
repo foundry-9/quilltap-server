@@ -2,7 +2,7 @@
 
 const path = require('path');
 const fs = require('fs');
-const { printDefaultInstanceHint } = require('./db-helpers');
+const { printDefaultInstanceHint, cliCore } = require('./db-helpers');
 const { out } = require('./cli/output');
 const { CliUsageError } = require('./cli/errors');
 const { parseTimeArg } = require('./cli/time');
@@ -100,8 +100,11 @@ function options(input) {
   return opts;
 }
 
-/** The logger's levels, most severe first (LogLevel, lib/logger.ts). */
-const LEVELS = ['error', 'warn', 'info', 'debug', 'trace'];
+/** The logger's levels, most severe first, from lib/logging/level.ts through the core bundle. */
+function logLevels() {
+  const levels = cliCore().LOG_LEVELS;
+  return Object.keys(levels).sort((a, b) => levels[a] - levels[b]);
+}
 
 /**
  * The --level/--since/--until test for one line, or null when none was
@@ -111,7 +114,8 @@ const LEVELS = ['error', 'warn', 'info', 'debug', 'trace'];
  */
 function linePredicate({ level, since, until }) {
   if (!level && !since && !until) return null;
-  const rank = level ? LEVELS.indexOf(level) : null;
+  const levels = logLevels();
+  const rank = level ? levels.indexOf(level) : null;
   const from = since ? Date.parse(since) : null;
   const to = until ? Date.parse(until) : null;
   return (line) => {
@@ -123,7 +127,7 @@ function linePredicate({ level, since, until }) {
     }
     if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return false;
     if (rank !== null) {
-      const r = LEVELS.indexOf(String(obj.level || '').toLowerCase());
+      const r = levels.indexOf(String(obj.level || '').toLowerCase());
       if (r === -1 || r > rank) return false;
     }
     if (from !== null || to !== null) {
@@ -459,5 +463,5 @@ module.exports = {
   options,
   linePredicate,
   streamFiles,
-  LEVELS,
+  get LEVELS() { return logLevels(); },
 };

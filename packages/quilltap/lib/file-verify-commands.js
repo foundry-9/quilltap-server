@@ -15,13 +15,14 @@
  * passphrase and never decrypts anything — it just reads the bytes to nowhere,
  * which is what faults a dataless file in.
  *
- * Logic MIRRORS the TypeScript source of truth at
- * `lib/startup/materialize-cloud-files.ts`. Keep them in sync.
+ * The test for an evicted file is the server's own `isNotFullyMaterialized`,
+ * through the core bundle; reading the bytes back with a stall limit is this
+ * command's own code.
  */
 
 const fs = require('fs');
 const path = require('path');
-const { printDefaultInstanceHint } = require('./db-helpers');
+const { printDefaultInstanceHint, cliCore } = require('./db-helpers');
 const { out } = require('./cli/output');
 const { CliError } = require('./cli/errors');
 
@@ -30,24 +31,16 @@ const READ_CHUNK_BYTES = 8 * 1024 * 1024;
 
 // ---------- detection (platform seam) ----------
 
-const STAT_BLOCK_BYTES = 512;
-
-// macOS not-fully-materialized heuristic: a real file (size > 0) whose locally
-// allocated blocks hold fewer bytes than its size has not finished downloading.
-// Covers both the fully-evicted placeholder (blocks === 0, mirrors SF_DATALESS)
-// and the partially-materialized file (blocks > 0 but blocks*512 < size) — the
-// latter still fails SQLite open with "file is not a database". A fully-resident
-// file always reports blocks*512 >= size (allocation rounds up), so this never
-// flags a healthy file. Zero-byte files are never flagged. Other platforms are a
-// no-op, as in the server's materializeCloudFiles: on Linux a sparse or
-// compressed file would read as evicted, and Windows reports no block count.
+// Only macOS is supported here, as in the server's materializeCloudFiles: on
+// Linux a sparse or compressed file would read as evicted, and Windows reports
+// no block count.
 function isDetectionSupported(platform = process.platform) {
   return platform === 'darwin';
 }
 
 function isDatalessStat(stat, platform = process.platform) {
   if (!isDetectionSupported(platform)) return false;
-  return stat.size > 0 && stat.blocks * STAT_BLOCK_BYTES < stat.size;
+  return cliCore().isNotFullyMaterialized(stat);
 }
 
 function listTopLevelFiles(dataDir) {

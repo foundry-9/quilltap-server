@@ -21,7 +21,7 @@ const C = palette(process.stdout);
 const E = palette(process.stderr);
 
 
-const TEXT_FILE_TYPES = new Set(['markdown', 'txt', 'json', 'jsonl']);
+const isTextFileType = (fileType) => cliCore().isTextDocumentFileType(fileType);
 const BINARY_FILE_TYPES = new Set(['pdf', 'docx', 'blob']);
 
 // Where a link's bytes live, as the server's link projection reports it: a link
@@ -39,7 +39,7 @@ const LINK_SOURCE_SQL = `(CASE WHEN (SELECT mp.mountType FROM doc_mount_points m
 //   !   extraction attempted and failed
 //   -   no extracted text and the file is not text-native
 function textColumnMarker(fileType, extractionStatus) {
-  if (TEXT_FILE_TYPES.has(fileType)) return '=';
+  if (isTextFileType(fileType)) return '=';
   switch (extractionStatus) {
     case 'converted': return 'T';
     case 'pending':   return '~';
@@ -901,7 +901,7 @@ async function handleLs(flags, mountSpec, rawPath) {
           lastModified: file.lastModified,
           linkCount: file.linkCount,
           textRepresentation: {
-            kind: TEXT_FILE_TYPES.has(file.fileType) ? 'inline' : 'extracted',
+            kind: isTextFileType(file.fileType) ? 'inline' : 'extracted',
             extractionStatus: file.extractionStatus,
             hasExtractedText: !!file.extractedTextSha256,
           },
@@ -1290,7 +1290,7 @@ function readRaw(db, mount, relativePath, flags) {
 
   const storedPath = file.relativePath;
   ttyGuard(file.fileType, flags, storedPath);
-  const isText = TEXT_FILE_TYPES.has(file.fileType);
+  const isText = isTextFileType(file.fileType);
   const record = (content) => readRecord(mount, storedPath, {
     fileType: file.fileType,
     source: file.source,
@@ -1370,7 +1370,7 @@ function readRendered(db, mount, relativePath) {
   };
 
   // 2. Database-backed text doc — content IS the rendered form.
-  if (file.source === 'database' && TEXT_FILE_TYPES.has(file.fileType)) {
+  if (file.source === 'database' && isTextFileType(file.fileType)) {
     const doc = db.prepare(
       `SELECT content FROM doc_mount_documents WHERE fileId = ?`
     ).get(file.fileId);
@@ -1380,7 +1380,7 @@ function readRendered(db, mount, relativePath) {
   }
 
   // 3. Plain-text filesystem files render to themselves.
-  if (file.source === 'filesystem' && TEXT_FILE_TYPES.has(file.fileType)) {
+  if (file.source === 'filesystem' && isTextFileType(file.fileType)) {
     const fullPath = path.join(mount.basePath, storedPath);
     if (fs.existsSync(fullPath)) {
       return emit(fs.readFileSync(fullPath, 'utf8'));
@@ -1459,7 +1459,7 @@ async function handleExport(flags, id, outputDir) {
         fs.copyFileSync(src, dest);
         writtenBytes += fs.statSync(dest).size;
       } else if (file.source === 'database') {
-        if (TEXT_FILE_TYPES.has(file.fileType)) {
+        if (isTextFileType(file.fileType)) {
           const doc = db.prepare(
             `SELECT content FROM doc_mount_documents WHERE fileId = ?`
           ).get(file.fileId);
@@ -2659,11 +2659,11 @@ async function handleGrep(flags, positional) {
 // Resolve text for a single link row using the same decision tree as
 // readRendered — so grep sees everything the user can `docs read --rendered`.
 function resolveTextForLink(db, mount, link, docStmt, chunkStmt) {
-  if (link.source === 'database' && TEXT_FILE_TYPES.has(link.fileType)) {
+  if (link.source === 'database' && isTextFileType(link.fileType)) {
     const doc = docStmt.get(link.fileId);
     if (doc) return doc.content;
   }
-  if (link.source === 'filesystem' && TEXT_FILE_TYPES.has(link.fileType)) {
+  if (link.source === 'filesystem' && isTextFileType(link.fileType)) {
     const fullPath = path.join(mount.basePath, link.relativePath);
     try {
       if (fs.existsSync(fullPath)) {
@@ -2703,9 +2703,6 @@ async function callMountAction(flags, mountId, action, body) {
  * failed and a retry is scheduled, so the wait goes on (#642). The route
  * answers `{ job }` (GET /api/v1/system/jobs/[id]).
  */
-/** The statuses a background job does not leave (lib/schemas/job.types.ts). */
-const JOB_END_STATUSES = new Set(['COMPLETED', 'DEAD']);
-
 async function pollJob(client, jobId, opts = {}) {
   const intervalMs = opts.intervalMs || 1500;
   while (true) {
@@ -2719,7 +2716,7 @@ async function pollJob(client, jobId, opts = {}) {
     const body = res.body;
     const job = body && body.job;
     if (!job) return { ok: false, error: 'Malformed job response' };
-    if (JOB_END_STATUSES.has(job.status)) {
+    if (cliCore().FINISHED_JOB_STATUSES.includes(job.status)) {
       return { ok: true, terminal: true, job };
     }
     await new Promise(r => setTimeout(r, intervalMs));
@@ -2850,6 +2847,8 @@ async function handleStatus(flags) {
     const topN = !detail ? 0 : flags.top >= 0 ? flags.top : 5;
 
     // Per-mount aggregates.
+    const textTypes = cliCore().EDITABLE_TEXT_FILE_TYPES;
+    const textTypePlaceholders = textTypes.map(() => '?').join(', ');
     const extractionGroupByStatus = db.prepare(
       `SELECT extractionStatus, COUNT(*) AS n FROM doc_mount_file_links WHERE mountPointId = ? GROUP BY extractionStatus`
     );
@@ -2857,13 +2856,13 @@ async function handleStatus(flags) {
       `SELECT COUNT(*) AS n
        FROM doc_mount_file_links l
        JOIN doc_mount_files f ON f.id = l.fileId
-       WHERE l.mountPointId = ? AND f.fileType IN ('markdown', 'txt', 'json', 'jsonl')`
+       WHERE l.mountPointId = ? AND f.fileType IN (${textTypePlaceholders})`
     );
     const nonTextLinkCount = db.prepare(
       `SELECT COUNT(*) AS n
        FROM doc_mount_file_links l
        JOIN doc_mount_files f ON f.id = l.fileId
-       WHERE l.mountPointId = ? AND f.fileType NOT IN ('markdown', 'txt', 'json', 'jsonl')`
+       WHERE l.mountPointId = ? AND f.fileType NOT IN (${textTypePlaceholders})`
     );
     const chunkAgg = db.prepare(
       `SELECT COUNT(*) AS total,
@@ -2883,8 +2882,8 @@ async function handleStatus(flags) {
       const statusRows = extractionGroupByStatus.all(mount.id);
       const byStatus = {};
       for (const r of statusRows) byStatus[r.extractionStatus] = r.n;
-      const textNative = (textNativeCount.get(mount.id) || { n: 0 }).n;
-      const nonText = (nonTextLinkCount.get(mount.id) || { n: 0 }).n;
+      const textNative = (textNativeCount.get(mount.id, ...textTypes) || { n: 0 }).n;
+      const nonText = (nonTextLinkCount.get(mount.id, ...textTypes) || { n: 0 }).n;
       // converted/pending/failed counts apply to non-text-native files only.
       const extracted = byStatus['converted'] || 0;
       const extractionPending = byStatus['pending'] || 0;
