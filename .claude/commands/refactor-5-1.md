@@ -19,7 +19,7 @@ This command releases nothing, publishes nothing and pushes nothing.
 
 1. **Where am I?** `git branch --show-current`, and whether this is a worktree or a cloud session (see "Commits and branches" in CLAUDE.md). That decides who commits — see [Commits](#commits).
 2. **A clean tree.** `git status --short`. A row never starts on top of uncommitted work. If the tree holds a finished row waiting for its commit, finish its checks and commit it. If it holds anything else, stop and ask.
-3. **Read the runbook in full**, and the Decisions section of [the index](../../docs/developer/features/refactor-5-1.md). The twenty-four decisions there bind every row.
+3. **Read the runbook in full**, and the Decisions section of [the index](../../docs/developer/features/refactor-5-1.md). The twenty-five decisions there bind every row.
 4. **Find the next row** by the runbook's order rule. A row's commit is the one whose subject ends with its id (`git log --grep='(S6\.P3)$' --format=%h -1`).
 5. Show the plan as a task list: the open rows of the current stage.
 
@@ -131,6 +131,8 @@ On 2026-12-28, with nine rows landed at about nineteen minutes a row, the owner 
 
 **Set aside on 2026-12-30 (decision 24).** The owner asked for one row at a time for the rest of that week, with no lane runs: a row is built by one writing agent (a single clone may serve as its bench), read by its two readers, gated on `main`, landed, recorded and pushed before the next starts, and the push's CI is checked while the next row is built. Ask the owner before starting a lane run again. What follows describes the lanes as they ran until then.
 
+**From 2026-12-31 (decision 25):** two rows may be in hand at once, each with its own writing agent in its own bench clone (`lane-1`, `lane-2`) and its own readers. They land one at a time: the first is committed and pushed after the whole gate; the second is then brought into `main`'s tree on top of it and gets the whole gate of its own. Rows that change the same files are not taken together; a generated bundle both changed is built again at the landing. Readers of one row keep the machine quiet while the other row's gate runs. There are still no lane runs.
+
 **What a lane is.** A plain clone of the repository in its own folder outside this checkout (`~/source/qt51-lanes/lane-<n>`), on its own branch (`refactor-5-1/lane-<n>`), with a copy-on-write copy of `node_modules`. It is not a git worktree and nothing is stashed: the rule against worktrees and `git stash` with agents stands. A lane has no pre-commit hook and never bumps the version. The lanes are scratch: a lane is reset to `main` before each row.
 
 **How a row runs.** Steps 1 to 3 of [an unattended stretch](#an-unattended-stretch) happen inside the lane, with these differences:
@@ -162,7 +164,7 @@ These are the only places the job waits. Everywhere else, carry on.
 - A row flagged **`!`** no longer waits either (decision 17, 2026-12-28). It gets two separate readers, one of whom asks only what the change can break, and the full gate; then it lands. The human reviews afterwards from a list the coordinator keeps: each row's plain summary, and what the risk reader said to look at. Nothing is pushed, so a row can be reverted before it leaves the machine.
 - A step **only the human can take**: a push, an `npm publish`, a desktop-shell run, a dev server in the way of a live pass that cannot be deferred.
 - Anything **outward-facing** other than filing a bug as above: pushing, opening a pull request, closing or commenting on an issue. After the human pushes, list the issues the pushed rows closed and ask once whether to add each closing comment.
-- A **decision**: the spec's choice cannot be built as written; the row needs a choice the spec did not make and it is more than a detail; or the work would touch one of the twenty-four decisions.
+- A **decision**: the spec's choice cannot be built as written; the row needs a choice the spec did not make and it is more than a detail; or the work would touch one of the twenty-five decisions.
 - A **security finding**. Write it under `.claude/plans/`, tell the human, and put nothing about it in a tracked file, an issue or a commit message.
 - A row that has **failed its checks twice** after rework.
 - **The human is using the app.** The dev server serves a saved change under `lib/` and `server/` on the next request, and a save under `web/src` reaches the open page at once. If the human says they are working in the app, hold source edits until they say otherwise; docs can go on. Ask before a `W` row's first save in a session. On 2026-12-28 the human said that no dev server of theirs runs during this job, so this stop is lifted until they say otherwise.

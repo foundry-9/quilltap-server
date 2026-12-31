@@ -9,7 +9,7 @@ The brief: a second, deeper refactor of the API and repository layers, and of th
 1. **33 read-only audit lanes** on 2026-12-28, each over one area of the backend: repositories, jobs, the API, chats, document stores, tools, transfer, start-up, the CLI, tests and more.
 2. **A second reader for every lane**, told to refute its bug candidates. Of 433 candidates returned, 406 were confirmed, 16 were refuted and 11 could not be proven.
 3. **One ledger.** Reports of the same defect were merged. The ledger holds 304 distinct bugs: 36 high, 155 medium and 113 low.
-4. **Twenty-four decisions from the owner**, listed [below](#decisions). Every other choice is in the spec that makes it, in its §8, with the phase it must be overruled before.
+4. **Twenty-five decisions from the owner**, listed [below](#decisions). Every other choice is in the spec that makes it, in its §8, with the phase it must be overruled before.
 5. **A cross-check of the seventeen specs** against each other. Overlaps, missing needs and contradictions were settled, and the specs were edited to match.
 
 **All of the bugs were found by reading.** So each one gets a failing test before its fix. If that test passes on `HEAD`, the item is struck and the spec says so. When the test proves the bug, an issue is filed, and the row that fixes it closes it. An item marked private is never filed. Until then a bug is known by its ledger id, `L001` to `L304`.
@@ -97,6 +97,7 @@ Asked of the owner on 2026-12-28. They bind every spec.
 | D22 | 2026-12-29 | What becomes of a case that a landed row leaves? | It is filed as a GitHub issue and is not added to the queue as a row. The exception is a defect of medium severity or higher in what the row itself changed, which a follow-up row fixes in this run. Each landed row had left about 0.7 new rows, so the queue was 36 rows shorter after 116 landings. | all |
 | D23 | 2026-12-29 | May a row go to a coding tool outside the run? | Yes, when it is basic, fully specified and clear of the files the rows in flight will change. The owner gives the tool a brief that stands alone. The tool pushes one commit on a branch named `handoff/<row>` and merges nothing. The coordinator fetches the branch, has it read and gated like any row, lands it on `main` and writes its records. The lanes skip a row that is out with the tool. | all |
 | D24 | 2026-12-30 | How fast does the run go? | One row at a time for the rest of the week, with no lane runs. The coordinator may still use agents: one that writes, and readers beside it. Each row is tested where it calls for it (on the scratch instance or on a copy of a large one), committed and pushed before the next starts, and the push's CI is looked at while the next row is built and mended before anything else lands. This sets D16 aside until the owner says otherwise. | all |
+| D25 | 2026-12-31 | May two rows be in hand at once? | Yes, for a while: two rows at a time, each built by its own writing agent in its own bench clone, with readers beside them. They land on `main` one at a time, each after the whole gate, and the second is brought up to date with the first before its gate. Two rows that change the same files are not taken together. Still no lane runs. This changes D24's "one row at a time" and nothing else of it. | all |
 
 ### Choices the specs made that the owner is most likely to want a say in
 
