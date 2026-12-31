@@ -724,6 +724,12 @@ This is a case that a landed row left behind, found by its second reader. It is 
 
 **Tests first:** one failing test for the fault above. **Docs:** a CHANGELOG line; `help/mount-points.md` if what a person sees changes.
 
+### S9.P30 A private fix
+
+Flags: B C. Needs S9.P6.
+
+This row carries a private fix: private findings: see .claude/plans/. It is never filed as an issue.
+
 ## 7. Tests and gates
 
 | Test | Phase | Fails on |
