@@ -27,7 +27,7 @@ const mockRepos = {
   connections: { findAll: jest.fn(async () => []), update: jest.fn() },
   imageProfiles: { findAll: jest.fn(async () => []), update: jest.fn() },
   embeddingProfiles: { findAll: jest.fn(async () => []), update: jest.fn() },
-  docMountLinkMeta: { findByTag: jest.fn(), removeTag: jest.fn(async () => true) },
+  docMountLinkMeta: { findByTag: jest.fn() },
 };
 
 jest.mock('@/lib/api/middleware', () => ({
@@ -38,6 +38,11 @@ jest.mock('@/lib/api/middleware', () => ({
   exists: (value: unknown) => value != null,
 }));
 
+jest.mock('@/lib/file-storage/deleted-ids', () => ({
+  deleteWithItsId: jest.fn(async (_kind: string, _id: string, remove: () => Promise<unknown>) => { await remove(); return { files: 2, owedBy: [] }; }),
+}));
+
+import { deleteWithItsId } from '@/lib/file-storage/deleted-ids';
 import { DELETE, GET } from '@/server/routes/v1/tags/[id]/route';
 
 beforeEach(() => {
@@ -58,19 +63,17 @@ describe('DELETE /api/v1/tags/[id] — link meta (refactor 4.17 Phase 8 part 2)'
     const res = await call(DELETE);
 
     expect(res.status).toBe(200);
-    expect(mockRepos.docMountLinkMeta.findByTag).toHaveBeenCalledWith(TAG_ID);
-    expect(mockRepos.docMountLinkMeta.removeTag).toHaveBeenCalledWith('link-a', TAG_ID);
-    expect(mockRepos.docMountLinkMeta.removeTag).toHaveBeenCalledWith('link-b', TAG_ID);
-    expect(mockRepos.docMountLinkMeta.removeTag).toHaveBeenCalledTimes(2);
+    // The one door, which owes it for a frozen store (`frozen-store-removals-owed`).
+    expect(deleteWithItsId).toHaveBeenCalledWith('tag', TAG_ID, expect.any(Function));
     expect(mockRepos.tags.delete).toHaveBeenCalledWith(TAG_ID);
   });
 
-  it('touches no link meta when no file carries the tag', async () => {
-    mockRepos.docMountLinkMeta.findByTag.mockResolvedValue([]);
+  it('keeps the tag when the files that carry it cannot be read, so that the delete can be asked for again', async () => {
+    jest.mocked(deleteWithItsId).mockRejectedValueOnce(new Error('unreadable'));
 
-    await call(DELETE);
+    await expect(call(DELETE)).rejects.toThrow('unreadable');
 
-    expect(mockRepos.docMountLinkMeta.removeTag).not.toHaveBeenCalled();
+    expect(mockRepos.tags.delete).not.toHaveBeenCalled();
   });
 });
 

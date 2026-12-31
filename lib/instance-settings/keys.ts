@@ -366,9 +366,14 @@ export const INSTANCE_SETTING_KEYS: Readonly<Record<InstanceSettingKey, Instance
   // The vault files a changed memory digest left out of date, as pairs of the
   // holder's and the subject's character id (`lib/memory/commonplace-owed.ts`).
   commonplace_files_owed_v1: state('json', z.array(z.tuple([z.string(), z.string()]))),
-  // The copies of a chat's summary that could not be removed from a store yet, as
-  // chat, store and link id (`lib/file-storage/summary-removals-owed.ts`).
-  summary_removals_owed_v1: state('json', z.array(z.tuple([z.string(), z.string(), z.string().nullable()]))),
+  // What could not be taken out of a store yet: a copy of a chat's summary, the id
+  // of a deleted tag or project (`lib/file-storage/removals-owed.ts`). The tuple is
+  // the first form of a summary's entry: chat, store and link id.
+  summary_removals_owed_v1: state('json', z.array(z.union([
+    z.tuple([z.string(), z.string(), z.string().nullable()]),
+    z.object({ kind: z.literal('summary'), id: z.string(), mountPointId: z.string(), linkId: z.string().nullable(), gone: z.boolean().optional() }),
+    z.object({ kind: z.enum(['tag', 'project']), id: z.string(), mountPointId: z.string() }),
+  ]))),
   // The document stores an import is filling, to be swapped into the ones it
   // overwrites (`lib/mount-index/store-builds.ts`).
   store_builds_v1: state('json', z.array(z.string())),

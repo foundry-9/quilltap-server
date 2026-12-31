@@ -232,6 +232,8 @@ If no room starts, by hand or on schedule, and the server log says that `autonom
 
 If the Host says instead that the limits or the sums could not be read, Quilltap failed to read its settings or its logs. This can happen to a room with no limits too. Click **Resume** to try again, and restart Quilltap if the same notice comes back.
 
+**A note says that a letter, an item or another change was not saved.** What characters do in a room is saved at the end of each turn. A document store that the change belongs in, such as a character's vault, was frozen or being converted by then. Nothing was changed there. Open the Scriptorium, untick **Frozen** for the store or wait for the conversion to finish, and have the character try again. See [The Scriptorium: Document Stores](mount-points.md).
+
 **A character keeps getting refused.** Check the room's mode and the character's connection profile. See [the Concierge](the-concierge.md).
 
 **The room is missing from the Salon list.** That is the default visibility. Use **Show Autonomous Rooms** in the user menu, or the toolbar badge.

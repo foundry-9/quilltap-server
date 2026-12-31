@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 
+import type { StillFiledUnder } from '@/lib/api/contract/responses';
 import { DEFAULT_SUBSYSTEM_DEFINITIONS } from '@/lib/foundry/subsystem-defaults';
 import type { ProjectSummaryRow } from '@/lib/projects/project-page';
 import { queryKeys } from '@/lib/query/keys';
@@ -13,7 +14,7 @@ import { button, buttons, dialog, field, mountProspero, projectServer, stubInter
 
 const PICTURE = DEFAULT_SUBSYSTEM_DEFINITIONS.prospero.backgroundImage;
 
-function shelf(rows: ProjectSummaryRow[]) {
+function shelf(rows: ProjectSummaryRow[], owedBy: StillFiledUnder[] = []) {
   let projects = rows;
   const routes: Record<string, RouteAnswer> = {
     'GET /api/v1/projects': () => ({ projects }),
@@ -24,7 +25,7 @@ function shelf(rows: ProjectSummaryRow[]) {
     },
     'DELETE /api/v1/projects/p1': () => {
       projects = projects.filter((one) => one.id !== 'p1');
-      return { success: true };
+      return { success: true, owedBy };
     },
   };
   return routes;
@@ -140,6 +141,18 @@ describe('qt-prospero-view', () => {
     button('Delete project', ask()!).click();
     await bed.until(() => expect(text(bed.element)).toContain('No projects yet'));
     expect(bed.toasts()).toEqual(['Project deleted successfully!']);
+  });
+
+  it('says which store carries a struck project still, and why', async () => {
+    const bed = await mountProspero(ProsperoView, { routes: shelf([row('p1', 'The Harbour Almanac', 0, 0)], [{ id: 's1', name: 'Harbour Papers', reason: 'converting' }]) });
+    await bed.until(() => expect(buttons('Delete project')).toHaveLength(1));
+    button('Delete project').click();
+    const ask = () => document.querySelector<HTMLElement>('[role="alertdialog"]');
+    await bed.until(() => expect(ask()).not.toBeNull());
+    button('Delete project', ask()!).click();
+    await bed.until(() => expect(bed.toasts()).toEqual([
+      'The project is gone from the books. "Harbour Papers" still carries it, being in the hands of the converters, and will be tidied when Quilltap next starts.',
+    ]));
   });
 
   it('opens a project in place and comes back, with one picture reported at a time (bug 80)', async () => {

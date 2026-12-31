@@ -23,7 +23,7 @@ import { MountPointNameTakenError } from '@/lib/database/repositories/doc-mount-
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { readOr } from '@/lib/database/repositories/read-or';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
-import { settleOwedSummaryRemovals } from '@/lib/file-storage/conversation-summary-vault-bridge';
+import { settleOwedRemovals } from '@/lib/file-storage/settle-removals';
 import { backfillUploadBlobText } from './backfill-upload-blob-text';
 import { checkBasePathAvailability } from './base-path-availability';
 import { builtInStoreName, replaceDeletedBuiltInStore } from './built-in-stores';
@@ -372,8 +372,9 @@ export async function updateStore(id: string, patch: StoreUpdate): Promise<DocMo
     logger.debug('The store was unfrozen; its uploads and pictures are looked at', { mountPointId: id });
     scanWhenOpened(existing);
     runDetached('store-uploads-when-switched-on', () => backfillUploadBlobText({ mountPointId: id }));
-    // And the copies of a chat's summary that were to go while it was off.
-    runDetached('summary-removals-when-switched-on', settleOwedSummaryRemovals);
+    // And what was to go from it while it was frozen: a deleted chat's summary, the id
+    // of a deleted tag or project. It does not wait for the scan (`settle-removals.ts`).
+    runDetached('removals-when-unfrozen', settleOwedRemovals);
   }
 
   // A rename changes what every open store list, picker and document pane

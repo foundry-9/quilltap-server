@@ -627,7 +627,7 @@ A value-writing effect has three parts.
 
 The unquoted form is two words where the grammar expects an expression, so the file is refused when it loads.
 
-Effects fail softly. An expression that cannot be evaluated at run time (a division by zero, or a `{{metadata.key}}` the roller does not have) skips that one effect and does not cancel the roll. A run with no character attached skips `metadata.` writes, including an unattributed roll from the composer. Everything that was written, with its previous value, is kept in the roll's permanent record. The oracle's answer can be written with `"value": "{{llm}}"`, but it is never treated as a number. Route numeric judgments through the outcome table instead.
+Effects fail softly. An expression that cannot be evaluated at run time (a division by zero, or a `{{metadata.key}}` the roller does not have) skips that one effect and does not cancel the roll. If the store that an effect would write to is frozen in the Scriptorium or being converted, the effect does not happen. The roll still counts, Pascal's message names the kind of change that did not take place, and the character reads the same. A run with no character attached skips `metadata.` writes, including an unattributed roll from the composer. Everything that was written, with its previous value, is kept in the roll's permanent record. The oracle's answer can be written with `"value": "{{llm}}"`, but it is never treated as a number. Route numeric judgments through the outcome table instead.
 
 ### Adjusting a progression
 
@@ -1032,7 +1032,7 @@ Other common problems:
 - **A researched tool is slow or expensive.** Each run makes several model calls. Lower **Let the Console take up to N turns**, choose a faster engine for `@Brahma`, or keep `research` for the tools that need it.
 - **A researched tool does not know something that is in a store.** With `"research": "chat"`, check that the character who ran it can read that store (see "What each reach can read"). Remember that a character with System Transparency off has no vaults read.
 - **A researched tool gives a different answer each time.** It invents what your stores do not say. File its answers with a `file` effect so later runs find them.
-- **A filing did not appear.** A `project` filing needs the chat to be in a project, and a `character` filing needs a character to have run the tool. Check the effect's `when` as well: it may not have fired on that outcome. A filed document's name starts with the date, inside the folder you named.
+- **A filing did not appear.** A `project` filing needs the chat to be in a project, and a `character` filing needs a character to have run the tool. Check the effect's `when` as well: it may not have fired on that outcome. If Pascal's message says that the filing did not take place, the store is frozen or being converted. A filed document's name starts with the date, inside the folder you named.
 - **A character in Storyteller Mode cannot use a tool that files.** A tool with any effect needs an Act bid.
 
 ## Limits

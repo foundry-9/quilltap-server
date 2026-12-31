@@ -99,4 +99,10 @@ describe('findManyInFolderContaining', () => {
     expect(both.map((d) => d.relativePath).sort()).toEqual(['Inventory/Magic bow.json', 'Inventory/Sword.json']);
     expect(await documents.findManyInFolderContaining('Inventory', '.json', [])).toEqual([]);
   });
+
+  it('takes any number of needles', async () => {
+    await writeDoc('project-1', 'Inventory/Magic bow.json', JSON.stringify({ id: BOW }));
+    const many = Array.from({ length: 40_000 }, (_, i) => `not there "${i}"`);
+    expect((await documents.findManyInFolderContaining('Inventory', '.json', [...many, BOW])).map((d) => d.relativePath)).toEqual(['Inventory/Magic bow.json']);
+  });
 });

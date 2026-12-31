@@ -159,6 +159,16 @@ describe('saving in place', () => {
     expect(document.querySelector('[title="Unsaved changes"]')).toBeNull();
   });
 
+  it('is not taken for a changed file when its store is frozen: the refusal says so itself', async () => {
+    const frozen = 'Cannot write to the document store "The Annex": the store is frozen. Unfreeze it and try again.';
+    const { toasts, until } = await open(undefined, { [`PUT ${FILE}`]: () => jsonResponse({ error: frozen, code: 'CONFLICT', storeShut: true }, 409) });
+    type(named('Description'), 'Mine.');
+    await until(() => press('Save'));
+    await until(() => expect(toasts.error).toHaveBeenCalledWith(frozen));
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(document.querySelector('[title="Unsaved changes"]')).toBeTruthy();
+  });
+
   it('is not taken for a changed file when the server refuses for another reason', async () => {
     const { toasts, until } = await open(undefined, { [`PUT ${FILE}`]: () => jsonResponse({ error: 'This store is being converted.' }, 409) });
     type(named('Description'), 'Mine.');

@@ -15,6 +15,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { storeWriteRefusal } from '@/lib/mount-index/capabilities';
 import { logger } from '@/lib/logger';
 import type { ChildWritePayload } from '../ipc-types';
+import { UndoneWork } from './undone-work';
 import { DOC_MOUNT_FOLDER_CREATE } from './write-partition';
 
 const log = logger.child({ module: 'jobs:host:shut-stores' });
@@ -49,6 +50,7 @@ export const CHANGES: Readonly<Record<string, (args: readonly unknown[]) => Name
   'docMountFileLinks.setLinkTimestamps': byLink,
   'docMountFileLinks.clearLinkGroup': byLink,
   'docMountFileLinks.removeSubjects': byLink,
+  'docMountFileLinks.removeFiledUnder': ([, , mountPointId]) => [{ store: mountPointId }],
   'docMountLinkMeta.upsertLinkMeta': byLink,
   'docMountLinkMeta.addLinkMeta': byLink,
   'docMountLinkMeta.addSubject': byLink,
@@ -77,7 +79,6 @@ const BESIDE_THE_STORES = 'only a restore or an import writes this row by itself
 /** The writes that are made without the question, and why. */
 export const NOT_ASKED: Readonly<Record<string, string>> = {
   'docMountFileLinks.updatePolicyFlags': 'follows a file that has already changed on disk; left out, it could leave open a file that its owner has closed',
-  'docMountFileLinks.removeSubjectFromAllLinks': 'a deleted project or tag leaves every file it was named on, in whatever store',
   'docMountFileLinks.settleChunkCounts': 'a count beside the rows, put right over the whole index',
   'docMountChunks.updateEmbedding': VECTORS,
   'docMountChunks.clearEmbeddingsByLinkId': VECTORS,
@@ -136,6 +137,8 @@ export interface LeftOutChanges {
   changes: ReadonlyMap<string, ShutStore>;
   /** Whether a write is not made because another part of its change cannot be. */
   has(write: ChildWritePayload): boolean;
+  /** Told of every write of the batch that is not made, and answers for them at its end. */
+  undone: UndoneWork;
 }
 
 /**
@@ -173,7 +176,7 @@ export async function changesLeftOut(
       jobId, oneChange, mountPointId, leftOut: writes.filter((write) => write.oneChange === oneChange && has(write)).length,
     });
   }
-  return { shutStoreOf, changes, has };
+  return { shutStoreOf, changes, has, undone: new UndoneWork() };
 }
 
 /** Those of the stores that take no write now, one that cannot be read among them. */

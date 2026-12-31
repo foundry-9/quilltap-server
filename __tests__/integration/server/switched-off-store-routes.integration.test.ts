@@ -46,6 +46,7 @@ import * as chat from '@/server/routes/v1/chats/[id]/route';
 import * as image from '@/server/routes/v1/images/[id]/route';
 import * as images from '@/server/routes/v1/images/route';
 import * as project from '@/server/routes/v1/projects/[id]/route';
+import * as file from '@/server/routes/v1/mount-points/[id]/files/[...path]/route';
 import * as store from '@/server/routes/v1/mount-points/[id]/route';
 import * as generalState from '@/server/routes/v1/settings/general-state/route';
 import * as scenarios from '@/server/routes/v1/scenarios/route';
@@ -117,12 +118,46 @@ const CHANGES: Record<string, { store: () => string; ask: () => ReturnType<typeo
   'a scenario of General': { store: () => general, ask: () => call(scenarios.POST, 'POST', 'scenarios', { filename: `Fog ${counter}`, name: `Fog ${counter}`, body: 'Fog rolls in.' }) },
   'an upload of a picture': { store: () => uploads, ask: async () => call(images.POST, 'POST', 'images', await uploadForm()) },
   'a tag on a picture': { store: () => shelf, ask: () => call(image.POST, 'POST', `images/${linkId}?action=add-tag`, { tagType: 'THEME', tagId: randomUUID() }, linkId) },
+  'a file of the store': {
+    store: () => shelf,
+    ask: async () => {
+      const res = await (file.PUT as never as Handler)(new Request(`http://localhost:3000/api/v1/mount-points/${shelf}/files/Tools/spin.tool.json`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content: '{}' }),
+      }), { params: Promise.resolve({ id: shelf, path: ['Tools', 'spin.tool.json'] }) });
+      return { status: res.status, body: await res.json() };
+    },
+  },
+  'a new portrait': {
+    store: () => vault,
+    ask: async () => {
+      const at = '2026-01-01T00:00:00.000Z';
+      const id = (await repos().chats.create({
+        userId: SINGLE_USER_ID, title: 'The harbour', tags: [], imageProfileId,
+        participants: [{ id: randomUUID(), type: 'CHARACTER', characterId, controlledBy: 'llm', status: 'active', displayOrder: 0, isActive: true, createdAt: at, updatedAt: at }],
+      } as never)).id;
+      return call(chat.POST, 'POST', `chats/${id}?action=regenerate-avatar`, { characterId, imageProfileId }, id);
+    },
+  },
+  'a history that is started': { store: () => projectStore, ask: () => call(project.PUT, 'PUT', `projects/${projectId}?action=history`, { start: true }, projectId) },
+  'standing facts that are accepted': {
+    store: () => projectStore,
+    ask: async () => {
+      const { row } = await repos().histories.upsertForOwner('project', projectId, () => ({
+        ownerKind: 'project', ownerId: projectId, sweepEnabled: false, sourceProjectIds: [], sweepFrom: '2026-01-01T00:00:00.000Z', lastSweptAt: null,
+      }) as never);
+      const filing = await repos().historyFilings.create({
+        historyId: row.id, kind: 'standing-proposal', origin: 'sweep', filedAt: '2026-01-01T00:00:00.000Z', status: 'pending', proposedText: 'The lamp is kept lit.', baseMtime: null, facts: [], leads: [],
+        mountPointId: null, path: null, chatId: null, title: null, settledAt: null,
+      } as never);
+      return call(project.POST, 'POST', `projects/${projectId}?action=history-filing`, { op: 'accept', filingId: filing.id }, projectId);
+    },
+  },
   'Scan': { store: () => shelf, ask: () => call(store.POST, 'POST', `mount-points/${shelf}?action=scan`, {}, shelf) },
   'Re-chunk': { store: () => shelf, ask: () => call(store.POST, 'POST', `mount-points/${shelf}?action=reindex`, {}, shelf) },
   'Archive': { store: () => vault, ask: () => call(character.POST, 'POST', `characters/${characterId}?action=archive`, {}, characterId) },
 };
 
-it.each(Object.entries(CHANGES))('%s: 409 with the reason while the store is switched off, and done once it is on', async (_name, { store: storeOf, ask }) => {
+it.each(Object.entries(CHANGES))('%s: 409 with the reason while the store is switched off, and done once it is on', async (what, { store: storeOf, ask }) => {
   const id = storeOf();
   const { name } = (await repos().docMountPoints.findById(id))!;
   await repos().docMountPoints.update(id, { enabled: false } as never);
@@ -133,6 +168,8 @@ it.each(Object.entries(CHANGES))('%s: 409 with the reason while the store is swi
     await repos().docMountPoints.update(id, { enabled: true } as never);
   }
   expect(refused).toMatchObject({ status: 409, body: { error: expect.stringContaining(name) } });
+  // By this a page tells it from a file that somebody else changed. Scan and Re-chunk write no file.
+  if (!['Scan', 'Re-chunk'].includes(what)) expect(refused.body.storeShut).toBe(true);
   expect(refused.body.error).toMatch(/the store is frozen/);
   const done = await ask();
   expect([200, 201]).toContain(done.status);

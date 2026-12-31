@@ -20,6 +20,7 @@ import { afterSaving, saveEach } from '@/lib/mount-index/save-each';
 import { foldStorePath } from '@/lib/mount-index/store-path-fold';
 import { getErrorMessage } from '@/lib/error-utils';
 import { parseFrontmatter, updateFrontmatterInContent } from '@/lib/doc-edit/markdown-parser';
+import { besideToolCall } from '@/lib/process/tool-call';
 
 /** Options for {@link projectArrayIntoVaultFolder}. */
 export interface ProjectArrayOptions<T = unknown> {
@@ -62,6 +63,12 @@ export interface ProjectArrayOptions<T = unknown> {
    * follow; without this its old file is only a stale one, and they are closed.
    */
   currentPathOf?: (item: T) => string | null | undefined;
+  /**
+   * The items that are projected as the caller read them, by the very objects. What is
+   * written of them is only their file in Quilltap's form, and no change that a tool
+   * made ({@link besideToolCall}).
+   */
+  asRead?: ReadonlySet<T>;
   /** Ask all that the projection asks, and write nothing: for a caller with other things to save first. */
   checkOnly?: boolean;
   /**
@@ -528,11 +535,10 @@ export async function projectArrayIntoVaultFolder<T>(
     }
 
     await saveEach(documents, async ({ relativePath, content }, idx) => {
-      if (idx === 0 && moves.length > 0) {
-        await writeDatabaseDocument(mountPointId, relativePath, content, undefined, { renames: moves });
-      } else {
-        await writeDatabaseDocument(mountPointId, relativePath, content);
-      }
+      const write = () => (idx === 0 && moves.length > 0
+        ? writeDatabaseDocument(mountPointId, relativePath, content, undefined, { renames: moves })
+        : writeDatabaseDocument(mountPointId, relativePath, content));
+      await (opts?.asRead?.has(items[idx]) ? besideToolCall(write) : write());
     });
     if (policyLinesKept > 0) {
       logger.debug('Vault projection kept the policy lines of files it rendered again', { characterId, mountPointId, folder, files: policyLinesKept });
@@ -556,6 +562,7 @@ export async function projectArrayIntoVaultFolder<T>(
     if (kept) notRemoved.push({ ...kept, error: afterSaving(kept.error, changed) });
   }
   const folderPrefixLength = folder.length + 1;
+  const pathsAsRead = new Set(Array.from(opts?.asRead ?? [], (item) => foldStorePath(opts?.currentPathOf?.(item) ?? '')));
   const writtenLower = new Set([...writtenPaths].map((p) => p.toLowerCase()));
   for (const [relPath, doc] of existingByPath) {
     if (writtenPaths.has(foldStorePath(relPath)) || removing.has(foldStorePath(relPath))) continue;
@@ -576,7 +583,8 @@ export async function projectArrayIntoVaultFolder<T>(
       // rename (#224).
       unicodeCaseVariant: writtenLower.has(relPath.toLowerCase()),
     });
-    const kept = await removeProjectedFile(mountPointId, relPath, { characterId, docId: doc.id });
+    const sweep = () => removeProjectedFile(mountPointId, relPath, { characterId, docId: doc.id });
+    const kept = await (pathsAsRead.has(foldStorePath(relPath)) ? besideToolCall(sweep) : sweep());
     if (kept) notRemoved.push({ ...kept, error: afterSaving(kept.error, changed) });
   }
   return { notRemoved };

@@ -45,6 +45,16 @@ export async function apiFetch<T = unknown>(url: string, init?: RequestInit): Pr
 }
 
 /**
+ * Whether a document store refused a write because it is frozen or being converted
+ * (`StoreShutError`). A 409, like the one for a file or a draft that somebody else
+ * changed: a surface that reads a 409 as that asks here first, and shows the refusal's
+ * own sentence, which names the store.
+ */
+export function isStoreShutAnswer(err: unknown): boolean {
+  return err instanceof ApiFetchError && (err.info as { storeShut?: unknown } | null | undefined)?.storeShut === true
+}
+
+/**
  * Pull a human-readable message out of a thrown value.
  *
  * An `ApiFetchError`'s parsed `info` is the server's error body, read by the

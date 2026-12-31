@@ -32,6 +32,7 @@
  */
 
 import path from 'path';
+import { idsOfThingsGone } from '@/lib/file-storage/removals-owed';
 import { logger } from '@/lib/logger';
 import {
   findLinkByContentId,
@@ -423,6 +424,10 @@ async function passLinkedFiles(
   // its character attribution.
   const overrideOwners = resolveAvatarOverrideOwners(cast, chatId);
 
+  // A deleted tag or project that a frozen store's file still names is no character.
+  const gone = await idsOfThingsGone();
+  const isCharacter = (id: string): boolean => id !== chatId && !gone.has(id);
+
   let found = 0;
   for (const { linkId, link, meta } of images) {
     const sha256 = link.sha256 || undefined;
@@ -453,8 +458,8 @@ async function passLinkedFiles(
         // The avatar job tags the picture with the character it painted, and
         // files it for `[chatId, characterId]`; either is a usable fallback
         // for a repaint the chat has since moved on from.
-        meta?.tags?.find((t) => t !== chatId) ??
-        subjectsByLink.get(linkId)?.find((t) => t !== chatId);
+        meta?.tags?.find(isCharacter) ??
+        subjectsByLink.get(linkId)?.find(isCharacter);
     } else if (meta?.source === 'GENERATED') {
       source = 'generated';
     } else {

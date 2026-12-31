@@ -16,7 +16,7 @@ export const tags = defineResource({
     '/api/v1/tags/[id]': {
       GET: { default: read('Get one tag with usage counts') },
       PUT: { default: write('Rename a tag or change its quick-hide flag and visual style', { input: updateTagSchema }) },
-      DELETE: { default: destructive('Delete a tag and remove it from everything it marks') },
+      DELETE: { default: destructive('Delete a tag and remove it from everything it marks; answers the stores whose files carry it still, each with the reason (frozen, converting or unwritable)', { response: 'DeletedFromFilesResponse' }) },
     },
   },
 });

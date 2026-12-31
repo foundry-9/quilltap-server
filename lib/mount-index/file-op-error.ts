@@ -34,12 +34,21 @@ const STATUS: Record<FileOpErrorCode, RefusalStatus> = {
 export class FileOpError extends DomainError {
   constructor(
     message: string,
-    public readonly code: FileOpErrorCode
+    public readonly code: FileOpErrorCode,
+    extra?: Readonly<Record<string, unknown>>,
   ) {
-    super(message, { status: STATUS[code], code });
+    super(message, { status: STATUS[code], code, ...(extra && { extra }) });
     this.name = 'FileOpError';
   }
 }
+
+/**
+ * What the answer of such a refusal carries beside its sentence. Its status and code
+ * are those of a file that changed under the person's hand, whose cure (reload, or
+ * write over it) is no cure here: a page tells the two apart by this key
+ * (`isStoreShutAnswer`, `lib/query/fetcher.ts`).
+ */
+const STORE_SHUT = { storeShut: true } as const;
 
 /**
  * A write refused because its store is switched off or is being converted
@@ -51,7 +60,7 @@ export class StoreShutError extends FileOpError {
   readonly forCharacter = 'The place where this is kept cannot be changed right now, so nothing was saved. Do not try again in this turn; its owner can see the reason in the Scriptorium.';
 
   constructor(message: string) {
-    super(message, 'CONFLICT');
+    super(message, 'CONFLICT', STORE_SHUT);
     this.name = StoreShutError.NAME;
   }
 }
@@ -76,7 +85,7 @@ export class ReachesElsewhereError extends FileOpError {
   readonly forCharacter = 'This file is also filed in another place (a hard link) that cannot be changed right now, so nothing was written. Its owner can see the reason by saving it themselves.';
 
   constructor(message: string, code: FileOpErrorCode) {
-    super(message, code);
+    super(message, code, STORE_SHUT);
     this.name = ReachesElsewhereError.NAME;
   }
 }
@@ -97,7 +106,7 @@ export class StoppedPartWayError extends FileOpError {
     const why = isDomainError(cause)
       ? (cause as { because?: string }).because ?? cause.sentence.replace(/ Nothing was written\.$/, '')
       : 'The change could not be finished.';
-    super(`${why} ${whatIsThere}`, 'CONFLICT');
+    super(`${why} ${whatIsThere}`, 'CONFLICT', isStoreShut(cause) ? STORE_SHUT : undefined);
     this.name = StoppedPartWayError.NAME;
   }
 }

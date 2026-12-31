@@ -107,6 +107,7 @@ defineFence({
     'lib/wardrobe/transfers.ts#cleanup': 'drops the pictures of a refused copy, which has an id of its own that nothing names',
     'lib/inventory/transfers.ts#cleanup': 'drops the pictures of a refused copy, which has an id of its own that nothing names',
     'lib/atlas/transfers.ts#cleanup': 'drops the pictures of a refused copy, which has an id of its own that nothing names',
+    'lib/background-jobs/host/undone-work.ts#dropMissingItems': 'clears the names of an item that has no file: it has just been looked for, in every store',
     'lib/disguises/transfers.ts#cleanup': 'drops the pictures of a refused copy, which has an id of its own that nothing names',
   },
   catches: [

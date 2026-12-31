@@ -23,7 +23,9 @@
 
 import { linkStoreTakesWrites } from '@/lib/files/link-store-guard';
 import { randomUUID } from 'node:crypto';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { getRepositories } from '@/lib/repositories/factory';
+import { NOT_SAVED_KIND } from '@/lib/services/undone-notifications/writer';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import type { ChatMetadata, MessageEvent, Project } from '@/lib/schemas/types';
@@ -310,6 +312,67 @@ export async function postLanternRefusalNotification(params: PostRefusalParams):
       chatId,
       error: getErrorMessage(error),
     }, error as Error);
+    return null;
+  }
+}
+
+/** A picture that a background job was to make and that its document store would not take. */
+export interface PictureNotKept {
+  chatId: string;
+  /** What the picture is of, for the person: "the backdrop", "the portrait of Ottoline Marsh". */
+  picture: string;
+  /** The store's refusal, which names the store. */
+  refusal: Error;
+}
+
+/** How long one note of a picture stands for the next: a frozen store refuses one at every turn. */
+const NOT_KEPT_NOTE_STANDS_MS = 24 * 60 * 60 * 1000;
+
+export function buildLanternNotKeptContent({ picture, refusal }: Pick<PictureNotKept, 'picture' | 'refusal'>): string {
+  return `The Lantern had ${picture} in hand, and has set the brushes down again: there is nowhere to hang it. ${refusal.message} It will not be painted later of its own accord; ask for it anew when the gallery is open.`;
+}
+
+export function buildLanternNotKeptOpaqueContent({ picture, refusal }: Pick<PictureNotKept, 'picture' | 'refusal'>): string {
+  return `Picture not made: ${picture}. ${refusal.message} It is not made later by itself.`;
+}
+
+/**
+ * Tell the operator, and nobody else, that a picture nobody is waiting for was not
+ * made or not kept, because its store is frozen or being converted (#1512). The same
+ * picture of a chat is told of once a day. Never throws.
+ */
+export async function postLanternPictureNotKept(given: PictureNotKept): Promise<MessageEvent | null> {
+  const { chatId } = given;
+  try {
+    const { chats } = getRepositories();
+    if (!(await chats.findById(chatId))) return null;
+    const content = buildLanternNotKeptContent(given);
+    const told = (await chats.getMessages(chatId)).some((row) => row.type === 'message'
+      && row.systemSender === 'lantern' && row.content === content
+      && Date.now() - Date.parse(row.createdAt) < NOT_KEPT_NOTE_STANDS_MS);
+    if (told) {
+      logger.debug('[LanternNotification] The operator knows already that this picture is not made', { context: 'lantern-notifications', chatId });
+      return null;
+    }
+    const message: MessageEvent = {
+      type: 'message',
+      id: randomUUID(),
+      role: 'ASSISTANT',
+      content,
+      opaqueContent: buildLanternNotKeptOpaqueContent(given),
+      attachments: [],
+      createdAt: new Date().toISOString(),
+      participantId: null,
+      systemSender: 'lantern',
+      systemKind: NOT_SAVED_KIND,
+      // The operator's own id is no seat, so no character reads the store's name.
+      targetParticipantIds: [SINGLE_USER_ID],
+    };
+    await chats.addMessage(chatId, message);
+    logger.info('[LanternNotification] Told the operator of a picture that was not made', { context: 'lantern-notifications', chatId, messageId: message.id });
+    return message;
+  } catch (error) {
+    logger.error('[LanternNotification] Failed to tell of a picture that was not made', { context: 'lantern-notifications', chatId, error: getErrorMessage(error) });
     return null;
   }
 }

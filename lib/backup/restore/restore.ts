@@ -94,7 +94,7 @@ import { withoutRowsOfAbsentChats } from './absent-chats';
 import { decodeIndexKeyedEmbedding } from './index-keyed-embedding';
 import { makeStoreClaimMap, type StoreClaim, type StoreOwnerKind } from './store-claims';
 import { nextUniqueMountPointName } from '@/lib/mount-index/unique-mount-point-name';
-import { ensureBuiltInStoresOrWarning, openRestoredBuiltInStores } from '@/lib/mount-index/built-in-stores';
+import { ensureBuiltInStoresOrWarning, restoredFrozenBuiltInStores } from '@/lib/mount-index/built-in-stores';
 import { resolveInstanceStore } from '@/lib/file-storage/store-blob';
 import { getGeneralMountPointId, getStoredTimeZoneOrThrow } from '@/lib/instance-settings';
 import type { WrittenRows } from '@/migrations/lib/row-repairs';
@@ -1667,8 +1667,8 @@ async function restoreArchive(
   // before the archive's rows a new one would take the name theirs needs.
   const builtInStoresWarning = await writingThrough('restore', ensureBuiltInStoresOrWarning);
   if (builtInStoresWarning) warnings.push(builtInStoresWarning);
-  // One that the backup has frozen comes back open.
-  warnings.push(...(await openRestoredBuiltInStores(restoredMountPointIds)));
+  // One that the backup has frozen comes back frozen, and the report says so.
+  warnings.push(...(await restoredFrozenBuiltInStores(restoredMountPointIds)));
 
   // 22o-ii. The files that go into Quilltap Uploads (deferred from 22a-bis).
   // Written any sooner they failed on an instance whose Uploads store was not

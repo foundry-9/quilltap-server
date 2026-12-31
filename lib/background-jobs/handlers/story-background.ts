@@ -26,6 +26,7 @@ import {
 } from '@/lib/files/generated-file-row';
 import {
   postLanternImageNotification,
+  postLanternPictureNotKept,
   postLanternRefusalNotification,
   readLanternImageAlert,
 } from '@/lib/services/lantern-notifications/writer';
@@ -34,6 +35,9 @@ import { prepareScenePicture } from '@/lib/services/scene-picture/prepare';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { guardBackdropStore } from '@/lib/file-storage/backdrop-store';
 import { isStoreShut } from '@/lib/mount-index/file-op-error';
+
+/** What the operator is told was not painted. */
+const BACKDROP = 'the backdrop of this chat';
 
 /**
  * Handle a story background generation job
@@ -69,6 +73,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
     logger.debug('[StoryBackground] The store for the picture takes no write now; nothing painted', {
       context: 'background-jobs.story-background', jobId: job.id, chatId: payload.chatId, projectId: payload.projectId ?? null,
     });
+    await postLanternPictureNotKept({ chatId: payload.chatId, picture: BACKDROP, refusal: error });
     return;
   }
 
@@ -338,6 +343,7 @@ export async function handleStoryBackgroundGeneration(job: BackgroundJob): Promi
       logger.info('[StoryBackground] The store was switched off, or a conversion of it began, while the picture was painted; it is not kept', {
         context: 'background-jobs.story-background', jobId: job.id, chatId: payload.chatId,
       });
+      await postLanternPictureNotKept({ chatId: payload.chatId, picture: BACKDROP, refusal: error });
       return;
     }
     logger.error('[StoryBackground] Failed to save image', {

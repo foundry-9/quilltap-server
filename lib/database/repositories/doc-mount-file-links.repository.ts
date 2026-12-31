@@ -56,6 +56,7 @@ import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 import { LIKE_ESCAPE_CHAR, escapeLikeLiteral, likeContainsPattern } from './like-escape';
 import { tableExists } from '../backends/sqlite/introspection';
 import { sqlInList } from '../backends/sqlite/in-list';
+import { isJsonList, jsonItems } from '../backends/sqlite/json-list';
 import { DOC_MOUNT_LINK_META_COPY_SQL } from '../backends/sqlite/doc-mount-link-meta-ddl';
 import { refileReplacedLinkTx, writeLinkMetaTx, type RefiledAs } from './doc-mount-link-meta.repository';
 import { contentKindTypes, detectNativeText, isExtractableBlobPath, locationFileType, mimeForExtension } from '@/lib/mount-index/path-utils';
@@ -1558,6 +1559,12 @@ export interface DocMountResearchRow {
   text: string | null;
 }
 
+/** Whether link `l` is filed under one id: a tag is in its meta, a project among its subjects. */
+const FILED_UNDER = {
+  tag: `EXISTS (SELECT 1 FROM doc_mount_link_meta m, ${jsonItems('m.tags')} t WHERE m.linkId = l.id AND t.value = ?)`,
+  project: `EXISTS (SELECT 1 FROM doc_mount_link_subjects s WHERE s.linkId = l.id AND s.subjectId = ?)`,
+} as const;
+
 export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<DocMountFileLink> {
   constructor() {
     super(docMountFileLinks, { acquireDb: requireMountIndexDb });
@@ -1714,29 +1721,53 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
   }
 
   /**
-   * Take one subject off every link that carries it. Refactor 4.17 Phase 11:
-   * a deleted project's id leaves the files filed for it (what clearing an
-   * old `files` row's `projectId` did), since raw deletes from the mount index
-   * stay in this repository. Tolerates a mount index with no subjects table
-   * yet. Returns how many (link, subject) rows went.
+   * The stores with a file that carries the id of a tag (in its meta) or of a project
+   * (among its subjects). A file whose tags are damaged cannot be asked: it is passed
+   * over, and logged.
+   *
+   * @throws when they cannot be read
    */
-  async removeSubjectFromAllLinks(subjectId: string): Promise<number> {
-    if (!subjectId) return 0;
+  async findStoresFiledUnder(kind: 'tag' | 'project', id: string): Promise<string[]> {
+    return this.safeQuery(async () => {
+      const db = await this.ensureRawDb();
+      const rows = db.prepare(
+        `SELECT DISTINCT l.mountPointId AS store FROM doc_mount_file_links l WHERE ${FILED_UNDER[kind]} ORDER BY store`,
+      ).all(id) as Array<{ store: string }>;
+      if (kind === 'tag') {
+        const damaged = db.prepare(`SELECT linkId FROM doc_mount_link_meta WHERE tags IS NOT NULL AND NOT ${isJsonList('tags')}`).all() as Array<{ linkId: string }>;
+        if (damaged.length > 0) {
+          logger.warn('The tags of some files are damaged, so an id could not be looked for on them', { id, files: damaged.length, linkIds: damaged.slice(0, 10).map(({ linkId }) => linkId) });
+        }
+      }
+      logger.debug('Read the stores with files filed under an id', { kind, id, stores: rows.length });
+      return rows.map(({ store }) => store);
+    }, 'Error finding the stores with files filed under an id', { kind, id });
+  }
+
+  /**
+   * Take the id of a deleted tag or project off every file of one store that carries
+   * it, in one statement; the files stay where they are. Answers how many files
+   * carried it. Whether the store may be changed is the caller's to ask
+   * (`takeIdOffFiles`, `lib/file-storage/deleted-ids.ts`).
+   */
+  async removeFiledUnder(kind: 'tag' | 'project', id: string, mountPointId: string): Promise<number> {
     const removed = await this.withRawDb(
       0,
       async (db) => {
-        try {
-          return db.prepare('DELETE FROM doc_mount_link_subjects WHERE subjectId = ?').run(subjectId).changes;
-        } catch (err) {
-          if (!/no such table/i.test(getErrorMessage(err))) throw err;
-          return 0;
-        }
+        const ofStore = `IN (SELECT l.id FROM doc_mount_file_links l WHERE l.mountPointId = ? AND ${FILED_UNDER[kind]})`;
+        return kind === 'project'
+          ? db.prepare(`DELETE FROM doc_mount_link_subjects WHERE linkId ${ofStore} AND subjectId = ?`).run(mountPointId, id, id).changes
+          : db.prepare(
+            `UPDATE doc_mount_link_meta SET updatedAt = ?,
+               tags = (SELECT json_group_array(t.value) FROM ${jsonItems('doc_mount_link_meta.tags')} t WHERE t.value <> ?)
+             WHERE linkId ${ofStore}`,
+          ).run(new Date().toISOString(), id, mountPointId, id).changes;
       },
-      'Error removing a subject from every link',
-      { subjectId },
+      'Error taking an id off the files of a store',
+      { kind, id, mountPointId },
       'write'
     );
-    logger.debug('Removed a subject from every link', { subjectId, removed });
+    logger.debug('Took an id off the files of a store', { kind, id, mountPointId, removed });
     return removed;
   }
 

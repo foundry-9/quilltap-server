@@ -136,6 +136,7 @@ function projectScanned(
   return projectVaultWardrobe(mount.mountPointId, mount.characterId ?? mount.mountPointId, items, {
     duplicatePaths: scan.duplicatePaths,
     pathById: scan.pathById,
+    asRead: new Set(scan.items),
     ...opts,
   });
 }

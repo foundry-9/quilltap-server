@@ -57,6 +57,7 @@ import { isStoreShut } from '@/lib/mount-index/file-op-error';
 import { linkFile } from '@/lib/mount-index/file-ops';
 import { updateStore } from '@/lib/mount-index/store-admin';
 import { provideParentCaller } from '@/lib/process/parent-call';
+import { settleOwedRemovals } from '@/lib/file-storage/settle-removals';
 import { getRepositories, provideChildRepositories, _resetRepositoriesForTesting } from '@/lib/repositories/factory';
 import { executeDocEditTool } from '@/lib/tools/handlers/doc-edit-handler';
 import { createAtlasEntry, deleteAtlasEntry } from '@/lib/atlas/item-mutations';
@@ -595,7 +596,7 @@ it('a built-in store that is switched off, has lost a folder and its pointer, is
 describe('the copy of a chat\'s summary, in a vault that is switched off', () => {
   let characterId: string;
   let vault: string;
-  const owed = () => JSON.parse(readInstanceSettingTextSync('summary_removals_owed_v1') ?? '[]') as Array<Array<string | null>>;
+  const owed = () => JSON.parse(readInstanceSettingTextSync('summary_removals_owed_v1') ?? '[]') as object[];
   const copies = async () => (await listDatabaseFiles(vault, { folder: 'Conversation Summaries' })).filter((file) => file.kind !== 'folder').map((file) => file.fileName);
   const makeChat = async (title: string) => {
     const at = '2026-01-01T00:00:00.000Z';
@@ -628,7 +629,7 @@ describe('the copy of a chat\'s summary, in a vault that is switched off', () =>
     await switchOff(vault);
     await repos().chats.delete(chatId);
     expect(await copies()).toEqual(expect.arrayContaining(['The harbour.md', 'Elsewhere.md']));
-    expect(owed()).toEqual([[chatId, vault, expect.any(String)]]);
+    expect(owed()).toEqual([{ kind: 'summary', id: chatId, mountPointId: vault, linkId: expect.any(String), gone: true }]);
     await switchOn();
     await settled(async () => expect(await copies()).toEqual(['Elsewhere.md']));
     await settled(async () => expect(owed()).toEqual([]));
@@ -636,12 +637,12 @@ describe('the copy of a chat\'s summary, in a vault that is switched off', () =>
 
   it('stays owed when another entry of the list is damaged', async () => {
     const chatId = await makeChat('The harbour');
-    const sound = [randomUUID(), randomUUID(), null];
+    const sound = { kind: 'summary', id: randomUUID(), mountPointId: randomUUID(), linkId: null };
     writeInstanceSettingTextSync('summary_removals_owed_v1', JSON.stringify([sound, ['cut off'], 7]));
     await summarise(chatId, 'The harbour', 'They spoke of tides.');
     await switchOff(vault);
     await repos().chats.delete(chatId);
-    expect(owed()).toEqual([sound, [chatId, vault, expect.any(String)]]);
+    expect(owed()).toEqual([sound, { kind: 'summary', id: chatId, mountPointId: vault, linkId: expect.any(String), gone: true }]);
   });
 
   it('is owed by no chat that has no copy there', async () => {
@@ -652,20 +653,19 @@ describe('the copy of a chat\'s summary, in a vault that is switched off', () =>
   });
 
   it('goes at a start as well, and stays owed while the vault is off', async () => {
-    const { settleOwedSummaryRemovals } = jest.requireActual<typeof import('@/lib/file-storage/conversation-summary-vault-bridge')>('@/lib/file-storage/conversation-summary-vault-bridge');
     const chatId = await makeChat('The harbour');
     await summarise(chatId, 'The harbour', 'They spoke of tides.');
     await switchOff(vault);
     await repos().chats.delete(chatId);
-    await settleOwedSummaryRemovals();
+    await settleOwedRemovals();
     expect(owed()).toHaveLength(1);
     await repos().docMountPoints.update(vault, { enabled: true } as never);
-    await settleOwedSummaryRemovals();
+    await settleOwedRemovals();
     expect([await copies(), owed()]).toEqual([[], []]);
   });
 
   it('a summary written since takes the place of the copy that was to go, and stays', async () => {
-    const { removeConversationSummariesFromVaults, settleOwedSummaryRemovals } = jest.requireActual<typeof import('@/lib/file-storage/conversation-summary-vault-bridge')>('@/lib/file-storage/conversation-summary-vault-bridge');
+    const { removeConversationSummariesFromVaults } = jest.requireActual<typeof import('@/lib/file-storage/conversation-summary-vault-bridge')>('@/lib/file-storage/conversation-summary-vault-bridge');
     const chatId = await makeChat('The harbour');
     await summarise(chatId, 'The harbour', 'They spoke of tides.');
     await switchOff(vault);
@@ -674,12 +674,12 @@ describe('the copy of a chat\'s summary, in a vault that is switched off', () =>
     await repos().docMountPoints.update(vault, { enabled: true } as never);
     await summarise(chatId, 'The harbour', 'They spoke of lamps.');
     expect(owed()).toEqual([]);
-    await settleOwedSummaryRemovals();
+    await settleOwedRemovals();
     expect(await copies()).toEqual(['The harbour.md']);
   });
 
   it('that could not be removed when a new one was written is owed alone: the new one stays', async () => {
-    const { removeConversationSummariesFromVaults, settleOwedSummaryRemovals } = jest.requireActual<typeof import('@/lib/file-storage/conversation-summary-vault-bridge')>('@/lib/file-storage/conversation-summary-vault-bridge');
+    const { removeConversationSummariesFromVaults } = jest.requireActual<typeof import('@/lib/file-storage/conversation-summary-vault-bridge')>('@/lib/file-storage/conversation-summary-vault-bridge');
     const chatId = await makeChat('The harbour');
     await summarise(chatId, 'The harbour', 'They spoke of tides.');
     const { id: old } = (await listDatabaseFiles(vault, { folder: 'Conversation Summaries' })).find((file) => file.kind !== 'folder')!;
@@ -689,7 +689,7 @@ describe('the copy of a chat\'s summary, in a vault that is switched off', () =>
     await whileTrigger(`BEFORE DELETE ON doc_mount_file_links WHEN OLD.id = '${old}' BEGIN SELECT RAISE(ABORT, 'held'); END`,
       () => summarise(chatId, 'The lighthouse', 'They spoke of lamps.'));
     expect((await copies()).sort()).toEqual(['The harbour.md', 'The lighthouse.md']);
-    await settleOwedSummaryRemovals();
+    await settleOwedRemovals();
     expect([await copies(), owed()]).toEqual([['The lighthouse.md'], []]);
   });
 });

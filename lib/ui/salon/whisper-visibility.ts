@@ -2,6 +2,9 @@ import type { Message } from './types'
 
 type SystemSender = NonNullable<Message['systemSender']>
 
+/** The kind of a note that something announced was not saved (`lib/services/undone-notifications/writer.ts`). */
+const NOT_SAVED = 'edit-refused'
+
 /**
  * Staff whispers that render for the human operator even when "All Whispers"
  * is off, keyed by sender *and* `systemKind`.
@@ -24,12 +27,17 @@ type SystemSender = NonNullable<Message['systemSender']>
  */
 export const OPERATOR_FACING_WHISPER_KINDS: ReadonlyMap<SystemSender, ReadonlySet<string>> =
   new Map<SystemSender, ReadonlySet<string>>([
-    // The roll itself.
-    ['pascal', new Set(['custom-tool-result'])],
+    // The roll itself, and that something a tool had reported was not saved after
+    // all, whichever Staff member says so: the store it was for is the operator's.
+    ['pascal', new Set(['custom-tool-result', NOT_SAVED])],
+    ['suparna', new Set([NOT_SAVED])],
+    ['aurora', new Set([NOT_SAVED])],
+    ['librarian', new Set([NOT_SAVED])],
+    ['lantern', new Set([NOT_SAVED])],
     // A private Run Tool result, and the two failure notices Prospero authors
     // on behalf of other subsystems — an error the operator cannot see is an
     // error they cannot act on.
-    ['prospero', new Set(['tool-run', 'custom-tool-error', 'carina-error'])],
+    ['prospero', new Set(['tool-run', 'custom-tool-error', 'carina-error', NOT_SAVED])],
     // The Host's private word to a disguise's wearer and to those let in on it:
     // the true record of a change of face, which the operator made.
     ['host', new Set(['disguise-note'])],
@@ -44,9 +52,9 @@ function isOperatorFacingStaffWhisper(
   if (!kinds) return false
   // A legacy row with no stored kind keeps the old sender-level behaviour
   // rather than vanishing from a view the operator is used to.
-  // The Host's whispers are mostly scene content; only the kinds named are
-  // operator machinery, so its legacy rows stay behind the toggle.
-  if (!msg.systemKind) return msg.systemSender !== 'host'
+  // Only for the two whose whispers were shown by sender before kinds were stored:
+  // the other Staff's are mostly scene content, and theirs stay behind the toggle.
+  if (!msg.systemKind) return msg.systemSender === 'pascal' || msg.systemSender === 'prospero'
   return kinds.has(msg.systemKind)
 }
 

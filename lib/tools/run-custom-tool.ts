@@ -78,6 +78,8 @@ export interface RunCustomToolOutput {
   message?: string;
   /** Whether the outcome was whispered rather than posted publicly. */
   whispered?: boolean;
+  /** What did not happen of the outcome after all, its document store being frozen. */
+  notApplied?: string;
   error?: string;
 }
 

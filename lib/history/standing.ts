@@ -31,6 +31,7 @@ import type { History, HistoryFiling, HistoryFilingOrigin } from '@/lib/schemas/
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
+import { isStoreShut } from '@/lib/mount-index/file-op-error'
 import { HISTORY_STANDING_PATH, blankStandingDocument } from './entry'
 import { readHistoryDocument, replaceHistoryDocument, resolveHistoryStore } from './store'
 import { readDraftingSettings, resolveHistoryRoute } from './route'
@@ -248,6 +249,8 @@ export async function acceptStandingProposal(filingId: string, editedText?: stri
   try {
     await replaceHistoryDocument(store.mountPointId, HISTORY_STANDING_PATH, content, filing.baseMtime ?? null)
   } catch (error) {
+    // The guard's own refusal, which the route answers with its `storeShut`.
+    if (isStoreShut(error)) throw error
     const isConflict = error instanceof DocumentConflictError
     if (!isConflict) {
       moduleLogger.warn('Accepting standing facts failed', { filingId, error: getErrorMessage(error) })

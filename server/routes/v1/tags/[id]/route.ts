@@ -8,7 +8,9 @@
 
 import { createContextParamsHandler, exists } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
+import { deleteWithItsId } from '@/lib/file-storage/deleted-ids';
 import { notFound, successResponse, badRequest } from '@/lib/api/responses';
+import type { DeletedFromFilesResponse } from '@/lib/api/contract/responses';
 import { updateTagSchema } from '@/lib/api/contract/schemas/tags';
 
 // ============================================================================
@@ -138,18 +140,10 @@ export const DELETE = createContextParamsHandler<{ id: string }>(async (req, { r
     }
   }
 
-  // Off every stored file's link meta (refactor 4.17 Phase 8 part 2: a
-  // file's tags are its link's meta; rows are no longer read for tags).
-  const taggedFiles = await repos.docMountLinkMeta.findByTag(id);
-  for (const meta of taggedFiles) {
-    await repos.docMountLinkMeta.removeTag(meta.linkId, id);
-  }
-  logger.debug('[Tags v1] Removed a deleted tag from stored files', { tagId: id, files: taggedFiles.length });
+  // Off every stored file; on those of a frozen store it stays, and is owed.
+  const { files, owedBy } = await deleteWithItsId('tag', id, () => repos.tags.delete(id));
 
-  // Delete the tag
-  await repos.tags.delete(id);
+  logger.info('[Tags v1] Tag deleted', { tagId: id, files, owedBy: owedBy.length });
 
-  logger.info('[Tags v1] Tag deleted', { tagId: id });
-
-  return successResponse({ success: true });
+  return successResponse<DeletedFromFilesResponse>({ success: true, owedBy });
 });

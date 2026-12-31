@@ -11,6 +11,7 @@ import { DomainError } from '@/lib/domain-error'
 import { getRepositories } from '@/lib/repositories/factory'
 import { enqueueHistorySweep, isHistorySweepInFlight } from '@/lib/background-jobs/queue-service'
 import { readOr } from '@/lib/database/repositories/read-or'
+import { guardStoreWriteById } from '@/lib/mount-index/store-write-guard'
 import { getHistorySettings } from '@/lib/instance-settings'
 import { HistorySettingsSchema } from '@/lib/schemas/settings.types'
 import { publishRealtime } from '@/lib/realtime/bus'
@@ -130,8 +131,8 @@ export async function startHistory(
   const name = await ownerName(ownerKind, ownerId)
   const store = await resolveHistoryOwnerStore(ownerKind, ownerId, { ensure: true })
   if (!store) throw new HistoryActionError(`The ${ownerKind === 'general' ? 'Quilltap General store' : `${ownerKind}'s store`} could not be found or made.`, 409)
-  const refusal = await historyStoreRefusal(store.mountPointId)
-  if (refusal) throw new HistoryActionError(refusal, 409)
+  // The guard's own refusal, which a route answers with its `storeShut`.
+  await guardStoreWriteById(store.mountPointId, 'write', { door: 'start a history' })
 
   const now = new Date().toISOString()
   const { row, created } = await repos.histories.upsertForOwner(ownerKind, ownerKind === 'general' ? null : ownerId, () => ({

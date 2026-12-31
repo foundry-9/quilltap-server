@@ -138,6 +138,7 @@ import {
   type ToolOffer,
 } from '@/lib/tools/effects';
 import { getErrorMessage, toError } from '@/lib/error-utils';
+import { asToolCall } from '@/lib/process/tool-call';
 import { publicToolResult, toolFailureText } from '@/lib/tool-failure';
 
 export interface ToolCallRequest {
@@ -370,13 +371,19 @@ const BUILT_IN_TOOLS = new Set<string>([
  * the help chat's loops, Carina, the consoles and one-shot runs through
  * `processToolCalls`; Run Tool directly). A failure leaves it with no place on
  * the server's disk in its text (`publicToolResult`), since what comes out is
- * sent to a model and saved in the transcript.
+ * sent to a model and saved in the transcript. In the job child each write of the
+ * call is marked as its own (`asToolCall`), so that one the parent cannot make after
+ * all is told to the chat.
  */
 export async function executeToolCallWithContext(
   toolCall: ToolCallRequest,
   context: ToolExecutionContext
 ): Promise<ToolResult> {
-  return publicToolResult(await runToolCall(toolCall, context), toolCall.arguments);
+  const result = await asToolCall(
+    { tool: toolCall.name, callerId: context.callingParticipantId ?? null },
+    () => runToolCall(toolCall, context),
+  );
+  return publicToolResult(result, toolCall.arguments);
 }
 
 /** The call itself: admitted, routed to its handler, and its result shaped. */

@@ -94,7 +94,8 @@
  * The roll already happened and Pascal still announces. Each store's write is
  * individually try/caught (including `CharacterVaultUnavailableError` when a
  * vault disappears mid-run); a failed store logs a warning and its effects
- * drop from the applied list.
+ * drop from the applied list. One that failed because its store is frozen is
+ * told as well (`onStoreShut`), and the run service has the outcome say so.
  */
 
 import { turnContainersOf, type WardrobeTurnContainers } from '@/lib/wardrobe/turn-containers';
@@ -104,6 +105,7 @@ import { readCharacterVaultMetadataForWrite } from '@/lib/characters/vault/reade
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { writeGeneralState } from '@/lib/mount-index/general-state';
 import { getErrorMessage } from '@/lib/error-utils';
+import { isStoreShut } from '@/lib/mount-index/file-op-error';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { getAtPath, setAtPath } from '@/lib/state/state-paths';
 import type { StateCascadeResult } from '@/lib/state/state-cascade';
@@ -178,6 +180,12 @@ export interface ApplyCustomToolEffectsParams {
    */
   onMetadataWritten?: (sheet: Record<string, unknown>) => void;
   /**
+   * Told of each effect that was to land and was refused, because the document store
+   * it goes to is frozen or being converted: the run's outcome must not stand as if it
+   * had. An effect that is skipped by design (nobody rolled, no project) is not told.
+   */
+  onStoreShut?: (undone: EffectNotApplied) => void;
+  /**
    * Epoch milliseconds at run start — the same reading `{{now}}` rendered
    * with. Every progression this run touches is stamped `updatedAt` with it,
    * so the character's next prompt reports the change regardless of cadence
@@ -208,6 +216,9 @@ export interface ApplyCustomToolEffectsParams {
     characterName: string | null;
   };
 }
+
+/** What a refused effect was, without the name of a key, a store or a file: the author may keep those from the table. */
+export type EffectNotApplied = 'state' | 'metadata' | 'inventory' | 'file';
 
 /** Every store an application may touch, for the ordered commit below. */
 type Store = EffectTier | 'metadata';
@@ -246,6 +257,7 @@ export async function applyCustomToolEffects(
         characterId,
         gestures: inventoryGestures,
         inventory: params.inventory,
+        onStoreShut: params.onStoreShut,
         ...(params.pendingInventoryAnnouncements
           ? { pendingInventoryAnnouncements: params.pendingInventoryAnnouncements }
           : {}),
@@ -292,6 +304,7 @@ async function applyFilings(
     characterId: params.characterId,
     characterName: params.filing.characterName,
     nowMs: params.nowMs ?? Date.now(),
+    onStoreShut: params.onStoreShut,
     filings: applicable,
   });
 }
@@ -508,6 +521,7 @@ async function applyWriteEffects(
       if ((await write()) === null) throw new Error('The record is gone');
     } catch (error) {
       failed.add(store);
+      if (isStoreShut(error)) params.onStoreShut?.(store === 'metadata' ? 'metadata' : 'state');
       logger.warn('Custom tool effect write failed; those effects were dropped', {
         context: CONTEXT,
         chatId,

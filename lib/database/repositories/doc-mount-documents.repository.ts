@@ -225,12 +225,13 @@ export class DocMountDocumentsRepository extends AbstractDedicatedDbRepository<D
     if (wanted.length === 0) return [];
     return this.read(
       (db) => {
-        const contains = wanted.map(() => 'instr(d.content, ?) > 0').join(' OR ');
+        // One list, not a term for each: SQLite takes no expression of more than 1,000 terms.
         const rows = db.prepare(
-          `SELECT ${DOCUMENT_WITH_LINK_COLUMNS} ${DOCUMENT_WITH_LINK_FROM}
+          `WITH wanted(needle) AS MATERIALIZED (SELECT value FROM json_each(?))
+           SELECT ${DOCUMENT_WITH_LINK_COLUMNS} ${DOCUMENT_WITH_LINK_FROM}
            WHERE l.relativePath LIKE ? ESCAPE '${LIKE_ESCAPE_CHAR}'
-             AND (${contains})`
-        ).all(likeInFolderPattern(folder, extension), ...wanted) as DocMountDocumentWithLink[];
+             AND EXISTS (SELECT 1 FROM wanted WHERE instr(d.content, wanted.needle) > 0)`
+        ).all(JSON.stringify(wanted), likeInFolderPattern(folder, extension)) as DocMountDocumentWithLink[];
         logger.debug('Listed the documents in a folder that hold a wanted text', { folder, extension, needles: wanted.length, count: rows.length });
         return rows.map(atLocation);
       },

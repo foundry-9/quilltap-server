@@ -5,7 +5,7 @@
  * Consolidates error response patterns and ensures uniform API shape.
  */
 
-import { isStoreShut } from '@/lib/mount-index/file-op-error';
+import { StoreShutError, isStoreShut } from '@/lib/mount-index/file-op-error';
 import { z } from 'zod';
 import type { ErrorResponse } from '@/lib/api/contract/errors';
 import type { DomainError } from '@/lib/domain-error';
@@ -301,6 +301,13 @@ export function storeWriteErrorResponse(error: unknown): ApiResponse<ErrorRespon
   logger.debug('Write refused: something else has the path', { error: error.message, noRoom: error.noRoom });
   return refusalResponse(error);
 }
+
+/**
+ * The same 409 for the sentence alone, where the refusal reached the route as an answer
+ * and not as an error (`triggerAvatarGeneration`). It carries `storeShut`, which a bare
+ * {@link conflict} would leave out.
+ */
+export const storeShutResponse = (sentence: string): ApiResponse<ErrorResponse> => refusalResponse(new StoreShutError(sentence));
 
 /**
  * Create an internal server error response

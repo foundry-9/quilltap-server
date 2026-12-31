@@ -5,7 +5,7 @@ import type { MountFileWrittenResponse } from '@/lib/api/contract/responses/moun
 import { buildMountFileItemUrl } from '@/lib/files/mount-file-url';
 import { TOOLS_FOLDER, TOOL_FILE_SUFFIX, displayTitle, formatDefinitionIssues } from '@/lib/pascal/custom-tool.types';
 import { draftFromDefinition, newDraft, parseDefinitionText, serializeDraft } from '@/lib/pascal/tool-draft';
-import { ApiFetchError, apiFetch } from '@/lib/query/fetcher';
+import { ApiFetchError, apiFetch, isStoreShutAnswer } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
 import { assessJsonText } from '@/lib/ui/custom-tools/definition-text';
 import { segmentedButtonClass } from '@/lib/ui/segmented';
@@ -58,9 +58,9 @@ const LIT_FOR_MS = 1600;
 const fileOf = (name: string | null): string => `${TOOLS_FOLDER}/${name ?? 'contrivance'}${TOOL_FILE_SUFFIX}`;
 const wordsFor = (error: unknown): string => workbenchError(error, 'Something went sideways at the bench.');
 
-/** Whether the server refused a save because the file is not as it was when it was read. */
+/** Whether the server refused a save because the file is not as it was when it was read, and not because its store is frozen. */
 function hasMoved(error: unknown): boolean {
-  return error instanceof ApiFetchError && error.status === 409 && (error.info as { code?: unknown } | undefined)?.code === 'CONFLICT';
+  return !isStoreShutAnswer(error) && error instanceof ApiFetchError && error.status === 409 && (error.info as { code?: unknown } | undefined)?.code === 'CONFLICT';
 }
 
 /**

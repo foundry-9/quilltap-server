@@ -762,7 +762,7 @@ The owner settled on 2026-12-31 what switching a store off means; the issue hold
 3. **An overwriting import is refused** on a frozen store. A restore and the delete of the store go through.
 4. **Removals wait** and are settled at switch-on: the list S9.P32 makes for summary copies also takes a deleted tag's and a deleted project's id.
 5. **No silent loss.** A custom tool's side effect that was not applied is said in the text the model reads. A letter or a garment dropped when a room's writes are replayed is reported, and the chat is not left wearing an item that does not exist.
-6. **Built-in stores refuse to be switched off** (Quilltap General, Quilltap Uploads, Lantern Backgrounds), by the route, the CLI, an import and a restore. One found already off is left as found and said so.
+6. **Built-in stores refuse to be switched off** (Quilltap General, Quilltap Uploads, Lantern Backgrounds), by the route, the CLI and an import. One found already off, or frozen in a backup, is left as found and said so (§8).
 7. **The switch is named Frozen** in the app, the help and the CLI's output. The column and the API field keep `enabled`.
 
 **Tests first:** one failing test for each numbered point, as the issue lists them. **Live:** freeze a character's vault on the scratch instance, chat with it, edit its folder by hand, switch it on. **Docs:** CHANGELOG; `help/mount-points.md` (what Frozen means), `help/cli-sync.md`, the import and restore pages; `rules/document-stores.md`; API.md.
@@ -791,7 +791,7 @@ By hand on the scratch instance, each deferrable but S9.P14's: S9.P7 (a folder s
 
 **The owner's, 2026-12-31, on a store that is switched off.** It is frozen: its contents stay exactly as they are until it is switched on, and nothing that would have gone into it is silently lost. No write reaches it: not a sync, not a save through a hard link, not Quilltap's own records (S9.P31, S9.P32). It stays readable by Quilltap, characters and search; read-only operations pass; an overwriting import is refused; removals wait for switch-on; the three built-in stores refuse to be switched off; the switch is named Frozen (S9.P33, #1512). Hiding a store from some characters is not this switch's job (#1509).
 
-**The owner's, 2026-12-31, on a restore.** A restore, in either mode, brings back a folder store that is switched off out of sight until a person unfreezes it, because the path in the backup may be a different folder on this computer.
+**The owner's, 2026-12-31, on a restore.** A restore, in either mode, brings back a folder store that is switched off out of sight until a person unfreezes it, because the path in the backup may be a different folder on this computer. A built-in store that the backup had frozen comes back frozen as well, with a warning, and can be unfrozen but not frozen again, because a restore gives back what was there.
 
 **Settled in this spec:**
 
@@ -1129,21 +1129,14 @@ Departures:
 
 Left:
 
-- **The id of a deleted tag or project is still taken off the files of a switched-off store** (`tags/[id]`, `handleDeleteProject`). Refused, it would leave the id of a thing that is gone, and nothing takes such an id away later. No file, text or caption changes. The owner settled it on 2026-12-31 (#1512): the removal waits and is made at switch-on, which is S9.P33.
-- **An overwriting import gives a store the switch of the file**: a store that is off here comes on when the file says it was on, whether the file is an export of the store or of the character whose vault it is, and its contents are replaced. A store that points at a folder keeps its own switch. The owner settled it on 2026-12-31 (#1512): an overwriting import of a store that is off is refused, which is S9.P33; until then the help says it as it is.
-- A letter or a garment that is dropped only at the replay is told to nobody; the chat keeps the id of a garment that is not there.
-- A custom tool's model is not told that one of its effects was not applied.
-- Item pictures, portraits, story backgrounds and the filing of a picture under its message are not made up later.
 - A file saved into a folder store just as Convert begins has no content in the converted store (older than this row; the store lease rows).
 - The list of owed summary removals does not come with a restore as new data, whose stores have new ids. A copy that such a backup holds in a vault that was off stays.
 - A vault that a conversion held when a summary was to go is settled at the next start, or when any store is switched on, not when the conversion ends.
 - What the fences do not see: a repository passed on as an argument or a field under another name, a method or a table named by a computed string, an `import()` of a computed path, and whether the guard was asked for the right store and before the write. SQL inside `lib/database/` and the migrations is not looked at.
 - Where the store goes off in the middle of work that is not one save, the message speaks of the last step alone: a picture deleted before its item could be saved, a chat's references cleared before a garment's delete. The sweep of a renamed or deleted item's old file is best-effort, as before: refused there, the file stays, with a warning in the log.
 - A give made in a background job is one change (`asOneChange`), left out whole when either vault takes no write. Its picture is not part of it: the copy is made at once by the parent, so a give that is left out leaves a copy of the picture with the receiver, and a give that is made leaves the giver's copy behind.
-- A second object that the same job saved at the path of a file whose delete was left out is refused, and its id stays in the giver's carried list, naming nothing, until the next write of that list.
 - Moving the last item out of a store that goes off in the middle of the move answers success with the item in both places: nothing else needs writing, so only the sweep is refused, and it only logs.
 - Deleting a garment asks for every file the delete will rewrite, which costs one more folder scan and a hard-link lookup for each file left: about a sixth more time on a wardrobe of 400.
-- A chat made again under the id of one whose summary removal is owed loses its summary copy at the settle.
 - `quilltap db --write` asks nothing.
 
 ### S9.P33 (part 1), 2026-12-31
@@ -1163,7 +1156,7 @@ What landed:
 - **A restore puts a folder store that arrives switched off out of sight** (`lastScannedAt` null) with a warning that names it and its path (§8). A `.qtap` import did so already; `relink-from-backup` writes no store row. A built-in store that is in a folder, as an old version could leave it, waits for a person like the others.
 - **A sync that only reads** (`--dry-run`, `--direction to-disk`) passes on a frozen store, and throws if its plan would change the store. The others are refused with the same exit codes.
 - **An overwriting import leaves a frozen store alone**, asked at the start and again in the swap's transaction. A file whose copy was frozen does not freeze a store that is here.
-- **The built-in stores** refuse to be frozen in `updateStore`, by pointer. An import and a restore bring them in unfrozen with a warning. One found off is left, logged at warn at each start, and marked in the Scriptorium.
+- **The built-in stores** refuse to be frozen in `updateStore`, by pointer. An import brings them in unfrozen with a warning; so did a restore until part 2. One found off is left, logged at warn at each start, and marked in the Scriptorium.
 - **Frozen** is the word in the app, the help, the refusals, the Almanack and the CLI's tables. The column, the API field and the CLI's JSON keep `enabled`.
 - **A frozen store's album can be looked into** from the Photos page and a chat's file picker. Its option carries `frozen`, which the save dialog leaves out.
 - Every window reads its lists of stores, albums, tools, places to save to and searches again when the switch changes, through the topic map (`mountPoints`).
@@ -1178,7 +1171,56 @@ Departures:
 
 Left:
 
-- **For part 2:** points 4 and 5 (the removals owed for a deleted tag's or project's id; work that was not applied, said to the model and the chat).
 - Vectors made by an earlier embedding profile stay in a frozen store. Those of another width are left out of a search, as before. Those of the same width are compared although they come from another model, and score wrongly until the store is unfrozen and embedded again.
 - A built-in store is known by its pointer, so an imported store that was a built-in one on another instance arrives as an ordinary store.
+- `quilltap db --write` asks nothing.
+
+### S9.P33 (part 2), 2026-12-31
+
+Points 4 and 5, and the owner's ruling on a restore (§8). Tests on real stores, failing first: `frozen-store-removals-owed`, `frozen-store-replay-told` and `frozen-store-effects` (integration), and the restore cases of `frozen-store-files-and-built-ins`.
+
+What landed:
+
+- **One list of owed removals, with a kind** (`removals-owed.ts`): a chat's summary copy, a tag's id, a project's id. The key keeps its name, `summary_removals_owed_v1`, and an entry without a kind is a summary, so that an instance and a backup of the first builds are read as they are. `takeIdOffFiles` (`deleted-ids.ts`) is the one door that takes a deleted id off files; `settleOwedRemovals` (`settle-removals.ts`, phase `settle-owed-removals`) is the one settler, at a start and at an unfreeze. It does not wait for the scan that an unfreeze starts: the ids are in the index, and no scan reads them.
+- **Only what is still gone is removed** (#1527). A summary's entry says whether its chat was deleted (`gone`) or only its summary withdrawn, because a withdrawn copy has to go although the chat is there.
+- **No reader hands out the id of a thing that is gone**: the image routes, the list of library files with its tag filter, the export, the chat gallery and the research pictures leave owed ids out (`withoutGone`). The others look up what an id names, or ask only for ids that are there: tag counts, a project's file list and counts, backgrounds, a chat's files, the clean-up of Console uploads.
+- **One door for what a replay leaves out**: `UndoneWork` (`host/undone-work.ts`). It goes by a mark that every write of a tool carries (`asToolCall`, `lib/process/tool-call.ts`), so it covers every tool. An item that was never written leaves the carried and worn lists (#1529), and the chat gets one note for each kind of thing and audience, in the transaction of the batch. `tool-call-door.test.ts` fails on a handler called past the mark, and `frozen-store-replay-told` on a store write that is left out untold.
+- **A custom tool's refused effect** is named in the text the model reads, in Pascal's line and in the trace. The other effects and the roll stand.
+- **A picture that a job could not keep** is told to the operator alone, once a day for each picture.
+- **A `409` for a store that takes no write carries `storeShut`**, and the Workbench and the theme editor's drafts show its sentence in place of "changed elsewhere".
+- **A restore brings a built-in store back frozen** when the backup had it so.
+
+What the chat reads when a write of a tool is left out at the replay:
+
+| Tools | Note by | Says | To |
+|---|---|---|---|
+| `send_mail`, a disguise's letters too | Suparṇā | the letter to the addressee was not delivered | whoever had sent it |
+| `wardrobe_*` | Aurora | the garment was not made, or its change not saved; no other garment that the save wrote again is named | the caller; the room when it was made and put on |
+| `inventory_*` | Pascal | the object was not made, or its change not saved | the caller; the room when it was carried |
+| `inventory_give` | Pascal | the object is still with its giver | the room |
+| `state` | Prospero | the change to the saved state was not made | the caller |
+| `run_custom` | Pascal | a change the tool was to make was not made; an object that the room had read was taken up is named | whoever had read the roll; the room for that object |
+| `doc_*`, `edit_custom_tool` | the Librarian | her note for each document, or one for what has none | the room |
+| Any other | Prospero | something that was to be stored was not | the caller |
+
+`keep_image` is in no batch: the parent saves the picture while the tool runs, or refuses it to the tool. A document that is closed to characters gets no note in the room: the operator alone reads which file it was, and the caller that its change was not saved.
+
+Scenarios, disguises and Atlas entries have no tool that changes them; a character does so with the document tools, or through the app, which refuses at once.
+
+What the other work under a freeze comes to: a letter already in a frozen vault is announced after the unfreeze (made up). Commonplace files are owed. A summary's copy is made with the chat's next summary. A picture drawn by a job is refused and the operator told; it is not drawn later (#1512 leaves that out). A picture that is not filed under its message is lost to nobody: the message names it.
+
+Departures:
+
+- The brief named one surface of the web app, the Workbench. The theme drafts made the same mistake and are changed with it. (The Console's **Save output** card did not: its route answers a 423.)
+- A tag's or project's delete no longer fails when one store's files cannot be changed: that store owes the removal. The answer names the stores that do, each with why (`owedBy`), and the two pages say so.
+- `takeIdOffFiles` runs before the delete and again after it (`deleteWithItsId`), so that a settle in between cannot lose the debt.
+- Whether an item exists is asked first of the stores that the left-out writes were for, and for garments by the wardrobe's own reader; then every store is searched for a file that says the id. Only a garment can have an id that its file does not say. An object, an Atlas entry and a disguise without a UUID in the file are no items; scenarios and system prompts have ids of the same kind as garments, and no carried or worn list names them.
+
+Left:
+
+- The owed list does not come with a restore as new data, whose stores have new ids. The mark of a deleted tag or project can stay there on the files of a store that was frozen.
+- A store that a conversion held is settled at the next start or unfreeze, not when the conversion ends.
+- The Librarian's own note is posted just after the batch commits, as before; a crash between the two loses it.
+- A custom tool's effect that fails for another reason than a store that takes no write is only logged.
+- An item that could not be looked for, because a store could not be read, stays carried or worn though it may never have been made. Nothing looks again; the note says only that something was not saved.
 - `quilltap db --write` asks nothing.

@@ -41,7 +41,9 @@ import { inventoryChangeContext } from '@/lib/inventory/equip-effects';
 import { pickForGesture, resolveInventoryRef, type ResolvedInventoryPool } from '@/lib/inventory/refs';
 import { inventoryLabel } from '@/lib/inventory/resolve';
 import type { WardrobeTurnContainers } from '@/lib/wardrobe/turn-containers';
+import { isStoreShut } from '@/lib/mount-index/file-op-error';
 import type { ResolvedInventoryGesture } from './custom-tools';
+import type { ApplyCustomToolEffectsParams } from './side-effects';
 import type { IndexedAppliedEffect } from './wardrobe-effects';
 
 const CONTEXT = 'pascal.inventory-effects';
@@ -67,6 +69,8 @@ export interface ApplyInventoryEffectsParams extends Pick<WardrobeTurnContainers
   gestures: Array<{ index: number; inventory: ResolvedInventoryGesture }>;
   /** The run's context, when the entrance already loaded it. */
   inventory?: InventoryContext | null;
+  /** Told of a gesture whose object could not be stored ({@link ApplyCustomToolEffectsParams.onStoreShut}). */
+  onStoreShut?: ApplyCustomToolEffectsParams['onStoreShut'];
 }
 
 type Loaded = InventoryContext & { pool: ResolvedInventoryPool; equippedIds: ReadonlySet<string> };
@@ -193,6 +197,7 @@ export async function applyInventoryEffects(params: ApplyInventoryEffectsParams)
       // A refusal (the cap, an archetype named for equip) fails THIS gesture
       // before anything was written; the next one proceeds.
       skip(index, getErrorMessage(error), { action: gesture.action, items: gesture.items });
+      if (isStoreShut(error)) params.onStoreShut?.('inventory');
       continue;
     }
 

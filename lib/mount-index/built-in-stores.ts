@@ -16,8 +16,9 @@
  *
  * None of the three can be frozen (#1512): Quilltap keeps its own records in them,
  * and would lose what it could not write. `updateStore` refuses it, and an import
- * or a restore that brings one in frozen opens it ({@link openRestoredBuiltInStores}).
- * One that an older version switched off stays as it is found, and a start says so.
+ * that brings one in frozen opens it. One that an older version switched off stays as
+ * it is found, and a start says so; so does one that a backup has frozen, and the
+ * restore's report says so ({@link restoredFrozenBuiltInStores}).
  *
  * Parent process only.
  *
@@ -66,18 +67,22 @@ export function builtInStoreName(id: string): BuiltInStore['name'] | null {
   return BUILT_IN_STORES.find(({ pointer }) => readInstanceSettingTextSync(pointer) === id)?.name ?? null;
 }
 
-/** What is said of a built-in store that came frozen in an import or a backup. */
+/** What is said of a built-in store that came frozen in an import. */
 export const builtInOpenedWarning = (name: string): string =>
   `Document store "${name}" was frozen in the file. It is one of the stores that Quilltap keeps its own records in, and those cannot be frozen, so it was brought in unfrozen.`;
 
+/** What is said of a built-in store that a restore gave back frozen. */
+const builtInFrozenWarning = (name: string): string =>
+  `Document store "${name}" was frozen when the backup was made, and it still is. It is one of the stores that Quilltap keeps its own records in, and it can save none there until you unfreeze it in the Scriptorium. After that it cannot be frozen again.`;
+
 /**
- * After a restore has written its stores and its pointers: open each built-in store
- * that it brought in frozen, and that is kept in the database. `restored` are the ids of the stores it wrote; one that
- * was here before is left as it is.
- *
- * @returns a sentence for the person about each
+ * After a restore has written its stores and its pointers: a sentence for the person
+ * about each built-in store that it gave back frozen. A restore gives back what was
+ * there (the owner, 2026-12-31), so such a store stays frozen, like one that is found
+ * so at a start. `restored` are the ids of the stores the restore wrote. One that is
+ * in a folder has its warning already: it is out of sight, and that one names the path.
  */
-export async function openRestoredBuiltInStores(restored: ReadonlySet<string>): Promise<string[]> {
+export async function restoredFrozenBuiltInStores(restored: ReadonlySet<string>): Promise<string[]> {
   const said: string[] = [];
   const { docMountPoints } = getRepositories();
   for (const { pointer, name } of BUILT_IN_STORES) {
@@ -85,19 +90,12 @@ export async function openRestoredBuiltInStores(restored: ReadonlySet<string>): 
       const id = readInstanceSettingTextSync(pointer);
       if (!id || !restored.has(id)) continue;
       const store = await withStrictRepositoryFailures(() => docMountPoints.findById(id));
-      if (!store || !storeIsFrozen(store)) continue;
-      // One that an old version left in a folder waits for a person, like any other
-      // folder that a backup names (`storeOutOfSight`).
-      if (store.mountType !== 'database') {
-        logger.debug('A restored built-in store reads a folder, and is left out of sight', { pointer, storeId: id });
-        continue;
-      }
-      if (!(await docMountPoints.updateSettingsUnlessConverting(id, { enabled: true }))) throw new Error('a conversion holds it');
-      logger.info('A built-in store came frozen in a backup, and was opened', { pointer, storeId: id });
-      said.push(builtInOpenedWarning(store.name));
+      if (!store || !storeIsFrozen(store) || store.mountType !== 'database') continue;
+      logger.warn('A restore gave a built-in store back frozen, as it was in the backup', { pointer, storeId: id });
+      said.push(builtInFrozenWarning(store.name));
     } catch (error) {
-      logger.warn('A restored built-in store could not be opened', { pointer, error: getErrorMessage(error) });
-      said.push(`${name} may still be frozen: ${publicErrorMessage(error)} Look at it in the Scriptorium.`);
+      logger.warn('Could not read whether a restored built-in store is frozen', { pointer, error: getErrorMessage(error) });
+      said.push(`${name} may be frozen: ${publicErrorMessage(error)} Look at it in the Scriptorium.`);
     }
   }
   return said;

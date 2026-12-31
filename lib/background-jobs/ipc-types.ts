@@ -13,6 +13,7 @@
 import type { BackgroundJob } from '@/lib/schemas/types';
 import type { ActivityKind } from './activity-kinds';
 import type { JobClaim } from './job-claim';
+import type { ToolCallMark } from '@/lib/process/tool-call';
 import type { AgentRunView } from '@/lib/agent-runs/types';
 
 // ============================================================================
@@ -103,6 +104,8 @@ export interface ChildWritePayload {
   args: unknown[];
   /** The change this write is a part of, the same on each of its writes (`asOneChange`, `lib/process/one-change.ts`). */
   oneChange?: string;
+  /** The tool call this write is of (`asToolCall`, `lib/process/tool-call.ts`); absent for one of Quilltap's own. */
+  toolCall?: ToolCallMark;
 }
 
 /**

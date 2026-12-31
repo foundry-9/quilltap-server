@@ -1389,22 +1389,22 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
     },
   },
 
-  // Remove the copies of a deleted or withdrawn chat summary from the vaults that
-  // took no write when they were to go. After the job processor and the vault
-  // backfill, as the phase above. Fire-and-forget: one settings read when nothing
-  // is owed.
+  // Take what is gone out of the stores that took no write when it was to go: the copy
+  // of a deleted or withdrawn chat summary, the id of a deleted tag or project. After
+  // the job processor and the vault backfill, as the phase above. Fire-and-forget: one
+  // settings read when nothing is owed.
   {
-    id: 'settle-summary-removals',
+    id: 'settle-owed-removals',
     roles: SERVER,
     needs: ['character-vault-backfill', 'schedulers-and-watchers'],
-    onError: warn('Failed to import the settling of owed summary removals'),
+    onError: warn('Failed to import the settling of owed removals'),
     async run(ctx) {
       const { logger } = booted(ctx);
-      const { settleOwedSummaryRemovals } = await import('@/lib/file-storage/conversation-summary-vault-bridge');
+      const { settleOwedRemovals } = await import('@/lib/file-storage/settle-removals');
       void Promise.allSettled([ctx.vaultBackfillSettled])
-        .then(() => inBackground('settle-summary-removals', settleOwedSummaryRemovals))
+        .then(() => inBackground('settle-owed-removals', settleOwedRemovals))
         .catch((settleError) => {
-          logger.warn('Settling the owed summary removals failed; it runs again next boot', {
+          logger.warn('Settling the owed removals failed; it runs again next boot', {
             context: SERVER_STARTUP_LOG_CONTEXT,
             error: getErrorMessage(settleError),
           });

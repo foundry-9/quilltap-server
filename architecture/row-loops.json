@@ -1,6 +1,10 @@
 {
   "$comment": "Loops over rows, held by __tests__/unit/architecture/row-loops.test.ts (\"Many rows\" in docs/developer/rules/data-and-jobs.md). `small`: repository calls in a plain loop that stays, by file#function, each with its count and why the loop is small. `unsorted`: the same per file, from before the walker, not judged yet; `ownTurns`: loops that count their rows and yield by themselves. Those two only shrink: use forEachRow or give the loop a reason under `small`, and lower the number in the same change.",
   "small": {
+    "lib/background-jobs/host/undone-work.ts#dropMissingItems": {
+      "matches": 3,
+      "reason": "over the items that one job's batch was to write and that have no file after all, and the seats that carry one: a turn makes a few, inside the batch's transaction, where a walk may not yield"
+    },
     "lib/services/character-rename.service.ts#runCharacterRename": {
       "matches": 1,
       "reason": "one read for each pair of names in the request, and the rows of each read go through rewriteMemories, which is a walk"
@@ -190,7 +194,7 @@
     "server/routes/v1/projects/route.ts": 1,
     "server/routes/v1/scenario-builder/route.ts": 2,
     "server/routes/v1/system/autonomous-rooms/route.ts": 1,
-    "server/routes/v1/tags/[id]/route.ts": 5
+    "server/routes/v1/tags/[id]/route.ts": 4
   },
   "ownTurns": {
     "lib/characters/archive-service.ts": 1,

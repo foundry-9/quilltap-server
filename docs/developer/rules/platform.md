@@ -120,7 +120,7 @@ One runtime check stays literal on purpose: `typeof window`, which asks "is ther
 | 40 | `prune-embedding-status` | 38 | warn; fire-and-forget | — |
 | 41 | `builtin-refit-check` | 38 | warn; fire-and-forget | — |
 | 42 | `rewrite-commonplace-mirrors` | 23, 34 | warn; fire-and-forget, once per instance | — |
-| 43 | `settle-summary-removals` | 23, 34 | warn; fire-and-forget | — |
+| 43 | `settle-owed-removals` | 23, 34 | warn; fire-and-forget | — |
 | 44 | `repair-woken-memories` | 18, 13 | warn; fire-and-forget, once per instance | — |
 | 45 | `mark-ready` | 38 | fail-startup | in `run`: `complete`, `markReady()`, `subsystem:ready` |
 | 46 | `track-background-settling` | 23, 24, 33 | fail-startup; fire-and-forget, 5-minute cap | — |

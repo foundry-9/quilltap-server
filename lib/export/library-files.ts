@@ -20,6 +20,7 @@
  * @module export/library-files
  */
 
+import { idsOfThingsGone, withoutGone } from '@/lib/file-storage/removals-owed';
 import { logger as baseLogger } from '@/lib/logger';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { DocMountFileLinkWithContent, DocMountLinkMeta } from '@/lib/schemas/mount-index.types';
@@ -118,9 +119,11 @@ export async function readExportableLibraryFiles(
   const stores = [...every.rows.map((store) => store.id), ...skippedIds(every.skipped)];
   const { rows: withMeta, skipped } = await repos.docMountLinkMeta.readEveryInMountPoints(stores);
   const wanted = ids ? new Set(ids) : null;
+  // A tag that is gone is not passed on, though a frozen store's file still carries it.
+  const gone = await idsOfThingsGone();
   const metaByLink = new Map<string, DocMountLinkMeta>();
   for (const meta of withMeta) {
-    if (!wanted || wanted.has(meta.linkId)) metaByLink.set(meta.linkId, meta);
+    if (!wanted || wanted.has(meta.linkId)) metaByLink.set(meta.linkId, gone.size > 0 ? { ...meta, tags: withoutGone(meta.tags, gone) } : meta);
   }
   const links = metaByLink.size > 0
     ? await repos.docMountFileLinks.findByIdsWithContentOrThrow(Array.from(metaByLink.keys()))
@@ -160,7 +163,9 @@ export async function loadLibraryFileContext(
   repos: Repos,
 ): Promise<LibraryFileContext> {
   const linkIds = entries.map((entry) => entry.link.id);
-  const subjects = await repos.docMountLinkMeta.findSubjectsByLinkIdsOrThrow(linkIds);
+  const gone = await idsOfThingsGone();
+  const subjects = new Map([...await repos.docMountLinkMeta.findSubjectsByLinkIdsOrThrow(linkIds)]
+    .map(([linkId, filedFor]) => [linkId, withoutGone(filedFor, gone)]));
 
   const storeKinds = new Map<string, LibraryFileStoreKind>();
   const [uploads, lantern, general] = await Promise.all([

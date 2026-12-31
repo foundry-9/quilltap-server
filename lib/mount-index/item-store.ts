@@ -263,7 +263,7 @@ export function createItemFolderStore<T extends StoredItem>(config: ItemFolderSt
   };
 
   const project: ItemFolderStore<T>['project'] = async (mount, records, scanned, opts = {}) => {
-    const { duplicatePaths, ownedPaths, pathById } = scanned ?? (await config.scan(mount.mountPointId));
+    const { records: read, duplicatePaths, ownedPaths, pathById } = scanned ?? (await config.scan(mount.mountPointId));
     if (duplicatePaths.size > 0) {
       logger.debug('[ItemStore] Projection leaving duplicate-id files alone', {
         kind,
@@ -284,6 +284,8 @@ export function createItemFolderStore<T extends StoredItem>(config: ItemFolderSt
         // Two records whose names collide keep their own files.
         currentPathOf: (record) => pathById.get(record.id),
         ext: config.ext,
+        // What a delete leaves is not what it was for, a kit that drops the item among it.
+        asRead: new Set(opts.removeFirst ? records : read),
         checkOnly: opts.checkOnly,
         removing: opts.removeFirst,
         removeFirst: opts.removeFirst !== undefined,

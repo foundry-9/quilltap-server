@@ -6,7 +6,7 @@
  */
 
 import { getErrorMessage } from '@/lib/error-utils'
-import { ApiFetchError, apiErrorMessage } from '@/lib/query/fetcher'
+import { ApiFetchError, apiErrorMessage, isStoreShutAnswer } from '@/lib/query/fetcher'
 
 /** Said when a save or an operation finds the draft changed under it. */
 export const CHANGED_ELSEWHERE =
@@ -48,7 +48,7 @@ export function describeFailure(err: unknown): OperationFailure {
   return { ok: false, message: getErrorMessage(err, 'The atelier could not do that.') }
 }
 
-/** Whether a 409 is a stale revision (as against a file still in use). */
+/** Whether a 409 is a stale revision (as against a file still in use, or a store that is frozen). */
 export function isStale(err: unknown): boolean {
-  return err instanceof ApiFetchError && err.status === 409 && !Array.isArray(detailsOf(err).usedBy)
+  return err instanceof ApiFetchError && err.status === 409 && !isStoreShutAnswer(err) && !Array.isArray(detailsOf(err).usedBy)
 }

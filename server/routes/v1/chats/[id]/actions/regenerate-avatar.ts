@@ -6,7 +6,7 @@
 
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
-import { badRequest, conflict, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
+import { badRequest, serverError, storeShutResponse, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { triggerAvatarGeneration } from '@/lib/wardrobe/avatar-generation';
 import type { RequestContext } from '@/lib/api/middleware';
 import { regenerateAvatarSchema } from '@/lib/api/contract/schemas/chats';
@@ -57,7 +57,7 @@ export async function handleRegenerateAvatar(
     });
 
     if (!result.queued) {
-      return result.reason === 'store-shut' ? conflict(result.message) : badRequest(result.message);
+      return result.reason === 'store-shut' ? storeShutResponse(result.message) : badRequest(result.message);
     }
 
     logger.info('[Chats v1] Avatar regeneration triggered', {

@@ -133,9 +133,9 @@ export async function restoreInstanceSettingRows(
  * and with the rest of the person's data in Delete All Data. Answers how many
  * were stored.
  *
- * The list of summary copies still to be removed goes with them, uncounted: the
+ * The list of removals still owed to a store goes with them, uncounted: the
  * stores it names are wiped, and a backup can bring back a store of the same id
- * whose copy is of a chat that is here again.
+ * whose summary copy, tag or project is here again.
  *
  * Synchronous, and on the connection it is given, so that it stands or falls
  * with the transaction the wipe has open (`lib/backup/restore/wipe.ts`). It

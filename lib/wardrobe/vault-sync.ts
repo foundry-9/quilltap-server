@@ -28,6 +28,7 @@ import { hasLinkedVault } from '@/lib/characters/vault/parsers';
 import { isWardrobeItemDocument, wardrobeItemFileName } from '@/lib/wardrobe/vault-parsers';
 import { readCharacterVaultWardrobe } from '@/lib/wardrobe/vault-readers';
 import { projectArrayIntoVaultFolder, type ProjectionResult } from '@/lib/mount-index/vault-projection';
+import { besideToolCall } from '@/lib/process/tool-call';
 import { getErrorMessage } from '@/lib/error-utils';
 
 export interface WardrobeOverlayOptions {
@@ -109,6 +110,8 @@ export interface ProjectVaultWardrobeOptions {
    * duplicates (or that read is made for it).
    */
   pathById?: ReadonlyMap<string, string>;
+  /** The items that are as that read had them, by the very objects. */
+  asRead?: ReadonlySet<WardrobeItem>;
   /** The files of items that are being deleted. */
   removing?: ReadonlySet<string>;
   /** Ask all that the projection asks, and write nothing. */
@@ -188,6 +191,7 @@ export async function projectVaultWardrobe(
       },
       // Two items sharing a title keep their own files on every write.
       currentPathOf: (item) => pathById.get(item.id),
+      asRead: opts.asRead,
       removing: opts.removing,
       checkOnly: opts.checkOnly,
     },
@@ -197,7 +201,7 @@ export async function projectVaultWardrobe(
   // The legacy single-JSON file is always cleaned up after a successful
   // projection so it can't drift back to authoritative-on-read.
   try {
-    await deleteDatabaseDocument(mountPointId, CHARACTER_WARDROBE_JSON_PATH);
+    await besideToolCall(() => deleteDatabaseDocument(mountPointId, CHARACTER_WARDROBE_JSON_PATH));
   } catch (err) {
     if (!(err instanceof DatabaseStoreError && err.code === 'NOT_FOUND')) {
       logger.warn('Failed to delete legacy wardrobe.json after folder projection', {

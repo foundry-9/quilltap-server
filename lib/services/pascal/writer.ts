@@ -16,7 +16,8 @@
  * message in the transcript therefore always means the dice truly fell.
  *
  * **The croupier does not narrate.** The body is the tool's own title and the
- * author's own outcome message, and nothing else. Pascal once spoke here — "At
+ * author's own outcome message, and nothing else, but for a line about effects
+ * that a frozen document store refused ({@link notAppliedText}). Pascal once spoke here — "At
  * Charlie's behest, Pascal spins the wheel: …", with an italic *(rolled 14)*
  * suffix — and both are gone by request. What a roll says is the author's to
  * decide in their `.tool.json`: a table that wants its number shown puts
@@ -67,12 +68,36 @@ export interface BuildPascalResultContentParams {
   chipLabel?: string;
   /** The author's rendered outcome message. Emitted VERBATIM, never revoiced. */
   message: string;
+  /** What did not happen of it ({@link notAppliedText}), in a paragraph of its own. */
+  notApplied?: { content: string; opaque: string };
+}
+
+const NOT_APPLIED: Record<'state' | 'metadata' | 'inventory' | 'file', string> = {
+  state: 'the change to the saved state',
+  metadata: 'the change to the character\'s fact sheet',
+  inventory: 'the change to what the character carries',
+  file: 'the filing of a document',
+};
+
+/**
+ * What is said of the effects of a run that were refused because the document store
+ * they go to is frozen or being converted. The one thing Pascal adds to an author's
+ * message, which states them as done. It names no key, no store and no file.
+ */
+export function notAppliedText(effects: ReadonlyArray<keyof typeof NOT_APPLIED>): { content: string; opaque: string } {
+  const what = effects.map((effect) => NOT_APPLIED[effect]);
+  const list = what.length < 2 ? what.join('') : `${what.slice(0, -1).join(', ')} and ${what[what.length - 1]}`;
+  return {
+    content: `*Pascal is obliged to add that not all of this was entered in the book: ${list} did not take place. The cabinet is frozen, or in the hands of the converters, and the house enters nothing in a cabinet it cannot open.*`,
+    opaque: `Not applied: ${list} did not happen, whatever the outcome above says. The place where it is kept cannot be changed right now: it is frozen, or being converted.`,
+  };
 }
 
 /**
  * Build the body of an outcome announcement: a heading line naming the run,
  * then the author's own message as its own paragraph. Both bodies are the same
- * string — see the note on opacity in the file header.
+ * string — see the note on opacity in the file header — but for what is added of
+ * effects that did not take place.
  *
  * The blank line is load-bearing: it makes the message its own Markdown block,
  * so an outcome that begins with `- `, `#`, `1.`, `>`, or a fence renders as
@@ -89,8 +114,8 @@ export function buildPascalResultContent(
 ): { content: string; opaqueContent: string } {
   const heading = params.chipLabel?.trim() || params.toolTitle;
   const body = `🎲 **${heading}**\n\n${params.message.trim()}`;
-
-  return { content: body, opaqueContent: body };
+  if (!params.notApplied) return { content: body, opaqueContent: body };
+  return { content: `${body}\n\n${params.notApplied.content}`, opaqueContent: `${body}\n\n${params.notApplied.opaque}` };
 }
 
 export interface PostPascalResultParams {

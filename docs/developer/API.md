@@ -1560,7 +1560,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `64a249c821d49c448148cb1f994f2fba8ea1aa8e6cc54271aa3c507fdb08c740`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `0f073d1dd31e3614a764353738e1e28b6aaad88b57424640de02c74d518775bc`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -3307,7 +3307,7 @@ Stored files as gallery entries: the /photos view, the user's saved pictures and
 | PUT | `aesthetic` | write | Write the project's Lantern or Aurora aesthetic file; empty content deletes it |  | json |
 | PUT | `history` | write | Start the project's running history, or change its sweep |  | json |
 | PUT | `set-state` | write | Replace the project's state |  | json |
-| DELETE | — | destructive | Delete a project, detaching its chats and files |  | json |
+| DELETE | — | destructive | Delete a project, detaching its chats and files; answers the stores whose files name it still, each with the reason (frozen, converting or unwritable) |  | json |
 | DELETE | `remove-character` | write | Remove a character from the roster |  | json |
 | DELETE | `remove-chat` | write | Take a chat out of the project |  | json |
 | DELETE | `remove-file` | write | Move a file out of the project's store into Quilltap Uploads |  | json |
@@ -3323,6 +3323,7 @@ Stored files as gallery entries: the /photos view, the user's saved pictures and
 - `PUT` body: `name` string; `description` string | null; `instructions` string | null; `allowAnyCharacter` boolean; `characterRoster` (string (uuid))[]; `color` string | null; `icon` string | null; `iconSvg` string | null; `defaultAgentModeEnabled` boolean | null; `defaultAvatarGenerationEnabled` boolean | null; `defaultImageProfileId` string (uuid) | null; `defaultRoleplayTemplateId` string (uuid) | null; `defaultAlertCharactersOfLanternImages` boolean | null; `answerConfirmationOverride` 'ON' | 'OFF' | null; `brahmaConnectionProfileId` string (uuid) | null; `webSearchProviderName` string | null; `backgroundDisplayMode` 'latest_chat' | 'theme'
 - `PUT ?action=aesthetic` query: `kind` string
 - `PUT ?action=history` body: `start` boolean; `sweepEnabled` boolean; `sourceProjectIds` (string (uuid))[]; `sweepFrom` string
+- `DELETE` response: `DeletedFromFilesResponse`
 - `DELETE ?action=remove-character` body: `characterId` string (uuid), required
 - `DELETE ?action=remove-chat` body: `chatId` string (uuid), required
 - `DELETE ?action=remove-file` body: `linkId` string, required; `fileId` refused (400)
@@ -3933,9 +3934,10 @@ Tags on characters, chats, connection, image and embedding profiles, and files.
 |---|---|---|---|---|---|
 | GET | — | read | Get one tag with usage counts |  | json |
 | PUT | — | write | Rename a tag or change its quick-hide flag and visual style |  | json |
-| DELETE | — | destructive | Delete a tag and remove it from everything it marks |  | json |
+| DELETE | — | destructive | Delete a tag and remove it from everything it marks; answers the stores whose files carry it still, each with the reason (frozen, converting or unwritable) |  | json |
 
 - `PUT` body: `name` string; `quickHide` boolean; `visualStyle` object | null
+- `DELETE` response: `DeletedFromFilesResponse`
 
 ### `terminals`
 

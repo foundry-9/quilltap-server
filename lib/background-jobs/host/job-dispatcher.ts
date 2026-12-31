@@ -37,6 +37,7 @@ import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-i
 import { getRawLLMLogsDatabase } from '@/lib/database/backends/sqlite/llm-logs-client';
 import { DatabaseUnavailableError } from '@/lib/database/repository-errors';
 import type { BackgroundJob, BackgroundJobType } from '@/lib/schemas/types';
+import type { ToolCallMark } from '@/lib/process/tool-call';
 import type { ChildAlwaysWriteMessage, ChildJobResultMessage, ChildWritePayload } from '../ipc-types';
 import { travelsAtOnce } from '@/lib/repositories/method-classification';
 import { bufferedLinkDocumentKey } from '../buffered-link-id';
@@ -832,6 +833,8 @@ async function applyUnderClaim(
       const documents = await applyMountIndex(leftOut);
       await applyLlmLogs(leftOut);
       if (!mainPrimary) await replayMainWrites(parts.main, leftOut);
+      // Last, on the chats as the batch leaves them, and saved with it.
+      await leftOut.undone.settle(chatId, jobId);
       return documents;
     });
     // Before the realtime hints go out, so that what they have read again is right.
@@ -1029,7 +1032,13 @@ interface RefusedDocumentWrite {
    * as text), the write's own when nothing is there, both for a taken path.
    */
   policyTexts: Array<string | null>;
+  /** The tool call whose write it was; absent for a write of Quilltap's own. */
+  toolCall?: ToolCallMark;
 }
+
+/** Whether a refusal is about a document that characters may not know of. */
+const refusalIsClosed = ({ hidden, policyTexts, relativePath }: RefusedDocumentWrite): boolean =>
+  hidden === true || policyTexts.some(text => !policyFor(relativePath, 'markdown', text ?? '').characterRead);
 
 /** Where a file is in the document stores. */
 interface FileAddress {
@@ -2112,8 +2121,8 @@ async function reportDroppedDocumentWrites(
  * document refused where another was kept (#1117): an edit of the older one may
  * have been refused at that path before. So is a move whose document was deleted
  * (#1120): something else may have been refused at its old path. A job with no chat has nobody to tell,
- * and a document hidden from characters is never named in one; the refusal is
- * in the log either way. Best-effort: the batch is already committed.
+ * and a document hidden from characters is never named in one: `UndoneWork` tells
+ * the operator of it, and its writer. The refusal is in the log either way. Best-effort: the batch is already committed.
  */
 async function reportRefusedDocumentWrites(
   refused: RefusedDocumentWrite[],
@@ -2126,11 +2135,10 @@ async function reportRefusedDocumentWrites(
     return;
   }
   try {
-    const { postLibrarianEditRefusedAnnouncement, contentHiddenFromCharacters } = await import(
-      '@/lib/services/librarian-notifications/writer'
-    );
+    const { postLibrarianEditRefusedAnnouncement } = await import('@/lib/services/librarian-notifications/writer');
     const told = new Set<string>();
-    for (const { mountPointId, relativePath, reason, stillAt, isFolder, movedTo, newPathFilled, editLost, hidden, policyTexts } of refused) {
+    for (const refusal of refused) {
+      const { mountPointId, relativePath, reason, stillAt, isFolder, movedTo, newPathFilled, editLost } = refusal;
       const address = documentAddress({ mountPointId, relativePath });
       const key = reason === 'unmoved' || reason === 'kept' || reason === 'lost' || reason === 'shut' ? `${address}\u0000${reason}\u0000${stillAt ?? ''}` : address;
       if (told.has(key)) {
@@ -2149,7 +2157,7 @@ async function reportRefusedDocumentWrites(
         ...(movedTo ? { movedTo } : {}),
         ...(newPathFilled ? { newPathFilled } : {}),
         ...(editLost ? { editLost } : {}),
-        hiddenFromCharacters: hidden === true || policyTexts.some(text => contentHiddenFromCharacters(text ?? '', relativePath)),
+        hiddenFromCharacters: refusalIsClosed(refusal),
       });
     }
   } catch (err) {
@@ -2341,6 +2349,7 @@ async function replayMainWrites(writes: ChildWritePayload[], leftOut: LeftOutCha
       // job stands.
       if (!isStoreShut(error)) throw error;
       log.warn('A buffered change was not made: its store takes no write now', { method: w.method, error: error.message });
+      await leftOut.undone.leftOut(w);
     }
   }
 }
@@ -2420,9 +2429,15 @@ async function replayWrites(
     if (!shut) return false;
     log.warn('A buffered change was not made: its store takes no write now', { jobId, method: w.method, ...shut });
     const refusal = await refuseShut(w, readCurrentText);
-    if (refusal) refused.push(refusal);
+    if (refusal) refused.push({ ...refusal, toolCall: w.toolCall });
+    await answerFor(w, refusal !== null);
     await noteStillThere(w);
     return true;
+  };
+  /** A write that is not made: what its tool said of it is taken back, here or by the Librarian's note. */
+  const answerFor = async (w: ChildWritePayload, librarianTells: boolean): Promise<void> => {
+    await leftOut.undone.leftOut(w);
+    if (librarianTells) leftOut.undone.toldElsewhere(w);
   };
   /**
    * The file of a move or a delete that was left out is still at the path it was to
@@ -2456,6 +2471,7 @@ async function replayWrites(
     if (leftOut.has(raw)) {
       if (!(await leftOutOfShutStore(w))) {
         log.debug('A buffered write was left out with the rest of its change', { jobId, method: w.method, oneChange: w.oneChange });
+        await answerFor(w, false);
         await noteStillThere(w);
       }
       continue;
@@ -2476,13 +2492,17 @@ async function replayWrites(
       // Whether or not this write is saved: each rename is checked against its own.
       const told = renamesToldBy(w);
       if (told) renamed.push(told);
+      let shutThroughLink = false;
       const refusal = await applyDocumentWrite(w, readCurrentText, addresses, jobId).catch((error: unknown) => {
         // The document is a hard link, and its other name is in a store that takes no write now.
         if (!isStoreShut(error)) throw error;
         log.warn('A buffered document write was not made: a hard link would carry it into a store that takes none', { jobId, error: error.message });
+        shutThroughLink = true;
         return refuseShut(w, readCurrentText);
       });
-      if (refusal && !foldIntoLostMove(refused, refusal)) refused.push(refusal);
+      if (refusal && !foldIntoLostMove(refused, refusal)) refused.push({ ...refusal, toolCall: w.toolCall });
+      if (refusal || shutThroughLink) await answerFor(w, refusal !== null);
+      else leftOut.undone.made(w);
       continue;
     }
     if (w.method === FOLDER_UPDATE) {
@@ -2493,7 +2513,7 @@ async function replayWrites(
       const taken = await refuseTakenFolderMove(w, jobId);
       unmovedFolder = taken?.folder ?? null;
       if (taken) {
-        if (taken.refusal) refused.push(taken.refusal);
+        if (taken.refusal) refused.push({ ...taken.refusal, toolCall: w.toolCall });
         continue;
       }
     }
@@ -2509,7 +2529,7 @@ async function replayWrites(
         // does not end the run of moves that stay with that folder.
         if (gone) {
           const lost = await refuseLostMove(w, deletedByJob, jobId);
-          if (lost) refused = addLostMove(refused, lost);
+          if (lost) refused = addLostMove(refused, { ...lost, toolCall: w.toolCall });
           madeForNothing.push(...((w.args[2] as MovedFileOrigin | undefined)?.madeFolderIds ?? []));
           continue;
         }
@@ -2525,7 +2545,7 @@ async function replayWrites(
         const taken = await refuseTakenMove(w, readCurrentText, jobId);
         if (taken) {
           if (taken.refusal) {
-            refused.push(taken.refusal);
+            refused.push({ ...taken.refusal, toolCall: w.toolCall });
             addresses.unmoved.set(taken.from, w.args[0] as string);
           }
           continue;
@@ -2574,6 +2594,13 @@ async function replayWrites(
     }
   }
   await lookAtLostDestinations(refused, jobId);
+  // The Librarian names none of these in the room ({@link reportRefusedDocumentWrites}).
+  for (const refusal of refused) {
+    const { mountPointId, relativePath, stillAt, reason, toolCall } = refusal;
+    if (toolCall && refusalIsClosed(refusal)) {
+      leftOut.undone.closedDocument({ mountPointId, relativePath: stillAt ?? relativePath, shut: reason === 'shut' }, toolCall);
+    }
+  }
   if (folderHasContents) await removeFoldersMadeForNothing(madeForNothing, folderRemap, folderHasContents, jobId);
   return { refused, written, made, removed, renamed };
 }
@@ -2589,20 +2616,22 @@ async function prepareBestEffort(
   writes: ChildWritePayload[],
   jobId: string,
 ): Promise<ApplyPartition> {
-  const drop = (err: unknown): ReplayedDocuments => {
+  const drop = async (err: unknown, leftOut: LeftOutChanges): Promise<ReplayedDocuments> => {
     log.error('Secondary partition failed; effect dropped, chat preserved', {
       jobId,
       partition,
       writeCount: writes.length,
       error: getErrorMessage(err),
     });
+    // The Librarian tells of it as a whole. An item among them was not made either, and no chat may name it.
+    for (const { toolCall: _toldOfAlready, ...write } of writes) await leftOut.undone.leftOut(write);
     return { ...nothingReplayed(), dropped: true };
   };
   try {
     const apply = await preparePartition(partition, db, writes, jobId);
-    return (leftOut) => apply(leftOut).catch(drop);
+    return (leftOut) => apply(leftOut).catch((err) => drop(err, leftOut));
   } catch (err) {
-    return async () => drop(err);
+    return (leftOut) => drop(err, leftOut);
   }
 }
 

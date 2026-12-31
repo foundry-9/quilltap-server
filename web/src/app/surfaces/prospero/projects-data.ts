@@ -1,9 +1,11 @@
 import { computed, inject, type Signal } from '@angular/core';
 import { QueryClient } from '@tanstack/angular-query';
 
+import type { DeletedFromFilesResponse } from '@/lib/api/contract/responses';
 import { withProjectCounts, type ProjectSummary, type ProjectSummaryRow } from '@/lib/projects/project-page';
 import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
+import { deletedText } from '@/lib/ui/still-filed-under';
 
 import { injectProjects } from '../../data/projects';
 import { injectLoadFailure } from '../../ui/load-failure';
@@ -38,9 +40,9 @@ export function injectProsperoProjects(): ProsperoProjects {
     refresh: () => queryClient.invalidateQueries({ queryKey: queryKeys.projects.lists }),
     deleteProject: async (id) => {
       try {
-        await apiFetch(`/api/v1/projects/${id}`, { method: 'DELETE' });
+        const { owedBy } = await apiFetch<DeletedFromFilesResponse>(`/api/v1/projects/${id}`, { method: 'DELETE' });
         await queryClient.invalidateQueries({ queryKey: queryKeys.projects.all });
-        toasts.success('Project deleted successfully!');
+        toasts.success(deletedText('Project deleted successfully!', 'project', owedBy));
         return true;
       } catch (err) {
         const message = apiErrorMessage(err, 'Failed to delete project');

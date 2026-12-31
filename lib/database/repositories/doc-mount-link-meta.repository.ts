@@ -66,6 +66,7 @@ import {
 } from '@/lib/schemas/mount-index.types';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
 import { sqlInList } from '../backends/sqlite/in-list';
+import { jsonItems } from '../backends/sqlite/json-list';
 import {
   DOC_MOUNT_LINK_META_COLUMNS,
   DOC_MOUNT_LINK_META_INSERT_OR_IGNORE_SQL,
@@ -452,7 +453,7 @@ export class DocMountLinkMetaRepository {
         const rows = this.db()
           .prepare(
             `SELECT m.* FROM "${META}" m JOIN "doc_mount_file_links" l ON l."id" = m."linkId"
-              WHERE EXISTS (SELECT 1 FROM json_each(m."tags") t WHERE t.value = ?)
+              WHERE EXISTS (SELECT 1 FROM ${jsonItems('m."tags"')} t WHERE t.value = ?)
               ORDER BY m."createdAt" DESC, m."linkId"`,
           )
           .all(tagId) as RawMetaRow[];
@@ -480,7 +481,7 @@ export class DocMountLinkMetaRepository {
             `SELECT t.value AS "tagId", COUNT(DISTINCT m."linkId") AS "n"
                FROM "${META}" m
                JOIN "doc_mount_file_links" l ON l."id" = m."linkId",
-                    json_each(m."tags") t
+                    ${jsonItems('m."tags"')} t
               GROUP BY t.value`,
           )
           .all() as Array<{ tagId: unknown; n: number }>;

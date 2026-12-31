@@ -138,6 +138,7 @@ defineFence({
     'lib/mount-index/sync/index.ts': { reason: 'a line in the log', matches: 1 },
     'lib/mount-index/reach.ts': { reason: 'the status of a project store, which storeMayBeRead then parts into frozen and out of sight', matches: 1 },
     'lib/import/quilltap-import/import-document-stores.ts': { reason: WRITES, matches: 1 },
+    'lib/file-storage/deleted-ids.ts#takeIdOffFiles': { reason: 'why a store that the guard has just refused took no write', matches: 1 },
     'lib/file-storage/project-store-bridge.ts': { reason: 'the place to save to; its reader asks storeMayBeRead on the same line', matches: 1 },
     'lib/pascal/tool-preset-pool.ts': { reason: PLACES_TO_SAVE, matches: 1 },
     'lib/photos/photo-album-options.ts': { reason: 'marks an album that takes no picture, which is listed all the same', matches: 2 },

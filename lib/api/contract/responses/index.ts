@@ -3,7 +3,7 @@
  * `response` may give (`define.ts`).
  *
  * One file per resource: `profiles.ts` (spec 5's profile kernel),
- * `api-keys.ts`, `characters.ts`, `chat-files.ts`, `chats.ts`, `files.ts`, `images.ts`,
+ * `api-keys.ts`, `characters.ts`, `chat-files.ts`, `chats.ts`, `deleted-ids.ts`, `files.ts`, `images.ts`,
  * `llm-logs.ts`, `memories.ts`, `messages.ts`, `mount-points.ts`, `system.ts`, `tools.ts`. A new shared type is exported from its
  * resource's file and listed in `ResponseTypes` under its own name, so the
  * registry can name it; `__tests__/unit/lib/api/contract/responses.test.ts`
@@ -17,6 +17,7 @@ import type * as ApiKeys from './api-keys';
 import type * as Characters from './characters';
 import type * as ChatFiles from './chat-files';
 import type * as Chats from './chats';
+import type * as DeletedIds from './deleted-ids';
 import type * as Files from './files';
 import type * as Images from './images';
 import type * as LlmLogs from './llm-logs';
@@ -31,6 +32,7 @@ export type * from './api-keys';
 export type * from './characters';
 export type * from './chat-files';
 export type * from './chats';
+export type * from './deleted-ids';
 export type * from './files';
 export type * from './images';
 export type * from './llm-logs';
@@ -43,6 +45,8 @@ export type * from './profiles';
 
 /** Every type an operation may name as its `response`, keyed by its own name. */
 export interface ResponseTypes {
+  // The delete of a tag or a project
+  DeletedFromFilesResponse: DeletedIds.DeletedFromFilesResponse;
   // Profiles (spec 5's profile kernel)
   ConnectionProfileListResponse: Profiles.ConnectionProfileListResponse;
   ConnectionProfileResponse: Profiles.ConnectionProfileResponse;

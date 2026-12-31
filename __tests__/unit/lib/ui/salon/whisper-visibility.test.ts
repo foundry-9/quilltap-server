@@ -49,7 +49,7 @@ describe('isMessageVisibleToOperator', () => {
     expect(isMessageVisibleToOperator(recall, audience(false))).toBe(false)
   })
 
-  it.each(['carina', 'librarian', 'host'] as const)(
+  it.each(['carina', 'librarian', 'host', 'suparna', 'aurora', 'lantern'] as const)(
     'hides %s whispers to a character when the toggle is off',
     sender => {
       const whisper = message({
@@ -66,6 +66,12 @@ describe('isMessageVisibleToOperator', () => {
     ['prospero', 'tool-run'],
     ['prospero', 'custom-tool-error'],
     ['prospero', 'carina-error'],
+    ['pascal', 'edit-refused'],
+    ['prospero', 'edit-refused'],
+    ['suparna', 'edit-refused'],
+    ['aurora', 'edit-refused'],
+    ['librarian', 'edit-refused'],
+    ['lantern', 'edit-refused'],
   ] as const)(
     'shows %s/%s even when the toggle is off — that is operator machinery',
     (sender, kind) => {

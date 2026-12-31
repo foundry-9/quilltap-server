@@ -44,6 +44,7 @@ import { randomBytes } from 'node:crypto';
 
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
+import { isStoreShut } from '@/lib/mount-index/file-op-error';
 import { getRepositories } from '@/lib/repositories/factory';
 import { resolveOwnerStore, type OwnerStore } from '@/lib/mount-index/reach';
 import { resolveDocEditPath } from '@/lib/doc-edit/path-resolver';
@@ -53,7 +54,7 @@ import { writeDocument } from '@/lib/documents/core';
 import { memoryDateStamp } from '@/lib/memory/time/clock';
 import { fileFolderProblems, type FileEffectStore } from './custom-tool.types';
 import type { ResolvedFiling } from './custom-tools';
-import type { AppliedEffect } from './side-effects';
+import type { AppliedEffect, ApplyCustomToolEffectsParams } from './side-effects';
 
 const CONTEXT = 'pascal.file-effects';
 
@@ -90,6 +91,8 @@ export interface ApplyFileEffectsParams {
   /** The run's one clock reading. */
   nowMs: number;
   filings: Array<{ index: number; file: ResolvedFiling }>;
+  /** Told of a filing that its store refused ({@link ApplyCustomToolEffectsParams.onStoreShut}). */
+  onStoreShut?: ApplyCustomToolEffectsParams['onStoreShut'];
 }
 
 /**
@@ -271,6 +274,7 @@ export async function applyFileEffects(params: ApplyFileEffectsParams): Promise<
         address,
       });
     } catch (error) {
+      if (isStoreShut(error)) params.onStoreShut?.('file');
       logger.warn('Custom tool filing failed; skipped', {
         context: CONTEXT,
         chatId,

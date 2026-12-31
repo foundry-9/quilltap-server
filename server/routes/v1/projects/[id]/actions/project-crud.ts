@@ -6,11 +6,13 @@
  * DELETE /api/v1/projects/[id] - Delete project (default)
  */
 
+import { deleteWithItsId } from '@/lib/file-storage/deleted-ids';
 import { assertHistoryReadable, deleteHistoryOfOwner } from '@/lib/history/manage';
 import { exists, enrichWithDefaultImage } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { badRequest, notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { isInstalledSearchProvider, UNKNOWN_SEARCH_PROVIDER_MESSAGE } from '@/lib/tools/web-search-provider-name';
+import type { DeletedFromFilesResponse } from '@/lib/api/contract/responses';
 import { updateProjectSchema } from '@/lib/api/contract/schemas/projects';
 import type { RequestContext } from '@/lib/api/middleware';
 import { toError } from '@/lib/error-utils';
@@ -147,19 +149,17 @@ export async function handleDeleteProject(
 
     // Files filed for the project by subject (what an older `files` row's
     // `projectId` named; refactor 4.17 Phase 11 moved it onto the link) stop
-    // naming it. The files themselves stay where they are.
-    const subjectsRemoved = await repos.docMountFileLinks.removeSubjectFromAllLinks(projectId);
-    logger.debug('[Projects v1] Unfiled the project\'s files by subject', { projectId, subjectsRemoved });
+    // naming it. The files themselves stay where they are. Those of a frozen
+    // store name it still, and the removal is owed.
+    const { files: subjectsRemoved, owedBy } = await deleteWithItsId('project', projectId, async () => {
+      // Its history row, cursors and filings go; the filed documents stay or go with the store.
+      await deleteHistoryOfOwner('project', projectId);
+      await repos.projects.delete(projectId);
+    });
 
-    // Its history row, cursors and filings go; the filed documents stay or go with the store.
-    await deleteHistoryOfOwner('project', projectId);
+    logger.info('[Projects v1] Project deleted', { projectId, chats: projectChats.length, subjectsRemoved, owedBy: owedBy.length });
 
-    // Delete the project
-    await repos.projects.delete(projectId);
-
-    logger.info('[Projects v1] Project deleted', { projectId, chats: projectChats.length, subjectsRemoved });
-
-    return successResponse({ success: true });
+    return successResponse<DeletedFromFilesResponse>({ success: true, owedBy });
   } catch (error) {
     logger.error('[Projects v1] Error deleting project', { projectId }, toError(error));
     return serverError('Failed to delete project');

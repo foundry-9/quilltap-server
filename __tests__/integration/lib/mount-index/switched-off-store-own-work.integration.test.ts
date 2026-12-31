@@ -25,6 +25,8 @@ import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import {
   __resetProxyCacheForTesting, flushPendingWrites, getChildRepositoriesProxy, runWithJobScope,
 } from '@/lib/background-jobs/child/child-repositories-proxy';
+import { handleCharacterAvatarGeneration } from '@/lib/background-jobs/handlers/character-avatar';
+import { handleWardrobeItemImageGeneration } from '@/lib/background-jobs/handlers/wardrobe-item-image';
 import { handleStoryBackgroundGeneration } from '@/lib/background-jobs/handlers/story-background';
 import { applyWritesUnsafe } from '@/lib/background-jobs/host/job-dispatcher';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
@@ -213,13 +215,40 @@ describe('Quilltap\'s own work', () => {
     await expect(handleStoryBackgroundGeneration(job(null))).rejects.toThrow('Image profile not found');
     await switchOff(lantern);
     try {
-      await expect(handleStoryBackgroundGeneration(job(null))).resolves.toBeUndefined();
+      // Every turn may ask for a backdrop: the operator, and no character, is told once.
+      for (let i = 0; i < 2; i++) await expect(handleStoryBackgroundGeneration(job(null))).resolves.toBeUndefined();
+      const told = (await repos().chats.getMessages(chatId)).filter((m) => (m as { systemSender?: string }).systemSender === 'lantern');
+      expect(told).toEqual([expect.objectContaining({
+        systemKind: 'edit-refused', targetParticipantIds: [SINGLE_USER_ID], content: expect.stringMatching(/backdrop.*"Lantern Backgrounds": the store is frozen/),
+      })]);
     } finally {
       await switchOn(lantern);
     }
     const own = (await repos().projects.findByIdRaw(projectId))!.officialMountPointId!;
     await switchOff(own);
     await expect(handleStoryBackgroundGeneration(job(projectId))).resolves.toBeUndefined();
+  });
+
+  it('draws no portrait and no picture of a garment that the vault could not keep, and tells the operator alone, once for each', async () => {
+    const { id: characterId } = await repos().characters.create({ userId: SINGLE_USER_ID, name: `Ottoline Marsh ${counter}` } as never);
+    const vault = (await repos().characters.findByIdRaw(characterId))!.characterDocumentMountPointId!;
+    const cape = await repos().wardrobe.create({ characterId, title: 'The Oilskin Cape', description: 'Yellow.', types: ['top'], componentItemIds: [], isDefault: false } as never);
+    const imageProfileId = (await repos().imageProfiles.create({
+      userId: SINGLE_USER_ID, name: `Easel ${counter}`, provider: 'OPENAI', modelName: 'easel-1', isDefault: true, parameters: {}, tags: [],
+      apiKeyId: (await repos().connections.createApiKey({ label: 'Easel', provider: 'OPENAI', key_value: 'sk-test', isActive: true } as never)).id,
+    } as never)).id;
+    const at = '2026-01-01T00:00:00.000Z';
+    await repos().chats.addParticipant(chatId, { type: 'CHARACTER', characterId, controlledBy: 'llm', status: 'active', displayOrder: 0, isActive: true, createdAt: at, updatedAt: at } as never);
+    await repos().chats.setEquippedOutfit(chatId, characterId, { top: [cape.id], bottom: [], footwear: [], accessories: [] } as never);
+    await switchOff(vault);
+    for (let i = 0; i < 2; i++) {
+      await handleCharacterAvatarGeneration({ id: 'job-2', payload: { chatId, characterId, imageProfileId } } as never);
+      await handleWardrobeItemImageGeneration({ id: 'job-3', payload: { chatId, characterId, itemId: cape.id } } as never);
+    }
+    const told = (await repos().chats.getMessages(chatId)).filter((m) => (m as { systemSender?: string }).systemSender === 'lantern');
+    expect(told).toEqual([`the portrait of Ottoline Marsh ${counter}`, 'the picture of "The Oilskin Cape"'].map((what) => expect.objectContaining({
+      systemKind: 'edit-refused', targetParticipantIds: [SINGLE_USER_ID], content: expect.stringMatching(new RegExp(`${what}.*the store is frozen`)),
+    })));
   });
 
   it('a caption is written on every link to the same bytes, but for the one in the store that is switched off', async () => {

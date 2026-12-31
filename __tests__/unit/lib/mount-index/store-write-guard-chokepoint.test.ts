@@ -452,13 +452,6 @@ defineFence({
       reason: 'the picture it has just stored, or one it found in a store that takes writes (createFile, lib/images.ts)',
       matches: 2,
     },
-    // Not one of the four reasons: the clean-up of a reference to something that is being deleted. Refused, it
-    // would leave the id of a thing that is gone, and nothing takes such an id away later. An open question (#1507).
-    'server/routes/v1/tags/[id]/route.ts': { reason: 'takes the id of a deleted tag off every file; no file, text or caption changes', matches: 1 },
-    'server/routes/v1/projects/[id]/actions/project-crud.ts#handleDeleteProject': {
-      reason: 'takes the id of a deleted project off every file; no file, text or caption changes',
-      matches: 1,
-    },
   },
   catches: [
     "async function f() { await repos.docMountLinkMeta.addTag(linkId, tagId) }",

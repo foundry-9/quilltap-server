@@ -81,7 +81,7 @@ const FROZEN_SERVER_ORDER = [
   'prune-embedding-status',
   'builtin-refit-check',
   'rewrite-commonplace-mirrors',
-  'settle-summary-removals',
+  'settle-owed-removals',
   'repair-woken-memories',
   'mark-ready',
   'track-background-settling',
@@ -424,7 +424,7 @@ describe('runStartupPhases', () => {
     ['prune-embedding-status', '@/lib/embedding/prune-embedding-status', 'pruneEmbeddingStatus', 1],
     ['builtin-refit-check', '@/lib/embedding/builtin-refit-policy', 'checkBuiltinRefit', 1],
     ['rewrite-commonplace-mirrors', '@/lib/startup/rewrite-commonplace-mirrors', 'rewriteCommonplaceMirrorsOnce', 1],
-    ['settle-summary-removals', '@/lib/file-storage/conversation-summary-vault-bridge', 'settleOwedSummaryRemovals', 1],
+    ['settle-owed-removals', '@/lib/file-storage/settle-removals', 'settleOwedRemovals', 1],
     ['repair-woken-memories', '@/lib/startup/repair-woken-memories', 'repairWokenMemoriesOnce', 1],
   ])('marks the background work of %s open from its first line: %s %s', async (id, module, name, times) => {
     const seen: string[][] = []

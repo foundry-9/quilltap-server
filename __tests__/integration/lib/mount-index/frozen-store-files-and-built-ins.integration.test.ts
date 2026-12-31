@@ -3,8 +3,8 @@
  * 5.1, S9.P33, #1512). An export reads a frozen store like any other. An import
  * that is told to overwrite one is refused, by name, and an import freezes no
  * store that is here already. Quilltap General, Quilltap Uploads and Lantern
- * Backgrounds refuse to be frozen, by the route, an import and a restore; one that
- * is found frozen stays so until a person opens it.
+ * Backgrounds refuse to be frozen, by the route and an import; one that is found
+ * frozen, or that a backup has frozen, stays so until a person opens it.
  */
 
 jest.unmock('@/lib/auth/session');
@@ -19,6 +19,7 @@ jest.mock('@/lib/startup/startup-state', () => ({
 }));
 // ESM only, and reached through the routes' imports.
 jest.mock('fontkit', () => ({}));
+jest.mock('@/lib/services/markdown-render-html', () => ({ renderMarkdownHtml: async (text: string) => text }));
 jest.mock('@/lib/background-jobs/processor', () => ({ ...jest.requireActual('@/lib/background-jobs/processor'), ensureProcessorRunning: jest.fn() }));
 jest.mock('@/lib/mount-index/embedding-scheduler', () => ({
   ...jest.requireActual('@/lib/mount-index/embedding-scheduler'),
@@ -30,6 +31,7 @@ jest.mock('@/lib/mount-index/db-store-events', () => ({
 }));
 
 import '../../../helpers/real-instance-mocks';
+import { randomUUID } from 'crypto';
 import { promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';
@@ -49,9 +51,15 @@ import { ensureBuiltInStores } from '@/lib/mount-index/built-in-stores';
 import { readDatabaseDocument, writeDatabaseDocument } from '@/lib/mount-index/database-store';
 import { beginStoreBuild, dropStoreBuild } from '@/lib/mount-index/store-builds';
 import { settleInterruptedStoreWork } from '@/lib/mount-index/store-admin';
+import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
+import { handleSendMessage } from '@/lib/services/chat-message/orchestrator.service';
 import * as storeRoute from '@/server/routes/v1/mount-points/[id]/route';
 import * as storesRoute from '@/server/routes/v1/mount-points/route';
+
+/** The logger of `built-in-stores.ts`, made when that module was loaded. */
+const storesLog = jest.mocked(logger.child).mock.results
+  .find((_made, at) => (jest.mocked(logger.child).mock.calls[at][0] as { service?: string }).service === 'MountIndex:BuiltInStores')!.value as { warn: jest.Mock };
 
 const POINTERS = ['generalMountPointId', 'userUploadsMountPointId', 'lanternBackgroundsMountPointId'] as const;
 
@@ -251,7 +259,26 @@ describe('the built-in stores', () => {
     expect((await patch(namesake, { enabled: false })).status).toBe(200);
   });
 
-  it.each(['replace', 'new-account'] as const)('come back open from a backup (%s) that has them frozen, with a warning; another store stays frozen', async (mode) => {
+  /** A chat opens and its first composed turn gets as far as the provider, which this suite does not have. */
+  const aTurnRuns = async () => {
+    const key = await repos().connections.createApiKey({ label: 'Bench key', provider: 'OPENAI', key_value: 'not-a-key', isActive: true, lastUsed: null } as never);
+    const connectionProfileId = (await repos().connections.create({
+      name: `Bench ${counter}`, provider: 'OPENAI', modelName: 'bench', isDefault: true, apiKeyId: key.id, parameters: {}, tags: [],
+    } as never)).id;
+    const { id: characterId } = await repos().characters.create({ name: `Perpetua ${counter}`, firstMessage: 'The kettle is on.' } as never);
+    const at = new Date().toISOString();
+    const chat = await repos().chats.create({
+      title: 'The Kettle', tags: [], contextSummary: null,
+      participants: [{ id: randomUUID(), type: 'CHARACTER', characterId, controlledBy: 'llm', displayOrder: 0, isActive: true, status: 'active', connectionProfileId, hasHistoryAccess: true, createdAt: at, updatedAt: at }],
+    } as never);
+    await repos().chats.setOpeningState(chat.id, 'done');
+    const frames = await new Response(await handleSendMessage(repos(), chat.id, SINGLE_USER_ID, { continueMode: true, purpose: 'opening' } as never)).text();
+    expect(frames).not.toContain('"kind":"error"');
+    expect(frames).toContain('"stage":"sending"');
+    expect(JSON.stringify(await repos().chats.getMessages(chat.id))).toContain('The kettle is on.');
+  };
+
+  it.each(['replace', 'new-account'] as const)('come back frozen from a backup (%s) that has them frozen, and the report, the start and the card say so; each can be opened, once', async (mode) => {
     await setStore(shelf, { enabled: false });
     const ids = await Promise.all(POINTERS.map(async (pointer) => (await getBuiltInStoreIdOrThrow(pointer))!));
     for (const id of ids) await setStore(id, { enabled: false });
@@ -260,11 +287,31 @@ describe('the built-in stores', () => {
     try {
       if (mode === 'replace') await withJobsHeld(() => deleteUserData());
       const summary = await restore(zipPath, { mode });
-      for (const pointer of POINTERS) expect(await row((await getBuiltInStoreIdOrThrow(pointer))!)).toMatchObject({ enabled: true });
-      expect(summary.warnings.filter((warning) => /was brought in unfrozen/.test(warning))).toHaveLength(3);
+      const back = await Promise.all(POINTERS.map(async (pointer) => (await getBuiltInStoreIdOrThrow(pointer))!));
+      for (const id of back) {
+        const { name, enabled } = await row(id);
+        expect(enabled).toBe(false);
+        expect(summary.warnings.filter((warning) => warning.includes(`"${name}" was frozen when the backup was made`))).toHaveLength(1);
+        expect(await listed(id)).toMatchObject({ builtIn: true, enabled: false });
+      }
+      // A start leaves them so, and says so.
+      storesLog.warn.mockClear();
+      expect((await ensureBuiltInStores()).map(({ how }) => how)).toEqual(['kept', 'kept', 'kept']);
+      expect(storesLog.warn.mock.calls.filter(([said]) => /^A built-in store is frozen/.test(String(said)))).toHaveLength(3);
+      const before = back.map(contentsOf);
+      await aTurnRuns();
+      expect(back.map(contentsOf)).toEqual(before);
+      for (const id of back) {
+        expect((await row(id)).enabled).toBe(false);
+        await expect(writeDatabaseDocument(id, 'note.md', 'Nothing.')).rejects.toThrow(/the store is frozen/);
+        expect((await patch(id, { enabled: true })).status).toBe(200);
+        await writeDatabaseDocument(id, 'note.md', 'Something.');
+        expect((await patch(id, { enabled: false })).status).toBe(409);
+      }
       const shelves = (await repos().docMountPoints.findAll()).filter((store) => store.name.startsWith(`Shelf ${counter}`));
       expect(shelves.map((store) => store.enabled)).not.toContain(true);
     } finally {
+      for (const pointer of POINTERS) await setStore((await getBuiltInStoreIdOrThrow(pointer))!, { enabled: true });
       await fs.rm(zipPath, { force: true });
     }
   }, 240_000);

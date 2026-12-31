@@ -14,6 +14,7 @@
  */
 
 import { withBundleCursorFields } from '@/lib/memory/extraction/cursor-bundle';
+import { idsOfThingsGone, withoutGone } from '@/lib/file-storage/removals-owed';
 import { logger as baseLogger } from '@/lib/logger';
 import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import packageJson from '@/package.json';
@@ -600,8 +601,11 @@ async function loadStoreLinkMeta(
   leftOut: LeftOut,
 ): Promise<{ meta: Map<string, DocMountLinkMeta>; subjects: Map<string, string[]> }> {
   const rows = leftOut.rows('doc_mount_link_meta', await repos.docMountLinkMeta.readEveryOfLinks(linkIds), store.name);
-  const meta = new Map(rows.map((row) => [row.linkId, row]));
-  const subjects = await repos.docMountLinkMeta.findSubjectsByLinkIdsOrThrow(linkIds);
+  // The id of a tag or project that is gone is not passed on, though a frozen store's file still carries it.
+  const gone = await idsOfThingsGone();
+  const meta = new Map(rows.map((row) => [row.linkId, { ...row, tags: withoutGone(row.tags, gone) }]));
+  const subjects = new Map([...await repos.docMountLinkMeta.findSubjectsByLinkIdsOrThrow(linkIds)]
+    .map(([linkId, ids]) => [linkId, withoutGone(ids, gone)]));
   logger.debug('Read the link meta of a store for export', {
     mountPointId: store.id,
     links: linkIds.length,

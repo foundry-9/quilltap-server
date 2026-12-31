@@ -639,6 +639,17 @@ describe('a save that fails', () => {
     });
   });
 
+  it('is kept, and not taken for a change made elsewhere, when the store of the drafts is frozen', async () => {
+    first = ({ method }) => (method === 'PUT' ? { status: 409, json: { error: 'The store is frozen.', code: 'CONFLICT', storeShut: true } } : undefined);
+    const view = await atelier('my-theme');
+    await commit(view, 'Card, light value', '#aa3344');
+    await vi.waitFor(() => expect(puts().length).toBeGreaterThan(0), { timeout: 3000 });
+    await vi.waitFor(() => expect(view.toast.error.mock.lastCall?.[0]).toBe('The store is frozen.'));
+    await view.settled();
+    expect(view.toast.warning).not.toHaveBeenCalledWith(expect.stringMatching(CHANGED));
+    expect(named<HTMLInputElement>('input', 'Card, light value').value).toBe('#aa3344');
+  });
+
   it('does not overwrite what was written elsewhere in the meantime', async () => {
     const view = await refused();
     current = { ...current, revision: 'outside-1' };

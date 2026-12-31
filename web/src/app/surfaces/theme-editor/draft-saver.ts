@@ -2,7 +2,7 @@ import { DestroyRef, Injectable, inject, signal, untracked } from '@angular/core
 import { QueryClient } from '@tanstack/angular-query';
 
 import { jsonEqual } from '@/lib/query/draft';
-import { ApiFetchError, apiErrorMessage } from '@/lib/query/fetcher';
+import { ApiFetchError, apiErrorMessage, isStoreShutAnswer } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
 import type { ThemeTokensDocument } from '@/lib/themes/engine/client';
 import { fetchThemeDraft, saveThemeDraft, type DraftDetail, type ThemeDraftSave } from '@/lib/ui/theme-editor/drafts-client';
@@ -360,7 +360,7 @@ export class DraftSaver {
       return { kind: 'saved' };
     } catch (error) {
       const attempts = this.unanswered.get(revision) ?? [];
-      if (error instanceof ApiFetchError && error.status === 409) {
+      if (error instanceof ApiFetchError && error.status === 409 && !isStoreShutAnswer(error)) {
         // With an answer outstanding it is not known that anyone else changed the draft, so that is not said.
         const fresh = await this.readAgain(base.id, attempts.length > 0);
         if (fresh) {

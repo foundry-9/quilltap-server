@@ -41,7 +41,7 @@ import { resolveAesthetic, getProjectOfficialMountPointId } from '@/lib/image-ge
 import { buildImageGenParams } from '@/lib/image-gen/params-builder';
 import { decodeProviderImage, makeLoggedImageAttempt } from '@/lib/image-gen/image-attempt';
 import { linkMetaForGenerated, type GeneratedPicture } from '@/lib/files/generated-file-row';
-import { postLanternImageNotification, readLanternImageAlert } from '@/lib/services/lantern-notifications/writer';
+import { postLanternImageNotification, postLanternPictureNotKept, readLanternImageAlert } from '@/lib/services/lantern-notifications/writer';
 import { deriveAvatarCacheKey, lookupCachedAvatar } from '@/lib/image-gen/avatar-cache';
 import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
 import { figureInCast, seatIdForCharacter } from '@/lib/image-gen/depicted-figure';
@@ -306,6 +306,7 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
     logger.debug('[CharacterAvatar] The vault takes no write now; nothing drawn', {
       context: 'background-jobs.character-avatar', jobId: job.id, chatId: payload.chatId, characterId: payload.characterId,
     });
+    await postLanternPictureNotKept({ chatId: payload.chatId, picture: `the portrait of ${character.name}`, refusal: error });
     return;
   }
 
@@ -591,6 +592,7 @@ export async function handleCharacterAvatarGeneration(job: BackgroundJob): Promi
       logger.info('[CharacterAvatar] The vault was switched off, or a conversion of it began, while the portrait was drawn; it is not kept', {
         context: 'background-jobs.character-avatar', jobId: job.id, chatId: payload.chatId, characterId: payload.characterId,
       });
+      await postLanternPictureNotKept({ chatId: payload.chatId, picture: `the portrait of ${character.name}`, refusal: error });
       return;
     }
     logger.error('[CharacterAvatar] Failed to save avatar image', {

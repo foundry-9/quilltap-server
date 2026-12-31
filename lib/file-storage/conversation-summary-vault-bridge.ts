@@ -46,13 +46,7 @@ import { getErrorMessage } from '@/lib/error-utils';
 import { withoutSupersededSwipes } from '@/lib/chat/swipe-variants';
 import { throwIfRunStopped } from '@/lib/process/stoppable-runs';
 import { forEachRow } from '@/lib/utils/for-each-row';
-import {
-  forgetSummaryRemovalsOwedBy,
-  owedSummaryRemovals,
-  setSummaryRemovalsOwed,
-  summaryRemovalsSettled,
-  type OwedRemoval,
-} from './summary-removals-owed';
+import { owedRemovals, setSummaryRemovalsOwed, type OwedSummary } from './removals-owed';
 
 /**
  * One change to a vault's summaries at a time: a second writer or remover of the
@@ -136,6 +130,8 @@ export interface WriteConversationSummaryInput {
 export interface RemoveConversationSummaryInput {
   chatId: string;
   participantCharacterIds: string[];
+  /** The chat itself was deleted. Without it the summary was withdrawn, and the chat lives on. */
+  chatDeleted?: boolean;
 }
 
 /** Resolve `{ id, name }` for each character via the raw read (survives a broken vault). */
@@ -392,7 +388,8 @@ export async function writeConversationSummaryToVaults(
         const stayed = await removeEarlierCopies(target.mountPointId, input.chatId, earlier, writtenAt);
         // Of the copies that were to go, only those are owed still: the new one, which
         // may stand where one of them stood, stays.
-        const owed = owedSummaryRemovals().filter(([chatId, store]) => chatId === input.chatId && store === target.mountPointId).map(([, , linkId]) => linkId);
+        const owed = owedRemovals().flatMap((removal) => (
+          removal.kind === 'summary' && removal.id === input.chatId && removal.mountPointId === target.mountPointId ? [removal.linkId] : []));
         if (owed.length > 0) setSummaryRemovalsOwed(input.chatId, target.mountPointId, stayed.filter((linkId) => owed.includes(null) || owed.includes(linkId)));
       });
     } catch (error) {
@@ -412,7 +409,7 @@ export async function writeConversationSummaryToVaults(
  *
  * @throws when a copy could not be read or removed; the removal is owed then too
  */
-async function removeSummariesIn(mountPointId: string, chatId: string): Promise<void> {
+async function removeSummariesIn(mountPointId: string, chatId: string, gone: boolean): Promise<void> {
   const about = { context: 'file-storage.conversation-summary-vault-bridge', chatId, mountPointId };
   let removed = 0;
   const owed: Array<string | null> = [];
@@ -420,7 +417,7 @@ async function removeSummariesIn(mountPointId: string, chatId: string): Promise<
   try {
     if (!(await storeTakesWrites(mountPointId, 'conversation-summary-vault-bridge.remove'))) {
       const copies = await findExistingSummaries(mountPointId, chatId);
-      setSummaryRemovalsOwed(chatId, mountPointId, copies.map(({ linkId }) => linkId));
+      setSummaryRemovalsOwed(chatId, mountPointId, copies.map(({ linkId }) => linkId), { gone });
       logger.debug('The copies of the conversation summary stay for now: the vault takes no write', { ...about, copies: copies.length });
       return;
     }
@@ -436,11 +433,11 @@ async function removeSummariesIn(mountPointId: string, chatId: string): Promise<
       }
     }
   } catch (error) {
-    setSummaryRemovalsOwed(chatId, mountPointId, [null]);
+    setSummaryRemovalsOwed(chatId, mountPointId, [null], { gone });
     throw error;
   }
   if (removed > 0) logger.debug('Removed conversation summary from character vault', { ...about, removed });
-  setSummaryRemovalsOwed(chatId, mountPointId, owed);
+  setSummaryRemovalsOwed(chatId, mountPointId, owed, { gone });
   if (failures.length > 0) {
     throw new Error(`${failures.length} file(s) could not be read or removed; the first: ${getErrorMessage(failures[0])}`);
   }
@@ -465,66 +462,40 @@ async function summariesByChat(mountPointId: string): Promise<{ paths: Map<strin
   return { paths, whole };
 }
 
-/** Make what one vault owes. The caller holds the vault, so that no summary is written meanwhile. */
-async function settleOwedIn(mountPointId: string): Promise<void> {
-  const owed = owedSummaryRemovals().filter(([, store]) => store === mountPointId);
-  if (owed.length === 0) return;
-  const { docMountPoints, docMountFileLinks } = getRepositories();
-  if (!(await withStrictRepositoryFailures(() => docMountPoints.findById(mountPointId)))) return forgetSummaryRemovalsOwedBy(mountPointId);
-  if (!(await storeTakesWrites(mountPointId, 'conversation-summary-vault-bridge.settle'))) return;
-
-  const settled: OwedRemoval[] = [];
+/**
+ * Remove the copies that are owed in one vault, and hand each that is done to
+ * `settled`. The caller holds the vault ({@link oneChangePerVault}) and has asked
+ * whether it takes a write and whether the chat is back (`settle-removals.ts`).
+ */
+export async function removeOwedSummaries(
+  mountPointId: string,
+  owed: readonly OwedSummary[],
+  settled: (removal: OwedSummary) => void,
+): Promise<void> {
   let summaries: Awaited<ReturnType<typeof summariesByChat>> | null = null;
   let shut = false;
-  try {
-    await forEachRow(owed, async (removal) => {
-      throwIfRunStopped();
-      if (shut) return;
-      const [chatId, , linkId] = removal;
-      try {
-        let paths: string[];
-        if (linkId === null) {
-          summaries ??= await summariesByChat(mountPointId);
-          paths = summaries.paths.get(chatId) ?? [];
-        } else {
-          const link = await withStrictRepositoryFailures(() => docMountFileLinks.findByIdWithContent(linkId));
-          paths = link?.mountPointId === mountPointId ? [link.relativePath] : [];
-        }
-        for (const path of paths) await removeSummaryFile(mountPointId, path, chatId);
-        if (linkId !== null || summaries?.whole) settled.push(removal);
-      } catch (error) {
-        shut = isStoreShut(error);
-        logger.warn('An owed removal of a conversation summary could not be made; the next start tries again', {
-          context: 'file-storage.conversation-summary-vault-bridge', chatId, mountPointId, error: getErrorMessage(error),
-        });
-      }
-    });
-  } finally {
-    // Once for the vault: the list can be long.
-    summaryRemovalsSettled(settled);
-  }
-}
-
-/**
- * Make the removals that are owed. Every start does it, and a store that is
- * switched on. What still cannot be made, because its store is off still or for a
- * failure, stays owed. Parent only.
- */
-export async function settleOwedSummaryRemovals(): Promise<void> {
-  const owed = owedSummaryRemovals();
-  if (owed.length === 0) return;
-  await forEachRow(new Set(owed.map(([, store]) => store)), async (mountPointId) => {
+  await forEachRow(owed, async (removal) => {
     throwIfRunStopped();
+    if (shut) return;
+    const { id: chatId, linkId } = removal;
     try {
-      await oneChangePerVault(mountPointId, () => settleOwedIn(mountPointId));
+      let paths: string[];
+      if (linkId === null) {
+        summaries ??= await summariesByChat(mountPointId);
+        paths = summaries.paths.get(chatId) ?? [];
+      } else {
+        const link = await withStrictRepositoryFailures(() => getRepositories().docMountFileLinks.findByIdWithContent(linkId));
+        paths = link?.mountPointId === mountPointId ? [link.relativePath] : [];
+      }
+      for (const path of paths) await removeSummaryFile(mountPointId, path, chatId);
+      if (linkId !== null || summaries?.whole) settled(removal);
     } catch (error) {
-      throwIfRunStopped();
-      logger.warn('What a vault owes of summary removals could not be looked at; the next start tries again', {
-        context: 'file-storage.conversation-summary-vault-bridge', mountPointId, error: getErrorMessage(error),
+      shut = isStoreShut(error);
+      logger.warn('An owed removal of a conversation summary could not be made; the next start tries again', {
+        context: 'file-storage.conversation-summary-vault-bridge', chatId, mountPointId, error: getErrorMessage(error),
       });
     }
   });
-  logger.info('Looked at the summary removals that were owed', { owed: owed.length, left: owedSummaryRemovals().length });
 }
 
 /**
@@ -533,7 +504,7 @@ export async function settleOwedSummaryRemovals(): Promise<void> {
  * is deleted, and when its summary is withdrawn because a message it covers was
  * changed. Archived characters are not skipped, unlike in the write: this only
  * deletes, so it cannot recreate the folder. Best-effort per character: what stays,
- * in a vault that takes no write or for a failure, is owed ({@link settleOwedSummaryRemovals}).
+ * in a vault that takes no write or for a failure, is owed (`removals-owed.ts`).
  */
 export async function removeConversationSummariesFromVaults(
   input: RemoveConversationSummaryInput
@@ -548,7 +519,7 @@ export async function removeConversationSummariesFromVaults(
     try {
       const target = await vaultOf(characterId);
       if (!target) continue;
-      await oneChangePerVault(target.mountPointId, () => removeSummariesIn(target.mountPointId, input.chatId));
+      await oneChangePerVault(target.mountPointId, () => removeSummariesIn(target.mountPointId, input.chatId, input.chatDeleted === true));
     } catch (error) {
       logger.warn('Failed to remove conversation summary from a character vault', {
         context: 'file-storage.conversation-summary-vault-bridge',

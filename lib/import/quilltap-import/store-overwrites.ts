@@ -15,7 +15,7 @@ import type { StoreSettings } from '@/lib/database/repositories/doc-mount-points
 import type { ExportedDocumentStore } from '@/lib/export/types';
 import { getErrorMessage } from '@/lib/error-utils';
 import { logger } from '@/lib/logger';
-import { forgetSummaryRemovalsOwedBy } from '@/lib/file-storage/summary-removals-owed';
+import { forgetRemovalsOwedBy } from '@/lib/file-storage/removals-owed';
 import { beginStoreBuild, dropStoreBuild, forgetStoreBuild } from '@/lib/mount-index/store-builds';
 import { isStoreThere, readStoreToOverwrite, StoreSwapRefusedError, swapStoreContents, type SwapRefusal } from '@/lib/mount-index/swap-store';
 import { foldStoreName } from '@/lib/mount-index/store-names';
@@ -277,7 +277,7 @@ export class StoreOverwrites {
     try {
       forgetStoreBuild(builtId);
       // What the file brought is not what a removal was owed for.
-      forgetSummaryRemovalsOwedBy(mountPointId);
+      forgetRemovalsOwedBy(mountPointId);
       await getRepositories().docMountPoints.refreshStats(mountPointId);
     } catch (error) {
       moduleLogger.warn('An overwritten store was swapped in, but not all of its records were brought up to date', {

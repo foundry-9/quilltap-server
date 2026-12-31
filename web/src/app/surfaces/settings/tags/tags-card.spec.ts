@@ -15,7 +15,7 @@ const STYLE = {
 const PLAIN = { id: 'tag-2', name: 'Barometers', visualStyle: null, totalUsage: 2 };
 
 describe('qt-tags-card', () => {
-  async function render({ put, tags }: { put?: (request: RecordedRequest) => unknown; tags?: object[] } = {}) {
+  async function render({ put, tags, owedBy = [] }: { put?: (request: RecordedRequest) => unknown; tags?: object[]; owedBy?: object[] } = {}) {
     const list = tags ?? [{ id: 'tag-1', name: 'Villains', quickHide: false, visualStyle: STYLE, totalUsage: 0 }, PLAIN];
     const answer = (id: string) => put ?? ((request: RecordedRequest) => ({ tag: { ...(list.find((tag) => (tag as { id: string }).id === id) ?? {}), ...(request.body as object) } }));
     // Read at each request, so a spec may change an answer part-way.
@@ -25,7 +25,7 @@ describe('qt-tags-card', () => {
         'GET /api/v1/tags': () => routes['GET /api/v1/tags'](),
         'PUT /api/v1/tags/tag-1': answer('tag-1'),
         'PUT /api/v1/tags/tag-2': answer('tag-2'),
-        'DELETE /api/v1/tags/tag-2': { success: true },
+        'DELETE /api/v1/tags/tag-2': { success: true, owedBy },
       },
     });
     await bed.until(() => expect(bed.element.textContent).toContain('Tag Appearance'));
@@ -321,6 +321,22 @@ describe('qt-tags-card', () => {
     button('Delete tag', element.querySelector('[role="alertdialog"]')!).click();
     await until(() => expect(said).toHaveBeenCalledWith('Tag deleted'));
     expect(requests.some((request) => request.method === 'DELETE')).toBe(true);
+  });
+
+  const STORES = ['Harbour Papers', 'The Annex', 'The Loft', 'The Cellar', 'The Attic'].map((name, at) => ({ id: `s${at}`, name }));
+  const GONE = 'The tag is gone from the books.';
+  it.each([
+    ['one frozen', [{ ...STORES[0], reason: 'frozen' }], `${GONE} "Harbour Papers" still carries it, being frozen, and will be tidied the moment it thaws.`],
+    ['two frozen', STORES.slice(0, 2).map((store) => ({ ...store, reason: 'frozen' })), `${GONE} "Harbour Papers" and "The Annex" still carry it, being frozen, and will be tidied as each thaws.`],
+    ['five frozen', STORES.map((store) => ({ ...store, reason: 'frozen' })), `${GONE} "Harbour Papers", "The Annex", "The Loft" and 2 more still carry it, being frozen, and will be tidied as each thaws.`],
+    ['one of each reason', (['frozen', 'converting', 'unwritable'] as const).map((reason, at) => ({ ...STORES[at], reason })),
+      `${GONE} "Harbour Papers" still carries it, being frozen, and will be tidied the moment it thaws. "The Annex" still carries it, being in the hands of the converters, and will be tidied when Quilltap next starts. "The Loft" still carries it, having declined the pen, and will be tidied when Quilltap next starts.`],
+  ])('says which stores carry a deleted tag still, and why: %s', async (_which, owedBy, sentence) => {
+    const { element, said, until } = await render({ owedBy });
+    button('Delete tag Barometers').click();
+    await until(() => expect(element.querySelector('[role="alertdialog"]')).not.toBeNull());
+    button('Delete tag', element.querySelector('[role="alertdialog"]')!).click();
+    await until(() => expect(said).toHaveBeenCalledWith(sentence));
   });
 
   it('does not send a waiting colour to a tag that has been deleted', async () => {

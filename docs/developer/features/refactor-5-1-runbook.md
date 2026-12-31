@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 190 of 548 rows have landed; the last is S1.P7 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 191 of 548 rows have landed; the last is S9.P33 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -848,7 +848,7 @@ Rows added during the run. Each gathers cases that landed rows left behind and t
 | S9.P30 | A private fix | S9.P6 | B C |  | private | 2026-12-31 |
 | S9.P31 | A sync into a switched-off store is refused |  | B C |  | #1499 | 2026-12-31 |
 | S9.P32 | A switched-off store takes no write of any kind | S9.P31 | B ! |  | #1507 | 2026-12-31 |
-| S9.P33 | Switching a store off freezes it *(parts)* | S9.P32 | B W C ! | may not be deferred | #1512 | part 1: 2026-12-31 |
+| S9.P33 | Switching a store off freezes it *(parts)* | S9.P32 | B W C ! | may not be deferred | #1512, #1527, #1529 | 2026-12-31 |
 | S14.P31 | Cases left by S14.P28 | S14.P28 | B |  | L435, L436 |  |
 | S3.P29 | Cases left by S3.P24 | S3.P24 |  |  |  |  |
 | S17.P42 | Cases left by S17.P37, S17.P38 | S17.P37, S17.P38 |  |  |  |  |
@@ -1105,3 +1105,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2026-12-31 — S16.P4 landed after one rework round. Its readers found that a copy made through a read-only connection could not roll back the journal a killed process leaves, which would have stopped a cutover migration's safety copy; the copy door now recovers such a file first. What the row leaves is #1545 (snapshot folders are never cleaned up, no limit or free-space check on snapshot calls, Ctrl-C during an offline copy) and #1546 (`db integrity` beside a running server). The live pass ran on a copy of the scratch instance: the CLI asked the running server for all three copies, and with the server stopped it took the lock and copied.
 - 2026-12-31 — S12.P7 landed after two rework rounds, with two decisions made during the run (the spec's §8 has both). A check that keeps failing is asked again less and less often, up to once a day, and while the classifier fails for everyone only one chat with failures is tried per scan: without a bound, one chat cost 432 classifier calls a day. And evidence of danger in a reply stands however untidy the rest of it is; "unknown" replaces only an answer that would otherwise read as clear. Both moderation plugins now fail on an empty result. What the row leaves is #1554.
 - 2026-12-31 — S1.P7 landed. It was built outside the run from a written brief (D23) and reviewed here against that brief: the server code and the tests match it, and the dialog, which the brief gave only as rules, passes the brief's spec. Choices the brief made that the spec's entry did not: a failure is `{ scope, label, reason }`; a second try is its own action, `scene-close-refile`, under a lock per close; "already filed" is the sum of the item counts of a close's entry rows; a refile never touches standing facts; the sweep cursors move also for a history that failed.
+- 2026-12-31 — S9.P33's second part landed after two rework rounds and a take-over, and the row is done. Decided by the owner during it: a restore brings every store back with the switch the backup had, so a built-in store that was frozen in the backup comes back frozen, is said so, can be unfrozen, and after that cannot be frozen again. Found by its readers and closed in the row: a note about a dropped write named garments and objects that nobody had touched, to the whole room; a note now names only what the call was about, and only to readers who had seen it. Which garments exist is asked of the wardrobe's own reader. What the row leaves is #1557.

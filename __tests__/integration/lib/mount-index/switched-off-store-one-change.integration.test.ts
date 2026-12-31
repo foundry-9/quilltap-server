@@ -259,7 +259,7 @@ describe('another object that the same turn puts where the given one was', () =>
     expect(await w.told()).toEqual([expect.stringMatching(/the new file "Torch\.json" .* was not saved/)]);
   });
 
-  it('by the create tool: the same; the id it equipped stays in the carried list and names nothing', async () => {
+  it('by the create tool: the same; the id it equipped leaves the carried list, since it names nothing (#1529)', async () => {
     const w = await torches();
     let before: unknown[] = [];
     let second = '';
@@ -270,8 +270,8 @@ describe('another object that the same turn puts where the given one was', () =>
     expect(filesOf(w.giver.vault)).toEqual(before);
     expect(await w.own()).not.toContain(second);
     expect(await w.told()).toHaveLength(1);
-    expect(await w.carried()).toContain(second);
-    // The line that she took up the second one stands too.
+    // The first is still hers, and carried; the line that she took up the second stands, with the Librarian's note after it.
+    expect(await w.carried()).not.toContain(second);
     expect(await w.said()).toBe(1);
   });
 

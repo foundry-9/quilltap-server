@@ -94,6 +94,8 @@ You can read and discard waiting letters under **Letters waiting** in the disgui
 
 **A character cannot send mail.** The mail tools must be available to that character. See [Tools Usage](tools-usage.md). Models that do not support tools cannot call them at all. You can still send letters for them with the **Post a letter** button.
 
+**A letter could not be sent, or was reported as sent and then not delivered.** The recipient's vault is frozen in the Scriptorium, or is being converted, and nothing can be put in its mailbox. A letter that you or a character sends then is refused. In an autonomous room, letters are delivered at the end of the turn. If the vault was frozen before that, Suparṇā says that the letter was not delivered. Untick **Frozen** for the vault and send the letter again. A letter that was already in a frozen vault and had not been announced is announced once the vault is unfrozen.
+
 **I want to keep a copy of what I sent.** The Post Office does not keep one. Copy the text first, or look in the recipient's `Mail/` folder.
 
 **Is this the same as whispering?** No. A whisper is a message in the chat that only some participants see. A letter is a document that lives in the recipient's vault. See [Whispers](chat-multi-character.md) for the chat feature.

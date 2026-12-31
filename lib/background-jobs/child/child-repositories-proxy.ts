@@ -30,6 +30,7 @@ import { classifyRepositoryMethod, syntheticWriteResult, travelsAtOnce } from '@
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { ChildWritePayload } from '../ipc-types';
 import { currentChange } from '@/lib/process/one-change';
+import { currentToolCall } from '@/lib/process/tool-call';
 import { logger } from '@/lib/logger';
 import { noteStoreMadeInJob, runWithStoresMadeInJob } from '@/lib/mount-index/stores-made-in-job';
 import { getJobFolderEnsureCache, runWithJobFolderCache, type JobMoves } from './job-folder-cache';
@@ -425,7 +426,8 @@ export function appendWrite(method: string, args: unknown[]): boolean {
     return sanitized;
   });
   const oneChange = currentChange();
-  scope.writes.push({ method, args: safeArgs, ...(oneChange && { oneChange }) });
+  const toolCall = currentToolCall();
+  scope.writes.push({ method, args: safeArgs, ...(oneChange && { oneChange }), ...(toolCall && { toolCall }) });
   scope.recentlyWrittenKeys.add(method);
   return true;
 }

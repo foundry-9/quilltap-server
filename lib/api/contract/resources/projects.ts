@@ -66,7 +66,7 @@ export const projects = defineResource({
         },
       },
       DELETE: {
-        default: destructive('Delete a project, detaching its chats and files'),
+        default: destructive('Delete a project, detaching its chats and files; answers the stores whose files name it still, each with the reason (frozen, converting or unwritable)', { response: 'DeletedFromFilesResponse' }),
         actions: {
           'remove-character': write('Remove a character from the roster', { input: removeCharacterSchema }),
           'remove-chat': write('Take a chat out of the project', { input: removeChatSchema }),

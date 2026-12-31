@@ -280,6 +280,7 @@ export async function executeRunCustomTool(
     state: result.state,
     message: result.message,
     whispered,
+    ...(outcome.notApplied ? { notApplied: outcome.notApplied } : {}),
   };
 }
 
@@ -294,5 +295,6 @@ export function formatRunCustomResults(output: RunCustomToolOutput): string {
     return `Custom tool error: ${output.error || 'Unknown error'}`;
   }
   const whisper = output.whispered ? ' (whispered — only you saw this)' : '';
-  return `${output.tool}: ${output.message} [${output.state}]${whisper}`;
+  const undone = output.notApplied ? `\n${output.notApplied}` : '';
+  return `${output.tool}: ${output.message} [${output.state}]${whisper}${undone}`;
 }

@@ -2,7 +2,7 @@
  * Deleting a project (`handleDeleteProject`): its chats stop naming it, and
  * every file filed for it by subject stops naming it too (refactor 4.17
  * Phase 11: an older `files` row's `projectId` became its link's subject, so
- * `removeSubjectFromAllLinks` replaces clearing the rows). The files
+ * `deleteWithItsId` replaces clearing the rows). The files
  * themselves stay where they are.
  */
 
@@ -17,12 +17,20 @@ jest.mock('@/lib/history/manage', () => ({
   deleteHistoryOfOwner: jest.fn(async () => undefined),
 }))
 
+jest.mock('@/lib/file-storage/deleted-ids', () => ({ deleteWithItsId: jest.fn() }))
+
+import { deleteWithItsId } from '@/lib/file-storage/deleted-ids'
 import { handleDeleteProject } from '@/server/routes/v1/projects/[id]/actions/project-crud'
 
 const PROJECT_ID = 'project-1'
 
 function makeCtx(project: unknown = { id: PROJECT_ID }) {
   const order: string[] = []
+  jest.mocked(deleteWithItsId).mockReset().mockImplementation(async (_kind, _id, remove) => {
+    order.push('subjects')
+    await remove()
+    return { files: 3, owedBy: [] }
+  })
   return {
     order,
     ctx: {
@@ -40,10 +48,6 @@ function makeCtx(project: unknown = { id: PROJECT_ID }) {
           update: jest.fn(async () => null),
         },
         docMountFileLinks: {
-          removeSubjectFromAllLinks: jest.fn(async () => {
-            order.push('subjects')
-            return 3
-          }),
           moveLink: jest.fn(),
         },
       },
@@ -60,7 +64,7 @@ describe('handleDeleteProject', () => {
     expect(res.status).toBe(200)
     expect(ctx.repos.chats.update).toHaveBeenCalledWith('chat-1', { projectId: null })
     expect(ctx.repos.chats.update).toHaveBeenCalledWith('chat-2', { projectId: null })
-    expect(ctx.repos.docMountFileLinks.removeSubjectFromAllLinks).toHaveBeenCalledWith(PROJECT_ID)
+    expect(deleteWithItsId).toHaveBeenCalledWith('project', PROJECT_ID, expect.any(Function))
     expect(ctx.repos.projects.delete).toHaveBeenCalledWith(PROJECT_ID)
     expect(order).toEqual(['subjects', 'project'])
     // No file is moved: the files stay where they are.
@@ -73,7 +77,7 @@ describe('handleDeleteProject', () => {
     const res = await handleDeleteProject(PROJECT_ID, ctx as never)
 
     expect(res.status).toBe(404)
-    expect(ctx.repos.docMountFileLinks.removeSubjectFromAllLinks).not.toHaveBeenCalled()
+    expect(deleteWithItsId).not.toHaveBeenCalled()
     expect(ctx.repos.projects.delete).not.toHaveBeenCalled()
   })
 })

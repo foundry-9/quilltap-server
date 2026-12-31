@@ -33,6 +33,7 @@
  */
 
 import { createServiceLogger } from '@/lib/logging/create-logger'
+import { idsOfThingsGone, withoutGone } from '@/lib/file-storage/removals-owed'
 import { readEach } from '@/lib/database/repositories/read-each'
 import { readOr } from '@/lib/database/repositories/read-or'
 import { getRepositories } from '@/lib/repositories/factory'
@@ -291,7 +292,7 @@ async function subjectFacts(
   const repos = getRepositories()
   const linkIds = Array.from(new Set([link.id, ...sisters.map((s) => s.linkId)]))
   const bySubject = await repos.docMountLinkMeta.findSubjectsByLinkIds(linkIds)
-  const subjectIds = Array.from(new Set(Array.from(bySubject.values()).flat()))
+  const subjectIds = withoutGone(Array.from(new Set(Array.from(bySubject.values()).flat())), await idsOfThingsGone())
 
   const chats = new Map<string, ChatMetadata>()
   const named: string[] = []

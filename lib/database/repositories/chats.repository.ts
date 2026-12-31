@@ -554,6 +554,7 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
             await removeConversationSummariesFromVaults({
               chatId: id,
               participantCharacterIds,
+              chatDeleted: true,
             });
           } catch (error) {
             logger.warn('Failed to sweep conversation summaries from vaults', {

@@ -32,6 +32,7 @@ import {
 import { CharacterArchivedError } from '@/lib/characters/archive-guard';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { isStoreShut } from '@/lib/mount-index/file-op-error';
+import { postLanternPictureNotKept } from '@/lib/services/lantern-notifications/writer';
 
 const LOG_CONTEXT = 'background-jobs.wardrobe-item-image';
 
@@ -104,6 +105,7 @@ export async function handleWardrobeItemImageGeneration(job: BackgroundJob): Pro
         jobId: job.id,
         itemId: payload.itemId,
       });
+      if (payload.chatId) await postLanternPictureNotKept({ chatId: payload.chatId, picture: `the picture of "${home.item.title}"`, refusal: error });
       return;
     }
     if (error instanceof CharacterArchivedError) {

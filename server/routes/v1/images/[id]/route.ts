@@ -7,6 +7,7 @@
  * POST /api/v1/images/[id]?action=remove-tag - Remove tag from image
  */
 
+import { idsOfThingsGone, withoutGone } from '@/lib/file-storage/removals-owed';
 import { guardLinkStore } from '@/lib/files/link-store-guard';
 import { createContextParamsHandler, exists } from '@/lib/api/middleware';
 import { dispatchAction } from '@/lib/api/middleware/actions';
@@ -138,7 +139,7 @@ export const GET = createContextParamsHandler<{ id: string }>(async (_req, { use
 
     // Determine tag types
     const characterIds = new Set(allCharacters.map(c => c.id));
-    const tags = meta.tags.map((tagId: string) => {
+    const tags = withoutGone(meta.tags, await idsOfThingsGone()).map((tagId: string) => {
       let tagType: 'CHARACTER' | 'CHAT' | 'THEME' = 'THEME';
       if (characterIds.has(tagId)) {
         tagType = 'CHARACTER';

@@ -2,7 +2,9 @@ import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signa
 import { QueryClient, hashKey, injectMutation } from '@tanstack/angular-query';
 
 import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher';
+import type { DeletedFromFilesResponse } from '@/lib/api/contract/responses';
 import { queryKeys } from '@/lib/query/keys';
+import { deletedText } from '@/lib/ui/still-filed-under';
 import type { TagVisualStyle } from '@/lib/schemas/types';
 import { DEFAULT_TAG_STYLE, mergeWithDefaultTagStyle } from '@/lib/tags/styles';
 import { compareTitles } from '@/lib/utils/title-sort';
@@ -310,7 +312,7 @@ export class TagsCard {
     mutationFn: ({ tagId, patch }: { tagId: string; patch: TagPatch }) => this.putTag(tagId, patch),
   }));
   protected readonly deleter = injectMutation(() => ({
-    mutationFn: (tagId: string) => apiFetch(`/api/v1/tags/${tagId}`, { method: 'DELETE' }),
+    mutationFn: (tagId: string) => apiFetch<DeletedFromFilesResponse>(`/api/v1/tags/${tagId}`, { method: 'DELETE' }),
   }));
 
   constructor() {
@@ -534,11 +536,11 @@ export class TagsCard {
 
   protected async deleteTag(id: string): Promise<void> {
     try {
-      await this.deleter.mutateAsync(id);
+      const { owedBy } = await this.deleter.mutateAsync(id);
       // Nothing is left to save a waiting colour to
       this.takePendingColors(id);
       this.styleEdits.delete(id);
-      this.toasts.success('Tag deleted');
+      this.toasts.success(deletedText('Tag deleted', 'tag', owedBy));
       this.confirmingId.set(null);
       // Every reader of the tag list refreshes from the one entry, which pays any refresh owed
       if (this.styleEdits.size === 0) this.refreshOwed = false;

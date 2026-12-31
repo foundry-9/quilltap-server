@@ -26,7 +26,11 @@
  *   2. Effects apply BEFORE the Pascal post. If the post then fails, the
  *      effects stand — they happened — and the entrance reports the missing
  *      announcement. A throw inside `executeCustomTool` means no effects were
- *      ever applied.
+ *      ever applied. An effect whose document store is frozen is refused; the
+ *      author's message says that it happened, so the post and the model's
+ *      answer add that it did not (`notApplied`). One that is refused only
+ *      later, when a background turn's writes are made, is told then
+ *      (`lib/background-jobs/host/undone-work.ts`).
  *   3. Pascal never announces a run that did not happen. A refused run comes
  *      back as `{ ok: false }` and the entrance hands it to Prospero.
  *   4. Operator intervention: an intervenable run reached by a model or a
@@ -57,14 +61,15 @@ import {
   type CustomToolRunResult,
   type DiscoveredCustomTool,
 } from '@/lib/pascal/custom-tools';
-import { applyCustomToolEffects, type AppliedEffect } from '@/lib/pascal/side-effects';
+import { applyCustomToolEffects, type AppliedEffect, type EffectNotApplied } from '@/lib/pascal/side-effects';
 import { buildCustomToolLlmInvoker, type CustomToolConsultContext } from '@/lib/pascal/llm-consult';
 import { displayTitle } from '@/lib/pascal/custom-tool.types';
 import { flattenProgressions } from '@/lib/progressions/engine';
 import { collectToolVocabulary } from '@/lib/pascal/tool-vocabulary';
 import { loadInventoryContext, type LoadedInventoryContext } from '@/lib/inventory/context';
 import { resolveStateCascade, type GroupScope, type StateCascadeResult } from '@/lib/state/state-cascade';
-import { buildPascalResultContent, postPascalResult, type PascalMeta } from '@/lib/services/pascal/writer';
+import { asToolCall } from '@/lib/process/tool-call';
+import { buildPascalResultContent, notAppliedText, postPascalResult, type PascalMeta } from '@/lib/services/pascal/writer';
 import type { ChatMetadata, MessageEvent } from '@/lib/schemas/chat.types';
 import { currentTurnKeepAlive, currentTurnStopSignal } from '@/lib/chat/turn-control';
 import { isIntervenable } from '@/lib/pascal/intervention/eligibility';
@@ -135,7 +140,11 @@ export interface RunCustomToolParams {
 }
 
 export type RunCustomToolOutcome =
-  | { ok: true; result: CustomToolRunResult; posted: MessageEvent | null; appliedEffects: AppliedEffect[] }
+  | {
+    ok: true; result: CustomToolRunResult; posted: MessageEvent | null; appliedEffects: AppliedEffect[];
+    /** What did not happen of the outcome, for whoever is told of it: its store is frozen. */
+    notApplied?: string;
+  }
   | { ok: false; reason: string; whisper: boolean }
   /** The operator set the table aside: nothing was applied and nothing posted. */
   | { ok: 'vetoed' };
@@ -244,39 +253,50 @@ export async function runCustomTool(params: RunCustomToolParams): Promise<RunCus
     }
   }
 
-  // The applier never throws. `characterId` null → metadata, progress and
-  // wardrobe effects skip.
-  const appliedEffects = result.effects?.length
-    ? await applyCustomToolEffects({
-        userId,
-        chatId,
-        toolName: result.tool,
-        effects: result.effects,
-        ...(await freshEffectBases(params, result, { cascade, metadataSnapshot: metadata })),
-        characterId,
-        ...(params.onMetadataWritten ? { onMetadataWritten: params.onMetadataWritten } : {}),
-        nowMs,
-        inventory,
-        // The presentation title is the one the post wears, a hold's edit
-        // included, so the filed record and the announcement agree.
-        filing: {
-          toolTitle: presentation.title,
-          projectId: chat?.projectId ?? null,
-          chatTitle: chat?.title ?? null,
-          characterName,
-        },
-        ...turnContainersOf(params),
-      })
-    : [];
-
   const whispered = result.visibility === 'whisper';
   const targetParticipantIds = whispered && params.whisperTargetIds?.length ? params.whisperTargetIds : null;
+
+  // The applier never throws. `characterId` null → metadata, progress and
+  // wardrobe effects skip.
+  const undone = new Set<EffectNotApplied>();
+  const applyEffects = async (effects: NonNullable<CustomToolRunResult['effects']>) => applyCustomToolEffects({
+    userId,
+    chatId,
+    toolName: result.tool,
+    effects,
+    onStoreShut: (effect) => undone.add(effect),
+    ...(await freshEffectBases(params, result, { cascade, metadataSnapshot: metadata })),
+    characterId,
+    ...(params.onMetadataWritten ? { onMetadataWritten: params.onMetadataWritten } : {}),
+    nowMs,
+    inventory,
+    // The presentation title is the one the post wears, a hold's edit
+    // included, so the filed record and the announcement agree.
+    filing: {
+      toolTitle: presentation.title,
+      projectId: chat?.projectId ?? null,
+      chatTitle: chat?.title ?? null,
+      characterName,
+    },
+    ...turnContainersOf(params),
+  });
+  // A run of its own for whoever answers for its writes: a phrase starts one outside any
+  // tool call, and those who read the outcome are not always the caller alone.
+  const appliedEffects = result.effects?.length
+    ? await asToolCall(
+      { tool: 'run_custom', callerId: params.callerParticipantId, toldTo: targetParticipantIds },
+      () => applyEffects(result.effects!),
+    )
+    : [];
+  const notApplied = undone.size > 0 ? notAppliedText([...undone]) : null;
 
   const toolTitle = presentation.title;
   const { content, opaqueContent } = buildPascalResultContent({
     toolTitle,
     ...(result.chipLabel ? { chipLabel: result.chipLabel } : {}),
     message: result.message,
+    // Spoken by the character, the outcome has no croupier to add his regrets.
+    ...(notApplied ? { notApplied: { ...notApplied, ...(presentation.announcer === 'character' && characterId ? { content: notApplied.opaque } : {}) } } : {}),
   });
 
   // `announceAsCharacter`: the rolling character speaks the outcome in Pascal's
@@ -323,12 +343,13 @@ export async function runCustomTool(params: RunCustomToolParams): Promise<RunCus
     invokedBy: params.invokedBy,
     state: result.state,
     effects: appliedEffects.length,
+    notApplied: [...undone],
     whispered,
     announcedBy: announcerCharacterId ? 'character' : 'pascal',
     posted: posted !== null,
   });
 
-  return { ok: true, result, posted, appliedEffects };
+  return { ok: true, result, posted, appliedEffects, ...(notApplied ? { notApplied: notApplied.opaque } : {}) };
 }
 
 /** The group tier a run reads: the rolling character's own groups, or none for a run nobody made. */
