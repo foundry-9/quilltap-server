@@ -56,7 +56,7 @@ function freshCopy(): SyncModule {
   return loaded as SyncModule;
 }
 
-const store = { id: 'store-1', name: 'Lore', mountType: 'database', conversionStatus: 'idle', scanStatus: 'idle', storeType: 'documents', excludePatterns: [], basePath: '' } as unknown as DocMountPoint;
+const store = { id: 'store-1', name: 'Lore', mountType: 'database', enabled: true, conversionStatus: 'idle', scanStatus: 'idle', storeType: 'documents', excludePatterns: [], basePath: '' } as unknown as DocMountPoint;
 
 const options: SyncOptions = {
   targetPath: '/tmp/qt-sync-process-wide',

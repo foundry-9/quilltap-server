@@ -229,13 +229,15 @@ const handleSync: ActionHandler<IdParams> = async (req, { repos }, { id }) => {
     return successResponse(report);
   } catch (error) {
     if (error instanceof SyncRefusedError) {
-      // The store is the wrong kind, archived, or busy — all of which the
+      // The store is the wrong kind, archived, switched off or busy — all of which the
       // operator can act on, none of which is a server fault.
       return error.code === 'SYNC_IN_PROGRESS' || error.code === 'CONVERSION_IN_PROGRESS' ||
-             error.code === 'SCAN_IN_PROGRESS'
+             error.code === 'SCAN_IN_PROGRESS' || error.code === 'STORE_DISABLED'
         ? errorResponse(error.message, 409, { typed })
         : errorResponse(error.message, 400, { typed });
     }
+    // The store was deleted while the sync was being planned.
+    if (error instanceof FileOpError) return fileOpFailure(error, 'sync', { mountPointId: id });
     if (error instanceof ManifestMismatchError) {
       return conflict(error.message);
     }

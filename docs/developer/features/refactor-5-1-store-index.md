@@ -1002,3 +1002,40 @@ Left:
 ### S9.P30, 2026-12-31
 
 Landed 2026-12-31. Private findings: see .claude/plans/.
+
+### S9.P31, 2026-12-31
+
+#1499 had a failing test first, through the route on a real instance: a sync in each direction, a preview in each direction, a sync into a folder that is not there, and a store switched off, converted or deleted while the sync is planned. A preview wrote nothing before this row either; it answered with a plan, and is now refused.
+
+- `assertSyncable` asks `guardStoreWrite` with the new verb `sync` (flag `canWrite`), so that the refusals of the sync and of the other writers are one list. It keeps what the guard does not say: the store is database-backed, no scan is running, and the vault is not an archived character's.
+- The error is still a `SyncRefusedError`, with the guard's sentence. A switched-off store has the code `STORE_DISABLED` and answers 409; a conversion keeps `CONVERSION_IN_PROGRESS`, with the guard's words in place of the sync's own.
+- The route is the only caller of the engine, and `quilltap stores sync` posts to it. No job, schedule, start-up phase or watcher syncs.
+- **The store is asked twice**: when the sync starts, and with its row read again when the plan is made, just before the first change. A store that was deleted by then is a 404.
+- **A sync that has already begun finishes.** A first version of this row asked before each change and stopped the run. The stop could fall between the two halves of one change, and the next run then lost text: a new file's older description, or the edit of one name of a linked file. `switched-off-store.integration.test.ts` runs both cases with the store switched off after each change.
+- `store-write-guard-chokepoint.test.ts` holds both calls, that no change is applied outside `applyPlan`, and that the guard is not asked inside it.
+
+Departures:
+
+- A refusal is 409, as the sync's other refusals and the guard's own are, and not the 423 of `lib/domain-error.ts`: the CLI reads a 423 as a held instance lock.
+- `docs/developer/API.md` said 409 for a store that is not database-backed and for an archived vault. The route has always answered 400, and the page now says so.
+
+- The folder a sync is given is made before the plan, as before. When it was missing and the store is switched off while the plan is made, an empty folder is left.
+
+Left in the sync:
+
+- **Two holes in the planner**, older than this row. A crash or a failed action in the middle of a run can still reach them. (1) A file on disk with an older description is new to the store: the file is stored and its description is not. The next run has no record, so it compares clocks; the store's empty description, which nobody set, has the time of the file, wins, and removes the description on disk (`planDescription`). (2) Two names in the store are one linked file, and one of the two files on disk was edited: the store takes the edit, and the file under the other name is not written. If that one has the newer time and there is no record, the next run takes its old text for the newer, and all four copies get the old text. (#1508)
+- **A store that is switched off, converted or deleted during a run is not noticed by that run**, because stopping between the halves of one change loses text. The lease (S9.P7 to S9.P9) is what can make a conversion wait.
+
+Left, writers that change a store while it is switched off. None is touched by this row. The owner ruled on 2026-12-31 that a switched-off store takes none of these either, Quilltap's own records included; a later row does it.
+
+- **A hard link into a switched-off store** (`fanOutGroupFileId` and its callers `linkDocumentContent` and `linkBlobContent`, `doc-mount-file-links.repository.ts`): a new text for a file in one database store is also given to its other names in stores that are switched off. Seen with a sync; every other writer of a database store goes through the same two functions. Folder stores refuse this since S8.P12 (`guardOtherNames`).
+- The operator's own **Scan** (`scanStore`, `store-admin.ts`) and **Re-chunk** (`reindexLinks`, `reindex.ts`) do not ask about `enabled`. They write the index of the store, not its files. The scan at a start skips such a store.
+- The doors of `database-store.ts` let a switched-off store through on purpose, for Quilltap's own records. Through them, edits that a person or a character makes get in as well: scenarios (`lib/scenarios/location.ts`), image styles and depiction guidelines (`writeStoreFile`, `lib/image-gen/aesthetic.ts`), subprompts, wardrobe and inventory items and their folders (`lib/characters/vault/items.ts`, `item-folder-ops.ts`), the fields of characters, projects and groups, mail (`lib/post-office/mailbox.ts`), General's `state.json` (`general-state.ts`: the settings page, the state tool, the side effects of custom tools), `Wardrobe/instructions.md` (`wardrobe-instructions.ts`), and the optimizer's file in `Suggestions/` (`character-optimizer.service.ts`).
+- Records copied into vaults through the same doors: chat summaries (`conversation-summary-vault-bridge.ts`) and Commonplace digests (`commonplace-digest-vault-bridge.ts`), and the Commonplace files a restore readdresses (`restore.ts`).
+- Writers that pass `allowDisabled` and that a character's tool or an autonomous room can reach: the Lantern store (`generate_image`, the story-background job), avatar history, pictures of wardrobe items, and the writers of a vault's folders. The others that pass it are listed in `MAY_WRITE_WHEN_DISABLED` in the gate.
+- Tags and subjects of a file (`docMountLinkMeta.addTag`, `addSubjects`), and `refileOnly` in `replace-stored-file.ts`.
+- The start-up passes `sync-conversation-summary-titles.ts`, `move-shared-wardrobe-to-general.ts` and `settle-legacy-file-references.ts`.
+- `writeCaption` leaves the guard to its caller, and these do not ask: the attach route (`chats/[id]/files`), and `importCaption`. `auto-describe-attachment.ts`, which a character's `describe_image` reaches too, writes the description on every link without one to the same bytes, in any store.
+- `deleteWardrobeItemImageLink` (`wardrobe-image-bridge.ts`) and the archive's prune (`archive-service.ts`) delete links without asking, during a conversion too. `writeCharacterAvatarToVault` replaces the main portrait the same way.
+
+Added at the landing by the coordinator (2026-12-31): the writers that do not ask the guard are #1507, which row S9.P32 closes; the fence also refuses a helper of the sync's own inside `applyPlan`; the short sentence in the help, the CHANGELOG and the CLI's README reads "a sync that has begun to change files finishes", since one switched off while its plan is made is refused. Not decided: whether a dry run of a store that is switched off, and a sync towards the disk that only reads it, should be allowed; both are refused.

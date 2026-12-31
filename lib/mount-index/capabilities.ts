@@ -87,7 +87,7 @@ export function deriveMountCapabilities(mp: DocMountPoint): MountCapabilities {
 // ============================================================================
 
 /** What a writer is about to do to a store; each maps to one capability flag. */
-export type StoreWriteVerb = 'write' | 'delete' | 'createFolder' | 'moveIn' | 'moveOut';
+export type StoreWriteVerb = 'write' | 'delete' | 'createFolder' | 'moveIn' | 'moveOut' | 'sync';
 
 const VERB_FLAG: Record<StoreWriteVerb, keyof MountCapabilities> = {
   write: 'canWrite',
@@ -95,6 +95,7 @@ const VERB_FLAG: Record<StoreWriteVerb, keyof MountCapabilities> = {
   createFolder: 'canCreateFolder',
   moveIn: 'canMoveIn',
   moveOut: 'canMoveOut',
+  sync: 'canWrite',
 };
 
 const VERB_PHRASE: Record<StoreWriteVerb, string> = {
@@ -103,6 +104,7 @@ const VERB_PHRASE: Record<StoreWriteVerb, string> = {
   createFolder: 'create a folder in',
   moveIn: 'move or copy a file into',
   moveOut: 'move a file out of',
+  sync: 'sync',
 };
 
 export interface StoreWritableOptions {

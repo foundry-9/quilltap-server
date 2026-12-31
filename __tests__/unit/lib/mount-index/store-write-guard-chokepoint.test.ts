@@ -68,6 +68,8 @@ const GUARDED: Record<string, string[]> = {
   'lib/documents/core/delete.ts': ['deleteDocument'],
   'lib/mount-index/link-groups.ts': ['unlinkFileFromGroup'],
   'lib/tools/handlers/doc-edit/blob-handlers.ts': ['handleWriteBlob'],
+  // When a sync starts, its preview included, and again before its first change.
+  'lib/mount-index/sync/index.ts': ['assertSyncable'],
 }
 
 /** Routes that write without passing through one of the functions above. */
@@ -131,6 +133,20 @@ describe('the writers\' guard', () => {
     const move = bodyOf(source, 'moveFolder')
     expect(move).toMatch(/moveFolderWithinMount\(/)
     expect(move).toMatch(/planFolderTransfer\(input, 'move'\)/)
+  })
+
+  it('a sync asks when it starts, and again before its first change', () => {
+    const source = read('lib/mount-index/sync/index.ts')
+    expect(bodyOf(source, 'syncMountPoint')).toMatch(/await assertSyncable\(mountPoint\)/)
+    expect(bodyOf(source, 'runSync')).toMatch(/loadStoreForWrite\([^)]*\);\s*if \(now\) await assertSyncable\(now\);\s*await applyPlan\(/)
+    const plan = bodyOf(source, 'applyPlan')
+    for (const change of ['applyStoreAction(', 'applyDiskAction(']) {
+      expect(source.split(change)).toHaveLength(plan.split(change).length)
+    }
+    // A run that has begun finishes: stopped between the two halves of one change, it loses text.
+    expect(plan).not.toMatch(GUARD)
+    // Nor through a helper of the sync's own: the store's row is not read there at all.
+    expect(plan).not.toMatch(/\b(assertSyncable|loadStoreForWrite|refusalNow|docMountPoints\.find\w*)\s*\(/)
   })
 
   it('moveDatabaseDocument is moveDatabaseFile', () => {
@@ -199,7 +215,7 @@ defineFence({
       matches: 2,
     },
     'lib/file-storage/character-vault-bridge.ts#writeCharacterAvatarToVault': {
-      reason: 'the main portrait, written only for a character just created, and for the built-in ones at start-up and by Reset Built-in Characters',
+      reason: 'the main portrait (kind main), written only for a character just created, and for the built-in ones at start-up and by Reset Built-in Characters; the pictures of kind history go through writeStoreBlob, with the bypass',
       matches: 1,
     },
     'lib/import/quilltap-import/import-document-stores.ts': {
@@ -211,7 +227,7 @@ defineFence({
       matches: 1,
     },
     'lib/mount-index/sync/apply-store.ts#writeStoreFile': {
-      reason: 'a sync refuses a store that is being converted when it starts (assertSyncable), and mirrors one that is switched off',
+      reason: 'a sync asks the guard when it starts and again before its first change (assertSyncable, sync/index.ts)',
       matches: 1,
     },
   },

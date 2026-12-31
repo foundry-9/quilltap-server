@@ -20,7 +20,9 @@ import path from 'path';
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import { getArchivedCharacterVaultMountPointIds } from '@/lib/mount-index/character-vault';
+import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { checkPersistentTarget } from '@/lib/mount-index/persistent-target';
+import { guardStoreWrite, loadStoreForWrite } from '@/lib/mount-index/store-write-guard';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { processSingleton } from '@/lib/utils/process-singleton';
 import {
@@ -101,6 +103,12 @@ export async function syncMountPoint(
 // Guards
 // ============================================================================
 
+/**
+ * Whether the store takes a write is the writers' guard's to say, for a sync in
+ * either direction and for its preview: a store that is switched off is left
+ * alone. The rest is the sync's own. Asked when a run starts, and again before
+ * its first change.
+ */
 async function assertSyncable(mountPoint: DocMountPoint): Promise<void> {
   if (mountPoint.mountType !== 'database') {
     throw new SyncRefusedError(
@@ -109,13 +117,12 @@ async function assertSyncable(mountPoint: DocMountPoint): Promise<void> {
       'NOT_DATABASE_BACKED'
     );
   }
-  // Only a conversion that is running forbids a sync. `error` is a conversion
-  // that stopped and changed nothing; a store in that state is whole.
-  if (mountPoint.conversionStatus === 'converting' || mountPoint.conversionStatus === 'deconverting') {
-    throw new SyncRefusedError(
-      `"${mountPoint.name}" is ${mountPoint.conversionStatus}; wait for that to finish`,
-      'CONVERSION_IN_PROGRESS'
-    );
+  try {
+    guardStoreWrite(mountPoint, 'sync', { door: 'syncMountPoint' });
+  } catch (err) {
+    if (!(err instanceof FileOpError)) throw err;
+    const converting = mountPoint.conversionStatus === 'converting' || mountPoint.conversionStatus === 'deconverting';
+    throw new SyncRefusedError(err.message, converting ? 'CONVERSION_IN_PROGRESS' : 'STORE_DISABLED');
   }
   if (mountPoint.scanStatus === 'scanning') {
     throw new SyncRefusedError(
@@ -263,6 +270,11 @@ async function runSync(
   });
 
   if (!options.dryRun) {
+    // Asked again with the row as it is now: the walks can take long, and this
+    // is the last moment at which a refusal leaves both sides as they were
+    // (a folder made above stays, empty).
+    const now = await loadStoreForWrite(mountPoint.id, 'sync', { door: 'syncMountPoint' });
+    if (now) await assertSyncable(now);
     await applyPlan(mountPoint, targetPath, plan, warnings, watchRemoval);
     if (options.useManifest) {
       await writeManifest(
@@ -319,6 +331,11 @@ async function closedAsHardLink(targetPath: string, relativePath: string, bytes:
  * of it, and a sync that stopped at the first unwritable file would leave the
  * operator with a directory in a state no manifest describes. Failures are
  * reported and counted, and the CLI's exit code reflects them.
+ *
+ * Nor does a store that is switched off meanwhile: a run that has begun
+ * finishes. One change can be two actions (a file and its description, the two
+ * names of a linked file), and a run that stopped between them would leave the
+ * next one to settle the second half by clock, which can lose the newer text.
  */
 async function applyPlan(
   mountPoint: DocMountPoint,

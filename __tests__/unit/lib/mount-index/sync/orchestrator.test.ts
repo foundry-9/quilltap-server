@@ -2,6 +2,7 @@ import { syncMountPoint, SyncRefusedError } from '@/lib/mount-index/sync';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import type { SyncAction, SyncEntry, SyncOptions } from '@/lib/mount-index/sync/types';
 import { StoreRaceError } from '@/lib/mount-index/sync/apply-store';
+import { useFakeRepositories, type FakeRepositories } from '../../../../helpers/fake-repositories';
 
 jest.mock('@/lib/repositories/factory');
 jest.mock('@/lib/mount-index/character-vault', () => ({
@@ -38,7 +39,7 @@ const archived = jest.requireMock('@/lib/mount-index/character-vault')
 
 const mp = (over: Partial<DocMountPoint> = {}): DocMountPoint =>
   ({
-    id: 'mp-1', name: 'Lore', mountType: 'database', conversionStatus: 'idle',
+    id: 'mp-1', name: 'Lore', mountType: 'database', enabled: true, conversionStatus: 'idle',
     scanStatus: 'idle', storeType: 'documents', excludePatterns: ['*.log'], basePath: '',
     ...over,
   }) as DocMountPoint;
@@ -58,8 +59,12 @@ const file = (relativePath: string, sha256: string, extra: Partial<SyncEntry> = 
 });
 
 describe('syncMountPoint', () => {
+  let repos: FakeRepositories;
+
   beforeEach(() => {
     jest.clearAllMocks();
+    // The writers' guard reads the store's row before the first change.
+    repos = useFakeRepositories({ docMountPoints: { findById: async () => mp() } });
     archived.mockResolvedValue([]);
     applyDisk.birthtimeIsSettable.mockReturnValue(true);
     manifest.readManifest.mockResolvedValue(null);
@@ -73,6 +78,10 @@ describe('syncMountPoint', () => {
     it.each([
       [{ mountType: 'filesystem' }, 'NOT_DATABASE_BACKED'],
       [{ conversionStatus: 'converting' }, 'CONVERSION_IN_PROGRESS'],
+      [{ conversionStatus: 'deconverting' }, 'CONVERSION_IN_PROGRESS'],
+      [{ enabled: false, conversionStatus: 'deconverting' }, 'CONVERSION_IN_PROGRESS'],
+      [{ enabled: false }, 'STORE_DISABLED'],
+      [{ enabled: false, storeType: 'character' }, 'STORE_DISABLED'],
       [{ scanStatus: 'scanning' }, 'SCAN_IN_PROGRESS'],
     ])('refuses %j with %s', async (over, code) => {
       const err = await syncMountPoint(mp(over as Partial<DocMountPoint>), opts()).catch(e => e);
@@ -203,6 +212,14 @@ describe('syncMountPoint', () => {
       expect(report.summary.created).toBe(1);
       expect(report.summary.modified).toBe(0);
       expect(report.warnings).toEqual([expect.stringMatching(/^modify store r\.md: r\.md changed in the store/)]);
+    });
+
+    it('changes nothing when the store row cannot be read again before the first change', async () => {
+      planSync.mockReturnValue({ actions: [{ kind: 'mkdir', side: 'disk', relativePath: 'a', entryKind: 'folder' }], warnings: [] });
+      repos.failReads('docMountPoints', 'findById');
+      await expect(syncMountPoint(mp(), opts())).rejects.toMatchObject({ code: 'READ_FAILED' });
+      expect(applyDisk.applyDiskAction).not.toHaveBeenCalled();
+      expect(manifest.writeManifest).not.toHaveBeenCalled();
     });
 
     it('fails a store->disk copy whose store bytes have vanished', async () => {

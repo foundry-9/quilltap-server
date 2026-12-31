@@ -1257,7 +1257,7 @@ describe('refusals', () => {
   it('refuses while a conversion is in flight', async () => {
     await expect(
       syncMountPoint(store({ conversionStatus: 'converting' }), options())
-    ).rejects.toThrow(/converting/);
+    ).rejects.toThrow(/being converted to a database-backed store/);
   });
 
   it('refuses while the store is being scanned', async () => {

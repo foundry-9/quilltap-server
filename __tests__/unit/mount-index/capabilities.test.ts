@@ -115,7 +115,7 @@ describe('deriveMountCapabilities', () => {
  * store and says why.
  */
 describe('assertStoreWritable', () => {
-  const VERBS: StoreWriteVerb[] = ['write', 'delete', 'createFolder', 'moveIn', 'moveOut'];
+  const VERBS: StoreWriteVerb[] = ['write', 'delete', 'createFolder', 'moveIn', 'moveOut', 'sync'];
 
   function refusalOf(mount: DocMountPoint, verb: StoreWriteVerb, opts?: { allowDisabled?: boolean }): FileOpError {
     try {
@@ -160,6 +160,7 @@ describe('assertStoreWritable', () => {
     expect(refusalOf(mount, 'createFolder').message).toMatch(/^Cannot create a folder in /);
     expect(refusalOf(mount, 'moveIn').message).toMatch(/^Cannot move or copy a file into /);
     expect(refusalOf(mount, 'moveOut').message).toMatch(/^Cannot move a file out of /);
+    expect(refusalOf(mount, 'sync').message).toMatch(/^Cannot sync the document store /);
   });
 
   it('names the conversion, not the switch, when a disabled store is also mid-conversion', () => {

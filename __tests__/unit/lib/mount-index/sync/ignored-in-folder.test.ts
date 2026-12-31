@@ -26,7 +26,7 @@ const getRepositories = jest.requireMock('@/lib/repositories/factory').getReposi
 const AT = '2026-01-02T00:00:00.000Z';
 const TEXT = 'Once upon a tide.\n';
 const store = {
-  id: 'mp-1', name: 'Lore', mountType: 'database', conversionStatus: 'idle', scanStatus: 'idle',
+  id: 'mp-1', name: 'Lore', mountType: 'database', enabled: true, conversionStatus: 'idle', scanStatus: 'idle',
   storeType: 'documents', excludePatterns: [], basePath: '',
 } as unknown as DocMountPoint;
 
@@ -54,6 +54,7 @@ describe('a deleted folder whose other copy holds a file the sync ignores', () =
     folders = [folderRow('drafts')];
     links = [linkRow('drafts/a.md')];
     getRepositories.mockReturnValue({
+      docMountPoints: { findById: async () => store }, // the writers' guard reads the store's own row
       docMountFolders: { findByMountPointId: async () => [...folders] },
       docMountFileLinks: { findByMountPointId: async () => [...links] },
     });

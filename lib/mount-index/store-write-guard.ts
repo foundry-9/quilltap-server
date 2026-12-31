@@ -14,7 +14,7 @@
  *  - the default refuses a store that is mid-conversion or disabled. The
  *    doors an operator or a character reaches use it: the store browser's and
  *    the CLI's file and folder operations, the upload routes, the document
- *    core, the doc tools.
+ *    core, the doc tools, the directory sync.
  *  - `allowDisabled` refuses only a store that is mid-conversion. Quilltap's
  *    own record-keeping uses it (the database store's doors beneath every
  *    vault, scenario and summary writer; the image and upload bridges), since
@@ -72,7 +72,7 @@ export function guardStoreWrite(mp: DocMountPoint, verb: StoreWriteVerb, ctx: St
 }
 
 /** The verbs that put something into a store. The other two find nothing to take from one that is gone. */
-const PUTS_IN: ReadonlySet<StoreWriteVerb> = new Set<StoreWriteVerb>(['write', 'createFolder', 'moveIn']);
+const PUTS_IN: ReadonlySet<StoreWriteVerb> = new Set<StoreWriteVerb>(['write', 'createFolder', 'moveIn', 'sync']);
 
 /**
  * The store a write is for. One that is not there takes nothing in

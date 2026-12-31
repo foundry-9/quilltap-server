@@ -195,6 +195,13 @@ describe('refusals reach the operator as something they can act on', () => {
     expect((await POST(req({ targetPath: '/tmp/lore' }), params)).status).toBe(409);
   });
 
+  it('409s a store that is switched off', async () => {
+    syncMountPointMock.mockRejectedValue(new SyncRefusedError('the store is disabled', 'STORE_DISABLED'));
+    const res = await POST(req({ targetPath: '/tmp/lore' }), params);
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe('the store is disabled');
+  });
+
   it('409s a manifest belonging to another store', async () => {
     syncMountPointMock.mockRejectedValue(new ManifestMismatchError('other', 'store-1'));
     expect((await POST(req({ targetPath: '/tmp/lore' }), params)).status).toBe(409);
