@@ -725,13 +725,23 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
   // Clear those before anything reads them, and before anything writes:
   // every writer refuses a store marked as mid-conversion (#424), so the
   // seeding and backfills below would be turned away from a store nothing is
-  // converting.
+  // converting. First, the stores that an import had begun to build and never
+  // swapped in (S11.P8): they carry such a mark too, and go.
   {
     id: 'settle-interrupted-store-work',
     roles: SERVER,
     needs: ['verify-structural-tables'],
     onError: warn('Could not clear interrupted document store work, continuing startup'),
-    async run() {
+    async run(ctx) {
+      const { removeLeftStoreBuilds } = await import('@/lib/mount-index/store-builds');
+      try {
+        removeLeftStoreBuilds();
+      } catch (error) {
+        booted(ctx).logger.warn('Could not remove the document stores an import had begun', {
+          context: SERVER_STARTUP_LOG_CONTEXT,
+          error: getErrorMessage(error),
+        });
+      }
       const { settleInterruptedStoreWork } = await import('@/lib/mount-index/store-admin');
       await settleInterruptedStoreWork();
     },

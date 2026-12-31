@@ -27,7 +27,7 @@ defineFence({
   // `async-transaction.ts`.
   baseline: {
     'lib/database/async-transaction.ts': 3,
-    'lib/mount-index/delete-store-cascade.ts': 2,
+    'lib/mount-index/delete-store-cascade.ts': 1,
     'lib/mount-index/orphan-store-reaper.ts': 1,
   },
   catches: [

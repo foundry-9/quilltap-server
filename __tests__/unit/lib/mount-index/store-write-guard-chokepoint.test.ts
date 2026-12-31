@@ -203,7 +203,7 @@ defineFence({
       matches: 1,
     },
     'lib/import/quilltap-import/import-document-stores.ts': {
-      reason: 'into a store it has just made, or one it overwrites: it leaves out one a conversion holds when it writes the settings, and one that is switched off is filled as a restore fills it',
+      reason: 'into a store it has just made: an overwritten one is built in a store of its own, and the swap refuses it while a conversion or a scan holds it (swapStoreContents)',
       matches: 1,
     },
     'lib/mount-index/conversion.ts': {

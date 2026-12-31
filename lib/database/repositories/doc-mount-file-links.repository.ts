@@ -460,9 +460,8 @@ export function removeLinksTx(db: SyncDb, linkIds: string[]): RemovedLink[] {
  * whose link is already gone (a chunk's denormalised `mountPointId` can
  * outlive its link). A chunk filed under the mount whose link is alive in
  * another store is NOT one of those: it belongs to that link, and the
- * maintenance sweep re-files it. Tolerates absent tables. Synchronous; the
- * store cascade's `emptyStore` and `deleteStoreCascade` run it in a
- * transaction.
+ * maintenance sweep re-files it. Tolerates absent tables. Synchronous;
+ * `deleteStoreCascade` and `swapStoreContents` run it in a transaction.
  */
 export function removeMountLinksTx(db: SyncDb, mountPointId: string): RemovedLinksCounts {
   const hasLinks = tableExists(db, 'doc_mount_file_links');

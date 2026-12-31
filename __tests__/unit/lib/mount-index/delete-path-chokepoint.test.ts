@@ -2,14 +2,15 @@
  * One delete path for the mount index (Refactor 4.13). A link and everything
  * hanging from it — chunks, a hard-link group of one, the content row and its
  * document/blob payload — leave through `removeLinkTx` / `removeLinksTx` in
- * the links repository; a store is emptied or torn down by the store cascade;
+ * the links repository; a store is torn down by the store cascade, and its
+ * contents replaced by the swap of an overwriting import (`swap-store.ts`);
  * the orphan reaper sweeps what an older build stranded. Raw SQL deletes from
  * `doc_mount_*` anywhere else are how five copies of the delete drifted apart
  * (#189: chunks left answering search; #191: shared content destroyed).
  *
  * The link rows themselves have a narrower fence still: only the links
- * repository deletes from `doc_mount_file_links`. The cascade and the reaper
- * both reach it through `removeMountLinksTx`, so no link can leave without its
+ * repository deletes from `doc_mount_file_links`. The cascade, the swap and the
+ * reaper reach it through `removeMountLinksTx`, so no link can leave without its
  * chunks going, its hard-link group being settled and its content collected.
  *
  * A link changes path only through `moveLink`, which re-derives its policy
@@ -37,6 +38,7 @@ const ALLOWED = new Set([
   LINKS_REPOSITORY,
   path.join('lib', 'mount-index', 'delete-store-cascade.ts'),
   path.join('lib', 'mount-index', 'orphan-store-reaper.ts'),
+  path.join('lib', 'mount-index', 'swap-store.ts'),
   // The CLI's own sweep, until `maintenance run` asks the server (S16.P13).
   path.join('packages', 'quilltap', 'lib', 'maintenance-commands.js'),
 ])
@@ -104,7 +106,7 @@ describe('mount-index delete chokepoint', () => {
     expect(RAW_DELETE.test(stripComments(`${opener}\n/* DELETE FROM doc_mount_chunks */\n// DELETE FROM doc_mount_chunks\n`))).toBe(false)
   })
 
-  it('nothing outside the links repository, the cascade and the reaper deletes from doc_mount_*', () => {
+  it('nothing outside the links repository, the cascade, the swap and the reaper deletes from doc_mount_*', () => {
     const offenders = files
       .map(f => path.relative(ROOT, f))
       .filter(rel => !ALLOWED.has(rel))

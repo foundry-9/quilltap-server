@@ -3,7 +3,9 @@
  * database-backed mounts, folder structures, document bodies, blobs, the
  * links' meta and subjects (4.18 bundles), and project↔store links. Source mount-point ids are mapped onto the created/
  * reused targets and promoted onto idMaps.mountPoints for later reconciliation
- * (e.g. characterDocumentMountPointId).
+ * (e.g. characterDocumentMountPointId). A database-backed store that is
+ * overwritten is built beside the old one and swapped in at the end
+ * (`store-overwrites.ts`).
  *
  * @module import/quilltap-import/import-document-stores
  */
@@ -26,7 +28,6 @@ import {
 import { type ImportOptions, type IdMappingState, type DocumentStoreImportCounts, getPreserveIdsCreateOptions } from './types';
 import { nextUniqueMountPointName } from '@/lib/mount-index/unique-mount-point-name';
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
-import { emptyStore } from '@/lib/mount-index/delete-store-cascade';
 import { refreshMountPoint } from '@/lib/mount-index/watcher';
 import { withRepositoryFallbacks, withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { normaliseRelativePath } from '@/lib/mount-index/path-utils';
@@ -40,6 +41,7 @@ import { flagsToClose } from '@/lib/mount-index/hard-link-names';
 import { withImportedItemFileGlyph } from './import-glyphs';
 import { keptContentsWarning, keptUploadsWarning, mayWriteKeptStoreUpload } from './kept-store-contents';
 import { BundledPathRoom } from './bundled-path-room';
+import { recordFailureText, StoreOverwrites } from './store-overwrites';
 import { readdressCommonplaceFile } from '@/lib/memory/commonplace-file';
 
 /**
@@ -69,6 +71,22 @@ function bundledNameAt(fileName: unknown, bundledPath: string, relativePath: str
 }
 
 const moduleLogger = logger.child({ module: 'import:quilltap-import-service' });
+
+/** A record of the bundle that is left out because of its path. Every other failure is a failed write. */
+class UnstorablePathError extends Error {
+  constructor(cause: unknown) {
+    super(publicErrorMessage(cause), { cause });
+    this.name = 'UnstorablePathError';
+  }
+}
+
+async function asPath(work: () => string | Promise<string>): Promise<string> {
+  try {
+    return await work();
+  } catch (error) {
+    throw new UnstorablePathError(error);
+  }
+}
 
 /** The caption and origin a bundle carries for an SVG document (5.0 bundles), each when it is there. */
 function bundledSvgFacts(
@@ -108,7 +126,36 @@ export async function importDocumentStores(
   linkMeta: ExportedDocumentStoreLinkMeta[] = []
 ): Promise<DocumentStoreImportCounts> {
   const counts: DocumentStoreImportCounts = { mountPoints: 0, folders: 0, documents: 0, blobs: 0, projectLinks: 0, linkMeta: 0 };
+  // A store that is overwritten is built beside the old one, and swapped in at
+  // the end. Whatever ends the import before that takes what was built out.
+  const overwrites = new StoreOverwrites(idMaps, counts, warnings);
+  try {
+    await importStoresAndContents(
+      { mountPoints, folders, documents, blobs, projectLinks, linkMeta }, options, idMaps, warnings, counts, overwrites,
+    );
+  } finally {
+    overwrites.close();
+  }
+  return counts;
+}
 
+interface BundledStores {
+  mountPoints: ExportedDocumentStore[];
+  folders: any[];
+  documents: ExportedDocumentStoreDocument[];
+  blobs: ExportedDocumentStoreBlob[];
+  projectLinks: ExportedProjectDocMountLink[];
+  linkMeta: ExportedDocumentStoreLinkMeta[];
+}
+
+async function importStoresAndContents(
+  { mountPoints, folders, documents, blobs, projectLinks, linkMeta }: BundledStores,
+  options: ImportOptions,
+  idMaps: IdMappingState,
+  warnings: string[],
+  counts: DocumentStoreImportCounts,
+  overwrites: StoreOverwrites,
+): Promise<void> {
   // Document stores are instance-scoped, not user-scoped — use the global
   // repository container.
   const globalRepos = getRepositories();
@@ -131,9 +178,10 @@ export async function importDocumentStores(
   const takenNames = new Set(existingStores.map(s => s.name));
   // Overwritten stores whose contents this import does not replace (their
   // settings are written), and ones it leaves alone altogether.
-  const keepsContents = new Map<string, { name: string; uploadsLeft: string[] }>();
-  const leftAlone = new Set<string>();
-  const takesDocuments = (mountPointId: string) => !keepsContents.has(mountPointId) && !leftAlone.has(mountPointId);
+  const keepsContents = new Map<string, { name: string; bundledInDatabase: boolean; uploadsLeft: string[] }>();
+  const leftAlone = (idMaps.storesLeftAlone ??= new Set<string>());
+  const takesNothing = (mountPointId: string) => leftAlone.has(mountPointId) || overwrites.isStopped(mountPointId);
+  const takesDocuments = (mountPointId: string) => !keepsContents.has(mountPointId) && !takesNothing(mountPointId);
 
   for (const mp of mountPoints) {
     try {
@@ -151,18 +199,28 @@ export async function importDocumentStores(
           continue;
         }
         if (options.conflictStrategy === 'overwrite') {
+          // Listed before, and left alone then: neither its settings nor its
+          // contents are written, whatever this list says of it.
+          if (leftAlone.has(existing.id)) continue;
           // The store as it is now: the list was read before the stores ahead
           // of this one were written, and what may be replaced goes by the kind.
-          const here = await withStrictRepositoryFailures(() => globalRepos.docMountPoints.findById(existing.id));
+          let here: Awaited<ReturnType<typeof globalRepos.docMountPoints.findById>>;
+          try {
+            here = await withStrictRepositoryFailures(() => globalRepos.docMountPoints.findById(existing.id));
+          } catch (error) {
+            overwrites.leaveAlone(mp, existing, error);
+            continue;
+          }
           if (!here) throw new Error('it was deleted while the import ran');
           // The archive's name, unless another store now holds it (the
           // namespace is shared; this store's own current name never counts
           // against it).
+          const nameHere = overwrites.nameToCome(here.id) ?? here.name;
           const overwriteName =
-            here.name.trim().toLowerCase() === mp.name.trim().toLowerCase()
+            nameHere.trim().toLowerCase() === mp.name.trim().toLowerCase()
               ? mp.name
               : nextUniqueMountPointName(
-                  new Set([...takenNames].filter((n) => n.trim().toLowerCase() !== here.name.trim().toLowerCase())),
+                  new Set([...takenNames].filter((n) => n.trim().toLowerCase() !== nameHere.trim().toLowerCase())),
                   mp.name
                 );
           // An archive never re-points an existing store: its basePath and
@@ -175,15 +233,27 @@ export async function importDocumentStores(
               archiveMountType: mp.mountType,
             });
           }
-          // The settings go first, in one step: a name that is taken, or a
-          // conversion that holds the store, leaves it whole.
-          const written = await globalRepos.docMountPoints.updateSettingsUnlessConverting(here.id, {
+          const settings = {
             name: overwriteName,
             storeType: mp.storeType ?? 'documents',
             includePatterns: mp.includePatterns,
             excludePatterns: mp.excludePatterns,
             ...(isHostPathStore(here) ? {} : { enabled: mp.enabled }),
-          });
+          };
+
+          if (!isHostPathStore(here) && (!isHostPathStore(mp) || overwrites.nameToCome(here.id) !== undefined)) {
+            // Its contents are replaced, with its settings, once the new ones
+            // have all been written. A store the file lists again stays with
+            // the build that has begun, whatever kind the second list gives it.
+            await overwrites.begin(mp, here, settings);
+            if (overwrites.nameToCome(here.id) !== undefined) takenNames.add(overwriteName);
+            continue;
+          }
+
+          // Nothing in the file could take the place of what is here. The
+          // settings go in one step: a name that is taken, or a conversion that
+          // holds the store, leaves it whole.
+          const written = await globalRepos.docMountPoints.updateSettingsUnlessConverting(here.id, settings);
           if (!written) {
             // References to the store still name it.
             idMap.set(mp.id, here.id);
@@ -194,39 +264,21 @@ export async function importDocumentStores(
           }
           takenNames.add(overwriteName);
 
-          if (isHostPathStore(mp) || isHostPathStore(here)) {
-            // Nothing in the file could take the place of what is here.
-            idMap.set(mp.id, here.id);
-            counts.mountPoints++;
-            keepsContents.set(here.id, { name: overwriteName, uploadsLeft: [] });
-            moduleLogger.debug('Overwrite keeps the contents of a store', {
-              mountPointId: here.id, existingMountType: here.mountType, archiveMountType: mp.mountType,
-            });
-            warnings.push(keptContentsWarning(overwriteName, !isHostPathStore(mp)));
-            const patternsChanged =
-              JSON.stringify([here.includePatterns, here.excludePatterns]) !== JSON.stringify([mp.includePatterns, mp.excludePatterns]);
-            if (isHostPathStore(here) && patternsChanged) {
-              // Its watcher goes by the patterns it was started with. Not
-              // waited for: it lets a file that is being indexed finish.
-              withRepositoryFallbacks(() => refreshMountPoint(here.id)).catch((error) => {
-                moduleLogger.warn('Failed to refresh the watcher of an overwritten store', { mountPointId: here.id, error: getErrorMessage(error) });
-              });
-            }
-            continue;
-          }
-
-          // Drop the store's links, chunks and folders before replacing, and
-          // the content rows only this store linked — content another store
-          // still links is shared and must survive (#191). Folders were left
-          // standing pre-fix, so an identical re-import kept stale husks and
-          // logged UNIQUE warnings (Bug 11 fix 1).
-          const emptied = emptyStore(here.id);
-          await globalRepos.docMountFolders.deleteByMountPointId(here.id);
-          moduleLogger.debug('Emptied store before overwrite import', { mountPointId: here.id, ...emptied });
           idMap.set(mp.id, here.id);
-          counts.mountPoints++;
-          // A store this import wrote: its items' pictures follow the bundle's ids.
-          idMaps.writtenRows.add(here.id);
+          overwrites.count(here.id, 'mountPoints', here.id);
+          keepsContents.set(here.id, { name: overwriteName, bundledInDatabase: !isHostPathStore(mp), uploadsLeft: [] });
+          moduleLogger.debug('Overwrite keeps the contents of a store', {
+            mountPointId: here.id, existingMountType: here.mountType, archiveMountType: mp.mountType,
+          });
+          const patternsChanged =
+            JSON.stringify([here.includePatterns, here.excludePatterns]) !== JSON.stringify([mp.includePatterns, mp.excludePatterns]);
+          if (isHostPathStore(here) && patternsChanged) {
+            // Its watcher goes by the patterns it was started with. Not
+            // waited for: it lets a file that is being indexed finish.
+            withRepositoryFallbacks(() => refreshMountPoint(here.id)).catch((error) => {
+              moduleLogger.warn('Failed to refresh the watcher of an overwritten store', { mountPointId: here.id, error: getErrorMessage(error) });
+            });
+          }
           continue;
         }
         // 'duplicate' — fall through to create a freshly-named, freshly-id'd
@@ -285,10 +337,10 @@ export async function importDocumentStores(
       );
       idMap.set(mp.id, created.id);
       idMaps.writtenRows.add(created.id);
-      counts.mountPoints++;
+      overwrites.count(created.id, 'mountPoints', created.id);
     } catch (error) {
       const msg = getErrorMessage(error);
-      warnings.push(`Failed to import mount point "${mp.name}": ${publicErrorMessage(error)}`);
+      warnings.push(`Failed to import mount point "${mp.name ?? byId.get(mp.id)?.name ?? mp.id}": ${recordFailureText(error)}`);
       moduleLogger.warn('Failed to import mount point', { name: mp.name, error: msg });
     }
   }
@@ -339,6 +391,7 @@ export async function importDocumentStores(
         error: msg,
       });
       warnings.push(`Skipped folder "${String(folder.path)}": ${publicErrorMessage(error)}`);
+      overwrites.handled(targetMountId);
       continue;
     }
 
@@ -363,7 +416,19 @@ export async function importDocumentStores(
       // is the folder at the parent path, made when the store has none.
       const room = await roomIn(folder.mountPointId, targetMountId);
       const bundledPath = folderPath;
-      folderPath = (await room?.settle(bundledPath, 'folder')) ?? bundledPath;
+      folderPath = await asPath(async () => (await room?.settle(bundledPath, 'folder')) ?? bundledPath);
+      if (overwrites.has(targetMountId)) {
+        // Asked for by its path: the new store may have it already, made for
+        // a folder below it, and no other failure is let pass here.
+        const madeId = await ensureFolderPath(targetMountId, folderPath);
+        if (madeId) {
+          rememberFolder(madeId);
+          overwrites.count(targetMountId, 'folders', madeId);
+        }
+        room?.took(folderPath, 'folder');
+        overwrites.handled(targetMountId);
+        continue;
+      }
       const preserveFolderId =
         options.preserveIds && folder.id ? { id: folder.id as string } : undefined;
       const parentPath = folderPath.includes('/')
@@ -391,10 +456,12 @@ export async function importDocumentStores(
       );
       rememberFolder(created.id);
       room?.took(folderPath, 'folder');
-      counts.folders++;
+      overwrites.count(targetMountId, 'folders', created.id);
     } catch (error) {
+      if (!(error instanceof UnstorablePathError) && overwrites.stop(targetMountId, `"${folderPath}"`, error)) continue;
       moduleLogger.warn('Part of an imported document store was left out', { error: getErrorMessage(error) });
-      warnings.push(`Failed to import folder "${folderPath}": ${publicErrorMessage(error)}`);
+      warnings.push(`Failed to import folder "${folderPath}": ${recordFailureText(error)}`);
+      overwrites.handled(targetMountId);
     }
   }
 
@@ -430,7 +497,7 @@ export async function importDocumentStores(
   // only a grouping token here, and re-binding through bindLinkGroup mints a
   // fresh id, so importing the same archive twice can't fuse the two copies
   // into one group.
-  const membersByExportedGroup = new Map<string, Array<{ linkId: string; relativePath: string }>>();
+  const membersByExportedGroup = new Map<string, Array<{ linkId: string; relativePath: string; mountPointId: string }>>();
 
   for (const doc of documents) {
     const targetMountId = idMap.get(doc.mountPointId);
@@ -447,9 +514,9 @@ export async function importDocumentStores(
       // linkDocumentContent handles file + document + link in one shot. Under
       // preserveIds the bundle's carried row ids are claimed (they are only
       // honored for rows actually created — content-addressed dedup wins).
-      const bundledPath = bundledStorePath(doc.relativePath);
+      const bundledPath = await asPath(() => bundledStorePath(doc.relativePath));
       const room = await roomIn(doc.mountPointId, targetMountId);
-      const relativePath = (await room?.settle(bundledPath, 'file')) ?? bundledPath;
+      const relativePath = await asPath(async () => (await room?.settle(bundledPath, 'file')) ?? bundledPath);
       // An Atlas or Inventory file's glyph SVG is cleaned on the way in; a
       // changed file is hashed and measured afresh.
       // A vault's memory digest names its subject by id, which may be new here.
@@ -477,25 +544,29 @@ export async function importDocumentStores(
       });
       room?.took(relativePath, 'file');
       if (doc.linkId) {
-        idMaps.storedFiles.set(doc.linkId, link.id);
+        overwrites.landed(targetMountId, doc.linkId, link.id);
       }
       if (doc.linkGroupId) {
         const existing = membersByExportedGroup.get(doc.linkGroupId);
-        const member = { linkId: link.id, relativePath };
+        const member = { linkId: link.id, relativePath, mountPointId: targetMountId };
         if (existing) existing.push(member);
         else membersByExportedGroup.set(doc.linkGroupId, [member]);
       }
-      counts.documents++;
+      overwrites.count(targetMountId, 'documents', link.id);
+      overwrites.handled(targetMountId);
     } catch (error) {
+      if (!(error instanceof UnstorablePathError) && overwrites.stop(targetMountId, `"${doc.relativePath}"`, error)) continue;
       moduleLogger.warn('Part of an imported document store was left out', { error: getErrorMessage(error) });
-      warnings.push(`Failed to import document "${doc.relativePath}": ${publicErrorMessage(error)}`);
+      warnings.push(`Failed to import document "${doc.relativePath}": ${recordFailureText(error)}`);
+      overwrites.handled(targetMountId);
     }
   }
 
   // A group whose other members fell outside the export's scope arrives with a
   // single member and is simply left un-linked — a group of one is not a link.
   for (const [exportedGroupId, members] of membersByExportedGroup) {
-    const [anchor, ...rest] = members;
+    // The links of a store whose overwrite has stopped are about to go.
+    const [anchor, ...rest] = members.filter(({ mountPointId }) => !takesNothing(mountPointId));
     for (const member of rest) {
       const warnSeparate = (reason: string) => warnings.push(
         `"${member.relativePath}" was a hard link of "${anchor.relativePath}" and could not be linked again, so they are now separate files: ${reason}`);
@@ -506,6 +577,9 @@ export async function importDocumentStores(
           warnSeparate('one of them is no longer in its store');
         }
       } catch (error) {
+        const what = `the hard link "${member.relativePath}"`;
+        const stopped = [anchor, member].filter(({ mountPointId }) => overwrites.stop(mountPointId, what, error));
+        if (stopped.length > 0) break;
         moduleLogger.warn('A hard link of an imported document store could not be made again', { ...where, error: getErrorMessage(error) });
         warnSeparate(publicErrorMessage(error));
       }
@@ -514,11 +588,11 @@ export async function importDocumentStores(
 
   // Blobs — universal across mount types. The `.svg` ones written here are
   // looked at again below, once everything known of them is in place.
-  const writtenSvgLinkIds: string[] = [];
+  const writtenSvgs: Array<{ linkId: string; mountPointId: string }> = [];
   const keptStoreUploads = new Set<string>();
   for (const blob of blobs) {
     const targetMountId = idMap.get(blob.mountPointId);
-    if (!targetMountId || leftAlone.has(targetMountId)) continue;
+    if (!targetMountId || takesNothing(targetMountId)) continue;
 
     // Skip-if-present rehydrate (spec §6/F4): the avatar blob and its link
     // survived the prune — the live rows win over the bundle's copy.
@@ -529,9 +603,9 @@ export async function importDocumentStores(
 
     try {
       const data = Buffer.from(blob.dataBase64, 'base64');
-      const bundledPath = bundledStorePath(blob.relativePath);
+      const bundledPath = await asPath(() => bundledStorePath(blob.relativePath));
       const room = await roomIn(blob.mountPointId, targetMountId);
-      const relativePath = (await room?.settle(bundledPath, 'file')) ?? bundledPath;
+      const relativePath = await asPath(async () => (await room?.settle(bundledPath, 'file')) ?? bundledPath);
       const kept = keepsContents.get(targetMountId);
       if (kept && !(await mayWriteKeptStoreUpload(targetMountId, relativePath))) {
         kept.uploadsLeft.push(relativePath);
@@ -564,10 +638,10 @@ export async function importDocumentStores(
       });
       room?.took(relativePath, 'file');
       if (blob.linkId) {
-        idMaps.storedFiles.set(blob.linkId, created.linkId);
+        overwrites.landed(targetMountId, blob.linkId, created.linkId);
       }
       if (kept) keptStoreUploads.add(created.linkId);
-      if (isSvgFilePath(blob.relativePath)) writtenSvgLinkIds.push(created.linkId);
+      if (isSvgFilePath(blob.relativePath)) writtenSvgs.push({ linkId: created.linkId, mountPointId: targetMountId });
       // Restore the extractedText sidecar on imports from 4.3-dev+ exports.
       // Older exports omit these fields; keep the blob in the default 'none'
       // state so on-upload extraction has nothing to re-run.
@@ -584,34 +658,54 @@ export async function importDocumentStores(
             extractionError: blob.extractionError ?? null,
           }, created.linkId);
         } catch (error) {
+          if (overwrites.has(targetMountId)) throw error;
           // The file itself is in.
           moduleLogger.warn('The extracted text of an imported file was left out', { linkId: created.linkId, error: getErrorMessage(error) });
           warnings.push(`Imported "${blob.relativePath}" without the text that was read from it: ${publicErrorMessage(error)}`);
         }
       }
-      counts.blobs++;
+      overwrites.count(targetMountId, 'blobs', created.linkId);
+      overwrites.handled(targetMountId);
     } catch (error) {
+      if (!(error instanceof UnstorablePathError) && overwrites.stop(targetMountId, `"${blob.relativePath}"`, error)) continue;
       moduleLogger.warn('Part of an imported document store was left out', { error: getErrorMessage(error) });
-      warnings.push(`Failed to import blob "${blob.relativePath}": ${publicErrorMessage(error)}`);
+      warnings.push(`Failed to import blob "${blob.relativePath}": ${recordFailureText(error)}`);
+      overwrites.handled(targetMountId);
     }
-  }
-
-  for (const { name, uploadsLeft } of keepsContents.values()) {
-    if (uploadsLeft.length > 0) warnings.push(keptUploadsWarning(name, uploadsLeft));
   }
 
   // Link meta and subjects (4.18 bundles): what each document or blob is,
   // beside the link this import wrote for it. Only a link this import wrote
   // (or a rehydrate kept) takes meta; one whose store was skipped is left as
   // it is here.
-  counts.linkMeta = await importStoreLinkMeta(linkMeta, idMaps, warnings, keptStoreUploads);
+  // A store being built takes its own first: when they cannot be written, it stops.
+  const ofBuilds = new Set<ExportedDocumentStoreLinkMeta>();
+  for (const { builtId, sourceLinkIds } of overwrites.open()) {
+    const records = linkMeta.filter((record) => sourceLinkIds.has(record.linkId));
+    for (const record of records) ofBuilds.add(record);
+    overwrites.countLinkMeta(builtId, await importStoreLinkMeta(records, idMaps, warnings, keptStoreUploads,
+      (error) => overwrites.stop(builtId, 'the details of its files', error)));
+  }
+  counts.linkMeta += await importStoreLinkMeta(linkMeta.filter((record) => !ofBuilds.has(record)), idMaps, warnings, keptStoreUploads);
+
+  // Everything the file holds is in place. From here on `idMap` leads to the
+  // stores that were here.
+  await overwrites.finish((sourceId) =>
+    [folders, documents, blobs].reduce((held, records) => held + records.filter((record) => record.mountPointId === sourceId).length, 0));
+
+  for (const [mountPointId, { name, bundledInDatabase, uploadsLeft }] of keepsContents) {
+    // Listed again as a store in the database, whose contents took their place.
+    if (idMaps.writtenRows.has(mountPointId)) continue;
+    warnings.push(keptContentsWarning(name, bundledInDatabase));
+    if (uploadsLeft.length > 0) warnings.push(keptUploadsWarning(name, uploadsLeft));
+  }
 
   // A bundle made before 5.0 carries every `.svg` as a blob. The ones that are
   // plain text become documents here, as the upgrade makes them: its migration
   // will not run again for these (#1002). The bytes, the link's id and its
   // dates stay as the bundle has them. `counts.blobs` counts what the bundle
   // carried, however it is kept.
-  const svgs = await convertWrittenSvgBlobs(writtenSvgLinkIds);
+  const svgs = await convertWrittenSvgBlobs(writtenSvgs.filter(({ mountPointId }) => !takesNothing(mountPointId)).map(({ linkId }) => linkId));
   const svgWarning = svgConversionWarning(svgs.failed);
   if (svgWarning) warnings.push(`${svgWarning}.`);
 
@@ -650,8 +744,6 @@ export async function importDocumentStores(
       );
     }
   }
-
-  return counts;
 }
 
 /**
@@ -683,13 +775,15 @@ function storeSubjectId(id: string, idMaps: IdMappingState): string {
  * rehydrate's live link) is kept, except on `writtenOver`, uploads whose link
  * was here and has the bundle's bytes now. Tags follow the tag map; subjects follow
  * {@link storeSubjectId}. Returns how many links took meta; a record that
- * does not fit the schema is skipped with a warning.
+ * does not fit the schema is skipped with a warning. `stop` is asked first when
+ * they cannot be written, and answers whether it has dealt with that.
  */
 async function importStoreLinkMeta(
   records: readonly ExportedDocumentStoreLinkMeta[],
   idMaps: IdMappingState,
   warnings: string[],
   writtenOver: ReadonlySet<string>,
+  stop: (error: unknown) => boolean = () => false,
 ): Promise<number> {
   if (records.length === 0) return 0;
   const meta: DocMountLinkMeta[] = [];
@@ -733,6 +827,7 @@ async function importStoreLinkMeta(
       const adding = meta.filter((row) => !writtenOver.has(row.linkId));
       written = replacing.length + (await docMountLinkMeta.addRows(adding, subjects)).meta;
     } catch (error) {
+      if (stop(error)) return 0;
       const msg = getErrorMessage(error);
       warnings.push(`Failed to import the details of document-store files: ${publicErrorMessage(error)}`);
       moduleLogger.warn('Failed to import store link meta', { records: records.length, error: msg });

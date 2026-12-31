@@ -73,6 +73,11 @@ export async function importWardrobeItemImages(
       });
       continue;
     }
+    if (idMaps.storesLeftAlone?.has(mountPointId)) {
+      // The garments there are not the file's, and keep the pictures they name.
+      moduleLogger.debug('The vault was not overwritten; its wardrobe pictures stay as they are', { characterId: newCharacterId, itemCount: items.length });
+      continue;
+    }
 
     for (const item of items) {
       const fileIdMap = new Map<string, string>();

@@ -72,6 +72,7 @@ import {
   removeLinkTx,
   removeLinksTx,
   type RemovedLink,
+  removeMountLinksTx,
 } from '@/lib/database/repositories/doc-mount-file-links.repository';
 import { DocMountFilesRepository } from '@/lib/database/repositories/doc-mount-files.repository';
 import { DocMountFoldersRepository } from '@/lib/database/repositories/doc-mount-folders.repository';
@@ -80,7 +81,7 @@ import { DocMountChunksRepository } from '@/lib/database/repositories/doc-mount-
 import { DocMountBlobsRepository } from '@/lib/database/repositories/doc-mount-blobs.repository';
 import { DocMountLinkAliasesRepository } from '@/lib/database/repositories/doc-mount-link-aliases.repository';
 import { DocMountLinkMetaRepository } from '@/lib/database/repositories/doc-mount-link-meta.repository';
-import { deleteStoreCascade, emptyStore } from '@/lib/mount-index/delete-store-cascade';
+import { deleteStoreCascade } from '@/lib/mount-index/delete-store-cascade';
 import { handleDeleteBlob } from '@/lib/tools/handlers/doc-edit/blob-handlers';
 
 const sha = (s: string) => createHash('sha256').update(s, 'utf-8').digest('hex');
@@ -91,6 +92,9 @@ const MP_B = randomUUID();
 const PNG = Buffer.from('not really a png, but bytes all the same');
 
 let db: any;
+
+/** Clear a store of its links, as the swap of its contents and its delete do. */
+const emptyStore = (mountPointId: string) => db.transaction(() => removeMountLinksTx(db, mountPointId))();
 let links: DocMountFileLinksRepository;
 let blobs: DocMountBlobsRepository;
 let documents: DocMountDocumentsRepository;
@@ -326,7 +330,7 @@ describe('a link\'s aliases go with it (refactor 4.17 Phase 4)', () => {
       { legacyFileId: oldB, linkId: inB.id, matchedBy: 'inferred' },
     ]);
 
-    await emptyStore(MP_A);
+    emptyStore(MP_A);
 
     expect(aliasedIds()).toEqual([oldB]);
   });
@@ -423,7 +427,7 @@ describe('a link\'s meta and subjects go with it, stay with a move, and are copi
 
     db.transaction(() => removeLinksTx(db, [a1.id]))();
     expect(metaRow(a1.id)).toBeUndefined();
-    await emptyStore(MP_A);
+    emptyStore(MP_A);
 
     expect(metaRow(a2.id)).toBeUndefined();
     expect(subjectsOf(a2.id)).toEqual([]);
@@ -526,9 +530,8 @@ describe('emptying a store keeps content another store links (#191)', () => {
     return { a, b, solo };
   }
 
-  it('emptyStore drops this store\'s links, chunks and exclusive content only', async () => {
+  it('removeMountLinksTx drops this store\'s links, chunks and exclusive content only', async () => {
     const { a, b, solo } = await seedShared();
-    mockInvalidateMountPoint.mockClear();
 
     const cleared = emptyStore(MP_A);
 
@@ -541,7 +544,6 @@ describe('emptying a store keeps content another store links (#191)', () => {
     expect(count('doc_mount_files WHERE id = ?', a.fileId)).toBe(1);
     expect(contentOf(b.id)).toBe(SHARED);
     expect(count('doc_mount_chunks WHERE linkId = ?', b.id)).toBe(1);
-    expect(mockInvalidateMountPoint).toHaveBeenCalledWith(MP_A);
   });
 
   it('the store cascade leaves the other store readable', async () => {

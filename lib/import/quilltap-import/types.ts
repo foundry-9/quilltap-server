@@ -331,6 +331,13 @@ export interface IdMappingState {
    * bundle's to remap.
    */
   writtenRows: Set<string>;
+  /**
+   * The document stores here that the import was to overwrite and left as they
+   * were: one that was in use, or whose new contents could not be written. What
+   * the file says of such a store leads to it, and nothing of the file is
+   * written into it, its items included.
+   */
+  storesLeftAlone?: Set<string>;
 }
 
 /** Record a row the import wrote, so reconciliation visits it. */

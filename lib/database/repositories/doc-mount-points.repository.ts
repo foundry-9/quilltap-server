@@ -67,6 +67,9 @@ export type ConversionBoundSettings = Partial<
   Pick<DocMountPoint, 'basePath' | 'mountType' | 'includePatterns' | 'excludePatterns' | 'enabled'>
 >;
 
+/** What {@link DocMountPointsRepository.updateSettingsUnlessConverting} can change. */
+export type StoreSettings = ConversionBoundSettings & Partial<Pick<DocMountPoint, 'name' | 'storeType'>>;
+
 /** Parse the `formerNames` column as raw SQL reads it (JSON text). */
 function parseFormerNamesColumn(raw: unknown): string[] {
   if (Array.isArray(raw)) return cleanFormerNames(raw);
@@ -77,6 +80,106 @@ function parseFormerNamesColumn(raw: unknown): string[] {
   } catch {
     return [];
   }
+}
+
+/** {@link DocMountPointsRepository.renameStores} once the table is there; inside another unit of work, a part of it. */
+function renameStoresInUnit(renames: ReadonlyArray<MountPointRename>, now: string): void {
+  unitOfWork('mountIndex', 'Store rename', ({ db }) => {
+    const rows = db.prepare(`SELECT "id", "name", "formerNames" FROM "doc_mount_points"`).all() as Array<{
+      id: string;
+      name: string;
+      formerNames: unknown;
+    }>;
+    const stored = new Map(rows.map((row) => [row.id, row.formerNames]));
+    const stores = rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      formerNames: parseFormerNamesColumn(row.formerNames),
+    }));
+
+    const known = new Set(stores.map((store) => store.id));
+    const applicable = renames.filter((rename) => known.has(rename.id));
+    const finalName = new Map(stores.map((store) => [store.id, store.name]));
+    for (const rename of applicable) finalName.set(rename.id, rename.to);
+    for (const rename of applicable) {
+      const wanted = foldStoreName(rename.to);
+      for (const [otherId, otherName] of finalName) {
+        if (otherId === rename.id || foldStoreName(otherName) !== wanted) continue;
+        logger.warn('Refused a document-store name another store holds', {
+          name: rename.to,
+          mountPointId: rename.id,
+          holderId: otherId,
+        });
+        throw new MountPointNameTakenError(rename.to, { id: otherId, name: otherName });
+      }
+    }
+
+    const setName = db.prepare(`UPDATE "doc_mount_points" SET "name" = ?, "updatedAt" = ? WHERE "id" = ?`);
+    for (const rename of applicable) setName.run(`__renaming__ ${rename.id}`, now, rename.id);
+    for (const rename of applicable) setName.run(rename.to, now, rename.id);
+
+    // The plan reports a list that differs from the parsed one; a column
+    // holding anything but that list as JSON (unparseable text, a null) is
+    // rewritten too.
+    const former = planFormerNames(stores, applicable);
+    for (const store of stores) {
+      if (!former.has(store.id) && stored.get(store.id) !== JSON.stringify(store.formerNames)) {
+        former.set(store.id, store.formerNames);
+      }
+    }
+    const setFormerNames = db.prepare(
+      `UPDATE "doc_mount_points" SET "formerNames" = ?, "updatedAt" = ? WHERE "id" = ?`,
+    );
+    for (const [storeId, list] of former) setFormerNames.run(JSON.stringify(list), now, storeId);
+
+    logger.debug('Document stores renamed', {
+      renamed: applicable.length,
+      skipped: renames.length - applicable.length,
+      formerNameListsChanged: former.size,
+    });
+  });
+}
+
+/**
+ * {@link DocMountPointsRepository.updateSettingsUnlessConverting} once the table is there. Synchronous, and
+ * inside another unit of work a part of it: the swap of a store's contents writes the settings with them
+ * (`lib/mount-index/swap-store.ts`).
+ *
+ * @throws {MountPointNameTakenError} when another store holds the name
+ */
+export function writeSettingsUnlessConverting(id: string, settings: StoreSettings, now: string): boolean {
+  const bound: Array<[string, unknown]> = [];
+  if (settings.basePath !== undefined) bound.push(['basePath', settings.basePath]);
+  if (settings.mountType !== undefined) bound.push(['mountType', settings.mountType]);
+  if (settings.includePatterns !== undefined) bound.push(['includePatterns', JSON.stringify(settings.includePatterns)]);
+  if (settings.excludePatterns !== undefined) bound.push(['excludePatterns', JSON.stringify(settings.excludePatterns)]);
+  if (settings.enabled !== undefined) bound.push(['enabled', settings.enabled ? 1 : 0]);
+  const columns = [...bound];
+  if (settings.storeType !== undefined) columns.push(['storeType', settings.storeType]);
+  const { name } = settings;
+
+  const written = unitOfWork('mountIndex', 'Store settings', ({ db }) => {
+    const info = db
+      .prepare(
+        `UPDATE "doc_mount_points"
+            SET ${columns.map(([column]) => `"${column}" = ?, `).join('')}"updatedAt" = ?
+          WHERE "id" = ?${
+            bound.length > 0
+              ? ` AND COALESCE("conversionStatus", 'idle') NOT IN ('converting', 'deconverting')`
+              : ''
+          }`,
+      )
+      .run(...columns.map(([, value]) => value), now, id);
+    if (info.changes === 0) return false;
+    const row = db.prepare(`SELECT "name" FROM "doc_mount_points" WHERE "id" = ?`).get(id) as { name: string };
+    // A name that is taken throws, and takes the settings above back with it.
+    if (name !== undefined && name !== row.name) renameStoresInUnit([{ id, to: name }], now);
+    return true;
+  });
+  logger.debug('Settings change on a document store', {
+    mountPointId: id, settings: columns.map(([column]) => column), named: name !== undefined, written,
+  });
+  return written;
 }
 
 /**
@@ -233,67 +336,7 @@ export class DocMountPointsRepository extends AbstractDedicatedDbRepository<DocM
    */
   async renameStores(renames: ReadonlyArray<MountPointRename>): Promise<void> {
     await this.ensureRawDb();
-    this.renameStoresInUnit(renames);
-  }
-
-  /** {@link renameStores} once the table is there; inside another unit of work, a part of it. */
-  private renameStoresInUnit(renames: ReadonlyArray<MountPointRename>): void {
-    const now = this.getCurrentTimestamp();
-
-    unitOfWork('mountIndex', 'Store rename', ({ db }) => {
-      const rows = db.prepare(`SELECT "id", "name", "formerNames" FROM "${this.collectionName}"`).all() as Array<{
-        id: string;
-        name: string;
-        formerNames: unknown;
-      }>;
-      const stored = new Map(rows.map((row) => [row.id, row.formerNames]));
-      const stores = rows.map((row) => ({
-        id: row.id,
-        name: row.name,
-        formerNames: parseFormerNamesColumn(row.formerNames),
-      }));
-
-      const known = new Set(stores.map((store) => store.id));
-      const applicable = renames.filter((rename) => known.has(rename.id));
-      const finalName = new Map(stores.map((store) => [store.id, store.name]));
-      for (const rename of applicable) finalName.set(rename.id, rename.to);
-      for (const rename of applicable) {
-        const wanted = foldStoreName(rename.to);
-        for (const [otherId, otherName] of finalName) {
-          if (otherId === rename.id || foldStoreName(otherName) !== wanted) continue;
-          logger.warn('Refused a document-store name another store holds', {
-            name: rename.to,
-            mountPointId: rename.id,
-            holderId: otherId,
-          });
-          throw new MountPointNameTakenError(rename.to, { id: otherId, name: otherName });
-        }
-      }
-
-      const setName = db.prepare(`UPDATE "${this.collectionName}" SET "name" = ?, "updatedAt" = ? WHERE "id" = ?`);
-      for (const rename of applicable) setName.run(`__renaming__ ${rename.id}`, now, rename.id);
-      for (const rename of applicable) setName.run(rename.to, now, rename.id);
-
-      // The plan reports a list that differs from the parsed one; a column
-      // holding anything but that list as JSON (unparseable text, a null) is
-      // rewritten too.
-      const former = planFormerNames(stores, applicable);
-      for (const store of stores) {
-        if (!former.has(store.id) && stored.get(store.id) !== JSON.stringify(store.formerNames)) {
-          former.set(store.id, store.formerNames);
-        }
-      }
-      const setFormerNames = db.prepare(
-        `UPDATE "${this.collectionName}" SET "formerNames" = ?, "updatedAt" = ? WHERE "id" = ?`,
-      );
-      for (const [storeId, list] of former) setFormerNames.run(JSON.stringify(list), now, storeId);
-
-      logger.debug('Document stores renamed', {
-        renamed: applicable.length,
-        skipped: renames.length - applicable.length,
-        formerNameListsChanged: former.size,
-      });
-    });
+    renameStoresInUnit(renames, this.getCurrentTimestamp());
   }
 
   /** The store, other than `exceptId`, that holds this name (ignoring case), if any. */
@@ -401,41 +444,10 @@ export class DocMountPointsRepository extends AbstractDedicatedDbRepository<DocM
    */
   async updateSettingsUnlessConverting(
     id: string,
-    settings: ConversionBoundSettings & Partial<Pick<DocMountPoint, 'name' | 'storeType'>>,
+    settings: StoreSettings,
   ): Promise<boolean> {
-    const bound: Array<[string, unknown]> = [];
-    if (settings.basePath !== undefined) bound.push(['basePath', settings.basePath]);
-    if (settings.mountType !== undefined) bound.push(['mountType', settings.mountType]);
-    if (settings.includePatterns !== undefined) bound.push(['includePatterns', JSON.stringify(settings.includePatterns)]);
-    if (settings.excludePatterns !== undefined) bound.push(['excludePatterns', JSON.stringify(settings.excludePatterns)]);
-    if (settings.enabled !== undefined) bound.push(['enabled', settings.enabled ? 1 : 0]);
-    const columns = [...bound];
-    if (settings.storeType !== undefined) columns.push(['storeType', settings.storeType]);
-    const { name } = settings;
-
     await this.ensureRawDb();
-    const written = unitOfWork('mountIndex', 'Store settings', ({ db }) => {
-      const info = db
-        .prepare(
-          `UPDATE "${this.collectionName}"
-              SET ${columns.map(([column]) => `"${column}" = ?, `).join('')}"updatedAt" = ?
-            WHERE "id" = ?${
-              bound.length > 0
-                ? ` AND COALESCE("conversionStatus", 'idle') NOT IN ('converting', 'deconverting')`
-                : ''
-            }`,
-        )
-        .run(...columns.map(([, value]) => value), this.getCurrentTimestamp(), id);
-      if (info.changes === 0) return false;
-      const row = db.prepare(`SELECT "name" FROM "${this.collectionName}" WHERE "id" = ?`).get(id) as { name: string };
-      // A name that is taken throws, and takes the settings above back with it.
-      if (name !== undefined && name !== row.name) this.renameStoresInUnit([{ id, to: name }]);
-      return true;
-    });
-    logger.debug('Settings change on a document store', {
-      mountPointId: id, settings: columns.map(([column]) => column), named: name !== undefined, written,
-    });
-    return written;
+    return writeSettingsUnlessConverting(id, settings, this.getCurrentTimestamp());
   }
 
   /**

@@ -99,7 +99,7 @@ All were traced in the code and confirmed by a second reading. None was run.
 | L208 | medium | Reset Built-in Characters deletes both before it knows it can put them back | `handleResetBuiltins`, `server/routes/v1/characters/handlers/post.ts` | traced | P5 |
 | L203 (#1229) | medium | An overwrite import of a prompt template that is refused deletes the person's own | `importPromptTemplates`, `lib/import/quilltap-import/import-configuration.ts` | traced | P6 |
 | L204 | medium | An error just after a character is archived deletes the bundle it needs | `archiveCharacter`, `lib/characters/archive-service.ts` | traced | P7 |
-| L205 | medium | An overwrite import of a store empties it before anything is written | `importDocumentStores`, `lib/import/quilltap-import/import-document-stores.ts` | traced | P8 |
+| L205 (#1487) | medium | An overwrite import of a store empties it before anything is written | `importDocumentStores`, `lib/import/quilltap-import/import-document-stores.ts` | traced | P8 |
 | L215 | low | A wardrobe item is taken off everyone before its delete can fail | `DELETE`, `lib/wardrobe/routes/wardrobe-route-factory.ts`. A failed file delete is also answered as success, in all four item families | traced | P9 |
 | L214 | low | An inventory object can end up archived but still carried | `handleUpdate`, `lib/inventory/routes/inventory-route-factory.ts`; `findInventoryCarriers`, `removeEquippedInventoryId` | traced | P9 |
 | L210 | low | private findings: see .claude/plans/ | private findings: see .claude/plans/ | traced | P10 |
@@ -867,3 +867,38 @@ Left:
 - (#1477) More can go than the dialog showed, when a picture or a chat was added after the preview.
 - The door reads every line and every character once for each picture; that is S13.P4's.
 - The nightly removal of a quiet chat's generated pictures (`collapse-stale-chat-assets`) is S11.P11's.
+
+### S11.P8 — A store overwrite swaps at the end (2026-12-31)
+
+L205 was reproduced and is fixed: with the second document's write failing, an overwriting import left the store without that document and without anything it had held. Two halves of the phase text passed before the change and are kept as guards: (c) for a conversion that held the store from the start (S14.P9 had done that), and in (b) that link meta and project links name the new content.
+
+Landed as §5.5 has it: `swapStoreContents` (`lib/mount-index/swap-store.ts`), and the overwrite's new shape in `lib/import/quilltap-import/store-overwrites.ts`, which `importDocumentStores` asks. `emptyStore` is deleted, and the importer is off the list in `replace-order.test.ts`. S14.P9's suite passes unedited. The swap writes the settings through `writeSettingsUnlessConverting`, the body of `updateSettingsUnlessConverting` taken out of the class so that it can join a unit of work.
+
+Departures and additions:
+
+- **The swap also refuses a store that was changed while the new contents were built.** §5.5 does not speak of it. The old order kept a document that somebody wrote after the emptying; a swap would have dropped it without a word. `readStoreToOverwrite` takes a mark of the files (place, bytes, caption), the folders and the settings before the build, and the swap compares it in its transaction. What Quilltap derives in the background (chunks, extracted text) does not count; a caption it writes by itself does.
+- **The built store is switched off and marked `converting`**, so that nobody can use it. It is on a list, `store_builds_v1` in `instance_settings`, from before it is made, and the start-up phase `settle-interrupted-store-work` removes what is left on it. No schema change.
+- **A store that the file lists twice is built once.** Quilltap's own export writes such a file for two characters with one vault. The later list wins at a path that both hold and in the settings, as when both were written into the store itself. What is stored once is counted once. When the store cannot be read again at a later list, its build is dropped and it is left alone (`StoreOverwrites.leave`, and `mayBeSwapped` before the swap).
+- **A build that cannot begin leaves the store alone** as one that fails later does, and the character keeps its old vault. When the store was deleted during the import, nothing is pointed at it, and the character keeps the vault it was made with.
+- The swap takes away project and group links that somebody gave the store while it was built. Both tables are in the mount-index database, so it does it in its transaction.
+- A damaged record is told in plain words; Node's and SQLite's are in the log.
+- The folders of a build are made with `ensureFolderPath` and not with the repository's `create`, so that a file that lists a folder twice, or after one inside it, is not refused for good.
+- The conversion of a file's older `.svg` uploads into documents runs after the swap, because its door refuses a store marked as converting. One that fails is a warning, as before, and the upload stays.
+- **A vault that was left alone keeps the pictures its garments name.** `importWardrobeItemImages` would have cleared them, since the file's pictures had not landed. The new `idMaps.storesLeftAlone` tells it, also for a store that a conversion holds, where the fault was there before.
+- The store's counts are recounted after a swap. They used to be those of the old content until the next scan.
+- The store's watcher is not refreshed: contents are swapped only between database stores, which have none.
+
+Measured on a store of 5,000 documents with 15,000 chunks, overwritten by a file of 5,000: the import takes 2.9 seconds, and the swap holds the thread for 0.5 of them. The removal of the old files is 0.43 of that, and was one transaction before as well.
+
+Left:
+
+- A failed overwrite of a character's vault does not undo the overwrite of the character's own row, which came before. The character points at its old vault, and the warning names it.
+- (#1489) A vault that is left alone can still cost the character its portrait: when the character was overwritten from the same file once before, its links have new ids, the file's character names a `defaultImageId` that is no link here, and reconciliation clears it with a warning. Avatar overrides go the same way.
+- When the server stops while a vault is built, the old vault is whole, but the character points at the new vault it was made with until the file is imported again.
+- A change to a file's tags, details, policy flags or hard-link grouping while the new contents are built is lost at the swap without a word.
+- Overwriting Quilltap Uploads or Lantern Backgrounds still leaves chats naming link ids that are gone, as before.
+- A stored document or upload whose bytes no longer match its recorded hash is not healed by an overwrite any more: the build finds the old row by its hash and uses it. Emptying the store first deleted the row, when no other store shared it. A repair has to read back the stored bytes of every file, or change `findContentRow`, which every writer shares.
+- The bypass that opens the start-up gate after 30 seconds could let an import begin while the start still removes left builds. The swap of a build that was removed throws and rolls back, and the store stays as it was.
+- A full backup made while an import builds a store carries the built store. A Replace restore brings the list with it, and the next start removes the store; an Import as New Data restore does not, and the store stays, switched off, until somebody deletes it.
+- The mark `converting` stands in for the lease of S9.P7 to S9.P12, which also move the swap behind the index writer.
+- `docMountFolders.deleteByMountPointId` has no caller outside the tests now.

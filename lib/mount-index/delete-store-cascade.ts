@@ -24,10 +24,7 @@ import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-i
 import { DatabaseUnavailableError } from '@/lib/database/repository-errors';
 import { tableExists } from '@/lib/database/backends/sqlite/introspection';
 import { invalidateMountPoint } from '@/lib/mount-index/mount-chunk-cache';
-import {
-  removeMountLinksTx,
-  type RemovedLinksCounts,
-} from '@/lib/database/repositories/doc-mount-file-links.repository';
+import { removeMountLinksTx } from '@/lib/database/repositories/doc-mount-file-links.repository';
 
 /** Per-table row counts removed by {@link deleteStoreCascade}. */
 export interface StoreCascadeDeleteCounts {
@@ -67,13 +64,11 @@ export interface DeleteStoreCascadeOptions {
    * store, checked inside the transaction that deletes it, so a claim taken
    * after the caller's own checks (`beginConversion` / `beginScan`) cannot
    * be torn down from under it. `deleteStore` asks for this; the import
-   * reconciler, deleting a scaffold it has just made, does not.
+   * reconciler, deleting a scaffold it has just made, does not, nor does
+   * `store-builds.ts`, whose stores are marked as in use while they are built.
    */
   refuseWhileBusy?: boolean;
 }
-
-/** Rows removed by {@link emptyStore}. */
-export type StoreEmptiedCounts = RemovedLinksCounts;
 
 function requireDb() {
   const db = getRawMountIndexDatabase();
@@ -81,24 +76,6 @@ function requireDb() {
     throw new DatabaseUnavailableError('Mount index database not initialized');
   }
   return db;
-}
-
-/**
- * Empty a store without deleting it: every link it holds leaves through
- * `removeLinksTx` (chunks, groups of one, and the content rows no other store
- * still links, #191), in one transaction, and the mount's cached chunks are
- * dropped. The store row, its folders and its project/group links stay. The
- * form a `.qtap` overwrite import and a database → filesystem conversion use.
- *
- * Parent process only: it writes through the raw read-write mount-index
- * handle, which the background-job child does not have.
- */
-export function emptyStore(mountPointId: string): StoreEmptiedCounts {
-  const db = requireDb();
-  const counts = db.transaction(() => removeMountLinksTx(db, mountPointId))();
-  invalidateMountPoint(mountPointId);
-  logger.debug('[delete-store-cascade] Store emptied', { mountPointId, ...counts });
-  return counts;
 }
 
 /**
@@ -149,7 +126,7 @@ export function deleteStoreCascade(
     }
 
     // Chunks, links and the content rows no other store still links — the
-    // same door `emptyStore` uses (#191).
+    // same door the swap of a store's contents uses (#191).
     const cleared = removeMountLinksTx(db, mountPointId);
     counts.chunks = cleared.chunks;
     counts.links = cleared.links;

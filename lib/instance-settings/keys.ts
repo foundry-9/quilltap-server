@@ -116,6 +116,7 @@ export const STATE_KEYS = [
   'wardrobe_folder_migrated_v1',
   'commonplace_mirrors_rewritten_v2',
   'commonplace_files_owed_v1',
+  'store_builds_v1',
   'woken_memories_repaired_v1',
   'fileReferenceRetarget',
   'fileReferenceSweepArchive',
@@ -364,6 +365,9 @@ export const INSTANCE_SETTING_KEYS: Readonly<Record<InstanceSettingKey, Instance
   // The vault files a changed memory digest left out of date, as pairs of the
   // holder's and the subject's character id (`lib/memory/commonplace-owed.ts`).
   commonplace_files_owed_v1: state('json', z.array(z.tuple([z.string(), z.string()]))),
+  // The document stores an import is filling, to be swapped into the ones it
+  // overwrites (`lib/mount-index/store-builds.ts`).
+  store_builds_v1: state('json', z.array(z.string())),
   woken_memories_repaired_v1: state('text', z.string()),
   // Refactor 4.17 Phase 4: 'done' once `settleLegacyFileReferences` has made
   // a full pass with nothing left to file or rewrite (lib/startup/).

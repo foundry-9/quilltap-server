@@ -1,6 +1,6 @@
 /**
  * Bug 11 — `.qtap` import overwrite must handle store identity correctly:
- *  1. an overwrite clears folders too (no stale husks / UNIQUE warnings),
+ *  1. an overwrite replaces the folders too (in the integration suite),
  *  2. the target store is matched by *id*, not name (a renamed store is not
  *     silently redirected onto an unrelated store that inherited the old name),
  *  3. a create preserves the archive's store id (so a re-import is recognised).
@@ -20,18 +20,25 @@ const globalRepos = {
     updateSettingsUnlessConverting: jest.fn(),
     create: jest.fn(),
     findById: jest.fn(),
+    refreshStats: jest.fn(),
   },
   docMountBlobs: {
     create: jest.fn(),
     updateExtractedText: jest.fn(),
   },
-  docMountFolders: { deleteByMountPointId: jest.fn(), create: jest.fn(), findByMountPointId: jest.fn(async () => []) },
+  docMountFolders: { create: jest.fn(), findByMountPointId: jest.fn(async () => []) },
   docMountFileLinks: { linkDocumentContent: jest.fn(), bindLinkGroup: jest.fn(), findByMountPointId: jest.fn(async () => []) },
 };
 
-const mockEmptyStore = jest.fn();
-jest.mock('@/lib/mount-index/delete-store-cascade', () => ({
-  emptyStore: (...args: unknown[]) => mockEmptyStore(...args),
+// How an overwritten store is built and swapped in is in
+// `store-overwrite-failed.integration.test.ts`.
+const mockBegin = jest.fn(async (_forName: string) => 'built-store');
+const mockSwap = jest.fn();
+jest.mock('@/lib/mount-index/store-builds', () => ({
+  beginStoreBuild: (forName: string) => mockBegin(forName), dropStoreBuild: jest.fn(), forgetStoreBuild: jest.fn(),
+}));
+jest.mock('@/lib/mount-index/swap-store', () => ({
+  readStoreToOverwrite: () => 'as-read', swapStoreContents: (...args: unknown[]) => mockSwap(...args), StoreSwapRefusedError: class extends Error {},
 }));
 
 jest.mock('@/lib/repositories/factory', () => ({
@@ -94,9 +101,7 @@ beforeEach(() => {
     id: options?.id ?? 'freshly-minted-id',
     ...data,
   }));
-  globalRepos.docMountFolders.deleteByMountPointId.mockResolvedValue(0);
   mockConvertWritten.mockResolvedValue({ converted: 0, failed: 0 });
-  mockEmptyStore.mockReturnValue({ chunks: 0, links: 0, files: 0, documents: 0, blobs: 0 });
   let folderSeq = 0;
   globalRepos.docMountFolders.create.mockImplementation(async (data: any, options?: { id?: string }) => ({
     id: options?.id ?? `fresh-folder-${++folderSeq}`,
@@ -130,7 +135,7 @@ it('preserves the archive store id on create (fix 3)', async () => {
   expect(counts.mountPoints).toBe(1);
 });
 
-it('overwrites the store matched by id — even after an in-app rename — and clears its folders (fixes 1 & 2)', async () => {
+it('overwrites the store matched by id — even after an in-app rename — under that id (fix 2)', async () => {
   // The store was renamed in-app: same id, different name than the archive.
   globalRepos.docMountPoints.findAll.mockResolvedValue([
     { id: 'store-X', name: 'NewName', mountType: 'database', storeType: 'documents' },
@@ -139,14 +144,10 @@ it('overwrites the store matched by id — even after an in-app rename — and c
 
   await run([store({ id: 'store-X', name: 'Lore' })], opts('overwrite'), idMaps);
 
-  // Matched by id → update the renamed store, not create a stranger.
-  expect(globalRepos.docMountPoints.updateSettingsUnlessConverting).toHaveBeenCalledWith('store-X', expect.objectContaining({ name: 'Lore' }));
+  // Matched by id → the renamed store takes what was built, not a stranger.
+  expect(mockBegin).toHaveBeenCalledWith('NewName');
+  expect(mockSwap).toHaveBeenCalledWith('store-X', 'built-store', expect.objectContaining({ name: 'Lore' }), 'as-read');
   expect(globalRepos.docMountPoints.create).not.toHaveBeenCalled();
-  // Folders are cleared on overwrite (fix 1) alongside the store's links,
-  // chunks and exclusive content — through the store cascade's
-  // shared-content-safe emptyStore, never a per-table delete (#191).
-  expect(globalRepos.docMountFolders.deleteByMountPointId).toHaveBeenCalledWith('store-X');
-  expect(mockEmptyStore).toHaveBeenCalledWith('store-X');
   expect(idMaps.mountPoints.get('store-X')).toBe('store-X');
 });
 

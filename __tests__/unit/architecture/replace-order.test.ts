@@ -120,9 +120,7 @@ defineFence({
   ],
   find: removedFirst,
   allowed: {
-    // Faults, each with the phase that takes it off.
-    'lib/import/quilltap-import/import-document-stores.ts#importDocumentStores':
-      { matches: 1, reason: 'S11.P8: an overwritten store is emptied, and its content written afterwards' },
+    // A fault, with the phase that takes it off.
     'lib/database/repositories/help-doc-chunks.repository.ts#replaceForDoc':
       { matches: 1, reason: 'S3.P15: made from the help file and not written by a person, but in no transaction yet' },
     // Not a replace that can lose anything.

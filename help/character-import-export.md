@@ -81,6 +81,8 @@ A SillyTavern card can carry a lorebook (a list of places and things that SillyT
 
 The vault arrives whole, so the avatar, photos, mail and wardrobe are in place immediately. Nothing needs to be uploaded again. Files exported by older versions of Quilltap carry no vault. They still import, but the character arrives without photographs, mail or an avatar.
 
+If you choose **Overwrite existing entities**, the vault in the file takes the place of the character's current vault, and files you added since the export are gone. The current vault is replaced only after everything in the new one has been saved. If something cannot be saved, or the vault changes or is being scanned or converted during the import, the vault keeps all its files and settings, and a warning in the results names it. The rest of the character may still have been replaced, so read the warnings, then import the file again. If the warning says that a record is damaged or incomplete in the file, importing the same file again gives the same result; export the character again and import the new file. If Quilltap itself stops during the import, the old vault is still whole, but the character may be connected to a new vault without the old files. Importing the file again repairs that. The same is true of any document store in a `.qtap` file.
+
 ## Import a SillyTavern card
 
 1. On the **Characters** page, click **Import from SillyTavern**.

@@ -24,14 +24,13 @@ import { createHash, randomUUID } from 'crypto';
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { invalidateMountPoint } from '@/lib/mount-index/mount-chunk-cache';
-import { DocMountFileLinksRepository } from '@/lib/database/repositories/doc-mount-file-links.repository';
+import { DocMountFileLinksRepository, removeMountLinksTx } from '@/lib/database/repositories/doc-mount-file-links.repository';
 import { DocMountFilesRepository } from '@/lib/database/repositories/doc-mount-files.repository';
 import { DocMountFoldersRepository } from '@/lib/database/repositories/doc-mount-folders.repository';
 import { DocMountDocumentsRepository } from '@/lib/database/repositories/doc-mount-documents.repository';
 import { DocMountChunksRepository } from '@/lib/database/repositories/doc-mount-chunks.repository';
 import { DocMountBlobsRepository } from '@/lib/database/repositories/doc-mount-blobs.repository';
 import { moveFile } from '@/lib/mount-index/file-ops';
-import { emptyStore } from '@/lib/mount-index/delete-store-cascade';
 
 jest.mock('@/lib/mount-index/mount-chunk-cache', () => ({
   invalidateMountPoint: jest.fn(),
@@ -78,6 +77,9 @@ const MP_B = randomUUID();
 const LORE = '# Harbour\nThe lamplighter keeps a ledger of every lantern.';
 
 let db: any;
+
+/** Clear a store of its links, as the swap of its contents and its delete do. */
+const emptyStore = (mountPointId: string) => db.transaction(() => removeMountLinksTx(db, mountPointId))();
 let links: DocMountFileLinksRepository;
 let chunks: DocMountChunksRepository;
 let documents: DocMountDocumentsRepository;

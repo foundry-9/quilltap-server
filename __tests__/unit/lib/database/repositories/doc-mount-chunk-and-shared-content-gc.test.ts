@@ -30,7 +30,7 @@ import { DocMountFoldersRepository } from '@/lib/database/repositories/doc-mount
 import { DocMountDocumentsRepository } from '@/lib/database/repositories/doc-mount-documents.repository';
 import { DocMountChunksRepository } from '@/lib/database/repositories/doc-mount-chunks.repository';
 import { reapOrphanedStoreChildren } from '@/lib/mount-index/orphan-store-reaper';
-import { deleteStoreCascade, emptyStore } from '@/lib/mount-index/delete-store-cascade';
+import { deleteStoreCascade } from '@/lib/mount-index/delete-store-cascade';
 
 const sha = (s: string) => createHash('sha256').update(s, 'utf-8').digest('hex');
 
@@ -39,6 +39,9 @@ const MP_A = randomUUID();
 const MP_B = randomUUID();
 
 let db: any;
+
+/** Clear a store of its links, as the swap of its contents and its delete do. */
+const emptyStore = (mountPointId: string) => db.transaction(() => removeMountLinksTx(db, mountPointId))();
 let links: DocMountFileLinksRepository;
 
 async function writeDoc(mountPointId: string, relativePath: string, content: string) {
@@ -144,7 +147,7 @@ describe('#191 — clearing one store keeps content another store links', () => 
   }
 
   it.each([
-    ['emptyStore', () => emptyStore(MP_A)],
+    ['removeMountLinksTx', () => emptyStore(MP_A)],
     ['deleteStoreCascade', () => deleteStoreCascade(MP_A)],
   ])('%s leaves the other store readable', async (_name, run) => {
     const { b } = await seedShared();
