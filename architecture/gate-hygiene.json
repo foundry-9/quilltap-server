@@ -43,7 +43,6 @@
     "__tests__/unit/lib/mount-index/delete-path-chokepoint.test.ts",
     "__tests__/unit/lib/mount-index/mount-chunk-text-chokepoint.test.ts",
     "__tests__/unit/lib/mount-index/reach-chokepoint.test.ts",
-    "__tests__/unit/lib/mount-index/store-ref-chokepoint.test.ts",
     "__tests__/unit/lib/mount-index/store-write-guard-chokepoint.test.ts",
     "__tests__/unit/lib/mount-index/text-file-types-door.test.ts",
     "__tests__/unit/lib/mount-index/tier-item-folders.test.ts",

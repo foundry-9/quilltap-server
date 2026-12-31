@@ -1,59 +1,33 @@
 /**
- * One door for "which store does this reference mean": `matchStoreRef`
- * (`lib/mount-index/store-ref.ts`). A reference is a store's name, its id, or
- * a name it used to carry, and a hand-rolled `name === needle || id === ref`
- * knows only the first two — so whatever it guards breaks the day the store is
- * renamed. A dozen such copies were folded into the matcher; this keeps the
- * next one from appearing.
+ * Three fences for document-store references and renames over `lib`, `server`,
+ * `web/src`, `scripts` and `packages/quilltap/lib` (released `migrations` stay
+ * out of scope because they are history):
  *
- * And one door for renaming a store: `DocMountPointsRepository.renameStores`
- * (reached through `update`), which keeps each store's former names in step.
- * A raw `UPDATE doc_mount_points SET name` anywhere else renames a store
- * without leaving its old name behind.
- *
- * Shipped migrations are history and exempt. The CLI (`packages/quilltap/`)
- * runs the matcher itself, from its core bundle: `findStore` (`db-helpers.js`)
- * hands `matchStoreRef` the store rows, and every CLI lookup of a store by
- * name goes through `findStore`; it is checked below for doing so.
+ * 1. No hand-rolled name-or-id store matcher outside `matchStoreRef` /
+ *    `findStoreByRef` (`lib/mount-index/store-ref.ts`). A reference is a
+ *    store's name, its id, or a former name; hand-written matchers know only
+ *    the first two and break when a store is renamed.
+ * 2. No `docMountPoints.findByName…` outside `findAdoptableVault`
+ *    (`lib/mount-index/character-vault.ts`), because `findByName` knows only
+ *    current names and misses former names.
+ * 3. No raw `UPDATE doc_mount_points SET name` outside
+ *    `DocMountPointsRepository.renameStores` (and the table-init collision
+ *    repair in `mount-index-case-repair.ts`), so former names stay in step.
  */
 
-import fs from 'fs'
-import path from 'path'
-import { listSourceFiles, stripComments } from '../../../helpers/source-tree'
+import { defineFence } from '../../../helpers/fence'
 
-const ROOT = process.cwd()
-const SCANNED_ROOTS = ['lib', 'server', 'web/src']
-const EXEMPT_DIRS = ['migrations/scripts']
-
-/**
- * Files that compare a store's CURRENT name on purpose, each for a reason the
- * matcher does not serve.
- */
-const NAME_COMPARE_ALLOWED = new Set([
-  // The matcher itself, and the rules it rests on.
-  path.join('lib', 'mount-index', 'store-ref.ts'),
-  path.join('lib', 'mount-index', 'store-names.ts'),
-  // "Is this name free?" — the name namespace, current names only.
-  path.join('lib', 'database', 'repositories', 'doc-mount-points.repository.ts'),
-  path.join('lib', 'database', 'repositories', 'mount-index-case-repair.ts'),
-  path.join('lib', 'mount-index', 'unique-mount-point-name.ts'),
-  // Import: whether an archive's name collides with a name held here.
-  path.join('lib', 'import', 'quilltap-import', 'import-document-stores.ts'),
-  path.join('lib', 'import', 'quilltap-import', 'reconcile.ts'),
-])
-
-/** The only file allowed to write `doc_mount_points.name` after a store exists. */
-const RENAME_ALLOWED = new Set([
-  path.join('lib', 'database', 'repositories', 'doc-mount-points.repository.ts'),
-  // The table-init collision repair: a loser's old name is still held by the
-  // store it collided with, so it is nobody's former name and needs no record.
-  path.join('lib', 'database', 'repositories', 'mount-index-case-repair.ts'),
-])
-
-/** Source with comments removed, so a docstring may name what it replaced. */
-function code(rel: string): string {
-  return stripComments(fs.readFileSync(path.join(ROOT, rel), 'utf8'))
-}
+const TREE = {
+  roots: ['lib', 'server', 'web/src', 'scripts', 'packages/quilltap/lib'],
+  extensions: ['.ts', '.mts', '.js', '.mjs'],
+  exclude: [/(^|\/)dist\//, /\.generated\.js$/],
+  sees: [
+    'lib/mount-index/store-ref.ts',
+    'lib/doc-edit/path-resolver.ts',
+    'packages/quilltap/lib/db-helpers.js',
+    'scripts/sync-wiki.ts',
+  ],
+} as const
 
 /**
  * A store's name compared against a caller's string beside a comparison of
@@ -67,81 +41,61 @@ const HAND_ROLLED_MATCHERS = [
   new RegExp(String.raw`\b${STORE_VAR}\.id\s*[!=]==[^;\n]*[|&]{2}[^;\n]*\b${STORE_VAR}\.name(?:\.trim\(\))?\.toLowerCase\(\)\s*[!=]==`),
 ]
 
-describe('store reference chokepoint', () => {
-  const files: string[] = []
-  beforeAll(() => {
-    files.push(...listSourceFiles({ roots: SCANNED_ROOTS, exclude: [...EXEMPT_DIRS, /(^|\/)dist\//] }))
-  })
+defineFence({
+  ...TREE,
+  name: 'hand-rolled store matchers',
+  door: 'matchStoreRef or findStoreByRef (lib/mount-index/store-ref.ts)',
+  find: HAND_ROLLED_MATCHERS,
+  catches: [
+    'stores.find((mp) => mp.name.toLowerCase() === needle || mp.id === ref)',
+    'stores.find((store) => store.id === ref || store.name.trim().toLowerCase() === needle)',
+    'stores.filter((s) => s.name.toLowerCase() !== needle && s.id !== ref)',
+  ],
+  passes: [
+    'const match = matchStoreRef(ref, stores)',
+    'stores.find((store) => store.id === id)',
+  ],
+})
 
-  it('scans the files it fences', () => {
-    expect(files).toEqual(
-      expect.arrayContaining([
-        path.join('lib', 'mount-index', 'store-ref.ts'),
-        path.join('lib', 'doc-edit', 'path-resolver.ts'),
-        path.join('lib', 'tools', 'handlers', 'doc-edit', 'blob-handlers.ts'),
-        path.join('lib', 'tools', 'handlers', 'doc-edit', 'text-handlers.ts'),
-        path.join('lib', 'tools', 'handlers', 'doc-edit', 'shared.ts'),
-        path.join('lib', 'tools', 'operator-form', 'resolve.ts'),
-        path.join('lib', 'research', 'scope.ts'),
-        path.join('lib', 'documents', 'core', 'move.ts'),
-      ]),
-    )
-  })
+defineFence({
+  ...TREE,
+  name: 'stores looked up by name',
+  door: 'matchStoreRef or findStoreByRef (lib/mount-index/store-ref.ts), handed the stores the caller may reach (findByName does not know former names)',
+  find: /\bdocMountPoints\s*[?!]?\s*\.\s*findByName\w*/,
+  allowed: {
+    'lib/mount-index/character-vault.ts#findAdoptableVault': {
+      reason: 'looks for a leftover vault under the exact name a new one would get',
+      matches: 1,
+    },
+  },
+  catches: [
+    'const stores = await repos.docMountPoints.findByName(name)',
+    'await getRepositories().docMountPoints\n  .findByNameOrThrow(name)',
+  ],
+  passes: [
+    'const store = findStoreByRef(ref, await repos.docMountPoints.findEnabled())',
+    'const tag = await repos.tags.findByName(name)',
+  ],
+})
 
-  it('no hand-rolled name-or-id store matcher outside the matcher', () => {
-    const offenders = files
-      .filter((rel) => !NAME_COMPARE_ALLOWED.has(rel))
-      .filter((rel) => {
-        const text = code(rel)
-        return HAND_ROLLED_MATCHERS.some((pattern) => pattern.test(text))
-      })
-    expect(offenders).toEqual([])
-  })
-
-  it('sees a matcher that stands between a glob in a string and a later comment', () => {
-    const matcher = 'stores.find((mp) => mp.name.toLowerCase() === needle || mp.id === ref)'
-    const caught = (text: string): boolean => HAND_ROLLED_MATCHERS.some((pattern) => pattern.test(stripComments(text)))
-    expect(caught(`const TOOLS = 'Tools/*.tool.json'\n${matcher}\n/* a later comment */\n`)).toBe(true)
-    expect(caught(`const TOOLS = 'Tools/*.tool.json'\n// ${matcher}\n`)).toBe(false)
-  })
-
-  it('every site that takes a store reference goes through the matcher', () => {
-    const through = (rel: string): boolean => /\b(?:matchStoreRef|findStoreByRef|sameStoreRef|storeNameLookup)\b/.test(code(rel))
-    for (const rel of [
-      path.join('lib', 'doc-edit', 'path-resolver.ts'),
-      path.join('lib', 'tools', 'handlers', 'doc-edit', 'blob-handlers.ts'),
-      path.join('lib', 'tools', 'handlers', 'doc-edit', 'text-handlers.ts'),
-      path.join('lib', 'tools', 'handlers', 'doc-edit', 'shared.ts'),
-      path.join('lib', 'tools', 'handlers', 'doc-edit', 'document-ui-handlers.ts'),
-      path.join('lib', 'tools', 'operator-form', 'resolve.ts'),
-      path.join('lib', 'research', 'scope.ts'),
-      path.join('lib', 'documents', 'core', 'move.ts'),
-      path.join('lib', 'services', 'librarian-notifications', 'writer.ts'),
-      path.join('lib', 'chat-documents', 'store-ref.ts'),
-    ]) {
-      expect({ rel, through: through(rel) }).toEqual({ rel, through: true })
-    }
-  })
-
-  it('nothing but the repository renames a store', () => {
-    const RAW_RENAME = /UPDATE\s+["'`]?(?:doc_mount_points|\$\{this\.collectionName\})["'`]?\s+SET\s+["'`]?name\b/i
-    const offenders = files
-      .filter((rel) => !RENAME_ALLOWED.has(rel))
-      .filter((rel) => RAW_RENAME.test(code(rel)))
-    expect(offenders).toEqual([])
-    // The fence is real: the repository does hold the statement.
-    expect(RAW_RENAME.test(code(path.join('lib', 'database', 'repositories', 'doc-mount-points.repository.ts')))).toBe(true)
-  })
-
-  it('the CLI looks a store up through matchStoreRef', () => {
-    const helpers = fs.readFileSync(path.join(ROOT, 'packages', 'quilltap', 'lib', 'db-helpers.js'), 'utf8')
-    expect(/\bmatchStoreRef\(spec, targets\)/.test(helpers)).toBe(true)
-    for (const rel of [
-      path.join('packages', 'quilltap', 'lib', 'docs-commands.js'),
-      path.join('packages', 'quilltap', 'lib', 'sync-command.js'),
-    ]) {
-      const text = fs.readFileSync(path.join(ROOT, rel), 'utf8')
-      expect({ rel, throughMatcher: /\bfindStore\(db, spec\)/.test(text) }).toEqual({ rel, throughMatcher: true })
-    }
-  })
+defineFence({
+  ...TREE,
+  name: 'store renames',
+  door: 'DocMountPointsRepository.update or renameStores, which keep the former names in step',
+  find: /UPDATE\s+["'`]?(?:doc_mount_points|\$\{this\.collectionName\})["'`]?\s+SET\s+["'`]?name\b/i,
+  allowed: {
+    'lib/database/repositories/doc-mount-points.repository.ts': {
+      reason: 'the door itself, renameStores',
+      matches: 1,
+    },
+    'lib/database/repositories/mount-index-case-repair.ts': {
+      reason: 'a store that loses a name collision gives up a name that another store still holds, so there is no former name to record',
+      matches: 1,
+    },
+  },
+  catches: [
+    "db.prepare('UPDATE doc_mount_points SET name = ? WHERE id = ?')",
+    'db.prepare(`UPDATE "${this.collectionName}" SET "name" = ?`)',
+  ],
+  passes: ["db.prepare('UPDATE doc_mount_points SET enabled = ? WHERE id = ?')"],
 })
