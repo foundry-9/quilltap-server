@@ -27,6 +27,7 @@ import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict
 import { refreshStatsInBackground } from '@/lib/mount-index/refresh-stats';
 import { SceneStateSchema } from '@/lib/schemas/chat.types';
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
+import { DatabaseStoreError } from '@/lib/mount-index/database-store-error';
 import { emitDocumentWritten } from '@/lib/mount-index/db-store-events';
 import { invalidateMountPoint } from '@/lib/mount-index/mount-chunk-cache';
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
@@ -114,6 +115,8 @@ export type SaveImageErrorCode =
   | 'NOT_AN_IMAGE'
   | 'EMPTY_BYTES'
   | 'MOUNT_NOT_FOUND'
+  /** The store has a file where the album's folder is to be (`photos`), so it can hold no album. */
+  | 'NO_ROOM'
   | 'ALREADY_SAVED';
 
 export class SaveImageToAlbumError extends Error {
@@ -193,7 +196,8 @@ async function findAlbumSaveProvenance(
  * `saveImageToAlbumInParent` (`lib/background-jobs/album-save-bridge.ts`).
  *
  * Throws `SaveImageToAlbumError` for the expected failure modes
- * (missing image, missing mount, dedup collision, empty bytes). The
+ * (missing image, missing mount, dedup collision, empty bytes, no room for the
+ * album's folder). The
  * caller decides whether to surface those as user-facing errors.
  */
 export async function saveImageToAlbum(
@@ -325,6 +329,11 @@ export async function saveImageToAlbum(
         createOnly: true,
       });
     });
+  }).catch((error: unknown): never => {
+    // Said by every door in the store's words: a bare 409 would be read as "already in this album".
+    if (!(error instanceof DatabaseStoreError && error.code === 'PATH_TAKEN')) throw error;
+    logger.debug('[saveImageToAlbum] Refused: the store has a file where its album is to be', { mountPointId, error: error.message });
+    throw new SaveImageToAlbumError('NO_ROOM', error.message);
   });
   // Where the picture really is, and the hash of the bytes really stored.
   const { relativePath, sha256 } = link;

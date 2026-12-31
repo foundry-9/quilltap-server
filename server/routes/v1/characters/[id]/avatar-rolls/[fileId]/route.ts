@@ -22,7 +22,7 @@
 import { createContextParamsHandler } from '@/lib/api/middleware';
 import { withActionDispatch, type ActionHandler } from '@/lib/api/middleware/actions';
 import { logger } from '@/lib/logger';
-import { successResponse, badRequest, notFound, serverError, type ApiResponse } from '@/lib/api/responses';
+import { successResponse, badRequest, notFound, pathTakenErrorResponse, serverError, type ApiResponse } from '@/lib/api/responses';
 import {
   saveAvatarRollToAlbum,
   setAvatarRollAsPortrait,
@@ -66,6 +66,8 @@ function respondToError(
   ) {
     return badRequest(message);
   }
+  const noRoom = pathTakenErrorResponse(error);
+  if (noRoom) return noRoom;
   logger.error(
     '[Characters/AvatarRolls v1] Avatar roll action failed',
     { userId: ctx.user.id, characterId: params.id, linkId: params.fileId },

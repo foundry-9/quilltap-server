@@ -9,6 +9,8 @@ import { z } from 'zod';
 import type { ErrorResponse } from '@/lib/api/contract/errors';
 import type { DomainError } from '@/lib/domain-error';
 import { GlyphSvgError } from '@/lib/glyph/svg';
+import { logger } from '@/lib/logger';
+import { DatabaseStoreError } from '@/lib/mount-index/database-store-error';
 import { mapStrings, systemErrorCode, withoutDiskPaths, withoutKnownPaths } from '@/lib/public-error-text';
 
 export type { ErrorResponse } from '@/lib/api/contract/errors';
@@ -274,6 +276,23 @@ export function refusalResponse(error: DomainError, typed?: readonly string[]): 
  */
 export function glyphSvgErrorResponse(error: unknown): ApiResponse<ErrorResponse> | null {
   return error instanceof GlyphSvgError ? refusalResponse(error) : null;
+}
+
+/**
+ * The 409 for a write that a database store refused because its path has no
+ * room: a folder is there, or a file is there or above it. The sentence names
+ * what is in the way, so the person can rename it. Null for any other error.
+ * The route middleware answers it as it does every refusal (`mapRouteError`); a
+ * route that catches for itself asks here before it answers its own 500, or
+ * lets every refusal through (`isDomainError`), and the fence in
+ * `path-taken-answered.test.ts` finds the one that does not. The document routes
+ * answer a 400, because their 409 says that the document changed, and so do the
+ * album saves of `saveImageToAlbum`, whose 409 says that the album has the picture.
+ */
+export function pathTakenErrorResponse(error: unknown): ApiResponse<ErrorResponse> | null {
+  if (!(error instanceof DatabaseStoreError && error.noRoom)) return null;
+  logger.debug('Write refused: something else has the path', { error: error.message, noRoom: error.noRoom });
+  return refusalResponse(error);
 }
 
 /**

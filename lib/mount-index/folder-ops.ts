@@ -64,7 +64,7 @@ import { normaliseRelativePath } from './path-utils';
 import { copyFile, deleteFile, moveFile, moveFilesBetweenStorage, resolveFsAbsolute } from './file-ops';
 import { assertStoreFolderReachable, resolveFsEntry } from './resolve-fs-absolute';
 import { isPathHeld, moveFolderOnDisk } from './move-file-on-disk';
-import { createDatabaseFolder, deleteDatabaseFolder, moveDatabaseFolder } from './database-store';
+import { createDatabaseFolder, DatabaseStoreError, deleteDatabaseFolder, moveDatabaseFolder } from './database-store';
 import { folderHasContents } from './folder-paths';
 import { directoriesOfRow, isSpellingOf, membersOf, otherSpellingsOf, pathWithin } from './folder-members';
 import { changeFolderStoreIndex } from './folder-store-index';
@@ -785,6 +785,7 @@ async function planFolderTransfer(input: FolderTransferInput, kind: 'copy' | 'mo
   }
   const tree = await readFolderTree(source, fromRel);
   if (!tree.exists) throw new FileOpError(`Folder not found: ${fromRel}`, 'SOURCE_NOT_FOUND');
+  if (!isFilesystemMount(source)) assertNoPathTwice(tree);
   const toAt = await indexedDestinationPath(dest, toRel);
   if (await intoItself(tree.at, toAt)) {
     throw new FileOpError(`A folder cannot be put inside itself: ${toRel}`, 'INVALID_PATH');
@@ -800,6 +801,26 @@ async function planFolderTransfer(input: FolderTransferInput, kind: 'copy' | 'mo
   await assertNoUploadAlong(dest, path.posix.dirname(toRel), path.posix.dirname(toAt));
   const rebase = (p: string): string => `${toRel}/${tree.within.get(p) ?? p}`;
   return { source, dest, fromRel, toRel, tree, rebase };
+}
+
+/**
+ * Refuse to carry a folder to another place file by file when one path in it is
+ * a file and a folder, as an earlier version of a database store could leave it:
+ * no destination takes both, and a move that failed there half-way would have the
+ * rest to undo.
+ */
+function assertNoPathTwice(tree: FolderTree): void {
+  const files = new Map(tree.files.map((file) => [foldStorePath(file), file]));
+  const folders = new Set(tree.folders.map(foldStorePath));
+  for (const file of files.keys()) {
+    for (let at = path.posix.dirname(file); at !== '.'; at = path.posix.dirname(at)) folders.add(at);
+  }
+  for (const folder of folders) {
+    const both = files.get(folder);
+    if (both === undefined) continue;
+    logger.debug('Refused to carry a folder in which one path is a file and a folder', { path: tree.at, both });
+    throw new DatabaseStoreError(`"${both}" is a file and a folder at once, and the destination cannot have both. Rename the file first.`, 'PATH_TAKEN', 'folder-there');
+  }
 }
 
 /** Make the destination folder and its subfolders, shallowest first; answer what was made. */
@@ -892,7 +913,7 @@ export async function moveFolder(input: FolderTransferInput): Promise<FolderTran
   } catch (err) {
     logger.warn('Folder move failed; moving back', { mountPointId: source.id, fromRel, destMountPointId: dest.id, toRel, moved: moved.length, error: getErrorMessage(err) });
     for (const { from, to } of moved.reverse()) {
-      await moveFile({ sourceMountPointId: dest.id, sourcePath: to, destMountPointId: source.id, destPath: from }).catch((undoErr) => {
+      await moveFile({ sourceMountPointId: dest.id, sourcePath: to, destMountPointId: source.id, destPath: from }, { puttingBack: true }).catch((undoErr) => {
         logger.error('Could not move a file back after a failed folder move', { from: to, to: from, error: getErrorMessage(undoErr) });
       });
     }

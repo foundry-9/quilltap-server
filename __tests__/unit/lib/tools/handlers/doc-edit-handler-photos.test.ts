@@ -99,6 +99,7 @@ jest.mock('@/lib/mount-index/db-store-events', () => ({
 
 jest.mock('@/lib/mount-index/folder-paths', () => ({
   ensureFolderPath: jest.fn().mockResolvedValue('folder-photos-id'),
+  assertRoomInStore: jest.fn(),
 }));
 
 jest.mock('@/lib/mount-index/blob-transcode', () => ({

@@ -12,6 +12,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { assertNoUploadAbove, uploadUnderWrite } from '@/lib/mount-index/indexed-place';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
+import { isNameTakenError } from '@/lib/mount-index/database-store-error';
 import { flagsToClose } from '@/lib/mount-index/hard-link-names';
 import type { DocumentPolicy } from '@/lib/doc-edit/document-policy';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -38,11 +39,10 @@ function isWriteConflict(error: unknown): boolean {
 /**
  * A create-only write (or a move on disk) that found something at the path: the disk writer's
  * `PathResolutionError` and the database store's `DatabaseStoreError` both
- * carry the code `PATH_TAKEN`.
+ * carry the code `PATH_TAKEN`. Not a path below a file, which has the code as well:
+ * nothing is there, and the refusal says why nothing can be.
  */
-export function isPathTakenError(error: unknown): boolean {
-  return (error as { code?: unknown } | null)?.code === 'PATH_TAKEN';
-}
+export const isPathTakenError = isNameTakenError;
 
 /**
  * Whether chunking a just-written document is the store writer's business,

@@ -21,6 +21,7 @@ jest.mock('@/lib/file-storage/character-vault-bridge', () => ({
 
 jest.mock('@/lib/mount-index/folder-paths', () => ({
   ensureFolderPath: jest.fn(),
+  assertRoomInStore: jest.fn(),
 }))
 
 jest.mock('@/lib/mount-index/db-store-events', () => ({

@@ -52,7 +52,7 @@ export function handleWardrobeTransfer(mode: 'move' | 'copy') {
       if (error instanceof CharacterArchivedError) {
         return conflict('An archived character\'s wardrobe cannot be changed')
       }
-      // Any other refusal (a store that is gone, or being converted) has its own answer, and so has a read that failed.
+      // Any other refusal (a store that is gone or being converted, a file at the path of the item's folder there) has its own answer, and so has a read that failed.
       if (isDomainError(error) || isUnreadableError(error)) throw error
       logger.error('[WardrobeTransfers v1] Failed to transfer item', {}, toError(error))
       return serverError('Failed to transfer wardrobe item')

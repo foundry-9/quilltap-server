@@ -21,7 +21,9 @@ jest.mock('@/lib/mount-index/db-store-events', () => ({
   emitDocumentMoved: jest.fn(),
 }));
 jest.mock('@/lib/mount-index/post-write-reindex', () => ({ reindexAfterDatabaseWrite: jest.fn(async () => undefined) }));
-jest.mock('@/lib/mount-index/folder-paths', () => ({ ensureFolderPath: jest.fn(async () => 'folder-1') }));
+jest.mock('@/lib/mount-index/folder-paths', () => ({
+  ensureFolderPath: jest.fn(async () => 'folder-1'), assertRoomInStore: jest.fn(), assertRoomToSave: jest.fn(),
+}));
 jest.mock('@/lib/inventory/title-lint-documents', () => ({ lintInventoryDocumentChange: jest.fn() }));
 jest.mock('@/lib/repositories/factory');
 const getRepositoriesMock = jest.requireMock('@/lib/repositories/factory').getRepositories as jest.Mock;

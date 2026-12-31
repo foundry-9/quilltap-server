@@ -47,6 +47,7 @@ jest.mock('@/lib/mount-index/db-store-events', () => ({
 }));
 jest.mock('@/lib/mount-index/folder-paths', () => ({
   ensureFolderPath: jest.fn().mockResolvedValue('folder-id'),
+  assertRoomToSave: jest.fn(),
 }));
 // In the child runtime `@/lib/repositories/factory` returns the child proxy;
 // database-store.ts reads `getRepositories` from there, so mirror that wiring.

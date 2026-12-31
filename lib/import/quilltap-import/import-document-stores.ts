@@ -39,6 +39,7 @@ import { bundledClosedAs } from '@/lib/export/closed-flags';
 import { flagsToClose } from '@/lib/mount-index/hard-link-names';
 import { withImportedItemFileGlyph } from './import-glyphs';
 import { keptContentsWarning, keptUploadsWarning, mayWriteKeptStoreUpload } from './kept-store-contents';
+import { BundledPathRoom } from './bundled-path-room';
 import { readdressCommonplaceFile } from '@/lib/memory/commonplace-file';
 
 /**
@@ -59,6 +60,12 @@ function bundledFileName(fileName: unknown, relativePath: string): string {
   const leaf = relativePath.slice(relativePath.lastIndexOf('/') + 1);
   if (typeof fileName !== 'string' || fileName === '' || /[\\/]/.test(fileName)) return leaf;
   return fileName;
+}
+
+/** {@link bundledFileName}, or the name in the path when the file was given another one here. */
+function bundledNameAt(fileName: unknown, bundledPath: string, relativePath: string): string {
+  const leaf = relativePath.slice(relativePath.lastIndexOf('/') + 1);
+  return leaf === bundledPath.slice(bundledPath.lastIndexOf('/') + 1) ? bundledFileName(fileName, relativePath) : leaf;
 }
 
 const moduleLogger = logger.child({ module: 'import:quilltap-import-service' });
@@ -286,6 +293,23 @@ export async function importDocumentStores(
     }
   }
 
+  // One path of a database store is a file or a folder, and not both: the
+  // second to arrive takes another name.
+  const rooms = new Map<string, BundledPathRoom | null>();
+  const roomIn = async (sourceMountId: string, targetMountId: string): Promise<BundledPathRoom | null> => {
+    let room = rooms.get(sourceMountId);
+    if (room === undefined) {
+      const isHere = (record: { mountPointId: string }) => record.mountPointId === sourceMountId;
+      room = await BundledPathRoom.of(targetMountId, [
+        ...folders.filter(isHere).map((folder) => folder.path),
+        ...documents.filter(isHere).map((doc) => doc.relativePath),
+        ...blobs.filter(isHere).map((blob) => blob.relativePath),
+      ], warnings);
+      rooms.set(sourceMountId, room);
+    }
+    return room;
+  };
+
   // Folders — database-backed only; filesystem/obsidian sources don't export folders.
   // Import folders before documents so document folderId FKs resolve correctly.
   //
@@ -337,6 +361,9 @@ export async function importDocumentStores(
       // parentId whose folder row was gone when it was made (#1118). Then, and
       // always without preserveIds, where a source id means nothing, the parent
       // is the folder at the parent path, made when the store has none.
+      const room = await roomIn(folder.mountPointId, targetMountId);
+      const bundledPath = folderPath;
+      folderPath = (await room?.settle(bundledPath, 'folder')) ?? bundledPath;
       const preserveFolderId =
         options.preserveIds && folder.id ? { id: folder.id as string } : undefined;
       const parentPath = folderPath.includes('/')
@@ -357,12 +384,13 @@ export async function importDocumentStores(
         {
           mountPointId: targetMountId,
           parentId,
-          name: bundledFileName(folder.name, folderPath),
+          name: folderPath === bundledPath ? bundledFileName(folder.name, folderPath) : folderPath.slice(folderPath.lastIndexOf('/') + 1),
           path: folderPath,
         },
         preserveFolderId
       );
       rememberFolder(created.id);
+      room?.took(folderPath, 'folder');
       counts.folders++;
     } catch (error) {
       moduleLogger.warn('Part of an imported document store was left out', { error: getErrorMessage(error) });
@@ -419,20 +447,22 @@ export async function importDocumentStores(
       // linkDocumentContent handles file + document + link in one shot. Under
       // preserveIds the bundle's carried row ids are claimed (they are only
       // honored for rows actually created — content-addressed dedup wins).
-      const relativePath = bundledStorePath(doc.relativePath);
+      const bundledPath = bundledStorePath(doc.relativePath);
+      const room = await roomIn(doc.mountPointId, targetMountId);
+      const relativePath = (await room?.settle(bundledPath, 'file')) ?? bundledPath;
       // An Atlas or Inventory file's glyph SVG is cleaned on the way in; a
       // changed file is hashed and measured afresh.
       // A vault's memory digest names its subject by id, which may be new here.
       const content = readdressCommonplaceFile(
-        relativePath,
-        withImportedItemFileGlyph(relativePath, doc.content, warnings),
+        bundledPath,
+        withImportedItemFileGlyph(bundledPath, doc.content, warnings),
         (id) => idMaps.characters.get(id),
       );
       const changed = content !== doc.content;
       const { link } = await globalRepos.docMountFileLinks.linkDocumentContent({
         mountPointId: targetMountId,
         relativePath,
-        fileName: bundledFileName(doc.fileName, relativePath),
+        fileName: bundledNameAt(doc.fileName, bundledPath, relativePath),
         folderId: resolveTargetFolderId(doc.folderId, relativePath, targetMountId),
         fileType: doc.fileType,
         content,
@@ -445,6 +475,7 @@ export async function importDocumentStores(
           ? { fileId: doc.fileId ?? undefined, linkId: doc.linkId ?? undefined }
           : {}),
       });
+      room?.took(relativePath, 'file');
       if (doc.linkId) {
         idMaps.storedFiles.set(doc.linkId, link.id);
       }
@@ -492,7 +523,9 @@ export async function importDocumentStores(
 
     try {
       const data = Buffer.from(blob.dataBase64, 'base64');
-      const relativePath = bundledStorePath(blob.relativePath);
+      const bundledPath = bundledStorePath(blob.relativePath);
+      const room = await roomIn(blob.mountPointId, targetMountId);
+      const relativePath = (await room?.settle(bundledPath, 'file')) ?? bundledPath;
       const kept = keepsContents.get(targetMountId);
       if (kept && !(await mayWriteKeptStoreUpload(targetMountId, relativePath))) {
         kept.uploadsLeft.push(relativePath);
@@ -523,6 +556,7 @@ export async function importDocumentStores(
             }
           : {}),
       });
+      room?.took(relativePath, 'file');
       if (blob.linkId) {
         idMaps.storedFiles.set(blob.linkId, created.linkId);
       }

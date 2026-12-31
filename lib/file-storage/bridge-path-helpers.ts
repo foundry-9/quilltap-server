@@ -81,10 +81,11 @@ export async function resolveUniqueRelativePath(
 ): Promise<string> {
   // A path is taken when ANY file is linked there, whatever its content: a
   // text document holds its path as surely as a blob does, and a blob written
-  // onto it would replace it.
+  // onto it would replace it. A folder holds its path too.
   const repos = getRepositories();
   const taken = async (candidate: string): Promise<boolean> =>
-    isReserved(candidate) || !!(await repos.docMountFileLinks.findByMountPointAndPath(mountPointId, candidate));
+    isReserved(candidate) || !!(await repos.docMountFileLinks.findByMountPointAndPath(mountPointId, candidate))
+      || !!(await repos.docMountFolders.findByMountPointAndPath(mountPointId, candidate));
   if (!(await taken(desired))) return desired;
 
   const dir = path.posix.dirname(desired);

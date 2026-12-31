@@ -12,6 +12,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 function withPathsTaken(taken: string[]) {
   const held = new Set(taken.map(p => p.toLowerCase()));
   const repos = {
+    docMountFolders: { findByMountPointAndPath: async () => null },
     docMountFileLinks: {
       findByMountPointAndPath: jest.fn(async (_mp: string, p: string) => (held.has(p.toLowerCase()) ? { id: `link:${p}` } : null)),
     },

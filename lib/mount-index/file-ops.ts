@@ -808,7 +808,7 @@ function moveResult(
   };
 }
 
-async function moveFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
+async function moveFileUnpublished(opts: MoveOpts, puttingBack: boolean): Promise<FileOpResult> {
   const plan = await planMove(opts);
   const { sourceMount, destMount, sourceRel, destRel, sourceInfo, movesUploadRow } = plan;
   const sourceIsFs = isFilesystemMount(sourceMount);
@@ -843,6 +843,7 @@ async function moveFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
     await moveDatabaseFile(
       { mountPointId: sourceMount.id, relativePath: sourceRel },
       { mountPointId: destMount.id, relativePath: destRel },
+      { puttingBack },
     );
     written = { relativePath: destRel, sha256: sourceInfo.sha256, converted: false, sizeBytes: sourceInfo.sizeBytes };
     strategy = 'db-link';
@@ -1882,9 +1883,13 @@ export async function moveFilesBetweenStorage(moves: readonly MoveOpts[]): Promi
   return results;
 }
 
-export async function moveFile(opts: MoveOpts, { shared }: { shared?: SweepLookups } = {}): Promise<FileOpResult> {
+/** `puttingBack` undoes a move: the file goes where it was (`moveDatabaseFile`). */
+export async function moveFile(
+  opts: MoveOpts,
+  { shared, puttingBack = false }: { shared?: SweepLookups; puttingBack?: boolean } = {},
+): Promise<FileOpResult> {
   const before = await openDocumentsOf(opts, shared);
-  const result = await moveFileUnpublished(opts);
+  const result = await moveFileUnpublished(opts, puttingBack);
   await sweepOpenDocumentsAfterMove(result, before);
   publishBoth(result);
   return result;

@@ -598,6 +598,15 @@ export interface WellKnownMountInfo {
   resolved: boolean;
 }
 
+/** A path of a database-backed store that is a file and a folder at once. */
+export interface SharedPathRow {
+  store: string;
+  /** The file's path. */
+  path: string;
+  /** How many files lie below it. */
+  filesBelow: number;
+}
+
 export interface ScriptoriumInfo {
   available: boolean;
   mountPoints: {
@@ -609,6 +618,8 @@ export interface ScriptoriumInfo {
     scanStatuses: Array<{ status: string; count: number }>;
     conversionStatuses: Array<{ status: string; count: number }>;
     wellKnown: WellKnownMountInfo[];
+    /** Null when it could not be found out. */
+    sharedPaths: SharedPathRow[] | null;
   };
   content: {
     fileRows: number;

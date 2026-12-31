@@ -17,16 +17,16 @@ jest.mock('@/lib/logger', () => {
 const globalRepos = {
   docMountPoints: {
     findAll: jest.fn(),
-    findById: jest.fn(),
     updateSettingsUnlessConverting: jest.fn(),
     create: jest.fn(),
+    findById: jest.fn(),
   },
   docMountBlobs: {
     create: jest.fn(),
     updateExtractedText: jest.fn(),
   },
-  docMountFolders: { deleteByMountPointId: jest.fn(), create: jest.fn() },
-  docMountFileLinks: { linkDocumentContent: jest.fn(), bindLinkGroup: jest.fn() },
+  docMountFolders: { deleteByMountPointId: jest.fn(), create: jest.fn(), findByMountPointId: jest.fn(async () => []) },
+  docMountFileLinks: { linkDocumentContent: jest.fn(), bindLinkGroup: jest.fn(), findByMountPointId: jest.fn(async () => []) },
 };
 
 const mockEmptyStore = jest.fn();

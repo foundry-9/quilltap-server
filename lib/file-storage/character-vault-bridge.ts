@@ -37,7 +37,7 @@ import path from 'path';
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { transcodeToWebP } from '@/lib/mount-index/blob-transcode';
-import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
+import { assertRoomToSave, ensureFolderPath } from '@/lib/mount-index/folder-paths';
 import { resolveOwnerStore } from '@/lib/mount-index/reach';
 import { emitDocumentWritten } from '@/lib/mount-index/db-store-events';
 import { buildMountBlobStorageKey } from './mount-blob-key';
@@ -162,6 +162,7 @@ export async function writeCharacterAvatarToVault(
     const transcoded = await transcodeToWebP(input.content, input.contentType);
 
     const relativePath = VAULT_MAIN_AVATAR_PATH;
+    await assertRoomToSave(target.mountPointId, relativePath);
     const folderId = await ensureFolderPath(target.mountPointId, 'images');
 
     const safeOriginalName = sanitizeLeafName(input.filename);

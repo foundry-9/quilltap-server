@@ -18,6 +18,7 @@ function noStores() {
   return useFakeRepositories({
     docMountPoints: { findById: async () => null },
     docMountFolders: { findByMountPointAndPath: async () => null },
+    docMountFileLinks: { findByMountPointAndPath: async () => null },
   });
 }
 

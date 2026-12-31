@@ -32,8 +32,8 @@ import {
   deleteDatabaseDocument,
   listDatabaseFiles,
   readDatabaseDocumentIfExists,
-  DatabaseStoreError,
 } from '@/lib/mount-index/database-store';
+import { isNameTakenError } from '@/lib/mount-index/database-store-error';
 import { sameStorePath } from '@/lib/mount-index/store-path-fold';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
@@ -251,7 +251,7 @@ async function storeSummary(
       await writeDatabaseDocument(mountPointId, relativePath, body, undefined, own ? {} : { createOnly: true });
       return relativePath;
     } catch (error) {
-      if (!(error instanceof DatabaseStoreError && error.code === 'PATH_TAKEN')) throw error;
+      if (!isNameTakenError(error)) throw error;
       logger.debug('A name for a conversation summary is taken by another file', {
         context: 'file-storage.conversation-summary-vault-bridge',
         chatId: input.chatId,

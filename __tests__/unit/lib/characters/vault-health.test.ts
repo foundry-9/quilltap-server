@@ -59,6 +59,7 @@ beforeEach(() => {
     docMountDocuments: {
       findByMountPointAndPath: jest.fn(async (_mp: string, p: string) => (vault.has(p) ? { relativePath: p, content: vault.get(p) } : null)),
     },
+    docMountFolders: { findByMountPointAndPath: async () => null },
     docMountFileLinks: {
       findByMountPointAndPath: jest.fn(async (_mp: string, p: string) => (vault.has(p) || uploads.has(p) ? { relativePath: p } : null)),
     },

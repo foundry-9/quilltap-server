@@ -6,7 +6,7 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getRepositories } from '@/lib/repositories/locator';
+import { getRepositories, type RepositoryContainer } from '@/lib/repositories/locator';
 import {
   writeDatabaseDocument,
   deleteDatabaseDocument,
@@ -90,8 +90,26 @@ function isCandidateName(fileName: string, name: string): boolean {
  * or an upload kept whole as a blob. A folder's document listing does not show
  * a blob, so a writer picking a free item name asks here as well.
  */
-export async function isPathLinked(mountPointId: string, relativePath: string): Promise<boolean> {
-  return !!(await getRepositories().docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath));
+export async function isPathLinked(
+  mountPointId: string,
+  relativePath: string,
+  repos: Pick<RepositoryContainer, 'docMountFileLinks'> = getRepositories(),
+): Promise<boolean> {
+  return !!(await repos.docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath));
+}
+
+/**
+ * Whether a name is taken for a new item file: by a file ({@link isPathLinked})
+ * or by a folder, since one path is not both. A caller that was handed its
+ * repositories passes them.
+ */
+export async function isNameTakenInStore(
+  mountPointId: string,
+  relativePath: string,
+  repos: Pick<RepositoryContainer, 'docMountFileLinks' | 'docMountFolders'> = getRepositories(),
+): Promise<boolean> {
+  return (await isPathLinked(mountPointId, relativePath, repos))
+    || !!(await repos.docMountFolders.findByMountPointAndPath(mountPointId, relativePath));
 }
 
 /**
@@ -138,7 +156,7 @@ export async function setAsideUpload(mountPointId: string, relativePath: string)
   if (!(await isHeldByNonDocument(mountPointId, relativePath))) return null;
   let n = 1;
   let target = suffixedName(relativePath, n);
-  while (await isPathLinked(mountPointId, target)) target = suffixedName(relativePath, ++n);
+  while (await isNameTakenInStore(mountPointId, target)) target = suffixedName(relativePath, ++n);
   await moveDatabaseFile({ mountPointId, relativePath }, { mountPointId, relativePath: target });
   await followMovedFiles(mountPointId, [{ from: relativePath, to: target }]);
   logger.warn('Renamed an upload that held a path a record cannot do without', {
@@ -360,13 +378,14 @@ export async function projectArrayIntoVaultFolder<T>(
   }
   // The listing above holds documents only, so a name it does not know is
   // looked up in the store before it is handed out: an upload kept as a blob
-  // may be there, and a write would replace it (#960).
+  // may be there, and a write would replace it (#960), or a folder, and a write
+  // would be refused.
   const documentPaths = new Set(existing.map((d) => foldStorePath(d.relativePath)));
   const heldByNonDocument = async (name: string): Promise<boolean> => {
     const relativePath = `${folder}/${name}`;
     if (documentPaths.has(foldStorePath(relativePath))) return false;
-    if (!(await isPathLinked(mountPointId, relativePath))) return false;
-    logger.debug('Vault projection leaving a file that is not a document alone', {
+    if (!(await isNameTakenInStore(mountPointId, relativePath))) return false;
+    logger.debug('Vault projection leaving a folder, or a file that is not a document, alone', {
       characterId,
       mountPointId,
       relativePath,

@@ -17,10 +17,12 @@
  * @module mount-index/unique-path-reservation
  */
 
+import path from 'path';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { resolveUniqueRelativePath } from '@/lib/file-storage/bridge-path-helpers';
 import { processSingleton } from '@/lib/utils/process-singleton';
 import type { PathTaken } from '@/lib/database/repositories/doc-mount-file-links.repository';
+import { assertRoomInStore } from './folder-paths';
 import { foldStorePath } from './store-path-fold';
 
 const logger = createServiceLogger('MountIndex:UniquePathReservation');
@@ -42,9 +44,14 @@ export interface PathReservation {
 /**
  * Pick a free path and claim it before any further await. The final
  * check-and-add is synchronous, so no other write can slip between them.
+ *
+ * @throws DatabaseStoreError `PATH_TAKEN` below a file of a database store, where
+ *   no name is free
  */
 export async function reserveUniquePath(mountPointId: string, desired: string): Promise<PathReservation> {
   const isReserved = (candidate: string) => reservedPaths.has(reservationKey(mountPointId, candidate));
+  const folder = path.posix.dirname(desired);
+  if (folder !== '.') await assertRoomInStore(mountPointId, folder, 'folder');
   for (;;) {
     const relativePath = await resolveUniqueRelativePath(mountPointId, desired, isReserved);
     if (!isReserved(relativePath)) {

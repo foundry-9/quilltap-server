@@ -47,7 +47,7 @@ import { THEME_DRAFTS_FOLDER } from '@/lib/themes/drafts/location';
 import { getErrorMessage } from '@/lib/error-utils';
 import { EMBEDDING_WIDTH_SQL, inClause, isMountIndexAvailable, mainRows, mountCount, mountRow, mountRows, num } from './db';
 import { countStateFiles } from './state-files';
-import type { MountPointSummaryRow, ScriptoriumInfo, WellKnownMountInfo } from './types';
+import type { MountPointSummaryRow, ScriptoriumInfo, SharedPathRow, WellKnownMountInfo } from './types';
 
 const moduleLogger = logger.child({ module: 'almanack:scriptorium' });
 
@@ -234,6 +234,46 @@ function bytesInFolder(mountIds: Iterable<string>, folder: string): number {
   return num(row?.bytes);
 }
 
+/**
+ * The files of the database-backed stores that have the path of a folder, or
+ * files below them. An earlier version could leave them so. Now such a path is
+ * refused (`assertRoomInStore`), and the ones there are stay as they are until
+ * somebody renames the file: the store cannot be written out to a folder before.
+ * Null when a query failed, which is not "none".
+ */
+function collectSharedPaths(): SharedPathRow[] | null {
+  interface PathRow { mountPointId: string; store: string; path: string }
+  const failed: PathRow[] = [];
+  const files = mountRows<PathRow>(
+    `SELECT l."mountPointId" AS mountPointId, p."name" AS store, l."relativePath" AS path
+     FROM "doc_mount_file_links" l JOIN "doc_mount_points" p ON p."id" = l."mountPointId"
+     WHERE p."mountType" = 'database' ORDER BY p."name", l."relativePath"`,
+    [], 'scriptorium.sharedPaths.files', failed,
+  );
+  const folders = mountRows<PathRow>(
+    `SELECT f."mountPointId" AS mountPointId, p."name" AS store, f."path" AS path
+     FROM "doc_mount_folders" f JOIN "doc_mount_points" p ON p."id" = f."mountPointId"
+     WHERE p."mountType" = 'database'`,
+    [], 'scriptorium.sharedPaths.folders', failed,
+  );
+  if (files === failed || folders === failed) return null;
+
+  const key = (mountPointId: string, path: string) => `${mountPointId}/${foldStorePath(path)}`;
+  const folderKeys = new Set(folders.map((folder) => key(folder.mountPointId, folder.path)));
+  const below = new Map(files.map((file) => [key(file.mountPointId, file.path), 0]));
+  for (const file of files) {
+    for (let cut = file.path.lastIndexOf('/'); cut > 0; cut = file.path.lastIndexOf('/', cut - 1)) {
+      const above = key(file.mountPointId, file.path.slice(0, cut));
+      const count = below.get(above);
+      if (count !== undefined) below.set(above, count + 1);
+    }
+  }
+  return files
+    .map((file) => ({ store: file.store, path: file.path, filesBelow: below.get(key(file.mountPointId, file.path)) ?? 0, at: key(file.mountPointId, file.path) }))
+    .filter((file) => file.filesBelow > 0 || folderKeys.has(file.at))
+    .map(({ store, path, filesBelow }) => ({ store, path, filesBelow }));
+}
+
 /** An empty tour, for when the mount index is unreachable or a collector fails. */
 export function emptyScriptorium(): ScriptoriumInfo {
   return {
@@ -247,6 +287,7 @@ export function emptyScriptorium(): ScriptoriumInfo {
       scanStatuses: [],
       conversionStatuses: [],
       wellKnown: [],
+      sharedPaths: null,
     },
     content: {
       fileRows: 0,
@@ -417,6 +458,9 @@ export async function collectScriptorium(
       resolved: !!row,
     };
   });
+
+  const sharedPaths = collectSharedPaths();
+  moduleLogger.debug('Looked for paths that are a file and a folder at once', { found: sharedPaths?.length ?? null });
 
   // --- Content totals -----------------------------------------------------
 
@@ -654,6 +698,7 @@ export async function collectScriptorium(
       scanStatuses,
       conversionStatuses,
       wellKnown,
+      sharedPaths,
     },
     content: {
       fileRows,

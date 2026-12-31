@@ -154,6 +154,8 @@ const PATH_REFUSAL_CODES: ReadonlySet<string> = new Set([
   'UNSUPPORTED',
   'INVALID',
   'DEST_EXISTS',
+  // Below a file of a database store, or a save where a folder is. A 409 would say here that the document changed.
+  'PATH_TAKEN',
 ]);
 
 /** Reasons whose own messages name a place on disk, so they are never sent: a path no file can have, and a store whose folder is not there. */

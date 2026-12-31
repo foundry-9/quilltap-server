@@ -10,7 +10,7 @@
 import { z } from 'zod';
 import { createContextParamsHandler, exists } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
-import { notFound, serverError, created, successResponse, conflict, badRequest } from '@/lib/api/responses';
+import { notFound, pathTakenErrorResponse, serverError, created, successResponse, conflict, badRequest } from '@/lib/api/responses';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { CharacterArchivedError } from '@/lib/characters/archive-guard';
 import {
@@ -70,6 +70,9 @@ export const POST = createContextParamsHandler<{ id: string }>(
       if (error instanceof SubpromptValidationError) {
         return badRequest(error.message);
       }
+      // The vault has a file named `Subprompts`.
+      const noRoom = pathTakenErrorResponse(error);
+      if (noRoom) return noRoom;
       logger.error('[Characters v1] Error creating subprompt', { characterId }, toError(error));
       return serverError('Failed to create subprompt');
     }

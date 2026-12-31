@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 167 of 544 rows have landed; the last is S14.P17 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 168 of 544 rows have landed; the last is S8.P7 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -180,7 +180,7 @@ Medium and low faults in document stores and their index. S11.P6 comes first, so
 | S8.P5 | The portrait and the summary | S8.P4, S11.P6 | B |  |  | 2026-12-28 |
 | S8.P1 | Which files are in a folder |  | B |  | #1236 (L160), #1237 (L169) | 2026-12-28 |
 | S8.P6 | Sync names twins in the store |  | B |  | #1307 (L165) | 2026-12-28 |
-| S8.P7 | One path is a file or a folder | S8.P1 | B |  | L161 | |
+| S8.P7 | One path is a file or a folder | S8.P1 | B |  | #1331 (L161) | 2026-12-31 |
 | S8.P8 | A broken link can be deleted |  | B |  | #1348 (L170) | 2026-12-29 |
 | S8.P9 | Album saves ask the guard |  | B |  | L171 | |
 | S8.P10 | A hard link is one or it fails |  | B |  | L172 | |
@@ -1044,6 +1044,7 @@ Two more faults came out of these passes, each with a follow-up row: a backup le
 
 Decisions made or changed during the run, rows struck or added, and stage reports. Newest first.
 
+- 2026-12-31 — S8.P7 landed, brought up to date with `main` from the commit kept on 2026-12-28. Its refusal is now a domain error of its own (S5.P8): 409 when something is in the way, and still 500 for a create-only write that another file beat. Before it landed a reader found that a file could no longer be moved into a new folder of its own name; the row allows that again. Cases left: #1480 (Convert can still make a pair) and #1481 (the CLI's preview). Neither copy of an instance that the run tests on holds such a pair.
 - 2026-12-31 — S14.P17 landed, the second migration of the set. Its rule for what is an import is narrower than the spec's: besides having no seat at its oldest line, the chat must not be a continuation, its earliest seat must be no later than the chat itself, no old line may name a seat that has gone, and the chat must carry its SillyTavern record. The last was added after the risk reader showed that on an instance restored by a version before 4.16.0 a chat that was never imported could have a late joiner dated back. An old import with no record stays as it was. Found on the way: #1479 (a directory-sync test that fails under load).
 - 2026-12-31 — S11.P1 landed, rebuilt on the code of pull request 1357. Its risk reader found, before it landed, that a picture set as the profile picture, and one that a line of another chat shows as an image, would have been deleted with the character; the row now keeps both. The second was a choice the spec had not made (it counted attachments only), and the coordinator took the cautious side: a line of a chat that stays, which shows the picture as an image, protects it. A document that only mentions a picture by its address does not (#1478). The row was tried on a copy of the scratch instance: one character deleted with its eleven chats, and of all stored files only the one picture uploaded in those chats and the chats' own summaries were gone. Cases left: #1476 to #1478.
 - 2026-12-30 — S9.P2 landed, brought up to date with `main` from the commit kept on 2026-12-28. Its readers found one regression before it landed (a file moved out of a deconverted store stayed listed there), which the row fixes. Five cases it leaves are filed as #1472 to #1475; #1472 is a fault in what the row itself changed, so it has a row, S9.P29 (D22).

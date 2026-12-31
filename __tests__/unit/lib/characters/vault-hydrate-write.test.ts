@@ -211,6 +211,7 @@ function mockRepoPaths(
       ),
     );
   getRepositoriesMock.mockReturnValue({
+    docMountFolders: { findByMountPointAndPath: async () => null },
     docMountFileLinks: { findByMountPointAndPath: async () => null },
     docMountDocuments: {
       findManyByMountPointsAndPath,
@@ -1409,6 +1410,7 @@ describe('applyDocumentStoreWriteOverlay — corrupt properties.json (Bug 8)', (
 
   function wireVaultCharacter() {
     getRepositoriesMock.mockReturnValue({
+      docMountFolders: { findByMountPointAndPath: async () => null },
       docMountFileLinks: { findByMountPointAndPath: async () => null },
       characters: {
         findByIdRaw: jest.fn().mockResolvedValue({
@@ -1521,6 +1523,7 @@ describe('properties.json — diagram settings (canDrawDiagrams, diagramStyle)',
   beforeEach(() => {
     jest.clearAllMocks();
     getRepositoriesMock.mockReturnValue({
+      docMountFolders: { findByMountPointAndPath: async () => null },
       docMountFileLinks: { findByMountPointAndPath: async () => null },
       characters: {
         findByIdRaw: jest.fn().mockResolvedValue({
@@ -1602,6 +1605,7 @@ describe('properties.json — character kind', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     getRepositoriesMock.mockReturnValue({
+      docMountFolders: { findByMountPointAndPath: async () => null },
       docMountFileLinks: { findByMountPointAndPath: async () => null },
       characters: {
         findByIdRaw: jest.fn().mockResolvedValue({
@@ -1674,6 +1678,7 @@ describe('applyDocumentStoreWriteOverlay — physical-prompts.json humanoid flag
   beforeEach(() => {
     jest.clearAllMocks();
     getRepositoriesMock.mockReturnValue({
+      docMountFolders: { findByMountPointAndPath: async () => null },
       docMountFileLinks: { findByMountPointAndPath: async () => null },
       characters: {
         findByIdRaw: jest.fn().mockResolvedValue({

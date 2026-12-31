@@ -13,11 +13,131 @@
 
 import { getRepositories } from '@/lib/repositories/locator';
 import { logger } from '@/lib/logger';
-import { getJobFolderEnsureCache, jobFilledFolder, type EnsuredFolderMemo } from '@/lib/background-jobs/child/job-folder-cache';
+import { getJobFolderEnsureCache, jobFilledFolder, jobMoves, type EnsuredFolderMemo } from '@/lib/background-jobs/child/job-folder-cache';
 import { getErrorMessage } from '@/lib/error-utils';
 import { isJobChild } from '@/lib/process/runtime';
-import { foldStorePath } from './store-path-fold';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
+import { DatabaseStoreError, type NoRoomReason } from './database-store-error';
+import { foldStorePath, isInsideStoreFolder } from './store-path-fold';
 import { loadStoreForWrite } from './store-write-guard';
+
+/** What keeps a file or a folder from having a path ({@link findInTheWay}). */
+export interface InTheWay {
+  /** The part of the path that is something else. */
+  path: string;
+  reason: NoRoomReason;
+}
+
+/**
+ * The rule of a database store that one path is a file or a folder, and never
+ * both: no file at a folder above the path, no folder where a file is to go, and
+ * no file where a folder is to go. The shallowest thing in the way, or null.
+ * {@link assertRoomInStore} asks it of the store; the importer asks it of the
+ * store and the bundle together.
+ */
+export async function findInTheWay(
+  relativePath: string,
+  as: 'file' | 'folder',
+  at: { file: (path: string) => boolean | Promise<boolean>; folder: (path: string) => boolean | Promise<boolean> },
+): Promise<InTheWay | null> {
+  const segments = relativePath.split('/');
+  for (let depth = 1; depth < segments.length; depth += 1) {
+    const above = segments.slice(0, depth).join('/');
+    if (await at.file(above)) return { path: above, reason: 'below-file' };
+  }
+  if (as === 'file') return (await at.folder(relativePath)) ? { path: relativePath, reason: 'folder-there' } : null;
+  return (await at.file(relativePath)) ? { path: relativePath, reason: 'file-there' } : null;
+}
+
+const NO_ROOM: Record<NoRoomReason, string> = {
+  'folder-there': 'is a folder, so no file can have that path.',
+  'file-there': 'is a file, so no folder can have that path.',
+  'below-file': 'is a file, so nothing can be put inside it.',
+};
+
+/** {@link assertRoomInStore}, of a store known to be in the database and a normalized path. */
+async function refuseWithoutRoom(mountPointId: string, relativePath: string, as: 'file' | 'folder', leavingLinkId?: string): Promise<void> {
+  const { docMountFileLinks, docMountFolders } = getRepositories();
+  // A folder this job made is only buffered, and no read shows it. Nor does one
+  // show what the job moved, which has left its path and has the one it went to.
+  const madeInJob = getJobFolderEnsureCache();
+  const moved = jobMoves();
+  // The strict reads: one that failed must not pass for a path that is free.
+  const inTheWay = await withStrictRepositoryFailures(() => findInTheWay(relativePath, as, {
+    file: async (at) => {
+      if (moved.fileTo(mountPointId, at)) return true;
+      const link = await docMountFileLinks.findByMountPointAndPath(mountPointId, at);
+      return link != null && link.id !== leavingLinkId && !moved.away(link.id, mountPointId, at);
+    },
+    folder: async (at) => {
+      for (const id of moved.foldersTo(at)) {
+        if ((await docMountFolders.findById(id))?.mountPointId === mountPointId) return true;
+      }
+      const folder = madeInJob?.get(`${mountPointId}:${foldStorePath(at)}`)
+        ?? await docMountFolders.findByMountPointAndPath(mountPointId, at);
+      return folder != null && !moved.away(folder.id, mountPointId, at);
+    },
+  }));
+  if (!inTheWay) return;
+  logger.debug('A path of a database store is no place for a new file or folder', {
+    context: 'folder-paths.assertRoomInStore', mountPointId, relativePath, as, inTheWay: inTheWay.path, reason: inTheWay.reason,
+  });
+  throw new DatabaseStoreError(`"${inTheWay.path}" ${NO_ROOM[inTheWay.reason]}`, 'PATH_TAKEN', inTheWay.reason);
+}
+
+/**
+ * Refuse to give a new file or folder a path that has no room for it
+ * ({@link findInTheWay}, #1138 and #1144 for a folder-backed store, where the
+ * disk and `assertNoUploadAlong` see to it and nothing is asked here).
+ *
+ * For what is new at the path only. An earlier version could leave a file and a
+ * folder with one path, and such a file can still be saved, moved away and
+ * deleted: a writer that may find its file there asks {@link assertRoomToSave}.
+ * In the job child the answer is of now, with what the job itself has made and
+ * moved, and not of when the parent applies the write.
+ *
+ * @param leavingLinkId The file that is being moved. It leaves its path, so it is
+ *   not in its own way: `notes.md` can go to `notes.md/notes.md`
+ * @throws DatabaseStoreError `PATH_TAKEN`, with `noRoom` for what is in the way
+ */
+export async function assertRoomInStore(
+  mountPointId: string,
+  relativePath: string,
+  as: 'file' | 'folder',
+  { leavingLinkId }: { leavingLinkId?: string } = {},
+): Promise<void> {
+  const at = normalizePath(relativePath);
+  if (!at) return;
+  const store = await withStrictRepositoryFailures(() => getRepositories().docMountPoints.findById(mountPointId));
+  // Null for a store the running job made: a database one.
+  if (store && store.mountType !== 'database') return;
+  await refuseWithoutRoom(mountPointId, at, as, leavingLinkId);
+}
+
+/** {@link assertRoomInStore} for a write that makes a file, or saves the one that is there. */
+export async function assertRoomToSave(mountPointId: string, relativePath: string): Promise<void> {
+  const there = await withStrictRepositoryFailures(() =>
+    getRepositories().docMountFileLinks.findByMountPointAndPath(mountPointId, normalizePath(relativePath)));
+  if (!there) await assertRoomInStore(mountPointId, relativePath, 'file');
+}
+
+/**
+ * The same for a folder that has no row. One that has files in it is there in
+ * all but its row, whatever else has its path, and gets the row back: its files
+ * can be listed, saved and moved out again.
+ */
+async function assertRoomForFolder(mountPointId: string, folderPath: string, leavingLinkId?: string): Promise<void> {
+  try {
+    await refuseWithoutRoom(mountPointId, folderPath, 'folder', leavingLinkId);
+  } catch (error) {
+    if (!(error instanceof DatabaseStoreError)) throw error;
+    const links = await withStrictRepositoryFailures(() => getRepositories().docMountFileLinks.findByMountPointId(mountPointId));
+    if (!links.some((link) => isInsideStoreFolder(link.relativePath, folderPath))) throw error;
+    logger.debug('A folder at or below the path of a file has files already; its row is made', {
+      context: 'folder-paths.ensureFolder', mountPointId, folderPath,
+    });
+  }
+}
 
 /**
  * Idempotently create all missing folder segments along a path.
@@ -32,16 +152,20 @@ import { loadStoreForWrite } from './store-write-guard';
  * @param mountPointId The mount point ID
  * @param folderPath The directory path ('' for root; e.g. 'foo/bar')
  * @param made Takes the ids of the folders that had to be made, outermost first
+ * @param leavingLinkId The file the folder is made for, when it is being moved ({@link assertRoomInStore})
  * @returns The leaf folder ID, or null for root
  * @throws FileOpError('MOUNT_NOT_FOUND') when a folder has to be made and the
  *   store is not there, and the read's error when that could not be read
+ * @throws DatabaseStoreError('PATH_TAKEN') when a folder has to be made at or
+ *   below the path of a file ({@link assertRoomInStore}); none is made then
  */
 export async function ensureFolderPath(
   mountPointId: string,
   folderPath: string,
   made?: string[],
+  leavingLinkId?: string,
 ): Promise<string | null> {
-  return (await ensureFolder(mountPointId, folderPath, made))?.id ?? null;
+  return (await ensureFolder(mountPointId, folderPath, made, leavingLinkId))?.id ?? null;
 }
 
 /**
@@ -58,6 +182,7 @@ export async function ensureFolder(
   mountPointId: string,
   folderPath: string,
   made?: string[],
+  leavingLinkId?: string,
 ): Promise<EnsuredFolderMemo | null> {
   const normalized = normalizePath(folderPath);
 
@@ -114,7 +239,9 @@ export async function ensureFolder(
 
     if (!folder) {
       if (!storeIsThere) {
-        await loadStoreForWrite(mountPointId, 'createFolder', { door: 'folder-paths.ensureFolder', relativePath: normalized });
+        const store = await loadStoreForWrite(mountPointId, 'createFolder', { door: 'folder-paths.ensureFolder', relativePath: normalized });
+        // The whole path, before the first of its folders is made.
+        if (!store || store.mountType === 'database') await assertRoomForFolder(mountPointId, normalized, leavingLinkId);
         storeIsThere = true;
       }
       // Create it if it doesn't exist

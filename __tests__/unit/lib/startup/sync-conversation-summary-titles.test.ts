@@ -24,6 +24,8 @@ jest.mock('@/lib/repositories/factory', () => ({
     characters: { findAllRaw: async () => mockCharacters },
     chats: { findById: async (id: string) => mockChats.get(id) ?? null },
     docMountPoints: { findById: async (id: string) => mockMountPoints.get(id) ?? null },
+    docMountFileLinks: { findByMountPointAndPath: async (mp: string, rel: string) => mockHolds([...(mockStore.get(mp)?.keys() ?? [])], rel) },
+    docMountFolders: { findByMountPointAndPath: async (mp: string, rel: string) => mockHolds(mockFolders, rel) },
   }),
 }));
 
@@ -37,6 +39,12 @@ jest.mock('@/lib/mount-index/folder-paths', () => ({
 
 /** mountPointId → (relativePath → content) */
 const mockStore = new Map<string, Map<string, string>>();
+/** Folders, in every store. */
+const mockFolders: string[] = [];
+const mockHolds = (paths: string[], rel: string) => {
+  const path = paths.find((p) => p.toLowerCase() === rel.toLowerCase());
+  return path ? { id: path, path } : null;
+};
 const mockMove = jest.fn();
 const mockWrite = jest.fn();
 
@@ -88,6 +96,7 @@ beforeEach(() => {
   mockChats.clear();
   mockMountPoints.clear();
   mockStore.clear();
+  mockFolders.length = 0;
   mockMove.mockClear();
   mockWrite.mockClear();
   mockSweep.mockClear();
@@ -189,6 +198,17 @@ describe('syncConversationSummaryTitles', () => {
       'Conversation Summaries/Arrival (bbbbbbbb).md',
       'Conversation Summaries/Arrival.md',
     ]);
+  });
+
+  it('falls back to the short-id name when a folder has the title (L161)', async () => {
+    mockChats.set(CHAT_B, { id: CHAT_B, title: 'Arrival' });
+    mockFolders.push('Conversation Summaries/arrival.md');
+    addVault('char-1', 'mp-1', {
+      'Conversation Summaries/Something Else.md': summaryFile(CHAT_B, 'Something Else'),
+    });
+
+    expect(await syncConversationSummaryTitles()).toMatchObject({ renamed: 1, errors: 0 });
+    expect([...mockStore.get('mp-1')!.keys()]).toEqual(['Conversation Summaries/Arrival (bbbbbbbb).md']);
   });
 
   it('leaves a file whose chat is gone, and skips archived characters', async () => {

@@ -38,7 +38,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import { sha256OfBuffer, sha256OfString } from '@/lib/utils/sha256';
 import { isExtractableBlobPath, mimeForExtension, textDocumentTypeOf } from '@/lib/mount-index/path-utils';
-import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
+import { assertRoomToSave, ensureFolderPath } from '@/lib/mount-index/folder-paths';
 import { deleteDatabaseFolder } from '@/lib/mount-index/database-store';
 import { reindexAfterDatabaseWrite } from '@/lib/mount-index/post-write-reindex';
 import { emitDocumentWritten } from '@/lib/mount-index/db-store-events';
@@ -94,6 +94,7 @@ export async function writeStoreFile(
 ): Promise<string> {
   const repos = getRepositories();
   const fileName = path.posix.basename(relativePath);
+  await assertRoomToSave(mountPointId, relativePath);
   const folderDir = path.posix.dirname(relativePath);
   const folderId = folderDir !== '.' ? await ensureFolderPath(mountPointId, folderDir) : null;
   const createdAt = times.createdAt ?? undefined;

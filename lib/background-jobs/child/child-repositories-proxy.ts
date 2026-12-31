@@ -31,7 +31,7 @@ import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { ChildWritePayload } from '../ipc-types';
 import { logger } from '@/lib/logger';
 import { noteStoreMadeInJob, runWithStoresMadeInJob } from '@/lib/mount-index/stores-made-in-job';
-import { getJobFolderEnsureCache, runWithJobFolderCache } from './job-folder-cache';
+import { getJobFolderEnsureCache, runWithJobFolderCache, type JobMoves } from './job-folder-cache';
 import { bufferedLinkId } from '../buffered-link-id';
 import { cloneEquippedSlots } from '@/lib/schemas/wardrobe.types';
 import { normalizeEquippedInventory } from '@/lib/database/repositories/chats.repository';
@@ -150,6 +150,8 @@ interface JobScope {
    * id. Answers {@link filledFolder} only; no read is patched from it.
    */
   folderParents: Map<string, string>;
+  /** The path each store folder the job moved will have, by folder id. Answers {@link movesOf} only. */
+  movedFolders: Map<string, string>;
   /**
    * The store folders the job deleted. `docMountFolders.findByMountPointAndPath`
    * calls them gone, so a later write or move to the path makes the folder
@@ -264,6 +266,7 @@ export async function runWithJobScope<T>(
     documentSeq: 0,
     movedDocLinks: new Map(),
     folderParents: new Map(),
+    movedFolders: new Map(),
     removedFolderIds: new Set(),
     memories: new Map(),
     memoryRelatedScrubs: new Set(),
@@ -279,6 +282,7 @@ export async function runWithJobScope<T>(
     return await jobScopeStore.run(scope, () => runWithJobFolderCache(
       () => runWithStoresMadeInJob(fn),
       (mountPointId, folderId, folderPath) => filledFolder(scope, mountPointId, folderId, folderPath),
+      movesOf(scope),
     ));
   } catch (error) {
     scope.sealed = 'failed';
@@ -628,6 +632,7 @@ function recordBufferedFolderWrite(scope: JobScope, method: string, args: unknow
     const folderId = args[0];
     scope.removedFolderIds.add(folderId);
     scope.folderParents.delete(folderId);
+    scope.movedFolders.delete(folderId);
     const ensured = getJobFolderEnsureCache();
     for (const [key, memo] of ensured ?? []) {
       if (memo.id === folderId) ensured?.delete(key);
@@ -637,7 +642,11 @@ function recordBufferedFolderWrite(scope: JobScope, method: string, args: unknow
   }
   if (method !== 'create' && method !== 'update') return;
   const id = method === 'create' ? (result as { id?: unknown } | undefined)?.id : args[0];
-  const data = (method === 'create' ? args[0] : args[1]) as { parentId?: unknown } | undefined;
+  const data = (method === 'create' ? args[0] : args[1]) as { parentId?: unknown; path?: unknown } | undefined;
+  if (method === 'update' && typeof id === 'string' && typeof data?.path === 'string') {
+    scope.movedFolders.set(id, data.path);
+    log.debug('Recorded buffered folder move', { jobId: scope.jobId, folderId: id, path: data.path });
+  }
   if (typeof id !== 'string' || data?.parentId === undefined) return;
   if (typeof data.parentId === 'string') scope.folderParents.set(id, data.parentId);
   else scope.folderParents.delete(id);
@@ -650,6 +659,26 @@ function filledFolder(scope: JobScope, mountPointId: string, folderId: string, f
     || Array.from(scope.folderParents.values()).includes(folderId);
   if (filled) log.debug('This job has put something in the folder', { jobId: scope.jobId, mountPointId, folderPath });
   return filled;
+}
+
+/**
+ * The job's answers to `jobMoves` (`job-folder-cache.ts`), from what it has
+ * buffered. The reads are not patched with them: a character may still move or
+ * delete a file by its old path ({@link linkLeftPathAt}).
+ */
+function movesOf(scope: JobScope): JobMoves {
+  return {
+    away: (id, mountPointId, atPath) => {
+      const file = scope.movedDocLinks.get(id);
+      if (file) return file.to !== documentKey(mountPointId, atPath);
+      const folder = scope.movedFolders.get(id);
+      return folder !== undefined && foldStorePath(folder) !== foldStorePath(atPath);
+    },
+    fileTo: movedFileBoundFor,
+    foldersTo: (atPath) => Array.from(scope.movedFolders)
+      .filter(([, to]) => foldStorePath(to) === foldStorePath(atPath))
+      .map(([id]) => id),
+  };
 }
 
 /**

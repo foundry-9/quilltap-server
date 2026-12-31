@@ -71,6 +71,13 @@ describe('saving a picture', () => {
     await until(says(refusal));
     expect(dialog()!.textContent).not.toContain('already in this album');
   });
+
+  it('says that a file has the path of the album, and not that the picture is there', async () => {
+    const { until } = await open({ [save]: () => jsonResponse({ error: '"photos" is a file, so nothing can be put inside it.', code: 'PATH_TAKEN' }, 409) });
+    button(dialog()!, 'Save image').click();
+    await until(says('"photos" is a file, so nothing can be put inside it.'));
+    expect(dialog()!.textContent).not.toContain('already in this album');
+  });
 });
 
 describe('looking at a picture', () => {

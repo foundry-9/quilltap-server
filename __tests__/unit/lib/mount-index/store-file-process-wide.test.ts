@@ -34,7 +34,9 @@ jest.mock('@/lib/file-storage/bridge-path-helpers', () => ({
   resolveUniqueRelativePath: (...args: unknown[]) => mockResolveUniqueRelativePath(...args),
 }));
 jest.mock('@/lib/mount-index/converters', () => ({ convertBufferToPlainText: jest.fn() }));
-jest.mock('@/lib/mount-index/folder-paths', () => ({ ensureFolderPath: async () => 'folder-1' }));
+jest.mock('@/lib/mount-index/folder-paths', () => ({
+  ensureFolderPath: async () => 'folder-1', assertRoomInStore: async () => undefined, assertRoomToSave: async () => undefined,
+}));
 jest.mock('@/lib/mount-index/db-store-events', () => ({ emitDocumentWritten: jest.fn() }));
 jest.mock('@/lib/mount-index/database-store', () => ({
   writeDatabaseDocument: jest.fn(),

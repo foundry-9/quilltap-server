@@ -39,6 +39,7 @@ import {
 } from '@/lib/mount-index/database-store';
 import { sanitizeFileName } from '@/lib/mount-index/character-vault';
 import { sameStorePath } from '@/lib/mount-index/store-path-fold';
+import { isNameTakenInStore } from '@/lib/mount-index/vault-projection';
 import {
   SCENARIOS_FOLDER,
   buildScenarioFileContent,
@@ -72,7 +73,7 @@ export type UpdateScenarioInput = z.infer<typeof updateScenarioSchema>;
 /** Display name of General as an owner. */
 export const GENERAL_OWNER_NAME = 'Quilltap General';
 
-/** A create or rename would land on a file that already exists. */
+/** A create or rename would land on a file or a folder that already exists. */
 export class ScenarioConflictError extends DomainError {
   constructor(public readonly filename: string) {
     super(`A scenario named "${filename}" already exists`, { status: 400, code: null });
@@ -215,9 +216,10 @@ function storeLocation(
 ): StoreScenarioLocation {
   const findDoc = (path: string) => repos.docMountDocuments.findByMountPointAndPath(mountPointId, path);
   // Any file holds its name, whatever its content: an upload kept whole as a
-  // blob is no document, and a write to its path would replace it (#960).
+  // blob is no document, and a write to its path would replace it (#960). A
+  // folder holds its name too: one path is not both.
   const isNameTaken = async (path: string): Promise<boolean> => {
-    const taken = !!(await repos.docMountFileLinks.findByMountPointAndPath(mountPointId, path));
+    const taken = await isNameTakenInStore(mountPointId, path, repos);
     if (taken) logger.debug('[ScenarioLocation] Scenario name is taken', { scope, id, mountPointId, path });
     return taken;
   };

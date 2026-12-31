@@ -17,7 +17,7 @@ const { getCharacterVaultStore, writeCharacterAvatarToVault } = jest.requireActu
 jest.mock('@/lib/mount-index/blob-transcode', () => ({
   transcodeToWebP: jest.fn(async () => ({ data: Buffer.from('webp'), storedMimeType: 'image/webp', sha256: 'c'.repeat(64) })),
 }));
-jest.mock('@/lib/mount-index/folder-paths', () => ({ ensureFolderPath: jest.fn(async () => 'folder-images') }));
+jest.mock('@/lib/mount-index/folder-paths', () => ({ ensureFolderPath: jest.fn(async () => 'folder-images'), assertRoomToSave: jest.fn() }));
 jest.mock('@/lib/mount-index/db-store-events', () => ({ emitDocumentWritten: jest.fn() }));
 
 jest.mock('@/lib/logger', () => {

@@ -17,10 +17,10 @@ jest.mock('@/lib/logger', () => {
 });
 
 const globalRepos = {
-  docMountPoints: { findAll: jest.fn(), update: jest.fn(), create: jest.fn() },
+  docMountPoints: { findAll: jest.fn(), update: jest.fn(), create: jest.fn(), findById: jest.fn(async (id: string) => ({ id, mountType: 'database' })) },
   docMountBlobs: { create: jest.fn(), updateExtractedText: jest.fn() },
-  docMountFolders: { deleteByMountPointId: jest.fn(), create: jest.fn() },
-  docMountFileLinks: { linkDocumentContent: jest.fn(), bindLinkGroup: jest.fn() },
+  docMountFolders: { deleteByMountPointId: jest.fn(), create: jest.fn(), findByMountPointId: jest.fn(async () => []) },
+  docMountFileLinks: { linkDocumentContent: jest.fn(), bindLinkGroup: jest.fn(), findByMountPointId: jest.fn(async () => []) },
   docMountLinkMeta: { addRows: jest.fn() },
 };
 

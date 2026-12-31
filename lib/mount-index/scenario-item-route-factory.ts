@@ -26,7 +26,7 @@ import type { RequestContext } from '@/lib/api/middleware/context';
 import { RequestBodyParseError } from '@/lib/api/request-body';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
-import { badRequest, conflict, created, notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
+import { badRequest, conflict, created, notFound, pathTakenErrorResponse, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
 import {
   SCENARIOS_FOLDER,
   createScenarioSchema,
@@ -85,7 +85,7 @@ export function scenarioErrorResponse(error: unknown): ApiResponse | null {
   if (error instanceof z.ZodError) {
     return badRequest(`Invalid request body: ${error.issues.map(i => i.message).join('; ')}`);
   }
-  return null;
+  return pathTakenErrorResponse(error);
 }
 
 /**
@@ -150,6 +150,8 @@ export function createScenarioItemHandlers<P extends ItemParams>(config: Scenari
 
         return successResponse({ scenario });
       } catch (error) {
+        const noRoom = pathTakenErrorResponse(error);
+        if (noRoom) return noRoom;
         logger.error(
           `${logTag} Failed to read ${owner} scenario`,
           { [logIdKey]: id ?? null, scenarioPath },
@@ -362,6 +364,8 @@ export function createScenarioCollectionBodies<P extends Record<string, string>>
       const { scenarios, warnings } = await lookup.location.list({ includeArchived });
       return successResponse({ mountPointId: lookup.location.mountPointId, scenarios, warnings });
     } catch (error) {
+      const noRoom = pathTakenErrorResponse(error);
+      if (noRoom) return noRoom;
       logger.error(
         `${logTag} Failed to list ${owner} scenarios`,
         { [logIdKey]: id ?? null },

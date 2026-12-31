@@ -22,6 +22,7 @@ import type { z } from 'zod';
 
 import { PathResolutionError } from '@/lib/doc-edit';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
+import { DatabaseStoreError } from '@/lib/mount-index/database-store-error';
 
 import { logger, type DocEditToolContext } from './doc-edit/shared';
 import {
@@ -214,7 +215,9 @@ export async function executeDocEditTool(
     // while it was under way (`moveFileOnDisk`), or a path that runs through an
     // uploaded file (#1144) or is another spelling of one's name: an ordinary
     // refusal the model can read, not a fault.
-    if (error instanceof FileOpError && ['CONFLICT', 'INVALID_PATH', 'DEST_EXISTS'].includes(error.code)) {
+    // So is a path at a folder of a database store, or below a file of one.
+    if ((error instanceof FileOpError && ['CONFLICT', 'INVALID_PATH', 'DEST_EXISTS'].includes(error.code))
+      || (error instanceof DatabaseStoreError && error.code === 'PATH_TAKEN')) {
       logger.debug('Doc-edit tool refused', { toolName, message: error.message });
       return {
         success: false,

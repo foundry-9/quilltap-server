@@ -110,6 +110,7 @@ export function makeScenarioStores(seed: {
       findManyByMountPointsInFolder,
     },
     docMountFileLinks: { findByMountPointAndPath: jest.fn(findByMountPointAndPath) },
+    docMountFolders: { findByMountPointAndPath: jest.fn(async () => null) },
     characters: {
       findByIdRaw: jest.fn(async (id: string) => characters.find((c) => c.id === id) ?? null),
       findAllRaw: jest.fn(async () => characters),

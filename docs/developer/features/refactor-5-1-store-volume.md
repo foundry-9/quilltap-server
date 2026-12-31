@@ -88,7 +88,7 @@ Counts are matching lines from `rg` over the `.ts` files in `lib/` and `server/`
 | L158 (#1181) | high | Moving a file between a folder and a database store deletes an edit saved during the move | `lib/mount-index/file-ops.ts` `moveFileUnpublished`, `moveFilesBetweenStorage`, `deleteAtSource` | traced | S8.P2 |
 | L159 (#1193) | high | Replacing a file by upload deletes the original before the new one is stored | `server/routes/v1/files/shared.ts` `saveFileEntry`; `lib/chat-files.ts` `uploadChatFile` | traced | S8.P4 |
 | L160 (#1236) | medium | Deleting, copying or moving a folder also takes files from a folder whose name differs only in case | `lib/mount-index/folder-ops.ts` `under`, `readFolderTree`; `folder-store-index.ts` `moveFolderRows` | traced | S8.P1 |
-| L161 | medium | In a database store a file and a folder can share one path, and files can lie below a file | `file-ops.ts` `isAtPath`; `database-store.ts` `moveDatabaseFile`, `copyDatabaseFile`, `createDatabaseFolder`, `moveDatabaseFolder`; `folder-paths.ts` `ensureFolder` | traced | S8.P7 |
+| L161 (#1331) | medium | In a database store a file and a folder can share one path, and files can lie below a file | `file-ops.ts` `isAtPath`; `database-store.ts` `moveDatabaseFile`, `copyDatabaseFile`, `createDatabaseFolder`, `moveDatabaseFolder`; `folder-paths.ts` `ensureFolder` | traced | S8.P7 |
 | L162 | medium | An ordinary save to a folder store truncates the file before writing it | `lib/doc-edit/path-resolver.ts` `writeFileWithMtimeCheck`; `file-ops.ts` `writeFsFileBytes` | traced | S8.P12 |
 | L163 (#1182) | medium | The check that a file has not changed is ignored when the file is an upload | `lib/mount-index/store-file.ts` `storeMountFile` | traced | S8.P3 |
 | L164 (#1183) | medium | Creating a file without overwrite can replace one that arrived meanwhile in a database store | `store-file.ts` `storeMountFile`; `file-ops.ts` `writeDestBytes` | traced | S8.P3 |
@@ -1044,3 +1044,44 @@ Left as they are:
 - A link that goes round in a circle cannot be deleted from Quilltap, because the path resolvers cannot say whether it stays in the store. `lookAt` can (S8.P25).
 - A broken link still cannot be moved or renamed: the answer is that the source is missing (S8.P26).
 - `destExists` still asks what a link leads to. A write or copy without `force` is refused by the write itself. With `force`, a write to a broken link makes the file the link names, where one to a whole link replaces the link, and a copy is refused with the advice to use `--force` (S8.P19).
+
+### S8.P7 — 2026-12-28
+
+L161 was reproduced and is fixed. Nothing was struck.
+
+Landed as planned: `assertRoomInStore` in `folder-paths.ts` with the callers of §5.1, `PATH_TAKEN` as a 409 when something is in the way (`noRoom`; the class says so since S5.P8, and one from a create-only write stays a 500), the importer's next free name with a warning, and the list of existing pairs in the Almanack (it says so when the check fails). `DatabaseStoreError` moved to a module of its own, which `folder-paths.ts` can import.
+
+Departures and additions:
+
+- **The refusal says what is in the way** (`noRoom`). `PATH_TAKEN` already meant "another file arrived first", which makes a writer try the next name or report "already there". Below a file no name is free, so an upload that looks for one would have looked for ever, and `createDocument` would have said that the file exists.
+- **A writer that may be saving its own file asks `assertRoomToSave`**, which asks nothing when the path has a link.
+- **Three writers that §5.1 does not name ask too:** the sync (`writeStoreFile`), the portrait bridge and the album saves (through `reserveUniquePath`). A fence, `store-room.test.ts`, asks it of each function that writes links or folder rows, and lists the writers of links and folder rows that need not ask, each with its reason.
+- **Writers that pick a name count folders as taken:** `resolveUniqueRelativePath`, the vault projection, the vault's item files, subprompts, and an upload that is set aside.
+- **A folder that has files but no row gets its row back**, also at the path of a file. Otherwise a file already below a file could not be saved, and the backfill of folder rows would have stopped there.
+- **A file that is moved is not in its own way** (`leavingLinkId`): `notes.md` can go to `notes.md/notes.md`, as before this row. A copy or a hard link leaves its source where it is, so it is refused there.
+- **A move that is undone may put its files back into a pair** (`puttingBack`). Otherwise a failed move of such a folder to another store would have left files behind there.
+- **A folder with a pair inside is not copied, or moved to another store.** The refusal comes before anything is made.
+- **Deleting an item folder** asks about the subfolders that go up a level before any item moves. Renaming one onto a file is a folder conflict (409).
+- **An import that has to rename a folder** takes the files under it along, avoids every name still to come in the bundle, and leaves out a disguise that would land outside `Disguises/`, where characters could read it.
+- **A route that caught nothing answered a 500**, where it had made the folder before: a new item folder, and an item filed or moved into one, in the four item families. The route middleware now answers such a `PATH_TAKEN` with a 409 and its sentence, as it does every `DomainError`. The handlers that catch for themselves ask `pathTakenErrorResponse` first, or let every refusal through.
+- **The rule about the answer has a gate.** The rule: a write refused because something else has its path is told as that refusal, never as a failure and never as "saved already". Each reading of this row found another handler that broke it, so `path-taken-answered.test.ts` now follows the calls back from the room check through `lib/` and `server/`, and fails on any catch they reach that answers a failure without asking. It found 14 more: the character's photos, the avatar rolls (two), the avatar preview, the uploads of the two consoles, General's state (two), a prompt that is deleted, a subprompt that is saved, a character that is renamed, the filing of stray files, reading one scenario, and listing them. Its list of exceptions is empty; five functions are not followed, each with its reason (four only look a store up, one writes the index of a folder-backed store). It does not see a call through a method of a returned object, or an error handler passed as a property; the four item families, which use the second, were read, and they rethrow.
+- **Saving a picture to an album** where the store has a file named `photos` is refused inside `saveImageToAlbum` as `NO_ROOM`, a 400 with the store's sentence, for the chat, the picture viewers of the four item families and `keep_image`. A 409 there says that the album has the picture. The dialog read any 409 so; it now goes by the code `ALREADY_SAVED`.
+- **A job counts what it has itself moved** (`jobMoves`). A character's turn in an autonomous room that moves `Lore` to `Lore.md` can then make a folder `Lore`, as before this row, and one that moves a file to `Lore` cannot.
+- **A scenario's name and a summary's title** are checked against folders too: `isNameTakenInStore` takes the caller's repositories, and the scenario location and the title sync of the start ask it.
+- **The document routes and the Writing Assistant's save answer 400**, not 409. There a 409 means "the document changed" or offers an overwrite.
+- **Brought up to date with `main` on 2026-12-31.** An overwriting import that keeps a store's contents (S14.P9) settles the path of an upload first and then asks whether it may write there.
+- The help is in `mount-points.md`, `the-almanack.md` and `system-import-export.md`. `scriptorium.md` does not describe the store browser.
+
+What the guard does to an ordinary request: a save of a file that is there is not asked, nor is a folder that is there. A new file costs one link lookup for each folder above it, and one folder lookup for its own path, which reads every folder row of the store when nothing is there, the usual case (see below).
+
+Left as they are:
+
+- The check and the write are not one step: a folder create and an upload to one path at the same moment both pass, and share the path, until S8.P22. In the job child the parent does not ask again when it applies a write (S4.P18 refuses those writes).
+- `docMountFolders.findByMountPointAndPath`, which the check asks about the path itself, loads every folder row of the store on a miss. Copying thousands of files into a store with a thousand folders costs files times folders on the server's thread. The importer avoids it with sets; S8.P22 has it to solve for the others.
+- (#1480) Convert can still make a pair: a folder-backed store that holds an upload `Lore` in the database beside a folder `Lore/` on disk, which another program made and a scan indexed, converts into one, without an error and with nothing in `leftBesideUploads`. It is left to the row that rewrites the conversions.
+- A move of `notes.md` to `notes.md/notes.md` makes the folder's row first and moves the link after it, in two writes. If the second fails, the file is still at `notes.md`, beside a new empty folder of that path: a pair, which the same move, tried again, ends. In the job child both writes are applied in one transaction.
+- In the job child, `docMountFileLinks.findByMountPointAndPath` is patched with the job's documents, deletes and moves, but not with an upload that the job itself stored. A job that stores an upload at `X` and then makes a folder `X` passes the check.
+- (#1481) The CLI's preview (`planDestination` in `docs-commands.js`) says "Would write" or "Would copy" for a destination that the server then refuses, with and without `--force`, and a comment there ("no folder stands in its way") is out of date.
+- In a vault that holds a file named `images`, an avatar job generates its picture and then fails to save it. No built-in writer makes such a vault.
+- A folder that a job made and then moved is not seen at its new path in the same turn. Its row is only buffered, so its store cannot be read.
+- An uploaded file (not a document) that shares its path with a folder is taken for the folder by `statDocument`, so the document tools and Document Mode do not move, rename or delete it. The store browser does, and the help says so.

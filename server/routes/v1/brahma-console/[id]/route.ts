@@ -22,6 +22,7 @@ import { isRunOpen } from '@/lib/chat/turn-control';
 import { handleStopConversation } from '@/lib/api/stop-conversation';
 import { badRequest, conflict, errorResponse, notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
+import { DatabaseStoreError } from '@/lib/mount-index/database-store-error';
 import { resolveConsoleContext, dedupeContextRefs } from '@/lib/brahma-console/writing-context';
 import { WRITING_OUTPUT_KIND } from '@/lib/brahma-console/writing-output';
 import { deleteConsoleAttachments, readConsoleAttachmentIds } from '@/lib/brahma-console/attachments';
@@ -277,7 +278,9 @@ async function handleSaveOutput(
     // needed, and the sentence says which part of this one is wrong. So it is
     // when an uploaded file has the name in another accent form or letter case:
     // a 409 would have the card offer an overwrite that can never be made.
-    if (error instanceof FileOpError && (error.code === 'INVALID_PATH' || error.code === 'DEST_EXISTS')) {
+    // And so it is below a file of a database store, or where it has a folder.
+    if ((error instanceof FileOpError && (error.code === 'INVALID_PATH' || error.code === 'DEST_EXISTS'))
+      || (error instanceof DatabaseStoreError && error.code === 'PATH_TAKEN')) {
       logger.debug('save-output: no file can be at the path', {
         chatId: id,
         mountPointId: store.id,

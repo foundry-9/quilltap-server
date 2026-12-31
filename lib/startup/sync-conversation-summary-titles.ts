@@ -55,8 +55,8 @@ import {
   writeDatabaseDocument,
   moveDatabaseDocument,
   DatabaseStoreError,
-  databaseDocumentExists,
 } from '@/lib/mount-index/database-store';
+import { isNameTakenInStore } from '@/lib/mount-index/vault-projection';
 import { sweepChatDocumentsAfterMove } from '@/lib/documents/core';
 import { FrontmatterUnreadableError, isBrokenFrontmatter, readFrontmatter, updateFrontmatterInContent } from '@/lib/doc-edit/markdown-parser';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -82,7 +82,7 @@ function samePath(a: string, b: string): boolean {
 /**
  * Pick the path a summary file should live at, given the chat's current title.
  * Returns the current path when it is already right, or null when both the
- * plain and the disambiguated names belong to other files.
+ * plain and the disambiguated names belong to other files or to folders.
  */
 async function chooseTargetPath(
   mountPointId: string,
@@ -93,13 +93,13 @@ async function chooseTargetPath(
   const desired = `${SUMMARIES_FOLDER}/${summaryFileName(chatId, title)}`;
   if (currentPath === desired) return currentPath;
   // A case-only difference is a legal rename of the same row.
-  if (samePath(currentPath, desired) || !(await databaseDocumentExists(mountPointId, desired))) {
+  if (samePath(currentPath, desired) || !(await isNameTakenInStore(mountPointId, desired, getRepositories()))) {
     return desired;
   }
 
   const fallback = `${SUMMARIES_FOLDER}/${disambiguatedSummaryFileName(chatId, title)}`;
   if (currentPath === fallback) return currentPath;
-  if (samePath(currentPath, fallback) || !(await databaseDocumentExists(mountPointId, fallback))) {
+  if (samePath(currentPath, fallback) || !(await isNameTakenInStore(mountPointId, fallback, getRepositories()))) {
     return fallback;
   }
   return null;
@@ -204,7 +204,7 @@ export async function syncConversationSummaryTitles(): Promise<ConversationSumma
           let path = entry.relativePath;
           const target = await chooseTargetPath(mountPointId, path, chatId, title);
           if (target === null) {
-            logger.warn('Both summary file names are taken by other files; leaving name as is', {
+            logger.warn('Both summary file names are taken by other files or folders; leaving name as is', {
               characterId: character.id,
               chatId,
               path,

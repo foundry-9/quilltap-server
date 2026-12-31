@@ -107,6 +107,7 @@ beforeEach(() => {
       findByIdRaw: jest.fn(async (id: string) =>
         id === CHAR ? { id: CHAR, characterDocumentMountPointId: VAULT } : null),
     },
+    docMountFolders: { findByMountPointAndPath: async () => null },
     docMountFileLinks: {
       findByMountPointAndPath: jest.fn(async (_vaultId: string, relativePath: string) =>
         files.has(relativePath) ? { relativePath } : null),

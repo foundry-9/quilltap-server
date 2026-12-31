@@ -42,6 +42,19 @@ describe('renderAlmanackMarkdown', () => {
     expect(renderAlmanackMarkdown(makeAlmanackFixture())).toMatchSnapshot()
   })
 
+  it('lists the paths that are a file and a folder at once, and says when it could not look', () => {
+    const withPaths = (sharedPaths: NonNullable<AlmanackReportData['scriptorium']['mountPoints']['sharedPaths']> | null) => {
+      const data = makeAlmanackFixture()
+      data.scriptorium.mountPoints.sharedPaths = sharedPaths
+      return renderAlmanackMarkdown(data)
+    }
+    expect(withPaths([])).not.toContain('a file and a folder at once')
+    expect(withPaths(null)).toContain('**Paths that are a file and a folder at once**: could not be checked')
+    expect(withPaths([{ store: 'Harbor | Notes', path: 'Lore.md', filesBelow: 2 }])).toContain('| Harbor \\| Notes | Lore.md | 2 |')
+    const many = Array.from({ length: 53 }, (_, n) => ({ store: 'Harbor', path: `f${n}`, filesBelow: 0 }))
+    expect(withPaths(many)).toContain('…and 3 more')
+  })
+
   it('titles the document with the feature name', () => {
     const md = renderAlmanackMarkdown(makeAlmanackFixture())
     expect(md.startsWith(`# ${ALMANACK_TITLE}`)).toBe(true)

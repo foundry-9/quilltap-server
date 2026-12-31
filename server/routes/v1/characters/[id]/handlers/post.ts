@@ -24,7 +24,7 @@ import { dispatchAction } from '@/lib/api/middleware/actions';
 import { requireLinkIdField } from '@/lib/api/stored-file-field';
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
-import { notFound, badRequest, serverError, conflict, successResponse, type ApiResponse } from '@/lib/api/responses';
+import { notFound, badRequest, pathTakenErrorResponse, serverError, conflict, successResponse, type ApiResponse } from '@/lib/api/responses';
 import type { CharacterArchivedResponse, CharacterAvatarResponse, CharacterRehydratedResponse } from '@/lib/api/contract/responses/characters';
 import { runCharacterOptimizer } from '@/lib/services/character-optimizer.service';
 import { OPTIMIZER_INSTRUCTIONS_MAX_LENGTH } from '@/lib/characters/optimizer-limits';
@@ -524,7 +524,7 @@ function hydratedPostHandlers(
         if (!dryRun) announceCharacterChange(id, 'rename');
         // An upload holds one of her vault files' paths, or she is archived: the middleware answers the 409.
         if (error instanceof FixedPathOccupiedError || error instanceof CharacterArchivedError) throw error;
-        return serverError('Failed to process rename request');
+        return pathTakenErrorResponse(error) ?? serverError('Failed to process rename request');
       }
     },
   };

@@ -40,7 +40,7 @@ jest.mock('@/lib/mount-index/db-store-events', () => ({
   emitDocumentDeleted: jest.fn(),
   emitDocumentMoved: jest.fn(),
 }));
-jest.mock('@/lib/mount-index/folder-paths', () => ({ ensureFolderPath: jest.fn() }));
+jest.mock('@/lib/mount-index/folder-paths', () => ({ ensureFolderPath: jest.fn(), assertRoomToSave: jest.fn() }));
 
 const flush = async () => {
   for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));

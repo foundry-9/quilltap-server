@@ -29,7 +29,7 @@ import type { RequestContext } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { getErrorMessage, toError } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
-import { badRequest, errorResponse, serverError } from '@/lib/api/responses';
+import { badRequest, errorResponse, pathTakenErrorResponse, serverError } from '@/lib/api/responses';
 import { buildCharacterAvatarPrompt } from '@/lib/image-gen/avatar-prompt';
 import { outwardOf, OPERATOR_VIEWER } from '@/lib/characters/outward';
 import { resolveAesthetic } from '@/lib/image-gen/aesthetic';
@@ -258,6 +258,8 @@ const handlePreviewAvatar = async (req: Request, { user, repos }: RequestContext
       trail: failover.trail.length > 0 ? failover.trail : null,
     });
   } catch (error) {
+    const noRoom = pathTakenErrorResponse(error);
+    if (noRoom) return noRoom;
     logger.error(
       '[Avatar Preview] Failed to save preview image',
       { context: LOG_CONTEXT, characterId },

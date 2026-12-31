@@ -32,7 +32,7 @@
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
-import { isPathLinked } from '@/lib/mount-index/vault-projection';
+import { isNameTakenInStore } from '@/lib/mount-index/vault-projection';
 import {
   listDatabaseFiles,
   readDatabaseDocument,
@@ -449,8 +449,8 @@ export async function createCharacterSubprompt(
   // whole as a blob; that file still holds its name (#960).
   const isTaken = async (candidate: string): Promise<boolean> => {
     if (existing.has(candidate.toLowerCase())) return true;
-    if (!(await isPathLinked(vaultId, subpromptPathForId(candidate)))) return false;
-    logger.debug('Subprompt name is held by a file the listing cannot read', { characterId, vaultId, subpromptId: candidate });
+    if (!(await isNameTakenInStore(vaultId, subpromptPathForId(candidate)))) return false;
+    logger.debug('Subprompt name is held by a folder, or by a file the listing cannot read', { characterId, vaultId, subpromptId: candidate });
     return true;
   };
   const base = slugifySubpromptTitle(title);

@@ -11,6 +11,8 @@ import { reserveUniquePath } from '@/lib/mount-index/unique-path-reservation'
 
 beforeEach(() => {
   jest.mocked(getRepositories).mockReturnValue({
+    docMountPoints: { findById: async () => ({ id: 'store', mountType: 'database' }) },
+    docMountFolders: { findByMountPointAndPath: async () => null },
     docMountFileLinks: { findByMountPointAndPath: async () => null },
   } as never)
 })

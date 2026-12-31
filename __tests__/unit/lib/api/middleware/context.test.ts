@@ -228,6 +228,17 @@ describe('API Context Middleware', () => {
       expect(body.error).toContain('Wardrobe/instructions.md');
       expect(body.error).toContain('Scriptorium');
     });
+
+    it('answers 409 with the sentence, when something else has a path of a store (L161)', async () => {
+      const { DatabaseStoreError } = require('@/lib/mount-index/database-store-error');
+      const refuse = (error: Error) => createContextHandler(jest.fn().mockRejectedValue(error))(new Request('http://localhost/api/v1/things'));
+
+      const response = await refuse(new DatabaseStoreError('"Lore" is a file, so nothing can be put inside it.', 'PATH_TAKEN', 'below-file'));
+      expect(response.status).toBe(409);
+      expect(await response.json()).toEqual({ error: '"Lore" is a file, so nothing can be put inside it.', code: 'PATH_TAKEN' });
+      // A create-only write that let the code out has a fault of its own (S5.P8).
+      expect((await refuse(new DatabaseStoreError('Something is already there', 'PATH_TAKEN'))).status).toBe(500);
+    });
   });
 
   describe('unresolved database key', () => {

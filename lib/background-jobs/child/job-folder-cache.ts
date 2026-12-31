@@ -19,7 +19,9 @@
  *
  * `folderHasContents` asks {@link jobFilledFolder} for the same reason: a file
  * the job moved into a folder shows in no read until the job commits. The
- * proxy, which knows what it has buffered, supplies the answer.
+ * question whether a path has room for a file or a folder asks {@link jobMoves}
+ * (`assertRoomInStore`). The proxy, which knows what it has buffered, supplies
+ * the answers.
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -38,9 +40,25 @@ export interface EnsuredFolderMemo {
 
 type JobFilledFolder = (mountPointId: string, folderId: string, folderPath: string) => boolean;
 
+/**
+ * What the running job has moved. Until the job commits, every read shows it
+ * where it was, and calls the place it went to free.
+ */
+export interface JobMoves {
+  /** Whether the job moved this link or folder away from the path a read has it at. */
+  away(id: string, mountPointId: string, atPath: string): boolean;
+  /** Whether the job moved a file to the path. */
+  fileTo(mountPointId: string, atPath: string): boolean;
+  /** The folders the job moved to the path, of whichever store: a folder stays in its own. */
+  foldersTo(atPath: string): string[];
+}
+
+const NOTHING_MOVED: JobMoves = { away: () => false, fileTo: () => false, foldersTo: () => [] };
+
 interface JobFolderScope {
   ensured: Map<string, EnsuredFolderMemo>;
   filled: JobFilledFolder;
+  moves: JobMoves;
 }
 
 // Process-wide (#643): a process may evaluate this module more than once, and a
@@ -50,10 +68,19 @@ const folderCacheStore = processSingleton('jobs.child.folderCache.scope', () => 
 /**
  * Run `fn` with a fresh per-job folder-ensure memo in scope. Nested inside
  * `runWithJobScope` so every job handler gets one. `filled` answers
- * {@link jobFilledFolder} for the job.
+ * {@link jobFilledFolder} for the job, and `moves` {@link jobMoves}.
  */
-export function runWithJobFolderCache<T>(fn: () => Promise<T>, filled: JobFilledFolder = () => false): Promise<T> {
-  return folderCacheStore.run({ ensured: new Map(), filled }, fn);
+export function runWithJobFolderCache<T>(
+  fn: () => Promise<T>,
+  filled: JobFilledFolder = () => false,
+  moves: JobMoves = NOTHING_MOVED,
+): Promise<T> {
+  return folderCacheStore.run({ ensured: new Map(), filled, moves }, fn);
+}
+
+/** What the running job has moved; nothing outside a job scope, where a move is made at once. */
+export function jobMoves(): JobMoves {
+  return folderCacheStore.getStore()?.moves ?? NOTHING_MOVED;
 }
 
 /**

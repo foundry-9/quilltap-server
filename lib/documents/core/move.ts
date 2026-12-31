@@ -167,7 +167,8 @@ async function closeUnderNewName(store: DocMountPoint, from: string, to: string)
  * content) bubbles, and so does the `FileOpError` CONFLICT of a move
  * on disk that something else saved over while it was under way
  * (`moveFileOnDisk`), the CONFLICT of a source that cannot be found because the
- * store's own folder is away, and the INVALID_PATH of a destination below an
+ * store's own folder is away, the PATH_TAKEN of a destination below a file of a
+ * database store, and the INVALID_PATH of one below an
  * upload ({@link assertRoomForFile}). A symbolic link in a folder-backed store is moved as a
  * link: the file it leads to, and that file's index entry, stay as they are, and
  * the moved link gets no entry of its own, since scans skip links (#1126).
@@ -212,7 +213,7 @@ export async function renameDocument(
         { mountPointId: from.mountPointId, relativePath: to.relativePath },
       );
     } catch (error) {
-      if (error instanceof DatabaseStoreError && error.code === 'CONFLICT') {
+      if (isPathTakenError(error) || (error instanceof DatabaseStoreError && error.code === 'CONFLICT')) {
         return { ok: false, reason: 'destination-taken' };
       }
       throw error;

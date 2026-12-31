@@ -52,7 +52,8 @@ import { isSvgFilePath } from './text-file-types';
 import { normaliseBlobRelativePath } from './blob-transcode';
 import { transcodeBlobForStore } from './normalize-blob-image';
 import { convertBufferToPlainText } from './converters';
-import { ensureFolderPath } from './folder-paths';
+import { assertRoomToSave, ensureFolderPath } from './folder-paths';
+import { isNameTakenError } from './database-store-error';
 import { emitDocumentMoved, emitDocumentWritten } from './db-store-events';
 import { DatabaseStoreError, writeDatabaseDocument } from './database-store';
 import { reindexSingleFile } from '@/lib/doc-edit/reindex-file';
@@ -72,6 +73,9 @@ const logger = createServiceLogger('MountIndex:StoreFile');
  *  - `error-if-exists`: throw `DEST_EXISTS` unless `force` (then overwrite).
  *  - `overwrite`: upsert in place; rely on `expectedMtime` for conflict detection.
  *  - `unique-suffix`: pick a free ` (2)`, ` (3)`… path (bridges/attachments).
+ *
+ * In a database store none of them puts a file at the path of a folder or below
+ * a file: `PATH_TAKEN`, or for `unique-suffix` the next name when a folder has it.
  *
  * The first (without `force`) and the last never replace a file: the store is
  * asked again with the write, so one that arrived since the check is kept.
@@ -373,6 +377,17 @@ async function assertNotPendingInTurn(mountPointId: string, relativePath: string
   );
 }
 
+/** `write` for `writeAtFreePath`, which goes on to the next name when this one is taken, by a folder too. */
+const orNameTaken = <T extends object>(write: (at: string) => Promise<T | PathTaken>) =>
+  async (at: string): Promise<T | PathTaken> => {
+    try {
+      return await write(at);
+    } catch (err) {
+      if (isNameTakenError(err)) return { pathTaken: true };
+      throw err;
+    }
+  };
+
 const pathHeld = (relativePath: string) =>
   new FileOpError(`Destination already exists: ${relativePath}. Use force to overwrite.`, 'DEST_EXISTS');
 
@@ -574,13 +589,14 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
       try {
         return { at, mtime: (await writeDatabaseDocument(mp.id, at, text, undefined, { createOnly: true, ...facts })).mtime };
       } catch (err) {
-        if (err instanceof DatabaseStoreError && err.code === 'PATH_TAKEN') return { pathTaken: true };
+        // A folder there is told in its own words: no `force` puts a file over it.
+        if (err instanceof DatabaseStoreError && err.code === 'PATH_TAKEN' && !err.noRoom) return { pathTaken: true };
         throw err;
       }
     };
     let written: { at: string; mtime: number } | PathTaken;
     if (strategy === 'unique-suffix') {
-      written = await writeAtFreePath(() => reserveUploadPath(mp, rel), createDocumentAt);
+      written = await writeAtFreePath(() => reserveUploadPath(mp, rel), orNameTaken(createDocumentAt));
     } else if (createOnly) {
       written = await createDocumentAt(rel);
     } else {
@@ -681,6 +697,7 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
 
   const blobInputAt = async (at: string) => {
     if (input.pendingInTurn) await assertNotPendingInTurn(mp.id, at, input.pendingInTurn);
+    if (mp.mountType === 'database') await assertRoomToSave(mp.id, at);
     const folderDir = path.posix.dirname(at);
     const folderId = folderDir !== '.' && folderDir !== '' ? await ensureFolderPath(mp.id, folderDir) : null;
     return {
@@ -726,14 +743,14 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
     };
     linked = wantedPath === replaced.relativePath
       ? await replaceAt(wantedPath)
-      : await writeAtFreePath(() => reserveUploadPath(mp, wantedPath), replaceAt);
+      : await writeAtFreePath(() => reserveUploadPath(mp, wantedPath), orNameTaken(replaceAt));
   } else if (strategy === 'unique-suffix') {
     // A reservation makes the path visible to the next one that looks for a
     // free name, until the link does; it says nothing to a write to that path.
-    linked = await writeAtFreePath(() => reserveUploadPath(mp, wantedPath), (at) => {
+    linked = await writeAtFreePath(() => reserveUploadPath(mp, wantedPath), orNameTaken((at) => {
       finalPath = at;
       return createBlobAt(at);
-    });
+    }));
   } else if (createOnly) {
     linked = await createBlobAt(wantedPath);
   } else if (input.expectedMtime !== undefined) {

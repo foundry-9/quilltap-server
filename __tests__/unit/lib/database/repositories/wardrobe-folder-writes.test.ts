@@ -137,6 +137,7 @@ jest.mock('@/lib/mount-index/folder-paths', () => ({
     ensureRows(path.slice('Wardrobe/'.length));
     return 'folder-id';
   }),
+  assertRoomInStore: jest.fn(async () => undefined),
 }));
 
 import {

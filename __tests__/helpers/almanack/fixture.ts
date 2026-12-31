@@ -581,6 +581,7 @@ export function makeAlmanackFixture(
           { status: 'idle', count: 51 },
           { status: 'error', count: 1 },
         ],
+        sharedPaths: [],
         wellKnown: [
           {
             label: 'Quilltap Uploads',

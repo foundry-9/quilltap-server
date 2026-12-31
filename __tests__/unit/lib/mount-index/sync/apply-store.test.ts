@@ -8,7 +8,7 @@ import { sha256OfString, sha256OfBuffer } from '@/lib/utils/sha256';
 import type { SyncAction } from '@/lib/mount-index/sync/types';
 
 jest.mock('@/lib/repositories/factory');
-jest.mock('@/lib/mount-index/folder-paths', () => ({ ensureFolderPath: jest.fn() }));
+jest.mock('@/lib/mount-index/folder-paths', () => ({ ensureFolderPath: jest.fn(), assertRoomToSave: jest.fn() }));
 jest.mock('@/lib/mount-index/database-store', () => ({ deleteDatabaseFolder: jest.fn() }));
 jest.mock('@/lib/mount-index/post-write-reindex', () => ({ reindexAfterDatabaseWrite: jest.fn() }));
 jest.mock('@/lib/mount-index/db-store-events', () => ({ emitDocumentWritten: jest.fn() }));

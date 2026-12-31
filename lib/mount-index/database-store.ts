@@ -35,9 +35,9 @@ import { foldStorePath, isInsideStoreFolder, sameStorePath } from './store-path-
 import { inventoryWritesAreLinted, isTitleLintFolder, isTitleLintPath } from '@/lib/inventory/lint-scope';
 import type { InventoryDocumentChange } from '@/lib/inventory/title-lint-documents';
 import { guardStoreWriteById } from './store-write-guard';
-import { ensureFolder, ensureFolderPath, folderHasContents } from './folder-paths';
+import { assertRoomToSave, assertRoomInStore, ensureFolder, ensureFolderPath, folderHasContents } from './folder-paths';
+import { DatabaseStoreError } from './database-store-error';
 import type { StoreWriteVerb } from './capabilities';
-import { DomainError, type RefusalStatus } from '@/lib/domain-error';
 import { getErrorMessage } from '@/lib/error-utils';
 import { isJobChild } from '@/lib/process/runtime';
 import { yieldToEventLoop } from '@/lib/utils/sleep';
@@ -92,25 +92,8 @@ function normaliseRelativePath(relativePath: string): string {
   return normaliseSharedRelativePath(relativePath, { allowRoot: true });
 }
 
-export type DatabaseStoreErrorCode = 'NOT_FOUND' | 'UNSUPPORTED' | 'CONFLICT' | 'INVALID' | 'NOT_EMPTY' | 'PATH_TAKEN';
-
-const REFUSAL_STATUS: Record<DatabaseStoreErrorCode, RefusalStatus> = {
-  NOT_FOUND: 404,
-  UNSUPPORTED: 400,
-  CONFLICT: 409,
-  INVALID: 400,
-  NOT_EMPTY: 409,
-  // For the caller that asked for a create only, which takes another name.
-  // One that lets it out has a fault of its own.
-  PATH_TAKEN: 500,
-};
-
-export class DatabaseStoreError extends DomainError {
-  constructor(message: string, public readonly code: DatabaseStoreErrorCode) {
-    super(message, { status: REFUSAL_STATUS[code], code });
-    this.name = 'DatabaseStoreError';
-  }
-}
+// In a leaf module of its own, which `folder-paths.ts` throws it from too.
+export { DatabaseStoreError };
 
 // ============================================================================
 // READ
@@ -330,6 +313,9 @@ export interface DocumentLinkFacts {
  *
  * `renames` rides a projection's first write to the parent and changes nothing
  * here (`LinkDocumentInput.renames`).
+ *
+ * A new document at the path of a folder, or below a file, is refused with
+ * `PATH_TAKEN` as well (`assertRoomToSave`).
  */
 export async function writeDatabaseDocument(
   mountPointId: string,
@@ -366,6 +352,8 @@ export async function writeDatabaseDocument(
       );
     }
   }
+
+  if (!existing) await assertRoomToSave(mountPointId, rel);
 
   const afterLint = await lintInventoryChange({ kind: 'write', mountPointId, relativePath: rel, content });
 
@@ -624,10 +612,10 @@ async function lintArrival(file: FoundDatabaseFile, to: DatabaseFileLocation): P
   });
 }
 
-/** The folder a destination path sits in, made if it is not there (`made`: {@link ensureFolderPath}). */
-async function destinationFolderId(mountPointId: string, rel: string, made?: string[]): Promise<string | null> {
+/** The folder a destination path sits in, made if it is not there (`made`, `leavingLinkId`: {@link ensureFolderPath}). */
+async function destinationFolderId(mountPointId: string, rel: string, made?: string[], leavingLinkId?: string): Promise<string | null> {
   const dir = path.dirname(rel);
-  return dir !== '.' ? ensureFolderPath(mountPointId, dir, made) : null;
+  return dir !== '.' ? ensureFolderPath(mountPointId, dir, made, leavingLinkId) : null;
 }
 
 /**
@@ -641,6 +629,9 @@ async function destinationFolderId(mountPointId: string, rel: string, made?: str
  * - The destination must be free; a case-only rename in one store is allowed
  *   ("case-only" is the store's NOCASE rule, `sameStorePath`: `Café.md →
  *   CAFÉ.md` is two rows to the store, so it takes the conflict check, #224).
+ *   A folder at the path, or a file at a folder above it, is `PATH_TAKEN`
+ *   (`assertRoomInStore`), unless that file is the one being moved: `notes.md`
+ *   may go to `notes.md/notes.md`.
  * - The Inventory title lint sees it: a move inside a store as a move, one
  *   between stores as the file leaving one store and arriving in the other.
  * - The link moves whole (`moveLink`): its id, caption, extracted text and
@@ -650,10 +641,13 @@ async function destinationFolderId(mountPointId: string, rel: string, made?: str
  * - The old path and the file's policy go with the move (`MovedFileOrigin`):
  *   in the job child it is only buffered, and the parent has nothing else to
  *   name the file by if it is deleted before the job commits (#1120).
+ * - `puttingBack` is for undoing a move: the file goes where it was, also when
+ *   its folder and a file have one path, as an earlier version could leave them.
  */
 export async function moveDatabaseFile(
   from: DatabaseFileLocation,
   to: DatabaseFileLocation,
+  { puttingBack = false }: { puttingBack?: boolean } = {},
 ): Promise<DocMountFileLinkWithContent | null> {
   const repos = getRepositories();
   const fromRel = normaliseRelativePath(from.relativePath);
@@ -680,6 +674,8 @@ export async function moveDatabaseFile(
     });
   } else if (await repos.docMountFileLinks.findByMountPointAndPath(to.mountPointId, toRel)) {
     throw new DatabaseStoreError(`Target already exists: ${toRel}`, 'CONFLICT');
+  } else if (!puttingBack) {
+    await assertRoomInStore(to.mountPointId, toRel, 'file', { leavingLinkId: file.link.id });
   }
 
   let afterLint: () => void;
@@ -694,7 +690,7 @@ export async function moveDatabaseFile(
   }
 
   const madeFolderIds: string[] = [];
-  const folderId = await destinationFolderId(to.mountPointId, toRel, madeFolderIds);
+  const folderId = await destinationFolderId(to.mountPointId, toRel, madeFolderIds, file.link.id);
   const moved = await repos.docMountFileLinks.moveLink(file.link.id, {
     mountPointId: to.mountPointId,
     relativePath: toRel,
@@ -781,6 +777,7 @@ export async function copyDatabaseFile(
   if (await repos.docMountFileLinks.findByMountPointAndPath(to.mountPointId, toRel)) {
     throw new DatabaseStoreError(`Target already exists: ${toRel}`, 'CONFLICT');
   }
+  await assertRoomInStore(to.mountPointId, toRel, 'file');
 
   const afterLint = await lintArrival(file, { mountPointId: to.mountPointId, relativePath: toRel });
 
@@ -932,6 +929,11 @@ export async function listDatabaseFiles(
 // FOLDER OPERATIONS
 // ============================================================================
 
+/**
+ * Make a folder, and any missing one above it. A folder that is there is
+ * answered as it is. At or below the path of a file it is refused with
+ * `PATH_TAKEN`, and nothing is made (`ensureFolder`).
+ */
 export async function createDatabaseFolder(
   mountPointId: string,
   folderPath: string
@@ -1017,6 +1019,9 @@ export async function moveDatabaseFolder(
       'CONFLICT'
     );
   }
+  // Nor may a file have the path, or lie above it. A change of the letter case
+  // alone leaves the folder where it is.
+  if (!destFolder) await assertRoomInStore(mountPointId, toRel, 'folder');
   // A folder this job deleted answers as gone above, but its row stays until
   // the batch is applied, and for good if somebody puts a file in it meanwhile.
   // The rename would then fail on the store's path index and take every

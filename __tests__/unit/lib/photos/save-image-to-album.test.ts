@@ -22,6 +22,7 @@ jest.mock('@/lib/mount-index/read-file', () => ({
 
 jest.mock('@/lib/mount-index/folder-paths', () => ({
   ensureFolderPath: jest.fn().mockResolvedValue('folder-id'),
+  assertRoomInStore: jest.fn(),
 }));
 
 jest.mock('@/lib/mount-index/db-store-events', () => ({

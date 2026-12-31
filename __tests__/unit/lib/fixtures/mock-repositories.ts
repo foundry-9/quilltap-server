@@ -184,6 +184,7 @@ export interface MockUserRepositories {
 export interface MockDocMountLookupRepository {
   findById: jest.Mock<(id: string) => Promise<any | null>>;
   findByFileId: jest.Mock<(fileId: string) => Promise<any[]>>;
+  findByMountPointId: jest.Mock<(mountPointId: string) => Promise<any[]>>;
   findAll: jest.Mock<() => Promise<any[]>>;
   create: jest.Mock<(data: any, options?: { id?: string }) => Promise<any>>;
   update: jest.Mock<(id: string, data: any) => Promise<any | null>>;
@@ -196,9 +197,9 @@ export interface MockDocMountLookupRepository {
 /** The methods of the loose shape that each repository really has. */
 const DOC_MOUNT_METHODS = {
   docMountPoints: ['findById', 'findAll', 'create', 'update'],
-  docMountFolders: ['findById', 'findAll', 'create', 'update', 'deleteByMountPointId'],
+  docMountFolders: ['findById', 'findByMountPointId', 'findAll', 'create', 'update', 'deleteByMountPointId'],
   docMountFiles: ['findById', 'findAll', 'create', 'update'],
-  docMountFileLinks: ['findById', 'findByFileId', 'findAll', 'create', 'update', 'linkDocumentContent', 'bindLinkGroup'],
+  docMountFileLinks: ['findById', 'findByFileId', 'findByMountPointId', 'findAll', 'create', 'update', 'linkDocumentContent', 'bindLinkGroup'],
   docMountBlobs: ['findById', 'findByFileId', 'create', 'updateExtractedText'],
 } as const satisfies Record<string, readonly (keyof MockDocMountLookupRepository)[]>;
 
@@ -459,6 +460,7 @@ function createMockDocMountLookupRepository(): MockDocMountLookupRepository {
   return {
     findById: jest.fn<(id: string) => Promise<any | null>>().mockResolvedValue(null),
     findByFileId: jest.fn<(fileId: string) => Promise<any[]>>().mockResolvedValue([]),
+    findByMountPointId: jest.fn<(mountPointId: string) => Promise<any[]>>().mockResolvedValue([]),
     findAll: jest.fn<() => Promise<any[]>>().mockResolvedValue([]),
     create: jest.fn<(data: any, options?: { id?: string }) => Promise<any>>()
       .mockImplementation(async (data: any, options?: { id?: string }) => ({

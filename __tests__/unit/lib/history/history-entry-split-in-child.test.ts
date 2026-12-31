@@ -21,6 +21,7 @@ jest.mock('@/lib/mount-index/db-store-events', () => ({
   emitDocumentWritten: jest.fn(), emitDocumentDeleted: jest.fn(), emitDocumentMoved: jest.fn(),
 }))
 jest.mock('@/lib/mount-index/folder-paths', () => ({
+  assertRoomToSave: async () => {},
   ensureFolderPath: jest.fn().mockResolvedValue('folder-id'),
   folderHasContents: jest.fn().mockResolvedValue(false),
 }))

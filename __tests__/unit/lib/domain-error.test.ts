@@ -112,6 +112,7 @@ describe('each refusal keeps the answer its own mapper gave', () => {
     ['DatabaseStoreError INVALID', new DatabaseStoreError('no', 'INVALID'), 400, { error: 'no', code: 'INVALID' }],
     ['DatabaseStoreError UNSUPPORTED', new DatabaseStoreError('no', 'UNSUPPORTED'), 400, { error: 'no', code: 'UNSUPPORTED' }],
     ['DatabaseStoreError PATH_TAKEN', new DatabaseStoreError('no', 'PATH_TAKEN'), 500, { error: 'no', code: 'PATH_TAKEN' }],
+    ['DatabaseStoreError PATH_TAKEN with no room at the path', new DatabaseStoreError('no', 'PATH_TAKEN', 'below-file'), 409, { error: 'no', code: 'PATH_TAKEN' }],
     ['StoreAdminError NOT_FOUND', new StoreAdminError('no', 'NOT_FOUND'), 404, { error: 'no', code: 'NOT_FOUND' }],
     ['StoreAdminError INVALID', new StoreAdminError('no', 'INVALID'), 400, { error: 'no', code: 'INVALID' }],
     ['StoreAdminError CONFLICT', new StoreAdminError('no', 'CONFLICT'), 409, { error: 'no', code: 'CONFLICT' }],

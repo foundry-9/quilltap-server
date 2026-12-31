@@ -16,7 +16,7 @@ import { z } from 'zod';
 import { createContextParamsHandler } from '@/lib/api/middleware';
 import { photosListQuerySchema } from '@/lib/api/contract/schemas/characters';
 import { logger } from '@/lib/logger';
-import { successResponse, created, badRequest, notFound, serverError, serverFailure } from '@/lib/api/responses';
+import { successResponse, created, badRequest, notFound, pathTakenErrorResponse, serverError, serverFailure } from '@/lib/api/responses';
 import type { CharacterPhotoSavedResponse } from '@/lib/api/contract/responses/characters';
 import {
   saveToCharacterGallery,
@@ -149,6 +149,8 @@ export const POST = createContextParamsHandler<{ id: string }>(
       ) {
         return badRequest(message);
       }
+      const noRoom = pathTakenErrorResponse(error);
+      if (noRoom) return noRoom;
       logger.error('[Characters/Photos v1] Error saving photo', { characterId: id }, toError(error));
       return serverError(publicErrorMessage(error, 'Failed to save photo'));
     }

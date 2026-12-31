@@ -34,6 +34,7 @@ jest.mock('@/lib/subprompts/subprompts', () => ({
 import { GET, POST } from '@/server/routes/v1/characters/[id]/subprompts/route'
 import { listCharacterSubprompts, createCharacterSubprompt, SubpromptValidationError } from '@/lib/subprompts/subprompts'
 import { CharacterArchivedError } from '@/lib/database/repositories/characters.repository'
+import { DatabaseStoreError } from '@/lib/mount-index/database-store-error'
 import { publishRealtime } from '@/lib/realtime/bus'
 
 const list = listCharacterSubprompts as jest.Mock
@@ -124,5 +125,12 @@ describe('POST subprompts', () => {
   it('500 on other errors', async () => {
     create.mockRejectedValue(new Error('x'))
     expect((await post({ title: 'T', content: 'C' })).status).toBe(500)
+  })
+
+  it('says 409 and why, when a file has the path of the folder (L161)', async () => {
+    create.mockRejectedValue(new DatabaseStoreError('"Subprompts" is a file, so no folder can have that path.', 'PATH_TAKEN', 'file-there'))
+    const res = await post({ title: 'T', content: 'C' })
+    expect(res.status).toBe(409)
+    expect((await res.json()).error).toContain('"Subprompts" is a file')
   })
 })

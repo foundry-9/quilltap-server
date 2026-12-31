@@ -92,6 +92,7 @@ beforeEach(() => {
     createdAt: NOW, updatedAt: NOW,
   };
   getRepositoriesMock.mockReturnValue({
+    docMountFolders: { findByMountPointAndPath: async () => null },
     docMountFileLinks: { findByMountPointAndPath: jest.fn(async (_mp: string, p: string) => (vault.has(p) ? docAt(p) : null)) },
     docMountDocuments: {
       findManyByMountPointsInFolder: jest.fn(async (_ids: string[], name: string) => folder(name)),

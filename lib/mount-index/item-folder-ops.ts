@@ -40,7 +40,7 @@ import {
   deleteDatabaseFolder,
   moveDatabaseFolder,
 } from '@/lib/mount-index/database-store';
-import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
+import { assertRoomInStore, ensureFolderPath } from '@/lib/mount-index/folder-paths';
 import { foldStorePath } from '@/lib/mount-index/store-path-fold';
 import { followMovedFolder } from '@/lib/mount-index/vault-projection';
 
@@ -291,6 +291,10 @@ export async function renameFolderIn<T extends FiledItem>(
         if (error instanceof DatabaseStoreError && error.code === 'CONFLICT') {
           throw tree.errors.conflict(to);
         }
+        // A file has the name.
+        if (error instanceof DatabaseStoreError && error.code === 'PATH_TAKEN') {
+          throw tree.errors.conflict(to, error.message);
+        }
         if (error instanceof DatabaseStoreError && error.code === 'NOT_FOUND') {
           throw tree.errors.notFound(folder);
         }
@@ -384,6 +388,17 @@ export async function deleteFolderIn<T extends FiledItem>(
         from,
         `Folder "${from}" holds a subfolder of the same name; rename one of them first`,
       );
+    }
+
+    // 3. A file with the path a subfolder would have one level up.
+    for (const row of rows) {
+      const sub = folderUnderItemRoot(rules, row.path);
+      const to = sub && rebaseFolder(sub, from, parent);
+      if (!to || (await findStoredFolder(rules, mount.mountPointId, to))) continue;
+      await assertRoomInStore(mount.mountPointId, itemFolderStorePath(rules, to), 'folder').catch((error: unknown) => {
+        if (error instanceof DatabaseStoreError && error.code === 'PATH_TAKEN') throw tree.errors.conflict(from, error.message);
+        throw error;
+      });
     }
 
     // Items: one batch, one projection. Each is re-rooted from under the

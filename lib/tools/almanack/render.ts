@@ -82,6 +82,9 @@ function formatListenAddress(address: string, port: number | null): string {
   return port === null ? `${host} (port unknown: PORT is not a port number)` : `${host}:${port}`;
 }
 
+/** How many paths that are a file and a folder at once are listed by name. */
+const MAX_SHARED_PATHS = 50;
+
 const BIND_SOURCE_LABELS: Record<string, string> = {
   default: 'the default',
   QUILLTAP_HOST: 'set by QUILLTAP_HOST',
@@ -1224,6 +1227,24 @@ function renderScriptorium(push: Push, data: AlmanackReportData): void {
         return [cell(row.label), `\`${cell(row.settingKey)}\``, cell(name)];
       }),
     );
+    push('');
+  }
+
+  const sharedPaths = s.mountPoints.sharedPaths;
+  if (sharedPaths === null) {
+    push('- **Paths that are a file and a folder at once**: could not be checked', '');
+  } else if (sharedPaths.length > 0) {
+    push(
+      `- **⚠ Paths that are a file and a folder at once**: ${sharedPaths.length}. An earlier version could leave a ` +
+        'store so. Every file is safe, but the store cannot be deconverted to a folder on disk until each of these files is renamed.',
+      '',
+    );
+    table(
+      push,
+      ['Store', 'File', 'Files Below It'],
+      sharedPaths.slice(0, MAX_SHARED_PATHS).map(row => [cell(row.store), cell(row.path), row.filesBelow.toLocaleString()]),
+    );
+    if (sharedPaths.length > MAX_SHARED_PATHS) push('', `*…and ${(sharedPaths.length - MAX_SHARED_PATHS).toLocaleString()} more.*`);
     push('');
   }
 

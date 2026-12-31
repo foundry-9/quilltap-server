@@ -31,7 +31,7 @@ jest.mock('@/lib/mount-index/blob-transcode', () => ({
   ),
 }));
 jest.mock('@/lib/mount-index/converters', () => ({ convertBufferToPlainText: jest.fn() }));
-jest.mock('@/lib/mount-index/folder-paths', () => ({ ensureFolderPath: jest.fn().mockResolvedValue('folder-1') }));
+jest.mock('@/lib/mount-index/folder-paths', () => ({ ensureFolderPath: jest.fn().mockResolvedValue('folder-1'), assertRoomInStore: jest.fn(), assertRoomToSave: jest.fn() }));
 jest.mock('@/lib/mount-index/db-store-events', () => ({ emitDocumentWritten: jest.fn() }));
 jest.mock('@/lib/mount-index/database-store', () => ({
   writeDatabaseDocument: jest.fn(),
