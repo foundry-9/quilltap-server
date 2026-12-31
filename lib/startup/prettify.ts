@@ -268,6 +268,7 @@ const PRETTY_LABELS: Record<string, string> = {
   'close-other-text-by-frontmatter-v1': 'Seeing that the plainer papers marked private are locked away with the rest…',
   'add-created-at-indexes-v1': 'Threading a dated ribbon through every ledger that had been waiting for one…',
   'repair-doc-mount-missing-folder-refs-v1': 'Finding new pigeonholes for papers whose old ones were carried off with the furniture…',
+  'date-imported-chat-seats-v1': 'Assuring the company of every imported conversation that they were, in fact, present for it…',
   'recompute-chat-last-message-at-v1': 'Re-reading each conversation to find when a soul last actually spoke in it…',
   'collapse-duplicate-folders-v1': 'Sweeping up the duplicate folders that crept into the filing cabinet…',
   'collapse-duplicate-provider-models-v1': 'Striking the twice-printed names from the catalogue of models, each to its proper address…',

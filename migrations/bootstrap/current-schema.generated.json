@@ -304,7 +304,8 @@
     "add-annotation-participant-id-v1",
     "close-held-markdown-by-frontmatter-v1",
     "close-other-text-by-frontmatter-v1",
-    "add-created-at-indexes-v1"
+    "add-created-at-indexes-v1",
+    "date-imported-chat-seats-v1"
   ],
   "databases": {
     "main": {

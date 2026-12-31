@@ -8,6 +8,7 @@
  */
 
 import { seatAnnotations } from './annotation-seats';
+import { dateImportedChatSeats } from './chat-dates';
 import { closeMarkdownFiles, closeOtherTextFiles } from './closed-files';
 import { resetDefaultPrefill } from './default-prefill';
 import { redateMemoriesFromSource, rezoneMemoryDates } from './memory-dates';
@@ -26,4 +27,5 @@ export const ROW_REPAIRS: readonly RowRepair[] = [
   seatAnnotations,
   closeMarkdownFiles,
   closeOtherTextFiles,
+  dateImportedChatSeats,
 ];

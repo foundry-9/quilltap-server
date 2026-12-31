@@ -1223,5 +1223,9 @@ module.exports = [
   {
     "id": "add-created-at-indexes-v1",
     "description": "Main database: the createdAt indexes that only a used table had"
+  },
+  {
+    "id": "date-imported-chat-seats-v1",
+    "description": "Main database: chats imported before 5.1 are dated by their own lines"
   }
 ];

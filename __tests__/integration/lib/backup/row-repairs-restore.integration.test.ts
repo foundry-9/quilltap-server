@@ -305,6 +305,60 @@ it('a link between two memories that only one names is two-way, from a backup ma
   expect(memoryRow('second')).toMatchObject({ relatedMemoryIds: JSON.stringify([first]), updatedAt: CHANGED });
 }, 120_000);
 
+describe('a chat that an import before 5.1 dated by its own clock', () => {
+  const SEATED = '2026-05-01T10:00:00.000Z';
+  const IMPORTED = '2026-05-01T10:00:02.000Z';
+  const LAST = '2026-02-03T05:00:00.000Z';
+
+  /** A conversation of February, brought in from SillyTavern in May: every seat is dated after every line. */
+  async function broughtIn(title: string, sillyTavernMetadata: object | null = {}): Promise<string> {
+    const seats = [];
+    for (const [displayOrder, name] of ['Hester Vane', 'Tobias Wren'].entries()) {
+      seats.push({ id: randomUUID(), type: 'CHARACTER', characterId: await makeCharacter(name), displayOrder, isActive: true, createdAt: SEATED, updatedAt: SEATED });
+    }
+    const { id } = await repos().chats.create({ title, participants: seats, sillyTavernMetadata } as never, { createdAt: IMPORTED });
+    for (const [index, createdAt] of [SAID, LAST].entries()) {
+      await repos().chats.addMessage(id, {
+        id: randomUUID(), type: 'message', role: 'ASSISTANT', content: 'The post is late.', attachments: [], participantId: seats[index].id, createdAt,
+      } as never);
+    }
+    db().prepare('UPDATE chats SET lastMessageAt = ?, updatedAt = ? WHERE id = ?').run(CHANGED, CHANGED, id);
+    return id;
+  }
+  const datesOf = (title: string) => (db().prepare('SELECT participants, lastMessageAt, createdAt, updatedAt FROM chats WHERE title = ? ORDER BY id').all(title) as
+    Array<{ participants: string; lastMessageAt: string; createdAt: string; updatedAt: string }>)
+    .map(({ participants, ...chat }) => ({ ...chat, seats: (JSON.parse(participants) as Array<{ createdAt: string }>).map((seat) => seat.createdAt) }));
+  const MENDED = { seats: [SAID, SAID], lastMessageAt: LAST, createdAt: IMPORTED, updatedAt: CHANGED };
+
+  it.each(['5.0.7', '5.1.0-dev.500'])('comes back from a backup made by %s with the dates of its lines', async (version) => {
+    await broughtIn(`A backup by ${version}`);
+    await restored(madeBy(version));
+    expect(datesOf(`A backup by ${version}`)).toEqual([MENDED]);
+  }, 120_000);
+
+  it('without its SillyTavern record only its last activity is, since its seats may have joined late', async () => {
+    await broughtIn('No record', null);
+    await restored(madeBy('5.0.7'));
+    expect(datesOf('No record')).toEqual([{ ...MENDED, seats: [SEATED, SEATED] }]);
+  }, 120_000);
+
+  it('beside what is here, only the chat of the file is mended', async () => {
+    await broughtIn('Beside');
+    await restored(madeBy('5.0.7'), 'new-account');
+    expect(datesOf('Beside').map((chat) => chat.seats)).toEqual(expect.arrayContaining([[SAID, SAID], [SEATED, SEATED]]));
+    expect(datesOf('Beside')).toHaveLength(2);
+  }, 120_000);
+
+  it('comes in from a .qtap file with them, and as the file has it when the file lists the repair', async () => {
+    const id = await broughtIn('Carried');
+    await importIt(await exportOf('chats', id, madeBy('5.0.7')));
+    expect(datesOf('Carried (imported)')).toEqual([MENDED]);
+    db().prepare(`DELETE FROM chats WHERE title = 'Carried (imported)'`).run();
+    await importIt(await exportOf('chats', id, () => undefined));
+    expect(datesOf('Carried (imported)')).toEqual([{ ...MENDED, seats: [SEATED, SEATED] }]);
+  }, 120_000);
+});
+
 it('a backup and an export list the repairs this instance has had', async () => {
   const recorded = ROW_REPAIRS.map((repair) => repair.id);
   const { zipPath, manifest } = await createBackup(SINGLE_USER_ID);

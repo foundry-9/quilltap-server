@@ -8,6 +8,8 @@ This document describes the three SQLite databases used by Quilltap, how to acce
 
 **The `createdAt` indexes of the main database.** 35 tables have `idx_<table>_createdAt` (`"createdAt" DESC`). Before 5.1 no migration made 27 of them: a repository did when it first opened its table, so an upgraded instance lacked the index of a table it had not used. `add-created-at-indexes-v1` (5.1) creates the ones that are missing, from a fixed list, and changes no row. A table added later gets its index from the migration that creates it.
 
+**The dates of chats imported before 5.1.** `date-imported-chat-seats-v1` (5.1) changes rows and no table. In `chats.participants` it moves the `createdAt` of the earliest seats of a SillyTavern import to the oldest line, and in any chat it moves a `lastMessageAt` that is more than an hour later than the last character-authored line back to that line. `createdAt` and `updatedAt` of the chat stay. The rule is `migrations/lib/chat-dates.ts`; a restore and a `.qtap` import run it over the rows of their file (`lib/backup/row-repairs.ts`).
+
 | Database | Filename | Purpose |
 |----------|----------|---------|
 | **Main** | `quilltap.db` | All application data: users, characters, chats, messages, projects, files, memories, settings, etc. |

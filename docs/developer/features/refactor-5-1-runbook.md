@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 166 of 544 rows have landed; the last is S11.P1 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 167 of 544 rows have landed; the last is S14.P17 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -168,7 +168,7 @@ The other high faults that can be fixed now, held out of stage 1 because they ca
 | S7.P11 | The replay door, for restore and .qtap import | S7.P32, S13.P3, S14.P3 | B ! | deferrable | #1228 (L116) | 2026-12-28 |
 | S7.P12 | The replay door, for SillyTavern and Continue Elsewhere | S7.P11, S14.P3 | B |  | #1315 (L114) | 2026-12-28 |
 | S14.P15 | A repair says whether a restore must run it |  | B |  | #1306 (L281) | 2026-12-28 |
-| S14.P17 | SillyTavern chats that are already here | S14.P2, S14.P3, S14.P15 | B M C | deferrable |  | |
+| S14.P17 | SillyTavern chats that are already here | S14.P2, S14.P3, S14.P15 | B M C | deferrable |  | 2026-12-31 |
 
 ### Stage 4a: fixes in place: document stores and their index
 
@@ -860,7 +860,7 @@ Each of these is built and checked, then held while the coordinator runs the mig
 
 | Row | Stage | Migration | What it does |
 |---|---|---|---|
-| S14.P17 | 3 | `date-imported-chat-seats-v1` | Main database. In imported SillyTavern chats, dates the first seats from the first line and corrects the date of the last message. |
+| S14.P17 | 3 | `date-imported-chat-seats-v1` | Main database. In a chat that carries its SillyTavern record, dates the first seats from the oldest line; in any chat, corrects a date of the last message that is more than an hour late. Landed 2026-12-31. Proved on copies: 1 of 182 chats and 9 of 1,440 had seats dated, as predicted from the data beforehand; no date of a last message moved; no other column and no line changed; it did not run a second time. |
 | S3.P8 | 8 | `add-created-at-indexes-v1` | Main database. Adds the `createdAt` indexes an instance lacks (up to 35; 27 were only ever made by use). No row changes. |
 | S11.P25 | 8 | `chat-rows-belong-to-a-chat-v1` | Main database. Deletes the rows of `chat_messages` and `chat_documents` whose chat is gone, then copies both tables to add the foreign key to `chats`. It needs room on the disk for the copy. Also high risk. |
 | S12.P8 | 10 | `add-autonomous-run-usage-v1` | Main database. Creates one table and adds a starting row for each run under way. |
@@ -1044,6 +1044,7 @@ Two more faults came out of these passes, each with a follow-up row: a backup le
 
 Decisions made or changed during the run, rows struck or added, and stage reports. Newest first.
 
+- 2026-12-31 — S14.P17 landed, the second migration of the set. Its rule for what is an import is narrower than the spec's: besides having no seat at its oldest line, the chat must not be a continuation, its earliest seat must be no later than the chat itself, no old line may name a seat that has gone, and the chat must carry its SillyTavern record. The last was added after the risk reader showed that on an instance restored by a version before 4.16.0 a chat that was never imported could have a late joiner dated back. An old import with no record stays as it was. Found on the way: #1479 (a directory-sync test that fails under load).
 - 2026-12-31 — S11.P1 landed, rebuilt on the code of pull request 1357. Its risk reader found, before it landed, that a picture set as the profile picture, and one that a line of another chat shows as an image, would have been deleted with the character; the row now keeps both. The second was a choice the spec had not made (it counted attachments only), and the coordinator took the cautious side: a line of a chat that stays, which shows the picture as an image, protects it. A document that only mentions a picture by its address does not (#1478). The row was tried on a copy of the scratch instance: one character deleted with its eleven chats, and of all stored files only the one picture uploaded in those chats and the chats' own summaries were gone. Cases left: #1476 to #1478.
 - 2026-12-30 — S9.P2 landed, brought up to date with `main` from the commit kept on 2026-12-28. Its readers found one regression before it landed (a file moved out of a deconverted store stayed listed there), which the row fixes. Five cases it leaves are filed as #1472 to #1475; #1472 is a fault in what the row itself changed, so it has a row, S9.P29 (D22).
 - 2026-12-30 — The owner slowed the run (D24): one row at a time for the rest of the week, with no lane runs. A row is built, read by its two readers, gated on `main`, landed and pushed before the next one starts, and the coordinator looks at each push's CI while the next row is built.

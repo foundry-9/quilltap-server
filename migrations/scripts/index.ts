@@ -359,6 +359,8 @@ import { closeHeldMarkdownByFrontmatterMigration } from './close-held-markdown-b
 import { closeOtherTextByFrontmatterMigration } from './close-other-text-by-frontmatter-v1';
 // Main database: the createdAt indexes that only a used table had
 import { addCreatedAtIndexesMigration } from './add-created-at-indexes-v1';
+// Main database: chats imported before 5.1 are dated by their own lines
+import { dateImportedChatSeatsMigration } from './date-imported-chat-seats-v1';
 // Impersonated lines: impersonationVoiceRewrite (on/off) → impersonationVoiceMode (off / ask / always)
 import { impersonationVoiceModeMigration } from './impersonation-voice-mode';
 // Add textReplacementsEnabled column to chat_settings (Layer 1.5 master toggle)
@@ -1191,6 +1193,8 @@ export const migrations: Migration[] = [
   closeOtherTextByFrontmatterMigration,
   // Main database: the createdAt indexes that only a used table had
   addCreatedAtIndexesMigration,
+  // Main database: chats imported before 5.1 are dated by their own lines (seats, lastMessageAt)
+  dateImportedChatSeatsMigration,
 ];
 
 export {
@@ -1719,5 +1723,6 @@ export {
   closeHeldMarkdownByFrontmatterMigration,
   closeOtherTextByFrontmatterMigration,
   addCreatedAtIndexesMigration,
+  dateImportedChatSeatsMigration,
 };
 

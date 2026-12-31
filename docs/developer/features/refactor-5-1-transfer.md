@@ -845,7 +845,7 @@ Closes L268 and L280. Their tests failed before the fix: L268 for a `.qtap` file
 - The test of a compact restore is a new integration suite. `compact-backup.test.ts` mocks the database and makes backups only.
 - Seven existing integration suites now stand in for the job processor or, in one case, index their chat first, because an import or a restore of a chat queues a job.
 
-**Left.** Chats imported before this keep the date of their import. P17 mends the SillyTavern ones. No phase mends a chat that came from a `.qtap` file.
+**Left.** Chats imported before this kept the date of their import until P17. It mends `lastMessageAt` in every one of them, those from a `.qtap` file included. Their `createdAt` and `updatedAt` stay the import's, because the file's own values are not recorded anywhere.
 
 ### S14.P28 — 2026-12-28
 
@@ -1043,3 +1043,27 @@ Closes L265 and the two candidates of §4 that name this phase. Their tests fail
 - Unit suites that stub the container by hand had their stubs renamed to the new reads.
 
 **Left.** Rows that hang on a chat or character that no longer exists at all are not carried and not named, as before: they are leftovers, and naming them would make every Replace of an old instance ask. The outfit history and the portrait timeline read any row, so a damaged field in one travels as an empty one. A file in a store-less project's folder that the scan cannot look at is only logged (`scanDirectory`). The cursors and filings of a damaged history, and the memberships and store links of a damaged project or group, are still carried, though what they hang on is not. The mount-index database when it is neither open nor marked degraded reads as empty. Search & Replace does not say that a project or group whose own row is damaged was not searched. The pass on the scratch instance (a full backup and a Replace) is deferred.
+
+### S14.P17 — 2026-12-31
+
+Closes no finding. Its tests failed without the rule: the migration's, and those of a restore in both modes and of a `.qtap` import. Nothing was struck.
+
+**What landed.** The migration `date-imported-chat-seats-v1`, the repair of the same id (`migrations/lib/row-repairs/chat-dates.ts`, `onFile`) and the one rule both use, `ChatDates` (`migrations/lib/chat-dates.ts`): it is given a chat, then its lines one by one, and answers what changes. The migration reads 200 chats at a time with one query for their lines, and writes each page in one transaction. Tests: `__tests__/unit/migrations/date-imported-chat-seats.test.ts`, where every case runs through the migration and the repair and the two must agree, and three cases in `row-repairs-restore.integration.test.ts`.
+
+**Departures.**
+
+- The seats take the date of the oldest line a character said, swipes included, and not of the first line, as P2 dates them now.
+- `lastMessageAt` is judged in every chat, continuations and chats from a `.qtap` file too. A chat in which no character spoke keeps what it has.
+- The rule that finds an import is narrower than `lateJoinCutFor`. Until 3.3 a removed seat was deleted from its chat, so a character who joined later can be the earliest seat left, in a chat that was never imported. That rule only decides what such a character may take elsewhere; dating the row would let it read what was said before it came. So the earliest seat must also be no younger than the chat (an importer dated the seats before it made the chat), and no line from before the seats may name a seat that is gone. Neither helps for the oldest chats, whose lines name no seat and whose own date a restore or an import may have replaced. So the chat must also carry its `sillyTavernMetadata`, which only the SillyTavern importers write.
+- What cannot be read is not guessed: a seat with no usable date leaves all the seats alone, and a line with no usable date leaves `lastMessageAt` alone. Such chats are counted in the log.
+- The migration asks to run wherever there is a chat, because finding out whether one needs it is the whole work. It is resumable: a failure is logged and it runs again at the next start.
+- The recorded exports of `single-user-equivalence.integration.test.ts` were taken again: each manifest lists one more repair.
+
+**Left.**
+
+- With the condition on `sillyTavernMetadata` no known chat is dated wrongly. What is missed instead: an import with no metadata (a one-character import of a file that had none), an import whose first seat was deleted from it, and one with a seat whose date cannot be read. They keep the exception of `lateJoinCutFor`, so nothing gets worse for them.
+- A `lastMessageAt` that cannot be read is left alone and is not counted.
+- A chat of 500,000 lines is one unbroken read, of under a second.
+- A chat whose write always fails keeps its page and the later pages from being mended, at every start; each failure is logged.
+- The `participants` JSON of a mended chat is written anew: escapes and the form of a number can change, values do not.
+- The memories and summaries made while a character could not read an imported chat are not made again.
