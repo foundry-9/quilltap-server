@@ -29,16 +29,27 @@ import { publishRealtime } from '@/lib/realtime/bus'
 import { calculateTimestampAt } from '@/lib/chat/timestamp-utils'
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 import { HISTORY_STANDING_PATH, renderEntryDocuments, type EntryChatPart } from '@/lib/history/entry'
-import { createEntryDocument, historyStoreRefusal, readHistoryDocument, replaceHistoryDocument, resolveHistoryOwnerStore } from '@/lib/history/store'
+import {
+  createEntryDocument,
+  historyStoreRefusal,
+  readHistoryDocument,
+  replaceHistoryDocument,
+  resolveHistoryOwnerStore,
+  takeBackHistoryDocument,
+  type HistoryStore,
+} from '@/lib/history/store'
+import { DocumentConflictError } from '@/lib/documents/core'
 import { draftStandingProposal, readStandingFacts } from '@/lib/history/standing'
 import { startHistory } from '@/lib/history/manage'
 import { resolveHistoryRoute } from '@/lib/history/route'
 import { resolveHistorySourceChats } from '@/lib/history/sources'
 import type { MessageEvent } from '@/lib/schemas/types'
-import type { ChatSceneClose, HistoryFiling, HistoryOwnerKind, SceneRecordItem, SceneScope } from '@/lib/schemas/history.types'
+import type { ChatSceneClose, History, HistoryFiling, HistoryOwnerKind, SceneRecordItem, SceneScope } from '@/lib/schemas/history.types'
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
 import { isDomainError } from '@/lib/domain-error'
+import { withoutDiskPaths } from '@/lib/public-error-text'
+import { createKeyedLock } from '@/lib/utils/keyed-lock'
 import {
   CLOSE_SLICE_LINES,
   CLOSE_MIN_SLICE_LINES,
@@ -393,20 +404,30 @@ export interface UnreadStanding {
 
 const KIND_NAMES = { general: 'Quilltap General', group: 'Group', project: 'Project' } as const
 
+/** A scope as the dialog names it; the kind alone when its owner's name could not be read. */
+function scopeLabel(scope: SceneScope, name: string | null): string {
+  return name === null || scope.kind === 'general' ? KIND_NAMES[scope.kind] : `${KIND_NAMES[scope.kind]}: ${name}`
+}
+
+/** What was being done for a history: reading the rows of it and its owner, reading the file of its standing facts, or writing to it. */
+type HistoryStep = 'record' | 'file' | 'entry' | 'facts'
+
 /**
- * Why nothing is proposed for a history, for the person closing the scene. The
- * error's own words are the driver's and stay in the log.
- *
- * @param reading what was being read: the rows of the history and its owner, or the file
+ * Why a history was left out, for the person closing the scene. A refusal is
+ * told in its own sentence; any other error's words are the driver's or the
+ * disk's, and stay in the log.
  */
-function unreadReason(error: unknown, reading: 'record' | 'file'): string {
-  const cause = (error as { cause?: unknown }).cause
-  if (isDomainError(cause) && cause.refusal.code === 'CONFLICT') {
+function leftOutReason(error: unknown, step: HistoryStep): string {
+  // The folder of its store is away: a write says so itself, a failed read in its cause.
+  const cause = isUnreadableError(error) ? (error as { cause?: unknown }).cause : null
+  if ((error as { code?: unknown } | null)?.code === 'STORE_UNAVAILABLE' || (isDomainError(cause) && cause.refusal.code === 'CONFLICT')) {
     return 'The folder of its document store is beyond our reach; perhaps a drive has been unplugged.'
   }
-  const what = reading === 'record' ? "Quilltap's own record of it" : 'The file they are kept in'
+  if (isDomainError(error)) return withoutDiskPaths(error.sentence)
+  if (!isUnreadableError(error)) return `Its document store declined to take ${step === 'facts' ? 'them' : 'the entry'}.`
+  const what = step === 'file' ? 'The file they are kept in' : "Quilltap's own record of it"
   if (isInvalidRowError(error)) return `${what} has suffered some calamity and can no longer be read.`
-  return reading === 'record' ? `${what} declined to open just now.` : `${what} declined to be read.`
+  return step === 'file' ? `${what} declined to be read.` : `${what} declined to open just now.`
 }
 
 /**
@@ -438,20 +459,18 @@ export async function proposeCloseStanding(
   const unread: UnreadStanding[] = []
   for (const { scope, facts } of byScope.values()) {
     const { ownerKind, ownerId } = ownerOf(scope)
-    const kindName = KIND_NAMES[scope.kind]
     let name: string | null = null
     let reading: 'record' | 'file' = 'record'
-    const label = () => (name === null || scope.kind === 'general' ? kindName : `${kindName}: ${name}`)
     try {
       const history = await repos.histories.findByOwner(ownerKind, ownerId)
       const store = await resolveHistoryOwnerStore(ownerKind, ownerId)
       if (store) name = store.ownerName
       reading = 'file'
       const current = store ? await readStandingFacts(store.mountPointId) : { content: '', mtime: null }
-      readable.push({ scope, label: label(), history, ownerName: name ?? kindName, facts, current })
+      readable.push({ scope, label: scopeLabel(scope, name), history, ownerName: name ?? KIND_NAMES[scope.kind], facts, current })
     } catch (error) {
       if (!isUnreadableError(error)) throw error
-      unread.push({ scope, label: label(), reason: unreadReason(error, reading) })
+      unread.push({ scope, label: scopeLabel(scope, name), reason: leftOutReason(error, reading) })
       moduleLogger.warn('A history could not be read at a close; no standing facts are proposed for it', {
         chatId,
         scope: scopeKey(scope),
@@ -496,6 +515,31 @@ async function moveSweepCursorsPast(view: ChatLedgerView, through: MessageEvent)
   }
 }
 
+/** Move the sweep cursors past `close`, answering whether they were moved. Logs and never throws: the close is stored already. */
+async function tryMoveSweepCursorsPast(view: ChatLedgerView, close: ChatSceneClose): Promise<boolean> {
+  const endIdx = closeEndIndex(view.messages, close)
+  if (endIdx === -1) return true
+  try {
+    await moveSweepCursorsPast(view, view.messages[endIdx])
+    return true
+  } catch (error) {
+    moduleLogger.error('Could not move the sweep cursors past a close', {
+      chatId: view.chat.id,
+      sceneCloseId: close.id,
+      error: getErrorMessage(error),
+    })
+    return false
+  }
+}
+
+/** A history that did not take what the close sent it. */
+export interface UnfiledHistory {
+  scope: SceneScope
+  label: string
+  /** Why, in words a person may see. */
+  reason: string
+}
+
 /** A close's input, as the dialog confirms it. */
 export interface FileCloseInput {
   throughMessageId: string
@@ -507,20 +551,30 @@ export interface FileCloseInput {
 export interface FileCloseResult {
   close: ChatSceneClose
   entries: Array<{ scope: SceneScope; path: string; itemCount: number }>
+  /** The histories the entry could not be filed to, or not all of it. {@link refileClose} files what is missing. */
+  failed: UnfiledHistory[]
+  /** The daily sweeps were not told to pass over the stretch, so one may still file from it. {@link refileClose} tells them. */
+  sweepsUntold: boolean
   standingAccepted: number
+  /** The histories whose facts were changed by someone else after they were proposed, by scope key. */
   standingConflicts: string[]
+  /** The histories whose facts could not be written for any other reason. */
+  standingFailed: UnfiledHistory[]
   memoriesQueued: boolean
-  /** Said plainly when no memory can be written (no embedding profile). */
+  /** Said plainly when no memory can be written (no embedding profile, or the job could not be queued). */
   memoryNote: string | null
 }
 
-/** The date by the chat's story clock at a message, when the chat keeps fictional time; else null. */
-function storyDateOf(view: ChatLedgerView, through: MessageEvent): string | null {
+/** What a second filing of a close did, and what is still undone. */
+export type RefileCloseResult = Pick<FileCloseResult, 'entries' | 'failed' | 'sweepsUntold'>
+
+/** The date by the chat's story clock at a time, when the chat keeps fictional time; else null. */
+function storyDateOf(view: ChatLedgerView, atIso: string | null | undefined): string | null {
   const config = view.chat.timestampConfig
-  if (!config?.useFictionalTime || !config.fictionalBaseTimestamp || !through.createdAt) return null
+  if (!config?.useFictionalTime || !config.fictionalBaseTimestamp || !atIso) return null
   try {
     const at = calculateTimestampAt(
-      new Date(through.createdAt),
+      new Date(atIso),
       config,
       config.timezone ?? undefined,
       view.chat.createdAt ? new Date(view.chat.createdAt) : undefined,
@@ -529,6 +583,169 @@ function storyDateOf(view: ChatLedgerView, through: MessageEvent): string | null
   } catch {
     return null
   }
+}
+
+/**
+ * The history of a scope and its store, each made where there is none.
+ * `named` is told the owner's name as soon as it is known.
+ *
+ * @throws when the history, its owner or its store cannot be read, or the store cannot be made
+ */
+async function openHistory(scope: SceneScope, named: (ownerName: string) => void): Promise<{ history: History; store: HistoryStore }> {
+  const { ownerKind, ownerId } = ownerOf(scope)
+  // Asked without `ensure` first: with it, an owner that could not be read is answered as one that is not there.
+  const known = await resolveHistoryOwnerStore(ownerKind, ownerId)
+  if (known) named(known.ownerName)
+  const history = (await getRepositories().histories.findByOwner(ownerKind, ownerId))
+    ?? await startHistory(ownerKind, ownerId, { sweepEnabled: false })
+  const store = await resolveHistoryOwnerStore(ownerKind, ownerId, { ensure: true })
+  if (!store) throw new SceneCloseError('It has no document store, and none could be made for it.', 409)
+  named(store.ownerName)
+  return { history, store }
+}
+
+/** Write one entry document and record its filing row; takes the document back if the row cannot be saved. */
+async function writeEntryFiling(
+  mountPointId: string,
+  day: string,
+  content: string,
+  rowFor: (path: string) => Omit<HistoryFiling, 'id' | 'createdAt' | 'updatedAt'>,
+): Promise<string> {
+  const path = await createEntryDocument(mountPointId, day, content)
+  try {
+    await getRepositories().historyFilings.create(rowFor(path))
+  } catch (error) {
+    await takeBackHistoryDocument(mountPointId, path)
+    throw error
+  }
+  return path
+}
+
+/** The filings of one close, one at a time: what is not filed yet is asked for and then written, with waits between. */
+const oneFilingAtATime = createKeyedLock('scene-close.filing')
+
+async function fileCloseEntries(
+  view: ChatLedgerView,
+  close: ChatSceneClose,
+): Promise<Pick<FileCloseResult, 'entries' | 'failed'> & { destinations: Array<{ name: string; itemCount: number }> }> {
+  const byScope = new Map<string, { scope: SceneScope; items: SceneRecordItem[] }>()
+  if (close.kind === 'filed') {
+    for (const item of close.record) {
+      for (const scope of item.scopes) {
+        const key = scopeKey(scope)
+        const entry = byScope.get(key) ?? { scope, items: [] }
+        entry.items.push(item)
+        byScope.set(key, entry)
+      }
+    }
+  }
+  if (byScope.size === 0) return { entries: [], failed: [], destinations: [] }
+
+  const repos = getRepositories()
+  let existingFilings: HistoryFiling[]
+  let clock: Awaited<ReturnType<typeof memoryClockFor>>
+  try {
+    ;[existingFilings, clock] = await Promise.all([
+      repos.historyFilings.findBySceneCloseId(close.id),
+      memoryClockFor(view.chat),
+    ])
+  } catch (error) {
+    const reason = leftOutReason(error, 'record')
+    moduleLogger.warn('A close could not read what had been filed; no entry was written', {
+      sceneCloseId: close.id,
+      error: getErrorMessage(error),
+    })
+    return {
+      entries: [],
+      failed: [...byScope.values()].map(({ scope }) => ({ scope, label: scopeLabel(scope, null), reason })),
+      destinations: [],
+    }
+  }
+
+  const alreadyFiled = new Map<string, number>()
+  for (const row of existingFilings) {
+    if (row.kind !== 'entry') continue
+    alreadyFiled.set(row.historyId, (alreadyFiled.get(row.historyId) ?? 0) + row.itemCount)
+  }
+
+  const filedAt = new Date().toISOString()
+  const dayOf = (iso: string | null | undefined) => memoryDateStamp(iso ?? filedAt, clock) ?? filedAt.slice(0, 10)
+  const storyDate = storyDateOf(view, close.throughAt)
+  const previous = view.closes.filter(c => c.seq < close.seq).at(-1) ?? null
+  const startIndex = closeEndIndex(view.messages, previous) + 1
+  const endIndex = closeEndIndex(view.messages, close)
+  const stretch = endIndex >= startIndex ? view.messages.slice(startIndex, endIndex + 1) : []
+  const entries: FileCloseResult['entries'] = []
+  const failed: UnfiledHistory[] = []
+  const destinations: Array<{ name: string; itemCount: number }> = []
+
+  for (const { scope, items } of byScope.values()) {
+    let name: string | null = null
+    let step: HistoryStep = 'record'
+    let filedForScope = 0
+    try {
+      const { history, store } = await openHistory(scope, (ownerName) => { name = ownerName })
+      const remaining = items.slice(alreadyFiled.get(history.id) ?? 0)
+      if (remaining.length === 0) continue
+      const refusal = await historyStoreRefusal(store.mountPointId)
+      if (refusal) throw new SceneCloseError(refusal, 409)
+      step = 'entry'
+      const part: EntryChatPart = {
+        chatId: view.chat.id,
+        chatTitle: view.chat.title || 'Untitled conversation',
+        fromDay: dayOf(stretch[0]?.createdAt ?? close.throughAt),
+        toDay: dayOf(close.throughAt),
+        items: remaining.map(i => ({ lead: i.lead, text: i.text, timePhrase: i.timePhrase ?? null })),
+      }
+      const docs = renderEntryDocuments({
+        parts: [part],
+        origin: 'close',
+        filedAt,
+        close: { sceneCloseId: close.id, title: close.title, storyDate },
+      })
+      // Named and sorted by the real day the stretch ended, as a sweep's entry is.
+      for (const doc of docs) {
+        const path = await writeEntryFiling(store.mountPointId, doc.day, doc.content, (writtenPath) => ({
+          historyId: history.id,
+          kind: 'entry',
+          origin: 'close',
+          sceneCloseId: close.id,
+          mountPointId: store.mountPointId,
+          path: writtenPath,
+          runId: close.id,
+          leads: doc.leads,
+          sources: [{
+            chatId: view.chat.id,
+            chatTitle: part.chatTitle,
+            firstMessageId: remaining[0]?.firstMessageId ?? stretch[0]?.id ?? close.throughMessageId,
+            lastMessageId: remaining[remaining.length - 1]?.lastMessageId ?? close.throughMessageId,
+            itemCount: doc.itemCount,
+          }],
+          itemCount: doc.itemCount,
+          facts: [],
+          proposedText: null,
+          baseMtime: null,
+          status: 'reviewed',
+          filedAt,
+          settledAt: filedAt,
+        }))
+        entries.push({ scope, path, itemCount: doc.itemCount })
+        filedForScope += doc.itemCount
+      }
+      destinations.push({ name: store.ownerName, itemCount: filedForScope })
+    } catch (error) {
+      if (filedForScope > 0 && name) destinations.push({ name, itemCount: filedForScope })
+      failed.push({ scope, label: scopeLabel(scope, name), reason: leftOutReason(error, step) })
+      moduleLogger.warn('A close could not file to one history; the rest go ahead', {
+        sceneCloseId: close.id,
+        scope: scopeKey(scope),
+        step,
+        error: getErrorMessage(error),
+      })
+    }
+  }
+
+  return { entries, failed, destinations }
 }
 
 async function nextSeq(view: ChatLedgerView): Promise<number> {
@@ -578,7 +795,7 @@ export async function dismissBefore(chatId: string, beforeMessageId: string): Pr
 export async function fileClose(chatId: string, input: FileCloseInput): Promise<FileCloseResult> {
   const repos = getRepositories()
   const view = await loadChatLedgerView(chatId)
-  const { endIndex, messages: stretch } = stretchThrough(view, input.throughMessageId)
+  const { endIndex } = stretchThrough(view, input.throughMessageId)
   const through = view.messages[endIndex]
   const chatCharacters = new Set(view.chat.participants.map(p => p.characterId).filter(Boolean) as string[])
   const record: SceneRecordItem[] = input.items.map(item => ({
@@ -598,97 +815,29 @@ export async function fileClose(chatId: string, input: FileCloseInput): Promise<
   })
 
   // ── Entries, one per wider scope with at least one item ─────────────────
-  const entries: FileCloseResult['entries'] = []
-  const destinations: Array<{ name: string; itemCount: number }> = []
-  const filedAt = new Date().toISOString()
-  const byScope = new Map<string, { scope: SceneScope; items: SceneRecordItem[] }>()
-  for (const item of record) {
-    for (const scope of item.scopes) {
-      const key = scopeKey(scope)
-      const entry = byScope.get(key) ?? { scope, items: [] }
-      entry.items.push(item)
-      byScope.set(key, entry)
-    }
-  }
-  const clock = await memoryClockFor(view.chat)
-  const dayOf = (iso: string | null | undefined) => memoryDateStamp(iso ?? filedAt, clock) ?? filedAt.slice(0, 10)
-  const storyDate = storyDateOf(view, through)
-  for (const { scope, items } of byScope.values()) {
-    const { ownerKind, ownerId } = ownerOf(scope)
-    try {
-      const history = (await repos.histories.findByOwner(ownerKind, ownerId))
-        ?? await startHistory(ownerKind, ownerId, { sweepEnabled: false })
-      const store = await resolveHistoryOwnerStore(ownerKind, ownerId, { ensure: true })
-      if (!store) throw new Error('The history has no store.')
-      const refusal = await historyStoreRefusal(store.mountPointId)
-      if (refusal) throw new Error(refusal)
-      const part: EntryChatPart = {
-        chatId,
-        chatTitle: view.chat.title || 'Untitled conversation',
-        fromDay: dayOf(stretch[0]?.createdAt),
-        toDay: dayOf(through.createdAt),
-        items: items.map(i => ({ lead: i.lead, text: i.text, timePhrase: i.timePhrase ?? null })),
-      }
-      const docs = renderEntryDocuments({
-        parts: [part],
-        origin: 'close',
-        filedAt,
-        close: { sceneCloseId: close.id, title: close.title, storyDate },
-      })
-      // Named and sorted by the real day the stretch ended, as a sweep's entry is.
-      for (const doc of docs) {
-        const path = await createEntryDocument(store.mountPointId, doc.day, doc.content)
-        const row: Omit<HistoryFiling, 'id' | 'createdAt' | 'updatedAt'> = {
-          historyId: history.id,
-          kind: 'entry',
-          origin: 'close',
-          sceneCloseId: close.id,
-          mountPointId: store.mountPointId,
-          path,
-          runId: close.id,
-          leads: doc.leads,
-          sources: [{
-            chatId,
-            chatTitle: part.chatTitle,
-            firstMessageId: items[0]?.firstMessageId ?? stretch[0]?.id ?? through.id,
-            lastMessageId: items[items.length - 1]?.lastMessageId ?? through.id,
-            itemCount: doc.itemCount,
-          }],
-          itemCount: doc.itemCount,
-          facts: [],
-          proposedText: null,
-          baseMtime: null,
-          status: 'reviewed',
-          filedAt,
-          settledAt: filedAt,
-        }
-        await repos.historyFilings.create(row)
-        entries.push({ scope, path, itemCount: doc.itemCount })
-      }
-      destinations.push({ name: store.ownerName, itemCount: items.length })
-    } catch (error) {
-      moduleLogger.warn('A close could not file to one history; the rest go ahead', {
-        sceneCloseId: close.id,
-        scope: scopeKey(scope),
-        error: getErrorMessage(error),
-      })
-    }
-  }
+  const { entries, failed, destinations } = await oneFilingAtATime(close.id, () => fileCloseEntries(view, close))
 
   // ── Standing facts the operator confirmed in the dialog ─────────────────
   let standingAccepted = 0
   const standingConflicts: string[] = []
+  const standingFailed: UnfiledHistory[] = []
+  const filedAt = new Date().toISOString()
   for (const s of input.standing) {
-    const { ownerKind, ownerId } = ownerOf(s.scope)
+    let name: string | null = null
+    let step: HistoryStep = 'record'
+    let written = false
     try {
-      const history = (await repos.histories.findByOwner(ownerKind, ownerId))
-        ?? await startHistory(ownerKind, ownerId, { sweepEnabled: false })
-      const store = await resolveHistoryOwnerStore(ownerKind, ownerId, { ensure: true })
-      if (!store) throw new Error('The history has no store.')
+      const { history, store } = await openHistory(s.scope, (ownerName) => { name = ownerName })
+      const refusal = await historyStoreRefusal(store.mountPointId)
+      if (refusal) throw new SceneCloseError(refusal, 409)
+      step = 'file'
       const current = await readHistoryDocument(store.mountPointId, HISTORY_STANDING_PATH)
+      step = 'facts'
       // The base the dialog proposed against; a file made since (the history just started) is blank.
       const base = s.baseMtime ?? (current && current.content.trim().split('\n').length <= 6 ? current.mtime : null)
       await replaceHistoryDocument(store.mountPointId, HISTORY_STANDING_PATH, s.text.endsWith('\n') ? s.text : `${s.text}\n`, base)
+      written = true
+      standingAccepted++
       const facts = record.filter(i => i.worldChange && i.scopes.some(sc => scopeKey(sc) === scopeKey(s.scope))).map(i => i.worldChange as string)
       await repos.historyFilings.create({
         historyId: history.id,
@@ -708,14 +857,29 @@ export async function fileClose(chatId: string, input: FileCloseInput): Promise<
         filedAt,
         settledAt: filedAt,
       })
-      standingAccepted++
     } catch (error) {
-      standingConflicts.push(scopeKey(s.scope))
-      moduleLogger.warn('Standing facts at a close could not be written', {
-        sceneCloseId: close.id,
-        scope: scopeKey(s.scope),
-        error: getErrorMessage(error),
-      })
+      if (written) {
+        moduleLogger.warn('Standing facts at a close were written, but the row noting them could not be saved', {
+          sceneCloseId: close.id,
+          scope: scopeKey(s.scope),
+          error: getErrorMessage(error),
+        })
+      } else if (error instanceof DocumentConflictError) {
+        standingConflicts.push(scopeKey(s.scope))
+        moduleLogger.warn('Standing facts at a close changed meanwhile and were not written', {
+          sceneCloseId: close.id,
+          scope: scopeKey(s.scope),
+          error: getErrorMessage(error),
+        })
+      } else {
+        standingFailed.push({ scope: s.scope, label: scopeLabel(s.scope, name), reason: leftOutReason(error, step) })
+        moduleLogger.warn('Standing facts at a close could not be written', {
+          sceneCloseId: close.id,
+          scope: scopeKey(s.scope),
+          step,
+          error: getErrorMessage(error),
+        })
+      }
     }
   }
 
@@ -737,18 +901,27 @@ export async function fileClose(chatId: string, input: FileCloseInput): Promise<
   if (embeddingMissing) {
     memoryNote = 'No embedding profile is set, so no memory could be written for the witnesses.'
   } else if (record.some(i => i.witnessCharacterIds.length > 0)) {
-    await enqueueMemoryExtraction({
-      chatId,
-      turnOpenerMessageId: null,
-      extractionAnchorMessageId: null,
-      connectionProfileId: pickExtractionConnectionProfileId(view.chat) ?? '',
-      pass: 'scene-close',
-      sceneCloseId: close.id,
-    })
-    memoriesQueued = true
+    try {
+      await enqueueMemoryExtraction({
+        chatId,
+        turnOpenerMessageId: null,
+        extractionAnchorMessageId: null,
+        connectionProfileId: pickExtractionConnectionProfileId(view.chat) ?? '',
+        pass: 'scene-close',
+        sceneCloseId: close.id,
+      })
+      memoriesQueued = true
+    } catch (error) {
+      memoryNote = "The witnesses' memories could not be put in the queue, so none was written."
+      moduleLogger.error('Could not queue memory extraction at a close', {
+        chatId,
+        sceneCloseId: close.id,
+        error: getErrorMessage(error),
+      })
+    }
   }
 
-  await moveSweepCursorsPast(view, through)
+  const sweepsUntold = !(await tryMoveSweepCursorsPast(view, close))
   await postLibrarianSceneCloseAnnouncement({
     chatId,
     title: close.title,
@@ -764,10 +937,38 @@ export async function fileClose(chatId: string, input: FileCloseInput): Promise<
     seq: close.seq,
     items: record.length,
     entries: entries.length,
+    failed: failed.length,
     standingAccepted,
+    standingFailed: standingFailed.length,
+    sweepsUntold,
     memoriesQueued,
   })
-  return { close, entries, standingAccepted, standingConflicts, memoriesQueued, memoryNote }
+  return { close, entries, failed, sweepsUntold, standingAccepted, standingConflicts, standingFailed, memoriesQueued, memoryNote }
+}
+
+/** File a stored close to the histories that did not take their entry, and move any sweep cursors still behind it. */
+export function refileClose(chatId: string, sceneCloseId: string): Promise<RefileCloseResult> {
+  return oneFilingAtATime(sceneCloseId, async () => {
+    const view = await loadChatLedgerView(chatId)
+    const close = view.closes.find(c => c.id === sceneCloseId)
+    if (!close) {
+      throw new SceneCloseError("That close is no longer in this chat's ledger, so there is nothing to file from it.", 404)
+    }
+    const { entries, failed } = await fileCloseEntries(view, close)
+    const sweepsUntold = !(await tryMoveSweepCursorsPast(view, close))
+    if (entries.length > 0) {
+      publishRealtime('histories')
+      publishRealtime('chats', chatId)
+    }
+    moduleLogger.info('Scene close refiled', {
+      chatId,
+      sceneCloseId,
+      entries: entries.length,
+      failed: failed.length,
+      sweepsUntold,
+    })
+    return { entries, failed, sweepsUntold }
+  })
 }
 
 /**

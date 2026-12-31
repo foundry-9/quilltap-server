@@ -167,9 +167,28 @@ export async function historyPathTaken(mountPointId: string, relativePath: strin
 }
 
 /**
+ * Take away a document that was made a moment ago and cannot be finished, or
+ * cannot be recorded. A failure is logged and not thrown: the caller has an
+ * error of its own to tell.
+ */
+export async function takeBackHistoryDocument(mountPointId: string, relativePath: string): Promise<void> {
+  try {
+    const outcome = await deleteHistoryDocument(mountPointId, relativePath)
+    moduleLogger.debug('A history document was taken back', { mountPointId, relativePath, outcome })
+  } catch (error) {
+    moduleLogger.error('A history document that could not be finished could not be taken back either', {
+      mountPointId,
+      relativePath,
+      error: getErrorMessage(error),
+    })
+  }
+}
+
+/**
  * Create a document with `content`, never replacing one: a blank is made
  * create-only, then written under its own mtime. False when the path was
- * taken.
+ * taken. When the text cannot be written the blank goes again, unless somebody
+ * has written in it meanwhile.
  */
 export async function createHistoryDocument(
   mountPointId: string,
@@ -179,7 +198,12 @@ export async function createHistoryDocument(
   const resolved = await resolveHistoryPath(mountPointId, relativePath)
   const ensured = await ensureDocument(resolved)
   if (!ensured.created) return false
-  await writeDocument(resolved, content, ensured.mtime)
+  try {
+    await writeDocument(resolved, content, ensured.mtime)
+  } catch (error) {
+    if (!(error instanceof DocumentConflictError)) await takeBackHistoryDocument(mountPointId, relativePath)
+    throw error
+  }
   moduleLogger.debug('History document created', { mountPointId, relativePath, length: content.length })
   return true
 }

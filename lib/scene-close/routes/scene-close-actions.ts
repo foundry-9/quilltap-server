@@ -4,6 +4,7 @@
  * - `POST ?action=scene-close-draft` — draft one slice of the stretch (calls the model).
  * - `POST ?action=scene-close-standing` — propose standing facts for the histories a world change reaches (calls the model).
  * - `POST ?action=scene-close` — file the close, or with `dismiss` record a dismissal.
+ * - `POST ?action=scene-close-refile` — file a stored close to the histories that did not take their entry.
  * - `POST ?action=scene-close-dismiss-before` — dismiss everything before a message.
  * - `GET ?action=scene-closes` — the chat's closes, for the dividers.
  * - `DELETE ?action=scene-close` — remove the latest close.
@@ -14,6 +15,7 @@ import { errorResponse, successResponse, type ApiResponse } from '@/lib/api/resp
 import {
   sceneCloseDismissBeforeSchema,
   sceneCloseDraftSchema,
+  sceneCloseRefileSchema,
   sceneCloseSchema,
   sceneCloseStandingSchema,
 } from '@/lib/api/contract/schemas/history';
@@ -26,6 +28,7 @@ import {
   fileClose,
   listCloses,
   proposeCloseStanding,
+  refileClose,
   removeLatestClose,
 } from '@/lib/scene-close/service';
 import { logger } from '@/lib/logger';
@@ -74,6 +77,14 @@ export function handleSceneClose(req: Request, chatId: string): Promise<ApiRespo
       items: body.items,
       standing: body.standing,
     }));
+  });
+}
+
+export function handleSceneCloseRefile(req: Request, chatId: string): Promise<ApiResponse> {
+  return guarded(async () => {
+    const body = sceneCloseRefileSchema.parse(await req.json());
+    logger.debug('[SceneClose] Refile requested', { chatId, sceneCloseId: body.sceneCloseId });
+    return successResponse(await refileClose(chatId, body.sceneCloseId));
   });
 }
 

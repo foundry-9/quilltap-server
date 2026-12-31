@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, afterRenderEffect, computed, inject, viewChild } from '@angular/core';
 
 import { Modal, ModalFooter } from '../../ui/modal';
 import { SalonDialogRef } from '../salon/salon-dialogs';
@@ -10,6 +10,7 @@ const SUBTITLES = {
   items: 'What happened, and who is to know of it',
   standing: 'The standing facts, amended',
   confirm: 'One last look before the ink dries',
+  undone: 'Closed, though not without a hitch',
 } as const;
 
 /**
@@ -181,7 +182,11 @@ const SUBTITLES = {
           <div class="space-y-2 qt-text-small">
             <p>{{ countLine() }}</p>
             @for (scope of sum.wider; track scope.key) {
-              <p>{{ scope.count }} {{ scope.count === 1 ? 'item is' : 'items are' }} filed to {{ scope.label }}{{ scope.startsHistory ? ' (a history is started for it, with the daily sweep off)' : '' }}.</p>
+              @if (scope.unread) {
+                <p>{{ scope.count }} {{ scope.count === 1 ? 'item is' : 'items are' }} bound for {{ scope.label }}, which could not be read a moment ago. Should it refuse the delivery too, you will be told.</p>
+              } @else {
+                <p>{{ scope.count }} {{ scope.count === 1 ? 'item is' : 'items are' }} filed to {{ scope.label }}{{ scope.startsHistory ? ' (a history is started for it, with the daily sweep off)' : '' }}.</p>
+              }
             }
             @if (draft.proposals().length > 0) {
               <p>The standing facts of {{ amended() }} are amended as shown.</p>
@@ -191,33 +196,75 @@ const SUBTITLES = {
             }
           </div>
         }
+        @case ('undone') {
+          @if (draft.undone(); as left) {
+            <div class="space-y-2 qt-text-small" role="alert">
+              <p>The scene is closed, but not everything in it reached its proper shelf.</p>
+              @for (one of left.failed; track $index) {
+                <p class="qt-text-warning">The entry for {{ one.label }} could not be filed. {{ one.reason }}</p>
+              }
+              @for (one of left.standingFailed; track $index) {
+                <p class="qt-text-warning">The standing facts of {{ one.label }} were not amended. {{ one.reason }} Once that is mended, the change is yours to write into its standing.md.</p>
+              }
+              @if (left.sweepsUntold) {
+                <p class="qt-text-warning">The daily sweeps have not had word to pass over this stretch, and may yet file from it.</p>
+              }
+              @if (left.failed.length > 0 && !left.sweepsUntold) {
+                <p>No sweep will come round for a missing entry. Mend what ails the history and try again; or leave it, and copy the items out by hand from the record behind the scene's divider.</p>
+              }
+            </div>
+          }
+        }
       }
 
       <ng-container qtModalFooter>
         <div class="flex flex-wrap justify-between gap-2 w-full">
-          <button type="button" class="qt-button qt-button-secondary" [disabled]="draft.busy() || draft.drafting()" (click)="draft.dismiss()">
-            Dismiss the stretch
-          </button>
-          <div class="flex gap-2">
-            @if (draft.step() !== 'items') {
-              <button type="button" class="qt-button qt-button-secondary" [disabled]="draft.busy()" (click)="draft.step.set('items')">Back</button>
-            }
-            @switch (draft.step()) {
-              @case ('items') {
-                <button type="button" class="qt-button qt-button-primary" [disabled]="draft.drafting() || draft.busy()" (click)="draft.next()">
-                  {{ draft.needsStanding() ? 'Next: standing facts' : 'Next: confirm' }}
-                </button>
+          @if (draft.step() === 'undone') {
+            <span></span>
+            <div class="flex gap-2">
+              <button
+                #doneButton
+                type="button"
+                class="qt-button"
+                [class]="draft.canRefile() ? 'qt-button-secondary' : 'qt-button-primary'"
+                [disabled]="draft.busy()"
+                (click)="leave($event)"
+              >Done</button>
+              @if (draft.canRefile()) {
+                <button
+                  #tryAgainButton
+                  type="button"
+                  class="qt-button qt-button-primary"
+                  [disabled]="draft.busy()"
+                  (click)="draft.refile()"
+                >{{ draft.busy() ? 'Trying again…' : 'Try again' }}</button>
               }
-              @case ('standing') {
-                <button type="button" class="qt-button qt-button-primary" [disabled]="draft.proposing() || draft.busy()" (click)="draft.step.set('confirm')">
-                  Next: confirm
-                </button>
+            </div>
+          } @else {
+            <button type="button" class="qt-button qt-button-secondary" [disabled]="draft.busy() || draft.drafting()" (click)="draft.dismiss()">
+              Dismiss the stretch
+            </button>
+            <div class="flex gap-2">
+              @if (draft.step() !== 'items') {
+                <button type="button" class="qt-button qt-button-secondary" [disabled]="draft.busy()" (click)="draft.step.set('items')">Back</button>
               }
-              @case ('confirm') {
-                <button type="button" class="qt-button qt-button-primary" [disabled]="draft.busy()" (click)="confirm($event)">Close the scene</button>
+              @switch (draft.step()) {
+                @case ('items') {
+                  <button type="button" class="qt-button qt-button-primary" [disabled]="draft.drafting() || draft.busy()" (click)="draft.next()">
+                    {{ draft.needsStanding() ? 'Next: standing facts' : 'Next: confirm' }}
+                  </button>
+                }
+                @case ('standing') {
+                  <button type="button" class="qt-button qt-button-primary" [disabled]="draft.proposing() || draft.busy()" (click)="draft.step.set('confirm')">
+                    Next: confirm
+                  </button>
+                }
+                @case ('confirm') {
+                  <button type="button" class="qt-button qt-button-primary" [disabled]="draft.busy()" (click)="confirm($event)">Close the scene</button>
+                }
               }
-            }
-          </div>
+            </div>
+          }
         </div>
       </ng-container>
     </qt-modal>
@@ -226,6 +273,8 @@ const SUBTITLES = {
 export class SceneCloseDialog {
   protected readonly dialog = inject<SalonDialogRef<{ throughMessageId: string }>>(SalonDialogRef);
   protected readonly draft = inject(SceneCloseDraft);
+  private readonly doneButton = viewChild<ElementRef<HTMLButtonElement>>('doneButton');
+  private readonly tryAgainButton = viewChild<ElementRef<HTMLButtonElement>>('tryAgainButton');
 
   protected readonly subtitle = computed(() => SUBTITLES[this.draft.step()]);
   protected readonly toGo = computed(() => {
@@ -241,10 +290,24 @@ export class SceneCloseDialog {
 
   constructor() {
     this.draft.begin(inject(SalonSession).chatId(), this.dialog.payload.throughMessageId, () => this.dialog.close());
+    afterRenderEffect(() => {
+      if (this.draft.step() !== 'undone' || this.draft.busy()) return;
+      const target = (this.draft.canRefile() ? this.tryAgainButton() : this.doneButton())?.nativeElement;
+      if (!target) return;
+      const modal = target.closest('[data-qt-modal]');
+      const active = document.activeElement;
+      const insideOrNowhere = !active || active.tagName === 'BODY' || (modal?.contains(active) ?? false);
+      if (insideOrNowhere) target.focus();
+    });
   }
 
   /** This button stands where Next stood: the second half of a double click there files nothing. */
   protected confirm(event: MouseEvent): void {
     if (event.detail < 2) void this.draft.confirm();
+  }
+
+  /** Done can stand where the button just pressed stood: ignore the second half of a double click. */
+  protected leave(event: MouseEvent): void {
+    if (event.detail < 2) this.dialog.close();
   }
 }

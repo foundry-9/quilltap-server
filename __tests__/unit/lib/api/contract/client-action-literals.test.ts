@@ -46,7 +46,7 @@ const TEMPLATE_SITES: Record<string, Array<{ route: ApiPath; actions: string[] }
     { route: '/api/v1/mount-points/[id]', actions: ['move-folder', 'copy-folder', 'move-file', 'copy-file', 'link-file', 'unlink-file'] },
   ],
   'web/src/app/surfaces/salon-keeping/scene-close-draft.ts': [
-    { route: '/api/v1/chats/[id]', actions: ['scene-close-draft', 'scene-close-standing', 'scene-close'] },
+    { route: '/api/v1/chats/[id]', actions: ['scene-close-draft', 'scene-close-standing', 'scene-close', 'scene-close-refile'] },
   ],
   'web/src/app/surfaces/salon-keeping/scoped-search-replace.ts': [{ route: '/api/v1/search-replace', actions: ['preview', 'execute'] }],
   'web/src/app/surfaces/salon/chat-mentions.ts': [{ route: '/api/v1/chats/[id]', actions: ['absent-mentions', 'atlas-mentions'] }],

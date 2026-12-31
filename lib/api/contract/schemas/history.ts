@@ -65,6 +65,11 @@ export const sceneCloseSchema = z.object({
   })).default([]),
 });
 
+/** `POST ?action=scene-close-refile`: file a stored close to the histories that did not take their entry. */
+export const sceneCloseRefileSchema = z.object({
+  sceneCloseId: z.uuid(),
+});
+
 /** `POST ?action=scene-close-dismiss-before`: dismiss everything before a message. */
 export const sceneCloseDismissBeforeSchema = z.object({
   beforeMessageId: z.string().min(1),

@@ -7,7 +7,7 @@
 import { handleOpenChat } from '../actions/open';
 import { handleVisit } from '../actions/visit';
 import { TURN_ACTION_KINDS } from '../actions/turn';
-import { handleSceneClose, handleSceneCloseDismissBefore, handleSceneCloseDraft, handleSceneCloseStanding } from '@/lib/scene-close/routes/scene-close-actions';
+import { handleSceneClose, handleSceneCloseDismissBefore, handleSceneCloseDraft, handleSceneCloseRefile, handleSceneCloseStanding } from '@/lib/scene-close/routes/scene-close-actions';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { notFound, type ApiResponse } from '@/lib/api/responses';
 import { handleDisguise } from '../actions/disguise';
@@ -158,6 +158,7 @@ export async function handlePost(
     'scene-close-draft': () => handleSceneCloseDraft(req, chatId),
     'scene-close-standing': () => handleSceneCloseStanding(req, chatId),
     'scene-close': () => handleSceneClose(req, chatId),
+    'scene-close-refile': () => handleSceneCloseRefile(req, chatId),
     'scene-close-dismiss-before': () => handleSceneCloseDismissBefore(req, chatId),
   });
 }

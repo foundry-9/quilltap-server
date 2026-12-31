@@ -1,6 +1,9 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { QueryClient } from '@tanstack/angular-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { queryKeys } from '@/lib/query/keys';
 import type { SceneCloseView } from '@/lib/ui/salon/scene-closes';
 
 import { clearBody } from '../../testing/dom';
@@ -19,6 +22,7 @@ const CLOSES = `GET /api/v1/chats/${CHAT_ID}?action=scene-closes`;
 const DRAFT = `POST /api/v1/chats/${CHAT_ID}?action=scene-close-draft`;
 const STANDING = `POST /api/v1/chats/${CHAT_ID}?action=scene-close-standing`;
 const CLOSE = `POST /api/v1/chats/${CHAT_ID}?action=scene-close`;
+const REFILE = `POST /api/v1/chats/${CHAT_ID}?action=scene-close-refile`;
 const DISMISS = `POST /api/v1/chats/${CHAT_ID}?action=scene-close-dismiss-before`;
 
 const lines = () => [
@@ -102,7 +106,7 @@ describe('closes in the transcript', () => {
     await until(() => button(element, 'Scene closed: The fair'));
     button(element, 'Scene closed: The fair').click();
     await until(() => expect(words(dialog())).toContain('The fair opened (at noon)'));
-    expect(words(dialog())).toContain('Witnesses: Percival Quoin, someone · also filed to 1 history');
+    expect(words(dialog())).toContain('Witnesses: Percival Quoin, someone · also meant for 1 history');
     expect(words(dialog())).toContain('World change: The fair is open.');
     expect(words(dialog())).toContain('Knowledge/History/one.md (1 item)');
     button(dialog()!, 'Remove').click();
@@ -163,7 +167,15 @@ describe('closing a scene', () => {
     ],
     sweptLeads: n === 1 ? ['The gates opened'] : [],
   });
-  const filed = { memoryNote: 'Two witnesses remember it.', entries: [], standingConflicts: [] };
+  const filed = {
+    close: { id: 'close-9' },
+    memoryNote: 'Two witnesses remember it.' as string | null,
+    entries: [],
+    failed: [] as object[],
+    sweepsUntold: false,
+    standingConflicts: [] as string[],
+    standingFailed: [] as object[],
+  };
 
   async function open(answers: Record<string, unknown>) {
     const server = new SalonServer(lines(), {}, answers);
@@ -296,6 +308,8 @@ describe('closing a scene', () => {
       press('Close the scene');
       await until(() => expect(sent(CLOSE)[0]?.['standing']).toEqual([{ scope: proposal.scope, text: 'The mill is ash.', baseMtime: 7 }]));
       await until(() => expect(toasts.error).toHaveBeenCalledWith('Some standing facts changed meanwhile and were not written; review them on the history card.'));
+      expect(toasts.success).toHaveBeenCalledWith('The scene is closed and the ledger squared.');
+      await until(() => expect(dialog()).toBeNull());
     });
 
     it('names a history whose facts could not be read, and asks again after a step back', async () => {
@@ -311,6 +325,27 @@ describe('closing a scene', () => {
         expect(sent(STANDING)).toHaveLength(asked);
         press('Back');
       }
+      await until(ready('Next: standing facts'));
+      press('Next: standing facts');
+      await until(ready());
+      press('Next: confirm');
+      await until(() =>
+        expect(words(dialog())).toContain('1 item is bound for Group: The Crew, which could not be read a moment ago. Should it refuse the delivery too, you will be told.'),
+      );
+      expect(words(dialog())).not.toContain('is filed to');
+    });
+
+    it('counts the items bound for a history that could not be read', async () => {
+      const unread = [{ scope: proposal.scope, label: 'Group', reason: 'The file they are kept in declined to be read.' }];
+      const two = { ...changed, items: [...changed.items, ...slice(2, null, 0).items] };
+      const { until } = await open({ [DRAFT]: two, [STANDING]: { proposals: [], unread }, [CLOSE]: filed });
+      await until(ready());
+      for (const nth of [0, 1]) button(field(dialog()!, 'Lead', nth).closest('li')!, 'Group: The Crew (suggested)').click();
+      await until(ready('Next: standing facts'));
+      press('Next: standing facts');
+      await until(ready());
+      press('Next: confirm');
+      await until(() => expect(words(dialog())).toContain('2 items are bound for Group: The Crew, which could not be read a moment ago.'));
     });
 
     it('says that nothing was proposed when the answer names no history either', async () => {
@@ -467,6 +502,222 @@ describe('closing a scene', () => {
         await release(1, proposing('The mill burned.'));
         expect(facts()).toBe('The mill burned.');
       });
+    });
+  });
+
+  describe('with something left undone', () => {
+    const AWAY = 'The folder of its document store is beyond our reach; perhaps a drive has been unplugged.';
+    const LEAD = 'The scene is closed, but not everything in it reached its proper shelf.';
+    const UNFILED = `The entry for Group: The Crew could not be filed. ${AWAY}`;
+    const UNAMENDED = `The standing facts of Group: The Crew were not amended. ${AWAY} Once that is mended, the change is yours to write into its standing.md.`;
+    const UNTOLD = 'The daily sweeps have not had word to pass over this stretch, and may yet file from it.';
+    const ADVICE =
+      "No sweep will come round for a missing entry. Mend what ails the history and try again; or leave it, and copy the items out by hand from the record behind the scene's divider.";
+    const GONE = 'The scene is closed, but not everything in it could be filed.';
+    const REMAINS = 'Not everything would go, even now; what remains is set out in the dialog.';
+    const FILED = 'The stragglers are filed and the ledger squared.';
+    const crew = { scope: { kind: 'group', id: 'g' }, label: 'Group', reason: AWAY };
+    const refiled = { entries: [], failed: [] as object[], sweepsUntold: false };
+
+    /** What the step says, a paragraph at a time, as a screen reader is given it. */
+    const told = () => [...(dialog()?.querySelectorAll('[role="alert"] p') ?? [])].map((one) => words(one));
+    const buttons = () => [...dialog()!.querySelectorAll('button')].map((one) => words(one));
+    const shows = (...paragraphs: string[]) => () => expect(told()).toEqual(paragraphs);
+    const focused = (name: string) => () => expect(words(document.activeElement)).toBe(name);
+    const held = () => {
+      const answers: Array<(value: unknown) => void> = [];
+      return { answers, wait: () => new Promise((resolve) => answers.push(resolve)) };
+    };
+
+    async function atConfirm(close: unknown, refile: unknown = refiled) {
+      const salon = await open({ [DRAFT]: slice(1, null, 0), [CLOSE]: close, [REFILE]: refile });
+      await salon.until(ready());
+      press('Group: The Crew (suggested)');
+      await salon.until(ready());
+      press('Next: confirm');
+      await salon.until(() => button(dialog()!, 'Close the scene'));
+      return { ...salon, invalidate: vi.spyOn(TestBed.inject(QueryClient), 'invalidateQueries') };
+    }
+    /** Closed, with the answer given; `refile` answers each Try again. */
+    async function closedWith(answer: Partial<typeof filed>, refile?: unknown) {
+      const salon = await atConfirm({ ...filed, memoryNote: null, ...answer }, refile);
+      press('Close the scene');
+      await salon.until(() => expect(told()[0]).toBe(LEAD));
+      return salon;
+    }
+    const refreshed = (invalidate: { mock: { calls: unknown[][] } }) => {
+      expect(invalidate.mock.calls).toContainEqual([{ queryKey: queryKeys.chats.sceneClosesAll }]);
+      expect(invalidate.mock.calls).toContainEqual([{ queryKey: queryKeys.histories.all }]);
+    };
+
+    it('names the history that took no entry, says why, and offers another try or to leave it', async () => {
+      const { invalidate, toasts, until } = await closedWith({ failed: [crew] });
+      shows(LEAD, UNFILED, ADVICE)();
+      expect(words(dialog())).toContain('Closed, though not without a hitch');
+      expect(dialog()!.querySelectorAll('[role="alert"]')).toHaveLength(1);
+      expect([...dialog()!.querySelectorAll('.qt-text-warning')].map((one) => words(one))).toEqual([UNFILED]);
+      expect(buttons()).toEqual(['Done', 'Try again']);
+      expect(button(dialog()!, 'Try again').classList).toContain('qt-button-primary');
+      expect(button(dialog()!, 'Done').classList).toContain('qt-button-secondary');
+      expect(toasts.success).not.toHaveBeenCalled();
+      refreshed(invalidate);
+      await until(focused('Try again'));
+    });
+
+    it('still gives the word on the memories and on facts that changed', async () => {
+      const { toasts } = await closedWith({ failed: [crew], memoryNote: 'No memory was written.', standingConflicts: ['group:g'] });
+      expect(toasts.info).toHaveBeenCalledWith('No memory was written.');
+      expect(toasts.error).toHaveBeenCalledWith('Some standing facts changed meanwhile and were not written; review them on the history card.');
+    });
+
+    it('files to it when asked again, and shuts', async () => {
+      const { invalidate, sent, until, toasts } = await closedWith({ failed: [crew] });
+      invalidate.mockClear();
+      press('Try again');
+      await until(() => expect(dialog()).toBeNull());
+      expect(sent(REFILE)).toEqual([{ sceneCloseId: 'close-9' }]);
+      expect(toasts.success.mock.calls).toEqual([[FILED]]);
+      expect(toasts.error).not.toHaveBeenCalled();
+      refreshed(invalidate);
+    });
+
+    it('asks once while the first asking is answered, and cannot be shut meanwhile', async () => {
+      const { answers, wait } = held();
+      const { sent, until } = await closedWith({ failed: [crew] }, wait);
+      await until(focused('Try again'));
+      const again = button(dialog()!, 'Try again');
+      again.click();
+      again.click();
+      await until(() => expect(button(dialog()!, 'Trying again…').disabled).toBe(true));
+      expect(button(dialog()!, 'Done').disabled).toBe(true);
+      expect(dialog()!.getAttribute('aria-busy')).toBe('true');
+      shows(LEAD, UNFILED, ADVICE)();
+      expect(sent(REFILE)).toHaveLength(1);
+      answers[0](refiled);
+      await until(() => expect(dialog()).toBeNull());
+    });
+
+    it('shows what still remains after a try, one toast for all of them, gone at last when it is done', async () => {
+      const later = { ...refiled, failed: [{ ...crew, reason: 'It has moved.' }] };
+      let answer: object = later;
+      const { until, toasts } = await closedWith({ failed: [crew], sweepsUntold: true }, () => answer);
+      shows(LEAD, UNFILED, UNTOLD)();
+      for (const times of [1, 2]) {
+        press('Try again');
+        await until(() => expect(toasts.error).toHaveBeenCalledTimes(times));
+        await until(ready('Try again'));
+        shows(LEAD, 'The entry for Group: The Crew could not be filed. It has moved.', ADVICE)();
+        await until(focused('Try again'));
+      }
+      expect(toasts.success).not.toHaveBeenCalled();
+      const [[text, { id }], second] = toasts.error.mock.calls;
+      expect(text).toBe(REMAINS);
+      expect(id).toEqual(expect.any(String));
+      expect(second).toEqual([REMAINS, { id }]);
+      answer = refiled;
+      press('Try again');
+      await until(() => expect(dialog()).toBeNull());
+      expect(toasts.dismiss).toHaveBeenCalledWith(id);
+    });
+
+    it.each([
+      ['says why', { error: 'That close is gone.' }, 'That close is gone.'],
+      ['gives no reason', {}, 'The filing could not be tried again'],
+    ])('stays as it was when the asking itself fails and the server %s', async (_what, body, text) => {
+      const { invalidate, until, toasts, confirm } = await closedWith({ failed: [crew] }, () => jsonResponse(body, 404));
+      invalidate.mockClear();
+      press('Try again');
+      await until(() => expect(toasts.error).toHaveBeenCalledWith(text, { id: expect.any(String) }));
+      refreshed(invalidate);
+      await until(ready('Try again'));
+      shows(LEAD, UNFILED, ADVICE)();
+      await until(focused('Try again'));
+      press('Done');
+      await until(() => expect(dialog()).toBeNull());
+      expect(confirm).not.toHaveBeenCalled();
+      // An error toast stays until it is dismissed, and this one speaks of a dialog that is gone.
+      expect(toasts.dismiss).toHaveBeenCalledWith(toasts.error.mock.calls[0][1].id);
+    });
+
+    it('is left with Escape, and nothing is asked: what was typed is filed or kept', async () => {
+      const { until, confirm } = await closedWith({ failed: [crew] });
+      await until(focused('Try again'));
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await until(() => expect(dialog()).toBeNull());
+      expect(confirm).not.toHaveBeenCalled();
+    });
+
+    it('offers no second try for standing facts, which are written by hand', async () => {
+      const { until } = await closedWith({ standingFailed: [crew] });
+      shows(LEAD, UNAMENDED)();
+      expect(buttons()).toEqual(['Done']);
+      expect(button(dialog()!, 'Done').classList).toContain('qt-button-primary');
+      await until(focused('Done'));
+    });
+
+    it('stays for the standing facts once the entries are filed', async () => {
+      const { until, toasts } = await closedWith({ failed: [crew], standingFailed: [crew] });
+      shows(LEAD, UNFILED, UNAMENDED, ADVICE)();
+      press('Try again');
+      await until(shows(LEAD, UNAMENDED));
+      expect(toasts.success).toHaveBeenCalledWith(FILED);
+      expect(buttons()).toEqual(['Done']);
+      await until(focused('Done'));
+    });
+
+    it('is not left by the second half of a double click, where Done comes to stand', async () => {
+      const { until } = await closedWith({ standingFailed: [crew] });
+      await until(ready('Done'));
+      button(dialog()!, 'Done').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 }));
+      await until(shows(LEAD, UNAMENDED));
+      press('Done');
+      await until(() => expect(dialog()).toBeNull());
+    });
+
+    it('takes no focus from a place outside the dialog', async () => {
+      const { answers, wait } = held();
+      const { until } = await closedWith({ failed: [crew] }, wait);
+      await until(focused('Try again'));
+      press('Try again');
+      await until(() => expect(answers).toHaveLength(1));
+      const elsewhere = document.createElement('input');
+      document.body.append(elsewhere);
+      elsewhere.focus();
+      answers[0]({ ...refiled, failed: [crew] });
+      await until(ready('Try again'));
+      await until(() => expect(document.activeElement).toBe(elsewhere));
+    });
+
+    it('says that the sweeps were not told, and can tell them', async () => {
+      const { sent, until } = await closedWith({ sweepsUntold: true });
+      shows(LEAD, UNTOLD)();
+      press('Try again');
+      await until(() => expect(dialog()).toBeNull());
+      expect(sent(REFILE)).toHaveLength(1);
+    });
+
+    it('is told by a toast when the dialog went with its tab', async () => {
+      const { answers, wait } = held();
+      const { host, until, toasts } = await atConfirm(wait);
+      press('Close the scene');
+      await until(() => expect(answers).toHaveLength(1));
+      host.dialogs.close('scene-close');
+      await until(() => expect(dialog()).toBeNull());
+      answers[0]({ ...filed, failed: [crew] });
+      await until(() => expect(toasts.error).toHaveBeenCalledWith(GONE));
+      expect(toasts.success).not.toHaveBeenCalled();
+    });
+
+    it('does not speak of the dialog once it is gone, when a try leaves something', async () => {
+      const { answers, wait } = held();
+      const { host, until, toasts } = await closedWith({ failed: [crew] }, wait);
+      press('Try again');
+      await until(() => expect(answers).toHaveLength(1));
+      host.dialogs.close('scene-close');
+      await until(() => expect(dialog()).toBeNull());
+      answers[0]({ ...refiled, failed: [crew] });
+      await until(() => expect(toasts.error).toHaveBeenCalledTimes(1));
+      expect(toasts.error).toHaveBeenCalledWith(GONE, { id: expect.any(String) });
     });
   });
 

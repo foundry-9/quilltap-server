@@ -3,7 +3,7 @@
  * Part of the API contract (`lib/api/contract/`); see `../define.ts`.
  */
 import { defineResource, destructive, read, write } from '../define';
-import { sceneCloseDismissBeforeSchema, sceneCloseDraftSchema, sceneCloseQuery, sceneCloseSchema, sceneCloseStandingSchema } from '../schemas/history';
+import { sceneCloseDismissBeforeSchema, sceneCloseDraftSchema, sceneCloseQuery, sceneCloseRefileSchema, sceneCloseSchema, sceneCloseStandingSchema } from '../schemas/history';
 import {
   chatInventoryEquipSchema,
   chatInventoryGiveSchema,
@@ -188,7 +188,8 @@ export const chats = defineResource({
           'storyteller-lie': write('Close an open storyteller round with nobody chosen', { input: StorytellerLieRequestSchema }),
           'scene-close-draft': write('Draft the items of one slice of the stretch through a message, for a scene close; calls the LLM provider', { input: sceneCloseDraftSchema }),
           'scene-close-standing': write('Propose standing facts for each history a close\'s world changes reach, and name in `unread` those whose facts could not be read; calls the LLM provider', { input: sceneCloseStandingSchema }),
-          'scene-close': write('Close the stretch through a message: file its items to witnesses and histories, or record a dismissal', { input: sceneCloseSchema }),
+          'scene-close': write('Close the stretch through a message: file its items to witnesses and histories, or record a dismissal; `failed` and `standingFailed` name the histories that took nothing, and why', { input: sceneCloseSchema }),
+          'scene-close-refile': write('File a stored close to the histories that did not take their entry; what was filed is not filed again', { input: sceneCloseRefileSchema }),
           'scene-close-dismiss-before': write('Record a dismissal of everything before a message', { input: sceneCloseDismissBeforeSchema }),
         },
       },

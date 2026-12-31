@@ -50,14 +50,25 @@ If a history cannot be read, for example because its store's folder is on a driv
 Click **Next: confirm** to see a summary, then **Close the scene**.
 
 - Each item becomes a memory for each of its witnesses. A memory from a close names the scene, and the character can reopen the scene's transcript with the `read_conversation` tool's `scene` parameter. Only characters who took part in that chat can do this.
-- Each wider scope gets one entry in its history, dated by the real day you closed the scene. When the chat keeps story time, the entry also notes the story's date.
+- Each wider scope gets one entry in its history, dated by the real day the closed stretch ended, not the day you closed it. When the chat keeps story time, the entry also notes the story's date.
 - The automatic episode memories inside the stretch are replaced by the close's memories, for each witness who receives one. A character you took off every item's **Witnesses** keeps their automatic episodes. The memories a character formed turn by turn during the stretch are kept and linked to the close's memory. If no memory could be saved (for example, no embedding profile is set), the automatic episodes are left in place. Episode memories written before Quilltap 4.19 are not replaced; they stay beside the close's memories.
 - A line from the Librarian appears in the chat naming the title and how many items went where, without the items themselves.
 - The daily sweeps skip the stretch from now on: what you kept to the witnesses stays with them.
 
-If no embedding profile is set, no memory can be saved; the close still files its entries and says that no memory was written.
+If no embedding profile is set, no memory can be saved; the close still files its entries and says that no memory was written. It says the same when the task that writes the memories could not be added to the queue.
 
 If your embedding provider is down or does not answer when the memories are written, the memories that could be saved are kept. The **Memory Extraction** task in the [Tasks Queue](system-tasks-queue.md) is marked **Failed** and is tried again after a delay, up to three times in all, over about three minutes. A retry saves only the memories that are missing. The automatic episodes stay until every memory has been saved. If the last try fails too, the task becomes dead: the witnesses who missed out do not get the memory, and nobody's automatic episodes are replaced.
+
+## If Something Could Not Be Filed
+
+Sometimes a scene closes but one of its histories cannot take its entry, for example because its store's folder is on a drive that is not connected, or because its store is frozen. The close is kept, and everything else is filed as usual. The dialog stays open, names each history that is missing its entry, and gives the reason.
+
+- To file what is missing, fix the cause and click **Try again**. Entries that were already filed are not filed a second time.
+- To leave it as it is, click **Done**. You cannot try again after that, and the daily sweeps do not file the entry later. The items stay in the close's record: click the divider to read them, and copy them into the history yourself.
+
+The dialog also names a history whose standing facts could not be written. **Try again** does not write standing facts. Add the change to that history's `standing.md` yourself once the cause is fixed.
+
+If the dialog says that the daily sweeps have not been told to pass over the stretch, click **Try again**. Until they are told, a sweep may file from it.
 
 ## Dismissing a Stretch
 

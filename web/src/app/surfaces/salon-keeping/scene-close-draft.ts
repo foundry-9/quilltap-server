@@ -3,17 +3,21 @@ import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core'
 import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher';
 import {
   sceneRecordItems,
+  type CloseLeftUndone,
   type DraftSlice,
   type EditableItem,
   type StandingProposal,
+  type UnfiledHistory,
   type UnreadStanding,
 } from '@/lib/ui/salon/scene-closes';
 
 import { DialogService } from '../../ui/dialog.service';
-import { ToastService } from '../../ui/toast.service';
+import { ToastService, toastIdFor } from '../../ui/toast.service';
 import { injectRefreshCloses } from './scene-closes';
 
-export type CloseStep = 'items' | 'standing' | 'confirm';
+export type CloseStep = 'items' | 'standing' | 'confirm' | 'undone';
+
+const scopeKey = (scope: StandingProposal['scope']) => (scope.kind === 'general' ? 'general' : `${scope.kind}:${scope.id}`);
 
 let itemSeq = 0;
 const nextKey = () => `item-${++itemSeq}`;
@@ -70,8 +74,16 @@ export class SceneCloseDraft {
   private proposalRun = 0;
   readonly proposing = signal(false);
   readonly busy = signal(false);
+  /** What the stored close could not finish, once it is stored. */
+  readonly undone = signal<CloseLeftUndone | null>(null);
+  private readonly closeId = signal<string | null>(null);
+  private hasRefileToast = false;
 
-  readonly dirty = computed(() => this.items().length > 0 || this.title().length > 0);
+  readonly canRefile = computed(() => {
+    const left = this.undone();
+    return !!left && (left.failed.length > 0 || left.sweepsUntold);
+  });
+  readonly dirty = computed(() => this.closeId() === null && (this.items().length > 0 || this.title().length > 0));
   private readonly scopeByKey = computed(() => new Map(this.scopes().map((scope) => [scope.key, scope])));
   readonly needsStanding = computed(() =>
     this.items().some((item) => item.worldChangeOn && item.worldChange?.trim() && item.scopeKeys.length > 0),
@@ -81,17 +93,28 @@ export class SceneCloseDraft {
     const filed = this.items().filter((item) => item.lead.trim() && item.text.trim());
     const wider = new Map<string, number>();
     for (const item of filed) for (const key of item.scopeKeys) wider.set(key, (wider.get(key) ?? 0) + 1);
+    const unreadKeys = new Set(this.unread().map((one) => scopeKey(one.scope)));
     return {
       count: filed.length,
       wider: [...wider].map(([key, count]) => {
         const scope = this.scopeByKey().get(key);
-        return { key, count, label: scope?.label ?? key, startsHistory: !scope?.hasHistory };
+        return { key, count, label: scope?.label ?? key, startsHistory: !scope?.hasHistory, unread: unreadKeys.has(key) };
       }),
     };
   });
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => this.abort.abort());
+    inject(DestroyRef).onDestroy(() => {
+      this.abort.abort();
+      this.dismissRefileToast();
+    });
+  }
+
+  private dismissRefileToast(): void {
+    const id = this.closeId();
+    if (!this.hasRefileToast || !id) return;
+    this.toasts.dismiss(toastIdFor('scene-close-refile', id));
+    this.hasRefileToast = false;
   }
 
   /** Called once by the dialog; `done` closes it. */
@@ -278,25 +301,83 @@ export class SceneCloseDraft {
   }
 
   async confirm(): Promise<void> {
+    if (this.busy()) return;
     this.busy.set(true);
     try {
-      const result = await this.post<{ memoryNote: string | null; standingConflicts: string[] }>('scene-close', {
+      const result = await this.post<{
+        close?: { id: string };
+        memoryNote: string | null;
+        failed?: UnfiledHistory[];
+        sweepsUntold?: boolean;
+        standingConflicts: string[];
+        standingFailed?: UnfiledHistory[];
+      }>('scene-close', {
         throughMessageId: this.closeThrough(),
         title: this.title().trim(),
         items: this.records(),
         standing: this.proposals().map((p) => ({ scope: p.scope, text: p.proposed, baseMtime: p.baseMtime })),
       });
       this.refresh();
-      this.toasts.success('The scene is closed and the ledger squared.');
       if (result.memoryNote) this.toasts.info(result.memoryNote);
       if (result.standingConflicts.length > 0) {
         this.toasts.error('Some standing facts changed meanwhile and were not written; review them on the history card.');
       }
-      this.done();
+      const failed = this.asOffered(result.failed ?? []);
+      const standingFailed = this.asOffered(result.standingFailed ?? []);
+      const sweepsUntold = result.sweepsUntold ?? false;
+      if (failed.length === 0 && standingFailed.length === 0 && !sweepsUntold) {
+        this.toasts.success('The scene is closed and the ledger squared.');
+        this.done();
+        return;
+      }
+      this.closeId.set(result.close?.id ?? null);
+      this.undone.set({ failed, sweepsUntold, standingFailed });
+      this.step.set('undone');
+      if (this.abort.signal.aborted) {
+        this.toasts.error('The scene is closed, but not everything in it could be filed.');
+      }
     } catch (err) {
       this.toasts.error(apiErrorMessage(err, 'The scene could not be closed'));
     } finally {
       this.busy.set(false);
+    }
+  }
+
+  /** Try again to file the missing entries and tell the sweeps, for a close already stored. */
+  async refile(): Promise<void> {
+    const sceneCloseId = this.closeId();
+    if (this.busy() || !sceneCloseId) return;
+    const toastId = toastIdFor('scene-close-refile', sceneCloseId);
+    this.busy.set(true);
+    try {
+      const result = await this.post<{ entries?: unknown[]; failed?: UnfiledHistory[]; sweepsUntold?: boolean }>(
+        'scene-close-refile',
+        { sceneCloseId },
+      );
+      const failed = this.asOffered(result.failed ?? []);
+      const sweepsUntold = result.sweepsUntold ?? false;
+      const standingFailed = this.undone()?.standingFailed ?? [];
+      this.undone.set({ failed, sweepsUntold, standingFailed });
+      if (failed.length > 0 || sweepsUntold) {
+        this.hasRefileToast = true;
+        this.toasts.error(
+          this.abort.signal.aborted
+            ? 'The scene is closed, but not everything in it could be filed.'
+            : 'Not everything would go, even now; what remains is set out in the dialog.',
+          { id: toastId },
+        );
+        return;
+      }
+      this.toasts.dismiss(toastId);
+      this.hasRefileToast = false;
+      this.toasts.success('The stragglers are filed and the ledger squared.');
+      if (standingFailed.length === 0) this.done();
+    } catch (err) {
+      this.hasRefileToast = true;
+      this.toasts.error(apiErrorMessage(err, 'The filing could not be tried again'), { id: toastId });
+    } finally {
+      this.busy.set(false);
+      this.refresh();
     }
   }
 

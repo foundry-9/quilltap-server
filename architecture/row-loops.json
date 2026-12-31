@@ -127,7 +127,7 @@
     "lib/post-office/surface-operator-mail.ts": 1,
     "lib/profiles/routes/descriptors.ts": 3,
     "lib/research/pictures.ts": 1,
-    "lib/scene-close/service.ts": 12,
+    "lib/scene-close/service.ts": 9,
     "lib/search-replace/character-plan.ts": 2,
     "lib/services/announcer/audience.ts": 1,
     "lib/services/announcer/character-voiced.ts": 1,

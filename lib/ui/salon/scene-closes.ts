@@ -121,6 +121,23 @@ export interface UnreadStanding {
   reason: string
 }
 
+/** A history that did not take what a close sent it. */
+export interface UnfiledHistory {
+  scope: SceneScope
+  label: string
+  reason: string
+}
+
+/** What a close could not do, as `scene-close` answers it and `scene-close-refile` answers it again (without `standingFailed`). */
+export interface CloseLeftUndone {
+  /** The histories whose entry was not filed, or not all of it. */
+  failed: UnfiledHistory[]
+  /** The daily sweeps were not told to pass over the stretch. */
+  sweepsUntold: boolean
+  /** The histories whose standing facts were not written. Trying again does not write them. */
+  standingFailed: UnfiledHistory[]
+}
+
 /** The items as they are filed: only those with both a lead and a text. */
 export function sceneRecordItems(items: readonly EditableItem[], scopeByKey: ReadonlyMap<string, ScopeOnOffer>) {
   return items

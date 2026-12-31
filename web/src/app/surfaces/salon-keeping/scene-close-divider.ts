@@ -93,7 +93,7 @@ export class SceneCloseDivider {
   }
 
   protected scopesOf(count: number): string {
-    return count === 0 ? 'witnesses only' : `also filed to ${count} ${count === 1 ? 'history' : 'histories'}`;
+    return count === 0 ? 'witnesses only' : `also meant for ${count} ${count === 1 ? 'history' : 'histories'}`;
   }
 
   protected async remove(): Promise<void> {

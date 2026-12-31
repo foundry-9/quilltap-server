@@ -1560,7 +1560,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `d645db0c04b9f6f9e92a5f2426eb46d91c924fd5136fbc3de709fe5c2235776a`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `64a249c821d49c448148cb1f994f2fba8ea1aa8e6cc54271aa3c507fdb08c740`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -2212,9 +2212,10 @@ Stored files seen as chat attachments: tagging one with a character and deleting
 | POST | `run-tool` | write | Run a tool at the operator's request and post its result; the tool may call a provider |  | json |
 | POST | `save-image` | write | Save an image from the chat's gallery to a photo album |  | json |
 | POST | `scenario` | write | Change or clear the chat's scenario, recompile the cast's prompts and announce it |  | json |
-| POST | `scene-close` | write | Close the stretch through a message: file its items to witnesses and histories, or record a dismissal |  | json |
+| POST | `scene-close` | write | Close the stretch through a message: file its items to witnesses and histories, or record a dismissal; `failed` and `standingFailed` name the histories that took nothing, and why |  | json |
 | POST | `scene-close-dismiss-before` | write | Record a dismissal of everything before a message |  | json |
 | POST | `scene-close-draft` | write | Draft the items of one slice of the stretch through a message, for a scene close; calls the LLM provider |  | json |
+| POST | `scene-close-refile` | write | File a stored close to the histories that did not take their entry; what was filed is not filed again |  | json |
 | POST | `scene-close-standing` | write | Propose standing facts for each history a close's world changes reach, and name in `unread` those whose facts could not be read; calls the LLM provider |  | json |
 | POST | `send-mail` | write | Post a letter as a character the operator plays |  | json |
 | POST | `set-active-speaker` | write | Set the participant the operator types as; a user-controlled seat joins the impersonation |  | json |
@@ -2282,6 +2283,7 @@ Stored files seen as chat attachments: tagging one with a character and deleting
 - `POST ?action=scene-close` body: `throughMessageId` string, required; `title` string; `dismiss` boolean; `items` object[]; `standing` object[]
 - `POST ?action=scene-close-dismiss-before` body: `beforeMessageId` string, required
 - `POST ?action=scene-close-draft` body: `throughMessageId` string, required; `afterMessageId` string | null
+- `POST ?action=scene-close-refile` body: `sceneCloseId` string (uuid), required
 - `POST ?action=scene-close-standing` body: `items` object[], required
 - `POST ?action=send-mail` body: `fromCharacterId` string (uuid), required; `toCharacterId` string (uuid); `toDisguiseId` string (uuid); `bodyMarkdown` string, required; `inReplyToPath` string | null
 - `POST ?action=set-active-speaker` body: `participantId` string (uuid), required

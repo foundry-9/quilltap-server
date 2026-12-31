@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 189 of 548 rows have landed; the last is S12.P7 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 190 of 548 rows have landed; the last is S1.P7 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -224,7 +224,7 @@ Faults in lines, seats, the Courier, disguises, room pauses and the consoles, wh
 |---|---|---|---|---|---|---|
 | S5.P2 | Check first, then act |  | B |  | #1220 (L085), #1221 (L089), #1222 (L095) | 2026-12-28 |
 | S1.P8 | A failed read is not kept, and does not undress a disguise |  | B |  | L003, L004 | |
-| S1.P7 | A scene close says which histories it could not file |  | B W |  | L007 | |
+| S1.P7 | A scene close says which histories it could not file |  | B W |  | L007 (#1555) | 2026-12-31 |
 | S7.P1 | Deleting a message |  | B W |  | L122, L130, L136, L139 | |
 | S7.P2 | The Courier's paste |  | B W |  | L115, L129, L148, L157 | |
 | S7.P3 | The Courier's delta |  | B |  | L134 (#1538) | 2026-12-31 |
@@ -1104,3 +1104,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2026-12-28 — The audit: 33 read-only lanes over the backend, each with a second reader. 433 bug candidates returned, 406 confirmed, 16 refuted, 11 unproven.
 - 2026-12-31 — S16.P4 landed after one rework round. Its readers found that a copy made through a read-only connection could not roll back the journal a killed process leaves, which would have stopped a cutover migration's safety copy; the copy door now recovers such a file first. What the row leaves is #1545 (snapshot folders are never cleaned up, no limit or free-space check on snapshot calls, Ctrl-C during an offline copy) and #1546 (`db integrity` beside a running server). The live pass ran on a copy of the scratch instance: the CLI asked the running server for all three copies, and with the server stopped it took the lock and copied.
 - 2026-12-31 — S12.P7 landed after two rework rounds, with two decisions made during the run (the spec's §8 has both). A check that keeps failing is asked again less and less often, up to once a day, and while the classifier fails for everyone only one chat with failures is tried per scan: without a bound, one chat cost 432 classifier calls a day. And evidence of danger in a reply stands however untidy the rest of it is; "unknown" replaces only an answer that would otherwise read as clear. Both moderation plugins now fail on an empty result. What the row leaves is #1554.
+- 2026-12-31 — S1.P7 landed. It was built outside the run from a written brief (D23) and reviewed here against that brief: the server code and the tests match it, and the dialog, which the brief gave only as rules, passes the brief's spec. Choices the brief made that the spec's entry did not: a failure is `{ scope, label, reason }`; a second try is its own action, `scene-close-refile`, under a lock per close; "already filed" is the sum of the item counts of a close's entry rows; a refile never touches standing facts; the sweep cursors move also for a history that failed.
