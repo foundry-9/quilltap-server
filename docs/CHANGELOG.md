@@ -420,6 +420,7 @@
 
 #### Internal
 
+- The pre-commit hook no longer stops `node` processes that belong to a linked worktree under `.claude/worktrees/`. A commit in the main checkout used to end test runs going on in every worktree.
 - Six tests that search the source for a forbidden form now use the shared fence helper, so an exception that no longer matches fails. Five such exceptions were found and removed.
 - Which chunks of a document store are embedded is decided in one place (`lib/mount-index/chunks-to-embed.ts`), for the embedding job and for everything that queues one: a document marked `embed: false` is left out, and a re-embed deletes any vectors it still has.
 - Ten tests that hold a rule in the source are written with `defineFence`, so an allowance that is no longer needed fails. Eight such allowances are gone. Nothing in the app changed.

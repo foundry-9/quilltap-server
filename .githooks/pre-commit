@@ -26,6 +26,12 @@ kill_repo_node_processes() {
     return 1
   fi
 
+  # A linked worktree is another checkout with its own work running. Leave it be.
+  processes=$(printf '%s\n' "$processes" | grep -vF "${repo_root}/.claude/worktrees/" || true)
+  if [[ -z "${processes// }" ]]; then
+    return 1
+  fi
+
   while IFS= read -r proc_line; do
     [[ -z "$proc_line" ]] && continue
     local pid
@@ -63,7 +69,9 @@ is_watchman_watching_repo() {
     return 1
   fi
 
-  if echo "$roots" | grep -Fq "$REPO_ROOT"; then
+  # This checkout itself, as watchman lists it: a quoted root. A linked worktree
+  # under it is another root with a longer path, and is not this one.
+  if echo "$roots" | grep -Fq "\"$REPO_ROOT\""; then
     return 0
   fi
 

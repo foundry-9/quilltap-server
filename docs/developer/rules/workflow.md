@@ -94,7 +94,7 @@ The build is `scripts/lib/plugin-build.ts`, run by `scripts/build-plugins.ts` (`
 
 ## The commit command and the pre-commit hook
 
-Linting, testing, type-checking, and version bumps are handled by the [/commit](../../../.claude/commands/commit.md) command. The `.githooks/pre-commit` hook kills the dev server, stops watchman, and stages dependency artifacts — including whatever uncommitted `plugins/`, `package.json` or `README.md` changes are in the checkout, whoever made them.
+Linting, testing, type-checking, and version bumps are handled by the [/commit](../../../.claude/commands/commit.md) command. The `.githooks/pre-commit` hook kills the dev server and any other `node` process of the checkout that is committing (not those of a linked worktree under `.claude/worktrees/`, which is another checkout with work of its own running), stops watchman, and stages dependency artifacts — including whatever uncommitted `plugins/`, `package.json` or `README.md` changes are in the checkout, whoever made them.
 
 **Docs-only commits** skip the hook. `/commit docs-only` (or a plain `/commit` whose staged files are all documentation) runs only the spelling sweep and commits with `git commit --no-verify`, after `scripts/docs-only.sh --staged` confirms the index holds nothing else. [`scripts/docs-only.sh`](../../../scripts/docs-only.sh) is the one rule for what counts as documentation — anything under `docs/`, and `.md` files outside `help/` and `plugins/` — and CI's Test job asks it too. Don't write a second copy of the rule; call the script. Outside docs-only mode, never commit with `--no-verify`.
 
