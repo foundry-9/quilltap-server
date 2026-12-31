@@ -194,11 +194,11 @@ describe('discovery', () => {
     expect(roster.tools.size).toBe(0)
   })
 
-  it('skips a disabled mount', async () => {
+  it('skips a mount that may not be read', async () => {
     primePool({ projectMountPointIds: ['m1'] })
     mockGetRepositories.mockReturnValue({
       docMountPoints: {
-        findById: jest.fn(async (id: string) => ({ id, name: 'off', enabled: false, mountType: 'database', basePath: '' })),
+        findById: jest.fn(async (id: string) => ({ id, name: 'off', enabled: false, mountType: 'filesystem', basePath: '/unopened', lastScannedAt: null })),
       },
     })
 
@@ -416,7 +416,7 @@ describe('perspective', () => {
         characterMountPointId: 'vault1',
         projectId: 'proj1',
       }),
-      { roster: 'open', enabled: 'ignore' }
+      { roster: 'open', outOfSight: 'keep' }
     )
     // Other participants' vaults are never asked for: no `characterIds`, and
     // no `includeParticipants` option.

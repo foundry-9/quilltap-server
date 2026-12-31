@@ -102,7 +102,8 @@ Clicking a **Document** result opens it in Document Mode. Where it opens depends
 
 ## What the document search reaches
 
-- Only documents in enabled document stores are searched, and only ones that can be opened and edited: Markdown, plain text, JSON and JSONL. PDFs, Word files, photographs and other binary files are not searched.
+- Documents in frozen document stores are searched too. A store that came from an import and points at a folder is searched once you unfreeze it and it has been scanned. Search can return a file that was deleted, renamed or replaced on disk while its store was frozen, with its old text.
+- Only documents that can be opened and edited are searched: Markdown, plain text, JSON and JSONL. PDFs, Word files, photographs and other binary files are not searched.
 - A new file's text may not be searchable for a moment while it is being read.
 - Character vaults (the document store Quilltap keeps for each character) are searched, but archived characters' vaults are not.
 - Documents marked as hidden from characters (`character_read: false` in the file's frontmatter) are still found by you.

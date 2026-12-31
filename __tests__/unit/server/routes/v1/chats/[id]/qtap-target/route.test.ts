@@ -27,6 +27,9 @@ jest.mock('@/lib/api/middleware', () => ({
 
 jest.mock('@/lib/doc-edit', () => ({
   resolveDocEditPath: jest.fn(),
+  PathResolutionError: class extends Error {
+    constructor(message: string, readonly code: string) { super(message); }
+  },
 }));
 
 jest.mock('@/lib/mount-index/read-file', () => ({
@@ -42,7 +45,7 @@ jest.mock('fs', () => ({
 }));
 
 import { GET as routeGET } from '@/server/routes/v1/chats/[id]/qtap-target/route';
-import { resolveDocEditPath } from '@/lib/doc-edit';
+import { PathResolutionError, resolveDocEditPath } from '@/lib/doc-edit';
 import { readMountFileBytes } from '@/lib/mount-index/read-file';
 import { mimeForExtension } from '@/lib/mount-index/path-utils';
 import { promises as fs } from 'fs';
@@ -183,7 +186,7 @@ describe('GET qtap-target', () => {
     const res = await GET(req({ filePath: 'art/plate.png' }), makeCtx(), PARAMS);
 
     expect(res.status).toBe(200);
-    expect(readMountBytes).toHaveBeenCalledWith('mount-1', 'art/plate.png');
+    expect(readMountBytes).toHaveBeenCalledWith('mount-1', 'art/plate.png', { ownView: true });
     expect(readFile).not.toHaveBeenCalled();
     expect(res.headers.get('Content-Type')).toBe('image/webp');
     expect(res.headers.get('Content-Length')).toBe('4');
@@ -257,6 +260,18 @@ describe('GET qtap-target', () => {
       const res = await GET(req({ filePath: 'gone.png' }), makeCtx(), PARAMS);
 
       expect(res.status).toBe(404);
+    });
+
+    it.each([
+      ['ACCESS_DENIED', 409, 'That store may not be read.'],
+      ['NOT_FOUND', 404, 'File not found'],
+    ] as const)('answers a refusal of the resolver: %s is a %i', async (code, status, error) => {
+      resolvePath.mockRejectedValue(new PathResolutionError('That store may not be read.', code));
+
+      const res = await GET(req({ filePath: 'a.png' }), makeCtx(), PARAMS);
+
+      expect(res.status).toBe(status);
+      await expect(res.json()).resolves.toMatchObject({ error });
     });
 
     it('500s on any other failure', async () => {

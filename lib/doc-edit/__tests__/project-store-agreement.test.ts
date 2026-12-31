@@ -3,7 +3,7 @@
  * in `lib/mount-index/reach.ts`. The doc tools' `project` scope and the upload
  * bridge both ask it, so:
  *
- *   - a project whose official store is disabled is refused with a message
+ *   - a project whose official store is frozen is read, and refused a write with a message
  *     that names the store, and nothing is written to the legacy
  *     `files/<projectId>/` directory, which no store indexes;
  *   - a project with a folder-backed official store and a linked
@@ -101,8 +101,9 @@ function mockWorld(opts: { stores: Store[]; officialMountPointId: string | null 
     },
     docMountPoints: {
       findById: jest.fn().mockImplementation(async (id: string) => opts.stores.find((s) => s.id === id) ?? null),
-      findEnabled: jest.fn().mockResolvedValue(opts.stores.filter((s) => s.enabled)),
+      findReadable: jest.fn().mockResolvedValue(opts.stores),
     },
+    docMountDocuments: { findByMountPointId: jest.fn().mockResolvedValue([]) },
     docMountFileLinks: {
       findByMountPointId: jest.fn().mockResolvedValue([]),
       findByMountPointAndPath: jest.fn().mockResolvedValue(null),
@@ -158,23 +159,24 @@ afterEach(async () => {
   await fs.rm(tmp, { recursive: true, force: true });
 });
 
-describe('a project whose official store is disabled', () => {
+describe('a project whose official store is frozen', () => {
   beforeEach(() => mockWorld({ stores: [databaseStore({ enabled: false })], officialMountPointId: 'mp-db' }));
 
-  it('refuses doc_write_file scope: project, naming the store, and writes nothing under files/', async () => {
+  it('refuses doc_write_file scope: project, and writes nothing under files/', async () => {
     await expect(
       handleWriteFile({ scope: 'project', path: 'Drafts/chapter.md', content: 'new prose' } as never, context),
     ).rejects.toMatchObject({
-      name: 'PathResolutionError',
-      code: 'ACCESS_DENIED',
-      message: expect.stringContaining('"Project Files: Novel" is disabled'),
+      name: 'StoreShutError',
+      message: expect.stringContaining('"Project Files: Novel": the store is frozen'),
     });
 
     expect(await filesUnder(path.join(dataDir, 'files'))).toEqual([path.join(PROJECT_ID, 'old.md')]);
   });
 
-  it('refuses doc_list_files scope: project the same way, and never lists the legacy directory', async () => {
-    await expect(handleListFiles({ scope: 'project' } as never, context)).rejects.toThrow('"Project Files: Novel" is disabled');
+  it('lists the store with doc_list_files scope: project, and never the legacy directory', async () => {
+    const own = await handleListFiles({ scope: 'project' } as never, context);
+    expect(own.success).toBe(true);
+    expect((own.result?.files ?? []).map((f) => f.path)).not.toContain('old.md');
 
     const everywhere = await handleListFiles({} as never, context);
     expect(everywhere.success).toBe(true);
@@ -190,7 +192,7 @@ describe('a project whose official store is disabled', () => {
   it('refuses an upload, naming the store', async () => {
     await expect(
       writeProjectFileToMountStore({ projectId: PROJECT_ID, filename: 'scan.pdf', content: Buffer.from('x'), contentType: 'application/pdf' }),
-    ).rejects.toThrow('"Project Files: Novel" is disabled');
+    ).rejects.toThrow('"Project Files: Novel" is frozen');
     expect(writeStoreBlob).not.toHaveBeenCalled();
   });
 });

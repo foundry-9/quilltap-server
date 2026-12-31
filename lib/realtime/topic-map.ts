@@ -20,6 +20,20 @@ import { queryKeys } from '@/lib/query/keys'
 export type QueryKeyPrefix = readonly unknown[]
 
 /**
+ * What else goes stale when a store is made, renamed, frozen or unfrozen: every list
+ * that offers stores to open or to save into, and what a search answers with. What is
+ * *in* a store is the same on either side of the switch.
+ */
+const STORE_CHOICES: readonly QueryKeyPrefix[] = [
+  queryKeys.photos.all,
+  queryKeys.customTools.all,
+  queryKeys.documents.accessibleStores(),
+  queryKeys.chats.storeChoices,
+  queryKeys.groups.storeLists,
+  queryKeys.uiSearch.all,
+]
+
+/**
  * Every prefix this build knows how to invalidate, used for the
  * reconnect catch-up sweep — a client that was offline has no idea what it
  * missed, so it re-reads everything the socket could have told it about.
@@ -66,6 +80,11 @@ export const ALL_REALTIME_PREFIXES: readonly QueryKeyPrefix[] = [
   queryKeys.apiKeys.all,
   // The chat-less picker's recent documents; a chat's own are under `chats.all`.
   queryKeys.documents.recentDocuments(),
+  // What a store's switch moves; the custom tools and the chats are above.
+  queryKeys.photos.all,
+  queryKeys.documents.accessibleStores(),
+  queryKeys.groups.storeLists,
+  queryKeys.uiSearch.all,
 ]
 
 /**
@@ -300,8 +319,10 @@ export function queryKeysForTopic(topic: string, id?: string): readonly QueryKey
 
     case 'mountPoints':
       // Scoped by store id: that store's detail, listing and link lookups,
-      // plus the store lists (their counts move). Bare, the namespace.
-      return id ? [queryKeys.mountPoints.store(id), queryKeys.mountPoints.lists] : [queryKeys.mountPoints.all]
+      // plus the store lists (their counts move). Bare, the set of stores
+      // changed, or what one is called or allows: the namespace, and every list
+      // that offers stores.
+      return id ? [queryKeys.mountPoints.store(id), queryKeys.mountPoints.lists] : [queryKeys.mountPoints.all, ...STORE_CHOICES]
 
     default:
       return []

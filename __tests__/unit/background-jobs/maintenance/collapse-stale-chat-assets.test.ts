@@ -277,13 +277,20 @@ describe('collapseStaleChatAssets', () => {
         await fs.mkdir(path.join(shelf, 'maps'));
         await fs.symlink('maps', path.join(shelf, 'photos'));
         jest.mocked(mockGetRepositories().docMountPoints.findById).mockImplementation(
-          async (id: string) => ({ id, mountType: 'filesystem', basePath: shelf }) as any);
+          async (id: string) => ({ id, mountType: 'filesystem', basePath: shelf, enabled: true }) as any);
         filed = { 'chat-stale': [
           { ...genFile('link-kept', 'sha-kept'), relativePath: 'maps/kept.webp' },
           { ...genFile('link-old', 'sha-old'), relativePath: 'generated/old.webp' },
         ] };
         await collapseStaleChatAssets(NOW);
         expect(deletedLinkIds()).toEqual(['link-old']);
+
+        // Frozen and never scanned, the folder is not asked, and nothing goes on a guess.
+        mockStoreDelete.mockClear();
+        jest.mocked(mockGetRepositories().docMountPoints.findById).mockImplementation(
+          async (id: string) => ({ id, mountType: 'filesystem', basePath: shelf, enabled: false, lastScannedAt: null }) as any);
+        await collapseStaleChatAssets(NOW);
+        expect(deletedLinkIds()).toEqual([]);
       } finally {
         await fs.rm(shelf, { recursive: true, force: true });
       }

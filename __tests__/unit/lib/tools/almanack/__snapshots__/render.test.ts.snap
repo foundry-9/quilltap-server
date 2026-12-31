@@ -572,14 +572,14 @@ Generated images by model:
 
 ### Document Stores
 
-- **Total stores**: 52 (50 enabled)
+- **Total stores**: 52 (2 frozen)
 - **Stores with a scan error**: 1
 - **Stores stuck mid-conversion**: 1
 
-| Mount Type | Store Type | Stores | Enabled | Files | Chunks | Size |
-|------------|------------|--------|---------|-------|--------|------|
-| database | character | 40 | 40 | 900 | 4,000 | 667.6 MB |
-| filesystem | documents | 12 | 10 | 3,000 | 20,000 | 286.1 MB |
+| Mount Type | Store Type | Stores | Frozen | Files | Chunks | Size |
+|------------|------------|--------|--------|-------|--------|------|
+| database | character | 40 | 0 | 900 | 4,000 | 667.6 MB |
+| filesystem | documents | 12 | 2 | 3,000 | 20,000 | 286.1 MB |
 
 **Scan status**
 

@@ -17,6 +17,7 @@
  * @module lib/documents/operator-doc-actions
  */
 
+import { storeMayBeRead } from '@/lib/mount-index/capabilities';
 import { logger } from '@/lib/logger';
 import {
   resolveDocEditPath,
@@ -82,7 +83,7 @@ export { DocumentConflictError, DocumentMissingError, DocumentReadOnlyError } fr
 /**
  * Resolve a document path for an operator-driven Document Mode action
  * (open/read/write/rename/delete from the UI). The operator may reach any
- * enabled store — including ones picked via the picker's "look everywhere"
+ * store that may be read — including ones picked via the picker's "look everywhere"
  * mode and the chat-less standalone surface. Character doc tools use a
  * separate code path and never get this override.
  */
@@ -108,7 +109,7 @@ export async function resolveOperatorDocPath(
 /**
  * {@link resolveOperatorDocPath} for a caller that already holds the store: a
  * sweep over every document in it (the Library's Search & Replace). The
- * operator override gathers every enabled store on each call and looks each
+ * operator override gathers every store that may be read on each call and looks each
  * one up, which is a query per store per document; handing the resolver the
  * one store as its whole pool resolves the same path with a single lookup.
  * No character is named, so the path is resolved as the operator's and
@@ -373,14 +374,15 @@ export interface LibraryTarget {
 
 /**
  * Quilltap General, the instance-wide store behind the picker's "General
- * library" button. Null when it is not provisioned or is disabled.
+ * library" button. Null when it is not provisioned; frozen, it is
+ * still a library to read from.
  */
 export async function resolveGeneralLibrary(repos: RepositoryContainer): Promise<LibraryTarget | null> {
   const generalId = await getGeneralMountPointId();
   if (!generalId) return null;
   const mp = await repos.docMountPoints.findById(generalId);
-  if (!mp?.enabled) {
-    logger.debug('resolveGeneralLibrary: Quilltap General is missing or disabled', { generalId });
+  if (!mp || !storeMayBeRead(mp)) {
+    logger.debug('resolveGeneralLibrary: Quilltap General is missing or may not be read', { generalId });
     return null;
   }
   return { mountPointId: mp.id, name: mp.name, mountType: mp.mountType };
@@ -408,12 +410,12 @@ export function storeOptionFor(
 }
 
 /**
- * Every enabled store — the "look everywhere" listing. Character vaults are
+ * Every store that may be read, frozen ones included — the "look everywhere" listing. Character vaults are
  * labelled by their owning character's name. `exclude` holds back stores the
  * caller surfaces elsewhere (the chat route's project-official mount);
  * `groupMountIds` lets the chat route tag its reachable group stores.
  */
-export async function listAllEnabledStores(
+export async function listAllReadableStores(
   repos: RepositoryContainer,
   opts: { exclude?: Set<string>; groupMountIds?: Set<string> } = {},
 ): Promise<AccessibleStoreOption[]> {
@@ -421,7 +423,7 @@ export async function listAllEnabledStores(
   const groupMountIds = opts.groupMountIds ?? new Set<string>();
 
   const [mounts, characters] = await Promise.all([
-    repos.docMountPoints.findEnabled(),
+    repos.docMountPoints.findReadable(),
     repos.characters.findAllRaw(),
   ]);
   // Reverse-map character vaults to their owning character for labelling.

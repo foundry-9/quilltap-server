@@ -105,7 +105,7 @@ This shelf is for looking. You can download a picture or open the enlarged view 
 
 **The Photos card does not show a picture I kept in a chat.** Only characters with the right tools can keep images, and the picture must have been saved to this character's album, not to another one. Check the album named in the **Save image to album** dialog.
 
-**Upload fails.** Make sure the file is a valid image that is not empty, and that the character's vault is not disabled in the Scriptorium.
+**Upload fails.** Make sure the file is a valid image that is not empty, and that the character's vault is not frozen in the Scriptorium.
 
 ## In-Chat Navigation
 

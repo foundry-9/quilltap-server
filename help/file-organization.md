@@ -8,7 +8,7 @@ url: /files
 
 This page shows how to keep the [Files](files.md) page tidy: making folders, moving and copying files, renaming, linking and deleting. Everything here works the same in any document store in the [Scriptorium](mount-points.md), because the Files page is one of those stores and uses the same file browser.
 
-Some buttons only appear when the store allows the action. A store that is turned off, or in the middle of a conversion (a document store being switched between storage kinds), lets you open and download files but not rename, move, copy, link or delete them.
+Some buttons only appear when the store allows the action. A store that is frozen, or in the middle of a conversion (a document store being switched between storage kinds), lets you open and download files but not rename, move, copy, link or delete them.
 
 ## Folders Quilltap Creates
 
@@ -109,7 +109,7 @@ When you move a whole folder, the message also names the files that had already 
 
 ### I cannot move a file out of a store
 
-A store that is turned off, or that is being converted, allows nothing to leave or enter, so its menu offers only entries like **Open** and **Download**. Open the Scriptorium (**Library**, then **The Scriptorium**) to edit the store and switch **Enabled** back on, or wait for the conversion to finish.
+A store that is frozen, or that is being converted, allows nothing to be moved out or put in, so its menu offers only entries like **Open** and **Download**. Open the Scriptorium (**Library**, then **The Scriptorium**) to edit the store and untick **Frozen**, or wait for the conversion to finish.
 
 ### There is no Hard link to… entry
 

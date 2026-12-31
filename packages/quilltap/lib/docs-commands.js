@@ -166,6 +166,19 @@ function assertDocsSchema(db, dataDir) {
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** The switch as a person sees it. The column, and the JSON, keep `enabled`. */
+const isFrozen = (row) => cliCore().storeIsFrozen({ enabled: row.enabled !== 0 });
+
+/** Why a store may not be read (`storeOutOfSight`), or null when it may. */
+const outOfSight = (row) => cliCore().storeOutOfSight({ ...row, enabled: row.enabled !== 0 });
+
+/** Where a file of a folder store is on disk; refused while the store may not be read. */
+function pathOnDisk(mount, relativePath) {
+  const why = outOfSight(mount);
+  if (why) throw new CliError('CONFLICT', `"${mount.name}" cannot be read: ${cliCore().STORE_OUT_OF_SIGHT[why]}`);
+  return path.join(mount.basePath, relativePath);
+}
+
 // The server's `qtap://` codec, from the core bundle (loaded on first use).
 const isQtapUri = (value) => cliCore().isQtapUri(value);
 const parseQtapUri = (uri) => cliCore().parseQtapUri(uri);
@@ -288,13 +301,13 @@ function requireMount(db, spec) {
 }
 
 /**
- * Folded names (`foldStoreName`) that more than one enabled mount carries —
+ * Folded names (`foldStoreName`) that more than one store carries —
  * names that are ambiguous, so a `qtap://` address uses the UUID instead.
  * Mirrors the server's `countByName` ambiguity check.
  */
 function loadAmbiguousMountNames(db) {
   const { foldStoreName } = cliCore();
-  const rows = db.prepare('SELECT name FROM doc_mount_points WHERE enabled = 1').all();
+  const rows = db.prepare('SELECT name FROM doc_mount_points').all();
   const counts = new Map();
   for (const r of rows) {
     const key = foldStoreName(String(r.name || ''));
@@ -357,7 +370,7 @@ async function handleList(flags) {
       name: r.name,
       type: r.mountType,
       store: r.storeType,
-      enabled: r.enabled ? 'yes' : 'no',
+      frozen: isFrozen(r) ? 'yes' : 'no',
       files: r.fileCount,
       chunks: r.chunkCount,
       size: formatBytes(r.totalSizeBytes || 0),
@@ -393,7 +406,7 @@ async function handleDockerMounts(flags) {
   let rows;
   try {
     rows = db.prepare(`
-      SELECT id, name, mountType, storeType, basePath, enabled
+      SELECT id, name, mountType, storeType, basePath, enabled, conversionStatus, lastScannedAt
       FROM doc_mount_points
       WHERE mountType != 'database'
       ORDER BY name COLLATE NOCASE
@@ -501,7 +514,7 @@ async function handleShow(flags, id) {
     out().line(`${C.bold}${mount.name}${C.reset}  ${C.dim}${mount.id}${C.reset}`);
     out().line(`  Type:           ${mount.mountType} / ${mount.storeType}`);
     out().line(`  Base path:      ${mount.basePath || C.dim + '(database-backed)' + C.reset}`);
-    out().line(`  Enabled:        ${mount.enabled ? C.green + 'yes' + C.reset : C.red + 'no' + C.reset}`);
+    out().line(`  Frozen:         ${isFrozen(mount) ? C.yellow + 'yes' + C.reset + C.dim + (outOfSight(mount) ? ' (not read until it is unfrozen and scanned)' : ' (read, never written)') + C.reset : 'no'}`);
     out().line(`  Scan status:    ${mount.scanStatus}${mount.lastScanError ? '  ' + C.red + mount.lastScanError + C.reset : ''}`);
     out().line(`  Conversion:     ${mount.conversionStatus}${mount.conversionError ? '  ' + C.red + mount.conversionError + C.reset : ''}`);
     out().line(`  Last scanned:   ${mount.lastScannedAt || C.dim + 'never' + C.reset}`);
@@ -1300,7 +1313,7 @@ function readRaw(db, mount, relativePath, flags) {
   });
 
   if (file.source === 'filesystem') {
-    const fullPath = path.join(mount.basePath, storedPath);
+    const fullPath = pathOnDisk(mount, storedPath);
     if (!fs.existsSync(fullPath)) {
       throw new CliError('NOT_FOUND', `File missing on disk: ${fullPath}`);
     }
@@ -1381,7 +1394,7 @@ function readRendered(db, mount, relativePath) {
 
   // 3. Plain-text filesystem files render to themselves.
   if (file.source === 'filesystem' && isTextFileType(file.fileType)) {
-    const fullPath = path.join(mount.basePath, storedPath);
+    const fullPath = pathOnDisk(mount, storedPath);
     if (fs.existsSync(fullPath)) {
       return emit(fs.readFileSync(fullPath, 'utf8'));
     }
@@ -1451,7 +1464,7 @@ async function handleExport(flags, id, outputDir) {
       fs.mkdirSync(path.dirname(dest), { recursive: true });
 
       if (file.source === 'filesystem') {
-        const src = path.join(mount.basePath, file.relativePath);
+        const src = pathOnDisk(mount, file.relativePath);
         if (!fs.existsSync(src)) {
           skip(file.relativePath, `missing on disk: ${src}`);
           continue;
@@ -2663,8 +2676,10 @@ function resolveTextForLink(db, mount, link, docStmt, chunkStmt) {
     const doc = docStmt.get(link.fileId);
     if (doc) return doc.content;
   }
+  // A store that may not be read is passed over, its index too.
+  if (outOfSight(mount)) return null;
   if (link.source === 'filesystem' && isTextFileType(link.fileType)) {
-    const fullPath = path.join(mount.basePath, link.relativePath);
+    const fullPath = pathOnDisk(mount, link.relativePath);
     try {
       if (fs.existsSync(fullPath)) {
         return fs.readFileSync(fullPath, 'utf8');

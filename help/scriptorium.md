@@ -189,7 +189,7 @@ To draw a character's attention to a file, such as a reference picture or a chap
 
 **A character cannot find an old conversation with `search`.** Check that the conversation's badge is green. Also check that the search used a `sources` list that includes `conversations`. A date range limits the search to memories and conversations.
 
-**`search` finds nothing in my documents.** The `scope` may be too narrow. A `project` scope returns nothing in a chat with no project. Also check that the store is enabled and that the file does not have `character_read: false` or `embed: false` in its frontmatter (see [The Scriptorium: Document Stores](mount-points.md)).
+**`search` finds nothing in my documents.** The `scope` may be too narrow. A `project` scope returns nothing in a chat with no project. Also check that the store is not an imported folder store that is still waiting to be unfrozen, and that the file does not have `character_read: false` or `embed: false` in its frontmatter (see [The Scriptorium: Document Stores](mount-points.md)).
 
 **My save was refused in Document Mode.** Another change reached the file first. Read the notice, copy any text you want to keep and reopen the document.
 

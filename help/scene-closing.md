@@ -86,7 +86,7 @@ Closing does not change what is in the model's context right now. When a long ch
 
 - **The book icon does not appear on a message.** Closes go in order: only messages after the latest close can be closed through.
 - **A character remembers something they should not.** Open the divider of the latest close, **Remove** it, and close again with that character off the item's **Witnesses**.
-- **A scope chip is greyed out.** That history's document store is turned off or being converted. Hover the chip to see why.
+- **A scope chip is greyed out.** That history's document store is frozen or being converted. Hover the chip to see why.
 
 ## In-Chat Navigation
 

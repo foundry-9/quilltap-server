@@ -22,6 +22,8 @@ interface AlbumOption {
   kind: AlbumKind;
   isUserCharacter?: boolean;
   isDefault?: boolean;
+  /** Its store is frozen, and takes no picture. */
+  frozen?: true;
 }
 
 /**
@@ -205,15 +207,17 @@ export class SaveImageDialog {
       retry: false,
     };
   });
+  /** The albums that take a picture: a frozen store's is there only to look into. */
+  private readonly open = computed(() => (this.albums.data() ?? []).filter((album) => !album.frozen));
   protected readonly groups = computed(() =>
-    KINDS.map(({ kind, label }) => ({ kind, label, items: (this.albums.data() ?? []).filter((a) => a.kind === kind) })).filter(
+    KINDS.map(({ kind, label }) => ({ kind, label, items: this.open().filter((a) => a.kind === kind) })).filter(
       (group) => group.items.length > 0,
     ),
   );
   /** The album chosen by hand; until then the default one. */
   protected readonly picked = signal('');
   protected readonly albumId = computed(() => {
-    const albums = this.albums.data() ?? [];
+    const albums = this.open();
     return this.picked() || (albums.find((a) => a.isDefault) ?? albums[0])?.mountPointId || '';
   });
   protected readonly noneText = computed(() => {

@@ -26,7 +26,7 @@
  * in the message text, so history still shows what was pointed at.
  *
  * **Resolution** is by the address, through the path resolver, as the operator
- * (every enabled store). A store that was renamed after the reference was made
+ * (every store that may be read). A store that was renamed after the reference was made
  * still answers to the name in the address (`matchStoreRef`), so the reference
  * keeps resolving. One that no longer resolves — the file was deleted or
  * moved, or another store has since taken that name and holds no such file —
@@ -275,7 +275,7 @@ export async function buildTurnDocReferences(input: {
         })
         resolved.push({ messageId: source.messageId, reference: found })
       } catch (error) {
-        // The resolver throws for a store that is gone or disabled, a
+        // The resolver throws for a store that is gone or out of sight, a
         // malformed address, a traversal attempt. All of them mean the same
         // thing here: there is nothing to point at.
         logger.warn('[DocRefs] A referenced document could not be resolved; skipping it', {

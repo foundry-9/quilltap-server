@@ -22,6 +22,8 @@ export interface PhotoAlbumOption {
   participantId?: string;
   /** Present for `kind: 'character'` — true when the participant is user-controlled. */
   isUserCharacter?: boolean;
-  /** Exactly one option in the response is marked default. */
+  /** The store is frozen: the album is there to look into, and takes no picture. */
+  frozen?: true;
+  /** One option in the response is marked default, the one a save opens on; none when every store is frozen. */
   isDefault?: boolean;
 }

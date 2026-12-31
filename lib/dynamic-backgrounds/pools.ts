@@ -20,7 +20,7 @@
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { getLanternBackgroundsStore } from '@/lib/file-storage/lantern-store-bridge';
-import { getProjectDocumentStore } from '@/lib/file-storage/project-store-bridge';
+import { getProjectDocumentStoreToRead } from '@/lib/file-storage/project-store-bridge';
 import { isStoryBackgroundFile } from '@/lib/photos/generated-image-kind';
 import { filedFolderPaths, folderPathOfLink } from '@/lib/files/refiled-folder';
 import { findRollsForCharacter } from '@/lib/photos/avatar-rolls-service';
@@ -116,7 +116,7 @@ async function loadProjectCandidates(projectId: string, repos: Repos): Promise<S
   const chatIds = (await repos.chats.findByProjectId(projectId)).map((c) => c.id);
   // Filed under the project: the pictures in its own store, the store a
   // project's upload (and its story backgrounds) is written into.
-  const store = await getProjectDocumentStore(projectId);
+  const store = await getProjectDocumentStoreToRead(projectId);
   const [linked, filedMeta] = await Promise.all([
     findStoredFilesBySubjectsAny(chatIds, repos),
     store ? repos.docMountLinkMeta.findInMountPoints([store.mountPointId]) : Promise.resolve([]),

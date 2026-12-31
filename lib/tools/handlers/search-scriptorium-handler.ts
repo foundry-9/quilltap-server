@@ -253,7 +253,7 @@ async function searchScriptorium(
               characterId: context.characterId,
               projectId: context.projectId,
             },
-            { requireOwnership: true, roster: 'gated', enabled: 'ignore' },
+            { requireOwnership: true, roster: 'gated', outOfSight: 'keep' },
           )
           // With ownership gating, a character vault is present only when the
           // calling user owns the character — mirror that for the tier filter below.

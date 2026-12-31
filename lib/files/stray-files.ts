@@ -184,7 +184,7 @@ async function protectedTopDirs(repos: StrayRepos, scanned: ScannedFile[]): Prom
   for (const dir of uuidDirs) {
     if (protectedDirs.has(dir)) continue;
     try {
-      const resolution = await resolveProjectStore(dir, { requireEnabled: false, context: 'stray-files' }, repos);
+      const resolution = await resolveProjectStore(dir, { for: 'row', context: 'stray-files' }, repos);
       if (resolution.status === 'unset') {
         protectedDirs.add(dir);
         logger.debug('[StrayFiles] Leaving the legacy directory of a project that names no store', { projectId: dir });

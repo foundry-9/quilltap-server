@@ -28,6 +28,7 @@ import { GET as blobsGet } from '@/server/routes/v1/mount-points/[id]/blobs/[...
 import { withSecurityHeaders } from '@/server/http/security-headers'
 import { getServerSession } from '@/lib/auth/session'
 import { getRepositories, getRepositoriesSafe } from '@/lib/repositories/factory'
+import { fakeRepositories } from '@/__tests__/helpers/fake-repositories'
 import {
   createMockRepositoryContainer,
   setupAuthMocks,
@@ -179,16 +180,20 @@ describe('GET /api/v1/mount-points/[id]/blobs/[...path]', () => {
     jest.mocked(getRepositories).mockReturnValue(mockRepos as never)
     jest.mocked(getRepositoriesSafe).mockResolvedValue(mockRepos as never)
     setupAuthMocks(jest.mocked(getServerSession) as never, mockRepos)
-    ;(mockRepos as unknown as Record<string, unknown>).docMountBlobs = {
-      findByMountPointAndPath: jest.fn().mockResolvedValue({
-        id: 'blob-1',
-        storedMimeType,
-        sizeBytes: 5,
-        sha256: 'sha-1',
-        originalFileName: name,
-      }),
-      readData: jest.fn().mockResolvedValue(Buffer.from('<b>x</b>')),
-    }
+    const { container } = fakeRepositories({
+      docMountPoints: { findById: async () => ({ id: 'm-1', mountType: 'database', enabled: true }) as never },
+      docMountBlobs: {
+        findByMountPointAndPath: jest.fn(async () => ({
+          id: 'blob-1',
+          storedMimeType,
+          sizeBytes: 5,
+          sha256: 'sha-1',
+          originalFileName: name,
+        })) as never,
+        readData: jest.fn(async () => Buffer.from('<b>x</b>')),
+      },
+    })
+    Object.assign(mockRepos, { docMountPoints: container.docMountPoints, docMountBlobs: container.docMountBlobs })
     return blobsGet(
       new Request(`http://localhost:3000/api/v1/mount-points/m-1/blobs/notes/${name}${query}`),
       { params: Promise.resolve({ id: 'm-1', path: ['notes', name] }) } as never

@@ -3,7 +3,8 @@
  *
  * Three searches look across all the operator's stores when no narrower scope
  * is given: the search bar's keyword search, the composer's `#` document
- * menu, and semantic search. They share one rule: every enabled store, less
+ * menu, and semantic search. They share one rule: every store that
+ * may be read, frozen ones included (`storeMayBeRead`, `capabilities.ts`), less
  * the vaults of archived characters. An archived character is a tombstone,
  * and its vault's contents are not to surface anywhere until the character is
  * brought back.
@@ -33,14 +34,14 @@ export interface SearchableStoresOptions {
 
 export interface SearchableStores {
   stores: DocMountPoint[];
-  /** How many enabled stores there were before anything was left out. */
-  enabledCount: number;
+  /** How many stores that may be read there were before anything was left out. */
+  readableCount: number;
   /** How many stores were left out (archived vaults and the caller's own exclusions). */
   excludedCount: number;
   /** Set when every character vault was left out because the archived ones could not be told apart. */
   vaultsUnread?: true;
   /**
-   * The ids of the enabled stores that belong to the search and whose rows
+   * The ids of the stores that belong to the search and whose rows
    * could not be read, when there are any: the search does not cover them.
    */
   unread?: string[];
@@ -57,7 +58,7 @@ export function storesNotSearched({ unread, vaultsUnread }: Pick<SearchableStore
 export async function resolveSearchableStores(
   options: SearchableStoresOptions = {},
 ): Promise<SearchableStores> {
-  const { stores: enabled, unread: damaged } = await getRepositories().docMountPoints.findEnabledWithUnread();
+  const { stores: readable, unread: damaged } = await getRepositories().docMountPoints.findReadableWithUnread();
 
   const excluded = new Set<string>(options.exclude ?? []);
   let vaultsUnread: true | undefined;
@@ -69,18 +70,18 @@ export async function resolveSearchableStores(
       { error: getErrorMessage(error) },
     );
     vaultsUnread = true;
-    for (const mp of enabled) {
+    for (const mp of readable) {
       if (mp.storeType === 'character') excluded.add(mp.id);
     }
   }
 
   const wanted = options.only && options.only.length > 0 ? new Set(options.only) : null;
   const covered = (id: string): boolean => !excluded.has(id) && (!wanted || wanted.has(id));
-  const stores = enabled.filter(mp => covered(mp.id));
+  const stores = readable.filter(mp => covered(mp.id));
   const unread = damaged.filter(covered);
 
   logger.debug('Resolved the stores a search covers', {
-    enabled: enabled.length,
+    readable: readable.length,
     excluded: excluded.size,
     requested: wanted?.size ?? null,
     inScope: stores.length,
@@ -88,7 +89,7 @@ export async function resolveSearchableStores(
   });
   return {
     stores,
-    enabledCount: enabled.length + damaged.length,
+    readableCount: readable.length + damaged.length,
     excludedCount: excluded.size,
     ...(vaultsUnread ? { vaultsUnread } : {}),
     ...(unread.length > 0 ? { unread } : {}),

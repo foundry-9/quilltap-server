@@ -110,7 +110,7 @@ export class HistoryDocumentUnreadableError extends UnreadableError {
 
 /**
  * Whether a failed look says that there is nothing to read: no file at the
- * path, or a store that is gone or switched off. A store that may be one whose
+ * path, or a store that is gone or out of sight (a frozen store is read like any other). A store that may be one whose
  * row could not be read (`storeUnread`) says nothing of the kind.
  */
 function saysNothingThere(error: unknown): boolean {
@@ -123,7 +123,7 @@ function saysNothingThere(error: unknown): boolean {
 
 /**
  * A document's text and mtime, or null when there is nothing to read: no file
- * at the path, or its store is gone or switched off.
+ * at the path, or its store is gone or out of sight (a frozen store is read like any other).
  *
  * @throws when the file is there, or may be, and could not be read: the disk or
  *   the database failed, or the folder of its store is away. What a caller

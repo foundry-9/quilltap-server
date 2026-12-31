@@ -8,7 +8,7 @@ jest.mock('@/lib/file-storage/lantern-store-bridge', () => ({
   getLanternBackgroundsStore: jest.fn(async () => ({ mountPointId: 'lantern-mp' })),
 }))
 jest.mock('@/lib/file-storage/project-store-bridge', () => ({
-  getProjectDocumentStore: jest.fn(async () => ({ mountPointId: 'project-mp', mountPointName: 'Project store' })),
+  getProjectDocumentStoreToRead: jest.fn(async () => ({ mountPointId: 'project-mp', mountPointName: 'Project store' })),
 }))
 jest.mock('@/lib/repositories/factory', () => ({
   getRepositories: jest.fn(() => {

@@ -924,7 +924,7 @@ async function* streamFiles(
 
   for (const entry of entries) {
     // Wrapped, so that "left out" and "its bytes are not there" stay apart.
-    const answer = await leftOut.one('library_file', async () => ({ read: await readStoredFileBytes(entry.link, { unreadable: 'throw' }) }));
+    const answer = await leftOut.one('library_file', async () => ({ read: await readStoredFileBytes(entry.link, { unreadable: 'throw', ownView: true }) }));
     if (!answer) continue;
     const { read } = answer;
     if (!read) {

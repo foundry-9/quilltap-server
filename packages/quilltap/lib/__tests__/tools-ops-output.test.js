@@ -136,10 +136,10 @@ describe('sync', () => {
     expect(validate(schemaFor('stores sync'), r.json.data)).toEqual([]);
   });
 
-  it('exits 7 (CONFLICT) with the server\'s sentence when the store is switched off', async () => {
-    const refusal = 'Cannot sync the document store "Lore": the store is disabled. Enable it and try again.';
+  it('exits 7 (CONFLICT) with the server\'s sentence when the store is frozen', async () => {
+    const refusal = 'Cannot sync the document store "Lore": the store is frozen. Unfreeze it and try again.';
     global.fetch = fetchWithStatus(writeServerLock(root), async () => jsonResponse(409, { error: refusal }));
-    const line = ['stores', 'sync', 'Lore', path.join(root, 'out'), '--dry-run', '--data-dir', root, '-p', '3999'];
+    const line = ['stores', 'sync', 'Lore', path.join(root, 'out'), '--data-dir', root, '-p', '3999'];
     const text = await runLine(line);
     expect(text.code).toBe(7);
     expect(text.stderr).toContain(`Error: ${refusal}`);

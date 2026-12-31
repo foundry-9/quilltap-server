@@ -46,6 +46,14 @@ describe('saving a picture', () => {
     return { ...salon, server };
   };
 
+  it('leaves the album of a frozen store out', async () => {
+    await open({ [albums]: { albums: [
+      { mountPointId: 'f', name: 'Bertram Vole', kind: 'character', isUserCharacter: true, frozen: true },
+      { mountPointId: 'a', name: 'Ada Thimble', kind: 'character', isDefault: true },
+    ] } });
+    expect([...dialog()!.querySelectorAll('option')].map((one) => one.value)).toEqual(['a']);
+  });
+
   it('offers the chat’s albums, the operator’s own first chosen, and files it with its caption', async () => {
     const { server, until, toasts } = await open({ [save]: { data: { mountPoint: 'Ada Thimble', relativePath: 'photos/map.png' } } });
     expect(dialog()!.textContent).toContain('Ada Thimble (you)');
@@ -222,17 +230,17 @@ describe('attaching from the library', () => {
   it('lists the places files are kept, but no character’s vault', async () => {
     const store = (id: string, name: string, more: object = {}) => ({ id, name, mountType: 'database', storeType: 'documents', enabled: true, ...more });
     new SalonServer(lines(), {}, {
-      'GET /api/v1/mount-points': { mountPoints: [store('u', 'Uploads', { isUploadsStore: true }), store('s', 'The Ledger'), store('v', 'A Vault', { storeType: 'character' }), store('off', 'Shut', { enabled: false })] },
+      'GET /api/v1/mount-points': { mountPoints: [store('u', 'Uploads', { isUploadsStore: true }), store('s', 'The Ledger'), store('v', 'A Vault', { storeType: 'character' }), store('off', 'The Cold Room', { enabled: false }), store('raw', 'Half made', { enabled: false, conversionStatus: 'converting' })] },
       'GET /api/v1/projects': { projects: [{ id: 'p', name: 'The Emerald Affair' }] },
       [`GET /api/v1/chats/${CHAT_ID}?action=group-stores`]: { stores: [store('g', 'The Club')] },
-      [`GET /api/v1/chats/${CHAT_ID}?action=photo-albums`]: { albums: [{ name: 'Ada Thimble', kind: 'character', characterId: 'c', isUserCharacter: true }] },
+      [`GET /api/v1/chats/${CHAT_ID}?action=photo-albums`]: { albums: [{ name: 'Ada Thimble', kind: 'character', characterId: 'c', isUserCharacter: true, frozen: true }] },
     });
     const { session, until } = await openSalon(DialoguedSalon);
     session.libraryPickerOpen.set(true);
     const cards = () => [...(dialog()?.querySelectorAll('.qt-card .font-medium') ?? [])].map((c) => c.textContent);
-    await until(() => expect(cards()).toEqual(['Quilltap Uploads', 'Ada Thimble\u0027s Photos', 'The Club', 'The Emerald Affair', 'The Ledger']));
+    await until(() => expect(cards()).toEqual(['Quilltap Uploads', 'Ada Thimble\u0027s Photos', 'The Club', 'The Emerald Affair', 'The Ledger', 'The Cold Room']));
     [...dialog()!.querySelectorAll<HTMLButtonElement>('.qt-card')].at(-1)!.click();
-    await until(says('Browse Files — The Ledger'));
+    await until(says('Browse Files — The Cold Room'));
     button(dialog()!, 'Back').click();
     await until(says('Choose File Source'));
   });

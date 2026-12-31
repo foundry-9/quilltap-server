@@ -125,8 +125,8 @@ No stored description or prompt exists (or `look: true` was asked for) and the i
 **keep_image says the picture is already kept.**
 Delete the old copy with `doc_delete_file` and keep it again with the new caption.
 
-**keep_image says the store is disabled or is being converted.**
-The picture was not kept. The store it names is the character's vault. Open the Scriptorium and turn **Enabled** back on for it, or wait until the conversion has finished, and have the character keep the picture again.
+**keep_image says that the place where the picture is kept cannot be changed right now.**
+The picture was not kept, because the character's vault is frozen or being converted. The character is not told which. Open the Scriptorium and untick **Frozen** for the vault, or wait until the conversion has finished, and have the character keep the picture again.
 
 **show_image says there is no kept picture for that ID.**
 The picture is not in this character's album. Call `keep_image` first. If the character only wants to know what it shows, use `describe_image`.

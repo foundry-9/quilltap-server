@@ -98,7 +98,7 @@ export interface MessageSearchResult extends BaseSearchResult {
 }
 
 /**
- * A document inside any enabled document store (character vaults included,
+ * A document inside any document store that may be read (character vaults included,
  * archived ones excluded). `id` is the document's link row id; `url` is the
  * standalone deep link — the safe default that notifies no chat. The in-chat
  * open is an upgrade applied by the click handler, which addresses the
@@ -135,7 +135,7 @@ export interface SearchGroup {
 
 /** What a search of the document stores leaves out because it could not be read. */
 export interface StoresNotSearched {
-  /** How many enabled stores have a row that could not be read. */
+  /** How many stores have a row that could not be read. */
   unreadStores?: number
   /** Set when no character's vault was searched, because the archived characters could not be told apart. */
   vaultsUnread?: true

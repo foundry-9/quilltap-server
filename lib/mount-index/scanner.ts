@@ -28,11 +28,12 @@ import { afterChange } from './after-change';
 import { assertBasePathAvailable, checkBasePathAvailability } from './base-path-availability';
 import { foldStorePath } from './store-path-fold';
 import {
-  closeOtherNames, flagsOf, folderBackedStores, isClosedAsMarkdown, isClosedFileRenamed, markdownNameInStores, noteClosedInPlace, noteEntryGone, otherNamesOf,
+  closeOtherNames, flagsOf, folderBackedStores, folderStoresWithNamesToChange, isClosedAsMarkdown, isClosedFileRenamed, markdownNameInStores, noteClosedInPlace, noteEntryGone, otherNamesOf,
   policyAmongNames, textCloses,
 } from './hard-link-names';
 import { namesOnDisk } from './names-on-disk';
 import { documentOfTemporary, isLeftBehind, isSafetyCopy, isWriteLeftover } from './write-leftovers';
+import { storeMayBeRead } from './capabilities';
 import { mayHaveFrontmatter } from './unindexed-file-policy';
 import { HeldUploadError } from '@/lib/database/repositories/held-upload-error';
 import { dropDiskEntry } from './disk-entry';
@@ -578,7 +579,9 @@ async function indexBehindLock(
  */
 export async function closeNamesOnDisk(absolutePath: string, { onlyLeftOut = false }: { onlyLeftOut?: boolean } = {}): Promise<number> {
   const stores: Array<{ store: DocMountPoint; base: string }> = [];
-  for (const store of (await folderBackedStores()).values()) {
+  // The indexer looks only in the stores that may be read. A name that is about to go is
+  // the caller's change, and what it leaves behind is asked of every store.
+  for (const store of (await (onlyLeftOut ? folderBackedStores() : folderStoresWithNamesToChange())).values()) {
     // A store whose folder is away has no name to close.
     const base = await fs.realpath(store.basePath).catch(() => null);
     if (base !== null) stores.push({ store, base });
@@ -594,6 +597,12 @@ export async function closeNamesOnDisk(absolutePath: string, { onlyLeftOut = fal
       if (!isInside(base, name, false)) continue;
       const relativePath = path.relative(base, name);
       if (onlyLeftOut && indexedFileType(store, relativePath)) continue;
+      // It takes no entry, and its file is not opened: the name cannot be closed.
+      if (!storeMayBeRead(store)) {
+        logger.info('A name of a closed file is in a store that is out of sight; it cannot be closed there', { mountPointId: store.id });
+        failed++;
+        continue;
+      }
       try {
         const outcome = await processMountFile(store, name, relativePath, { asMarkdown: true });
         // The entry is the upload's, and cannot say that the file beside it is closed.
@@ -1133,7 +1142,8 @@ export async function updateMountPointTotals(mountPointId: string): Promise<void
 
 /**
  * The end of a scan that ran to its end: the counts, the date, and the store's
- * mark back to idle. Counts that could not be read do not keep the claim: the
+ * mark back to idle. A store that was frozen while its first scan ran gets no date
+ * (`updateLastScanned`): it waits for a person like any other. Counts that could not be read do not keep the claim: the
  * scan is over, and a store left marked as scanning refuses every later scan,
  * conversion and delete until the next start.
  */

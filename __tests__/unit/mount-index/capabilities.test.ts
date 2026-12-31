@@ -51,7 +51,7 @@ describe('deriveMountCapabilities', () => {
     });
   });
 
-  it('denies everything on a disabled mount', () => {
+  it('denies everything on a frozen mount', () => {
     expect(deriveMountCapabilities(makeMount({ enabled: false }))).toEqual({
       canWrite: false,
       canDelete: false,
@@ -131,12 +131,12 @@ describe('assertStoreWritable', () => {
     expect(storeWriteRefusal(makeMount(), verb)).toBeNull();
   });
 
-  it.each(VERBS)('refuses %s on a disabled store with CONFLICT, naming the store and the reason', (verb) => {
+  it.each(VERBS)('refuses %s on a frozen store with CONFLICT, naming the store and the reason', (verb) => {
     const err = refusalOf(makeMount({ name: 'Lore', enabled: false }), verb);
     expect(err).toBeInstanceOf(FileOpError);
     expect(err.code).toBe('CONFLICT');
     expect(err.message).toContain('"Lore"');
-    expect(err.message).toContain('the store is disabled');
+    expect(err.message).toContain('the store is frozen');
   });
 
   it.each(VERBS)('refuses %s while the store is being converted to the database', (verb) => {
@@ -164,7 +164,7 @@ describe('assertStoreWritable', () => {
     expect(refusalOf(mount, 'index').message).toMatch(/^Cannot index the files of the document store /);
   });
 
-  it('names the conversion, not the switch, when a disabled store is also mid-conversion', () => {
+  it('names the conversion, not the switch, when a frozen store is also mid-conversion', () => {
     const err = refusalOf(makeMount({ enabled: false, conversionStatus: 'deconverting' }), 'write');
     expect(err.message).toContain('being written back to a folder');
   });

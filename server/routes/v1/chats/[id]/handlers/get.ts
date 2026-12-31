@@ -98,7 +98,7 @@ export async function handleGet(
       'mailbox': () => handleGetMailbox(req, chatId, ctx),
       'run-tool-choices': () => handleRunToolChoices(req, chatId, ctx),
       // `?all=true` is the Open-Document picker's "look everywhere" mode
-      // (every enabled store, not just this chat's reach).
+      // (every store that may be read, not just this chat's reach).
       'accessible-stores': () =>
         handleAccessibleStores(chatId, ctx, { all: requestUrl(req).searchParams.get('all') === 'true' }),
       'get-background': () => handleGetStoryBackground(chatId, ctx),

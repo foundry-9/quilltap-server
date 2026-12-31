@@ -28,6 +28,7 @@ const moduleLogger = logger.child({ module: 'import:store-overwrites' });
 
 const REFUSED: Record<SwapRefusal, string> = {
   conversion: 'is being converted, so it was left as it is. Import the file again when the conversion has finished.',
+  frozen: 'is frozen, so it was left as it is. To replace it, unfreeze it in the Scriptorium and import the file again.',
   scan: 'is being scanned, so it was left as it is. Import the file again when the scan has finished.',
   changed: 'was changed while the import ran, so it was left as it is. Import the file again to replace it.',
   gone: 'was deleted while the import ran, so nothing was imported into it.',
@@ -39,8 +40,8 @@ type Stored = Record<'mountPoints' | 'folders' | 'documents' | 'blobs', Set<stri
 const nothingStored = (): Stored => ({ mountPoints: new Set(), folders: new Set(), documents: new Set(), blobs: new Set() });
 
 interface Build {
-  /** The store in the file. */
-  readonly source: Pick<ExportedDocumentStore, 'id' | 'name'>;
+  /** The store in the file. An import freezes no store that is here: its switch is not taken over, only spoken of. */
+  readonly source: Pick<ExportedDocumentStore, 'id' | 'name'> & Partial<Pick<ExportedDocumentStore, 'enabled'>>;
   /** The store here that is overwritten. */
   readonly here: Pick<DocMountPoint, 'id' | 'name'>;
   settings: StoreSettings;
@@ -73,6 +74,11 @@ function named({ source, here }: Pick<Build, 'source' | 'here'>): string {
   return foldStoreName(source.name) === foldStoreName(here.name)
     ? `Document store "${here.name}"`
     : `Document store "${here.name}" ("${source.name}" in the file)`;
+}
+
+/** What is said of a store here that was replaced by one that was frozen where the file was made. */
+export function keptOpenWarning(store: string): string {
+  return `${store} was frozen where it was exported. An import does not freeze a store that is already here, so it was replaced and is not frozen. Freeze it in the Scriptorium if you want that.`;
 }
 
 /** The driver's codes for a value that a column does not take. */
@@ -255,9 +261,7 @@ export class StoreOverwrites {
       this.stored.mountPoints.add(build.here.id);
       for (const kind of ['folders', 'documents', 'blobs'] as const) for (const id of build.stored[kind]) this.stored[kind].add(id);
       this.counts.linkMeta += build.linkMeta;
-      if (build.settings.enabled === false) {
-        this.warnings.push(`${named(build)} was switched off where it was exported, so it is switched off here now. Nothing can be saved in it, and a character or project that keeps its files there cannot be edited, until you enable it in the Scriptorium.`);
-      }
+      if (build.source.enabled === false) this.warnings.push(keptOpenWarning(named(build)));
       await this.settle(builtId, build.here.id);
     }
   }

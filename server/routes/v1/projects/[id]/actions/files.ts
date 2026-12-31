@@ -12,7 +12,7 @@ import { folderPathOfLink } from '@/lib/files/refiled-folder';
 import { exists } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { badRequest, errorResponse, notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
-import { getProjectDocumentStore } from '@/lib/file-storage/project-store-bridge';
+import { getProjectDocumentStoreToRead } from '@/lib/file-storage/project-store-bridge';
 import { classifyMount, projectStoreRefusal, resolveProjectStore } from '@/lib/mount-index/reach';
 import { getUserUploadsStore, requireUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge';
 import { moveFile, FileOpError } from '@/lib/mount-index/file-ops';
@@ -62,10 +62,10 @@ export async function handleListFiles(
     // with stale on-disk storageKeys after Stage 1 archives the directory).
     // The store the project names is listed whatever backs it; a project that
     // names none falls to the store an upload would go to.
-    const official = await resolveProjectStore(projectId, { requireEnabled: false, context: 'project-files-list' });
+    const official = await resolveProjectStore(projectId, { for: 'row', context: 'project-files-list' });
     const primaryStore = official.store
       ? { mountPointId: official.store.id, mountPointName: official.store.name }
-      : await getProjectDocumentStore(projectId);
+      : await getProjectDocumentStoreToRead(projectId);
     logger.debug('Listing project files', {
       projectId,
       officialStoreStatus: official.status,
@@ -146,11 +146,11 @@ type ProjectOwnStore =
  * and `remove-file` out of it, so what they move is what the Files card shows.
  */
 async function findProjectOwnStore(projectId: string, context: string): Promise<ProjectOwnStore> {
-  const official = await resolveProjectStore(projectId, { requireEnabled: false, context });
+  const official = await resolveProjectStore(projectId, { for: 'row', context });
   if (official.store) {
     return { ok: true, mountPointId: official.store.id, mountPointName: official.store.name };
   }
-  const fallback = await getProjectDocumentStore(projectId);
+  const fallback = await getProjectDocumentStoreToRead(projectId);
   if (fallback) return { ok: true, ...fallback };
   logger.debug('[Projects v1] Project has no store of its own', { projectId, status: official.status, context });
   return {

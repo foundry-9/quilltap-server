@@ -11,8 +11,11 @@
 import { createContextParamsHandler, dispatchAction, type RequestContext } from '@/lib/api/middleware';
 import { uploadChatFile, type ConflictResolution } from '@/lib/chat-files';
 import { logger } from '@/lib/logger';
-import { notFound, badRequest, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
+import { notFound, badRequest, refusalResponse, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { documentHiddenFromCharacters, postLibrarianAttachAnnouncement } from '@/lib/services/librarian-notifications/writer';
+import { whyOutOfSight } from '@/lib/mount-index/hidden-from-characters';
+import { STORE_OUT_OF_SIGHT } from '@/lib/mount-index/capabilities';
+import { StoreOutOfSightError } from '@/lib/mount-index/file-op-error';
 import { generateImageDescription } from '@/lib/chat/file-attachment-fallback';
 import { isInAlbum } from '@/lib/photos/album-places';
 import { buildAttachDescriptionFromKeptImage } from '@/lib/photos/keep-image-markdown';
@@ -376,6 +379,14 @@ async function handleAttachMountFile(
   const mountFile = await repos.docMountFiles.findByMountPointAndPath(mountPointId, relativePath);
   if (!mountFile) {
     return notFound('Mount-point file');
+  }
+
+  // The door of the store comes before what the file says of itself. What the database
+  // holds for a store that is out of sight is not attached either: a model would read it.
+  const outOfSight = await whyOutOfSight(mountPointId);
+  if (outOfSight) {
+    logger.info('[Chats v1 Files] Refused to attach a file of a store that is out of sight', { chatId, mountPointId, outOfSight });
+    return refusalResponse(new StoreOutOfSightError(STORE_OUT_OF_SIGHT[outOfSight]));
   }
 
   // Attaching hands the file to the characters of the chat, and the Librarian's

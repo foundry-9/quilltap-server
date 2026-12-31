@@ -75,7 +75,7 @@ In a single album, clicking a picture opens the enlarged view instead. Use its a
 
 ## The ⋮ menu on a picture
 
-Every picture has a **⋮** menu with the same choices as a file on the Files page. Which ones appear depends on the store the picture is in. A picture in a disabled store cannot be renamed, moved or deleted. The choices are:
+Every picture has a **⋮** menu with the same choices as a file on the Files page. Which ones appear depends on the store the picture is in. A picture in a frozen store cannot be renamed, moved or deleted. The choices are:
 
 - **Open**: the detail card (on My Photos) or the enlarged view (in a single album).
 - **Rename**, **Move to…**, **Copy to…** and **Hard link to…**: change the file's name or put it in another store or folder. A hard link puts the same picture in a second place without a second copy.
@@ -95,7 +95,7 @@ Choose **Edit description…** in the picture's **⋮** menu, here or on the Fil
 
 A caption may have several lines. The detail card shows all of it, as one paragraph. Save an empty description to remove it. The change applies to this copy only. If the same picture is also in another album, that copy keeps its own caption.
 
-A caption cannot be changed while the picture's store is disabled or being converted.
+A caption cannot be changed while the picture's store is frozen or being converted.
 
 ## Searching
 
@@ -120,15 +120,15 @@ Deleting is permanent. Quilltap has no trash to recover from.
 
 **My Photos is empty.** Nothing has been saved yet. Save an image from a chat as described above. Pictures kept by characters are in their own albums, not in My Photos. Use the album list to look at them.
 
-**A save says the store is disabled or is being converted.** Nothing was saved. Wait until the conversion has finished, or open the Scriptorium, edit the store and turn **Enabled** back on. Then save the picture again. The dialog does not list the album of a disabled store.
+**A save says the store is frozen or is being converted.** Nothing was saved. Wait until the conversion has finished, or open the Scriptorium, edit the store and untick **Frozen**. Then save the picture again. The dialog does not list the album of a frozen store. You can still look at that album on the Photos page.
 
-**I saved a picture to My Photos and it is not there.** The Quilltap Uploads store may be disabled. Its pictures are not listed while it is off, and nothing can be saved to it. Turn **Enabled** on for it in the Scriptorium.
+**I saved a picture to My Photos and it is not there.** The Quilltap Uploads store may be frozen, if an earlier version turned it off. Its pictures are still listed, but nothing new can be saved to it. Untick **Frozen** for it in the Scriptorium.
 
 **Search finds nothing.** Try a different wording, or describe the scene rather than a name. If it never finds anything, check that you have an embedding profile set up, and give newly saved pictures a little time to be indexed.
 
 **A picture I saved is not under My Photos.** You may have chosen a character's album in the save dialog. Use the album list on this page to switch to that character.
 
-**Move to… or Delete is missing from the menu.** The picture's store is disabled or busy converting. Open the Scriptorium and check the store.
+**Move to… or Delete is missing from the menu.** The picture's store is frozen or busy converting. Open the Scriptorium and check the store.
 
 **The delete asked a second question.** The picture is in use. Read the list it shows. Click **Cancel** to keep the picture, or confirm to remove it from those uses as well.
 

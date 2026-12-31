@@ -237,7 +237,7 @@ describe('reach becomes a research scope', () => {
     await resolveConsultReach('chat', CONTEXT, CHAT as never)
     expect(mockTierPool).toHaveBeenCalledWith(
       { characterId: 'char-riya', characterIds: ['char-marcus'], projectId: 'proj-1' },
-      { includeParticipants: true, roster: 'gated', enabled: 'ignore' }
+      { includeParticipants: true, roster: 'gated', outOfSight: 'keep' }
     )
   })
 
@@ -247,7 +247,7 @@ describe('reach becomes a research scope', () => {
     expect(mockPeers).not.toHaveBeenCalled()
     expect(mockTierPool).toHaveBeenCalledWith(
       { characterId: 'char-riya', characterIds: undefined, projectId: 'proj-1' },
-      { includeParticipants: false, roster: 'gated', enabled: 'ignore' }
+      { includeParticipants: false, roster: 'gated', outOfSight: 'keep' }
     )
     expect(reach).toEqual({ ok: true, mountPool: { ...POOL, characterMountPointId: null } })
     // Her group stores, the project's and General stay.
@@ -270,7 +270,7 @@ describe('reach becomes a research scope', () => {
     expect(mockPeers).not.toHaveBeenCalled()
     expect(mockTierPool).toHaveBeenCalledWith(
       { characterId: 'char-riya', characterIds: undefined, projectId: null },
-      { includeParticipants: true, roster: 'gated', enabled: 'ignore' }
+      { includeParticipants: true, roster: 'gated', outOfSight: 'keep' }
     )
   })
 

@@ -23,6 +23,7 @@
  */
 
 import path from 'path';
+import { storeMayBeRead } from '@/lib/mount-index/capabilities'
 import { truncateText } from '@/lib/utils/truncate-text'
 import { logger } from '@/lib/logger';
 import { requireUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge';
@@ -58,8 +59,8 @@ import { buildMountBlobUrl } from '@/lib/files/mount-file-url';
 const USER_LINKED_BY_NAME = 'You';
 
 /**
- * The one rule for which stores belong to `/photos`: every enabled store
- * except a character vault, whose `photos/` folder is the character's album.
+ * The one rule for which stores belong to `/photos`: every store that may be
+ * read, frozen ones included, except a character vault, whose `photos/` folder is the character's album.
  */
 function isUserGalleryMount(mountPoint: { storeType?: string | null }): boolean {
   return mountPoint.storeType !== 'character';
@@ -335,7 +336,7 @@ async function resolveGallerySource(input: SaveToUserGalleryInput): Promise<Gall
 
 /**
  * List the user's gallery entries — every `photos/` link across every
- * enabled non-character mount point, deduped by sha256 — or, with
+ * non-character mount point that may be read, deduped by sha256 — or, with
  * `mountPointId`, the `photos/` links in that one store. With `query` set, ranks by
  * semantic similarity over the saved markdown (prompt + scene + caption +
  * tags); otherwise returns most-recent first.
@@ -353,8 +354,8 @@ export async function listUserGallery(
   const effectiveOffset = Math.max(0, offset ?? 0);
 
   // 1. Fan out across the album's stores and collect links whose
-  //    relativePath lives under `photos/`: one named store, or every enabled
-  //    non-character store. Quilltap is single-user, so we don't filter by
+  //    relativePath lives under `photos/`: one named store, or every
+  //    non-character store that may be read. Quilltap is single-user, so we don't filter by
   //    userId at the link layer.
   const mountPoints = await resolveAlbumMountPoints(mountPointId ?? null, repos);
   logger.debug('Listing user gallery', {
@@ -503,18 +504,18 @@ export async function listUserGallery(
 
 /**
  * The stores an album reads: the named store alone, or — for the operator's
- * own gallery — every enabled non-character store.
+ * own gallery — every non-character store that may be read.
  */
 async function resolveAlbumMountPoints(
   mountPointId: string | null,
   repos: ReturnType<typeof getRepositories>
 ): Promise<DocMountPoint[]> {
   if (!mountPointId) {
-    const enabled = await repos.docMountPoints.findEnabled();
-    return enabled.filter(isUserGalleryMount);
+    const readable = await repos.docMountPoints.findReadable();
+    return readable.filter(isUserGalleryMount);
   }
   const mountPoint = await repos.docMountPoints.findById(mountPointId);
-  if (!mountPoint || !mountPoint.enabled) {
+  if (!mountPoint || !storeMayBeRead(mountPoint)) {
     throw new Error(`Album not found: ${mountPointId}`);
   }
   return [mountPoint];

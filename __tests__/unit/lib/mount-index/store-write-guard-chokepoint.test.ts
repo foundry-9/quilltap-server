@@ -179,8 +179,8 @@ describe('the writers\' guard', () => {
 
   it('a sync asks when it starts, and again before its first change', () => {
     const source = read('lib/mount-index/sync/index.ts')
-    expect(bodyOf(source, 'syncMountPoint')).toMatch(/await assertSyncable\(mountPoint\)/)
-    expect(bodyOf(source, 'runSync')).toMatch(/loadStoreForWrite\([^)]*\);\s*if \(now\) await assertSyncable\(now\);\s*await applyPlan\(/)
+    expect(bodyOf(source, 'syncMountPoint')).toMatch(/await assertSyncable\(mountPoint, options\)/)
+    expect(bodyOf(source, 'runSync')).toMatch(/loadStoreForWrite\([^)]*\);\s*if \(now\) await assertSyncable\(now, options\);\s*await applyPlan\(/)
     const plan = bodyOf(source, 'applyPlan')
     for (const change of ['applyStoreAction(', 'applyDiskAction(']) {
       expect(source.split(change)).toHaveLength(plan.split(change).length)

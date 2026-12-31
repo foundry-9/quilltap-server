@@ -22,6 +22,7 @@ import { isTextFile } from '@/lib/doc-edit/path-resolver';
 import type { DocMountFile, DocMountFileLinkWithContent, DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { FileOpError } from './file-op-error';
 import { normaliseRelativePath, detectNativeText, mimeForExtension } from './path-utils';
+import { assertStoreMayBeRead, storeMayBeRead, storeOutOfSight } from './capabilities';
 import { resolveFsAbsolute } from './file-ops';
 import { findHeldUpload } from './indexed-place';
 import { createServiceLogger } from '@/lib/logging/create-logger';
@@ -30,7 +31,7 @@ const logger = createServiceLogger('MountIndex:ReadFile');
 
 export type FileEncoding = 'utf-8' | 'base64';
 
-export interface ReadMountFileOptions {
+export interface ReadMountFileOptions extends OwnView {
   /** Force an encoding. Default: utf-8 for text-like files, base64 for binary. */
   encoding?: FileEncoding;
   /** Line window start (0-based), text/UTF-8 only. */
@@ -92,16 +93,42 @@ async function loadMount(mountPointId: string): Promise<DocMountPoint> {
 }
 
 /**
+ * `ownView`: the person looks at a file, or exports it. Only then is an upload that
+ * the database holds for a store that is out of sight served
+ * ({@link uploadOfUnopenedStore}); a character, a model and a copy into another place
+ * get nothing of such a store.
+ */
+export interface OwnView {
+  ownView?: boolean;
+}
+
+/** Refuse a file by its link before anything is served of it, a kept thumbnail or a "not modified" included. */
+export async function assertLinkMayBeViewed(link: Pick<DocMountFileLinkWithContent, 'mountPointId' | 'relativePath'>): Promise<void> {
+  const mp = await loadMount(link.mountPointId);
+  if (!storeMayBeRead(mp)) await uploadOfUnopenedStore(mp, normaliseRelativePath(link.relativePath));
+}
+
+/** The entry the index has at a path. A read that fails throws: it is not "no such file". */
+const entryAt = (mp: DocMountPoint, rel: string): Promise<DocMountFileLinkWithContent | null> =>
+  withStrictRepositoryFailures(() => getRepositories().docMountFileLinks.findByMountPointAndPath(mp.id, rel));
+
+/**
  * Fetch the raw bytes + metadata for a mount file, regardless of storage shape.
  * Used by the `?raw=1` streaming path and as the basis for the JSON envelope.
  */
 export async function readMountFileBytes(
   mountPointId: string,
-  relativePath: string
+  relativePath: string,
+  { ownView = false }: OwnView = {},
 ): Promise<MountFileBytes> {
   const repos = getRepositories();
   const mp = await loadMount(mountPointId);
   const rel = normaliseRelativePath(relativePath);
+
+  if (!storeMayBeRead(mp)) {
+    if (!ownView) assertStoreMayBeRead(mp);
+    return readBlobOf(await uploadOfUnopenedStore(mp, rel));
+  }
 
   if (isFilesystemMount(mp)) {
     const abs = resolveFsAbsolute(mp, rel);
@@ -125,7 +152,7 @@ export async function readMountFileBytes(
 
   // Database mount: documents (text) live in doc_mount_documents, everything
   // else in doc_mount_blobs. The link row tells us which.
-  const link = await withStrictRepositoryFailures(() => repos.docMountFileLinks.findByMountPointAndPath(mp.id, rel));
+  const link = await entryAt(mp, rel);
   if (!link) throw new FileOpError(`File not found: ${rel}`, 'SOURCE_NOT_FOUND');
 
   if (link.fileType === 'markdown' || link.fileType === 'txt' || link.fileType === 'json' || link.fileType === 'jsonl') {
@@ -142,6 +169,24 @@ export async function readMountFileBytes(
   }
 
   return readBlobOf(link);
+}
+
+/**
+ * What may be served of a store that is out of sight: an upload whose bytes the
+ * database holds, in a store whose folder nobody has opened. The index alone says
+ * which that is; the folder is not looked at.
+ *
+ * @throws StoreOutOfSightError for everything else, there or not
+ */
+async function uploadOfUnopenedStore(mp: DocMountPoint, rel: string): Promise<DocMountFileLinkWithContent> {
+  const link = storeOutOfSight(mp) === 'never-opened' ? await entryAt(mp, rel) : null;
+  if (link?.source === 'database') {
+    logger.debug('Reading an upload of a store whose folder is not open yet', { mountPointId: mp.id, relativePath: rel, linkId: link.id });
+    return link;
+  }
+  logger.debug('Refused to read a file of a store that is out of sight', { mountPointId: mp.id, relativePath: rel });
+  assertStoreMayBeRead(mp);
+  throw new FileOpError(`File not found: ${rel}`, 'SOURCE_NOT_FOUND');
 }
 
 /** The bytes of a file kept as a blob, with what its row says of them. */
@@ -173,11 +218,11 @@ export async function readMountFile(
   const mp = await loadMount(mountPointId);
   const rel = normaliseRelativePath(relativePath);
 
-  const raw = await readMountFileBytes(mp.id, rel);
+  const raw = await readMountFileBytes(mp.id, rel, options);
 
   // mtime: filesystem stat, or the lastModified of the document or blob link.
   let mtime = Date.now();
-  if (isFilesystemMount(mp)) {
+  if (isFilesystemMount(mp) && storeMayBeRead(mp)) {
     try {
       const stat = await fs.stat(resolveFsAbsolute(mp, rel));
       mtime = stat.mtime.getTime();
@@ -186,7 +231,7 @@ export async function readMountFile(
       if (upload) mtime = new Date(upload.lastModified).getTime();
     }
   } else {
-    const link = await withStrictRepositoryFailures(() => repos.docMountFileLinks.findByMountPointAndPath(mp.id, rel));
+    const link = await entryAt(mp, rel);
     if (link?.lastModified) mtime = new Date(link.lastModified).getTime();
   }
 

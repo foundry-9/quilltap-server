@@ -3,8 +3,8 @@
  *
  * Four tiers in order, **the wearer's own vault > their groups' stores > the
  * project's stores > Quilltap General**, through the forward walk
- * (`resolveTieredMountPool`, `roster: 'open'`, `enabled: 'require'`: the
- * project roster is not consulted and a disabled store is left out). Archived
+ * (`resolveTieredMountPool`, `roster: 'open'`, `outOfSight: 'drop'`: the
+ * project roster is not consulted and a store that is out of sight is left out). Archived
  * disguises are dropped.
  *
  * **Not shadowed.** This is a picker for the operator, not a lookup: two
@@ -105,7 +105,7 @@ export async function loadDisguisePool(
   const repos = opts.repos ?? getRepositories();
   const projectId = opts.projectId ?? null;
   const [tiers, groups, ownTag, projectTag] = await Promise.all([
-    resolveTieredMountPool({ characterId, projectId }, { roster: 'open', enabled: 'require' }),
+    resolveTieredMountPool({ characterId, projectId }, { roster: 'open', outOfSight: 'drop' }),
     groupMountsFor(characterId),
     characterOrigin(repos, characterId),
     projectOrigin(repos, projectId),

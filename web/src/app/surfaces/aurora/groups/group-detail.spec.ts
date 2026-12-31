@@ -245,7 +245,7 @@ describe('qt-group-detail', () => {
     await settle(bed.fixture);
     button('Link').click();
     await bed.until(() => expect(text(header())).toBe('The Scriptorium 1 store linked'));
-    expect(text(bed.element)).toContain('Almanacs database (disabled)');
+    expect(text(bed.element)).toContain('Almanacs database (frozen)');
     expect(text(bed.element)).toContain('1 file • 2.0 KB');
     button('Unlink document store').click();
     await bed.until(() => expect(text(header())).toBe('The Scriptorium 0 stores linked'));

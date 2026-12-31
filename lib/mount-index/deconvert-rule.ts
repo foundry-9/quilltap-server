@@ -109,3 +109,19 @@ export async function storesStrandedInFolder(stores: ReadonlyArray<StoreKind>): 
     return null;
   }
 }
+
+/**
+ * The ids of those of `stores` that are built-in, for the store lists: none of them
+ * can be frozen (`built-in-stores.ts`), and one that an older version switched off
+ * is said to be. Null when the pointers could not be read; the caller then leaves
+ * the fact out.
+ */
+export async function storesBuiltIn(stores: ReadonlyArray<Pick<DocMountPoint, 'id'>>): Promise<Set<string> | null> {
+  try {
+    const builtIn = await builtInStoreNames();
+    return new Set(stores.filter(({ id }) => builtIn.has(id)).map(({ id }) => id));
+  } catch (error) {
+    logger.warn('Could not tell which stores are built in', { stores: stores.length, error: getErrorMessage(error) });
+    return null;
+  }
+}

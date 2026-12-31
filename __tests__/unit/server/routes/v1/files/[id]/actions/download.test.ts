@@ -20,6 +20,9 @@ jest.mock('@/lib/logger', () => ({
   },
 }));
 
+// Whether the store may be read is `stores-out-of-sight.integration.test.ts`'s to ask.
+jest.mock('@/lib/mount-index/read-file', () => ({ assertLinkMayBeViewed: jest.fn(async () => undefined) }));
+
 jest.mock('@/lib/files/stored-file-ref', () => ({
   resolveStoredFile: jest.fn(async () => null),
   readStoredFileBytes: jest.fn(),

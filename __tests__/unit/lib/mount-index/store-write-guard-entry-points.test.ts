@@ -363,8 +363,8 @@ describe.each([
   });
 });
 
-describe('a store that is disabled', () => {
-  const reason = /the store is disabled/;
+describe('a store that is frozen', () => {
+  const reason = /the store is frozen/;
   beforeEach(() => {
     stores[T] = { ...stores[T], enabled: false };
     stores[F] = { ...stores[F], enabled: false };

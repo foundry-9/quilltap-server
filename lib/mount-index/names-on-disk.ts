@@ -27,6 +27,10 @@
  *    walked. A name is counted once, however many stores have it in their folder. A
  *    file whose other names are all outside the stores (a backup tool's copy) has no
  *    Markdown name here, and stays as open as its own name leaves it.
+ *  - A store that is out of sight is walked only for a change that Quilltap is about to
+ *    make (`folderStoresWithNamesToChange`), after every other store and only while names are
+ *    missing. A read, a scan and a start never walk it. Nothing but the size of the folder
+ *    limits the walk: it goes through all of its subfolders, and not through links.
  *  - A folder or a Markdown file that cannot be looked at may be the name, so the
  *    answer is then `unknown`, for a minute, after which the walk is made again.
  *    Whoever is asked for the file now closes it; nobody records it as closed.
@@ -354,9 +358,18 @@ async function lookAtNames(absolutePath: string, folders: readonly string[], eve
   }
 }
 
-/** Whether the file at a path has a Markdown name in one of these store folders. */
-export async function markdownNameOnDisk(absolutePath: string, folders: readonly string[]): Promise<MarkdownNameAnswer> {
-  return (await lookAtNames(absolutePath, folders, false)).markdown;
+/**
+ * Whether the file at a path has a Markdown name in one of these store folders.
+ * `maybeElsewhere`: there is a store that is not looked at, so "no" stands only when as many
+ * names were found as the disk says the file has; else the answer is `unknown`.
+ */
+export async function markdownNameOnDisk(
+  absolutePath: string, folders: readonly string[], { maybeElsewhere = false }: { maybeElsewhere?: boolean } = {},
+): Promise<MarkdownNameAnswer> {
+  const { markdown, all } = await lookAtNames(absolutePath, folders, false);
+  if (markdown !== 'no' || all || !maybeElsewhere) return markdown;
+  logger.debug('A name of a file may be in a store that is not looked at', { absolutePath });
+  return 'unknown';
 }
 
 /**

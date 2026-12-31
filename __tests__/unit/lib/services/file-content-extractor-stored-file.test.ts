@@ -9,6 +9,7 @@ import { extractFileContent } from '@/lib/services/file-content-extractor'
 import { readStoredFileBytes } from '@/lib/files/stored-file-ref'
 import type { StoredFileRecord } from '@/lib/files/stored-file-records'
 import type { DocMountLinkMeta } from '@/lib/schemas/mount-index.types'
+import { useFakeRepositories } from '../../../helpers/fake-repositories'
 
 jest.mock('@/lib/logger', () => {
   const log = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), child: jest.fn() }
@@ -33,6 +34,8 @@ function record(link: Record<string, unknown>, meta: Partial<DocMountLinkMeta> |
 describe('extractFileContent on a stored file', () => {
   beforeEach(() => {
     mockRead.mockReset()
+    // The extractor asks whether the file's store may be read before it answers (S9.P33).
+    useFakeRepositories({ docMountPoints: { findById: async () => ({ id: 'mp', enabled: true, mountType: 'database', conversionStatus: null, lastScannedAt: null }) as never } })
   })
 
   it('answers an image by its link caption, reading no bytes', async () => {

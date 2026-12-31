@@ -9,6 +9,7 @@
  * Projects section. `unread` names what could not be read, so that `stores`
  * may be missing some.
  */
+import { storeMayBeRead } from '@/lib/mount-index/capabilities';
 import { notFound, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { castGroupMounts } from '@/lib/mount-index/reach';
 import { readForTier } from '@/lib/mount-index/unread-tier';
@@ -43,8 +44,7 @@ export async function handleGetGroupStores(
 
   for (const id of mountIds) {
     const mp = await readForTier(unread, { tier: 'group', ownerId: null }, () => repos.docMountPoints.findById(id));
-    if (!mp) continue;
-    if (!mp.enabled) continue;
+    if (!mp || !storeMayBeRead(mp)) continue;
     if (mp.mountType !== 'database') continue;
     if (mp.storeType === 'character') continue;
 

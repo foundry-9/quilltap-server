@@ -17,7 +17,7 @@ import { sameStorePath } from '@/lib/mount-index/store-path-fold';
 import { possibleStoredBlobPaths } from '@/lib/mount-index/blob-transcode';
 import { detectNativeText, mimeForExtension } from '@/lib/mount-index/path-utils';
 import { writeDocToolBlob } from '@/lib/file-storage/doc-tool-blob-bridge';
-import { FileOpError } from '@/lib/mount-index/file-op-error';
+import { FileOpError, storeShutForCharacter } from '@/lib/mount-index/file-op-error';
 import { guardStoreWriteById } from '@/lib/mount-index/store-write-guard';
 import { ownVaultCoreRefusal } from '@/lib/characters/vault/core-guard';
 import { getRepositories } from '@/lib/repositories/factory';
@@ -349,13 +349,16 @@ export async function handleWriteBlob(
   if (!mp) {
     return { success: false, error: noSuchStore(target.mountPoint, unread) };
   }
-  // A store that is being converted (or is disabled) takes no blob. Asked
+  // A store that is being converted (or is frozen) takes no blob. Asked
   // here, where the store row can be read in either process, so the refusal
   // is a plain tool error and nothing is sent to the parent to be refused
   // there. The byte pipeline asks again before it writes.
   try {
     await guardStoreWriteById(mp.id, 'write', { door: 'doc_write_blob', relativePath: target.path });
   } catch (err) {
+    // Without the store's name, as every other doc tool answers it.
+    const shut = storeShutForCharacter(err);
+    if (shut !== null) return { success: false, error: shut };
     if (err instanceof FileOpError) {
       return { success: false, error: `${err.message} Nothing was written.` };
     }

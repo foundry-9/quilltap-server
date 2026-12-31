@@ -39,7 +39,7 @@ Every row in **The Shelves** has a checkbox, and all of them start ticked. Untic
 | **Characters** | Names, aliases, titles, identity, description, manifesto, personality, first message, example dialogues, physical description, system prompts and scenarios. |
 | **Groups** | Group names, descriptions and instructions. |
 | **Projects** | Project names, descriptions and instructions. |
-| **Documents** | Text documents in every enabled document store in the Scriptorium (Quilltap's document stores), including project files. |
+| **Documents** | Text documents in every document store in the Scriptorium that is not frozen (Quilltap's document stores), including project files. |
 | **Scenarios** | General, project and group scenarios. A character's own scenarios are part of **Characters**. |
 | **Letters** | Mail in your characters' mailboxes. |
 | **The Atlas**, **Wardrobe**, **Inventory**, **Disguises** | The files that hold those items. |
@@ -94,7 +94,7 @@ Until the queued jobs finish, a search by meaning may still find a record by its
 - File and folder names, and the names of document stores. Rename those in the Scriptorium.
 - Records of tool calls in a chat, and the scenario text a chat was started with.
 - Archived characters, their vaults and their memories.
-- Document stores that are disabled, and a store that is being converted.
+- Document stores that are frozen, and a store that is being converted.
 - Uploaded files such as PDFs and Word documents, and picture captions.
 - Text files in a photo album: the `photos/` folder of a character's vault, a project's or group's store, or Quilltap General. When `photos` is a symbolic link, the folder it leads to is left alone as well. If Quilltap cannot read where the link leads, it leaves the whole store alone and says so.
 - Custom tool definitions, theme drafts, roleplay templates, prompt templates and tags.

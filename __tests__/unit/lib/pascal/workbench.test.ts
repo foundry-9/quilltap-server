@@ -74,6 +74,7 @@ function primeWorld(world: World) {
   mockGetRepositories.mockReturnValue({
     docMountPoints: {
       findEnabled: jest.fn(async () => mountRows),
+      findReadable: jest.fn(async () => mountRows),
       findById: jest.fn(async (id: string) => mountRows.find((m) => m.id === id) ?? null),
     },
     projects: {
@@ -134,7 +135,7 @@ beforeEach(() => {
 })
 
 describe('buildCustomToolLibrary', () => {
-  it('lists every definition in every enabled store, with attachments', async () => {
+  it('lists every definition in every store that may be read, with attachments', async () => {
     primeWorld({
       mounts: {
         'mount-general': { 'Tools/a.tool.json': tool('alpha') },

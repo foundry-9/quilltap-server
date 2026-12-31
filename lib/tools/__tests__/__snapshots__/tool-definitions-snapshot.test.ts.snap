@@ -2499,7 +2499,7 @@ exports[`tool definitions: derived OpenAI parameters searchScriptoriumBrahma: pa
     },
     "scope": {
       "default": "all",
-      "description": "Which document stores the \`documents\` and \`knowledge\` sources reach into. The Brahma Console searches every enabled document store regardless of scope, so this parameter has no practical effect here.",
+      "description": "Which document stores the \`documents\` and \`knowledge\` sources reach into. The Brahma Console searches every document store regardless of scope, so this parameter has no practical effect here.",
       "enum": [
         "all",
         "project",

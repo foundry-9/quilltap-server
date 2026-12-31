@@ -47,8 +47,8 @@ beforeEach(() => {
     },
     connections: { findApiKeyById: async () => ({ key_value: 'made-up' }) as never },
     docMountPoints: {
-      findEnabled: async () => [HARBOR] as never,
-      findEnabledWithUnread: async () => ({ stores: [HARBOR], unread: [] }) as never,
+      findReadable: async () => [HARBOR] as never,
+      findReadableWithUnread: async () => ({ stores: [HARBOR], unread: [] }) as never,
     },
     characters: { findAllRaw: async () => [] },
     docMountFileLinks: {
@@ -108,7 +108,7 @@ describe('what the document search leaves out because it could not be read', () 
   })
 
   it('counts the stores whose rows are damaged', async () => {
-    repos.mocks.docMountPoints.findEnabledWithUnread.mockResolvedValue({ stores: [HARBOR], unread: ['mp-2'] } as never)
+    repos.mocks.docMountPoints.findReadableWithUnread.mockResolvedValue({ stores: [HARBOR], unread: ['mp-2'] } as never)
     expect(await answerOf()).toMatchObject({ status: 200, body: { results: [], unreadStores: 1 } })
   })
 
@@ -127,6 +127,6 @@ describe('what the document search leaves out because it could not be read', () 
     expect(status).toBe(200)
     expect(body).not.toHaveProperty('vaultsUnread')
     expect(searchDocumentChunks).toHaveBeenCalledWith(expect.anything(), expect.objectContaining(scope))
-    expect(repos.mocks.docMountPoints.findEnabledWithUnread).not.toHaveBeenCalled()
+    expect(repos.mocks.docMountPoints.findReadableWithUnread).not.toHaveBeenCalled()
   })
 })

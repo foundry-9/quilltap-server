@@ -16,7 +16,7 @@ import { z } from 'zod';
 import { logger } from '@/lib/logger';
 import { created, storeWriteErrorResponse, serverError, badRequest, conflict, errorResponse, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { storeAdminFailure } from '@/lib/api/store-admin-failure';
-import { storesStrandedInFolder, storesThatMayDeconvert } from '@/lib/mount-index/deconvert-rule';
+import { storesBuiltIn, storesStrandedInFolder, storesThatMayDeconvert } from '@/lib/mount-index/deconvert-rule';
 import { createStore } from '@/lib/mount-index/store-admin';
 import { searchDocumentChunks } from '@/lib/mount-index/document-search';
 import {
@@ -78,6 +78,7 @@ async function handleListMountPoints({ repos }: RequestContext): Promise<ApiResp
     // Null when the owners could not be read: the field is then left out.
     const mayDeconvert = await storesThatMayDeconvert(mountPoints);
     const stranded = await storesStrandedInFolder(mountPoints);
+    const builtIn = await storesBuiltIn(mountPoints);
 
     // Enrich mount points with embedded chunk count
     const enriched = mountPoints.map(mp => ({
@@ -86,6 +87,7 @@ async function handleListMountPoints({ repos }: RequestContext): Promise<ApiResp
       isUploadsStore: mp.id === uploadsMountPointId,
       mayDeconvert: mayDeconvert?.has(mp.id),
       strandedInFolder: stranded?.has(mp.id),
+      builtIn: builtIn?.has(mp.id),
     }));
 
     logger.debug('[Mount Points v1] Listed mount points', {

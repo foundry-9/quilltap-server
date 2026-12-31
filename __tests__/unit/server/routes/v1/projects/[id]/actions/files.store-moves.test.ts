@@ -15,7 +15,7 @@ jest.mock('@/lib/logger', () => {
   logger.child = jest.fn(() => logger)
   return { logger }
 })
-jest.mock('@/lib/file-storage/project-store-bridge', () => ({ getProjectDocumentStore: jest.fn() }))
+jest.mock('@/lib/file-storage/project-store-bridge', () => ({ getProjectDocumentStoreToRead: jest.fn() }))
 jest.mock('@/lib/mount-index/reach', () => ({
   resolveProjectStore: jest.fn(),
   projectStoreRefusal: jest.fn(),
@@ -34,7 +34,7 @@ jest.mock('@/lib/mount-index/database-store', () => ({
 }))
 
 import { handleAddFile, handleRemoveFile } from '@/server/routes/v1/projects/[id]/actions/files'
-import { getProjectDocumentStore } from '@/lib/file-storage/project-store-bridge'
+import { getProjectDocumentStoreToRead } from '@/lib/file-storage/project-store-bridge'
 import { getUserUploadsStore, requireUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge'
 import { classifyMount, projectStoreRefusal, resolveProjectStore } from '@/lib/mount-index/reach'
 import { moveFile } from '@/lib/mount-index/file-ops'
@@ -88,7 +88,7 @@ beforeEach(() => {
     projectName: 'The Estate',
   })
   jest.mocked(projectStoreRefusal).mockReturnValue(null)
-  jest.mocked(getProjectDocumentStore).mockResolvedValue(null)
+  jest.mocked(getProjectDocumentStoreToRead).mockResolvedValue(null)
   jest.mocked(getUserUploadsStore).mockResolvedValue({ mountPointId: UPLOADS })
   jest.mocked(requireUserUploadsStore).mockResolvedValue({ mountPointId: UPLOADS })
   jest.mocked(classifyMount).mockImplementation(async (id: string) => {
@@ -132,7 +132,7 @@ describe('add-file', () => {
 
   it('moves into the store an upload would go to when the project names none', async () => {
     jest.mocked(resolveProjectStore).mockResolvedValue({ store: null, status: 'unset', mountPointId: null, storeName: null, projectName: 'The Estate' })
-    jest.mocked(getProjectDocumentStore).mockResolvedValue({ mountPointId: PROJECT_STORE, mountPointName: 'The Estate Files' })
+    jest.mocked(getProjectDocumentStoreToRead).mockResolvedValue({ mountPointId: PROJECT_STORE, mountPointName: 'The Estate Files' })
     const ctx = makeCtx(UPLOADS)
     expect((await handleAddFile(jsonReq('POST'), PROJECT_ID, ctx as never)).status).toBe(200)
     expect(moveFile).toHaveBeenCalledWith(expect.objectContaining({ destMountPointId: PROJECT_STORE }))

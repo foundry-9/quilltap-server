@@ -28,7 +28,7 @@ import { getGeneralMountPointId, getUserUploadsMountPointId } from '@/lib/instan
 import { ensureOwnerOfficialStore } from '@/lib/mount-index/ensure-owner-store';
 import { storeMountFile } from '@/lib/mount-index/store-file';
 import { saveLinkToCharacterGallery } from '@/lib/photos/character-gallery-service';
-import { listAllPhotoAlbumOptions, type PhotoAlbumOption } from '@/lib/photos/photo-album-options';
+import { listAllPhotoAlbumOptions, takesPictures, type PhotoAlbumOption } from '@/lib/photos/photo-album-options';
 import { saveImageToAlbum } from '@/lib/photos/save-image-to-album';
 import { saveToUserGallery } from '@/lib/photos/user-gallery-service';
 import { getRepositories } from '@/lib/repositories/factory';
@@ -44,7 +44,7 @@ const OFF = { enabled: false };
 const CONVERTING = { conversionStatus: 'converting' };
 const WRITING_BACK = { conversionStatus: 'deconverting' };
 const SAID = {
-  off: expect.stringMatching(/^Cannot write to the document store ".+": the store is disabled\. Enable it and try again\.$/),
+  off: expect.stringMatching(/^Cannot write to the document store ".+": the store is frozen\. Unfreeze it and try again\.$/),
   converting: expect.stringMatching(/^Cannot write to the document store ".+": it is being converted to a database-backed store\. Try again/),
   writingBack: expect.stringMatching(/^Cannot write to the document store ".+": it is being written back to a folder\. Try again/),
 };
@@ -207,12 +207,12 @@ describe("the albums a chat's Save Image dialog offers", () => {
     id: crypto.randomUUID(), type: 'CHARACTER', characterId: id, controlledBy, displayOrder, isActive: true, status: 'active',
     createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
   });
-  /** The ids offered, and the one the dialog opens on. */
+  /** The ids the dialog offers, those of frozen stores that it leaves out, and the one it opens on. */
   const offered = async (chatId: string) => {
     const answer = await handleGetPhotoAlbums(chatId, { repos: getRepositories(), user: { id: SINGLE_USER_ID } } as never);
     expect(answer.status).toBe(200);
     const { albums } = await answer.json() as unknown as { albums: PhotoAlbumOption[] };
-    return { ids: albums.map((album) => album.mountPointId), chosen: albums.filter((album) => album.isDefault).map((album) => album.mountPointId) };
+    return { ids: albums.filter(takesPictures).map((album) => album.mountPointId), frozen: albums.filter((album) => album.frozen).map((album) => album.mountPointId), chosen: albums.filter((album) => album.isDefault).map((album) => album.mountPointId) };
   };
   let chatId: string;
   let castVault: string;
@@ -241,13 +241,12 @@ describe("the albums a chat's Save Image dialog offers", () => {
     expect(chosen).toEqual([vault]);
   });
 
-  it('leave out a store that is switched off, which would refuse the save, and one that is offered is chosen', async () => {
+  it('mark a store that is frozen, which would refuse the save, and one that takes it is chosen', async () => {
     await put(vault, OFF);
-    expect(await offered(chatId)).toMatchObject({ ids: expect.not.arrayContaining([vault]), chosen: [general] });
+    expect(await offered(chatId)).toMatchObject({ ids: expect.not.arrayContaining([vault]), frozen: [vault], chosen: [general] });
     for (const store of [library, linked, general]) await put(store, OFF);
-    expect(await offered(chatId)).toEqual({ ids: [castVault], chosen: [castVault] });
-    expect((await listAllPhotoAlbumOptions(getRepositories())).map((album) => album.mountPointId))
-      .toEqual(expect.not.arrayContaining([vault]));
+    expect(await offered(chatId)).toMatchObject({ ids: [castVault], chosen: [castVault] });
+    expect((await listAllPhotoAlbumOptions(getRepositories())).find((album) => album.mountPointId === vault)).toMatchObject({ frozen: true });
   });
 
   it('keep a store that is being converted, as the list of every album does: the save says why it has to wait', async () => {
@@ -289,13 +288,13 @@ describe('L171: whoever asked for the save is told which store refused it, and w
   });
 
   it.each([
-    ['switched off', OFF, SAID.off],
-    ['being written back to a folder', WRITING_BACK, SAID.writingBack],
-  ])('in a chat, for a character whose vault is %s', async (_state, state, error) => {
+    ['frozen', OFF],
+    ['being written back to a folder', WRITING_BACK],
+  ])('but not in a chat, where a character whose vault is %s is told only that it cannot be done now', async (_state, state) => {
     await put(vault, state);
     const before = stored();
     const kept = await executeDocEditTool('keep_image' as never, { uuid: picture } as never, { userId: SINGLE_USER_ID, characterId } as never);
-    expect(kept).toMatchObject({ success: false, error });
+    expect(kept).toMatchObject({ success: false, error: expect.stringMatching(/^The place where this is kept cannot be changed right now/) });
     expect(stored()).toEqual(before);
   });
 });

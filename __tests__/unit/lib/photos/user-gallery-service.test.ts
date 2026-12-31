@@ -109,7 +109,7 @@ function buildRepos() {
     },
     docMountPoints: {
       findById: jest.fn(),
-      findEnabled: jest.fn().mockResolvedValue([]),
+      findReadable: jest.fn().mockResolvedValue([]),
       refreshStats: jest.fn().mockResolvedValue(undefined),
     },
     docMountBlobs: {
@@ -311,7 +311,7 @@ describe('listUserGallery', () => {
 
   it('returns an empty list when no enabled mount points have photos/ links', async () => {
     const repos = buildRepos();
-    repos.docMountPoints.findEnabled.mockResolvedValue([{ id: 'mp-uploads' }]);
+    repos.docMountPoints.findReadable.mockResolvedValue([{ id: 'mp-uploads' }]);
     repos.docMountFileLinks.findByMountPointId.mockResolvedValue([]);
     const result = await listUserGallery({ userId: 'user-1', repos: repos as any });
     expect(result).toEqual({ entries: [], total: 0, hasMore: false });
@@ -332,7 +332,7 @@ describe('listUserGallery', () => {
       'mp-project': { id: 'mp-project', storeType: 'documents', enabled: true },
       'mp-vault-charlie': { id: 'mp-vault-charlie', storeType: 'character', enabled: true },
     } as Record<string, { id: string; storeType: string; enabled: boolean }>;
-    repos.docMountPoints.findEnabled.mockResolvedValue(Object.values(stores));
+    repos.docMountPoints.findReadable.mockResolvedValue(Object.values(stores));
     repos.docMountPoints.findById.mockImplementation(async (id: string) => stores[id] ?? null);
     repos.docMountFileLinks.findByMountPointId.mockImplementation(async (id: string) => {
       if (id === 'mp-uploads') {
@@ -389,7 +389,7 @@ describe('listUserGallery', () => {
     expect(result.entries.map(e => e.linkId)).toEqual(['l-old']);
   });
 
-  it('refuses an album that does not exist or is disabled', async () => {
+  it('refuses an album that does not exist or may not be read', async () => {
     const repos = buildRepos();
     seedThreeStores(repos);
 

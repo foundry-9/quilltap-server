@@ -166,7 +166,7 @@ describe('resolveOwnerStore', () => {
 })
 
 describe('resolveProjectStore (#425)', () => {
-  const strict = { requireEnabled: true }
+  const strict = { for: 'write' } as const
 
   it('hands back the store the project names, with its row', async () => {
     const found = await resolveProjectStore('manor', strict, repos() as never)
@@ -192,22 +192,34 @@ describe('resolveProjectStore (#425)', () => {
     await expect(resolveProjectStore(null, strict, repos() as never)).resolves.toMatchObject({ status: 'no-project' })
   })
 
-  it('a disabled store is withheld under requireEnabled, and the refusal names it', async () => {
+  it('a frozen store is read, and withheld from a writer by a refusal that names it', async () => {
     stores['proj-official'].enabled = false
 
     const strictResult = await resolveProjectStore('manor', strict, repos() as never)
-    expect(strictResult).toMatchObject({ store: null, status: 'disabled', mountPointId: 'proj-official', storeName: 'Manor Papers' })
-    expect(projectStoreRefusal(strictResult)).toContain('"Manor Papers" is disabled')
+    expect(strictResult).toMatchObject({ store: null, status: 'frozen', mountPointId: 'proj-official', storeName: 'Manor Papers' })
+    expect(projectStoreRefusal(strictResult)).toContain('"Manor Papers" is frozen')
 
-    const lax = await resolveProjectStore('manor', { requireEnabled: false }, repos() as never)
-    expect(lax.status).toBe('disabled')
-    expect(lax.store).toBe(stores['proj-official'])
-    expect(projectStoreRefusal(lax)).toBeNull()
+    for (const wanted of ['read', 'row'] as const) {
+      const lax = await resolveProjectStore('manor', { for: wanted }, repos() as never)
+      expect(lax.status).toBe('frozen')
+      expect(lax.store).toBe(stores['proj-official'])
+      expect(projectStoreRefusal(lax)).toBeNull()
+    }
+  })
+
+  it('a store whose folder nobody has opened here is withheld from a reader too', async () => {
+    Object.assign(stores['proj-official'], { enabled: false, mountType: 'filesystem', lastScannedAt: null })
+    for (const wanted of ['read', 'write'] as const) {
+      const found = await resolveProjectStore('manor', { for: wanted }, repos() as never)
+      expect(found).toMatchObject({ store: null, status: 'out-of-sight' })
+      expect(projectStoreRefusal(found)).toContain('has not been opened here yet')
+    }
+    expect((await resolveProjectStore('manor', { for: 'row' }, repos() as never)).store).toBe(stores['proj-official'])
   })
 
   it('a store whose row is gone is missing, and the refusal names its id', async () => {
     stores = {}
-    const found = await resolveProjectStore('manor', { requireEnabled: false }, repos() as never)
+    const found = await resolveProjectStore('manor', { for: 'row' }, repos() as never)
     expect(found).toMatchObject({ store: null, status: 'missing', mountPointId: 'proj-official', storeName: null })
     expect(projectStoreRefusal(found)).toContain('proj-official')
   })

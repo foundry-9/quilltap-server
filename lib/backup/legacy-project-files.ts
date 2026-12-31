@@ -10,8 +10,8 @@
  * the row carried it into a backup. With the table retired (refactor 4.17
  * Phase 11) nothing describes those files, so the backup reads the directory
  * itself: the same projects the stray-file survey leaves alone
- * (`lib/files/stray-files.ts`: `resolveProjectStore(id, { requireEnabled:
- * false }).status === 'unset'`, or a lookup that fails), and the same files
+ * (`lib/files/stray-files.ts`: `resolveProjectStore(id, { for:
+ * 'row' }).status === 'unset'`, or a lookup that fails), and the same files
  * the `files/` scanner lists (no hidden files, no `.meta.json` sidecars, no
  * `_thumbnails/` or migration archive directories, no symlinks).
  *
@@ -56,7 +56,7 @@ export function legacyProjectFileKey(projectId: string, relativePath: string): s
  */
 async function usesLegacyDirectory(projectId: string): Promise<boolean> {
   try {
-    const resolution = await resolveProjectStore(projectId, { requireEnabled: false, context: 'backup' });
+    const resolution = await resolveProjectStore(projectId, { for: 'row', context: 'backup' });
     return resolution.status === 'unset';
   } catch (error) {
     moduleLogger.warn('Could not tell whether a project names a store; backing up its legacy directory', {

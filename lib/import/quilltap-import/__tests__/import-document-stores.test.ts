@@ -39,7 +39,8 @@ jest.mock('@/lib/mount-index/store-builds', () => ({
   beginStoreBuild: (forName: string) => mockBegin(forName), dropStoreBuild: jest.fn(), forgetStoreBuild: jest.fn(),
 }));
 jest.mock('@/lib/mount-index/swap-store', () => ({
-  readStoreToOverwrite: () => 'as-read', swapStoreContents: (...args: unknown[]) => mockSwap(...args), StoreSwapRefusedError: class extends Error {},
+  readStoreToOverwrite: () => 'as-read', swapStoreContents: (...args: unknown[]) => mockSwap(...args), 
+  StoreSwapRefusedError: class extends Error { constructor(readonly mountPointId: string, readonly refusal: string) { super(refusal); } },
 }));
 
 jest.mock('@/lib/repositories/factory', () => ({
@@ -139,7 +140,7 @@ it('preserves the archive store id on create (fix 3)', async () => {
 it('overwrites the store matched by id — even after an in-app rename — under that id (fix 2)', async () => {
   // The store was renamed in-app: same id, different name than the archive.
   globalRepos.docMountPoints.findAll.mockResolvedValue([
-    { id: 'store-X', name: 'NewName', mountType: 'database', storeType: 'documents' },
+    { id: 'store-X', name: 'NewName', mountType: 'database', storeType: 'documents', enabled: true },
   ]);
   const idMaps = makeIdMaps();
 
@@ -498,7 +499,7 @@ describe('paths a bundle carries', () => {
 });
 
 describe('host-path stores', () => {
-  it('imports a filesystem store disabled, keeping its basePath for the operator to review', async () => {
+  it('imports a filesystem store frozen, keeping its basePath for the operator to review', async () => {
     globalRepos.docMountPoints.findAll.mockResolvedValue([]);
     const warnings: string[] = [];
     await importDocumentStores(
@@ -507,10 +508,10 @@ describe('host-path stores', () => {
     );
     const [data] = globalRepos.docMountPoints.create.mock.calls[0];
     expect(data).toEqual(expect.objectContaining({ mountType: 'filesystem', basePath: '/home/someone', enabled: false }));
-    expect(warnings.some((w) => w.includes('/home/someone') && w.includes('disabled'))).toBe(true);
+    expect(warnings.some((w) => w.includes('/home/someone') && w.includes('imported frozen'))).toBe(true);
   });
 
-  it('imports an obsidian store disabled', async () => {
+  it('imports an obsidian store frozen', async () => {
     globalRepos.docMountPoints.findAll.mockResolvedValue([]);
     await run([store({ id: 'ob-1', mountType: 'obsidian', basePath: '/vault', enabled: true })], opts('skip'), makeIdMaps());
     const [data] = globalRepos.docMountPoints.create.mock.calls[0];
@@ -534,11 +535,22 @@ describe('host-path stores', () => {
     expect(patch).not.toHaveProperty('mountType');
   });
 
-  it('keeps an existing host-path store\'s enabled flag on overwrite', async () => {
+  it('writes nothing of an existing host-path store that is frozen, and says so', async () => {
     globalRepos.docMountPoints.findAll.mockResolvedValue([
       { id: 'fs-1', name: 'Notes', mountType: 'filesystem', basePath: '/mine', storeType: 'documents', enabled: false },
     ]);
-    await run([store({ id: 'fs-1', name: 'Notes', mountType: 'filesystem', basePath: '/theirs', enabled: true })], opts('overwrite'), makeIdMaps());
+    const warnings: string[] = [];
+    await importDocumentStores([store({ id: 'fs-1', name: 'Notes', mountType: 'filesystem', basePath: '/theirs', enabled: true })],
+      [], [], [], [], opts('overwrite'), {} as never, makeIdMaps(), warnings);
+    expect(globalRepos.docMountPoints.updateSettingsUnlessConverting).not.toHaveBeenCalled();
+    expect(warnings.join(' ')).toContain('"Notes" is frozen');
+  });
+
+  it('keeps an existing host-path store\'s switch on overwrite', async () => {
+    globalRepos.docMountPoints.findAll.mockResolvedValue([
+      { id: 'fs-1', name: 'Notes', mountType: 'filesystem', basePath: '/mine', storeType: 'documents', enabled: true },
+    ]);
+    await run([store({ id: 'fs-1', name: 'Notes', mountType: 'filesystem', basePath: '/theirs', enabled: false })], opts('overwrite'), makeIdMaps());
     const [, patch] = globalRepos.docMountPoints.updateSettingsUnlessConverting.mock.calls[0];
     // Not named, so not written.
     expect(patch).not.toHaveProperty('enabled');

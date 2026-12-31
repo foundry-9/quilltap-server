@@ -12,6 +12,10 @@
  * a screen or a search: a disk that does not answer reads there as "no linked
  * album".
  *
+ * A store that is out of sight (`storeMayBeRead`) is not looked at: its album is what is
+ * under `photos/`, and with `strict` every picture in it counts as one, so that nothing is
+ * deleted on a guess.
+ *
  * @module photos/album-places
  */
 
@@ -20,13 +24,14 @@ import { getErrorMessage } from '@/lib/error-utils';
 import { getRepositories } from '@/lib/repositories/factory';
 import { checkBasePathAvailability } from '@/lib/mount-index/base-path-availability';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
-import { diskPathOf, leadsNowhere } from '@/lib/mount-index/indexed-place';
+import { storeMayBeRead } from '@/lib/mount-index/capabilities';
+import { diskPathOf, leadsNowhere, type StoreFolder } from '@/lib/mount-index/indexed-place';
 import { searchDocumentChunks, type DocumentSearchOptions } from '@/lib/mount-index/document-search';
 import { isInsideStoreFolder, sameStorePath } from '@/lib/mount-index/store-path-fold';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { isPhotosRelativePath, PHOTOS_FOLDER } from './photos-paths';
 
-type AlbumStore = Pick<DocMountPoint, 'id' | 'mountType' | 'basePath'>;
+type AlbumStore = StoreFolder & Pick<DocMountPoint, 'id'>;
 
 /** `strict`: throw when the disk could not be asked, and do not answer "no linked album". */
 export interface AlbumQuestion {
@@ -43,7 +48,7 @@ export interface AlbumQuestion {
  *   (an unplugged drive), since everything in it then reads as not there
  */
 export async function linkedAlbumFolder(store: AlbumStore | null, { strict = false }: AlbumQuestion = {}): Promise<string | null> {
-  if (!store?.basePath || store.mountType === 'database') return null;
+  if (!store?.basePath || store.mountType === 'database' || !storeMayBeRead(store)) return null;
   const context = { context: 'photos.album-places', mountPointId: store.id, strict };
   try {
     if (strict) {
@@ -66,6 +71,7 @@ export async function linkedAlbumFolder(store: AlbumStore | null, { strict = fal
 
 /** A test for the paths of one store: is the picture there in its album? `strict` as for {@link linkedAlbumFolder}. */
 export async function albumPathTester(store: AlbumStore | null, question: AlbumQuestion = {}): Promise<(relativePath: string) => boolean> {
+  if (question.strict && store && !storeMayBeRead(store)) return () => true;
   const linked = await linkedAlbumFolder(store, question);
   return (relativePath) => isPhotosRelativePath(relativePath) || (linked !== null && isInsideStoreFolder(relativePath, linked));
 }

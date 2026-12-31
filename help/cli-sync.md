@@ -21,7 +21,7 @@ Before version 4.17 the command was `quilltap sync`. Since version 4.20.0 that s
 
 - **The Quilltap server must be running.** The store's files are written through the server, so that they are re-indexed and made searchable. If it is not running, the tool says so, changes nothing and exits with status 6. It finds the server through the port the instance's server recorded in its lock when it started, unless you pass `--port` or `--server-url`, and it checks that the server is the one holding the instance. It never guesses a port.
 - **The store must be database-backed.** Stores that live in Quilltap's own database work. A store that already points at a folder on disk (a filesystem or Obsidian store) is refused, because it already is a folder. Use `quilltap stores list` to see each store's type, and see the Document Stores page for the store types.
-- **The store must be switched on.** A store whose **Enabled** setting is off is refused, even in a dry run, and nothing changes on either side. Click the pencil on the store's card in the Scriptorium, turn **Enabled** on and save.
+- **A frozen store is only read.** If the store is frozen, you can copy it out with `--direction to-disk`, and a dry run works in every direction. A sync that would change the store (`--direction to-store`, or both ways, which is the default) is refused, and nothing changes on either side. To unfreeze the store, click the pencil on its card in the Scriptorium, untick **Frozen** and save.
 - **The store must exist.** The tool never creates a store. If the name is wrong it prints "No document store found". The folder, on the other hand, is created for you if it is missing, except in a dry run.
 - **The folder is found by the server, not by your terminal.** In the usual setup both are the same computer and you will not notice. If you run Quilltap in Docker, the folder must be inside a path that is shared into the container. `quilltap stores docker-mounts` lists the shares your stores need. A folder outside a shared path is refused, even in a dry run, because files written there would disappear when the container is recreated.
 
@@ -158,7 +158,7 @@ The action lines go to standard output. Warnings and the one-line summary go to 
 | 3 | No store has that name. |
 | 4 | Two stores share that name; use the UUID. |
 | 6 | The Quilltap server could not be reached. |
-| 7 | At least one conflict is unresolved, or the store cannot be synced right now: it is switched off, is being converted or scanned, or already has a sync running. The same code is used when the folder holds the sync record of another store. |
+| 7 | At least one conflict is unresolved, or the store cannot be synced right now: it is frozen and the sync would change it, it is being converted or scanned, or already has a sync running. The same code is used when the folder holds the sync record of another store. |
 
 A dry run uses the same codes, so a script can check for a clean plan before running the real sync. A mistake in the command line prints `Error:` and changes nothing; a conflict prints the report.
 
@@ -196,7 +196,7 @@ quilltap stores sync Lore ~/Documents/lore --prefer store            # the files
 
 **"is a filesystem store".** The store is not database-backed. There is nothing to sync.
 
-**"Cannot sync the document store ...: the store is disabled."** The store is switched off, and nothing was changed. Turn **Enabled** on in the store's settings and run the sync again. A sync that has begun to change files finishes, even if you switch the store off while it runs.
+**"Cannot sync the document store ...: the store is frozen. Unfreeze it and try again."** The sync would have changed a frozen store, and nothing was changed. Untick **Frozen** in the store's settings and run the sync again, or add `--direction to-disk` to copy the store out without changing it. A sync that has begun to change files finishes, even if you freeze the store while it runs.
 
 **"A sync ... is already running", "being converted", "being written back to a folder" or "wait for that to finish".** Only one sync can run for a store at a time, and a store cannot be synced while it is being converted or scanned. Wait for the other task to finish.
 

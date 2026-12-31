@@ -10,7 +10,7 @@
  * own — there is no conversation to notify. A delete is the exception: chats
  * that have the file open are told that it was closed there.
  *
- * GET  /api/v1/documents?action=accessible-stores - every enabled store (always "look everywhere")
+ * GET  /api/v1/documents?action=accessible-stores - every store that may be read (always "look everywhere")
  * POST /api/v1/documents?action=recent-documents  - recently-opened documents across all chats
  * POST /api/v1/documents?action=open-document     - read a document, or create a blank one
  * POST /api/v1/documents?action=read-document     - read file content for the editor
@@ -30,7 +30,7 @@ import type { DocEditScope } from '@/lib/doc-edit';
 import {
   STANDALONE_ACCESS_CONTEXT,
   classifyResolvedTarget,
-  listAllEnabledStores,
+  listAllReadableStores,
   resolveGeneralLibrary,
   resolveOperatorDocPath,
 } from '@/lib/documents/operator-doc-actions';
@@ -104,7 +104,7 @@ const STANDALONE_LOG: DocumentHttpLog = { subject: 'standalone document' };
 // ============================================================================
 
 /**
- * Every enabled store — the standalone picker is always in "look everywhere"
+ * Every store that may be read — the standalone picker is always in "look everywhere"
  * mode, since with no chat there is no narrower reach to default to. No
  * `projectLibrary` either (that button is the chat picker's project shortcut);
  * project-official mounts appear in the store accordions like any other store.
@@ -117,7 +117,7 @@ async function handleAccessibleStores(
 ): Promise<ApiResponse> {
   try {
     const generalLibrary = await resolveGeneralLibrary(repos);
-    const stores = await listAllEnabledStores(repos, {
+    const stores = await listAllReadableStores(repos, {
       exclude: new Set(generalLibrary ? [generalLibrary.mountPointId] : []),
     });
     return successResponse({ stores, projectLibrary: null, generalLibrary });

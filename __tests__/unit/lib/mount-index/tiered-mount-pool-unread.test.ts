@@ -39,14 +39,14 @@ beforeEach(() => {
 });
 
 const unread = (tier: string, ownerId: string | null) => ({ tier, ownerId, error: expect.any(String) });
-const walk = (over: { roster?: 'gated' | 'open'; enabled?: 'require' | 'ignore'; peers?: string[] } = {}) =>
+const walk = (over: { roster?: 'gated' | 'open'; outOfSight?: 'drop' | 'keep'; peers?: string[] } = {}) =>
   resolveTieredMountPool(
     { characterId: 'ada', characterIds: over.peers, projectId: 'manor' },
-    { roster: over.roster ?? 'gated', enabled: over.enabled ?? 'ignore', includeParticipants: !!over.peers },
+    { roster: over.roster ?? 'gated', outOfSight: over.outOfSight ?? 'keep', includeParticipants: !!over.peers },
   );
 
 it('nothing is unread when every read is made', async () => {
-  expect(await walk({ peers: ['bo'], enabled: 'require' })).toEqual({
+  expect(await walk({ peers: ['bo'], outOfSight: 'drop' })).toEqual({
     characterMountPointId: 'vault-ada',
     participantMountPointIds: ['vault-bo'],
     groupMountPointIds: ['g1-official', 'g1-linked', 'g2-official', 'g2-linked'],
@@ -100,11 +100,11 @@ describe('the group tier', () => {
   });
 });
 
-it('a store that cannot be looked up is left out as unread, and a disabled one is only left out', async () => {
-  repos.mocks.docMountPoints.findById.mockImplementation((async (id: string) => ({ id, enabled: id !== 'g1-linked' })) as never);
-  expect(await walk({ enabled: 'require' })).toMatchObject({ groupMountPointIds: ['g1-official', 'g2-official', 'g2-linked'], unread: [] });
+it('a store that cannot be looked up is left out as unread, and one that may not be read is only left out', async () => {
+  repos.mocks.docMountPoints.findById.mockImplementation((async (id: string) => ({ id, enabled: id !== 'g1-linked', conversionStatus: 'idle', mountType: 'filesystem', lastScannedAt: null })) as never);
+  expect(await walk({ outOfSight: 'drop' })).toMatchObject({ groupMountPointIds: ['g1-official', 'g2-official', 'g2-linked'], unread: [] });
   repos.failReads('docMountPoints', 'findById');
-  const pool = await walk({ enabled: 'require' });
+  const pool = await walk({ outOfSight: 'drop' });
   expect(pool).toMatchObject({ characterMountPointId: null, groupMountPointIds: [], projectMountPointIds: [], globalMountPointId: null });
   expect([...new Set(pool.unread.map(({ tier }) => tier))]).toEqual(['character', 'group', 'project', 'general']);
 });

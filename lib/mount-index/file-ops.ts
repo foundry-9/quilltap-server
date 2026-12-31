@@ -70,6 +70,7 @@ import { sameStorePath } from './store-path-fold';
 import { assertNameSuitsContent, copyDatabaseFile, DatabaseStoreError, deleteDatabaseDocument, moveDatabaseFile } from './database-store';
 import { assertStoreFolderReachable, resolveFsAbsolute, resolveFsEntry } from './resolve-fs-absolute';
 import { reindexLinkGroupSiblings, reindexOtherNamesOnDisk } from './link-groups';
+import { assertStoreMayBeRead } from './capabilities';
 import { guardStoreWrite } from './store-write-guard';
 import { isJobChild } from '@/lib/process/runtime';
 import { DEFAULT_DOCUMENT_POLICY, type DocumentPolicy } from '@/lib/doc-edit/document-policy';
@@ -321,6 +322,7 @@ async function sourceExistsOrThrow(
   mp: DocMountPoint,
   relativePath: string
 ): Promise<SourceInfo> {
+  assertStoreMayBeRead(mp);
   // Named through a linked folder, the file's entry is under its own path.
   const link = await withStrictRepositoryFailures(() => findFileEntry(mp, relativePath));
   const isUploads = link?.source === 'database' && (await findUploadBesideFile(mp, relativePath)) !== null;
@@ -495,7 +497,7 @@ async function copyFileUnpublished(opts: CopyOpts): Promise<FileOpResult> {
   const destMount = await loadMount(opts.destMountPointId);
   const sourceRel = normaliseRelativePath(opts.sourcePath);
   const destRel = normaliseRelativePath(opts.destPath);
-  // The source is only read, so a disabled or converting store may be copied from.
+  // The source is only read, so a frozen or converting store may be copied from.
   guardStoreWrite(destMount, 'moveIn', { door: 'file-ops.copyFile', relativePath: destRel });
 
   const sourceInfo = await sourceExistsOrThrow(sourceMount, sourceRel);

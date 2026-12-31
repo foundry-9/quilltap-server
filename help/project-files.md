@@ -137,7 +137,7 @@ The **The Scriptorium** card on the project page lists other document stores lin
 
 The project's files live in one store: the project's own. Quilltap does not use a different store, or a folder elsewhere, when that store cannot be used. The action fails with a message that names the store.
 
-- **The store is disabled.** Open the Scriptorium, edit the store, and turn **Enabled** back on.
+- **The store is frozen.** Open the Scriptorium, edit the store, and untick **Frozen**.
 - **The store reads a folder on disk.** Characters can still read and write its files, but chat attachments cannot be saved into it. Put the file in the folder yourself, or use **Convert** on the store's card to make it database-backed. See [The Scriptorium: Document Stores](mount-points.md).
 - **The store was deleted.** Restart Quilltap. It gives the project a new store when it starts.
 

@@ -35,7 +35,7 @@ import { Icon } from '../../../ui/icon';
                   <p class="qt-label truncate">{{ store.name }}</p>
                   <span class="qt-text-xs qt-bg-muted px-2 py-0.5 rounded-full flex-shrink-0">{{ store.mountType }}</span>
                   @if (!store.enabled) {
-                    <span class="qt-text-xs qt-text-secondary flex-shrink-0">(disabled)</span>
+                    <span class="qt-text-xs qt-text-secondary flex-shrink-0">(frozen)</span>
                   }
                 </div>
                 <p class="qt-text-xs qt-text-secondary mt-1">

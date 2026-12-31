@@ -23,11 +23,24 @@ import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict
 import type { DocMountFileLinkWithContent, DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { isEvictedCloudPlaceholder } from '@/lib/files/cloud-placeholder';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
+import { assertStoreMayBeRead, storeMayBeRead, type StoreReading } from './capabilities';
 import { FileOpError } from './file-op-error';
 import { foldDiskPath } from './same-disk-file';
 import { sameStorePath } from './store-path-fold';
 
 const logger = createServiceLogger('MountIndex:IndexedPlace');
+
+/**
+ * A folder that files are looked for in. **Every look in here asks first whether the
+ * store may be read** (`storeMayBeRead`): one that is out of sight is not looked at on
+ * disk, and a path in it is taken as typed, as if no link and no file were there.
+ */
+export type StoreFolder = StoreReading & Pick<DocMountPoint, 'basePath'>;
+type PlacedStore = StoreFolder & Pick<DocMountPoint, 'id'>;
+
+/** A folder that is in no store (a project's legacy directory), or whose store was asked about already. */
+export const openFolder = (basePath: string): StoreFolder =>
+  ({ basePath, mountType: 'filesystem', enabled: true, conversionStatus: 'idle', lastScannedAt: null });
 
 export interface IndexedPlace {
   /** The path the index holds the file under. */
@@ -85,9 +98,10 @@ export async function nameOnDisk(folder: string, name: string): Promise<string> 
  * @throws PathOutsideBaseError when the path leaves the store
  */
 export async function indexedPlaceOf(
-  store: Pick<DocMountPoint, 'id' | 'basePath'>,
+  store: PlacedStore,
   relativePath: string,
 ): Promise<IndexedPlace> {
+  assertStoreMayBeRead(store);
   const { absolutePath, realBase, realPath } = await resolveInsideDetailed(store.basePath, relativePath, { realpath: true });
   const onDisk = relativeTo(realBase, realPath);
   if (onDisk === relativePath
@@ -112,10 +126,11 @@ export async function indexedPlaceOf(
  * @throws the disk's error, with `strict`
  */
 export async function diskPathOf(
-  store: Pick<DocMountPoint, 'basePath'>,
+  store: StoreFolder,
   relativePath: string,
   { strict = false }: { strict?: boolean } = {},
 ): Promise<string> {
+  if (!storeMayBeRead(store)) return relativePath;
   const { realBase, realPath } = await resolveInsideDetailed(store.basePath, relativePath, { realpath: true, strict });
   return relativeTo(realBase, realPath);
 }
@@ -126,9 +141,10 @@ export async function diskPathOf(
  * name is the disk's.
  */
 export async function indexedEntryPathOf(
-  store: Pick<DocMountPoint, 'basePath'>,
+  store: StoreFolder,
   absolutePath: string,
 ): Promise<string> {
+  if (!storeMayBeRead(store)) return relativeTo(path.resolve(store.basePath), absolutePath);
   const { entryPath } = await locateEntry(store.basePath, absolutePath);
   const folder = path.dirname(entryPath);
   const entry = path.join(folder, await nameOnDisk(folder, path.basename(entryPath)));
@@ -141,10 +157,10 @@ export async function indexedEntryPathOf(
  * round in a circle, comes back as it was given.
  */
 export async function indexedEntryPathAt(
-  store: Pick<DocMountPoint, 'basePath'>,
+  store: StoreFolder,
   relativePath: string,
 ): Promise<string> {
-  if (!store.basePath) return relativePath;
+  if (!store.basePath || !storeMayBeRead(store)) return relativePath;
   try {
     // Only the folder's place is asked: the entry can be a link that leaves the store.
     const folder = path.posix.dirname(relativePath);
@@ -176,7 +192,7 @@ export interface PathsThroughLinks {
  * @throws the `ELOOP` of links that go round in a circle
  */
 export async function pathsThroughLinks(
-  store: Pick<DocMountPoint, 'mountType' | 'basePath'> | null,
+  store: StoreFolder | null,
   relativePath: string,
 ): Promise<PathsThroughLinks> {
   if (!store?.basePath || store.mountType === 'database') return {};
@@ -199,7 +215,7 @@ export async function pathsThroughLinks(
  * indexed on the upload's own entry, and its bytes would be gone.
  */
 async function findUploadBehindLink(
-  store: Pick<DocMountPoint, 'id' | 'mountType' | 'basePath'>,
+  store: PlacedStore,
   relativePath: string,
   repos: Pick<RepositoryContainer, 'docMountFileLinks'> = getRepositories(),
 ): Promise<DocMountFileLinkWithContent | null> {
@@ -222,7 +238,7 @@ async function findUploadBehindLink(
  * found no file on disk asks this.
  */
 export async function findHeldUpload(
-  store: Pick<DocMountPoint, 'id' | 'mountType' | 'basePath'>,
+  store: PlacedStore,
   relativePath: string,
   repos: Pick<RepositoryContainer, 'docMountFileLinks'> = getRepositories(),
 ): Promise<DocMountFileLinkWithContent | null> {
@@ -262,7 +278,7 @@ async function findUploadSpelledOtherwise(
  * about to move there.
  */
 export async function findUploadHoldingPath(
-  store: Pick<DocMountPoint, 'id' | 'mountType' | 'basePath'>,
+  store: PlacedStore,
   relativePath: string,
   { exceptLinkId }: { exceptLinkId?: string } = {},
 ): Promise<DocMountFileLinkWithContent | null> {
@@ -294,10 +310,11 @@ export async function isUploadWithoutFile(mountPointId: string, relativePath: st
 
 /**
  * Whether nothing is at an entry's path in a store's folder. Not when the disk
- * cannot say. Every file is gone when the folder itself is, so a caller that goes
+ * cannot say, or is not asked (a store that is out of sight). Every file is gone when the folder itself is, so a caller that goes
  * by the answer for good asks for the folder as well (`checkBasePathAvailability`).
  */
-export async function isGoneFromDisk(store: Pick<DocMountPoint, 'id' | 'basePath'>, relativePath: string): Promise<boolean> {
+export async function isGoneFromDisk(store: PlacedStore, relativePath: string): Promise<boolean> {
+  if (!storeMayBeRead(store)) return false;
   try {
     await fs.stat(await resolveInside(store.basePath, relativePath, { realpath: true }));
     return false;
@@ -312,7 +329,8 @@ export async function isGoneFromDisk(store: Pick<DocMountPoint, 'id' | 'basePath
 }
 
 /** The names of the symbolic links directly in a folder of a store; none when the folder cannot be read. */
-export async function linksIn(store: Pick<DocMountPoint, 'basePath'>, folder: string): Promise<string[]> {
+export async function linksIn(store: StoreFolder, folder: string): Promise<string[]> {
+  if (!storeMayBeRead(store)) return [];
   try {
     const { absolutePath } = await resolveInsideDetailed(store.basePath, folder, { realpath: true });
     return (await fs.readdir(absolutePath, { withFileTypes: true })).filter((entry) => entry.isSymbolicLink()).map((entry) => entry.name);
@@ -330,7 +348,7 @@ export async function linksIn(store: Pick<DocMountPoint, 'basePath'>, folder: st
  * of the index throws, or the other file would be taken for the one meant.
  */
 export async function findUploadApartFromDisk(
-  store: Pick<DocMountPoint, 'id' | 'mountType' | 'basePath'>,
+  store: PlacedStore,
   relativePath: string,
 ): Promise<DocMountFileLinkWithContent | null> {
   if (store.mountType === 'database') return null;
@@ -359,7 +377,7 @@ export async function findUploadApartFromDisk(
  * index throws: to a delete, "no upload" is leave to remove the entry with the file.
  */
 export async function findUploadBesideFile(
-  store: Pick<DocMountPoint, 'id' | 'mountType' | 'basePath'>,
+  store: PlacedStore,
   relativePath: string,
 ): Promise<DocMountFileLinkWithContent | null> {
   if (store.mountType === 'database') return null;
@@ -376,10 +394,11 @@ export async function findUploadBesideFile(
 }
 
 async function hasOtherBytesOnDisk(
-  store: Pick<DocMountPoint, 'basePath'>,
+  store: StoreFolder,
   relativePath: string,
   { sha256, fileSizeBytes }: Pick<DocMountFileLinkWithContent, 'sha256' | 'fileSizeBytes'>,
 ): Promise<boolean> {
+  if (!storeMayBeRead(store)) return false;
   try {
     const { realPath } = await resolveInsideDetailed(store.basePath, relativePath, { realpath: true });
     const stat = await fs.stat(realPath);
@@ -400,10 +419,11 @@ async function hasOtherBytesOnDisk(
  * where the disk keeps the two names apart, since both files can then be read.
  */
 export async function findUploadHiddenBy(
-  store: Pick<DocMountPoint, 'id' | 'basePath'>,
+  store: PlacedStore,
   written: Pick<IndexedPlace, 'relativePath' | 'absolutePath'>,
   repos: Pick<RepositoryContainer, 'docMountFileLinks'> = getRepositories(),
 ): Promise<DocMountFileLinkWithContent | null> {
+  if (!storeMayBeRead(store)) return null;
   const upload = await findUploadSpelledOtherwise(
     written.relativePath, () => withStrictRepositoryFailures(() => repos.docMountFileLinks.findByMountPointId(store.id)));
   if (!upload) return null;
@@ -436,7 +456,7 @@ export type UploadUnderWrite = 'none' | 'kept' | 'replaced';
  * @throws a failed read of the index, since `none` or `replaced` would then be a guess
  */
 export async function uploadUnderWrite(
-  store: Pick<DocMountPoint, 'id' | 'mountType' | 'basePath'>,
+  store: PlacedStore,
   relativePath: string,
   { followsLink }: { followsLink: boolean },
 ): Promise<UploadUnderWrite> {
@@ -451,7 +471,7 @@ export async function uploadUnderWrite(
     // An entry that is a file's own is the one the new file takes over.
     if (own && own.source !== 'database') return 'none';
     const upload = own
-      ?? ((await fs.stat(absolutePath).then(() => true, () => false))
+      ?? ((storeMayBeRead(store) && await fs.stat(absolutePath).then(() => true, () => false))
         ? await findUploadHiddenBy(store, { relativePath: place, absolutePath })
         : await findUploadSpelledOtherwise(place, () => docMountFileLinks.findByMountPointId(store.id)));
     if (!upload) return 'none';
@@ -474,7 +494,7 @@ export async function uploadUnderWrite(
  * that has not looked on disk asks {@link findFileEntry}.
  */
 export async function findIndexedEntry(
-  store: Pick<DocMountPoint, 'id' | 'mountType' | 'basePath'>,
+  store: PlacedStore,
   relativePath: string,
   repos: Pick<RepositoryContainer, 'docMountFileLinks'> = getRepositories(),
 ): Promise<DocMountFileLinkWithContent | null> {
@@ -497,7 +517,7 @@ export async function findIndexedEntry(
  * caller goes on with the entry's own `relativePath`.
  */
 export async function findFileEntry(
-  store: Pick<DocMountPoint, 'id' | 'mountType' | 'basePath'>,
+  store: PlacedStore,
   relativePath: string,
   repos: Pick<RepositoryContainer, 'docMountFileLinks'> = getRepositories(),
 ): Promise<DocMountFileLinkWithContent | null> {
@@ -568,10 +588,11 @@ export async function assertNoUploadAlong(
  * @throws PathOutsideBaseError when the path leaves the store
  */
 export async function assertNoUploadAbove(
-  store: Pick<DocMountPoint, 'id' | 'mountType' | 'basePath'>,
+  store: PlacedStore,
   relativePath: string,
 ): Promise<void> {
   if (store.mountType === 'database' || !store.basePath) return;
+  if (!storeMayBeRead(store)) return assertNoUploadAlong(store, path.posix.dirname(relativePath));
   const { realBase, realPath } = await resolveInsideDetailed(store.basePath, relativePath, { realpath: true });
   if (await fs.stat(realPath).then(() => true, () => false)) return;
   await assertNoUploadAlong(store, path.posix.dirname(relativePath), path.posix.dirname(relativeTo(realBase, realPath)));

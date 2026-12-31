@@ -61,7 +61,7 @@ function mockWorld() {
   jest.mocked(getRepositories).mockReturnValue({
     docMountPoints: {
       findById: jest.fn().mockImplementation(async (id: string) => stores.find((s) => s.id === id) ?? null),
-      findEnabled: jest.fn().mockImplementation(async () => stores),
+      findReadable: jest.fn().mockImplementation(async () => stores),
       findAll: jest.fn().mockImplementation(async () => stores),
     },
     characters: {

@@ -21,6 +21,7 @@ import type { ChatMetadata } from '@/lib/schemas/types';
 import { isRunOpen } from '@/lib/chat/turn-control';
 import { handleStopConversation } from '@/lib/api/stop-conversation';
 import { badRequest, conflict, errorResponse, notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
+import { storeMayBeRead } from '@/lib/mount-index/capabilities';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { DatabaseStoreError } from '@/lib/mount-index/database-store-error';
 import { resolveConsoleContext, dedupeContextRefs } from '@/lib/brahma-console/writing-context';
@@ -212,7 +213,8 @@ async function handleSaveOutput(
   }
 
   const store = await repos.docMountPoints.findById(body.mountPointId);
-  if (!store || store.enabled === false) {
+  // A frozen store is there; the write below is refused with its reason (423).
+  if (!store || !storeMayBeRead(store)) {
     return badRequest('Document store not found');
   }
 
@@ -261,7 +263,7 @@ async function handleSaveOutput(
     }
     await writeDocument(resolved, message.content);
   } catch (error) {
-    // The store cannot take the write right now (it is being converted). Not
+    // The store cannot take the write right now (it is frozen or being converted). Not
     // a 409: on this action a 409 means "a file is already there", and the
     // card answers it by offering to overwrite. 423 carries the store's own
     // sentence to the operator instead.

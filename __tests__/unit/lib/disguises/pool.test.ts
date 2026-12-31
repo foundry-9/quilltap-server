@@ -72,7 +72,7 @@ it('walks own vault, groups, project, General in that order, and asks the walk f
   expect(pool.disguises[1].origin).toMatchObject({ scope: 'group', id: 'g-1', name: 'Crew' })
   expect(pool.disguises[2]).toMatchObject({ mountPointId: PROJECT_MP, origin: { scope: 'project', name: 'The Quest' } })
   expect(pool.disguises[3].mountPointId).toBe(GENERAL_MP)
-  expect((state as unknown as { lastPoolOptions: unknown }).lastPoolOptions).toEqual({ roster: 'open', enabled: 'require' })
+  expect((state as unknown as { lastPoolOptions: unknown }).lastPoolOptions).toEqual({ roster: 'open', outOfSight: 'drop' })
 })
 
 it('does not shadow: the same name on three shelves is listed three times', async () => {

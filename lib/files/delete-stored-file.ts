@@ -51,6 +51,8 @@ import { getErrorMessage } from '@/lib/error-utils';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import { deleteFile } from '@/lib/mount-index/file-ops';
+import { storeMayBeRead } from '@/lib/mount-index/capabilities';
+import { guardStoreWrite } from '@/lib/mount-index/store-write-guard';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { findFileEntry, findUploadBesideFile } from '@/lib/mount-index/indexed-place';
 import { normaliseRelativePath } from '@/lib/mount-index/path-utils';
@@ -429,6 +431,8 @@ export async function deleteStoreFileAtPath(
   // hold, which goes without the association check.
   const link = await withStrictRepositoryFailures(async () => {
     const store = await repos.docMountPoints.findById(mountPointId);
+    // One answer for every path, whatever uses the file or stands beside it.
+    if (store && !storeMayBeRead(store)) guardStoreWrite(store, 'delete', { door: 'deleteStoreFileAtPath', relativePath });
     return store && (opts.asBlob || !(await findUploadBesideFile(store, relativePath)))
       ? findFileEntry(store, relativePath, repos) : null;
   });

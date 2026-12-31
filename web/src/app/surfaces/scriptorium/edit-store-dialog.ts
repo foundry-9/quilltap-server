@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 
+import { storeIsFrozen, storeOutOfSight } from '@/lib/mount-index/capabilities';
 import { storeChanges, type DocumentStore, type DocumentStoreForm, type UpdateDocumentStoreData } from '@/lib/library/document-stores';
 
 import { draftOf } from '../../data/draft';
@@ -120,12 +121,24 @@ function formOf(store: DocumentStore): DocumentStoreForm & { enabled: boolean } 
               #switch
               type="checkbox"
               class="qt-checkbox"
-              [checked]="form.value().enabled"
-              (change)="edit({ enabled: switch.checked })"
+              [checked]="!form.value().enabled"
+              [disabled]="cannotFreeze()"
+              [attr.aria-describedby]="id + '-frozen'"
+              (change)="edit({ enabled: !switch.checked })"
             />
-            <span class="qt-label">Enabled</span>
+            <span class="qt-label">Frozen</span>
           </label>
-          <p class="mt-1 text-xs qt-text-secondary">Disabled stores won&apos;t be scanned or searched</p>
+          <p [id]="id + '-frozen'" class="mt-1 text-xs qt-text-secondary">
+            @if (cannotFreeze()) {
+              This store is one of the house&apos;s own. Quilltap keeps its records in it daily, and it cannot be frozen.
+            } @else if (outOfSight()) {
+              The folder of this store has not been scanned here yet, and so nothing in it can be read while the store stays frozen.
+              Look over the path above; untick Frozen, and a scan will set out at once.
+            } @else {
+              A frozen store is kept exactly as it stands. It may still be read and searched, by you and by your characters, but
+              nothing is put in, altered, removed or scanned until the thaw.
+            }
+          </p>
         </div>
 
         @if (!inDatabase()) {
@@ -173,6 +186,9 @@ export class EditStoreDialog {
 
   protected readonly id = `qt-edit-store-${++nextId}`;
   protected readonly form = draftOf(() => formOf(this.store()));
+  /** A built-in store that is not frozen; one that is found frozen may be thawed. */
+  protected readonly cannotFreeze = computed(() => this.store().builtIn === true && !storeIsFrozen(this.store()));
+  protected readonly outOfSight = computed(() => storeOutOfSight(this.store()) !== null);
   protected readonly inDatabase = computed(() => this.store().mountType === 'database');
   protected readonly formerly = computed(() => (this.store().formerNames ?? []).map((former) => `“${former}”`).join(', '));
 

@@ -11,7 +11,7 @@
  *     store (the three `resolveXxxLocation` chokepoints are wrappers over it).
  *     Only a writer passes `ensure`; a read never provisions.
  *   - {@link resolveProjectStore} — "which store is the project's", with the
- *     store row and why there is none (unset, missing, disabled). The doc
+ *     store row and why there is none (unset, missing, frozen, out of sight). The doc
  *     tools' `project` scope, the upload bridge and the move sweep all ask
  *     here, so they cannot disagree (#425).
  *   - {@link groupMountsFor} / {@link groupOriginMap} — the group tier kept
@@ -35,8 +35,8 @@
  *   - Inside a tier, the earlier mount wins: membership order, and the first
  *     group to claim a shared store keeps it. Readers that shadow
  *     weakest-first reverse {@link orderMounts}' order; nobody sorts by id.
- *   - The project roster and a disabled store are named options on the
- *     forward walk (`roster`, `enabled`), never applied around it.
+ *   - The project roster and a store that is out of sight are named options on the
+ *     forward walk (`roster`, `outOfSight`), never applied around it.
  *   - An archived character's vault still reads (its items stay visible) and
  *     refuses writes; scenarios refuse it outright, by option.
  *
@@ -67,6 +67,7 @@ import {
   LITERAL_BOOST_PROJECT,
 } from '@/lib/embedding/literal-boost';
 import { noMounts, readForTier, type TierMounts, type UnreadTier } from '@/lib/mount-index/unread-tier';
+import { storeIsFrozen, storeMayBeRead } from '@/lib/mount-index/capabilities';
 import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -211,16 +212,19 @@ export async function resolveOwnerStore(
 /**
  * Why {@link resolveProjectStore} has, or has not, a store to hand back:
  *
- *   - `ok`: the project names a store and it is there (and enabled).
+ *   - `ok`: the project names a store and it is there, switched on.
  *   - `no-project`: there is no such project (or no id was given).
  *   - `unset`: the project names no official store — one from before the
  *     project-store cutover that the startup heal has not reached. The only
  *     state in which a caller may fall back to anything else.
  *   - `missing`: the project names a store whose row is gone.
- *   - `disabled`: the project names a store that is switched off. The row is
- *     still returned as `store` unless the caller asked for `requireEnabled`.
+ *   - `frozen`: the project names a store that is switched off. It is read like
+ *     any other, so it is still returned as `store`, except to a caller that is
+ *     `for: 'write'`.
+ *   - `out-of-sight`: it is switched off and is no frozen store
+ *     (`storeOutOfSight`, `capabilities.ts`). Only `for: 'row'` gets it.
  */
-export type ProjectStoreStatus = 'ok' | 'no-project' | 'unset' | 'missing' | 'disabled';
+export type ProjectStoreStatus = 'ok' | 'no-project' | 'unset' | 'missing' | 'frozen' | 'out-of-sight';
 
 /** A project's official store, as {@link resolveProjectStore} found it. */
 export interface ProjectStoreResolution {
@@ -229,18 +233,20 @@ export interface ProjectStoreResolution {
   status: ProjectStoreStatus;
   /** The id the project names, whether or not the store can be used. */
   mountPointId: string | null;
-  /** The named store's name, when its row exists (a disabled store has one). */
+  /** The named store's name, when its row exists (a frozen store has one). */
   storeName: string | null;
   projectName: string | null;
 }
 
 export interface ResolveProjectStoreOptions {
   /**
-   * `true`: a disabled store is not handed back (`store: null`, status
-   * `disabled`) — every reader and writer of the store's files. `false`: the
-   * row comes back whatever its switch says — a caller that only compares ids.
+   * What the store is wanted for. `read`: its files are read, so a frozen store
+   * comes back and one that is out of sight does not. `write`: something is to be
+   * put in it, so neither does, and {@link projectStoreRefusal} has the reason; the
+   * door of the write asks the guard again. `row`: the row comes back whatever its
+   * switch says, for a caller that only compares ids. No default.
    */
-  requireEnabled: boolean;
+  for: 'read' | 'write' | 'row';
   /** A tag for the log lines, e.g. `'doc-edit'`. */
   context?: string;
 }
@@ -249,8 +255,8 @@ export interface ResolveProjectStoreOptions {
  * Which store is the project's. The one answer to that question: the store the
  * project names (`officialMountPointId`, through {@link resolveOwnerStore}),
  * with its row, or the reason there is none. Never provisions, and never picks
- * a sibling: a project whose official store is missing or disabled has no
- * usable store, and the caller refuses ({@link projectStoreRefusal}) rather
+ * a sibling: a project whose official store is missing, or cannot be
+ * used for what is wanted, has no usable store, and the caller refuses ({@link projectStoreRefusal}) rather
  * than writing somewhere else.
  */
 export async function resolveProjectStore(
@@ -258,7 +264,7 @@ export async function resolveProjectStore(
   opts: ResolveProjectStoreOptions,
   repos: Pick<RepositoryContainer, 'characters' | 'projects' | 'groups' | 'docMountPoints'> = getRepositories(),
 ): Promise<ProjectStoreResolution> {
-  const { requireEnabled, context } = opts;
+  const { for: wantedFor, context } = opts;
   const none = (status: ProjectStoreStatus, projectName: string | null = null): ProjectStoreResolution => ({
     store: null,
     status,
@@ -287,16 +293,20 @@ export async function resolveProjectStore(
     });
     return { store: null, status: 'missing', mountPointId: owned.mountPointId, storeName: null, projectName };
   }
-  if (!mountPoint.enabled) {
-    logger.debug('[Reach] Project official store is disabled', {
+  if (storeIsFrozen(mountPoint)) {
+    const status = storeMayBeRead(mountPoint) ? 'frozen' : 'out-of-sight';
+    const handedOver = wantedFor === 'row' || (wantedFor === 'read' && status === 'frozen');
+    logger.debug('[Reach] Project official store is switched off', {
       projectId,
       mountPointId: mountPoint.id,
-      requireEnabled,
+      status,
+      wantedFor,
+      handedOver,
       context,
     });
     return {
-      store: requireEnabled ? null : mountPoint,
-      status: 'disabled',
+      store: handedOver ? mountPoint : null,
+      status,
       mountPointId: mountPoint.id,
       storeName: mountPoint.name,
       projectName,
@@ -318,10 +328,14 @@ export async function resolveProjectStore(
  */
 export function projectStoreRefusal(resolution: ProjectStoreResolution): string | null {
   switch (resolution.status) {
-    case 'disabled':
+    case 'frozen':
       return resolution.store
         ? null
-        : `The project's document store "${resolution.storeName}" is disabled; enable it in the Scriptorium to use the project's files`;
+        : `The project's document store "${resolution.storeName}" is frozen, so nothing can be put in it; unfreeze it in the Scriptorium first`;
+    case 'out-of-sight':
+      return resolution.store
+        ? null
+        : `The project's document store "${resolution.storeName}" is frozen and has not been opened here yet; check its folder and unfreeze it in the Scriptorium to use the project's files`;
     case 'missing':
       return `The project's document store (id ${resolution.mountPointId}) could not be found; the project's files have nowhere to go until it is restored or the project is given a new store`;
     case 'no-project':

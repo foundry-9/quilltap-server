@@ -21,7 +21,7 @@ The Workbench works even when the **Custom tools** setting is off. That setting 
 
 ## The library
 
-The Workbench opens on the library, a list of every custom tool in every enabled document store. Unlike the chat's tool list, it hides nothing: if two stores define the same name, or a file is broken, you see it here.
+The Workbench opens on the library, a list of every custom tool in every document store, frozen ones included. Unlike the chat's tool list, it hides nothing: if two stores define the same name, or a file is broken, you see it here.
 
 Use **Search by name, title, or description…** to filter, and tick **Group by store** to sort the cards under their store names. Click **New contrivance** to start a new tool.
 

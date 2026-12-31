@@ -9,7 +9,7 @@
  * This is the document layer: each file is rewritten as the operator would
  * rewrite it in the Scriptorium's editor, read with `readDocument` and
  * written with `writeDocument` under the file's own mtime, so the store's
- * guards apply (a store being converted refuses the write, the Inventory's
+ * guards apply (a store being converted, or frozen, refuses the write, the Inventory's
  * title lint runs) and the write re-chunks the document and queues its
  * embedding. The text is rewritten by kind (`rewriteDocumentText`): prose as
  * prose, YAML front matter and JSON by value, never by key.
@@ -41,7 +41,7 @@ import { readDocument, writeDocument, DocumentConflictError } from '@/lib/docume
 import { resolveOperatorDocPathInStore } from '@/lib/documents/operator-doc-actions';
 import { resolveSearchableStores } from '@/lib/mount-index/searchable-stores';
 import { classifyMount, type OwnerScope } from '@/lib/mount-index/reach';
-import { storeWriteRefusal } from '@/lib/mount-index/capabilities';
+import { storeIsFrozen, storeWriteRefusal } from '@/lib/mount-index/capabilities';
 import { ownVaultPathSegments } from '@/lib/characters/vault/core-guard';
 import {
   CHARACTER_VAULT_FILE_PATHS,
@@ -208,11 +208,11 @@ async function walkStores(wanted: ReadonlySet<ReplaceTargetId>): Promise<StoreLi
   }
 
   await forEachRow(stores, async (store) => {
-    // A store that is being converted takes no write. Say so once, rather
-    // than failing every document in it.
+    // A store that is frozen or being converted takes no write. Say so once,
+    // rather than failing every document in it.
     const refusal = storeWriteRefusal(store, 'write');
     if (refusal) {
-      listing.notes.push(`"${store.name}" was left alone: it is being converted.`);
+      listing.notes.push(`"${store.name}" was left alone: it is ${storeIsFrozen(store) ? 'frozen' : 'being converted'}.`);
       log.debug('Skipping a store that would refuse a write', { mountPointId: store.id, refusal });
       return;
     }

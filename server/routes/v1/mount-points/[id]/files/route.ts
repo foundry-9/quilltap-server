@@ -9,12 +9,16 @@
  * and the folder the store's album is filed in when its `photos` folder is a
  * symbolic link (null when it is not), since files and folders are listed where
  * they really are (#1150).
+ *
+ * Of a store that is out of sight (`storeMayBeRead`) this is what the index holds:
+ * its folder is not looked at.
  */
 
 import { createContextParamsHandler } from '@/lib/api/middleware';
 import type { RequestContext } from '@/lib/api/middleware/context';
 import { logger } from '@/lib/logger';
 import { notFound, serverError } from '@/lib/api/responses';
+import { storeMayBeRead } from '@/lib/mount-index/capabilities';
 import { listFilesystemFolders } from '@/lib/mount-index/scanner';
 import { linkedAlbumFolder } from '@/lib/photos/album-places';
 import { toError } from '@/lib/error-utils';
@@ -33,10 +37,11 @@ export const GET = createContextParamsHandler<{ id: string }>(
         return notFound('Mount point');
       }
 
+      const mayLook = storeMayBeRead(mountPoint);
       const [files, folderRows, albumFolder] = await Promise.all([
         repos.docMountFileLinks.listForBrowser(id),
         repos.docMountFolders.findByMountPointId(id),
-        linkedAlbumFolder(mountPoint),
+        mayLook ? linkedAlbumFolder(mountPoint) : null,
       ]);
 
       // Database-backed mounts: folders live in `doc_mount_folders`.
@@ -49,7 +54,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
         }
       }
 
-      if (mountPoint.mountType !== 'database' && mountPoint.basePath) {
+      if (mayLook && mountPoint.mountType !== 'database' && mountPoint.basePath) {
         const fsFolders = await listFilesystemFolders(
           mountPoint.basePath,
           mountPoint.excludePatterns ?? []
@@ -63,6 +68,7 @@ export const GET = createContextParamsHandler<{ id: string }>(
         files: files.length,
         folders: folders.length,
         albumFolder,
+        folderLookedAt: mayLook,
       });
 
       return Response.json({ files, folders, albumFolder });

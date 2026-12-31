@@ -10,7 +10,7 @@
  * (`lib/mount-index/reach.ts`), the same answer the doc tools' `project` scope
  * gets, so an upload and a `doc_write_file` land in one store (#425). A blob
  * needs a database-backed store: when the project's official store is
- * folder-backed, disabled or missing the upload is refused with an error that
+ * folder-backed, frozen or missing the upload is refused with an error that
  * names it, never sent to a sibling store. Only a project that names no
  * official store (one the startup heal has not reached) still has its store
  * picked among its links.
@@ -22,6 +22,7 @@ import type { DocumentPolicy } from '@/lib/doc-edit/document-policy';
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import { pickPrimaryProjectStore } from '@/lib/mount-index/project-store-naming';
+import { storeIsFrozen, storeMayBeRead } from '@/lib/mount-index/capabilities';
 import { projectStoreRefusal, resolveProjectStore } from '@/lib/mount-index/reach';
 import type { DocMountPoint, LinkMetaWrite } from '@/lib/schemas/mount-index.types';
 import {
@@ -44,13 +45,17 @@ export type ProjectUploadTarget =
 
 /**
  * Where a project's upload goes: the project's official store when it is
- * enabled and database-backed, else a refusal that names the store. A project
+ * database-backed and not frozen, else a refusal that names the store. A project
  * that names no official store falls back to the heal heuristic over its
  * links (`pickPrimaryProjectStore`). Throws only when a lookup fails.
  */
-export async function resolveProjectUploadTarget(projectId: string): Promise<ProjectUploadTarget> {
+export function resolveProjectUploadTarget(projectId: string): Promise<ProjectUploadTarget> {
+  return resolveProjectTarget(projectId, 'write');
+}
+
+async function resolveProjectTarget(projectId: string, wantedFor: 'read' | 'write'): Promise<ProjectUploadTarget> {
   const repos = getRepositories();
-  const projectStore = await resolveProjectStore(projectId, { requireEnabled: true, context: 'project-store-bridge' }, repos);
+  const projectStore = await resolveProjectStore(projectId, { for: wantedFor, context: 'project-store-bridge' }, repos);
 
   if (projectStore.store) {
     const store = projectStore.store;
@@ -88,7 +93,7 @@ export async function resolveProjectUploadTarget(projectId: string): Promise<Pro
   const mountPoints: DocMountPoint[] = [];
   for (const link of links) {
     const mp = await repos.docMountPoints.findById(link.mountPointId);
-    if (mp && mp.enabled) mountPoints.push(mp);
+    if (mp && (wantedFor === 'read' ? storeMayBeRead(mp) : !storeIsFrozen(mp))) mountPoints.push(mp);
   }
   const chosen = pickPrimaryProjectStore(mountPoints);
   if (!chosen) {
@@ -116,6 +121,17 @@ export async function getProjectDocumentStore(
   if (!projectId) return null;
 
   const resolved = await withStrictRepositoryFailures(() => resolveProjectUploadTarget(projectId));
+  return resolved.ok ? resolved.target : null;
+}
+
+/**
+ * The same store for a caller that only reads what is in it: a frozen one too,
+ * which takes no upload and is where the project's files are all the same.
+ *
+ * @throws when the project or one of its stores cannot be read
+ */
+export async function getProjectDocumentStoreToRead(projectId: string): Promise<ProjectStoreTarget | null> {
+  const resolved = await withStrictRepositoryFailures(() => resolveProjectTarget(projectId, 'read'));
   return resolved.ok ? resolved.target : null;
 }
 

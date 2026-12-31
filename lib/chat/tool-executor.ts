@@ -247,9 +247,9 @@ export interface ToolExecutionContext {
    * Operator surface (the **Brahma Console**): a character-less, memory-free
    * direct line to the LLM. When true:
    *  - the `search` tool runs WITHOUT a character — memories are never searched,
-   *    documents/knowledge reach every enabled store, and conversations are
+   *    documents/knowledge reach every store that may be read, and conversations are
    *    searched operator-wide (all the user's chats);
-   *  - the `doc_*` tools resolve against ALL the user's enabled document stores
+   *  - the `doc_*` tools resolve against ALL the user's readable document stores
    *    (the operator "look everywhere" scope), since the console has no character
    *    vault of its own but is the operator's own surface.
    * Character tool handlers never set this, so their per-character sandbox is
@@ -1196,7 +1196,7 @@ async function runToolCall(
         chatId,
         projectId: context.projectId,
         characterId,
-        // Operator surface (Brahma Console): resolve against every enabled store.
+        // Operator surface (Brahma Console): resolve against every store that may be read.
         operatorOverride: context.operatorSurface,
         mountPool: context.mountPool,
       };

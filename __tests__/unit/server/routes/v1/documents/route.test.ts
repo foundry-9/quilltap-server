@@ -68,7 +68,7 @@ jest.mock('@/lib/documents/operator-doc-actions', () => ({
   resolveOperatorDocPath: jest.fn(),
   openDocumentFile: jest.fn(),
   writeDocumentFile: jest.fn(),
-  listAllEnabledStores: jest.fn(),
+  listAllReadableStores: jest.fn(),
   resolveGeneralLibrary: jest.fn(),
 }));
 
@@ -87,7 +87,7 @@ import {
   resolveOperatorDocPath,
   openDocumentFile,
   writeDocumentFile,
-  listAllEnabledStores,
+  listAllReadableStores,
   DocumentConflictError,
   DocumentMissingError,
 } from '@/lib/documents/operator-doc-actions';
@@ -99,7 +99,7 @@ import { requestUrl } from '@/lib/api/request-url';
 const GET = routeGET as unknown as (req: never, ctx: never) => Promise<Response>;
 const POST = routePOST as unknown as (req: never, ctx: never) => Promise<Response>;
 
-const listStores = listAllEnabledStores as jest.MockedFunction<typeof listAllEnabledStores>;
+const listStores = listAllReadableStores as jest.MockedFunction<typeof listAllReadableStores>;
 const openDoc = openDocumentFile as jest.MockedFunction<typeof openDocumentFile>;
 const writeDoc = writeDocumentFile as jest.MockedFunction<typeof writeDocumentFile>;
 const renameDoc = renameDocument as jest.MockedFunction<typeof renameDocument>;
@@ -153,7 +153,7 @@ beforeEach(() => {
 // ============================================================================
 
 describe('GET ?action=accessible-stores', () => {
-  it('returns every enabled store with no project shortcut, Quilltap General held back as the General library', async () => {
+  it('returns every store that may be read with no project shortcut, Quilltap General held back as the General library', async () => {
     const stores = [{ id: 'store-1', name: 'Library', kind: 'document-store' }];
     const generalLibrary = { mountPointId: 'general-1', name: 'Quilltap General', mountType: 'database' };
     listStores.mockResolvedValue(stores as never);

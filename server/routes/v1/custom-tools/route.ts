@@ -2,7 +2,7 @@
  * `/api/v1/custom-tools` — Pascal's Workbench collection resource.
  *
  * - `GET`                       — the library: every definition in every
- *                                 enabled store, valid or broken, with
+ *                                 store that may be read, valid or broken, with
  *                                 attachment badges.
  * - `GET  ?action=destinations` — the save-target list, grouped by what each
  *                                 store is attached to.

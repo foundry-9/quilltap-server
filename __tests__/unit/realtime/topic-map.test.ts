@@ -34,7 +34,9 @@ describe('queryKeysForTopic', () => {
       queryKeys.mountPoints.store('mp-1'),
       queryKeys.mountPoints.lists,
     ]);
-    expect(queryKeysForTopic('mountPoints')).toEqual([queryKeys.mountPoints.all]);
+    // A change to a store with no id reaches every list that follows a store's switch;
+    // `topic-map-stores.test.ts` holds that list.
+    expect(queryKeysForTopic('mountPoints')[0]).toEqual(queryKeys.mountPoints.all);
     // The store prefix reaches its listing and link lookups.
     expect(queryKeys.mountPoints.files('mp-1').slice(0, 3)).toEqual([...queryKeys.mountPoints.store('mp-1')]);
     expect(queryKeys.mountPoints.links('mp-1', 'a.md').slice(0, 3)).toEqual([...queryKeys.mountPoints.store('mp-1')]);

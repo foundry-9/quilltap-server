@@ -422,7 +422,7 @@ describe('POST ?action=unlink-file', () => {
 describe.each([
   ['being converted', { conversionStatus: 'converting' }, /being converted to a database-backed store/],
   ['being written back to a folder', { conversionStatus: 'deconverting' }, /being written back to a folder/],
-  ['disabled', { enabled: false }, /the store is disabled/],
+  ['frozen', { enabled: false }, /the store is frozen/],
 ] as const)('a store that is %s (#424)', (_label, state, reason) => {
   const links = { findByMountPointAndPath: jest.fn(), clearLinkGroup: jest.fn(), findByFileId: jest.fn() };
   beforeEach(() => {

@@ -6,7 +6,7 @@
  *     with each of its names made safe as a leaf name is.
  */
 
-import { getProjectDocumentStore, resolveProjectUploadTarget, writeProjectFileToMountStore } from '@/lib/file-storage/project-store-bridge';
+import { getProjectDocumentStore, getProjectDocumentStoreToRead, resolveProjectUploadTarget, writeProjectFileToMountStore } from '@/lib/file-storage/project-store-bridge';
 import { getRepositories } from '@/lib/repositories/factory';
 import { writeStoreBlob } from '@/lib/file-storage/store-blob';
 import { fakeRepositories } from '../../../helpers/fake-repositories';
@@ -78,11 +78,13 @@ describe('resolveProjectUploadTarget', () => {
     expect(writeStoreBlob).not.toHaveBeenCalled();
   });
 
-  it('refuses, naming the store, when the official store is disabled', async () => {
+  it('refuses, naming the store, when the official store is frozen; what only reads it finds it', async () => {
     mockWorld({ official: STORE.id, stores: [{ ...STORE, enabled: false }, SIBLING] });
 
-    await expect(upload()).rejects.toThrow('"Project Files: Atlas" is disabled');
+    await expect(upload()).rejects.toThrow('"Project Files: Atlas" is frozen');
     expect(writeStoreBlob).not.toHaveBeenCalled();
+    await expect(getProjectDocumentStore('p-1')).resolves.toBeNull();
+    await expect(getProjectDocumentStoreToRead('p-1')).resolves.toEqual({ mountPointId: STORE.id, mountPointName: STORE.name });
   });
 
   it('refuses when the official store row is gone', async () => {

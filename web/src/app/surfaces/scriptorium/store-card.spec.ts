@@ -10,6 +10,8 @@ async function show(fields: Partial<DocumentStore> = {}, scanning = false) {
   return { ...bed, badges };
 }
 
+const hint = (element: Element) => element.querySelector('.qt-badge-disabled')?.getAttribute('title');
+
 describe('qt-store-card', () => {
   afterEach(() => {
     clearBody();
@@ -24,7 +26,7 @@ describe('qt-store-card', () => {
     expect(button('Convert')).toBeTruthy();
   });
 
-  it('marks a disabled character vault that is part embedded', async () => {
+  it('marks a frozen character vault that is part embedded', async () => {
     const { element, badges } = await show({
       storeType: 'character',
       mountType: 'database',
@@ -33,8 +35,9 @@ describe('qt-store-card', () => {
       chunkCount: 3,
       embeddedChunkCount: 1,
     });
-    expect(badges()).toBe('Character Database 33% embedded Disabled');
+    expect(badges()).toBe('Character Database 33% embedded Frozen');
     expect(text(element)).toContain('Database-backed — no path');
+    expect(element.querySelector('.qt-alert-warning')).toBeNull();
     // The badge says it; the card's text is never dimmed (#981).
     expect(element.querySelector('.qt-entity-card')!.className).not.toContain('opacity');
     expect(button('Deconvert')).toBeTruthy();
@@ -48,6 +51,26 @@ describe('qt-store-card', () => {
       ]);
       clearBody();
     }
+  });
+
+  it('says more of a frozen store that is built in, and of one whose folder no scan has finished', async () => {
+    const own = await show({ mountType: 'database', basePath: '', enabled: false, builtIn: true });
+    expect(text(own.element.querySelector('.qt-alert-warning'))).toContain('it will not consent to be frozen again');
+    clearBody();
+    const unopened = await show({ enabled: false, lastScannedAt: null });
+    expect(text(unopened.element.querySelector('.qt-alert-warning'))).toContain('has not been scanned here yet');
+    expect(text(unopened.element)).not.toMatch(/import/);
+    expect(hint(unopened.element)).toContain('not to be read just yet');
+    clearBody();
+    const both = await show({ enabled: false, lastScannedAt: null, builtIn: true });
+    const said = text(both.element.querySelector('.qt-alert-warning'));
+    expect(said).toContain('has not been scanned here yet');
+    expect(said).toContain('will not consent to be frozen again');
+    clearBody();
+    const opened = await show({ enabled: false, lastScannedAt: '2026-01-01T00:00:00.000Z' });
+    expect(opened.badges()).toContain('Frozen');
+    expect(opened.element.querySelector('.qt-alert-warning')).toBeNull();
+    expect(hint(opened.element)).toContain('Read and searched as ever');
   });
 
   it('says why a built-in store in a folder is of no use there, and offers the way back', async () => {
@@ -75,14 +98,16 @@ describe('qt-store-card', () => {
     expect(element.querySelector('[title="Conversion error"]')).toBeTruthy();
   });
 
-  it('holds every button while a conversion runs, and all but two while a scan does', async () => {
+  it('holds every button while a conversion runs, and all but Edit while a scan does, and says why Delete waits', async () => {
     const converting = await show({ conversionStatus: 'converting' });
     const disabled = (root: HTMLElement) => [...root.querySelectorAll('button')].map((one) => one.disabled);
     expect(disabled(converting.element)).toEqual([true, true, true, true]);
     expect(text(converting.element)).toContain('Converting...');
+    expect(button('Delete document store').getAttribute('title')).toContain('being moved');
     clearBody();
     const scanning = await show({}, true);
-    expect(disabled(scanning.element)).toEqual([true, true, false, false]);
+    expect(disabled(scanning.element)).toEqual([true, true, false, true]);
+    expect(button('Delete document store').getAttribute('title')).toContain('wait for the scan to finish');
     expect(button('Scanning...')).toBeTruthy();
   });
 

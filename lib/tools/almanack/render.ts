@@ -1184,19 +1184,19 @@ function renderScriptorium(push: Push, data: AlmanackReportData): void {
   }
 
   push('### Document Stores', '');
-  push(`- **Total stores**: ${s.mountPoints.total} (${s.mountPoints.enabled} enabled)`);
+  push(`- **Total stores**: ${s.mountPoints.total} (${s.mountPoints.total - s.mountPoints.enabled} frozen)`);
   push(`- **Stores with a scan error**: ${s.mountPoints.scanErrors}`);
   push(`- **Stores stuck mid-conversion**: ${s.mountPoints.conversionErrors}`, '');
 
   if (s.mountPoints.byKind.length > 0) {
     table(
       push,
-      ['Mount Type', 'Store Type', 'Stores', 'Enabled', 'Files', 'Chunks', 'Size'],
+      ['Mount Type', 'Store Type', 'Stores', 'Frozen', 'Files', 'Chunks', 'Size'],
       s.mountPoints.byKind.map(row => [
         cell(row.mountType),
         cell(row.storeType),
         row.count,
-        row.enabled,
+        row.count - row.enabled,
         row.fileCount.toLocaleString(),
         row.chunkCount.toLocaleString(),
         formatBytes(row.totalSizeBytes),

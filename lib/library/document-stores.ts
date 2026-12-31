@@ -15,6 +15,7 @@
  * @module lib/library/document-stores
  */
 
+import { storeIsFrozen, storeOutOfSight } from '@/lib/mount-index/capabilities'
 import { apiFetch } from '@/lib/query/fetcher'
 
 // ---------------------------------------------------------------------------
@@ -34,6 +35,7 @@ export interface DocumentStore {
   storeType: 'documents' | 'character'
   includePatterns: string[]
   excludePatterns: string[]
+  /** Off means that the store is frozen, which is what a person sees it called. */
   enabled: boolean
   lastScannedAt: string | null
   scanStatus: 'idle' | 'scanning' | 'error'
@@ -57,6 +59,11 @@ export interface DocumentStore {
    * brings it back. Absent as `mayDeconvert` is.
    */
   strandedInFolder?: boolean
+  /**
+   * True for Quilltap General, Quilltap Uploads and Lantern Backgrounds, which
+   * cannot be frozen. Absent as `mayDeconvert` is.
+   */
+  builtIn?: boolean
   createdAt: string
   updatedAt: string
 }
@@ -259,6 +266,34 @@ function samePatterns(a: string[], b: string[] | undefined): boolean {
   return a.length === other.length && a.every((p, i) => p === other[i])
 }
 
+type SwitchedStore = Pick<DocumentStore, 'enabled' | 'builtIn' | 'conversionStatus' | 'mountType' | 'lastScannedAt'>
+
+/** What the Frozen badge says when it is pointed at. */
+export const frozenHint = (store: SwitchedStore): string =>
+  storeOutOfSight(store) === null
+    ? 'Read and searched as ever, and kept exactly as it stands'
+    : 'Kept exactly as it stands, and not to be read just yet'
+
+/**
+ * What a store's own page and card say beside its Frozen badge, when there is more
+ * to say than that: a built-in store that an older version froze, and a store
+ * whose folder no scan has finished yet (it came from an import or a backup, or was
+ * frozen too soon).
+ */
+export function frozenNotice(store: SwitchedStore): string | null {
+  if (!storeIsFrozen(store)) return null
+  if (store.builtIn && storeOutOfSight(store) === 'never-opened') {
+    return 'This store is one of the house\u2019s own, found frozen, and the folder it names has not been scanned here yet. Nothing in that folder can be read, and Quilltap can enter none of its records here, until the thaw. Look over the path; if it is the right folder, press Edit and untick Frozen: a scan will set out at once, and the store will not consent to be frozen again.'
+  }
+  if (store.builtIn) {
+    return 'This store is one of the house\u2019s own, and somebody has left it frozen. Quilltap can enter none of its records here until the thaw. Press Edit and untick Frozen; it will not consent to be frozen again.'
+  }
+  if (storeOutOfSight(store) === 'never-opened') {
+    return 'The folder this store names has not been scanned here yet, and until it has, nothing in that folder can be read, by you or by your characters. Look over the path, and if it is a folder you know, press Edit and untick Frozen: a scan will set out at once.'
+  }
+  return null
+}
+
 /** The body a new store is made with. */
 export function newStoreBody(form: DocumentStoreForm): CreateDocumentStoreData {
   const isDatabaseBacked = form.mountType === 'database'
@@ -277,8 +312,8 @@ export function newStoreBody(form: DocumentStoreForm): CreateDocumentStoreData {
 
 /**
  * The body an edit sends: only what changed (#169). A field the operator
- * never touched must not be re-sent, so an edit can never re-enable a
- * disabled store or reclassify its type by accident.
+ * never touched must not be re-sent, so an edit can never unfreeze a
+ * frozen store or reclassify its type by accident.
  */
 export function storeChanges(store: DocumentStore, form: DocumentStoreForm & { enabled: boolean }): UpdateDocumentStoreData {
   const isDatabaseBacked = store.mountType === 'database'

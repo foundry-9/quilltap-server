@@ -30,7 +30,10 @@ jest.mock('@/lib/photos/save-image-to-album', () => {
 jest.mock('@/lib/photos/save-image-response', () => {
   return { savedImageResponse: jest.fn(() => Response.json({ saved: true })), saveImageErrorResponse: jest.fn() }
 })
-jest.mock('@/lib/photos/photo-album-options', () => ({ listAllPhotoAlbumOptions: jest.fn(async () => [{ mountPointId: 'mp-1' }]) }))
+jest.mock('@/lib/photos/photo-album-options', () => ({
+  ...jest.requireActual('@/lib/photos/photo-album-options'),
+  listAllPhotoAlbumOptions: jest.fn(async () => [{ mountPointId: 'mp-1' }, { mountPointId: 'mp-frozen', frozen: true }]),
+}))
 jest.mock('@/lib/mount-index/character-vault', () => ({ getArchivedCharacterVaultMountPointIds: jest.fn(async () => ['mp-tomb']) }))
 
 import { createItemImagesRoute, type ItemImagesKind } from '@/lib/mount-index/item-images-route'

@@ -317,12 +317,14 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
   // ============================================================================
   // Phase 4: Document mount chunks (Scriptorium document stores)
   // ============================================================================
-  // Only enabled mount points: a disabled mount is not searchable, and its
-  // scan pipeline re-embeds when it is re-enabled.
+  // Not a frozen store: its index is frozen with it, and its text is sent nowhere.
+  // It is searched by the vectors it has, and those of another width are left out
+  // (`searchDocumentChunks`). Once it is unfrozen, its scan and the pass over
+  // vectors bring it up to date.
   try {
     const stores = await repos.docMountPoints.readEvery();
     const failedMountChunkIds = await failedIdsFor('MOUNT_CHUNK');
-    // Whether a damaged store is enabled is not known, and no search can use it.
+    // Whether a damaged store is frozen is not known, and no search can use it.
     if (stores.skipped.length > 0) {
       leftOut.push({ part: 'damaged document stores', count: stores.skipped.length, ids: skippedIds(stores.skipped).slice(0, LEFT_OUT_IDS_LOGGED) });
     }

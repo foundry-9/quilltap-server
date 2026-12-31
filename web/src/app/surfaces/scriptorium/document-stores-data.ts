@@ -19,12 +19,22 @@ import {
 import { fetchDocumentStore, type DocumentStoreRecord } from '@/lib/library/source';
 import { apiErrorMessage } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
+import { queryKeysForTopic } from '@/lib/realtime/topic-map';
 
 import { injectDocumentStores, type DocumentStoresResponse } from '../../data/document-stores';
 import { injectLoadFailure } from '../../ui/load-failure';
 import { ToastService } from '../../ui/toast.service';
 
 const NO_STORES: DocumentStore[] = [];
+
+/**
+ * After an edit that may have frozen or unfrozen a store: what every other window
+ * reads again when the server tells it of the change (`mountPoints`).
+ */
+async function refreshStoreChoices(queryClient: QueryClient, data: UpdateDocumentStoreData): Promise<void> {
+  if (data.enabled === undefined) return;
+  await Promise.all(queryKeysForTopic('mountPoints').map((queryKey) => queryClient.invalidateQueries({ queryKey })));
+}
 
 /** The Scriptorium's store list and its writes. Each write says how it went and answers whether it landed. */
 export interface ScriptoriumStores {
@@ -107,7 +117,7 @@ export function injectScriptoriumStores(): ScriptoriumStores {
       attempt('update', id, 'Failed to update document store', async () => {
         const result = await updateDocumentStore(id, data);
         setStores((previous) => previous.map((store) => (store.id === id ? { ...store, ...result.mountPoint } : store)));
-        await refresh(id);
+        await Promise.all([refresh(id), refreshStoreChoices(queryClient, data)]);
         toasts.success('Document store updated successfully!');
       }),
 
@@ -212,7 +222,7 @@ export function injectDocumentStoreDetail(storeId: () => string): DocumentStoreD
     updateStore: async (data) => {
       try {
         await updateDocumentStore<DocumentStoreRecord>(storeId(), data);
-        await refresh();
+        await Promise.all([refresh(), refreshStoreChoices(queryClient, data)]);
         toasts.success('Document store updated successfully!');
         return true;
       } catch (err) {

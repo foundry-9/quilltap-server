@@ -295,7 +295,7 @@ export function formatQtapUri(parts: QtapUriParts): string {
 /**
  * Pick the addressable reference for a document store: its **name** when that
  * reads unambiguously, else its **UUID**. The UUID wins when the caller says
- * the name is ambiguous (`nameIsAmbiguous: true` — two enabled stores share it)
+ * the name is ambiguous (`nameIsAmbiguous: true` — two stores share it)
  * OR when the name collides with a reserved authority (`self`/`project`/
  * `general`), since a store so named is only reachable by UUID.
  *

@@ -22,11 +22,16 @@
  * `guardStoreWriteById` (`store-write-guard.ts`), which load the store and log
  * the refusal.
  *
+ * Readers ask another question, {@link storeMayBeRead}: a store that is switched
+ * off is *frozen* (#1512). Nothing is written into it, its index included, and it
+ * is read like any other. No reader looks at `enabled` itself
+ * (`store-read-door.test.ts`).
+ *
  * @module mount-index/capabilities
  */
 
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
-import { FileOpError, StoreShutError } from './file-op-error';
+import { FileOpError, StoreShutError, StoreOutOfSightError } from './file-op-error';
 
 /**
  * What a given mount currently allows. Every flag is derived; none is persisted.
@@ -59,7 +64,7 @@ export interface MountCapabilities {
  * - A mount mid-conversion (`conversionStatus` of `converting` / `deconverting`)
  *   is quiesced: no writes, deletes, folder creates, or move/copy in either
  *   direction, and no fresh conversion may be kicked off.
- * - A disabled mount allows nothing.
+ * - A frozen mount (`enabled` is off) allows nothing.
  * - `canConvert` additionally refuses while a scan is running. The conversions
  *   themselves read this flag as their guard (`store-admin.ts`).
  *
@@ -80,6 +85,76 @@ export function deriveMountCapabilities(mp: Omit<StoreStanding, 'name'>): MountC
     canMoveOut: quiescent,
     canConvert: quiescent && mp.scanStatus !== 'scanning',
   };
+}
+
+// ============================================================================
+// Frozen, and readable
+// ============================================================================
+
+/**
+ * Whether a store is frozen: what a person sees as **Frozen**, the inverse of the
+ * column `enabled`. Asked by a list of places to save to, and by a label. It is no
+ * question for a reader ({@link storeMayBeRead}).
+ */
+export const storeIsFrozen = (mp: Pick<DocMountPoint, 'enabled'>): boolean => !mp.enabled;
+
+/** What a store's row says about whether it may be read. */
+export type StoreReading = Pick<DocMountPoint, 'enabled' | 'conversionStatus' | 'mountType' | 'lastScannedAt'>;
+
+/** Why a store that is switched off is no frozen store, and stays out of sight. */
+export type StoreOutOfSight = 'being-built' | 'never-opened';
+
+/**
+ * Why a store may not be read, or null when it may. **The one answer for every
+ * reader.** A store that is switched on may be read, during a conversion too, and
+ * so may a frozen one. Two stores are switched off and are not frozen:
+ *
+ * - `being-built`: switched off and marked as converting at once, which only a
+ *   store that an import is still filling is (`store-builds.ts`; a conversion
+ *   refuses a store that is switched off, and the switch does not change during one).
+ * - `never-opened`: it reads a folder on this machine and no scan of it has ever
+ *   finished. An import may name any folder, so such a store arrives switched off,
+ *   and nothing in that folder is listed or handed out until a person has looked at
+ *   the path and switched the store on; that starts the scan which leaves the mark
+ *   (`scanWhenOpened`, `store-admin.ts`). A store that a person made and froze
+ *   before its first scan ended reads the same, so the words for it say no more
+ *   than that. An upload that is kept in the database is not in the folder: the person
+ *   may view it, and a character, a model and a copy get nothing of it. Nothing opens,
+ *   stats or lists anything in the folder, with one exception: before Quilltap writes to
+ *   a file with more than one name in another store, or takes a Markdown name of a closed
+ *   one away, it lists the folder's entries and stats them to find a hard link of that
+ *   file (`folderStoresWithNamesToChange`, `hard-link-names.ts`), since the change would
+ *   reach it. The refusal says that this store has the file, and names no path in it.
+ *
+ * What hides a store for another reason (the vault of an archived character, a
+ * folder that is away, who may reach it) is not asked here.
+ */
+export function storeOutOfSight(mp: StoreReading): StoreOutOfSight | null {
+  if (mp.enabled) return null;
+  if (mp.conversionStatus === 'converting' || mp.conversionStatus === 'deconverting') return 'being-built';
+  if (mp.mountType !== 'database' && !mp.lastScannedAt) return 'never-opened';
+  return null;
+}
+
+/** Whether a store may be read: {@link storeOutOfSight} has nothing against it. */
+export const storeMayBeRead = (mp: StoreReading): boolean => storeOutOfSight(mp) === null;
+
+/** What is said of a store that may not be read, without its name or its folder. */
+export const STORE_OUT_OF_SIGHT: Record<StoreOutOfSight, string> = {
+  'being-built': 'This document store is still being imported. Try again once the import has finished.',
+  'never-opened': 'The folder of this document store has not been scanned here yet, so it cannot be read. Its owner can unfreeze the store in the Scriptorium; it can be read once a scan has finished.',
+};
+
+/**
+ * Refuse to read from a store that is out of sight. **Every reader of a store's
+ * bytes, and everything that lists its folder, asks this** (or
+ * {@link storeMayBeRead}) before it makes a path: `resolveFsAbsolute` does, so a
+ * path that comes from there has been asked about
+ * (`store-bytes-door.test.ts`).
+ */
+export function assertStoreMayBeRead(mp: StoreReading): void {
+  const why = storeOutOfSight(mp);
+  if (why) throw new StoreOutOfSightError(STORE_OUT_OF_SIGHT[why]);
 }
 
 // ============================================================================
@@ -130,7 +205,7 @@ export function storeWriteRefusal(
   if (mp.conversionStatus === 'deconverting') {
     return `${what}: it is being written back to a folder. Try again once the conversion has finished.`;
   }
-  return `${what}: the store is disabled. Enable it and try again.`;
+  return `${what}: the store is frozen. Unfreeze it and try again.`;
 }
 
 /**
@@ -144,7 +219,7 @@ export function missingStoreError(verb: StoreWriteVerb): FileOpError {
 /**
  * Refuse a write the store's present state forbids: a {@link StoreShutError},
  * `FileOpError('CONFLICT')` (a 409 at a route, a plain error from a tool) when
- * the store is mid-conversion or disabled. Server writers call it through
+ * the store is mid-conversion or frozen. Server writers call it through
  * `guardStoreWrite` / `guardStoreWriteById` (`store-write-guard.ts`).
  */
 export function assertStoreWritable(

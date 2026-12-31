@@ -225,7 +225,7 @@ export const searchScriptoriumBrahmaToolInputSchema = z.object({
     .enum(['all', 'project', 'character', 'group'])
     .default('all')
     .describe(
-      'Which document stores the `documents` and `knowledge` sources reach into. The Brahma Console searches every enabled document store regardless of scope, so this parameter has no practical effect here.'
+      'Which document stores the `documents` and `knowledge` sources reach into. The Brahma Console searches every document store regardless of scope, so this parameter has no practical effect here.'
     )
     .optional(),
   limit: llmNumber(

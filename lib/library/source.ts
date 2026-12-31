@@ -36,6 +36,8 @@ export interface DocumentStoreRecord extends BrowserStore {
   embeddedChunkCount: number
   /** As `DocumentStore.mayDeconvert`. */
   mayDeconvert?: boolean
+  /** As `DocumentStore.builtIn`. */
+  builtIn?: boolean
   createdAt: string
   updatedAt: string
 }

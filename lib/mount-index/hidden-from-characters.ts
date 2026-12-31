@@ -12,16 +12,34 @@ import { getErrorMessage } from '@/lib/error-utils';
 import { getRepositories } from '@/lib/repositories/factory';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
+import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
+import { storeMayBeRead, storeOutOfSight, type StoreOutOfSight } from './capabilities';
 import { pathsThroughLinks } from './indexed-place';
 import { policyOfFileChangedSince, policyOfUnindexedFile } from './unindexed-file-policy';
 
 const logger = createServiceLogger('MountIndex:HiddenFromCharacters');
+
+const storeOf = (mountPointId: string): Promise<DocMountPoint | null> =>
+  withStrictRepositoryFailures(() => getRepositories().docMountPoints.findById(mountPointId));
+
+/**
+ * Why nothing of a store may be given to a character or a model, what the database
+ * holds of it included; null when it may be read (`storeOutOfSight`), and for one that
+ * is gone: what is asked of it next says so.
+ */
+export async function whyOutOfSight(mountPointId: string): Promise<StoreOutOfSight | null> {
+  const store = await storeOf(mountPointId);
+  return store && storeOutOfSight(store);
+}
 
 /**
  * True when the indexed document at (mountPointId, relativePath) is
  * `character_read:false`. Returns false for non-mount scopes and missing links.
  * A lookup that fails says nothing of the file, so it counts as hidden: a note
  * left out is a smaller loss than the name of a closed file in a chat.
+ *
+ * Everything in a store that is out of sight (`storeMayBeRead`) is hidden, what the
+ * database holds of it included, and its folder is not looked at.
  *
  * In a folder-backed store the entry is under the path as the disk has it, so
  * a file named through a symbolic link, or in other letters than the disk's, is
@@ -40,7 +58,11 @@ export async function documentHiddenFromCharacters(
     const repos = getRepositories();
     const link = await withStrictRepositoryFailures(() => repos.docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath));
     if (link?.allowCharacterRead === false) return true;
-    const store = await withStrictRepositoryFailures(() => repos.docMountPoints.findById(mountPointId));
+    const store = await storeOf(mountPointId);
+    if (store && !storeMayBeRead(store)) {
+      logger.debug('A document is hidden: its store is out of sight', { mountPointId, relativePath });
+      return true;
+    }
     if (!store || store.mountType === 'database') return false;
     const { diskRelativePath, entryRelativePath } = await pathsThroughLinks(store, relativePath);
     let own = link;

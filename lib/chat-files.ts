@@ -41,7 +41,7 @@ import type { DocMountFileLinkWithContent } from './schemas/mount-index.types';
 import { getErrorMessage } from '@/lib/error-utils';
 import { buildMountBlobUrl, buildMountFileItemUrl } from '@/lib/files/mount-file-url';
 import { runDetached } from '@/lib/process/stoppable-runs';
-import { documentHiddenFromCharacters } from './mount-index/hidden-from-characters';
+import { documentHiddenFromCharacters, whyOutOfSight } from './mount-index/hidden-from-characters';
 
 export interface ChatFileUploadResult {
   id: string;
@@ -715,6 +715,12 @@ export async function loadChatFilesForLLM(
         logger.info('[chat-files] Left an attachment out: its file is closed to characters', {
           fileId, linkId: mountLink.id, mountPointId: mountLink.mountPointId,
         });
+        continue;
+      }
+      // Nor is anything of a store that is out of sight, for the operator's consoles either:
+      // a model is what reads it.
+      if (mountLink && await whyOutOfSight(mountLink.mountPointId)) {
+        logger.info('[chat-files] Left an attachment out: its store is out of sight', { fileId, linkId: mountLink.id, mountPointId: mountLink.mountPointId });
         continue;
       }
       if (mountLink) {

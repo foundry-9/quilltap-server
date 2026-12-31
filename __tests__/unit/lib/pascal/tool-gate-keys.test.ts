@@ -40,7 +40,7 @@ function prime(stores: Record<string, Record<string, unknown> | 'listing fails'>
   const mounts = Object.keys(stores).map((id) => ({ id, name: `store-${id}`, enabled: true, mountType: 'database', basePath: '' }))
   mockGetRepositories.mockReturnValue({
     docMountPoints: {
-      findEnabled: jest.fn(async () => mounts),
+      findReadable: jest.fn(async () => mounts),
       findById: jest.fn(async (id: string) => mounts.find((m) => m.id === id) ?? null),
     },
   })
@@ -104,10 +104,10 @@ describe('collectToolGateKeys', () => {
     ])
   })
 
-  it('no enabled store at all is a failed look, not an empty house', async () => {
+  it('no store at all is a failed look, not an empty house', async () => {
     prime({})
     const census = await collectToolGateKeys()
-    expect(census.unread).toEqual([expect.objectContaining({ mountName: '(no enabled stores)' })])
+    expect(census.unread).toEqual([expect.objectContaining({ mountName: '(no stores)' })])
   })
 })
 

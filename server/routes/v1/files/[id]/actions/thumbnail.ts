@@ -10,6 +10,9 @@ import {
   generateThumbnail,
 } from '@/lib/files/thumbnail-utils';
 import { mimeForExtension } from '@/lib/mount-index/path-utils';
+import { FileOpError } from '@/lib/mount-index/file-op-error';
+import { assertLinkMayBeViewed } from '@/lib/mount-index/read-file';
+import { fileOpFailure } from '@/lib/api/file-op-failure';
 import { readStoredFileBytes, resolveStoredFile } from '@/lib/files/stored-file-ref';
 import {
   ifNoneMatchHits,
@@ -63,12 +66,14 @@ export async function handleGetThumbnail(
       return notFound('File');
     }
     const { link } = resolved;
+    // Before a kept thumbnail, and before "not modified".
+    await assertLinkMayBeViewed(link);
     const source = {
       mimeType: link.originalMimeType || mimeForExtension(link.fileName),
       sha256: link.sha256,
       size: link.fileSizeBytes,
       read: async () => {
-        const bytes = await readStoredFileBytes(link);
+        const bytes = await readStoredFileBytes(link, { ownView: true });
         if (!bytes) throw new Error(`Stored file ${link.id} has no readable bytes`);
         return bytes.bytes;
       },
@@ -93,6 +98,7 @@ export async function handleGetThumbnail(
       validator: etag,
     });
   } catch (error) {
+    if (error instanceof FileOpError) return fileOpFailure(error, 'make a thumbnail', { fileId });
     logger.error('[Files v1] Error generating thumbnail', { fileId }, toError(error));
     return serverError('Failed to generate thumbnail');
   }

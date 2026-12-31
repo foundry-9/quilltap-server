@@ -26,6 +26,7 @@ import { promises as fs } from 'fs';
 import path from 'path';
 import { randomBytes } from 'crypto';
 
+import { assertStoreMayBeRead, storeMayBeRead, type StoreReading } from '@/lib/mount-index/capabilities';
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { listDatabaseFiles, DatabaseStoreError } from '@/lib/mount-index/database-store';
@@ -265,9 +266,8 @@ function isRootOfToolsFolder(relativePath: string): boolean {
  * than an error. Anything else throws, and the caller records the store as
  * unread.
  */
-export async function listToolsFolderFiles(mount: {
+export async function listToolsFolderFiles(mount: StoreReading & {
   id: string;
-  mountType: string;
   basePath: string;
 }): Promise<string[]> {
   if (mount.mountType === 'database') {
@@ -278,6 +278,7 @@ export async function listToolsFolderFiles(mount: {
   }
 
   // On-disk store (filesystem or obsidian).
+  assertStoreMayBeRead(mount);
   const folder = path.join(mount.basePath, TOOLS_FOLDER);
   try {
     const entries = await fs.readdir(folder, { withFileTypes: true });
@@ -396,7 +397,7 @@ export async function loadToolsFromMount(
     unread.push({ mountPointId, mountName: mountPointId, definitionPath: UNREAD_LISTING, reason: `the store could not be read: ${publicErrorMessage(error)}` });
     return { found, errors, unread };
   }
-  if (!mount || !mount.enabled) return { found, errors, unread };
+  if (!mount || !storeMayBeRead(mount)) return { found, errors, unread };
 
   const mountName = mount.name;
 
@@ -555,7 +556,7 @@ async function loadInvokerInventory(ctx: RosterContext): Promise<InventoryContex
  */
 export async function resolveCustomToolRoster(ctx: RosterContext): Promise<CustomToolRoster> {
   // No `includeParticipants`: other characters' vaults are not a tier here.
-  // The roster does not gate tools; a disabled store is skipped where each
+  // The roster does not gate tools; a store that may not be read is skipped where each
   // store is loaded (`loadToolsFromMount`), so the pool keeps it.
   const pool = await resolveTieredMountPool(
     {
@@ -564,7 +565,7 @@ export async function resolveCustomToolRoster(ctx: RosterContext): Promise<Custo
       characterMountPointId: ctx.characterMountPointId ?? null,
       projectId: ctx.projectId ?? null,
     },
-    { roster: 'open', enabled: 'ignore' },
+    { roster: 'open', outOfSight: 'keep' },
   );
 
   const tools = new Map<string, DiscoveredCustomTool>();
@@ -678,18 +679,18 @@ export async function resolveCustomToolRoster(ctx: RosterContext): Promise<Custo
   return { tools, errors, droppedForCap, ...(incomplete ? { incomplete } : {}) };
 }
 
-/** Everything the Workbench library shows: every definition in every enabled store. */
+/** Everything the Workbench library shows: every definition in every store that may be read. */
 export interface CustomToolLibrary {
   entries: DiscoveredCustomTool[];
   errors: CustomToolLoadError[];
   /** What discovery could not look at (see {@link CustomToolUnread}). */
   unread: CustomToolUnread[];
-  /** The names of the enabled stores that were looked in. */
+  /** The names of the stores that were looked in. */
   storesConsulted: string[];
 }
 
 /**
- * Enumerate every definition in every enabled store — the Workbench library.
+ * Enumerate every definition in every store that may be read, frozen ones included — the Workbench library.
  *
  * Deliberately NOT the tiered roster: no shadowing, no `disabled` suppression,
  * no per-invoker perspective, no cap. The library is the authoring surface, so
@@ -701,7 +702,7 @@ export interface CustomToolLibrary {
  */
 export async function listAllCustomTools(): Promise<CustomToolLibrary> {
   const repos = getRepositories();
-  const mounts = await repos.docMountPoints.findEnabled();
+  const mounts = await repos.docMountPoints.findReadable();
 
   const entries: DiscoveredCustomTool[] = [];
   const errors: CustomToolLoadError[] = [];

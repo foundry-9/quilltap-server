@@ -10,7 +10,7 @@
  * the limit applied after the ordering (`searchFilesRanked`).
  *
  * Scope notes, the same as the search bar's:
- * - Every enabled store is searched, character vaults included — except the
+ * - Every store that may be read is searched, character vaults included — except the
  *   vaults of archived characters, which are tombstones.
  * - Documents flagged `character_read: false` ARE listed. The menu is the
  *   operator's; that flag gates characters, and it is enforced when a
@@ -52,7 +52,7 @@ export interface DocumentFileSearchResult {
 export interface DocumentFileSearchOptions {
   /** Maximum results (default {@link DOCUMENT_FILE_SEARCH_DEFAULT_LIMIT}, capped at the maximum). */
   limit?: number
-  /** Search only these stores (still subject to the enabled and archived-vault rules). */
+  /** Search only these stores (still subject to the rules of `resolveSearchableStores`). */
   mountPointIds?: string[]
 }
 
@@ -74,16 +74,16 @@ export async function searchDocumentFiles(
   )
 
   const repos = getRepositories()
-  // Every enabled store but the vaults of archived characters, narrowed to
+  // Every store that may be read but the vaults of archived characters, narrowed to
   // the stores asked for; fails closed, as the search bar does.
   const searchable = await resolveSearchableStores({
     only: opts.mountPointIds,
   })
-  const { stores, enabledCount, excludedCount } = searchable
+  const { stores, readableCount, excludedCount } = searchable
   const notSearched = storesNotSearched(searchable)
   if (stores.length === 0) {
     logger.debug('Document file search found no stores in scope', {
-      enabled: enabledCount,
+      readable: readableCount,
       excluded: excludedCount,
       requested: opts.mountPointIds?.length ?? null,
       ...notSearched,

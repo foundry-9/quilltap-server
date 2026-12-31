@@ -133,7 +133,7 @@ export const REPLACE_TARGETS = [
     group: 'library',
     label: 'Documents',
     description:
-      'Text documents in every enabled store of the Scriptorium: project files, knowledge, notes and the like.',
+      'Text documents in every store of the Scriptorium that is not frozen: project files, knowledge, notes and the like.',
     noun: ['document', 'documents'],
     reembed: 'queued',
     reembedNote: 'Each document rewritten is re-chunked and queued for embedding.',

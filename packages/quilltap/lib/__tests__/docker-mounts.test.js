@@ -36,7 +36,7 @@ const linux = (rows, exists) => planStoreMounts(rows, { platform: 'linux', exist
 const macos = (rows, exists) => planStoreMounts(rows, { platform: 'darwin', exists });
 
 describe('planStoreMounts', () => {
-  it('binds an enabled filesystem store at its own host path', () => {
+  it('binds a filesystem store at its own host path', () => {
     const plan = linux([store({ name: 'Church', basePath: '/vaults/church' })], existsIn(['/vaults/church']));
 
     expect(plan.binds).toEqual([
@@ -53,11 +53,16 @@ describe('planStoreMounts', () => {
     expect(plan.binds.map((b) => b.hostPath)).toEqual(['/vaults/malory']);
   });
 
-  it('ignores database-backed and disabled stores', () => {
+  it('binds a frozen store, which is still read', () => {
+    const row = store({ name: 'Cold', basePath: '/vaults/cold', enabled: 0, lastScannedAt: '2026-01-01T00:00:00.000Z' });
+    expect(linux([row], existsIn(['/vaults/cold'])).binds.map((b) => b.hostPath)).toEqual(['/vaults/cold']);
+  });
+
+  it('ignores database-backed stores, and a folder that an import named and nobody has opened', () => {
     const plan = linux(
       [
         store({ name: 'Vault', mountType: 'database', basePath: '' }),
-        store({ name: 'Off', basePath: '/vaults/off', enabled: 0 }),
+        store({ name: 'Off', basePath: '/vaults/off', enabled: 0, lastScannedAt: null }),
       ],
       existsIn(['/vaults/off'])
     );

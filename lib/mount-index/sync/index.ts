@@ -21,6 +21,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import { getArchivedCharacterVaultMountPointIds } from '@/lib/mount-index/character-vault';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
+import { storeIsFrozen } from '@/lib/mount-index/capabilities';
 import { checkPersistentTarget } from '@/lib/mount-index/persistent-target';
 import { guardStoreWrite, loadStoreForWrite } from '@/lib/mount-index/store-write-guard';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
@@ -83,7 +84,10 @@ export async function syncMountPoint(
   { watchRemoval }: { watchRemoval?: WatchRemoval } = {}
 ): Promise<SyncReport> {
   const started = Date.now();
-  await assertSyncable(mountPoint);
+  await assertSyncable(mountPoint, options);
+  if (storeIsFrozen(mountPoint)) {
+    logger.debug('[Sync] The store is frozen; this run only reads it', { mountPointId: mountPoint.id, dryRun: options.dryRun, direction: options.direction });
+  }
 
   if (inFlight.has(mountPoint.id)) {
     throw new SyncRefusedError(
@@ -104,12 +108,19 @@ export async function syncMountPoint(
 // ============================================================================
 
 /**
- * Whether the store takes a write is the writers' guard's to say, for a sync in
- * either direction and for its preview: a store that is switched off is left
- * alone. The rest is the sync's own. Asked when a run starts, and again before
- * its first change.
+ * Whether a run only reads the store: a preview, whichever way it looks, and a
+ * run towards the disk, whose plan has no change on the store's side.
  */
-async function assertSyncable(mountPoint: DocMountPoint): Promise<void> {
+const onlyReadsStore = (options: Pick<SyncOptions, 'dryRun' | 'direction'>): boolean =>
+  options.dryRun || options.direction === 'to-disk';
+
+/**
+ * Whether the store takes a write is the writers' guard's to say. A frozen store
+ * takes none, so nothing is synced into it; a run that only reads it goes ahead,
+ * as every reader does (#1512). A conversion stops both. The rest is the sync's
+ * own. Asked when a run starts, and again before its first change.
+ */
+async function assertSyncable(mountPoint: DocMountPoint, options: Pick<SyncOptions, 'dryRun' | 'direction'>): Promise<void> {
   if (mountPoint.mountType !== 'database') {
     throw new SyncRefusedError(
       `"${mountPoint.name}" is a ${mountPoint.mountType} store — it already IS a directory ` +
@@ -118,7 +129,7 @@ async function assertSyncable(mountPoint: DocMountPoint): Promise<void> {
     );
   }
   try {
-    guardStoreWrite(mountPoint, 'sync', { door: 'syncMountPoint' });
+    guardStoreWrite(onlyReadsStore(options) ? { ...mountPoint, enabled: true } : mountPoint, 'sync', { door: 'syncMountPoint' });
   } catch (err) {
     if (!(err instanceof FileOpError)) throw err;
     const converting = mountPoint.conversionStatus === 'converting' || mountPoint.conversionStatus === 'deconverting';
@@ -270,11 +281,15 @@ async function runSync(
   });
 
   if (!options.dryRun) {
+    // What let a frozen store through is that nothing in it changes.
+    if (onlyReadsStore(options) && plan.some((action) => action.side === 'store')) {
+      throw new Error('A sync towards the disk planned a change in the store; nothing was changed');
+    }
     // Asked again with the row as it is now: the walks can take long, and this
     // is the last moment at which a refusal leaves both sides as they were
     // (a folder made above stays, empty).
     const now = await loadStoreForWrite(mountPoint.id, 'sync', { door: 'syncMountPoint' });
-    if (now) await assertSyncable(now);
+    if (now) await assertSyncable(now, options);
     await applyPlan(mountPoint, targetPath, plan, warnings, watchRemoval);
     if (options.useManifest) {
       await writeManifest(

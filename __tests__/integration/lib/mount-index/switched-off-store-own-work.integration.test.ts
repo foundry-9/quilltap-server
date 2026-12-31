@@ -280,6 +280,6 @@ describe('an import', () => {
     const before = contentsOf(shelf);
     const result = await executeImport(SINGLE_USER_ID, file, { conflictStrategy: 'skip', includeMemories: false, includeRelatedEntities: false } as never);
     expect(contentsOf(shelf)).toBe(before);
-    expect(result.warnings.join(' ')).toMatch(/switched off/);
+    expect(result.warnings.join(' ')).toMatch(/because it is frozen or being converted/);
   });
 });

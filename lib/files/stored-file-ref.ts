@@ -31,7 +31,7 @@
  */
 
 import { logger } from '@/lib/logger';
-import type { MountFileBytes } from '@/lib/mount-index/read-file';
+import type { MountFileBytes, OwnView } from '@/lib/mount-index/read-file';
 import { getErrorMessage } from '@/lib/error-utils';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
@@ -234,17 +234,18 @@ const saysNotThere = (error: unknown): boolean => (NOT_THERE as readonly unknown
  * The bytes a stored file's link holds, as stored, wherever the store keeps
  * them (a database store's blob or document, a folder store's file). Null
  * when they cannot be read; the reason is logged. With `unreadable: 'throw'`
- * null means only that they are not there, and a read that fails throws.
+ * null means only that they are not there, and a read that fails throws. Of a store
+ * that is out of sight nothing is read, unless a person looks (`ownView`).
  */
 export async function readStoredFileBytes(
   link: DocMountFileLinkWithContent,
-  { unreadable = 'null' }: { unreadable?: 'null' | 'throw' } = {},
+  { unreadable = 'null', ownView }: { unreadable?: 'null' | 'throw' } & OwnView = {},
 ): Promise<MountFileBytes | null> {
   try {
     // Loaded on use: the reader drags in the store's converters, which most
     // callers of this module (reference resolution only) never need.
     const { readMountFileBytes } = await import('@/lib/mount-index/read-file');
-    return await readMountFileBytes(link.mountPointId, link.relativePath);
+    return await readMountFileBytes(link.mountPointId, link.relativePath, ...(ownView ? [{ ownView }] : []));
   } catch (error) {
     if (unreadable === 'throw' && !saysNotThere(error)) throw error;
     logger.warn('Stored file bytes could not be read', {

@@ -16,6 +16,7 @@ import { getErrorMessage } from '@/lib/error-utils';
 import { isJobChild } from '@/lib/process/runtime';
 import type { ChatDocument } from '@/lib/schemas/chat-document.types';
 import { rowsAtPath, type ChatDocumentPlace } from '@/lib/database/repositories/chat-documents.repository';
+import { storeMayBeRead } from '@/lib/mount-index/capabilities';
 import { resolveProjectStore } from '@/lib/mount-index/reach';
 import type { DocMountFileLinkWithContent, DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { matchStoreRef } from '@/lib/mount-index/store-ref';
@@ -25,7 +26,7 @@ import { afterChange } from '@/lib/mount-index/after-change';
 import { detectNativeText } from '@/lib/mount-index/path-utils';
 import type { DocumentPolicy } from '@/lib/doc-edit/document-policy';
 import { foldDiskPath, isAnotherFileOnDisk } from '@/lib/mount-index/same-disk-file';
-import { diskPathOf, findIndexedEntry, findUploadApartFromDisk, findUploadBesideFile, indexedEntryPathAt, linksIn } from '@/lib/mount-index/indexed-place';
+import { diskPathOf, findIndexedEntry, findUploadApartFromDisk, findUploadBesideFile, indexedEntryPathAt, linksIn, openFolder, type StoreFolder } from '@/lib/mount-index/indexed-place';
 import { isPathOutsideBaseError } from '@/lib/paths/resolve-inside';
 import { getFilesDir } from '@/lib/paths';
 import { recordedMountPoint } from '@/lib/chat-documents/store-ref';
@@ -396,7 +397,7 @@ function sameStoreMatcher(store: SweepStore, repos: RepositoryContainer, legacy?
         // rows are still swept, a store that is gone has none to sweep.
         const projectStore = await resolveProjectStore(
           chat.projectId,
-          { requireEnabled: false, context: 'chat-documents-sweep' },
+          { for: 'row', context: 'chat-documents-sweep' },
           repos,
         );
         return projectStore.store?.id ?? null;
@@ -512,17 +513,17 @@ export interface OpenBeforeMove {
 }
 
 /** The folder on disk that open documents are looked up in. */
-type DiskArea = Pick<DocMountPoint, 'basePath'>;
+type DiskArea = StoreFolder;
 
-/** A folder-backed store's folder, or a project's legacy directory; null for a database store, which has no links. */
+/** A folder-backed store's folder, or a project's legacy directory; null for a database store, which has no links, and for one that is out of sight, which is not looked at. */
 async function diskAreaOf(
   { mountPointId }: SweepStore,
   legacy: LegacyDirectory | undefined,
   repos: RepositoryContainer,
 ): Promise<DiskArea | null> {
-  if (!mountPointId) return legacy?.projectId ? { basePath: path.join(getFilesDir(), legacy.projectId) } : null;
+  if (!mountPointId) return legacy?.projectId ? openFolder(path.join(getFilesDir(), legacy.projectId)) : null;
   const store = await withStrictRepositoryFailures(() => repos.docMountPoints.findById(mountPointId));
-  return store && store.mountType !== 'database' && store.basePath ? store : null;
+  return store && store.mountType !== 'database' && store.basePath && storeMayBeRead(store) ? store : null;
 }
 
 /** Whether a file is there. A disk that cannot say throws: that is no "nothing there". */

@@ -48,7 +48,8 @@ function index({ twin = false } = {}) {
   db.exec(`
     CREATE TABLE doc_mount_points (id TEXT PRIMARY KEY, name TEXT NOT NULL, formerNames TEXT NOT NULL DEFAULT '[]',
       mountType TEXT NOT NULL, storeType TEXT, basePath TEXT, enabled INTEGER NOT NULL DEFAULT 1,
-      fileCount INTEGER DEFAULT 0, chunkCount INTEGER DEFAULT 0, totalSizeBytes INTEGER DEFAULT 0, scanStatus TEXT DEFAULT 'idle');
+      fileCount INTEGER DEFAULT 0, chunkCount INTEGER DEFAULT 0, totalSizeBytes INTEGER DEFAULT 0, scanStatus TEXT DEFAULT 'idle',
+      conversionStatus TEXT DEFAULT 'idle', lastScannedAt TEXT, lastScanError TEXT, conversionError TEXT, createdAt TEXT, updatedAt TEXT);
     CREATE TABLE doc_mount_files (id TEXT PRIMARY KEY, fileType TEXT, source TEXT, fileSizeBytes INTEGER, sha256 TEXT);
     CREATE TABLE doc_mount_file_links (id TEXT PRIMARY KEY, fileId TEXT, mountPointId TEXT, relativePath TEXT,
       lastModified TEXT, updatedAt TEXT, extractedText TEXT, chunkCount INTEGER DEFAULT 0, conversionStatus TEXT DEFAULT 'none',
@@ -124,6 +125,64 @@ describe('docs find (a list)', () => {
     const r = await runLine(['docs', 'find', 'chapter', '--type', 'cupboard', '--json']);
     expect(r.code).toBe(2);
     expect(r.json.error.code).toBe('BAD_VALUE');
+  });
+});
+
+describe('a frozen store (`enabled` is off)', () => {
+  beforeEach(() => {
+    mockOpenIndex = () => {
+      const db = index();
+      db.prepare('UPDATE doc_mount_points SET enabled = 0 WHERE id = ?').run(NOTES);
+      return db;
+    };
+  });
+
+  it('is said to be frozen in the list and on its own page, and the list no longer says enabled', async () => {
+    const list = (await runLine(['stores', 'list'])).stdout;
+    expect(list).toMatch(/frozen/i);
+    expect(list).not.toMatch(/enabled/i);
+    expect(list.split('\n').find((line) => line.includes('Notes'))).toMatch(/\byes\b/);
+    expect(list.split('\n').find((line) => line.includes('Atlas'))).toMatch(/\bno\b/);
+    expect((await runLine(['stores', 'show', 'Notes'])).stdout).toMatch(/Frozen: +yes/);
+    expect((await runLine(['stores', 'show', 'Atlas'])).stdout).toMatch(/Frozen: +no/);
+  });
+
+  it('keeps `enabled` in the JSON, with the meaning it had', async () => {
+    const rows = (await runLine(['stores', 'list', '--json'])).json.data;
+    expect(Object.fromEntries(rows.map((row) => [row.name, row.enabled]))).toEqual({ Notes: 0, Atlas: 1 });
+    expect(rows[0]).not.toHaveProperty('frozen');
+    expect((await runLine(['stores', 'show', 'Notes', '--json'])).json.data.enabled).toBe(0);
+  });
+
+  it('is refused, by every command that reads its files, while no scan of its folder has finished', async () => {
+    fs.writeFileSync(path.join(storeDir, 'tides.md'), 'High water at nine\n');
+    const scannedAt = (when) => {
+      mockOpenIndex = () => {
+        const db = index();
+        db.prepare("INSERT INTO doc_mount_files VALUES ('fd', 'markdown', 'filesystem', 19, NULL)").run();
+        db.prepare(`INSERT INTO doc_mount_file_links (id, fileId, mountPointId, relativePath, fileName)
+          VALUES ('ld', 'fd', ?, 'tides.md', 'tides.md')`).run(ATLAS);
+        db.prepare('UPDATE doc_mount_points SET enabled = 0, lastScannedAt = ? WHERE id = ?').run(when, ATLAS);
+        return db;
+      };
+    };
+    scannedAt(null);
+    expect((await runLine(['stores', 'show', 'Atlas'])).stdout).toMatch(/Frozen: +yes \(not read until it is unfrozen and scanned\)/);
+    for (const line of [['read', 'Atlas', 'tides.md'], ['read', 'Atlas', 'tides.md', '--rendered'], ['export', 'Atlas', path.join(storeDir, 'out')]]) {
+      const answer = await runLine(['stores', ...line]);
+      expect(answer.code).toBe(7);
+      expect(answer.stderr).toContain('has not been scanned here yet');
+      expect(answer.stdout).not.toContain('High water');
+    }
+    expect((await runLine(['stores', 'grep', '--mount', 'Atlas', 'High water'])).stdout).not.toContain('High water');
+    scannedAt('2026-01-01T00:00:00.000Z');
+    expect((await runLine(['stores', 'show', 'Atlas'])).stdout).toMatch(/\(read, never written\)/);
+    expect((await runLine(['stores', 'read', 'Atlas', 'tides.md'])).stdout).toContain('High water');
+  });
+
+  it('is read, and searched', async () => {
+    expect((await runLine(['stores', 'read', 'Notes', 'chapter-07.md'])).stdout).toContain('Chapter 07');
+    expect((await runLine(['stores', 'grep', '--mount', 'Notes', 'Chapter 07', '--json'])).code).toBe(0);
   });
 });
 

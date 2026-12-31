@@ -746,7 +746,7 @@ export function buildEditRefusedOpaqueContent(params: LibrarianEditRefusedAnnoun
   const { displayTitle, filePath, mountPoint } = params;
   const pathDetails = librarianUri('document_store', mountPoint, filePath);
   if (params.reason === 'shut') {
-    return `Change not saved: the change to the ${params.isFolder ? 'folder' : 'file'} "${displayTitle}" in ${scopeLabel('document_store', mountPoint)} announced earlier was not made, because that document store stopped taking changes in the meantime: it was switched off, or a conversion of it began. Nothing in it was changed (${pathDetails}). Do not try again until the store can be changed again.`;
+    return `Change not saved: the change to the ${params.isFolder ? 'folder' : 'file'} "${displayTitle}" in ${scopeLabel('document_store', mountPoint)} announced earlier was not made, because that document store stopped taking changes in the meantime: it was frozen, or a conversion of it began. Nothing in it was changed (${pathDetails}). Do not try again until the store can be changed again.`;
   }
   if (params.reason === 'gone') {
     return `Edit not saved: an edit to "${displayTitle}" in ${scopeLabel('document_store', mountPoint)} announced earlier was not saved, because the document had been deleted, renamed or moved in the meantime. Nothing was written at the old address (${pathDetails}). Find out whether the document still exists, and where, before editing it again.`;

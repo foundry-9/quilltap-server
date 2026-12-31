@@ -14,7 +14,7 @@ jest.mock('@/lib/logger', () => {
   logger.child = jest.fn(() => logger)
   return { logger }
 })
-jest.mock('@/lib/file-storage/project-store-bridge', () => ({ getProjectDocumentStore: jest.fn(async () => null) }))
+jest.mock('@/lib/file-storage/project-store-bridge', () => ({ getProjectDocumentStoreToRead: jest.fn(async () => null) }))
 jest.mock('@/lib/mount-index/reach', () => ({
   resolveProjectStore: jest.fn(async () => ({ status: 'none', store: null })),
   projectStoreRefusal: jest.fn(() => null),
@@ -27,7 +27,7 @@ jest.mock('@/lib/mount-index/file-ops', () => ({
 jest.mock('@/lib/mount-index/database-store', () => ({ DatabaseStoreError: class DatabaseStoreError extends Error {} }))
 
 import { handleAddFile, handleListFiles, handleRemoveFile } from '@/server/routes/v1/projects/[id]/actions/files'
-import { getProjectDocumentStore } from '@/lib/file-storage/project-store-bridge'
+import { getProjectDocumentStoreToRead } from '@/lib/file-storage/project-store-bridge'
 import { moveFile } from '@/lib/mount-index/file-ops'
 
 const PROJECT_ID = 'project-1'
@@ -94,7 +94,7 @@ it('lists a store-less project\'s files filed for it by subject, by link id', as
 
 it('add-file moves the link into the project store; remove-file moves it out and takes the project subject off', async () => {
   const ctx = makeCtx()
-  jest.mocked(getProjectDocumentStore).mockResolvedValue({ mountPointId: 'mp-project', mountPointName: 'Project' })
+  jest.mocked(getProjectDocumentStoreToRead).mockResolvedValue({ mountPointId: 'mp-project', mountPointName: 'Project' })
   expect((await handleAddFile(jsonReq('POST', { linkId: 'link-old' }), PROJECT_ID, ctx as never)).status).toBe(200)
   expect(moveFile).toHaveBeenCalledWith(expect.objectContaining({ sourceMountPointId: 'mock-uploads-mount', destMountPointId: 'mp-project' }))
   expect(ctx.repos.docMountFileLinks.removeSubjects).not.toHaveBeenCalled()
@@ -104,12 +104,12 @@ it('add-file moves the link into the project store; remove-file moves it out and
   expect((await handleRemoveFile(jsonReq('DELETE', { linkId: 'link-old' }), PROJECT_ID, ctx as never)).status).toBe(200)
   expect(moveFile).toHaveBeenCalledWith(expect.objectContaining({ sourceMountPointId: 'mp-project', destMountPointId: 'mock-uploads-mount' }))
   expect(ctx.repos.docMountFileLinks.removeSubjects).toHaveBeenCalledWith('link-old', [PROJECT_ID])
-  jest.mocked(getProjectDocumentStore).mockResolvedValue(null)
+  jest.mocked(getProjectDocumentStoreToRead).mockResolvedValue(null)
 })
 
 it('remove-file of a link outside the project store filed for it by subject moves nothing and unfiles it', async () => {
   const ctx = makeCtx()
-  jest.mocked(getProjectDocumentStore).mockResolvedValue({ mountPointId: 'mp-project', mountPointName: 'Project' })
+  jest.mocked(getProjectDocumentStoreToRead).mockResolvedValue({ mountPointId: 'mp-project', mountPointName: 'Project' })
   jest.mocked(moveFile).mockClear()
 
   const res = await handleRemoveFile(jsonReq('DELETE', { linkId: 'link-old' }), PROJECT_ID, ctx as never)
@@ -117,7 +117,7 @@ it('remove-file of a link outside the project store filed for it by subject move
   expect(res.status).toBe(200)
   expect(moveFile).not.toHaveBeenCalled()
   expect(ctx.repos.docMountFileLinks.removeSubjects).toHaveBeenCalledWith('link-old', [PROJECT_ID])
-  jest.mocked(getProjectDocumentStore).mockResolvedValue(null)
+  jest.mocked(getProjectDocumentStoreToRead).mockResolvedValue(null)
 })
 
 it("refuses a retired row id with a 400 naming linkId", async () => {

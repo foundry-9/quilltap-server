@@ -4,6 +4,9 @@ import { logger } from '@/lib/logger';
 import { notFound, serverError, type ApiResponse } from '@/lib/api/responses';
 import { dispositionFor } from '@/lib/api/content-disposition';
 import { mimeForExtension } from '@/lib/mount-index/path-utils';
+import { FileOpError } from '@/lib/mount-index/file-op-error';
+import { assertLinkMayBeViewed } from '@/lib/mount-index/read-file';
+import { fileOpFailure } from '@/lib/api/file-op-failure';
 import { readStoredFileBytes, resolveStoredFile } from '@/lib/files/stored-file-ref';
 import {
   ifNoneMatchHits,
@@ -52,12 +55,13 @@ export async function handleDownloadFile(
     const resolved = await resolveStoredFile(fileId, ctx.repos, { fromText: true });
     if (resolved) {
       const { link } = resolved;
+      await assertLinkMayBeViewed(link);
       const linkEtag = storedBytesETag(link.sha256, link.fileSizeBytes);
       if (ifNoneMatchHits(request, linkEtag)) {
         logger.debug('[Files v1] Stored file bytes unchanged since the client cached them', { fileId, linkId: link.id, etag: linkEtag });
         return notModifiedResponse(linkEtag!, { mimeType: mimeForExtension(link.fileName), requested: disposition });
       }
-      const bytes = await readStoredFileBytes(link);
+      const bytes = await readStoredFileBytes(link, { ownView: true });
       if (!bytes) {
         return notFound('File content');
       }
@@ -116,6 +120,7 @@ export async function handleDownloadFile(
       validator: etag,
     });
   } catch (error) {
+    if (error instanceof FileOpError) return fileOpFailure(error, 'serve file', { fileId });
     // The link outlived its bytes (a dangling avatar, a deleted mount point).
     // That is permanent and the client's job to fall back from, so answer 404
     // rather than 500 — a server error invites a retry that can never work.

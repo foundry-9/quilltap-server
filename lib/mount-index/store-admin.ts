@@ -26,8 +26,9 @@ import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { settleOwedSummaryRemovals } from '@/lib/file-storage/conversation-summary-vault-bridge';
 import { backfillUploadBlobText } from './backfill-upload-blob-text';
 import { checkBasePathAvailability } from './base-path-availability';
-import { replaceDeletedBuiltInStore } from './built-in-stores';
-import { deriveMountCapabilities, storeWriteRefusal } from './capabilities';
+import { builtInStoreName, replaceDeletedBuiltInStore } from './built-in-stores';
+import { isStoreBeingBuilt } from './store-builds';
+import { deriveMountCapabilities, storeIsFrozen, storeWriteRefusal } from './capabilities';
 import {
   adoptDiskAsSource,
   ConvertIncompleteError,
@@ -116,6 +117,25 @@ function settleWatcher(mountPointId: string, why: string): void {
   });
 }
 
+/**
+ * Scan a folder store that has just been opened: made, or unfrozen. A scan that has
+ * finished is what says that the folder was looked at (`storeOutOfSight`), and it
+ * finds what changed there while the store was frozen. Behind the answer, through
+ * {@link scanStore}, which refuses a store that something else holds by then.
+ */
+function scanWhenOpened(mountPoint: Pick<DocMountPoint, 'id' | 'mountType'>): void {
+  if (isDatabaseBacked(mountPoint.mountType)) return;
+  logger.debug('A folder store was opened; it is scanned', { mountPointId: mountPoint.id });
+  runDetached('scan-of-opened-store', async () => {
+    try {
+      await scanStore(mountPoint.id);
+    } finally {
+      // It may be read from now on, or says why not.
+      publishRealtime('mountPoints');
+    }
+  });
+}
+
 // ============================================================================
 // Create
 // ============================================================================
@@ -136,7 +156,8 @@ const DEFAULT_EXCLUDE_PATTERNS = ['.git', 'node_modules', '.obsidian', '.trash']
 
 /**
  * Create a store. A folder that is not reachable does not stop it (the path
- * may belong to a drive that is not mounted yet); `warning` says so.
+ * may belong to a drive that is not mounted yet); `warning` says so. A folder that
+ * is there is scanned at once, behind the answer.
  */
 export async function createStore(
   input: CreateStoreInput,
@@ -213,6 +234,7 @@ export async function createStore(
       error: getErrorMessage(err),
     });
   });
+  if (!warning && !storeIsFrozen(mountPoint)) scanWhenOpened(mountPoint);
 
   return warning ? { mountPoint, warning } : { mountPoint };
 }
@@ -238,7 +260,9 @@ export interface StoreUpdate {
  * conversion holds the store (it goes by them to its end, and the watcher this
  * would start would outlive the folder); renaming or retyping a live character
  * vault (it is named after its character and must stay a database-backed
- * character store, #169); taking a name another store holds; and changing
+ * character store, #169); freezing one of the three built-in stores
+ * (`built-in-stores.ts`; one that is frozen already may be changed, and
+ * unfrozen); taking a name another store holds; and changing
  * where the bytes live. The last is not a setting: a store's documents are
  * either in its folder or in the database, and only
  * {@link convertStoreToDatabase} and {@link deconvertStoreToFilesystem} move
@@ -255,6 +279,17 @@ export async function updateStore(id: string, patch: StoreUpdate): Promise<DocMo
   if (changesSettings && isMidConversion(existing)) {
     logger.debug('Settings change refused: a conversion holds the store', { mountPointId: id, settings: Object.keys(settings) });
     throw new StoreAdminError(SETTINGS_REFUSED_CONVERTING, 'CONFLICT');
+  }
+
+  if (patch.enabled === false && !storeIsFrozen(existing)) {
+    const builtIn = builtInStoreName(id);
+    if (builtIn) {
+      logger.warn('Refused to freeze a built-in store', { mountPointId: id, builtIn });
+      throw new StoreAdminError(
+        `"${existing.name}" cannot be frozen: it is one of the stores that Quilltap keeps its own records in (${builtIn}).`,
+        'CONFLICT',
+      );
+    }
   }
 
   const renames = patch.name !== undefined && patch.name !== existing.name;
@@ -331,10 +366,11 @@ export async function updateStore(id: string, patch: StoreUpdate): Promise<DocMo
   // enabled changes take effect in the watcher; a rename does not concern it,
   // and a restart would drop the events it is holding.
   if (changesSettings) settleWatcher(id, 'update');
-  // While it was off, the pass over uploads and pictures left it out, and no
-  // scan reaches those. Behind the answer.
-  if (patch.enabled === true && !existing.enabled) {
-    logger.debug('The store was switched on; its uploads and pictures are looked at', { mountPointId: id });
+  // While it was off, no scan reached a folder store, and the pass over uploads and
+  // pictures left it out, which no scan reaches. Behind the answer.
+  if (patch.enabled === true && storeIsFrozen(existing)) {
+    logger.debug('The store was unfrozen; its uploads and pictures are looked at', { mountPointId: id });
+    scanWhenOpened(existing);
     runDetached('store-uploads-when-switched-on', () => backfillUploadBlobText({ mountPointId: id }));
     // And the copies of a chat's summary that were to go while it was off.
     runDetached('summary-removals-when-switched-on', settleOwedSummaryRemovals);
@@ -344,7 +380,9 @@ export async function updateStore(id: string, patch: StoreUpdate): Promise<DocMo
   // shows; tell them to re-read. Nothing that points AT the store needs
   // rewriting: open documents, links and settings hold its id, and an
   // address written under the old name still resolves (`matchStoreRef`).
-  if (renames) publishRealtime('mountPoints');
+  // A store that was frozen or unfrozen is another place to save to, or none.
+  const switches = patch.enabled !== undefined && patch.enabled !== existing.enabled;
+  if (renames || switches) publishRealtime('mountPoints');
 
   const updated = await withStrictRepositoryFailures(() => loadStore(id));
 
@@ -461,7 +499,7 @@ export async function scanStore(
   if (isMidConversion(mountPoint)) {
     throw new StoreAdminError(SCAN_REFUSED_CONVERTING, 'CONFLICT');
   }
-  refuseWhenOff(mountPoint);
+  refuseWhenFrozen(mountPoint);
   if (mountPoint.scanStatus === 'scanning') {
     throw new StoreAdminError(SCAN_REFUSED_SCANNING, 'CONFLICT');
   }
@@ -487,7 +525,7 @@ export async function scanStore(
   try {
     // Read again under the claim: the store may have changed before it took.
     const claimed = await loadStore(id);
-    refuseWhenOff(claimed);
+    refuseWhenFrozen(claimed);
     scanResult = await scanMountPoint(claimed, { claimed: true });
   } catch (err) {
     if (err instanceof StoreAdminError && err.code === 'CONFLICT') {
@@ -531,18 +569,18 @@ export async function scanStore(
 
 const SCAN_REFUSED_CONVERTING = 'A conversion is in progress for this mount point; scan it once that has finished';
 const SETTINGS_REFUSED_CONVERTING =
-  'A conversion is in progress for this mount point; change its folder, type, patterns or enabled setting once that has finished';
+  'A conversion is in progress for this mount point; change its folder, type, patterns or Frozen setting once that has finished';
 const VECTORS_NOT_QUEUED =
   'The files were indexed, but their embedding jobs could not be queued. Quilltap tries again at the next start and in the daily maintenance.';
 const SCAN_REFUSED_SCANNING = 'This mount point is already being scanned';
 
-const CONVERT_REFUSED_DISABLED = 'This mount point is disabled; enable it before converting';
+const CONVERT_REFUSED_FROZEN = 'This mount point is frozen; unfreeze it before converting';
 
-/** Nothing is indexed in a store that is switched off, as nothing is written to it (`storeWriteRefusal`). */
-function refuseWhenOff(mountPoint: DocMountPoint): void {
-  const refusal = mountPoint.enabled ? null : storeWriteRefusal(mountPoint, 'index');
+/** Nothing is indexed in a frozen store, as nothing is written to it (`storeWriteRefusal`). */
+function refuseWhenFrozen(mountPoint: DocMountPoint): void {
+  const refusal = storeIsFrozen(mountPoint) ? storeWriteRefusal(mountPoint, 'index') : null;
   if (!refusal) return;
-  logger.debug('Scan refused: the store is switched off', { mountPointId: mountPoint.id });
+  logger.debug('Scan refused: the store is frozen', { mountPointId: mountPoint.id });
   throw new StoreAdminError(refusal, 'CONFLICT');
 }
 
@@ -557,9 +595,9 @@ function assertMayConvert(mountPoint: DocMountPoint): void {
   }
   if (!deriveMountCapabilities(mountPoint).canConvert) {
     throw new StoreAdminError(
-      mountPoint.enabled
-        ? 'This mount point is being scanned; convert it once the scan has finished'
-        : CONVERT_REFUSED_DISABLED,
+      storeIsFrozen(mountPoint)
+        ? CONVERT_REFUSED_FROZEN
+        : 'This mount point is being scanned; convert it once the scan has finished',
       'CONFLICT',
     );
   }
@@ -618,7 +656,7 @@ async function claimForConversion(id: string, status: 'converting' | 'deconverti
       if (isDatabaseBacked(claimed.mountType) !== (status === 'deconverting')) {
         throw new StoreAdminError('This mount point was converted by another request in the meantime', 'CONFLICT');
       }
-      if (!claimed.enabled) throw new StoreAdminError(CONVERT_REFUSED_DISABLED, 'CONFLICT');
+      if (storeIsFrozen(claimed)) throw new StoreAdminError(CONVERT_REFUSED_FROZEN, 'CONFLICT');
       return claimed;
     } catch (err) {
       logger.debug('Conversion gave its claim back', { mountPointId: id, status, error: getErrorMessage(err) });
@@ -921,6 +959,9 @@ export async function settleInterruptedStoreWork(): Promise<number> {
   let settled = 0;
 
   for (const store of stores) {
+    // One that an import was building, and that could not be removed just now, goes
+    // at the next start. Its mark is what keeps it out of sight until then.
+    if (isStoreBeingBuilt(store.id)) continue;
     const wasConverting = isMidConversion(store);
     const wasScanning = store.scanStatus === 'scanning';
     if (!wasConverting && !wasScanning) continue;

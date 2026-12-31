@@ -40,7 +40,8 @@ import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 import { callParent } from '@/lib/process/parent-call';
 import { isJobChild } from '@/lib/process/runtime';
 import { getErrorMessage } from '@/lib/error-utils';
-import { FileOpError, isStoreShut, linkedStoreShutError, ReachesElsewhereError } from './file-op-error';
+import { storeMayBeRead } from './capabilities';
+import { FileOpError, isStoreShut, linkedStoreShutError, linkedStoreUnseenError, ReachesElsewhereError } from './file-op-error';
 import { emitDocumentMoved } from './db-store-events';
 import { dropDiskEntry } from './disk-entry';
 import { afterChange } from './after-change';
@@ -51,7 +52,7 @@ import { reindexOtherNamesOnDisk } from './link-groups';
 import { publishMountChange } from './realtime';
 import { resolveFsAbsolute } from './resolve-fs-absolute';
 import { guardStoreWrite } from './store-write-guard';
-import { flagsOf, flagsToClose, folderBackedStores, forgetFreedFile, holdsOtherBytes, isMarkdownNameOfClosedLink } from './hard-link-names';
+import { flagsOf, flagsToClose, folderStoresWithNamesToChange, forgetFreedFile, holdsOtherBytes, isMarkdownNameOfClosedLink } from './hard-link-names';
 import { CLOSED_UNREAD_STATUS, CLOSURE_ONLY_STATUS, closeNamesOnDisk, detectFileType, indexedFileType, processMountFile, removeMountFile } from './scanner';
 import { namesOnDisk } from './names-on-disk';
 import { detectNativeText } from './path-utils';
@@ -135,7 +136,7 @@ export async function beforeNameLeaves(store: Pick<DocMountPoint, 'id'>, absolut
     });
     throw new FileOpError(
       `${path.basename(absolutePath)} has other names on disk (hard links), and Quilltap could not keep those closed to characters without it. `
-      + 'Nothing was changed. Try again.',
+      + 'Nothing was changed. Try again; if the Scriptorium shows a document store whose folder has not been scanned yet, unfreeze that store first.',
       'CONFLICT',
     );
   }
@@ -228,14 +229,23 @@ export async function guardOtherNames(ownStoreId: string | undefined, relativePa
       guardStoreWrite(name.store, 'write', { door: 'folder-store-index.guardOtherNames', relativePath: name.relativePath });
     } catch (err) {
       if (!isStoreShut(err)) throw err;
+      if (!storeMayBeRead(name.store)) throw linkedStoreUnseenError(relativePath, name.store.name);
       throw linkedStoreShutError(relativePath, name.relativePath, err.message);
     }
   }
 }
 
+/** What a sentence calls a place that could not be looked at: no path in a store that is out of sight. */
+function placeSaid(store: DocMountPoint, relativePath = ''): string {
+  if (!storeMayBeRead(store)) return `the document store "${store.name}" (its folder has not been scanned here yet: unfreeze it in the Scriptorium first)`;
+  return relativePath === '' ? `the folder of the document store "${store.name}"` : `"${relativePath}" in the document store "${store.name}"`;
+}
+
 /**
  * Where the other names of a file on disk are, in every folder-backed store, indexed
- * or not. None for a symbolic link.
+ * or not, for a write that would change them. A store that is out of sight is looked at
+ * too, last ({@link folderStoresWithNamesToChange}): a sentence about it says that it has the
+ * file and no path in it. None for a symbolic link.
  *
  * @throws FileOpError `CONFLICT` when a name may be where nobody could look; it says where that is
  */
@@ -247,24 +257,22 @@ async function placesOfOtherNames(absolutePath: string): Promise<Array<{ store: 
   if (!stat?.isFile() || stat.nlink < 2) return [];
   const stores: Array<{ store: DocMountPoint; base: string }> = [];
   const outOfReach: string[] = [];
-  for (const store of (await withStrictRepositoryFailures(() => folderBackedStores())).values()) {
+  for (const store of (await withStrictRepositoryFailures(() => folderStoresWithNamesToChange())).values()) {
     try {
       stores.push({ store, base: await fs.realpath(store.basePath) });
     } catch (err) {
       // A folder that is not there holds no name. One that cannot be reached may.
       if (['ENOENT', 'ENOTDIR'].includes((err as NodeJS.ErrnoException).code ?? '')) continue;
       logger.warn('The folder of a store cannot be reached to look for the names of a hard link', { mountPointId: store.id, error: getErrorMessage(err) });
-      outOfReach.push(`the folder of the document store "${store.name}"`);
+      outOfReach.push(placeSaid(store));
     }
   }
   const own = await fs.realpath(absolutePath);
   const { paths, incomplete, all, unread, restless } = await namesOnDisk(absolutePath, stores.map(({ base }) => base));
   if (incomplete || (!all && outOfReach.length > 0)) {
-    const places = [...outOfReach, ...unread.flatMap((place) => stores
+    const places = [...new Set([...outOfReach, ...unread.flatMap((place) => stores
       .filter(({ base }) => isInside(base, place, true)).slice(0, 1)
-      .map(({ store, base }) => (place === base
-        ? `the folder of the document store "${store.name}"`
-        : `"${path.relative(base, place).split(path.sep).join('/')}" in the document store "${store.name}"`)))];
+      .map(({ store, base }) => placeSaid(store, path.relative(base, place).split(path.sep).join('/'))))])];
     logger.warn('A file is not written over whose other names could not all be found', { absolutePath, found: paths.length, unread, outOfReach, restless });
     const why = places.length > 0
       ? `Quilltap could not look at ${places[0]}${places.length > 1 ? `, and at ${places.length - 1} more` : ''}, which may hold one of them`

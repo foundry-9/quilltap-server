@@ -35,7 +35,7 @@ jest.mock('@/lib/repositories/factory', () => ({
       findChatIdForMessage: (...a: unknown[]) => mockChatForMessage(...a),
     },
     docMountLinkMeta: { findSubjectsByLinkIds: (...a: unknown[]) => mockSubjects(...a) },
-    docMountPoints: { findById: (...a: unknown[]) => mockMountPoint(...a), findEnabledWithUnread: async () => ({ stores: [], unread: [] }) },
+    docMountPoints: { findById: (...a: unknown[]) => mockMountPoint(...a), findReadableWithUnread: async () => ({ stores: [], unread: [] }) },
     tags: { findByIds: async (ids: string[]) => (ids.includes('tag-sea') ? [{ id: 'tag-sea', name: 'seaside' }] : []) },
   }),
 }))

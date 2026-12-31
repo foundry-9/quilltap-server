@@ -113,8 +113,8 @@ async function startAgain(): Promise<void> {
   await phase.run({} as never);
 }
 
-/** All that is said of a store that the file says was off: it is off here too, whatever it was. */
-const SWITCHED_OFF = [expect.stringMatching(/was switched off where it was exported, so it is switched off here now/)];
+/** All that is said of a store that the file says was frozen: an import freezes none that is here. */
+const KEPT_OPEN = [expect.stringMatching(/was frozen where it was exported\. An import does not freeze a store/)];
 
 /** The file: the store as it was, with other settings. Since then its documents have changed. */
 async function exportThenChange(): Promise<any> {
@@ -266,7 +266,6 @@ describe('an overwrite is refused', () => {
 
   it.each([
     ['renamed', { name: 'Renamed by hand' }],
-    ['switched off', { enabled: false }],
     ['given other patterns', { excludePatterns: ['private'] }],
   ])('when somebody had it %s while the new contents were built', async (_what, change) => {
     const file = await exportThenChange();
@@ -281,13 +280,21 @@ describe('an overwrite is refused', () => {
     expect(await textAt('Since/new.md')).toBe('written since the export');
   });
 
+  it('when somebody froze it while the new contents were built', async () => {
+    const file = await exportThenChange();
+    justBeforeWriting('Lore/b.md', async () => { await repos().docMountPoints.update(shelf, { enabled: false }); });
+    expect((await importOver(file)).warnings).toEqual([expect.stringMatching(/is frozen, so it was left as it is/)]);
+    expect(await repos().docMountPoints.findById(shelf)).toMatchObject({ enabled: false });
+    expect(await textAt('Since/new.md')).toBe('written since the export');
+  });
+
   it('but not because its files were chunked meanwhile', async () => {
     const file = await exportThenChange();
     const { id } = (await linkAt('a.md'))!;
     justBeforeWriting('Lore/b.md', async () => {
       await repos().docMountChunks.replaceForLink(id, shelf, [{ chunkIndex: 0, content: 'a', tokenCount: 1, headingContext: null }]);
     });
-    expect((await importOver(file)).warnings).toEqual(SWITCHED_OFF);
+    expect((await importOver(file)).warnings).toEqual(KEPT_OPEN);
   });
 });
 
@@ -351,7 +358,7 @@ describe('the store that is being built', () => {
       await expect(guardStoreWriteById(built, 'write', { door: 'test', relativePath: 'x.md' })).rejects.toMatchObject({ code: 'CONFLICT' });
       checked = true;
     });
-    expect((await importOver(file)).warnings).toEqual(SWITCHED_OFF);
+    expect((await importOver(file)).warnings).toEqual(KEPT_OPEN);
     expect(checked).toBe(true);
   });
 });
@@ -370,13 +377,13 @@ describe('a good overwrite', () => {
 
     const result = await importOver(file);
 
-    expect(result.warnings).toEqual(SWITCHED_OFF);
+    expect(result.warnings).toEqual(KEPT_OPEN);
     expect(await getChunksForMountPoints([shelf])).toEqual([]);
     expect(await pathsOf()).toEqual(['Lore/b.md', 'Lore/reef.bin', 'a.md']);
     expect([await textAt('a.md'), await textAt('Lore/b.md')]).toEqual(['a, as exported', 'b, as exported']);
     const { store: [row], folders, links, chunks } = everythingOf() as Record<string, any[]>;
     expect(row).toMatchObject({
-      name: `Charts ${counter}`, formerNames: JSON.stringify([`Shelf ${counter}`]), excludePatterns: '["drafts"]', enabled: 0,
+      name: `Charts ${counter}`, formerNames: JSON.stringify([`Shelf ${counter}`]), excludePatterns: '["drafts"]', enabled: 1,
       conversionStatus: 'idle', scanStatus: 'idle', fileCount: 3,
     });
     expect(folders.map((folder) => folder.path)).toEqual(['Lore']);
@@ -471,7 +478,7 @@ describe('a good overwrite', () => {
     const file = await exportThenChange();
     file.data.mountPoints.unshift({ ...file.data.mountPoints[0], mountType: 'filesystem', basePath: '/nowhere' });
     const result = await importOver(file);
-    expect(result.warnings).toEqual(SWITCHED_OFF);
+    expect(result.warnings).toEqual(KEPT_OPEN);
     expect(await pathsOf()).toEqual(['Lore/b.md', 'Lore/reef.bin', 'a.md']);
     expect(result.imported.documentStores).toBe(1);
   });
@@ -480,7 +487,7 @@ describe('a good overwrite', () => {
     const file = await exportThenChange();
     file.data.mountPoints.push({ ...file.data.mountPoints[0], name: undefined });
     const result = await importOver(file);
-    expect(result.warnings).toEqual([`Failed to import mount point "Shelf ${counter}": the record is damaged or incomplete in the file`, ...SWITCHED_OFF]);
+    expect(result.warnings).toEqual([`Failed to import mount point "Shelf ${counter}": the record is damaged or incomplete in the file`, ...KEPT_OPEN]);
     expect(await textAt('a.md')).toBe('a, as exported');
   });
 
@@ -493,7 +500,7 @@ describe('a good overwrite', () => {
       await repos().projectDocMountLinks.link(crypto.randomUUID(), built);
       await repos().groupDocMountLinks.link(crypto.randomUUID(), built);
     });
-    expect((await importOver(file)).warnings).toEqual(SWITCHED_OFF);
+    expect((await importOver(file)).warnings).toEqual(KEPT_OPEN);
     for (const table of ['project_doc_mount_links', 'group_doc_mount_links']) {
       expect(index().prepare(`SELECT * FROM ${table} WHERE mountPointId = ?`).all(built)).toEqual([]);
     }
@@ -510,7 +517,7 @@ describe('a good overwrite', () => {
     const file = await exportThenChange();
     file.data.documents.push({ ...file.data.documents[0], relativePath: '../outside.md', linkId: null, fileId: null });
     const result = await importOver(file);
-    expect(result.warnings).toEqual([expect.stringContaining('../outside.md'), ...SWITCHED_OFF]);
+    expect(result.warnings).toEqual([expect.stringContaining('../outside.md'), ...KEPT_OPEN]);
     expect(await pathsOf()).toEqual(['Lore/b.md', 'Lore/reef.bin', 'a.md']);
   });
 });

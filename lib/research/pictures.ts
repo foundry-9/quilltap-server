@@ -492,7 +492,7 @@ export async function lookupPictures(
       await gather('My Photos', async () => {
         const found = await myPhotosCandidates(ctx.userId)
         // The gallery is drawn from a list of stores that leaves a damaged one out.
-        unreadStores = (await getRepositories().docMountPoints.findEnabledWithUnread()).unread
+        unreadStores = (await getRepositories().docMountPoints.findReadableWithUnread()).unread
         return found
       })
     }

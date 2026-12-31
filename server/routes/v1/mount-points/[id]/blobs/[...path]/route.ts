@@ -20,6 +20,10 @@
  * for an indexed file, whose association check and `dissociate=true` it
  * shares, and `file-ops.deleteFile` beneath) — callers hit a single URL scheme
  * regardless of where the bytes live.
+ *
+ * GET serves only what the database holds, so an upload of a store whose folder
+ * nobody has opened is served; one of a store that an import is still building is
+ * refused (`storeOutOfSight`).
  */
 
 import { createContextParamsHandler } from '@/lib/api/middleware';
@@ -34,6 +38,7 @@ import { fileInUseResponse } from '@/lib/api/stored-file-delete';
 import { findFileEntry } from '@/lib/mount-index/indexed-place';
 import { captionTargetAt, writeCaption } from '@/lib/mount-index/link-caption';
 import { guardStoreWriteById } from '@/lib/mount-index/store-write-guard';
+import { assertStoreMayBeRead, storeMayBeRead, storeOutOfSight } from '@/lib/mount-index/capabilities';
 import { mimeForExtension } from '@/lib/mount-index/path-utils';
 import { dispositionFor } from '@/lib/api/content-disposition';
 import { serveStoredBytes } from '@/lib/api/serve-stored-bytes';
@@ -49,11 +54,12 @@ export const GET = createContextParamsHandler<Params>(
       let relativePath = joinPath(path);
       // `?download=1` saves rather than renders; see lib/api/content-disposition.
       const disposition = dispositionFor(req);
+      const store = await withStrictRepositoryFailures(() => repos.docMountPoints.findById(id));
+      if (store && storeOutOfSight(store) === 'being-built') assertStoreMayBeRead(store);
       let meta = await repos.docMountBlobs.findByMountPointAndPath(id, relativePath);
       if (!meta) {
         // An upload named through a linked folder is filed under its own path.
-        const store = await withStrictRepositoryFailures(() => repos.docMountPoints.findById(id));
-        const entry = store ? await findFileEntry(store, relativePath, repos) : null;
+        const entry = store && storeMayBeRead(store) ? await findFileEntry(store, relativePath, repos) : null;
         if (entry && entry.relativePath !== relativePath) {
           logger.debug('[Mount Points v1] Blob path leads to a file indexed elsewhere', {
             mountPointId: id, relativePath, indexedAt: entry.relativePath, linkId: entry.id,

@@ -43,6 +43,9 @@ export {
 export { matchStoreRef } from '@/lib/mount-index/store-ref';
 export { foldStoreName } from '@/lib/mount-index/store-names';
 
+// Whether a store is frozen, and whether its folder may be read at all.
+export { STORE_OUT_OF_SIGHT, storeIsFrozen, storeMayBeRead, storeOutOfSight } from '@/lib/mount-index/capabilities';
+
 // The server's rule for a path typed by a caller, for every store path the CLI
 // looks up itself.
 export { normaliseRelativePath } from '@/lib/mount-index/relative-path';

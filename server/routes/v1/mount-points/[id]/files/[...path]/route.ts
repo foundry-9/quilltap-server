@@ -84,7 +84,7 @@ async function handleRead(req: Request, id: string, path: string[]): Promise<Api
     const wantsRaw = parsed.data.raw === true || accept.includes('application/octet-stream');
 
     if (wantsRaw) {
-      const { bytes, mimeType, sha256 } = await readMountFileBytes(id, relativePath);
+      const { bytes, mimeType, sha256 } = await readMountFileBytes(id, relativePath, { ownView: true });
       // Buffer is already a Uint8Array; hand back a bounds-respecting view
       // (no copy). The Response honours byteOffset/byteLength, so a pooled
       // Buffer can't bleed neighbouring bytes. The cast satisfies the DOM
@@ -101,6 +101,7 @@ async function handleRead(req: Request, id: string, path: string[]): Promise<Api
     }
 
     const result = await readMountFile(id, relativePath, {
+      ownView: true,
       encoding: parsed.data.encoding,
       offset: parsed.data.offset,
       limit: parsed.data.limit,
@@ -155,7 +156,7 @@ async function handleRenderHtml(id: string, path: string[]): Promise<ApiResponse
   let relativePath = path.join('/');
   try {
     relativePath = joinPath(path);
-    const { bytes, fileType } = await readMountFileBytes(id, relativePath);
+    const { bytes, fileType } = await readMountFileBytes(id, relativePath, { ownView: true });
     if (fileType !== 'docx' && !relativePath.toLowerCase().endsWith('.docx')) {
       return badRequest('Only .docx files can be rendered to HTML');
     }

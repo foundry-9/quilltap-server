@@ -42,6 +42,7 @@ import {
   actingCharacterIsOpaqueToVaults,
   isFileClosedToCharacter,
 } from './shared';
+import { storeMayBeRead } from '@/lib/mount-index/capabilities';
 import { pathsThroughLinks } from '@/lib/mount-index/indexed-place';
 import { getErrorMessage } from '@/lib/error-utils';
 import { toolErrorMessage } from '@/lib/tool-failure';
@@ -87,6 +88,7 @@ async function closedWhereItReallyIs(
 ): Promise<boolean> {
   try {
     const store = await withStrictRepositoryFailures(() => getRepositories().docMountPoints.findById(link.mountPointId));
+    if (store && !storeMayBeRead(store)) return true;
     // Nothing on disk to follow or to ask: the picture's own row is the answer.
     if (!store || store.mountType === 'database') return false;
     const places = await pathsThroughLinks(store, link.relativePath);
@@ -754,7 +756,7 @@ export async function handleDescribeImage(
   const describeFailed = (skipReason: string | undefined) => ({
     success: false,
     error: skipReason === 'store-shut'
-      ? `${filename} has no description yet, and it is kept in a place that cannot be changed right now (a document store that is switched off or being converted), so none could be saved. It was not looked at. Try again once its owner has switched that store on.`
+      ? `${filename} has no description yet, and it is kept in a place that cannot be changed right now (a document store that is frozen or being converted), so none could be saved. It was not looked at. Try again once its owner has unfrozen that store.`
       : `Could not describe ${filename}: the vision describer produced nothing (${skipReason ?? 'unknown reason'}). Check Settings → Chat → Image Description Profile.`,
   });
 

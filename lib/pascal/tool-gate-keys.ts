@@ -1,6 +1,6 @@
 /**
  * Tool gate keys — every literal object reference a custom tool's
- * availability gate keys on, across every enabled store.
+ * availability gate keys on, across every store that may be read.
  *
  * A gate's `inventory` / `inventoryCount` key is a reference resolved by
  * `resolveInventoryRef` (id → title → name). The Inventory title lint
@@ -11,7 +11,7 @@
  * reachable by many invokers, and over-counting a key only over-rejects,
  * which is visible. It reports what it could not look at instead of treating
  * that as "no keys": a failed `Tools/` listing, a file listed but missing on
- * open, a file whose bytes or JSON cannot be read, or no enabled store at
+ * open, a file whose bytes or JSON cannot be read, or no store at
  * all. A definition that parses as JSON but fails the schema is never dealt,
  * so its keys are not live and it is not counted as unread.
  *
@@ -50,7 +50,7 @@ export interface ToolGateKeyCensus {
   storesConsulted: string[];
 }
 
-/** Collect every gate key in every enabled store's `Tools/` folder. */
+/** Collect every gate key in every store's `Tools/` folder. */
 export async function collectToolGateKeys(): Promise<ToolGateKeyCensus> {
   const library = await listAllCustomTools();
   const keys: ToolGateKeyUse[] = [];
@@ -78,8 +78,8 @@ export async function collectToolGateKeys(): Promise<ToolGateKeyCensus> {
       .map(({ mountName, definitionPath, reason }) => ({ mountName, definitionPath, reason })),
   ];
   if (library.storesConsulted.length === 0) {
-    // Quilltap General is always enabled, so no store at all is a failed look, not an empty house.
-    unread.push({ mountName: '(no enabled stores)', definitionPath: 'Tools/', reason: 'the store listing came back empty' });
+    // Quilltap General is always there, so no store at all is a failed look, not an empty house.
+    unread.push({ mountName: '(no stores)', definitionPath: 'Tools/', reason: 'the store listing came back empty' });
   }
 
   logger.debug('[ToolGateKeys] Census taken', {

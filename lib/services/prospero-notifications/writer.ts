@@ -13,6 +13,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { storeIsFrozen, storeMayBeRead } from '@/lib/mount-index/capabilities';
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -136,6 +137,9 @@ export async function postProsperoConnectionProfileChangeAnnouncement(
 // announcement so Prospero speaks once per re-injection rather than twice.
 // ---------------------------------------------------------------------------
 
+/** Beside a frozen store, so that a model reads it and does not try to change it. */
+const FROZEN_TAG = 'frozen: it can be read and not changed';
+
 export interface ProsperoDocumentStoreInfo {
   /** Mount-point UUID — usable as the `mount_point` argument to any `doc_*` tool. */
   id: string;
@@ -147,7 +151,7 @@ export interface ProsperoDocumentStoreInfo {
   storeType: 'documents' | 'character';
   /** True when this is the project's canonical "project-official" store (addressable via `scope: "project"`). */
   isOfficial: boolean;
-  /** When false, the store is disabled and tools will reject calls against it. */
+  /** When false, the store is frozen: the tools read it, and refuse to change it. */
   enabled: boolean;
 }
 
@@ -200,7 +204,7 @@ async function loadLinkedDocumentStores(
     const stores: ProsperoDocumentStoreInfo[] = [];
     for (const link of links) {
       const mp = await readOr(null, () => repos.docMountPoints.findById(link.mountPointId), 'the briefing leaves out one store');
-      if (!mp) continue;
+      if (!mp || !storeMayBeRead(mp)) continue;
       stores.push({
         id: mp.id,
         name: mp.name,
@@ -257,7 +261,7 @@ function buildDocumentStoresSection(stores: ProsperoDocumentStoreInfo[]): string
     if (store.isOfficial) tags.push('official project store');
     tags.push(`${store.mountType}-backed`);
     if (store.storeType === 'character') tags.push('character vault');
-    if (!store.enabled) tags.push('currently disabled');
+    if (storeIsFrozen(store)) tags.push(FROZEN_TAG);
     const tagSuffix = ` *(${tags.join('; ')})*`;
 
     const nameIsAmbiguous = (nameCounts.get(store.name.trim().toLowerCase()) ?? 0) > 1;
@@ -344,7 +348,7 @@ export async function loadProsperoGeneralContext(): Promise<ProsperoGeneralConte
     if (!mountPointId) return null;
     const repos = getRepositories();
     const mp = await repos.docMountPoints.findById(mountPointId);
-    if (!mp || !mp.enabled) return null;
+    if (!mp || !storeMayBeRead(mp)) return null;
     return {
       mountPointId: mp.id,
       name: mp.name,
@@ -499,8 +503,8 @@ export async function postProsperoContextAnnouncement(
  * the official store plus any linked stores of every group the character
  * belongs to. Reuses the shared `resolveGroupMountPointIdsForCharacter` tier
  * resolver so membership/dedup stays identical to knowledge/search/path
- * resolution. Disabled stores are skipped (tools reject them; naming them only
- * confuses). Returns `[]` on no membership. Stores that cannot be read are left
+ * resolution. A frozen store is named, and tagged as one that cannot be changed;
+ * one that may not be read is skipped. Returns `[]` on no membership. Stores that cannot be read are left
  * out, and the log says so: the note adds to what a character is told.
  */
 export async function loadProsperoGroupStores(
@@ -520,7 +524,7 @@ export async function loadProsperoGroupStores(
     const stores: ProsperoDocumentStoreInfo[] = [];
     for (const id of ids) {
       const mp = await readOr(null, () => repos.docMountPoints.findById(id), 'the briefing leaves out one store');
-      if (!mp || !mp.enabled) continue;
+      if (!mp || !storeMayBeRead(mp)) continue;
       stores.push({
         id: mp.id,
         name: mp.name,
@@ -558,7 +562,7 @@ export async function loadProsperoCharacterVaultStore(
     const mountPointId = character?.characterDocumentMountPointId ?? null;
     if (!mountPointId) return null;
     const mp = await repos.docMountPoints.findById(mountPointId);
-    if (!mp || !mp.enabled) return null;
+    if (!mp || !storeMayBeRead(mp)) return null;
     return {
       id: mp.id,
       name: mp.name,
@@ -580,7 +584,7 @@ export async function loadProsperoCharacterVaultStore(
 function renderWhisperStoreLine(store: ProsperoDocumentStoreInfo): string {
   const tags: string[] = [`${store.mountType}-backed`];
   if (store.storeType === 'character') tags.push('your private vault');
-  if (!store.enabled) tags.push('currently disabled');
+  if (storeIsFrozen(store)) tags.push(FROZEN_TAG);
   const tagSuffix = ` *(${tags.join('; ')})*`;
   const safeName = store.name.replace(/`/g, '\\`');
   const storeUri = formatDocStoreUri({ mountPointName: store.name, mountPointId: store.id, path: '' });
@@ -595,7 +599,7 @@ function renderWhisperStoreLine(store: ProsperoDocumentStoreInfo): string {
  */
 function renderVaultStoreLine(store: ProsperoDocumentStoreInfo): string {
   const tags: string[] = [`${store.mountType}-backed`, 'your private vault'];
-  if (!store.enabled) tags.push('currently disabled');
+  if (storeIsFrozen(store)) tags.push(FROZEN_TAG);
   const tagSuffix = ` *(${tags.join('; ')})*`;
   const safeName = store.name.replace(/`/g, '\\`');
   return `- **${store.name}**${tagSuffix} — address it at \`${formatSelfUri('')}\` (the reserved \`self\` authority always names your own vault; the name \`${safeName}\` or ID \`${store.id}\` work too).`;

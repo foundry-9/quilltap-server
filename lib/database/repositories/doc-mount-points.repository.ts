@@ -23,6 +23,7 @@ import { TypedQueryFilter } from '../interfaces';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
 import { unitOfWork } from '../unit-of-work';
 import { ensureMountPointNameUniqueIndex } from './mount-index-case-repair';
+import { storeIsFrozen, storeMayBeRead } from '@/lib/mount-index/capabilities';
 import { cleanFormerNames, foldStoreName, planFormerNames } from '@/lib/mount-index/store-names';
 import { createKeyedCoalescer } from '@/lib/utils/coalesce-by-key';
 import { docMountPoints } from '../tables/mount-index';
@@ -366,8 +367,33 @@ export class DocMountPointsRepository extends AbstractDedicatedDbRepository<DocM
   // ============================================================================
 
   /**
-   * Find all enabled mount points
-   * @returns Promise<DocMountPoint[]> Array of enabled mount points
+   * The stores that may be read: every one that is switched on, and every frozen
+   * one (`storeMayBeRead`, `lib/mount-index/capabilities.ts`). This is the list for
+   * a reader; {@link findEnabled} is for work that writes or indexes.
+   */
+  async findReadable(): Promise<DocMountPoint[]> {
+    return (await this.findReadableWithUnread()).stores;
+  }
+
+  /**
+   * {@link findReadable}, with the ids of the stores whose rows do not fit the
+   * schema. A list of rows leaves such a store out, even in the strict scope, so
+   * whoever says "in no store" has to ask here. One that is certainly not to be
+   * read is in neither list; what its damaged row says of the rest is not known.
+   */
+  async findReadableWithUnread(): Promise<{ stores: DocMountPoint[]; unread: string[] }> {
+    const { stores: all, unread } = await this.listWithUnread({});
+    const stores = all.filter(storeMayBeRead);
+    logger.debug('Listed the stores that may be read', {
+      stores: stores.length, frozen: stores.filter(storeIsFrozen).length, outOfSight: all.length - stores.length, unread: unread.length,
+    });
+    return { stores, unread };
+  }
+
+  /**
+   * The stores that are switched on: for the scan, the watcher and the embedding,
+   * which a frozen store does not have, and for a list of places to save to. A
+   * reader asks {@link findReadable}.
    */
   async findEnabled(): Promise<DocMountPoint[]> {
     return (await this.findEnabledWithUnread()).stores;
@@ -375,25 +401,27 @@ export class DocMountPointsRepository extends AbstractDedicatedDbRepository<DocM
 
   /**
    * {@link findEnabled}, with the ids of the enabled stores whose rows do not
-   * fit the schema. A list of rows leaves such a store out, even in the strict
-   * scope, so whoever says "in no store" has to ask here.
+   * fit the schema.
    */
   async findEnabledWithUnread(): Promise<{ stores: DocMountPoint[]; unread: string[] }> {
+    return this.listWithUnread({ enabled: true });
+  }
+
+  private async listWithUnread(filter: TypedQueryFilter<DocMountPoint>): Promise<{ stores: DocMountPoint[]; unread: string[] }> {
     return this.safeQuery(
       async () => {
         const collection = await this.getCollection();
-        const rows = await collection.find({ enabled: true } as TypedQueryFilter<DocMountPoint>);
-        const { rows: stores, skipped } = this.keepSound(rows);
+        const { rows: stores, skipped } = this.keepSound(await collection.find(filter));
         return { stores, unread: skippedIds(skipped) };
       },
-      'Error finding enabled mount points',
+      'Error listing mount points',
       {},
       { stores: [], unread: [] }
     );
   }
 
   /**
-   * Find enabled mount points whose name matches (case-insensitive, trimmed).
+   * Find readable mount points whose name matches (case-insensitive, trimmed).
    * Names are kept unique (case-insensitively) at the write chokepoints and by
    * the boot-time repair, but there is no DB constraint — a restore of legacy
    * data can hold duplicates until the next boot — so this still returns an
@@ -401,14 +429,14 @@ export class DocMountPointsRepository extends AbstractDedicatedDbRepository<DocM
    * safely use the readable name form or must fall back to the UUID escape
    * hatch (see `formatDocStoreUri`).
    * @param name The mount-point name to match
-   * @returns Promise<DocMountPoint[]> Matching enabled mount points
+   * @returns Promise<DocMountPoint[]> Matching mount points
    */
   async findByName(name: string): Promise<DocMountPoint[]> {
     return this.safeQuery(
       async () => {
-        const enabled = await this.findEnabled();
+        const readable = await this.findReadable();
         const needle = name.trim().toLowerCase();
-        return enabled.filter(mp => mp.name.trim().toLowerCase() === needle);
+        return readable.filter(mp => mp.name.trim().toLowerCase() === needle);
       },
       'Error finding mount points by name',
       { name },
@@ -417,11 +445,11 @@ export class DocMountPointsRepository extends AbstractDedicatedDbRepository<DocM
   }
 
   /**
-   * Count enabled mount points whose name matches (case-insensitive). A result
+   * Count readable mount points whose name matches (case-insensitive). A result
    * greater than 1 means the name is ambiguous and a `qtap://` URI must use the
    * mount-point UUID rather than the name.
    * @param name The mount-point name to match
-   * @returns Promise<number> Count of matching enabled mount points
+   * @returns Promise<number> Count of matching mount points
    */
   async countByName(name: string): Promise<number> {
     const matches = await this.findByName(name);
@@ -468,17 +496,24 @@ export class DocMountPointsRepository extends AbstractDedicatedDbRepository<DocM
   /**
    * End a scan that succeeded: release its claim, and record when it was and
    * what it counted. Only a scan calls this; a recount is {@link updateTotals}.
+   *
+   * A store that is frozen by now, and has no date yet, gets none: it was frozen
+   * during its first scan, and the date would open it by itself (`storeOutOfSight`).
+   * What the scan indexed stays, and the scan that unfreezing starts goes on from it.
    * @param totals The counts, or null when they could not be read: the scan is
    *   over all the same, and the store keeps the counts it had
    */
   async updateLastScanned(id: string, totals: { files: number; bytes: number; linkChunks: number } | null): Promise<void> {
     await this.safeWrite(
       async () => {
+        const now = await this.readForUpdate(id);
+        const frozenMeanwhile = now !== null && storeIsFrozen(now) && !now.lastScannedAt;
+        if (frozenMeanwhile) logger.info('A store was frozen during its first scan; it stays out of sight', { mountPointId: id });
         const updated = await this._update(id, {
-          lastScannedAt: this.getCurrentTimestamp(),
+          ...(frozenMeanwhile ? {} : { lastScannedAt: this.getCurrentTimestamp() }),
           scanStatus: 'idle',
           ...(totals && { fileCount: totals.files, chunkCount: totals.linkChunks, totalSizeBytes: totals.bytes }),
-        } as Partial<DocMountPoint>);
+        } as Partial<DocMountPoint>, now ?? undefined);
 
         if (!updated) {
           throw new Error(`Mount point not found for scan update: ${id}`);

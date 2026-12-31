@@ -125,7 +125,7 @@ export async function buildDocStoreUriResolver(): Promise<{
 }
 
 /**
- * The lower-cased names shared by more than one enabled store. A name in this
+ * The lower-cased names shared by more than one store that may be read. A name in this
  * set can't address a store on its own, so producers fall back to the UUID.
  * Degrades to an empty set on a broken mount index — the readable name form is
  * still the better guess than nothing.
@@ -133,9 +133,9 @@ export async function buildDocStoreUriResolver(): Promise<{
 async function collectAmbiguousStoreNames(): Promise<Set<string>> {
   const ambiguous = new Set<string>();
   try {
-    const enabled = await getRepositories().docMountPoints.findEnabled();
+    const readable = await getRepositories().docMountPoints.findReadable();
     const counts = new Map<string, number>();
-    for (const mp of enabled) {
+    for (const mp of readable) {
       const key = mp.name.trim().toLowerCase();
       counts.set(key, (counts.get(key) ?? 0) + 1);
     }

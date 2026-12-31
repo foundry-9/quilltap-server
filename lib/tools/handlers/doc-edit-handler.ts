@@ -21,7 +21,7 @@
 import type { z } from 'zod';
 
 import { PathResolutionError } from '@/lib/doc-edit';
-import { FileOpError, ReachesElsewhereError } from '@/lib/mount-index/file-op-error';
+import { FileOpError, storeShutForCharacter } from '@/lib/mount-index/file-op-error';
 import { DatabaseStoreError } from '@/lib/mount-index/database-store-error';
 
 import { logger, type DocEditToolContext } from './doc-edit/shared';
@@ -211,19 +211,22 @@ export async function executeDocEditTool(
     }
 
     // A store that cannot take the write right now (being converted, or
-    // disabled), or a move undone because a file was saved over at either end
+    // frozen), or a move undone because a file was saved over at either end
     // while it was under way (`moveFileOnDisk`), or a path that runs through an
     // uploaded file (#1144) or is another spelling of one's name: an ordinary
     // refusal the model can read, not a fault.
     // So is a path at a folder of a database store, or below a file of one.
     // A refusal for what a hard link reaches names another store and a path in
     // it. That sentence is the owner's; the character gets one without them.
-    if (error instanceof ReachesElsewhereError) {
-      logger.debug('Doc-edit tool refused for what a hard link reaches', { toolName, message: error.message });
+    // Nor does it name the store itself when that one is frozen or being converted:
+    // what the character is told is the same whichever store it was (`StoreShutError`).
+    const shut = storeShutForCharacter(error);
+    if (shut !== null) {
+      logger.debug('Doc-edit tool refused: a document store takes no write now', { toolName, message: getErrorMessage(error) });
       return {
         success: false,
-        error: error.forCharacter,
-        formattedText: `Error: ${error.forCharacter}`,
+        error: shut,
+        formattedText: `Error: ${shut}`,
       };
     }
 

@@ -3,18 +3,18 @@
  *
  * GET /api/v1/chats/[id]?action=photo-albums
  *
- * Returns the list of photo-album targets the Salon's Save-Image dialog
- * can offer for a given chat:
+ * Returns the photo albums of a chat, which the Salon's Save-Image dialog saves to
+ * and its file picker looks into:
  *
  *   - one entry per chat participant with a character vault
  *   - the project's own mount point (`officialMountPointId`) if any
  *   - every document store linked to the project
  *   - the instance-wide "Quilltap General" mount point
  *
- * A store that is switched off is left out (`findAlbumStores`): it would refuse
- * the save.
+ * The album of a frozen store is `frozen: true`: it can be looked into and takes
+ * no picture. The dialog leaves it out.
  *
- * Exactly one option is flagged `isDefault: true`. Preference order:
+ * One option that takes pictures is flagged `isDefault: true`. Preference order:
  *   1. The active impersonated user character (if any)
  *   2. The first user-controlled participant with a vault
  *   3. The Quilltap General album (fallback for all-LLM chats)
@@ -24,7 +24,7 @@ import { notFound, serverError, type ApiResponse } from '@/lib/api/responses';
 import { getCharacterVaultStore } from '@/lib/file-storage/character-vault-bridge';
 import { getGeneralMountPointId } from '@/lib/instance-settings';
 import type { RequestContext } from '@/lib/api/middleware';
-import { findAlbumStores, type PhotoAlbumOption } from '@/lib/photos/photo-album-options';
+import { findAlbumStores, frozenMark, takesPictures, type PhotoAlbumOption } from '@/lib/photos/photo-album-options';
 import { toError } from '@/lib/error-utils';
 import { readOr } from '@/lib/database/repositories/read-or';
 
@@ -62,6 +62,7 @@ export async function handleGetPhotoAlbums(
         characterId: participant.characterId,
         participantId: participant.id,
         isUserCharacter: participant.controlledBy === 'user',
+        ...frozenMark(stores.get(vault.mountPointId)),
       });
       seenMountIds.add(vault.mountPointId);
     }
@@ -79,6 +80,7 @@ export async function handleGetPhotoAlbums(
             mountPointId: mp.id,
             name: mp.name,
             kind: 'project',
+            ...frozenMark(mp),
           });
           seenMountIds.add(mp.id);
         }
@@ -96,6 +98,7 @@ export async function handleGetPhotoAlbums(
           mountPointId: mp.id,
           name: mp.name,
           kind: 'document-store',
+          ...frozenMark(mp),
         });
         seenMountIds.add(mp.id);
       }
@@ -110,24 +113,26 @@ export async function handleGetPhotoAlbums(
           mountPointId: mp.id,
           name: mp.name,
           kind: 'general',
+          ...frozenMark(mp),
         });
         seenMountIds.add(mp.id);
       }
     }
 
     // 5. Default selection.
+    const open = options.filter(takesPictures);
     const activeTypingId = chat.activeTypingParticipantId ?? null;
     const activeImpersonated = activeTypingId
-      ? options.find(o => o.kind === 'character' && o.participantId === activeTypingId && o.isUserCharacter)
+      ? open.find(o => o.kind === 'character' && o.participantId === activeTypingId && o.isUserCharacter)
       : undefined;
-    const firstUserCharacter = options.find(o => o.kind === 'character' && o.isUserCharacter);
-    const generalOption = options.find(o => o.kind === 'general');
-    const defaultOption = activeImpersonated ?? firstUserCharacter ?? generalOption ?? options[0];
+    const firstUserCharacter = open.find(o => o.kind === 'character' && o.isUserCharacter);
+    const generalOption = open.find(o => o.kind === 'general');
+    const defaultOption = activeImpersonated ?? firstUserCharacter ?? generalOption ?? open[0];
     if (defaultOption) {
       defaultOption.isDefault = true;
     }
 
-    logger.debug('[Chats v1] Resolved photo albums', { chatId, enabledStores: stores.size, total: options.length });
+    logger.debug('[Chats v1] Resolved photo albums', { chatId, readableStores: stores.size, total: options.length });
     return Response.json({ albums: options });
   } catch (error) {
     logger.error('[Chats v1] Failed to resolve photo albums', { chatId }, toError(error));

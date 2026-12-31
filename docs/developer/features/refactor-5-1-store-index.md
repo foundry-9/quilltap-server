@@ -791,6 +791,8 @@ By hand on the scratch instance, each deferrable but S9.P14's: S9.P7 (a folder s
 
 **The owner's, 2026-12-31, on a store that is switched off.** It is frozen: its contents stay exactly as they are until it is switched on, and nothing that would have gone into it is silently lost. No write reaches it: not a sync, not a save through a hard link, not Quilltap's own records (S9.P31, S9.P32). It stays readable by Quilltap, characters and search; read-only operations pass; an overwriting import is refused; removals wait for switch-on; the three built-in stores refuse to be switched off; the switch is named Frozen (S9.P33, #1512). Hiding a store from some characters is not this switch's job (#1509).
 
+**The owner's, 2026-12-31, on a restore.** A restore, in either mode, brings back a folder store that is switched off out of sight until a person unfreezes it, because the path in the backup may be a different folder on this computer.
+
 **Settled in this spec:**
 
 | # | Choice | Reason | Overrule before |
@@ -1142,4 +1144,41 @@ Left:
 - Moving the last item out of a store that goes off in the middle of the move answers success with the item in both places: nothing else needs writing, so only the sweep is refused, and it only logs.
 - Deleting a garment asks for every file the delete will rewrite, which costs one more folder scan and a hard-link lookup for each file left: about a sixth more time on a wardrobe of 400.
 - A chat made again under the id of one whose summary removal is owed loses its summary copy at the settle.
+- `quilltap db --write` asks nothing.
+
+### S9.P33 (part 1), 2026-12-31
+
+The row is taken in two parts. This one is points 1, 2, 3, 6 and 7. Each had failing tests first, on a real instance: `frozen-store-readers.integration.test.ts` (one case for each reader, frozen and out of sight), `frozen-store-files-and-built-ins.integration.test.ts` (imports, a restore, the built-in stores) and the turned-round `sync/switched-off-store.integration.test.ts`.
+
+What landed:
+
+- **Two doors.** A reader asks `storeMayBeRead` (`capabilities.ts`) or lists with `docMountPoints.findReadable()`; a writer asks the guard of S9.P32. `findEnabled()` is left to the scan, the watcher, the embedding queue and lists of places to save to. `store-read-door.test.ts` fails on the next reader that looks at `enabled`.
+- **`resolveProjectStore` takes `for: 'read' | 'write' | 'row'`** in place of `requireEnabled`, and `resolveTieredMountPool` takes `outOfSight: 'drop' | 'keep'` in place of `enabled`.
+- **Two kinds of store are switched off and are not frozen**, and stay out of sight of every reader: one that an import is still building, and a folder store that no scan has ever finished. The path of the second may come from an import or a backup, so its folder is read once a person has unfrozen the store and a scan has finished. Both are told by columns that are there (`conversionStatus`, `lastScannedAt`).
+- **Every reader of a store's bytes asks the read door.** `resolveFsAbsolute`, `readMountFileBytes`, the source of a copy, a folder's tree, the listing of `Tools/` and the store browser's folder listing refuse a store that is out of sight, and so do the CLI's `read`, `export` and `grep`. An upload that the database holds for a folder store is served to a person's own view (`ownView`), and to no character, model, chat or copy. `store-bytes-door.test.ts` fails on a new place that makes a path from `basePath` or reads a stored blob.
+- **A store that is out of sight is not looked at on disk.** Whether a file is closed to characters, where a path leads, which files are gone and where an album is are asked of the store's door first, inside the helpers (`unindexed-file-policy.ts`, `indexed-place.ts`, `album-places.ts`), so no answer differs by what the folder holds. `__tests__/helpers/disk-looks.ts` records every `fs` call under a folder; `stores-out-of-sight` and `frozen-store-readers` run it over the readers, a start of the server and the parts of a chat turn that read files.
+- **The one look that stays** is for a change to a file that has other names on disk: a write in place, and the delete or rename of a closed file's Markdown name. The names are looked for in every folder store, those out of sight last and only while names are missing, on the same device. Folders are listed and files compared, nothing is opened, and the refusal names the store and no path. The walk goes through the whole folder; what it found is kept for up to an hour, until the file or a folder changes. There is no cap on the folder's size. A read, a scan and a start do not look there: a closed text whose names were not all found counts as closed.
+- **A store that is frozen during its first scan** gets no `lastScannedAt` when the scan ends, and waits like the others.
+- **Making a folder store, and unfreezing one, start a scan**, which leaves the mark (`lastScannedAt`) that the folder was looked at.
+- **A restore puts a folder store that arrives switched off out of sight** (`lastScannedAt` null) with a warning that names it and its path (§8). A `.qtap` import did so already; `relink-from-backup` writes no store row. A built-in store that is in a folder, as an old version could leave it, waits for a person like the others.
+- **A sync that only reads** (`--dry-run`, `--direction to-disk`) passes on a frozen store, and throws if its plan would change the store. The others are refused with the same exit codes.
+- **An overwriting import leaves a frozen store alone**, asked at the start and again in the swap's transaction. A file whose copy was frozen does not freeze a store that is here.
+- **The built-in stores** refuse to be frozen in `updateStore`, by pointer. An import and a restore bring them in unfrozen with a warning. One found off is left, logged at warn at each start, and marked in the Scriptorium.
+- **Frozen** is the word in the app, the help, the refusals, the Almanack and the CLI's tables. The column, the API field and the CLI's JSON keep `enabled`.
+- **A frozen store's album can be looked into** from the Photos page and a chat's file picker. Its option carries `frozen`, which the save dialog leaves out.
+- Every window reads its lists of stores, albums, tools, places to save to and searches again when the switch changes, through the topic map (`mountPoints`).
+
+Departures:
+
+- A document tool that is refused by a store being converted now gives the character the sentence without the store's name too, as it does for a frozen one.
+- A folder store that a person made switched off, or froze before its first scan ended, is also out of sight until it is unfrozen and scanned. It cannot be told from an imported one without a new column, so the words for it do not say where it came from.
+- `quilltap stores docker-mounts` binds the folders of frozen stores, since they are read.
+- The code `STORE_DISABLED` of a refused sync keeps its name.
+- A lost vault is not adopted from a frozen store, because adopting writes to it.
+
+Left:
+
+- **For part 2:** points 4 and 5 (the removals owed for a deleted tag's or project's id; work that was not applied, said to the model and the chat).
+- Vectors made by an earlier embedding profile stay in a frozen store. Those of another width are left out of a search, as before. Those of the same width are compared although they come from another model, and score wrongly until the store is unfrozen and embedded again.
+- A built-in store is known by its pointer, so an imported store that was a built-in one on another instance arrives as an ordinary store.
 - `quilltap db --write` asks nothing.

@@ -15,6 +15,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { checkBasePathAvailability } from './base-path-availability';
+import { storeMayBeRead } from './capabilities';
 import { isGoneFromDisk } from './indexed-place';
 import { textFileTypeFor } from './text-file-types';
 
@@ -25,8 +26,8 @@ const logger = createServiceLogger('MountIndex:ConvertedEntries');
  * the conversion went through, and the marks go. In a folder-backed one each entry
  * goes back to its file, without reading it: an edit made meanwhile is found by the
  * next pass over the file. An entry whose file has gone from the folder keeps its
- * copy in the database, as an upload does. While the folder is away nothing can be
- * said, and the marks stay for the next scan or conversion.
+ * copy in the database, as an upload does. While the folder is away, or the store is
+ * out of sight, nothing can be said, and the marks stay for the next scan or conversion.
  *
  * For a store that nothing is converting, or whose conversion calls it itself. A
  * store with no mark costs one query.
@@ -42,6 +43,12 @@ export async function settleConvertedEntries(mountPointId: string): Promise<void
   if (store.mountType === 'database') {
     const kept = await docMountFileLinks.keepMovedByConversion(mountPointId);
     logger.debug('Cleared the marks of a conversion that went through', { mountPointId, kept });
+    return;
+  }
+
+  // The scan that unfreezing starts comes here again.
+  if (!storeMayBeRead(store)) {
+    logger.info('The entries of an unfinished conversion wait for a store that is out of sight', { mountPointId, entries: moved.length });
     return;
   }
 

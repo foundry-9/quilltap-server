@@ -72,6 +72,7 @@ import { afterChange } from './after-change';
 import { createFilesystemFolder, listFilesystemFolders } from './scanner';
 import { publishMountChange } from './realtime';
 import { BasePathUnavailableError } from './base-path-availability';
+import { assertStoreMayBeRead } from './capabilities';
 import { guardStoreWrite } from './store-write-guard';
 import { assertNoUploadAlong, findUploadBesideFile, indexedEntryPathAt, indexedEntryPathOf, indexedPlaceOf } from './indexed-place';
 import { foldStorePath, isInsideStoreFolder, sameStorePath } from './store-path-fold';
@@ -505,6 +506,7 @@ interface FolderTree {
 const depthOf = (rel: string): number => rel.split('/').length;
 
 async function readFolderTree(mp: DocMountPoint, rel: string): Promise<FolderTree> {
+  assertStoreMayBeRead(mp);
   const repos = getRepositories();
   const at = await folderContentsPath(mp, rel);
   const isIn = membersOf(mp, at);
@@ -771,6 +773,7 @@ async function planFolderTransfer(input: FolderTransferInput, kind: 'copy' | 'mo
   if (kind === 'move') {
     guardStoreWrite(source, 'moveOut', { door, relativePath: fromRel });
   }
+  assertStoreMayBeRead(source);
   // A copy too: what it leaves behind could not be seen, and so not named.
   if (isFilesystemMount(source)) await assertStoreFolderReachable(source, fromRel);
   if (isFilesystemMount(dest)) await assertStoreFolderReachable(dest, toRel);

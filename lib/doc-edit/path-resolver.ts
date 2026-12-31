@@ -19,6 +19,7 @@ import { locateEntry, PathOutsideBaseError, resolveInsideDetailed } from '@/lib/
 import { getFilesDir } from '@/lib/paths';
 import { readEach } from '@/lib/database/repositories/read-each';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
+import { STORE_OUT_OF_SIGHT, storeMayBeRead, storeOutOfSight } from '@/lib/mount-index/capabilities';
 import { getRepositories } from '@/lib/repositories/factory';
 import { getGeneralMountPointId } from '@/lib/instance-settings';
 import { projectRosterAdmits, PROJECT_ROSTER_REFUSAL } from '@/lib/projects/roster-access';
@@ -580,14 +581,14 @@ function describeCharacters(context: PathResolutionContext): string {
 async function collectAccessibleMountPointIds(
   context: PathResolutionContext
 ): Promise<string[]> {
-  // Operator "look everywhere" override: every enabled store is reachable.
+  // Operator "look everywhere" override: every store that may be read is reachable.
   // Restricted to human-operator UI document actions (see PathResolutionContext).
   if (context.operatorOverride) {
     const repos = getRepositories();
     // A damaged row counts: the reader of the ids meets it, and names it.
-    const { stores, unread } = await repos.docMountPoints.findEnabledWithUnread();
+    const { stores, unread } = await repos.docMountPoints.findReadableWithUnread();
     const ids = [...new Set([...stores.map((mp) => mp.id), ...unread])];
-    logger.debug('Path resolver: operator override — all enabled stores accessible', {
+    logger.debug('Path resolver: operator override — all stores that may be read accessible', {
       count: ids.length,
       unread: unread.length,
     });
@@ -625,13 +626,13 @@ async function collectAccessibleMountPointIds(
       characterIds: peersVisible ? context.characterIds : undefined,
       projectId: context.projectId,
     },
-    { includeParticipants: peersVisible, roster: 'gated', enabled: 'ignore' },
+    { includeParticipants: peersVisible, roster: 'gated', outOfSight: 'keep' },
   );
   return flattenTierPool(pool, { includeParticipants: peersVisible });
 }
 
 /**
- * Find an enabled store `ref` means (`matchStoreRef`: its name, its id, or a
+ * Find the store `ref` means (`matchStoreRef`: its name, its id, or a
  * name it used to carry) ANYWHERE, ignoring scope — used only to tell "no
  * such store" apart from "exists, out of scope" in the refusal.
  *
@@ -642,13 +643,13 @@ async function collectAccessibleMountPointIds(
  * vault therefore keeps the indistinguishable NOT_FOUND. Fails soft: on any
  * lookup error the caller falls back to NOT_FOUND.
  */
-async function findEnabledMountPointByRef(
+async function findReadableMountPointByRef(
   ref: string
 ): Promise<{ id: string; name: string } | null> {
   try {
     const repos = getRepositories();
-    const enabled = await repos.docMountPoints.findEnabled();
-    const match = matchStoreRef(ref, enabled)?.store;
+    const readable = await repos.docMountPoints.findReadable();
+    const match = matchStoreRef(ref, readable)?.store;
     if (!match) return null;
     if (match.storeType === 'character') return null;
     return { id: match.id, name: match.name };
@@ -677,7 +678,7 @@ async function resolveDocumentStorePath(
 
   const hasCharacterContext = Boolean(context.characterId) || (context.characterIds?.length ?? 0) > 0;
   // The operator "look everywhere" override carries its own accessible set
-  // (every enabled store) and so needs neither a project nor a character.
+  // (every store that may be read) and so needs neither a project nor a character.
   if (!context.operatorOverride && !context.mountPool && !context.projectId && !hasCharacterContext) {
     logger.warn('document_store scope requires projectId or characterId in context');
     throw new PathResolutionError(
@@ -751,7 +752,7 @@ async function resolveDocumentStorePath(
     // into eight minutes of guesswork: a model reads NOT_FOUND as a typo and
     // rationally tries another spelling. Say which wall it is, so an
     // unreachable store ends the loop instead of feeding it.
-    const existing = await findEnabledMountPointByRef(context.mountPoint);
+    const existing = await findReadableMountPointByRef(context.mountPoint);
     if (existing) {
       logger.warn(
         `Mount point exists but is out of scope: ${existing.name} (${existing.id}) (project: ${context.projectId ?? 'none'}, characters: ${describeCharacters(context)}, ownVaultGuarded: ${context.guardOwnVault === true})`
@@ -762,6 +763,16 @@ async function resolveDocumentStorePath(
           `Retrying with a different spelling will not help — use doc_list_files with no path to see the stores you can reach.`,
         'ACCESS_DENIED'
       );
+    }
+    // The person who runs the house is told why a store of theirs does not open.
+    // A character is not: to one it is a store that is not there.
+    const waiting = context.operatorOverride
+      ? matchStoreRef(context.mountPoint, (await repos.docMountPoints.findAll()).filter((store) => !storeMayBeRead(store)))?.store
+      : undefined;
+    const why = waiting && storeOutOfSight(waiting);
+    if (why) {
+      logger.warn('Refused a path in a document store that may not be read', { mountPointId: waiting.id, outOfSight: why });
+      throw new PathResolutionError(STORE_OUT_OF_SIGHT[why], 'ACCESS_DENIED');
     }
     logger.warn(
       `Mount point not found or not accessible: ${context.mountPoint} (project: ${context.projectId ?? 'none'}, characters: ${describeCharacters(context)}, ownVaultGuarded: ${context.guardOwnVault === true})`
@@ -774,12 +785,12 @@ async function resolveDocumentStorePath(
     );
   }
 
-  if (!mountPoint.enabled) {
-    logger.warn(`Attempt to access disabled mount point: ${mountPoint.id}`);
-    throw new PathResolutionError(
-      `Mount point is disabled`,
-      'ACCESS_DENIED'
-    );
+  // A frozen store resolves for whatever is to be done: it is read, and the door
+  // of a write refuses (`store-write-guard.ts`).
+  const outOfSight = storeOutOfSight(mountPoint);
+  if (outOfSight) {
+    logger.warn('Refused a path in a document store that may not be read', { mountPointId: mountPoint.id, outOfSight });
+    throw new PathResolutionError(STORE_OUT_OF_SIGHT[outOfSight], 'ACCESS_DENIED');
   }
 
   // The own-vault core guard: the vault root and the core folders are closed
@@ -818,8 +829,8 @@ async function resolveDocumentStorePath(
  * `scope: 'project'` is an alias for the project's official document store —
  * the one `resolveProjectStore` (`lib/mount-index/reach.ts`) answers with,
  * which is what Prospero advertises to the LLM — so reads and writes land
- * where the Scriptorium shows them. A project whose official store is disabled
- * or missing is refused with an error that names the store (#425): the legacy
+ * where the Scriptorium shows them. A project whose official store is missing
+ * or may not be read is refused with an error that names the store (#425): the legacy
  * directory is in no store, so a file written there is not indexed, searched
  * or backed up with the project's own. Only a project that names no official
  * store at all (one the project-store cutover and the startup heal have not
@@ -845,7 +856,7 @@ async function resolveProjectPath(
     throw new PathResolutionError(PROJECT_ROSTER_REFUSAL, 'ACCESS_DENIED');
   }
 
-  const projectStore = await resolveProjectStore(context.projectId, { requireEnabled: true, context: 'doc-edit' });
+  const projectStore = await resolveProjectStore(context.projectId, { for: 'read', context: 'doc-edit' });
   if (projectStore.store) {
     logger.debug('project scope resolved through the project official store', {
       projectId: context.projectId,
@@ -864,7 +875,7 @@ async function resolveProjectPath(
     });
     throw new PathResolutionError(
       `${refusal}; nothing was done`,
-      projectStore.status === 'disabled' ? 'ACCESS_DENIED' : 'NOT_FOUND'
+      projectStore.status === 'out-of-sight' ? 'ACCESS_DENIED' : 'NOT_FOUND'
     );
   }
 
@@ -888,7 +899,7 @@ async function resolveProjectPath(
  * settings. It once meant the loose `<filesDir>/_general/` directory, which
  * nothing indexed; the `move-general-doc-files-to-store-v1` migration moved
  * what was left there. The store is provisioned at first boot
- * (`provision-general-mount-v1`); when it is missing or disabled the call is
+ * (`provision-general-mount-v1`); when it is missing the call is
  * refused rather than written anywhere else.
  */
 async function resolveGeneralPath(relativePath: string): Promise<ResolvedPath> {
@@ -908,9 +919,10 @@ async function resolveGeneralPath(relativePath: string): Promise<ResolvedPath> {
       'NOT_FOUND'
     );
   }
-  if (!mountPoint.enabled) {
-    logger.warn('general scope refused: the Quilltap General store is disabled', { generalMountPointId });
-    throw new PathResolutionError('The Quilltap General store is disabled', 'ACCESS_DENIED');
+  const outOfSight = storeOutOfSight(mountPoint);
+  if (outOfSight) {
+    logger.warn('general scope refused: the Quilltap General store may not be read', { generalMountPointId, outOfSight });
+    throw new PathResolutionError(STORE_OUT_OF_SIGHT[outOfSight], 'ACCESS_DENIED');
   }
   logger.debug('general scope resolved through the Quilltap General store', {
     mountPointId: mountPoint.id,
@@ -1327,7 +1339,7 @@ export interface AccessibleMountPointsQuery {
   /** A pre-built pool that is the accessible set (see `PathResolutionContext.mountPool`). */
   mountPool?: TieredMountPool;
   /**
-   * The operator "look everywhere" override: every enabled store (see
+   * The operator "look everywhere" override: every store that may be read (see
    * `PathResolutionContext.operatorOverride`). Never combined with `mountPool`.
    */
   operatorOverride?: boolean;
@@ -1374,7 +1386,7 @@ export async function getAccessibleMountPoints(
     if (read.unread.length > 0 && (!unread || read.rows.size === 0)) throw read.unread[0].error;
     unread?.push(...read.unread.map(({ key }) => key));
     for (const mountPoint of read.rows.values()) {
-      if (mountPoint.enabled) {
+      if (storeMayBeRead(mountPoint)) {
         mountPoints.push({
           id: mountPoint.id,
           name: mountPoint.name,

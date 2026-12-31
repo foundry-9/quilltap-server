@@ -94,7 +94,7 @@ import { withoutRowsOfAbsentChats } from './absent-chats';
 import { decodeIndexKeyedEmbedding } from './index-keyed-embedding';
 import { makeStoreClaimMap, type StoreClaim, type StoreOwnerKind } from './store-claims';
 import { nextUniqueMountPointName } from '@/lib/mount-index/unique-mount-point-name';
-import { ensureBuiltInStoresOrWarning } from '@/lib/mount-index/built-in-stores';
+import { ensureBuiltInStoresOrWarning, openRestoredBuiltInStores } from '@/lib/mount-index/built-in-stores';
 import { resolveInstanceStore } from '@/lib/file-storage/store-blob';
 import { getGeneralMountPointId, getStoredTimeZoneOrThrow } from '@/lib/instance-settings';
 import type { WrittenRows } from '@/migrations/lib/row-repairs';
@@ -790,7 +790,18 @@ async function restoreArchive(
       // A scan that was running when the backup was made does not run here, and
       // its claim would keep the scan at the end (28) from the store.
       const scanStatus = mpData.scanStatus === 'scanning' ? 'idle' : mpData.scanStatus;
-      await globalRepos.docMountPoints.create({ ...mpData, name, scanStatus }, { id: mp.id, ...(createdAt ? { createdAt } : {}) });
+      // A frozen store that reads a folder is put out of sight: the path is the
+      // archive's, and may be another folder here. A person unfreezes it once they
+      // have looked at the path, and the scan that starts then makes it readable.
+      const unopened = !mpData.enabled && mpData.mountType !== 'database';
+      await globalRepos.docMountPoints.create(
+        { ...mpData, name, scanStatus, ...(unopened ? { lastScannedAt: null } : {}) },
+        { id: mp.id, ...(createdAt ? { createdAt } : {}) },
+      );
+      if (unopened) {
+        moduleLogger.debug('Restored a frozen folder store out of sight', { mountPointId: mp.id, mountType: mpData.mountType });
+        warnings.push(`Document store "${name}" reads a folder (${mpData.basePath || 'no path'}) and was frozen in the backup, so nothing in the folder can be read yet. Check its path, and unfreeze the store in the Scriptorium to open it.`);
+      }
       takenStoreNames.add(name);
       restoredMountPointIds.add(mp.id);
       docMountPointsRestored++;
@@ -1656,6 +1667,8 @@ async function restoreArchive(
   // before the archive's rows a new one would take the name theirs needs.
   const builtInStoresWarning = await writingThrough('restore', ensureBuiltInStoresOrWarning);
   if (builtInStoresWarning) warnings.push(builtInStoresWarning);
+  // One that the backup has frozen comes back open.
+  warnings.push(...(await openRestoredBuiltInStores(restoredMountPointIds)));
 
   // 22o-ii. The files that go into Quilltap Uploads (deferred from 22a-bis).
   // Written any sooner they failed on an instance whose Uploads store was not

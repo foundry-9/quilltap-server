@@ -56,48 +56,64 @@ Badges:
 - **Embedded**: every chunk has an embedding. A figure such as **60% embedded** means embedding is still in progress.
 - **Scanning**, **Converting** or **Deconverting**: Quilltap is working on the store.
 - **Error** or **Conversion error**: hover over the badge to read the message.
-- **Disabled**: the store is switched off.
+- **Frozen**: the store can be read and searched, but nothing in it changes. See "Freeze a store" below.
 
 The buttons on a card are **Scan**, **Convert** (or **Deconvert**, on a database-backed store that can be moved out to a folder), an edit (pencil) button and a delete (trash can) button. Click the card itself to open the store and browse its files. The buttons are greyed out while a scan or conversion is running.
 
-## Edit or switch off a store
+## Edit a store
 
-Click the pencil on a card, or click **Edit** on a store's own page. The dialog changes only the fields you change, so renaming a disabled store leaves it disabled.
+Click the pencil on a card, or click **Edit** on a store's own page. The dialog changes only the fields you change, so renaming a frozen store leaves it frozen.
 
-- **Enabled**: turn this off and the store is not scanned or searched. Your files are not touched. While it is off, nothing is written to it: not by you, not by a character, and not by Quilltap itself. See "What stops while a store is off" below. When you turn it on again, Quilltap indexes any uploaded files and kept pictures that are not searchable yet, in the background. For other files that changed in the meantime, click **Scan** on the store's card.
+- **Frozen**: tick this to keep the store exactly as it is. You, your characters and search can still read it, but nothing is written to it. See "Freeze a store" below.
 - **Include Patterns** and **Exclude Patterns**: empty a field to clear its patterns.
 - **Name**, **Contents** and **Path** work as when you add a store. A character's own vault keeps its name, its **Character** classification and its database storage. To rename the vault, rename the character.
 - **Type**: a store that reads a folder can be switched between **Filesystem** and **Obsidian** here. A database-backed store shows a note in place of the choices.
 
-### What stops while a store is off
+### Freeze a store
 
-While a store is off, no file, text or caption in it changes, unless you import a file and tell it to overwrite that store. If you delete a tag or a project, its mark is still taken off the store's files. An action that would change the store is refused with a message that names the store and says it is disabled, and nothing is saved. If you turn a store off while something is being saved, moved or copied, part of it may already be done; the message usually says which part. Changes that characters make in an autonomous room are saved at the end of each turn. If the store is off by then, they are not saved, and an object that one character gave to another stays with the character who gave it. Reading goes on: a character still speaks from the files in its vault, and saved state, scenarios and image styles are still used.
+Freezing a store keeps its contents exactly as they are until you unfreeze it. To freeze one, click the pencil on its card, tick **Frozen** and save. To unfreeze it, untick **Frozen**.
 
-Several features keep what they need in a store. While that store is off, they cannot save:
+**A frozen store is still read.** You can open and download its files, attach them to a chat and export the store. The menus in the app do not offer **Copy to…** for a frozen store; to copy a file out, use `quilltap stores copy` (see [Document Stores from the Command Line](cli-docs.md)). Characters who can reach the store can read its documents. Search finds everything that was searchable when you froze it. Its pictures, scenarios, wardrobe items, custom tools and saved state are still used.
 
-| Store that is off | What you cannot do until you turn it on |
+**Freezing does not hide anything.** Before version 5.1, this setting was named **Enabled**, and turning it off also hid most of the store's contents from search and from characters. If you turned a store off so that characters would not read it, they can read it now. To keep a character away from a document, add `character_read: false` to the top of the file (see "Per-document rules for characters" below), or unlink the store from the project or group.
+
+**A frozen store is not indexed.** It is not scanned, and no new search data is made for it. In a store that reads a folder, a document that you edit with another program opens with its new text, but search goes by the old text. Search can also return a file that was deleted, renamed or replaced on disk while the store was frozen, with its old text, until you unfreeze the store and it is scanned. If you choose another embedding profile while a store is frozen, search by meaning may not find its files until it is unfrozen and embedded again. When you unfreeze a store, Quilltap indexes any uploaded files and kept pictures that are not searchable yet, in the background. It also scans a store that reads a folder, so files that changed there in the meantime are found.
+
+**Three stores cannot be frozen**: **Quilltap General**, **Quilltap Uploads** and **Lantern Backgrounds**. Quilltap keeps its own records in them. If one of them was turned off in an earlier version, it stays as it was, and its card and its page in the Scriptorium say so. You can unfreeze it, and after that it cannot be frozen again.
+
+### What stops while a store is frozen
+
+While a store is frozen, no file, text or caption in it changes. If you delete a tag or a project, its mark is still taken off the store's files. An action that would change the store is refused with a message that names the store and says it is frozen, and nothing is saved. If you freeze a store while something is being saved, moved or copied, part of it may already be done; the message usually says which part. Changes that characters make in an autonomous room are saved at the end of each turn. If the store is frozen by then, they are not saved, and an object that one character gave to another stays with the character who gave it.
+
+Several features keep what they need in a store. While that store is frozen, they cannot save:
+
+| Frozen store | What you cannot do until you unfreeze it |
 |---|---|
 | A character's vault | Edit the character's description, personality, prompts, scenarios or fact sheet. Change its wardrobe or Inventory. Save a portrait or a picture to its album. Send it a letter. Archive it or wake it. |
 | A project's store | Change the project's instructions, settings or saved state. Add or change its files, scenarios, wardrobe or Inventory. |
 | A group's store | The same for the group. |
-| **Quilltap General** | Change the scenarios, wardrobe, Inventory, Atlas entries, image styles and saved state that every chat shares. Attach a file in the Brahma console. |
-| **Quilltap Uploads** | Attach a file to a chat that is not in a project. Save a picture to My Photos. |
-| **Lantern Backgrounds** | Generate a picture. |
-| Any store | Change a file, caption or tag in it. **Scan**, **Re-chunk** or sync it. Save a file in another store that has a hard link in this one. |
+| **Quilltap General** (only if an earlier version turned it off) | Change the scenarios, wardrobe, Inventory, Atlas entries, image styles and saved state that every chat shares. Attach a file in the Brahma console. |
+| **Quilltap Uploads** (the same) | Attach a file to a chat that is not in a project. Save a picture to My Photos. |
+| **Lantern Backgrounds** (the same) | Generate a picture. |
+| Any store | Change a file, caption or tag in it. **Scan** or **Re-chunk** it. Sync a folder into it (copying it out to a folder and a dry run still work). Save a file in another store that has a hard link in this one. |
 
 A character that tries one of these with a tool is told that it cannot be done right now. It is not told the store's name.
 
 Work that Quilltap does by itself is skipped without a message:
 
-- Story backgrounds and automatic portraits are not drawn, so no image provider is charged for them. They are not drawn later either; the next one is drawn once the store is on.
-- A chat summary is not copied into a vault that is off. The next summary of that chat is.
-- When you delete a chat, or change a message its summary covers, the copy of the summary in a vault that is off stays there for now. Quilltap removes it when you turn the vault on.
-- A character's Commonplace Book files are not updated. Quilltap writes them the next time it starts after you turn the vault on.
-- A new picture description is not saved with a copy of the picture in a store that is off. If every copy is in such a store, the picture is not described, and no model is charged for it.
+- Story backgrounds and automatic portraits are not drawn, so no image provider is charged for them. They are not drawn later either; the next one is drawn once the store is unfrozen.
+- A chat summary is not copied into a frozen vault. The next summary of that chat is copied once the vault is unfrozen.
+- When you delete a chat, or change a message its summary covers, the copy of the summary in a frozen vault stays there for now. Quilltap removes it when you unfreeze the vault.
+- A character's Commonplace Book files are not updated. Quilltap writes them the next time it starts after you unfreeze the vault.
+- A new picture description is not saved with a copy of the picture in a frozen store. If every copy is in such a store, the picture is not described, and no model is charged for it.
 
-An import adds nothing to a store that is off, and says so. The exception is an import that you tell to overwrite the store. That import also sets the store's **Enabled** switch to what it was where the file was exported, so a store that was off here can come back on. If the file brings a store in switched off, the import warns you and names the store. Restoring a backup brings back every store as it was in the backup, including the ones that were off.
+An import adds nothing to a frozen store and does not overwrite it. A warning names the store. To replace its contents, unfreeze it and import the file again. An import never freezes a store that is already here: if the store was frozen where the file was exported, its contents are replaced, it stays unfrozen here, and a warning says so. A store that is new here arrives frozen if it was frozen where it was exported. Restoring a backup brings back every store as it was in the backup, frozen ones included, with two exceptions: the three stores listed above come back unfrozen, and a frozen store that reads a folder is not read until you unfreeze it (see below).
 
-While a store is being converted, you can rename it, but you cannot change its path, type, patterns or **Enabled** setting. Quilltap refuses such a change and says that a conversion is in progress. Make the change once the **Converting** or **Deconverting** badge clears.
+**A frozen store that reads a folder is not read until Quilltap has scanned the folder once.** This applies to a folder store that came from an import, to one that was frozen in a backup you restored, and to one that you froze before its first scan had finished. An import or a backup says which folder the store points at, and on this computer that path may be a different folder, so Quilltap waits for you to check it. The store's card says so. Unfreeze the store, and a scan starts at once; when it has finished, the store can be read, and it stays readable if you freeze it again. You can still open and export the uploads that Quilltap keeps in its own database for such a store. Characters cannot see them, and you cannot send them to a chat, until the scan has finished. If you freeze a store while its first scan is still running, the scan finishes, but the store waits until you unfreeze it.
+
+A file on disk can have more than one name (a hard link), and the names can be in two stores. If one of them may be in a store that is waiting for its first scan, Quilltap refuses to save over the file, and the message names that store. Unfreeze it, wait for the scan, and save again. Until then, a text file that asks to be closed to characters and has a second name that Quilltap cannot find in your other stores counts as closed.
+
+While a store is being converted, you can rename it, but you cannot change its path, type, patterns or **Frozen** setting. Quilltap refuses such a change and says that a conversion is in progress. Make the change once the **Converting** or **Deconverting** badge clears.
 
 Renaming a store is safe. See "Renaming a store" below for what keeps working.
 
@@ -111,7 +127,7 @@ For a database-backed store, the files are held in the database and are not on y
 
 Quilltap refuses to delete a store in two cases, and tells you why:
 
-- **The store is being converted or scanned.** Wait for that to finish, then delete it. This includes a scan or conversion that starts while the delete is getting ready.
+- **The store is being converted or scanned.** The trash can is greyed out, and pointing at it tells you why. Wait for that to finish, then delete the store. A scan cannot be stopped, and a large folder can take a while. This includes a scan or conversion that starts while the delete is getting ready.
 - **The store is a character's vault.** The character reads their details from it. Delete the character and the vault goes with them. See [Character Management](character-management.md).
 
 You can delete **Quilltap General**, **Quilltap Uploads** and **Lantern Backgrounds** like any other database-backed store, and everything in them is deleted. Quilltap needs these three, so it makes the store again at once, empty and under its original name. If it cannot, a message says so, and it tries again the next time it starts. Until then, new shared items, uploads or backgrounds that belong in that store may not be saved.
@@ -144,7 +160,7 @@ A filesystem store can index other text files, including diagram files, if you a
 Quilltap uses two mechanisms:
 
 - **At startup**, it compares every file with a stored checksum. New files are indexed, changed files are re-chunked, and files that disappeared are removed from the index. Database-backed stores finish before the loading screen ends. Filesystem stores are checked in the background afterward, so a large folder does not delay startup.
-- **While Quilltap runs**, a watcher notices when a file in an enabled filesystem store is saved, moved or deleted by any program. The index updates within a second or two. Open store pages refresh by themselves.
+- **While Quilltap runs**, a watcher notices when a file in a filesystem store that is not frozen is saved, moved or deleted by any program. The index updates within a second or two. Open store pages refresh by themselves.
 
 If a change is not picked up, click **Scan** on the store's card. On a database-backed store's own page the same button is named **Re-chunk**. It re-chunks and re-embeds every document, which is what you want after changing your embedding profile.
 
@@ -159,7 +175,7 @@ Before version 5.1, search results could name the wrong section, such as a `#` c
 When you, a character or an upload changes a file in a filesystem or Obsidian store, Quilltap writes the complete new text to a second file first and then puts that file in the place of the old one. If the save fails, for example because the disk is full, your old text is still there. While a save runs, the disk needs room for a second copy of the file. On a disk that is nearly full, saving a large file can therefore be refused even if the new text would fit.
 
 - The saved file is a new file to your computer. It keeps its name, its permissions and, on a Mac, its creation date. It loses **Finder tags** and other extended attributes, such as a Finder comment or a custom icon. If you use tags to sort these files, add them again after a save, or edit the files in a program that keeps tags.
-- A file with a hard link (see "Hard links" below) is not replaced, because its other addresses would keep the old text. Quilltap writes into the file itself, and it keeps its tags. The change reaches every address of the file, also one outside Quilltap, such as in a backup that is made of hard links. If one of the addresses is in a store that is disabled or being converted, a save of any kind is refused, and the message names the store. This includes a save in Document Mode, a save by a character, and an upload. A save is also refused if Quilltap cannot find all the addresses of the file because it cannot look into a folder; the message says which one.
+- A file with a hard link (see "Hard links" below) is not replaced, because its other addresses would keep the old text. Quilltap writes into the file itself, and it keeps its tags. The change reaches every address of the file, also one outside Quilltap, such as in a backup that is made of hard links. If one of the addresses is in a store that is frozen or being converted, a save of any kind is refused, and the message names the store. This includes a save in Document Mode, a save by a character, and an upload. A save is also refused if Quilltap cannot find all the addresses of the file because it cannot look into a folder; the message says which one.
 - Quilltap also writes into the file itself where it may change the file but may not add files to its folder. It cannot make a safety copy there (see below), so if Quilltap or your computer stops during such a save, the text can be lost.
 
 ### Files that end in .qtkeep or .qtwrite
@@ -220,7 +236,7 @@ Every file has a ⋮ menu. Which items appear depends on the store and the file:
 
 Each folder has a ⋮ menu with **Rename**, **Move to…**, **Copy to…** and **Delete**. Moving a folder within its store carries everything inside. Documents from the folder that are open in Document Mode stay open at their new place, even if you opened them through a symbolic link to the folder or to the file. The same is true when you rename a scenario, or rename or re-file an Atlas entry, garment, inventory item or disguise, on its own page: its file stays open under the new name. An empty folder can be renamed, moved, copied and deleted too, including one that is left after you delete the uploaded files in it. Copying a folder copies every file the store indexes. If other files or symbolic links are left behind, a message says so, but it does not mention hidden files (names that start with a dot). See [Organizing Files](file-organization.md). Deleting a folder deletes what is inside it, after a confirmation whose button reads **Remove folder**. If any file inside is in use, for example as a character's portrait, Quilltap lists the uses and asks a second time before it deletes anything. On a filesystem store, Quilltap refuses to delete a folder that holds files it does not index, so nothing on your disk disappears unseen. If you move a folder that holds a document open in a chat, the chat follows the document to its new address. If you delete a file or a folder, documents from it are closed in every chat that has them open. The same happens when a sync with a folder deletes the file from the store.
 
-A disabled store, or a store in the middle of a conversion, offers only viewing and downloading. This applies to everything that writes to the store, not only to this page, and to Quilltap's own records too (see "What stops while a store is off" above). A save from Document Mode, a character's document tool and a `quilltap stores` command are all refused, with a message that says the store is disabled or is being converted.
+A frozen store, or a store in the middle of a conversion, offers only viewing and downloading. This applies to everything that writes to the store, not only to this page, and to Quilltap's own records too (see "What stops while a store is frozen" above). A save from Document Mode, a character's document tool and a `quilltap stores` command are all refused, with a message that says the store is frozen or is being converted. A character is told only that it cannot be done right now.
 
 ## Store names and capitalization
 
@@ -278,7 +294,7 @@ In both directions the existing chunks and embeddings are kept, so there is no r
 
 The card shows **Converting** or **Deconverting** while this runs, and the store is read-only until it finishes. Nothing can add, change, move or delete a file in it during that time, so the copy Quilltap is making cannot miss a change. A document you have open from the store stays open, and its unsaved edits stay in the editor. Save again when the conversion has finished.
 
-You can still rename the store during a conversion. Its path, type, patterns and **Enabled** setting cannot be changed until the conversion has finished.
+You can still rename the store during a conversion. Its path, type, patterns and **Frozen** setting cannot be changed until the conversion has finished.
 
 After a Convert, Quilltap no longer watches the old folder. If you edit the original files that were left there, the store does not change.
 
@@ -346,7 +362,7 @@ These settings apply to characters only. You can always see and edit every docum
 
 ## Keeping a store in step with a folder
 
-For a database-backed store, `quilltap stores sync` can mirror it with an ordinary folder on your computer. You can then edit chapters in your own editor and have the changes carried into Quilltap, and the other way around. A store that is switched off cannot be synced in either direction, not even as a dry run. Turn **Enabled** on first (see "Edit or switch off a store" above). A sync that has begun to change files finishes. See [Keeping a Store and a Directory in Step](cli-sync.md) for the full details. Two rules matter whenever you look inside such a folder:
+For a database-backed store, `quilltap stores sync` can mirror it with an ordinary folder on your computer. You can then edit chapters in your own editor and have the changes carried into Quilltap, and the other way around. A frozen store can be copied out to the folder (`--direction to-disk`), and a dry run works in every direction. A sync that would change a frozen store is refused; unfreeze the store first (see "Freeze a store" above). A sync that has begun to change files finishes. See [Keeping a Store and a Directory in Step](cli-sync.md) for the full details. Two rules matter whenever you look inside such a folder:
 
 - **Anything that starts with a dot is ignored in both directions.** A file or folder whose name starts with `.`, or that sits beneath one, is never read, copied or deleted on either side. Your `.git` folder stays out of the store. The one exception is `.quilltap-sync.json`, a small record the sync keeps so it can tell a new file from a deleted one. It never enters the store.
 - **A description travels beside its file.** An image or PDF description is kept on disk in a file named after the whole file plus `.description.md`, so `harbour.png` has `harbour.png.description.md`. Edit that file to change the description, or delete it to clear the description. An `.svg` drawing has one too. Descriptions of other text documents are not mirrored this way, because a text file's content is its own description.
@@ -377,7 +393,7 @@ Inside a container, a path that was not shared still accepts files, but they liv
 
 **My files are listed but not found by search.** Check that the store card shows **Embedded**. A percentage means embedding is still running. If you have no embedding profile, or the provider is unreachable, nothing is embedded. Quilltap tries again at startup and once a day. See [Embedding Profiles](embedding-profiles.md). After you change profiles, click **Re-chunk** (database-backed) or **Scan** to rebuild.
 
-**A file I added to the folder does not appear.** Check that the file type is one of the four indexed kinds (or matches a pattern you added), that it is not matched by an exclude pattern, that the store is **Enabled**, and that the file is not an unsynced cloud placeholder. Then click **Scan**.
+**A file I added to the folder does not appear.** Check that the file type is one of the four indexed kinds (or matches a pattern you added), that it is not matched by an exclude pattern, that the store is not **Frozen**, and that the file is not an unsynced cloud placeholder. Then click **Scan**.
 
 **A file I put in the folder is not indexed, and the store already had an uploaded file with that name.** A store that reads a folder can keep an uploaded file inside Quilltap instead of in that folder. If another program then puts a different file with the same name in the folder, Quilltap keeps both. The uploaded file stays in the store's list, but opening that name usually gives you the file in the folder (in some places a picture is shown from the uploaded file). The file in the folder is not indexed, so search does not find it. If the store's include patterns cover that type of file, each scan writes the file's name to Quilltap's log. With `quilltap stores scan <store> --json`, the name is also in the `errors` list of the answer. The default patterns do not cover pictures, so a picture is named only if you added a pattern for it, such as `*.webp`, or if the store has no include patterns.
 
@@ -415,7 +431,7 @@ Earlier versions of Quilltap allowed this in database-backed stores. **Convert**
 
 **A character says a file does not exist, but I can see it.** Check the file's frontmatter for `character_read: false`. Also check that the store is linked to the project, or is the character's own vault or a group store, because characters only reach stores connected to them.
 
-**A save, an upload or a character's tool says the store is being converted, or is disabled.** Quilltap refuses every change to a store while it is being converted, and to a store you have switched off. This includes features that keep their files in a store, such as a character's page or the wardrobe; "What stops while a store is off" above lists them. Nothing was written. For a conversion, wait until the **Converting** or **Deconverting** badge clears, then try again. For a disabled store, click the pencil on its card, turn **Enabled** on and save.
+**A save, an upload or a character's tool says the store is being converted, or is frozen.** Quilltap refuses every change to a store while it is being converted, and to a store you have frozen. This includes features that keep their files in a store, such as a character's page or the wardrobe; "What stops while a store is frozen" above lists them. Nothing was written. For a conversion, wait until the **Converting** or **Deconverting** badge clears, then try again. For a frozen store, click the pencil on its card, untick **Frozen** and save.
 
 **Convert or Deconvert failed.** Hover over **Conversion error** on the card for the reason. A failed Convert leaves your original files on disk unchanged. A failed Deconvert leaves every file in the database. In both cases you can try again.
 

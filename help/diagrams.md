@@ -251,7 +251,7 @@ Check these causes:
 
 ### A linked diagram file shows as its link text
 
-Quilltap could not read the file. Check that the address is right, that the file still exists, and that the store it names is enabled. A web address must be public, must answer, and must name a diagram file of no more than 1 MB. A `qtap://` address that uses `self` cannot be read here; name the store instead.
+Quilltap could not read the file. Check that the address is right, that the file still exists, and that the store it names is not an imported folder store that is still waiting to be unfrozen in the Scriptorium. A web address must be public, must answer, and must name a diagram file of no more than 1 MB. A `qtap://` address that uses `self` cannot be read here; name the store instead.
 
 ### A character's doc_read_heading or doc_update_frontmatter refuses a diagram file
 

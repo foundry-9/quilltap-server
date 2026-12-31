@@ -273,8 +273,8 @@ describe('the operator, who reaches every store', () => {
   const SAID = /document stores? could not be read/;
 
   beforeAll(() => {
-    // The stores the tests above damaged are gone from here on, so that this one is named.
-    getRawMountIndexDatabase()!.prepare(`UPDATE doc_mount_points SET enabled = 0 WHERE mountType = 'gaslight' AND id != ?`).run(damaged);
+    // The stores the tests above damaged are mended from here on, so that this one is named.
+    getRawMountIndexDatabase()!.prepare(`UPDATE doc_mount_points SET mountType = 'database' WHERE mountType = 'gaslight' AND id != ?`).run(damaged);
   });
 
   it.each([

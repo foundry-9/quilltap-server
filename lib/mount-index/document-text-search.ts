@@ -1,7 +1,7 @@
 /**
  * Document Mount Text Search
  *
- * Keyword (substring) search across every enabled document store — file names,
+ * Keyword (substring) search across every document store that may be read — file names,
  * relative paths, and extracted chunk text — for the global search bar's
  * **Documents** chip. The deliberate sibling of `document-search.ts`, which
  * does the same job semantically over embeddings; this one is the plain
@@ -94,7 +94,7 @@ function buildContentSnippet(
 }
 
 /**
- * Search every enabled document store for `query`.
+ * Search every document store that may be read for `query`.
  *
  * File-name / path hits shadow content hits for the same document — one result
  * per document, best match wins — and results are ranked by match priority then
@@ -114,16 +114,16 @@ export async function searchDocumentText(
   }
 
   const repos = getRepositories()
-  // Every enabled store but the vaults of archived characters (and the
+  // Every store that may be read but the vaults of archived characters (and the
   // caller's own exclusions); fails closed.
   const searchable = await resolveSearchableStores({
     exclude: opts.excludeMountPointIds,
   })
-  const { stores, enabledCount, excludedCount } = searchable
+  const { stores, readableCount, excludedCount } = searchable
   const notSearched = storesNotSearched(searchable)
   if (stores.length === 0) {
     logger.debug('Document text search found no stores in scope', {
-      enabled: enabledCount,
+      readable: readableCount,
       excluded: excludedCount,
       ...notSearched,
     })

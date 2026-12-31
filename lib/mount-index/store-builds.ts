@@ -4,9 +4,10 @@
  * The new contents of a document store are written into a store of their own,
  * and take the place of the old ones at the end, in one transaction
  * (`swap-store.ts`). Until then that store is a half-made thing that nobody may
- * use: it is switched off, so that no search and no character reaches it, and
- * marked as being converted, so that every guarded writer, a scan, a conversion
- * and a delete refuse it. The import writes beneath those doors.
+ * use: it is switched off and marked as being converted, which together keep it
+ * from every reader (`storeOutOfSight`, `capabilities.ts`; switched off alone it
+ * would be a frozen store, which is read). Every guarded writer, a scan, a
+ * conversion and a delete refuse it. The import writes beneath those doors.
  *
  * A server that stops while one is built leaves it behind. So its id is on a
  * list, `store_builds_v1` in `instance_settings`, from before it is made until it
@@ -53,6 +54,9 @@ function writeList(ids: string[]): void {
     throw new Error('the database is not open');
   }
 }
+
+/** Whether a store is on the list: an import is building it, or was when the server stopped. */
+export const isStoreBeingBuilt = (id: string): boolean => readList().includes(id);
 
 /** Take a store off the list, once it is gone: swapped in, or removed. */
 export function forgetStoreBuild(id: string): void {

@@ -13,6 +13,9 @@
  * The exception is a file with more than one name that is not Markdown by this
  * one: a Markdown name can be given to it without changing that time.
  *
+ * A file of a store that is out of sight (`storeMayBeRead`) is not asked: every path
+ * in it is closed, whatever is there.
+ *
  * @module mount-index/unindexed-file-policy
  */
 
@@ -29,12 +32,20 @@ import { resolveInside } from '@/lib/paths/resolve-inside';
 import { getRepositories } from '@/lib/repositories/factory';
 import type { DocMountFileLinkWithContent, DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { hasMarkdownName, isClosedFileRenamed, markdownNameInStores, textCloses } from './hard-link-names';
+import { storeMayBeRead, type StoreReading } from './capabilities';
 import { detectNativeText } from './path-utils';
 import { isWriteLeftover } from './write-leftovers';
 
 const logger = createServiceLogger('MountIndex:UnindexedFilePolicy');
 
-type StoreFolder = Pick<DocMountPoint, 'id' | 'mountType' | 'basePath'>;
+type StoreFolder = StoreReading & Pick<DocMountPoint, 'id' | 'basePath'>;
+
+/** The answer for every path of a store that is out of sight; null for any other store. */
+function closedOutOfSight(store: StoreFolder, relativePath: string): DocumentPolicy | null {
+  if (storeMayBeRead(store)) return null;
+  logger.debug('A store that is out of sight is not looked at; the path is closed to characters', { mountPointId: store.id, relativePath });
+  return { ...CLOSED_DOCUMENT_POLICY };
+}
 
 const isMarkdown = (relativePath: string): boolean => detectNativeText(relativePath) === 'markdown';
 
@@ -50,6 +61,8 @@ const NO_FILE_CODES = new Set(['ENOENT', 'ENOTDIR', 'EISDIR', 'ENAMETOOLONG', 'E
  */
 export async function policyOfUnindexedFile(store: StoreFolder, relativePath: string): Promise<DocumentPolicy | null> {
   if (store.mountType === 'database' || !store.basePath) return null;
+  const unseen = closedOutOfSight(store, relativePath);
+  if (unseen) return unseen;
   if (isWriteLeftover(relativePath)) {
     logger.debug('A file that a save left beside a document is closed to characters', { mountPointId: store.id, relativePath });
     return { ...CLOSED_DOCUMENT_POLICY };
@@ -70,6 +83,8 @@ export type IndexedFileRow = Pick<DocMountFileLinkWithContent, 'relativePath' | 
  */
 export async function policyOfFileChangedSince(store: StoreFolder, row: IndexedFileRow): Promise<DocumentPolicy | null> {
   if (store.mountType === 'database' || !store.basePath) return null;
+  const unseen = closedOutOfSight(store, row.relativePath);
+  if (unseen) return unseen;
   if (row.source === 'database') return policyOfUnindexedFile(store, row.relativePath);
   try {
     const { stat: { nlink }, savedSince } = await lookAtIndexedFile(store, row);
@@ -111,7 +126,7 @@ async function hashOnDisk(absolutePath: string, stat: Stats): Promise<string> {
  * - `changed`: the next scan reads the file.
  * - `gone`: the store's folder is there and the file is not.
  * - `closed`: the file on disk asks for `embed: false` and its row does not say so.
- * - `unknown`: only downloading a cloud placeholder would tell, which this does not do.
+ * - `unknown`: only downloading a cloud placeholder would tell, which this does not do, or the store is out of sight.
  *
  * The store's folder must be there (`checkBasePathAvailability`), or every file
  * looks gone. Throws when the file cannot be read.
@@ -120,6 +135,7 @@ export async function indexedTextOnDisk(
   store: StoreFolder,
   row: IndexedFileRow & Pick<DocMountFileLinkWithContent, 'sha256'>,
 ): Promise<'current' | 'changed' | 'gone' | 'closed' | 'unknown'> {
+  if (!storeMayBeRead(store)) return 'unknown';
   const isUpload = row.source === 'database';
   const ownName = isMarkdown(row.relativePath);
   try {
@@ -211,6 +227,8 @@ async function policyInFile(store: StoreFolder, relativePath: string): Promise<D
  * cannot be read either: a cloud placeholder is not downloaded for this.
  */
 export async function policyOfMovedText(store: StoreFolder, relativePath: string): Promise<DocumentPolicy | null> {
+  const unseen = closedOutOfSight(store, relativePath);
+  if (unseen) return unseen;
   try {
     const absolutePath = await resolveInside(store.basePath, relativePath, { realpath: true });
     if (isEvictedCloudPlaceholder(await fs.stat(absolutePath))) return null;
@@ -233,7 +251,7 @@ export async function protectedUnindexedFilesUnder(
   folder: string,
   hasRow: (relativePath: string) => boolean,
 ): Promise<string[]> {
-  if (store.mountType === 'database' || !store.basePath) return [];
+  if (store.mountType === 'database' || !store.basePath || !storeMayBeRead(store)) return [];
   const found: string[] = [];
   const walk = async (dir: string): Promise<void> => {
     let entries: Dirent[];

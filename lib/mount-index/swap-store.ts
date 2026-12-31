@@ -24,13 +24,14 @@ import { removeMountLinksTx } from '@/lib/database/repositories/doc-mount-file-l
 import { writeSettingsUnlessConverting, type StoreSettings } from '@/lib/database/repositories/doc-mount-points.repository';
 import { unitOfWork } from '@/lib/database/unit-of-work';
 import { logger } from '@/lib/logger';
+import { storeIsFrozen } from '@/lib/mount-index/capabilities';
 import { invalidateMountPoint } from '@/lib/mount-index/mount-chunk-cache';
 import { sha256OfString } from '@/lib/utils/sha256';
 
 const log = logger.child({ module: 'mount-index:swap-store' });
 
 /** Why a swap was refused. */
-export type SwapRefusal = 'conversion' | 'scan' | 'changed' | 'gone';
+export type SwapRefusal = 'conversion' | 'frozen' | 'scan' | 'changed' | 'gone';
 
 /** The store may not be overwritten now. Nothing was changed. */
 export class StoreSwapRefusedError extends Error {
@@ -40,17 +41,18 @@ export class StoreSwapRefusedError extends Error {
   }
 }
 
-/** Refuse a store that is gone, that a conversion or a scan holds, or that is a folder now. */
+/** Refuse a store that is gone, that is frozen (#1512), that a conversion or a scan holds, or that is a folder now. */
 function assertFree(db: DatabaseType, mountPointId: string): void {
   const row = db
-    .prepare('SELECT mountType, conversionStatus, scanStatus FROM doc_mount_points WHERE id = ?')
-    .get(mountPointId) as { mountType: string; conversionStatus: string | null; scanStatus: string | null } | undefined;
+    .prepare('SELECT mountType, enabled, conversionStatus, scanStatus FROM doc_mount_points WHERE id = ?')
+    .get(mountPointId) as { mountType: string; enabled: number; conversionStatus: string | null; scanStatus: string | null } | undefined;
   const refusal: SwapRefusal | null =
     !row ? 'gone'
       : row.conversionStatus === 'converting' || row.conversionStatus === 'deconverting' ? 'conversion'
-        : row.scanStatus === 'scanning' ? 'scan'
-          : row.mountType !== 'database' ? 'changed'
-            : null;
+        : storeIsFrozen({ enabled: row.enabled !== 0 }) ? 'frozen'
+          : row.scanStatus === 'scanning' ? 'scan'
+            : row.mountType !== 'database' ? 'changed'
+              : null;
   if (refusal) throw new StoreSwapRefusedError(mountPointId, refusal);
 }
 
@@ -104,7 +106,7 @@ export function readStoreToOverwrite(mountPointId: string): string {
  * Replace the contents of `existingId` with those of `builtId`, write its
  * settings and delete the built store, all or none.
  *
- * It is refused while a scan or a conversion holds the store, and when its files
+ * It is refused while a scan or a conversion holds the store or it is frozen, and when its files
  * and settings are not those of `readAs` ({@link readStoreToOverwrite}): what somebody wrote
  * while the new contents were built would be lost without a word.
  *

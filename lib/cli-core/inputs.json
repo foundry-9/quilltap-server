@@ -23,6 +23,7 @@
   "lib/files/atomic-write-core.ts",
   "lib/files/cloud-placeholder.ts",
   "lib/logging/level.ts",
+  "lib/mount-index/capabilities.ts",
   "lib/mount-index/file-op-error.ts",
   "lib/mount-index/relative-path.ts",
   "lib/mount-index/store-names.ts",

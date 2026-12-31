@@ -10,6 +10,7 @@ import { createServiceLogger } from '@/lib/logging/create-logger';
 import { locateEntry, PathOutsideBaseError, resolveInsideSync } from '@/lib/paths/resolve-inside';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { assertBasePathAvailable, BasePathUnavailableError } from './base-path-availability';
+import { assertStoreMayBeRead } from './capabilities';
 import { FileOpError } from './file-op-error';
 
 const logger = createServiceLogger('MountIndex:ResolveFsAbsolute');
@@ -53,10 +54,15 @@ export async function assertStoreFolderReachable(
  * For a read or an in-place write, which follow a link. An operation on the
  * directory entry itself takes {@link resolveFsEntry}.
  *
+ * A store that is out of sight has no path to give (`assertStoreMayBeRead`): its
+ * bytes would be read through it.
+ *
  * @throws FileOpError('INVALID_PATH') when the store has no folder, the path
  *   leaves it, or its symbolic links go round in a circle
+ * @throws StoreOutOfSightError ('CONFLICT') when the store may not be read
  */
 export function resolveFsAbsolute(mp: DocMountPoint, relativePath: string): string {
+  assertStoreMayBeRead(mp);
   if (!mp.basePath) {
     throw new FileOpError(
       `Filesystem mount has no basePath configured: ${mp.id}`,

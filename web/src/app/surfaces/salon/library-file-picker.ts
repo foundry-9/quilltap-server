@@ -4,6 +4,7 @@ import { injectQuery } from '@tanstack/angular-query';
 
 import type { LibraryEntry } from '@/lib/library/source';
 import { characterAlbumView, photosView, projectFilesView, storeView, type LibraryView } from '@/lib/library/views';
+import { storeMayBeRead, type StoreReading } from '@/lib/mount-index/capabilities';
 import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
 
@@ -21,12 +22,10 @@ interface ProjectRow {
   iconSvg?: string | null;
 }
 
-interface StoreRow {
+interface StoreRow extends StoreReading {
   id: string;
   name: string;
-  mountType: 'filesystem' | 'obsidian' | 'database';
   storeType: 'documents' | 'character';
-  enabled: boolean;
   isUploadsStore?: boolean;
 }
 
@@ -215,10 +214,10 @@ export class LibraryFilePicker {
       view: projectFilesView(project.id),
     })),
   );
-  /** The database-backed stores, but for characters' vaults, which are managed on their own pages. */
+  /** The database-backed stores that may be read, but for characters' vaults, which are managed on their own pages. */
   protected readonly storeSources = computed(() =>
     (this.stores.data() ?? [])
-      .filter((s) => s.enabled && s.mountType === 'database' && s.storeType !== 'character' && !s.isUploadsStore)
+      .filter((s) => storeMayBeRead(s) && s.mountType === 'database' && s.storeType !== 'character' && !s.isUploadsStore)
       .map((store) => this.store(store, '📚', 'Database-backed store')),
   );
 

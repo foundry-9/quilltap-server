@@ -1,7 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
 
-import type { UpdateDocumentStoreData } from '@/lib/library/document-stores';
+import { frozenHint, frozenNotice, type UpdateDocumentStoreData } from '@/lib/library/document-stores';
 import { storeView } from '@/lib/library/views';
+import { storeIsFrozen } from '@/lib/mount-index/capabilities';
 import { formatBytes } from '@/lib/utils/format-bytes';
 
 import { Icon } from '../../ui/icon';
@@ -44,8 +45,8 @@ import { EditStoreDialog } from './edit-store-dialog';
             <div>
               <div class="flex items-center gap-3">
                 <h1 class="qt-page-title">{{ store.name }}</h1>
-                @if (!store.enabled) {
-                  <span class="qt-badge-disabled inline-flex items-center">Disabled</span>
+                @if (frozen()) {
+                  <span class="qt-badge-disabled inline-flex items-center" [attr.title]="hint()">Frozen</span>
                 }
                 @if (inDatabase()) {
                   <span class="qt-badge inline-flex items-center">Database-backed</span>
@@ -76,6 +77,10 @@ import { EditStoreDialog } from './edit-store-dialog';
             </div>
           </div>
         </div>
+
+        @if (notice(); as said) {
+          <p class="qt-alert-warning mb-6">{{ said }}</p>
+        }
 
         <div class="grid grid-cols-2 gap-4 mb-8 sm:grid-cols-4">
           <div class="rounded-xl qt-bg-card border qt-border-default p-4">
@@ -169,6 +174,18 @@ export class StoreDetail {
   protected readonly view = computed(() => storeView(this.storeId()));
 
   protected readonly inDatabase = computed(() => this.detail.store()?.mountType === 'database');
+  protected readonly frozen = computed(() => {
+    const store = this.detail.store();
+    return !!store && storeIsFrozen(store);
+  });
+  protected readonly hint = computed(() => {
+    const store = this.detail.store();
+    return store ? frozenHint(store) : null;
+  });
+  protected readonly notice = computed(() => {
+    const store = this.detail.store();
+    return store ? frozenNotice(store) : null;
+  });
   protected readonly scanBlocked = computed(() => this.detail.scanning() || this.detail.store()?.scanStatus === 'scanning');
   protected readonly size = computed(() => formatBytes(this.detail.store()?.totalSizeBytes ?? 0));
   protected readonly embeddedPercent = computed(() => {

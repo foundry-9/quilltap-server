@@ -23,7 +23,7 @@ const LISTS: Record<string, Answer> = {
   'GET /api/v1/chats?includeAutonomous=true&limit=50': { chats: [chat(CHAT, 'The Night Train', 'salon', ['Vivienne']), chat('h', 'Help me', 'help')] },
   'GET /api/v1/chats?includeAutonomous=true&limit=50&q=ferry': { chats: [] },
   'GET /api/v1/projects': { projects: [{ id: 'p1', name: 'Ashfall' }] },
-  'GET /api/v1/mount-points': { mountPoints: [{ id: 's1', name: 'House Style', enabled: true }, { id: 's2', name: 'Shut', enabled: false }, { id: 's3', name: 'Ada Vault', storeType: 'character' }] },
+  'GET /api/v1/mount-points': { mountPoints: [{ id: 's1', name: 'House Style', enabled: true }, { id: 's2', name: 'Unopened', mountType: 'filesystem', enabled: false, lastScannedAt: null }, { id: 's3', name: 'Ada Vault', storeType: 'character', mountType: 'database', enabled: false }] },
 };
 const labels = () => [...document.querySelectorAll('[role="dialog"] li label')].map(words);
 const box = (start: string) => {

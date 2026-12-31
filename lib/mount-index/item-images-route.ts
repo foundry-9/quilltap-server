@@ -45,7 +45,7 @@ import { validateImageFile } from '@/lib/images';
 import { convertToWebP } from '@/lib/files/webp-conversion';
 import { saveImageToAlbum, SaveImageToAlbumError, SaveImageRequestSchema } from '@/lib/photos/save-image-to-album';
 import { savedImageResponse, saveImageErrorResponse } from '@/lib/photos/save-image-response';
-import { listAllPhotoAlbumOptions } from '@/lib/photos/photo-album-options';
+import { listAllPhotoAlbumOptions, takesPictures } from '@/lib/photos/photo-album-options';
 import { getArchivedCharacterVaultMountPointIds } from '@/lib/mount-index/character-vault';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import { requireLinkIdField } from '@/lib/api/stored-file-field';
@@ -330,7 +330,7 @@ export function createItemImagesRoute<H extends { item: { imageFileId?: string |
 
   // GET ?action=save-targets — every store the viewer's Save may file a copy in
   const handleSaveTargets: ItemImagesAction<H> = async (_req, ctx, found, itemId) => {
-    const albums = await listAllPhotoAlbumOptions(ctx.repos);
+    const albums = (await listAllPhotoAlbumOptions(ctx.repos)).filter(takesPictures);
     logger.debug(`${logTag} Listed save targets`, metaOf(itemId, found, { count: albums.length }));
     return successResponse({ albums });
   };

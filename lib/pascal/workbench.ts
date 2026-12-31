@@ -2,7 +2,7 @@
  * Pascal's Workbench — server-side helpers behind `/api/v1/custom-tools`.
  *
  * The Workbench is the authoring surface for custom tools: a library of every
- * definition in every enabled store (no shadowing, no per-invoker perspective —
+ * definition in every store that may be read (no shadowing, no per-invoker perspective —
  * the whole table, face up), and a destination list for saving a definition
  * anywhere a tool can live. The chat-facing roster logic stays in
  * `./custom-tools`; this module only adds the authoring-time views over the
@@ -113,7 +113,7 @@ function attachmentsForMount(mountPointId: string, survey: AttachmentSurvey): Mo
 }
 
 /**
- * The library: every definition in every enabled store, valid or broken, with
+ * The library: every definition in every store that may be read, valid or broken, with
  * attachment badges resolved per mount.
  */
 export async function buildCustomToolLibrary(): Promise<CustomToolLibraryResponse> {
@@ -168,7 +168,7 @@ export async function buildCustomToolLibrary(): Promise<CustomToolLibraryRespons
 }
 
 /**
- * The save-target list: every enabled store a definition can be written to,
+ * The save-target list: every store that is not frozen a definition can be written to,
  * grouped by what the store is attached to, with the tool names each already
  * carries (a same-store duplicate `name` is a load-time rejection, so the
  * picker warns before the write rather than after).

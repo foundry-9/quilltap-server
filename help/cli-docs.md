@@ -234,6 +234,8 @@ A verb's own options, such as `--json`, `--mount`, `--force` or `--ignore-case`,
 
 **`ls` shows `~` in the emb column for a long time.** Embedding is waiting on the job queue or has no provider. Run `quilltap stores embed <store> --wait`, and check that an embedding profile is set up.
 
+**"The folder of this document store has not been scanned here yet, so it cannot be read."** The store reads a folder, and it is frozen. It came from an import or a restored backup, or it was frozen before its first scan had finished. Check the path of the folder, unfreeze the store in the Scriptorium, and wait for the scan to finish. See [The Scriptorium: Document Stores](mount-points.md).
+
 **Semantic search finds nothing.** Lower `--threshold`, check `quilltap stores status` for embedding progress, and make sure the store has been indexed.
 
 ## In-Chat Navigation

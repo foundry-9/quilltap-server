@@ -44,7 +44,7 @@ import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
 import { withStrictRepositoryFailures as asAfterTheFlip } from '@/lib/database/repositories/strict-failures';
 import { resolveDocEditPath, resolveMountPointRef } from '@/lib/doc-edit/path-resolver';
-import { listAllEnabledStores } from '@/lib/documents/operator-doc-actions';
+import { listAllReadableStores } from '@/lib/documents/operator-doc-actions';
 import { filterForCollage } from '@/lib/dynamic-backgrounds/eligibility';
 import { getCharacterVaultStore } from '@/lib/file-storage/character-vault-bridge';
 import { getUserUploadsStore, requireUserUploadsStore, writeUserUploadToMountStore } from '@/lib/file-storage/user-uploads-bridge';
@@ -333,7 +333,7 @@ describe('an owner whose store is broken', () => {
   it('keeps its stores under their own headings', async () => {
     const albums = await listAllPhotoAlbumOptions(repos());
     expect(albums.find((album) => album.mountPointId === brokenProject.storeId)).toMatchObject({ kind: 'project' });
-    const stores = await listAllEnabledStores(repos());
+    const stores = await listAllReadableStores(repos());
     expect(stores.find((option) => option.mountPointId === broken.vault)).toMatchObject({ characterId: broken.id });
   });
 

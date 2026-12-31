@@ -248,13 +248,19 @@ describe('resolveDocEditPath — project scope dispatches through officialMountP
   // #425: a project that names an official store never falls back to the
   // legacy directory, which no store indexes. The General scope refuses in the
   // same situation.
-  it('refuses, naming the store, when the official store is disabled', async () => {
+  it('resolves in an official store that is frozen: it is read, and the door of a write refuses', async () => {
+    projectsFindByIdMock.mockResolvedValue({ id: PROJECT_ID, officialMountPointId: OFFICIAL_MOUNT_ID });
+    docMountPointsFindByIdMock.mockResolvedValue({ id: OFFICIAL_MOUNT_ID, name: 'Project Files: Test', mountType: 'database', basePath: '', enabled: false });
+    await expect(resolveDocEditPath('project', 'Drafts/the-third-arrives.md', { projectId: PROJECT_ID })).resolves.toMatchObject({ mountPointId: OFFICIAL_MOUNT_ID });
+  });
+
+  it('refuses, naming the store, when nobody has opened the folder of the official store here', async () => {
     projectsFindByIdMock.mockResolvedValue({ id: PROJECT_ID, officialMountPointId: OFFICIAL_MOUNT_ID });
     docMountPointsFindByIdMock.mockResolvedValue({
       id: OFFICIAL_MOUNT_ID,
       name: 'Project Files: Test',
-      mountType: 'database',
-      basePath: '',
+      mountType: 'filesystem',
+      basePath: '/nowhere',
       enabled: false,
     });
 
@@ -263,7 +269,7 @@ describe('resolveDocEditPath — project scope dispatches through officialMountP
     ).rejects.toMatchObject({
       name: 'PathResolutionError',
       code: 'ACCESS_DENIED',
-      message: expect.stringContaining('"Project Files: Test" is disabled'),
+      message: expect.stringContaining('"Project Files: Test" is frozen and has not been opened here yet'),
     });
   });
 
@@ -376,7 +382,7 @@ describe('resolveDocEditPath — general scope is the Quilltap General store (#4
     expect(docMountPointsFindByIdMock).not.toHaveBeenCalled();
   });
 
-  it('refuses when the recorded store is missing or disabled', async () => {
+  it('refuses when the recorded store is missing, and resolves in one that is frozen', async () => {
     getGeneralMountPointIdMock.mockResolvedValue(GENERAL_ID);
     docMountPointsFindByIdMock.mockResolvedValueOnce(null);
     await expect(resolveDocEditPath('general', 'Amy.md', {})).rejects.toMatchObject({ code: 'NOT_FOUND' });
@@ -384,7 +390,7 @@ describe('resolveDocEditPath — general scope is the Quilltap General store (#4
     docMountPointsFindByIdMock.mockResolvedValueOnce({
       id: GENERAL_ID, name: 'Quilltap General', mountType: 'database', basePath: '', enabled: false,
     });
-    await expect(resolveDocEditPath('general', 'Amy.md', {})).rejects.toMatchObject({ code: 'ACCESS_DENIED' });
+    await expect(resolveDocEditPath('general', 'Amy.md', {})).resolves.toMatchObject({ mountPointId: GENERAL_ID });
   });
 
   it('still refuses traversal in the general scope', async () => {

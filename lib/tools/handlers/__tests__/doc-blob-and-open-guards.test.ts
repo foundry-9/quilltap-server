@@ -502,8 +502,8 @@ describe('doc_open_document', () => {
 });
 
 /**
- * A store that is being converted takes no write from a tool (#424). The
- * refusal is a plain tool error the model can read, in the parent and in the
+ * A store that is being converted, or is frozen, takes no write from a tool (#424,
+ * #1512). The refusal names no store, as every tool's does (`StoreShutError`). It is a plain tool error the model can read, in the parent and in the
  * job child alike, and nothing is written, sent to the parent or announced.
  */
 describe('a store that is being converted (#424)', () => {
@@ -517,17 +517,17 @@ describe('a store that is being converted (#424)', () => {
   }
 
   it.each([
-    ['converting', /being converted to a database-backed store/],
-    ['deconverting', /being written back to a folder/],
-  ] as const)('doc_write_blob answers a plain tool error while the store is %s', async (conversionStatus, reason) => {
-    markStore({ conversionStatus });
+    ['converting', { conversionStatus: 'converting' }],
+    ['deconverting', { conversionStatus: 'deconverting' }],
+    ['frozen', { enabled: false }],
+  ])('doc_write_blob answers a plain tool error while the store is %s', async (_how, state) => {
+    markStore(state);
 
     const result = await handleWriteBlob({ mount_point: 'Lore', path: 'scans/deed.pdf', ...payload } as never, ctx);
 
     expect(result.success).toBe(false);
-    expect(result.error).toContain('"Lore"');
-    expect(result.error).toMatch(reason);
-    expect(result.error).toMatch(/Nothing was written\.$/);
+    expect(result.error).toMatch(/cannot be changed right now, so nothing was saved/);
+    expect(result.error).not.toContain('Lore');
     expect(storeFile).not.toHaveBeenCalled();
     expect(postLibrarianBlobWriteAnnouncement).not.toHaveBeenCalled();
   });
@@ -539,7 +539,7 @@ describe('a store that is being converted (#424)', () => {
     const result = await handleWriteBlob({ mount_point: 'Lore', path: 'scans/deed.pdf', ...payload } as never, ctx);
 
     expect(result.success).toBe(false);
-    expect(result.error).toMatch(/being written back to a folder/);
+    expect(result.error).toMatch(/cannot be changed right now/);
     expect(hostCall).not.toHaveBeenCalled();
     expect(storeFile).not.toHaveBeenCalled();
   });
@@ -553,8 +553,8 @@ describe('a store that is being converted (#424)', () => {
     const result = await executeDocEditTool('doc_delete_blob', { mount_point: 'Lore', path: 'images/map.webp' }, ctx as never);
 
     expect(result.success).toBe(false);
-    expect(result.error).toContain('"Lore"');
-    expect(result.error).toMatch(/being converted to a database-backed store/);
+    expect(result.error).toMatch(/cannot be changed right now/);
+    expect(result.error).not.toContain('Lore');
     expect(result.formattedText).toBe(`Error: ${result.error}`);
     expect(links.deleteWithGC).not.toHaveBeenCalled();
     expect(postLibrarianDeleteAnnouncement).not.toHaveBeenCalled();

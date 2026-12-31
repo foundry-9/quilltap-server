@@ -25,7 +25,7 @@ import { resolveProjectUploadTarget } from './project-store-bridge';
 export async function guardBackdropStore(projectId: string | null, door: string): Promise<void> {
   if (!projectId) return guardLanternStore(door);
   const official = await withStrictRepositoryFailures(() =>
-    resolveProjectStore(projectId, { requireEnabled: false, context: 'backdrop-store' }));
+    resolveProjectStore(projectId, { for: 'row', context: 'backdrop-store' }));
   if (official.mountPointId && official.status !== 'missing') await guardStoreWriteById(official.mountPointId, 'write', { door });
   const upload = await withStrictRepositoryFailures(() => resolveProjectUploadTarget(projectId));
   if (!upload.ok) throw new FileOpError(`The background has nowhere to be kept, so none was painted. ${upload.reason}.`, 'CONFLICT');

@@ -174,7 +174,7 @@ describe('quilltap-import-service', () => {
 
       const stores = preview.entities.documentStores!;
       expect(stores[0].basePath).toBe('/home/someone/notes');
-      expect(stores[0].detail).toMatch(/disabled/);
+      expect(stores[0].detail).toMatch(/arrives frozen/);
       expect(stores[1].basePath).toBeUndefined();
     });
 

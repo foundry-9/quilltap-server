@@ -32,7 +32,10 @@ import { refreshMountPoint } from '@/lib/mount-index/watcher';
 import { withRepositoryFallbacks, withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { normaliseRelativePath } from '@/lib/mount-index/path-utils';
 import { convertWrittenSvgBlobs, svgConversionWarning } from '@/lib/mount-index/svg-blob-conversion';
+import { builtInOpenedWarning, builtInStoreName } from '@/lib/mount-index/built-in-stores';
+import { storeIsFrozen } from '@/lib/mount-index/capabilities';
 import { storeTakesWrites } from '@/lib/mount-index/store-write-guard';
+import { StoreSwapRefusedError } from '@/lib/mount-index/swap-store';
 import { isSvgFilePath } from '@/lib/mount-index/text-file-types';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
@@ -42,7 +45,7 @@ import { flagsToClose } from '@/lib/mount-index/hard-link-names';
 import { withImportedItemFileGlyph } from './import-glyphs';
 import { keptContentsWarning, keptUploadsWarning, mayWriteKeptStoreUpload } from './kept-store-contents';
 import { BundledPathRoom } from './bundled-path-room';
-import { recordFailureText, StoreOverwrites } from './store-overwrites';
+import { keptOpenWarning, recordFailureText, StoreOverwrites } from './store-overwrites';
 import { readdressCommonplaceFile } from '@/lib/memory/commonplace-file';
 
 /**
@@ -213,6 +216,13 @@ async function importStoresAndContents(
             continue;
           }
           if (!here) throw new Error('it was deleted while the import ran');
+          // Frozen, it keeps its settings and its contents (#1512). The swap asks
+          // again (`swap-store.ts`); this is for what is not swapped as well.
+          if (storeIsFrozen(here)) {
+            moduleLogger.debug('An overwrite of a frozen store is refused', { mountPointId: here.id });
+            overwrites.leaveAlone(mp, here, new StoreSwapRefusedError(here.id, 'frozen'));
+            continue;
+          }
           // The archive's name, unless another store now holds it (the
           // namespace is shared; this store's own current name never counts
           // against it).
@@ -225,8 +235,8 @@ async function importStoresAndContents(
                   mp.name
                 );
           // An archive never re-points an existing store: its basePath and
-          // mountType stay as the operator set them. A host-path store also
-          // keeps its own enabled flag.
+          // mountType stay as the operator set them. Nor does one
+          // freeze a store: it is not frozen here, and stays so.
           if (here.basePath !== (mp.basePath ?? '') || here.mountType !== mp.mountType) {
             moduleLogger.debug('Overwrite keeps the existing store location', {
               mountPointId: here.id,
@@ -239,7 +249,6 @@ async function importStoresAndContents(
             storeType: mp.storeType ?? 'documents',
             includePatterns: mp.includePatterns,
             excludePatterns: mp.excludePatterns,
-            ...(isHostPathStore(here) ? {} : { enabled: mp.enabled }),
           };
 
           if (!isHostPathStore(here) && (!isHostPathStore(mp) || overwrites.nameToCome(here.id) !== undefined)) {
@@ -264,6 +273,7 @@ async function importStoresAndContents(
             continue;
           }
           takenNames.add(overwriteName);
+          if (mp.enabled === false && !isHostPathStore(mp)) warnings.push(keptOpenWarning(`Document store "${overwriteName}"`));
 
           idMap.set(mp.id, here.id);
           overwrites.count(here.id, 'mountPoints', here.id);
@@ -300,8 +310,9 @@ async function importStoresAndContents(
         : !existing
           ? { id: mp.id }
           : undefined;
-      // A host-path store arrives switched off: it is not scanned until the
-      // operator has seen where it points and enabled it.
+      // A host-path store arrives switched off: it is not scanned, and nothing
+      // reads the folder it names (`storeOutOfSight`, `never-opened`), until the
+      // operator has seen where it points and unfrozen it.
       const hostPath = isHostPathStore(mp);
       if (hostPath) {
         moduleLogger.debug('Importing host-path store disabled', {
@@ -310,9 +321,11 @@ async function importStoresAndContents(
           basePath: mp.basePath,
         });
         warnings.push(
-          `Document store "${name}" points at a folder on this machine (${mp.basePath || 'no path'}) and was imported disabled; check its path and enable it in the Scriptorium.`
+          `Document store "${name}" points at a folder on this machine (${mp.basePath || 'no path'}) and was imported frozen. Nothing in the folder can be read yet: check its path, and unfreeze the store in the Scriptorium to open it.`
         );
       }
+      // Quilltap General, Uploads and Lantern Backgrounds are never frozen by a file.
+      const builtIn = !hostPath && mp.enabled === false && createOptions?.id !== undefined && builtInStoreName(createOptions.id) !== null;
       const created = await globalRepos.docMountPoints.create(
         {
           name,
@@ -321,7 +334,7 @@ async function importStoresAndContents(
           storeType: mp.storeType ?? 'documents',
           includePatterns: mp.includePatterns,
           excludePatterns: mp.excludePatterns,
-          enabled: hostPath ? false : mp.enabled,
+          enabled: hostPath ? false : mp.enabled || builtIn,
           lastScannedAt: null,
           scanStatus: 'idle',
           lastScanError: null,
@@ -336,9 +349,12 @@ async function importStoresAndContents(
         },
         createOptions
       );
-      if (!hostPath && mp.enabled === false) {
-        moduleLogger.debug('Imported a store that the file says is switched off', { mountPointId: created.id });
-        warnings.push(`Document store "${name}" was switched off where it was exported, so it is switched off here too. Nothing can be saved in it, and a character or project that keeps its files there cannot be edited, until you enable it in the Scriptorium.`);
+      if (builtIn) {
+        moduleLogger.debug('A built-in store came frozen in the file, and was imported open', { mountPointId: created.id });
+        warnings.push(builtInOpenedWarning(name));
+      } else if (!hostPath && mp.enabled === false) {
+        moduleLogger.debug('Imported a store that the file says is frozen', { mountPointId: created.id });
+        warnings.push(`Document store "${name}" was frozen where it was exported, so it is frozen here too. It can be read and searched. Nothing can be saved in it, and a character or project that keeps its files there cannot be edited, until you unfreeze it in the Scriptorium.`);
       }
       idMap.set(mp.id, created.id);
       idMaps.writtenRows.add(created.id);
@@ -359,7 +375,7 @@ async function importStoresAndContents(
     leftAlone.add(targetMountId);
     const name = byId.get(targetMountId)?.name ?? targetMountId;
     moduleLogger.debug('Nothing is imported into a store that takes no write', { mountPointId: targetMountId });
-    warnings.push(`No files were imported into the document store "${name}", because it is switched off or being converted. Enable it and import the file again.`);
+    warnings.push(`No files were imported into the document store "${name}", because it is frozen or being converted. Unfreeze it, or wait for the conversion to finish, and import the file again.`);
   }
 
   // One path of a database store is a file or a folder, and not both: the

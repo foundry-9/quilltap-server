@@ -540,7 +540,7 @@ describe('describe_image', () => {
     const linkId = await pictureIn(annex);
     await switchOff(annex);
     const answer = await ask(linkId);
-    expect(answer).toMatchObject({ success: false, error: expect.stringMatching(/switched off/) });
+    expect(answer).toMatchObject({ success: false, error: expect.stringMatching(/frozen or being converted/) });
     expect(answer.error).not.toContain('Annex');
     await ask(linkId);
     expect(describer).not.toHaveBeenCalled();
@@ -695,37 +695,17 @@ describe('an import, and the switch of a store', () => {
   })() as never);
   const bring = (file: unknown, conflictStrategy: string) =>
     executeImport(SINGLE_USER_ID, file as never, { conflictStrategy, includeMemories: false, includeRelatedEntities: false } as never);
-  const OFF = /"Annex \d+[^"]*" was switched off where it was exported, so it is switched off here/;
+  const FROZEN = /"Annex \d+[^"]*" was frozen where it was exported, so it is frozen here too/;
 
   beforeEach(() => writeDatabaseDocument(annex, 'tides.md', 'The tide is in.'));
 
-  it('says so when it brings a store in switched off, new or in the place of one here', async () => {
+  it('says so when it brings a store in frozen', async () => {
     const file = await exported(annex);
-    expect((await bring(file, 'duplicate')).warnings.join(' ')).not.toMatch(OFF);
+    expect((await bring(file, 'duplicate')).warnings.join(' ')).not.toMatch(FROZEN);
     file.data.mountPoints[0].enabled = false;
-    expect((await bring(file, 'duplicate')).warnings.join(' ')).toMatch(OFF);
-    expect((await bring(file, 'overwrite')).warnings.join(' ')).toMatch(OFF);
-    expect((await repos().docMountPoints.findById(annex))!.enabled).toBe(false);
+    expect((await bring(file, 'duplicate')).warnings.join(' ')).toMatch(FROZEN);
   });
 
-  it('that overwrites a character gives its vault the switch of the file, on as well', async () => {
-    const { id } = await repos().characters.create({ userId: SINGLE_USER_ID, name: `Ottoline Marsh ${counter}`, description: 'Keeps the lamp.' } as never);
-    const vault = (await repos().characters.findByIdRaw(id))!.characterDocumentMountPointId!;
-    const file = await assembleExportFromStream((async function* () {
-      const selection = { type: 'characters', scope: 'selected', selectedIds: [id], includeMemories: false } as never;
-      for await (const record of streamExportRecords(selection)) yield JSON.parse(JSON.stringify(record));
-    })() as never);
-    await switchOff(vault);
-    await bring(file, 'overwrite');
-    expect((await repos().docMountPoints.findById(vault))!.enabled).toBe(true);
-  });
-
-  it('that overwrites a store gives it the switch of the file, on as well', async () => {
-    const file = await exported(annex);
-    await writeDatabaseDocument(annex, 'tides.md', 'The tide is out.');
-    await switchOff(annex);
-    await bring(file, 'overwrite');
-    expect((await repos().docMountPoints.findById(annex))!.enabled).toBe(true);
-    expect(contentsOf(annex)).toContain('The tide is in.');
-  });
+  // What an overwriting import does to a store that is here, frozen or not, is in
+  // `frozen-store-files-and-built-ins.integration.test.ts`.
 });

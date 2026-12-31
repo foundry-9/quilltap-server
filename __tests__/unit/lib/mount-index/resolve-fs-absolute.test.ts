@@ -32,7 +32,7 @@ beforeAll(() => {
   fs.writeFileSync(path.join(root, 'elsewhere', 'secret.md'), 'x')
   fs.symlinkSync(path.join(root, 'elsewhere'), path.join(base, 'linked'))
   fs.symlinkSync(path.join(base, 'notes'), path.join(base, 'notes-alias'))
-  mount = { id: 'mp-1', mountType: 'filesystem', basePath: base } as unknown as DocMountPoint
+  mount = { id: 'mp-1', mountType: 'filesystem', basePath: base, enabled: true } as unknown as DocMountPoint
 })
 
 afterAll(() => {
@@ -43,6 +43,13 @@ describe('resolveFsAbsolute', () => {
   it('resolves an ordinary path and keeps the mount spelling', () => {
     expect(resolveFsAbsolute(mount, 'notes/a.md')).toBe(path.join(mount.basePath!, 'notes', 'a.md'))
     expect(resolveFsAbsolute(mount, 'notes-alias/a.md')).toBe(path.join(mount.basePath!, 'notes-alias', 'a.md'))
+  })
+
+  it('gives no path into a store that may not be read, there or not', () => {
+    const unopened = { ...mount, enabled: false, lastScannedAt: null } as DocMountPoint
+    expect(() => resolveFsAbsolute(unopened, 'notes/a.md')).toThrow(/has not been scanned here yet/)
+    expect(() => resolveFsAbsolute(unopened, 'not-there.md')).toThrow(/has not been scanned here yet/)
+    expect(resolveFsAbsolute({ ...unopened, lastScannedAt: '2026-01-01T00:00:00.000Z' }, 'notes/a.md')).toContain('a.md')
   })
 
   it('refuses traversal', () => {

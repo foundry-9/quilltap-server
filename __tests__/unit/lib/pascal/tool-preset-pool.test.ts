@@ -35,13 +35,13 @@ const mockGetRepositories = getRepositories as jest.Mock
 const mockResolvePool = resolveTieredMountPool as jest.Mock
 const mockListDatabaseFiles = listDatabaseFiles as jest.Mock
 
-/** Paths per mount id. A mount id absent from `disabled` is enabled. */
-function primeMounts(files: Record<string, string[]>, disabled: string[] = []) {
+/** Paths per mount id. A mount id in `frozen` is frozen. */
+function primeMounts(files: Record<string, string[]>, frozen: string[] = []) {
   mockGetRepositories.mockReturnValue({
     docMountPoints: {
       findById: jest.fn(async (id: string) =>
         files[id]
-          ? { id, name: `store-${id}`, enabled: !disabled.includes(id), mountType: 'database', basePath: '' }
+          ? { id, name: `store-${id}`, enabled: !frozen.includes(id), mountType: 'database', basePath: '' }
           : null,
       ),
     },
@@ -104,21 +104,21 @@ describe('resolveToolPresetPool', () => {
     expect(pool.presets.find((p) => p.name === 'aggressive')!.path).toBe('Tools/unlock.aggressive.settings.json')
   })
 
-  it('names every enabled store on the walk as a save destination, nearest first', async () => {
-    // The walk itself drops disabled stores (`enabled: 'require'`), so the
-    // pool it answers holds only enabled ones.
-    primeMounts({ vault: [], group: [], general: [] })
+  it('names every store on the walk but a frozen one as a save destination, nearest first', async () => {
+    primeMounts({ vault: [], group: [], cold: ['Tools/unlock.careful.settings.json'], general: [] }, ['cold'])
     primePool({
       characterMountPointId: 'vault',
       groupMountPointIds: ['group'],
-      projectMountPointIds: [],
+      projectMountPointIds: ['cold'],
       globalMountPointId: 'general',
     })
 
     const pool = await resolveToolPresetPool(ctx)
 
-    expect(mockResolvePool).toHaveBeenCalledWith(expect.any(Object), { roster: 'open', enabled: 'require' })
+    expect(mockResolvePool).toHaveBeenCalledWith(expect.any(Object), { roster: 'open', outOfSight: 'drop' })
 
+    // Its presets are dealt all the same.
+    expect(pool.presets.map((p) => p.name)).toEqual(['careful'])
     expect(pool.stores.map((s) => [s.mountPointId, s.tier])).toEqual([
       ['vault', 'character'],
       ['group', 'group'],

@@ -133,7 +133,7 @@ Quilltap does not retry:
 
 - text that is empty, or that the provider refused as too long
 - files marked `embed: false` (see [Document Stores](mount-points.md))
-- stores that are switched off or being converted
+- stores that are frozen or being converted
 
 If the provider has accepted nothing since those pieces failed, Quilltap does not send everything again. Each time, it tries only 25 of the pieces that failed before, with up to three attempts each. Once the provider accepts anything for that profile, a memory for example, the next startup or daily check tries all the rest again. A piece that the provider refuses for a reason Quilltap does not recognize as final can therefore be sent again at every startup and every day. To retry a whole store without waiting, click **Scan** on the store's card.
 

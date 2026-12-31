@@ -218,7 +218,7 @@ async function previewImportStrict(
         basePath: mp.basePath ?? '',
         detail: exists
           ? `${mp.mountType} store — the existing store keeps its own folder`
-          : `${mp.mountType} store — arrives disabled`,
+          : `${mp.mountType} store — arrives frozen, its folder unopened`,
       });
     } else {
       documentStores.push({ id: mp.id, name: mp.name, exists });

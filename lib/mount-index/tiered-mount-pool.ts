@@ -35,6 +35,7 @@
 import { getGeneralMountPointId } from '@/lib/instance-settings';
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
+import { storeMayBeRead } from '@/lib/mount-index/capabilities';
 import { rosterGatedProjectId } from '@/lib/projects/roster-access';
 import { noMounts, readForTier, type TierMounts, type UnreadTier } from '@/lib/mount-index/unread-tier';
 
@@ -80,11 +81,13 @@ export interface TierResolveOptions {
    */
   roster: 'gated' | 'open';
   /**
-   * Disabled stores. `require`: a store whose mount point is disabled (General
-   * included) drops out of the pool. `ignore`: the pool carries it and the
-   * caller decides. No default: every caller states which it means.
+   * Stores that may not be read (`storeOutOfSight`, `capabilities.ts`): one that
+   * an import is building, or whose folder nobody has opened here. A frozen store
+   * is none of them and is always in the pool. `drop`: such a store drops out.
+   * `keep`: the pool carries it, and whatever opens a store asks. No default: every
+   * caller states which it means.
    */
-  enabled: 'require' | 'ignore';
+  outOfSight: 'drop' | 'keep';
   /**
    * Gate the character vault on ownership: only admit it when the character's
    * `userId` matches the context `userId`. Used by character tool handlers
@@ -422,38 +425,38 @@ export async function resolveTieredMountPool(
     hasGeneral: pool.globalMountPointId !== null,
     unread: pool.unread.length,
   });
-  return opts.enabled === 'require' ? dropDisabledMounts(pool) : pool;
+  return opts.outOfSight === 'drop' ? dropMountsOutOfSight(pool) : pool;
 }
 
 /**
- * The pool without its disabled stores (General included). A store that cannot
- * be looked up is left out as well, because it cannot be offered, and its tier
- * is `unread`: it is not known to be disabled.
+ * The pool without the stores that may not be read. One that cannot be looked up
+ * is left out as well, because it cannot be offered, and its tier is `unread`: why
+ * it is out is not known.
  */
-async function dropDisabledMounts(pool: TieredMountPool): Promise<TieredMountPool> {
+async function dropMountsOutOfSight(pool: TieredMountPool): Promise<TieredMountPool> {
   const repos = getRepositories();
   const unread = [...pool.unread];
-  let disabled = 0;
-  const enabledOf = async (tier: UnreadTier['tier'], ids: readonly string[]): Promise<string[]> => {
-    const enabled: string[] = [];
+  let dropped = 0;
+  const inSight = async (tier: UnreadTier['tier'], ids: readonly string[]): Promise<string[]> => {
+    const kept: string[] = [];
     for (const id of ids) {
       const before = unread.length;
       const mount = await readForTier(unread, { tier, ownerId: null }, () => repos.docMountPoints.findById(id));
-      if (mount?.enabled) enabled.push(id);
-      else if (unread.length === before) disabled++;
+      if (mount && storeMayBeRead(mount)) kept.push(id);
+      else if (unread.length === before) dropped++;
     }
-    return enabled;
+    return kept;
   };
   const only = (id: string | null) => (id ? [id] : []);
   const result: TieredMountPool = {
-    characterMountPointId: (await enabledOf('character', only(pool.characterMountPointId)))[0] ?? null,
-    participantMountPointIds: await enabledOf('participant', pool.participantMountPointIds),
-    groupMountPointIds: await enabledOf('group', pool.groupMountPointIds),
-    projectMountPointIds: await enabledOf('project', pool.projectMountPointIds),
-    globalMountPointId: (await enabledOf('general', only(pool.globalMountPointId)))[0] ?? null,
+    characterMountPointId: (await inSight('character', only(pool.characterMountPointId)))[0] ?? null,
+    participantMountPointIds: await inSight('participant', pool.participantMountPointIds),
+    groupMountPointIds: await inSight('group', pool.groupMountPointIds),
+    projectMountPointIds: await inSight('project', pool.projectMountPointIds),
+    globalMountPointId: (await inSight('general', only(pool.globalMountPointId)))[0] ?? null,
     unread,
   };
-  if (disabled > 0) logger.debug('Disabled stores left out of the pool', { dropped: disabled });
+  if (dropped > 0) logger.debug('Stores that may not be read left out of the pool', { dropped });
   return result;
 }
 

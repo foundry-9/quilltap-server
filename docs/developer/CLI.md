@@ -34,7 +34,8 @@ Because binds are fixed at container creation, a store added later is invisible 
 
 `packages/quilltap/lib/docker-mounts.js` is pure and unit-tested. Binds are path-identical
 (`-v /host/vault:/host/vault`) so the `basePath` in the database resolves the same inside and out.
-The planner collapses stores sharing a path to one bind, drops paths nested inside another bind,
+The planner binds every folder store that may be read (`storeMayBeRead`, so a frozen one too, and not one
+that an import brought and nobody has opened), collapses stores sharing a path to one bind, drops paths nested inside another bind,
 **skips** non-existent paths rather than letting Docker fabricate an empty source, warns for macOS
 paths outside Docker Desktop's default shares and for Linux uid mismatch, and refuses on Windows (no
 path-identical binds). `--format args` puts only flags on stdout and all advice on stderr.

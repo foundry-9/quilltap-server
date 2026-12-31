@@ -11,7 +11,7 @@ export const documents = defineResource({
     '/api/v1/documents': {
       GET: {
         actions: {
-          'accessible-stores': read('List every enabled document store and the General library for the document picker'),
+          'accessible-stores': read('List every document store that may be read and the General library for the document picker'),
         },
       },
       POST: {

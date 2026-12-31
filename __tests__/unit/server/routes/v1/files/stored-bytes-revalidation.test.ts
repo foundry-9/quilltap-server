@@ -26,6 +26,9 @@ const mockDownloadFile = jest.fn()
 // The `[id]` routes serve a link (refactor 4.17 Phase 11: no `files` row).
 const mockResolveStoredFile = jest.fn()
 const mockReadStoredFileBytes = jest.fn()
+// Whether the store may be read is `stores-out-of-sight.integration.test.ts`'s to ask.
+jest.mock('@/lib/mount-index/read-file', () => ({ assertLinkMayBeViewed: jest.fn(async () => undefined) }));
+
 jest.mock('@/lib/files/stored-file-ref', () => ({
   ...jest.requireActual('@/lib/files/stored-file-ref'),
   resolveStoredFile: (...args: unknown[]) => mockResolveStoredFile(...args),

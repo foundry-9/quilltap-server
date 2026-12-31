@@ -43,6 +43,7 @@ import { createCache } from '@/lib/utils/cache';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { checkBasePathAvailability } from './base-path-availability';
 import { markdownNameOnDisk, type MarkdownNameAnswer } from './names-on-disk';
+import { storeMayBeRead } from './capabilities';
 import { detectNativeText } from './path-utils';
 import { resolveFsEntry } from './resolve-fs-absolute';
 import { sameStorePath } from './store-path-fold';
@@ -167,9 +168,15 @@ export async function otherNamesOf(file: NamedFile): Promise<OtherNames> {
   return names;
 }
 
-/** Whether the file at a path has a Markdown name in any folder-backed store, indexed or not. */
+/**
+ * Whether the file at a path has a Markdown name in any folder-backed store, indexed or
+ * not. A store that is out of sight is not looked at. While there is one, a file with a
+ * name that no other store has is `unknown`: whoever asks closes it, as for a folder that
+ * cannot be read, whether that store has the name or not.
+ */
 export async function markdownNameInStores(absolutePath: string): Promise<MarkdownNameAnswer> {
-  return markdownNameOnDisk(absolutePath, [...(await folderBackedStores()).values()].map((store) => store.basePath));
+  const { seen, unseen } = await foldersOfStores();
+  return markdownNameOnDisk(absolutePath, seen, { maybeElsewhere: unseen });
 }
 
 /**
@@ -202,10 +209,33 @@ async function entriesOfFile(
   return same;
 }
 
-/** Every store whose files are on disk, by its id. */
+/** Every store whose files are on disk, the ones that are out of sight included and last. */
+async function everyFolderStore(): Promise<DocMountPoint[]> {
+  const stores = (await getRepositories().docMountPoints.findAll()).filter((store) => store.mountType !== 'database' && store.basePath);
+  return [...stores.filter(storeMayBeRead), ...stores.filter((store) => !storeMayBeRead(store))];
+}
+
+/** Every store whose files are on disk and that may be looked at (`storeMayBeRead`), by its id. */
 export async function folderBackedStores(): Promise<Map<string, DocMountPoint>> {
-  return new Map((await getRepositories().docMountPoints.findAll())
-    .filter((store) => store.mountType !== 'database' && store.basePath).map((store) => [store.id, store]));
+  return new Map((await everyFolderStore()).filter(storeMayBeRead).map((store) => [store.id, store]));
+}
+
+/** The folders of the stores that may be looked at, and whether there is one that may not. */
+async function foldersOfStores(): Promise<{ seen: string[]; unseen: boolean }> {
+  const stores = await everyFolderStore();
+  return { seen: stores.filter(storeMayBeRead).map((store) => store.basePath), unseen: !stores.every(storeMayBeRead) };
+}
+
+/**
+ * {@link folderBackedStores} with the ones that are out of sight, which come last. **Only
+ * for a change that Quilltap is about to make to a file with more than one name**: a write
+ * in place changes every name, and the delete of a Markdown name opens the others. It is
+ * the one look at such a store's folder. It reads no file there and says of the store only
+ * that it has the file; it is made only when the disk counts more names than the other
+ * stores have, on the same disk, and what it found is kept for up to an hour (`names-on-disk.ts`).
+ */
+export async function folderStoresWithNamesToChange(): Promise<Map<string, DocMountPoint>> {
+  return new Map((await everyFolderStore()).map((store) => [store.id, store]));
 }
 
 type Inode = { dev: bigint; ino: bigint };

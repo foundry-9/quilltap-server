@@ -3,6 +3,7 @@ import { ChangeDetectionStrategy, Component, computed, effect, input, output, si
 import { injectQuery } from '@tanstack/angular-query';
 
 import type { ChatListResponse, ChatListRow } from '@/lib/api/contract/responses/chats';
+import { storeMayBeRead, type StoreReading } from '@/lib/mount-index/capabilities';
 import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher';
 import { queryKeys } from '@/lib/query/keys';
 import { contextItemKey, type PendingContextItem } from '@/lib/ui/brahma-console/context-chips';
@@ -20,7 +21,6 @@ interface NamedRow {
   id: string;
   name: string;
   storeType?: string;
-  enabled?: boolean;
 }
 
 /** A source that may be picked. */
@@ -179,7 +179,7 @@ export class ConsoleContextDialog {
   });
   protected readonly chatsFailure = injectLoadFailure(this.chats, 'The list of conversations', 'The conversations could not be read.');
   protected readonly projects = injectProjects<NamedRow>();
-  protected readonly stores = injectDocumentStores<NamedRow>();
+  protected readonly stores = injectDocumentStores<NamedRow & StoreReading>();
 
   protected readonly conversations = computed(() =>
     (this.chats.data()?.chats ?? []).filter((chat) => chat.chatType === 'salon' || chat.chatType === 'autonomous').map(conversationRow),
@@ -189,7 +189,7 @@ export class ConsoleContextDialog {
   );
   protected readonly storeRows = computed(() =>
     (this.stores.data() ?? [])
-      .filter((store) => store.enabled !== false)
+      .filter(storeMayBeRead)
       .sort(byName)
       .map(({ id, name, storeType }) => rowOf({ ref: { kind: 'store', id }, label: name }, storeType === 'character' ? 'character vault' : '')),
   );

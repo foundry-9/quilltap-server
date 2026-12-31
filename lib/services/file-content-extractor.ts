@@ -17,6 +17,8 @@ import { logger } from '@/lib/logger'
 import { formatBytes } from '@/lib/utils/format-bytes'
 import { convertPdfBufferToText } from '@/lib/mount-index/converters/pdf-converter'
 import { getErrorMessage } from '@/lib/error-utils'
+import { STORE_OUT_OF_SIGHT } from '@/lib/mount-index/capabilities'
+import { whyOutOfSight } from '@/lib/mount-index/hidden-from-characters'
 import { readStoredFileBytes } from '@/lib/files/stored-file-ref'
 import { storedFileNameOf, storedMimeTypeOf, type StoredFileRecord } from '@/lib/files/stored-file-records'
 import { storedFileCaption } from '@/lib/files/stored-file-caption'
@@ -304,6 +306,12 @@ export async function extractFileContent(
 
   // Handle images - return description
   if (isImageMimeType(mimeType)) {
+    // A model reads the caption. The read below asks the store's door by itself; this asks it here.
+    const outOfSight = await whyOutOfSight(link.mountPointId)
+    if (outOfSight) {
+      log.info('The caption of a picture is not given out: its store is out of sight', { mountPointId: link.mountPointId, outOfSight })
+      return { success: false, contentType: 'error', error: STORE_OUT_OF_SIGHT[outOfSight] }
+    }
     const caption = storedFileCaption(link)
     return handleImageContent(name, caption, meta?.width ?? null, meta?.height ?? null)
   }

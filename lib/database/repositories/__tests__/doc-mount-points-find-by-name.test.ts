@@ -4,7 +4,7 @@
  * (name) form of a `qtap://` URI. Names are case-insensitive, trimmed, and
  * scoped to ENABLED mounts only.
  *
- * Strategy: stub `findEnabled` (the only collaborator) — no real database.
+ * Strategy: stub `findReadable` (the only collaborator) — no real database.
  */
 
 import { describe, it, expect } from '@jest/globals';
@@ -29,7 +29,7 @@ function mount(name: string, id: string): DocMountPoint {
 
 function repoWithEnabled(mounts: DocMountPoint[]): DocMountPointsRepository {
   const repo = new DocMountPointsRepository();
-  jest.spyOn(repo, 'findEnabled').mockResolvedValue(mounts);
+  jest.spyOn(repo, 'findReadable').mockResolvedValue(mounts);
   return repo;
 }
 

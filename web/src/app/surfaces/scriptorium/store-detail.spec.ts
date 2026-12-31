@@ -1,4 +1,8 @@
+import { TestBed } from '@angular/core/testing';
+import { QueryClient } from '@tanstack/angular-query';
+
 import type { DocumentStore } from '@/lib/library/document-stores';
+import { queryKeys } from '@/lib/query/keys';
 
 import { clearBody } from '../../testing/dom';
 import { jsonResponse, type RouteAnswer } from '../../testing/query-harness';
@@ -30,9 +34,11 @@ describe('qt-store-detail', () => {
   it('says where a folder’s store is, its patterns and its last scan’s failure', async () => {
     const { element } = await show({ enabled: false, scanStatus: 'error', lastScanError: 'No such folder' });
     const words = text(element);
-    expect(words).toContain('Field Notes Disabled /papers/field-notes');
+    expect(words).toContain('Field Notes Frozen /papers/field-notes');
     expect(words).toContain('3 Indexed Files 2.0 KB Total Size Never Last Scanned No chunks Embedding Status');
     expect(words).toContain('Last Scan Error No such folder');
+    // Never scanned: nobody has opened the folder here.
+    expect(text(element.querySelector('.qt-alert-warning'))).toContain('Look over the path');
     expect(words).toContain('Include Patterns *.md *.txt Exclude Patterns .git');
     expect(button('Scan Now').getAttribute('title')).toBeNull();
   });
@@ -61,6 +67,28 @@ describe('qt-store-detail', () => {
     expect(text(element.querySelector('h1'))).toBe('Travel Notes');
     expect(toasts()).toEqual(['Document store updated successfully!']);
     expect(requests.find((r) => r.method === 'PATCH')!.body).toEqual({ name: 'Travel Notes' });
+  });
+
+  it('freezes the store, says so, and has the lists of places to save to read themselves again', async () => {
+    const { until, element, requests } = await show({ mountType: 'database', basePath: '' });
+    const invalidated = vi.spyOn(TestBed.inject(QueryClient), 'invalidateQueries');
+    button('Edit').click();
+    await until(() => expect(dialog()).toBeTruthy());
+    field<HTMLInputElement>('Frozen').click();
+    button('Save Changes').click();
+    await until(() => expect(dialog()).toBeNull());
+    expect(requests.find((r) => r.method === 'PATCH')!.body).toEqual({ enabled: false });
+    await until(() => expect(text(element)).toContain('Frozen'));
+    const filters = invalidated.mock.calls.map(([asked]) => asked);
+    for (const queryKey of [
+      queryKeys.photos.all, queryKeys.customTools.all, queryKeys.documents.accessibleStores(), queryKeys.chats.storeChoices, queryKeys.groups.storeLists, queryKeys.uiSearch.all,
+    ]) expect(filters).toContainEqual({ queryKey });
+  });
+
+  it('says of a store that no scan has finished that it cannot be read yet', async () => {
+    const { element } = await show({ enabled: false, lastScannedAt: null });
+    expect(element.querySelector('.qt-badge-disabled')!.getAttribute('title')).toContain('not to be read just yet');
+    expect(text(element.querySelector('.qt-alert-warning'))).toContain('has not been scanned here yet');
   });
 
   it('keeps the dialog when the name is refused', async () => {

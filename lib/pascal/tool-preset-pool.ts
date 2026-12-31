@@ -17,6 +17,7 @@
  * note atop `./custom-tools.ts`): the files live in stores the user edits.
  */
 
+import { storeIsFrozen } from '@/lib/mount-index/capabilities';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { isUnreadableError } from '@/lib/database/repository-errors';
@@ -50,7 +51,7 @@ export interface ToolPreset extends ToolPresetStore {
 export interface ToolPresetPool {
   /** The winning preset per name, sorted by name. */
   presets: ToolPreset[];
-  /** Every enabled store on the walk, nearest first — the save destinations. */
+  /** Every store on the walk that is not frozen, nearest first — the save destinations. */
   stores: ToolPresetStore[];
   /**
    * Where presets may be missing: a store whose `Tools/` folder could not be
@@ -83,7 +84,7 @@ export async function resolveToolPresetPool(ctx: ToolPresetPoolContext): Promise
       characterMountPointId: ctx.characterMountPointId ?? null,
       projectId: ctx.projectId ?? null,
     },
-    { roster: 'open', enabled: 'require' },
+    { roster: 'open', outOfSight: 'drop' },
   );
 
   const repos = getRepositories();
@@ -109,7 +110,7 @@ export async function resolveToolPresetPool(ctx: ToolPresetPoolContext): Promise
     if (!mount) continue;
 
     const store: ToolPresetStore = { tier, mountPointId, mountName: mount.name };
-    stores.push(store);
+    if (!storeIsFrozen(mount)) stores.push(store);
 
     let paths: string[];
     try {

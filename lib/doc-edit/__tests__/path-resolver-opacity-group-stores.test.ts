@@ -105,7 +105,7 @@ function mockWorld(opts: { transparency?: boolean } = {}) {
     },
     docMountPoints: {
       findById: jest.fn().mockImplementation(async (id: string) => ALL_STORES.find((s) => s.id === id) ?? null),
-      findEnabled: jest.fn().mockResolvedValue(ALL_STORES),
+      findReadable: jest.fn().mockResolvedValue(ALL_STORES),
     },
     chats: { findById: jest.fn().mockResolvedValue({ id: 'chat-1', allowCrossCharacterVaultReads: false, participants: [] }) },
   } as never);
@@ -235,9 +235,9 @@ describe('a store that exists but is out of scope says so', () => {
       basePath: '',
     };
     const repos = getRepositories() as unknown as {
-      docMountPoints: { findEnabled: jest.Mock };
+      docMountPoints: { findReadable: jest.Mock };
     };
-    repos.docMountPoints.findEnabled.mockResolvedValue([...ALL_STORES, stranger]);
+    repos.docMountPoints.findReadable.mockResolvedValue([...ALL_STORES, stranger]);
 
     const ctx = await buildWriteResolutionContext({ mount_point: stranger.name }, toolContext);
 

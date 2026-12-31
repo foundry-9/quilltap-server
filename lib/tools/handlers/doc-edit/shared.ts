@@ -24,6 +24,7 @@ import { parseQtapUri } from '@/lib/doc-edit/qtap-uri';
 import { readEach } from '@/lib/database/repositories/read-each';
 import { readOr } from '@/lib/database/repositories/read-or';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
+import { storeMayBeRead } from '@/lib/mount-index/capabilities';
 import { getRepositories } from '@/lib/repositories/factory';
 import { nameOfSeatNow, seatIdForCharacter } from '@/lib/chat/speaker-names';
 import { getGeneralMountPointId } from '@/lib/instance-settings';
@@ -225,7 +226,7 @@ export interface DocEditToolContext {
   projectId?: string;
   characterId?: string;
   /**
-   * Operator "look everywhere" override — every enabled document store is
+   * Operator "look everywhere" override — every document store that may be read is
    * reachable, regardless of project/character context. Set by the human
    * operator's surfaces (Document Mode HTTP actions and the Brahma Console),
    * never by character tool handlers. Passed straight through to the path
@@ -1213,7 +1214,7 @@ export interface OfficialProjectMount {
 /**
  * The Quilltap General store, which `scope: 'general'` means (#402), as a
  * listing needs it. Null when the instance has none recorded, or it is
- * missing or disabled; unlike the project scope there is no directory on disk
+ * missing or out of sight; unlike the project scope there is no directory on disk
  * to fall back to.
  *
  * @throws when it cannot be read: that is not an instance without the store
@@ -1225,8 +1226,8 @@ export async function resolveGeneralStoreMount(): Promise<OfficialProjectMount |
     return null;
   }
   const mp = await getRepositories().docMountPoints.findById(generalMountPointId);
-  if (!mp || !mp.enabled) {
-    logger.debug('The Quilltap General store is missing or disabled; the general scope lists nothing', {
+  if (!mp || !storeMayBeRead(mp)) {
+    logger.debug('The Quilltap General store is missing or may not be read; the general scope lists nothing', {
       generalMountPointId,
       found: !!mp,
     });

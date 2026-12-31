@@ -172,10 +172,18 @@ describe.each(['database', 'filesystem'] as const)('in a %s store', (mountType) 
     expect(await readHistoryView('project', project.id)).toMatchObject({ history: { id: history.id }, standingText: '' });
   });
 
-  it('a store that is switched off holds nothing to read, and the card gives the reason', async () => {
+  it('a frozen store is still read; one that no scan has opened holds nothing to read yet', async () => {
     await repos().docMountPoints.update(store, { enabled: false });
-    expect(await readHistoryDocument(store, HISTORY_RUBRIC_PATH)).toBeNull();
-    expect(await readHistoryView('project', project.id)).toMatchObject({ standingText: '', storeRefusal: expect.any(String) });
+    const read = await readHistoryDocument(store, HISTORY_RUBRIC_PATH);
+    if (mountType === 'filesystem') {
+      // A folder store that is switched off and was never scanned is out of sight (S9.P33).
+      expect(read).toBeNull();
+      expect(await readHistoryView('project', project.id)).toMatchObject({ standingText: '', storeRefusal: expect.any(String) });
+    } else {
+      // Frozen: nothing is written into it, and it is read like any other (S9.P33).
+      expect(read).toMatchObject({ content: expect.any(String) });
+      expect(await readHistoryView('project', project.id)).toMatchObject({ storeRefusal: expect.any(String) });
+    }
   });
 
   it('a store whose own row is damaged may hold the file, so it is not missing', async () => {

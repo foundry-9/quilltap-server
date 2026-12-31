@@ -36,6 +36,7 @@
 
 const path = require('path');
 const fs = require('fs');
+const { cliCore } = require('./db-helpers');
 
 /**
  * Prefixes Docker Desktop for macOS shares with the VM out of the box. A bind
@@ -68,7 +69,7 @@ function isDescendantOf(candidate, ancestor) {
 /**
  * Plan the bind mounts an instance's filesystem-backed stores require.
  *
- * @param {Array<object>} rows - doc_mount_points rows (id, name, mountType, basePath, enabled)
+ * @param {Array<object>} rows - doc_mount_points rows (id, name, mountType, basePath, enabled, conversionStatus, lastScannedAt)
  * @param {object} [options]
  * @param {string} [options.platform] - process.platform value; defaults to the current host
  * @param {(p: string) => boolean} [options.exists] - path probe, injectable for tests
@@ -103,8 +104,13 @@ function planStoreMounts(rows, options = {}) {
     };
   }
 
+  // A frozen store is read, so the container needs its folder. One that an import
+  // named and nobody has opened here is not read, and its folder is not handed over.
   const candidates = rows.filter(
-    (r) => FILESYSTEM_MOUNT_TYPES.has(r.mountType) && r.enabled && String(r.basePath || '').trim()
+    (r) =>
+      FILESYSTEM_MOUNT_TYPES.has(r.mountType) &&
+      cliCore().storeMayBeRead({ ...r, enabled: Boolean(r.enabled) }) &&
+      String(r.basePath || '').trim()
   );
 
   // Group stores by normalised path first — several stores commonly share one

@@ -83,8 +83,8 @@ function ownerOf(scope: SceneScope): { ownerKind: HistoryOwnerKind; ownerId: str
 
 /**
  * The scopes on offer at a close: every group a witness of the stretch
- * belongs to; the chat's project, when it has one and its store answers
- * `ok`; General, listed last.
+ * belongs to; the chat's project, when it has one and its store is there
+ * (a frozen one is offered with its refusal, as the others are); General, listed last.
  */
 export async function scopesOnOffer(view: ChatLedgerView, stretchWitnessIds: readonly string[]): Promise<ScopeOnOffer[]> {
   const repos = getRepositories()
@@ -112,8 +112,8 @@ export async function scopesOnOffer(view: ChatLedgerView, stretchWitnessIds: rea
   offers.push(...groups)
 
   if (view.chat.projectId) {
-    const resolution = await resolveProjectStore(view.chat.projectId, { requireEnabled: true, context: 'scene-close' })
-    if (resolution.status === 'ok' && resolution.mountPointId) {
+    const resolution = await resolveProjectStore(view.chat.projectId, { for: 'read', context: 'scene-close' })
+    if (resolution.store && resolution.mountPointId) {
       const history = await repos.histories.findByOwner('project', view.chat.projectId)
       offers.push({
         key: `project:${view.chat.projectId}`,

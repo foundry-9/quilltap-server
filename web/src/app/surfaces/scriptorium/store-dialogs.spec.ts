@@ -75,13 +75,42 @@ describe('qt-edit-store-dialog', () => {
     return { ...bed, sent };
   }
 
-  it('sends only the name of a disabled Obsidian store when that is all that changed (#169)', async () => {
+  it('sends only the name of a frozen Obsidian store when that is all that changed (#169)', async () => {
     const { sent } = await show();
     expect(field<HTMLInputElement>('Obsidian Vault').checked).toBe(true);
-    expect(field<HTMLInputElement>('Enabled').checked).toBe(false);
+    expect(field<HTMLInputElement>('Frozen').checked).toBe(true);
     type(field('Name'), 'Travel Notes');
     button('Save Changes').click();
     expect(sent).toEqual([{ name: 'Travel Notes' }]);
+  });
+
+  it('freezes an open store: Frozen ticked is `enabled` off', async () => {
+    const { sent } = await show({ enabled: true });
+    expect(field<HTMLInputElement>('Frozen').checked).toBe(false);
+    field<HTMLInputElement>('Frozen').click();
+    button('Save Changes').click();
+    expect(sent).toEqual([{ enabled: false }]);
+  });
+
+  it('says that a frozen store is read, and not so of one whose folder no scan has finished', async () => {
+    await show({ enabled: false, lastScannedAt: '2026-01-01T00:00:00.000Z' });
+    expect(text(dialog())).toContain('It may still be read and searched');
+    clearBody();
+    await show({ enabled: false, lastScannedAt: null });
+    expect(text(dialog())).not.toContain('It may still be read and searched');
+    expect(text(dialog())).toContain('nothing in it can be read');
+  });
+
+  it('will not freeze one of the built-in stores, and thaws one that is found frozen', async () => {
+    await show({ mountType: 'database', basePath: '', enabled: true, builtIn: true });
+    expect(field<HTMLInputElement>('Frozen').disabled).toBe(true);
+    expect(text(dialog())).toContain('it cannot be frozen');
+    clearBody();
+    const { sent } = await show({ mountType: 'database', basePath: '', enabled: false, builtIn: true });
+    expect(field<HTMLInputElement>('Frozen').disabled).toBe(false);
+    field<HTMLInputElement>('Frozen').click();
+    button('Save Changes').click();
+    expect(sent).toEqual([{ enabled: true }]);
   });
 
   it('points to Deconvert only for a store that may leave the database', async () => {
@@ -96,7 +125,7 @@ describe('qt-edit-store-dialog', () => {
   it('sends a cleared pattern field as an empty list', async () => {
     const { sent } = await show();
     type(field('Exclude Patterns'), '');
-    field<HTMLInputElement>('Enabled').click();
+    field<HTMLInputElement>('Frozen').click();
     field<HTMLInputElement>('Filesystem').click();
     button('Save Changes').click();
     expect(sent).toEqual([{ mountType: 'filesystem', enabled: true, excludePatterns: [] }]);
@@ -117,7 +146,6 @@ describe('qt-edit-store-dialog', () => {
     let closed = 0;
     fixture.componentInstance.closed.subscribe(() => closed++);
     expect(text(dialog())).toContain("To gather these documents into Quilltap's own ledgers, close this dialog and use Convert.");
-    expect(text(dialog())).toContain("Disabled stores won't be scanned or searched");
     type(field('Name'), 'Travel Notes');
     pressKey('Escape', field('Name'));
     await until(() => expect(button('Keep editing')).toBeTruthy());

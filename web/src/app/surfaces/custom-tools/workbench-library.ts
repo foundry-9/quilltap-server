@@ -85,7 +85,7 @@ function badgesOf(tool: CustomToolLibraryEntry, places: number | undefined): Bad
 }
 
 /**
- * The Workbench's first page: every definition in every enabled store, valid or
+ * The Workbench's first page: every definition in every store that may be read, valid or
  * not.
  */
 @Component({

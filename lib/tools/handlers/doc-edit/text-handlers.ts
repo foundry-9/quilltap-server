@@ -47,7 +47,7 @@ import { projectStoreRefusal, resolveProjectStore } from '@/lib/mount-index/reac
 import { listDatabaseFiles, listDatabaseBlobTexts } from '@/lib/mount-index/database-store';
 import { createDocument, pathTaken, pictureWithoutText, readDocument, readDocumentForEdit, statDocument, takenByOtherSpelling, uploadedFileAt, writeDocument, type DocumentRead } from '@/lib/documents/core';
 import { BINARY_CONTENT_FILE_TYPES, detectNativeText, svgFitsAsTextDocument } from '@/lib/mount-index/path-utils';
-import { diskPathOf, indexedEntryPathAt, indexedPlaceOf, type IndexedPlace } from '@/lib/mount-index/indexed-place';
+import { diskPathOf, indexedEntryPathAt, indexedPlaceOf, openFolder, type IndexedPlace } from '@/lib/mount-index/indexed-place';
 import { foldStorePath, isInsideStoreFolder } from '@/lib/mount-index/store-path-fold';
 import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
 import { compilePathGlob } from '@/lib/doc-edit/path-glob';
@@ -149,13 +149,15 @@ async function heldUploadsFor(
     isLeftOut(relativePath, 'file') || foldersAlong(relativePath).some((folder) => isLeftOut(folder, 'folder'));
 
   const uploads: HeldUploadEntry[] = [];
+  // The caller has the store from a list of those that may be read.
+  const folder = { ...openFolder(store.basePath), id: store.id, mountType: store.mountType };
   for (const link of links) {
     if (isHidden(link.relativePath)) continue;
     let place: IndexedPlace;
     let entryPath: string;
     try {
-      place = await indexedPlaceOf(store, link.relativePath);
-      entryPath = await indexedEntryPathAt(store, link.relativePath);
+      place = await indexedPlaceOf(folder, link.relativePath);
+      entryPath = await indexedEntryPathAt(folder, link.relativePath);
     } catch (error) {
       // A folder on disk now leads out of the store there, or its links go round
       // in a circle. A read is refused too, and one such path must not cost the
@@ -1012,7 +1014,7 @@ async function grepDocuments(
   const onDiskPrefix = async (baseDir: string, mountPointName?: string): Promise<string | null> => {
     if (!input.path) return '';
     try {
-      const onDisk = await diskPathOf({ basePath: baseDir }, input.path);
+      const onDisk = await diskPathOf(openFolder(baseDir), input.path);
       logger.debug('doc_grep: limiting the search to a path on disk', { mountPoint: mountPointName, path: input.path, onDisk });
       return onDisk !== '' && input.path.endsWith('/') ? `${onDisk}/` : onDisk;
     } catch (error) {
@@ -1224,12 +1226,12 @@ async function grepDocuments(
   let projectStoreUnread = false;
   if (!input.mount_point && context.projectId) {
     // Only a project that names no official store has a legacy directory to
-    // search; one whose store is disabled or missing has nothing here (#425).
+    // search; one whose store is missing has nothing here (#425).
     let hasLegacyDirectory = false;
     try {
       hasLegacyDirectory =
         (await projectRosterAdmits(context.projectId, context.characterId)) &&
-        (await resolveProjectStore(context.projectId, { requireEnabled: true, context: 'doc_grep' })).status === 'unset';
+        (await resolveProjectStore(context.projectId, { for: 'read', context: 'doc_grep' })).status === 'unset';
     } catch (error) {
       // The other stores have been searched; the answer says what is missing.
       if (!isUnreadableError(error)) throw error;
@@ -1369,7 +1371,7 @@ async function listFiles(
     if (folder) {
       try {
         startDir = await resolveInside(baseDir, folder, { realpath: true });
-        startOnDisk = await diskPathOf({ basePath: baseDir }, folder);
+        startOnDisk = await diskPathOf(openFolder(baseDir), folder);
       } catch (error) {
         if (isLinkLoop(error)) {
           logger.warn('doc_list_files: a folder to list is a link that goes round in a circle', {
@@ -1469,7 +1471,7 @@ async function listFiles(
 
     // An upload is filed under its own path; the folder named may lead there
     // through a link. Null when it is not in the folder.
-    const folderOnDisk = folder ? await diskPathOf(store, folder) : '';
+    const folderOnDisk = folder ? await diskPathOf({ ...openFolder(store.basePath), mountType: store.mountType }, folder) : '';
     const belowFolder = (rel: string): string | null => {
       if (!folder) return rel;
       if (isInsideStoreFolder(rel, folder)) return rel.slice(folder.length + 1);
@@ -1640,7 +1642,7 @@ async function listFiles(
     let projectStore: Awaited<ReturnType<typeof resolveProjectStore>> | null = null;
     try {
       if (await projectRosterAdmits(context.projectId, context.characterId)) {
-        projectStore = await resolveProjectStore(context.projectId, { requireEnabled: true, context: 'doc_list_files' });
+        projectStore = await resolveProjectStore(context.projectId, { for: 'read', context: 'doc_list_files' });
       }
     } catch (error) {
       // Asked for by its scope, it is the answer. Otherwise the other stores
@@ -1654,7 +1656,7 @@ async function listFiles(
     if (projectStore?.store) {
       if (input.scope === 'project') await listScopeStore(projectStore.store, 'project');
     } else if (projectStore && projectStoreRefusal(projectStore)) {
-      // The project's store is disabled or missing. Asked for by name, say so;
+      // The project's store is missing or may not be read. Asked for by name, say so;
       // in an all-scopes listing the other stores are still listed.
       logger.warn('doc_list_files: the project official store cannot be used', {
         projectId: context.projectId,
@@ -1664,7 +1666,7 @@ async function listFiles(
       if (input.scope === 'project') {
         throw new PathResolutionError(
           `${projectStoreRefusal(projectStore)}; nothing was listed.`,
-          projectStore.status === 'disabled' ? 'ACCESS_DENIED' : 'NOT_FOUND'
+          projectStore.status === 'out-of-sight' ? 'ACCESS_DENIED' : 'NOT_FOUND'
         );
       }
     } else if (projectStore?.status === 'unset') {

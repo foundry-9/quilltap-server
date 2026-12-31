@@ -1,6 +1,6 @@
 /**
  * Which stores a whole-library search covers
- * (`lib/mount-index/searchable-stores.ts`): every enabled store, less the
+ * (`lib/mount-index/searchable-stores.ts`): every store that may be read, less the
  * vaults of archived characters, failing closed. The keyword search, the `#`
  * document menu and semantic search all ask here (`semantic-search.test.ts`
  * has the last: its route asks when a search names no store).
@@ -36,11 +36,11 @@ beforeEach(() => {
 });
 
 describe('resolveSearchableStores', () => {
-  it('covers every enabled store but the vaults of archived characters', async () => {
+  it('covers every store that may be read but the vaults of archived characters', async () => {
     const found = await resolveSearchableStores();
 
     expect(ids(found)).toEqual(['lore', 'vault-live']);
-    expect(found).toMatchObject({ enabledCount: 3, excludedCount: 1 });
+    expect(found).toMatchObject({ readableCount: 3, excludedCount: 1 });
   });
 
   it('searches no character vault at all when the archived ones cannot be told apart', async () => {

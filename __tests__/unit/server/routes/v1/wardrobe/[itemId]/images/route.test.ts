@@ -89,6 +89,7 @@ jest.mock('@/lib/photos/save-image-to-album', () => {
 })
 
 jest.mock('@/lib/photos/photo-album-options', () => ({
+  ...jest.requireActual('@/lib/photos/photo-album-options'),
   listAllPhotoAlbumOptions: jest.fn(),
 }))
 

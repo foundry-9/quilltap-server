@@ -119,6 +119,7 @@ beforeEach(() => {
     name: 'Notes',
     mountType: 'filesystem',
     basePath: storeDir,
+    enabled: true,
     includePatterns: [],
     excludePatterns: [],
   } as unknown as DocMountPoint

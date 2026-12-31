@@ -113,7 +113,7 @@ const loaders: Array<{ pool: string; load: () => Promise<unknown>; faults: Fault
   { pool: 'the disguises', load: async () => (await loadDisguisePool(wearer, { projectId })).unread, faults: [...SHARED, vaultPointer] },
   {
     pool: 'the stores of a character',
-    load: async () => (await resolveTieredMountPool({ characterId: wearer, projectId }, { roster: 'gated', enabled: 'require' }) as { unread?: unknown }).unread ?? [],
+    load: async () => (await resolveTieredMountPool({ characterId: wearer, projectId }, { roster: 'gated', outOfSight: 'drop' }) as { unread?: unknown }).unread ?? [],
     faults: [...SHARED, vaultPointer],
   },
   {
@@ -137,7 +137,7 @@ it('a disabled-store check that fails leaves the store out as unread, not as dis
   const store = (await repos().projects.findByIdRaw(projectId))!.officialMountPointId!;
   const pool = await during(
     { what: '', tier: 'project', db: mountIndex, matches: readOf('doc_mount_points', () => store) },
-    () => resolveTieredMountPool({ characterId: wearer, projectId }, { roster: 'open', enabled: 'require' }),
+    () => resolveTieredMountPool({ characterId: wearer, projectId }, { roster: 'open', outOfSight: 'drop' }),
   );
   expect(pool.projectMountPointIds).toEqual([]);
   expect(tiersOf((pool as { unread?: unknown }).unread ?? [])).toEqual(['project']);

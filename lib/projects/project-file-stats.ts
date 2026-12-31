@@ -4,8 +4,8 @@
  * A project's files are the union, one file once, of:
  *
  * - each link with meta (`doc_mount_link_meta`) in the project's own store,
- *   whether or not that store is enabled (`resolveProjectStore` with
- *   `requireEnabled: false`, else the store an upload would go to,
+ *   whatever that store's state (frozen, or out of sight) (`resolveProjectStore` with
+ *   `for: 'row'`, else the store an upload would go to,
  *   `getProjectDocumentStore`): what Quilltap files for a project since
  *   refactor 4.17 Phase 8, and what reached the store by a Library move;
  * - each link whose subjects name the project (`doc_mount_link_subjects`):
@@ -28,7 +28,7 @@ import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
 import { findStoredFilesBySubjects } from '@/lib/files/stored-file-records'
 import { resolveProjectStore } from '@/lib/mount-index/reach'
-import { resolveProjectUploadTarget } from '@/lib/file-storage/project-store-bridge'
+import { getProjectDocumentStoreToRead } from '@/lib/file-storage/project-store-bridge'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
 
 const LOG_CONTEXT = 'projects.project-file-stats'
@@ -48,17 +48,16 @@ type Repos = Pick<
 type StoreRepos = Pick<RepositoryContainer, 'characters' | 'projects' | 'groups' | 'docMountPoints'>
 
 /**
- * The project's own store, enabled or not and whatever backs it: its official
+ * The project's own store, frozen or not and whatever backs it: its official
  * store, else the store an upload to it would go to. Null when it has none; a
  * lookup that fails throws. The `files` export asks it, to say which project a
  * stored file was filed for.
  */
 export async function readProjectOwnStoreId(projectId: string, repos: StoreRepos): Promise<string | null> {
-  const official = await resolveProjectStore(projectId, { requireEnabled: false, context: 'project-file-stats' }, repos)
+  const official = await resolveProjectStore(projectId, { for: 'row', context: 'project-file-stats' }, repos)
   if (official.store) return official.store.id
   if (official.mountPointId) return official.mountPointId
-  const upload = await resolveProjectUploadTarget(projectId)
-  return upload.ok ? upload.target.mountPointId : null
+  return (await getProjectDocumentStoreToRead(projectId))?.mountPointId ?? null
 }
 
 /**

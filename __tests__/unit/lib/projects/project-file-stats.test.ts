@@ -3,16 +3,16 @@
  * Phase 8, Phase 11): the files filed under a project are the links whose
  * subjects name it and the links with meta in its own store, one file once.
  * No `files` row is read. Home data's file activity and project info's file
- * count read it, so a project whose store is disabled or folder-backed keeps
+ * count read it, so a project whose store is frozen or folder-backed keeps
  * its count and activity.
  */
 
 import { findProjectFileStats } from '@/lib/projects/project-file-stats'
 import { resolveProjectStore } from '@/lib/mount-index/reach'
-import { resolveProjectUploadTarget } from '@/lib/file-storage/project-store-bridge'
+import { getProjectDocumentStoreToRead } from '@/lib/file-storage/project-store-bridge'
 
 jest.mock('@/lib/mount-index/reach', () => ({ resolveProjectStore: jest.fn() }))
-jest.mock('@/lib/file-storage/project-store-bridge', () => ({ resolveProjectUploadTarget: jest.fn() }))
+jest.mock('@/lib/file-storage/project-store-bridge', () => ({ getProjectDocumentStoreToRead: jest.fn() }))
 
 /** A link filed for a project by subject; `meta: false` for a link with no meta. */
 type Filed = { linkId: string; projectId: string; updatedAt: string; meta?: boolean }
@@ -41,20 +41,20 @@ function repos(filed: Filed[], metas: Meta[]) {
   } as never
 }
 
-/** The official store each project names, as `resolveProjectStore(…, { requireEnabled: false })` answers it. */
+/** The official store each project names, as `resolveProjectStore(…, { for: 'row' })` answers it. */
 function stores(byProject: Record<string, { id: string; enabled?: boolean; mountType?: string } | null>) {
   jest.mocked(resolveProjectStore).mockImplementation(async (projectId) => {
     const store = byProject[projectId as string] ?? null
     return store
-      ? { store: { id: store.id, enabled: store.enabled ?? true, mountType: store.mountType ?? 'database' } as never, status: store.enabled === false ? 'disabled' : 'ok', mountPointId: store.id, storeName: 'Files', projectName: 'P' }
+      ? { store: { id: store.id, enabled: store.enabled ?? true, mountType: store.mountType ?? 'database' } as never, status: store.enabled === false ? 'frozen' : 'ok', mountPointId: store.id, storeName: 'Files', projectName: 'P' }
       : { store: null, status: 'unset', mountPointId: null, storeName: null, projectName: 'P' }
   })
 }
 
 beforeEach(() => {
   jest.mocked(resolveProjectStore).mockReset()
-  jest.mocked(resolveProjectUploadTarget).mockReset()
-  jest.mocked(resolveProjectUploadTarget).mockResolvedValue({ ok: false, reason: 'none' })
+  jest.mocked(getProjectDocumentStoreToRead).mockReset()
+  jest.mocked(getProjectDocumentStoreToRead).mockResolvedValue(null)
 })
 
 describe('findProjectFileStats', () => {
@@ -77,11 +77,11 @@ describe('findProjectFileStats', () => {
     expect(stats.has('p2')).toBe(false)
   })
 
-  it('a project whose store is disabled keeps its count and activity: the store is read enabled or not', async () => {
+  it('a project whose store is frozen keeps its count and activity', async () => {
     stores({ p1: { id: 'store-off', enabled: false } })
     const r = repos([], [{ mountPointId: 'store-off', linkId: 'link-1', updatedAt: '2026-04-01T00:00:00.000Z' }])
     const stats = await findProjectFileStats(['p1'], r)
-    expect(resolveProjectStore).toHaveBeenCalledWith('p1', expect.objectContaining({ requireEnabled: false }), r)
+    expect(resolveProjectStore).toHaveBeenCalledWith('p1', expect.objectContaining({ for: 'row' }), r)
     expect(stats.get('p1')).toEqual({ count: 1, lastFileActivity: new Date('2026-04-01T00:00:00.000Z') })
   })
 
@@ -102,7 +102,7 @@ describe('findProjectFileStats', () => {
 
   it('a project that names no store falls back to the store an upload would go to', async () => {
     stores({})
-    jest.mocked(resolveProjectUploadTarget).mockResolvedValue({ ok: true, target: { mountPointId: 'store-picked', mountPointName: 'Files' } })
+    jest.mocked(getProjectDocumentStoreToRead).mockResolvedValue({ mountPointId: 'store-picked', mountPointName: 'Files' })
     const r = repos([], [{ mountPointId: 'store-picked', linkId: 'link-1', updatedAt: '2026-06-01T00:00:00.000Z' }])
     expect((await findProjectFileStats(['p1'], r)).get('p1')?.count).toBe(1)
   })

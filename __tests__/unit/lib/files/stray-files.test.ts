@@ -180,7 +180,7 @@ describe('surveyStrayFiles', () => {
     expect(survey.strayCount).toBe(2)
     expect(survey.uniqueCount).toBe(2)
     expect(mockResolveProjectStore).toHaveBeenCalledWith(
-      PROJECT_WITHOUT_STORE, expect.objectContaining({ requireEnabled: false }), expect.anything(),
+      PROJECT_WITHOUT_STORE, expect.objectContaining({ for: 'row' }), expect.anything(),
     )
   })
 

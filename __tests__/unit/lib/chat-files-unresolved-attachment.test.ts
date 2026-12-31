@@ -24,6 +24,7 @@ jest.mock('@/lib/file-storage/manager', () => ({
 
 jest.mock('@/lib/mount-index/hidden-from-characters', () => ({
   documentHiddenFromCharacters: jest.fn(async () => false),
+  whyOutOfSight: jest.fn(async () => null),
 }));
 
 import { loadChatFilesForLLM } from '@/lib/chat-files';

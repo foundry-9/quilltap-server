@@ -56,6 +56,14 @@ export class StoreShutError extends FileOpError {
   }
 }
 
+/** A read refused because the store may not be read (`assertStoreMayBeRead`). The sentence names no store and no folder. */
+export class StoreOutOfSightError extends FileOpError {
+  constructor(message: string) {
+    super(message, 'CONFLICT');
+    this.name = 'StoreOutOfSightError';
+  }
+}
+
 /**
  * A write refused for what it would reach through a hard link: a store that takes
  * no write, or a place nobody could look at. Its sentence names that store, a path
@@ -88,6 +96,15 @@ export class StoppedPartWayError extends FileOpError {
     this.name = StoppedPartWayError.NAME;
   }
 }
+
+/**
+ * The same where that store is out of sight: its name is on its card, and the sentence
+ * says nothing of what is in its folder but that this file is.
+ */
+export const linkedStoreUnseenError = (relativePath: string, storeName: string): ReachesElsewhereError => new ReachesElsewhereError(
+  `${relativePath} is also in the document store "${storeName}" (a hard link), so a write would change both, and the folder of that store has not been scanned here yet. Nothing was written. Unfreeze the store in the Scriptorium, let the scan finish and try again.`,
+  'CONFLICT',
+);
 
 /** The refusal of a write that would also change the file's other name in a store that takes none. */
 export function linkedStoreShutError(relativePath: string, otherPath: string, why: string): ReachesElsewhereError {

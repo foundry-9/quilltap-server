@@ -27,6 +27,7 @@ import {
 import { serializeFrontmatter } from '@/lib/doc-edit/markdown-parser';
 import type { Character } from '@/lib/schemas/character.types';
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types';
+import { storeIsFrozen } from '@/lib/mount-index/capabilities';
 import { normalizePronounGuidance } from '@/lib/wardrobe/pronoun-guidance';
 import { slugify } from '@/lib/utils/slug';
 
@@ -97,7 +98,7 @@ async function linkCharacterToVault(characterId: string, mountPointId: string): 
  * The vault mount-point ids belonging to **archived** characters.
  *
  * An archived character is a tombstone: its row survives, its vault is pruned
- * but still enabled and still enumerable by `docMountPoints.findEnabled()`.
+ * but still readable and still enumerable by `docMountPoints.findReadable()`.
  * Operator surfaces that walk every store (the global search bar's Documents
  * chip) subtract this set, so a tombstone's leftovers never become a click
  * target that leads back to an edit path the archive guards exist to prevent.
@@ -207,7 +208,9 @@ async function findAdoptableVault(
 ): Promise<AdoptableStore | null> {
   const repos = getRepositories();
   const vaultName = vaultNameFor(character.name);
-  const sameName = (await repos.docMountPoints.findByName(vaultName)).filter((mp) => mp.storeType === 'character');
+  const sameName = (await repos.docMountPoints.findByName(vaultName))
+    // What adopts it goes on to write into it, which a frozen one refuses.
+    .filter((mp) => mp.storeType === 'character' && !storeIsFrozen(mp));
   const populated: AdoptableStore[] = [];
   for (const mp of sameName) {
     if (mp.mountType !== 'database') {

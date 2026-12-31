@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 
-import type { DocumentStore } from '@/lib/library/document-stores';
+import { frozenHint, frozenNotice, type DocumentStore } from '@/lib/library/document-stores';
+import { storeIsFrozen } from '@/lib/mount-index/capabilities';
 import { formatBytes } from '@/lib/utils/format-bytes';
 
 import { ActivateOnKey } from '../../ui/activate-on-key';
@@ -94,8 +95,8 @@ const MOUNT_BADGES: Record<DocumentStore['mountType'], { look: string; label: st
             </span>
           }
         }
-        @if (!store().enabled) {
-          <span class="qt-badge-disabled inline-flex items-center">Disabled</span>
+        @if (frozen()) {
+          <span class="qt-badge-disabled inline-flex items-center" [attr.title]="hint()">Frozen</span>
         }
       </div>
 
@@ -114,6 +115,9 @@ const MOUNT_BADGES: Record<DocumentStore['mountType'], { look: string; label: st
         </div>
       </div>
 
+      @if (notice(); as said) {
+        <p class="qt-alert-warning mb-3 qt-text-small">{{ said }}</p>
+      }
       @if (store().strandedInFolder) {
         <p class="qt-alert-warning mb-3 qt-text-small">
           This store has strayed. Quilltap looks for it in its own ledgers, so while it lodges in a folder much of
@@ -174,10 +178,10 @@ const MOUNT_BADGES: Record<DocumentStore['mountType'], { look: string; label: st
         <button
           type="button"
           class="qt-button-secondary qt-shadow-sm hover:qt-text-destructive"
-          [class]="converting() ? 'opacity-50 cursor-not-allowed' : ''"
-          title="Delete document store"
+          [class]="busy() ? 'opacity-50 cursor-not-allowed' : ''"
+          [attr.title]="deleteHint()"
           aria-label="Delete document store"
-          [disabled]="converting()"
+          [disabled]="busy()"
           (click)="deleteAsked.emit()"
         >
           <qt-icon name="trash" class="w-4 h-4" />
@@ -210,7 +214,19 @@ export class StoreCard {
 
   protected readonly converting = computed(() => ['converting', 'deconverting'].includes(this.store().conversionStatus));
   protected readonly scanningNow = computed(() => this.scanning() || this.store().scanStatus === 'scanning');
+  protected readonly frozen = computed(() => storeIsFrozen(this.store()));
+  protected readonly hint = computed(() => frozenHint(this.store()));
+  protected readonly notice = computed(() => frozenNotice(this.store()));
   protected readonly busy = computed(() => this.scanningNow() || this.converting());
+
+  /** Why Delete waits, or what it does. The server refuses it during a scan and a conversion. */
+  protected readonly deleteHint = computed(() =>
+    this.scanningNow()
+      ? 'The shelves are being gone through; wait for the scan to finish before you do away with the store'
+      : this.converting()
+        ? 'The store is being moved; wait for that to finish before you do away with it'
+        : 'Delete document store',
+  );
 
   protected onCardClick(event: MouseEvent): void {
     // The card's own buttons answer for themselves.

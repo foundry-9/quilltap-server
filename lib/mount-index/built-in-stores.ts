@@ -12,7 +12,12 @@
  * a new store would take the name the archive's own needs.
  *
  * Which store is which is the pointer in `instance_settings`, never the name:
- * a person may rename one.
+ * a person may rename one ({@link builtInStoreName}).
+ *
+ * None of the three can be frozen (#1512): Quilltap keeps its own records in them,
+ * and would lose what it could not write. `updateStore` refuses it, and an import
+ * or a restore that brings one in frozen opens it ({@link openRestoredBuiltInStores}).
+ * One that an older version switched off stays as it is found, and a start says so.
  *
  * Parent process only.
  *
@@ -31,6 +36,7 @@ import { publicErrorMessage } from '@/lib/public-error-text';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { getRepositories } from '@/lib/repositories/factory';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
+import { storeIsFrozen } from './capabilities';
 import { isStoreShut } from './file-op-error';
 import { ensureFolderPath } from './folder-paths';
 import { nextUniqueMountPointName } from './unique-mount-point-name';
@@ -49,6 +55,53 @@ export const BUILT_IN_STORES = [
 ] as const;
 
 type BuiltInStore = (typeof BUILT_IN_STORES)[number];
+
+/**
+ * What the store `id` is called when it is one of the three, whatever it is named
+ * now; null for any other store.
+ *
+ * @throws when a pointer cannot be read: that is not "no built-in store"
+ */
+export function builtInStoreName(id: string): BuiltInStore['name'] | null {
+  return BUILT_IN_STORES.find(({ pointer }) => readInstanceSettingTextSync(pointer) === id)?.name ?? null;
+}
+
+/** What is said of a built-in store that came frozen in an import or a backup. */
+export const builtInOpenedWarning = (name: string): string =>
+  `Document store "${name}" was frozen in the file. It is one of the stores that Quilltap keeps its own records in, and those cannot be frozen, so it was brought in unfrozen.`;
+
+/**
+ * After a restore has written its stores and its pointers: open each built-in store
+ * that it brought in frozen, and that is kept in the database. `restored` are the ids of the stores it wrote; one that
+ * was here before is left as it is.
+ *
+ * @returns a sentence for the person about each
+ */
+export async function openRestoredBuiltInStores(restored: ReadonlySet<string>): Promise<string[]> {
+  const said: string[] = [];
+  const { docMountPoints } = getRepositories();
+  for (const { pointer, name } of BUILT_IN_STORES) {
+    try {
+      const id = readInstanceSettingTextSync(pointer);
+      if (!id || !restored.has(id)) continue;
+      const store = await withStrictRepositoryFailures(() => docMountPoints.findById(id));
+      if (!store || !storeIsFrozen(store)) continue;
+      // One that an old version left in a folder waits for a person, like any other
+      // folder that a backup names (`storeOutOfSight`).
+      if (store.mountType !== 'database') {
+        logger.debug('A restored built-in store reads a folder, and is left out of sight', { pointer, storeId: id });
+        continue;
+      }
+      if (!(await docMountPoints.updateSettingsUnlessConverting(id, { enabled: true }))) throw new Error('a conversion holds it');
+      logger.info('A built-in store came frozen in a backup, and was opened', { pointer, storeId: id });
+      said.push(builtInOpenedWarning(store.name));
+    } catch (error) {
+      logger.warn('A restored built-in store could not be opened', { pointer, error: getErrorMessage(error) });
+      said.push(`${name} may still be frozen: ${publicErrorMessage(error)} Look at it in the Scriptorium.`);
+    }
+  }
+  return said;
+}
 
 export interface BuiltInStoreResult {
   pointer: BuiltInStore['pointer'];
@@ -97,11 +150,18 @@ async function ensureAll(): Promise<BuiltInStoreResult[]> {
   return results;
 }
 
+const FOUND_FROZEN = 'A built-in store is frozen, so Quilltap cannot save its own records in it. Unfreeze it in the Scriptorium; it cannot be frozen again.';
+
 async function ensureOne({ pointer, name, folders }: BuiltInStore): Promise<BuiltInStoreResult> {
   const { docMountPoints } = getRepositories();
 
   const storedId = readInstanceSettingTextSync(pointer);
-  if (storedId && (await docMountPoints.findById(storedId))) return { pointer, storeId: storedId, how: 'kept' };
+  const kept = storedId ? await docMountPoints.findById(storedId) : null;
+  if (kept) {
+    // An older version could switch it off. It is left as it is, and the log says what stops.
+    if (storeIsFrozen(kept)) logger.warn(FOUND_FROZEN, { pointer, storeId: kept.id, name: kept.name });
+    return { pointer, storeId: kept.id, how: 'kept' };
+  }
 
   // A process that stopped between making the store and writing its pointer
   // left the store behind; so does a restore that could not write the pointer.
@@ -112,10 +172,11 @@ async function ensureOne({ pointer, name, folders }: BuiltInStore): Promise<Buil
   try {
     for (const folder of folders) await ensureFolderPath(storeId, folder);
   } catch (error) {
-    // One that was here and is switched off is adopted as it is: the pointer is
+    // One that was here and is frozen is adopted as it is: the pointer is
     // not a write into it. The writers make the folder of a file as they go.
     if (!orphan || !isStoreShut(error)) throw error;
     logger.info('Adopted a built-in store that takes no write now; its missing folders were not made', { pointer, storeId });
+    if (storeIsFrozen(orphan)) logger.warn(FOUND_FROZEN, { pointer, storeId, name: orphan.name });
   }
   // Last, so that a pointer never names a store that is half made.
   await setBuiltInStorePointer(pointer, storeId);
@@ -170,7 +231,7 @@ export async function ensureBuiltInStoresOrWarning(): Promise<string | null> {
 export async function replaceDeletedBuiltInStore(deletedId: string): Promise<string | null> {
   let wasBuiltIn: boolean;
   try {
-    wasBuiltIn = BUILT_IN_STORES.some(({ pointer }) => readInstanceSettingTextSync(pointer) === deletedId);
+    wasBuiltIn = builtInStoreName(deletedId) !== null;
   } catch (error) {
     // It may have been one: the pass below keeps what is there, or says what failed.
     logger.warn('Could not read whether a deleted store was a built-in one', { deletedId, error: getErrorMessage(error) });

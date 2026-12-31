@@ -1,6 +1,6 @@
 /**
  * The writers' guard: no write into a store that is being converted, is
- * switched off (#424, #1507) or is not there.
+ * frozen, which is what `enabled` off means (#424, #1507, #1512), or is not there.
  *
  * The rule is `assertStoreWritable` (`capabilities.ts`, pure, derived from
  * `deriveMountCapabilities`). This module is how server code asks it: it

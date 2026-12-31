@@ -1,8 +1,9 @@
 /**
- * A store that is switched off takes no sync (refactor 5.1, S9.P31, #1499):
- * whichever way the run goes, and in its preview, nothing changes in the store,
- * in the folder or in the sync's own record. The same holds for one switched off
- * while the sync is planned. A sync that has begun to change things finishes. A
+ * A store that is frozen takes no sync that would write into it (refactor 5.1,
+ * S9.P31, #1499): nothing changes in the store, in the folder or in the sync's own
+ * record. The same holds for one frozen while the sync is planned. A run that only
+ * reads the store goes ahead (S9.P33, #1512): a dry run, whichever way it looks,
+ * and a sync towards the disk; no row of the store changes. A sync that has begun to change things finishes. A
  * real instance and the real route, which is the one way
  * in: `quilltap stores sync` posts to it.
  */
@@ -172,26 +173,64 @@ afterAll(async () => {
   if (workDir) await fs.rm(workDir, { recursive: true, force: true });
 });
 
-describe('a sync of a store that is switched off', () => {
-  it.each([
-    ['both', false], ['to-store', false], ['to-disk', false],
-    ['both', true], ['to-store', true], ['to-disk', true],
-  ])('direction %s, dry run %s: is refused, and neither side nor the record changes', async (direction, dryRun) => {
+const FROZEN = () => `Cannot sync the document store "Boathouse ${count}": the store is frozen. Unfreeze it and try again.`;
+
+describe('a sync of a frozen store', () => {
+  it.each(['both', 'to-store'])('direction %s: is refused, and neither side nor the record changes', async (direction) => {
     await changedOnBothSides();
     await setStore({ enabled: false });
     const before = { rows: storeRows(), folder: await folderNow() };
     expect(before.folder).toHaveProperty([MANIFEST]);
 
-    const refused = await sync({ direction, dryRun });
+    const refused = await sync({ direction });
 
     expect({ rows: storeRows(), folder: await folderNow() }).toEqual(before);
     expect(refused.status).toBe(409);
-    expect(refused.body.error).toBe(`Cannot sync the document store "Boathouse ${count}": the store is disabled. Enable it and try again.`);
+    expect(refused.body.error).toBe(FROZEN());
 
-    // Switched on again, the same store syncs.
+    // Unfrozen, the same store syncs.
     await setStore({ enabled: true });
     expect((await sync()).body.summary.failed).toBe(0);
     await expectInStep();
+  });
+
+  it.each(['both', 'to-store', 'to-disk'])('a dry run, direction %s, answers with the plan of an open store, and nothing changes', async (direction) => {
+    await changedOnBothSides();
+    const open = await sync({ direction, dryRun: true });
+    await setStore({ enabled: false });
+    const before = { rows: storeRows(), folder: await folderNow() };
+
+    const frozen = await sync({ direction, dryRun: true });
+
+    expect(frozen.status).toBe(200);
+    expect(frozen.body.actions).toEqual(open.body.actions);
+    expect(frozen.body.actions.length).toBeGreaterThan(0);
+    expect({ rows: storeRows(), folder: await folderNow() }).toEqual(before);
+  });
+
+  it('towards the disk: the folder takes what the store has, and the store does not change', async () => {
+    await changedOnBothSides();
+    await setStore({ enabled: false });
+    const before = { rows: storeRows(), store: await repos().docMountPoints.findById(store) };
+
+    const done = await sync({ direction: 'to-disk' });
+
+    expect(done.status).toBe(200);
+    expect(done.body.summary.failed).toBe(0);
+    expect({ rows: storeRows(), store: await repos().docMountPoints.findById(store) }).toEqual(before);
+    expect(await textOnDisk('new-in-store.md')).toBe('new in the store');
+    expect(await textOnDisk('edited-in-store.md')).toBe('edited in the store');
+    // What only the folder has stays there for the store to take once it is open.
+    expect(await textOnDisk('new-on-disk.md')).toBe('new on disk');
+    expect(await textOnDisk('edited-on-disk.md')).toBe('edited on disk');
+    await setStore({ enabled: true });
+    expect((await sync()).body.summary.failed).toBe(0);
+    await expectInStep();
+  });
+
+  it.each([{ dryRun: true }, { direction: 'to-disk' }])('one that is being converted is refused all the same: %j', async (body) => {
+    await setStore({ conversionStatus: 'converting' });
+    expect((await sync(body)).status).toBe(409);
   });
 
   it('does not make the folder when it is not there', async () => {
@@ -202,8 +241,8 @@ describe('a sync of a store that is switched off', () => {
   });
 });
 
-describe('a store switched off, or no longer the same, while the sync is planned', () => {
-  it.each(['both', 'to-store', 'to-disk'])('direction %s: is refused, and neither side nor the record changes', async (direction) => {
+describe('a store frozen, or no longer the same, while the sync is planned', () => {
+  it.each(['both', 'to-store'])('direction %s: is refused, and neither side nor the record changes', async (direction) => {
     await changedOnBothSides();
     let before: object | undefined;
     mockAfterWalk = async () => {
@@ -217,10 +256,18 @@ describe('a store switched off, or no longer the same, while the sync is planned
     expect(before).toBeDefined();
     expect({ rows: storeRows(), folder: await folderNow() }).toEqual(before);
     expect(refused.status).toBe(409);
-    expect(refused.body.error).toContain('the store is disabled');
+    expect(refused.body.error).toContain('the store is frozen');
     await setStore({ enabled: true });
     expect((await sync()).body.summary.failed).toBe(0);
     await expectInStep();
+  });
+
+  it('direction to-disk: goes on, and the store does not change', async () => {
+    await changedOnBothSides();
+    let before: object | undefined;
+    mockAfterWalk = async () => { mockAfterWalk = undefined; await setStore({ enabled: false }); before = storeRows(); };
+    expect((await sync({ direction: 'to-disk' })).status).toBe(200);
+    expect(storeRows()).toEqual(before);
   });
 
   it.each([

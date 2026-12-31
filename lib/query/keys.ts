@@ -72,12 +72,18 @@ export const queryKeys = {
      */
     existing: (ids: readonly string[]) => ['chats', 'list', 'existing', [...ids].sort()] as const,
     state: (id: string) => ['chats', id, 'state'] as const,
-    photoAlbums: (id: string) => ['chats', id, 'photo-albums'] as const,
+    photoAlbums: (id: string) => ['chats', 'store-choices', 'photo-albums', id] as const,
+    /**
+     * Prefix of a chat's lists of stores to open or to save into (`photoAlbums`,
+     * `accessibleStores`, `groupStores`), whichever chat asked: a store joins or
+     * leaves them when it is made, renamed, frozen or unfrozen.
+     */
+    storeChoices: ['chats', 'store-choices'] as const,
     /** Document stores this chat can reach (`?action=accessible-stores`); `all` = "Look everywhere". */
-    accessibleStores: (id: string, all: boolean) => ['chats', id, 'accessible-stores', all] as const,
+    accessibleStores: (id: string, all: boolean) => ['chats', 'store-choices', 'accessible-stores', id, all] as const,
     /** Documents lately open, this chat's first (`?action=recent-documents`). */
     recentDocuments: (id: string) => ['chats', id, 'recent-documents'] as const,
-    groupStores: (id: string) => ['chats', id, 'group-stores'] as const,
+    groupStores: (id: string) => ['chats', 'store-choices', 'group-stores', id] as const,
     background: (id: string) => ['chats', id, 'background'] as const,
     /**
      * Every image in one conversation, from `?action=gallery`. Also the source
@@ -201,7 +207,9 @@ export const queryKeys = {
     /** One group's members (`?action=members`). */
     members: (id: string) => ['groups', id, 'members'] as const,
     /** The group's linked stores (`/api/v1/groups/{id}/mount-points`). */
-    stores: (id: string) => ['groups', id, 'stores'] as const,
+    stores: (id: string) => ['groups', 'stores', id] as const,
+    /** Prefix of every group's `stores(id)`. */
+    storeLists: ['groups', 'stores'] as const,
     /** Prefix of every `byCharacters(...)` key — invalidate after a group write. */
     byCharactersAll: ['groups', 'by-characters'] as const,
     /** Groups any of these characters belongs to; keyed by comma-joined, sorted ids. */
@@ -369,7 +377,7 @@ export const queryKeys = {
      */
     interventions: (chatId: string) => ['custom-tools', chatId, 'interventions'] as const,
     /**
-     * Pascal's Workbench: every definition in every enabled store, no
+     * Pascal's Workbench: every definition in every store, no
      * per-invoker shadowing. Fresh per request, same doctrine as `byChat`.
      */
     library: () => ['custom-tools', 'library'] as const,

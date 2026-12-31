@@ -53,9 +53,9 @@ const {
 const whole = (...mountPointIds: string[]) => ({ mountPointIds, unread: [] })
 
 type PoolArgs = Parameters<typeof resolveTieredMountPoolWith>
-/** The walk with today's per-call defaults spelled out: roster open, disabled stores kept. */
+/** The walk with today's per-call defaults spelled out: roster open, stores out of sight kept. */
 const resolveTieredMountPool = (ctx: PoolArgs[0], opts: Partial<PoolArgs[1]> = {}) =>
-  resolveTieredMountPoolWith(ctx, { roster: 'open', enabled: 'ignore', ...opts })
+  resolveTieredMountPoolWith(ctx, { roster: 'open', outOfSight: 'keep', ...opts })
 
 describe('tiered-mount-pool', () => {
   beforeEach(() => {
@@ -193,17 +193,19 @@ describe('tiered-mount-pool', () => {
       expect(open.projectMountPointIds).toEqual(['p1'])
     })
 
-    it("enabled: 'require' drops disabled stores, General included; 'ignore' keeps them", async () => {
+    it("outOfSight: 'drop' drops stores that may not be read, General included; 'keep' keeps them; a frozen store is always there", async () => {
       mockFindProjectMountLinks.mockResolvedValue([{ mountPointId: 'p-on' }, { mountPointId: 'p-off' }])
       mockGetGeneralMountPointId.mockResolvedValue('global')
-      mockFindMountById.mockImplementation(async (id: unknown) => ({ id, enabled: id !== 'p-off' && id !== 'global' }))
+      mockFindMountById.mockImplementation(async (id: unknown) => ({
+        id, enabled: id !== 'p-off' && id !== 'global' && id !== 'char', mountType: id === 'char' ? 'database' : 'filesystem',
+      }))
 
-      const required = await resolveTieredMountPool({ characterMountPointId: 'char', projectId: 'proj1' }, { enabled: 'require' })
+      const required = await resolveTieredMountPool({ characterMountPointId: 'char', projectId: 'proj1' }, { outOfSight: 'drop' })
       expect(required.projectMountPointIds).toEqual(['p-on'])
       expect(required.globalMountPointId).toBeNull()
       expect(required.characterMountPointId).toBe('char')
 
-      const ignored = await resolveTieredMountPool({ characterMountPointId: 'char', projectId: 'proj1' }, { enabled: 'ignore' })
+      const ignored = await resolveTieredMountPool({ characterMountPointId: 'char', projectId: 'proj1' }, { outOfSight: 'keep' })
       expect(ignored.projectMountPointIds).toEqual(['p-on', 'p-off'])
       expect(ignored.globalMountPointId).toBe('global')
     })

@@ -10,6 +10,9 @@
 // The `[id]` route serves a link: the name it gives is the link's stored leaf.
 const mockResolveStoredFile = jest.fn();
 const mockReadStoredFileBytes = jest.fn();
+// Whether the store may be read is `stores-out-of-sight.integration.test.ts`'s to ask.
+jest.mock('@/lib/mount-index/read-file', () => ({ assertLinkMayBeViewed: jest.fn(async () => undefined) }));
+
 jest.mock('@/lib/files/stored-file-ref', () => ({
   resolveStoredFile: (...args: unknown[]) => mockResolveStoredFile(...args),
   readStoredFileBytes: (...args: unknown[]) => mockReadStoredFileBytes(...args),
@@ -42,6 +45,7 @@ import { handleDownloadFile } from '@/server/routes/v1/files/[id]/actions/downlo
 import { GET as blobsGet } from '@/server/routes/v1/mount-points/[id]/blobs/[...path]/route';
 import { getServerSession } from '@/lib/auth/session';
 import { getRepositories, getRepositoriesSafe } from '@/lib/repositories/factory';
+import { fakeRepositories } from '@/__tests__/helpers/fake-repositories';
 import {
   createMockRepositoryContainer,
   setupAuthMocks,
@@ -139,16 +143,20 @@ describe('GET /api/v1/mount-points/[id]/blobs/[...path]', () => {
     jest.mocked(getRepositories).mockReturnValue(mockRepos as never);
     jest.mocked(getRepositoriesSafe).mockResolvedValue(mockRepos as never);
     setupAuthMocks(jest.mocked(getServerSession) as unknown as Parameters<typeof setupAuthMocks>[0], mockRepos);
-    (mockRepos as unknown as Record<string, unknown>).docMountBlobs = {
-      findByMountPointAndPath: jest.fn().mockResolvedValue({
-        id: 'blob-1',
-        storedMimeType: 'image/webp',
-        sizeBytes: 3,
-        sha256: 'sha-1',
-        originalFileName: ASCII_NAME,
-      }),
-      readData: jest.fn().mockResolvedValue(Buffer.from([1, 2, 3])),
-    };
+    const { container } = fakeRepositories({
+      docMountPoints: { findById: async () => ({ id: 'm-1', mountType: 'database', enabled: true }) as never },
+      docMountBlobs: {
+        findByMountPointAndPath: jest.fn(async () => ({
+          id: 'blob-1',
+          storedMimeType: 'image/webp',
+          sizeBytes: 3,
+          sha256: 'sha-1',
+          originalFileName: ASCII_NAME,
+        })) as never,
+        readData: jest.fn(async () => Buffer.from([1, 2, 3])),
+      },
+    });
+    Object.assign(mockRepos, { docMountPoints: container.docMountPoints, docMountBlobs: container.docMountBlobs });
   }
 
   async function fetchBlob(query: string): Promise<Response> {

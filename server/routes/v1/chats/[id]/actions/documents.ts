@@ -17,6 +17,7 @@
  */
 
 import { z } from 'zod';
+import { storeMayBeRead } from '@/lib/mount-index/capabilities';
 import { logger } from '@/lib/logger';
 import { successResponse, badRequest, notFound, serverError, errorResponse, type ApiResponse } from '@/lib/api/responses';
 import type { RequestContext } from '@/lib/api/middleware';
@@ -26,7 +27,7 @@ import { resolveCastPool } from '@/lib/mount-index/reach';
 import {
   resolveOperatorDocPath,
   classifyResolvedTarget,
-  listAllEnabledStores,
+  listAllReadableStores,
   resolveGeneralLibrary,
   documentAccessContextForChat,
   storeOptionFor,
@@ -218,7 +219,7 @@ export async function handleRecentDocuments(
  * and Quilltap General ("General library", returned as `generalLibrary`).
  *
  * When `opts.all` is set (the picker's "look everywhere" mode) the chat-reach
- * restriction is dropped and EVERY enabled store is returned — character vaults
+ * restriction is dropped and EVERY store that may be read is returned — character vaults
  * labelled by their owning character's name — still holding back only the
  * project-official mount and Quilltap General. The operator may open any of these because the
  * operator document actions resolve with `operatorOverride`.
@@ -248,7 +249,7 @@ export async function handleAccessibleStores(
       if (project?.officialMountPointId) {
         seen.add(project.officialMountPointId);
         const officialMp = await repos.docMountPoints.findById(project.officialMountPointId);
-        if (officialMp?.enabled) {
+        if (officialMp && storeMayBeRead(officialMp)) {
           projectLibrary = {
             mountPointId: officialMp.id,
             name: officialMp.name,
@@ -271,8 +272,8 @@ export async function handleAccessibleStores(
     let stores: AccessibleStoreOption[];
 
     if (opts.all) {
-      // "Look everywhere": every enabled store, regardless of chat reach.
-      stores = await listAllEnabledStores(repos, { exclude: seen, groupMountIds });
+      // "Look everywhere": every store that may be read, regardless of chat reach.
+      stores = await listAllReadableStores(repos, { exclude: seen, groupMountIds });
     } else {
       // Default: only stores reachable from this chat, nearest tier first
       // (character > group > project).
@@ -282,7 +283,7 @@ export async function handleAccessibleStores(
       for (const { characterId, mountPointId } of reach.castVaults) {
         if (seen.has(mountPointId)) continue;
         const mp = await repos.docMountPoints.findById(mountPointId);
-        if (!mp) continue;
+        if (!mp || !storeMayBeRead(mp)) continue;
         const character = await readOr(null, () => repos.characters.findByIdRaw(characterId), 'the vault is listed without the name of its character');
         stores.push(storeOptionFor(mp, 'character', {
           owner: { id: characterId, name: character?.name },
@@ -295,7 +296,7 @@ export async function handleAccessibleStores(
       for (const id of reach.groupMountPointIds) {
         if (seen.has(id)) continue;
         const mp = await repos.docMountPoints.findById(id);
-        if (!mp || !mp.enabled) continue;
+        if (!mp || !storeMayBeRead(mp)) continue;
         stores.push(storeOptionFor(mp, 'document-store', { isGroupStore: true }));
         seen.add(mp.id);
       }
@@ -304,7 +305,7 @@ export async function handleAccessibleStores(
       for (const id of reach.projectMountPointIds) {
         if (seen.has(id)) continue;
         const mp = await repos.docMountPoints.findById(id);
-        if (!mp) continue;
+        if (!mp || !storeMayBeRead(mp)) continue;
         stores.push(storeOptionFor(mp, 'document-store'));
         seen.add(mp.id);
       }

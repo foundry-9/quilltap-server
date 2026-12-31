@@ -133,7 +133,7 @@ it.each(Object.entries(CHANGES))('%s: 409 with the reason while the store is swi
     await repos().docMountPoints.update(id, { enabled: true } as never);
   }
   expect(refused).toMatchObject({ status: 409, body: { error: expect.stringContaining(name) } });
-  expect(refused.body.error).toMatch(/disabled|switched off/);
+  expect(refused.body.error).toMatch(/the store is frozen/);
   const done = await ask();
   expect([200, 201]).toContain(done.status);
 });
@@ -144,7 +144,7 @@ it('a picture is refused before its provider is asked for it', async () => {
   await repos().docMountPoints.update(lantern, { enabled: false } as never);
   try {
     const answer = await call(images.POST, 'POST', 'images?action=generate', { prompt: 'A brass lamp', profileId: imageProfileId });
-    expect(answer).toMatchObject({ status: 409, body: { error: expect.stringContaining('is disabled') } });
+    expect(answer).toMatchObject({ status: 409, body: { error: expect.stringContaining('is frozen') } });
     expect(fetched).not.toHaveBeenCalled();
   } finally {
     await repos().docMountPoints.update(lantern, { enabled: true } as never);
@@ -175,7 +175,7 @@ it('a new background for a chat in a project: 409 while its store is switched of
   } as never)).id;
   const ask = () => call(chat.POST, 'POST', `chats/${id}?action=regenerate-background`, {}, id);
   await repos().docMountPoints.update(projectStore, { enabled: false } as never);
-  expect(await ask()).toMatchObject({ status: 409, body: { error: expect.stringMatching(/disabled/) } });
+  expect(await ask()).toMatchObject({ status: 409, body: { error: expect.stringMatching(/frozen/) } });
   getRawDatabase()!.prepare('UPDATE projects SET officialMountPointId = NULL WHERE id = ?').run(projectId);
   expect(await ask()).toMatchObject({ status: 409, body: { error: expect.stringMatching(/nowhere to be kept/) } });
 });

@@ -30,7 +30,7 @@ afterEach(async () => {
   await fs.rm(root, { recursive: true, force: true })
 })
 
-const store = () => ({ id: 'mp-shelf', name: 'Shelf', storeType: 'documents' as const, mountType: 'filesystem' as const, basePath: shelf })
+const store = () => ({ id: 'mp-shelf', name: 'Shelf', storeType: 'documents' as const, mountType: 'filesystem' as const, basePath: shelf, enabled: true, conversionStatus: 'idle' as const, lastScannedAt: null })
 const repos = () => fakeRepositories({
   docMountFileLinks: {
     findBySha256: async () => [{ id: 'link-1', mountPointId: 'mp-shelf', relativePath: 'pictures/quay.webp', createdAt: '2026-01-01', extractedText: null }] as never,

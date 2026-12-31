@@ -305,7 +305,7 @@ export const GET = createContextHandler(async (req, context) => {
       logger.debug('[UI Search v1] Read one page of memories', { returned: results.length, total });
     }
 
-    // Search documents across every enabled document store (if requested)
+    // Search documents across every document store that may be read (if requested)
     if (requestedTypes.includes('documents')) {
       const { results: documentMatches, totalCount: documentsFound, ...leftOut } = await searchDocumentText(query, {
         limit: DOCUMENT_SEARCH_LIMIT,

@@ -168,7 +168,7 @@ export async function resolveConsultReach(
     const peers = opaque || !chat ? [] : await collectPeerCharacterIdsForReads(docContext);
     const pool = await resolveTieredMountPool(
       { characterId, characterIds: peers.length > 0 ? peers : undefined, projectId },
-      { includeParticipants: !opaque, roster: 'gated', enabled: 'ignore' }
+      { includeParticipants: !opaque, roster: 'gated', outOfSight: 'keep' }
     );
     logger.debug('Custom tool research: chat reach resolved from the rolling character', {
       context: CONTEXT,

@@ -11,7 +11,7 @@ export const customTools = defineResource({
   routes: {
     '/api/v1/custom-tools': {
       GET: {
-        default: read('List every custom tool definition in every enabled store, valid or broken, with attachment badges'),
+        default: read('List every custom tool definition in every store that may be read, valid or broken, with attachment badges'),
         actions: {
           destinations: read('List the stores a definition can be saved to, grouped by what each is attached to'),
         },

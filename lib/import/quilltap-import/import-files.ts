@@ -473,7 +473,7 @@ async function importIncomingStoredFile(
           if (!(await storeTakesWrites(same.link.mountPointId, 'import.reuseStoredFile'))) {
             state.reusedByContent += 1;
             moduleLogger.debug('An imported file is here in a store that takes no write; its details stay out', { bundleId: file.bundleId, linkId: same.linkId });
-            warnings.push(`File "${file.fileName}" is already here. Its details were not imported, because its document store is switched off or being converted.`);
+            warnings.push(`File "${file.fileName}" is already here. Its details were not imported, because its document store is frozen or being converted.`);
             return { id: same.linkId };
           }
           const write = linkMetaWriteFor(file, tags, kept);
