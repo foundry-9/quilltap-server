@@ -23,71 +23,51 @@ import {
   jobChildEnvironment,
   runtimeRole,
 } from '@/lib/process/runtime'
-import { listSourceFiles, readSourceFiles, stripComments } from '../../../helpers/source-tree'
+import { defineFence } from '../../../helpers/fence'
 
-const RUNTIME_MODULE = 'lib/process/runtime.ts'
-const SCAN_ROOTS = ['lib', 'server', 'web/src']
-const EXTENSIONS = ['.ts', '.mts', '.js', '.mjs', '.cjs']
+defineFence({
+  name: 'only runtime.ts asks whether this is the job child',
+  door: 'lib/process/runtime.ts',
+  // lib/, server/, web/src/ and the files at the repository root, less Jest's own.
+  roots: ['.'],
+  extensions: ['.ts', '.mts', '.js', '.mjs', '.cjs'],
+  exclude: [/^(?!(?:lib|server|web\/src)\/)[^/]+\//, /^jest\./],
+  sees: [
+    'lib/process/runtime.ts',
+    'lib/background-jobs/host/processor-host.ts',
+    'lib/logger.ts',
+    'server/main.ts',
+    'web/src/main.ts',
+    'vite.config.mts',
+  ],
+  find: [
+    /process\.env(?:\?\.|\.)QUILLTAP_JOB_CHILD\b/,
+    /process\.env(?:\?\.)?\[\s*['"`]QUILLTAP_JOB_CHILD['"`]\s*\]/,
+    /(?<![\w$])['"]?QUILLTAP_JOB_CHILD['"]?\s*:/,
+    /typeof\s+process(?:\?\.|\.)send\b/,
+  ],
+  allowed: { 'lib/process/runtime.ts': 'the door itself, which reads both' },
+  catches: [
+    "const child = process.env.QUILLTAP_JOB_CHILD === '1'",
+    "const child = process.env['QUILLTAP_JOB_CHILD'] === '1'",
+    "fork(entry, { env: { QUILLTAP_JOB_CHILD: '1' } })",
+    "if (typeof process.send === 'function') report()",
+  ],
+  passes: ['if (isJobChild()) return', 'fork(entry, { env: jobChildEnvironment() })'],
+})
 
-/** The source files at the repository root (`vite.config.mts`, `eslint.config.mjs`, …), less Jest's own. */
-function rootEntryFiles(): string[] {
-  return listSourceFiles({ roots: ['.'], extensions: EXTENSIONS }).filter(
-    (rel) => !rel.includes('/') && !rel.startsWith('jest.'),
-  )
-}
-
-const FORBIDDEN: Array<{ what: string; pattern: RegExp }> = [
-  { what: 'reads process.env.QUILLTAP_JOB_CHILD', pattern: /process\.env(?:\?\.|\.)QUILLTAP_JOB_CHILD\b/g },
-  { what: "reads process.env['QUILLTAP_JOB_CHILD']", pattern: /process\.env(?:\?\.)?\[\s*['"`]QUILLTAP_JOB_CHILD['"`]\s*\]/g },
-  { what: 'writes a QUILLTAP_JOB_CHILD: key', pattern: /(?<![\w$])['"]?QUILLTAP_JOB_CHILD['"]?\s*:/g },
-  { what: 'tests typeof process.send', pattern: /typeof\s+process(?:\?\.|\.)send\b/g },
-]
-
-function lineOf(text: string, index: number): number {
-  return text.slice(0, index).split('\n').length
-}
-
-describe('runtime-role chokepoint', () => {
-  const files = readSourceFiles({
-    roots: [...SCAN_ROOTS, ...rootEntryFiles()],
-    extensions: EXTENSIONS,
-  })
-
-  it('scans the tree, the root entry files included (the scan is not empty)', () => {
-    const scanned = files.map((f) => f.rel)
-    expect(scanned).toEqual(
-      expect.arrayContaining([
-        RUNTIME_MODULE,
-        'lib/background-jobs/host/processor-host.ts',
-        'lib/logger.ts',
-        'server/main.ts',
-        'vite.config.mts',
-      ]),
-    )
-  })
-
-  it('reads the job-child variable and the parent channel only in runtime.ts', () => {
-    const offenders: string[] = []
-    for (const { rel, text } of files) {
-      if (rel === RUNTIME_MODULE) continue
-      const code = stripComments(text)
-      for (const { what, pattern } of FORBIDDEN) {
-        for (const match of code.matchAll(pattern)) {
-          offenders.push(`${rel}:${lineOf(code, match.index ?? 0)} ${what}; use lib/process/runtime.ts`)
-        }
-      }
-    }
-    expect(offenders).toEqual([])
-  })
-
-  it('runtime.ts imports nothing', () => {
-    const runtime = files.find((f) => f.rel === RUNTIME_MODULE)
-    expect(runtime).toBeDefined()
-    const code = stripComments(runtime!.text)
-    expect(code).not.toMatch(/^\s*import\b/m)
-    expect(code).not.toMatch(/\brequire\s*\(/)
-    expect(code).not.toMatch(/\bimport\s*\(/)
-  })
+defineFence({
+  name: 'runtime.ts imports nothing',
+  door: 'a module above it, so that the browser and the job child can load runtime.ts',
+  roots: ['lib/process/runtime.ts'],
+  sees: ['lib/process/runtime.ts'],
+  find: [/^\s*import\b/m, /\brequire\s*\(/, /\bimport\s*\(/],
+  catches: [
+    "import { logger } from '../logger'",
+    "const { logger } = require('../logger')",
+    "const { logger } = await import('../logger')",
+  ],
+  passes: ["export const isJobChild = (): boolean => flag() === '1'"],
 })
 
 describe('runtime-role predicates', () => {

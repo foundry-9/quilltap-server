@@ -15,27 +15,33 @@ import { describe, it, expect, beforeEach, afterEach } from '@jest/globals';
 import { promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';
-import { readSourceFiles } from '../../../../helpers/source-tree';
+import { defineFence } from '../../../../helpers/fence';
 import { DiskPathEscapeError, readDiskFile } from '@/lib/mount-index/sync/apply-disk';
 
-const DISK_ADAPTER_MODULES = new Set(['apply-disk.ts', 'walk-disk.ts', 'manifest.ts']);
-const FS_IMPORT = /from ['"](node:)?fs(\/promises)?['"]|import\(['"](node:)?fs(\/promises)?['"]\)|require\(['"](node:)?fs(\/promises)?['"]\)/;
+defineFence({
+  name: 'only the disk adapter modules of the sync engine import fs',
+  door: 'the disk adapter: apply-disk.ts, walk-disk.ts or manifest.ts',
+  roots: ['lib/mount-index/sync'],
+  extensions: ['.ts'],
+  // The sync modules sit directly in the folder; its subfolders are not scanned.
+  exclude: [/^lib\/mount-index\/sync\/[^/]+\//],
+  sees: ['lib/mount-index/sync/apply-disk.ts', 'lib/mount-index/sync/walk-disk.ts', 'lib/mount-index/sync/manifest.ts'],
+  find: /from ['"](?:node:)?fs(?:\/promises)?['"]|import\(['"](?:node:)?fs(?:\/promises)?['"]\)|require\(['"](?:node:)?fs(?:\/promises)?['"]\)/,
+  allowed: {
+    'lib/mount-index/sync/apply-disk.ts': 'the disk adapter: the applier',
+    'lib/mount-index/sync/walk-disk.ts': 'the disk adapter: the walk',
+    'lib/mount-index/sync/manifest.ts': 'the disk adapter: the manifest',
+  },
+  catches: [
+    "import { promises as fs } from 'fs'",
+    "import fs from 'node:fs/promises'",
+    "const fs = await import('node:fs')",
+    "const fs = require('fs')",
+  ],
+  passes: ["import { readDiskFile } from './apply-disk'", "import path from 'node:path'"],
+});
 
 describe('sync engine disk boundary', () => {
-  it('only the disk adapter modules import fs', () => {
-    // The sync modules sit directly in the folder; its subfolders are not scanned.
-    const offenders = readSourceFiles({
-      roots: ['lib/mount-index/sync'],
-      extensions: ['.ts'],
-      includeTests: true,
-      exclude: [/^lib\/mount-index\/sync\/[^/]+\//],
-    })
-      .filter(({ rel }) => !DISK_ADAPTER_MODULES.has(path.basename(rel)))
-      .filter(({ text }) => FS_IMPORT.test(text))
-      .map(({ rel }) => path.basename(rel));
-    expect(offenders).toEqual([]);
-  });
-
   describe('readDiskFile', () => {
     let dir: string;
 

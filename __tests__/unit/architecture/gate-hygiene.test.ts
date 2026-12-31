@@ -318,6 +318,7 @@ const OTHER_FORM: Readonly<Record<string, string>> = {
   '__tests__/unit/cli/cli-sql.test.ts': 'a rule over the comments, which a fence blanks',
   '__tests__/unit/lib/chat/name-roster-chokepoint.test.ts': 'five named scans each ask the roster',
   '__tests__/unit/lib/api/path-taken-answered.test.ts': 'a fence, whose pattern is the calls of the whole tree followed back',
+  'packages/quilltap/lib/__tests__/cli-chokepoints.test.js': 'fences, and a rule over the CLI tests themselves',
   // The path is of a file that runs. What the test reads is what that wrote.
   '__tests__/unit/config/child-bundle-import-meta.test.ts': "reads the built bundle and the server's list of packages",
   '__tests__/unit/lib/cli-core/plugin-kit-inline-sdk.test.ts': 'builds a plugin and reads its bundle',

@@ -12,39 +12,21 @@
  * it leaves the converted file in TRUNCATE for the next open to reconfigure.
  */
 
-import fs from 'node:fs'
-import path from 'node:path'
-import { readSourceFiles } from '../../../../../helpers/source-tree'
+import { defineFence } from '../../../../../helpers/fence'
 
-const ROOT = path.resolve(__dirname, '../../../../../..')
-const SCAN_DIRS = ['server', 'lib', 'migrations', 'scripts', 'packages/quilltap/lib', 'packages/quilltap/bin']
-const ALLOWED = new Set([
-  'lib/database/backends/sqlite/journal-mode.ts',
-  'lib/startup/db-encryption-converter.ts',
-])
-
-describe('journal-mode chokepoint', () => {
-  it('no file but the door sets journal_mode', () => {
-    const offenders: string[] = []
-    for (const { rel, text } of readSourceFiles({
-      roots: SCAN_DIRS,
-      extensions: ['.ts', '.tsx', '.js', '.mjs', '.cjs'],
-      // A generated CLI bundle's source is scanned where it lives.
-      exclude: [/\.generated\.js$/],
-    })) {
-      if (ALLOWED.has(rel)) continue
-      text.split('\n').forEach((line, i) => {
-        if (/journal_mode\s*=/i.test(line)) offenders.push(`${rel}:${i + 1}`)
-      })
-    }
-    expect(offenders).toEqual([])
-  })
-
-  it('the door itself still sets it', () => {
-    const door = fs.readFileSync(
-      path.join(ROOT, 'lib', 'database', 'backends', 'sqlite', 'journal-mode.ts'),
-      'utf8',
-    )
-    expect(door).toMatch(/journal_mode = \$\{wanted\}/)
-  })
+defineFence({
+  name: 'only the journal-mode door sets a journal mode',
+  door: 'applyJournalMode (lib/database/backends/sqlite/journal-mode.ts)',
+  roots: ['server', 'lib', 'migrations', 'scripts', 'packages/quilltap/lib', 'packages/quilltap/bin'],
+  extensions: ['.ts', '.tsx', '.js', '.mjs', '.cjs'],
+  // A generated CLI bundle's source is scanned where it lives.
+  exclude: [/\.generated\.js$/],
+  sees: ['lib/database/backends/sqlite/journal-mode.ts', 'packages/quilltap/bin/quilltap.js'],
+  find: /journal_mode\s*=/i,
+  allowed: {
+    'lib/database/backends/sqlite/journal-mode.ts': 'the door itself, which sets the mode',
+    'lib/startup/db-encryption-converter.ts': 'the rekey needs DELETE, and leaves the file in TRUNCATE',
+  },
+  catches: ["db.pragma('journal_mode = WAL')", "db.exec('PRAGMA journal_mode=DELETE')"],
+  passes: ["applyJournalMode(db, 'truncate')", "db.pragma('journal_mode')"],
 })

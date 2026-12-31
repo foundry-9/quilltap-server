@@ -18,7 +18,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { readSourceFiles } from '../../../helpers/source-tree';
+import { defineFence } from '../../../helpers/fence';
 
 import type * as ConfigModule from '@/lib/database/config';
 
@@ -160,21 +160,18 @@ describe('assertNoRetiredDatabasePathOverrides', () => {
   });
 });
 
-describe('the retirement holds everywhere', () => {
-  const DOOR = 'lib/database/config.ts';
-
-  it('no code but lib/database/config.ts reads the retired variables', () => {
-    const files = readSourceFiles({
-      roots: ['lib', 'migrations', 'scripts', 'packages/quilltap/lib', 'packages/quilltap/bin', 'server'],
-      extensions: ['.ts', '.tsx', '.js', '.mjs', '.cjs'],
-    });
-    const offenders: string[] = [];
-    for (const { rel, text } of files) {
-      if (rel === DOOR) continue;
-      text.split('\n').forEach((line, i) => {
-        if (/\bSQLITE_(PATH|LLM_LOGS_PATH|MOUNT_INDEX_PATH)\b/.test(line)) offenders.push(`${rel}:${i + 1}`);
-      });
-    }
-    expect(offenders).toEqual([]);
-  });
+defineFence({
+  name: 'only the database config reads the retired path variables',
+  door: 'QUILLTAP_DATA_DIR, through lib/database/config.ts',
+  roots: ['lib', 'migrations', 'scripts', 'packages/quilltap/lib', 'packages/quilltap/bin', 'server'],
+  extensions: ['.ts', '.tsx', '.js', '.mjs', '.cjs'],
+  sees: ['lib/database/config.ts', 'packages/quilltap/bin/quilltap.js'],
+  find: /\bSQLITE_(?:PATH|LLM_LOGS_PATH|MOUNT_INDEX_PATH)\b/,
+  allowed: { 'lib/database/config.ts': 'refuses a retired variable that is set' },
+  catches: [
+    'const file = process.env.SQLITE_PATH',
+    "const file = process.env['SQLITE_LLM_LOGS_PATH']",
+    'const { SQLITE_MOUNT_INDEX_PATH } = process.env',
+  ],
+  passes: ['const dir = process.env.QUILLTAP_DATA_DIR'],
 });

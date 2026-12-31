@@ -276,7 +276,7 @@ the README's "Output and exit codes").
   instance built from `docs/developer/DDL.md` (`__tests__/helpers/cli-fixture-instance.js`) and checks
   `data` with the validator in `lib/__tests__/helpers/schema-validate.js`.
 - **The tests that hold the line:** `cli-chokepoints.test.js` (`process.exit` only in bin; `console.*`
-  and `process.std*.write` only in `output.js`; `\x1b[` only in `output.js` and `colour.js`; the literal
+  and `process.std*.write` only in `output.js`; `\x1b[` only in `colour.js`; the literal
   3000 only as `start`'s default; `fetch(` and `localhost:` only in `server-client.js`), `envelope.test.js`,
   `exit-codes.integration.test.js` (one case per row of the table) and the schema test above.
 
@@ -284,7 +284,8 @@ the README's "Output and exit codes").
 
 Every call the CLI makes to a running Quilltap server goes through this module; `cli-chokepoints.test.js`
 holds that `fetch(` and `localhost:` appear nowhere else in `lib/` (the theme registry's two downloads
-and `download-manager.js` fetch from the internet, not from a Quilltap server, and are excepted). A
+fetch from the internet, not from a Quilltap server, and are the one exception; `download-manager.js` uses
+Node's `https` module). A
 handler asks `ctx.server({ need, why })`, which calls `connect(globals, ctx.instance(), …)` once per
 run and caches the client.
 
@@ -335,7 +336,7 @@ lookup through the dispatcher's context), `status-commands.test.js`, and the `fe
 
 ## Small shared modules: `lib/cli/`
 
-- `lib/cli/colour.js` (with `output.js`) is the only file that spells an ANSI escape (`colour.test.js`
+- `lib/cli/colour.js` is the only file that spells an ANSI escape (`colour.test.js`
   and `cli-chokepoints.test.js` hold the line, generated bundles excepted). Colour is off under
   `--json`. A command takes `palette(process.stdout)` (or `process.stderr`) and
   writes `${C.red}…${C.reset}`; each field is the escape when that stream is a terminal, `NO_COLOR` is

@@ -420,6 +420,7 @@
 
 #### Internal
 
+- Six tests that search the source for a forbidden form now use the shared fence helper, so an exception that no longer matches fails. Five such exceptions were found and removed.
 - Which chunks of a document store are embedded is decided in one place (`lib/mount-index/chunks-to-embed.ts`), for the embedding job and for everything that queues one: a document marked `embed: false` is left out, and a re-embed deletes any vectors it still has.
 - Ten tests that hold a rule in the source are written with `defineFence`, so an allowance that is no longer needed fails. Eight such allowances are gone. Nothing in the app changed.
 - Recovery of interrupted installs removes temp files a crash left beside a swap lock (`.locks/*.lock.<pid>.<hex>.tmp`, once settled). (#1466) A new gate, `ensure-loaded-callers.test.ts`, fails for a file that makes a provider without calling `ensurePluginsLoaded()`. `registryFailureKind` in `lib/plugins/registry-client.ts` is the one reading of a failed registry call. Thin tests named in #1469 were strengthened.

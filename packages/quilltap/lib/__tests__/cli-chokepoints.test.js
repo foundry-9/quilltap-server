@@ -6,16 +6,14 @@
  *   CliError and lib/cli/errors.js's table picks the status.
  * - Nothing in lib/ writes to the terminal itself: `console.*` and
  *   `process.stdout.write` / `process.stderr.write` appear only in
- *   lib/cli/output.js (so `console.log(JSON.stringify` does too).
- * - The ANSI escape `\x1b[` appears only in lib/cli/output.js and
- *   lib/cli/colour.js.
+ *   lib/cli/output.js; `console.log(JSON.stringify` appears nowhere.
+ * - The ANSI escape `\x1b[` appears only in lib/cli/colour.js.
  * - The literal 3000 appears only as `start`'s default listen port: no client
  *   command guesses a server's port (§8 item 7).
  * - Only lib/cli/server-client.js calls `fetch(` or spells `localhost:`, so
  *   every call to a Quilltap server is found, checked and timed by it (§5.6).
- *   theme-commands.js fetches theme bundles from the registry, and
- *   download-manager.js the server's files, from the internet: those are no
- *   Quilltap server and stay outside it.
+ *   theme-commands.js fetches theme bundles from the registry on the internet:
+ *   that is no Quilltap server and stays outside it.
  *
  * Generated bundles (`*.generated.js`) are built from the server's own
  * modules and are not scanned. Comments are stripped first.
@@ -23,6 +21,7 @@
 
 'use strict';
 
+const { defineFence } = require('../../../../__tests__/helpers/fence');
 const { readSourceFiles, stripComments } = require('../../../../__tests__/helpers/source-tree');
 
 const OUTPUT = 'packages/quilltap/lib/cli/output.js';
@@ -30,70 +29,96 @@ const COLOUR = 'packages/quilltap/lib/cli/colour.js';
 const BIN = 'packages/quilltap/bin/quilltap.js';
 const SERVER_CLIENT = 'packages/quilltap/lib/cli/server-client.js';
 
-const files = readSourceFiles({
+const CLI = {
   roots: ['packages/quilltap/lib', 'packages/quilltap/bin'],
   extensions: ['.js'],
-  exclude: [/\.generated\.js$/, /\/__tests__\//, /\/completion\//],
+  exclude: [/\.generated\.js$/, /\/completion\//],
+  sees: [OUTPUT, COLOUR, BIN, SERVER_CLIENT],
+};
+
+defineFence({
+  ...CLI,
+  name: 'process.exit appears only in bin/quilltap.js',
+  door: 'a CliError, whose status lib/cli/errors.js picks',
+  find: /\bprocess\.exit\b/,
+  allowed: { [BIN]: 'the one place that ends the process' },
+  catches: ['process.exit(1);'],
+  passes: ["throw new CliError('No such chat');", 'process.exitCode = 1;'],
 });
 
-/** `file:line` for every line (comments stripped) matching `re`, outside `allowed`. */
-function offenders(re, allowed) {
-  return files
-    .filter(({ rel }) => !allowed.includes(rel))
-    .flatMap(({ rel, text }) => stripComments(text).split('\n')
-      .map((line, i) => ({ rel, line, n: i + 1 })))
-    .filter(({ line }) => re.test(line))
-    .map(({ rel, n, line }) => `${rel}:${n}: ${line.trim()}`);
-}
+defineFence({
+  ...CLI,
+  name: 'only lib/cli/output.js writes to the terminal',
+  door: 'lib/cli/output.js',
+  find: /\bconsole\.[a-z]+\s*\(|\bprocess\.std(?:out|err)\.write\b/,
+  allowed: {
+    [OUTPUT]: 'the door itself, which writes',
+    [BIN]: 'the last error, when nothing else could print it',
+  },
+  catches: ["console.log('done');", "process.stderr.write('failed');"],
+  passes: ['const wide = process.stdout.isTTY;'],
+});
 
-describe('CLI chokepoints', () => {
-  it('scans the CLI', () => {
-    expect(files.map((f) => f.rel)).toEqual(expect.arrayContaining([OUTPUT, COLOUR, BIN]));
-  });
+defineFence({
+  ...CLI,
+  name: 'nothing prints JSON with console.log',
+  door: 'lib/cli/output.js',
+  find: /console\.log\(\s*JSON\.stringify/,
+  catches: ['console.log(JSON.stringify(rows));'],
+  passes: ['const text = JSON.stringify(rows);'],
+});
 
-  it('process.exit appears only in bin/quilltap.js', () => {
-    expect(offenders(/\bprocess\.exit\b/, [BIN])).toEqual([]);
-  });
+defineFence({
+  ...CLI,
+  name: 'the ANSI escape appears only in lib/cli/colour.js',
+  door: 'lib/cli/colour.js',
+  find: /\\x1b\[|\\u001b\[|\x1b\[/,
+  allowed: { [COLOUR]: 'the door itself, which holds the escapes' },
+  catches: [String.raw`const red = '\x1b[31m';`, String.raw`const red = '\u001b[31m';`, "const red = '\x1b[31m';"],
+  passes: ["const text = 'a[31m';"],
+});
 
-  it('only lib/cli/output.js writes to stdout or stderr', () => {
-    expect(offenders(/\bconsole\.[a-z]+\s*\(|process\.std(out|err)\.write\b/, [OUTPUT, BIN])).toEqual([]);
-  });
+defineFence({
+  ...CLI,
+  name: "the literal 3000 is only start's default listen port",
+  door: 'the address that lib/cli/server-client.js finds',
+  find: /(?:^|[^\d.])3000(?!\d)/,
+  allowed: {
+    'packages/quilltap/lib/cli/catalogue/core.js': { reason: "the help text of start's --port", matches: 1 },
+    'packages/quilltap/lib/cli/help.js': { reason: 'the help text of the default port', matches: 1 },
+    'packages/quilltap/lib/start-command.js': { reason: "start's default listen port", matches: 1 },
+  },
+  catches: ['const port = 3000;'],
+  passes: ['const wait = 30000;', 'const wait = 13000;'],
+});
 
-  it('console.log(JSON.stringify appears nowhere but lib/cli/output.js', () => {
-    expect(offenders(/console\.log\(\s*JSON\.stringify/, [OUTPUT])).toEqual([]);
-  });
+defineFence({
+  ...CLI,
+  name: 'only lib/cli/server-client.js calls fetch',
+  door: 'lib/cli/server-client.js',
+  find: /\bfetch\(/,
+  allowed: {
+    [SERVER_CLIENT]: 'the door itself, which calls the server',
+    'packages/quilltap/lib/theme-commands.js': {
+      reason: 'downloads theme bundles from the registry on the internet',
+      matches: 2,
+    },
+  },
+  catches: ['const answer = await fetch(url);'],
+  passes: ['const answer = await client.request(path);'],
+});
 
-  it('the ANSI escape appears only in lib/cli/output.js and lib/cli/colour.js', () => {
-    expect(offenders(/\\x1b\[|\\u001b\[|\x1b\[/, [OUTPUT, COLOUR])).toEqual([]);
-  });
+defineFence({
+  ...CLI,
+  name: 'only lib/cli/server-client.js spells localhost with a port',
+  door: 'lib/cli/server-client.js',
+  find: /localhost:/,
+  allowed: { [SERVER_CLIENT]: 'the door itself, which finds the server' },
+  catches: ['const url = `http://localhost:${port}`;'],
+  passes: ["const host = 'localhost';"],
+});
 
-  it('the literal 3000 appears only as start\'s default listen port', () => {
-    const found = offenders(/(^|[^\d.])3000(?!\d)/, []);
-    expect(found.map((f) => f.replace(/:\d+:.*$/, '')).sort()).toEqual([
-      // start's default listen port (code and its help text)
-      'packages/quilltap/lib/cli/catalogue/core.js',
-      'packages/quilltap/lib/cli/help.js',
-      'packages/quilltap/lib/start-command.js',
-    ]);
-  });
-
-  it('only lib/cli/server-client.js calls fetch( or spells localhost:', () => {
-    const outside = [SERVER_CLIENT, 'packages/quilltap/lib/download-manager.js'];
-    const fetches = offenders(/\bfetch\(/, outside);
-    // The theme registry's two downloads: bundles from the internet, not a Quilltap server.
-    expect(fetches.map((f) => f.replace(/:\d+:.*$/, ''))).toEqual([
-      'packages/quilltap/lib/theme-commands.js',
-      'packages/quilltap/lib/theme-commands.js',
-    ]);
-    expect(offenders(/localhost:/, outside)).toEqual([]);
-  });
-
-  it('the server client is scanned and is where fetch lives', () => {
-    const client = files.find((f) => f.rel === SERVER_CLIENT);
-    expect(client).toBeTruthy();
-    expect(stripComments(client.text)).toMatch(/\bfetch\(/);
-  });
-
+describe('CLI tests', () => {
   it('a CLI test takes doc_mount_* tables from DDL.md through ddlFor instead of creating them by hand', () => {
     const pattern = /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?["'`]?doc_mount_/i;
     expect(pattern.test('CREATE TABLE "doc_mount_files" (id TEXT PRIMARY KEY)')).toBe(true);

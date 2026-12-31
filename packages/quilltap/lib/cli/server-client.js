@@ -3,9 +3,8 @@
 /**
  * The CLI's one door to a running Quilltap server (spec 4.17 CLI surface,
  * §5.6). Nothing else in `lib/` builds a server URL or calls `fetch` (the
- * theme registry's downloads and `download-manager.js` excepted, which fetch
- * from the internet, not from a Quilltap server); `cli-chokepoints.test.js`
- * holds that.
+ * theme registry's two downloads excepted, which fetch from the internet, not
+ * from a Quilltap server); `cli-chokepoints.test.js` holds that.
  *
  * **Finding the server.** `locateServer(globals, instance)` looks, in order,
  * at `--server-url` (else `QUILLTAP_URL`), then `--port`, then the resolved
