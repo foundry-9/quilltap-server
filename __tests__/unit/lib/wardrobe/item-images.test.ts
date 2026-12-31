@@ -27,7 +27,6 @@ jest.mock('@/lib/instance-settings', () => ({
 
 jest.mock('@/lib/wardrobe/vault-writes', () => ({
   resolveWardrobeMount: jest.fn(),
-  updateMountWardrobeItem: jest.fn(),
 }))
 
 const mockWriteImage = jest.fn<(...args: any[]) => Promise<any>>()

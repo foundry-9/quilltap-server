@@ -480,17 +480,3 @@ export async function deleteInMount(mount: WardrobeMount, ids: readonly string[]
     return removed;
   });
 }
-
-/**
- * Patch an item addressed by mount alone. The restore pass uses this for every
- * tier: it addresses the folder by mount, and a vault's frontmatter carries no
- * characterId to disturb.
- */
-export function updateMountWardrobeItem(
-  mountPointId: string,
-  id: string,
-  patch: Partial<WardrobeItem>,
-): Promise<WardrobeItem | null> {
-  return updateInMount(mountWardrobeLocation(mountPointId), id, patch);
-}
-

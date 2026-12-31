@@ -29,7 +29,7 @@ jest.mock('@/lib/file-storage/wardrobe-image-bridge', () => ({
   deleteWardrobeItemImageLink: jest.fn(async () => true),
 }))
 jest.mock('@/lib/wardrobe/location', () => ({ resolveWardrobeLocation: jest.fn() }))
-jest.mock('@/lib/wardrobe/vault-writes', () => ({ resolveWardrobeMount: jest.fn(), updateMountWardrobeItem: jest.fn() }))
+jest.mock('@/lib/wardrobe/vault-writes', () => ({ resolveWardrobeMount: jest.fn() }))
 jest.mock('@/lib/instance-settings', () => ({
   getGeneralMountPointId: jest.fn(async () => 'general-mount'),
   getInstanceSettings: jest.fn(async () => ({})),

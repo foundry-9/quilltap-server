@@ -71,17 +71,10 @@ import { deleteUserData } from './delete-service';
 import { instanceSettingRowsOfArchive } from './archived-settings';
 import {
   instanceSettingValueRemapper,
-  planAtlasImagePointerFixes,
   planCommonplaceReaddress,
-  planInventoryImagePointerFixes,
-  planWardrobeImagePointerFixes,
+  planItemImagePointerFixes,
   remapBackupData,
-  type ItemImagePointerFix,
-  type WardrobeImagePointerFix,
 } from './uuid-remap';
-import { updateMountWardrobeItem } from '@/lib/wardrobe/vault-writes';
-import { updateInventoryManyInMount } from '@/lib/inventory/vault-writes';
-import { updateAtlasManyInMount } from '@/lib/atlas/vault-writes';
 import { coerceDocMountPointRow, coerceDocMountFileLinkRow } from './mount-index-coercion';
 import {
   DocMountLinkAliasSchema,
@@ -92,6 +85,8 @@ import { getErrorMessage, toError } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { withoutLegacyOwner } from '@/lib/database/legacy-owner-columns';
 import { insertUnderPolicy, OutcomeTally, type InsertOutcome } from '../insert-policy';
+import { RESTORED_ITEM_PICTURES } from '../item-picture-kinds';
+import { repointItemPictures, type PlannedItemPictures } from './repoint-item-pictures';
 import { archivedRotationOf } from '../chat-rotation';
 import { replayWhatLands } from '@/lib/chat/lines/replay-transcript';
 import { assertReplaceKeepsNothingUnread } from '../unread-parts';
@@ -310,9 +305,7 @@ async function restoreArchive(
   const written = storeRowsWrittenFromNow() ?? (mode === 'replace' ? { link: () => true, folder: () => true } : null);
 
   // For new-account mode, remap all UUIDs
-  let wardrobeImagePointerFixes: WardrobeImagePointerFix[] = [];
-  let inventoryImagePointerFixes: ItemImagePointerFix[] = [];
-  let atlasImagePointerFixes: ItemImagePointerFix[] = [];
+  let itemPictureFixes: PlannedItemPictures[] = [];
   // Kept for the instance settings, whose ids are remapped as they are
   // written (22o), after every row the backup carries has its new id.
   let remapper: UuidRemapper | null = null;
@@ -320,9 +313,9 @@ async function restoreArchive(
     remapper = new UuidRemapper();
     // Planned against the original data with the same remapper, so each
     // pointer resolves to the id its link (or an older backup's row) receives.
-    wardrobeImagePointerFixes = planWardrobeImagePointerFixes(data, remapper);
-    inventoryImagePointerFixes = planInventoryImagePointerFixes(data, remapper);
-    atlasImagePointerFixes = planAtlasImagePointerFixes(data, remapper);
+    const original = data;
+    const ids = remapper;
+    itemPictureFixes = RESTORED_ITEM_PICTURES.map((kind) => ({ kind, fixes: planItemImagePointerFixes(original, ids, kind) }));
     data = remapBackupData(data, remapper);
   }
 
@@ -1282,87 +1275,16 @@ async function restoreArchive(
     else await restoreWardrobeItem(item);
   }
 
-  // 22f-ter. Wardrobe picture pointers (new-account mode). The vaults and
-  // the picture links are in place; each item's frontmatter
-  // `imageFileId` still names the file's pre-remap id. Repoint it through
-  // the ordinary per-mount wardrobe update, which re-projects the document
-  // (so its content hash follows the new text). The mount-scoped writer is
-  // used for every tier: it addresses the folder by mount, and a character
-  // vault's frontmatter carries no characterId to disturb.
-  // An archived character's vault is a tombstone: it is never written, so
-  // its pictures keep their old pointer (readable history, no current pick).
+  // 22f-ter. Item picture pointers (new-account mode). The stores and the
+  // picture links are in place; each item's own file still names its picture by
+  // the id from before the remap.
   const tombstonedVaults = new Set(
     data.characters
       .filter((c) => c.archivedAt && c.characterDocumentMountPointId)
       .map((c) => c.characterDocumentMountPointId as string)
   );
-  let wardrobeImagePointersFixed = 0;
-  for (const fix of wardrobeImagePointerFixes) {
-    if (tombstonedVaults.has(fix.mountPointId) || tombstonedVaults.has(fix.sourceMountPointId)) continue;
-    try {
-      if (await writingThrough('restore', () => updateMountWardrobeItem(fix.mountPointId, fix.itemId, { imageFileId: fix.imageFileId }))) {
-        wardrobeImagePointersFixed++;
-      }
-    } catch (error) {
-      warnings.push(`Failed to repoint a wardrobe item's picture (${fix.itemId}): ${publicErrorMessage(error)}`);
-      moduleLogger.warn('Failed to repoint wardrobe item picture after restore', { ...fix, error });
-    }
-  }
-  if (wardrobeImagePointerFixes.length > 0) {
-    moduleLogger.info('Repointed wardrobe item pictures after new-account restore', {
-      planned: wardrobeImagePointerFixes.length,
-      fixed: wardrobeImagePointersFixed,
-    });
-  }
-
-  // 22f-quater. Inventory and Atlas picture pointers (new-account mode) —
-  // the same repair for each item's `imageFileId`, through each kind's
-  // mount-scoped writer, one batch per mount. Tombstoned vaults are skipped.
-  const itemPointerKinds: Array<{
-    noun: string;
-    fixes: ItemImagePointerFix[];
-    write: (mountPointId: string, fixes: ItemImagePointerFix[]) => Promise<unknown[]>;
-  }> = [
-    {
-      noun: 'Inventory',
-      fixes: inventoryImagePointerFixes,
-      write: (mountPointId, fixes) => updateInventoryManyInMount(
-        { mountPointId, scope: 'project', characterId: null },
-        fixes.map((fix) => ({ id: fix.itemId, patch: { imageFileId: fix.imageFileId } })),
-      ),
-    },
-    {
-      noun: 'Atlas',
-      fixes: atlasImagePointerFixes,
-      write: (mountPointId, fixes) => updateAtlasManyInMount(
-        { mountPointId, scope: 'project', characterId: null },
-        fixes.map((fix) => ({ id: fix.itemId, patch: { imageFileId: fix.imageFileId } })),
-      ),
-    },
-  ];
-  for (const kind of itemPointerKinds) {
-    let fixed = 0;
-    const byMount = new Map<string, ItemImagePointerFix[]>();
-    for (const fix of kind.fixes) {
-      if (tombstonedVaults.has(fix.mountPointId) || tombstonedVaults.has(fix.sourceMountPointId)) continue;
-      const list = byMount.get(fix.mountPointId) ?? [];
-      list.push(fix);
-      byMount.set(fix.mountPointId, list);
-    }
-    for (const [mountPointId, fixes] of byMount) {
-      try {
-        fixed += (await writingThrough('restore', () => kind.write(mountPointId, fixes))).length;
-      } catch (error) {
-        warnings.push(`Failed to repoint ${kind.noun} pictures in a restored store (${mountPointId}): ${publicErrorMessage(error)}`);
-        moduleLogger.warn(`Failed to repoint ${kind.noun} pictures after restore`, { mountPointId, count: fixes.length, error });
-      }
-    }
-    if (kind.fixes.length > 0) {
-      moduleLogger.info(`Repointed ${kind.noun} pictures after new-account restore`, {
-        planned: kind.fixes.length,
-        fixed,
-      });
-    }
+  if (itemPictureFixes.length > 0) {
+    warnings.push(...await writingThrough('restore', () => repointItemPictures(itemPictureFixes, tombstonedVaults)));
   }
 
   // 22g. Document store embedded chunks. The repo's create() accepts the

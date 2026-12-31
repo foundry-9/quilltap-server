@@ -13,6 +13,7 @@
 
 #### Fixes
 
+- After **Import as New Data**, the imported disguises keep their portraits. Before, each still named its portrait by the id it had in the backup, which is not the id of the restored picture. Wardrobe items, Inventory items and Atlas entries could be given the picture of a copy of their own file in the same store. The restore now names the items it could not point at their picture.
 - When a message or chat was too large for the model and the model's short explanation came back empty, a blank reply was saved. The standard explanation is saved instead, and an autonomous room stops with an error. Pressing Stop before its first word now saves nothing, and pressing it later keeps the words already shown.
 - `GET /api/v1/memories` no longer takes `messageId`, which read the transcript of every chat until it found the message. Nothing in the app or the CLI used it. A request with neither `characterId` nor `chatId` is a 400 that names those two.
 - Deleting a character with its images now looks through the messages of all chats twice for each group of 25 images, and no longer once more for every image. Deleting a Brahma Console or Calliope conversation no longer loads its messages. A message with a damaged list of attachments does not hold back the files of the other messages, and the API's answer counts such messages (`attachmentListsUnreadable`).

@@ -8,9 +8,12 @@
 
 import { randomUUID } from 'crypto'
 import { UuidRemapper } from '@/lib/backup/uuid-remapper'
-import { planWardrobeImagePointerFixes, remapBackupData } from '@/lib/backup/restore/uuid-remap'
+import { planItemImagePointerFixes, remapBackupData } from '@/lib/backup/restore/uuid-remap'
+import { RESTORED_ITEM_PICTURES } from '@/lib/backup/item-picture-kinds'
 import type { BackupData } from '@/lib/backup/types'
 import type { Project } from '@/lib/schemas/types'
+
+const WARDROBE = RESTORED_ITEM_PICTURES.find((kind) => kind.family === 'wardrobe')!
 
 jest.mock('crypto', () => ({
   // The wardrobe parser derives stable ids with createHash; only randomUUID
@@ -933,7 +936,7 @@ describe('wardrobe item pictures in a new-account restore', () => {
   it("plans the frontmatter pointer onto the picture's new file id, against the remapped mount", () => {
     const remapper = new UuidRemapper()
     const original = backup()
-    const fixes = planWardrobeImagePointerFixes(original, remapper)
+    const fixes = planItemImagePointerFixes(original, remapper, WARDROBE)
     const result = remapBackupData(original, remapper)
 
     expect(fixes).toEqual([
@@ -941,6 +944,8 @@ describe('wardrobe item pictures in a new-account restore', () => {
         mountPointId: remapper.getMapping()['mount-old'],
         sourceMountPointId: 'mount-old',
         itemId: ITEM_ID,
+        relativePath: 'Wardrobe/Coat.md',
+        previousImageFileId: 'file-old',
         imageFileId: result.files![0].id,
       },
     ])
@@ -949,7 +954,7 @@ describe('wardrobe item pictures in a new-account restore', () => {
   it('plans nothing for a pointer naming a file the backup does not carry', () => {
     const data = backup()
     data.files = []
-    expect(planWardrobeImagePointerFixes(data, new UuidRemapper())).toEqual([])
+    expect(planItemImagePointerFixes(data, new UuidRemapper(), WARDROBE)).toEqual([])
   })
 })
 
@@ -1142,7 +1147,7 @@ describe('remapBackupData() - wardrobe items filed in subfolders', () => {
 
   it("plans the picture-pointer fix for a nested item", () => {
     const remapper = new UuidRemapper()
-    const fixes = planWardrobeImagePointerFixes(nestedBackup(), remapper)
+    const fixes = planItemImagePointerFixes(nestedBackup(), remapper, WARDROBE)
 
     expect(fixes).toHaveLength(1)
     expect(fixes[0].sourceMountPointId).toBe('mount-old')

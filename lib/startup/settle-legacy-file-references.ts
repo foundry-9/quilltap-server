@@ -112,6 +112,7 @@ import {
 } from '@/lib/files/legacy-row-aliases';
 import { normaliseRelativePath } from '@/lib/mount-index/path-utils';
 import type { VaultFolderMount } from '@/lib/mount-index/item-folder-ops';
+import type { ItemFamilyKind } from '@/lib/mount-index/item-tiers';
 import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
 import { isMigrationRecordedIn } from '@/migrations/lib/ledger-read';
 import { findSweepArchivedKey } from '@/migrations/lib/sweep-archives';
@@ -241,9 +242,10 @@ interface PictureChange {
 }
 
 /** The changes a folder's items need. */
-function pictureChanges(items: readonly PicturedItem[], retargeter: ReferenceRetargeter): PictureChange[] {
+function pictureChanges(items: readonly PicturedItem[], retargeter: PictureRetargeter, only?: ReadonlySet<string>): PictureChange[] {
   const changes: PictureChange[] = [];
   for (const item of items) {
+    if (only && !only.has(item.id)) continue;
     const to = item.imageFileId ? retargeter.retarget(item.imageFileId) : null;
     if (item.imageFileId && to) changes.push({ id: item.id, from: item.imageFileId, to });
   }
@@ -270,12 +272,15 @@ function unchangedSinceRead(changes: readonly PictureChange[]): (records: readon
   };
 }
 
+/** The part of a retargeter that a picture asks. */
+type PictureRetargeter = Pick<ReferenceRetargeter, 'retarget'>;
+
 /** One item family's read and its picture write, through its own door. */
-interface ItemFamilyPictures {
-  family: 'wardrobe' | 'inventory' | 'atlas' | 'disguises';
+export interface ItemFamilyPictures {
+  family: ItemFamilyKind;
   read(mount: VaultFolderMount): Promise<PicturedItem[]>;
-  /** Rewrite the folder's pictures; returns how many items changed. */
-  rewrite(mount: VaultFolderMount, retargeter: ReferenceRetargeter): Promise<number>;
+  /** Rewrite the folder's pictures (of the items in `only`, when given); returns how many items changed. A refusal writes none of them, while a fault can stop it after some. */
+  rewrite(mount: VaultFolderMount, retargeter: PictureRetargeter, only?: ReadonlySet<string>): Promise<number>;
 }
 
 /** The Wardrobe: a plan run against the folder's items inside its write chain. */
@@ -284,9 +289,9 @@ async function wardrobePictures(): Promise<ItemFamilyPictures> {
   return {
     family: 'wardrobe',
     read: readMountItems,
-    rewrite: async (mount, retargeter) =>
+    rewrite: async (mount, retargeter, only) =>
       (await updateManyInMount(mount, current =>
-        pictureChanges(current, retargeter).map(change => ({ id: change.id, patch: { imageFileId: change.to } })),
+        pictureChanges(current, retargeter, only).map(change => ({ id: change.id, patch: { imageFileId: change.to } })),
       )).length,
   };
 }
@@ -304,8 +309,8 @@ function kernelPictures<T extends PicturedItem>(
   return {
     family,
     read,
-    rewrite: async (mount, retargeter) => {
-      const changes = pictureChanges(await read(mount), retargeter);
+    rewrite: async (mount, retargeter, only) => {
+      const changes = pictureChanges(await read(mount), retargeter, only);
       if (changes.length === 0) return 0;
       const patches = changes.map(change => ({ id: change.id, patch: { imageFileId: change.to } as Partial<T> }));
       return (await updateMany(mount, patches, { guard: unchangedSinceRead(changes) })).length;
@@ -313,7 +318,8 @@ function kernelPictures<T extends PicturedItem>(
   };
 }
 
-async function itemFamilies(): Promise<ItemFamilyPictures[]> {
+/** Every item family whose pictures are rewritten; `item-picture-kinds.test.ts` holds the restore's table equal to it. */
+export async function itemFamilies(): Promise<ItemFamilyPictures[]> {
   const inventory = await import('@/lib/inventory/vault-writes');
   const atlas = await import('@/lib/atlas/vault-writes');
   const disguises = await import('@/lib/disguises/vault-writes');

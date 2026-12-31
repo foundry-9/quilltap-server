@@ -16,11 +16,14 @@
  */
 
 import { UuidRemapper } from '@/lib/backup/uuid-remapper'
-import { planInventoryImagePointerFixes, remapBackupData } from '@/lib/backup/restore/uuid-remap'
+import { planItemImagePointerFixes, remapBackupData } from '@/lib/backup/restore/uuid-remap'
+import { RESTORED_ITEM_PICTURES } from '@/lib/backup/item-picture-kinds'
 import { parseInventoryItemFile } from '@/lib/inventory/vault-readers'
 import { resolveItem } from '@/lib/inventory/resolve'
 import type { BackupData } from '@/lib/backup/types'
 import type { InventoryRecord } from '@/lib/schemas/inventory.types'
+
+const INVENTORY = RESTORED_ITEM_PICTURES.find((kind) => kind.family === 'inventory')!
 
 jest.mock('@/lib/logger', () => ({
   logger: {
@@ -160,7 +163,7 @@ describe('Inventory in a new-account restore', () => {
   it("plans the object's picture pointer onto the file's new id, against the remapped vault", () => {
     const remapper = new UuidRemapper()
     const original = backup()
-    const fixes = planInventoryImagePointerFixes(original, remapper)
+    const fixes = planItemImagePointerFixes(original, remapper, INVENTORY)
     const result = remapBackupData(original, remapper)
 
     expect(fixes).toEqual([
@@ -168,6 +171,8 @@ describe('Inventory in a new-account restore', () => {
         mountPointId: remapper.getMapping()['vault-old'],
         sourceMountPointId: 'vault-old',
         itemId: INSTANCE_ID,
+        relativePath: docs[1].path,
+        previousImageFileId: PICTURE_ID,
         imageFileId: result.files![0].id,
       },
     ])
@@ -176,7 +181,7 @@ describe('Inventory in a new-account restore', () => {
   it('plans nothing for a pointer naming a file the backup does not carry', () => {
     const data = backup()
     data.files = []
-    expect(planInventoryImagePointerFixes(data, new UuidRemapper())).toEqual([])
+    expect(planItemImagePointerFixes(data, new UuidRemapper(), INVENTORY)).toEqual([])
   })
 
   it('leaves a chat with nothing carried as it was', () => {

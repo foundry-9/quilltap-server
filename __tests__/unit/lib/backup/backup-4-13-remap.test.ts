@@ -13,8 +13,11 @@
  */
 
 import { UuidRemapper } from '@/lib/backup/uuid-remapper'
-import { instanceSettingValueRemapper, planAtlasImagePointerFixes, remapBackupData } from '@/lib/backup/restore/uuid-remap'
+import { instanceSettingValueRemapper, planItemImagePointerFixes, remapBackupData } from '@/lib/backup/restore/uuid-remap'
+import { RESTORED_ITEM_PICTURES } from '@/lib/backup/item-picture-kinds'
 import type { BackupData } from '@/lib/backup/types'
+
+const ATLAS = RESTORED_ITEM_PICTURES.find((kind) => kind.family === 'atlas')!
 
 jest.mock('@/lib/logger', () => ({
   logger: {
@@ -142,7 +145,7 @@ describe('Atlas entries in a new-account restore', () => {
   it("plans the entry's picture pointer onto the file's new id, against the remapped store", () => {
     const remapper = new UuidRemapper()
     const original = backup()
-    const fixes = planAtlasImagePointerFixes(original, remapper)
+    const fixes = planItemImagePointerFixes(original, remapper, ATLAS)
     const result = remapBackupData(original, remapper)
 
     expect(fixes).toEqual([
@@ -150,6 +153,8 @@ describe('Atlas entries in a new-account restore', () => {
         mountPointId: remapper.getMapping()['store-old'],
         sourceMountPointId: 'store-old',
         itemId: ENTRY_ID,
+        relativePath: 'Atlas/Places/The Lighthouse.md',
+        previousImageFileId: PICTURE_ID,
         imageFileId: result.files![0].id,
       },
     ])
@@ -158,13 +163,13 @@ describe('Atlas entries in a new-account restore', () => {
   it('plans nothing for a pointer naming a file the backup does not carry', () => {
     const data = backup()
     data.files = []
-    expect(planAtlasImagePointerFixes(data, new UuidRemapper())).toEqual([])
+    expect(planItemImagePointerFixes(data, new UuidRemapper(), ATLAS)).toEqual([])
   })
 
   it('ignores a picture kept under Atlas/images/', () => {
     const data = backup()
     ;(data.docMountFileLinks![0] as { relativePath: string }).relativePath = 'Atlas/images/The Lighthouse.md'
-    expect(planAtlasImagePointerFixes(data, new UuidRemapper())).toEqual([])
+    expect(planItemImagePointerFixes(data, new UuidRemapper(), ATLAS)).toEqual([])
   })
 })
 

@@ -99,7 +99,7 @@ All were traced in the code and confirmed by a second reading. None was run.
 | L276 (#1360) | medium | One invalid log row cuts all older LLM logs from a backup | `lib/backup/owned-rows.ts` `readAllLlmLogs` | traced | P12 |
 | L277 | medium | An import with Skip still adds members and stores to a group already here | `lib/import/quilltap-import/execute.ts` step 7d | traced | P6 |
 | L278 | medium | After a Duplicate import, a pending inform cannot be withdrawn in either chat | `lib/import/quilltap-import/reconcile.ts` `remapChatInform`; `handleCancelInform` | traced | P10 |
-| L279 | medium | Import as New Data leaves every disguise without its portrait | `restore.ts` steps 22f-ter and 22f-quater | traced | P11 |
+| L279 | medium | Import as New Data leaves every disguise without its portrait | `restore.ts` steps 22f-ter and 22f-quater | traced | P11 (#1530) |
 | L280 (#1209) | low | Imported chats, and chats of a compact restore, are missing from conversation search until a turn, a restart or the daily sweep | `lib/import/`; `restore.ts` step 24a. The help states the limit for a compact restore, not for an import | traced | P3 |
 | L281 (#1306) | low | Restoring an older backup brings back the retired multi-character prefill | `lib/llm/connection-profile-legacy-fields.ts` `seedLegacyConnectionProfileFields` | traced | P15 |
 | L316 (#1256) | medium | Memories of a character woken before 5.1 have lost their chat, project and dates | `lib/characters/archive-service.ts` | reproduced by its test | P28 |
@@ -201,7 +201,7 @@ A caller may name memories it is about to retire (`retiring`, a set of ids). `fi
 
 **Informs (P10).** An imported chat that got new message ids gets new batch ids, one map for each chat. `findByBatchId` and `deletePendingByBatch` take the chat id, so pairs made by earlier imports can be withdrawn too.
 
-**Item pictures (P11).** One table, `ITEM_PICTURE_KINDS` in `lib/backup/item-picture-kinds.ts`, holds wardrobe, Inventory, Atlas and Disguises: which paths are items, how to read the id and picture, and how to write a batch. `planItemImagePointerFixes` and the restore's repointing loop run over it. The three planning wrappers and the hand-written wardrobe loop go. A test holds the table equal to the families that `rewriteStoreHeldReferences` rewrites.
+**Item pictures (P11).** One table, `RESTORED_ITEM_PICTURES` in `lib/backup/item-picture-kinds.ts`, holds wardrobe, Inventory, Atlas and Disguises: which paths are items, and how to read the id and picture. `planItemImagePointerFixes` and the restore's repointing loop run over it; the writing is `itemFamilies()`'s, which the start-up pass and the import use. The three planning wrappers and the hand-written wardrobe loop go. A test holds the table equal to the families that `rewriteStoreHeldReferences` rewrites.
 
 **The end of an import (P27).** `executeImport` closes with S15's table of repairs, `afterDataReplaced('merge')`, as a restore does.
 
@@ -314,7 +314,7 @@ export const idFacts: z.core.$ZodRegistry<IdFact>;          // Zod's own registr
 - `lib/backup/id-fields.ts` then derives entity, path, target and encoding. What cannot be derived stays there as a rule for each path: `onMissing`, the `onDelete` of S11.P13, and `by`.
 - `bespoke` sentences become `by: { import?: IdRewriter; restore?: IdRewriter }`, a reference to the function that rewrites the field. Memories lose theirs, because `arriveRow` maps them like any row. A field with `by` is skipped by `remapEntity`, as now.
 - A group key is issued again, once for each run and chat, by `remapEntity` on both sides.
-- Ids inside stored files are listed once, in `ITEM_PICTURE_KINDS` and a second table for a vault summary's `conversationId`. S11.P13's `onDelete` answers move onto the rules as they are.
+- Ids inside stored files are listed once, in `RESTORED_ITEM_PICTURES` and a second table for a vault summary's `conversationId`. S11.P13's `onDelete` answers move onto the rules as they are.
 
 **Gate:** `id-fields-guard.test.ts` fails for a bare `z.uuid()` in a schema that travels (other than `id`), for a derived path with no rule, for a rule with no path, and for a string field whose name ends in `Id`, `Ids` or `Key` with neither a fact nor an exemption.
 
@@ -1067,3 +1067,27 @@ Closes no finding. Its tests failed without the rule: the migration's, and those
 - A chat whose write always fails keeps its page and the later pages from being mended, at every start; each failure is logged.
 - The `participants` JSON of a mended chat is written anew: escapes and the form of a number can change, values do not.
 - The memories and summaries made while a character could not read an imported chat are not made again.
+
+### S14.P11 — 2026-12-31
+
+Closes L279. Its tests failed before the fix for the Disguises, in Import as New Data only. The other three families passed there before, and so did all four in a Replace and in a `.qtap` import. Nothing was struck.
+
+**What landed.** `RESTORED_ITEM_PICTURES` (`lib/backup/item-picture-kinds.ts`) and one repointing step in the restore, `repointItemPictures` (`lib/backup/restore/repoint-item-pictures.ts`), at 22f-ter. The three planning wrappers, the hand-written wardrobe loop, step 22f-quater and `updateMountWardrobeItem`, which only that loop used, are gone. The list of families whose ids are kept as they are is read from the same table. Tests: `__tests__/integration/lib/backup/item-pictures-beside.integration.test.ts` and the gate, `__tests__/unit/lib/backup/item-picture-kinds.test.ts`.
+
+**Departures.**
+
+- The table is typed by `ItemFamilyKind`, so a family added there and not here does not compile. It says how to read an item and not how to write one: the pictures of every family are written by `itemFamilies()`, as the start-up pass and the import do, and the test holds the two lists equal.
+- An item is written only while it holds the picture id its file was planned with. Two files of one store can carry one item id, because a copy of an item file does. Before, the picture of the copy could be given to the item, in the wardrobe, the Inventory and the Atlas too.
+- The pictures of a store are written in one batch for each family. A batch that fails is halved until each item that cannot be written stands alone, however many there are. So an outfit in a component loop, or a file hard-linked into another store that takes no write, costs only its own picture. A store that is itself being converted is refused whole.
+- What is reported is read back from the store. A warning for each family and store names every item that still holds its old id (for a store that is being converted, it gives the number), and another counts the files that are no valid item. A second file with an item's id, a copy, is only logged. The answers of the writes would not do: a fault can stop a batch after some of its files, and a file hard-linked into two stores is changed in both by the first write.
+- A garment's id is read from its file alone. A backup that holds a garment both as a file and as a row from before 4.7 restores it as two garments. The picture now goes with the file's garment, while a chat's worn-outfit records follow the row's copy.
+
+50 stores of 40 garments took 124 s in this step before, and 3.7 s now. That is when nothing is refused. With one garment in a loop, one store of 2,000 took 34 s, for about eleven writes of the whole folder; many refused items in a large store cost more.
+
+**Left.**
+
+- A disguise that was imported as new data before this keeps its old id. Its portrait is still among its images and can be chosen again.
+- A repointed item file is written again in the app's own form, so keys added by hand to a disguise file are dropped, as in the other families before.
+- A repointed disguise ends with two chunk rows while its `chunkCount` says 1. The wardrobe already did.
+- An archived character's vault is not written, so a character woken after the restore still names the picture links of the original vault.
+- The step does not yield: about 4 s for 2,000 garments when nothing is refused, where it was about 124 s, and longer when something is.

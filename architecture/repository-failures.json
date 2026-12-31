@@ -179,6 +179,7 @@
     "lib/background-jobs/handlers/memory-regenerate-chat.ts": 1,
     "lib/background-jobs/maintenance/collapse-stale-chat-assets.ts": 2,
     "lib/background-jobs/maintenance/sweep-unsent-console-uploads.ts": 2,
+    "lib/backup/restore/repoint-item-pictures.ts": 1,
     "lib/characters/archive-service.ts": 2,
     "lib/characters/vault/readers.ts": 1,
     "lib/chat-files.ts": 1,

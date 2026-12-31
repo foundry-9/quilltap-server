@@ -105,7 +105,7 @@ const GUARDED_ROUTES = [
  * person, a character or Quilltap itself met.
  */
 const MAY_WRITE_WHEN_DISABLED: Record<string, { reason: string; entries: number }> = {
-  'lib/backup/restore/restore.ts': { reason: 'restore', entries: 11 },
+  'lib/backup/restore/restore.ts': { reason: 'restore', entries: 10 },
   'lib/import/quilltap-import/execute.ts': { reason: 'import', entries: 1 },
   // A sync that asked before its first change finishes; one stopped half way through a change loses text (S9.P31).
   'lib/mount-index/sync/apply-store.ts': { reason: 'begun-sync', entries: 2 },

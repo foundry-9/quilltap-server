@@ -54,15 +54,12 @@ import type { ChatAvatarTimelineRow } from '@/lib/schemas/chat-avatar-timeline.t
 import type { ChatDisguiseTimelineRow } from '@/lib/schemas/chat-disguise-timeline.types';
 import type { HeldMailRow } from '@/lib/schemas/held-mail.types';
 import { remapDisguiseKnownTo } from '../disguise-known-to';
+import { RESTORED_ITEM_PICTURES, type RestoredItemPictureKind } from '../item-picture-kinds';
 import type { LogEntry } from '@/lib/schemas/log-entry.types';
 import { bySlot } from '@/lib/schemas/wardrobe.types';
 import { hashEquippedSlots } from '@/lib/wardrobe/outfit-hash';
 import { isWardrobeItemDocumentPath, wardrobeItemIdForDocument } from '@/lib/wardrobe/vault-parsers';
-import { parseFrontmatter } from '@/lib/doc-edit/markdown-parser';
 import { readdressCommonplaceFile } from '@/lib/memory/commonplace-file';
-import { isInventoryItemDocumentPath } from '@/lib/inventory/folders';
-import { isAtlasEntryDocumentPath } from '@/lib/atlas/folders';
-import { isDisguiseDocumentPath } from '@/lib/disguises/folders';
 import type {
   DocMountPoint,
   DocMountFolder,
@@ -195,136 +192,38 @@ function storedFilePointerIds(original: BackupData): Set<string> {
   ]);
 }
 
-/** One wardrobe item whose current-picture pointer must follow its file's new id. */
-export interface WardrobeImagePointerFix {
-  /** The item's mount, already remapped. */
-  mountPointId: string;
-  /** The item's mount as the backup named it (before the remap). */
-  sourceMountPointId: string;
-  /** The item's id in the restored instance. */
-  itemId: string;
-  /** The picture's remapped id (a link id, or a pre-4.17 backup's `files.id`). */
-  imageFileId: string;
-}
-
-/**
- * New-account mode remaps `files.id`, but an item's `imageFileId` lives in its
- * `Wardrobe/*.md` frontmatter, which this remap never rewrites. List the
- * pointers that need to follow their file, for the restore to apply through
- * the ordinary wardrobe update once the vaults have landed (that path
- * re-projects the document, so content hashes stay consistent).
- *
- * Pass the ORIGINAL (pre-remap) backup data and the same remapper used for
- * `remapBackupData`, so file ids resolve to the ids the rows received.
- */
-export function planWardrobeImagePointerFixes(
-  original: BackupData,
-  remapper: UuidRemapper
-): WardrobeImagePointerFix[] {
-  const fileIds = storedFilePointerIds(original);
-  const itemIdRemap = buildWardrobeItemIdRemap(original, remapper);
-  const contentByFileId = new Map<string, unknown>(
-    (original.docMountDocuments || []).map((doc) => [doc.fileId, doc.content])
-  );
-  const fixes: WardrobeImagePointerFix[] = [];
-  for (const link of original.docMountFileLinks || []) {
-    if (!isWardrobeItemDocumentPath(link.relativePath)) continue;
-    const content = contentByFileId.get(link.fileId);
-    if (typeof content !== 'string') continue;
-    const pointer = parseFrontmatter(content).data?.imageFileId;
-    if (typeof pointer !== 'string' || !fileIds.has(pointer)) continue;
-    const oldItemId = wardrobeItemIdForDocument({ mountPointId: link.mountPointId, relativePath: link.relativePath, content });
-    fixes.push({
-      mountPointId: remapper.remap(link.mountPointId),
-      sourceMountPointId: link.mountPointId,
-      itemId: itemIdRemap.get(oldItemId) ?? oldItemId,
-      imageFileId: remapper.remap(pointer),
-    });
-  }
-  return fixes;
-}
-
-/**
- * A tiered item kind whose item id and current picture (`imageFileId`) live
- * in its own file, travelling verbatim through a restore: the Inventory's
- * `.json` objects and the Atlas's `.md` entries. One descriptor per kind, so
- * the id protection and the picture-pointer repair are written once.
- */
-export interface ItemFileKind {
-  /** For log lines and warnings. */
-  noun: string;
-  isDocumentPath(relativePath: string): boolean;
-  /** The file's id and current picture, or null when it is not an item. */
-  read(content: string): { id: string; imageFileId: unknown } | null;
-}
-
-export const INVENTORY_ITEM_FILE_KIND: ItemFileKind = {
-  noun: 'inventory',
-  isDocumentPath: isInventoryItemDocumentPath,
-  read(content) {
-    try {
-      const json: unknown = JSON.parse(content);
-      if (!json || typeof json !== 'object' || Array.isArray(json)) return null;
-      const { id, imageFileId } = json as Record<string, unknown>;
-      return typeof id === 'string' && id.length > 0 ? { id, imageFileId } : null;
-    } catch {
-      return null;
-    }
-  },
-};
-
-export const ATLAS_ITEM_FILE_KIND: ItemFileKind = {
-  noun: 'atlas',
-  isDocumentPath: isAtlasEntryDocumentPath,
-  read(content) {
-    const data = parseFrontmatter(content.replace(/\r\n/g, '\n')).data;
-    const id = data?.id;
-    return typeof id === 'string' && id.length > 0 ? { id, imageFileId: data?.imageFileId } : null;
-  },
-};
-
-export const DISGUISE_ITEM_FILE_KIND: ItemFileKind = {
-  noun: 'disguises',
-  isDocumentPath: isDisguiseDocumentPath,
-  read(content) {
-    const data = parseFrontmatter(content.replace(/\r\n/g, '\n')).data;
-    const id = data?.id;
-    return typeof id === 'string' && id.length > 0 ? { id, imageFileId: data?.imageFileId } : null;
-  },
-};
-
-/** Every kind whose ids travel verbatim. */
-export const ITEM_FILE_KINDS: readonly ItemFileKind[] = [INVENTORY_ITEM_FILE_KIND, ATLAS_ITEM_FILE_KIND, DISGUISE_ITEM_FILE_KIND];
-
 /** One kind's item documents in a backup, with what each file says. */
 function itemFileDocuments(
   data: BackupData,
-  kind: ItemFileKind,
-): Array<{ link: DocMountFileLink; id: string; imageFileId: unknown }> {
+  kind: RestoredItemPictureKind,
+): Array<{ link: DocMountFileLink; content: string; id: string; imageFileId: unknown }> {
   const contentByFileId = new Map<string, unknown>(
     (data.docMountDocuments || []).map((doc) => [doc.fileId, doc.content])
   );
-  const out: Array<{ link: DocMountFileLink; id: string; imageFileId: unknown }> = [];
+  const out: Array<{ link: DocMountFileLink; content: string; id: string; imageFileId: unknown }> = [];
   for (const link of data.docMountFileLinks || []) {
     if (!kind.isDocumentPath(link.relativePath)) continue;
     const content = contentByFileId.get(link.fileId);
     if (typeof content !== 'string') continue;
-    const read = kind.read(content);
-    if (read) out.push({ link, ...read });
+    const read = kind.read({ mountPointId: link.mountPointId, relativePath: link.relativePath, content });
+    if (read) out.push({ link, content, ...read });
   }
   return out;
 }
 
 /**
  * Item ids in a backup that live in their own files (Inventory objects, Atlas
- * entries). Like a wardrobe frontmatter id, such an id travels verbatim (as do
+ * entries, disguises). Like a wardrobe frontmatter id, such an id travels verbatim (as do
  * the `parentId` and kit `itemIds` that name other objects), so these ids are
  * never remapper keys: a picture's `files.linkedTo` and a chat's
  * `equippedInventory` keep naming them as they are.
  */
 function verbatimItemIds(data: BackupData): Set<string> {
   const ids = new Set<string>();
-  for (const kind of ITEM_FILE_KINDS) for (const doc of itemFileDocuments(data, kind)) ids.add(doc.id);
+  for (const kind of RESTORED_ITEM_PICTURES) {
+    if (!kind.idIsInFile) continue;
+    for (const doc of itemFileDocuments(data, kind)) ids.add(doc.id);
+  }
   return ids;
 }
 
@@ -334,45 +233,47 @@ export interface ItemImagePointerFix {
   mountPointId: string;
   /** The item's mount as the backup named it (before the remap). */
   sourceMountPointId: string;
-  /** The item's id (unchanged by the remap). */
+  /** The item's id in the restored instance. */
   itemId: string;
+  /** The item's file, in either store. */
+  relativePath: string;
+  /** The picture's id as the item's file has it. */
+  previousImageFileId: string;
   /** The picture's remapped id (a link id, or a pre-4.17 backup's `files.id`). */
   imageFileId: string;
 }
 
 /**
- * The analogue of {@link planWardrobeImagePointerFixes} for a kind whose
- * `imageFileId` lives in a file the remap never rewrites: list the pointers
- * the restore must repoint once the vaults have landed. Pass the ORIGINAL
- * backup data and the same remapper.
+ * New-account mode gives every link (and an older backup's `files` rows) a new
+ * id, but an item's `imageFileId` lives in its own file, which this remap never
+ * rewrites. List one family's pointers that must follow their picture, for the
+ * restore to write through the family's own writer once the stores have landed
+ * (that path re-projects the file, so its content hash stays right).
+ *
+ * Pass the ORIGINAL (pre-remap) backup data and the same remapper used for
+ * `remapBackupData`, so each id resolves to the one its row receives.
  */
 export function planItemImagePointerFixes(
   original: BackupData,
   remapper: UuidRemapper,
-  kind: ItemFileKind,
+  kind: RestoredItemPictureKind,
 ): ItemImagePointerFix[] {
   const fileIds = storedFilePointerIds(original);
   const fixes: ItemImagePointerFix[] = [];
-  for (const { link, id, imageFileId } of itemFileDocuments(original, kind)) {
+  for (const { link, content, id, imageFileId } of itemFileDocuments(original, kind)) {
     if (typeof imageFileId !== 'string' || !fileIds.has(imageFileId)) continue;
+    const mountPointId = remapper.remap(link.mountPointId);
     fixes.push({
-      mountPointId: remapper.remap(link.mountPointId),
+      mountPointId,
       sourceMountPointId: link.mountPointId,
-      itemId: id,
+      // An id made from the store's follows the store's.
+      itemId: kind.idIsInFile ? id : kind.read({ mountPointId, relativePath: link.relativePath, content })?.id ?? id,
+      relativePath: link.relativePath,
+      previousImageFileId: imageFileId,
       imageFileId: remapper.remap(imageFileId),
     });
   }
   return fixes;
-}
-
-/** The Inventory's pointer fixes. */
-export function planInventoryImagePointerFixes(original: BackupData, remapper: UuidRemapper): ItemImagePointerFix[] {
-  return planItemImagePointerFixes(original, remapper, INVENTORY_ITEM_FILE_KIND);
-}
-
-/** The Atlas's pointer fixes. */
-export function planAtlasImagePointerFixes(original: BackupData, remapper: UuidRemapper): ItemImagePointerFix[] {
-  return planItemImagePointerFixes(original, remapper, ATLAS_ITEM_FILE_KIND);
 }
 
 /** One `Commonplace/` file as it must read once its subject has a new id. */
