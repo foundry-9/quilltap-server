@@ -591,7 +591,7 @@ A phase of another spec is written with its number, such as S3.P9. Phase entries
 - Bundles rebuilt. No SDK change. Docs: `salon-turn.md`.
 
 **S12.P6 Request-limit recovery files only a reply.** Flags B. Needs: none. Closes L243.
-- After the stream: a Stop files nothing and hands back `stopped`, which `runPrimaryStream` treats as a stopped turn and not as a failure to fail over from. No text falls through to the static message, or to `{ success: false }` in an autonomous room. The budget becomes `withReasoningHeadroom(1000)`.
+- After the stream: a Stop before the first word files nothing and hands back `stopped`, which `runPrimaryStream` treats as a stopped turn and not as a failure to fail over from. No text falls through to the static message, or to `{ success: false }` in an autonomous room. The budget becomes `withReasoningHeadroom(1000)`. A Stop after some words are on screen keeps them: the partial reply is filed once, with no static text after it and no failover (the owner, 2027-01-01).
 - Test first: `recovery.service.test.ts` (an empty stream adds no empty message and uses the static text; the same with `staticFallback: false` answers `success: false`; Stop before the first word adds nothing).
 - Docs: `salon-turn.md`.
 
@@ -941,6 +941,8 @@ These are cases that rows already landed left behind, found by their own reports
 ## 8. Decisions
 
 **The owner's, 2026-12-28.** D1 (commits, and the stops for P8 and P29), D2 (scope: the SDK, the plugins and `web/` callers are in), D3 (an issue per item), D4 (change the defaults), D5 (rooms run in the server process, which is why a tool declares no process), D6 (a failed read throws, which P8 and P36 rely on), D8 (the rule this spec builds), D12 (order).
+
+**The owner's, 2027-01-01.** A Stop during request-limit recovery keeps the words already on screen, as the help page promises for every Stop; only a Stop before the first word files nothing. This overrules the first sentence of P6 as it was written ("a Stop files nothing").
 
 **Settled in this spec.** Each can be overruled before the phase named.
 
