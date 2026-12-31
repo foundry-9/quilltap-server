@@ -428,14 +428,22 @@ export class EmbeddingStatusRepository extends AbstractBaseRepository<EmbeddingS
   /**
    * Delete the status rows of these entities, for every profile.
    */
-  async deleteByEntityIds(entityType: EmbeddableEntityType, entityIds: string[]): Promise<number> {
+  async deleteByEntityIds(
+    entityType: EmbeddableEntityType,
+    entityIds: string[],
+    { keepEmbeddedSince }: { keepEmbeddedSince?: string } = {},
+  ): Promise<number> {
     if (entityIds.length === 0) return 0;
     return this.safeWrite(
       async () => {
         const collection = await this.getCollection();
         let deleted = 0;
         for (let i = 0; i < entityIds.length; i += 500) {
-          const result = await collection.deleteMany({ entityType, entityId: { $in: entityIds.slice(i, i + 500) } });
+          const result = await collection.deleteMany({
+            entityType,
+            entityId: { $in: entityIds.slice(i, i + 500) },
+            ...(keepEmbeddedSince === undefined ? {} : { $or: [{ status: { $ne: 'EMBEDDED' } }, { embeddedAt: { $lt: keepEmbeddedSince } }] }),
+          });
           deleted += result.deletedCount;
         }
         logger.debug('Deleted embedding status rows by entity ids', { entityType, requested: entityIds.length, deleted });

@@ -107,7 +107,7 @@ function createMountDb(): any {
   // wrong reason.
   db.exec(`
     CREATE TABLE doc_mount_points (id TEXT PRIMARY KEY, enabled INTEGER);
-    CREATE TABLE doc_mount_chunks (id TEXT PRIMARY KEY, mountPointId TEXT, embedding BLOB);
+    CREATE TABLE doc_mount_chunks (id TEXT PRIMARY KEY, mountPointId TEXT, linkId TEXT DEFAULT 'link-1', embedding BLOB);
   `);
   return db;
 }
@@ -131,6 +131,12 @@ describe('reconcileEmbeddingDimensions', () => {
     getRawMountIndexDatabase.mockReturnValue(mountDb);
     getRepositories.mockReturnValue({
       backgroundJobs: { findRecentByType: jest.fn(async () => []) },
+      docMountPoints: {
+        findById: jest.fn(async (id: string) => ({ id, mountType: 'database', enabled: true, conversionStatus: 'idle' })),
+      },
+      docMountFileLinks: {
+        findEmbeddingFlagsWithUnread: jest.fn(async () => ({ links: [{ id: 'link-1', relativePath: 'notes.md', allowEmbed: true }], unread: [] })),
+      },
     });
   });
 

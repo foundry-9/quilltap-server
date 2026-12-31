@@ -987,3 +987,7 @@ Left:
 - **Re-embed Mismatched** pressed twice queues two jobs for one wrong-width vector, as before this row (#1496).
 - Five more wordings of a text that is too long are still judged as passing (#1494). `help/mount-points.md` says **Re-chunk** re-embeds every document (#1498).
 - Added at the landing by the coordinator, after the third reading: the pattern for "input … is too long" takes a few words between the two again (three real wordings had been lost), the recount and the queueing in the upload-text pass each have their own catch, and the phase's comment says what the reindex now does.
+
+### S9.P30, 2026-12-31
+
+Landed 2026-12-31. Private findings: see .claude/plans/.

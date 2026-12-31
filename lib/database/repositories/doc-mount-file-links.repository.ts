@@ -60,6 +60,7 @@ import { DOC_MOUNT_LINK_META_COPY_SQL } from '../backends/sqlite/doc-mount-link-
 import { refileReplacedLinkTx, writeLinkMetaTx, type RefiledAs } from './doc-mount-link-meta.repository';
 import { contentKindTypes, detectNativeText, isExtractableBlobPath, locationFileType, mimeForExtension } from '@/lib/mount-index/path-utils';
 import {
+  coerceAllow,
   LINK_FILE_COLUMNS,
   LINK_FILE_COLUMNS_WITHOUT_TEXT,
   LINK_FILE_FROM,
@@ -1694,6 +1695,38 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       'Error finding file links by mount point ID',
       { mountPointId },
       []
+    );
+  }
+
+  /**
+   * What every link of a store says about embedding, and the ids of the links
+   * that cannot say it: the row is damaged, or its content row is missing. Such
+   * a link costs itself and not the rest of the store. With `linkId`, of that
+   * link only. Throws when they cannot be read.
+   */
+  async findEmbeddingFlagsWithUnread(
+    mountPointId: string,
+    { linkId }: { linkId?: string } = {},
+  ): Promise<{ links: Array<{ id: string; relativePath: string; allowEmbed: boolean }>; unread: string[] }> {
+    return this.safeQuery(
+      async () => {
+        const db = await this.ensureRawDb();
+        const rows = db.prepare(
+          `SELECT l.id, l.relativePath, l.allowEmbed, f.id AS contentId
+             FROM doc_mount_file_links l LEFT JOIN doc_mount_files f ON f.id = l.fileId
+            WHERE l.mountPointId = ?${linkId === undefined ? '' : ' AND l.id = ?'}`
+        ).all(...(linkId === undefined ? [mountPointId] : [mountPointId, linkId])) as Array<{ id: string; relativePath: unknown; allowEmbed: unknown; contentId: string | null }>;
+        const links: Array<{ id: string; relativePath: string; allowEmbed: boolean }> = [];
+        const unread: string[] = [];
+        for (const { id, relativePath, allowEmbed, contentId } of rows) {
+          const isFlag = allowEmbed === null || typeof allowEmbed === 'number';
+          if (contentId === null || typeof relativePath !== 'string' || !isFlag) unread.push(id);
+          else links.push({ id, relativePath, allowEmbed: coerceAllow(allowEmbed) });
+        }
+        return { links, unread };
+      },
+      'Error reading what the links of a store say about embedding',
+      { mountPointId, linkId },
     );
   }
 

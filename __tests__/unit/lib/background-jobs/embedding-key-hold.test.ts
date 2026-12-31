@@ -78,11 +78,13 @@ interface FakeProfile {
 
 type FakeJob = Omit<BackgroundJob, 'id' | 'createdAt' | 'updatedAt'> & { id: string }
 
+const OPEN_LINK = { id: 'link-1', relativePath: 'notes.md', allowEmbed: true }
+const OPEN_STORE = { id: 'mount-1', mountType: 'database', enabled: true, conversionStatus: 'idle' }
 const KEY_ID = 'key-1'
 let profiles: Map<string, FakeProfile>
 let keys: Map<string, { id: string; key_value: string }>
 let jobs: FakeJob[]
-let chunks: Map<string, { id: string; mountPointId: string; content: string; embedding: Float32Array | null }>
+let chunks: Map<string, { id: string; linkId: string; mountPointId: string; content: string; embedding: Float32Array | null }>
 
 function profile(id: string, provider: string, apiKeyId: string | null = null): FakeProfile {
   const row = { id, name: `Profile ${id}`, provider, apiKeyId, isDefault: false }
@@ -156,7 +158,14 @@ beforeEach(() => {
       readEveryOfMountPoint: jest.fn(async (mountPointId: string) =>
         every([...chunks.values()].filter((chunk) => chunk.mountPointId === mountPointId))),
     },
-    docMountPoints: { readEvery: jest.fn(async () => every([{ id: 'mount-1', enabled: true }])) },
+    // Every chunk is of a file that allows embedding.
+    docMountFileLinks: {
+      findEmbeddingFlagsWithUnread: jest.fn(async () => ({ links: [OPEN_LINK], unread: [] })),
+    },
+    docMountPoints: {
+      findById: jest.fn(async () => OPEN_STORE),
+      readEvery: jest.fn(async () => every([OPEN_STORE])),
+    },
     helpDocs: { readEvery: jest.fn(async () => every([])), clearEmbeddings: jest.fn() },
     helpDocChunks: { clearEmbeddingsForDocs: jest.fn() },
     memories: { findDistinctCharacterIds: jest.fn(async () => []), readEveryOfCharacter: jest.fn(async () => every([])) },
@@ -274,7 +283,7 @@ describe('enqueueing an embedding job', () => {
 describe('running an embedding job whose profile has no key', () => {
   it('puts the job back held instead of failing, so it is never retried to DEAD', async () => {
     profile('p-no-key', 'PAID_EMBED')
-    chunks.set('chunk-1', { id: 'chunk-1', mountPointId: 'mount-1', content: 'Some text.', embedding: null })
+    chunks.set('chunk-1', { id: 'chunk-1', linkId: 'link-1', mountPointId: 'mount-1', content: 'Some text.', embedding: null })
     // Queued while the profile still had its key, then the key went away.
     const running = { id: 'job-running', type: 'EMBEDDING_GENERATE', status: 'PROCESSING', payload: payload('chunk-1', 'p-no-key'), priority: 0, attempts: 1, maxAttempts: 3 } as unknown as BackgroundJob
 
@@ -290,7 +299,7 @@ describe('running an embedding job whose profile has no key', () => {
 
   it('embeds as before when the profile has its key', async () => {
     profile('p-keyed', 'PAID_EMBED', KEY_ID)
-    chunks.set('chunk-1', { id: 'chunk-1', mountPointId: 'mount-1', content: 'Some text.', embedding: null })
+    chunks.set('chunk-1', { id: 'chunk-1', linkId: 'link-1', mountPointId: 'mount-1', content: 'Some text.', embedding: null })
     const running = { id: 'job-running', type: 'EMBEDDING_GENERATE', status: 'PROCESSING', payload: payload('chunk-1', 'p-keyed'), priority: 0, attempts: 1, maxAttempts: 3 } as unknown as BackgroundJob
 
     await handleEmbeddingGenerate(running)
@@ -303,8 +312,8 @@ describe('running an embedding job whose profile has no key', () => {
 describe('a reindex for a profile with no key', () => {
   it('writes its fan-out HELD and removes the held jobs it supersedes', async () => {
     profile('p-no-key', 'PAID_EMBED').isDefault = true
-    chunks.set('chunk-1', { id: 'chunk-1', mountPointId: 'mount-1', content: 'One.', embedding: null })
-    chunks.set('chunk-2', { id: 'chunk-2', mountPointId: 'mount-1', content: 'Two.', embedding: null })
+    chunks.set('chunk-1', { id: 'chunk-1', linkId: 'link-1', mountPointId: 'mount-1', content: 'One.', embedding: null })
+    chunks.set('chunk-2', { id: 'chunk-2', linkId: 'link-1', mountPointId: 'mount-1', content: 'Two.', embedding: null })
     await enqueueEmbeddingGenerate(payload('chunk-1', 'p-no-key'))
     jest.mocked(logger.info).mockClear()
 
@@ -344,7 +353,7 @@ describe('saving a key releases the held jobs', () => {
 
   it('runs a released job to completion', async () => {
     const restored = profile('p-restored', 'PAID_EMBED')
-    chunks.set('chunk-1', { id: 'chunk-1', mountPointId: 'mount-1', content: 'Some text.', embedding: null })
+    chunks.set('chunk-1', { id: 'chunk-1', linkId: 'link-1', mountPointId: 'mount-1', content: 'Some text.', embedding: null })
     await enqueueEmbeddingGenerate(payload('chunk-1', 'p-restored'))
 
     restored.apiKeyId = KEY_ID

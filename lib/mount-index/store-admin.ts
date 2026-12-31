@@ -637,6 +637,18 @@ async function settleAfterConversion(id: string): Promise<void> {
 }
 
 /**
+ * Queue the vectors a store lacks once its conversion is over: it gets none while
+ * it is being converted. What this cannot queue, the next start or the daily
+ * maintenance does. Null when it could not.
+ */
+async function queueVectorsOfOpenedStore(id: string): Promise<number | null> {
+  return enqueueEmbeddingJobsForMountPoint(id).catch((err: unknown) => {
+    logger.warn('Could not queue the embeddings of a store that is open for work again', { mountPointId: id, error: getErrorMessage(err) });
+    return null;
+  });
+}
+
+/**
  * Move a folder-backed store's documents into the database. The files on
  * disk are left where they are.
  */
@@ -688,6 +700,7 @@ export async function convertStoreToDatabase(
     });
     await sweepChatDocumentsAfterConversion({ mountPointId: id, before });
     await repos.docMountPoints.updateConversionStatus(id, 'idle');
+    await queueVectorsOfOpenedStore(id);
     if (linkedAlbum !== null) await refileLinkedAlbum(id, linkedAlbum);
 
     logger.info('Convert completed', {
@@ -714,6 +727,7 @@ export async function convertStoreToDatabase(
     // Best-effort: re-attach the watcher so a partially-converted store still
     // picks up on-disk changes until the operator retries.
     settleWatcher(id, 'convert failed');
+    await queueVectorsOfOpenedStore(id);
     if (err instanceof ConvertIncompleteError) {
       // The store stays folder-backed: a file not in the database would have
       // nowhere to be read from once it switched.
@@ -821,11 +835,6 @@ export async function deconvertStoreToFilesystem(
 
     const adopted = await adoptDiskAsSource(updated);
     const scanResult = await scanMountPoint(updated);
-    // Nor does this undo it: the next start asks for the vectors again.
-    const embeddingJobsEnqueued = await enqueueEmbeddingJobsForMountPoint(id).catch((err: unknown) => {
-      logger.warn('Deconvert could not queue the embeddings of the store', { mountPointId: id, error: getErrorMessage(err) });
-      return null;
-    });
     // The store is on disk by now. What this cannot release, the daily sweep does.
     const payloadsCollected = await repos.docMountFileLinks.sweepOrphanedFiles().catch((err: unknown) => {
       logger.warn('Deconvert could not release the database copies of the files', { mountPointId: id, error: getErrorMessage(err) });
@@ -833,6 +842,7 @@ export async function deconvertStoreToFilesystem(
     });
 
     await repos.docMountPoints.updateConversionStatus(id, 'idle');
+    const embeddingJobsEnqueued = await queueVectorsOfOpenedStore(id);
     // Live edits on disk now flow back into the index.
     settleWatcher(id, 'deconvert');
 
@@ -862,6 +872,7 @@ export async function deconvertStoreToFilesystem(
     await repos.docMountPoints.updateConversionStatus(id, 'error', message);
     // It may have failed after the switch, and is then a folder to watch.
     settleWatcher(id, 'deconvert failed');
+    await queueVectorsOfOpenedStore(id);
     if (err instanceof DeconvertIncompleteError) {
       throw new StoreAdminError(message, 'INCOMPLETE');
     }

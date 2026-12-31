@@ -24,6 +24,7 @@ import { publicErrorMessage } from '@/lib/public-error-text';
 import { getRepositories } from '@/lib/repositories/factory';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { reindexDatabaseStoreFile } from '@/lib/doc-edit/reindex-file';
+import { chunksToEmbed, storeTakesVectors } from './chunks-to-embed';
 import { resolveFsAbsolute } from './file-ops';
 import { findUploadApartFromDisk, isUploadWithoutFile } from './indexed-place';
 import { FileOpError } from './file-op-error';
@@ -344,7 +345,9 @@ export async function reindexLinks(
 /**
  * Scope-aware embedding enqueue: enqueues EMBEDDING_GENERATE jobs for chunks
  * that fall under the path scope. Without `force`, only chunks where
- * `embedding IS NULL` are queued.
+ * `embedding IS NULL` are queued. A chunk whose file may not be embedded is
+ * counted as skipped, with `force` too, and so is every chunk of a store that is
+ * switched off, is being converted or whose folder is away.
  */
 export async function enqueueEmbeddingJobsScoped(
   mountPoint: DocMountPoint,
@@ -362,11 +365,14 @@ export async function enqueueEmbeddingJobsScoped(
 
   const allChunks = await repos.docMountChunks.findByMountPointId(mountPoint.id);
   const candidates = allChunks.filter(c => inScopeLinkIds.has(c.linkId));
-  const needEmbedding = force
+  const { open: needEmbedding } = await chunksToEmbed(mountPoint.id, force
     ? candidates
-    : candidates.filter(c => !c.embedding || c.embedding.length === 0);
+    : candidates.filter(c => !c.embedding || c.embedding.length === 0));
 
-  if (needEmbedding.length === 0) {
+  if (needEmbedding.length === 0 || !(await storeTakesVectors(mountPoint))) {
+    logger.debug('No embedding job to queue for this scope', {
+      mountPointId: mountPoint.id, enabled: mountPoint.enabled, conversionStatus: mountPoint.conversionStatus, candidates: candidates.length,
+    });
     return { jobs: [], queued: 0, skipped: candidates.length };
   }
 

@@ -5,7 +5,7 @@
  * provider was down), when its job was lost, or when the server stopped between
  * the chunk and its job. The pass that follows a write to its store takes it up;
  * a store nobody writes to has no such pass. This one goes through every store
- * that is switched on and not being converted, at start-up (`requeue-unembedded-chunks`,
+ * that is switched on, not being converted and whose folder is there, at start-up (`requeue-unembedded-chunks`,
  * behind the scans, which only make the chunks), after the scans that follow a
  * restore, and in the daily maintenance.
  *
@@ -37,6 +37,7 @@ import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict
 import { readEach } from '@/lib/database/repositories/read-each'
 import { getErrorMessage } from '@/lib/error-utils'
 import { createServiceLogger } from '@/lib/logging/create-logger'
+import { storeTakesVectors } from '@/lib/mount-index/chunks-to-embed'
 import {
   passOverStoreVectors,
   profileForStoreVectors,
@@ -46,7 +47,6 @@ import {
 } from '@/lib/mount-index/embedding-scheduler'
 import { isDeferredWorkEnding, oweWhileHeld, trackWork } from '@/lib/process/deferred-work'
 import { getRepositories } from '@/lib/repositories/factory'
-import type { DocMountPoint } from '@/lib/schemas/mount-index.types'
 import { forEachRow } from '@/lib/utils/for-each-row'
 
 const logger = createServiceLogger('Startup:RequeueUnembeddedChunks')
@@ -66,9 +66,6 @@ export interface RequeueUnembeddedChunksResult {
   /** Stores that could not be read or gone through. Nothing is known of their chunks. */
   unread: string[]
 }
-
-const isOpenForWork = (store: DocMountPoint): boolean =>
-  store.enabled && store.conversionStatus !== 'converting' && store.conversionStatus !== 'deconverting'
 
 /**
  * Go through the stores, and queue what is missing when `act` is true. Without
@@ -115,8 +112,8 @@ async function goThroughStores(act: boolean): Promise<RequeueUnembeddedChunksRes
       const { rows, unread } = await readEach([mountPointId], (id) => repos.docMountPoints.findById(id))
       if (unread.length > 0) throw unread[0].error
       const store = rows.get(mountPointId)
-      if (!store || !isOpenForWork(store)) {
-        logger.debug('Store passed over: switched off, being converted or gone', { mountPointId })
+      if (!store || !(await storeTakesVectors(store))) {
+        logger.debug('Store passed over: switched off, being converted, or it or its folder is gone', { mountPointId })
         return null
       }
       if (await repos.docMountChunks.countUnembeddedByMountPointId(mountPointId) === 0) return null

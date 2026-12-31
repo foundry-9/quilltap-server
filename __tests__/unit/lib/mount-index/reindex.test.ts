@@ -80,6 +80,8 @@ function mp(): DocMountPoint {
     basePath: '',
     includePatterns: [],
     excludePatterns: [],
+    enabled: true,
+    conversionStatus: 'idle',
   } as unknown as DocMountPoint;
 }
 
@@ -146,6 +148,7 @@ function makeRepos(over: Partial<{
   return {
     docMountFileLinks: {
       findByMountPointId: jest.fn().mockResolvedValue(links),
+      findEmbeddingFlagsWithUnread: jest.fn().mockResolvedValue({ links: links.map((l) => ({ ...l, allowEmbed: true })), unread: [] }),
       update: jest.fn().mockResolvedValue(null),
     },
     docMountChunks: {

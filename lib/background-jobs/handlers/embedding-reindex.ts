@@ -23,6 +23,10 @@
  * while the job waited ends with nothing changed. When it is replaced while the
  * job runs, the commit fails with nothing changed, and the next attempt ends so.
  *
+ * Document chunks whose file may not be embedded are left out in either scope, and
+ * lose the vector they still have: one of another width would be found again by
+ * the dimension reconcile at every start.
+ *
  * A failed read of the memories fails the job, with nothing changed. One of the
  * help pages, of a chat's chunks or of a store's chunks costs those alone,
  * because a store database that is away must not cost the memories their
@@ -49,6 +53,7 @@ import { skippedIds } from '@/lib/database/repositories/every-row';
 import { isReadFailure } from '@/lib/database/repository-errors';
 import { isDefaultEmbeddingProfile } from '@/lib/embedding/default-profile';
 import { embeddingProfileLacksKey } from '@/lib/embedding/profile-key';
+import { chunksToEmbed, dropVectorsOfClosedChunks } from '@/lib/mount-index/chunks-to-embed';
 
 /** Max jobs per batch insert (SQLite variable limit is 999; stay well under). */
 const BATCH_SIZE = 200;
@@ -160,6 +165,7 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
   let memoriesSkipped = 0;
   let chunksSkipped = 0;
   let mountChunksSkipped = 0;
+  let mountChunksClosed = 0;
   let failedSkipped = 0;
   /** What could not be read, so that nothing was queued for it. */
   const leftOut: Array<{ part: string; count?: number; ids?: string[] }> = [];
@@ -321,8 +327,14 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
       leftOut.push({ part: 'damaged document stores', count: stores.skipped.length, ids: skippedIds(stores.skipped).slice(0, LEFT_OUT_IDS_LOGGED) });
     }
 
+    const unreadFiles = new Set<string>();
     await forEachOwner('document store chunks', stores.rows.filter((store) => store.enabled).map((store) => store.id), async (mountPointId) => {
-      const { rows: chunks } = await repos.docMountChunks.readEveryOfMountPoint(mountPointId);
+      const readAt = new Date().toISOString();
+      const { rows } = await repos.docMountChunks.readEveryOfMountPoint(mountPointId);
+      const { open: chunks, closed, unread } = await chunksToEmbed(mountPointId, rows);
+      await dropVectorsOfClosedChunks(closed, readAt);
+      for (const chunk of unread) unreadFiles.add(chunk.linkId);
+      mountChunksClosed += closed.length;
       // In partial scope, one with no vector is left to `requeueUnembeddedChunks`,
       // which limits how often a chunk that failed is tried again.
       const theirs = scope === 'all' ? chunks : chunks.filter((chunk) => chunk.embedding && chunk.embedding.length > 0);
@@ -330,6 +342,9 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
       mountChunkCount += mountChunks.enqueued;
       mountChunksSkipped += mountChunks.skippedDim;
     });
+    if (unreadFiles.size > 0) {
+      leftOut.push({ part: 'files of document stores whose record is damaged or missing', count: unreadFiles.size, ids: [...unreadFiles].slice(0, LEFT_OUT_IDS_LOGGED) });
+    }
   } catch (error) {
     logger.error('[EmbeddingReindexAll] Failed to process document mount chunks', {
       context: 'handleEmbeddingReindexAll',
@@ -379,6 +394,7 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
     memoriesSkipped,
     chunksSkipped,
     mountChunksSkipped,
+    mountChunksClosed,
     failedSkipped,
     totalEnqueued: totalJobs,
   });

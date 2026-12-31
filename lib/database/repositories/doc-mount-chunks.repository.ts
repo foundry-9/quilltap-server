@@ -160,7 +160,7 @@ export class DocMountChunksRepository extends AbstractDedicatedDbRepository<DocM
    * to cost in memory. Throws when they cannot be read.
    */
   async findUnembeddedByMountPointId(
-    mountPointId: string
+    mountPointId: string,
   ): Promise<Array<{ id: string; linkId: string }>> {
     return this.withRawDb(
       [],
@@ -344,6 +344,32 @@ export class DocMountChunksRepository extends AbstractDedicatedDbRepository<DocM
       { linkId },
       'write',
     );
+  }
+
+  /**
+   * NULL out the vectors of these chunks, each only while its row is as it was
+   * read: a chunk that got a new vector since keeps it. For a job, whose writes
+   * land after everything it read. Invalidates the mount-chunk cache of every
+   * store it clears anything in. Throws when they could not be cleared.
+   *
+   * @returns how many vectors were cleared
+   */
+  async clearVectorsIfUnchanged(chunks: ReadonlyArray<Pick<DocMountChunk, 'id' | 'mountPointId' | 'updatedAt'>>): Promise<number> {
+    await this.ensureRawDb();
+    const { cleared, touched } = unitOfWork('mountIndex', 'Clearing chunk vectors', ({ db }) => {
+      const clear = db.prepare('UPDATE doc_mount_chunks SET embedding = NULL WHERE id = ? AND updatedAt = ? AND embedding IS NOT NULL');
+      const stores = new Set<string>();
+      let count = 0;
+      for (const { id, mountPointId, updatedAt } of chunks) {
+        if (clear.run(id, updatedAt).changes === 0) continue;
+        count++;
+        stores.add(mountPointId);
+      }
+      return { cleared: count, touched: stores };
+    });
+    for (const store of touched) invalidateMountPoint(store);
+    logger.debug('Cleared the vectors of chunks that have not changed since they were read', { asked: chunks.length, cleared });
+    return cleared;
   }
 
   /**

@@ -48,6 +48,7 @@ import { EMBEDDING_DIM_SQL } from '@/lib/embedding/float32-conversion'
 import { listUnembeddableIds } from '@/lib/embedding/unembeddable'
 import type { EmbeddableEntityType } from '@/lib/schemas/types'
 import { tableExists } from '@/lib/database/backends/sqlite/introspection'
+import { readEach } from '@/lib/database/repositories/read-each'
 import { getErrorMessage } from '@/lib/error-utils'
 
 const logger = createServiceLogger('Startup:EmbeddingDimReconcile')
@@ -250,12 +251,13 @@ async function countNonconformingChunks(
 }
 
 /**
- * Count non-conforming chunks in the mount index DB, limited to ENABLED
- * mount points. Both `doc_mount_points` (config) and `doc_mount_chunks` are
- * mount-index tables, so the ENABLED filter and the chunk scan both run against
- * the mount-index handle. Only the set of chunks that can never be embedded comes
- * from the main DB (`embedding_status`), so `mainDb` is still consulted for that
- * alone.
+ * Count the document chunks whose vector has another width and that the reindex
+ * would queue. Which those are is asked of the same rule (`chunksToEmbed`), store
+ * by store, so that a chunk nothing re-embeds asks for no reindex at every start:
+ * one of a closed file, or of a file whose record is damaged or missing. A store
+ * that takes no vectors at this time is left out too (`storeTakesVectors`).
+ *
+ * The chunks that can never be embedded come from the main DB (`embedding_status`).
  */
 async function countNonconformingMountChunks(
   mainDb: DatabaseType,
@@ -267,26 +269,31 @@ async function countNonconformingMountChunks(
       '@/lib/database/backends/sqlite/mount-index-client'
     )
     const mountDb = getRawMountIndexDatabase()
-    if (!mountDb || !tableExists(mountDb, 'doc_mount_points')) return 0
+    if (!mountDb || !tableExists(mountDb, 'doc_mount_points') || !tableExists(mountDb, 'doc_mount_chunks')) return 0
 
-    const enabledIds = (
-      mountDb.prepare(`SELECT id FROM doc_mount_points WHERE enabled = 1`).all() as Array<{
-        id: string
-      }>
-    ).map((r) => r.id)
-    if (enabledIds.length === 0) return 0
-
-    if (!tableExists(mountDb, 'doc_mount_chunks')) return 0
-
-    const placeholders = enabledIds.map(() => '?').join(', ')
-    const row = mountDb
+    const byStore = new Map<string, Array<{ linkId: string }>>()
+    const rows = mountDb
       .prepare(
-        `SELECT COUNT(*) AS n FROM "doc_mount_chunks"
-         WHERE ${NONCONFORMING} AND "mountPointId" IN (${placeholders}) AND ${NOT_UNEMBEDDABLE}`,
+        `SELECT "mountPointId", "linkId" FROM "doc_mount_chunks"
+         WHERE ${NONCONFORMING} AND ${NOT_UNEMBEDDABLE}
+           AND "mountPointId" IN (SELECT id FROM doc_mount_points WHERE enabled = 1)`,
       )
-      .get(targetDim, ...enabledIds, unembeddable(mainDb, 'MOUNT_CHUNK', profileId)) as { n: number }
+      .all(targetDim, unembeddable(mainDb, 'MOUNT_CHUNK', profileId)) as Array<{ mountPointId: string; linkId: string }>
+    if (rows.length === 0) return 0
+    for (const { mountPointId, linkId } of rows) {
+      const chunks = byStore.get(mountPointId)
+      if (chunks) chunks.push({ linkId })
+      else byStore.set(mountPointId, [{ linkId }])
+    }
 
-    return row.n
+    const { getRepositories } = await import('@/lib/repositories/factory')
+    const { chunksToEmbed, storeTakesVectors } = await import('@/lib/mount-index/chunks-to-embed')
+    let count = 0
+    const { rows: stores } = await readEach(byStore.keys(), (id) => getRepositories().docMountPoints.findById(id))
+    for (const [mountPointId, store] of stores) {
+      if (await storeTakesVectors(store)) count += (await chunksToEmbed(mountPointId, byStore.get(mountPointId) ?? [])).open.length
+    }
+    return count
   } catch (error) {
     logger.warn('Mount-chunk dimension check skipped', {
       error: getErrorMessage(error),

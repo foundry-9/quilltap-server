@@ -86,6 +86,8 @@ const embeddingResult = {
   provider: 'TEST',
 }
 
+const OPEN_LINK = { id: 'link-1', relativePath: 'notes.md', allowEmbed: true }
+const OPEN_STORE = { id: 'mp-1', mountType: 'database', enabled: true, conversionStatus: 'idle' }
 const LIVE_PROFILE = { id: 'profile-1', provider: 'OPENAI', apiKeyId: 'key-1' }
 
 function makeRepos(helpDocs = {}, docMountChunks = {}, embeddingStatus = {}, helpDocChunks = {}) {
@@ -105,6 +107,9 @@ function makeRepos(helpDocs = {}, docMountChunks = {}, embeddingStatus = {}, hel
       updateEmbedding: jest.fn().mockResolvedValue(undefined),
       ...docMountChunks,
     },
+    // The chunk's file allows embedding.
+    docMountFileLinks: { findEmbeddingFlagsWithUnread: jest.fn().mockResolvedValue({ links: [OPEN_LINK], unread: [] }) },
+    docMountPoints: { findById: jest.fn().mockResolvedValue(OPEN_STORE) },
     // The job's profile exists, is ready and has its key (an API profile with
     // a stored key, so the readiness and key guards both pass).
     embeddingProfiles: { findById: jest.fn().mockResolvedValue(LIVE_PROFILE) },
@@ -562,6 +567,8 @@ describe.each(['MEMORY', 'CONVERSATION_CHUNK', 'HELP_DOC', 'MOUNT_CHUNK'])(
         helpDocs: { findById: async () => ({ id: 'entity-1', title: 'T', content: 'C' }) as never },
         helpDocChunks: { findByDocId: async () => [] },
         docMountChunks: { findById: async () => ({ id: 'entity-1', mountPointId: 'mp-1', content: 'C' }) as never },
+        docMountFileLinks: { findEmbeddingFlagsWithUnread: async () => ({ links: [OPEN_LINK], unread: [] }) },
+        docMountPoints: { findById: async () => OPEN_STORE as never },
         conversationChunks: { findById: async () => ({ id: 'entity-1', content: 'C', interchangeIndex: 0 }) as never },
         memories: { findById: async () => ({ id: 'entity-1', characterId: 'char-1', summary: 'S', content: 'C' }) as never },
         chats: { getMessages: async () => [] },

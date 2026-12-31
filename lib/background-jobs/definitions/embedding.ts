@@ -20,9 +20,12 @@ import type { JobAbsorbs, MergedJobDefinition, UnmergedJobDefinition } from './t
  * - `'active'` for a document-store chunk, whose text is fixed for the life
  *   of its id: an indexer replaces a link's chunks with new rows
  *   (`docMountChunks.replaceForLink`) and nothing rewrites one in place
- *   (`mount-chunk-text-chokepoint.test.ts`). A running job for the id is
- *   embedding the very text the request names, so a second job would only
- *   call the provider again for the same vector. Every pass over a store
+ *   (`mount-chunk-text-chokepoint.test.ts`). A running job for the id
+ *   has the very text the request names, so a second job would only call the
+ *   provider again for the same vector. The exception is a running job that has
+ *   found that the chunk may not have a vector (`askToEmbed`): it takes in a
+ *   request made as the file or its store opens, and the next pass over the
+ *   store, at the latest the daily one, asks again. Every pass over a store
  *   asks for every chunk still without a vector, and a job is claimed within
  *   a millisecond of being queued, so with `'pending'` two writes to one
  *   store a few milliseconds apart embedded each new chunk twice.

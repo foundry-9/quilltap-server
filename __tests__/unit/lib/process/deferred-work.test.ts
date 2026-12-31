@@ -134,17 +134,17 @@ describe('at a lock', () => {
   });
 
   it('keeps an embedding pass that is asked for directly', async () => {
-    const findByMountPointId = jest.fn(async () => []);
+    const findEmbeddingFlagsWithUnread = jest.fn(async () => ({ links: [], unread: [] }));
     useFakeRepositories({
-      docMountFileLinks: { findByMountPointId },
+      docMountFileLinks: { findEmbeddingFlagsWithUnread },
       docMountChunks: { findUnembeddedByMountPointId: async () => [] },
     });
     await suspendDeferredWork();
     await expect(enqueueEmbeddingJobsForMountPoint('store')).resolves.toBe(0);
-    expect(findByMountPointId).not.toHaveBeenCalled();
+    expect(findEmbeddingFlagsWithUnread).not.toHaveBeenCalled();
     resumeDeferredWork();
     await turn();
-    expect(findByMountPointId).toHaveBeenCalledWith('store');
+    expect(findEmbeddingFlagsWithUnread).toHaveBeenCalledWith('store');
   });
 });
 

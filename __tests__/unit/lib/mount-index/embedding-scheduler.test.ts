@@ -24,6 +24,7 @@ jest.mock('@/lib/background-jobs/queue-service', () => ({
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler'
 import { getRepositories } from '@/lib/repositories/factory'
 import { enqueueEmbeddingGenerate, enqueueEmbeddingGenerateMany } from '@/lib/background-jobs/queue-service'
+import type { DocMountPoint } from '@/lib/schemas/mount-index.types'
 import type { EmbeddingProfile, User } from '@/lib/schemas/types'
 import { useFakeRepositories } from '../../../helpers/fake-repositories'
 
@@ -35,6 +36,8 @@ const askedFor = () => mockEnqueueMany.mock.calls.flatMap(([payloads]) => payloa
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+const OPEN_STORE = { id: 'mp-1', mountType: 'database', enabled: true, conversionStatus: 'idle' }
 
 function makeChunk(id: string, hasEmbedding: boolean, linkId = 'link-1') {
   return {
@@ -50,7 +53,7 @@ function makeChunk(id: string, hasEmbedding: boolean, linkId = 'link-1') {
 
 /** A link row with just the fields the scheduler reads. */
 function makeLink(id: string, allowEmbed: boolean) {
-  return { id, allowEmbed }
+  return { id, relativePath: `${id}.md`, allowEmbed }
 }
 
 function makeRepos(
@@ -59,7 +62,7 @@ function makeRepos(
     { id: 'profile-1', name: 'Default', isDefault: true },
   ],
   users: { id: string }[] = [{ id: 'user-1' }],
-  links: ReturnType<typeof makeLink>[] = []
+  links: ReturnType<typeof makeLink>[] = [makeLink('link-1', true)]
 ) {
   return {
     docMountChunks: {
@@ -72,8 +75,9 @@ function makeRepos(
       clearEmbeddingsByLinkId: jest.fn().mockResolvedValue(0),
     },
     docMountFileLinks: {
-      findByMountPointId: jest.fn().mockResolvedValue(links),
+      findEmbeddingFlagsWithUnread: jest.fn().mockResolvedValue({ links, unread: [] }),
     },
+    docMountPoints: { findById: jest.fn().mockResolvedValue(OPEN_STORE) },
     embeddingProfiles: {
       findAll: jest.fn().mockResolvedValue(profiles),
     },
@@ -240,7 +244,8 @@ describe('enqueueEmbeddingJobsForMountPoint', () => {
       docMountChunks: {
         findUnembeddedByMountPointId: async () => [{ id: 'chunk-1', linkId: 'link-1' }, { id: 'chunk-2', linkId: 'link-1' }],
       },
-      docMountFileLinks: { findByMountPointId: async () => [] },
+      docMountFileLinks: { findEmbeddingFlagsWithUnread: async () => ({ links: [makeLink('link-1', true)], unread: [] }) },
+      docMountPoints: { findById: async () => OPEN_STORE as DocMountPoint },
       embeddingProfiles: { findAll: async () => [{ id: 'profile-1', name: 'Default', isDefault: true } as EmbeddingProfile] },
       users: { findAll: async () => [{ id: 'user-1' } as User] },
       embeddingStatus: { findFailures: async () => [] },

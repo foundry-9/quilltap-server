@@ -9,6 +9,7 @@ import { BackgroundJob } from '@/lib/schemas/types';
 import { getRepositories } from '@/lib/repositories/factory';
 import { EMBEDDING_MAX_CHARS, averageEmbeddings, generateEmbeddingForUser } from '@/lib/embedding/embedding-service';
 import { invalidateMountPoint } from '@/lib/mount-index/mount-chunk-cache';
+import { askToEmbed, dropVectorsOfClosedChunks, settleStatusOfDeclinedChunk } from '@/lib/mount-index/chunks-to-embed';
 import { requireMountIndexDb } from '@/lib/database/backends/sqlite/mount-index-guard';
 import { buildHelpDocChunks, helpChunkEmbeddingText } from '@/lib/help/help-doc-chunking';
 import { embeddedMemoryHash, embeddedTextHash } from '@/lib/database/embedded-text-hash';
@@ -670,6 +671,13 @@ async function handleHelpDocEmbedding(
  * Handle embedding generation for a document mount chunk.
  * Uses the same embedding infrastructure as conversation chunks but stores
  * the embedding on the mount chunk row in the mount index database.
+ *
+ * The rule (`askToEmbed`) is asked before the provider is called and again before
+ * the vector is stored. When the answer is no, the job completes without a call or
+ * without storing. Only a chunk of a file the index says is closed loses the vector
+ * it has. When the rule cannot be asked the job fails, and is tried again like any
+ * other. A store whose folder is away is a no and not a failure: another attempt
+ * would find it away too, and the passes leave the store out until it is back.
  */
 async function handleMountChunkEmbedding(
   job: BackgroundJob,
@@ -681,6 +689,7 @@ async function handleMountChunkEmbedding(
   // status row and complete the job without embedding it; throw instead so the
   // job is retried.
   requireMountIndexDb();
+  const readAt = new Date().toISOString();
   const chunk = await repos.docMountChunks.findById(payload.entityId);
   if (!chunk) {
     logger.warn('[EmbeddingGenerate] Mount chunk not found', {
@@ -694,7 +703,23 @@ async function handleMountChunkEmbedding(
     return;
   }
 
+  const leftWithoutVector = async (): Promise<boolean> => {
+    const answer = await askToEmbed(chunk);
+    if (answer === 'open') return false;
+    logger.info('[EmbeddingGenerate] Completed with no vector made: the chunk may not have one', {
+      context: 'handleEmbeddingGenerate',
+      jobId: job.id,
+      chunkId: chunk.id,
+      mountPointId: chunk.mountPointId,
+      answer,
+    });
+    if (answer === 'closed') await dropVectorsOfClosedChunks([chunk], readAt);
+    else await settleStatusOfDeclinedChunk(chunk.id);
+    return true;
+  };
+
   try {
+    if (await leftWithoutVector()) return;
     if (await skipIfOversize(chunk.content, 'MOUNT_CHUNK', payload, job, repos, {
       chunkId: chunk.id,
       mountPointId: chunk.mountPointId,
@@ -706,6 +731,9 @@ async function handleMountChunkEmbedding(
       payload.profileId,
       { priority: 'background', strictProfile: true }
     );
+
+    // The answer that counts for the vector is the one at the time it is stored.
+    if (await leftWithoutVector()) return;
 
     // Conditional on the text still being what was embedded (see above).
     await repos.docMountChunks.updateEmbedding(chunk.id, embeddingResult.embedding, {

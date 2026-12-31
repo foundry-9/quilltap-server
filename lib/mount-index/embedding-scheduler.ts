@@ -19,7 +19,6 @@ import {
 import { embeddingProfileLacksKey } from '@/lib/embedding/profile-key';
 import { isEmbeddingProfileReady } from '@/lib/embedding/profile-readiness';
 import { schedulePruneEmbeddingStatus } from '@/lib/embedding/prune-embedding-status';
-import { themeDraftPathTester } from '@/lib/themes/drafts/location';
 import { oweWhileHeld, trackWork } from '@/lib/process/deferred-work';
 import { isJobChild } from '@/lib/process/runtime';
 import type { EmbeddingProfile } from '@/lib/schemas/types';
@@ -28,6 +27,7 @@ import { createKeyedCoalescer } from '@/lib/utils/coalesce-by-key';
 import { forEachRow } from '@/lib/utils/for-each-row';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import { getErrorMessage } from '@/lib/error-utils';
+import { linksByEmbedding, storeTakesVectors } from './chunks-to-embed';
 
 const logger = createServiceLogger('MountIndex:EmbeddingScheduler');
 
@@ -54,7 +54,7 @@ export interface StoreVectorCounts {
   inQueue: number;
   /** These failed in a way that would come back (`embeddingFailureKind`). */
   permanent: number;
-  /** Their file may not be embedded. */
+  /** Their file may not be embedded, or its record is damaged or missing (`chunks-to-embed.ts`). */
   closed: number;
   /** Tried before without success, and left for a later pass ({@link TriedBeforeRule}). */
   heldBack: number;
@@ -99,7 +99,8 @@ const nothingFor = (mountPointId: string): StoreVectorCounts =>
  *
  * Every chunk without a vector gets a job, but for one whose file may not be
  * embedded, one that failed for good, and one that has a job in hand, which is
- * raised to this request's lane.
+ * raised to this request's lane. A store that is switched off, is being converted or whose
+ * folder is away gets none until that is over.
  *
  * While the instance is locked the pass is kept for the unlock, and the answer is 0.
  *
@@ -128,8 +129,8 @@ export function passOverStoreVectors(
   { act }: { act: boolean },
 ): Promise<StoreVectorPass> {
   if (act) return trackWork(runEmbeddingPass(mountPointId, rule));
-  return closedLinksOf(mountPointId).then(closedLinks =>
-    settleChunks(mountPointId, closedLinks, profile, async (_waiting, free) => free.length, rule));
+  return linksByEmbedding(mountPointId).then(links =>
+    settleChunks(mountPointId, links.open, profile, async (_waiting, free) => free.length, rule));
 }
 
 /**
@@ -156,23 +157,6 @@ export async function profileForStoreVectors(): Promise<EmbeddingProfile | null>
   });
 }
 
-/**
- * The links of a store whose chunks get no vector: closed by their own policy
- * (`embed: false`), or a theme draft's file (`Themes/` in Quilltap General),
- * since a theme is not knowledge. The chunker already declines those; this is
- * the backstop for chunks any other path made.
- *
- * Throws when they cannot be read: "none is closed" would send the text of a
- * closed file to the provider.
- */
-async function closedLinksOf(mountPointId: string): Promise<Set<string>> {
-  const { links, isDraftPath } = await withStrictRepositoryFailures(async () => ({
-    links: await getRepositories().docMountFileLinks.findByMountPointId(mountPointId),
-    isDraftPath: await themeDraftPathTester(mountPointId),
-  }));
-  return new Set(links.filter(link => !link.allowEmbed || isDraftPath(link.relativePath)).map(link => link.id));
-}
-
 /** `rule` is given for a pass nobody asked for. */
 async function runEmbeddingPass(mountPointId: string, rule?: TriedBeforeRule): Promise<StoreVectorPass> {
   return onePassAtATime(mountPointId, async () => {
@@ -189,17 +173,16 @@ async function enforceAndQueue(mountPointId: string, rule?: TriedBeforeRule): Pr
   const repos = getRepositories();
   const nothing: StoreVectorPass = { counts: nothingFor(mountPointId), heldBack: [], triedInQueue: 0 };
 
-  // Per-document `embed:false` policy is the single steady-state enforcement
-  // point for embeddings: this scheduler both (a) skips enqueueing for blocked
+  // Per-document `embed:false` policy: this scheduler both (a) skips enqueueing for blocked
   // links and (b) erases any vectors a blocked link still carries (e.g. the
   // flag flipped after the doc was already embedded).
-  const closedLinks = await closedLinksOf(mountPointId);
+  const links = await linksByEmbedding(mountPointId);
 
   // Erase lingering embeddings for blocked links (NULL, don't delete — chunk
   // text survives and re-embedding is possible if the flag flips back). The
   // repository invalidates the mount-chunk cache for any link it actually
   // clears, so freshly-NULLed vectors don't linger in memory.
-  for (const linkId of closedLinks) {
+  for (const linkId of links.closed) {
     try {
       await repos.docMountChunks.clearEmbeddingsByLinkId(linkId);
     } catch (error) {
@@ -209,6 +192,12 @@ async function enforceAndQueue(mountPointId: string, rule?: TriedBeforeRule): Pr
         error: getErrorMessage(error),
       });
     }
+  }
+
+  const store = await withStrictRepositoryFailures(() => repos.docMountPoints.findById(mountPointId));
+  if (!store || !(await storeTakesVectors(store))) {
+    logger.debug('The store is switched off, being converted, or it or its folder is gone; its chunks wait for their vectors', { mountPointId });
+    return nothing;
   }
 
   const profile = await profileForStoreVectors();
@@ -225,7 +214,7 @@ async function enforceAndQueue(mountPointId: string, rule?: TriedBeforeRule): Pr
   }
 
   const options: EnqueueJobOptions = rule ? { lane: 'backfill' } : {};
-  const result = await settleChunks(mountPointId, closedLinks, profile, async (waiting, free) => {
+  const result = await settleChunks(mountPointId, links.open, profile, async (waiting, free) => {
     // The lowest lane raises no job, so only a request that somebody made names the ones that wait.
     const payloads = [...(rule ? [] : waiting), ...free]
       .map(entityId => ({ entityType: 'MOUNT_CHUNK' as const, entityId, profileId: profile.id }));
@@ -258,7 +247,7 @@ async function enforceAndQueue(mountPointId: string, rule?: TriedBeforeRule): Pr
  */
 async function settleChunks(
   mountPointId: string,
-  closedLinks: ReadonlySet<string>,
+  openLinks: ReadonlySet<string>,
   profile: EmbeddingProfile,
   take: (waiting: string[], free: string[]) => Promise<number>,
   rule?: TriedBeforeRule,
@@ -266,10 +255,11 @@ async function settleChunks(
   const repos = getRepositories();
   const counts = nothingFor(mountPointId);
   const result: StoreVectorPass = { counts, heldBack: [], triedInQueue: 0 };
-  // A link that is not in the store any more (a chunk whose link row was just
-  // deleted) closes nothing.
+  // Only chunks with no vector. One of another width is the dimension
+  // reconcile's and its reindex's: a provider that answers with another width
+  // than its profile states would have every pass ask for the whole store again.
   const missing = await repos.docMountChunks.findUnembeddedByMountPointId(mountPointId);
-  const open = missing.filter(chunk => !closedLinks.has(chunk.linkId));
+  const open = missing.filter(chunk => openLinks.has(chunk.linkId));
   counts.closed = missing.length - open.length;
   if (open.length === 0) return result;
 

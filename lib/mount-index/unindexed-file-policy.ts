@@ -17,12 +17,13 @@
  */
 
 import path from 'path';
-import { promises as fs, type Dirent } from 'fs';
+import { promises as fs, type Dirent, type Stats } from 'fs';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { CLOSED_DOCUMENT_POLICY, DEFAULT_DOCUMENT_POLICY, policyFor, type DocumentPolicy } from '@/lib/doc-edit/document-policy';
 import { opensWithFrontmatter } from '@/lib/doc-edit/markdown-parser';
 import { isEvictedCloudPlaceholder } from '@/lib/files/cloud-placeholder';
 import { getErrorMessage } from '@/lib/error-utils';
+import { createCache } from '@/lib/utils/cache';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { resolveInside } from '@/lib/paths/resolve-inside';
 import { getRepositories } from '@/lib/repositories/factory';
@@ -71,15 +72,70 @@ export async function policyOfFileChangedSince(store: StoreFolder, row: IndexedF
   if (store.mountType === 'database' || !store.basePath) return null;
   if (row.source === 'database') return policyOfUnindexedFile(store, row.relativePath);
   try {
-    const { mtime, nlink } = await fs.stat(await resolveInside(store.basePath, row.relativePath, { realpath: true }));
+    const { stat: { nlink }, savedSince } = await lookAtIndexedFile(store, row);
     const onlyName = nlink < 2 || isMarkdown(row.relativePath);
-    if (onlyName && mtime.getTime() === new Date(row.lastModified).getTime()) return null;
+    if (onlyName && !savedSince) return null;
   } catch (error) {
     return policyOfUnreadFile(store, row.relativePath, error);
   }
   return isMarkdown(row.relativePath)
     ? policyInFile(store, row.relativePath)
     : policyOfHardLink(store, row.relativePath, row.linkGroupId ?? null);
+}
+
+/** The file of a row on disk, and whether it was saved after the row was made. Throws when no file is there or it cannot be looked at. */
+async function lookAtIndexedFile(store: StoreFolder, row: Pick<IndexedFileRow, 'relativePath' | 'lastModified'>) {
+  const absolutePath = await resolveInside(store.basePath, row.relativePath, { realpath: true });
+  const stat = await fs.stat(absolutePath);
+  return { absolutePath, stat, savedSince: stat.mtime.getTime() !== new Date(row.lastModified).getTime() };
+}
+
+/** The hashes of files whose time is not their row's, so that the jobs of one file read it once. */
+const hashesOnDisk = createCache<string>('mount-index.hashesOnDisk', { maxEntries: 1000 });
+
+async function hashOnDisk(absolutePath: string, stat: Stats): Promise<string> {
+  const key = [absolutePath, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs].join('|');
+  const known = hashesOnDisk.get(key);
+  if (known !== undefined) return known;
+  const sha256 = sha256OfBuffer(await fs.readFile(absolutePath));
+  hashesOnDisk.set(key, sha256);
+  return sha256;
+}
+
+/**
+ * What the disk says of the indexed text of a file, for whoever would use that
+ * text apart from the file:
+ *
+ * - `current`: it is the text on disk. A file saved again with the same bytes is,
+ *   as it is for a scan. So is an upload's, whose bytes the database keeps.
+ * - `changed`: the next scan reads the file.
+ * - `gone`: the store's folder is there and the file is not.
+ * - `closed`: the file on disk asks for `embed: false` and its row does not say so.
+ * - `unknown`: only downloading a cloud placeholder would tell, which this does not do.
+ *
+ * The store's folder must be there (`checkBasePathAvailability`), or every file
+ * looks gone. Throws when the file cannot be read.
+ */
+export async function indexedTextOnDisk(
+  store: StoreFolder,
+  row: IndexedFileRow & Pick<DocMountFileLinkWithContent, 'sha256'>,
+): Promise<'current' | 'changed' | 'gone' | 'closed' | 'unknown'> {
+  const isUpload = row.source === 'database';
+  const ownName = isMarkdown(row.relativePath);
+  try {
+    const { absolutePath, stat, savedSince } = await lookAtIndexedFile(store, row);
+    if (!stat.isFile()) return isUpload ? 'current' : 'gone';
+    if (isEvictedCloudPlaceholder(stat) && (isUpload || savedSince || (stat.nlink > 1 && !ownName))) return 'unknown';
+    if (!isUpload) {
+      if (savedSince && (await hashOnDisk(absolutePath, stat)) !== row.sha256) return 'changed';
+      // The row holds what these bytes ask for under a Markdown name.
+      if (ownName) return 'current';
+    }
+  } catch (error) {
+    if (!NO_FILE_CODES.has((error as NodeJS.ErrnoException).code ?? '')) throw error;
+    return isUpload ? 'current' : 'gone';
+  }
+  return (await policyOfFileChangedSince(store, row))?.embed === false ? 'closed' : 'current';
 }
 
 /**

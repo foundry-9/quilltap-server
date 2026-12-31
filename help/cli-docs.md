@@ -118,7 +118,7 @@ The tool sends your query to the running server, which turns it into an embeddin
 
 A search of all stores leaves out the private stores of archived characters. If the server cannot read a store, or cannot tell which characters are archived, a warning says what was not searched. The passage you want may be there. Quilltap's log has the reason.
 
-If you changed to an embedding model with a different size since the files were indexed, the search stops with a "dimension" error. Run `quilltap stores reindex` and `quilltap stores embed` for the store, or switch back to the earlier embedding profile. If no embedding provider is set up, it tells you to set one up in Settings. If the provider cannot be reached or refuses the request, the search stops and shows the provider's reason.
+If you changed to an embedding model with a different size since the files were indexed, the search leaves out the text that still has an embedding of the old size. If all of the text you search is like that, it stops with a "dimension" error. Run `quilltap stores reindex` and `quilltap stores embed` for the store, or switch back to the earlier embedding profile. If no embedding provider is set up, it tells you to set one up in Settings. If the provider cannot be reached or refuses the request, the search stops and shows the provider's reason.
 
 ## Writing and changing files
 
@@ -169,7 +169,7 @@ All three need the server. Use them when the index looks out of date or somethin
 
 - **scan** looks at the store again for new, changed and removed files. Use it after you changed a folder-based store outside Quilltap.
 - **reindex** extracts the text again and re-splits the files into chunks. With a path, it covers that file or everything under that folder. Without `--force`, it only handles files whose extraction is waiting, failed, skipped or not yet attempted, and files and picture descriptions whose text has no chunks yet. With `--force`, it redoes everything in scope. It finishes before it returns.
-- **embed** queues embedding jobs for chunks that have no embedding. With `--force` it queues every chunk in scope. With `--wait` it follows each job until it is done. A job whose attempt fails is retried by the server, and `--wait` keeps following it; a job that runs out of attempts counts as failed, and the command then exits with status 1. Without `--wait` it prints the job ids and returns.
+- **embed** queues embedding jobs for chunks that have no embedding. With `--force` it queues every chunk in scope. Files marked `embed: false` are left out either way and counted as skipped. With `--wait` it follows each job until it is done. A job whose attempt fails is retried by the server, and `--wait` keeps following it; a job that runs out of attempts counts as failed, and the command then exits with status 1. Without `--wait` it prints the job ids and returns.
 
 ## Docker folders: docker-mounts
 

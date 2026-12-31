@@ -126,10 +126,16 @@ beforeEach(() => {
 
   const repos = {
     docMountFileLinks: {
-      findByMountPointId: jest.fn(async () => [
-        { id: 'link-a', allowEmbed: true, relativePath: 'a.md' },
-        { id: 'link-b', allowEmbed: true, relativePath: 'b.md' },
-      ]),
+      findEmbeddingFlagsWithUnread: jest.fn(async (_store: string, { linkId }: { linkId?: string } = {}) => ({
+        links: [
+          { id: 'link-a', allowEmbed: true, relativePath: 'a.md' },
+          { id: 'link-b', allowEmbed: true, relativePath: 'b.md' },
+        ].filter(link => linkId === undefined || link.id === linkId),
+        unread: [],
+      })),
+    },
+    docMountPoints: {
+      findById: jest.fn(async () => ({ id: MOUNT, mountType: 'database', enabled: true, conversionStatus: 'idle' })),
     },
     docMountChunks: {
       findUnembeddedByMountPointId: jest.fn(async (mountPointId: string) =>

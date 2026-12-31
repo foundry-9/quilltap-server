@@ -116,6 +116,8 @@ export function jsonExtract(column: string, path: string): string {
 // re-exported here so existing SQLite-backend imports keep working.
 
 import { embeddingToBlob, blobToEmbedding, hasQuantizedEmbeddingHeader, isQuantizedEmbeddingBlob, parseLegacyEmbeddingText } from '@/lib/embedding/float32-conversion';
+/** SQL for the width of a stored vector, for the repositories. */
+export { EMBEDDING_DIM_SQL } from '@/lib/embedding/float32-conversion';
 import { textToBlob } from '@/lib/database/text-compression';
 import { getErrorMessage } from '@/lib/error-utils';
 export { embeddingToBlob, blobToEmbedding, hasQuantizedEmbeddingHeader, isQuantizedEmbeddingBlob, parseLegacyEmbeddingText };

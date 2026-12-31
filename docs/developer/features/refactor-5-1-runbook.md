@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 176 of 546 rows have landed; the last is S8.P12 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 177 of 546 rows have landed; the last is S9.P30 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -845,7 +845,7 @@ Rows added during the run. Each gathers cases that landed rows left behind and t
 | S12.P44 | Cases left by S12.P38, S12.P39 | S12.P38, S12.P39 | B |  | L431, L432, L433 |  |
 | S9.P28 | Cases left by S9.P24 | S9.P24 | B |  | L434 |  |
 | S9.P29 | Cases left by S9.P2 | S9.P2 | B |  | #1472 |  |
-| S9.P30 | A private fix | S9.P6 | B C |  |  |  |
+| S9.P30 | A private fix | S9.P6 | B C |  | private | 2026-12-31 |
 | S9.P31 | A sync into a switched-off store is refused |  | B C |  | #1499 |  |
 | S14.P31 | Cases left by S14.P28 | S14.P28 | B |  | L435, L436 |  |
 | S3.P29 | Cases left by S3.P24 | S3.P24 |  |  |  |  |

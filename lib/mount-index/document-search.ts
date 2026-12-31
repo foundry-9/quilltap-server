@@ -118,12 +118,23 @@ export async function searchDocumentChunks(
     return []
   }
 
-  // Pre-flight dimension guard: if the corpus and the query have drifted apart
-  // (e.g. the embedding profile's truncateToDimensions changed but the corpus
-  // hasn't been re-applied), surface a clear error before we iterate 65k rows
-  // and let cosineSimilarity throw on the first one.
-  const sampleStored = allChunks[0].embedding
-  assertEmbeddingDimensionsMatch(queryEmbedding, sampleStored, 'document chunk search')
+  // A vector of another width cannot be compared with the query: it is of an
+  // earlier embedding profile, and its store has not been embedded again. It is
+  // left out, so that one such chunk does not cost the answer of every other. When
+  // no vector has the query's width, that is said, and not "nothing found".
+  const comparable = allChunks.filter(chunk => chunk.embedding.length === queryEmbedding.length)
+  if (comparable.length === 0) {
+    assertEmbeddingDimensionsMatch(queryEmbedding, allChunks[0].embedding, 'document chunk search')
+  }
+  if (comparable.length < allChunks.length) {
+    const others = allChunks.filter(chunk => chunk.embedding.length !== queryEmbedding.length)
+    logger.warn('Document search left out chunks whose vector has another width than the query', {
+      leftOut: others.length,
+      searched: comparable.length,
+      queryWidth: queryEmbedding.length,
+      mountPointIds: [...new Set(others.map(chunk => chunk.mountPointId))],
+    })
+  }
 
   // pathPrefix is a hard constraint, not a soft signal — apply it to the
   // chunk universe *before* scoring, not as a post-filter on a top-K pool.
@@ -142,7 +153,7 @@ export async function searchDocumentChunks(
   const pathPrefix = options.pathPrefix
   const lowerPrefix = pathPrefix ? pathPrefix.toLowerCase() : null
 
-  let chunksInScope = allChunks
+  let chunksInScope = comparable
   const readable = new Map<string, DocMountFileLinkWithContent>()
   if (lowerPrefix || !includeBlocked) {
     const allowedLinkIds = new Set<string>()
@@ -155,12 +166,12 @@ export async function searchDocumentChunks(
         if (!includeBlocked) readable.set(link.id, link)
       }
     }
-    chunksInScope = allChunks.filter(c => allowedLinkIds.has(c.linkId))
+    chunksInScope = comparable.filter(c => allowedLinkIds.has(c.linkId))
     logger.debug('Document search limited to the links it may read', {
       mountPoints: mountPointIds.length,
       links: allowedLinkIds.size,
       chunks: chunksInScope.length,
-      chunksLeftOut: allChunks.length - chunksInScope.length,
+      chunksLeftOut: comparable.length - chunksInScope.length,
     })
   }
   if (chunksInScope.length === 0) {

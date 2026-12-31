@@ -1018,7 +1018,7 @@ Create, `PATCH`, `scan`, `convert` and `deconvert` go through `lib/mount-index/s
 #### Reindex and embed
 
 - `reindex` re-runs extraction (PDF and DOCX; text files only when they have no chunks) and re-chunks. Without `force` only links that need it are processed; `path` scopes to a file or folder. Engine: `reindexLinks` (`lib/mount-index/reindex.ts`).
-- `embed` queues `EMBEDDING_GENERATE` jobs with the default embedding profile only; without `force`, only chunks lacking an embedding. Engine: `enqueueEmbeddingJobsScoped`. No default embedding profile is a `500`.
+- `embed` queues `EMBEDDING_GENERATE` jobs with the default embedding profile only; without `force`, only chunks lacking an embedding. Chunks of a file that does not allow embedding, or of a store that is switched off, is being converted or whose folder is away, are not queued and count in `skipped`. Engine: `enqueueEmbeddingJobsScoped`. No default embedding profile is a `500`.
 
 #### Files, folders and blobs
 

@@ -154,9 +154,12 @@ function makeRepos(overrides: RepoOverrides = {}) {
     },
     docMountChunks: {
       readEveryOfMountPoint: jest.fn(async () => every([
-        { id: 'mc-old', mountPointId: 'mp-1', embedding: oldEmbedding },
-        { id: 'mc-good', mountPointId: 'mp-1', embedding: goodEmbedding },
+        { id: 'mc-old', linkId: 'link-1', mountPointId: 'mp-1', embedding: oldEmbedding },
+        { id: 'mc-good', linkId: 'link-1', mountPointId: 'mp-1', embedding: goodEmbedding },
       ])),
+    },
+    docMountFileLinks: {
+      findEmbeddingFlagsWithUnread: jest.fn(async () => ({ links: [{ id: 'link-1', relativePath: 'notes.md', allowEmbed: true }], unread: [] })),
     },
   };
   getRepositories.mockReturnValue(repos);

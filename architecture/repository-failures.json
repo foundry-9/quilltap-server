@@ -226,6 +226,7 @@
     "lib/memory/commonplace-mirror.ts": 2,
     "lib/mount-index/built-in-stores.ts": 1,
     "lib/mount-index/character-vault.ts": 1,
+    "lib/mount-index/chunks-to-embed.ts": 2,
     "lib/mount-index/conversion.ts": 1,
     "lib/mount-index/converted-entries.ts": 1,
     "lib/mount-index/database-store.ts": 3,
