@@ -477,15 +477,21 @@ describe('tool-execution.service', () => {
       }
     })
 
-    it('leaves write/non-personal tools public', async () => {
-      for (const toolName of [
-        'doc_write_file',
-        'doc_str_replace',
-        'generate_image',
-        'rng',
-        'whisper',
-      ]) {
+    it('leaves only the tools named public to the room', async () => {
+      for (const toolName of ['generate_image', 'show_image', 'rng', 'search_web', 'curl', 'terminal_read']) {
         expect(await persistedTarget(toolName, baseWhisper)).toBeNull()
+      }
+    })
+
+    it('whispers everything else, an unknown plugin or MCP tool included, shared vaults or not', async () => {
+      for (const toolName of [
+        'whisper', 'ask_carina', 'read_mail', 'send_mail', 'self_inventory', 'read_memory', 'edit_memory',
+        'doc_write_file', 'doc_str_replace', 'some_mcp_tool',
+      ]) {
+        for (const allowCrossCharacterVaultReads of [false, true]) {
+          expect(await persistedTarget(toolName, { ...baseWhisper, allowCrossCharacterVaultReads }))
+            .toEqual([callerParticipantId, userParticipantId])
+        }
       }
     })
 

@@ -21,6 +21,7 @@ import { getChatParallelCallsSettings } from '@/lib/instance-settings'
 import { ChatParallelCallsSettingsSchema } from '@/lib/schemas/settings.types'
 import { mapLimited } from '@/lib/utils/map-limited'
 import { getErrorMessage } from '@/lib/error-utils'
+import { toolResultAudience } from '@/lib/tools/tool-result-audience'
 
 const logger = createServiceLogger('ToolExecutionService')
 
@@ -28,28 +29,6 @@ function hasFormattedText(value: unknown): value is { formattedText: string } {
   return typeof value === 'object' && value !== null
     && typeof (value as { formattedText?: unknown }).formattedText === 'string'
 }
-
-// Tools whose results are inherently per-character (memories, conversation
-// transcripts). Whispered to the calling character regardless of chat settings —
-// peer characters' LLM contexts never see the body.
-const ALWAYS_PRIVATE_TOOLS = new Set<string>([
-  'search',
-  'read_conversation',
-])
-
-// Vault-read tools. Whispered to the calling character UNLESS the chat has
-// `allowCrossCharacterVaultReads` enabled (the operator's "characters share
-// each other's vaults" mode), in which case the result is public.
-const VAULT_READ_TOOLS = new Set<string>([
-  'doc_read_file',
-  'doc_list_files',
-  'doc_grep',
-  'doc_read_heading',
-  'doc_read_frontmatter',
-  'doc_read_blob',
-  'doc_list_blobs',
-  'doc_open_document',
-])
 
 // Tools whose visible artifact is a message somebody else authored. The TOOL row
 // still persists — tool-call threading needs its callId linkage, and the model
@@ -76,7 +55,9 @@ export interface ToolWhisperContext {
 
 /**
  * Decide the `targetParticipantIds` for a tool-result message.
- * Returning null leaves the message public.
+ * Returning null leaves the message public. Which tools are public at all is
+ * `toolResultAudience`'s to say (`lib/tools/tool-result-audience.ts`): a result
+ * is private unless its tool is named there.
  *
  * A whispered result always names the calling seat (and the operator's seat
  * when there is one). An empty target list means PUBLIC to every reader, so
@@ -87,16 +68,16 @@ function computeToolMessageTargets(
   toolName: string,
   whisperContext: ToolWhisperContext | undefined,
   callerParticipantId: string | null | undefined,
+  args?: unknown,
 ): string[] | null {
   if (!whisperContext) return null
-  const isAlwaysPrivate = ALWAYS_PRIVATE_TOOLS.has(toolName)
-  const isVaultRead = VAULT_READ_TOOLS.has(toolName)
+  const audience = toolResultAudience(toolName, args)
+  const isVaultRead = audience === 'vault-read'
   // A disguised wearer's vault read narrows only a result that would
   // otherwise be public (shared vaults on). With shared vaults off it stays
   // with the caller and the operator, like any other vault read.
   if (
     isVaultRead
-    && !isAlwaysPrivate
     && whisperContext.allowCrossCharacterVaultReads
     && whisperContext.disguisedVaultTargets
   ) {
@@ -107,7 +88,7 @@ function computeToolMessageTargets(
     })
     return whisperContext.disguisedVaultTargets
   }
-  const shouldWhisper = isAlwaysPrivate
+  const shouldWhisper = audience === 'private'
     || (isVaultRead && !whisperContext.allowCrossCharacterVaultReads)
   if (!shouldWhisper) return null
   const targets: string[] = []
@@ -351,7 +332,7 @@ export async function saveToolMessages(
     // The row shows its own call's pictures, never the rest of the turn's.
     const toolAttachments = [...new Set(toolMsg.imageIds ?? [])]
 
-    const targetParticipantIds = computeToolMessageTargets(toolMsg.toolName, whisperContext, participantId)
+    const targetParticipantIds = computeToolMessageTargets(toolMsg.toolName, whisperContext, participantId, toolMsg.arguments)
 
     const toolMessage = {
       id: toolMessageId,

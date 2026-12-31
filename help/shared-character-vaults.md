@@ -29,11 +29,13 @@ The switch only matters in a chat with more than one character, because a lone c
 
 ## What changes when it is off
 
-Each character reads only its own vault plus the stores linked to the chat's project (and its groups' stores and Quilltap General, as usual). The results of these reads are private: only the character that made the call, and you, see them. Other characters never receive the contents. This also holds in a chat where you have no seat of your own, such as an autonomous room: the result goes to the calling character alone. A character that looks up a private note in its own vault does not broadcast it to the room.
+Each character reads only its own vault plus the stores linked to the chat's project (and its groups' stores and Quilltap General, as usual). The results of these reads are private: only the character that made the call, and you, see them. Other characters never receive the contents. This also holds in a chat where you have no seat of your own, such as an autonomous room: the other characters do not receive it. A character that looks up a private note in its own vault does not broadcast it to the room.
 
-## Two tools are always private
+## Most other tools are always private
 
-The tools `search` and `read_conversation` keep their results private in every chat, whether Shared Vaults is on or not. Memories and conversation histories belong to a single character, so a result could expose another character's private recollection. A character can still quote what it found in its own reply. See [Conversation Records and Search](scriptorium.md).
+This switch is only about reading documents. The results of most other tools stay with the character that used them, and you, in every chat. See "Who sees a tool's result" in [Tools](tools.md).
+
+In particular, the tools `search` and `read_conversation` keep their results private in every chat, whether Shared Vaults is on or not. Memories and conversation histories belong to a single character, so a result could expose another character's private recollection. A character can still quote what it found in its own reply. See [Conversation Records and Search](scriptorium.md).
 
 ## A character must have System Transparency on
 
@@ -77,7 +79,7 @@ Letters delivered to a character for a disguise they wear are also closed to eve
 
 **A character tried to edit another's file and failed.** This is intended. Sharing is read-only. Edit the file yourself, or let the owner's character edit it in a chat where it is the acting character.
 
-**The other characters saw something I wanted private.** Public results happen only while Shared Vaults is on. Turn the switch off before the sensitive lookup. A result that has already been posted stays in that chat.
+**The other characters saw something I wanted private.** Results of document reads are public only while Shared Vaults is on. Turn the switch off before the sensitive lookup. A result that has already been posted stays in that chat.
 
 **I do not see the switch.** It is in the **Visibility** section of the chat sidebar. Open the sidebar and expand that section.
 

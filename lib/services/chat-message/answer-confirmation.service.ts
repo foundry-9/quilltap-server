@@ -46,8 +46,7 @@ export type AnswerConfirmationOverride = 'ON' | 'OFF' | null | undefined
  * Read tools whose results are worth checking a reply against. Content reads
  * only — web search, prior-conversation reads, and the Scriptorium `doc_*`
  * content-read family. Listing / binary-blob reads are intentionally excluded.
- * Names verified against the ALWAYS_PRIVATE_TOOLS / VAULT_READ_TOOLS sets in
- * tool-execution.service.ts.
+ * Names verified against the sets in lib/tools/tool-result-audience.ts.
  */
 export const CONFIRMATION_READ_TOOLS: ReadonlySet<string> = new Set<string>([
   'search',

@@ -12,6 +12,7 @@ import { logger } from '@/lib/logger'
 import { isParticipantPresent } from '@/lib/schemas/chat.types'
 import { isUserDrivenSeat } from '@/lib/chat/turn-manager/utils'
 import { nameInForce, type SpeakerNames } from '@/lib/chat/speaker-name-book'
+import { isUnmarkedPrivateToolRow } from '@/lib/tools/tool-result-audience'
 
 /**
  * Extended message format for multi-character context building
@@ -264,18 +265,21 @@ export function filterMessagesByPresenceWindows(
 /**
  * Filter whisper messages from context
  * A whisper is only visible to the sender and the target(s)
- * Public messages (no targetParticipantIds) are always visible
+ * Public messages (no targetParticipantIds) are always visible, except another
+ * seat's private tool result that was saved before 5.1 with no targets
+ * (`isUnmarkedPrivateToolRow`), so pass the stored rows, role and content too.
  */
 export function filterWhisperMessages<
-  T extends Pick<MessageWithParticipant, 'participantId' | 'targetParticipantIds'>,
+  T extends Pick<MessageWithParticipant, 'participantId' | 'targetParticipantIds'>
+    & { role?: string | null; content?: string | null; systemSender?: string | null },
 >(
   messages: T[],
   respondingParticipantId: string
 ): T[] {
   return messages.filter(msg => {
-    // Public message - always include
+    // Public message - include, unless it is an old private tool result
     if (!msg.targetParticipantIds || msg.targetParticipantIds.length === 0) {
-      return true
+      return msg.participantId === respondingParticipantId || !isUnmarkedPrivateToolRow(msg)
     }
     // Sender can see their own whispers
     if (msg.participantId === respondingParticipantId) {
