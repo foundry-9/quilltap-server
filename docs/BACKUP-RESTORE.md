@@ -224,11 +224,17 @@ TIMESTAMP=$(date +%Y%m%d_%H%M%S)
 
 mkdir -p "$BACKUP_DIR"
 
-# Online snapshot of the three databases, plus the key that opens them
+# Snapshot of the three databases, plus the key that opens them. A running
+# Quilltap makes the copies itself; the command exits 6 when it does not answer.
+# If it is in a container published on another port, add --port <port>. A failed
+# backup stops the script here, before it deletes any older archive.
 SNAPSHOT="$BACKUP_DIR/quilltap_$TIMESTAMP"
-npx quilltap db backup --data-dir "$INSTANCE_DIR" --out "$SNAPSHOT"
-cp "$INSTANCE_DIR/data/quilltap.dbkey" "$SNAPSHOT/"
-tar -czf "$SNAPSHOT.db.tar.gz" -C "$BACKUP_DIR" "quilltap_$TIMESTAMP"
+if ! npx quilltap db backup --data-dir "$INSTANCE_DIR" --out "$SNAPSHOT"; then
+  echo "$(date): Backup FAILED; older archives were kept" >&2
+  exit 1
+fi
+cp "$INSTANCE_DIR/data/quilltap.dbkey" "$SNAPSHOT/" || exit 1
+tar -czf "$SNAPSHOT.db.tar.gz" -C "$BACKUP_DIR" "quilltap_$TIMESTAMP" || exit 1
 rm -rf "$SNAPSHOT"
 
 # Backup files (if using local storage)
@@ -251,9 +257,10 @@ crontab -e
 **SQLite Database Backup:**
 
 ```bash
-# While the application is running (recommended): an online snapshot of all
-# three databases, encrypted with the instance's key. A plain `cp` of a
-# database the server has open can catch it mid-write.
+# A snapshot of all three databases, encrypted with the instance's key. If the
+# application is running, it makes the copies itself, and does not respond
+# while it copies each one. A plain `cp` of a database the server has open can
+# catch it mid-write.
 npx quilltap db backup --data-dir /path/to/quilltap --out /backup/quilltap-$(date +%Y%m%d)
 
 # With the server stopped, a plain copy of the data directory is also safe
@@ -647,8 +654,11 @@ ls -lh "$BACKUP_DIR"
 ```bash
 # Log all backup operations
 echo "$(date): Backup started" >> $BACKUP_DIR/backup.log
-npx quilltap db backup --data-dir "$INSTANCE_DIR" --out "$BACKUP_FILE" >> $BACKUP_DIR/backup.log 2>&1
-echo "$(date): Backup completed. Size: $(du -h $BACKUP_FILE)" >> $BACKUP_DIR/backup.log
+if npx quilltap db backup --data-dir "$INSTANCE_DIR" --out "$BACKUP_FILE" >> $BACKUP_DIR/backup.log 2>&1; then
+  echo "$(date): Backup completed. Size: $(du -h $BACKUP_FILE)" >> $BACKUP_DIR/backup.log
+else
+  echo "$(date): Backup FAILED" >> $BACKUP_DIR/backup.log
+fi
 ```
 
 ## Troubleshooting

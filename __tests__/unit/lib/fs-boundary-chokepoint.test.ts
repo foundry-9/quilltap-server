@@ -82,6 +82,7 @@ const ALLOWED_FS_IMPORTERS = new Set<string>([
   'lib/database/backends/sqlite/instance-lock.ts',
   'lib/database/backends/sqlite/instance-lock-core.ts',
   'lib/database/backends/sqlite/physical-backup.ts',
+  'lib/database/backends/sqlite/snapshot.ts',
   'lib/database/config.ts',
   'lib/startup/daily-db-optimize.ts',
   'lib/startup/db-encryption-converter.ts',

@@ -2,9 +2,9 @@
  * Unit tests for SQLite physical backup module
  *
  * Tests cover:
- * - Physical backup creation via VACUUM INTO (SQLCipher-compatible)
+ * - Physical backup creation through `snapshotDatabase`
  * - 24-hour interval check (skip if recent backup exists)
- * - Partial file cleanup on failure
+ * - A failed copy is null
  * - Retention policy (7-day/weekly/monthly/yearly buckets)
  * - Backup filename generation and parsing
  */
@@ -45,13 +45,12 @@ jest.mock('@/lib/paths', () => ({
   getBackupsDir: () => MOCK_BACKUPS_DIR,
 }));
 
-// Create mock database
-function createMockDb() {
-  return {
-    exec: jest.fn(),
-    pragma: jest.fn(),
-  };
-}
+// The copy itself: snapshot.integration.test.ts covers it on real databases
+const mockSnapshot = jest.fn();
+jest.mock('@/lib/database/backends/sqlite/snapshot', () => ({
+  PARTIAL_SNAPSHOT_ENDINGS: ['.partial', '.partial-journal'],
+  snapshotDatabase: (...args: unknown[]) => mockSnapshot(...args),
+}));
 
 describe('SQLite Physical Backup Module', () => {
   let physicalBackup: typeof import('@/lib/database/backends/sqlite/physical-backup');
@@ -62,82 +61,60 @@ describe('SQLite Physical Backup Module', () => {
 
     // Default fs mocks
     (mockFs.existsSync as jest.Mock).mockReturnValue(true);
-    (mockFs.statSync as jest.Mock).mockReturnValue({ size: 1024000 });
+    mockSnapshot.mockReset().mockReturnValue({ sizeBytes: 1024000, durationMs: 12 });
     (mockFs.readdirSync as jest.Mock).mockReturnValue([]);
 
     physicalBackup = await import('@/lib/database/backends/sqlite/physical-backup');
   });
 
   describe('createPhysicalBackup', () => {
-    it('should call VACUUM INTO with a path in the backups directory', async () => {
-      const db = createMockDb();
-
-      const result = await physicalBackup.createPhysicalBackup(db as never);
+    it('should copy the database with a path in the backups directory', async () => {
+      const result = await physicalBackup.createPhysicalBackup();
 
       expect(result).not.toBeNull();
       expect(result).toMatch(/^\/mock\/data\/backups\/quilltap-\d{4}-\d{2}-\d{2}T\d{6}\.db$/);
-      expect(db.exec).toHaveBeenCalledTimes(1);
-      expect(db.exec).toHaveBeenCalledWith(expect.stringContaining('VACUUM INTO'));
+      expect(mockSnapshot).toHaveBeenCalledTimes(1);
+      expect(mockSnapshot).toHaveBeenCalledWith('main', result);
     });
 
     it('should create backups directory if it does not exist', async () => {
-      const db = createMockDb();
       // First existsSync: shouldCreateBackup checks backupsDir → false (no dir yet)
       // Second existsSync: createPhysicalBackup checks backupsDir → false (still doesn't exist)
       (mockFs.existsSync as jest.Mock)
         .mockReturnValueOnce(false)   // shouldCreateBackup: backupsDir doesn't exist yet
         .mockReturnValueOnce(false);  // createPhysicalBackup: backupsDir still doesn't exist
 
-      await physicalBackup.createPhysicalBackup(db as never);
+      await physicalBackup.createPhysicalBackup();
 
       expect(mockFs.mkdirSync).toHaveBeenCalledWith(MOCK_BACKUPS_DIR, { recursive: true });
     });
 
     it('should return null on backup failure', async () => {
-      const db = createMockDb();
-      (db.exec as jest.Mock).mockImplementation(() => { throw new Error('disk full'); });
-      // existsSync for cleanup check
-      (mockFs.existsSync as jest.Mock)
-        .mockReturnValueOnce(true)   // backups dir exists
-        .mockReturnValueOnce(true);  // partial file exists
+      mockSnapshot.mockImplementation(() => { throw new Error('disk full'); });
 
-      const result = await physicalBackup.createPhysicalBackup(db as never);
+      const result = await physicalBackup.createPhysicalBackup();
 
       expect(result).toBeNull();
     });
 
     it('should skip backup if a recent backup exists (< 24 hours old)', async () => {
-      const db = createMockDb();
       const recentBackup = formatBackupFilename(new Date(Date.now() - 2 * 60 * 60 * 1000)); // 2 hours ago
       (mockFs.readdirSync as jest.Mock).mockReturnValue([recentBackup]);
 
-      const result = await physicalBackup.createPhysicalBackup(db as never);
+      const result = await physicalBackup.createPhysicalBackup();
 
       expect(result).toBeNull();
-      expect(db.exec).not.toHaveBeenCalled();
+      expect(mockSnapshot).not.toHaveBeenCalled();
     });
 
     it('should create backup if most recent backup is older than 24 hours', async () => {
-      const db = createMockDb();
       const oldBackup = formatBackupFilename(new Date(Date.now() - 25 * 60 * 60 * 1000)); // 25 hours ago
       (mockFs.readdirSync as jest.Mock).mockReturnValue([oldBackup]);
 
-      const result = await physicalBackup.createPhysicalBackup(db as never);
+      const result = await physicalBackup.createPhysicalBackup();
 
       expect(result).not.toBeNull();
-      expect(db.exec).toHaveBeenCalledTimes(1);
-    });
-
-    it('should clean up partial file on backup failure', async () => {
-      const db = createMockDb();
-      (db.exec as jest.Mock).mockImplementation(() => { throw new Error('disk full'); });
-      (mockFs.existsSync as jest.Mock)
-        .mockReturnValueOnce(true)   // backups dir exists
-        .mockReturnValueOnce(true);  // partial file exists for cleanup
-
-      await physicalBackup.createPhysicalBackup(db as never);
-
-      expect(mockFs.unlinkSync).toHaveBeenCalledTimes(1);
+      expect(mockSnapshot).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -297,85 +274,72 @@ describe('SQLite Physical Backup Module', () => {
   });
 
   describe('createLLMLogsPhysicalBackup', () => {
-    it('should call VACUUM INTO with LLM logs filename pattern', async () => {
-      const db = createMockDb();
-
-      const result = await physicalBackup.createLLMLogsPhysicalBackup(db as never);
+    it('should copy the database with LLM logs filename pattern', async () => {
+      const result = await physicalBackup.createLLMLogsPhysicalBackup();
 
       expect(result).not.toBeNull();
       expect(result).toMatch(/^\/mock\/data\/backups\/quilltap-llm-logs-\d{4}-\d{2}-\d{2}T\d{6}\.db$/);
-      expect(db.exec).toHaveBeenCalledTimes(1);
-      expect(db.exec).toHaveBeenCalledWith(expect.stringContaining('VACUUM INTO'));
+      expect(mockSnapshot).toHaveBeenCalledTimes(1);
+      expect(mockSnapshot).toHaveBeenCalledWith('llm-logs', result);
     });
 
     it('should skip if recent LLM logs backup exists', async () => {
-      const db = createMockDb();
       const recentBackup = formatLLMLogsBackupFilename(new Date(Date.now() - 2 * 60 * 60 * 1000)); // 2 hours ago
       (mockFs.readdirSync as jest.Mock).mockReturnValue([recentBackup]);
 
-      const result = await physicalBackup.createLLMLogsPhysicalBackup(db as never);
+      const result = await physicalBackup.createLLMLogsPhysicalBackup();
 
       expect(result).toBeNull();
-      expect(db.exec).not.toHaveBeenCalled();
+      expect(mockSnapshot).not.toHaveBeenCalled();
     });
 
     it('should create backup if last LLM logs backup is old', async () => {
-      const db = createMockDb();
       const oldBackup = formatLLMLogsBackupFilename(new Date(Date.now() - 25 * 60 * 60 * 1000)); // 25 hours ago
       (mockFs.readdirSync as jest.Mock).mockReturnValue([oldBackup]);
 
-      const result = await physicalBackup.createLLMLogsPhysicalBackup(db as never);
+      const result = await physicalBackup.createLLMLogsPhysicalBackup();
 
       expect(result).not.toBeNull();
-      expect(db.exec).toHaveBeenCalledTimes(1);
+      expect(mockSnapshot).toHaveBeenCalledTimes(1);
     });
 
-    it('should return null on failure and clean up partial file', async () => {
-      const db = createMockDb();
-      (db.exec as jest.Mock).mockImplementation(() => { throw new Error('disk full'); });
-      (mockFs.existsSync as jest.Mock)
-        .mockReturnValueOnce(true)   // backups dir exists
-        .mockReturnValueOnce(true);  // partial file exists
+    it('should return null on failure', async () => {
+      mockSnapshot.mockImplementation(() => { throw new Error('disk full'); });
 
-      const result = await physicalBackup.createLLMLogsPhysicalBackup(db as never);
+      const result = await physicalBackup.createLLMLogsPhysicalBackup();
 
       expect(result).toBeNull();
-      expect(mockFs.unlinkSync).toHaveBeenCalledTimes(1);
     });
   });
 
   describe('createMountIndexPhysicalBackup', () => {
-    it('should call VACUUM INTO with mount index filename pattern', async () => {
-      const db = createMockDb();
-
-      const result = await physicalBackup.createMountIndexPhysicalBackup(db as never);
+    it('should copy the database with mount index filename pattern', async () => {
+      const result = await physicalBackup.createMountIndexPhysicalBackup();
 
       expect(result).not.toBeNull();
       expect(result).toMatch(/^\/mock\/data\/backups\/quilltap-mount-index-\d{4}-\d{2}-\d{2}T\d{6}\.db$/);
-      expect(db.exec).toHaveBeenCalledTimes(1);
-      expect(db.exec).toHaveBeenCalledWith(expect.stringContaining('VACUUM INTO'));
+      expect(mockSnapshot).toHaveBeenCalledTimes(1);
+      expect(mockSnapshot).toHaveBeenCalledWith('mount-index', result);
     });
 
     it('should skip if recent mount index backup exists', async () => {
-      const db = createMockDb();
       const recentBackup = formatMountIndexBackupFilename(new Date(Date.now() - 2 * 60 * 60 * 1000));
       (mockFs.readdirSync as jest.Mock).mockReturnValue([recentBackup]);
 
-      const result = await physicalBackup.createMountIndexPhysicalBackup(db as never);
+      const result = await physicalBackup.createMountIndexPhysicalBackup();
 
       expect(result).toBeNull();
-      expect(db.exec).not.toHaveBeenCalled();
+      expect(mockSnapshot).not.toHaveBeenCalled();
     });
 
     it('should create backup if last mount index backup is old', async () => {
-      const db = createMockDb();
       const oldBackup = formatMountIndexBackupFilename(new Date(Date.now() - 25 * 60 * 60 * 1000));
       (mockFs.readdirSync as jest.Mock).mockReturnValue([oldBackup]);
 
-      const result = await physicalBackup.createMountIndexPhysicalBackup(db as never);
+      const result = await physicalBackup.createMountIndexPhysicalBackup();
 
       expect(result).not.toBeNull();
-      expect(db.exec).toHaveBeenCalledTimes(1);
+      expect(mockSnapshot).toHaveBeenCalledTimes(1);
     });
 
     it('should not cross-delete: mount index backups survive retention alongside main backups', async () => {
@@ -409,17 +373,12 @@ describe('SQLite Physical Backup Module', () => {
       expect(mockFs.unlinkSync).toHaveBeenCalledTimes(2);
     });
 
-    it('should return null on failure and clean up partial file', async () => {
-      const db = createMockDb();
-      (db.exec as jest.Mock).mockImplementation(() => { throw new Error('disk full'); });
-      (mockFs.existsSync as jest.Mock)
-        .mockReturnValueOnce(true)
-        .mockReturnValueOnce(true);
+    it('should return null on failure', async () => {
+      mockSnapshot.mockImplementation(() => { throw new Error('disk full'); });
 
-      const result = await physicalBackup.createMountIndexPhysicalBackup(db as never);
+      const result = await physicalBackup.createMountIndexPhysicalBackup();
 
       expect(result).toBeNull();
-      expect(mockFs.unlinkSync).toHaveBeenCalledTimes(1);
     });
   });
 });

@@ -513,7 +513,7 @@ interface SiblingDatabaseLifecycle {
   open: (config: SQLiteConfig) => DatabaseType | null;
   runIntegrityCheck: (db: DatabaseType) => boolean;
   startPeriodicCheckpoints: (db: DatabaseType) => void;
-  createPhysicalBackup: (db: DatabaseType) => Promise<string | null>;
+  createPhysicalBackup: () => Promise<string | null>;
   /** False when the close failed (it logs and never throws). */
   close: () => boolean;
   words: {
@@ -630,8 +630,7 @@ export class SQLiteBackend implements DatabaseBackend {
 
       // Create a physical backup on startup. The copy is one synchronous
       // statement: nothing else runs until it is written.
-      const db = this.db;
-      createPhysicalBackup(db)
+      createPhysicalBackup()
         .then(() => applyRetentionPolicy())
         .catch((error) => {
           logger.error('Startup physical backup or retention policy failed', {
@@ -672,7 +671,7 @@ export class SQLiteBackend implements DatabaseBackend {
           sibling.startPeriodicCheckpoints(siblingDb);
 
           // Create a physical backup of the sibling DB; it blocks like the main one
-          sibling.createPhysicalBackup(siblingDb).catch((error) => {
+          sibling.createPhysicalBackup().catch((error) => {
             logger.error(sibling.words.backupFailed, {
               error: getErrorMessage(error),
             });

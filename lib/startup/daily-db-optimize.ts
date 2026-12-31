@@ -138,7 +138,7 @@ interface TargetSpec {
   open: () => DatabaseType | null;
   /** Whether this module owns the connection (and so closes it). */
   owned: boolean;
-  backup: (db: DatabaseType) => Promise<string | null>;
+  backup: () => Promise<string | null>;
   dbPath: () => string;
 }
 
@@ -233,7 +233,7 @@ export async function runDailyDbOptimize(now: Date = new Date()): Promise<void> 
       }
 
       try {
-        const backupPath = await spec.backup(db);
+        const backupPath = await spec.backup();
         moduleLogger.debug('Pre-optimize backup step done', {
           database: spec.label,
           backupPath: backupPath ?? '(skipped — a recent backup exists, or the backup failed; see above)',

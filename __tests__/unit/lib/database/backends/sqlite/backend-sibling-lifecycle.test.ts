@@ -261,12 +261,12 @@ describe('SQLiteBackend.connect — the sibling databases', () => {
     expect(collaborators.getLLMLogsSQLiteClient.mock.calls).toEqual([[LLM_LOGS_CONFIG]]);
     expect(collaborators.runLLMLogsIntegrityCheck.mock.calls).toEqual([[llmLogsDb]]);
     expect(collaborators.startLLMLogsPeriodicCheckpoints.mock.calls).toEqual([[llmLogsDb]]);
-    expect(collaborators.createLLMLogsPhysicalBackup.mock.calls).toEqual([[llmLogsDb]]);
+    expect(collaborators.createLLMLogsPhysicalBackup.mock.calls).toEqual([[]]);
 
     expect(collaborators.getMountIndexSQLiteClient.mock.calls).toEqual([[MOUNT_INDEX_CONFIG]]);
     expect(collaborators.runMountIndexIntegrityCheck.mock.calls).toEqual([[mountIndexDb]]);
     expect(collaborators.startMountIndexPeriodicCheckpoints.mock.calls).toEqual([[mountIndexDb]]);
-    expect(collaborators.createMountIndexPhysicalBackup.mock.calls).toEqual([[mountIndexDb]]);
+    expect(collaborators.createMountIndexPhysicalBackup.mock.calls).toEqual([[]]);
   });
 
   it('only opens the databases in the job child: no upkeep, no backups, no teardown (#404)', async () => {

@@ -46,6 +46,16 @@ export interface UnlockStateResponse {
   autoLockMinutes: number | null;
 }
 
+/** `POST /api/v1/system/backup?action=snapshot`: what was copied, and what could not be. */
+export interface DatabaseSnapshotResponse {
+  /** The new folder's name in `data/backups`, never a path. */
+  folder: string;
+  copies: Array<
+    | { database: 'main' | 'llm-logs' | 'mount-index'; file: string; sizeBytes: number; durationMs: number }
+    | { database: 'main' | 'llm-logs' | 'mount-index'; error: string }
+  >;
+}
+
 /** `GET /api/v1/system/jobs/[id]`: one background job. */
 export interface BackgroundJobResponse {
   job: BackgroundJob;

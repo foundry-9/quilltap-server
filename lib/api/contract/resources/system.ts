@@ -8,6 +8,7 @@ import {
   RestorePreviewSchema,
   RestoreSchema,
   ScopeQuery,
+  SnapshotSchema,
   capabilitiesReportGetQuery,
   capabilitiesReportProgressQuery,
   exportEntitiesQuery,
@@ -32,7 +33,15 @@ export const system = defineResource({
       GET: { default: read('List every autonomous room with its run state, schedule and budgets', { response: 'AutonomousRoomListResponse' }) },
     },
     '/api/v1/system/backup': {
-      POST: { default: write('Build a backup zip on disk and hold it 30 minutes for download') },
+      POST: {
+        default: write('Build a backup zip on disk and hold it 30 minutes for download'),
+        actions: {
+          snapshot: write('Copy the named database files, still encrypted, into a new folder under data/backups; the server answers nothing else while it copies one', {
+            input: SnapshotSchema,
+            response: 'DatabaseSnapshotResponse',
+          }),
+        },
+      },
     },
     '/api/v1/system/backup/[id]': {
       GET: { default: read('Download a prepared backup zip; the held backup is released and its file removed after streaming', { returns: 'bytes' }) },

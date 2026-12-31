@@ -14,6 +14,8 @@
  *   every call to a Quilltap server is found, checked and timed by it (§5.6).
  *   theme-commands.js fetches theme bundles from the registry on the internet:
  *   that is no Quilltap server and stays outside it.
+ * - A database is opened for writing only where the instance lock is held
+ *   around it. Beside a running server the server does the work.
  *
  * Generated bundles (`*.generated.js`) are built from the server's own
  * modules and are not scanned. Comments are stripped first.
@@ -116,6 +118,25 @@ defineFence({
   allowed: { [SERVER_CLIENT]: 'the door itself, which finds the server' },
   catches: ['const url = `http://localhost:${port}`;'],
   passes: ["const host = 'localhost';"],
+});
+
+defineFence({
+  ...CLI,
+  name: 'a database is opened for writing only under the instance lock',
+  door: 'acquireWriteLock (lib/lock-helpers.js) around the work, or the running server, asked through lib/cli/server-client.js',
+  // A mode that is anything but `true` may be a writable one.
+  find: /\breadonly:\s*(?!true\b)[^\s,}]|\bnew Database\((?!.*\breadonly\b)/,
+  allowed: {
+    'packages/quilltap/lib/db-commands.js#optimizeOneDb': { reason: 'cmdOptimize holds the lock around it', matches: 1 },
+    'packages/quilltap/lib/db-commands.js#backupOneDb': {
+      reason: 'cmdBackup holds the lock around it, and asks the server when one holds the lock',
+      matches: 1,
+    },
+    'packages/quilltap/lib/db-raw.js': { reason: 'execute, the preview and the REPL each take the lock first', matches: 3 },
+    'packages/quilltap/lib/maintenance-commands.js#handleRun': { reason: 'takes the lock first', matches: 2 },
+  },
+  catches: ['openMainDb(dir, pepper, { readonly: false });', 'openMainDb(dir, pepper, { readonly: !writable });', 'const db = new Database(file);'],
+  passes: ['openMainDb(dir, pepper, { readonly: true });', 'const db = new Database(file, { readonly });'],
 });
 
 describe('CLI tests', () => {

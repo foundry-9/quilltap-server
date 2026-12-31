@@ -8,6 +8,19 @@
 import { z } from 'zod';
 
 // ---------------------------------------------------------------------------
+// /api/v1/system/backup
+// ---------------------------------------------------------------------------
+
+/**
+ * `?action=snapshot` body: which databases to copy. It names no path: the
+ * server chooses where it writes. The names are `SNAPSHOT_DATABASES`
+ * (`lib/database/backends/sqlite/snapshot.ts`), and `tsc` holds the two equal.
+ */
+export const SnapshotSchema = z.object({
+  databases: z.array(z.enum(['main', 'llm-logs', 'mount-index'])).min(1, 'Name at least one database').max(3),
+});
+
+// ---------------------------------------------------------------------------
 // /api/v1/system/restore
 // ---------------------------------------------------------------------------
 

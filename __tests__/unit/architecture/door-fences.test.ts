@@ -1,6 +1,7 @@
 /**
- * Fences for three rules in `docs/developer/rules/data-and-jobs.md` that have
- * no other test holding them: periodic timers go through
+ * Fences for four rules in `docs/developer/rules/data-and-jobs.md` that have
+ * no other test holding them: an open database is copied to a file by
+ * `snapshotDatabase`, periodic timers go through
  * `createIntervalScheduler`, only `lib/process-lifecycle.ts` answers a stop
  * signal, and a repository's find-then-create goes through `upsertByKey`.
  */
@@ -8,6 +9,28 @@
 import ts from 'typescript'
 
 import { defineFence, hitAt, type FenceFile, type Hit } from '../../helpers/fence'
+
+defineFence({
+  name: 'a copy of an open database',
+  door: 'snapshotDatabase (lib/database/backends/sqlite/snapshot.ts), which leaves no partial file and copies beside an open transaction',
+  roots: ['lib', 'server', 'migrations'],
+  extensions: ['.ts', '.tsx', '.mts'],
+  sees: ['lib/database/backends/sqlite/snapshot.ts', 'migrations/scripts/cutover-characters-to-vault.ts'],
+  find: /\bVACUUM\s+INTO\b/i,
+  allowed: {
+    'lib/database/backends/sqlite/snapshot.ts#copyInto': { reason: 'the door itself', matches: 1 },
+    'lib/embedding/reapply-profile.ts#vacuumIntoBackup': {
+      reason: 'the copy made before the vectors are shortened, from before the door; it can move to it',
+      matches: 2,
+    },
+    'migrations/scripts/apply-embedding-profile-truncation.ts#vacuumIntoBackup': {
+      reason: 'a released migration keeps its own copy, made on its own connection and found again by its name on a second attempt',
+      matches: 1,
+    },
+  },
+  catches: ["db.exec(`VACUUM INTO '${file}'`)"],
+  passes: ["snapshotDatabase('main', file)", "db.exec('VACUUM')"],
+})
 
 defineFence({
   name: 'periodic timers',

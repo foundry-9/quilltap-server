@@ -5,7 +5,7 @@
  *   - the file name each database's backup gets, to the character — instances
  *     in the field hold years of these, and retention finds them by name;
  *   - which names each parser accepts, and that none accepts another's;
- *   - the exact `VACUUM INTO` statement;
+ *   - which database `snapshotDatabase` is asked for, and where to;
  *   - every INFO / WARN / ERROR line and the label each database carries in
  *     the "backup needed" and retention lines.
  *
@@ -21,6 +21,7 @@ import {
   parseMountIndexBackupFilename,
   applyRetentionPolicy,
 } from '@/lib/database/backends/sqlite/physical-backup';
+import { snapshotDatabase } from '@/lib/database/backends/sqlite/snapshot';
 import fs from 'fs';
 import { getBackupsDir } from '@/lib/paths';
 import { logger } from '@/lib/logger';
@@ -47,6 +48,11 @@ jest.mock('@/lib/paths', () => ({
   getBackupsDir: jest.fn(),
 }));
 
+jest.mock('@/lib/database/backends/sqlite/snapshot', () => ({
+  PARTIAL_SNAPSHOT_ENDINGS: ['.partial', '.partial-journal'],
+  snapshotDatabase: jest.fn(),
+}));
+
 type ModuleLog = Record<'debug' | 'info' | 'warn' | 'error', jest.Mock>;
 const log = (logger.child as unknown as (context: { module: string }) => ModuleLog)({
   module: 'database:physical-backup',
@@ -69,13 +75,11 @@ function stamp(date: Date): string {
   );
 }
 
-function mockDb() {
-  return { exec: jest.fn(), pragma: jest.fn() };
-}
+const mockSnapshot = jest.mocked(snapshotDatabase);
 
 interface BackupCase {
   name: string;
-  create: (db: never) => Promise<string | null>;
+  create: () => Promise<string | null>;
   parse: (filename: string) => Date | null;
   /** Everything before the timestamp. */
   prefix: string;
@@ -83,7 +87,7 @@ interface BackupCase {
   label: string;
   /** The `database` field of the retention lines. */
   retentionLabel: string;
-  words: { starting: string; created: string; failed: string; cleanupFailed: string };
+  words: { starting: string; created: string; failed: string };
 }
 
 const CASES: BackupCase[] = [
@@ -98,7 +102,6 @@ const CASES: BackupCase[] = [
       starting: 'Starting physical database backup',
       created: 'Startup physical backup created',
       failed: 'Physical database backup failed',
-      cleanupFailed: 'Failed to clean up partial backup file',
     },
   },
   {
@@ -112,7 +115,6 @@ const CASES: BackupCase[] = [
       starting: 'Starting LLM logs physical backup',
       created: 'LLM logs physical backup created',
       failed: 'LLM logs physical backup failed',
-      cleanupFailed: 'Failed to clean up partial LLM logs backup file',
     },
   },
   {
@@ -126,7 +128,6 @@ const CASES: BackupCase[] = [
       starting: 'Starting mount index physical backup',
       created: 'Mount index physical backup created',
       failed: 'Mount index physical backup failed',
-      cleanupFailed: 'Failed to clean up partial mount index backup file',
     },
   },
 ];
@@ -137,7 +138,7 @@ beforeEach(() => {
   jest.resetAllMocks();
   jest.mocked(getBackupsDir).mockReturnValue(BACKUPS_DIR);
   mockFs.existsSync.mockReturnValue(true);
-  mockFs.statSync.mockReturnValue({ size: 1024000 } as never);
+  mockSnapshot.mockReturnValue({ sizeBytes: 1024000, durationMs: 12 });
   mockFs.readdirSync.mockReturnValue([] as never);
 });
 
@@ -151,38 +152,27 @@ describe.each(CASES)('physical backup — $name', (c) => {
 
   describe('the file it writes', () => {
     it('is named for the database and the local time, to the second', async () => {
-      const db = mockDb();
+      await expect(c.create()).resolves.toBe(expectedPath);
 
-      await expect(c.create(db as never)).resolves.toBe(expectedPath);
-
-      expect(db.exec.mock.calls).toEqual([[`VACUUM INTO '${expectedPath}'`]]);
+      expect(mockSnapshot.mock.calls).toEqual([[c.retentionLabel, expectedPath]]);
     });
 
     it('zero-pads every part of the timestamp', async () => {
       jest.setSystemTime(new Date(2027, 0, 2, 3, 4, 5));
 
-      await expect(c.create(mockDb() as never)).resolves.toBe(`${BACKUPS_DIR}/${c.prefix}2027-01-02T030405.db`);
-    });
-
-    it('doubles a single quote in the destination', async () => {
-      jest.mocked(getBackupsDir).mockReturnValue("/mock/o'brien/backups");
-      const db = mockDb();
-
-      await expect(c.create(db as never)).resolves.toBe(`/mock/o'brien/backups/${c.prefix}${STAMP}.db`);
-
-      expect(db.exec.mock.calls).toEqual([[`VACUUM INTO '/mock/o''brien/backups/${c.prefix}${STAMP}.db'`]]);
+      await expect(c.create()).resolves.toBe(`${BACKUPS_DIR}/${c.prefix}2027-01-02T030405.db`);
     });
 
     it('goes in a backups directory it creates when missing', async () => {
       mockFs.existsSync.mockReturnValue(false);
 
-      await c.create(mockDb() as never);
+      await c.create();
 
       expect(mockFs.mkdirSync.mock.calls).toEqual([[BACKUPS_DIR, { recursive: true }]]);
     });
 
     it('needs no directory made when it is there', async () => {
-      await c.create(mockDb() as never);
+      await c.create();
 
       expect(mockFs.mkdirSync).not.toHaveBeenCalled();
     });
@@ -190,7 +180,7 @@ describe.each(CASES)('physical backup — $name', (c) => {
 
   describe('what it logs', () => {
     it('announces the backup and its size', async () => {
-      await c.create(mockDb() as never);
+      await c.create();
 
       expect(log.debug).toHaveBeenCalledWith(`No existing ${c.label} backups found, backup needed`);
       expect(log.info.mock.calls).toEqual([
@@ -200,45 +190,14 @@ describe.each(CASES)('physical backup — $name', (c) => {
       expect(log.error).not.toHaveBeenCalled();
     });
 
-    it('reports a failed backup and removes the partial file', async () => {
-      const db = mockDb();
-      db.exec.mockImplementation(() => {
+    it('reports a failed backup and answers null', async () => {
+      mockSnapshot.mockImplementation(() => {
         throw new Error('disk full');
       });
 
-      await expect(c.create(db as never)).resolves.toBeNull();
+      await expect(c.create()).resolves.toBeNull();
 
       expect(log.error.mock.calls).toEqual([[c.words.failed, { destination: expectedPath, error: 'disk full' }]]);
-      expect(mockFs.unlinkSync.mock.calls).toEqual([[expectedPath]]);
-    });
-
-    it('removes nothing when the failed backup left no file', async () => {
-      const db = mockDb();
-      db.exec.mockImplementation(() => {
-        throw new Error('disk full');
-      });
-      mockFs.existsSync.mockImplementation((p) => p === BACKUPS_DIR);
-
-      await expect(c.create(db as never)).resolves.toBeNull();
-
-      expect(mockFs.unlinkSync).not.toHaveBeenCalled();
-    });
-
-    it('reports a partial file it could not remove, and still answers null', async () => {
-      const db = mockDb();
-      db.exec.mockImplementation(() => {
-        throw new Error('disk full');
-      });
-      mockFs.unlinkSync.mockImplementation(() => {
-        throw new Error('EPERM');
-      });
-
-      await expect(c.create(db as never)).resolves.toBeNull();
-
-      expect(log.error.mock.calls).toEqual([
-        [c.words.failed, { destination: expectedPath, error: 'disk full' }],
-        [c.words.cleanupFailed, { path: expectedPath, error: 'EPERM' }],
-      ]);
     });
   });
 
@@ -250,11 +209,9 @@ describe.each(CASES)('physical backup — $name', (c) => {
         fileAt(recent),
         fileAt(new Date(NOW.getTime() - 9 * DAY_MS)),
       ] as never);
-      const db = mockDb();
+      await expect(c.create()).resolves.toBeNull();
 
-      await expect(c.create(db as never)).resolves.toBeNull();
-
-      expect(db.exec).not.toHaveBeenCalled();
+      expect(mockSnapshot).not.toHaveBeenCalled();
       expect(log.debug.mock.calls).toEqual([
         [`Recent ${c.label} backup exists, skipping`, { lastBackup: recent.toISOString(), ageHours: 2 }],
       ]);
@@ -264,9 +221,7 @@ describe.each(CASES)('physical backup — $name', (c) => {
     it('backs up when its newest backup is over a day old', async () => {
       const old = new Date(NOW.getTime() - 25 * HOUR_MS);
       mockFs.readdirSync.mockReturnValue([fileAt(old)] as never);
-      const db = mockDb();
-
-      await expect(c.create(db as never)).resolves.toBe(expectedPath);
+      await expect(c.create()).resolves.toBe(expectedPath);
 
       expect(log.debug).toHaveBeenCalledWith(`Last ${c.label} backup is old enough, backup needed`, {
         lastBackup: old.toISOString(),
@@ -279,11 +234,9 @@ describe.each(CASES)('physical backup — $name', (c) => {
       mockFs.readdirSync.mockReturnValue(
         CASES.filter((other) => other !== c).map((other) => `${other.prefix}${stamp(recent)}.db`) as never,
       );
-      const db = mockDb();
+      await expect(c.create()).resolves.toBe(expectedPath);
 
-      await expect(c.create(db as never)).resolves.toBe(expectedPath);
-
-      expect(db.exec).toHaveBeenCalledTimes(1);
+      expect(mockSnapshot).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -370,6 +323,18 @@ describe('retention across the three databases', () => {
     expect(log.info.mock.calls).toEqual([
       ['Retention policy applied', { database: 'main', totalBackups: 3, kept: 1, deleted: 1 }],
     ]);
+  });
+
+  it('deletes what a process that died half-way through a daily backup left', async () => {
+    mockFs.readdirSync.mockReturnValue([
+      ...CASES.map((c) => `${at(c.prefix, 1)}.partial`),
+      'notes.partial',
+      'quilltap.db.partial',
+    ] as never);
+
+    await applyRetentionPolicy();
+
+    expect(mockFs.unlinkSync.mock.calls).toEqual(CASES.map((c) => [`${BACKUPS_DIR}/${at(c.prefix, 1)}.partial`]));
   });
 
   it('leaves files that are nobody’s backup', async () => {

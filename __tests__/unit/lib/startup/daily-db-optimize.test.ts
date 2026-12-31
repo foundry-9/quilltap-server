@@ -156,9 +156,9 @@ describe('runDailyDbOptimize', () => {
 
   it('backs up, optimizes, stamps all three, and closes only owned connections', async () => {
     await runDailyDbOptimize(NOW)
-    expect(bk.createPhysicalBackup).toHaveBeenCalledWith(main)
-    expect(bk.createLLMLogsPhysicalBackup).toHaveBeenCalledWith(llm)
-    expect(bk.createMountIndexPhysicalBackup).toHaveBeenCalledWith(mount)
+    expect(bk.createPhysicalBackup).toHaveBeenCalledTimes(1)
+    expect(bk.createLLMLogsPhysicalBackup).toHaveBeenCalledTimes(1)
+    expect(bk.createMountIndexPhysicalBackup).toHaveBeenCalledTimes(1)
     for (const db of [main, llm, mount]) expect(db.exec).toHaveBeenCalledWith('VACUUM')
     expect(main.pragma).toHaveBeenCalledWith('wal_checkpoint(TRUNCATE)')
     expect(llm.pragma).not.toHaveBeenCalledWith('wal_checkpoint(TRUNCATE)')

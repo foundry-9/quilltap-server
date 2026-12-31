@@ -199,6 +199,22 @@ function getLockStatus(dataDir) {
   return { state, lock: read.lock, lockPath, reason };
 }
 
+/** How the CLI signs what it writes in a lock's history. */
+const CLI_WRITER = '(quilltap CLI writer)';
+
+/**
+ * Whether a live lock (`getLockStatus`) is held by another `quilltap` command
+ * and not by a server: the claim its holder wrote in the history says so. A
+ * claim with no such words is a server's, one too old to record a port included.
+ */
+function heldByCliCommand({ state, lock }) {
+  if (state !== 'active' || !Array.isArray(lock.history)) return false;
+  const claim = lock.history
+    .filter((entry) => entry && (entry.event === 'acquired' || entry.event === 'stale-claimed'))
+    .pop();
+  return Boolean(claim) && claim.pid === lock.pid && String(claim.detail).endsWith(CLI_WRITER);
+}
+
 // ============================================================================
 // Write-lock acquire / release
 //
@@ -346,7 +362,10 @@ function acquireWriteLock(dataDir) {
 
     if (status.state === 'active' || status.state === 'suspect') {
       const lines = [`Database is currently in use — ${status.reason}.`];
-      if (status.state === 'active') {
+      if (heldByCliCommand(status)) {
+        lines[0] = `Database is currently in use by another quilltap command (process ${status.lock.pid}, started ${status.lock.startedAt}).`;
+        lines.push('Wait for it to finish, then run this command again.');
+      } else if (status.state === 'active') {
         lines.push('Stop the running Quilltap instance before opening the database read-write.');
       } else {
         // `lock clean` refuses a fresh heartbeat, and a suspect lock has one.
@@ -383,7 +402,7 @@ function acquireWriteLock(dataDir) {
     }
 
     // Absent — exclusive create so we lose cleanly to any racing process.
-    const content = core().addHistoryEntry(buildLockContent(), 'acquired', 'Read-write CLI session (quilltap CLI writer)');
+    const content = core().addHistoryEntry(buildLockContent(), 'acquired', `Read-write CLI session ${CLI_WRITER}`);
     if (core().createLockFileExclusive(lockPath, content)) {
       finishAcquire(dataDir, lockPath, content);
       return;
@@ -410,7 +429,7 @@ function claimStaleLock(lockPath, existing, reason) {
   let content = { ...buildLockContent(), history: (existing && existing.history) || [] };
   const { addHistoryEntry, replaceLockUnderClaimMutex } = core();
   content = addHistoryEntry(content, 'stale-detected', reason);
-  content = addHistoryEntry(content, 'stale-claimed', `Claimed by PID ${process.pid} (quilltap CLI writer)`);
+  content = addHistoryEntry(content, 'stale-claimed', `Claimed by PID ${process.pid} ${CLI_WRITER}`);
   // Still the record judged stale: same holder, same acquisition, and a
   // heartbeat that has not moved since (the server's test, field for field).
   const outcome = replaceLockUnderClaimMutex(lockPath, content, () => {
@@ -441,7 +460,7 @@ function releaseWriteLock(dataDir) {
     // Gone already, or unreadable — don't touch a lock we can't prove is ours.
     if (read.state !== 'ok') return;
     if (!isOwnedLock(lockPath, read.lock)) return;
-    const updated = core().addHistoryEntry(read.lock, 'released', `Released by PID ${process.pid} (quilltap CLI writer)`);
+    const updated = core().addHistoryEntry(read.lock, 'released', `Released by PID ${process.pid} ${CLI_WRITER}`);
     try { core().writeLockFile(lockPath, updated); } catch { /* best effort */ }
     try { fs.unlinkSync(lockPath); } catch { /* best effort */ }
   } catch {
@@ -482,6 +501,7 @@ module.exports = {
   isPidAlive,
   claimMutexPathFor,
   getLockStatus,
+  heldByCliCommand,
   assessLock,
   assessLockRecord,
   readLockRecord,

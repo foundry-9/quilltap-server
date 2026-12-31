@@ -270,14 +270,24 @@ A statement that changes data needs `--write`, and it refuses while Quilltap is 
 
 Do not use SQL to delete a chat. Deleting its row from the `chats` table also removes the few things the database ties to that row, such as the text pieces used for searching conversations, and the preview lists them. It does not remove the chat's messages or anything else that Quilltap itself cleans up, and those stay behind with no chat. To delete a whole chat, use **Delete chat** in Quilltap (see [Chats](chats.md)).
 
-### Take a snapshot without stopping Quilltap
+### Take a snapshot of the databases
 
 ```bash
 npx quilltap db backup                       # all three databases, into data/backups/<timestamp>/
 npx quilltap db backup main --out ~/snap     # one database, to a folder you choose
 ```
 
-This is safe while Quilltap runs and takes milliseconds for a normal-sized database. If you have turned on write-ahead logging (`SQLITE_WAL_MODE=true`), the snapshot includes changes that are still in the log. It takes longer then, because SQLite writes the copy page by page. Each snapshot is reopened and checked afterward. It opens with the same key file and passphrase as the original. Add `--json` for machine-readable output.
+You do not have to stop Quilltap. If it is running, the command asks it to make the copies. Quilltap does not respond while it copies a database: about one second for a 300 MB database on a fast disk, and longer for a larger database or a slower disk. What you do in that time waits, and is answered after the copy. A reply that is streaming pauses and then goes on. Now and then something you send at that moment can fail instead of waiting. If you see an error, send it again. If Quilltap is not running, the command makes the copies itself, and Quilltap cannot be started until it has finished.
+
+If Quilltap is running but does not answer, the command stops with exit status 6 and copies nothing. Stop Quilltap and run the command again.
+
+Quilltap copies the databases one after another. If you save something while it does so, one copy can have it and another not. To get copies of exactly the same moment, stop Quilltap first.
+
+Each snapshot is reopened and checked afterward. A snapshot opens with the same key file and passphrase as the original. Add `--json` for machine-readable output.
+
+When Quilltap is running, it always writes the copies under `data/backups/` first. With `--out`, the command then moves them to your folder. So the disk that holds your data needs room for a full copy, even with `--out`.
+
+Quilltap never deletes snapshot folders. The retention rules for the daily backups do not apply to them, so delete the ones you no longer need. A file whose name ends in `.partial` or `.partial-journal` is left from a copy that was interrupted, and you can delete it.
 
 ### See which version made each backup
 
@@ -330,6 +340,14 @@ For the other two databases:
 
 - LLM logs: restore a `quilltap-llm-logs-*.db` file the same way. Or delete `quilltap-llm-logs.db` and let Quilltap create a new one. You lose old logs, but nothing else.
 - Mount index: restore a `quilltap-mount-index-*.db` file the same way, deleting its `-wal` and `-shm` files. Deleting it instead is a last resort. You would lose every document-store index and, for database-backed stores, the documents themselves. Stores that live in folders on disk would be rescanned.
+
+To restore from a snapshot made with `npx quilltap db backup`:
+
+1. Stop Quilltap.
+2. Open the snapshot's folder: `backups/<timestamp>/`, or the folder you gave with `--out`. The files in it have the same names as the live ones: `quilltap.db`, `quilltap-llm-logs.db` and `quilltap-mount-index.db`.
+3. Copy all of the files over the ones in the `data/` folder. Take them all from the same snapshot folder, because the databases refer to each other.
+4. In the `data/` folder, delete any files named after those databases that end in `-wal`, `-shm` or `-journal`.
+5. Start Quilltap.
 
 The restored file must be opened with the key your instance uses, because backups are encrypted with it.
 

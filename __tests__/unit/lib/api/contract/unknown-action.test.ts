@@ -120,7 +120,7 @@ describe('the routes that used to run their default for any action', () => {
     const { POST } = await import('@/server/routes/v1/system/backup/route')
     const response = await POST(new Request('http://localhost/api/v1/system/backup?action=zzz', { method: 'POST' }))
     expect(response.status).toBe(400)
-    await expect(response.json()).resolves.toEqual({ error: 'Unknown action: zzz', availableActions: [] })
+    await expect(response.json()).resolves.toEqual({ error: 'Unknown action: zzz', availableActions: ['snapshot'] })
     expect(getRepositoriesSafe).not.toHaveBeenCalled()
   })
 })

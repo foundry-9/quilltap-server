@@ -118,8 +118,7 @@ function recentBackupExists(
  * recoverable secondary databases.
  */
 async function ensureBackupsExist(ctx: { context: string }): Promise<void> {
-  const mainDb = getSQLiteDatabase();
-  const mainResult = await createPhysicalBackup(mainDb);
+  const mainResult = await createPhysicalBackup();
   logger.info('Main DB backup', { ...ctx, created: mainResult });
   if (!recentBackupExists(parseBackupFilename, BACKUP_MAX_AGE_MS)) {
     throw new Error('Main DB physical backup is missing and creation failed; aborting before destructive work');
@@ -128,7 +127,7 @@ async function ensureBackupsExist(ctx: { context: string }): Promise<void> {
   const mountDb = openEncryptedSQLite(getMountIndexDatabasePath());
   if (mountDb) {
     try {
-      const mountResult = await createMountIndexPhysicalBackup(mountDb);
+      const mountResult = await createMountIndexPhysicalBackup();
       logger.info('Mount-index DB backup', { ...ctx, created: mountResult });
       if (!recentBackupExists(parseMountIndexBackupFilename, BACKUP_MAX_AGE_MS)) {
         throw new Error('Mount-index DB physical backup is missing and creation failed; aborting before destructive work');
@@ -143,7 +142,7 @@ async function ensureBackupsExist(ctx: { context: string }): Promise<void> {
   const llmDb = openEncryptedSQLite(getLLMLogsDatabasePath());
   if (llmDb) {
     try {
-      const llmResult = await createLLMLogsPhysicalBackup(llmDb);
+      const llmResult = await createLLMLogsPhysicalBackup();
       logger.info('LLM-logs DB backup', { ...ctx, created: llmResult });
       if (!recentBackupExists(parseLLMLogsBackupFilename, BACKUP_MAX_AGE_MS)) {
         logger.warn('LLM-logs DB physical backup missing — proceeding (logs are recoverable)', ctx);

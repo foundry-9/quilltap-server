@@ -231,13 +231,16 @@ module.exports = [
     summary: 'A consistent snapshot of the encrypted databases',
     grammar: '[main|llm-logs|mount-points|all ...] [--out <dir>]',
     details:
-      'Safe while the server runs. It writes files, so --read-only refuses it. Default destination <dataDir>/backups/<timestamp>/. Each snapshot is reopened with ' +
-      'the same key and checked with PRAGMA quick_check. Exit status 1 if any snapshot failed or was skipped, the ' +
-      'report then in error.details under --json.',
+      'While the instance is running, its server makes the copies, and answers nothing else while it ' +
+      'copies a database. A server that holds the instance and does not answer is exit 6; stop it and run the command ' +
+      'again. With no server running, the command takes the instance lock (exit 5 while another command holds it) and copies ' +
+      'the files itself. It writes files, so --read-only refuses it. Default destination ' +
+      '<dataDir>/backups/<timestamp>/. Each snapshot is reopened with the same key and checked with PRAGMA ' +
+      'quick_check. Exit status 1 if any snapshot failed or was skipped, the report then in error.details under --json.',
     args: [TARGETS],
     flags: [{ name: 'out', type: 'string', value: 'dir', complete: 'dir', summary: 'Where to write the snapshot' }],
     effect: 'write',
-    needsServer: 'never',
+    needsServer: 'optional',
     // Not a tool of `quilltap mcp`: each run copies every database.
     mcp: false,
     output: 'DbBackup',

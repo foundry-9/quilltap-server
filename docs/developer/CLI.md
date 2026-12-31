@@ -94,6 +94,18 @@ Modules: `packages/quilltap/lib/{memories-commands,memories-maintain-command,gra
 Rendering, phase parsing and the body builder are unit-tested in
 `__tests__/memories-maintain-command.test.js`.
 
+## A backup beside a running server is server-side too
+
+`quilltap db backup` (`cmdBackup`, `lib/db-commands.js`) looks at the instance lock. When it is active,
+`snapshotFromServer` asks `POST /api/v1/system/backup?action=snapshot` (`{ databases }`, no path) and gets
+`{ folder, copies }`: a folder's name, which it looks for in this instance's own `data/backups`, so the
+copies of another instance's server are never taken for this one's. It then moves them to `--out` and runs
+`quick_check`. It never falls back to copying the live files. Otherwise `snapshotOffline` holds the lock
+(`acquireWriteLock`) and copies the files under `BEGIN IMMEDIATE`, or with `VACUUM INTO` for a write-ahead
+log. Tests: `__tests__/integration/packages/quilltap/db-backup.integration.test.js` (a stub server),
+`__tests__/integration/server/database-snapshot-route.integration.test.ts` (the action) and
+`__tests__/integration/lib/database/snapshot.integration.test.ts` (the copy).
+
 ## Relinking from a backup is server-side too
 
 `quilltap maintenance relink-from-backup <backup>` (`lib/relink-from-backup-command.js`) is a thin

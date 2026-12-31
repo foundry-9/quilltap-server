@@ -8,12 +8,15 @@
  * Physical backups:
  * - Run automatically once per day (checked on startup, skipped if recent)
  * - Are stored under <data>/data/backups/
- * - Use VACUUM INTO for SQLCipher compatibility (preserves encryption key)
+ * - Are copied by `snapshotDatabase` (`snapshot.ts`), which keeps the encryption key
  * - Follow a retention policy: all for 7 days, weekly for 4 weeks, monthly
  *   for 12 months, yearly forever
  *
  * The three databases (main, LLM logs, mount index) are backed up by one
  * routine; what differs between them is a {@link BackupSpec} each.
+ *
+ * `quilltap db backup` beside a running server asks for a set of its own
+ * ({@link snapshotToNewFolder}), which retention never touches.
  *
  * @module lib/database/backends/sqlite/physical-backup
  */
@@ -23,8 +26,16 @@ import fs from 'fs';
 import path from 'path';
 import { logger } from '@/lib/logger';
 import { getBackupsDir } from '@/lib/paths';
-import { getErrorMessage } from '@/lib/error-utils';
+import { getErrorMessage, toError } from '@/lib/error-utils';
+import { mapRows } from '@/lib/utils/for-each-row';
 import { MAIN_DATABASE_CONNECTION, prepareConnection } from './prepare-connection';
+import {
+  PARTIAL_SNAPSHOT_ENDINGS,
+  snapshotDatabase,
+  snapshotSourcePath,
+  type SnapshotDatabaseName,
+  type SnapshotResult,
+} from './snapshot';
 
 const moduleLogger = logger.child({ module: 'database:physical-backup' });
 
@@ -34,6 +45,8 @@ const moduleLogger = logger.child({ module: 'database:physical-backup' });
 
 /** What differs between one database's physical backups and another's. */
 interface BackupSpec {
+  /** The database, as `snapshotDatabase` names it. */
+  readonly database: SnapshotDatabaseName;
   /**
    * The file name up to the timestamp. A backup is
    * `<filePrefix>YYYY-MM-DDTHHmmss.db`, e.g. `quilltap-2026-02-19T143022.db`.
@@ -49,14 +62,11 @@ interface BackupSpec {
   readonly filenamePattern: RegExp;
   /** The database's name in the "backup needed / skipping" debug lines. */
   readonly label: string;
-  /** The `database` field of the retention log lines. */
-  readonly retentionLabel: string;
   /** The log lines of one backup run. */
   readonly words: {
     readonly starting: string;
     readonly created: string;
     readonly failed: string;
-    readonly cleanupFailed: string;
   };
 }
 
@@ -73,26 +83,24 @@ function backupSpec(spec: Omit<BackupSpec, 'filenamePattern'>): BackupSpec {
 // The main pattern does not swallow the other two databases' filenames: it
 // requires a digit immediately after `quilltap-`.
 const MAIN_BACKUP = backupSpec({
+  database: 'main',
   filePrefix: 'quilltap-',
   label: 'main database',
-  retentionLabel: 'main',
   words: {
     starting: 'Starting physical database backup',
     created: 'Startup physical backup created',
     failed: 'Physical database backup failed',
-    cleanupFailed: 'Failed to clean up partial backup file',
   },
 });
 
 const LLM_LOGS_BACKUP = backupSpec({
+  database: 'llm-logs',
   filePrefix: 'quilltap-llm-logs-',
   label: 'LLM logs',
-  retentionLabel: 'llm-logs',
   words: {
     starting: 'Starting LLM logs physical backup',
     created: 'LLM logs physical backup created',
     failed: 'LLM logs physical backup failed',
-    cleanupFailed: 'Failed to clean up partial LLM logs backup file',
   },
 });
 
@@ -102,14 +110,13 @@ const LLM_LOGS_BACKUP = backupSpec({
  * user's data and must be backed up.
  */
 const MOUNT_INDEX_BACKUP = backupSpec({
+  database: 'mount-index',
   filePrefix: 'quilltap-mount-index-',
   label: 'mount index',
-  retentionLabel: 'mount-index',
   words: {
     starting: 'Starting mount index physical backup',
     created: 'Mount index physical backup created',
     failed: 'Mount index physical backup failed',
-    cleanupFailed: 'Failed to clean up partial mount index backup file',
   },
 });
 
@@ -236,17 +243,13 @@ function shouldCreateBackup(spec: BackupSpec): boolean {
 /**
  * Create a physical backup of one database.
  *
- * Uses VACUUM INTO to create an encrypted copy of the database that preserves
- * the SQLCipher key. This creates a consistent, defragmented copy. Note that
- * VACUUM INTO holds a read lock for the duration, but this is acceptable for
- * a startup backup.
- *
  * Skips the backup if the database's most recent one is less than 24 hours
- * old. Partial files are cleaned up on failure.
+ * old. A failed copy leaves no file (`snapshotDatabase`). The server does
+ * nothing else while the copy is written, which is acceptable at start-up.
  *
  * @returns The path to the created backup file, or null if skipped/failed
  */
-async function createBackup(spec: BackupSpec, db: DatabaseType): Promise<string | null> {
+async function createBackup(spec: BackupSpec): Promise<string | null> {
   if (!shouldCreateBackup(spec)) {
     return null;
   }
@@ -266,17 +269,10 @@ async function createBackup(spec: BackupSpec, db: DatabaseType): Promise<string 
       destination: backupPath,
     });
 
-    // Use VACUUM INTO for SQLCipher-compatible backups. The .backup() API
-    // creates an unkeyed target file which is incompatible with an encrypted
-    // source database. VACUUM INTO preserves the encryption key and creates
-    // a consistent, defragmented copy.
-    db.exec(`VACUUM INTO '${backupPath.replace(/'/g, "''")}'`);
-
-    // Verify the backup file exists and has content
-    const stat = fs.statSync(backupPath);
+    const { sizeBytes } = snapshotDatabase(spec.database, backupPath);
     moduleLogger.info(spec.words.created, {
       path: backupPath,
-      sizeBytes: stat.size,
+      sizeBytes,
     });
 
     return backupPath;
@@ -285,20 +281,6 @@ async function createBackup(spec: BackupSpec, db: DatabaseType): Promise<string 
       destination: backupPath,
       error: getErrorMessage(error),
     });
-
-    // Clean up partial file on failure
-    try {
-      if (fs.existsSync(backupPath)) {
-        fs.unlinkSync(backupPath);
-        moduleLogger.debug('Cleaned up partial backup file', { path: backupPath });
-      }
-    } catch (cleanupError) {
-      moduleLogger.error(spec.words.cleanupFailed, {
-        path: backupPath,
-        error: getErrorMessage(cleanupError),
-      });
-    }
-
     return null;
   }
 }
@@ -306,32 +288,101 @@ async function createBackup(spec: BackupSpec, db: DatabaseType): Promise<string 
 /**
  * Create a physical backup of the main database.
  *
- * @param db - The better-sqlite3 database instance
  * @returns The path to the created backup file, or null if skipped/failed
  */
-export async function createPhysicalBackup(db: DatabaseType): Promise<string | null> {
-  return createBackup(MAIN_BACKUP, db);
+export async function createPhysicalBackup(): Promise<string | null> {
+  return createBackup(MAIN_BACKUP);
 }
 
 /**
  * Create a physical backup of the LLM logs database (quilltap-llm-logs.db).
  *
- * @param db - The better-sqlite3 database instance for LLM logs
  * @returns The path to the created backup file, or null if skipped/failed
  */
-export async function createLLMLogsPhysicalBackup(db: DatabaseType): Promise<string | null> {
-  return createBackup(LLM_LOGS_BACKUP, db);
+export async function createLLMLogsPhysicalBackup(): Promise<string | null> {
+  return createBackup(LLM_LOGS_BACKUP);
 }
 
 /**
  * Create a physical backup of the mount index database
  * (quilltap-mount-index.db).
  *
- * @param db - The better-sqlite3 database instance for the mount index DB
  * @returns The path to the created backup file, or null if skipped/failed
  */
-export async function createMountIndexPhysicalBackup(db: DatabaseType): Promise<string | null> {
-  return createBackup(MOUNT_INDEX_BACKUP, db);
+export async function createMountIndexPhysicalBackup(): Promise<string | null> {
+  return createBackup(MOUNT_INDEX_BACKUP);
+}
+
+// ============================================================================
+// A snapshot folder
+// ============================================================================
+
+/** One database of a snapshot folder: its file, or why it could not be copied. */
+export type SnapshotCopy =
+  | ({ database: SnapshotDatabaseName; file: string } & SnapshotResult)
+  | { database: SnapshotDatabaseName; error: Error };
+
+/** How many times a taken folder name is moved on by a second. */
+const MAX_FOLDER_ATTEMPTS = 60;
+
+/**
+ * Make a new folder `YYYY-MM-DDTHH-MM-SS` (UTC) in the backups folder and
+ * answer its name. `quilltap db backups` knows a snapshot folder by that form,
+ * so a second one in the same second takes the next second's name.
+ */
+function makeSnapshotFolder(backupsDir: string): string {
+  fs.mkdirSync(backupsDir, { recursive: true });
+  const now = Date.now();
+  for (let attempt = 0; ; attempt++) {
+    const folder = new Date(now + attempt * 1000).toISOString().slice(0, 19).replace(/:/g, '-');
+    try {
+      fs.mkdirSync(path.join(backupsDir, folder));
+      return folder;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || attempt >= MAX_FOLDER_ATTEMPTS) throw error;
+    }
+  }
+}
+
+/**
+ * Copy the named databases, under their live file names, into a new folder of
+ * the backups folder. The caller has no say in where: only the folder's name
+ * is answered.
+ *
+ * Requests are answered between two databases and not during one, so each copy
+ * is whole in itself, and something saved in between is in the later copies
+ * and not in the earlier. A database that fails does not stop the others.
+ */
+export async function snapshotToNewFolder(
+  databases: readonly SnapshotDatabaseName[],
+): Promise<{ folder: string; copies: SnapshotCopy[] }> {
+  const backupsDir = getBackupsDir();
+  const folder = makeSnapshotFolder(backupsDir);
+  const folderPath = path.join(backupsDir, folder);
+  moduleLogger.info('Writing a database snapshot folder', { path: folderPath, databases });
+
+  const copies = await mapRows(new Set(databases), (database): SnapshotCopy => {
+    const file = path.basename(snapshotSourcePath(database));
+    try {
+      return { database, file, ...snapshotDatabase(database, path.join(folderPath, file)) };
+    } catch (error) {
+      moduleLogger.error('A database is missing from a snapshot folder', {
+        database,
+        path: folderPath,
+        error: getErrorMessage(error),
+      });
+      return { database, error: toError(error) };
+    }
+  }, { budgetMs: 0 }); // a turn after every copy, however short
+
+  if (copies.every((copy) => 'error' in copy)) {
+    try {
+      fs.rmdirSync(folderPath);
+    } catch (error) {
+      moduleLogger.debug('Could not remove an empty snapshot folder', { path: folderPath, error: getErrorMessage(error) });
+    }
+  }
+  return { folder, copies };
 }
 
 // ============================================================================
@@ -362,13 +413,14 @@ export async function applyRetentionPolicy(): Promise<void> {
     }
 
     const files = fs.readdirSync(backupsDir);
+    removeAbandonedPartials(backupsDir, files);
 
     // Collect each database's backups separately so retention buckets never
     // cross-delete across databases. A filename matches at most one
     // database's pattern, so the order the specs are tried in decides nothing.
     const allSets = BACKUP_SPECS.map((spec) => ({
       spec,
-      label: spec.retentionLabel,
+      label: spec.database,
       items: [] as { filename: string; date: Date }[],
     }));
 
@@ -485,6 +537,26 @@ export async function applyRetentionPolicy(): Promise<void> {
       error: getErrorMessage(error),
     });
     // Never throw — retention policy failure should not affect startup
+  }
+}
+
+/**
+ * Delete the half-written copies of daily backups that a process which died
+ * left behind. A copy is made in one synchronous step by the one process that
+ * holds the instance, so none can be under way here.
+ */
+function removeAbandonedPartials(backupsDir: string, files: readonly string[]): void {
+  for (const filename of files) {
+    const ending = PARTIAL_SNAPSHOT_ENDINGS.find((end) => filename.endsWith(end));
+    if (!ending) continue;
+    const whole = filename.slice(0, -ending.length);
+    if (!BACKUP_SPECS.some((spec) => parseFilename(spec, whole))) continue;
+    try {
+      fs.unlinkSync(path.join(backupsDir, filename));
+      moduleLogger.info('Deleted a half-written backup', { filename });
+    } catch (error) {
+      moduleLogger.warn('Failed to delete a half-written backup', { filename, error: getErrorMessage(error) });
+    }
   }
 }
 

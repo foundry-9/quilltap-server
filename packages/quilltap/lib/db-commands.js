@@ -19,7 +19,7 @@ const {
   printDefaultInstanceHint,
   loadDbKey,
 } = require('./db-helpers');
-const { getLockStatus, acquireWriteLock, releaseWriteLock } = require('./lock-helpers');
+const { getLockStatus, heldByCliCommand, acquireWriteLock, releaseWriteLock } = require('./lock-helpers');
 const { LONG_TIMEOUT_MS } = require('./cli/server-client');
 const { out, result, makePage, listBounds, pageOf } = require('./cli/output');
 const { CliError, CliUsageError } = require('./cli/errors');
@@ -1556,6 +1556,18 @@ function optimizeOneDb(key, dbPath, ctx, json = false) {
 const BACKUP_TARGETS = OPTIMIZE_TARGETS;
 const INTEGRITY_TARGETS = OPTIMIZE_TARGETS;
 
+// The running server's action, and its names for the databases.
+const SNAPSHOT_ROUTE = '/api/v1/system/backup?action=snapshot';
+const SERVER_DATABASES = { main: 'main', 'llm-logs': 'llm-logs', 'mount-points': 'mount-index' };
+const SNAPSHOT_WHY = 'A running Quilltap makes the backup itself, because copying its files from outside would hold up ' +
+  'its reads and saves. If it does not answer, stop it and run the command again.';
+/** How long the server may take over all the copies. Node's fetch waits no longer than this for an answer. */
+const SNAPSHOT_TIMEOUT_MS = 5 * 60 * 1000;
+/** A snapshot folder's name (UTC): the only folder name taken from an answer. */
+const SNAPSHOT_FOLDER = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}$/;
+/** What a copy is called until it is whole. */
+const PARTIAL_SUFFIX = '.partial';
+
 function isoTimestampForDir() {
   // 2026-05-20T14-32-07
   return new Date().toISOString().replace(/[:.]/g, '-').replace(/Z$/, '').slice(0, 19);
@@ -1574,64 +1586,187 @@ function resolveBackupTargets(positional) {
   });
 }
 
+/**
+ * Beside a running server the server makes the copies (docs/developer/CLI.md):
+ * with a rollback journal no two processes can copy and save at once without
+ * one of them losing. With none running the copies are made here, under the
+ * instance lock. A server that holds the lock and does not answer fails the
+ * command (exit 6); it never falls back to copying from outside.
+ */
 async function cmdBackup(input, ctx) {
   const { flags, args: positional } = input;
-  const json = out().json;
-  const outDir = typeof flags.out === 'string' ? flags.out : '';
+  const outDir = typeof flags.out === 'string' && flags.out
+    ? path.resolve(flags.out.startsWith('~') ? path.join(require('os').homedir(), flags.out.slice(1)) : flags.out)
+    : null;
+  const targets = [...new Set(resolveBackupTargets(positional))];
 
-  const targets = resolveBackupTargets(positional);
-
-  // Backups are safe while the server is running — page-level online copy.
-  // Log the situation and proceed; do not refuse.
-  const lockStatus = getLockStatus(ctx.dataDir);
-  if (!json && (lockStatus.state === 'active' || lockStatus.state === 'suspect')) {
-    const pidPart = lockStatus.lock && lockStatus.lock.pid ? ` (PID ${lockStatus.lock.pid})` : '';
-    say(`Live instance detected${pidPart} — taking online snapshot.`);
+  const lock = getLockStatus(ctx.dataDir);
+  if (lock.state === 'active' && !heldByCliCommand(lock)) {
+    return backupReport(await snapshotFromServer(targets, outDir, ctx));
   }
-
-  // Resolve destination directory. Default: <dataDir>/backups/<ISO-timestamp>/
-  const destDir = outDir
-    ? (outDir.startsWith('~') ? path.join(require('os').homedir(), outDir.slice(1)) : outDir)
-    : path.join(ctx.dataDir, 'backups', isoTimestampForDir());
-  fs.mkdirSync(destDir, { recursive: true });
-
-  if (!json) {
-    say(`Destination: ${destDir}`);
+  // Refuses (exit 5) while another command holds the lock, and one that cannot be read.
+  acquireWriteLock(ctx.dataDir);
+  try {
+    return backupReport(snapshotOffline(targets, outDir, ctx));
+  } finally {
+    releaseWriteLock(ctx.dataDir);
   }
+}
 
-  const results = [];
-  for (const key of targets) {
-    const target = BACKUP_TARGETS[key];
-    const sourcePath = path.join(ctx.dataDir, target.filename);
-    if (!fs.existsSync(sourcePath)) {
-      if (!json) say(`Skipping ${target.label}: ${sourcePath} not found.`);
-      results.push({ target: target.label, source: sourcePath, skipped: true, ok: false, reason: 'not found' });
-      continue;
-    }
-    const result = await backupOneDb(key, sourcePath, destDir, ctx, json);
-    results.push(result);
-  }
-
+/** The command's data, from `{ destDir, results }`; a snapshot that failed or was skipped fails the run. */
+function backupReport({ destDir, results }) {
   const okCount = results.filter(r => r.ok).length;
   const totalBytes = results.filter(r => r.ok && r.destSize != null).reduce((acc, r) => acc + r.destSize, 0);
 
   const data = { destDir, results, summary: { ok: okCount, total: results.length, totalBytes } };
-  if (!json) {
+  if (!out().json) {
     say('');
     say(`Snapshot complete: ${okCount}/${results.length} target${results.length === 1 ? '' : 's'} (${formatBytes(totalBytes)} written).`);
   }
 
   if (okCount !== results.length) {
-    // A failed (or skipped) snapshot fails the run (exit 1), so a script can
-    // tell; the report is the error's details.
+    // Exit 1, so a script can tell; the report is the error's details.
     throw new CliError('ERROR', `${results.length - okCount} of ${results.length} snapshots failed`, { details: data });
   }
   return data;
 }
 
-async function backupOneDb(key, sourcePath, destDir, ctx, json = false) {
+/** The result of a target whose database file the instance does not have, else null. */
+function missingSource(target, sourcePath) {
+  if (fs.existsSync(sourcePath)) return null;
+  progressPrinter(out().json)(`Skipping ${target.label}: ${sourcePath} not found.`);
+  return { target: target.label, source: sourcePath, skipped: true, ok: false, reason: 'not found' };
+}
+
+/** Ask the running server for the copies, then check them, and move them to `outDir` when one is given. */
+async function snapshotFromServer(targets, outDir, ctx) {
+  const say = progressPrinter(out().json);
+  const client = await ctx.cli.server({ need: 'always', why: SNAPSHOT_WHY });
+
+  // Settled without asking: a file that is not there, or a place that is taken.
+  const settled = new Map();
+  for (const key of targets) {
+    const target = BACKUP_TARGETS[key];
+    const source = path.join(ctx.dataDir, target.filename);
+    const dest = outDir && path.join(outDir, target.filename);
+    const missing = missingSource(target, source);
+    if (missing) settled.set(key, missing);
+    else if (dest && fs.existsSync(dest)) {
+      say(`Refusing ${target.label}: destination ${dest} already exists.`);
+      settled.set(key, { target: target.label, source, sourceSize: fileSize(source), dest, ok: false, error: 'destination exists' });
+    }
+  }
+
+  const wanted = targets.filter(key => !settled.has(key));
+  let serverDir = null;
+  if (wanted.length > 0) {
+    say('Quilltap is running, so it makes the snapshot. It answers nothing else while it copies a database.');
+    const answer = await client.request('POST', SNAPSHOT_ROUTE, {
+      body: { databases: wanted.map(key => SERVER_DATABASES[key]) },
+      action: 'snapshot',
+      timeoutMs: SNAPSHOT_TIMEOUT_MS,
+      why: SNAPSHOT_WHY,
+    });
+    if (!answer || typeof answer.folder !== 'string' || !SNAPSHOT_FOLDER.test(answer.folder) || !Array.isArray(answer.copies)) {
+      throw new CliError('SERVER_ERROR', 'The server did not say where it wrote the snapshot.', {
+        hint: `Look in ${path.join(ctx.dataDir, 'backups')} and in the server's log.`,
+        details: { response: answer ?? null },
+      });
+    }
+    // The server names a folder and no path. It is looked for in this
+    // instance: another instance's server would have written it elsewhere.
+    serverDir = path.join(ctx.dataDir, 'backups', answer.folder);
+    const destDir = outDir || serverDir;
+    say(`Destination: ${destDir}`);
+    for (const key of wanted) {
+      const copy = answer.copies.find(c => c && c.database === SERVER_DATABASES[key]);
+      settled.set(key, receiveServerCopy(key, copy, serverDir, destDir, ctx));
+    }
+    if (outDir) {
+      // Empty once every copy has moved; a copy that could not be moved keeps it.
+      try { fs.rmdirSync(serverDir); } catch {}
+    }
+  }
+  return { destDir: outDir || serverDir || path.join(ctx.dataDir, 'backups'), results: targets.map(key => settled.get(key)) };
+}
+
+/** One copy the server says it made: moved to its place, and checked there. */
+function receiveServerCopy(key, copy, serverDir, destDir, ctx) {
   const target = BACKUP_TARGETS[key];
-  const say = progressPrinter(json);
+  const say = progressPrinter(out().json);
+  const source = path.join(ctx.dataDir, target.filename);
+  const written = path.join(serverDir, target.filename);
+  const dest = path.join(destDir, target.filename);
+  const base = { target: target.label, source, sourceSize: fileSize(source), dest };
+
+  say('');
+  say(`── ${target.label}  (${source}) ──`);
+  const fail = (error, extra = {}) => {
+    say(`  backup failed: ${error}`);
+    return { ...base, ...extra, ok: false, error };
+  };
+  if (!copy || copy.error) return fail(copy ? String(copy.error) : 'the server did not report on it');
+  if (!fs.existsSync(written)) {
+    return fail(`the server says it wrote the copy, but it is not in this instance's backups folder (${written})`);
+  }
+  if (dest !== written) {
+    try {
+      fs.mkdirSync(destDir, { recursive: true });
+      moveFile(written, dest);
+    } catch (err) {
+      return fail(`the copy was made but could not be moved; it is at ${written}: ${err.message}`);
+    }
+  }
+  return verifiedCopy(key, { ...base, durationMs: copy.durationMs }, ctx);
+}
+
+/** Move a file, across disks too; what is at `dest` is whole or not there. */
+function moveFile(from, dest) {
+  try {
+    fs.renameSync(from, dest);
+    return;
+  } catch (err) {
+    if (err.code !== 'EXDEV') throw err;
+  }
+  copyWhole(partial => fs.copyFileSync(from, partial), dest);
+  fs.unlinkSync(from);
+}
+
+/** Let `write` fill a file beside `dest`, then give it its name; a failure leaves neither. */
+function copyWhole(write, dest) {
+  const partial = `${dest}${PARTIAL_SUFFIX}`;
+  const clear = () => {
+    // SQLite may leave the journal of a `VACUUM INTO` that failed.
+    for (const file of [partial, `${partial}-journal`]) fs.rmSync(file, { force: true });
+  };
+  try {
+    clear();
+    write(partial);
+    fs.renameSync(partial, dest);
+  } catch (err) {
+    try { clear(); } catch {}
+    throw err;
+  }
+}
+
+/** With no server running and the instance lock held: the copies, made here. */
+function snapshotOffline(targets, outDir, ctx) {
+  const say = progressPrinter(out().json);
+  // Default: <dataDir>/backups/<timestamp>/
+  const destDir = outDir || path.join(ctx.dataDir, 'backups', isoTimestampForDir());
+  fs.mkdirSync(destDir, { recursive: true });
+  say(`Destination: ${destDir}`);
+  const results = targets.map((key) => {
+    const target = BACKUP_TARGETS[key];
+    const sourcePath = path.join(ctx.dataDir, target.filename);
+    return missingSource(target, sourcePath) || backupOneDb(key, sourcePath, destDir, ctx);
+  });
+  return { destDir, results };
+}
+
+function backupOneDb(key, sourcePath, destDir, ctx) {
+  const target = BACKUP_TARGETS[key];
+  const say = progressPrinter(out().json);
   const opener = key === 'main' ? openMainDb : key === 'llm-logs' ? openLlmLogsDb : openMountIndexDb;
   const destPath = path.join(destDir, target.filename);
 
@@ -1639,20 +1774,21 @@ async function backupOneDb(key, sourcePath, destDir, ctx, json = false) {
   say(`── ${target.label}  (${sourcePath}) ──`);
   const sourceSize = fileSize(sourcePath);
   say(`  source size: ${formatBytes(sourceSize)}`);
+  const base = { target: target.label, source: sourcePath, sourceSize, dest: destPath };
 
   if (fs.existsSync(destPath)) {
     say(`  refusing: destination ${destPath} already exists`);
-    return { target: target.label, source: sourcePath, sourceSize, dest: destPath, ok: false, error: 'destination exists' };
+    return { ...base, ok: false, error: 'destination exists' };
   }
 
-  // Open source RW: `BEGIN EXCLUSIVE` needs it. The lock is held only for the
-  // duration of the file copy itself.
+  // Open source RW: `BEGIN IMMEDIATE` needs it, and so does rolling back what
+  // a server that crashed left half-written.
   let src;
   try {
     src = opener(ctx.dataDir, ctx.pepper, { readonly: false });
   } catch (err) {
     say(`  open failed: ${err.message}`);
-    return { target: target.label, source: sourcePath, sourceSize, dest: destPath, ok: false, error: err.message };
+    return { ...base, ok: false, error: err.message };
   }
 
   // The SQLite3 Multiple Ciphers build in this driver does not expose `sqlcipher_export`
@@ -1660,71 +1796,78 @@ async function backupOneDb(key, sourcePath, destDir, ctx, json = false) {
   // are left, and the journal decides:
   //
   //  - With a rollback journal (the default) every commit is in the .db file.
-  //    We take a brief exclusive lock and copy the file at the byte level: the
-  //    pages are already encrypted, so the destination inherits the key.
+  //    The instance lock keeps Quilltap out and `BEGIN IMMEDIATE` any other
+  //    writer, and the file is copied at the byte level (cloned, where the
+  //    disk can): the pages are already encrypted, so the copy has the key.
   //  - With a write-ahead log (SQLITE_WAL_MODE=true) recent commits are in the
-  //    log and not in the .db file, and no checkpoint can run inside the lock.
-  //    `VACUUM INTO`, which the server's own backups use, reads through the
-  //    log, keeps the key, and in this mode holds up no writer.
+  //    log and not in the .db file, and no checkpoint can run inside the
+  //    transaction. `VACUUM INTO`, which the server's own copies use, reads
+  //    through the log and keeps the key.
   const t0 = Date.now();
   let inTxn = false;
   try {
     if (String(src.pragma('journal_mode', { simple: true })).toLowerCase() === 'wal') {
       say('  write-ahead log in use: copying through SQLite, so that it is included');
-      src.exec(`VACUUM INTO '${destPath.replace(/'/g, "''")}'`);
+      copyWhole(partial => src.exec(`VACUUM INTO '${partial.replace(/'/g, "''")}'`), destPath);
     } else {
-      src.exec('BEGIN EXCLUSIVE');
+      src.exec('BEGIN IMMEDIATE');
       inTxn = true;
       const wholeSize = src.pragma('page_count', { simple: true }) * src.pragma('page_size', { simple: true });
-      fs.copyFileSync(sourcePath, destPath);
-      if (fileSize(destPath) < wholeSize) {
-        throw new Error(`the copy is ${fileSize(destPath)} bytes and the database is ${wholeSize}`);
-      }
+      copyWhole((partial) => {
+        fs.copyFileSync(sourcePath, partial, fs.constants.COPYFILE_FICLONE);
+        if (fileSize(partial) < wholeSize) {
+          throw new Error(`the copy is ${fileSize(partial)} bytes and the database is ${wholeSize}`);
+        }
+      }, destPath);
       src.exec('COMMIT');
       inTxn = false;
     }
   } catch (err) {
     if (inTxn) { try { src.exec('ROLLBACK'); } catch {} }
-    try { src.close(); } catch {}
-    try { if (fs.existsSync(destPath)) fs.unlinkSync(destPath); } catch {}
     say(`  backup failed: ${err.message}`);
-    return { target: target.label, source: sourcePath, sourceSize, dest: destPath, ok: false, error: err.message, durationMs: Date.now() - t0 };
+    return { ...base, ok: false, error: err.message, durationMs: Date.now() - t0 };
   } finally {
     try { src.close(); } catch {}
   }
-  const durationMs = Date.now() - t0;
-  const destSize = fileSize(destPath);
-  say(`  dest: ${destPath}`);
-  say(`  dest size:   ${formatBytes(destSize)}  (${formatDuration(durationMs)})`);
+  return verifiedCopy(key, { ...base, durationMs: Date.now() - t0 }, ctx);
+}
 
-  // Post-flight: open the snapshot with the same key and run quick_check.
+/** Open a finished copy with the instance's key and run quick_check: the target's result, from `base`. */
+function verifiedCopy(key, base, ctx) {
+  const target = BACKUP_TARGETS[key];
+  const say = progressPrinter(out().json);
+  const destSize = fileSize(base.dest);
+  const made = { ...base, destSize };
+  say(`  dest: ${base.dest}`);
+  say(`  dest size:   ${formatBytes(destSize)}  (${formatDuration(base.durationMs)})`);
+
   let verifyDb;
   try {
-    verifyDb = openEncryptedDb(destPath, ctx.pepper, {
+    verifyDb = openEncryptedDb(base.dest, ctx.pepper, {
       readonly: true,
       friendlyName: `snapshot of ${target.label}`,
-      connection: key === 'main' ? 'main' : key === 'llm-logs' ? 'llm-logs' : 'mount-index',
+      connection: SERVER_DATABASES[key],
     });
   } catch (err) {
     say(`  verify failed: ${err.message}`);
-    return { target: target.label, source: sourcePath, sourceSize, dest: destPath, destSize, durationMs, ok: false, error: `verify open failed: ${err.message}` };
+    return { ...made, ok: false, error: `verify open failed: ${err.message}` };
   }
   try {
     const rows = verifyDb.pragma('quick_check');
-    const result = rows && rows[0] ? (rows[0].integrity_check || rows[0].quick_check || Object.values(rows[0])[0]) : 'unknown';
-    if (result !== 'ok') {
-      say(`  verify failed: quick_check returned ${result}`);
-      return { target: target.label, source: sourcePath, sourceSize, dest: destPath, destSize, durationMs, ok: false, error: `quick_check: ${result}` };
+    const verdict = rows && rows[0] ? (rows[0].integrity_check || rows[0].quick_check || Object.values(rows[0])[0]) : 'unknown';
+    if (verdict !== 'ok') {
+      say(`  verify failed: quick_check returned ${verdict}`);
+      return { ...made, ok: false, error: `quick_check: ${verdict}` };
     }
     say(`  verify: ok`);
   } catch (err) {
     say(`  verify failed: ${err.message}`);
-    return { target: target.label, source: sourcePath, sourceSize, dest: destPath, destSize, durationMs, ok: false, error: err.message };
+    return { ...made, ok: false, error: err.message };
   } finally {
     try { verifyDb.close(); } catch {}
   }
 
-  return { target: target.label, source: sourcePath, sourceSize, dest: destPath, destSize, durationMs, ok: true };
+  return { ...made, ok: true };
 }
 
 // ---------- verb: integrity ----------

@@ -96,7 +96,7 @@ The five differ from the server's in small ways too: how dead embedding records 
 |---|---|---|---|---|---|
 | L292 (#1436) | medium | A CLI store preview misses an existing file typed in another letter case, and `--force` then replaces it | `DC` `resolveLsTarget`, `previewPath`, `planDestination` | traced; the comparison was run in a scratch database | S16.P1 |
 | L293 (#1428) | medium | `maintenance run` stamps the sweep as done after 5 of 16 sweeps, so the server skips its own | `MC` `handleRun` | traced | S16.P2 |
-| L294 | medium | `db backup` beside a live server locks out its reads for the whole file copy | `DB` `backupOneDb` | traced; the lock was run in a scratch database | S16.P4 |
+| L294 (#1544) | medium | `db backup` beside a live server locks out its reads for the whole file copy | `DB` `backupOneDb` | traced; the lock was run in a scratch database | S16.P4 |
 | L295 (#1510) | low | `db sql --dry-run` leaves cascaded deletes out of its row count | `packages/quilltap/lib/db-raw.js` `previewStatement`, `execute` | traced; the count was run in a scratch database | S16.P3 |
 | L296 | low | The CLI maintenance preview's counts are not what the run removes | `MC` `judgeDeadStatusRows`, `handleStatus` | traced | S16.P13 |
 | L297 (#1429) | low | `maintenance run` reports zero orphaned files when that sweep failed | `MC` `handleRun`, `countOrphanedFiles` | traced | S16.P2 |
@@ -621,3 +621,32 @@ Left:
 - **`maintenance run`'s preview leaves out what goes with the rows it counts:** the payload rows of an orphaned file and the transcript files of closed terminals. S16.P13 replaces that preview.
 
 Added at the landing by the coordinator (2026-12-31), from the last reading: what is left is filed as #1511. A table that a trigger edits in place can go unnamed when another table's replace uses up the total; a replace that overwrites in place with no other index is counted one too high; `EXPLAIN <statement>` typed in `db repl --write` prints a false "unknown"; the preview and a real run can disagree for a table with an empty cascade child. None is reachable in today's schema.
+
+**S16.P4, 2026-12-31. A backup beside a running server is made by the server.** Landed: `lib/database/backends/sqlite/snapshot.ts` (`snapshotDatabase`), used by the daily backups and by `snapshotToNewFolder` (both `physical-backup.ts`); `POST /api/v1/system/backup?action=snapshot`; and `cmdBackup`, which asks the server when the instance lock is active and otherwise takes the lock itself. Two fences hold it: a `VACUUM INTO` outside `snapshotDatabase` (`door-fences.test.ts`), and a database opened for writing in a new place of the CLI (`cli-chokepoints.test.js`). Closes L294.
+
+What §5.4 left open, or changed:
+
+- **A copy is written under `<name>.partial` and renamed.** §5.4 removes a partial file on failure, which a killed process cannot do. The daily retention pass deletes what such a process left of a daily backup.
+- **The answer's `folder` is a name and not a path,** and the CLI looks for it only in its own instance's `data/backups`. Together with the check of the lock's PID and start time (`server-client.js`), that is how it knows the copies are this instance's.
+- **The three copies are not one moment.** The server answers requests between two databases, so something saved in between is in the later copies only. The README and the help say so, and say to stop Quilltap for copies of one moment.
+- **The server may take five minutes over all the copies,** because Node's `fetch` waits no longer for an answer.
+- **The start-up backups take no connection any more:** `createPhysicalBackup()` and its two siblings copy through a connection of their own. The two cutover migrations and the daily optimize call them so.
+- **A lock that is held by a process that does not look like Quilltap** (`suspect`) refuses the command with exit 5, as it refuses every other writer. So does one held by another `quilltap` command, which is told from a server by the claim it wrote in the lock's history (`heldByCliCommand`, `lock-helpers.js`).
+- **After a crash the database is first opened once for writing.** The separate connection is read-only and cannot roll back the journal a killed process left, so a cutover migration, which will not go on without its backup, would have stopped at every start. `snapshotDatabase` does it only when the read-only connection says that it is needed.
+
+**The pause, measured** on encrypted scratch files on an internal SSD, the whole of `VACUUM INTO`: 300 MB took 1.2 s, 600 MB 2.1 s and 1.5 GB 4.8 s. Requests wait and are answered after it. One sent in that moment on a connection that had long been idle can be reset, and is then not saved.
+
+For S11.P23: `snapshotDatabase(which, destPath)` answers `{ sizeBytes, durationMs }` or throws, and leaves no file when it throws. It is synchronous, makes no folder, refuses a destination that exists, and does not look for free space or check the copy.
+
+The five questions:
+
+1. **What can change while this runs?** Nothing in this process during one copy. Between two, anything: each copy is whole in itself. Two requests at once get a folder each. A lock of the instance waits for the run (`mustFinish`).
+2. **What if a step fails?** A database that cannot be copied is reported and the others are still copied; the command exits 1. No answer is exit 6 with nothing locked. A copy that cannot be moved to `--out` stays where it is, and the message says where.
+3. **Who else copies the databases?** The daily backups, which now share the door. `vacuumIntoBackup` in `lib/embedding/reapply-profile.ts` does not yet; the fence lists it. The migration `apply-embedding-profile-truncation` has a copy of its own and stays, as a migration does. Backup & Restore exports rows and copies no file.
+4. **Where else does it run?** In the server only: the job child is refused. In Docker the answer names no path of the container.
+5. **Zero, huge, slow?** A database that is not there is skipped, as before. A full disk fails that copy and leaves no file. On a slow or synced disk the pause is as long as the copy.
+
+Left:
+
+- The pause on a real, large instance was not measured (deferrable by hand).
+- If another process, or a transaction so large that it is already writing to the file, holds the database for more than five seconds, that copy fails and is reported.

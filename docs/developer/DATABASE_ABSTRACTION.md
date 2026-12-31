@@ -74,6 +74,7 @@ lib/database/
 │       ├── mount-index-protection.ts # Mount index protection (instance of database-protection)
 │       ├── readonly-query-client.ts # Read-only connections for run_sql
 │       ├── physical-backup.ts    # Hot backups for all three databases
+│       ├── snapshot.ts           # snapshotDatabase: the one copy of an open database to a file
 │       ├── json-columns.ts       # JSON utilities
 │       └── query-translator.ts   # A collection's filters and updates in the terms of table-sql.ts
 └── repositories/
@@ -408,11 +409,12 @@ The mount index and LLM logs connections are one implementation. `sibling-databa
 
 ### Physical Backup Module (`physical-backup.ts`)
 
-Creates hot physical backups with `VACUUM INTO`, which keeps the encryption key. One `BackupSpec` per database drives one filename builder, one parser and one create routine; the per-database exports are wrappers:
+Creates hot physical backups through `snapshotDatabase` (`snapshot.ts`), which uses `VACUUM INTO` and keeps the encryption key. One `BackupSpec` per database drives one filename builder, one parser and one create routine; the per-database exports are wrappers:
 
-- **`createPhysicalBackup(db)`**: Creates a backup at `<data>/data/backups/quilltap-YYYY-MM-DDTHHmmss.db`, unless the last one is less than 24 hours old. It returns a promise, but `VACUUM INTO` is one synchronous statement: the server's one thread does nothing else until the copy is written. Cleans up partial files on failure.
-- **`createLLMLogsPhysicalBackup(db)`**: Creates a backup at `<data>/data/backups/quilltap-llm-logs-YYYY-MM-DDTHHmmss.db`. Same behavior.
-- **`createMountIndexPhysicalBackup(db)`**: Creates a backup at `<data>/data/backups/quilltap-mount-index-YYYY-MM-DDTHHmmss.db`. Same behavior.
+- **`createPhysicalBackup()`**: Creates a backup at `<data>/data/backups/quilltap-YYYY-MM-DDTHHmmss.db`, unless the last one is less than 24 hours old. It returns a promise, but `VACUUM INTO` is one synchronous statement: the server's one thread does nothing else until the copy is written. Cleans up partial files on failure.
+- **`createLLMLogsPhysicalBackup()`**: Creates a backup at `<data>/data/backups/quilltap-llm-logs-YYYY-MM-DDTHHmmss.db`. Same behavior.
+- **`createMountIndexPhysicalBackup()`**: Creates a backup at `<data>/data/backups/quilltap-mount-index-YYYY-MM-DDTHHmmss.db`. Same behavior.
+- **`snapshotToNewFolder(databases)`**: Copies the named databases, under their live names, into a new `<data>/data/backups/YYYY-MM-DDTHH-MM-SS/` (UTC), for `quilltap db backup`. Retention leaves these folders alone.
 - **`applyRetentionPolicy()`**: Scans the backups directory and applies a tiered retention policy to each database's backups:
   - All backups < 7 days old
   - 1 per week for weeks 1-4

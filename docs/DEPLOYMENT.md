@@ -364,13 +364,18 @@ mkdir -p "$BACKUP_DIR"
 
 # Snapshot all three databases (main, LLM logs, mount index). A plain `cp` of
 # a database the server has open can catch it mid-write, whatever the journal
-# mode; `quilltap db backup` takes a consistent online copy (VACUUM INTO) that
-# keeps the encryption, and is safe while the server runs.
+# mode; `quilltap db backup` has the running server make each copy, which keeps
+# the encryption. It exits 6 when the server does not answer; if the server is
+# in a container published on another port, add --port <port>. A failed backup
+# stops the script here, before it deletes any older archive.
 SNAPSHOT="$BACKUP_DIR/quilltap_$TIMESTAMP"
-npx quilltap db backup --data-dir "$DATA_DIR" --out "$SNAPSHOT"
+if ! npx quilltap db backup --data-dir "$DATA_DIR" --out "$SNAPSHOT"; then
+  echo "$(date): Backup FAILED; older archives were kept" >> "$BACKUP_DIR/backup.log"
+  exit 1
+fi
 # The snapshots are encrypted with the instance's key: keep the key with them.
-cp "$DATA_DIR/data/quilltap.dbkey" "$SNAPSHOT/"
-tar -czf "$SNAPSHOT.tar.gz" -C "$BACKUP_DIR" "quilltap_$TIMESTAMP"
+cp "$DATA_DIR/data/quilltap.dbkey" "$SNAPSHOT/" || exit 1
+tar -czf "$SNAPSHOT.tar.gz" -C "$BACKUP_DIR" "quilltap_$TIMESTAMP" || exit 1
 rm -rf "$SNAPSHOT"
 
 # Keep only last 7 days

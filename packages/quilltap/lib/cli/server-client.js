@@ -183,7 +183,11 @@ function noServerReason(lock) {
     case 'stale': return `its lock is stale: ${lock.reason}`;
     case 'suspect': return `its lock looks suspect: ${lock.reason}`;
     case 'corrupt': return 'its lock file cannot be read';
-    case 'active': return `its lock is held (${lock.reason}) but records no port; the server predates port recording`;
+    case 'active':
+      if (require('../lock-helpers').heldByCliCommand(lock)) {
+        return `its lock is held by another quilltap command, process ${lock.lock.pid}`;
+      }
+      return `its lock is held (${lock.reason}) but records no port; the server predates port recording`;
     default: return `its lock is ${lock.state}`;
   }
 }

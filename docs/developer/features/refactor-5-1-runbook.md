@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 187 of 548 rows have landed; the last is S11.P9 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 188 of 548 rows have landed; the last is S16.P4 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -213,7 +213,7 @@ Medium and low faults in the document tools, in what they read, and in the CLI.
 | S16.P1 | Store lookups use the server's path rules |  | B C |  | #1436 (L292), #1437 (L298), #1438 (L300) | 2026-12-29 |
 | S16.P2 | maintenance run leaves the server's sweep time alone, and says when a sweep failed |  | B C |  | #1428 (L293), #1429 (L297) | 2026-12-29 |
 | S16.P3 | db sql says what else would change |  | B C |  | #1510 (L295) | 2026-12-31 |
-| S16.P4 | A backup beside a running server is made by the server |  | B C | deferrable | L294 | |
+| S16.P4 | A backup beside a running server is made by the server |  | B C | deferrable | L294 (#1544) | 2026-12-31 |
 | S16.P6 | One door for writes, with the version checked | S16.P4 | B C |  |  | |
 
 ### Stage 5a: fixes in place: lines, seats, rooms and the Courier
@@ -1102,3 +1102,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2026-12-28 — The seventeen specs written, with 448 phases, over a ledger of 304 distinct bugs (36 high, 155 medium, 113 low).
 - 2026-12-28 — The first twelve of the fifteen decisions taken by the owner, D1 to D12 (see [the index](refactor-5-1.md#decisions)).
 - 2026-12-28 — The audit: 33 read-only lanes over the backend, each with a second reader. 433 bug candidates returned, 406 confirmed, 16 refuted, 11 unproven.
+- 2026-12-31 — S16.P4 landed after one rework round. Its readers found that a copy made through a read-only connection could not roll back the journal a killed process leaves, which would have stopped a cutover migration's safety copy; the copy door now recovers such a file first. What the row leaves is #1545 (snapshot folders are never cleaned up, no limit or free-space check on snapshot calls, Ctrl-C during an offline copy) and #1546 (`db integrity` beside a running server). The live pass ran on a copy of the scratch instance: the CLI asked the running server for all three copies, and with the server stopped it took the lock and copied.

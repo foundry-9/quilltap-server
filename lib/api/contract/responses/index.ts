@@ -82,6 +82,7 @@ export interface ResponseTypes {
   // System
   SystemStatusResponse: System.SystemStatusResponse;
   UnlockStateResponse: System.UnlockStateResponse;
+  DatabaseSnapshotResponse: System.DatabaseSnapshotResponse;
   BackgroundJobResponse: System.BackgroundJobResponse;
   AutonomousRoomListResponse: System.AutonomousRoomListResponse;
   // The rest
