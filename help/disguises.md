@@ -114,18 +114,18 @@ The three choices under **How shall the room hear of it?** are:
 
 With **Slip out, stroll in** or **Not a word**, the wearer's real name belongs to someone who, as far as the other characters know, isn't there. If someone mentions it, the name gets the usual chip, and the wearer is listed under **Characters not here** in the **Concepts Named** drawer. For you, that row adds "present, disguised as" and the name the disguise goes by.
 
-Whichever you choose, the Host sends a private note to the wearer saying what just happened and what the room believes. Each character you ticked under **Who is in on it?** also gets a private note telling them who the disguise really is. These notes are labeled **Disguise (private)** and you always see them, even with whispers hidden.
+Whichever you choose, the Host sends a private note to the wearer saying what just happened and what the room believes. Each character you ticked under **Who is in on it?** also gets a private note telling them who the disguise really is. There are two exceptions. A character you play gets no note, as the wearer or as someone you ticked. A ticked character who is **Absent** gets no note either; they are in on it all the same, and are told so on each turn once they are back. These notes are labeled **Disguise (private)** and you always see them, even with whispers hidden.
 
-When a character learns the truth, through **Before their very eyes** or by being let in, Quilltap also saves one memory for them that the disguise was the wearer. This happens in the background, so it can take a moment. If your embedding provider does not answer, Quilltap tries again up to two more times over the next few minutes.
+When a character learns the truth, through **Before their very eyes** or by being let in, Quilltap also saves one memory for them that the disguise was the wearer. The memory is saved only for characters who are **Active** or **Silent** at that moment, and never for a character you play. This happens in the background, so it can take a moment. If your embedding provider does not answer, Quilltap tries again up to two more times over the next few minutes. The section **How do memories work with disguises?** on this page says what happens when the memory cannot be saved.
 
 ## How do I change, refresh or take off a disguise?
 
 Open **A Change of Face** again from the mask button.
 
-- **Change.** Pick a different disguise and click **Change**. The old disguise comes off and the new one goes on in one step, with one announcement. Characters who were in on the old disguise stay ticked under **Who is in on it?**, so they are in on the new one too. Untick anyone who should meet the new disguise as a stranger.
+- **Change.** Pick a different disguise and click **Change**. The old disguise comes off and the new one goes on in one step, with one announcement. Characters who were in on the old disguise stay ticked under **Who is in on it?**, so they are in on the new one too. Untick anyone who should meet the new disguise as a stranger. Quilltap treats everyone who is in on the new disguise as learning it now: each character who is in on it gets a new memory that names the new disguise, and each one left ticked gets a new private note.
 - **Take It Off.** Removes the disguise, announced in the way you choose. If the disguise put an outfit on, **Change back (when taking it off)** is ticked: the character's clothes go back to what they wore before. Clear it to keep the disguise's clothes on.
 - **Refresh from the File.** Re-reads the disguise's file after you have edited it, without any announcement. Quilltap finds the file by the disguise's identity, so the refresh still works after you rename the disguise, move it into a folder or move it to another shelf the wearer can reach. If you renamed the disguise, the refresh works as a change to the new name, with nothing said to the room, and everyone who was in on it stays in on it.
-- **Let Them In.** Tick more characters under **Who is in on it?** and click **Let Them In**. Each one gets a private note from the Host. Characters already in on it show "already knows". There is no way to take knowledge back.
+- **Let Them In.** Tick more characters under **Who is in on it?** and click **Let Them In**. Each one gets a private note from the Host, unless it is a character you play or one who is **Absent**. Characters already in on it show "already knows". There is no way to take knowledge back.
 
 If a character says out loud who they are, or another character guesses, Quilltap does not change anything by itself. Take the disguise off with **Before their very eyes**, or let the right characters in on it.
 
@@ -173,7 +173,7 @@ The same rules apply as when you put a disguise on during a chat. Two characters
 - The disguise's outfit becomes the starting outfit unless you chose one yourself.
 - A character who arrives in disguise does not use their scripted **First Message**, because it is written in their own voice and would give them away. They write an opening line instead.
 
-The Host greets the arrival under the disguise's name, and the wearer gets a private note. If the disguised character is the one you play, the Host's opening introduction of your character uses the disguise's name and description, not your character's own.
+The Host greets the arrival under the disguise's name, and the wearer gets a private note, unless the wearer is the character you play. If the disguised character is the one you play, the Host's opening introduction of your character uses the disguise's name and description, not your character's own.
 
 ## Can characters send letters to a disguise?
 
@@ -195,6 +195,10 @@ The Commonplace Book (a character's long-term memory) records what each characte
 - **A character who is in on it** remembers the disguise as the wearer in disguise, and memories about that seat belong to the real character.
 - **The wearer** forms their own memories as usual. When they wore a disguise during the conversation, their memory extraction is told which disguise they appeared as.
 - **Learning the truth** with **Before their very eyes**, by being let in, or by being present when a character arrives in disguise with **The company knows who it is** ticked, saves one memory for each character who learns it. Earlier memories about the disguise are not changed.
+
+That one memory is saved only for a character who is **Active** or **Silent** when they learn the truth. A character who is **Absent** at that moment, or who joins the chat later when everyone is in on it, is told on each turn who the disguise is, but this memory is not saved for them. A character you play never gets it. When you change a seat to a different disguise, each character who is in on the new one gets a new memory that names it.
+
+Saving this memory needs your embedding provider. If the provider does not answer, Quilltap tries again about a minute later, and once more about two minutes after that. If embedding is not set up (for example, there is no embedding profile, or no API key for it), the memory is skipped and there is no retry. If the last try fails, the memory is not saved and nothing is posted in the chat. While it is waiting to try again, the task is listed on the **Tasks Queue** card as **Unmasking Memories**. See [Managing Tasks](system-tasks-queue.md).
 
 ## How do avatars and pictures work with disguises?
 
@@ -226,6 +230,8 @@ Story backgrounds and `generate_image` draw the disguise. The wearer's depiction
 
 **A character figured it out in the story.** Quilltap does not detect this. Take the disguise off with **Before their very eyes**, or use **Let Them In**.
 
+**A character who learned the truth has no memory of it.** The memory is saved only for a character who was **Active** or **Silent** at the time. It is also skipped when embedding is not set up, and lost when your embedding provider does not answer on any of the three tries. The section **How do memories work with disguises?** on this page has the details.
+
 ## In-Chat Navigation
 
 Characters with help tools enabled can navigate directly to this page:
@@ -239,6 +245,7 @@ Characters with help tools enabled can navigate directly to this page:
 - [Multi-Character Chats](chat-multi-character.md) — running a scene with several characters
 - [Chats Overview](chats.md) — New Chat, Continue Elsewhere and Merge In
 - [The Post Office](post-office.md) — letters between characters
+- [Managing Tasks](system-tasks-queue.md) — the Tasks Queue card, where the memory task is listed
 - [The Wardrobe](wardrobe.md) — outfits a disguise can bring with it
 - [Shared Character Vaults](shared-character-vaults.md) — reading each other's vaults
 - [System Transparency](character-system-transparency.md) — what characters can see of the system
