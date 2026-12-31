@@ -37,6 +37,7 @@ import {
   type ConvertResult,
   type DeconvertResult,
 } from './conversion';
+import { settleConvertedEntries } from './converted-entries';
 import { databaseOnlyReason } from './deconvert-rule';
 import { deleteStoreCascade, StoreBusyError, type StoreCascadeDeleteCounts } from './delete-store-cascade';
 import { enqueueEmbeddingJobsForMountPoint } from './embedding-scheduler';
@@ -614,6 +615,19 @@ async function claimForConversion(id: string, status: 'converting' | 'deconverti
 }
 
 /**
+ * {@link settleConvertedEntries} where a conversion has ended. A failure is logged
+ * and changes nothing about how the conversion ended: the marks stay, and the next
+ * scan, Convert or Deconvert of the store settles them.
+ */
+async function settleAfterConversion(id: string): Promise<void> {
+  await settleConvertedEntries(id).catch((err) => {
+    logger.warn('Could not settle the entries a conversion moved; the next scan or conversion does', {
+      mountPointId: id, error: getErrorMessage(err),
+    });
+  });
+}
+
+/**
  * Move a folder-backed store's documents into the database. The files on
  * disk are left where they are.
  */
@@ -657,6 +671,7 @@ export async function convertStoreToDatabase(
     const linkedAlbum = await linkedAlbumFolder(mountPoint, { strict: true });
     const convertResult = await convertMountPointToDatabase(mountPoint);
     const converted = stillThere(await repos.docMountPoints.update(id, { mountType: 'database', basePath: '' }), 'The store');
+    await settleAfterConversion(id);
     // None can have started while the store was marked as converting. Asked
     // again because one left on the old folder would cost documents.
     await detachMountPoint(id).catch((err) => {
@@ -684,6 +699,8 @@ export async function convertStoreToDatabase(
   } catch (err) {
     const message = publicErrorMessage(err);
     logger.warn('A store conversion failed', { mountPointId: id, error: getErrorMessage(err) });
+    // While the store still refuses every write, and before anything watches it.
+    await settleAfterConversion(id);
     await repos.docMountPoints.updateConversionStatus(id, 'error', message);
     // Best-effort: re-attach the watcher so a partially-converted store still
     // picks up on-disk changes until the operator retries.
@@ -784,6 +801,9 @@ export async function deconvertStoreToFilesystem(
   const mountPoint = await claimForConversion(id, 'deconverting');
 
   try {
+    // A mark left by a stop just after a Convert must not outlive the store's time
+    // in the database: an upload kept there would be given to a file.
+    await settleConvertedEntries(id);
     const deconvertResult = await writeStoreToDirectory(mountPoint, targetPath);
     await assertStillMayLeaveDatabase(id);
 
@@ -848,7 +868,8 @@ export async function deconvertStoreToFilesystem(
  * and the record then refuses every later conversion and sync of that store.
  * Nothing is in progress when the server starts, so any such record is stale:
  * an interrupted conversion becomes an error the operator can read and retry,
- * and an interrupted scan goes back to idle (the boot scan runs next).
+ * and an interrupted scan goes back to idle (the boot scan runs next). What the
+ * interrupted conversion had moved goes back to the files (`settleConvertedEntries`).
  *
  * @returns how many stores were changed
  */
@@ -863,6 +884,9 @@ export async function settleInterruptedStoreWork(): Promise<number> {
     if (!wasConverting && !wasScanning) continue;
 
     if (wasConverting) {
+      // Before the watchers start and anything is written: an entry that looks like
+      // an upload would keep the edits of its file out of the index.
+      await settleAfterConversion(store.id);
       await repos.docMountPoints.updateConversionStatus(
         store.id,
         'error',

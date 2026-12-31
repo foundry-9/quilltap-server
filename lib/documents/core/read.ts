@@ -14,6 +14,7 @@
 import { logger } from '@/lib/logger';
 import { readFileWithMtime, readResolvedFileBytes, statResolvedFile, type ResolvedPath } from '@/lib/doc-edit';
 import { getRepositories } from '@/lib/repositories/factory';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import {
   readDatabaseBlobForDocument,
   readDatabaseBlobBytes,
@@ -261,11 +262,12 @@ export async function statDocument(resolved: ResolvedPath): Promise<'file' | 'fo
  */
 export async function uploadedFileAt(resolved: ResolvedPath): Promise<DocMountFileLinkWithContent | null> {
   if (!resolved.mountPointId) return null;
+  const { mountPointId } = resolved;
   const { docMountFileLinks, docMountPoints } = getRepositories();
-  let link = await docMountFileLinks.findByMountPointAndPath(resolved.mountPointId, resolved.relativePath);
+  let link = await withStrictRepositoryFailures(() => docMountFileLinks.findByMountPointAndPath(mountPointId, resolved.relativePath));
   if (resolved.mountType !== 'database' && link?.source !== 'database') {
     // Only a path the disk spells otherwise can lead to another entry.
-    const store = resolved.diskRelativePath === undefined ? null : await docMountPoints.findById(resolved.mountPointId);
+    const store = resolved.diskRelativePath === undefined ? null : await withStrictRepositoryFailures(() => docMountPoints.findById(mountPointId));
     link = store ? await findHeldUpload(store, resolved.relativePath) : null;
   }
   const uploaded = !!link && BINARY_CONTENT_FILE_TYPES.includes(link.fileType);
@@ -285,7 +287,8 @@ export async function uploadedFileAt(resolved: ResolvedPath): Promise<DocMountFi
  */
 export async function uploadHoldingPath(resolved: ResolvedPath): Promise<DocMountFileLinkWithContent | null> {
   if (!resolved.mountPointId || resolved.mountType === 'database') return null;
-  const store = await getRepositories().docMountPoints.findById(resolved.mountPointId);
+  const { mountPointId } = resolved;
+  const store = await withStrictRepositoryFailures(() => getRepositories().docMountPoints.findById(mountPointId));
   const holder = store ? await findUploadHoldingPath(store, resolved.relativePath) : null;
   return holder && BINARY_CONTENT_FILE_TYPES.includes(holder.fileType) ? holder : null;
 }
@@ -314,7 +317,8 @@ export async function takenByOtherSpelling(resolved: ResolvedPath): Promise<stri
  */
 export async function assertMissingNotUnreachable(resolved: ResolvedPath): Promise<void> {
   if (!resolved.mountPointId || resolved.mountType === 'database') return;
-  const store = await getRepositories().docMountPoints.findById(resolved.mountPointId);
+  const { mountPointId } = resolved;
+  const store = await withStrictRepositoryFailures(() => getRepositories().docMountPoints.findById(mountPointId));
   if (!store) return;
   logger.debug('Nothing is at the path; asking whether the store\'s folder is there', {
     mountPointId: store.id,
@@ -354,11 +358,12 @@ export async function documentExists(resolved: ResolvedPath): Promise<boolean> {
  * accented name is only spelled otherwise ({@link uploadHoldingPath}).
  */
 export async function pathTaken(resolved: ResolvedPath): Promise<boolean> {
-  if (resolved.mountPointId) {
-    const link = await getRepositories().docMountFileLinks.findByMountPointAndPath(
-      resolved.mountPointId,
+  const { mountPointId } = resolved;
+  if (mountPointId) {
+    const link = await withStrictRepositoryFailures(() => getRepositories().docMountFileLinks.findByMountPointAndPath(
+      mountPointId,
       resolved.relativePath,
-    );
+    ));
     if (link) {
       logger.debug('pathTaken: the store holds a file at the path', {
         mountPointId: resolved.mountPointId,

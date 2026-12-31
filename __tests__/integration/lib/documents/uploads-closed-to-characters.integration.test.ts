@@ -924,7 +924,8 @@ it('a closed Markdown file in a database-backed store is closed though its conte
 
       it('indexes the file on disk of one saved since, when the operator reindexes its store', async () => {
         await convertStoreToDatabase(store);
-        expect(await linkAt('b.md', elsewhere.id)).toMatchObject({ source: 'database' });
+        // Its entry goes on standing for its own file (S9.P2).
+        expect(await linkAt('b.md', elsewhere.id)).toMatchObject({ source: 'filesystem' });
         await fs.writeFile(path.join(elsewhere.root, 'b.md'), 'A later text of b.');
         expect(await reindexLinks((await getRepositories().docMountPoints.findById(elsewhere.id))!, { force: true }))
           .toMatchObject({ succeeded: 1, failed: 0 });

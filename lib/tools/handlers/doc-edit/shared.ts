@@ -98,8 +98,9 @@ export async function ownMoveBoundFor(resolved: ResolvedPath, source?: ResolvedP
   if (!isJobChild() || resolved.mountType !== 'database' || !resolved.mountPointId) return false;
   const { movedFileBoundFor } = await import('@/lib/background-jobs/child/child-repositories-proxy');
   if (!source) return movedFileBoundFor(resolved.mountPointId, resolved.relativePath);
-  const link = source.mountPointId
-    ? await getRepositories().docMountFileLinks.findByMountPointAndPath(source.mountPointId, source.relativePath)
+  const { mountPointId: sourceStoreId } = source;
+  const link = sourceStoreId
+    ? await withStrictRepositoryFailures(() => getRepositories().docMountFileLinks.findByMountPointAndPath(sourceStoreId, source.relativePath))
     : null;
   return !!link && movedFileBoundFor(resolved.mountPointId, resolved.relativePath, link.id);
 }
@@ -735,7 +736,8 @@ async function policyLinkFor(resolved: ResolvedPath): Promise<PathPolicy | null>
 /** The store of a path when its files are on disk; null for a database-backed one. */
 async function folderBackedStoreOf(resolved: ResolvedPath): Promise<DocMountPoint | null> {
   if (!resolved.mountPointId || resolved.mountType === 'database') return null;
-  return getRepositories().docMountPoints.findById(resolved.mountPointId);
+  const { mountPointId } = resolved;
+  return withStrictRepositoryFailures(() => getRepositories().docMountPoints.findById(mountPointId));
 }
 
 /**
@@ -753,7 +755,7 @@ async function policyAt(
   relativePath: string,
   onDisk = true,
 ): Promise<PathPolicy | null> {
-  const row = await getRepositories().docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath)
+  const row = await withStrictRepositoryFailures(() => getRepositories().docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath))
     ?? (store ? await findUploadHoldingPath(store, relativePath) : null);
   if (row) {
     // Asked at the path as given: an upload found by another spelling is not the file there.
@@ -1068,9 +1070,10 @@ export async function folderHoldsProtectedFile(
   context: DocEditToolContext
 ): Promise<boolean> {
   if (context.operatorOverride === true) return false;
-  if (!resolved.mountPointId) return false;
+  const { mountPointId } = resolved;
+  if (!mountPointId) return false;
   const repos = getRepositories();
-  const links = await repos.docMountFileLinks.findByMountPointId(resolved.mountPointId);
+  const links = await withStrictRepositoryFailures(() => repos.docMountFileLinks.findByMountPointId(mountPointId));
   const isLink = resolved.entryPath !== undefined;
   const ownPaths = isLink ? pathsOf({ ...resolved, diskRelativePath: undefined }) : pathsOf(resolved);
   const folders = [...new Set(ownPaths.map((p) => p.replace(/\\/g, '/').replace(/\/+$/, '')))];

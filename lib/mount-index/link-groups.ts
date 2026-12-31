@@ -29,6 +29,7 @@
  */
 
 import { getRepositories } from '@/lib/repositories/factory';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { logger } from '@/lib/logger';
 import { publishMountChange } from './realtime';
 import { normaliseRelativePath } from './path-utils';
@@ -71,7 +72,7 @@ export async function unlinkFileFromGroup(
   // `notes/a.md`); a traversing one is a FileOpError('INVALID_PATH').
   const rel = normaliseRelativePath(relativePath);
   await guardStoreWriteById(mountPointId, 'write', { door: 'unlinkFileFromGroup', relativePath: rel });
-  const store = await repos.docMountPoints.findById(mountPointId);
+  const store = await withStrictRepositoryFailures(() => repos.docMountPoints.findById(mountPointId));
   const link = store ? await findIndexedEntry(store, rel, repos) : null;
   if (!link) {
     logger.debug('No file to take out of a hard-link group', { mountPointId, relativePath: rel });
@@ -101,7 +102,7 @@ export async function unlinkFileFromGroup(
  */
 async function findLinkGroupSiblings(mountPointId: string, relativePath: string) {
   const { docMountFileLinks } = getRepositories();
-  const link = await docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath);
+  const link = await withStrictRepositoryFailures(() => docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath));
   if (!link?.linkGroupId) return null;
   const members = await docMountFileLinks.findByLinkGroupId(link.linkGroupId);
   const siblings = members.filter(m => m.id !== link.id);
@@ -188,7 +189,7 @@ export async function reindexLinkGroupSiblings(
       // The path comes from the index, so it is resolved inside the store's
       // folder (`resolveFsAbsolute`: containment, symlinks included); a
       // sibling whose path escapes is skipped, never read.
-      const mount = await repos.docMountPoints.findById(sibling.mountPointId);
+      const mount = await withStrictRepositoryFailures(() => repos.docMountPoints.findById(sibling.mountPointId));
       let absolutePath = '';
       if (mount && mount.mountType !== 'database' && mount.basePath) {
         try {

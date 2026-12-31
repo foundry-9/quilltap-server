@@ -10,6 +10,7 @@ import { findHeldUpload, findIndexedEntry } from '@/lib/mount-index/indexed-plac
 import { isSvgFilePath } from '@/lib/mount-index/text-file-types';
 import { heldInAnotherEncoding, statDocument } from './read';
 import { getRepositories } from '@/lib/repositories/factory';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import type { DocumentViewTarget } from '@/lib/folder-browser/document-actions';
 
 /**
@@ -31,7 +32,8 @@ export async function viewTargetFor(resolved: ResolvedPath): Promise<DocumentVie
   const maybeSvgBlob = isSvgFilePath(resolved.relativePath)
     && (resolved.mountType === 'database' || (await statDocument(resolved)) === null);
   if (isTextFile(resolved.relativePath) && !maybeSvgBlob && !(await heldInAnotherEncoding(resolved))) return null;
-  const store = await getRepositories().docMountPoints.findById(resolved.mountPointId);
+  const { mountPointId } = resolved;
+  const store = await withStrictRepositoryFailures(() => getRepositories().docMountPoints.findById(mountPointId));
   if (!store) return null;
   const link = (await findIndexedEntry(store, resolved.relativePath))
     ?? ((await statDocument(resolved)) === null ? await findHeldUpload(store, resolved.relativePath) : null);

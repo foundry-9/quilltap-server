@@ -32,6 +32,7 @@ import os from 'os';
 import path from 'path';
 
 import { startRealInstance, type RealInstance } from '../../../helpers/real-instance';
+import { sqliteError } from '../../../helpers/sqlite-fault';
 import { getRepositories } from '@/lib/repositories/factory';
 import { getServerSession } from '@/lib/auth/session';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
@@ -39,7 +40,7 @@ import { startupState } from '@/lib/startup/startup-state';
 import { copyFile, moveFile, writeFile } from '@/lib/mount-index/file-ops';
 import { readMountFile, readMountFileBytes } from '@/lib/mount-index/read-file';
 import { storeMountFile, type StoreFileInput } from '@/lib/mount-index/store-file';
-import { PUT } from '@/server/routes/v1/mount-points/[id]/files/[...path]/route';
+import { PATCH, PUT } from '@/server/routes/v1/mount-points/[id]/files/[...path]/route';
 
 const DEST_EXISTS = { name: 'FileOpError', code: 'DEST_EXISTS' };
 
@@ -203,6 +204,100 @@ describe('L163: expected_mtime over an upload', () => {
     expect(third.status).toBe(200);
     // The one before last is old by now.
     expect((await put(cellar, file, 'late', { expected_mtime: first.body.mtime, force: true })).status).toBe(409);
+  });
+});
+
+describe('a rename and a description in one PATCH, for an upload in a folder store (S9.P2)', () => {
+  const patch = async (relativePath: string, body: object) => {
+    const res = await PATCH(
+      new Request(`http://localhost:3000/api/v1/mount-points/${shelf}/files/${relativePath}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      }),
+      { params: Promise.resolve({ id: shelf, path: relativePath.split('/') }) } as never,
+    );
+    return res.status;
+  };
+
+  it.each(['quay.webp', 'quay.pdf'])('is refused before anything is renamed when another file on disk has the path too: %s', async (name) => {
+    await hold(name, 'the first survey');
+    await fs.writeFile(path.join(root, name), 'another survey');
+
+    expect(await patch(name, { rename: `harbor${path.extname(name)}`, description: 'The harbor' })).toBe(400);
+
+    expect(await fs.readdir(root)).toEqual([name]);
+    expect(await linkAt(shelf, name)).toMatchObject({ source: 'database', description: '' });
+    // Each by itself is allowed: the caption is the upload's, and the rename the file's.
+    expect(await patch(name, { description: 'The quay' })).toBe(200);
+    expect(await patch(name, { rename: `harbor${path.extname(name)}` })).toBe(200);
+    expect(await fs.readdir(root)).toEqual([`harbor${path.extname(name)}`]);
+    expect(await linkAt(shelf, name)).toMatchObject({ source: 'database', description: 'The quay' });
+  });
+
+  it('changes nothing when the store or the index cannot be read before the rename, whichever read it is', async () => {
+    await hold('quay.pdf', 'the first survey');
+    await fs.writeFile(path.join(root, 'quay.pdf'), 'another survey');
+    const { docMountFileLinks, docMountPoints } = getRepositories();
+    const answers: number[] = [];
+    for (let nth = 1, isLast = false; !isLast; nth++) {
+      let reads = 0;
+      // Beneath the repositories' own fallback, which answers "nothing there" unless it was asked strictly.
+      const spies = ([[docMountFileLinks, 'queryJoined'], [docMountPoints, 'getCollection']] as Array<[object, string]>).map(([repository, method]) => {
+        const target = repository as Record<string, (...args: unknown[]) => Promise<unknown>>;
+        const read = target[method].bind(repository);
+        return jest.spyOn(target, method).mockImplementation(async (...args) => {
+          reads += 1;
+          if (reads === nth) throw sqliteError('SQLITE_IOERR');
+          return read(...args);
+        });
+      });
+      answers.push(await patch('quay.pdf', { rename: 'harbor.pdf', description: 'The harbor' }));
+      spies.forEach((spy) => spy.mockRestore());
+      isLast = reads < nth;
+      expect(await fs.readdir(root)).toEqual(['quay.pdf']);
+      expect(await linkAt(shelf, 'quay.pdf')).toMatchObject({ source: 'database', description: '' });
+    }
+    // The last request met no failure, and was refused for the two files.
+    expect(answers.pop()).toBe(400);
+    expect(new Set(answers)).toEqual(new Set([500]));
+  });
+
+  it.each([['quay.webp', true], ['quay.pdf', true], ['quay.webp', false], ['quay.pdf', false]])(
+    'does both for %s when no other file has the path (a file with the same bytes on disk: %s)', async (name, isOnDisk) => {
+      await hold(name, 'the first survey');
+      const { id } = (await linkAt(shelf, name))!;
+      if (isOnDisk) await fs.writeFile(path.join(root, name), 'the first survey');
+      const rename = `harbor${path.extname(name)}`;
+
+      expect(await patch(name, { rename, description: 'The harbor' })).toBe(200);
+
+      expect(await linkAt(shelf, name)).toBeNull();
+      expect(await linkAt(shelf, rename)).toMatchObject({ id, description: 'The harbor' });
+    });
+
+  it('sets the description on the renamed file though it cannot be looked for again', async () => {
+    await hold('quay.pdf', 'the first survey');
+    const { docMountFileLinks } = getRepositories();
+    const { id } = (await linkAt(shelf, 'quay.pdf'))!;
+    const target = docMountFileLinks as unknown as Record<'queryJoined', (...args: unknown[]) => Promise<unknown>>;
+    const read = target.queryJoined.bind(docMountFileLinks);
+    const blobs = getRepositories().docMountBlobs;
+    const findBlob = blobs.findByMountPointAndPath.bind(blobs);
+    // The blob is looked for by its new path once the rename is made, and then the link.
+    jest.spyOn(blobs, 'findByMountPointAndPath').mockImplementation(async (mountPointId: string, relativePath: string) => {
+      if (relativePath !== 'harbor.pdf') return findBlob(mountPointId, relativePath);
+      let isFirst = true;
+      jest.spyOn(target, 'queryJoined').mockImplementation(async (...args) => {
+        if (!isFirst) return read(...args);
+        isFirst = false;
+        throw sqliteError('SQLITE_IOERR');
+      });
+      return null;
+    });
+
+    expect(await patch('quay.pdf', { rename: 'harbor.pdf', description: 'The harbor' })).toBe(200);
+    jest.restoreAllMocks();
+
+    expect(await linkAt(shelf, 'harbor.pdf')).toMatchObject({ id, description: 'The harbor' });
   });
 });
 

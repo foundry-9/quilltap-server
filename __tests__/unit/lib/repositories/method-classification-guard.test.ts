@@ -66,6 +66,8 @@ const PARENT_ONLY_METHODS: Record<string, string> = {
   'docMountPoints.beginScan': 'store administration (the scan route); reports whether the claim took',
   'docMountFileLinks.bindLinkGroup': 'the hard-link route and import only; reads and writes in one raw transaction',
   'docMountFileLinks.linkFilesystemFile': 'refused in the child by name: its callers consume the ids it mints',
+  'docMountFileLinks.keepMovedByConversion': 'conversions, scans and start-up, in the parent',
+  'docMountFileLinks.returnToDisk': 'conversions, scans and start-up, in the parent',
   'docMountFileLinks.sweepOrphanedFiles': 'scheduled maintenance, in the parent',
   'docMountFileLinks.sweepOrphanedStoreChildren': 'scheduled maintenance, in the parent',
   'projectDocMountLinks.link': 'the mount-points routes, import and the owner-store ensure; returns the link row',

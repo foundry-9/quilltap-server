@@ -256,7 +256,7 @@ async function deleteCandidate(chatId: string, record: StoredFileRecord): Promis
   try {
     // Loaded on use: the store's file operations pull in the write pipeline.
     const { deleteFile } = await import('@/lib/mount-index/file-ops');
-    const result = await deleteFile({ mountPointId: record.link.mountPointId, relativePath: record.link.relativePath });
+    const result = await deleteFile({ mountPointId: record.link.mountPointId, relativePath: record.link.relativePath, linkId: record.linkId });
     return result.deleted;
   } catch (error) {
     moduleLogger.warn('Could not delete a stale-chat asset from its store; keeping it', {

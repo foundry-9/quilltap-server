@@ -135,7 +135,7 @@ const DIR = { isFile: false, size: 0, mtime: new Date(0) }
 beforeEach(() => {
   jest.clearAllMocks()
   // The project's official store row, as `resolveProjectStore` reads it.
-  mockFindStoreById.mockImplementation(async (id: string) => ({ id, name: `Store ${id}`, enabled: true }))
+  mockFindStoreById.mockImplementation(async (id: string) => ({ id, name: `Store ${id}`, enabled: true, ...(id === 'mp-fs' ? { basePath: '/srv/shelf' } : {}) }))
   jest.mocked(reindexSingleFile).mockResolvedValue(undefined as never)
   jest.mocked(reindexLinkGroupSiblings).mockResolvedValue(undefined as never)
   jest.mocked(databaseDocumentExists).mockResolvedValue(false)

@@ -335,6 +335,34 @@ describe('the browser listing (listForBrowser)', () => {
   });
 });
 
+describe('a group member in a folder-backed store (S9.P2)', () => {
+  /** The store table, with the one column the fan-out asks. */
+  const stores = (kinds: Record<string, string>) => {
+    db.exec('CREATE TABLE doc_mount_points (id TEXT PRIMARY KEY, mountType TEXT)');
+    for (const [id, kind] of Object.entries(kinds)) db.prepare('INSERT INTO doc_mount_points VALUES (?, ?)').run(id, kind);
+  };
+
+  it.each(['filesystem', 'obsidian'])('is passed over by a write through a member in the database: %s', async (kind) => {
+    const written = await writeDoc('mp-1', 'a.md', V1);
+    const other = await writeDoc('mp-2', 'b.md', V1);
+    const file = await writeDoc('mp-3', 'c.md', V1);
+    await links.bindLinkGroup(written.id, other.id);
+    await links.bindLinkGroup(written.id, file.id);
+    stores({ 'mp-1': 'database', 'mp-2': 'database', 'mp-3': kind });
+    const before = linkRow(file.id);
+
+    const { groupSiblings } = await links.linkDocumentContent({
+      mountPointId: 'mp-1', relativePath: 'a.md', fileName: 'a.md', folderId: null, fileType: 'markdown',
+      content: V2, contentSha256: sha(V2), plainTextLength: V2.length, fileSizeBytes: V2.length,
+    });
+
+    expect(groupSiblings.map(sibling => sibling.id)).toEqual([other.id]);
+    expect(contentOf(other.id)).toBe(V2);
+    expect(linkRow(file.id)).toEqual(before);
+    expect(contentOf(file.id)).toBe(V1);
+  });
+});
+
 describe('taking a link out of its group (clearLinkGroup)', () => {
   it('leaves the link on its content, and a later write forks it', async () => {
     const a = await writeDoc('mp-1', 'a.md', V1);

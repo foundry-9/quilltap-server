@@ -11,6 +11,7 @@ import { logger } from '@/lib/logger';
 import { moveResolvedFile, statResolvedFile, type ResolvedPath } from '@/lib/doc-edit';
 import { moveDatabaseFile, DatabaseStoreError } from '@/lib/mount-index/database-store';
 import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { getErrorMessage } from '@/lib/error-utils';
 import { isJobChild } from '@/lib/process/runtime';
 import type { ChatDocument } from '@/lib/schemas/chat-document.types';
@@ -20,10 +21,11 @@ import type { DocMountFileLinkWithContent, DocMountPoint } from '@/lib/schemas/m
 import { matchStoreRef } from '@/lib/mount-index/store-ref';
 import { isInsideStoreFolder, sameStorePath } from '@/lib/mount-index/store-path-fold';
 import { publishMountChange } from '@/lib/mount-index/realtime';
+import { afterChange } from '@/lib/mount-index/after-change';
 import { detectNativeText } from '@/lib/mount-index/path-utils';
 import type { DocumentPolicy } from '@/lib/doc-edit/document-policy';
 import { foldDiskPath, isAnotherFileOnDisk } from '@/lib/mount-index/same-disk-file';
-import { diskPathOf, findIndexedEntry, findUploadApartFromDisk, indexedEntryPathAt, linksIn } from '@/lib/mount-index/indexed-place';
+import { diskPathOf, findIndexedEntry, findUploadApartFromDisk, findUploadBesideFile, indexedEntryPathAt, linksIn } from '@/lib/mount-index/indexed-place';
 import { isPathOutsideBaseError } from '@/lib/paths/resolve-inside';
 import { getFilesDir } from '@/lib/paths';
 import { recordedMountPoint } from '@/lib/chat-documents/store-ref';
@@ -181,8 +183,10 @@ export async function renameDocument(
   await guardDocumentWrite(from, 'moveOut', 'renameDocument', opts);
   // An upload whose folder is now a link is what is moved, though the path leads
   // on disk to another file, which stays with its own entry.
-  const store = from.mountPointId && from.mountType !== 'database'
-    ? await getRepositories().docMountPoints.findById(from.mountPointId) : null;
+  // A failed read of the store or of the index is not "no upload", so it ends the move.
+  const { mountPointId: storeId } = from;
+  const store = storeId && from.mountType !== 'database'
+    ? await withStrictRepositoryFailures(() => getRepositories().docMountPoints.findById(storeId)) : null;
   const apart = store ? await findUploadApartFromDisk(store, from.relativePath) : null;
   const source = apart ? null : await statDocument(from);
   const upload = apart ?? (source === null ? await uploadedFileAt(from) : null);
@@ -242,8 +246,11 @@ export async function renameDocument(
   // in the job child too, #1116), so its chunks, embeddings, caption and hard-link group move
   // with it. Indexed afresh, the new path was a new file and the old one stayed
   // in search until the watcher saw it go. Named through a linked folder, the
-  // file has its entry under its own path (#1135).
-  const link = store ? await findIndexedEntry(store, from.relativePath) : null;
+  // file has its entry under its own path (#1135). Where the entry is that of an
+  // upload with other bytes, it stays with the upload, and the file moved gets
+  // one of its own.
+  const link = store && !(await findUploadBesideFile(store, from.relativePath))
+    ? await withStrictRepositoryFailures(() => findIndexedEntry(store, from.relativePath)) : null;
   let movedAsLink = false;
   let freed: string | undefined;
   let newName: NewNameClosed = { undo: async () => undefined };
@@ -274,14 +281,15 @@ export async function renameDocument(
   }
   if (link && from.mountPointId) {
     const { updateLinkLocation } = await import('@/lib/mount-index/file-ops');
-    await updateLinkLocation({
+    const entry: Parameters<typeof updateLinkLocation>[0] = {
       linkId: link.id,
       sourceMountPointId: from.mountPointId,
       sourceRelativePath: link.relativePath,
       destMountPointId: to.mountPointId ?? from.mountPointId,
       destRelativePath: to.relativePath,
       freed,
-    });
+    };
+    await afterChange('move the index entry of a renamed file', { ...entry }, () => updateLinkLocation(entry), undefined);
   }
   logger.debug('renameDocument: moved file', {
     from: from.relativePath,
@@ -428,7 +436,7 @@ function sameStoreMatcher(store: SweepStore, repos: RepositoryContainer, legacy?
 
 /** Whether a move or a delete in this store is only buffered by now: the job child's, in a database-backed one. */
 async function changesAreBuffered({ mountPointId }: SweepStore, repos: RepositoryContainer): Promise<boolean> {
-  return isJobChild() && !!mountPointId && (await repos.docMountPoints.findById(mountPointId))?.mountType === 'database';
+  return isJobChild() && !!mountPointId && (await withStrictRepositoryFailures(() => repos.docMountPoints.findById(mountPointId)))?.mountType === 'database';
 }
 
 /**
@@ -512,7 +520,7 @@ async function diskAreaOf(
   repos: RepositoryContainer,
 ): Promise<DiskArea | null> {
   if (!mountPointId) return legacy?.projectId ? { basePath: path.join(getFilesDir(), legacy.projectId) } : null;
-  const store = await repos.docMountPoints.findById(mountPointId);
+  const store = await withStrictRepositoryFailures(() => repos.docMountPoints.findById(mountPointId));
   return store && store.mountType !== 'database' && store.basePath ? store : null;
 }
 
@@ -546,7 +554,7 @@ async function isAnotherFile(
   if (await isFileAt(area, rowPath)) return true;
   // An upload the store keeps in the database is not on disk, and the index tells the two apart.
   return !oneRow && !!mountPointId
-    && (await repos.docMountFileLinks.findByMountPointAndPath(mountPointId, rowPath))?.source === 'database';
+    && (await withStrictRepositoryFailures(() => repos.docMountFileLinks.findByMountPointAndPath(mountPointId, rowPath)))?.source === 'database';
 }
 
 /**
@@ -700,7 +708,8 @@ export async function openDocumentsBeforeMove(
     const area = await diskAreaOf(params, before.legacy, repos);
     if (!area) return before;
     // An upload whose folder is now a link is what is moved, not the file its path leads to.
-    const store = 'filePath' in params && params.mountPointId ? await repos.docMountPoints.findById(params.mountPointId) : null;
+    const storeId = 'filePath' in params ? params.mountPointId : null;
+    const store = storeId ? await withStrictRepositoryFailures(() => repos.docMountPoints.findById(storeId)) : null;
     const apart = store ? await findUploadApartFromDisk(store, moved) : null;
     if (!apart) before.ownPath = await indexedEntryPathAt(area, moved);
     const rows = await everyChatDocument(repos, opts.chatId);
@@ -1068,7 +1077,7 @@ export async function sweepChatDocumentsAfterDelete(
     const area = await diskAreaOf(params, before.legacy, repos);
     const isBack = area
       ? await isFileAt(area, before.ownPath)
-      : !!mountPointId && !!(await repos.docMountFileLinks.findByMountPointAndPath(mountPointId, deletedPath));
+      : !!mountPointId && !!(await withStrictRepositoryFailures(() => repos.docMountFileLinks.findByMountPointAndPath(mountPointId, deletedPath)));
     if (isBack) {
       logger.debug('Something is at the path of a deleted file again; its open documents stay', logFields);
       return closed;

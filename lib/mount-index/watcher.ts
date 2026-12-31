@@ -315,6 +315,8 @@ async function handleAddOrChange(
     // The indexer has logged why; the next scan comes back for it.
     case 'names-unknown':
     case 'closure-kept':
+    // Both the file and the upload stay; a scan names the path.
+    case 'beside-upload':
       return;
     case 'in-cloud':
       // iCloud / OneDrive evicting a file fires a change event. Reading it
@@ -377,7 +379,8 @@ async function handleUnlink(
  * look for that takes time, in which a file can come back (a sync client, a git
  * checkout). Its own event may have been handled by then, so the disk is asked
  * again just before an entry goes, as a scan asks it. An entry that cannot be
- * deleted is left to the next scan and holds up no other.
+ * deleted is left to the next scan and holds up no other. When the store cannot be
+ * read, the rest are left to the next scan, and the answer still has the ones that went.
  */
 async function dropGoneFiles<T extends Parameters<typeof staysClosedUnindexed>[1] & { id: string; source: string }>(
   watcher: MountWatcher,
@@ -389,19 +392,29 @@ async function dropGoneFiles<T extends Parameters<typeof staysClosedUnindexed>[1
   if (onDisk.length === 0) return [];
   const keptForNow = await keepRenamedFilesClosed(mountPoint, onDisk);
   const dropped: T[] = [];
-  for (const entry of onDisk) {
-    if (watcher.watch.stopped) break;
-    if (keptForNow.has(entry.id) || await staysClosedUnindexed(mountPoint, entry)) {
-      logger.debug('Mount watcher kept the entry of a closed file', { mountPointId: mountPoint.id, relativePath: entry.relativePath });
+  for (const [index, entry] of onDisk.entries()) {
+    // A departed folder can hold many: each goes for the store as it is by then.
+    let now: DocMountPoint | null;
+    try {
+      now = await watchedStore(watcher);
+    } catch (error) {
+      logger.warn('Mount watcher could not read the store while it dropped files that are gone; the next scan drops the rest', {
+        mountPointId: watcher.mountPointId, dropped: dropped.length, left: onDisk.length - index, error: getErrorMessage(error),
+      });
+      break;
+    }
+    if (!now) break;
+    if (keptForNow.has(entry.id) || await staysClosedUnindexed(now, entry)) {
+      logger.debug('Mount watcher kept the entry of a closed file', { mountPointId: now.id, relativePath: entry.relativePath });
       continue;
     }
     try {
-      if (await removeMountFile(mountPoint.id, entry.relativePath, {
-        unless: () => isListedOnDiskNow(mountPoint, entry.relativePath),
+      if (await removeMountFile(now.id, entry, {
+        unless: () => isListedOnDiskNow(now, entry.relativePath),
       })) dropped.push(entry);
     } catch (error) {
       logger.warn('Mount watcher could not remove a file that is gone from the index', {
-        mountPointId: mountPoint.id, relativePath: entry.relativePath, error: getErrorMessage(error),
+        mountPointId: now.id, relativePath: entry.relativePath, error: getErrorMessage(error),
       });
     }
   }

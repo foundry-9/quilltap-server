@@ -341,7 +341,7 @@ const handleDeleteFile: ActionHandler<IdParams> = async (req, { repos }, { id })
     });
     if (result.status === 'in-use') return fileInUseResponse(result.associations);
     if (result.status === 'not-found') return notFound('File');
-    return successResponse({ deleted: true, mountPointId: result.mountPointId, path: result.relativePath });
+    return successResponse({ deleted: true, mountPointId: result.mountPointId, path: result.relativePath, ...('uploadKept' in result ? { uploadKept: true } : {}) });
   } catch (error) {
     return fileOpFailure(error, 'delete file', { mountPointId: id, relativePath: path });
   }

@@ -233,7 +233,7 @@ If a Deconvert cannot write or check even one file, or cannot make a folder, it 
 
 A Deconvert also stops if, while the files were being written, the store became one that has to stay in the database, for example because it now belongs to a project. The message says whose store it is, and that the folder you chose holds a copy of the files. Nothing in the store has changed, and you can delete the copy.
 
-If a Convert cannot read a file that is still there (for example, because of its permissions), or cannot reach the store's folder at all, it stops and the store stays filesystem-backed, with every file still listed. The card shows **Conversion error**. Fix the cause and run **Convert** again.
+If a Convert cannot read a file that is still there (for example, because of its permissions), or cannot reach the store's folder at all, it stops and the store stays filesystem-backed, with every file still listed. The card shows **Conversion error**. Fix the cause and run **Convert** again. You can go on editing the files in the folder until then: the store keeps following them, and the next Convert takes them as they are at that time.
 
 A Convert also stops at the start if Quilltap is still indexing a file that just changed in the folder, such as a very large PDF, and has not finished after 30 seconds. Nothing is changed. Wait a minute and run **Convert** again.
 
@@ -251,7 +251,7 @@ To make one, open a file's ⋮ menu and choose **Hard link to…**. The command 
 
 - Between database-backed stores, you can link a file to any store.
 - In filesystem and Obsidian stores, a link is a real operating-system hard link. It is only offered within the same store.
-- A link never crosses between a filesystem store and a database store. Copy the file instead.
+- A link never crosses between a filesystem store and a database store. Copy the file instead. If a file is linked between two folder stores and you convert one of the stores, the two become separate files: a later edit of one does not change the other, though the store browser can still show **Hard-linked** beside them. If you convert the other store too while the two files are still the same, they are linked again.
 
 A linked file shows a **Hard-linked** badge. **Where else this appears…** lists every address. A description you write for one address stays with that address. Only content is shared.
 
@@ -325,6 +325,16 @@ Inside a container, a path that was not shared still accepts files, but they liv
 **My files are listed but not found by search.** Check that the store card shows **Embedded**. A percentage means embedding is still running. If you have no embedding profile, or the provider is unreachable, nothing is embedded. See [Embedding Profiles](embedding-profiles.md). After you change profiles, click **Re-chunk** (database-backed) or **Scan** to rebuild.
 
 **A file I added to the folder does not appear.** Check that the file type is one of the four indexed kinds (or matches a pattern you added), that it is not matched by an exclude pattern, that the store is **Enabled**, and that the file is not an unsynced cloud placeholder. Then click **Scan**.
+
+**A file I put in the folder is not indexed, and the store already had an uploaded file with that name.** A store that reads a folder can keep an uploaded file inside Quilltap instead of in that folder. If another program then puts a different file with the same name in the folder, Quilltap keeps both. The uploaded file stays in the store's list, but opening that name usually gives you the file in the folder (in some places a picture is shown from the uploaded file). The file in the folder is not indexed, so search does not find it. If the store's include patterns cover that type of file, each scan writes the file's name to Quilltap's log. With `quilltap stores scan <store> --json`, the name is also in the `errors` list of the answer. The default patterns do not cover pictures, so a picture is named only if you added a pattern for it, such as `*.webp`, or if the store has no include patterns.
+
+To keep both files, open the ⋮ menu of the name in the store browser and choose **Rename** or **Move to…**. The file in the folder gets the new name and is indexed on its own if its type is one the store indexes. The uploaded file keeps the old name. You can also rename the file in the folder with another program.
+
+If you write over the name instead, for example with `quilltap stores write --force`, only the file in the folder is replaced. The uploaded file stays.
+
+If you delete the name, only the file in the folder is deleted. The uploaded file stays, and opening the name now always shows it. Delete the name again to remove the uploaded file too. A folder that holds such a pair cannot be deleted, or moved to another store, until you have renamed or deleted one of the two. If you copy the folder, the copy gets the file in the folder and not the uploaded file.
+
+If you **Convert** the store, it keeps the uploaded file. The other file stays in the old folder and is not in the store. The message at the end of the conversion names it. To have both in the store, rename the file in the folder and click **Scan** before you convert.
 
 **A file in a Docker store lists but will not open.** The folder was not shared with the container. See "Running Quilltap in Docker" above.
 

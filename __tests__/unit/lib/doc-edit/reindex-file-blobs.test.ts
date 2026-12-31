@@ -277,7 +277,7 @@ describe('reindexSingleFile (blob extractedText branch)', () => {
 
       // The scanner's pass: the chunks go first, then the new bytes are
       // recorded, so the next scan sees the file as unchanged.
-      expect(repos.docMountChunks.replaceForLink).toHaveBeenCalledWith(EXISTING_LINK_ID, MOUNT_ID, []);
+      expect(repos.docMountChunks.replaceForLink).toHaveBeenCalledWith(EXISTING_LINK_ID, MOUNT_ID, [], { forDiskFile: expect.any(String) });
       expect(repos.docMountFileLinks.linkFilesystemFile).toHaveBeenCalledWith(
         expect.objectContaining({ relativePath: 'draft.md', plainTextLength: 0, chunkCount: 0 }),
       );

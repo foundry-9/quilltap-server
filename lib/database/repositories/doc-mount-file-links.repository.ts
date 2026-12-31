@@ -44,6 +44,7 @@ import { CreateOptions } from './base.repository';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
 import { unitOfWork } from '../unit-of-work';
+import { HeldUploadError } from './held-upload-error';
 import { normalizeLinkBlobImage } from '@/lib/mount-index/normalize-blob-image';
 import { invalidateAll, invalidateMountPoint } from '@/lib/mount-index/mount-chunk-cache';
 import { ensureLinkNocaseUniqueIndex, ensureLinkGroupColumn } from './mount-index-case-repair';
@@ -459,6 +460,15 @@ export function removeMountLinksTx(db: SyncDb, mountPointId: string): RemovedLin
   return counts;
 }
 
+/** Which of these stores keep their files in a folder. None where the store table is not there yet. */
+function folderStoresAmong(db: SyncDb, mountPointIds: string[]): Set<string> {
+  if (!tableExists(db, 'doc_mount_points')) return new Set();
+  const list = sqlInList([...new Set(mountPointIds)]);
+  const rows = db.prepare(`SELECT id FROM doc_mount_points WHERE mountType <> 'database' AND id IN ${list.sql}`)
+    .all(...list.params) as { id: string }[];
+  return new Set(rows.map(row => row.id));
+}
+
 /**
  * Fan a content repoint out to the rest of a deliberate hard-link group.
  *
@@ -481,6 +491,11 @@ export function removeMountLinksTx(db: SyncDb, mountPointId: string): RemovedLin
  * where the pipeline extracts text from its path ({@link retireDerivedBlobState}).
  * Bytes, not content rows: a member moved onto another row holding the same
  * bytes (a store converted between disk and database) keeps what it derived.
+ *
+ * A member in a folder-backed store is passed over. It is a file on disk, which
+ * cannot share its bytes with a database row: the two were one file until the
+ * other's store was converted into the database, and its entry goes on following
+ * its own file.
  *
  * Runs synchronously inside the caller's unit of work.
  *
@@ -510,12 +525,21 @@ function fanOutGroupFileId(
   if (!groupId) return { siblings: [], retired: [] };
   const newFileId = newFile.id;
 
-  const siblings = db.prepare(
+  const members = db.prepare(
     `SELECT l.id, l.mountPointId, l.relativePath, l.fileId, f.sha256 AS sha256
        FROM doc_mount_file_links l LEFT JOIN doc_mount_files f ON f.id = l.fileId
       WHERE l.linkGroupId = ? AND l.id <> ?`
   ).all(groupId, excludeLinkId) as (GroupSibling & { fileId: string; sha256: string | null })[];
+  if (members.length === 0) return { siblings: [], retired: [] };
+  const onDisk = folderStoresAmong(db, members.map(member => member.mountPointId));
+  const siblings = members.filter(member => !onDisk.has(member.mountPointId));
+  if (siblings.length < members.length) {
+    logger.debug('Passed over hard-link group members that are files on disk', {
+      groupId, writer: excludeLinkId, passedOver: members.length - siblings.length, siblings: siblings.length,
+    });
+  }
   if (siblings.length === 0) return { siblings: [], retired: [] };
+  const list = sqlInList(siblings.map(sib => sib.id));
 
   const asSibling = ({ id, mountPointId, relativePath }: GroupSibling): GroupSibling => ({ id, mountPointId, relativePath });
   const bytesChanged = (sib: { sha256: string | null }) => sib.sha256 !== newFile.sha256;
@@ -540,10 +564,10 @@ function fanOutGroupFileId(
          fileId = ?, plainTextLength = ?,
          conversionStatus = 'converted', conversionError = NULL,
          lastModified = ?, updatedAt = ?
-       WHERE linkGroupId = ? AND id <> ?`
+       WHERE id IN ${list.sql}`
     ).run(
       newFileId, textState.plainTextLength,
-      lastModified, now, groupId, excludeLinkId
+      lastModified, now, ...list.params
     );
   } else {
     // The blob half of the same rule: a member keeps its caption, but the
@@ -554,8 +578,8 @@ function fanOutGroupFileId(
     retired = stale.map(asSibling);
     db.prepare(
       `UPDATE doc_mount_file_links SET fileId = ?, lastModified = ?, updatedAt = ?
-       WHERE linkGroupId = ? AND id <> ?`
-    ).run(newFileId, lastModified, now, groupId, excludeLinkId);
+       WHERE id IN ${list.sql}`
+    ).run(newFileId, lastModified, now, ...list.params);
   }
 
   for (const sib of siblings) {
@@ -682,18 +706,26 @@ function findContentRow(db: SyncDb, sha256: string, source: FileSource, fileType
   ).get(sha256, source, ...kinds) as DocMountFile | undefined;
 }
 
+interface LinkAtPath {
+  id: string;
+  fileId: string;
+  linkGroupId: string | null;
+  sha256: string | null;
+  source: FileSource | null;
+  lastModified: string | null;
+}
+
 /** The link at a store path (NOCASE), with the sha256 of the bytes it holds now. */
 function findLinkAtPath(
   db: SyncDb,
   mountPointId: string,
   relativePath: string,
-): { id: string; fileId: string; linkGroupId: string | null; sha256: string | null; lastModified: string | null } | undefined {
+): LinkAtPath | undefined {
   return db.prepare(
-    `SELECT l.id, l.fileId, l.linkGroupId, f.sha256 AS sha256, l.lastModified
+    `SELECT l.id, l.fileId, l.linkGroupId, f.sha256 AS sha256, f.source AS source, l.lastModified
        FROM doc_mount_file_links l LEFT JOIN doc_mount_files f ON f.id = l.fileId
       WHERE l.mountPointId = ? AND ${pathEquals('l.relativePath')}`
-  ).get(mountPointId, relativePath) as
-    { id: string; fileId: string; linkGroupId: string | null; sha256: string | null; lastModified: string | null } | undefined;
+  ).get(mountPointId, relativePath) as LinkAtPath | undefined;
 }
 
 /**
@@ -946,6 +978,18 @@ export interface LinkPolicyFlags {
   allowCharacterWrite: boolean;
 }
 
+/**
+ * What `conversionError` says of an entry that an unfinished Convert has moved into
+ * the database: its file is still in the store's folder, and it is no upload. Only a
+ * conversion writes it, in the transaction that moves the entry, and any other write
+ * of the entry's content takes it away. `lib/mount-index/converted-entries.ts` reads it.
+ */
+const MOVED_BY_CONVERSION = 'Moved into the database by a conversion that has not finished';
+
+function markMovedByConversion(db: SyncDb, linkId: string): void {
+  db.prepare('UPDATE doc_mount_file_links SET conversionError = ? WHERE id = ?').run(MOVED_BY_CONVERSION, linkId);
+}
+
 interface LinkBlobInput {
   mountPointId: string;
   relativePath: string;
@@ -1036,6 +1080,8 @@ interface LinkBlobInput {
   fileId?: string;
   blobId?: string;
   linkId?: string;
+  /** For a Convert only: the entry is marked as one whose file is still in the folder ({@link MOVED_BY_CONVERSION}). */
+  movedByConversion?: boolean;
 }
 
 /** What a blob write hands back. */
@@ -1091,6 +1137,8 @@ interface LinkDocumentInput {
   fileId?: string;
   documentId?: string;
   linkId?: string;
+  /** For a Convert only: the entry is marked as one whose file is still in the folder ({@link MOVED_BY_CONVERSION}). */
+  movedByConversion?: boolean;
   /**
    * Changes nothing here. The first write of a projection that gave records
    * other file names (`projectArrayIntoVaultFolder`) carries the paths they left
@@ -1249,6 +1297,11 @@ interface LinkFilesystemFileInput {
   allowEmbed?: boolean;
   allowCharacterRead?: boolean;
   allowCharacterWrite?: boolean;
+  /**
+   * The caller means the file on disk to take the place of an upload whose only
+   * bytes are in the database. Without it that is a {@link HeldUploadError}.
+   */
+  replacesUpload?: boolean;
 }
 
 /**
@@ -2140,13 +2193,13 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
          )
          SELECT ?, fileId, ?, ?, ?, ?,
                 originalFileName, originalMimeType, description, descriptionUpdatedAt,
-                conversionStatus, conversionError, plainTextLength,
+                conversionStatus, NULLIF(conversionError, ?), plainTextLength,
                 extractedText, extractedTextSha256, extractionStatus, extractionError,
                 0, allowEmbed, allowCharacterRead, allowCharacterWrite,
                 lastModified, ?, ?
            FROM doc_mount_file_links
           WHERE id = ?`
-        ).run(linkId, dest.mountPointId, dest.relativePath, dest.fileName, dest.folderId, now, now, sourceLinkId).changes;
+        ).run(linkId, dest.mountPointId, dest.relativePath, dest.fileName, dest.folderId, MOVED_BY_CONVERSION, now, now, sourceLinkId).changes;
         // The descriptive meta travels with the copy, in the same transaction
         // (refactor 4.17 Phase 7): not `generationKey` (a roll is one link) and
         // not the subjects (a copy filed in an album is not the chat's
@@ -2205,9 +2258,18 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
    * checked inside the delete's transaction. It is an answer
    * and not an error, so a delete that is refused cannot fail the batch of the
    * job that buffered it.
+   *
+   * `forGoneFile` is for a caller that found no file on disk at the link's path.
+   * That says nothing of an upload whose bytes are in the database, so for one it
+   * throws a {@link HeldUploadError} and nothing is deleted.
    */
-  async deleteWithGC(linkId: string, origin?: RemovedFileOrigin, { onlyIf }: { onlyIf?: ReadOfLinkAt } = {}): Promise<DeletedLink> {
-    return this.withRawDb<DeletedLink>(
+  async deleteWithGC(
+    linkId: string,
+    origin?: RemovedFileOrigin,
+    { onlyIf, forGoneFile = false }: { onlyIf?: ReadOfLinkAt; forGoneFile?: boolean } = {},
+  ): Promise<DeletedLink> {
+    let heldAt: string | null = null;
+    const deleted = await this.withRawDb<DeletedLink>(
       { fileId: null, fileGC: false },
       async () => {
         const removed = unitOfWork('mountIndex', 'File link delete', ({ db }) => {
@@ -2215,11 +2277,25 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
             const stands = db.prepare('SELECT 1 FROM doc_mount_file_links WHERE id = ?').get(linkId) !== undefined;
             if (stands && !isAsRead(db, linkId, onlyIf)) return 'changed' as const;
           }
+          if (forGoneFile) {
+            const held = db.prepare(
+              `SELECT l.relativePath FROM doc_mount_file_links l JOIN doc_mount_files f ON f.id = l.fileId
+                WHERE l.id = ? AND f.source = 'database'`,
+            ).get(linkId) as { relativePath: string } | undefined;
+            if (held) {
+              heldAt = held.relativePath;
+              return null;
+            }
+          }
           return removeLinkTx(db, linkId);
         });
         if (removed === 'changed') {
           logger.debug('deleteWithGC: the file, its caption or its place changed after it was read; kept', { linkId });
           return { fileId: null, fileGC: false, changed: true };
+        }
+        if (heldAt !== null) {
+          logger.debug('deleteWithGC: no file on disk, but the bytes are in the database; kept', { linkId, relativePath: heldAt });
+          return { fileId: null, fileGC: false };
         }
         if (!removed) {
           logger.debug('deleteWithGC: no such link', { linkId, deletedBy: origin?.deletedBy?.kind });
@@ -2232,6 +2308,8 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       { linkId },
       'write',
     );
+    if (heldAt !== null) throw new HeldUploadError(heldAt);
+    return deleted;
   }
 
   // ============================================================================
@@ -2416,10 +2494,12 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
         const sets: string[] = [
           'fileId = ?', 'folderId = ?',
           'originalFileName = ?', 'originalMimeType = ?',
+          // An upload with the very bytes a conversion had moved is an upload all the same.
+          'conversionError = NULLIF(conversionError, ?)',
         ];
         const values: unknown[] = [
           fileRow.id, folderId,
-          input.originalFileName, input.originalMimeType,
+          input.originalFileName, input.originalMimeType, MOVED_BY_CONVERSION,
         ];
         if (input.description !== undefined) {
           sets.push('description = ?', 'descriptionUpdatedAt = ?');
@@ -2526,6 +2606,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       }
       if (linkMeta) writeLinkMetaTx(db, linkId, linkMeta, now);
 
+      if (input.movedByConversion) markMovedByConversion(db, linkId);
       return { fileRow: fileRow!, blobId, linkId, groupSiblings, derivedRetired, retiredSiblings, replacedLinkId: replacedLink?.linkId };
     });
 
@@ -2835,6 +2916,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
         );
       }
 
+      if (input.movedByConversion) markMovedByConversion(db, linkId);
       return { fileRow: fileRow!, documentId, linkId, groupSiblings, chunksDropped: contentChanged };
     });
 
@@ -2942,6 +3024,12 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
    * moves to another row (its file changed, or a deconverted store's link
    * adopting its file on disk) leaves the old row to be collected once
    * nothing links it.
+   *
+   * A link whose bytes are in the database is an upload, and they may be the only
+   * copy. A file on disk with the same bytes takes its entry over, since nothing
+   * is lost; one with other bytes only when the caller says so (`replacesUpload`).
+   *
+   * @throws HeldUploadError when it does not; nothing is changed
    */
   async linkFilesystemFile(input: LinkFilesystemFileInput): Promise<DocMountFileLinkWithContent> {
     const db = await this.ensureRawDb();
@@ -2988,6 +3076,14 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       // writers, the update below ADOPTS the scanned casing — the filesystem
       // is the source of truth for these rows.
       const existingLink = findLinkAtPath(db, input.mountPointId, input.relativePath);
+      if (existingLink?.source === 'database' && source === 'filesystem'
+        && existingLink.sha256 !== input.sha256 && !input.replacesUpload) {
+        logger.debug('linkFilesystemFile: the path is an upload\'s, whose bytes only the database has; kept', {
+          mountPointId: input.mountPointId, relativePath: input.relativePath, linkId: existingLink.id,
+        });
+        // Rolls back the content row and folders made above.
+        throw new HeldUploadError(input.relativePath);
+      }
 
       let linkId: string;
       const conversionStatus = input.conversionStatus ?? 'pending';
@@ -3058,6 +3154,82 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       throw new Error(`Link disappeared immediately after upsert: ${linkId}`);
     }
     return link;
+  }
+
+  /**
+   * The entries of a store that an unfinished Convert has moved into the database.
+   * Throws when they cannot be read: "none" would leave them to be taken for uploads.
+   */
+  async findMovedByConversion(mountPointId: string): Promise<Array<{ id: string; relativePath: string }>> {
+    return this.withRawDb<Array<{ id: string; relativePath: string }>>(
+      [],
+      (db) => db.prepare(
+        'SELECT id, relativePath FROM doc_mount_file_links WHERE mountPointId = ? AND conversionError = ? ORDER BY relativePath',
+      ).all(mountPointId, MOVED_BY_CONVERSION) as Array<{ id: string; relativePath: string }>,
+      'Error finding entries moved by a conversion',
+      { mountPointId },
+      'rethrow',
+    );
+  }
+
+  /**
+   * Make an entry that an unfinished Convert moved into the database its file's
+   * again, as it was before: the same entry, caption, flags and chunks, on a content
+   * row that says the bytes are on disk. The row keeps the hash of the bytes the
+   * conversion read, so a file edited since is found changed like any other. A PDF
+   * whose bytes were new to the conversion has lost its text, and no text was taken
+   * from the new ones: its status says that the next scan has to. The caller has seen that a file is there. An entry that is an upload's by now has
+   * lost its mark and is left alone.
+   *
+   * @returns whether the entry was given back
+   */
+  async returnToDisk(linkId: string, fileType: FileType | null): Promise<boolean> {
+    return this.withRawDb<boolean>(
+      false,
+      () => unitOfWork('mountIndex', 'Converted entry given back', ({ db }) => {
+        const moved = db.prepare(
+          `SELECT l.fileId, l.conversionStatus, l.chunkCount, l.plainTextLength, f.sha256, f.fileSizeBytes, f.fileType
+             FROM doc_mount_file_links l JOIN doc_mount_files f ON f.id = l.fileId
+            WHERE l.id = ? AND l.conversionError = ? AND f.source = 'database'`,
+        ).get(linkId, MOVED_BY_CONVERSION) as
+          Pick<DocMountFileLinkWithContent, 'fileId' | 'conversionStatus' | 'chunkCount' | 'plainTextLength' | 'sha256' | 'fileSizeBytes' | 'fileType'> | undefined;
+        if (!moved) return false;
+        const lostItsText = moved.conversionStatus === 'pending' && !moved.chunkCount && moved.plainTextLength === null;
+        const now = new Date().toISOString();
+        const type = fileType ?? moved.fileType;
+        let rowId = findContentRow(db, moved.sha256, 'filesystem', type)?.id;
+        if (!rowId) {
+          rowId = randomUUID();
+          db.prepare(
+            `INSERT INTO doc_mount_files (id, sha256, fileSizeBytes, fileType, source, createdAt, updatedAt)
+             VALUES (?, ?, ?, ?, 'filesystem', ?, ?)`
+          ).run(rowId, moved.sha256, moved.fileSizeBytes, type, now, now);
+        }
+        db.prepare(
+          'UPDATE doc_mount_file_links SET fileId = ?, conversionStatus = ?, conversionError = NULL, updatedAt = ? WHERE id = ?',
+        ).run(rowId, lostItsText ? 'failed' : moved.conversionStatus, now, linkId);
+        gcOrphanedFileRow(db, moved.fileId);
+        logger.debug('returnToDisk: an entry a conversion had moved is its file\'s again', { linkId, toFileId: rowId });
+        return true;
+      }),
+      'Error giving a converted entry back to its file',
+      { linkId },
+      'write',
+    );
+  }
+
+  /** Let the database keep what a Convert moved: every such entry of a store, or one of them. */
+  async keepMovedByConversion(mountPointId: string, linkId?: string): Promise<number> {
+    return this.withRawDb<number>(
+      0,
+      (db) => db.prepare(
+        `UPDATE doc_mount_file_links SET conversionError = NULL
+          WHERE mountPointId = ? AND conversionError = ?${linkId ? ' AND id = ?' : ''}`,
+      ).run(mountPointId, MOVED_BY_CONVERSION, ...(linkId ? [linkId] : [])).changes,
+      'Error clearing the marks of a conversion',
+      { mountPointId, linkId },
+      'write',
+    );
   }
 
   /**

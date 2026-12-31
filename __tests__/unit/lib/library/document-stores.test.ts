@@ -106,6 +106,8 @@ describe('toasts', () => {
 
   it('counts blobs, skips and errors when there are any', () => {
     const e = { relativePath: 'a', error: 'x' }
+    expect(convertCompleteMessage({ convertResult: { ...converted, leftBesideUploads: ['a.md'] } })).toMatch(/ Not in the store, because an uploaded file has the same name: a\.md\.$/)
+    expect(convertCompleteMessage({ convertResult: { ...converted, leftBesideUploads: ['a.md', 'b.md', 'c.md', 'd.md'] } })).toMatch(/ a\.md, b\.md, c\.md and 1 more\.$/)
     const one = convertCompleteMessage({ convertResult: { ...converted, filesMigrated: 2, blobsWritten: 1, filesSkipped: 4, errors: [e] } })
     expect(one).toContain('2 files migrated, 1 binary blob, 4 skipped, 1 error.')
     const many = convertCompleteMessage({ convertResult: { ...converted, filesMigrated: 0, blobsWritten: 2, errors: [e, e] } })

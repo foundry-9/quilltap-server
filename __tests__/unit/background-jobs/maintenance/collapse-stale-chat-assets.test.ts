@@ -293,7 +293,7 @@ describe('collapseStaleChatAssets', () => {
       filed = { 'chat-stale': [{ ...genFile('vault-av', 'sha-vault'), relativePath: 'images/history/avatar_old_0.webp' }] };
       await collapseStaleChatAssets(NOW);
       expect(deletedLinkIds()).toEqual(['vault-av']);
-      expect(mockStoreDelete).toHaveBeenCalledWith({ mountPointId: 'mp-lantern', relativePath: 'images/history/avatar_old_0.webp' });
+      expect(mockStoreDelete).toHaveBeenCalledWith({ mountPointId: 'mp-lantern', relativePath: 'images/history/avatar_old_0.webp', linkId: 'vault-av' });
     });
 
     it('keeps the picture when the album lookup fails', async () => {
@@ -321,7 +321,7 @@ describe('collapseStaleChatAssets', () => {
 
       await collapseStaleChatAssets(NOW);
 
-      expect(mockStoreDelete).toHaveBeenCalledWith({ mountPointId: 'mp-lantern', relativePath: 'generated/link-old.webp' });
+      expect(mockStoreDelete).toHaveBeenCalledWith({ mountPointId: 'mp-lantern', relativePath: 'generated/link-old.webp', linkId: 'link-old' });
     });
 
     it('deletes a link through its store\'s delete door', async () => {
@@ -331,7 +331,7 @@ describe('collapseStaleChatAssets', () => {
 
       const summary = await collapseStaleChatAssets(NOW);
 
-      expect(mockStoreDelete).toHaveBeenCalledWith({ mountPointId: 'mp-lantern', relativePath: 'generated/bare.webp' });
+      expect(mockStoreDelete).toHaveBeenCalledWith({ mountPointId: 'mp-lantern', relativePath: 'generated/bare.webp', linkId: 'link-bare' });
       expect(summary.filesDeleted).toBe(1);
       expect(summary.bytesReleasedEstimate).toBe(100);
     });

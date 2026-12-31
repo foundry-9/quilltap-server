@@ -16,6 +16,7 @@
 import path from 'path';
 import { promises as fs } from 'fs';
 import { getRepositories } from '@/lib/repositories/factory';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { isTextFile } from '@/lib/doc-edit/path-resolver';
 import type { DocMountFile, DocMountFileLinkWithContent, DocMountPoint } from '@/lib/schemas/mount-index.types';
@@ -85,7 +86,7 @@ function isTextLike(relativePath: string, fileType: DocMountFile['fileType']): b
 
 async function loadMount(mountPointId: string): Promise<DocMountPoint> {
   const repos = getRepositories();
-  const mp = await repos.docMountPoints.findById(mountPointId);
+  const mp = await withStrictRepositoryFailures(() => repos.docMountPoints.findById(mountPointId));
   if (!mp) throw new FileOpError(`Mount point not found: ${mountPointId}`, 'MOUNT_NOT_FOUND');
   return mp;
 }
@@ -124,7 +125,7 @@ export async function readMountFileBytes(
 
   // Database mount: documents (text) live in doc_mount_documents, everything
   // else in doc_mount_blobs. The link row tells us which.
-  const link = await repos.docMountFileLinks.findByMountPointAndPath(mp.id, rel);
+  const link = await withStrictRepositoryFailures(() => repos.docMountFileLinks.findByMountPointAndPath(mp.id, rel));
   if (!link) throw new FileOpError(`File not found: ${rel}`, 'SOURCE_NOT_FOUND');
 
   if (link.fileType === 'markdown' || link.fileType === 'txt' || link.fileType === 'json' || link.fileType === 'jsonl') {
@@ -185,7 +186,7 @@ export async function readMountFile(
       if (upload) mtime = new Date(upload.lastModified).getTime();
     }
   } else {
-    const link = await repos.docMountFileLinks.findByMountPointAndPath(mp.id, rel);
+    const link = await withStrictRepositoryFailures(() => repos.docMountFileLinks.findByMountPointAndPath(mp.id, rel));
     if (link?.lastModified) mtime = new Date(link.lastModified).getTime();
   }
 

@@ -858,6 +858,16 @@ const canLinkSymbolically = process.platform !== 'win32';
       expect(await indexedQuay()).toEqual(before);
     });
 
+    it('counts as still there when it is back after the delete', async () => {
+      const unlink = fs.unlink.bind(fs);
+      const spy = jest.spyOn(fs, 'unlink').mockImplementationOnce(async (file) => {
+        await unlink(file);
+        await fs.symlink('../kept/gone.md', String(file));
+      });
+      await expect(deleteFile(target('drafts/broken.md'))).rejects.toMatchObject({ code: 'VERIFY_FAILED' });
+      spy.mockRestore();
+    });
+
     it('is deleted without the upload at the place it leads to', async () => {
       await storeMountFile({ ...target('kept/gone.md'), data: Buffer.from('uploaded'), assetStorage: 'database' });
       const held = (await links().findByMountPointAndPath(shelf, 'kept/gone.md'))!;

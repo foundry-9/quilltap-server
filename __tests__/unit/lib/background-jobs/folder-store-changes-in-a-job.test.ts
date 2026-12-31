@@ -115,7 +115,10 @@ async function watcher(...paths: string[]) {
   for (const rel of paths) {
     const there = await fs.stat(path.join(dir, rel)).then(() => true, () => false);
     if (there) await processMountFile(store(FOLDER), path.join(dir, rel), rel);
-    else await removeMountFile(FOLDER, rel);
+    else {
+      const entry = rows().find(row => row.relativePath === rel);
+      if (entry) await removeMountFile(FOLDER, entry);
+    }
   }
 }
 
@@ -457,7 +460,7 @@ describe('a file written by a turn in a folder-backed store', () => {
       }));
       provideParentCaller(asked);
       await fs.rename(path.join(dir, 'sealed.md'), path.join(dir, 'sealed.txt'));
-      await removeMountFile(FOLDER, 'sealed.md');
+      await removeMountFile(FOLDER, rows().find(row => row.relativePath === 'sealed.md')!);
       // A text of its own, which no closed file ever had.
       await fs.writeFile(path.join(dir, 'open.txt'), '---\ncharacter_read: false\n---\nNobody lied.\n');
       const policies = () => side.run('child', () => Promise.all(['sealed.txt', 'open.txt'].map(rel => policyOfUnindexedFile(store(FOLDER), rel))));

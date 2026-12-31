@@ -1045,8 +1045,9 @@ export async function statResolvedFile(resolved: ResolvedPath): Promise<Resolved
  * legacy directory) has nothing to check. Answers with the store's folder.
  */
 async function assertStoreFolderReachable(target: ResolvedPath): Promise<string | undefined> {
-  if (!target.mountPointId || isDatabaseBacked(target)) return undefined;
-  const mp = await getRepositories().docMountPoints.findById(target.mountPointId);
+  const { mountPointId } = target;
+  if (!mountPointId || isDatabaseBacked(target)) return undefined;
+  const mp = await withStrictRepositoryFailures(() => getRepositories().docMountPoints.findById(mountPointId));
   if (!mp?.basePath) return undefined;
   try {
     await assertBasePathAvailable(mp.basePath);
@@ -1149,7 +1150,8 @@ const staleWrite = () =>
  * either, the file was deleted meanwhile, and the write makes it again.
  */
 async function assertHeldUploadUnchanged(target: ResolvedPath, expectedMtime: number): Promise<void> {
-  const store = target.mountPointId ? await getRepositories().docMountPoints.findById(target.mountPointId) : null;
+  const { mountPointId } = target;
+  const store = mountPointId ? await withStrictRepositoryFailures(() => getRepositories().docMountPoints.findById(mountPointId)) : null;
   const upload = store ? await findHeldUpload(store, target.relativePath) : null;
   if (!upload) return;
   const currentMtime = new Date(upload.lastModified).getTime();

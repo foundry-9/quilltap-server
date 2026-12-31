@@ -933,7 +933,7 @@ What the guards do to an ordinary request: a write without `force` to a free pat
 
 Left as they are:
 
-- In a folder store the check and the write are still two steps, for a file on disk and for a held upload. An upload that arrives during a create on disk also gives up its entry to the new file (`overUpload`). S8.P24's disk lock is for this.
+- In a folder store the check and the write are still two steps, for a file on disk and for a held upload. Since S9.P2 an upload that arrives during a create on disk keeps its entry and its bytes, and the new file is answered as `beside-upload`.
 - An `expected_mtime` for a file that is gone makes it again (decision 14, S8.P28).
 - The sync asks what is at a path and then writes (`apply-store.ts`), and the SVG conversion reads a picture and then writes it back (`svg-blob-conversion.ts`). The importer writes blobs over what is at the path. None of these was tested.
 

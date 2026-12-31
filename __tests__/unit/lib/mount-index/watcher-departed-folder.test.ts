@@ -46,7 +46,7 @@ it('drops the other files of the folder when one entry cannot be deleted', async
 
     await on.gone('old', true);
 
-    expect(jest.mocked(removeMountFile).mock.calls.map(([, relativePath]) => relativePath)).toEqual(entries.map((e) => e.relativePath));
+    expect(jest.mocked(removeMountFile).mock.calls.map(([, entry]) => entry)).toEqual(entries);
     expect(updateMountPointTotals).toHaveBeenCalledWith('mp-1');
   } finally {
     await detachMountPoint('mp-1');

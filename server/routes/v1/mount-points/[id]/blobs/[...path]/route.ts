@@ -37,6 +37,7 @@ import { guardStoreWriteById } from '@/lib/mount-index/store-write-guard';
 import { mimeForExtension } from '@/lib/mount-index/path-utils';
 import { dispositionFor } from '@/lib/api/content-disposition';
 import { serveStoredBytes } from '@/lib/api/serve-stored-bytes';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 
 type Params = { id: string; path: string[] };
 
@@ -51,7 +52,7 @@ export const GET = createContextParamsHandler<Params>(
       let meta = await repos.docMountBlobs.findByMountPointAndPath(id, relativePath);
       if (!meta) {
         // An upload named through a linked folder is filed under its own path.
-        const store = await repos.docMountPoints.findById(id);
+        const store = await withStrictRepositoryFailures(() => repos.docMountPoints.findById(id));
         const entry = store ? await findFileEntry(store, relativePath, repos) : null;
         if (entry && entry.relativePath !== relativePath) {
           logger.debug('[Mount Points v1] Blob path leads to a file indexed elsewhere', {
@@ -115,8 +116,9 @@ export const DELETE = createContextParamsHandler<Params>(
       // Blob or text document, the path leaves through the files route's
       // delete: `deleteStoredFile` for an indexed file (what uses it is asked
       // first; `dissociate=true` takes it out of those uses), else the store's
-      // own delete. An unknown store is a 404.
-      const result = await deleteStoreFileAtPath(id, relativePath, { dissociate: new URL(req.url).searchParams.get('dissociate') === 'true', watchRemoval: closingOpenDocuments(repos) }, repos);
+      // own delete. An unknown store is a 404. Where a file on disk has the path of
+      // an upload, the upload is what GET serves here, so it is what goes.
+      const result = await deleteStoreFileAtPath(id, relativePath, { asBlob: true, dissociate: new URL(req.url).searchParams.get('dissociate') === 'true', watchRemoval: closingOpenDocuments(repos) }, repos);
       if (result.status === 'in-use') return fileInUseResponse(result.associations);
       if (result.status === 'not-found') {
         logger.debug('[Mount Points v1] Nothing to delete at blob path', { mountPointId: id, relativePath });

@@ -62,6 +62,8 @@ export interface DocDeleteFileOutput {
   path: string;
   /** Canonical qtap:// URI for the (now-deleted) file. */
   uri?: string;
+  /** Another file, an uploaded one, has the same path and was not deleted. */
+  upload_kept?: true;
 }
 
 /** What this tool does to the world: deletes — cannot be undone from inside Quilltap. */

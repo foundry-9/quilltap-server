@@ -10,6 +10,7 @@
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { getRepositories } from '@/lib/repositories/factory';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 import { pathsThroughLinks } from './indexed-place';
 import { policyOfFileChangedSince, policyOfUnindexedFile } from './unindexed-file-policy';
@@ -37,15 +38,15 @@ export async function documentHiddenFromCharacters(
   if (isUnderDisguisesFolder(relativePath)) return true;
   try {
     const repos = getRepositories();
-    const link = await repos.docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath);
+    const link = await withStrictRepositoryFailures(() => repos.docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath));
     if (link?.allowCharacterRead === false) return true;
-    const store = await repos.docMountPoints.findById(mountPointId);
+    const store = await withStrictRepositoryFailures(() => repos.docMountPoints.findById(mountPointId));
     if (!store || store.mountType === 'database') return false;
     const { diskRelativePath, entryRelativePath } = await pathsThroughLinks(store, relativePath);
     let own = link;
     for (const at of [entryRelativePath, diskRelativePath]) {
       if (at === undefined) continue;
-      own = await repos.docMountFileLinks.findByMountPointAndPath(mountPointId, at);
+      own = await withStrictRepositoryFailures(() => repos.docMountFileLinks.findByMountPointAndPath(mountPointId, at));
       if (isUnderDisguisesFolder(at) || own?.allowCharacterRead === false) {
         logger.debug('A document is hidden under its path on disk', { mountPointId, relativePath, at });
         return true;

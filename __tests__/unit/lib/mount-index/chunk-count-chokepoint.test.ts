@@ -81,6 +81,7 @@ defineFence({
     'lib/doc-edit/reindex-file.ts#reindexDatabaseDocument': 'the number that replaceForLink has just written',
     'lib/mount-index/scanner.ts#recordIndexedFile': 'the number that replaceForLink has just written, or none for a new link',
     'lib/mount-index/scanner.ts#refreshUnreadableFile': 'no indexer reads the file, so its rows and its count both stay',
+    'lib/mount-index/scanner.ts#indexFileOnDisk': 'a file with the bytes of an upload takes its entry: the rows and the count both stay',
     'lib/mount-index/conversion.ts#adoptDiskAsSource': 'the same bytes, now on disk: the rows and the count both stay',
     'lib/mount-index/folder-store-index.ts#closeArrivingFile': 'none, for a new link that has no chunks yet',
     'lib/mount-index/orphan-store-reaper.ts#reapOrphanedStoreChildren': 'only chunks whose link is gone',

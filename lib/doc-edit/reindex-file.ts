@@ -18,6 +18,7 @@
 
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { chunkDocument, chunkStoreFile } from '@/lib/mount-index/chunker';
 import { indexedFileType, processMountFile } from '@/lib/mount-index/scanner';
 import { isExtractableBlobPath } from '@/lib/mount-index/path-utils';
@@ -40,7 +41,7 @@ const logger = createServiceLogger('DocEdit:ReindexFile');
  */
 async function retireChunksOfTextlessFile(mountPointId: string, relativePath: string): Promise<void> {
   const repos = getRepositories();
-  const link = await repos.docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath);
+  const link = await withStrictRepositoryFailures(() => repos.docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath));
   if (!link) return;
   await repos.docMountChunks.replaceForLink(link.id, mountPointId, []);
   logger.debug('Retired the chunks of a file that now has no text', {
@@ -58,7 +59,7 @@ async function retireChunksOfTextlessFile(mountPointId: string, relativePath: st
  */
 async function dropThemeDraftChunks(mountPointId: string, relativePath: string): Promise<void> {
   const repos = getRepositories();
-  const draftLink = await repos.docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath);
+  const draftLink = await withStrictRepositoryFailures(() => repos.docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath));
   if (draftLink && draftLink.chunkCount > 0) {
     await repos.docMountChunks.replaceForLink(draftLink.id, mountPointId, []);
   }
@@ -139,7 +140,7 @@ async function reindexDatabaseDocument(
   // doc_mount_documents content row, leaving the file listed but unopenable.
   // So the chunks are rebuilt on the existing link in place and the file row
   // / content row are left untouched.
-  const existingLink = await repos.docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath);
+  const existingLink = await withStrictRepositoryFailures(() => repos.docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath));
   if (!existingLink) {
     // The content writer always creates the link first; with no link there
     // is nothing to reindex against, and fabricating a file row here would
@@ -233,16 +234,18 @@ export async function reindexDatabaseStoreFile(
  * @param mountPointId - The mount point this file belongs to
  * @param relativePath - Path relative to mount point basePath (or virtual path for database-backed stores)
  * @param absolutePath - Absolute filesystem path to the file, or empty string for a file whose bytes are in the database
+ * @param options.overUpload - The file was written over an upload kept in the database, whose entry is the file's now (`processMountFile`)
  */
 export async function reindexSingleFile(
   mountPointId: string,
   relativePath: string,
-  absolutePath: string
+  absolutePath: string,
+  { overUpload = false }: { overUpload?: boolean } = {},
 ): Promise<void> {
   const repos = getRepositories();
 
   try {
-    const mountPoint = await repos.docMountPoints.findById(mountPointId);
+    const mountPoint = await withStrictRepositoryFailures(() => repos.docMountPoints.findById(mountPointId));
     if (!mountPoint) {
       logger.debug('Not re-indexing a file in a store that is not there', { mountPointId, relativePath });
       return;
@@ -259,7 +262,8 @@ export async function reindexSingleFile(
       return;
     }
 
-    if (!indexedFileType(mountPoint, relativePath)) {
+    // One written over an upload has the upload's entry, whatever the patterns say.
+    if (!overUpload && !indexedFileType(mountPoint, relativePath)) {
       logger.debug('Not re-indexing a file this store does not index', {
         mountPointId,
         relativePath,
@@ -275,7 +279,7 @@ export async function reindexSingleFile(
 
     // The scanner's own pass, lock included: a write the watcher has
     // already indexed reads as unchanged and is left alone.
-    const outcome = await processMountFile(mountPoint, absolutePath, relativePath);
+    const outcome = await processMountFile(mountPoint, absolutePath, relativePath, { overUpload });
     logger.debug('Re-indexed a file on disk after an edit', {
       mountPointId,
       relativePath,

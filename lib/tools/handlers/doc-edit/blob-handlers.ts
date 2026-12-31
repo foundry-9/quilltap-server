@@ -21,6 +21,7 @@ import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { guardStoreWriteById } from '@/lib/mount-index/store-write-guard';
 import { ownVaultCoreRefusal } from '@/lib/characters/vault/core-guard';
 import { getRepositories } from '@/lib/repositories/factory';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { findStoreByRef } from '@/lib/mount-index/store-ref';
 import { unreadStoresNote } from '@/lib/mount-index/unread-stores';
 import {
@@ -253,7 +254,7 @@ async function blobGates(
   const facts = { action, mountPointId: mp.id, relativePath, characterId: context.characterId };
   const asClosed = { refusal: { success: false as const, error: closed } };
   try {
-    const gated = await blobPathForGates(mp, relativePath, await getRepositories().docMountPoints.findById(mp.id));
+    const gated = await blobPathForGates(mp, relativePath, await withStrictRepositoryFailures(() => getRepositories().docMountPoints.findById(mp.id)));
     if (placesOf(gated).some((p) => isHiddenFromCharacterCaller(p, context))) {
       logger.debug('Blob tools: the path leads into Disguises/, which is closed to characters', facts);
       return asClosed;
@@ -321,7 +322,7 @@ async function blobsOpenToCaller<T extends { relativePath: string }>(
 async function blobPathOccupant(mountPointId: string, relativePath: string) {
   const repos = getRepositories();
   let blob = await repos.docMountBlobs.findByMountPointAndPath(mountPointId, relativePath);
-  const store = blob ? null : await repos.docMountPoints.findById(mountPointId);
+  const store = blob ? null : await withStrictRepositoryFailures(() => repos.docMountPoints.findById(mountPointId));
   const entry = store ? await findFileEntry(store, relativePath, repos) : null;
   if (entry?.source === 'database' && store?.mountType !== 'database') {
     blob = await repos.docMountBlobs.findByMountPointAndPath(mountPointId, entry.relativePath);

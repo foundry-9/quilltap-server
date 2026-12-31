@@ -87,7 +87,7 @@ jest.mock('@/lib/mount-index/sync', () => ({
   SyncRefusedError: class SyncRefusedError extends Error {},
 }));
 
-import { PUT, PATCH as FILES_PATCH } from '@/server/routes/v1/mount-points/[id]/files/[...path]/route';
+import { PUT, DELETE as FILES_DELETE, PATCH as FILES_PATCH } from '@/server/routes/v1/mount-points/[id]/files/[...path]/route';
 import { PATCH as BLOBS_PATCH, DELETE as BLOBS_DELETE, GET as BLOBS_GET } from '@/server/routes/v1/mount-points/[id]/blobs/[...path]/route';
 import { POST as BLOBS_POST } from '@/server/routes/v1/mount-points/[id]/blobs/route';
 import { POST as FOLDERS_POST } from '@/server/routes/v1/mount-points/[id]/folders/route';
@@ -228,6 +228,14 @@ describe('PATCH .../blobs/<path> (#397)', () => {
     repos.docMountBlobs.findByMountPointAndPath.mockResolvedValue(null);
     const res = await BLOBS_PATCH(jsonReq(`${BASE}/blobs/nope.webp`, 'PATCH', { description: 'd' }), filesParams('nope.webp') as any);
     expect(res.status).toBe(404);
+  });
+});
+
+describe('a delete at the path of a file on disk and of an upload (S9.P2)', () => {
+  it('says that the upload is still there', async () => {
+    deleteFileMock.mockResolvedValue({ deleted: true, mountPointId: 'store-1', path: 'a/b.png', uploadKept: true });
+    const res = await FILES_DELETE(new Request(`${BASE}/files/a/b.png`, { method: 'DELETE' }), filesParams('a', 'b.png') as any);
+    expect(await res.json()).toMatchObject({ deleted: true, path: 'a/b.png', uploadKept: true });
   });
 });
 

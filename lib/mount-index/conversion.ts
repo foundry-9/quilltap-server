@@ -23,6 +23,7 @@ import path from 'path';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { sha256OfBuffer, sha256OfString } from '@/lib/utils/sha256';
 import { getRepositories } from '@/lib/repositories/factory';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import type { DocMountPoint, DocMountFile } from '@/lib/schemas/mount-index.types';
 import { assertPersistentTarget } from './persistent-target';
 import { flagsToClose, hardLinkDiffersOnDisk, noteEntryGone, policyAsHardLink, settleHardLinkGroup } from './hard-link-names';
@@ -30,6 +31,9 @@ import { detectBlobFileType, textDocumentTypeOf } from './path-utils';
 import { isTextDocumentFileType } from '@/lib/schemas/mount-index.types';
 import { foldStorePath } from './store-path-fold';
 import { admittedByPatterns } from './scanner';
+import { dropDiskEntry } from './disk-entry';
+import { settleConvertedEntries } from './converted-entries';
+import { findUploadBesideFile } from './indexed-place';
 import { countStoreFolders, countStoreLinks } from './store-row-counts';
 import { PathOutsideBaseError, resolveInsideSync } from '@/lib/paths/resolve-inside';
 import { checkBasePathAvailability } from './base-path-availability';
@@ -47,6 +51,8 @@ export interface ConvertResult {
   documentsWritten: number;
   blobsWritten: number;
   filesSkipped: number;
+  /** Files that stay in the folder and are not in the store: an upload with other bytes has the path, and it is the upload the store goes on with. */
+  leftBesideUploads: string[];
   errors: Array<{ relativePath: string; error: string }>;
 }
 
@@ -64,9 +70,9 @@ export interface DeconvertResult {
  * A conversion into the database that could not account for every file. The
  * store must stay folder-backed: a file whose bytes were not read is still
  * only on disk, and a database store has no disk to read it from. Links that
- * did reach the database stay re-pointed at it (a folder store reads such a
- * link from the database, and a retry keeps it), and nothing was deleted
- * except links whose file was verifiably gone from the disk.
+ * did reach the database are marked as moved, and the caller gives them back to
+ * their files (`settleConvertedEntries`); nothing was deleted except links whose
+ * file was verifiably gone from the disk.
  */
 export class ConvertIncompleteError extends Error {
   constructor(public readonly result: ConvertResult) {
@@ -145,7 +151,10 @@ function mimeTypeForFileType(fileType: DocMountFile['fileType']): string {
  * {@link ConvertIncompleteError} when any file was not accounted for, so the
  * caller never switches a store whose bytes are not all in the database. On
  * success the caller should update the mount point (mountType = 'database',
- * basePath = '') and detach the filesystem watcher.
+ * basePath = '') and detach the filesystem watcher. Either way it then calls
+ * `settleConvertedEntries`: until the store has switched, each entry moved here is
+ * marked as one whose file is still in the folder, so that a stop of the server in
+ * between does not leave it looking like an upload.
  */
 export async function convertMountPointToDatabase(
   mountPoint: DocMountPoint
@@ -180,8 +189,12 @@ export async function convertMountPointToDatabase(
     documentsWritten: 0,
     blobsWritten: 0,
     filesSkipped: 0,
+    leftBesideUploads: [],
     errors: [],
   };
+
+  // What an earlier Convert moved and did not finish is on disk, perhaps edited since.
+  await settleConvertedEntries(mountPoint.id);
 
   const files = await repos.docMountFiles.findByMountPointId(mountPoint.id);
   // The list read answers `[]` when it fails; "nothing to move" and "could
@@ -206,14 +219,21 @@ export async function convertMountPointToDatabase(
     // written with `assetStorage: 'database'`, a Console attachment). The
     // database already holds them, and the disk has nothing to read: the link
     // stays as it is, and the store's switch makes it what it already was.
-    // A hard link of a file in a store converted before this one says so too,
-    // and its file here may have a text of its own by now.
+    // A hard link of a file in a store that an earlier version converted says so
+    // too, and its file here may have a text of its own by now.
     if (file.source === 'database' && !(await hardLinkDiffersOnDisk(mountPoint, file))) {
       logger.debug('File already held in the database; link kept as it is', {
         mountPointId: mountPoint.id,
         relativePath: file.relativePath,
         linkId: file.id,
       });
+      if (await findUploadBesideFile(mountPoint, file.relativePath)) {
+        logger.warn('A file in the folder has the path of an upload, which the store keeps; the file is not converted', {
+          mountPointId: mountPoint.id,
+          relativePath: file.relativePath,
+        });
+        result.leftBesideUploads.push(file.relativePath);
+      }
       result.filesMigrated += 1;
       result.filesAlreadyInDatabase += 1;
       continue;
@@ -247,10 +267,15 @@ export async function convertMountPointToDatabase(
           relativePath: file.relativePath,
           absolutePath,
         });
+        if (!(await dropDiskEntry(file, 'its file was gone when the store was converted'))) {
+          // An upload whose write had begun before the conversion: the database holds it.
+          result.filesMigrated += 1;
+          result.filesAlreadyInDatabase += 1;
+          continue;
+        }
         // It may be at another name by another program's doing, in this store or
         // another: remembered, as a scan remembers it, so that it is known there.
         noteEntryGone(file);
-        await repos.docMountFileLinks.deleteWithGC(file.id);
         result.filesSkipped += 1;
         continue;
       }
@@ -290,6 +315,7 @@ export async function convertMountPointToDatabase(
           plainTextLength: content.length,
           fileSizeBytes: Buffer.byteLength(content, 'utf-8'),
           ...flagsToClose(file.relativePath, closedAs),
+          movedByConversion: true,
         });
         contentRow = linked.file;
         result.documentsWritten += 1;
@@ -316,6 +342,7 @@ export async function convertMountPointToDatabase(
           sha256,
           data: bytes,
           ...flagsToClose(file.relativePath, closedAs),
+          movedByConversion: true,
         });
         contentRow = linked.file;
         result.blobsWritten += 1;
@@ -363,6 +390,7 @@ export async function convertMountPointToDatabase(
     documentsWritten: result.documentsWritten,
     blobsWritten: result.blobsWritten,
     filesSkipped: result.filesSkipped,
+    leftBesideUploads: result.leftBesideUploads.length,
     errors: result.errors.length,
   });
 
@@ -641,8 +669,12 @@ export async function adoptDiskAsSource(mountPoint: DocMountPoint): Promise<Adop
 
   // Every link of the store: the store was database-backed until now, so each
   // read its bytes from the database, whatever its content row once said.
-  const links = await repos.docMountFileLinks.findByMountPointId(mountPoint.id);
+  const links = await withStrictRepositoryFailures(() => repos.docMountFileLinks.findByMountPointId(mountPoint.id));
   for (const link of links) {
+    // Neither a file on disk nor an upload kept beside a folder shares its bytes
+    // with a file in another store the way two database links can, so each leaves
+    // its hard-link group.
+    if (link.linkGroupId) await repos.docMountFileLinks.clearLinkGroup(link.id);
     if (storedFiles.has(foldStorePath(link.relativePath)) && !admittedByPatterns(mountPoint, link.relativePath)) {
       result.linksKeptInDatabase += 1;
       logger.debug('Left a stored file reading from the database: the store\'s patterns do not admit its path', {
@@ -653,11 +685,6 @@ export async function adoptDiskAsSource(mountPoint: DocMountPoint): Promise<Adop
     }
     try {
       const stat = await fs.stat(containedPath(mountPoint.basePath, link.relativePath));
-      // A file on disk cannot share its bytes with a file in another store the
-      // way two database links can, so it leaves its hard-link group.
-      if (link.linkGroupId) {
-        await repos.docMountFileLinks.clearLinkGroup(link.id);
-      }
       await repos.docMountFileLinks.linkFilesystemFile({
         mountPointId: mountPoint.id,
         relativePath: link.relativePath,
@@ -673,6 +700,8 @@ export async function adoptDiskAsSource(mountPoint: DocMountPoint): Promise<Adop
         allowEmbed: link.allowEmbed,
         allowCharacterRead: link.allowCharacterRead,
         allowCharacterWrite: link.allowCharacterWrite,
+        // Its bytes have just been written out and read back.
+        replacesUpload: true,
       });
       result.linksAdopted += 1;
     } catch (err) {

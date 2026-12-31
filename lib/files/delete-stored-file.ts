@@ -50,7 +50,7 @@ import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict
 import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import { deleteFile } from '@/lib/mount-index/file-ops';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
-import { findFileEntry } from '@/lib/mount-index/indexed-place';
+import { findFileEntry, findUploadBesideFile } from '@/lib/mount-index/indexed-place';
 import { normaliseRelativePath } from '@/lib/mount-index/path-utils';
 import { sameStorePath } from '@/lib/mount-index/store-path-fold';
 import { findFileUses, type FileAssociation } from './get-file-associations';
@@ -156,11 +156,12 @@ async function removeStoredLink(
 
 /** The store's own delete, with whoever asked to be told of it ({@link WatchRemoval}). */
 async function deleteWatched(
-  file: Parameters<typeof deleteFile>[0],
+  file: Parameters<WatchRemoval>[0],
   watchRemoval: WatchRemoval | undefined,
+  linkId?: string,
 ): ReturnType<typeof deleteFile> {
   const afterwards = await watchRemoval?.(file);
-  const result = await deleteFile(file);
+  const result = await deleteFile({ ...file, ...(linkId ? { linkId } : {}) });
   if (result.deleted) await afterwards?.();
   return result;
 }
@@ -173,7 +174,7 @@ async function removeLinkWhereItIs(
   const at = { context: LOG_CONTEXT, linkId: link.id, mountPointId: link.mountPointId, relativePath: link.relativePath };
   // The store's own delete: guarded, by path (unique in its store), and it
   // tells open browsers the store changed.
-  const removed = await deleteWatched({ mountPointId: link.mountPointId, relativePath: link.relativePath }, watchRemoval);
+  const removed = await deleteWatched({ mountPointId: link.mountPointId, relativePath: link.relativePath }, watchRemoval, link.id);
   if (!removed.deleted) return false;
 
   if (canGenerateThumbnail(storedMimeTypeOf(link))) {
@@ -192,7 +193,7 @@ export async function deleteStoredFile(
   opts: DeleteStoredFileOptions = {},
   repos: RepositoryContainer = getRepositories(),
 ): Promise<DeleteStoredFileResult> {
-  const link = await repos.docMountFileLinks.findByIdWithContent(linkId);
+  const link = await withStrictRepositoryFailures(() => repos.docMountFileLinks.findByIdWithContent(linkId));
   if (!link) {
     logger.debug('No stored file to delete under this link id', { context: LOG_CONTEXT, linkId });
     return { status: 'not-found' };
@@ -320,7 +321,8 @@ export async function deleteStoredFiles(
 
 export type DeleteStoreFileAtPathResult =
   | DeleteStoredFileResult
-  | { status: 'deleted-unindexed'; mountPointId: string; relativePath: string };
+  /** `uploadKept`: an upload with other bytes has the path too, and is still there (`DeleteResult`). */
+  | { status: 'deleted-unindexed'; mountPointId: string; relativePath: string; uploadKept?: true };
 
 /**
  * A store's delete by path (the store browser's, and the CLI's): the link at
@@ -328,16 +330,21 @@ export type DeleteStoreFileAtPathResult =
  * check. A file named through a linked folder has its link under its own path
  * (`findFileEntry`, #1135). A file the index does not hold (a folder-backed
  * store's file the scan has not reached, or a symbolic link, broken or not) is
- * deleted by the store's own delete.
+ * deleted by the store's own delete. So is one that has the path of an upload with
+ * other bytes (`findUploadBesideFile`): the entry there is the upload's, which
+ * stays, and so do its uses. `asBlob` is for a caller whose path names the blob
+ * there (the blob route, whose GET serves the upload): the upload goes then, and
+ * the file stays.
  *
  * The path is normalised first, as the store's delete does: `./a.webp` must
  * find `a.webp`'s link, not miss it and be deleted unchecked. A path that
- * leaves the store throws `FileOpError`.
+ * leaves the store throws `FileOpError`. A failed read of the index throws too: "no
+ * link" would delete a file in use unasked, and "no upload" the upload for the file.
  */
 export async function deleteStoreFileAtPath(
   mountPointId: string,
   path: string,
-  opts: DeleteStoredFileOptions = {},
+  opts: DeleteStoredFileOptions & { asBlob?: true } = {},
   repos: RepositoryContainer = getRepositories(),
 ): Promise<DeleteStoreFileAtPathResult> {
   const relativePath = normaliseRelativePath(path);
@@ -345,7 +352,8 @@ export async function deleteStoreFileAtPath(
   // hold, which goes without the association check.
   const link = await withStrictRepositoryFailures(async () => {
     const store = await repos.docMountPoints.findById(mountPointId);
-    return store ? findFileEntry(store, relativePath, repos) : null;
+    return store && (opts.asBlob || !(await findUploadBesideFile(store, relativePath)))
+      ? findFileEntry(store, relativePath, repos) : null;
   });
   if (link) {
     logger.debug('Store file delete found its link', { context: LOG_CONTEXT, mountPointId, relativePath, indexedAt: link.relativePath, linkId: link.id });
@@ -357,8 +365,9 @@ export async function deleteStoreFileAtPath(
     mountPointId,
     relativePath,
     deleted: result.deleted,
+    uploadKept: result.uploadKept === true,
   });
   return result.deleted
-    ? { status: 'deleted-unindexed', mountPointId: result.mountPointId, relativePath: result.path }
+    ? { status: 'deleted-unindexed', mountPointId: result.mountPointId, relativePath: result.path, ...(result.uploadKept ? { uploadKept: true as const } : {}) }
     : { status: 'not-found' };
 }

@@ -186,7 +186,7 @@ export interface StoreFileResult {
   storedMimeType: string;
   /** The stored one (ms): sent back as `expectedMtime`, it matches until the next write. */
   mtime: number;
-  /** Present for database mounts (document + blob paths). */
+  /** Present for database mounts (document + blob paths). For a file on disk, only when it has an index entry of its own. */
   fileId?: string;
   linkId?: string;
   /** Present when `kind` is `blob`; callers build their own storageKey from it. */
@@ -342,7 +342,7 @@ async function reserveUploadPath(mp: DocMountPoint, desired: string): Promise<Pa
  * so the caller goes on with the reservation's path and not the one it asked for.
  */
 export async function reserveNewUploadPath(mountPointId: string, desired: string): Promise<PathReservation> {
-  const mp = await getRepositories().docMountPoints.findById(mountPointId);
+  const mp = await withStrictRepositoryFailures(() => getRepositories().docMountPoints.findById(mountPointId));
   if (!mp || !isFilesystemMount(mp)) return reserveUniquePath(mountPointId, desired);
   return reserveUploadPath(mp, await settleUploadPath(mp, desired, 'unique-suffix'));
 }
@@ -502,7 +502,9 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
       closedAs: input.closedAs,
     });
     // Written through a symbolic link, the file's entry is under its own path.
-    const link = await readOr(null, () => repos.docMountFileLinks.findByMountPointAndPath(mp.id, fsResult.indexedPath), 'the file is stored; the answer leaves out its ids');
+    // One that is an upload's is not the file's: the upload stayed beside it.
+    const entry = await readOr(null, () => repos.docMountFileLinks.findByMountPointAndPath(mp.id, fsResult.indexedPath), 'the file is stored; the answer leaves out its ids');
+    const link = entry?.source === 'database' ? null : entry;
     return {
       mountPointId: mp.id,
       relativePath: rel,

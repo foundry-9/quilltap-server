@@ -22,6 +22,7 @@
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { getRepositories } from '@/lib/repositories/factory';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { reindexDatabaseStoreFile } from '@/lib/doc-edit/reindex-file';
 import { resolveFsAbsolute } from './file-ops';
 import { findUploadApartFromDisk, isUploadWithoutFile } from './indexed-place';
@@ -161,6 +162,7 @@ async function reindexFolderLink(
     case 'unsupported':
     case 'names-unknown':
     case 'closure-kept':
+    case 'beside-upload':
       // Not indexed: a cloud placeholder is not downloaded for a reindex, and
       // the gate is the indexer's to apply.
       return { status: 'skipped' };
@@ -239,8 +241,8 @@ async function reindexDatabaseLink(
 /**
  * Whether a link's text is read from the database. In a folder-backed store that
  * is an upload with nothing on disk at its path, or whose path now leads to another
- * file. The entry's `source` alone does not say so: the conversion of another store
- * re-points a hard link's entry at the database while its file stays on disk here.
+ * file. The entry's `source` alone does not say so: in earlier versions the conversion of
+ * another store re-pointed a hard link's entry at the database, though its file stays on disk here.
  */
 async function isReadFromDatabase(mountPoint: DocMountPoint, link: DocMountFileLinkWithContent): Promise<boolean> {
   if (mountPoint.mountType === 'database') return true;
@@ -299,7 +301,7 @@ export async function reindexLinks(
   const force = !!options.force;
   logger.debug('Reindexing links', { mountPointId: mountPoint.id, scope, force });
 
-  const allLinks = await repos.docMountFileLinks.findByMountPointId(mountPoint.id);
+  const allLinks = await withStrictRepositoryFailures(() => repos.docMountFileLinks.findByMountPointId(mountPoint.id));
   const inScope = allLinks.filter(l => linkMatchesScope(l, scope));
 
   let processed = 0;
@@ -353,7 +355,7 @@ export async function enqueueEmbeddingJobsScoped(
   const scope = normalisePathScope(options.path);
   const force = !!options.force;
 
-  const allLinks = await repos.docMountFileLinks.findByMountPointId(mountPoint.id);
+  const allLinks = await withStrictRepositoryFailures(() => repos.docMountFileLinks.findByMountPointId(mountPoint.id));
   const inScopeLinkIds = new Set(
     allLinks.filter(l => linkMatchesScope(l, scope)).map(l => l.id),
   );

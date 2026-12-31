@@ -19,6 +19,8 @@ import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
 import { findFileEntry } from './indexed-place';
 import { isStoredSvgDocument } from './path-utils';
+import { sameStorePath } from './store-path-fold';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 
 const logger = createServiceLogger('MountIndex:LinkCaption');
 
@@ -42,13 +44,33 @@ export async function captionTargetAt(
 ): Promise<CaptionTarget | null> {
   const blob = await repos.docMountBlobs.findByMountPointAndPath(mountPointId, relativePath);
   if (blob) return { linkId: blob.linkId, blobId: blob.id };
-  const store = await repos.docMountPoints.findById(mountPointId);
+  const store = await withStrictRepositoryFailures(() => repos.docMountPoints.findById(mountPointId));
   const link = store ? await findFileEntry(store, relativePath, repos) : null;
   if (!link) return null;
   logger.debug('No blob at the path as typed; asking the file entry found for it', {
     mountPointId, relativePath, indexedAt: link.relativePath, linkId: link.id,
   });
   return captionTargetOf(link, repos);
+}
+
+/**
+ * The target {@link captionTargetAt} found, once its file has moved to `relativePath`.
+ * An upload whose folder has a file with the same bytes becomes that file's entry
+ * when the file is indexed at its new name. It is a blob no more, and the link keeps
+ * the caption it has, so the new one goes on the link too.
+ */
+export async function captionTargetAfterMove(
+  before: CaptionTarget,
+  mountPointId: string,
+  relativePath: string,
+  repos: CaptionRepos & Pick<RepositoryContainer, 'docMountPoints'>,
+): Promise<CaptionTarget | null> {
+  const target = await captionTargetAt(mountPointId, relativePath, repos);
+  if (target) return target;
+  const link = await withStrictRepositoryFailures(() => repos.docMountFileLinks.findByIdWithContent(before.linkId));
+  if (link?.mountPointId !== mountPointId || !sameStorePath(link.relativePath, relativePath)) return null;
+  logger.debug('The file that carries a caption is one on disk since it moved', { mountPointId, relativePath, linkId: link.id });
+  return { linkId: link.id, blobId: null };
 }
 
 /** {@link captionTargetAt} for a link already in hand. */

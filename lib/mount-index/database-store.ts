@@ -501,7 +501,8 @@ export async function deleteDatabaseDocument(
   await guardDatabaseStoreWrite(mountPointId, 'delete', 'deleteDatabaseDocument', rel);
   // Delete the link with GC: `deleteWithGC` drops the link's chunks and, if
   // this was the last link, the file row with its document (no FK cascade).
-  const link = await repos.docMountFileLinks.findByMountPointAndPath(mountPointId, rel);
+  // Neither a read nor a delete that failed is a file that has gone.
+  const link = await withStrictRepositoryFailures(() => repos.docMountFileLinks.findByMountPointAndPath(mountPointId, rel));
   if (!link) return false;
   if (opts && link.id !== opts.onlyIf.linkId) {
     logger.debug('Another file has taken the path of the one to delete; kept', { mountPointId, relativePath: rel });

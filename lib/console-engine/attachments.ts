@@ -30,6 +30,7 @@
 import path from 'path'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { getRepositories } from '@/lib/repositories/factory'
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
 import { resolveOwnerStore } from '@/lib/mount-index/reach'
 import { storeMountFile } from '@/lib/mount-index/store-file'
 import { diskPathOf } from '@/lib/mount-index/indexed-place'
@@ -163,7 +164,7 @@ export function isDirectlyUnderFolder(folder: string, relativePath: string): boo
  * is under the first.
  */
 async function attachmentFolderPlaces(folder: string, mountPointId: string, repos: Repos): Promise<string[]> {
-  const store = await repos.docMountPoints.findById(mountPointId)
+  const store = await withStrictRepositoryFailures(() => repos.docMountPoints.findById(mountPointId))
   if (!store || store.mountType === 'database' || !store.basePath) return [folder]
   try {
     const real = await diskPathOf(store, folder)
@@ -346,7 +347,7 @@ async function listFolderNames(folder: string, mountPointId: string): Promise<Se
 export async function findConsoleAttachmentLink(folder: string, linkId: string, repos: Repos = getRepositories()) {
   const generalId = await getGeneralMountPointId()
   if (!generalId) return null
-  const link = await repos.docMountFileLinks.findByIdWithContent(linkId)
+  const link = await withStrictRepositoryFailures(() => repos.docMountFileLinks.findByIdWithContent(linkId))
   if (!link) return null
   if (link.mountPointId !== generalId || !(await isInAttachmentFolder(folder, link, repos))) return null
   return link
@@ -421,7 +422,7 @@ export async function discardConsoleAttachment(
   linkId: string,
   repos: Repos = getRepositories(),
 ): Promise<'deleted' | 'kept-moved' | 'missing'> {
-  const link = await repos.docMountFileLinks.findByIdWithContent(linkId)
+  const link = await withStrictRepositoryFailures(() => repos.docMountFileLinks.findByIdWithContent(linkId))
   if (!link) {
     logger.debug('discardConsoleAttachment: link already gone', { linkId })
     return 'missing'
@@ -439,7 +440,7 @@ export async function discardConsoleAttachment(
   // Resolve by the store's id (never its name, which the operator may
   // change): the link names the store it is in, and that is the one deleted
   // from, whatever the `general` scope would resolve to at this moment.
-  const store = await repos.docMountPoints.findById(link.mountPointId)
+  const store = await withStrictRepositoryFailures(() => repos.docMountPoints.findById(link.mountPointId))
   if (!store) {
     logger.warn('discardConsoleAttachment: Quilltap General store row missing', { linkId, mountPointId: link.mountPointId })
     return 'missing'
@@ -449,7 +450,7 @@ export async function discardConsoleAttachment(
     mountPoint: store.id,
     filePath: link.relativePath,
   })
-  const outcome = await deleteDocument(resolved)
+  const outcome = await deleteDocument(resolved, { linkId: link.id })
   logger.debug('discardConsoleAttachment: delete attempted', { linkId, relativePath: link.relativePath, outcome })
   if (outcome !== 'deleted') {
     logger.warn('discardConsoleAttachment: nothing deleted at the attachment path', { linkId, relativePath: link.relativePath, outcome })

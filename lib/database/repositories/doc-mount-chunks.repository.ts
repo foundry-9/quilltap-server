@@ -20,6 +20,7 @@ import {
 } from '@/lib/schemas/mount-index.types';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
 import type { EveryRow } from './every-row';
+import { HeldUploadError } from './held-upload-error';
 import { TypedQueryFilter } from '../interfaces';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
 import { unitOfWork } from '../unit-of-work';
@@ -365,13 +366,20 @@ export class DocMountChunksRepository extends AbstractDedicatedDbRepository<DocM
    * to record the file as indexed. Its return (the count written) is the
    * synthetic `undefined` in the job child, so no caller may depend on it.
    *
+   * `forDiskFile` is for the chunks of a file on disk, and is the sha256 of its bytes.
+   * An upload can take the entry over meanwhile, and its bytes are only in the
+   * database: the text of another file is then not written onto it. Checked in
+   * the same transaction, which changes nothing.
+   *
    * @param chunks the chunker's output, in order; `[]` retires the link's chunks
+   * @throws HeldUploadError when `forDiskFile` is given and the link is an upload with other bytes
    * @returns how many chunk rows were written
    */
   async replaceForLink(
     linkId: string,
     mountPointId: string,
     chunks: ReadonlyArray<Pick<DocMountChunk, 'chunkIndex' | 'content' | 'tokenCount' | 'headingContext'>>,
+    { forDiskFile }: { forDiskFile?: string } = {},
   ): Promise<number> {
     await this.ensureRawDb();
     const now = this.getCurrentTimestamp();
@@ -391,6 +399,16 @@ export class DocMountChunksRepository extends AbstractDedicatedDbRepository<DocM
     }));
 
     const { dropped, touched } = unitOfWork('mountIndex', 'Chunk replacement', ({ db }) => {
+      if (forDiskFile !== undefined) {
+        const held = db.prepare(
+          `SELECT l.relativePath FROM doc_mount_file_links l JOIN doc_mount_files f ON f.id = l.fileId
+            WHERE l.id = ? AND f.source = 'database' AND f.sha256 <> ?`
+        ).get(linkId, forDiskFile) as { relativePath: string } | undefined;
+        if (held) {
+          logger.debug('replaceForLink: the link is an upload\'s by now; its chunks are kept', { linkId, mountPointId });
+          throw new HeldUploadError(held.relativePath);
+        }
+      }
       const insert = db.prepare(
         `INSERT INTO doc_mount_chunks
            (id, linkId, mountPointId, chunkIndex, content, tokenCount, headingContext, embedding, createdAt, updatedAt)

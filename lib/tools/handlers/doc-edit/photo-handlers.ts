@@ -85,7 +85,7 @@ async function closedWhereItReallyIs(
   context: DocEditToolContext
 ): Promise<boolean> {
   try {
-    const store = await getRepositories().docMountPoints.findById(link.mountPointId);
+    const store = await withStrictRepositoryFailures(() => getRepositories().docMountPoints.findById(link.mountPointId));
     // Nothing on disk to follow or to ask: the picture's own row is the answer.
     if (!store || store.mountType === 'database') return false;
     const places = await pathsThroughLinks(store, link.relativePath);

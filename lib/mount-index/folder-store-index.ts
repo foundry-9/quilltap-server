@@ -31,6 +31,7 @@
 import path from 'path';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import type { DocMountFileLinkWithContent, DocMountFolder, DocMountPoint } from '@/lib/schemas/mount-index.types';
 import type { ReadOfLink } from '@/lib/database/repositories/doc-mount-file-links.repository';
 import { strictestPolicy, type DocumentPolicy } from '@/lib/doc-edit/document-policy';
@@ -40,6 +41,8 @@ import { isJobChild } from '@/lib/process/runtime';
 import { getErrorMessage } from '@/lib/error-utils';
 import { FileOpError } from './file-op-error';
 import { emitDocumentMoved } from './db-store-events';
+import { dropDiskEntry } from './disk-entry';
+import { afterChange } from './after-change';
 import { directoriesOfRow, isDirectoryAt, membersOfMoved, pathWithin } from './folder-members';
 import { ensureFolderPath } from './folder-paths';
 import { withIndexPathLock } from './index-path-lock';
@@ -72,8 +75,11 @@ export type FolderStoreIndexChange =
   | { kind: 'arrival-undone'; file: StorePath; sha256: string; flagsBefore: DocumentPolicy | null }
   /** `freed`: the file at the old path, when the move was a copy to another disk that removed it for good; as for `file-removed`. */
   | { kind: 'file-moved'; linkId: string; from: StorePath; to: StorePath; freed?: string }
-  /** `freed`: the file, when Quilltap took its only name off the disk itself (`fileWithOneName`): it is not one that another program renamed. */
-  | { kind: 'file-removed'; file: StorePath; freed?: string }
+  /**
+   * `linkId`: the file's entry, the only one that goes ({@link removeMountFile}).
+   * `freed`: the file, when Quilltap took its only name off the disk itself (`fileWithOneName`): it is not one that another program renamed.
+   */
+  | { kind: 'file-removed'; linkId: string; file: StorePath; freed?: string }
   /** Asked before the disk is changed: see {@link beforeNameLeaves}. */
   | { kind: 'name-leaving'; mountPointId: string; absolutePath: string }
   /** `onlyIf`: what a move read before it copied the upload elsewhere; one saved or moved since is kept, and the answer is `changed`. */
@@ -154,7 +160,7 @@ export async function closeBeforeArrival(
   if (!closedAs || store.mountType === 'database'
     || isUnderDisguisesFolder(relativePath) || Object.keys(flagsToClose(relativePath, closedAs)).length === 0) return nothingToUndo;
   const file: StorePath = { mountPointId: store.id, relativePath: await indexedEntryPathAt(store, relativePath) };
-  const before = await getRepositories().docMountFileLinks.findByMountPointAndPath(file.mountPointId, file.relativePath);
+  const before = await withStrictRepositoryFailures(() => getRepositories().docMountFileLinks.findByMountPointAndPath(file.mountPointId, file.relativePath));
   const flagsBefore = before ? flagsOf(before) : null;
   if (flagsBefore && isSamePolicy(flagsBefore, strictestPolicy(flagsBefore, closedAs))) return nothingToUndo;
   await changeFolderStoreIndex({ kind: 'file-arriving', file, sha256, sizeBytes, closedAs });
@@ -210,7 +216,7 @@ async function applyChange(change: FolderStoreIndexChange): Promise<IndexChangeA
       return;
     }
     case 'file-removed':
-      await removeMountFile(change.file.mountPointId, change.file.relativePath);
+      await removeMountFile(change.file.mountPointId, { id: change.linkId, relativePath: change.file.relativePath });
       // After the entry has gone, whoever removed it: the folder watcher may have been first.
       if (change.freed) forgetFreedFile(change.freed);
       return;
@@ -241,7 +247,7 @@ async function closeArrivingFile(
 ): Promise<void> {
   await withIndexPathLock(mountPointId, relativePath, async () => {
     const { docMountFileLinks } = getRepositories();
-    const existing = await docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath);
+    const existing = await withStrictRepositoryFailures(() => docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath));
     const { embed, characterRead, characterWrite } = existing ? strictestPolicy(flagsOf(existing), closedAs) : closedAs;
     const flags = { allowEmbed: embed, allowCharacterRead: characterRead, allowCharacterWrite: characterWrite };
     if (existing) await docMountFileLinks.updatePolicyFlags(existing.id, flags);
@@ -267,14 +273,14 @@ async function undoArrival(
 ): Promise<void> {
   await withIndexPathLock(mountPointId, relativePath, async () => {
     const { docMountFileLinks } = getRepositories();
-    const entry = await docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath);
+    const entry = await withStrictRepositoryFailures(() => docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath));
     if (!entry) return;
     if (flagsBefore) {
       await docMountFileLinks.updatePolicyFlags(entry.id, {
         allowEmbed: flagsBefore.embed, allowCharacterRead: flagsBefore.characterRead, allowCharacterWrite: flagsBefore.characterWrite,
       });
     } else if (entry.sha256 === sha256 && entry.source === 'filesystem' && entry.conversionStatus === CLOSURE_ONLY_STATUS) {
-      await docMountFileLinks.deleteWithGC(entry.id);
+      await dropDiskEntry(entry, 'no file was put at the path');
     }
     logger.debug('Took back the closure of a path no file was put at', { mountPointId, relativePath, hadEntry: flagsBefore !== null });
   });
@@ -289,7 +295,7 @@ async function undoArrival(
 async function removeUpload(linkId: string, { mountPointId, relativePath }: StorePath, onlyIf?: ReadOfLink): Promise<IndexChangeAnswer> {
   return withIndexPathLock(mountPointId, relativePath, async (): Promise<IndexChangeAnswer> => {
     const { docMountFileLinks } = getRepositories();
-    const link = await docMountFileLinks.findByIdWithContent(linkId);
+    const link = await withStrictRepositoryFailures(() => docMountFileLinks.findByIdWithContent(linkId));
     let removed = link?.source === 'database';
     if (removed && onlyIf) removed = (await docMountFileLinks.deleteWithGC(linkId, undefined, { onlyIf: { ...onlyIf, mountPointId, relativePath } })).fileId !== null;
     else if (removed) await docMountFileLinks.deleteWithGC(linkId);
@@ -309,11 +315,11 @@ async function removeUpload(linkId: string, { mountPointId, relativePath }: Stor
  */
 async function placeOfMovedEntry(linkId: string, to: StorePath): Promise<StorePath> {
   const { docMountFileLinks, docMountPoints } = getRepositories();
-  const store = await docMountPoints.findById(to.mountPointId);
+  const store = await withStrictRepositoryFailures(() => docMountPoints.findById(to.mountPointId));
   if (!store || store.mountType === 'database') return to;
   const relativePath = await indexedEntryPathAt(store, to.relativePath);
   if (sameStorePath(relativePath, to.relativePath)) return to;
-  if ((await docMountFileLinks.findByIdWithContent(linkId))?.source === 'database') return to;
+  if ((await withStrictRepositoryFailures(() => docMountFileLinks.findByIdWithContent(linkId)))?.source === 'database') return to;
   logger.debug('A file moved into a linked folder is filed where it really is', {
     mountPointId: to.mountPointId, linkId, to: to.relativePath, indexedAt: relativePath,
   });
@@ -350,8 +356,8 @@ async function takeHiddenUpload(store: DocMountPoint, place: IndexedPlace): Prom
   const to: StorePath = { mountPointId: store.id, relativePath: place.relativePath };
   await withBothPathLocks(from, to, async () => {
     const { docMountFileLinks } = getRepositories();
-    const current = await docMountFileLinks.findByIdWithContent(upload.id);
-    const taken = await docMountFileLinks.findByMountPointAndPath(store.id, to.relativePath);
+    const current = await withStrictRepositoryFailures(() => docMountFileLinks.findByIdWithContent(upload.id));
+    const taken = await withStrictRepositoryFailures(() => docMountFileLinks.findByMountPointAndPath(store.id, to.relativePath));
     if (current?.relativePath !== from.relativePath || current.source !== 'database' || taken) return;
     const dir = path.posix.dirname(to.relativePath);
     await docMountFileLinks.moveLink(upload.id, {
@@ -390,12 +396,12 @@ export async function settleWrittenPlace(
   const real: StorePath = { mountPointId: store.id, relativePath: place.relativePath };
   await withBothPathLocks(typed, real, async () => {
     const { docMountFileLinks } = getRepositories();
-    const extra = await docMountFileLinks.findByMountPointAndPath(store.id, typed.relativePath);
+    const extra = await withStrictRepositoryFailures(() => docMountFileLinks.findByMountPointAndPath(store.id, typed.relativePath));
     if (!extra || extra.source === 'database') return;
-    const own = await docMountFileLinks.findByMountPointAndPath(store.id, real.relativePath);
+    const own = await withStrictRepositoryFailures(() => docMountFileLinks.findByMountPointAndPath(store.id, real.relativePath));
     const moves = !own && entryCanMoveTo(store, typed.relativePath, real.relativePath);
     if (!moves) {
-      await docMountFileLinks.deleteWithGC(extra.id);
+      if (!(await dropDiskEntry(extra, 'filed under a symbolic link'))) return;
     } else {
       const dir = path.posix.dirname(real.relativePath);
       await docMountFileLinks.moveLink(extra.id, {
@@ -431,7 +437,7 @@ async function indexWrittenFile(
   { mountPointId, relativePath: writtenPath }: StorePath,
   { overUpload = false, closedAs }: { overUpload?: boolean; closedAs?: DocumentPolicy },
 ): Promise<void> {
-  const store = await getRepositories().docMountPoints.findById(mountPointId);
+  const store = await withStrictRepositoryFailures(() => getRepositories().docMountPoints.findById(mountPointId));
   if (!store || store.mountType === 'database') {
     logger.debug('No folder-backed store to index a written file in', { mountPointId, relativePath: writtenPath });
     return;
@@ -443,7 +449,7 @@ async function indexWrittenFile(
     const { relativePath, absolutePath } = await settleWrittenPlace(store, writtenPath, { overUpload });
     // The document indexer has no word for `closedAs`, which `file-ops.ts` passes in the parent too.
     if (indexedFileType(store, relativePath) && !closedAs) {
-      await reindexSingleFile(mountPointId, relativePath, absolutePath);
+      await reindexSingleFile(mountPointId, relativePath, absolutePath, { overUpload });
     } else {
       const { status } = await processMountFile(store, absolutePath, relativePath, { overUpload, closedAs });
       logger.debug('Indexed a written file, or checked the entry of one its store does not index', { mountPointId, relativePath, status });
@@ -486,10 +492,11 @@ async function moveFileLink(linkId: string, from: StorePath, to: StorePath, fold
     linkId, mountPointId: from.mountPointId, from: from.relativePath, toMountPointId: to.mountPointId, to: to.relativePath,
   };
   let replaced = false;
+  let moved: DocMountFileLinkWithContent | null = null;
   await withBothPathLocks(from, to, async () => {
-    const occupant = await docMountFileLinks.findByMountPointAndPath(to.mountPointId, to.relativePath);
+    const occupant = await withStrictRepositoryFailures(() => docMountFileLinks.findByMountPointAndPath(to.mountPointId, to.relativePath));
     if (occupant && occupant.id !== linkId) {
-      const moving = await docMountFileLinks.findByIdWithContent(linkId);
+      const moving = await withStrictRepositoryFailures(() => docMountFileLinks.findByIdWithContent(linkId));
       if (!moving) {
         logger.debug('The watcher has indexed a moved file at its new path and dropped the old entry', where);
         return;
@@ -500,10 +507,13 @@ async function moveFileLink(linkId: string, from: StorePath, to: StorePath, fold
         logger.warn('Left a moved file\'s index entry at its old path: another file holds the new one', where);
         return;
       }
-      await docMountFileLinks.deleteWithGC(occupant.id);
+      if (!(await dropDiskEntry(occupant, 'its file is one that was moved there'))) {
+        logger.warn('Left a moved file\'s index entry at its old path: an upload has taken the new one', where);
+        return;
+      }
       replaced = true;
     }
-    await docMountFileLinks.moveLink(linkId, {
+    moved = await docMountFileLinks.moveLink(linkId, {
       mountPointId: to.mountPointId,
       relativePath: to.relativePath,
       fileName: path.posix.basename(to.relativePath),
@@ -522,14 +532,28 @@ async function moveFileLink(linkId: string, from: StorePath, to: StorePath, fold
   const maySayMore = !isUnderDisguisesFolder(to.relativePath)
     && (leavesDisguises || (detectNativeText(to.relativePath) === 'markdown') !== wasMarkdown);
   // `moveLink` has read the text of an upload, whose bytes the database holds.
-  const unread = maySayMore && (await docMountFileLinks.findByIdWithContent(linkId))?.source === 'filesystem';
+  const unread = maySayMore && (moved ?? await afterChange('look at the entry of a moved file', where,
+    () => withStrictRepositoryFailures(() => docMountFileLinks.findByIdWithContent(linkId)), null))?.source === 'filesystem';
   if (!replaced && !unread) return;
-  const store = await docMountPoints.findById(to.mountPointId);
-  if (!store) return;
-  const read = await readAgain(store, to.relativePath, maySayMore && (leavesDisguises || wasMarkdown));
-  // Neither name is that of a text file: there is no frontmatter to have missed.
-  if (read || !maySayMore || (detectNativeText(from.relativePath) ?? detectNativeText(to.relativePath)) === null) return;
-  await closeByUnindexedText(store, linkId, to.relativePath);
+  const isAnswered = await afterChange('ask a moved file what it says of itself', where, async () => {
+    const store = await withStrictRepositoryFailures(() => docMountPoints.findById(to.mountPointId));
+    if (!store) return true;
+    const read = await readAgain(store, to.relativePath, maySayMore && (leavesDisguises || wasMarkdown));
+    // Neither name is that of a text file: there is no frontmatter to have missed.
+    if (read || !maySayMore || (detectNativeText(from.relativePath) ?? detectNativeText(to.relativePath)) === null) return true;
+    await closeByUnindexedText(store, linkId, to.relativePath);
+    return true;
+  }, false);
+  // Nothing says that it is open, and no scan reads again a file that has not changed.
+  if (!isAnswered && unread) await afterChange('close a moved file until it is read', where, () => closeUntilRead(linkId), undefined);
+}
+
+/** Close a file to characters until a pass of the indexer has read it (`isClosedUnread`). */
+async function closeUntilRead(linkId: string): Promise<void> {
+  const { docMountFileLinks } = getRepositories();
+  await docMountFileLinks.update(linkId, { conversionStatus: CLOSED_UNREAD_STATUS });
+  await docMountFileLinks.updatePolicyFlags(linkId, { allowEmbed: false, allowCharacterRead: false, allowCharacterWrite: false });
+  logger.debug('Closed a moved file until it has been read', { linkId });
 }
 
 /**
@@ -540,12 +564,11 @@ async function moveFileLink(linkId: string, from: StorePath, to: StorePath, fold
  */
 async function closeByUnindexedText(store: DocMountPoint, linkId: string, relativePath: string): Promise<void> {
   const { docMountFileLinks } = getRepositories();
-  const link = await docMountFileLinks.findByIdWithContent(linkId);
+  const link = await withStrictRepositoryFailures(() => docMountFileLinks.findByIdWithContent(linkId));
   if (!link) return;
   const asked = await policyOfMovedText(store, relativePath);
   if (asked === null) {
-    await docMountFileLinks.update(linkId, { conversionStatus: CLOSED_UNREAD_STATUS });
-    await docMountFileLinks.updatePolicyFlags(linkId, { allowEmbed: false, allowCharacterRead: false, allowCharacterWrite: false });
+    await closeUntilRead(linkId);
     logger.warn('A moved file could not be read for its own frontmatter; it is closed to characters until it can be', {
       mountPointId: store.id, relativePath, linkId,
     });
@@ -567,7 +590,7 @@ async function readAgain(store: DocMountPoint, relativePath: string, asMarkdown:
       const { enqueueEmbeddingJobsForMountPoint } = await import('./embedding-scheduler');
       await enqueueEmbeddingJobsForMountPoint(store.id);
     }
-    return !['in-cloud', 'names-unknown', 'unsupported'].includes(outcome.status);
+    return !['in-cloud', 'names-unknown', 'unsupported', 'beside-upload'].includes(outcome.status);
   } catch (err) {
     logger.warn('Could not re-read a moved file; the next scan of its store will', {
       mountPointId: store.id,
@@ -591,19 +614,19 @@ async function fileUnderOwnFolder({ id, mountPointId, relativePath, fileName }: 
 /**
  * Leave the row of a folder that has gone to the other folder it stood for, if
  * the disk has one: the row and the ones below it take that folder's spelling,
- * and its files stay filed. A disk that cannot say is not a "no": the row stays
+ * and its files stay filed. A disk or an index that cannot say is not a "no": the row stays
  * as it is, and nothing is thrown, since the folder has gone already. A scan
  * removes such a row only when nothing is filed under it. Answers whether the
  * row stays.
  */
 async function leaveRowToTwin(mountPointId: string, row: { id: string; path: string }): Promise<boolean> {
-  const store = await getRepositories().docMountPoints.findById(mountPointId);
-  if (!store?.basePath) return false;
   let standing: string[];
   try {
+    const store = await withStrictRepositoryFailures(() => getRepositories().docMountPoints.findById(mountPointId));
+    if (!store?.basePath) return false;
     standing = await directoriesOfRow(store)(row.path);
   } catch (err) {
-    logger.warn('Could not ask the disk whether a removed folder\'s row is another folder\'s too; the row stays', {
+    logger.warn('Could not tell whether a removed folder\'s row is another folder\'s too; the row stays', {
       mountPointId, path: row.path, error: getErrorMessage(err),
     });
     return true;
@@ -686,7 +709,7 @@ async function sortFolderRows(
 /** Carry a moved folder's rows, its subfolders' and the links of every file in it to the new path. */
 async function moveFolderRows(mountPointId: string, fromRel: string, toRel: string): Promise<void> {
   const { docMountFolders, docMountFileLinks, docMountPoints } = getRepositories();
-  const store = await docMountPoints.findById(mountPointId);
+  const store = await withStrictRepositoryFailures(() => docMountPoints.findById(mountPointId));
   if (!store) return;
 
   // A case-insensitive disk (APFS, NTFS) renames `Notes/` when asked for
@@ -704,7 +727,7 @@ async function moveFolderRows(mountPointId: string, fromRel: string, toRel: stri
   // along in place (ids kept, so the moved links' folderId stays right), or
   // the old path lingers in the listing beside the new one.
   const allRows = (await docMountFolders.findByMountPointId(mountPointId)).filter(row => typeof row.path === 'string');
-  const links = await docMountFileLinks.findByMountPointId(mountPointId);
+  const links = await withStrictRepositoryFailures(() => docMountFileLinks.findByMountPointId(mountPointId));
   const { carried, left } = await sortFolderRows(store, { rows: allRows, links, fromRel, toRel, wentAlong, rebase });
   for (const { row, path: standing } of left) {
     await docMountFolders.update(row.id, { name: path.posix.basename(standing), path: standing });

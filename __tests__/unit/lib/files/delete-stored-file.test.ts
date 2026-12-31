@@ -207,7 +207,7 @@ describe('deleteStoredFile', () => {
     expect(mockRepos.characters.update).toHaveBeenCalledWith('char-1', { defaultImageId: null })
     expect(mockRepos.characters.update).toHaveBeenCalledWith('char-1', { avatarOverrides: [] })
     expect(mockRepos.docMountFileLinks.removeSubjects).toHaveBeenCalledWith('link-1')
-    expect(mockDeleteFile).toHaveBeenCalledWith({ mountPointId: 'mp-uploads', relativePath: 'chat/map.webp' })
+    expect(mockDeleteFile).toHaveBeenCalledWith({ mountPointId: 'mp-uploads', relativePath: 'chat/map.webp', linkId: 'link-1' })
     expect(state.links.has('link-1')).toBe(false)
     // The link goes, then its uses are cleared, then the caller's own step.
     expect(order).toEqual(['delete', 'dissociate', 'dissociate', 'afterRemove'])
@@ -321,7 +321,7 @@ describe('deleteStoredFile', () => {
     const result = await deleteStoredFile('link-moved', {}, mockRepos)
 
     expect(result).toMatchObject({ status: 'deleted', mountPointId: 'mp-project' })
-    expect(mockDeleteFile).toHaveBeenCalledWith({ mountPointId: 'mp-project', relativePath: 'notes/plan.webp' })
+    expect(mockDeleteFile).toHaveBeenCalledWith({ mountPointId: 'mp-project', relativePath: 'notes/plan.webp', linkId: 'link-moved' })
     expect(state.links.size).toBe(0)
   })
 

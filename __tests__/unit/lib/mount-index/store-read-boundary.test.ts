@@ -57,6 +57,7 @@ function row(relativePath: string, id: string) {
 function makeRepos(rows: ReturnType<typeof row>[]) {
   const repos = {
     docMountFileLinks: {
+      findMovedByConversion: jest.fn(async () => []),
       findByMountPointId: jest.fn(async () => rows),
       findByMountPointAndPath: jest.fn(async (_mountPointId: string, relativePath: string) =>
         rows.find(r => r.relativePath === relativePath) ?? null),
@@ -169,7 +170,7 @@ describe('an operator reindex of a folder-backed store', () => {
 
     expect(result).toMatchObject({ processed: 2, succeeded: 1, failed: 1 })
     expect(repos.docMountChunks.replaceForLink).toHaveBeenCalledTimes(1)
-    expect(repos.docMountChunks.replaceForLink).toHaveBeenCalledWith('l-2', 'mp-1', expect.any(Array))
+    expect(repos.docMountChunks.replaceForLink).toHaveBeenCalledWith('l-2', 'mp-1', expect.any(Array), { forDiskFile: expect.any(String) })
   })
 
   it('still reads through a link that stays inside the store', async () => {

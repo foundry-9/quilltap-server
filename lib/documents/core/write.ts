@@ -9,7 +9,8 @@ import { logger } from '@/lib/logger';
 import { writeFileWithMtimeCheck, reindexSingleFile, type ResolvedPath } from '@/lib/doc-edit';
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
 import { getRepositories } from '@/lib/repositories/factory';
-import { assertNoUploadAbove } from '@/lib/mount-index/indexed-place';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
+import { assertNoUploadAbove, uploadUnderWrite } from '@/lib/mount-index/indexed-place';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { flagsToClose } from '@/lib/mount-index/hard-link-names';
 import type { DocumentPolicy } from '@/lib/doc-edit/document-policy';
@@ -83,11 +84,17 @@ function storeWriterOwnsChunking(resolved: ResolvedPath): boolean {
  * A failure is logged, not thrown: such a text was closed before it was put there
  * ({@link closeBeforeWrite}).
  */
-async function indexAtOnce(mountPointId: string, relativePath: string, closedAs?: DocumentPolicy): Promise<void> {
-  logger.debug('afterDocumentWrite: indexing a file on disk at once', { mountPointId, relativePath, closed: !!closedAs });
+async function indexAtOnce(
+  mountPointId: string,
+  relativePath: string,
+  { closedAs, overUpload = false }: { closedAs?: DocumentPolicy; overUpload?: boolean },
+): Promise<void> {
+  logger.debug('afterDocumentWrite: indexing a file on disk at once', { mountPointId, relativePath, closed: !!closedAs, overUpload });
   try {
     const { changeFolderStoreIndex } = await import('@/lib/mount-index/folder-store-index');
-    await changeFolderStoreIndex({ kind: 'file-written', file: { mountPointId, relativePath }, ...(closedAs ? { closedAs } : {}) });
+    await changeFolderStoreIndex({
+      kind: 'file-written', file: { mountPointId, relativePath }, ...(overUpload ? { overUpload } : {}), ...(closedAs ? { closedAs } : {}),
+    });
     if (!isJobChild()) await getRepositories().docMountPoints.refreshStats(mountPointId);
   } catch (err) {
     logger.warn('Could not index a file at once after a document write', {
@@ -104,8 +111,9 @@ async function indexAtOnce(mountPointId: string, relativePath: string, closedAs?
  * makes the document closed in the write itself.
  */
 async function closeBeforeWrite(resolved: ResolvedPath, content: string, closedAs?: DocumentPolicy): Promise<(leftAt?: string) => Promise<void>> {
-  const store = closedAs && resolved.mountPointId && resolved.mountType !== 'database'
-    ? await getRepositories().docMountPoints.findById(resolved.mountPointId) : null;
+  const { mountPointId } = resolved;
+  const store = closedAs && mountPointId && resolved.mountType !== 'database'
+    ? await withStrictRepositoryFailures(() => getRepositories().docMountPoints.findById(mountPointId)) : null;
   if (!store) return async () => undefined;
   const { closeBeforeArrival } = await import('@/lib/mount-index/folder-store-index');
   const bytes = Buffer.from(content, 'utf-8');
@@ -124,7 +132,7 @@ async function placeToIndex(
   resolved: ResolvedPath,
 ): Promise<Pick<ResolvedPath, 'relativePath' | 'absolutePath'>> {
   if (resolved.diskRelativePath === undefined && resolved.entryPath === undefined) return resolved;
-  const store = await getRepositories().docMountPoints.findById(mountPointId);
+  const store = await withStrictRepositoryFailures(() => getRepositories().docMountPoints.findById(mountPointId));
   if (!store) return resolved;
   const { settleWrittenPlace } = await import('@/lib/mount-index/folder-store-index');
   const place = await settleWrittenPlace(store, resolved.relativePath);
@@ -149,14 +157,20 @@ async function placeToIndex(
  * only the embedding jobs and the stats refresh follow. The rule is decided
  * here, not by the caller, so no caller can ask for the pass that would be
  * wrong.
+ *
+ * `overUpload`: the write was of an upload the store kept in the database
+ * ({@link replacesHeldUpload}), so the file takes the upload's entry.
  */
-export async function afterDocumentWrite(resolved: ResolvedPath, { closedAs }: { closedAs?: DocumentPolicy } = {}): Promise<void> {
+export async function afterDocumentWrite(
+  resolved: ResolvedPath,
+  { closedAs, overUpload = false }: { closedAs?: DocumentPolicy; overUpload?: boolean } = {},
+): Promise<void> {
   const mountPointId = resolved.mountPointId;
   if (!mountPointId) return;
   const writerChunks = storeWriterOwnsChunking(resolved);
   const closes = Object.keys(flagsToClose(resolved.relativePath, closedAs)).length > 0;
   if (!writerChunks && (closes || isJobChild())) {
-    return indexAtOnce(mountPointId, resolved.relativePath, closes ? closedAs : undefined);
+    return indexAtOnce(mountPointId, resolved.relativePath, { closedAs: closes ? closedAs : undefined, overUpload });
   }
   logger.debug('afterDocumentWrite: scheduling store refresh', {
     mountPointId,
@@ -167,7 +181,7 @@ export async function afterDocumentWrite(resolved: ResolvedPath, { closedAs }: {
     try {
       if (!writerChunks) {
         const { relativePath, absolutePath } = await placeToIndex(mountPointId, resolved);
-        await reindexSingleFile(mountPointId, relativePath, absolutePath);
+        await reindexSingleFile(mountPointId, relativePath, absolutePath, ...(overUpload ? [{ overUpload }] : []));
         const { reindexLinkGroupSiblings } = await import('@/lib/mount-index/link-groups');
         await reindexLinkGroupSiblings(mountPointId, relativePath);
       }
@@ -201,7 +215,8 @@ export async function afterDocumentWrite(resolved: ResolvedPath, { closedAs }: {
  */
 export async function assertRoomForFile(resolved: ResolvedPath): Promise<void> {
   if (!resolved.mountPointId || resolved.mountType === 'database') return;
-  const store = await getRepositories().docMountPoints.findById(resolved.mountPointId);
+  const { mountPointId } = resolved;
+  const store = await withStrictRepositoryFailures(() => getRepositories().docMountPoints.findById(mountPointId));
   if (!store) return;
   await assertNoUploadAbove(store, resolved.relativePath);
   const taken = await takenByOtherSpelling(resolved);
@@ -233,6 +248,22 @@ export async function writeDocument(
 }
 
 /**
+ * Whether a write is of an upload the store keeps in the database, whose entry is
+ * then the new file's: nothing is on disk at the path, or a file with the same
+ * bytes, for which the entry stands too. With another file there it is that file
+ * that was read and is written, and the upload keeps its entry and its bytes. The
+ * one rule for every write by Quilltap (`uploadUnderWrite`), asked before the write.
+ *
+ * @throws a failed read of the store or of the index
+ */
+async function replacesHeldUpload(resolved: ResolvedPath): Promise<boolean> {
+  if (!resolved.mountPointId || resolved.mountType === 'database') return false;
+  const { mountPointId } = resolved;
+  const store = await withStrictRepositoryFailures(() => getRepositories().docMountPoints.findById(mountPointId));
+  return store !== null && (await uploadUnderWrite(store, resolved.relativePath, { followsLink: true })) === 'replaced';
+}
+
+/**
  * The write itself, after the guard: the store's writer, the conflict
  * mapping and the refresh. `create` is {@link createDocument}'s and
  * {@link ensureDocument}'s alone, and makes the write create-only.
@@ -247,6 +278,8 @@ async function writeThroughStore(
   await assertRoomForFile(resolved);
   const closing = flagsToClose(resolved.relativePath, create?.closedAs);
   const undoClosure = await closeBeforeWrite(resolved, content, create?.closedAs);
+  // A new document takes the place of nothing, an upload that came meanwhile included.
+  const overUpload = !create && await replacesHeldUpload(resolved);
   let mtime: number;
   try {
     ({ mtime } = create
@@ -276,7 +309,7 @@ async function writeThroughStore(
     mountPointId: resolved.mountPointId,
     bytes: content.length,
   });
-  await afterDocumentWrite(resolved, { closedAs: create?.closedAs });
+  await afterDocumentWrite(resolved, { closedAs: create?.closedAs, overUpload });
   return { mtime };
 }
 

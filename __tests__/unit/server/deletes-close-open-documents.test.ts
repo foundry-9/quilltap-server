@@ -26,7 +26,7 @@ const TAKES_WATCH: ReadonlySet<string> = new Set([
 /** Those, what deletes one file in a store beneath them, and the index's own delete. */
 const DELETES: ReadonlySet<string> = new Set([
   ...TAKES_WATCH, 'deleteDatabaseDocument', 'deleteDatabaseDocumentIfExists', 'deleteDocument', 'deleteDocumentResponse',
-  'deleteFile', 'deleteWithGC',
+  'deleteFile', 'deleteWithGC', 'dropDiskEntry',
 ]);
 
 /** Functions that move a file or a folder in a store. */
@@ -223,6 +223,7 @@ defineFence({
     'lib/mount-index/file-ops.ts#deleteAtDest': { matches: 1, reason: 'the store\'s own delete; the callers of `deleteFile` close' },
     'lib/mount-index/file-ops.ts#deleteAtSource': { matches: 1, reason: 'the source of a move, whose documents follow it' },
     // The index follows what has happened to the file.
+    'lib/mount-index/disk-entry.ts#dropDiskEntry': { matches: 1, reason: 'the door for an entry that goes for the disk\'s sake; each caller of it is looked at here' },
     'lib/mount-index/folder-store-index.ts#undoArrival': { matches: 1, reason: 'the entry of a path that no file was put at' },
     'lib/mount-index/folder-store-index.ts#removeUpload': { matches: 2, reason: 'the index half of a delete or a move; whoever asked for it closes' },
     'lib/mount-index/folder-store-index.ts#settleWrittenPlace': { matches: 1, reason: 'a second entry of a file that is still there' },

@@ -27,10 +27,14 @@ import { guardDocumentWrite, type DocumentWriteOptions } from './store-guard';
  *
  * `deletedBy` is for a caller that tells the chats that have the file open: in the
  * job child it goes with the buffered delete, and the parent tells them.
+ *
+ * Where a file on disk and an upload with other bytes both have the path, the file
+ * goes, which is the one a read gives, and the upload stays (`deleteFile`). A caller
+ * that goes by a file's link passes `linkId`, and the upload it names goes instead.
  */
 export async function deleteDocument(
   resolved: ResolvedPath,
-  opts: DocumentWriteOptions & Partial<RemovedFileOrigin> = {},
+  opts: DocumentWriteOptions & Partial<RemovedFileOrigin> & { linkId?: string } = {},
 ): Promise<'deleted' | 'not-found' | 'not-a-file'> {
   await guardDocumentWrite(resolved, 'delete', 'deleteDocument', opts);
   if (resolved.mountType === 'database' && resolved.mountPointId) {
@@ -69,11 +73,13 @@ export async function deleteDocument(
     const result = await deleteFile({
       mountPointId: resolved.mountPointId,
       relativePath: upload?.relativePath ?? resolved.relativePath,
+      ...(opts.linkId ? { linkId: opts.linkId } : {}),
     });
     logger.debug('deleteDocument: deleted a filesystem store file and its index row', {
       mountPointId: resolved.mountPointId,
       relativePath: resolved.relativePath,
       deleted: result.deleted,
+      uploadKept: result.uploadKept === true,
     });
     return result.deleted ? 'deleted' : 'not-found';
   }

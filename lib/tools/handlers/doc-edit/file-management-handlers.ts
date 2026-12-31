@@ -51,6 +51,7 @@ import {
   readDocument,
   createDocument,
   statDocument,
+  uploadedFileAt,
   pathTaken,
   pictureWithoutText,
   renameDocument,
@@ -503,16 +504,29 @@ export async function handleDeleteFile(
     hiddenFromCharacters,
   });
 
+  // In a folder-backed store the file on disk may have had the path of an upload,
+  // which a delete by path leaves alone: the path is not empty. The file has gone, so
+  // a failure to find out does not make the delete one that failed.
+  const uploadKept = resolved.mountType !== 'database' && (await uploadedFileAt(resolved).catch((error: unknown) => {
+    logger.warn('doc_delete_file: could not tell whether an uploaded file has the path too', {
+      path: input.path, mountPointId: resolved.mountPointId, error: getErrorMessage(error),
+    });
+    return null;
+  })) !== null;
+  if (uploadKept) logger.debug('doc_delete_file: an uploaded file has the path too and is still there', { path: input.path, mountPointId: resolved.mountPointId });
+
   const result: DocDeleteFileOutput = {
     success: true,
     path: input.path,
     uri: await uriForResolvedPath(resolved),
+    ...(uploadKept ? { upload_kept: true as const } : {}),
   };
 
   return {
     success: true,
     result,
-    formattedText: `Deleted file: ${input.path}`,
+    formattedText: `Deleted file: ${input.path}${uploadKept
+      ? '. A different, uploaded file has the same path and is still there; delete the path again to remove that one too.' : ''}`,
   };
 }
 

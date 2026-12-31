@@ -76,6 +76,7 @@ import {
   processMountFile,
   removeMountFile,
   staysClosedUnindexed,
+  updateMountPointTotals,
   walkDirectory,
 } from '@/lib/mount-index/scanner';
 import { reindexLinkGroupSiblings } from '@/lib/mount-index/link-groups';
@@ -84,6 +85,7 @@ import { publishMountChange } from '@/lib/mount-index/realtime';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
 import { operationsOpenSince } from '@/lib/process/open-operations';
+import { readError } from '../../../__tests__/helpers/sqlite-fault';
 
 const mockWatch = watch as unknown as jest.Mock;
 const mockLstat = fs.lstat as jest.Mock;
@@ -91,6 +93,7 @@ const mockAccess = fs.access as jest.Mock;
 const mockStat = fs.stat as jest.Mock;
 const mockProcess = processMountFile as jest.Mock;
 const mockRemove = removeMountFile as jest.Mock;
+const mockTotals = jest.mocked(updateMountPointTotals);
 const mockWalk = walkDirectory as jest.Mock;
 const mockKeep = keepRenamedFilesClosed as jest.Mock;
 const mockListed = isListedOnDiskNow as jest.Mock;
@@ -273,7 +276,7 @@ describe('document-store watcher domain', () => {
     listener('rename', 'Notes/old.md');
     await jest.advanceTimersByTimeAsync(800);
 
-    expect(mockRemove).toHaveBeenCalledWith(expect.stringMatching(/^mp-/), 'Notes/old.md', { unless: expect.any(Function) });
+    expect(mockRemove).toHaveBeenCalledWith(expect.stringMatching(/^mp-/), entryOf('Notes/old.md'), { unless: expect.any(Function) });
   });
 
   it('looks for a closed file under a new name before its entry goes, and keeps the entry while it cannot tell', async () => {
@@ -285,7 +288,7 @@ describe('document-store watcher domain', () => {
       order.push(`look for ${entry.relativePath}`);
       return new Set(entry.relativePath === 'unsure.md' ? [entry.id] : []);
     });
-    mockRemove.mockImplementation(async (_id, relativePath) => { order.push(`drop ${relativePath}`); return true; });
+    mockRemove.mockImplementation(async (_id, { relativePath }) => { order.push(`drop ${relativePath}`); return true; });
 
     listener('rename', 'sealed.md');
     await jest.advanceTimersByTimeAsync(800);
@@ -319,7 +322,7 @@ describe('document-store watcher domain', () => {
     listener('rename', 'letter.md');
     listener('rename', 'Lore');
     await jest.advanceTimersByTimeAsync(800);
-    expect(mockRemove.mock.calls.map(c => c[1])).toEqual(['Lore/a.md']);
+    expect(mockRemove.mock.calls.map(c => c[1].relativePath)).toEqual(['Lore/a.md']);
   });
 
   it('drops nothing when it is the store\'s own folder that left', async () => {
@@ -352,7 +355,7 @@ describe('document-store watcher domain', () => {
     listener('rename', 'Lore');
     await jest.advanceTimersByTimeAsync(800);
 
-    const removed = mockRemove.mock.calls.map(c => c[1]);
+    const removed = mockRemove.mock.calls.map(c => c[1].relativePath);
     expect(removed).toEqual(expect.arrayContaining(['Lore/a.md', 'Lore/deep/b.txt']));
     expect(removed).not.toContain('Lore2/c.md');
   });
@@ -432,6 +435,52 @@ describe('a store that changed under its watcher', () => {
     expect(mockLstat).toHaveBeenCalledTimes(2);
     expect(mockProcess).not.toHaveBeenCalled();
     expect(mockRemove).not.toHaveBeenCalled();
+  });
+
+  it('drops no more of a folder that left once it reads another folder, and asks about each file with the store as it is', async () => {
+    const mp = makeMountPoint();
+    const listener = await attachTracked(mp);
+    mockLstat.mockRejectedValue(enoent);
+    (mockGetRepositories().docMountFiles.findByMountPointId as jest.Mock)
+      .mockResolvedValue(['Letters/one.md', 'Letters/two.md', 'Letters/three.md'].map(entryOf));
+    // The patterns change while the first file goes, and the folder while the second does.
+    mockRemove
+      .mockImplementationOnce(async () => { rows.set(mp.id, { ...mp, excludePatterns: ['drafts'] }); return true; })
+      .mockImplementationOnce(async (_id: string, _entry: unknown, { unless }: { unless: () => Promise<boolean> }) => {
+        await unless();
+        rows.set(mp.id, { ...mp, basePath: '/Users/me/Elsewhere' });
+        return true;
+      });
+
+    listener('rename', 'Letters');
+    await jest.advanceTimersByTimeAsync(800);
+
+    expect(mockRemove.mock.calls.map(([, entry]) => entry.relativePath)).toEqual(['Letters/one.md', 'Letters/two.md']);
+    expect(mockStaysClosed).toHaveBeenLastCalledWith(expect.objectContaining({ excludePatterns: ['drafts'] }), entryOf('Letters/two.md'));
+    expect(mockListed).toHaveBeenLastCalledWith(expect.objectContaining({ excludePatterns: ['drafts'] }), 'Letters/two.md');
+  });
+
+  it('finishes what follows for the files of a folder that have gone from the index when the store cannot be read for the next', async () => {
+    const mp = makeMountPoint();
+    const listener = await attachTracked(mp);
+    mockLstat.mockRejectedValue(enoent);
+    (mockGetRepositories().docMountFiles.findByMountPointId as jest.Mock)
+      .mockResolvedValue(['Letters/one.md', 'Letters/two.md'].map(entryOf));
+    const read = docMountPoints.findById.getMockImplementation()!;
+    let isUnreadable = false;
+    docMountPoints.findById.mockImplementation(async (id: string) => {
+      if (isUnreadable) throw readError('doc_mount_points');
+      return read(id);
+    });
+    mockRemove.mockImplementationOnce(async () => { isUnreadable = true; return true; });
+
+    listener('rename', 'Letters');
+    await jest.advanceTimersByTimeAsync(1500);
+    docMountPoints.findById.mockImplementation(read);
+
+    expect(mockRemove.mock.calls.map(([, entry]) => entry.relativePath)).toEqual(['Letters/one.md']);
+    expect(mockTotals).toHaveBeenCalledTimes(1);
+    expect(mockPublish).toHaveBeenCalledWith(mp.id);
   });
 
   it('indexes with the patterns the store has now', async () => {
@@ -724,7 +773,7 @@ describe('polling snapshot', () => {
 
     const processed = mockProcess.mock.calls.map(c => c[2]);
     expect(processed.sort()).toEqual(['edited.md', 'new.md']);
-    expect(mockRemove.mock.calls.map(c => c[1])).toEqual(['gone.md']);
+    expect(mockRemove.mock.calls.map(c => c[1].relativePath)).toEqual(['gone.md']);
   });
 
   it('keeps the index while the store\'s folder is away, and picks up where it was when it returns', async () => {
@@ -750,6 +799,6 @@ describe('polling snapshot', () => {
     mockWalk.mockResolvedValue([file('a.md')]); // b.md was deleted while it was away
     await jest.advanceTimersByTimeAsync(2000 + 800);
     expect(mockProcess).not.toHaveBeenCalled();
-    expect(mockRemove.mock.calls.map(c => c[1])).toEqual(['b.md']);
+    expect(mockRemove.mock.calls.map(c => c[1].relativePath)).toEqual(['b.md']);
   });
 });

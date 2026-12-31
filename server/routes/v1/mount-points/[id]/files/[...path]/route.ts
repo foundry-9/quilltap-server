@@ -32,15 +32,16 @@ import { logger } from '@/lib/logger';
 import { badRequest, notFound, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { dispositionFor } from '@/lib/api/content-disposition';
 import { serveStoredBytes } from '@/lib/api/serve-stored-bytes';
-import { findFileEntry } from '@/lib/mount-index/indexed-place';
+import { findFileEntry, findUploadBesideFile } from '@/lib/mount-index/indexed-place';
 import { storeMountFile } from '@/lib/mount-index/store-file';
 import { readMountFile, readMountFileBytes } from '@/lib/mount-index/read-file';
 import { moveFile } from '@/lib/mount-index/file-ops';
+import { afterChange } from '@/lib/mount-index/after-change';
 import { closingOpenDocuments } from '@/lib/services/librarian-notifications/deleted-open-documents';
 import { deleteStoreFileAtPath } from '@/lib/files/delete-stored-file';
 import { fileInUseResponse } from '@/lib/api/stored-file-delete';
 import { guardStoreWriteById } from '@/lib/mount-index/store-write-guard';
-import { captionTargetAt, writeCaption } from '@/lib/mount-index/link-caption';
+import { captionTargetAt, captionTargetAfterMove, writeCaption, type CaptionTarget } from '@/lib/mount-index/link-caption';
 import { isSvgFilePath } from '@/lib/mount-index/text-file-types';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { fileOpFailure } from '@/lib/api/file-op-failure';
@@ -52,6 +53,7 @@ import { API } from '@/lib/api/contract';
 import { patchBodySchema, readQuerySchema } from '@/lib/api/contract/schemas/mount-points';
 import type { MountFileWrittenResponse } from '@/lib/api/contract/responses/mount-points';
 import { readOr } from '@/lib/database/repositories/read-or';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 
 type Params = { id: string; path: string[] };
 
@@ -115,7 +117,7 @@ async function handleLinks(ctx: RequestContext, id: string, path: string[]): Pro
   try {
     relativePath = joinPath(path);
     const { repos } = ctx;
-    const store = await repos.docMountPoints.findById(id);
+    const store = await withStrictRepositoryFailures(() => repos.docMountPoints.findById(id));
     // Named through a linked folder, the file's entry is under its own path.
     const link = store ? await findFileEntry(store, relativePath, repos) : null;
     if (!link) return notFound('File');
@@ -297,7 +299,7 @@ export const DELETE = createContextParamsHandler<Params>(
       });
       if (result.status === 'in-use') return fileInUseResponse(result.associations);
       if (result.status === 'not-found') return notFound('File');
-      return successResponse({ deleted: true, mountPointId: result.mountPointId, path: result.relativePath });
+      return successResponse({ deleted: true, mountPointId: result.mountPointId, path: result.relativePath, ...('uploadKept' in result ? { uploadKept: true } : {}) });
     } catch (error) {
       return fileOpFailure(error, 'delete file', { mountPointId: id, relativePath });
     }
@@ -323,6 +325,7 @@ export const PATCH = createContextParamsHandler<Params>(
       }
 
       let currentPath = relativePath;
+      let captioned: CaptionTarget | null = null;
 
       // A caption is kept only on a blob or an SVG (`captionTargetAt`). Refuse before anything changes, so a
       // request that answers 400 has not renamed the file on the way. A caption
@@ -340,6 +343,13 @@ export const PATCH = createContextParamsHandler<Params>(
           logger.debug('[Mount Points v1] Refused a caption with a rename away from .svg', { mountPointId: id, relativePath });
           return badRequest('An SVG renamed to another kind of text file cannot keep a description');
         }
+        // Where a folder has another file at the path of an upload, the rename is of that file, and the caption is the upload's.
+        const store = parsed.data.rename ? await withStrictRepositoryFailures(() => repos.docMountPoints.findById(id)) : null;
+        if (store && (await findUploadBesideFile(store, relativePath))) {
+          logger.debug('[Mount Points v1] Refused a caption with a rename: a file on disk has the path of the upload', { mountPointId: id, relativePath });
+          return badRequest('A file in the folder has the same name as this uploaded file, and only that file would be renamed. Rename it first, without a description');
+        }
+        captioned = before;
       }
 
       // Rename first (so a description update lands on the new path).
@@ -359,10 +369,14 @@ export const PATCH = createContextParamsHandler<Params>(
       }
 
       if (parsed.data.description !== undefined) {
-        const target = await captionTargetAt(id, currentPath, repos);
+        // A look that fails leaves the link it was before the rename, which keeps its id.
+        const before = captioned;
+        const target = before && parsed.data.rename
+          ? await afterChange('find the link of a renamed file', { mountPointId: id, relativePath: currentPath },
+            () => captionTargetAfterMove(before, id, currentPath, repos), before)
+          : captioned;
         if (!target) {
-          // Checked above; a blob renamed in its own store stays a blob, and
-          // an SVG document stays an SVG.
+          // Checked above, so only somebody else's change at the same moment does this.
           throw new FileOpError(`The renamed file cannot carry a description: ${currentPath}`, 'SOURCE_NOT_FOUND');
         }
         await writeCaption(target, parsed.data.description, repos);

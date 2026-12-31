@@ -16,10 +16,13 @@
 import path from 'path';
 import { promises as fs } from 'fs';
 import { createServiceLogger } from '@/lib/logging/create-logger';
-import { locateEntry, PathOutsideBaseError, realpathDeepest, resolveInsideDetailed } from '@/lib/paths/resolve-inside';
+import { locateEntry, PathOutsideBaseError, realpathDeepest, resolveInside, resolveInsideDetailed } from '@/lib/paths/resolve-inside';
 import { getErrorMessage } from '@/lib/error-utils';
 import { getRepositories, type RepositoryContainer } from '@/lib/repositories/locator';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import type { DocMountFileLinkWithContent, DocMountPoint } from '@/lib/schemas/mount-index.types';
+import { isEvictedCloudPlaceholder } from '@/lib/files/cloud-placeholder';
+import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { FileOpError } from './file-op-error';
 import { foldDiskPath } from './same-disk-file';
 import { sameStorePath } from './store-path-fold';
@@ -203,7 +206,7 @@ async function findUploadBehindLink(
   if (store.mountType === 'database') return null;
   const indexedAt = await indexedEntryPathAt(store, relativePath);
   if (sameStorePath(indexedAt, relativePath)) return null;
-  const own = await repos.docMountFileLinks.findByMountPointAndPath(store.id, indexedAt);
+  const own = await withStrictRepositoryFailures(() => repos.docMountFileLinks.findByMountPointAndPath(store.id, indexedAt));
   if (own?.source !== 'database') return null;
   logger.debug('A path through a linked folder leads to an upload kept in the database', {
     mountPointId: store.id, linkId: own.id, relativePath, indexedAt: own.relativePath,
@@ -224,7 +227,7 @@ export async function findHeldUpload(
   repos: Pick<RepositoryContainer, 'docMountFileLinks'> = getRepositories(),
 ): Promise<DocMountFileLinkWithContent | null> {
   if (store.mountType === 'database') return null;
-  const typed = await repos.docMountFileLinks.findByMountPointAndPath(store.id, relativePath);
+  const typed = await withStrictRepositoryFailures(() => repos.docMountFileLinks.findByMountPointAndPath(store.id, relativePath));
   return typed?.source === 'database' ? typed : findUploadBehindLink(store, relativePath, repos);
 }
 
@@ -269,7 +272,7 @@ export async function findUploadHoldingPath(
   if (held && held.id !== exceptLinkId) return held;
   if (isAsciiName(relativePath)) return null;
   const respelled = await findUploadSpelledOtherwise(
-    await indexedEntryPathAt(store, relativePath), () => docMountFileLinks.findByMountPointId(store.id), exceptLinkId);
+    await indexedEntryPathAt(store, relativePath), () => withStrictRepositoryFailures(() => docMountFileLinks.findByMountPointId(store.id)), exceptLinkId);
   if (respelled) {
     logger.debug('An upload kept in the database holds a path in another spelling', {
       mountPointId: store.id, linkId: respelled.id, relativePath, upload: respelled.relativePath,
@@ -286,7 +289,26 @@ export async function findUploadHoldingPath(
  */
 export async function isUploadWithoutFile(mountPointId: string, relativePath: string, absolutePath: string): Promise<boolean> {
   if (absolutePath !== '' && await fs.stat(absolutePath).then(() => true, () => false)) return false;
-  return (await getRepositories().docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath))?.source === 'database';
+  return (await withStrictRepositoryFailures(() => getRepositories().docMountFileLinks.findByMountPointAndPath(mountPointId, relativePath)))?.source === 'database';
+}
+
+/**
+ * Whether nothing is at an entry's path in a store's folder. Not when the disk
+ * cannot say. Every file is gone when the folder itself is, so a caller that goes
+ * by the answer for good asks for the folder as well (`checkBasePathAvailability`).
+ */
+export async function isGoneFromDisk(store: Pick<DocMountPoint, 'id' | 'basePath'>, relativePath: string): Promise<boolean> {
+  try {
+    await fs.stat(await resolveInside(store.basePath, relativePath, { realpath: true }));
+    return false;
+  } catch (err) {
+    const { code } = err as NodeJS.ErrnoException;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return true;
+    logger.debug('An indexed file could not be looked at; it does not count as gone', {
+      mountPointId: store.id, relativePath, error: getErrorMessage(err),
+    });
+    return false;
+  }
 }
 
 /** The names of the symbolic links directly in a folder of a store; none when the folder cannot be read. */
@@ -304,14 +326,16 @@ export async function linksIn(store: Pick<DocMountPoint, 'basePath'>, folder: st
  * The upload filed at a path whose folder has since become a link, so that the
  * path leads on disk to another entry than the upload's. A file there has its own
  * index entry, and the two must never be taken for one: what moves, copies or
- * deletes the upload acts on its row alone. Null for any other path.
+ * deletes the upload acts on its row alone. Null for any other path. A failed read
+ * of the index throws, or the other file would be taken for the one meant.
  */
 export async function findUploadApartFromDisk(
   store: Pick<DocMountPoint, 'id' | 'mountType' | 'basePath'>,
   relativePath: string,
 ): Promise<DocMountFileLinkWithContent | null> {
   if (store.mountType === 'database') return null;
-  const typed = await getRepositories().docMountFileLinks.findByMountPointAndPath(store.id, relativePath);
+  const typed = await withStrictRepositoryFailures(
+    () => getRepositories().docMountFileLinks.findByMountPointAndPath(store.id, relativePath));
   if (typed?.source !== 'database') return null;
   const onDisk = await indexedEntryPathAt(store, relativePath);
   if (sameStorePath(onDisk, relativePath)) return null;
@@ -319,6 +343,55 @@ export async function findUploadApartFromDisk(
     mountPointId: store.id, linkId: typed.id, relativePath, onDisk,
   });
   return typed;
+}
+
+/**
+ * The upload whose path a file on disk with other bytes has too: another program
+ * put it there, and both are kept (S9.P2). The path shows the file, and the index
+ * entry at it is the upload's. So whatever moves, copies, links or deletes the file
+ * by its path goes on without that entry, or it would take the upload along. A file
+ * that cannot be read to compare them, or that is only in the cloud, counts as
+ * another one: the upload may be the only copy.
+ *
+ * Null where there is no upload or no file, where the two have the same bytes (the
+ * entry then stands for both), and where the path leads elsewhere on disk
+ * ({@link findUploadApartFromDisk}) or nowhere in the store. A failed read of the
+ * index throws: to a delete, "no upload" is leave to remove the entry with the file.
+ */
+export async function findUploadBesideFile(
+  store: Pick<DocMountPoint, 'id' | 'mountType' | 'basePath'>,
+  relativePath: string,
+): Promise<DocMountFileLinkWithContent | null> {
+  if (store.mountType === 'database') return null;
+  const upload = await withStrictRepositoryFailures(
+    () => getRepositories().docMountFileLinks.findByMountPointAndPath(store.id, relativePath));
+  if (upload?.source !== 'database' || (await findUploadApartFromDisk(store, relativePath))) return null;
+  const beside = await hasOtherBytesOnDisk(store, relativePath, upload);
+  if (beside) {
+    logger.debug('A file on disk has the path of an upload kept in the database, and other bytes', {
+      mountPointId: store.id, linkId: upload.id, relativePath,
+    });
+  }
+  return beside ? upload : null;
+}
+
+async function hasOtherBytesOnDisk(
+  store: Pick<DocMountPoint, 'basePath'>,
+  relativePath: string,
+  { sha256, fileSizeBytes }: Pick<DocMountFileLinkWithContent, 'sha256' | 'fileSizeBytes'>,
+): Promise<boolean> {
+  try {
+    const { realPath } = await resolveInsideDetailed(store.basePath, relativePath, { realpath: true });
+    const stat = await fs.stat(realPath);
+    if (!stat.isFile()) return false;
+    if (stat.size !== fileSizeBytes || isEvictedCloudPlaceholder(stat)) return true;
+    return sha256OfBuffer(await fs.readFile(realPath)) !== sha256;
+  } catch (err) {
+    const { code } = err as NodeJS.ErrnoException;
+    if (leadsNowhere(err) || code === 'ENOENT' || code === 'ENOTDIR') return false;
+    logger.debug('A file at the path of an upload could not be read; it counts as another file', { relativePath, error: getErrorMessage(err) });
+    return true;
+  }
 }
 
 /**
@@ -332,11 +405,62 @@ export async function findUploadHiddenBy(
   repos: Pick<RepositoryContainer, 'docMountFileLinks'> = getRepositories(),
 ): Promise<DocMountFileLinkWithContent | null> {
   const upload = await findUploadSpelledOtherwise(
-    written.relativePath, () => repos.docMountFileLinks.findByMountPointId(store.id));
+    written.relativePath, () => withStrictRepositoryFailures(() => repos.docMountFileLinks.findByMountPointId(store.id)));
   if (!upload) return null;
   const identity = (absolutePath: string) => fs.stat(absolutePath, { bigint: true }).catch(() => null);
   const [there, file] = await Promise.all([identity(path.join(store.basePath, upload.relativePath)), identity(written.absolutePath)]);
   return there && file && there.dev === file.dev && there.ino === file.ino ? upload : null;
+}
+
+/**
+ * What becomes of an upload when Quilltap writes over a path: `none` is there,
+ * it is `kept`, or it is `replaced`.
+ */
+export type UploadUnderWrite = 'none' | 'kept' | 'replaced';
+
+/**
+ * What a write by Quilltap to a path does to an upload there, asked before the
+ * bytes are written. The path showed the caller one file, and that is the one the
+ * write replaces. With a file on disk with other bytes there, it is that file, and
+ * the upload is `kept` ({@link findUploadBesideFile}). It is the upload, `replaced`,
+ * where nothing is on disk or a file with the same bytes. Only that answer is leave
+ * to give the upload's entry to the new file: after `none`, an upload that the
+ * index has once the file is written came meanwhile, and nobody asked to replace it.
+ *
+ * Asked of the place the file will be indexed at: through a linked folder always,
+ * and through a link at the end when the write goes through it (`followsLink`)
+ * and does not put a new file in its place. An upload under an accented name that
+ * the disk takes for this one counts too ({@link findUploadHiddenBy}); with
+ * nothing on disk to ask, its spelling is enough.
+ *
+ * @throws a failed read of the index, since `none` or `replaced` would then be a guess
+ */
+export async function uploadUnderWrite(
+  store: Pick<DocMountPoint, 'id' | 'mountType' | 'basePath'>,
+  relativePath: string,
+  { followsLink }: { followsLink: boolean },
+): Promise<UploadUnderWrite> {
+  if (store.mountType === 'database') return 'none';
+  return withStrictRepositoryFailures(async () => {
+    const { docMountFileLinks } = getRepositories();
+    const place = followsLink
+      ? (await pathsThroughLinks(store, relativePath)).diskRelativePath ?? relativePath
+      : await indexedEntryPathAt(store, relativePath);
+    const absolutePath = path.join(store.basePath, place);
+    const own = await docMountFileLinks.findByMountPointAndPath(store.id, place);
+    // An entry that is a file's own is the one the new file takes over.
+    if (own && own.source !== 'database') return 'none';
+    const upload = own
+      ?? ((await fs.stat(absolutePath).then(() => true, () => false))
+        ? await findUploadHiddenBy(store, { relativePath: place, absolutePath })
+        : await findUploadSpelledOtherwise(place, () => docMountFileLinks.findByMountPointId(store.id)));
+    if (!upload) return 'none';
+    const answer = (await hasOtherBytesOnDisk(store, place, upload)) ? 'kept' : 'replaced';
+    logger.debug('A write goes to the path of an upload kept in the database', {
+      mountPointId: store.id, linkId: upload.id, relativePath, place, upload: upload.relativePath, answer,
+    });
+    return answer;
+  });
 }
 
 /**
@@ -354,11 +478,11 @@ export async function findIndexedEntry(
   relativePath: string,
   repos: Pick<RepositoryContainer, 'docMountFileLinks'> = getRepositories(),
 ): Promise<DocMountFileLinkWithContent | null> {
-  const typed = await repos.docMountFileLinks.findByMountPointAndPath(store.id, relativePath);
+  const typed = await withStrictRepositoryFailures(() => repos.docMountFileLinks.findByMountPointAndPath(store.id, relativePath));
   if (store.mountType === 'database' || typed?.source === 'database') return typed;
   const indexedAt = await indexedEntryPathAt(store, relativePath);
   if (sameStorePath(indexedAt, relativePath)) return typed;
-  const own = await repos.docMountFileLinks.findByMountPointAndPath(store.id, indexedAt);
+  const own = await withStrictRepositoryFailures(() => repos.docMountFileLinks.findByMountPointAndPath(store.id, indexedAt));
   if (!own || own.source === 'database') return typed;
   logger.debug('Found the entry of a file named through a linked folder', {
     mountPointId: store.id, linkId: own.id, relativePath, indexedAt: own.relativePath,
@@ -418,11 +542,11 @@ export async function assertNoUploadAlong(
   const { docMountFileLinks } = getRepositories();
   const asked = new Set<string>();
   let links: Promise<DocMountFileLinkWithContent[]> | null = null;
-  const linksOfStore = () => (links ??= docMountFileLinks.findByMountPointId(store.id));
+  const linksOfStore = () => (links ??= withStrictRepositoryFailures(() => docMountFileLinks.findByMountPointId(store.id)));
   for (const folderPath of folderPaths) {
     for (let at = folderPath; at !== '' && at !== '.' && !asked.has(at); at = path.posix.dirname(at)) {
       asked.add(at);
-      const found = await docMountFileLinks.findByMountPointAndPath(store.id, at);
+      const found = await withStrictRepositoryFailures(() => docMountFileLinks.findByMountPointAndPath(store.id, at));
       const link = found?.source === 'database' ? found : await findUploadSpelledOtherwise(at, linksOfStore);
       if (!link) continue;
       logger.debug('A destination is at or below an upload kept in the database', { mountPointId: store.id, folderPath, uploadLinkId: link.id });

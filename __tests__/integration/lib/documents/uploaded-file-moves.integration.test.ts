@@ -414,15 +414,23 @@ describe.each(['database', 'filesystem'] as const)('an uploaded file in a %s sto
 
     it('gives its entry to a file that a forced write puts over it, and to no other', async () => {
       const before = await upload('Maps/harbor.webp', 'image/webp');
-      await fs.mkdir(path.join(root, 'Maps'));
-      await fs.writeFile(path.join(root, 'Maps/harbor.webp'), 'theirs');
+      const force = (bytes: string) =>
+        writeFile({ mountPointId: store, relativePath: 'Maps/harbor.webp', data: Buffer.from(bytes), force: true });
+      const file = path.join(root, 'Maps/harbor.webp');
       const mount = (await getRepositories().docMountPoints.findById(store))!;
-      await processMountFile(mount, path.join(root, 'Maps/harbor.webp'), 'Maps/harbor.webp');
+      await fs.mkdir(path.dirname(file));
+      await fs.writeFile(file, 'theirs');
+      await processMountFile(mount, file, 'Maps/harbor.webp');
       expect(await linkAt('Maps/harbor.webp')).toMatchObject({ source: 'database', sha256: before.sha256 });
 
-      await writeFile({ mountPointId: store, relativePath: 'Maps/harbor.webp', data: Buffer.from('new bytes'), force: true });
+      // With another program's file there, it is that file that is written over.
+      await force('new bytes');
+      expect(await linkAt('Maps/harbor.webp')).toMatchObject({ id: before.id, source: 'database', sha256: before.sha256 });
+
+      await fs.rm(file);
+      await force('newer bytes');
       expect(await linkAt('Maps/harbor.webp')).toMatchObject({
-        id: before.id, source: 'filesystem', sha256: sha256OfBuffer(Buffer.from('new bytes')), description: 'The harbor at dusk',
+        id: before.id, source: 'filesystem', sha256: sha256OfBuffer(Buffer.from('newer bytes')), description: 'The harbor at dusk',
       });
     });
 

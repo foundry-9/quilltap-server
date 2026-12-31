@@ -289,8 +289,8 @@ async function leaveOtherFiles(
 
 /**
  * Whether an entry that says its bytes are in the database has other bytes on disk.
- * The conversion of another store writes its text to every name of a hard link, the
- * ones in this store included, and the file here can have been saved since. Asked
+ * In earlier versions the conversion of another store wrote its text to every name of a
+ * hard link, the ones in this store included, and the file here can have been saved since. Asked
  * of a hard link only: an upload is never one, and its bytes are the only copy.
  */
 export async function hardLinkDiffersOnDisk(

@@ -61,6 +61,7 @@ const closing = text('character_read: false');
 const calm = text('mood: calm');
 
 const links = () => getRepositories().docMountFileLinks;
+const entryAt = async (relativePath: string) => (await links().findByMountPointAndPath(store, relativePath))!;
 const mount = async (id = store) => (await getRepositories().docMountPoints.findById(id))!;
 const scan = async (id = store) => scanMountPoint(await mount(id));
 const at = (relativePath: string) => path.join(root, relativePath);
@@ -335,7 +336,7 @@ afterEach(async () => {
     if (finder === 'the scan') await scan();
     else {
       // The old names are reported gone before the new ones are met.
-      for (const gone of ['a/notes.md', 'a/notes.txt', 'letter.md']) await removeMountFile(store, gone);
+      for (const gone of ['a/notes.md', 'a/notes.txt', 'letter.md']) await removeMountFile(store, await entryAt(gone));
       for (const met of ['b/notes.txt', 'letter.txt']) await processMountFile(await mount(), at(met), met);
     }
     expect([await flagsAt('b/notes.txt'), await flagsAt('letter.txt')]).toEqual([CLOSED, CLOSED]);
@@ -950,11 +951,12 @@ describe('a closed Markdown file that Quilltap itself takes off the disk', () =>
     ({ id: store, root } = await openStore('filesystem'));
     await put('sealed.md', closing);
     await scan();
+    const { id: linkId } = await entryAt('sealed.md');
     const freed = await fileWithOneName(at('sealed.md'));
     await fs.rm(at('sealed.md'));
-    await removeMountFile(store, 'sealed.md');
+    await removeMountFile(store, await entryAt('sealed.md'));
     expect(remembered().size).toBe(1);
-    await changeFolderStoreIndex({ kind: 'file-removed', file: { mountPointId: store, relativePath: 'sealed.md' }, freed: freed! });
+    await changeFolderStoreIndex({ kind: 'file-removed', linkId, file: { mountPointId: store, relativePath: 'sealed.md' }, freed: freed! });
     expect(remembered().size).toBe(0);
   });
 
@@ -965,7 +967,7 @@ describe('a closed Markdown file that Quilltap itself takes off the disk', () =>
     const linkId = (await links().findByMountPointAndPath(store, 'sealed.md'))!.id;
     const freed = await fileWithOneName(at('sealed.md'));
     await fs.rm(at('sealed.md'));
-    await removeMountFile(store, 'sealed.md');
+    await removeMountFile(store, await entryAt('sealed.md'));
     expect(remembered().size).toBe(1);
     const place = (relativePath: string) => ({ mountPointId: store, relativePath });
     await changeFolderStoreIndex({ kind: 'file-moved', linkId, from: place('sealed.md'), to: place('moved.md'), freed: freed! });

@@ -68,6 +68,8 @@ export interface ConvertResult {
   documentsWritten: number
   blobsWritten: number
   filesSkipped: number
+  /** Files that stay in the folder only, because an uploaded file has the same path. */
+  leftBesideUploads?: string[]
   errors: Array<{ relativePath: string; error: string }>
 }
 
@@ -196,7 +198,11 @@ export function convertCompleteMessage({ convertResult: cr, previousBasePath }: 
   const suffix = previousBasePath
     ? `. Your original files at ${previousBasePath} remain on disk and are yours to keep or delete.`
     : '. Your original files remain on disk.'
-  return `Converted to database: ${partsA.join(', ')}${suffix}`
+  const left = cr.leftBesideUploads ?? []
+  const leftBehind = left.length > 0
+    ? ` Not in the store, because an uploaded file has the same name: ${left.slice(0, 3).join(', ')}${left.length > 3 ? ` and ${left.length - 3} more` : ''}.`
+    : ''
+  return `Converted to database: ${partsA.join(', ')}${suffix}${leftBehind}`
 }
 
 /**

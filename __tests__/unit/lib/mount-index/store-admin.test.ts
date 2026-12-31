@@ -166,6 +166,7 @@ function makeRepos(store: DocMountPoint | null, calls: string[] = []) {
       }),
     },
     docMountFileLinks: {
+      findMovedByConversion: jest.fn(async () => []),
       sweepOrphanedFiles: jest.fn(async () => {
         calls.push('sweep');
         return 3;
@@ -783,7 +784,7 @@ describe('convertStoreToDatabase', () => {
     const calls: string[] = [];
     makeRepos(makeStore({ mountType: 'filesystem', basePath: '/vault' }), calls);
     jest.mocked(convertMountPointToDatabase).mockResolvedValue({
-      mountPointId: 'mp-1', filesMigrated: 1, filesAlreadyInDatabase: 0, documentsWritten: 1, blobsWritten: 0, filesSkipped: 0, errors: [],
+      mountPointId: 'mp-1', filesMigrated: 1, filesAlreadyInDatabase: 0, documentsWritten: 1, blobsWritten: 0, filesSkipped: 0, leftBesideUploads: [], errors: [],
     });
 
     const result = await convertStoreToDatabase('mp-1');
@@ -799,7 +800,7 @@ describe('convertStoreToDatabase', () => {
     makeRepos(makeStore({ mountType: 'filesystem', basePath: '/vault' }), calls);
     jest.mocked(convertMountPointToDatabase).mockImplementation(async () => {
       await new Promise((resolve) => setImmediate(resolve));
-      return { mountPointId: 'mp-1', filesMigrated: 1, filesAlreadyInDatabase: 0, documentsWritten: 1, blobsWritten: 0, filesSkipped: 0, errors: [] };
+      return { mountPointId: 'mp-1', filesMigrated: 1, filesAlreadyInDatabase: 0, documentsWritten: 1, blobsWritten: 0, filesSkipped: 0, leftBesideUploads: [], errors: [] };
     });
 
     const outcomes = await Promise.allSettled([convertStoreToDatabase('mp-1'), convertStoreToDatabase('mp-1')]);

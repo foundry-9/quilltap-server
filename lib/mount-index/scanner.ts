@@ -17,6 +17,7 @@ import fs from 'fs/promises';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { getRepositories } from '@/lib/repositories/factory';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { convertBufferToPlainText, type SupportedFileType } from './converters';
 import { chunkStoreFile } from './chunker';
 import { textFileTypeFor } from './text-file-types';
@@ -31,6 +32,10 @@ import {
 } from './hard-link-names';
 import { namesOnDisk } from './names-on-disk';
 import { mayHaveFrontmatter } from './unindexed-file-policy';
+import { HeldUploadError } from '@/lib/database/repositories/held-upload-error';
+import { dropDiskEntry } from './disk-entry';
+import { settleConvertedEntries } from './converted-entries';
+import { isGoneFromDisk } from './indexed-place';
 import { withIndexPathLock } from './index-path-lock';
 import { detectNativeText } from './path-utils';
 import { isEvictedCloudPlaceholder } from '@/lib/files/cloud-placeholder';
@@ -95,6 +100,8 @@ export type ProcessFileOutcome =
   | { status: 'names-unknown' }
   /** A file its store does not index, whose entry stays only to keep it closed. */
   | { status: 'closure-kept' }
+  /** Another program put the file at the path of an upload with other bytes, whose only copy is in the database. The entry stays the upload's. */
+  | { status: 'beside-upload' }
   | { status: 'new'; chunksCreated: number }
   | { status: 'modified'; chunksCreated: number };
 
@@ -361,7 +368,7 @@ async function pruneFolderRowsWithoutDirectory(
   if (gone.size === 0) return 0;
 
   // Only now is the store's link list worth reading: most scans find nothing gone.
-  const links = await repos.docMountFileLinks.findByMountPointId(mountPoint.id);
+  const links = await withStrictRepositoryFailures(() => repos.docMountFileLinks.findByMountPointId(mountPoint.id));
   const filedUnder = new Set(links.map(link => link.folderId).filter((id): id is string => !!id));
   const childRows = new Map<string, number>();
   for (const row of rows) {
@@ -401,6 +408,13 @@ type LinkFilesystemFileInput = Parameters<
  *    old sha, so the next scan sees the file as changed and does it again;
  *  - a new file's link is created first, with no chunks, and taken out again
  *    if its chunks cannot be written, so the next scan sees it as new.
+ *
+ * An upload can take the entry over at any moment, since it does not wait for the
+ * indexing lock. Both writes ask inside their own transactions, so either is refused
+ * and leaves the upload its bytes, its entry and its chunks.
+ *
+ * @throws HeldUploadError for a path that is an upload's by now, unless `link` says
+ *   that the file replaces it
  */
 async function recordIndexedFile(
   existingLinkId: string | null,
@@ -409,20 +423,23 @@ async function recordIndexedFile(
 ): Promise<void> {
   const repos = getRepositories();
   if (existingLinkId) {
-    await repos.docMountChunks.replaceForLink(existingLinkId, link.mountPointId, chunks);
+    await repos.docMountChunks.replaceForLink(
+      existingLinkId, link.mountPointId, chunks, link.replacesUpload ? {} : { forDiskFile: link.sha256 });
     await repos.docMountFileLinks.linkFilesystemFile({ ...link, chunkCount: chunks.length });
     return;
   }
   const created = await repos.docMountFileLinks.linkFilesystemFile({ ...link, chunkCount: 0 });
   try {
-    await repos.docMountChunks.replaceForLink(created.id, link.mountPointId, chunks);
+    await repos.docMountChunks.replaceForLink(created.id, link.mountPointId, chunks, { forDiskFile: link.sha256 });
   } catch (err) {
+    // The link is the upload's now, and not this pass's to take out.
+    if (err instanceof HeldUploadError) throw err;
     logger.warn('Could not write the chunks of a newly indexed file; taking its link out again', {
       mountPointId: link.mountPointId,
       relativePath: link.relativePath,
       error: getErrorMessage(err),
     });
-    await repos.docMountFileLinks.deleteWithGC(created.id).catch(gcErr => {
+    await dropDiskEntry(created, 'its chunks could not be written').catch(gcErr => {
       logger.warn('Could not take out the link of a file whose chunks failed; the next scan may skip it', {
         mountPointId: link.mountPointId,
         relativePath: link.relativePath,
@@ -473,7 +490,8 @@ interface ClosedBefore {
  * @param relativePath - Path relative to the mount point's basePath
  * @param options.force - Index the file even when its bytes are unchanged
  * @param options.overUpload - Quilltap wrote the file, perhaps over an upload kept
- *   in the database; an entry of that upload becomes the file's
+ *   in the database; an entry of that upload becomes the file's. Without it a file
+ *   with other bytes than the upload's is `beside-upload`: both are kept
  * @param options.asMarkdown - Read the text for frontmatter whatever the name: the
  *   file has just left a Markdown name or `Disguises/`, and its own text still closes it
  * @param options.closedAs - What closed the file its bytes were copied or moved from:
@@ -488,6 +506,30 @@ export async function processMountFile(
   if (isJobChild()) {
     throw new Error('processMountFile runs in the parent; the job child goes through changeFolderStoreIndex');
   }
+  try {
+    return await indexBehindLock(mountPoint, absolutePath, relativePath, options);
+  } catch (error) {
+    // An upload took the path while the file was being read.
+    if (!(error instanceof HeldUploadError)) throw error;
+    return besideUpload(mountPoint, relativePath);
+  }
+}
+
+/** The answer for a file at the path of an upload, which keeps its entry. */
+function besideUpload(mountPoint: DocMountPoint, relativePath: string): ProcessFileOutcome {
+  logger.debug('A file on disk is at the path of an upload kept in the database; both are kept, and the file is not indexed', {
+    mountPointId: mountPoint.id, relativePath,
+  });
+  return { status: 'beside-upload' };
+}
+
+/** {@link processMountFile}, less its answer for an upload that arrived meanwhile. */
+async function indexBehindLock(
+  mountPoint: DocMountPoint,
+  absolutePath: string,
+  relativePath: string,
+  options: { force?: boolean; overUpload?: boolean } & ClosedBefore,
+): Promise<ProcessFileOutcome> {
   const fileType = indexedFileType(mountPoint, relativePath);
   if (!fileType) {
     // A type the indexer reads was turned away by the store's patterns, and a
@@ -495,8 +537,11 @@ export async function processMountFile(
     if (mountPoint.mountType === 'database') return { status: 'unsupported' };
     const unindexedType = detectFileType(relativePath);
     if (unindexedType) {
-      return withIndexPathLock(mountPoint.id, relativePath, () =>
-        keepUnindexedFileClosed(mountPoint, absolutePath, relativePath, unindexedType, options));
+      return withIndexPathLock(mountPoint.id, relativePath, async () => {
+        const replaced = !!options.overUpload && await giveReplacedUploadsEntry(mountPoint, absolutePath, relativePath);
+        const outcome = await keepUnindexedFileClosed(mountPoint, absolutePath, relativePath, unindexedType, options);
+        return replaced && outcome.status === 'unsupported' ? { status: 'modified', chunksCreated: 0 } : outcome;
+      });
     }
     return withIndexPathLock(mountPoint.id, relativePath, () =>
       refreshUnreadableFile(mountPoint, absolutePath, relativePath, !!options.overUpload),
@@ -541,7 +586,9 @@ export async function closeNamesOnDisk(absolutePath: string, { onlyLeftOut = fal
       if (onlyLeftOut && indexedFileType(store, relativePath)) continue;
       try {
         const outcome = await processMountFile(store, name, relativePath, { asMarkdown: true });
-        if (outcome.status !== 'unsupported') closed++;
+        // The entry is the upload's, and cannot say that the file beside it is closed.
+        if (outcome.status === 'beside-upload') failed++;
+        else if (outcome.status !== 'unsupported') closed++;
         if ((outcome.status === 'new' || outcome.status === 'modified') && outcome.chunksCreated > 0) {
           const { enqueueEmbeddingJobsForMountPoint } = await import('./embedding-scheduler');
           await enqueueEmbeddingJobsForMountPoint(store.id);
@@ -570,8 +617,8 @@ export async function closeNamesOnDisk(absolutePath: string, { onlyLeftOut = fal
  * an entry that names a file on disk follows the file's bytes (#1032). Only
  * the content row, size and date change: the caption, the link's own text and
  * its chunks were never derived from the bytes, and nothing is extracted. An
- * entry whose bytes the store keeps in the database is not the disk's to change,
- * except after Quilltap has itself written the file over it (`overUpload`): the
+ * entry whose bytes the store keeps in the database is not the disk's to change
+ * (`beside-upload` when the file has other bytes), except after Quilltap has itself written the file over it (`overUpload`): the
  * entry then becomes the file's, or it would go on serving the replaced bytes.
  */
 async function refreshUnreadableFile(
@@ -581,15 +628,20 @@ async function refreshUnreadableFile(
   overUpload: boolean,
 ): Promise<ProcessFileOutcome> {
   const repos = getRepositories();
-  const existing = await repos.docMountFileLinks.findByMountPointAndPath(mountPoint.id, relativePath);
+  const existing = await withStrictRepositoryFailures(() => repos.docMountFileLinks.findByMountPointAndPath(mountPoint.id, relativePath));
   const replacesUpload = overUpload && existing?.source === 'database';
-  if (!existing || (existing.source !== 'filesystem' && !replacesUpload)) return { status: 'unsupported' };
+  if (!existing) return { status: 'unsupported' };
 
   const stat = await fs.stat(absolutePath);
   if (isEvictedCloudPlaceholder(stat)) return { status: 'in-cloud' };
 
   const bytes = await fs.readFile(absolutePath);
   const sha256 = sha256OfBuffer(bytes);
+  if (existing.source === 'database' && !replacesUpload) {
+    // The copy a Deconvert left beside an upload the store's patterns do not
+    // admit has the same bytes: nothing to tell anybody.
+    return existing.sha256 === sha256 ? { status: 'unsupported' } : besideUpload(mountPoint, relativePath);
+  }
   // Nothing is converted here, so `failed` can only be a scan's note that it
   // could not read the file. It has been read now.
   const failedBefore = existing.conversionStatus === 'failed';
@@ -622,6 +674,7 @@ async function refreshUnreadableFile(
     allowEmbed: existing.allowEmbed,
     allowCharacterRead: existing.allowCharacterRead,
     allowCharacterWrite: existing.allowCharacterWrite,
+    replacesUpload,
   });
   logger.debug('Recorded the new bytes of an indexed file the indexer does not read', {
     mountPointId: mountPoint.id,
@@ -632,6 +685,25 @@ async function refreshUnreadableFile(
     toSha256: sha256,
   });
   return { status: 'modified', chunksCreated: 0 };
+}
+
+/**
+ * After Quilltap has written a file over an upload at a path its store's patterns
+ * leave out: the entry becomes the file's, as a picture's does, and loses the
+ * chunks of the replaced text. Left as it was, it would still be an upload, with
+ * the older version, beside the file. The next scan drops it, as the patterns ask.
+ * Answers whether there was such an upload.
+ */
+async function giveReplacedUploadsEntry(mountPoint: DocMountPoint, absolutePath: string, relativePath: string): Promise<boolean> {
+  const { docMountFileLinks, docMountChunks } = getRepositories();
+  const upload = await withStrictRepositoryFailures(() => docMountFileLinks.findByMountPointAndPath(mountPoint.id, relativePath));
+  if (upload?.source !== 'database') return false;
+  if ((await refreshUnreadableFile(mountPoint, absolutePath, relativePath, true)).status !== 'modified') return false;
+  const own = await withStrictRepositoryFailures(() => docMountFileLinks.findByMountPointAndPath(mountPoint.id, relativePath));
+  if (own && own.id === upload.id && own.sha256 !== upload.sha256) {
+    await docMountChunks.replaceForLink(own.id, mountPoint.id, [], { forDiskFile: own.sha256 });
+  }
+  return true;
 }
 
 /**
@@ -653,7 +725,7 @@ async function keepUnindexedFileClosed(
   const native = detectNativeText(relativePath);
   if (native === null || native === 'markdown' || isUnderDisguisesFolder(relativePath)) return { status: 'unsupported' };
   const repos = getRepositories();
-  const existing = await repos.docMountFileLinks.findByMountPointAndPath(mountPoint.id, relativePath);
+  const existing = await withStrictRepositoryFailures(() => repos.docMountFileLinks.findByMountPointAndPath(mountPoint.id, relativePath));
   if (existing?.source === 'database') return { status: 'unsupported' };
   const wasClosed = existing !== null && isClosedBeyondPath(relativePath, flagsOf(existing));
   const isKnownClosed = wasClosed || asMarkdown || isClosedBeyondPath(relativePath, closedAs);
@@ -669,7 +741,8 @@ async function keepUnindexedFileClosed(
     && !(await isClosedFileRenamed(mountPoint.id, relativePath, { absolutePath, bytes, sha256 }))) return { status: 'unsupported' };
   const policy = strictestPolicy(closedAs, policyFor(relativePath, 'markdown', text));
   if (!isClosedBeyondPath(relativePath, policy)) {
-    if (wasClosed) await repos.docMountFileLinks.deleteWithGC(existing.id);
+    // An upload can have taken the entry over while the file was read.
+    if (wasClosed && !(await dropDiskEntry(existing, 'no longer asks to be closed'))) return besideUpload(mountPoint, relativePath);
     logger.debug('A file its store does not index no longer asks to be closed', { mountPointId: mountPoint.id, relativePath, wasClosed });
     return { status: 'unsupported' };
   }
@@ -712,8 +785,9 @@ async function indexFileOnDisk(
   absolutePath: string,
   relativePath: string,
   fileType: SupportedFileType,
-  { force: forced = false, asMarkdown = false, closedAs: closedBefore, onUnknownNames }: {
+  { force: forced = false, overUpload = false, asMarkdown = false, closedAs: closedBefore, onUnknownNames }: {
     force?: boolean;
+    overUpload?: boolean;
     /** Told when the file is closed as Markdown and the disk has more names of it than the index. */
     onUnknownNames?: () => void;
   } & ClosedBefore,
@@ -732,10 +806,15 @@ async function indexFileOnDisk(
   // One read: the bytes that are hashed are the bytes that are chunked.
   const bytes = await fs.readFile(absolutePath);
   const sha256 = sha256OfBuffer(bytes);
-  const existing = await repos.docMountFileLinks.findByMountPointAndPath(
+  const existing = await withStrictRepositoryFailures(() => repos.docMountFileLinks.findByMountPointAndPath(
     mountPoint.id,
     relativePath
-  );
+  ));
+  // The entry of an upload is not the disk's, unless Quilltap wrote the file over
+  // it. A file with the very same bytes takes it over all the same: nothing is lost.
+  const isUploads = existing?.source === 'database';
+  if (isUploads && existing.sha256 !== sha256 && !overUpload) return besideUpload(mountPoint, relativePath);
+  const adoptsUpload = isUploads && existing.sha256 === sha256;
   // The file's hard links: one with a Markdown name gives the text frontmatter
   // under every name. The text is what that is read from.
   const names = await otherNamesOf({ absolutePath, bytes, sha256, nlink: stat.nlink, entry: existing });
@@ -747,12 +826,16 @@ async function indexFileOnDisk(
     || (existing?.sha256 !== sha256 && await isClosedFileRenamed(mountPoint.id, relativePath, { absolutePath, bytes, sha256 }));
   const hasFrontmatter = fileType === 'markdown' || readsAsMarkdown;
   // Under a Markdown name the text says it all.
-  const closedAs = (fileType === 'markdown' ? undefined : closedBefore) ?? DEFAULT_DOCUMENT_POLICY;
+  const closedByCaller = (fileType === 'markdown' ? undefined : closedBefore) ?? DEFAULT_DOCUMENT_POLICY;
+  // The same bytes open nothing that their entry closes.
+  const closedAs = adoptsUpload ? strictestPolicy(closedByCaller, flagsOf(existing)) : closedByCaller;
   // An entry closed because its text could not be read when it moved says nothing of the
   // text, and one kept while the store left the file out has no chunks of it. Nor is
   // one a scan could not index known to hold what its file does: its hash may be of
   // bytes that were never chunked, as when it was kept only to close the file (#1161).
-  const force = forced || (existing !== null && (isClosedUnread(existing) || isClosureOnly(existing) || isFailedScan(existing) || lacksItsChunks(existing)));
+  const force = forced || (existing !== null && (isClosedUnread(existing) || isClosureOnly(existing) || isFailedScan(existing) || lacksItsChunks(existing)))
+    // Nor may the text of an upload ever have been chunked.
+    || (adoptsUpload && !existing.chunkCount);
   if (names.markdown === 'unknown' && !hasFrontmatter && (force || existing?.sha256 !== sha256)) {
     // Closed flags would hold for good, and open ones would let search have the
     // text. Until its names can be looked for, the gates ask the file itself.
@@ -770,6 +853,27 @@ async function indexFileOnDisk(
       relativePath,
     });
   } else if (existing && existing.sha256 === sha256) {
+    if (adoptsUpload) {
+      await repos.docMountFileLinks.linkFilesystemFile({
+        mountPointId: mountPoint.id,
+        relativePath,
+        fileName: path.basename(relativePath),
+        fileType,
+        sha256,
+        fileSizeBytes: stat.size,
+        lastModified: stat.mtime.toISOString(),
+        conversionStatus: existing.conversionStatus,
+        conversionError: existing.conversionError ?? null,
+        plainTextLength: existing.plainTextLength ?? null,
+        chunkCount: existing.chunkCount ?? 0,
+        allowEmbed: existing.allowEmbed,
+        allowCharacterRead: existing.allowCharacterRead,
+        allowCharacterWrite: existing.allowCharacterWrite,
+      });
+      logger.debug('A file on disk with the bytes of an upload took its entry over', {
+        mountPointId: mountPoint.id, relativePath, linkId: existing.id,
+      });
+    }
     // The lookup above is case-insensitive, so the same bytes under a
     // re-cased name are still "unchanged". The disk names the file: take its
     // spelling, and keep the chunks and embeddings.
@@ -831,6 +935,7 @@ async function indexFileOnDisk(
     fileSizeBytes: stat.size,
     lastModified: stat.mtime.toISOString(),
     conversionStatus: 'converted' as const,
+    replacesUpload: overUpload,
   };
 
   if (!text || text.trim().length === 0) {
@@ -872,7 +977,7 @@ async function indexFileOnDisk(
   }, chunks);
   await closeOtherNames(relativePath, rawText, names);
   if (isClosedBeyondPath(relativePath, policy) || (hasFrontmatter && textCloses(rawText)) || isUnderDisguisesFolder(relativePath)) {
-    const entry = await repos.docMountFileLinks.findByMountPointAndPath(mountPoint.id, relativePath);
+    const entry = await withStrictRepositoryFailures(() => repos.docMountFileLinks.findByMountPointAndPath(mountPoint.id, relativePath));
     if (entry) await noteClosedInPlace(entry, absolutePath, lookedAt);
   }
 
@@ -916,7 +1021,8 @@ const isClosureOnly = (
   && (isClosedBeyondPath(entry.relativePath, flagsOf(entry)) || isUnderDisguisesFolder(entry.relativePath));
 
 /**
- * Whether a scan marked the entry as one it could not index (`scanMountPoint`).
+ * Whether a scan marked the entry as one it could not index (`scanMountPoint`), or an
+ * unfinished Convert gave it back without the text of its new bytes (`returnToDisk`).
  * The mark replaces whatever the status said before, so nothing can be told from
  * it but that the file is to be indexed again, changed or not.
  */
@@ -946,36 +1052,48 @@ function isClosedUnread(
 }
 
 /**
- * Remove a file and its chunks from the mount index. Waits for any indexer
- * of the same file to finish first, so a removal never lands between another
- * pass's lookup of the link and its write.
+ * Remove a file that is no longer on disk, and its chunks, from the mount index.
+ * Waits for any indexer of the same file to finish first, so a removal never lands
+ * between another pass's lookup of the link and its write.
+ *
+ * Only the entry the caller decided about goes. Another one that is at its path by
+ * now stays, and so does the entry itself when an upload has taken it over
+ * meanwhile (an upload to a taken path keeps the entry's id): the disk has
+ * nothing to say of an upload, whose only bytes are in the database.
  *
  * @param mountPointId - The mount point containing the file
- * @param relativePath - Path relative to the mount point's basePath
+ * @param entry        - The file's index entry, as the caller read it
  * @param options.unless - Asked behind the file's indexing lock, just before
  *                         the removal: true leaves the record where it is
  * @returns true if a record was removed, false if none existed or it was kept
  */
 export async function removeMountFile(
   mountPointId: string,
-  relativePath: string,
+  entry: { id: string; relativePath: string },
   options: { unless?: () => Promise<boolean> } = {},
 ): Promise<boolean> {
+  const { relativePath } = entry;
   return withIndexPathLock(mountPointId, relativePath, async () => {
     const repos = getRepositories();
 
-    const existing = await repos.docMountFileLinks.findByMountPointAndPath(
+    const existing = await withStrictRepositoryFailures(() => repos.docMountFileLinks.findByMountPointAndPath(
       mountPointId,
       relativePath
-    );
+    ));
     if (!existing) return false;
+    if (existing.id !== entry.id) {
+      logger.debug('Kept a file in the index: it is not the one that was to be removed', {
+        mountPointId, relativePath, linkId: existing.id, askedFor: entry.id,
+      });
+      return false;
+    }
     if (await options.unless?.()) {
       logger.debug('Kept a file in the index: its removal no longer applies', { mountPointId, relativePath });
       return false;
     }
 
+    if (!(await dropDiskEntry(existing, 'its file has gone from disk'))) return false;
     noteEntryGone(existing);
-    await repos.docMountFileLinks.deleteWithGC(existing.id);
     logger.debug('Removed a file from the index', { mountPointId, relativePath });
     return true;
   });
@@ -1034,16 +1152,6 @@ export async function staysClosedUnindexed(
       mountPointId: mountPoint.id, relativePath: entry.relativePath, kept, error: getErrorMessage(err),
     });
     return kept;
-  }
-}
-
-/** Whether nothing is at an entry's path. Not when the disk cannot say. */
-async function isGoneFromDisk(mountPoint: DocMountPoint, relativePath: string): Promise<boolean> {
-  try {
-    await fs.stat(await resolveInside(mountPoint.basePath, relativePath, { realpath: true }));
-    return false;
-  } catch (err) {
-    return isNotThereError(err);
   }
 }
 
@@ -1232,6 +1340,15 @@ export async function scanMountPoint(
   await markScanning();
 
   try {
+    // The entries of a Convert that did not finish, where nothing has given them
+    // back to their files yet (the folder was away). Without it they stay as uploads
+    // do, and nothing is lost.
+    await settleConvertedEntries(mountPoint.id).catch((error) => {
+      logger.warn('Could not give the entries of an unfinished conversion back to their files', {
+        mountPointId: mountPoint.id, error: getErrorMessage(error),
+      });
+    });
+
     // 2. Walk filesystem to get all matching files
     const unreadableDirs: string[] = [];
     const filesOnDisk = await walkDirectory(
@@ -1282,6 +1399,13 @@ export async function scanMountPoint(
             continue;
           case 'closure-kept':
             continue;
+          case 'beside-upload':
+            unread.push(relativePath);
+            logger.warn('A file in the store\'s folder has the path of an uploaded file; it is not indexed', {
+              mountPointId: mountPoint.id, relativePath,
+            });
+            result.errors.push(`${relativePath}: an uploaded file kept in the database has this path too, so the file in the folder is not indexed; rename or move the file to keep both, and the uploaded file stays under this name`);
+            continue;
           case 'new':
             result.filesNew++;
             result.chunksCreated += outcome.chunksCreated;
@@ -1302,7 +1426,7 @@ export async function scanMountPoint(
 
         // Try to mark the link as failed if it exists in DB.
         const existing = existingByPath.get(foldStorePath(relativePath));
-        if (existing) {
+        if (existing && existing.source !== 'database') {
           await repos.docMountFileLinks.update(existing.id, {
             conversionStatus: 'failed',
             conversionError: publicErrorMessage(fileError),
@@ -1345,7 +1469,7 @@ export async function scanMountPoint(
       }
       if (await staysClosedUnindexed(mountPoint, existing)) continue;
       try {
-        const removed = await removeMountFile(mountPoint.id, existing.relativePath, {
+        const removed = await removeMountFile(mountPoint.id, existing, {
           unless: async () => {
             const onDisk = await isListedOnDiskNow(mountPoint, existing.relativePath);
             if (onDisk) keptOnDisk++;

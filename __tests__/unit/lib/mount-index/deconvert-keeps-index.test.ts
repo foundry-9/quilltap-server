@@ -550,7 +550,7 @@ describe('a picture in a store moved out to a folder (#1032)', () => {
     await fs.mkdir(path.dirname(abs()), { recursive: true });
     await fs.writeFile(abs(), blue);
 
-    expect(await processMountFile(onDisk, abs(), PICTURE)).toEqual({ status: 'unsupported' });
+    expect(await processMountFile(onDisk, abs(), PICTURE)).toEqual({ status: 'beside-upload' });
 
     expect(await row()).toMatchObject({ id: link.id, source: 'database', sha256: sha(red) });
     expect(count('doc_mount_blobs')).toBe(1);

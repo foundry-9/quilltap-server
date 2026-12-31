@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 155 of 543 rows have landed; the last is S16.P1 (2026-12-29). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 164 of 544 rows have landed; the last is S9.P2 (2026-12-30). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -112,7 +112,7 @@ The high-severity faults that need nothing built and stop for nobody, with one r
 | S8.P2 | A move between kinds checks its source |  | B |  | #1181 (L158) | 2026-12-28 |
 | S8.P3 | Uploads honor both preconditions |  | B |  | #1182 (L163), #1183 (L164) | 2026-12-28 |
 | S8.P4 | Replace by upload keeps the file | S8.P3 | B W | deferrable | #1193 (L159), #1194 (L167), #1195 (L168) | 2026-12-28 |
-| S9.P2 | The database's only copy is not dropped from the disk side |  | B |  | L174, L179 | |
+| S9.P2 | The database's only copy is not dropped from the disk side |  | B |  | #1323 (L174), #1324 (L179) | 2026-12-30 |
 | S9.P1 | Watchers and claims that hold |  | B |  | #1197 (L173), #1198 (L177), #1199 (L180) | 2026-12-28 |
 | S9.P3 | What may be deconverted, and empty folders |  | B W |  | #1213 (L175), #1214 (L182) | 2026-12-28 |
 | S10.P2 | An updater that refuses a block it cannot read |  | B |  | #1184 (L187) | 2026-12-28 |
@@ -844,6 +844,7 @@ Rows added during the run. Each gathers cases that landed rows left behind and t
 | S10.P30 | Cases left by S10.P27 | S10.P27 |  |  |  |  |
 | S12.P44 | Cases left by S12.P38, S12.P39 | S12.P38, S12.P39 | B |  | L431, L432, L433 |  |
 | S9.P28 | Cases left by S9.P24 | S9.P24 | B |  | L434 |  |
+| S9.P29 | Cases left by S9.P2 | S9.P2 | B |  | #1472 |  |
 | S14.P31 | Cases left by S14.P28 | S14.P28 | B |  | L435, L436 |  |
 | S3.P29 | Cases left by S3.P24 | S3.P24 |  |  |  |  |
 | S17.P42 | Cases left by S17.P37, S17.P38 | S17.P37, S17.P38 |  |  |  |  |
@@ -1043,6 +1044,8 @@ Two more faults came out of these passes, each with a follow-up row: a backup le
 
 Decisions made or changed during the run, rows struck or added, and stage reports. Newest first.
 
+- 2026-12-30 — S9.P2 landed, brought up to date with `main` from the commit kept on 2026-12-28. Its readers found one regression before it landed (a file moved out of a deconverted store stayed listed there), which the row fixes. Five cases it leaves are filed as #1472 to #1475; #1472 is a fault in what the row itself changed, so it has a row, S9.P29 (D22).
+- 2026-12-30 — The owner slowed the run (D24): one row at a time for the rest of the week, with no lane runs. A row is built, read by its two readers, gated on `main`, landed and pushed before the next one starts, and the coordinator looks at each push's CI while the next row is built.
 - 2026-12-29 — The owner reviewed the run before the fifth lane run and ruled on three things (D21 to D23): the foundations go first, a case that a landed row leaves is filed as an issue and not queued, and basic rows that no foundation touches may go to a coding tool outside the run. By then 67 of the 164 rows of stages 1 to 6 had landed, 7 of the 299 of stages 7 to 26, and 42 of the 80 follow-up rows. Ten rows that the fourth run had finished and parked were landed by hand, which made 116 of 543. The fifth run takes stages 7 to 10 with the rows they need, 59 rows. Five of them wait for the next run: S4.P18 requires a live measurement of the server's event loop once room turns run there (S4.P17), and S4.P19, S4.P20, S4.P25 and S4.P26 need S4.P18. At most two rows of a spec are now in flight at once, three in S1, and the landing settles conflicts in documents and count lists itself. The machine slept for six hours of the night of the fourth run.
 - 2026-12-29 — The fourth lane run was ended early, by the coordinator, after it had landed 40 rows, because rows built before two counting gates landed (hidden repository failures, S1.P9; repository mocks made by hand, S17.P12) had no rule for meeting them: three gates on `main` went red and were each mended by one follow-up commit, and finished rows were turned away when they were brought up to date. The rule is now in the run's command file and in every row's notes. For the fifth run: a conflict in the generated API reference is settled on `main` by its generator; a rebased row that fails a test `main` fails without it makes the run gate `main` first; "close the class" has a second way, which keeps a row inside its phase; the lane's test step also runs the 83 gates that read the source through a helper; the gate on `main` runs after every eight rows; twelve lanes. D20: the owner ruled that the daily clean-up of a quiet chat may delete only superseded story backdrops and outfit avatars; L358 moves from S6.P26 to S11.P11. S13.P31 is cut back to its three items, gets flag W, and its wider work is a head start for S1.P21.
 

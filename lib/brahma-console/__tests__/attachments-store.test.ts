@@ -129,7 +129,7 @@ describe('discardConsoleAttachment', () => {
       mountPoint: 'general-mp',
       filePath: 'Brahma/a.webp',
     })
-    expect(deleteDocument).toHaveBeenCalledWith(expect.objectContaining({ relativePath: 'Brahma/a.webp' }))
+    expect(deleteDocument).toHaveBeenCalledWith(expect.objectContaining({ relativePath: 'Brahma/a.webp' }), { linkId: 'inBrahma' })
   })
 
   it('keeps a file the operator moved', async () => {
