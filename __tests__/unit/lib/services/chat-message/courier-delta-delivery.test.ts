@@ -33,7 +33,7 @@ async function park(rows: object[], options: {
 } = {}) {
   const addMessage = jest.fn(async (_chatId: string, _row: unknown) => undefined)
   await dispatchCourierTransport({
-    repos: { chats: { addMessage, update: jest.fn(), getMessages: async () => rows } } as never,
+    repos: { chats: { addMessage, update: jest.fn(), readEveryEvent: async () => ({ rows, skipped: [] }) } } as never,
     chatId: 'chat-1',
     chat: {
       id: 'chat-1',

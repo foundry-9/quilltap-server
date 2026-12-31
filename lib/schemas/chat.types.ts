@@ -691,7 +691,9 @@ export const MessageEventSchema = z.object({
    * character is known to have had it. The placeholder's reply arrives later,
    * on another request, so the debt waits here: resolving the turn marks the
    * informs consumed and the letters alerted; cancelling it deletes the row,
-   * which leaves both pending. Null when nothing is owed. Never sent to the
+   * which leaves both pending. `stillParked` is not a debt: it names the other
+   * seats' turns that were waiting when the bundle was made, for the checkpoint
+   * the paste writes. Null when there is nothing to record. Never sent to the
    * client.
    */
   pendingExternalDelivery: z.object({
@@ -700,6 +702,8 @@ export const MessageEventSchema = z.object({
       vaultId: UUIDSchema,
       paths: z.array(z.string()),
     }).nullable(),
+    // Rows of other seats that waited for a paste when this bundle was made.
+    stillParked: z.array(UUIDSchema).optional(),
   }).nullable().optional(),
 });
 
@@ -1288,11 +1292,14 @@ export const ChatMetadataBaseSchema = z.object({
 
   /**
    * The Courier — per-character delta-mode checkpoints. JSON shape:
-   *   { [characterId]: { lastResolvedMessageId: UUID, resolvedAt: ISOString } }
+   *   { [characterId]: { lastResolvedMessageId: UUID, renderedAt: ISOString, stillParked: UUID[] } }
+   * Read and made only by `lib/llm/courier/checkpoint.ts`. Rows written before
+   * 5.1 have `resolvedAt`, the time of the paste, in place of the last two.
    * Set on every successful `resolve-external-turn`. The orchestrator consults
    * this when the responding character's profile has `courierDeltaMode` on:
    * a checkpoint present for the character means the next Courier turn for
-   * that character renders only messages newer than `resolvedAt`, on the
+   * that character renders only messages newer than `renderedAt` (when the
+   * answered bundle was made) and the replies `stillParked` has had since, on the
    * assumption that the external LLM client still remembers everything up
    * through the last paste. Null on chats that have never used a Courier
    * profile.

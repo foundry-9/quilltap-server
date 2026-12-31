@@ -436,6 +436,22 @@ describe('remintChatMessageIds', () => {
     expect(result.chatPatch.courierCheckpoints).toEqual({ c: { lastResolvedMessageId: 'new-b', resolvedAt: 'x' } })
   })
 
+  it('moves the waiting turns a checkpoint and a parked bundle name, and keeps an id it does not know', () => {
+    const newIds = ['new-a', 'new-b']
+    const result = remintChatMessageIds(
+      { courierCheckpoints: { c: { lastResolvedMessageId: REPLY_A, renderedAt: 'x', stillParked: [REPLY_B, 'gone'] } } },
+      [
+        message(REPLY_A),
+        message(REPLY_B, { pendingExternalDelivery: { informRowIds: [], mailAlertsOwed: null, stillParked: [REPLY_A, 'gone'] } }),
+      ] as never,
+      () => newIds.shift()!
+    )
+    expect(result.chatPatch.courierCheckpoints).toEqual({
+      c: { lastResolvedMessageId: 'new-a', renderedAt: 'x', stillParked: ['new-b', 'gone'] },
+    })
+    expect(result.messages[1]).toMatchObject({ pendingExternalDelivery: { stillParked: ['new-a', 'gone'] } })
+  })
+
   it('drops Courier checkpoints it cannot read', () => {
     const result = remintChatMessageIds({ courierCheckpoints: 'not json' as never }, [] as never)
     expect(result.chatPatch.courierCheckpoints).toBeNull()

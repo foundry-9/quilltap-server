@@ -34,6 +34,7 @@ import type { ChatInform } from '@/lib/schemas/chat-inform.types';
 import type { IdMappingState } from './types';
 import { remapImportedMessageId } from './message-id-remap';
 import { remapCharacterKeyedChatFields } from '@/lib/chat/character-keyed-fields';
+import { withStillParkedIds } from '@/lib/llm/courier/checkpoint';
 import { resolveStoredFile, storedFileUrl } from '@/lib/files/stored-file-ref';
 import type { MessageEvent } from '@/lib/schemas/chat.types';
 import { stillThere } from '@/lib/database/repository-errors';
@@ -167,6 +168,8 @@ export function remapDeliveryInforms(
  * id, whether or not its chat kept its own, and the messages are written
  * before the informs. Unless the message follows, resolving the turn in the
  * copy spends nothing and the character is given the inform again (#1023).
+ * The delivery written back is the bundle's own, so the waiting turns it names
+ * (`stillParked`) are moved to their new ids here too.
  * A failure is a warning, unless `abortOn` says it must stop the chat.
  */
 export async function reconcileCourierDeliveries(
@@ -189,7 +192,9 @@ export async function reconcileCourierDeliveries(
       const messageId = remapImportedMessageId(idMaps, chat.id, message.id);
       if (!messageId) continue; // The message did not land.
       try {
-        const updated = await repos.chats.updateMessage(chatId, messageId, { pendingExternalDelivery: remapped });
+        const updated = await repos.chats.updateMessage(chatId, messageId, {
+          pendingExternalDelivery: withStillParkedIds(remapped, (id) => remapImportedMessageId(idMaps, chat.id, id) ?? id),
+        });
         if (!updated) {
           moduleLogger.warn('Imported Courier message was not there to take its new inform ids', { chatId, messageId });
           continue;

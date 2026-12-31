@@ -162,20 +162,8 @@ export function renderCourierRequestAsMarkdown(input: RenderCourierRequestInput)
 // ============================================================================
 
 /**
- * Per-character delta-mode checkpoint stored on the chat row. The orchestrator
- * consults this to decide whether to render the full bundle (no checkpoint =
- * first turn for this character) or the delta bundle.
- */
-export interface CourierCheckpoint {
-  lastResolvedMessageId: string;
-  /** ISO timestamp of when the operator submitted the paste. The delta
-   *  includes every chat event with `createdAt > resolvedAt`. */
-  resolvedAt: string;
-}
-
-/**
- * One delta event — corresponds to a chat_message row that came AFTER the
- * checkpoint. The orchestrator passes these in chronological order; the
+ * One delta event — corresponds to a chat_message row the outside app has not
+ * been shown yet (`checkpoint.ts`). The orchestrator passes these in chronological order; the
  * renderer turns them into Markdown sections.
  */
 export interface CourierDeltaEvent {

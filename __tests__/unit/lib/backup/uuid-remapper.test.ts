@@ -1365,6 +1365,25 @@ describe('remapBackupData() - other character-keyed chat columns (bug 252)', () 
     })
   })
 
+  it('follows the waiting turns a checkpoint and a parked bundle name to their new ids', () => {
+    const remapper = new UuidRemapper()
+    const data = backup({
+      courierCheckpoints: { 'char-a': { lastResolvedMessageId: 'msg-old', renderedAt: 't', stillParked: ['msg-old', 'msg-gone'] } },
+    })
+    ;(data.chats[0].messages[0] as unknown as Record<string, unknown>).pendingExternalDelivery = {
+      informRowIds: [], mailAlertsOwed: null, stillParked: ['msg-old', 'msg-gone'],
+    }
+    const result = remapBackupData(data, remapper)
+    const messageId = result.chats[0].messages[0].id
+    expect(messageId).not.toBe('msg-old')
+    expect(result.chats[0].courierCheckpoints).toEqual({
+      [result.characters[0].id]: { lastResolvedMessageId: messageId, renderedAt: 't', stillParked: [messageId, 'msg-gone'] },
+    })
+    expect(result.chats[0].messages[0]).toMatchObject({
+      pendingExternalDelivery: { stillParked: [messageId, 'msg-gone'] },
+    })
+  })
+
   it('drops an entry for a character the backup does not carry instead of minting an id', () => {
     const remapper = new UuidRemapper()
     const result = remapBackupData(

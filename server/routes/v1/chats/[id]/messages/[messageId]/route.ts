@@ -50,6 +50,7 @@ import { getErrorMessage, toError } from '@/lib/error-utils';
 import { runDetached } from '@/lib/process/stoppable-runs';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { markMailAlertsDelivered } from '@/lib/post-office/mailbox';
+import { checkpointAfterPaste } from '@/lib/llm/courier/checkpoint';
 import { isReadFailure, isUnreadableError } from '@/lib/database/repository-errors';
 
 /**
@@ -236,26 +237,33 @@ async function handleResolveExternalTurn(
     await triggerConversationRender(repos, { chatId: id, userId: user.id });
 
     // The Courier — advance the per-character delta-mode checkpoint so the
-    // NEXT Courier turn for this character renders only what's new since now.
+    // NEXT Courier turn for this character renders only what the bundle just
+    // answered did not carry: it counts from when that bundle was made, since
+    // lines may have come in while it waited.
     const participantForCheckpoint = message.participantId
       ? chat.participants.find((p) => p.id === message.participantId)
       : undefined;
     const characterIdForCheckpoint = participantForCheckpoint?.characterId ?? null;
     const existingCheckpoints =
-      (chat.courierCheckpoints as Record<string, { lastResolvedMessageId: string; resolvedAt: string }> | null | undefined) ?? {};
+      (chat.courierCheckpoints as Record<string, unknown> | null | undefined) ?? {};
     const chatUpdate: Record<string, unknown> = {
       isPaused: false,
       lastMessageAt: nowIso,
       updatedAt: nowIso,
     };
     if (characterIdForCheckpoint) {
-      chatUpdate.courierCheckpoints = {
-        ...existingCheckpoints,
-        [characterIdForCheckpoint]: {
-          lastResolvedMessageId: messageId,
-          resolvedAt: nowIso,
-        },
-      };
+      const checkpoint = checkpointAfterPaste(existingCheckpoints[characterIdForCheckpoint], message);
+      if (checkpoint) {
+        chatUpdate.courierCheckpoints = { ...existingCheckpoints, [characterIdForCheckpoint]: checkpoint };
+      }
+      logger.debug('[Courier] Checkpoint for the next delta', {
+        chatId: id,
+        messageId,
+        characterId: characterIdForCheckpoint,
+        advanced: checkpoint !== null,
+        renderedAt: message.createdAt,
+        stillParked: checkpoint?.stillParked.length ?? 0,
+      });
     }
     if ((await repos.chats.update(id, chatUpdate)) === null) return notFound('Chat');
 

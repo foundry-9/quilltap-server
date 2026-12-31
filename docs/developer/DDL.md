@@ -917,7 +917,7 @@ CREATE TABLE "chats" (
   "rightPaneVerticalSplit" INTEGER DEFAULT 50,
   "allowCrossCharacterVaultReads" INTEGER DEFAULT 0,
   "compiledIdentityStacks" TEXT DEFAULT NULL,  -- JSON envelope { version, stacks: { participantId → compiled stack } } since 4.9; version = IDENTITY_STACK_BUILDER_VERSION, mismatched/legacy bare-map rows read as stale and rebuild lazily
-  "courierCheckpoints" TEXT DEFAULT NULL,
+  "courierCheckpoints" TEXT DEFAULT NULL,  -- The Courier: JSON { [characterId]: { lastResolvedMessageId, renderedAt, stillParked: string[] } }; what the outside app has been shown. renderedAt is the createdAt of the placeholder whose reply was pasted last, stillParked the ids of other seats' rows that waited for a paste then. A row written before 5.1 holds { lastResolvedMessageId, resolvedAt } and is read as every row after resolvedAt. Read and made only by lib/llm/courier/checkpoint.ts
   "commonplaceSceneCache" TEXT DEFAULT NULL,
   "commonplaceRecallHistory" TEXT DEFAULT NULL,
   "timelineMode" TEXT DEFAULT NULL,  -- added in 4.9 (add-episodic-memory-fields-v1): 'realtime' (NULL reads as realtime) | 'narrative' — which clock the chat's story runs on (episodic recall)
@@ -1424,7 +1424,7 @@ CREATE TABLE "chat_messages" (
   "pendingExternalPrompt" TEXT DEFAULT NULL,
   "pendingExternalAttachments" TEXT DEFAULT NULL,  -- The Courier: JSON [{ fileId, filename, mimeType, sizeBytes, downloadUrl }]; fileId is a link id and downloadUrl `/api/v1/files/<fileId>` (both rewritten from a files.id in 4.17)
   "pendingExternalPromptFull" TEXT DEFAULT NULL,
-  "pendingExternalDelivery" TEXT DEFAULT NULL,  -- The Courier: JSON { informRowIds: string[], mailAlertsOwed: { vaultId, paths: string[] } | null }; what a parked bundle carried and has yet to be marked delivered. Spent and cleared by resolve-external-turn; deleted with the row by cancel-external-turn. NULL when nothing is owed. Added by add-courier-pending-delivery-field-v1 (5.0.1).
+  "pendingExternalDelivery" TEXT DEFAULT NULL,  -- The Courier: JSON { informRowIds: string[], mailAlertsOwed: { vaultId, paths: string[] } | null, stillParked?: string[] }; what a parked bundle carried and has yet to be marked delivered, and the ids of other seats' rows that were waiting for a paste when it was made (copied to chats.courierCheckpoints by the paste). Spent and cleared by resolve-external-turn; deleted with the row by cancel-external-turn. NULL when there is nothing to record. Added by add-courier-pending-delivery-field-v1 (5.0.1).
   "opaqueContent" TEXT DEFAULT NULL,
   "reasoningContent" TEXT DEFAULT NULL,
   "reasoningSegments" TEXT DEFAULT NULL,

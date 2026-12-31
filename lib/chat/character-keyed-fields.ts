@@ -12,8 +12,9 @@
  *   character; slot item ids follow the wardrobe item remap.
  * - `characterAvatars` — `{ imageId, generatedAt, afterMessageCount }`;
  *   `imageId` follows the file remap.
- * - `courierCheckpoints` — `{ lastResolvedMessageId, resolvedAt }`;
- *   the message id follows the message remap.
+ * - `courierCheckpoints` — `{ lastResolvedMessageId, renderedAt, stillParked }`
+ *   (`resolvedAt` in place of the last two before 5.1); every message id
+ *   follows the message remap.
  * - `pendingOutfitNotifications` — legacy, keyed only; values are kept.
  * - `equippedInventory` — the carried Inventory, a list of object ids per
  *   character; the ids live in the objects' own files and travel verbatim.
@@ -30,6 +31,7 @@
  */
 
 import { bySlot, normalizeEquippedSlots } from '@/lib/schemas/wardrobe.types';
+import { withStillParkedIds } from '@/lib/llm/courier/checkpoint';
 import type { ChatMetadata } from '@/lib/schemas/types';
 
 export const CHARACTER_KEYED_CHAT_FIELDS = [
@@ -117,7 +119,10 @@ export function remapCharacterKeyedChatFields(
     return bySlot((slot) => normalized[slot].map(remaps.wardrobeItemId));
   });
   rekey('characterAvatars', (entry) => withMappedId(entry, 'imageId', remaps.fileId));
-  rekey('courierCheckpoints', (entry) => withMappedId(entry, 'lastResolvedMessageId', remaps.messageId));
+  rekey('courierCheckpoints', (entry) => {
+    const moved = withMappedId(entry, 'lastResolvedMessageId', remaps.messageId);
+    return moved && typeof moved === 'object' ? withStillParkedIds(moved, remaps.messageId) : moved;
+  });
   rekey('pendingOutfitNotifications', (entry) => entry);
   rekey('equippedInventory', (ids) => (Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : []));
 

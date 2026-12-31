@@ -260,7 +260,8 @@ describe('executeImport — chat informs', () => {
     function runParked(
       chatInforms: unknown[] | undefined,
       informRowIds: string[],
-      options: Record<string, unknown> = {}
+      options: Record<string, unknown> = {},
+      stillParked?: string[]
     ) {
       const bundle = archive(chatInforms ?? [])
       if (!chatInforms) delete (bundle.data as { chatInforms?: unknown }).chatInforms
@@ -272,7 +273,7 @@ describe('executeImport — chat informs', () => {
         attachments: [],
         createdAt: '2026-09-19T21:18:00.000Z',
         pendingExternalPrompt: '# The Stopped Clock',
-        pendingExternalDelivery: { informRowIds, mailAlertsOwed },
+        pendingExternalDelivery: { informRowIds, mailAlertsOwed, ...(stillParked && { stillParked }) },
       } as never)
       return executeImport(testUserId, bundle as never, {
         conflictStrategy: 'duplicate',
@@ -302,6 +303,15 @@ describe('executeImport — chat informs', () => {
         ],
       ])
       expect(landedId(2)).not.toBe(PARKED_MESSAGE_ID)
+    })
+
+    it("keeps the other seats' waiting turns under the ids they landed with", async () => {
+      const row = inform()
+      await runParked([row], [row.id], {}, [ASSISTANT_MESSAGE_ID])
+
+      const { stillParked } = updateMessage.mock.calls[0][2].pendingExternalDelivery
+      expect(stillParked).toEqual([landedId(1)])
+      expect(stillParked).not.toEqual([ASSISTANT_MESSAGE_ID])
     })
 
     it.each([

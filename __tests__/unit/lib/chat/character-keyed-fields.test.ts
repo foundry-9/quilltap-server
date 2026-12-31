@@ -71,6 +71,15 @@ describe('remapCharacterKeyedChatFields', () => {
     expect(patch.courierCheckpoints).toEqual({ 'char-B': { lastResolvedMessageId: 'msg-ONE', resolvedAt: 't' } });
   });
 
+  it('moves every waiting turn a Courier checkpoint names, and keeps an id it does not know', () => {
+    const patch = remap(
+      { courierCheckpoints: { 'char-b': { lastResolvedMessageId: 'msg-1', renderedAt: 't', stillParked: ['msg-1', 'msg-gone'] } } },
+    );
+    expect(patch.courierCheckpoints).toEqual({
+      'char-B': { lastResolvedMessageId: 'msg-ONE', renderedAt: 't', stillParked: ['msg-ONE', 'msg-gone'] },
+    });
+  });
+
   it('re-keys queued outfit notices and keeps their values', () => {
     const notice = { text: 'changed', at: 't' };
     const patch = remap({ pendingOutfitNotifications: { 'char-a': notice } });

@@ -248,6 +248,7 @@ export const ID_FIELDS: readonly IdField[] = [
   // its own chat, so a stale id would leave the copy's inform pending.
   { entity: 'message', path: 'pendingExternalDelivery.informRowIds[]', target: 'any', onMissing: 'keep', bespoke: { import: IMPORT_DELIVERY_INFORMS } },
   { entity: 'message', path: 'pendingExternalDelivery.mailAlertsOwed.vaultId', target: 'mountPoint', onMissing: 'keep' },
+  { entity: 'message', path: 'pendingExternalDelivery.stillParked[]', target: 'message', onMissing: 'keep' },
 
   // ── profiles, tags, templates ─────────────────────────────────────────
   { entity: 'connectionProfile', path: 'fallbackProfileId', target: 'connectionProfile', onMissing: 'keep' },

@@ -43,14 +43,14 @@ interface MakeReposOptions {
 function makeRepos(opts: MakeReposOptions = {}) {
   const addMessage = jest.fn(async (_chatId: string, _msg: unknown) => undefined)
   const update = jest.fn(async (_chatId: string, _patch: unknown) => undefined)
-  const getMessages = jest.fn(async (_chatId: string) => opts.messages ?? [])
+  const readEveryEvent = jest.fn(async (_chatId: string) => ({ rows: opts.messages ?? [], skipped: [] }))
   const findByIdWithContent = jest.fn(async (id: string) => (opts.links ?? {})[id] ?? null)
   return {
     repos: {
-      chats: { addMessage, update, getMessages },
+      chats: { addMessage, update, readEveryEvent },
       docMountFileLinks: { findByIdWithContent },
     } as any,
-    spies: { addMessage, update, getMessages, findByIdWithContent },
+    spies: { addMessage, update, readEveryEvent, findByIdWithContent },
   }
 }
 
@@ -189,7 +189,7 @@ describe('courier-transport.service', () => {
 
     expect(mockRenderCourierRequestAsMarkdown).toHaveBeenCalledTimes(1)
     expect(mockRenderCourierDeltaAsMarkdown).toHaveBeenCalledTimes(1)
-    expect(spies.getMessages).toHaveBeenCalledWith('chat-1')
+    expect(spies.readEveryEvent).toHaveBeenCalledWith('chat-1')
 
     const [, persisted] = spies.addMessage.mock.calls[0] as [string, any]
     expect(persisted.pendingExternalPrompt).toBe('## Delta bundle\n…')

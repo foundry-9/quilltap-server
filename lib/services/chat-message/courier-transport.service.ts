@@ -10,9 +10,9 @@
  * which clears the pause.
  *
  * Delta mode: when the responding character already has a resolved Courier
- * checkpoint in this chat, we render a delta bundle (events after the
- * checkpoint) as the primary and keep the full bundle as a fallback the
- * bubble can switch to.
+ * checkpoint in this chat (`lib/llm/courier/checkpoint.ts`), we render a delta
+ * bundle (the rows the last answered bundle did not carry) as the primary and
+ * keep the full bundle as a fallback the bubble can switch to.
  */
 
 import { ESTABLISHED_FACT_SPEAKER_LABEL, framedEstablishedFactBody, isEstablishedFact, isEstablishedFactAnnouncement } from '@/lib/chat/established-fact'
@@ -25,9 +25,9 @@ import {
   renderCourierRequestAsMarkdown,
   renderCourierDeltaAsMarkdown,
   type CourierAttachmentDescriptor,
-  type CourierCheckpoint,
   type CourierDeltaEvent,
 } from '@/lib/llm/courier/render-markdown'
+import { isParkedCourierRow, readCourierCheckpoint, type CourierCheckpoint } from '@/lib/llm/courier/checkpoint'
 import {
   encodeDoneEvent,
   encodePendingExternalTurnEvent,
@@ -37,7 +37,7 @@ import {
 import type { LLMMessage } from '@quilltap/plugin-sdk'
 import type { getRepositories } from '@/lib/repositories/factory'
 import type { MailAlertsOwed } from '@/lib/post-office/mailbox'
-import type { ChatMetadataBase, Character, MessageEvent } from '@/lib/schemas/types'
+import type { ChatEvent, ChatMetadataBase, Character, MessageEvent } from '@/lib/schemas/types'
 import type { ProcessMessageResult, StreamingState } from './types'
 import { resolveStoredFile, storedFileUrl } from '@/lib/files/stored-file-ref'
 import { storedFileNameOf, storedMimeTypeOf } from '@/lib/files/stored-file-records'
@@ -110,6 +110,20 @@ export async function dispatchCourierTransport(
     encoder,
   } = opts
 
+  // The date of this bundle and of its placeholder. It is taken before the
+  // transcript is read: a row that lands during the read is dated after it, is
+  // left out below, and is in the character's next delta.
+  const renderedAt = new Date().toISOString()
+  // `readEveryEvent` throws when it cannot read. `getMessages` would answer [],
+  // which here means "nobody is waiting, nothing is new", and the lines it
+  // could not read would never be handed over.
+  const { rows: transcript } = await repos.chats.readEveryEvent(chatId)
+  // This seat's own waiting turns are not listed. The outside app writes them.
+  const stillParked = transcript
+    .filter((row): row is MessageEvent => row.type === 'message')
+    .filter((row) => isParkedCourierRow(row) && row.participantId !== characterParticipant.id)
+    .map((row) => row.id)
+
   // Always render the full bundle. When delta mode applies (profile flag on
   // AND this character already has a checkpoint in this chat), we *also*
   // render a delta bundle and use it as the primary; the full bundle is
@@ -125,14 +139,16 @@ export async function dispatchCourierTransport(
   let checkpointForLog: CourierCheckpoint | null = null
   const profileWantsDelta = streaming.effectiveProfile.courierDeltaMode !== false
   if (profileWantsDelta) {
-    const checkpointMap = (chat.courierCheckpoints as Record<string, CourierCheckpoint> | null | undefined) ?? null
-    const checkpoint = checkpointMap?.[character.id] ?? null
-    if (checkpoint && checkpoint.resolvedAt) {
+    const checkpointMap = (chat.courierCheckpoints as Record<string, unknown> | null | undefined) ?? null
+    const checkpoint = readCourierCheckpoint(checkpointMap?.[character.id])
+    if (checkpoint) {
       checkpointForLog = checkpoint
       const deltaEvents = await buildCourierDeltaEvents({
         repos,
         chatId,
+        transcript,
         checkpoint,
+        renderedAt,
         chat,
         participantCharacters,
         respondingCharacter: character,
@@ -166,18 +182,17 @@ export async function dispatchCourierTransport(
   const mailAlertsOwed = delivery.mailAlertsOwed && delivery.mailAlertsOwed.paths.length > 0
     ? delivery.mailAlertsOwed
     : null
-  const pendingExternalDelivery = delivery.informRowIds.length > 0 || mailAlertsOwed
-    ? { informRowIds: delivery.informRowIds, mailAlertsOwed }
+  const pendingExternalDelivery = delivery.informRowIds.length > 0 || mailAlertsOwed || stillParked.length > 0
+    ? { informRowIds: delivery.informRowIds, mailAlertsOwed, ...(stillParked.length > 0 ? { stillParked } : {}) }
     : null
 
   const placeholderId = crypto.randomUUID()
-  const nowIso = new Date().toISOString()
   const placeholderMessage = {
     id: placeholderId,
     type: 'message' as const,
     role: 'ASSISTANT' as const,
     content: '',
-    createdAt: nowIso,
+    createdAt: renderedAt,
     attachments: [] as string[],
     participantId: characterParticipant.id,
     provider: streaming.effectiveProfile.provider || null,
@@ -189,7 +204,7 @@ export async function dispatchCourierTransport(
   }
 
   await repos.chats.addMessage(chatId, placeholderMessage)
-  await repos.chats.update(chatId, { isPaused: true, updatedAt: nowIso })
+  await repos.chats.update(chatId, { isPaused: true, updatedAt: renderedAt })
 
   safeEnqueue(controller, encodePendingExternalTurnEvent(encoder, {
     messageId: placeholderId,
@@ -219,6 +234,7 @@ export async function dispatchCourierTransport(
     checkpoint: checkpointForLog?.lastResolvedMessageId ?? null,
     informsOwed: delivery.informRowIds.length,
     mailAlertsOwed: mailAlertsOwed?.paths.length ?? 0,
+    stillParked: stillParked.length,
   })
 
   return {
@@ -233,7 +249,11 @@ export async function dispatchCourierTransport(
 interface BuildCourierDeltaEventsInput {
   repos: ReturnType<typeof getRepositories>
   chatId: string
+  /** The chat's rows, read after `renderedAt` was taken. */
+  transcript: ChatEvent[]
   checkpoint: CourierCheckpoint
+  /** The date of the bundle being made; a later row waits for the next one. */
+  renderedAt: string
   chat: ChatMetadataBase
   participantCharacters: Map<string, Character>
   respondingCharacter: Character
@@ -247,8 +267,9 @@ interface BuildCourierDeltaEventsInput {
 }
 
 /**
- * Walk the chat's persisted message events from after the checkpoint
- * timestamp, resolve each one's speaker for human display, look up file
+ * Pick the chat's persisted message events that the last answered bundle did
+ * not carry: those dated after it was made, and the replies that turns waiting
+ * for their paste then have had since. For each, resolve the speaker for human display, look up file
  * attachments, and hand back a chronological list of {@link CourierDeltaEvent}s
  * for the renderer. The responding character's own resolved Courier turns
  * are excluded (the desktop LLM client produced them itself); other
@@ -258,13 +279,23 @@ interface BuildCourierDeltaEventsInput {
 async function buildCourierDeltaEvents(
   input: BuildCourierDeltaEventsInput,
 ): Promise<CourierDeltaEvent[]> {
-  const { repos, chatId, checkpoint, chat, respondingParticipantId, resolvedIdentityName, isMultiCharacter } = input
+  const { repos, chatId, transcript, checkpoint, renderedAt, chat, respondingParticipantId, resolvedIdentityName, isMultiCharacter } = input
 
-  // Re-fetch messages so we pick up the user-message + tool-results that
-  // were recorded earlier by recordOperatorPost but never pushed into the
-  // existingMessages snapshot.
+  // The transcript was read again for this bundle, so it has the user-message
+  // and tool-results that recordOperatorPost recorded but never pushed into
+  // the existingMessages snapshot.
   // Of a regenerated reply, only the newest version is handed over.
-  const freshMessages = withoutSupersededSwipes(await repos.chats.getMessages(chatId))
+  const freshMessages = withoutSupersededSwipes(transcript)
+
+  // The turns that waited when the last bundle was made, by row id, and by
+  // swipe group as well: a regenerated reply is a new row with the old date.
+  const parkedThen = new Set(checkpoint.stillParked)
+  const parkedGroups = new Set<string>()
+  for (const row of transcript) {
+    if (row.type === 'message' && row.swipeGroupId && parkedThen.has(row.id)) parkedGroups.add(row.swipeGroupId)
+  }
+  const wasParkedThen = (row: MessageEvent): boolean =>
+    parkedThen.has(row.id) || (!!row.swipeGroupId && parkedGroups.has(row.swipeGroupId))
 
   // The seat's history cut, as the full bundle applies it: a returned seat's
   // checkpoint may be older than its return, and a running summary may tell of
@@ -319,11 +350,14 @@ async function buildCourierDeltaEvents(
   const deltaEvents: CourierDeltaEvent[] = []
   let framedFacts = 0
   for (const { event } of readable) {
-    // Skip anything at-or-before the checkpoint.
-    if ((event.createdAt as string) <= checkpoint.resolvedAt) continue
-    // Skip the resolved Courier turn itself (defensive — its createdAt is
-    // before resolvedAt by construction, but the guard makes the intent
-    // obvious).
+    // A turn that still waits for its paste has nothing to hand over.
+    if (isParkedCourierRow(event)) continue
+    // Skip what the last answered bundle carried, and what landed while this
+    // one was being made.
+    const isNew = event.createdAt > checkpoint.renderedAt && event.createdAt <= renderedAt
+    if (!isNew && !wasParkedThen(event)) continue
+    // Skip the resolved Courier turn itself (defensive: its date is
+    // `renderedAt` by construction, but the guard makes the intent obvious).
     if (event.id === checkpoint.lastResolvedMessageId) continue
 
     // The `inform` record is record-only: it documents, for the operator, an

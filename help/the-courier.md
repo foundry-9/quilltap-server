@@ -71,7 +71,11 @@ Token usage is not recorded for Courier turns, because Quilltap has no usage num
 
 ## Delta mode
 
-By default a Courier profile uses delta mode. The first time a character takes a Courier turn in a chat, you get the full bundle. From the second turn on, you get only what is new since the last reply: the new message, any fresh scene updates or memory recall, and any [inform](inform.md) waiting for the character. The system prompt is left out, because the outside LLM already has it in its own conversation. This makes later bundles much shorter, which helps in long chats.
+By default a Courier profile uses delta mode. The first time a character takes a Courier turn in a chat, you get the full bundle. From the second turn on, you get only what is new since the last bundle you answered: the new messages, any fresh scene updates or memory recall, and any [inform](inform.md) waiting for the character. The system prompt is left out, because the outside LLM already has it in its own conversation. This makes later bundles much shorter, which helps in long chats.
+
+Messages that are added while a turn waits for your paste are in that character's next bundle. If two characters are waiting at the same time, you can paste their replies in either order, and each character is shown the other's reply in its next bundle.
+
+A short bundle does not repeat a message that you edit or regenerate after the outside LLM has seen it. The outside LLM keeps the old words. When the change matters, click **Use full context** on the character's next turn.
 
 If the outside LLM loses the thread, for example you opened a new conversation, restarted the app or switched to another model, click **Use full context** at the top of the waiting message (it appears only on a delta bundle). It swaps the shown bundle for the full one. Copy that and paste it so the LLM is fully briefed again. A button then offers **Use delta** to switch back.
 

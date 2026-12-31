@@ -25,7 +25,9 @@
  *   next pass catch up (a reopened turn then reads from its opener).
  * - `chat.courierCheckpoints[*].lastResolvedMessageId` — a checkpoint whose
  *   message is gone (or that cannot be read) is dropped, so the next Courier
- *   turn sends full context.
+ *   turn sends full context. The waiting turns it names (`stillParked`) follow
+ *   their rows, as a parked message's own `pendingExternalDelivery.stillParked`
+ *   does; an id that names no message in the bundle is kept, and matches nothing.
  *
  * Sidecars outside the chat row (informs, annotations, memories, file links)
  * resolve through {@link remapImportedMessageId}, keyed by their source chat.
@@ -38,6 +40,7 @@ import type { ChatMetadata, ChatEvent } from '@/lib/schemas/types';
 import { isRetiredChatEventType } from '@/lib/schemas/types';
 import type { IdMappingState } from './types';
 import { BUNDLE_CURSOR_FIELDS, type BundleCursorFields } from '@/lib/memory/extraction/cursor-bundle';
+import { withStillParkedIds } from '@/lib/llm/courier/checkpoint';
 import { remapEntity, type IdResolver, type IdTarget } from '@/lib/backup/id-fields';
 
 const MESSAGE_TARGETS: ReadonlySet<IdTarget> = new Set<IdTarget>(['message']);
@@ -140,7 +143,7 @@ export function remintChatMessageIds(
         droppedRefs++;
         continue;
       }
-      next[characterId] = { ...checkpoint, lastResolvedMessageId: mapped };
+      next[characterId] = withStillParkedIds({ ...checkpoint, lastResolvedMessageId: mapped }, (id) => idMap.get(id) ?? id);
     }
     if (!checkpoints) droppedRefs++;
     chatPatch.courierCheckpoints = Object.keys(next).length > 0 ? next : null;

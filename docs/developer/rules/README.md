@@ -42,6 +42,7 @@ Read before changing how a chat is created, how a turn is run, what goes into a 
 - Provider chunks: the OpenAI-style stream loop
 - Provider fallback: `lib/llm/fallback`
 - Inform delivery: `buildInformBlock`
+- The Courier's checkpoint: `lib/llm/courier/checkpoint.ts`
 - Document references: `buildTurnDocReferences`
 - Established facts
 - Character progressions: `lib/progressions/`

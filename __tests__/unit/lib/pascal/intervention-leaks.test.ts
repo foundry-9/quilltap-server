@@ -280,7 +280,7 @@ describe('a held-and-adjusted Pascal message never reaches a model', () => {
       chats: {
         addMessage: jest.fn(async () => undefined),
         update: jest.fn(async () => undefined),
-        getMessages: jest.fn(async () => [adjustedPascalMessage()]),
+        readEveryEvent: jest.fn(async () => ({ rows: [adjustedPascalMessage()], skipped: [] })),
       },
     };
 

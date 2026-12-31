@@ -101,7 +101,7 @@ Facts the design rests on, checked on HEAD:
 | L131 | medium | Recalled conversations are posted to the whole room when one model character is present | `lib/services/commonplace-notifications/relevant-conversations-refresh.ts` `refreshRelevantConversationsOnFold` | traced | S7.P7 |
 | L132 | medium | A whispered Carina question is answered in public when the asker has no seat | `lib/services/carina/writer.ts` `postCarinaResponse`; `prospero-notifications/writer.ts` `postProsperoCarinaError` | traced | S7.P7 |
 | L133 (#1343) | medium | The notice that a room became an ordinary chat gives a disguised character's real name | `actions/participants.ts` `announceRoomConverted` | traced | S7.P6 |
-| L134 | medium | Courier delta mode never shows lines added while a turn was parked | `lib/services/chat-message/courier-transport.service.ts` `buildCourierDeltaEvents` | traced | S7.P3 |
+| L134 | medium | Courier delta mode never shows lines added while a turn was parked | `lib/services/chat-message/courier-transport.service.ts` `buildCourierDeltaEvents` | traced | S7.P3 (#1538) |
 | L135 | medium | Regenerating brings back a line deleted meanwhile, or restores its old speaker | `lib/services/chat-message/regenerate-swipe.service.ts` `regenerateMessageAsSwipe` | traced | S7.P23 |
 | L136 | medium | Deleting a message with its memories also deletes keystones, scene memories and whole-stretch episodes stamped with it | `messages/[id]/route.ts` `DELETE` | traced; the wanted behavior is settled in §8 | S7.P1 |
 | L137 | medium | Replacing text in a chat, or renaming a character, leaves the running summary with the old words | `lib/search-replace/replace-chat-messages.ts` `replaceInChatMessages` | traced | S7.P15 |
@@ -874,4 +874,11 @@ Live checks on the scratch instance: P11 (restore a backup with a long chat whil
 - The old test of the switch, `__tests__/unit/api/toggle-avatar-generation.test.ts`, is replaced by the new one, which holds its cases too and goes through the route's dispatch.
 - Left: the merge dialog lists archived characters, because `GET /api/v1/chats` does not say who is archived. It needs a field in that answer and a change to the page.
 - Left for S7.P20: `update-participant` can set an archived character's parked seat active, and `castChat` seats an archived character that a request names.
+- Items struck: none.
+
+### S7.P3 — 2026-12-31
+
+The Courier's delta. L134 is closed (#1538). A checkpoint is the moment a bundle was made, not the moment its paste arrived, and it never goes back (`lib/llm/courier/checkpoint.ts`); a row still waiting for its paste is not counted as said. The new field lives in JSON the chat and its messages already hold, so no column changed; it travels in exports, backups and both kinds of import, and a checkpoint an older version wrote is read as before. An outside coding tool wrote this row from a brief.
+- Departures: none.
+- Left: a tool result staged in the composer carries the browser's date, so a delta can delay it (a browser clock ahead of the server; new with the upper bound) or never carry it (staged before a bundle and sent after; older). A line that lands while a FULL bundle is being built is in no bundle and in no later delta (older). Two pastes at the same moment can lose one seat's checkpoint, which costs a repeated line or a full bundle; the `patchChatMap` row covers that column.
 - Items struck: none.

@@ -281,7 +281,7 @@ describe('the Courier delta bundle', () => {
       chats: {
         addMessage: jest.fn(async () => undefined),
         update: jest.fn(async () => undefined),
-        getMessages: jest.fn(async () => [seatLine(), machineFact()]),
+        readEveryEvent: jest.fn(async () => ({ rows: [seatLine(), machineFact()], skipped: [] })),
       },
     }
 

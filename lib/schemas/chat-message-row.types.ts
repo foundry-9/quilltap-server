@@ -218,6 +218,8 @@ export const ChatMessageRowSchema = z.object({
       vaultId: UUIDSchema,
       paths: z.array(z.string()),
     }).nullable(),
+    // Rows of other seats that waited for a paste when this bundle was made.
+    stillParked: z.array(UUIDSchema).optional(),
   }).nullable().optional(),
   // Phase 3c: anchor tying a Staff-authored whisper to the compaction
   // generation under which it was produced. Set on per-character Librarian
