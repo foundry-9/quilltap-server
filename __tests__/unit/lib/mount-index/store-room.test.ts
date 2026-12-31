@@ -12,7 +12,7 @@ import { assertRoomInStore, ensureFolderPath, findInTheWay } from '@/lib/mount-i
 import { getRepositories } from '@/lib/repositories/factory';
 
 /** The writers beneath every door: a new link, a link's new place, a folder row. */
-const RAW_WRITE = /\.(?:linkBlobContent|linkDocumentContent|addLinkAt|moveLink)\s*\(|\bdocMountFolders\.(?:create|update)\s*\(|\bdocMountBlobs\.create\s*\(/g;
+const RAW_WRITE = /\.(?:linkBlobContent|linkDocumentContent|addLinkAt|moveLink|moveFolderTree)\s*\(|\bdocMountFolders\.(?:create|update)\s*\(|\bdocMountBlobs\.create\s*\(/g;
 const ASKS = /\bassertRoom(?:InStore|ToSave|ForFolder)\s*\(|\bBundledPathRoom\.of\s*\(|\bwithAlbumPath\s*\(/;
 
 defineFence({
@@ -31,7 +31,7 @@ defineFence({
     'lib/mount-index/folder-store-index.ts': 'a folder-backed store, where the disk keeps the rule',
     'lib/mount-index/scanner.ts': 'a folder-backed store, where the disk keeps the rule',
   },
-  catches: ["async function asks() { await assertRoomToSave(id, path); }\nasync function other() { await repos.docMountFileLinks.moveLink(id, dest); }", 'await repos.docMountFileLinks.moveLink(id, dest);', 'await repos.docMountFolders.create({ path });', 'await links.linkDocumentContent(input);'],
+  catches: ["async function asks() { await assertRoomToSave(id, path); }\nasync function other() { await repos.docMountFileLinks.moveLink(id, dest); }", 'await repos.docMountFileLinks.moveLink(id, dest);', 'await repos.docMountFileLinks.moveFolderTree(id, from, to);', 'await repos.docMountFolders.create({ path });', 'await links.linkDocumentContent(input);'],
   passes: [
     "async function move() { await assertRoomInStore(id, path, 'file'); await repos.docMountFileLinks.moveLink(link, dest); }",
     '// docMountFolders.create({ path })',

@@ -83,9 +83,9 @@ const rowOf = (table: string, value: string): Matches => (sql, args) =>
   new RegExp(`FROM\\s+"?${table}"?`).test(sql) && args.flat().includes(value);
 /** The links that hold some bytes. */
 const linksByHash: Matches = (sql) => /FROM "?doc_mount_file_links"?/.test(sql) && /"?sha256"?\s*=\s*\?/.test(sql);
-/** Every link of a store. */
+/** The links of a store, all of them or those a folder's move is about. */
 const linksOfStore = (mountPointId: string): Matches => (sql, args) =>
-  /FROM "?doc_mount_file_links"?/.test(sql) && args.length === 1 && args[0] === mountPointId;
+  /FROM "?doc_mount_file_links"?/.test(sql) && args[0] === mountPointId && !/relativePath = \? COLLATE NOCASE\s*$/.test(sql);
 /** The count of the links of one content row. */
 const linkCountOfContent: Matches = (sql) =>
   /COUNT\(\*\)[\s\S]*FROM "?doc_mount_file_links"?\s+WHERE\s+"?fileId"? = \?/i.test(sql);

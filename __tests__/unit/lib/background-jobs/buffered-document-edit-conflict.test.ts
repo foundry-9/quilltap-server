@@ -88,6 +88,7 @@ import {
   readDatabaseDocument,
   writeDatabaseDocument,
 } from '@/lib/mount-index/database-store';
+import { assertRoomInStore } from '@/lib/mount-index/folder-paths';
 import { resolveDocEditPath } from '@/lib/doc-edit';
 import { ensureDocument, readDocument, renameDocument, sweepChatDocumentsAfterMove } from '@/lib/documents/core';
 import { handleInsertText, handleWriteFile } from '@/lib/tools/handlers/doc-edit/text-handlers';
@@ -2495,6 +2496,35 @@ describe('a move of a document that was there before the turn (#1114)', () => {
       }));
       expect(await everything()).toEqual({ ...before, 'Archive/Other.md': THEIRS });
       expect(refusal.mock.calls).toEqual([folderNote]);
+    });
+
+    it('stays, with all that is in it, when a file of it cannot be moved', async () => {
+      const before = await everything();
+      const writes = await buffered(() => moveDatabaseFolder(STORE, 'Drafts', 'Old/Archive'));
+      expect(paths()).toEqual([FROM, PLAN, OTHER]);
+      db.exec(`CREATE TRIGGER refuse_move BEFORE UPDATE OF relativePath ON doc_mount_file_links
+        WHEN (SELECT COUNT(*) FROM doc_mount_file_links WHERE relativePath LIKE 'Old/%') = 2
+        BEGIN SELECT RAISE(ABORT, 'the disk is full'); END`);
+      await apply(writes);
+      expect(await everything()).toEqual(before);
+      expect(db.prepare('SELECT path FROM doc_mount_folders').all()).toEqual([{ path: 'Drafts' }]);
+      expect(lost).toHaveBeenCalledTimes(1);
+      db.exec('DROP TRIGGER refuse_move');
+      await apply(writes);
+      expect(paths()).toEqual(['Old/Archive/Harbor.md', 'Old/Archive/Plan.md', 'Old/Archive/Quay.md']);
+    });
+
+    it('is at its new path for the rest of the turn, and so is each file and folder in it', async () => {
+      await writeDatabaseDocument(STORE, 'Drafts/Old/Deep.md', 'Deep.\n');
+      await buffered(async () => {
+        await moveDatabaseFolder(STORE, 'Drafts', 'Archive');
+        for (const at of [FROM, 'Drafts/Old/Deep.md']) await expect(assertRoomInStore(STORE, at, 'folder')).resolves.toBeUndefined();
+        for (const at of ['Drafts', 'Drafts/Old']) await expect(assertRoomInStore(STORE, at, 'file')).resolves.toBeUndefined();
+        for (const at of ['Archive/Harbor.md', 'Archive/Old/Deep.md']) {
+          await expect(assertRoomInStore(STORE, at, 'folder')).rejects.toMatchObject({ noRoom: 'file-there' });
+        }
+        for (const at of ['Archive', 'Archive/Old']) await expect(assertRoomInStore(STORE, at, 'file')).rejects.toMatchObject({ noRoom: 'folder-there' });
+      });
     });
 
     it('moves where the new name is free, or only changes its letter case', async () => {

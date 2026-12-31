@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 170 of 544 rows have landed; the last is S8.P10 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 171 of 544 rows have landed; the last is S8.P11 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -184,7 +184,7 @@ Medium and low faults in document stores and their index. S11.P6 comes first, so
 | S8.P8 | A broken link can be deleted |  | B |  | #1348 (L170) | 2026-12-29 |
 | S8.P9 | Album saves ask the guard |  | B |  | #1482 (L171) | 2026-12-31 |
 | S8.P10 | A hard link is one or it fails |  | B |  | #1484 (L172) | 2026-12-31 |
-| S8.P11 | A folder move is one transaction | S8.P1 | B |  | L166 | |
+| S8.P11 | A folder move is one transaction | S8.P1 | B |  | #1486 (L166) | 2026-12-31 |
 | S10.P8 | An archived vault takes nothing new | S8.P9 | B |  | L196 | |
 | S14.P9 | An overwrite never empties a store for nothing |  | B |  | #1333 (L275) | 2026-12-28 |
 | S11.P8 | A store overwrite swaps at the end | S11.P6, S14.P9 | B ! |  | L205 | |
@@ -1044,6 +1044,7 @@ Two more faults came out of these passes, each with a follow-up row: a backup le
 
 Decisions made or changed during the run, rows struck or added, and stage reports. Newest first.
 
+- 2026-12-31 — S8.P11 landed. Its phase said to read with a statement of its own inside `db.transaction`, because it was to run before S3.P13; S3.P13 had landed, so the move is one `unitOfWork` on the mount index from the start. The room check of S8.P7 is inside that unit for a folder move.
 - 2026-12-31 — S8.P9 and S8.P10 landed. S8.P10 changes what two earlier rows had held in tests (S1.P12 and S1.P19): a hard link made on disk whose record in the index fails is now undone and reported as a failure, as decision 11 of the S8 spec asks, where those tests expected it to stand. The new name is removed only while it is a second name of the same file; a file's last name, and a file another program has put there, stay.
 - 2026-12-31 — S8.P7 landed, brought up to date with `main` from the commit kept on 2026-12-28. Its refusal is now a domain error of its own (S5.P8): 409 when something is in the way, and still 500 for a create-only write that another file beat. Before it landed a reader found that a file could no longer be moved into a new folder of its own name; the row allows that again. Cases left: #1480 (Convert can still make a pair) and #1481 (the CLI's preview). Neither copy of an instance that the run tests on holds such a pair.
 - 2026-12-31 — S14.P17 landed, the second migration of the set. Its rule for what is an import is narrower than the spec's: besides having no seat at its oldest line, the chat must not be a continuation, its earliest seat must be no later than the chat itself, no old line may name a seat that has gone, and the chat must carry its SillyTavern record. The last was added after the risk reader showed that on an instance restored by a version before 4.16.0 a chat that was never imported could have a late joiner dated back. An old import with no record stays as it was. Found on the way: #1479 (a directory-sync test that fails under load).

@@ -19,7 +19,7 @@
 import path from 'path';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { sha256OfString } from '@/lib/utils/sha256';
-import type { DeletedLink, ReadOfLink, ReadOfLinkAt, RemovedFileOrigin } from '@/lib/database/repositories/doc-mount-file-links.repository';
+import type { DeletedLink, FolderTreeMove, ReadOfLink, ReadOfLinkAt, RemovedFileOrigin } from '@/lib/database/repositories/doc-mount-file-links.repository';
 import { getRepositories } from '@/lib/repositories/locator';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import type { DocMountFile, DocMountFileLinkWithContent, DocMountPoint } from '@/lib/schemas/mount-index.types';
@@ -35,7 +35,8 @@ import { foldStorePath, isInsideStoreFolder, sameStorePath } from './store-path-
 import { inventoryWritesAreLinted, isTitleLintFolder, isTitleLintPath } from '@/lib/inventory/lint-scope';
 import type { InventoryDocumentChange } from '@/lib/inventory/title-lint-documents';
 import { guardStoreWriteById } from './store-write-guard';
-import { assertRoomToSave, assertRoomInStore, ensureFolder, ensureFolderPath, folderHasContents } from './folder-paths';
+import { assertRoomToSave, assertRoomInStore, ensureFolder, ensureFolderPath, folderHasContents, noRoomError } from './folder-paths';
+import { afterChange } from './after-change';
 import { DatabaseStoreError } from './database-store-error';
 import type { StoreWriteVerb } from './capabilities';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -965,6 +966,29 @@ export async function deleteDatabaseFolder(
   return { deleted: true };
 }
 
+/** Why {@link moveDatabaseFolder} moved nothing, as the store says it. */
+function folderMoveRefused(refusal: Exclude<FolderTreeMove, { moved: unknown }>, fromPath: string, toPath: string): DatabaseStoreError {
+  switch (refusal.refused) {
+    case 'no-folder': return new DatabaseStoreError(`Source folder not found: ${fromPath}`, 'NOT_FOUND');
+    case 'inside-itself': return new DatabaseStoreError(`A folder cannot be moved inside itself: ${toPath}`, 'INVALID');
+    case 'taken': return sameStorePath(refusal.path, normaliseRelativePath(toPath))
+      ? new DatabaseStoreError(`Destination folder already exists: ${toPath}`, 'CONFLICT')
+      : new DatabaseStoreError(`Target already exists: ${refusal.path}`, 'CONFLICT');
+    case 'no-room': return noRoomError(refusal);
+  }
+}
+
+/**
+ * Move or rename a folder inside a database-backed store, with all that is below
+ * it. It is one unit of work (`moveFolderTree`): everything is at the new path,
+ * or everything is as it was. The unit reads what it moves and asks once more
+ * whether there is room, so the questions before it are for the title lint and
+ * for an early answer.
+ *
+ * In the job child each row is a buffered write of its own, which the job's own
+ * record of its moves (`jobMoves`) is made from. The parent applies them in the
+ * one transaction of the job's batch.
+ */
 export async function moveDatabaseFolder(
   mountPointId: string,
   fromPath: string,
@@ -975,8 +999,9 @@ export async function moveDatabaseFolder(
   const toRel = normaliseRelativePath(toPath);
   await guardDatabaseStoreWrite(mountPointId, 'moveIn', 'moveDatabaseFolder', toRel);
 
-  // Resolve the source folder
-  const sourceFolder = await repos.docMountFolders.findByMountPointAndPath(mountPointId, fromRel);
+  // Strictly: a folder that could not be read is not one that is not there.
+  const folderAt = (at: string) => withStrictRepositoryFailures(() => repos.docMountFolders.findByMountPointAndPath(mountPointId, at));
+  const sourceFolder = await folderAt(fromRel);
   if (!sourceFolder) {
     throw new DatabaseStoreError(
       `Source folder not found: ${fromPath}`,
@@ -998,7 +1023,7 @@ export async function moveDatabaseFolder(
   // case-only rename of the folder itself (lore → Lore) finds the source
   // row — that's allowed; any OTHER folder at the destination (in any
   // casing) is a conflict.
-  const destFolder = await repos.docMountFolders.findByMountPointAndPath(mountPointId, toRel);
+  const destFolder = await folderAt(toRel);
   if (destFolder && destFolder.id !== sourceFolder.id) {
     throw new DatabaseStoreError(
       `Destination folder already exists: ${toPath}`,
@@ -1026,85 +1051,86 @@ export async function moveDatabaseFolder(
 
   const afterLint = await lintInventoryChange({ kind: 'move-folder', mountPointId, fromPath: sourceFolder.path, toPath: toRel });
 
-  // Both lists are read before the first write, and strictly: one that failed
-  // later would leave the files behind at their old paths, in a folder that
-  // had moved. The first write is the destination's parent, below.
-  const [allFolders, links] = await withStrictRepositoryFailures(() => Promise.all([
-    repos.docMountFolders.findByMountPointId(mountPointId),
-    repos.docMountFileLinks.findByMountPointId(mountPointId),
-  ]));
+  const moved: Array<{ from: string; to: string }> = [];
+  if (!isJobChild()) {
+    const outcome = await repos.docMountFileLinks.moveFolderTree(mountPointId, sourceFolder.path, toRel);
+    if ('refused' in outcome) throw folderMoveRefused(outcome, fromPath, toPath);
+    // Documents (text content) track their old path in event payloads.
+    moved.push(...outcome.moved.filter((file) => file.fileType !== 'blob'));
+  } else {
+    // Both lists are read before the first write, and strictly. The first write is
+    // the destination's parent, below.
+    const [allFolders, links] = await withStrictRepositoryFailures(() => Promise.all([
+      repos.docMountFolders.findByMountPointId(mountPointId),
+      repos.docMountFileLinks.findByMountPointId(mountPointId),
+    ]));
 
-  // Ensure parent of destination exists. Its id and path come from the ensure,
-  // never from a second lookup: a parent the job child has just made is only
-  // buffered, and the folder was left at the root of the store (#1110).
-  const destDir = path.dirname(toRel);
-  const destParent = destDir !== '.' ? await ensureFolder(mountPointId, destDir) : null;
+    // Ensure parent of destination exists. Its id and path come from the ensure,
+    // never from a second lookup: a parent the job child has just made is only
+    // buffered, and the folder was left at the root of the store (#1110).
+    const destDir = path.dirname(toRel);
+    const destParent = destDir !== '.' ? await ensureFolder(mountPointId, destDir) : null;
 
-  // Canonicalise: the destination directory may have been addressed in a
-  // different casing than its stored path. What lies inside the source is
-  // decided by the store's fold, not by the source's stored casing: a row
-  // written as `lore/notes.md` belongs to the folder `Lore` and moves with it.
-  const newName = path.basename(toRel);
-  const canonicalToRel = destParent ? `${destParent.path}/${newName}` : newName;
-  const rebase = (inside: string): string => `${canonicalToRel}/${inside.slice(sourceFolder.path.length + 1)}`;
+    // Canonicalise: the destination directory may have been addressed in a
+    // different casing than its stored path. What lies inside the source is
+    // decided by the store's fold, not by the source's stored casing: a row
+    // written as `lore/notes.md` belongs to the folder `Lore` and moves with it.
+    const newName = path.basename(toRel);
+    const canonicalToRel = destParent ? `${destParent.path}/${newName}` : newName;
+    const rebase = (inside: string): string => `${canonicalToRel}/${inside.slice(sourceFolder.path.length + 1)}`;
 
-  const movedDocuments: Array<{ oldPath: string; newPath: string }> = [];
+    // The rows keep their ids, so the lists also say which folder each file is in
+    // at its new path.
+    const inside = allFolders.filter((folder) => folder.id !== sourceFolder.id && isInsideStoreFolder(folder.path, sourceFolder.path));
+    const folderIdAt = new Map([
+      [foldStorePath(canonicalToRel), sourceFolder.id],
+      ...inside.map((folder): [string, string] => [foldStorePath(rebase(folder.path)), folder.id]),
+    ]);
 
-  // The rows keep their ids, so the lists also say which folder each file is in
-  // at its new path.
-  const inside = allFolders.filter((folder) => folder.id !== sourceFolder.id && isInsideStoreFolder(folder.path, sourceFolder.path));
-  const folderIdAt = new Map([
-    [foldStorePath(canonicalToRel), sourceFolder.id],
-    ...inside.map((folder): [string, string] => [foldStorePath(rebase(folder.path)), folder.id]),
-  ]);
+    // Update the source folder row itself
+    await repos.docMountFolders.update(sourceFolder.id, {
+      parentId: destParent?.id ?? null,
+      name: newName,
+      path: canonicalToRel,
+    });
 
-  // Update the source folder row itself
-  await repos.docMountFolders.update(sourceFolder.id, {
-    parentId: destParent?.id ?? null,
-    name: newName,
-    path: canonicalToRel,
-  });
+    // Update all descendant folder paths
+    for (const folder of inside) {
+      await repos.docMountFolders.update(folder.id, { path: rebase(folder.path) });
+    }
 
-  // Update all descendant folder paths
-  for (const folder of inside) {
-    await repos.docMountFolders.update(folder.id, { path: rebase(folder.path) });
-  }
-
-  // Walk every link in the mount and move it when it falls inside the
-  // renamed folder. Post-refactor, path/folder membership lives entirely on
-  // doc_mount_file_links — documents and blobs are content-addressable and
-  // don't know where they appear. `moveLink` is the one way a link moves: it
-  // re-derives the link's policy from the new path, so a folder carried into
-  // `Disguises/` closes its files and one carried out re-opens them.
-  for (const link of links) {
-    if (isInsideStoreFolder(link.relativePath, sourceFolder.path)) {
-      const newPath = rebase(link.relativePath);
-      await repos.docMountFileLinks.moveLink(link.id, {
-        mountPointId,
-        relativePath: newPath,
-        fileName: path.basename(newPath),
-        folderId: folderIdAt.get(foldStorePath(path.dirname(newPath))) ?? null,
-      });
-      logger.debug('Moved a link with its folder', { mountPointId, linkId: link.id, fromPath: link.relativePath, toPath: newPath });
-      // Documents (text content) track their old path in event payloads.
-      if (link.fileType !== 'blob') {
-        movedDocuments.push({
-          oldPath: link.relativePath,
-          newPath,
+    // Walk every link in the mount and move it when it falls inside the
+    // renamed folder. Post-refactor, path/folder membership lives entirely on
+    // doc_mount_file_links — documents and blobs are content-addressable and
+    // don't know where they appear. `moveLink` is the one way a link moves: it
+    // re-derives the link's policy from the new path, so a folder carried into
+    // `Disguises/` closes its files and one carried out re-opens them.
+    for (const link of links) {
+      if (isInsideStoreFolder(link.relativePath, sourceFolder.path)) {
+        const newPath = rebase(link.relativePath);
+        await repos.docMountFileLinks.moveLink(link.id, {
+          mountPointId,
+          relativePath: newPath,
+          fileName: path.basename(newPath),
+          folderId: folderIdAt.get(foldStorePath(path.dirname(newPath))) ?? null,
         });
+        logger.debug('Buffered the move of a link with its folder', { mountPointId, linkId: link.id });
+        if (link.fileType !== 'blob') {
+          moved.push({ from: link.relativePath, to: newPath });
+        }
       }
     }
   }
 
-  // Emit events after all updates (don't hold locks)
-  for (const doc of movedDocuments) {
-    emitDocumentMoved({
-      mountPointId,
-      fromRelativePath: doc.oldPath,
-      toRelativePath: doc.newPath,
-    });
+  // The folder has moved. What follows is told once for each document, and a
+  // listener that fails keeps nothing from the others.
+  for (const { from, to } of moved) {
+    await afterChange('tell that a document moved with its folder', { mountPointId }, async () => {
+      emitDocumentMoved({ mountPointId, fromRelativePath: from, toRelativePath: to });
+    }, undefined);
   }
-  afterLint();
+  await afterChange('record the title lint of a moved folder', { mountPointId }, async () => { afterLint(); }, undefined);
+  logger.debug('Moved a folder in a database-backed store', { mountPointId, documents: moved.length, buffered: isJobChild() });
 }
 
 export async function backfillFolderRowsForMountPoint(

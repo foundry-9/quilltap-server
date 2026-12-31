@@ -93,7 +93,7 @@ Counts are matching lines from `rg` over the `.ts` files in `lib/` and `server/`
 | L163 (#1182) | medium | The check that a file has not changed is ignored when the file is an upload | `lib/mount-index/store-file.ts` `storeMountFile` | traced | S8.P3 |
 | L164 (#1183) | medium | Creating a file without overwrite can replace one that arrived meanwhile in a database store | `store-file.ts` `storeMountFile`; `file-ops.ts` `writeDestBytes` | traced | S8.P3 |
 | L165 (#1307) | medium | Directory sync silently leaves out one of two store files whose names differ only in the case of an accented letter | `lib/mount-index/sync/walk-store.ts` `walkStore` | traced | S8.P6 |
-| L166 | medium | A folder move in a database store can stop halfway, leaving files at their old paths | `database-store.ts` `moveDatabaseFolder` | traced | S8.P11 |
+| L166 (#1486) | medium | A folder move in a database store can stop halfway, leaving files at their old paths | `database-store.ts` `moveDatabaseFolder` | traced | S8.P11 |
 | L167 (#1194) | medium | "Replace" in the chat upload takes the file away from the other chats that used it | `lib/chat-files.ts` `uploadChatFile` | traced | S8.P4 |
 | L168 (#1195) | medium | Replacing a file by upload orphans everything that referred to it | `lib/files/overwrite-utils.ts` `findAndPrepareOverwrite`, `removeReplacedStoredFile` | traced | S8.P4 |
 | L169 (#1237) | low | In an autonomous room, a folder differing only in accented case is taken for one the job already used | `folder-paths.ts` `ensureFolder` | traced | S8.P1 |
@@ -1139,3 +1139,35 @@ Left as they are:
 - Folders made on disk for a new name that is taken back stay, empty, with their rows if they were indexed. Another program may have made one of them at the same moment, or mean to use it, and the call does not know which it made. The next try uses them.
 - `settleHardLinkGroup` and `leaveOtherFiles` do not say so when a bind answers null: the name has gone, and the conversion goes on without it.
 - An unfinished group on disk, after a stop, is not bound by a later scan.
+
+### S8.P11 — 2026-12-31
+
+L166 was reproduced and is fixed. On a real instance, with the write of one file made to fail, the folder and the files before that one were at the new path, the rest at the old one, and the new parent folder had been made. The store browser, `doc_move_folder` and the rename of an item folder all left it so.
+
+Struck: a listing of the files or folders that cannot be read already threw, and nothing had moved (S1.P19). Nobody was told of a move that failed. A job's folder move was already whole when a write fails.
+
+Landed as planned: `moveFolderTree` in the links repository, parent-only in `method-classification-guard.test.ts`, called by `moveDatabaseFolder`; the job child keeps its loop.
+
+Departures and additions:
+
+- **The transaction is `unitOfWork('mountIndex', …)`**, not a bare `db.transaction`. The phase was written before S3.P13 landed, and `transaction-door.test.ts` now fails on the bare form.
+- **The room check is inside the unit** for a folder's move, ahead of S8.P22. A file or folder that arrives at the destination after the first look is refused as S8.P7 and the conflict check refuse it. It shared the path, or gave a raw `SQLITE_CONSTRAINT_UNIQUE` error after some rows had moved. When the folder itself had been moved elsewhere meanwhile, its row went to the new place without its files; that is now `NOT_FOUND`.
+- **A destination that has files but no folder row** is still joined with the folder that comes. If the two share a name, the move is refused before anything changes. Before, it stopped half done, or left a pair.
+- **A folder may go to the path of the folder above it when that one has no row**, also where a name repeats (`A/B/B` below `A/B`): the rows move shallowest first.
+- **The policy of a file is derived again only when it goes into or out of `Disguises/`.** §5.1 has it derived for each file. The name of a file does not change with its folder, and `moveLink` would have read the text of every Markdown file inside the unit. So a folder move no longer corrects a flag that did not agree with its file's text; a save or a scan does.
+- **A failed read of the folder's own row** is `READ_FAILED`, where it was "Source folder not found".
+- **The steps after the move go through `afterChange`**: a listener that throws no longer makes the move answer a failure, and the other documents are still told.
+- **An entry whose content row is missing** moves with its folder. The joined listing did not see it.
+- **`store-path-fold.ts` is in the core layer** by a path rule: it imports nothing, and three repository files compare paths by it. Two lines left the layering baseline.
+- **The tests are in a new suite**, `__tests__/integration/lib/mount-index/folder-move-whole.integration.test.ts`. `database-store-folders.test.ts` runs on made-up repositories, which have no transaction; its cases of a folder's move went to the new suite.
+
+5,000 files: 10 reads, one of which lists the files, and 5,004 writes. The whole call took about 30 ms on a fast machine with an in-process test database. It was about 55,000 reads, 15,000 writes and 1.4 s. That answers the line about this function in the reads-at-scale spec, except in the job child.
+
+Left as they are:
+
+- In the job child the parent asks again for each buffered row, and leaves out a single file whose new path was taken meanwhile, with a note in the chat. The rest of the folder moves. S4.P18 refuses the move there.
+- The title lint reads the Inventory before the unit. A file that comes into the folder between the two moves without having been linted.
+- A move out of `Disguises/` loads and decodes what the database holds of each file, because the flags depend on the text: the bytes of pictures and PDFs too (`heldTextOf`), not only documents. The old move made the same reads, spread out; they are now all inside the one unit.
+- On damaged rows a raw unique-index error is still possible: with a folder row `P/Q` whose `parentId` is wrongly null, a move of `Lore` to `Q` breaks the index on sibling names, because `folderMoveRefusal` compares paths only. Everything is rolled back. The error was the same before this row.
+- Moving open documents is a step of the caller, after the move. When it fails, it is logged and the move stands.
+- A move to another store, or between a database store and a folder, is a copy and a delete with an undo of its own (`folder-ops.ts`).

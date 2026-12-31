@@ -44,6 +44,8 @@ import { CreateOptions } from './base.repository';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
 import { unitOfWork } from '../unit-of-work';
+import { RepositoryReadError } from '../repository-errors';
+import { loggedUnreadable } from '../log-unreadable';
 import { HeldUploadError } from './held-upload-error';
 import { normalizeLinkBlobImage } from '@/lib/mount-index/normalize-blob-image';
 import { invalidateAll, invalidateMountPoint } from '@/lib/mount-index/mount-chunk-cache';
@@ -64,11 +66,13 @@ import {
   pathEquals,
   resolveLinkSources,
 } from './doc-mount-link-projection';
+import { pathInside, pathInsideArg } from './store-path-sql';
 import {
   gcOrphanedFileRow,
   reapOrphanedStoreChildren,
   type OrphanedStoreChildrenSwept,
 } from '@/lib/mount-index/orphan-store-reaper';
+import { foldStorePath, isInsideStoreFolder, sameStorePath } from '@/lib/mount-index/store-path-fold';
 import { docMountFileLinks } from '../tables/mount-index';
 
 // Minimal subset of better-sqlite3's Database that the inline folder helper
@@ -118,6 +122,26 @@ export interface MovedFileOrigin {
    */
   madeFolderIds: string[];
 }
+
+/** A file that {@link DocMountFileLinksRepository.moveFolderTree} has moved. */
+export interface MovedTreeFile {
+  from: string;
+  to: string;
+  /** Of its content row; null when that is missing. */
+  fileType: FileType | null;
+}
+
+/**
+ * What {@link DocMountFileLinksRepository.moveFolderTree} did, or why it did
+ * nothing: there is no such folder, the destination is inside it, `path` has a
+ * folder or a file of the same name already (`taken`), or `path` is a file where
+ * a folder was to go or the other way round (`no-room`).
+ */
+export type FolderTreeMove =
+  | { moved: MovedTreeFile[]; folders: number; path: string }
+  | { refused: 'no-folder' | 'inside-itself' }
+  | { refused: 'taken'; path: string }
+  | { refused: 'no-room'; path: string; reason: 'folder-there' | 'file-there' | 'below-file' };
 
 /**
  * Who deletes a file with {@link DocMountFileLinksRepository.deleteWithGC}, when
@@ -670,6 +694,83 @@ function ensureLinkFolderId(
   }
 
   return { folderId: currentParentId, canonicalDir: currentPath };
+}
+
+/** What {@link DocMountFileLinksRepository.moveFolderTree} reads before it writes, shallowest first. */
+interface FolderTreeListing {
+  folders: Array<{ id: string; path: string }>;
+  links: Array<{ id: string; relativePath: string; fileType: FileType | null }>;
+}
+
+/**
+ * Every folder row of a store, and its links below `from` and `to`, and at `to`
+ * and the folders above it. No text of a file is read.
+ */
+function listForFolderMove(db: SyncDb, mountPointId: string, from: string, to: string): FolderTreeListing {
+  const toAndAbove = to.split('/').map((_, depth, segments) => segments.slice(0, depth + 1).join('/'));
+  return {
+    folders: db.prepare(
+      'SELECT id, path FROM doc_mount_folders WHERE mountPointId = ? ORDER BY length(path)'
+    ).all(mountPointId) as FolderTreeListing['folders'],
+    links: db.prepare(
+      `SELECT l.id, l.relativePath, f.fileType
+         FROM doc_mount_file_links l LEFT JOIN doc_mount_files f ON f.id = l.fileId
+        WHERE l.mountPointId = ?
+          AND (${[pathInside('l.relativePath'), pathInside('l.relativePath'), ...toAndAbove.map(() => pathEquals('l.relativePath'))].join(' OR ')})
+        ORDER BY length(l.relativePath)`
+    ).all(mountPointId, pathInsideArg(from), pathInsideArg(to), ...toAndAbove) as FolderTreeListing['links'],
+  };
+}
+
+/**
+ * What keeps a folder from moving to `to` with all that is below it, or null.
+ * What stays is held against what moves: one path is a file or a folder, and one
+ * of them (S8.P7). `to` may have files and no folder row, as an earlier version
+ * could leave it; the two folders then become one, unless both have a name.
+ */
+function folderMoveRefusal(
+  { folders, links }: FolderTreeListing,
+  source: { id: string; path: string },
+  to: string,
+): Exclude<FolderTreeMove, { moved: unknown }> | null {
+  if (isInsideStoreFolder(to, source.path)) return { refused: 'inside-itself' };
+  // A change of the letter case alone leaves everything where it is.
+  if (sameStorePath(to, source.path)) return null;
+
+  const isMoving = (at: string) => sameStorePath(at, source.path) || isInsideStoreFolder(at, source.path);
+  if (folders.some((folder) => sameStorePath(folder.path, to))) return { refused: 'taken', path: to };
+  const staying = links.filter((link) => !isInsideStoreFolder(link.relativePath, source.path)).map((link) => link.relativePath);
+  const inTheWay = staying.find((at) => sameStorePath(at, to) || isInsideStoreFolder(to, at));
+  if (inTheWay !== undefined) {
+    return { refused: 'no-room', path: inTheWay, reason: sameStorePath(inTheWay, to) ? 'file-there' : 'below-file' };
+  }
+
+  const files = new Set(staying.filter((at) => isInsideStoreFolder(at, to)).map(foldStorePath));
+  const rows = new Set(folders.filter((folder) => isInsideStoreFolder(folder.path, to) && !isMoving(folder.path)).map((folder) => foldStorePath(folder.path)));
+  if (files.size === 0 && rows.size === 0) return null;
+  const foldersAbove = (at: string): string[] => {
+    const above: string[] = [];
+    for (let dir = posixPath.dirname(at); isInsideStoreFolder(dir, to); dir = posixPath.dirname(dir)) above.push(foldStorePath(dir));
+    return above;
+  };
+  const filled = new Set([...rows, ...[...files].flatMap(foldersAbove)]);
+  const rebase = (at: string) => `${to}${at.slice(source.path.length)}`;
+  for (const folder of folders) {
+    if (!isInsideStoreFolder(folder.path, source.path)) continue;
+    const path = rebase(folder.path);
+    if (rows.has(foldStorePath(path))) return { refused: 'taken', path };
+    if (files.has(foldStorePath(path))) return { refused: 'no-room', path, reason: 'file-there' };
+  }
+  for (const link of links) {
+    if (!isInsideStoreFolder(link.relativePath, source.path)) continue;
+    const path = rebase(link.relativePath);
+    if (files.has(foldStorePath(path))) return { refused: 'taken', path };
+    if (filled.has(foldStorePath(path))) return { refused: 'no-room', path, reason: 'folder-there' };
+    // The folder of a file may have no row, and a file may still have its path.
+    const above = foldersAbove(path).find((dir) => files.has(dir));
+    if (above !== undefined) return { refused: 'no-room', path: above, reason: 'file-there' };
+  }
+  return null;
 }
 
 export type FileType = DocMountFile['fileType'];
@@ -2148,6 +2249,92 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
       policyRederived: moved.repoliced,
     });
     return this.findByIdWithContent(linkId);
+  }
+
+  /**
+   * Move a folder inside a database store with all that is below it: its row,
+   * the folder rows and the links, and the folders its new place needs, in one
+   * unit of work. It is all at the new path, or all as it was (S8.P11).
+   *
+   * What it moves, and whether there is room, is read inside the unit, once, so
+   * nothing can come to the destination or into the folder in between. The rows
+   * keep their ids and all else they hold; a link gets its folder's row, made if
+   * it was missing. The unit cannot give the thread away, so it reads nothing
+   * for a file: a file keeps its name, so only a move into or out of
+   * `Disguises/` can change its policy, and only for that is a text read.
+   *
+   * It says nothing to anybody: the caller sends the events once it has
+   * returned. Parent only. In the job child `moveDatabaseFolder` buffers the
+   * single moves, which the parent applies with the rest of the job's writes.
+   *
+   * @returns the files that moved, or why nothing did
+   * @throws RepositoryReadError when the folder could not be listed, and the
+   *   write's error when it could not be moved; nothing has moved then
+   */
+  async moveFolderTree(mountPointId: string, from: string, to: string): Promise<FolderTreeMove> {
+    if (!from || !to) throw new Error('moveFolderTree: the root of a store is not a folder that moves');
+    await this.ensureRawDb();
+
+    const outcome = await this.safeWrite(
+      async () => unitOfWork('mountIndex', 'Folder move', ({ db }): FolderTreeMove => {
+        let listing: FolderTreeListing;
+        try {
+          listing = listForFolderMove(db, mountPointId, from, to);
+        } catch (cause) {
+          throw loggedUnreadable(
+            new RepositoryReadError(this.collectionName, 'Error listing a folder that is to move', { cause }),
+            'A folder could not be listed; it does not move', { mountPointId },
+          );
+        }
+        const source = listing.folders.find((folder) => folder.path === from) ?? listing.folders.find((folder) => sameStorePath(folder.path, from));
+        if (!source) return { refused: 'no-folder' };
+        const refusal = folderMoveRefusal(listing, source, to);
+        if (refusal) return refusal;
+
+        const now = new Date().toISOString();
+        const { folderId: parentId, canonicalDir } = ensureLinkFolderId(db, mountPointId, to, now);
+        const name = posixPath.basename(to);
+        const path = canonicalDir ? `${canonicalDir}/${name}` : name;
+        const rebase = (at: string) => `${path}${at.slice(source.path.length)}`;
+
+        // Shallowest first: when a folder goes to the path of the one above it,
+        // a row frees the path that a deeper one is to have.
+        db.prepare('UPDATE doc_mount_folders SET parentId = ?, name = ?, path = ?, updatedAt = ? WHERE id = ?')
+          .run(parentId, name, path, now, source.id);
+        const moveFolder = db.prepare('UPDATE doc_mount_folders SET path = ?, updatedAt = ? WHERE id = ?');
+        const folderIdAt = new Map<string, string | null>([[foldStorePath(path), source.id]]);
+        for (const folder of listing.folders) {
+          if (!isInsideStoreFolder(folder.path, source.path)) continue;
+          moveFolder.run(rebase(folder.path), now, folder.id);
+          folderIdAt.set(foldStorePath(rebase(folder.path)), folder.id);
+        }
+
+        const moveFile = db.prepare(
+          'UPDATE doc_mount_file_links SET relativePath = ?, fileName = ?, folderId = ?, updatedAt = ? WHERE id = ?'
+        );
+        const moved: MovedTreeFile[] = [];
+        for (const link of listing.links) {
+          if (!isInsideStoreFolder(link.relativePath, source.path)) continue;
+          const at = rebase(link.relativePath);
+          const dir = foldStorePath(posixPath.dirname(at));
+          if (!folderIdAt.has(dir)) folderIdAt.set(dir, ensureLinkFolderId(db, mountPointId, at, now).folderId);
+          moveFile.run(at, posixPath.basename(at), folderIdAt.get(dir) ?? null, now, link.id);
+          if (isUnderDisguisesFolder(link.relativePath) || isUnderDisguisesFolder(at)) {
+            rederivePolicyForMove(db, link.id, link.relativePath, at);
+          }
+          moved.push({ from: link.relativePath, to: at, fileType: link.fileType });
+        }
+        return { moved, folders: folderIdAt.size, path };
+      }),
+      'Error moving a folder',
+      { mountPointId, from, to },
+    );
+
+    logger.debug('refused' in outcome ? 'moveFolderTree: refused; nothing moved' : 'Moved a folder with all that is in it', {
+      mountPointId,
+      ...('refused' in outcome ? { refused: outcome.refused } : { folders: outcome.folders, files: outcome.moved.length }),
+    });
+    return outcome;
   }
 
   // ============================================================================

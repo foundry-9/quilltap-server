@@ -55,6 +55,11 @@ const NO_ROOM: Record<NoRoomReason, string> = {
   'below-file': 'is a file, so nothing can be put inside it.',
 };
 
+/** The refusal of a path that has no room, which names what is in the way. */
+export function noRoomError({ path, reason }: InTheWay): DatabaseStoreError {
+  return new DatabaseStoreError(`"${path}" ${NO_ROOM[reason]}`, 'PATH_TAKEN', reason);
+}
+
 /** {@link assertRoomInStore}, of a store known to be in the database and a normalized path. */
 async function refuseWithoutRoom(mountPointId: string, relativePath: string, as: 'file' | 'folder', leavingLinkId?: string): Promise<void> {
   const { docMountFileLinks, docMountFolders } = getRepositories();
@@ -82,7 +87,7 @@ async function refuseWithoutRoom(mountPointId: string, relativePath: string, as:
   logger.debug('A path of a database store is no place for a new file or folder', {
     context: 'folder-paths.assertRoomInStore', mountPointId, relativePath, as, inTheWay: inTheWay.path, reason: inTheWay.reason,
   });
-  throw new DatabaseStoreError(`"${inTheWay.path}" ${NO_ROOM[inTheWay.reason]}`, 'PATH_TAKEN', inTheWay.reason);
+  throw noRoomError(inTheWay);
 }
 
 /**
