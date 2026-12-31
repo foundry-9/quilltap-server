@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 168 of 544 rows have landed; the last is S8.P7 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 169 of 544 rows have landed; the last is S8.P9 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -182,7 +182,7 @@ Medium and low faults in document stores and their index. S11.P6 comes first, so
 | S8.P6 | Sync names twins in the store |  | B |  | #1307 (L165) | 2026-12-28 |
 | S8.P7 | One path is a file or a folder | S8.P1 | B |  | #1331 (L161) | 2026-12-31 |
 | S8.P8 | A broken link can be deleted |  | B |  | #1348 (L170) | 2026-12-29 |
-| S8.P9 | Album saves ask the guard |  | B |  | L171 | |
+| S8.P9 | Album saves ask the guard |  | B |  | #1482 (L171) | 2026-12-31 |
 | S8.P10 | A hard link is one or it fails |  | B |  | L172 | |
 | S8.P11 | A folder move is one transaction | S8.P1 | B |  | L166 | |
 | S10.P8 | An archived vault takes nothing new | S8.P9 | B |  | L196 | |

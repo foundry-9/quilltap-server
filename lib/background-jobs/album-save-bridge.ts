@@ -16,7 +16,8 @@
  *
  * An error crosses the channel as its message alone, so the parent answers an
  * expected refusal as data and the child throws it again as the
- * `SaveImageToAlbumError` it was.
+ * `SaveImageToAlbumError` it was. A store that takes no write right now is such
+ * a refusal, and is the `FileOpError` it was.
  *
  * It lives here and not beside the save because `lib/photos` is a domain
  * directory, and a domain never imports the job machinery.
@@ -32,6 +33,7 @@ import {
   type SaveImageToAlbumInput,
   type SaveImageToAlbumOutput,
 } from '@/lib/photos/save-image-to-album';
+import { FileOpError, type FileOpErrorCode } from '@/lib/mount-index/file-op-error';
 import { isPhotosRelativePath } from '@/lib/photos/photos-paths';
 import { isJobChild } from '@/lib/process/runtime';
 
@@ -45,7 +47,9 @@ export type SaveImageToAlbumAnswer =
       message: string;
       existingRelativePath?: string;
       existingCreatedAt?: string;
-    };
+    }
+  /** The album's store refused the write. */
+  | { ok: false; storeCode: FileOpErrorCode; message: string };
 
 /**
  * The links (in an album or not) that will not be in this store's album once the
@@ -79,11 +83,14 @@ export async function saveImageToAlbumInParent(input: SaveImageToAlbumInput): Pr
   const answer = await callHost<SaveImageToAlbumAnswer>('saveImageToAlbum', request);
   if (answer.ok) return answer.saved;
 
+  const byStore = 'storeCode' in answer;
   log.debug('The parent refused an album save', {
     mountPointId: input.mountPointId,
     fileId: input.fileId,
-    code: answer.code,
+    byStore,
+    code: byStore ? answer.storeCode : answer.code,
   });
+  if (byStore) throw new FileOpError(answer.message, answer.storeCode);
   throw new SaveImageToAlbumError(answer.code, answer.message, {
     existingRelativePath: answer.existingRelativePath,
     existingCreatedAt: answer.existingCreatedAt,
@@ -95,6 +102,7 @@ export async function saveImageToAlbumOnHost(input: SaveImageToAlbumInput): Prom
   try {
     return { ok: true, saved: await saveImageToAlbum(input) };
   } catch (err) {
+    if (err instanceof FileOpError) return { ok: false, storeCode: err.code, message: err.message };
     if (!(err instanceof SaveImageToAlbumError)) throw err;
     return {
       ok: false,

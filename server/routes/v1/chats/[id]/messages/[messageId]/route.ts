@@ -21,6 +21,7 @@ import { createContextParamsHandler, type RequestContext } from '@/lib/api/middl
 import { withActionDispatch } from '@/lib/api/middleware/actions';
 import { logger } from '@/lib/logger';
 import { badRequest, conflict, created, notFound, successResponse, serverError } from '@/lib/api/responses';
+import { storeRefusalResponse } from '@/lib/api/stored-file-delete';
 import { runSwipeRegeneration, streamSwipeRegeneration } from '@/lib/services/chat-message';
 import {
   composeRetryRouteTrail,
@@ -436,6 +437,9 @@ async function handleSaveImage(
       });
       return saveImageErrorResponse(error);
     }
+    // The album's store is switched off or being converted; it says so.
+    const refused = storeRefusalResponse(error, 'save the picture to an album', { chatId: id, messageId });
+    if (refused) return refused;
     logger.error('[SaveImage] failed', {
       chatId: id,
       messageId,

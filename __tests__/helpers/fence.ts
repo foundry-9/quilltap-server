@@ -147,6 +147,19 @@ export function enclosingFunction(file: FenceFile, index: number): string | unde
   return name
 }
 
+/**
+ * The code of the function of the module, or the method of its class, that an
+ * offset is in, with the callbacks and local functions inside it: for a fence
+ * that asks whether a match stands with the question that must come first.
+ */
+export function outermostFunction(file: FenceFile, index: number): string {
+  const holds = (node: ts.Node): boolean => index >= node.getStart() && index < node.end
+  const tree = file.ast()
+  let around: ts.Node = tree.statements.find(holds) ?? tree
+  if (ts.isClassDeclaration(around)) around = around.members.find(holds) ?? around
+  return file.code.slice(around.getStart(), around.end)
+}
+
 function functionName(node: ts.SignatureDeclaration): string | undefined {
   if (ts.isConstructorDeclaration(node)) return 'constructor'
   if (node.name) return node.name.getText()

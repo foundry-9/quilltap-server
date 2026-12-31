@@ -39,6 +39,8 @@ jest.mock('@/lib/services/chat-message/memory-trigger.service', () => ({
   triggerConversationRender: jest.fn(async () => undefined),
 }));
 
+// `jest.setup.ts` answers a made-up vault, which is no store of the instance.
+jest.unmock('@/lib/file-storage/character-vault-bridge');
 import '../../helpers/real-instance-mocks';
 import { startRealInstance, type RealInstance } from '../../helpers/real-instance';
 import { getRepositories } from '@/lib/repositories/factory';

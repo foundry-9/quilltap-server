@@ -20,6 +20,7 @@
  */
 
 import { logger } from '@/lib/logger';
+import { storeRefusalResponse } from '@/lib/api/stored-file-delete';
 import { badRequest, notFound, serverError, type ApiResponse } from '@/lib/api/responses';
 import {
   saveImageToAlbum,
@@ -119,6 +120,9 @@ export async function handleSaveGalleryImage(
       });
       return saveImageErrorResponse(error);
     }
+    // The album's store is switched off or being converted; it says so.
+    const refused = storeRefusalResponse(error, 'save the picture to an album', { chatId });
+    if (refused) return refused;
     logger.error(
       '[SaveGalleryImage] failed',
       { chatId },

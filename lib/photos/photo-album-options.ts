@@ -16,6 +16,7 @@ import { logger } from '@/lib/logger';
 import { getGeneralMountPointId } from '@/lib/instance-settings';
 import { getArchivedCharacterVaultMountPointIds } from '@/lib/mount-index/character-vault';
 import type { RepositoryContainer } from '@/lib/database/repositories';
+import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { compareTitles } from '@/lib/utils/title-sort';
 import type { PhotoAlbumKind, PhotoAlbumOption } from './photo-album-options.types';
 
@@ -27,6 +28,18 @@ const KIND_ORDER: Record<PhotoAlbumKind, number> = {
   'document-store': 2,
   general: 3,
 };
+
+/**
+ * The stores whose album the save dialog may offer, by id: every enabled one.
+ * One that is switched off refuses the save (`runAlbumSave`), so neither list
+ * offers it, nor opens on it. One that is being converted is offered: it takes
+ * the picture when the conversion has ended, and until then the save says so.
+ */
+export async function findAlbumStores(
+  repos: Pick<RepositoryContainer, 'docMountPoints'>,
+): Promise<Map<string, DocMountPoint>> {
+  return new Map((await repos.docMountPoints.findEnabled()).map((mp) => [mp.id, mp]));
+}
 
 /**
  * Every enabled document store a picture may be filed in, outside any chat.
@@ -41,8 +54,8 @@ const KIND_ORDER: Record<PhotoAlbumKind, number> = {
 export async function listAllPhotoAlbumOptions(
   repos: Pick<RepositoryContainer, 'docMountPoints' | 'characters' | 'projects'>,
 ): Promise<PhotoAlbumOption[]> {
-  const [mountPoints, archivedVaultIds, generalId, characters, projects] = await Promise.all([
-    repos.docMountPoints.findEnabled(),
+  const [stores, archivedVaultIds, generalId, characters, projects] = await Promise.all([
+    findAlbumStores(repos),
     getArchivedCharacterVaultMountPointIds(),
     getGeneralMountPointId(),
     repos.characters.findAllRaw(),
@@ -61,7 +74,7 @@ export async function listAllPhotoAlbumOptions(
   );
 
   const options: PhotoAlbumOption[] = [];
-  for (const mp of mountPoints) {
+  for (const mp of stores.values()) {
     if (archived.has(mp.id)) continue;
     const character = characterByVault.get(mp.id);
     if (character) {
@@ -88,7 +101,7 @@ export async function listAllPhotoAlbumOptions(
   }
 
   logger.debug('[photo-album-options] Listed every store as a save target', {
-    enabledStores: mountPoints.length,
+    enabledStores: stores.size,
     archivedVaultsSkipped: archivedVaultIds.length,
     offered: options.length,
   });

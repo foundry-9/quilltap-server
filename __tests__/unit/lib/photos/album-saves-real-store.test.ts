@@ -64,7 +64,7 @@ beforeEach(async () => {
     docMountBlobs: new DocMountBlobsRepository(),
     docMountPoints: {
       refreshStats: async () => {},
-      findById: async (mountPointId: string) => ({ id: mountPointId, name: mountPointId, storeType: 'character' }),
+      findById: async (mountPointId: string) => ({ id: mountPointId, name: mountPointId, storeType: 'character', enabled: true }),
     },
     docMountLinkMeta: { findByLinkIds: async () => new Map() },
   }

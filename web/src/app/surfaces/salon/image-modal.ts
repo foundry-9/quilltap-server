@@ -136,7 +136,7 @@ export class ImageModal {
       this.toasts.success(`Saved to ${owner.name}'s photo album`);
     } catch (error) {
       console.error('Failed to save to a photo album:', { error: getErrorMessage(error) });
-      this.toasts.error(getErrorMessage(error, 'Failed to save to photo album'));
+      this.toasts.error(apiErrorMessage(error, 'Failed to save to photo album'));
     } finally {
       this.keeping.set(false);
     }

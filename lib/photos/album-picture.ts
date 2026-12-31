@@ -19,6 +19,7 @@ import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { transcodeBlobForStore } from '@/lib/mount-index/normalize-blob-image';
 import { normaliseBlobRelativePath } from '@/lib/mount-index/blob-transcode';
 import { reserveNewUploadPath } from '@/lib/mount-index/store-file';
+import { guardStoreWriteById, type StoreWriteGuardContext } from '@/lib/mount-index/store-write-guard';
 import { writeAtFreePath } from '@/lib/mount-index/unique-path-reservation';
 import type { PathTaken } from '@/lib/database/repositories/doc-mount-file-links.repository';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
@@ -58,13 +59,40 @@ export async function albumPictureFor(mountPointId: string, data: Buffer, mimeTy
   };
 }
 
+const oneSaveAtATime = createKeyedLock('photos.album-picture.saves');
+
 /**
  * One save at a time per store, from the "already here?" check through the
  * link write, so two simultaneous saves of one picture cannot both find the
  * album without it. Not re-entrant: nothing inside may start another album
  * save into the same store.
+ *
+ * An album save links its picture itself, beneath the store doors that ask the
+ * writers' guard, so the guard is asked here (#424): once before the save waits
+ * its turn, and again when its turn comes, since a conversion may have begun or
+ * the store been switched off meanwhile. `save` has written nothing by then.
+ *
+ * `allowDisabled` is for the two albums that are Quilltap's own records, in
+ * stores whose other writers pass it too: My Photos (Quilltap Uploads) and the
+ * album of a character's vault. They take a picture while their store is
+ * switched off. A save whose store comes from a request, or from a character's
+ * tool, never passes it.
+ *
+ * @throws FileOpError `CONFLICT` when the store takes no write right now, and
+ *   `MOUNT_NOT_FOUND` when it is not there
  */
-export const runAlbumSave = createKeyedLock('photos.album-picture.saves');
+export async function runAlbumSave<T>(
+  mountPointId: string,
+  ctx: Pick<StoreWriteGuardContext, 'door' | 'allowDisabled'>,
+  save: () => Promise<T>,
+): Promise<T> {
+  await guardStoreWriteById(mountPointId, 'write', ctx);
+  return oneSaveAtATime(mountPointId, async () => {
+    await guardStoreWriteById(mountPointId, 'write', ctx);
+    logger.debug('Album save: the store takes the picture', { context: 'photos.album-picture', mountPointId, door: ctx.door });
+    return save();
+  });
+}
 
 /**
  * Run `write` with a free path in the store's `photos/` folder, under the

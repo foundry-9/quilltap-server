@@ -108,6 +108,10 @@ Deleting is permanent. Quilltap has no trash to recover from.
 
 **My Photos is empty.** Nothing has been saved yet. Save an image from a chat as described above. Pictures kept by characters are in their own albums, not in My Photos. Use the album list to look at them.
 
+**A save says the store is disabled or is being converted.** Nothing was saved. Wait until the conversion has finished, or open the Scriptorium, edit the store and turn **Enabled** back on. Then save the picture again. The dialog does not list the album of a disabled store.
+
+**I saved a picture to My Photos and it is not there.** The Quilltap Uploads store may be disabled. The picture was saved, and it is shown once you enable the store again.
+
 **Search finds nothing.** Try a different wording, or describe the scene rather than a name. If it never finds anything, check that you have an embedding profile set up, and give newly saved pictures a little time to be indexed.
 
 **A picture I saved is not under My Photos.** You may have chosen a character's album in the save dialog. Use the album list on this page to switch to that character.

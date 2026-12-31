@@ -197,8 +197,9 @@ async function findAlbumSaveProvenance(
  *
  * Throws `SaveImageToAlbumError` for the expected failure modes
  * (missing image, missing mount, dedup collision, empty bytes, no room for the
- * album's folder). The
- * caller decides whether to surface those as user-facing errors.
+ * album's folder), and `FileOpError` `CONFLICT` when the store is switched off
+ * or being converted (`runAlbumSave`). The caller decides whether to surface
+ * those as user-facing errors.
  */
 export async function saveImageToAlbum(
   input: SaveImageToAlbumInput
@@ -300,7 +301,7 @@ export async function saveImageToAlbum(
     keptAt,
   });
 
-  const { link } = await runAlbumSave(mountPointId, async () => {
+  const { link } = await runAlbumSave(mountPointId, { door: 'photos.saveImageToAlbum' }, async () => {
     const collision = await findExistingPhotosLink(mountPointId, picture.knownHashes, leavingLinkIds);
     if (collision) {
       throw new SaveImageToAlbumError(

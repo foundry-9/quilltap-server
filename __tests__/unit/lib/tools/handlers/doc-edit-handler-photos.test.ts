@@ -376,7 +376,7 @@ describe('photo album handlers', () => {
     // Friday's vault for its mount-point id.
     mockRepos.docMountPoints.findById.mockImplementation(async (id: string) =>
       id === 'mp-friday'
-        ? { id: 'mp-friday', name: "Friday's Vault", mountType: 'database', storeType: 'character' }
+        ? { id: 'mp-friday', name: "Friday's Vault", mountType: 'database', storeType: 'character', enabled: true }
         : null
     );
     mockRepos.docMountFileLinks.findByMountPointId.mockResolvedValue([]);

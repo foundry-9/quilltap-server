@@ -169,7 +169,7 @@
     "server/routes/v1/chats/[id]/actions/bulk.ts": 2,
     "server/routes/v1/chats/[id]/actions/documents.ts": 4,
     "server/routes/v1/chats/[id]/actions/group-stores.ts": 1,
-    "server/routes/v1/chats/[id]/actions/photo-albums.ts": 2,
+    "server/routes/v1/chats/[id]/actions/photo-albums.ts": 1,
     "server/routes/v1/chats/[id]/actions/scenario.ts": 1,
     "server/routes/v1/chats/[id]/actions/tools.ts": 2,
     "server/routes/v1/chats/[id]/custom-tools/route.ts": 1,

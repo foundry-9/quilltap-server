@@ -98,7 +98,7 @@ Counts are matching lines from `rg` over the `.ts` files in `lib/` and `server/`
 | L168 (#1195) | medium | Replacing a file by upload orphans everything that referred to it | `lib/files/overwrite-utils.ts` `findAndPrepareOverwrite`, `removeReplacedStoredFile` | traced | S8.P4 |
 | L169 (#1237) | low | In an autonomous room, a folder differing only in accented case is taken for one the job already used | `folder-paths.ts` `ensureFolder` | traced | S8.P1 |
 | L170 (#1348) | low | A broken symbolic link holds its path in a folder store and cannot be deleted | `file-ops.ts` `isAtPath`, `deleteFileUnpublished`; `lib/documents/core/delete.ts` `deleteDocument` | traced | S8.P8 |
-| L171 | low | Three album saves never check whether the store may be written | `lib/photos/save-image-to-album.ts`, `user-gallery-service.ts`, `character-gallery-service.ts` | traced | S8.P9 |
+| L171 (#1482) | low | Three album saves never check whether the store may be written | `lib/photos/save-image-to-album.ts`, `user-gallery-service.ts`, `character-gallery-service.ts` | traced | S8.P9 |
 | L172 | low | A hard link can be reported when only an independent copy was made | `database-store.ts` `copyDatabaseFile`; `file-ops.ts` `linkFileUnpublished` | traced | S8.P10 |
 | L309 (#1242) | medium | Filing or discarding stray files deletes one that was saved again in the meantime | `lib/files/stray-files.ts` `fileIntoUploads`, `discardFile` | traced | S8.P33 |
 | L310 (#1243) | medium | A directory sync deletes or overwrites a file that was edited while it was running | `lib/mount-index/sync/apply-disk.ts`; `apply-store.ts` `applyStoreAction` | traced | S8.P33 |
@@ -1085,3 +1085,26 @@ Left as they are:
 - In a vault that holds a file named `images`, an avatar job generates its picture and then fails to save it. No built-in writer makes such a vault.
 - A folder that a job made and then moved is not seen at its new path in the same turn. Its row is only buffered, so its store cannot be read.
 - An uploaded file (not a document) that shares its path with a folder is taken for the folder by `statDocument`, so the document tools and Document Mode do not move, rename or delete it. The store browser does, and the help says so.
+
+### S8.P9 — 2026-12-31
+
+L171 was reproduced on a real instance and is fixed: each of the three album writers took a picture into a store that was being converted, in either direction, and `saveImageToAlbum` also into one that was switched off. Nothing was struck. That My Photos and a character's album take a picture while their store is switched off was so before, and stays.
+
+Landed as planned: `runAlbumSave` takes `{ door, allowDisabled }` and asks `guardStoreWriteById` before the save waits its turn and again inside its lock; the two save routes answer with `storeRefusalResponse`; the fence over the callers of `linkBlobContent`.
+
+Departures and additions:
+
+- **The test is a new suite**, `__tests__/integration/lib/photos/album-saves-real-store.integration.test.ts`. The unit suite of that name has a made-up store row, which cannot be switched off or converted.
+- **`keep_image` into a vault that is switched off is refused**, as §5.1 and decision 10 have it: it saves through `saveImageToAlbum`. The `doc_*` tools refuse such a store too. The same album still takes a picture through the character's photos route (the character's page, the enlarged picture).
+- **Two more routes needed the answer.** The character's photos and the avatar rolls would have answered a 500. Both now ask `storeRefusalResponse`, which covers the refusal for want of room as well.
+- **The bridge carries the refusal as data** (`storeCode`), so that in the job child it is a `FileOpError` again. As a message alone, the tool would have logged it as an unexpected error.
+- **The enlarged picture in the Salon** showed the address and the status of a refused save to a character's album. It now shows the sentence. The other screens did already.
+- **The chat's Save Image dialog no longer offers the album of a store that is switched off** (`findAlbumStores`, shared with the list of every album). It opened on the vault of the character you play, which would now have refused the save. One that is being converted is still offered in both lists.
+- `outermostFunction` moved from `store-room.test.ts` to the fence helper, for both fences. The rest of the chokepoint test still reads source by itself and stays on the list of debts.
+
+Left as they are:
+
+- The main portrait (`writeCharacterAvatarToVault`, `kind: 'main'`) links its picture without asking. Its two callers write to the vault of a character just created, or of a built-in character at start-up and by Reset Built-in Characters; a new caller has to ask.
+- A conversion that begins, or a store that is switched off, between the second question and the link is not seen, and the chunks are written after the link, outside the lock; the lease closes that (S9.P7 to S9.P9).
+- The fence does not see `links['linkBlobContent'](…)`, a nested or typed destructure or a destructured parameter, and does not check that the guard comes before the write.
+- An archived character's vault still takes a picture (S10.P8).

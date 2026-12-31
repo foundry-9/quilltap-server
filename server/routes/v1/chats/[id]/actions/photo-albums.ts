@@ -11,6 +11,9 @@
  *   - every document store linked to the project
  *   - the instance-wide "Quilltap General" mount point
  *
+ * A store that is switched off is left out (`findAlbumStores`): it would refuse
+ * the save.
+ *
  * Exactly one option is flagged `isDefault: true`. Preference order:
  *   1. The active impersonated user character (if any)
  *   2. The first user-controlled participant with a vault
@@ -21,7 +24,7 @@ import { notFound, serverError, type ApiResponse } from '@/lib/api/responses';
 import { getCharacterVaultStore } from '@/lib/file-storage/character-vault-bridge';
 import { getGeneralMountPointId } from '@/lib/instance-settings';
 import type { RequestContext } from '@/lib/api/middleware';
-import type { PhotoAlbumOption } from '@/lib/photos/photo-album-options';
+import { findAlbumStores, type PhotoAlbumOption } from '@/lib/photos/photo-album-options';
 import { toError } from '@/lib/error-utils';
 import { readOr } from '@/lib/database/repositories/read-or';
 
@@ -39,6 +42,7 @@ export async function handleGetPhotoAlbums(
 
     const options: PhotoAlbumOption[] = [];
     const seenMountIds = new Set<string>();
+    const stores = await findAlbumStores(repos);
 
     // 1. Participant character vaults.
     for (const participant of chat.participants) {
@@ -46,7 +50,7 @@ export async function handleGetPhotoAlbums(
       if (participant.status === 'removed') continue;
       const { characterId } = participant;
       const vault = await readOr(null, () => getCharacterVaultStore(characterId), 'the album of one participant is left out');
-      if (!vault) continue;
+      if (!vault || !stores.has(vault.mountPointId)) continue;
       if (seenMountIds.has(vault.mountPointId)) continue;
 
       const character = await readOr(null, () => repos.characters.findByIdRaw(characterId), 'the album is listed under the name of its store');
@@ -69,7 +73,7 @@ export async function handleGetPhotoAlbums(
       // The row has the pointer; a store with a damaged file is still a place to save to.
       project = await readOr(null, () => repos.projects.findByIdRaw(projectId), 'the album of the project is listed as an ordinary linked store');
       if (project?.officialMountPointId && !seenMountIds.has(project.officialMountPointId)) {
-        const mp = await repos.docMountPoints.findById(project.officialMountPointId);
+        const mp = stores.get(project.officialMountPointId);
         if (mp) {
           options.push({
             mountPointId: mp.id,
@@ -86,7 +90,7 @@ export async function handleGetPhotoAlbums(
       const links = await repos.projectDocMountLinks.findByProjectId(chat.projectId);
       for (const link of links) {
         if (seenMountIds.has(link.mountPointId)) continue;
-        const mp = await repos.docMountPoints.findById(link.mountPointId);
+        const mp = stores.get(link.mountPointId);
         if (!mp) continue;
         options.push({
           mountPointId: mp.id,
@@ -100,7 +104,7 @@ export async function handleGetPhotoAlbums(
     // 4. Quilltap General.
     const generalId = await getGeneralMountPointId();
     if (generalId && !seenMountIds.has(generalId)) {
-      const mp = await repos.docMountPoints.findById(generalId);
+      const mp = stores.get(generalId);
       if (mp) {
         options.push({
           mountPointId: mp.id,
@@ -123,7 +127,7 @@ export async function handleGetPhotoAlbums(
       defaultOption.isDefault = true;
     }
 
-    logger.debug('[Chats v1] Resolved photo albums', { chatId, total: options.length });
+    logger.debug('[Chats v1] Resolved photo albums', { chatId, enabledStores: stores.size, total: options.length });
     return Response.json({ albums: options });
   } catch (error) {
     logger.error('[Chats v1] Failed to resolve photo albums', { chatId }, toError(error));

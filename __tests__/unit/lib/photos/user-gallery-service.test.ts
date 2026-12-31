@@ -23,6 +23,9 @@ jest.mock('@/lib/file-storage/bridge-path-helpers', () => ({
   resolveUniqueRelativePath: jest.fn().mockImplementation(async (_mp: string, p: string) => p),
 }));
 
+// Asked of a real store in album-saves-real-store.integration.test.ts.
+jest.mock('@/lib/mount-index/store-write-guard', () => ({ guardStoreWriteById: jest.fn() }));
+
 // The store kept in the database: a free path is all there is to settle.
 jest.mock('@/lib/mount-index/store-file', () => ({
   reserveNewUploadPath: jest.requireActual('@/lib/mount-index/unique-path-reservation').reserveUniquePath,

@@ -6,8 +6,7 @@
  * `__tests__/integration/lib/mount-index/file-or-folder.integration.test.ts`.
  */
 
-import ts from 'typescript';
-import { defineFence, enclosingFunction, hitAt, type FenceFile } from '../../../helpers/fence';
+import { defineFence, enclosingFunction, hitAt, outermostFunction } from '../../../helpers/fence';
 import { useFakeRepositories } from '../../../helpers/fake-repositories';
 import { assertRoomInStore, ensureFolderPath, findInTheWay } from '@/lib/mount-index/folder-paths';
 import { getRepositories } from '@/lib/repositories/factory';
@@ -15,14 +14,6 @@ import { getRepositories } from '@/lib/repositories/factory';
 /** The writers beneath every door: a new link, a link's new place, a folder row. */
 const RAW_WRITE = /\.(?:linkBlobContent|linkDocumentContent|addLinkAt|moveLink)\s*\(|\bdocMountFolders\.(?:create|update)\s*\(|\bdocMountBlobs\.create\s*\(/g;
 const ASKS = /\bassertRoom(?:InStore|ToSave|ForFolder)\s*\(|\bBundledPathRoom\.of\s*\(|\bwithAlbumPath\s*\(/;
-
-/** The text of the function of the module, or the method, that the write is in. */
-function outermostFunction(file: FenceFile, index: number): string {
-  const tree = file.ast();
-  let around: ts.Node = tree.statements.find((statement) => index >= statement.getStart() && index < statement.end) ?? tree;
-  if (ts.isClassDeclaration(around)) around = around.members.find((member) => index >= member.getStart() && index < member.end) ?? around;
-  return file.code.slice(around.getStart(), around.end);
-}
 
 defineFence({
   name: 'writes of links and folder rows without a question about room',

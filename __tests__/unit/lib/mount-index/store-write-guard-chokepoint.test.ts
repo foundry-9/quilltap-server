@@ -11,10 +11,15 @@
  * This test fails when a listed writer loses its call, when a new file claims
  * the right to write to a disabled store, and when the conversion code starts
  * calling a guarded door (it would then refuse its own store).
+ *
+ * `linkBlobContent` puts a file's bytes in a store and asks nothing itself, so a
+ * fence at the end finds whoever calls it: with the guard asked in the same
+ * function, or on a list with the reason it is not (S8.P9, L171).
  */
 
 import fs from 'fs'
 import path from 'path'
+import { defineFence, enclosingFunction, hitAt, outermostFunction } from '../../../helpers/fence'
 import { readSourceFiles, stripComments as code } from '../../../helpers/source-tree'
 
 const ROOT = process.cwd()
@@ -32,6 +37,7 @@ function bodyOf(source: string, name: string): string {
   return source.slice(start, end < 0 ? undefined : end)
 }
 
+// Not global: `test` on a global expression remembers where it stopped.
 const GUARD = /\bguard(StoreWrite|StoreWriteById|DatabaseStoreWrite|DocumentWrite)\s*\(/
 
 /** Asks only that the store is there: for a folder made beneath a guarded door, or for a store in use by a conversion. */
@@ -91,6 +97,10 @@ const MAY_WRITE_WHEN_DISABLED = [
   'lib/mount-index/database-store.ts',
   // Re-stores the older .svg blobs as documents, disabled stores included (#768, #1002).
   'lib/mount-index/svg-blob-conversion.ts',
+  // The album in a character's vault and My Photos in Quilltap Uploads: the other writers
+  // of these two stores (the two bridges above) keep Quilltap's own records there as well.
+  'lib/photos/character-gallery-service.ts',
+  'lib/photos/user-gallery-service.ts',
 ]
 
 describe('the writers\' guard', () => {
@@ -157,4 +167,64 @@ describe('the writers\' guard', () => {
     const scanner = read('lib/mount-index/scanner.ts')
     expect(scanner).not.toMatch(/store-write-guard|from '\.\/file-ops'|from '\.\/folder-ops'|from '\.\/store-file'/)
   })
+})
+
+/** The guard itself, or the door that asks it for the three album saves. */
+const ASKS_FIRST = [GUARD, /\brunAlbumSave\s*\(/]
+
+defineFence({
+  name: 'an upload is linked into a store only once the guard was asked',
+  door: 'storeMountFile, or runAlbumSave for a picture in an album; a writer of its own asks guardStoreWriteById first',
+  roots: ['lib', 'server', 'migrations', 'scripts', 'packages/quilltap/lib'],
+  extensions: ['.ts', '.tsx', '.js', '.mjs'],
+  exclude: [/(^|\/)dist\//, /\.generated\.js$/],
+  sees: [
+    'lib/mount-index/store-file.ts',
+    'lib/photos/save-image-to-album.ts',
+    'lib/photos/user-gallery-service.ts',
+    'lib/photos/character-gallery-service.ts',
+  ],
+  // `docMountBlobs.create` is the same write by its older name.
+  // A call, a method handed on, or one taken out of its repository; not a name in a string.
+  find: (file) => [...file.code.matchAll(/\.linkBlobContent\b(?!['"`])|\bdocMountBlobs\s*\.\s*create\b(?!['"`])|\{[^{}]*\blinkBlobContent\b[^{}]*\}\s*=(?!=|>)/g)]
+    .filter((match) => !ASKS_FIRST.some((asks) => asks.test(outermostFunction(file, match.index))))
+    .map((match) => ({ ...hitAt(file, match.index, match[0].length), within: enclosingFunction(file, match.index) })),
+  allowed: {
+    'lib/database/repositories/doc-mount-blobs.repository.ts': {
+      reason: 'docMountBlobs.create itself; whoever calls that is asked about here too',
+      matches: 1,
+    },
+    'lib/database/repositories/doc-mount-file-links.repository.ts#writeTextIntoPicture': {
+      reason: 'linkDocumentContent over a picture with an album record; its caller is the one to ask',
+      matches: 2,
+    },
+    'lib/file-storage/character-vault-bridge.ts#writeCharacterAvatarToVault': {
+      reason: 'the main portrait, written only for a character just created, and for the built-in ones at start-up and by Reset Built-in Characters',
+      matches: 1,
+    },
+    'lib/import/quilltap-import/import-document-stores.ts': {
+      reason: 'into a store it has just made, or one it overwrites: it leaves out one a conversion holds when it writes the settings, and one that is switched off is filled as a restore fills it',
+      matches: 1,
+    },
+    'lib/mount-index/conversion.ts': {
+      reason: 'the conversion itself, whose store is marked as converting',
+      matches: 1,
+    },
+    'lib/mount-index/sync/apply-store.ts#writeStoreFile': {
+      reason: 'a sync refuses a store that is being converted when it starts (assertSyncable), and mirrors one that is switched off',
+      matches: 1,
+    },
+  },
+  catches: [
+    'async function save() { await repos.docMountFileLinks.linkBlobContent(input) }',
+    'async function asks() { await guardStoreWriteById(id, "write", ctx) }\nasync function other() { await links.linkBlobContent(input) }',
+    'const write = repos.docMountFileLinks.linkBlobContent.bind(repos.docMountFileLinks)',
+    'const { linkBlobContent } = repos.docMountFileLinks',
+    'async function save() { await repos.docMountBlobs.create(input) }',
+  ],
+  passes: [
+    'async function save() { await guardStoreWriteById(id, "write", ctx); await links.linkBlobContent(input) }',
+    'async function save() { return runAlbumSave(id, ctx, async () => links.linkBlobContent(input)) }',
+    "const LINK_BLOB_CONTENT = 'docMountFileLinks.linkBlobContent'",
+  ],
 })

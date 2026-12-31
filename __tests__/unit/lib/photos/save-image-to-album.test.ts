@@ -90,7 +90,7 @@ function buildRepos(
   const sisterMeta = new Map(sisters.filter((s) => s.meta).map((s) => [s.link.id as string, s.meta]));
   return {
     docMountPoints: {
-      findById: jest.fn().mockResolvedValue({ id: 'mp-1', name: 'Quilltap General' }),
+      findById: jest.fn().mockResolvedValue({ id: 'mp-1', name: 'Quilltap General', enabled: true }),
       refreshStats: jest.fn().mockResolvedValue(undefined),
     },
     docMountFileLinks: {

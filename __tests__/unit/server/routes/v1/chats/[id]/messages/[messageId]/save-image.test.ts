@@ -39,6 +39,7 @@ jest.mock('@/lib/services/chat-message', () => ({
 import { POST } from '@/server/routes/v1/chats/[id]/messages/[messageId]/route'
 import { saveImageToAlbum } from '@/lib/photos/save-image-to-album'
 import { resolveSaveAttribution } from '@/lib/photos/save-attribution'
+import { FileOpError } from '@/lib/mount-index/file-op-error'
 
 const mockSave = jest.mocked(saveImageToAlbum)
 const mockAttribution = jest.mocked(resolveSaveAttribution)
@@ -96,4 +97,11 @@ it('refuses an id neither named nor filed for the message', async () => {
   const res = await call('link-elsewhere')
   expect(res.status).toBe(400)
   expect(mockSave).not.toHaveBeenCalled()
+})
+
+it('says that the store refused, and not that the album has the picture (L171)', async () => {
+  mockSave.mockRejectedValueOnce(new FileOpError('The store is disabled.', 'CONFLICT'))
+  const res = await call('link-named')
+  expect(res.status).toBe(409)
+  expect(await res.json()).toMatchObject({ code: 'CONFLICT', error: 'The store is disabled.' })
 })

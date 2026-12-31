@@ -53,6 +53,7 @@ jest.mock('@/lib/photos/save-attribution', () => ({
 import { handleGet } from '@/server/routes/v1/chats/[id]/handlers/get';
 import { handleSaveGalleryImage } from '@/server/routes/v1/chats/[id]/actions/save-image';
 import { SaveImageToAlbumError } from '@/lib/photos/save-image-to-album';
+import { FileOpError } from '@/lib/mount-index/file-op-error';
 import type { RequestContext } from '@/lib/api/middleware';
 
 const CHAT_ID = 'chat-1';
@@ -219,6 +220,20 @@ describe('POST /api/v1/chats/[id]?action=save-image', () => {
       relativePath: 'photos/older.webp',
       keptAt: '2026-09-01T00:00:00.000Z',
     });
+  });
+
+  it('says that the store refused, and not that the album has the picture (L171)', async () => {
+    mockListChatGallery.mockResolvedValue([BACKGROUND_ENTRY]);
+    mockSaveImageToAlbum.mockRejectedValue(new FileOpError('The store is disabled.', 'CONFLICT'));
+
+    const response = await handleSaveGalleryImage(
+      postRequest({ fileId: 'bg-1', mountPointId: MOUNT_ID }),
+      CHAT_ID,
+      ctx(),
+    );
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: 'CONFLICT', error: 'The store is disabled.' });
   });
 
   it('maps the other album errors to 400', async () => {

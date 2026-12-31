@@ -14,6 +14,7 @@ jest.mock('@/lib/photos/save-image-to-album', () => ({
 import { callHost } from '@/lib/background-jobs/child/host-rpc-client'
 import { saveImageToAlbum, SaveImageToAlbumError } from '@/lib/photos/save-image-to-album'
 import { getChildRepositoriesProxy, runWithJobScope } from '@/lib/background-jobs/child/child-repositories-proxy'
+import { FileOpError } from '@/lib/mount-index/file-op-error'
 import { saveImageToAlbumInParent, saveImageToAlbumOnHost } from '@/lib/background-jobs/album-save-bridge'
 
 const input = {
@@ -74,6 +75,17 @@ describe('saveImageToAlbumInParent', () => {
       const err = await saveImageToAlbumInParent(input).catch((e: unknown) => e)
       expect(err).toBeInstanceOf(SaveImageToAlbumError)
       expect(err).toMatchObject(refusal)
+    })
+
+    it("throws the store's refusal as the FileOpError it was, which the doc tools tell the model (L171)", async () => {
+      jest.mocked(saveImageToAlbum).mockRejectedValueOnce(new FileOpError('The store is disabled.', 'CONFLICT'))
+      const answer = await saveImageToAlbumOnHost(input)
+      jest.mocked(saveImageToAlbum).mockClear()
+      // As it crosses the channel.
+      jest.mocked(callHost).mockResolvedValueOnce(structuredClone(answer))
+      const err = await saveImageToAlbumInParent(input).catch((e: unknown) => e)
+      expect(err).toBeInstanceOf(FileOpError)
+      expect(err).toMatchObject({ code: 'CONFLICT', message: 'The store is disabled.' })
     })
 
     it('passes on a call that failed', async () => {
