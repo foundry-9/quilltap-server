@@ -730,6 +730,16 @@ Flags: B C. Needs S9.P6.
 
 This row carries a private fix: private findings: see .claude/plans/. It is never filed as an issue.
 
+### S9.P31 A sync into a switched-off store is refused
+
+Flags: B C. Closes #1499. Needs nothing.
+
+The owner ruled on 2026-12-31 that a store that is switched off is off for a reason. `assertSyncable` (`lib/mount-index/sync/index.ts`) never looks at `enabled`, so a sync writes into such a store. It is checked against the code as it now is before anything changes.
+
+1. **#1499** (a fault; its test fails first; the issue is filed). The sync refuses a store that is not enabled, in both directions and in its preview, by the guard the other writers of a store share (`store-write-guard`), so that the two lists of refusals are one.
+
+**Tests first:** a sync of a switched-off store, each direction, writes nothing on either side. **Docs:** a CHANGELOG line; the sync section of `help/mount-points.md`; the CLI's README if its output changes.
+
 ## 7. Tests and gates
 
 | Test | Phase | Fails on |
