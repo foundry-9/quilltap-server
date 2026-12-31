@@ -213,7 +213,26 @@ describe('db backup and the instance lock', () => {
   /** A lock held by a live process that says it listens on a port. */
   function holdLock() {
     holder = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+    waitUntilNamed(holder.pid);
     return stub.writeServerLock(root, { pid: holder.pid, port: 39999 });
+  }
+
+  /**
+   * On Linux a lock's holder is known by its command line in /proc, and that
+   * is empty for a moment after a process is started: `spawn` returns before
+   * the new program's arguments are in place. A lock written in that moment
+   * names a holder that does not yet look like Node, and the CLI answers
+   * "locked" (exit 5). A real server has run long before its lock is read.
+   */
+  function waitUntilNamed(pid) {
+    if (process.platform !== 'linux') return;
+    const until = Date.now() + 5000;
+    while (Date.now() < until) {
+      try {
+        if (fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0')[0]) return;
+      } catch { /* not there yet */ }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+    }
   }
 
   /** Answer the snapshot action as the server does, writing `files` into its folder. */
@@ -380,6 +399,7 @@ describe('db backup and the instance lock', () => {
 
   it('a server too old to record its port is still exit 6, and is called that', async () => {
     holder = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
+    waitUntilNamed(holder.pid);
     stub.writeServerLock(root, { pid: holder.pid });
 
     const r = await backup();
