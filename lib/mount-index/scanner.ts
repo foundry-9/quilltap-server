@@ -24,6 +24,7 @@ import { textFileTypeFor } from './text-file-types';
 import type { DocMountFileLinkWithContent, DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { DEFAULT_DOCUMENT_POLICY, isClosedBeyondPath, policyFor, strictestPolicy, type DocumentPolicy } from '@/lib/doc-edit/document-policy';
 import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
+import { afterChange } from './after-change';
 import { assertBasePathAvailable, checkBasePathAvailability } from './base-path-availability';
 import { foldStorePath } from './store-path-fold';
 import {
@@ -590,8 +591,11 @@ export async function closeNamesOnDisk(absolutePath: string, { onlyLeftOut = fal
         if (outcome.status === 'beside-upload') failed++;
         else if (outcome.status !== 'unsupported') closed++;
         if ((outcome.status === 'new' || outcome.status === 'modified') && outcome.chunksCreated > 0) {
-          const { enqueueEmbeddingJobsForMountPoint } = await import('./embedding-scheduler');
-          await enqueueEmbeddingJobsForMountPoint(store.id);
+          // The name is closed by now, whatever becomes of its vectors.
+          await afterChange('queue the vectors of a closed file', { mountPointId: store.id, relativePath }, async () => {
+            const { enqueueEmbeddingJobsForMountPoint } = await import('./embedding-scheduler');
+            await enqueueEmbeddingJobsForMountPoint(store.id);
+          }, undefined);
         }
       } catch (error) {
         if (!isNotThereError(error)) failed++;

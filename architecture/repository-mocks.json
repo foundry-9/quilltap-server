@@ -356,7 +356,7 @@
     "__tests__/unit/lib/mount-index/reconcile-store-names.test.ts": { "byHand": 1, "cast": 1 },
     "__tests__/unit/lib/mount-index/reindex.test.ts": { "cast": 22 },
     "__tests__/unit/lib/mount-index/resolve-fs-absolute.test.ts": { "byHand": 1 },
-    "__tests__/unit/lib/mount-index/scan-runner.test.ts": { "byHand": 1, "cast": 19 },
+    "__tests__/unit/lib/mount-index/scan-runner.test.ts": { "byHand": 1, "cast": 17 },
     "__tests__/unit/lib/mount-index/scanner-safety.test.ts": { "cast": 1 },
     "__tests__/unit/lib/mount-index/scenario-item-route-factory.test.ts": { "byHand": 1, "cast": 1 },
     "__tests__/unit/lib/mount-index/searchable-stores.test.ts": { "cast": 1 },

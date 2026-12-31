@@ -152,6 +152,7 @@ beforeEach(() => {
     embeddingStatus: {
       markAsEmbedded: jest.fn(async () => undefined),
       markAsFailed: jest.fn(async () => undefined),
+      findFailures: jest.fn(async () => []),
     },
     connections: { findApiKeyById: jest.fn(async () => ({ id: 'key-1', key_value: 'sk-test' })) },
     users: { findAll: jest.fn(async () => [{ id: 'user-1' }]) },
@@ -160,11 +161,16 @@ beforeEach(() => {
       findAbsorbers: jest.fn(async (
         type: string,
         statuses: readonly string[],
-        scope: { payloadField?: string; payloadValue?: string } = {},
+        scope: { payloadField?: string; payloadValue?: string; payloadValues?: readonly string[] } = {},
       ) => jobs.filter(job =>
         job.type === type
         && statuses.includes(job.status)
-        && (!scope.payloadField || (job.payload as Record<string, unknown>)[scope.payloadField] === scope.payloadValue))),
+        && (!scope.payloadField || (scope.payloadValues ?? [scope.payloadValue]).includes((job.payload as Record<string, string>)[scope.payloadField])))),
+      createBatch: jest.fn(async (rows: Array<Omit<FakeJob, 'id'>>) => rows.map((row) => {
+        const job = { ...row, id: `job-${jobs.length + 1}` }
+        jobs.push(job)
+        return job.id
+      })),
       create: jest.fn(async (row: Omit<FakeJob, 'id'>) => {
         const job = { ...row, id: `job-${jobs.length + 1}` }
         jobs.push(job)

@@ -116,12 +116,13 @@ One runtime check stays literal on purpose: `typeof window`, which asks "is ther
 | 36 | `reconcile-chat-message-fts` | 13 | warn | — |
 | 37 | `reconcile-help-docs` | 13 | warn | — |
 | 38 | `reconcile-embedding-dimensions` | 37 | warn; fire-and-forget | — |
-| 39 | `prune-embedding-status` | 38 | warn; fire-and-forget | — |
-| 40 | `builtin-refit-check` | 38 | warn; fire-and-forget | — |
-| 41 | `rewrite-commonplace-mirrors` | 23, 34 | warn; fire-and-forget, once per instance | — |
-| 42 | `repair-woken-memories` | 18, 13 | warn; fire-and-forget, once per instance | — |
-| 43 | `mark-ready` | 38 | fail-startup | in `run`: `complete`, `markReady()`, `subsystem:ready` |
-| 44 | `track-background-settling` | 23, 24, 33 | fail-startup; fire-and-forget, 5-minute cap | — |
+| 39 | `requeue-unembedded-chunks` | 24, 38 | warn; fire-and-forget, behind both scans and the dimension reconcile | — |
+| 40 | `prune-embedding-status` | 38 | warn; fire-and-forget | — |
+| 41 | `builtin-refit-check` | 38 | warn; fire-and-forget | — |
+| 42 | `rewrite-commonplace-mirrors` | 23, 34 | warn; fire-and-forget, once per instance | — |
+| 43 | `repair-woken-memories` | 18, 13 | warn; fire-and-forget, once per instance | — |
+| 44 | `mark-ready` | 38 | fail-startup | in `run`: `complete`, `markReady()`, `subsystem:ready` |
+| 45 | `track-background-settling` | 23, 24, 33 | fail-startup; fire-and-forget, 5-minute cap | — |
 
 **The version guard's marker is stored inside `run-migrations`, by `storeCurrentVersion` and nothing else:** once as soon as the first migration of the run is recorded (the runner's `onFirstMigrationRecorded`), and once after a run that succeeds. Never move it to after the run only: a run that fails partway has already changed the schema, and the previous version must be refused (#724). The first call passes `keyFile: false`: it stores `highest_app_version` in the database and leaves `minServerVersion` in the `.dbkey` alone, because the key file is not part of a database backup and the desktop shell reads it before launching a server. Raised mid-run, it would still refuse the previous version after the database had been restored. Only the call after a successful run raises it.
 
@@ -136,7 +137,7 @@ The job child has two, `connect-databases` then `load-plugins` (`lib/startup/pha
 - `progress`: `{ rawLabel, prettyLabel?, statePhase? }`, which the runner sets before `run`, state phase first, then label. A throw there fails the start-up whatever the phase's `onError`, because a block set them before its own `try`. Declare it only when the step opens with exactly those two calls; a step that loads a module first, does something between them, or sets them conditionally keeps the calls in `run`.
 - `run(ctx)`: returns `'halt'` to stop the start-up and leave the server up (the locked gate, the lock conflict, the version guard). A fire-and-forget phase starts its work through `inBackground(id, work)` and returns without awaiting it. `work` is a function and not a promise already under way, so that the work is marked open from its first line, and a `.catch` goes on what `inBackground` returns; a promise something later waits for goes on the context (`vaultBackfillSettled`, `mountScanSettled`, `fileReferencesSettled`, which `track-background-settling` races against its cap).
 
-`StartupContext` carries `logger`, `startupState` and `startupProgress` (set by `boot-progress`), the three settle promises, and `errorLogContext` (`SERVER_STARTUP_LOG_CONTEXT`, `'startup.server'`, on the server, none in the child).
+`StartupContext` carries `logger`, `startupState` and `startupProgress` (set by `boot-progress`), the settle promises (what a fire-and-forget phase leaves running, for a later phase to wait for: the vault backfill, the database stores' scan with the upload-text pass, the file references, the folders' scan, the dimension reconcile), and `errorLogContext` (`SERVER_STARTUP_LOG_CONTEXT`, `'startup.server'`, on the server, none in the child).
 
 **The runner**, `runStartupPhases(phases, role, ctx)` (`lib/startup/phases/runner.ts`, re-exported by `lib/startup/run-phases.ts`), logs `Startup phase started` (`id`) and `Startup phase finished` (`id`, `durationMs`) at debug: through `ctx.logger` with `{ context: 'startup.trace', id }` once there is one, and before that to the console as `[startup] Startup phase started: <id>` under the logger's level rule (`LOG_LEVEL`, else info). With `LOG_LEVEL=debug` the started lines are the ordered list of what ran. The job child imports the runner, never `run-phases.ts`: its bundle takes in every module the server's table can load.
 

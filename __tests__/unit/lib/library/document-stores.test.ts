@@ -87,6 +87,7 @@ describe('toasts', () => {
     expect(scanCompleteMessage({ scanResult, embeddingJobsEnqueued: 0 })).toBe(
       'Scan complete: 3 files scanned, 0 embedding jobs queued',
     )
+    expect(scanCompleteMessage({ scanResult, embeddingJobsEnqueued: 0, warning: 'No jobs were queued.' })).toMatch(/files scanned\. No jobs were queued\.$/)
     expect(scanCompleteMessage({ scanResult, embeddingJobsEnqueued: 7 })).toContain('7 embedding jobs queued')
     expect(scanCompleteMessage({ scanResult: { ...scanResult, filesScanned: 1 }, embeddingJobsEnqueued: 1 })).toBe(
       'Scan complete: 1 file scanned, 1 embedding job queued',

@@ -2,9 +2,13 @@
  * Mount Point Scan Runner
  *
  * Orchestrates scanning all enabled document mount points. Iterates
- * sequentially to avoid disk I/O contention and enqueues embedding jobs
- * for newly created chunks after each scan completes. A store whose
+ * sequentially to avoid disk I/O contention. A store whose
  * basePath is not there is refused by `scanMountPoint` itself.
+ *
+ * A scan makes chunks and queues no vectors. Whoever runs it asks for them when
+ * it has ended, with `requeueUnembeddedChunks`
+ * (`lib/startup/requeue-unembedded-chunks.ts`), which finds what a scan made and
+ * what was left without a vector earlier.
  *
  * @module mount-index/scan-runner
  */
@@ -14,7 +18,6 @@ import { publicErrorMessage } from '@/lib/public-error-text';
 import { getRepositories } from '@/lib/repositories/factory';
 import { readEach } from '@/lib/database/repositories/read-each';
 import { scanMountPoint, emptyScanResult, ScanResult } from './scanner';
-import { enqueueEmbeddingJobsForMountPoint } from './embedding-scheduler';
 import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('MountIndex:ScanRunner');
@@ -38,7 +41,6 @@ export interface ScanAllOptions {
  *     was deleted, disabled, converted or claimed since the list was read is
  *     skipped
  *  2. Run the scanner (walk, hash, convert, chunk, persist) under the claim
- *  3. Enqueue embedding jobs for any new chunks
  *
  * A store whose row cannot be read is not scanned; its result says why. One
  * that was damaged when the list was read is named by the 'database' pass (or
@@ -128,12 +130,6 @@ export async function scanAllMountPoints(options: ScanAllOptions = {}): Promise<
     try {
       const result = await scanMountPoint(current, { claimed: true });
       results.push(result);
-
-      // After scanning, enqueue embedding jobs for new chunks without embeddings
-      if (result.chunksCreated > 0) {
-        await enqueueEmbeddingJobs(mountPoint.id);
-      }
-
     } catch (error) {
       const errorMsg = getErrorMessage(error);
       logger.error('Error scanning mount point', {
@@ -176,24 +172,4 @@ export async function scanAllMountPoints(options: ScanAllOptions = {}): Promise<
   startupProgress?.setSubProgress(null);
 
   return results;
-}
-
-/**
- * Enqueue embedding jobs for chunks that were created during a scan.
- *
- * @param mountPointId - The mount point whose new chunks need embeddings
- */
-async function enqueueEmbeddingJobs(mountPointId: string): Promise<void> {
-  try {
-    const enqueued = await enqueueEmbeddingJobsForMountPoint(mountPointId);
-    logger.info('Embedding jobs enqueued for mount chunks', {
-      mountPointId,
-      enqueued,
-    });
-  } catch (error) {
-    logger.warn('Failed to enqueue embedding jobs for mount point', {
-      mountPointId,
-      error: getErrorMessage(error),
-    });
-  }
 }

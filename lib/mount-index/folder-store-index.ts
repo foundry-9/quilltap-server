@@ -587,8 +587,10 @@ async function readAgain(store: DocMountPoint, relativePath: string, asMarkdown:
   try {
     const outcome = await processMountFile(store, resolveFsAbsolute(store, relativePath), relativePath, { asMarkdown });
     if ((outcome.status === 'new' || outcome.status === 'modified') && outcome.chunksCreated > 0) {
-      const { enqueueEmbeddingJobsForMountPoint } = await import('./embedding-scheduler');
-      await enqueueEmbeddingJobsForMountPoint(store.id);
+      await afterChange('queue the vectors of a moved file', { mountPointId: store.id, relativePath }, async () => {
+        const { enqueueEmbeddingJobsForMountPoint } = await import('./embedding-scheduler');
+        await enqueueEmbeddingJobsForMountPoint(store.id);
+      }, undefined);
     }
     return !['in-cloud', 'names-unknown', 'unsupported', 'beside-upload'].includes(outcome.status);
   } catch (err) {

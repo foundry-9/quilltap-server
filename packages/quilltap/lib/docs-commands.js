@@ -1541,6 +1541,7 @@ async function handleScan(flags, mountSpec) {
   out().line(`  Chunks created:   ${r.chunksCreated ?? '?'}`);
   out().line(`  Errors:           ${(r.errors && r.errors.length) || 0}`);
   out().line(`  Embed jobs:       ${data.embeddingJobsEnqueued ?? '?'}`);
+  if (data.warning) out().line(`${C.yellow}${data.warning}${C.reset}`);
   return body;
 }
 

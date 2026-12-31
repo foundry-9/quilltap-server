@@ -77,6 +77,7 @@ const FROZEN_SERVER_ORDER = [
   'reconcile-chat-message-fts',
   'reconcile-help-docs',
   'reconcile-embedding-dimensions',
+  'requeue-unembedded-chunks',
   'prune-embedding-status',
   'builtin-refit-check',
   'rewrite-commonplace-mirrors',
@@ -232,6 +233,20 @@ describe('the start-up orders the table holds', () => {
     for (const id of ['seed-initial-data', 'character-vault-backfill', 'general-scenarios-folder', 'general-state-file']) {
       expect({ id, after: at(id) > made }).toEqual({ id, after: true })
     }
+  })
+
+  it('asks for the vectors of document chunks behind every scan and the dimension reconcile', () => {
+    expect(phasesCalling('requeueUnembeddedChunks({ act: true })')).toEqual(['requeue-unembedded-chunks'])
+    expect(phase('requeue-unembedded-chunks').needs).toEqual(['mount-point-scan', 'reconcile-embedding-dimensions'])
+    const source = phaseSource('requeue-unembedded-chunks')
+    const waits = /Promise\.allSettled\(\[([^\]]+)\]\)/.exec(source)?.[1].split(',').map((wait) => wait.trim())
+    expect(waits).toEqual(['ctx.mountScanSettled', 'ctx.folderScanSettled', 'ctx.embeddingDimensionsSettled'])
+    // Each of them is set by the phase that starts the work, before this one.
+    for (const [wait, id] of [
+      ['ctx.mountScanSettled = ', 'mount-point-scan'],
+      ['ctx.folderScanSettled = ', 'mount-point-scan'],
+      ['ctx.embeddingDimensionsSettled = ', 'reconcile-embedding-dimensions'],
+    ]) expect(phasesCalling(wait)).toEqual([id])
   })
 
   it('sets the start-up migrations gate once, before the locked-mode halt', () => {

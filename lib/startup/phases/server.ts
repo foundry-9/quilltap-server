@@ -891,8 +891,8 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
 
   // Document mount point scan, after the filesystem is ready.
   // Fire-and-forget: the scan runs asynchronously so large vaults don't block
-  // server startup. Embedding jobs are enqueued during the scan and processed
-  // by the background job processor `schedulers-and-watchers` starts.
+  // server startup. `requeue-unembedded-chunks` waits for both passes and asks
+  // for the vectors of what they chunked.
   //
   // Two passes. The database-backed stores (vaults, project and group
   // stores, General) are what server-rendered pages read, so the startup
@@ -943,7 +943,7 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
       ctx.mountScanSettled = mountScanSettled;
 
       // Not part of mountScanSettled: the gate releases without it.
-      void mountScanSettled
+      ctx.folderScanSettled = mountScanSettled
         .then(() => inBackground(
           'mount-point-scan',
           () => scanAllMountPoints({ only: 'filesystem', reportStartupProgress: false }),
@@ -1295,12 +1295,39 @@ export const SERVER_STARTUP_PHASES: readonly StartupPhase[] = [
       const { reconcileEmbeddingDimensions } = await import(
         '@/lib/startup/reconcile-embedding-dimensions'
       );
-      inBackground('reconcile-embedding-dimensions', reconcileEmbeddingDimensions).catch((dimReconcileError) => {
+      ctx.embeddingDimensionsSettled = inBackground('reconcile-embedding-dimensions', reconcileEmbeddingDimensions).catch((dimReconcileError) => {
         logger.warn('Embedding dimension reconciliation failed', {
           context: SERVER_STARTUP_LOG_CONTEXT,
           error: getErrorMessage(dimReconcileError),
         });
       });
+    },
+  },
+
+  // Queue an embedding job for every document chunk that has no vector: one a
+  // scan just made, and one whose job was lost or gave up while the provider was
+  // down. Behind the start-up, after the database stores' scan, the upload-text
+  // pass and the folders' scan, whose chunks it asks for itself, so that no store
+  // depends on the watcher's listener. After the dimension reconcile, whose
+  // reindex takes only vectors of the wrong width and leaves a chunk with none to
+  // this phase. Every boot, because the
+  // gap recurs; the daily maintenance runs the same pass.
+  {
+    id: 'requeue-unembedded-chunks',
+    roles: SERVER,
+    needs: ['mount-point-scan', 'reconcile-embedding-dimensions'],
+    onError: warn('Failed to import the pass over document chunks without a vector'),
+    async run(ctx) {
+      const { logger } = booted(ctx);
+      const { requeueUnembeddedChunks } = await import('@/lib/startup/requeue-unembedded-chunks');
+      void Promise.allSettled([ctx.mountScanSettled, ctx.folderScanSettled, ctx.embeddingDimensionsSettled])
+        .then(() => inBackground('requeue-unembedded-chunks', () => requeueUnembeddedChunks({ act: true })))
+        .catch((requeueError) => {
+          logger.warn('Document chunks without a vector could not be queued; the daily maintenance tries again', {
+            context: SERVER_STARTUP_LOG_CONTEXT,
+            error: getErrorMessage(requeueError),
+          });
+        });
     },
   },
 

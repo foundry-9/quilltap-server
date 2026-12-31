@@ -31,8 +31,8 @@
  * work" count: they would otherwise re-enqueue a reindex on every boot with no
  * progress. A row that failed for a passing reason, such as a provider that was
  * down, is counted and tried again (`listUnembeddableIds`). A document-store
- * chunk with no vector is never counted, failed or not: its store's next
- * embedding pass queues it (`lib/mount-index/embedding-scheduler.ts`).
+ * chunk with no vector is never counted, failed or not: the phase after this one
+ * queues it (`lib/startup/requeue-unembedded-chunks.ts`).
  *
  * Skipped entirely for BUILTIN (TF-IDF) defaults: their dimension is the
  * fitted vocabulary size, which the refit pipeline owns.
@@ -100,7 +100,7 @@ function countNonconforming(
   // that is simply "not embedded yet" (a fresh chunk, or one the embedder
   // hasn't gotten to), and the conversation-render reconcile
   // (`lib/startup/reconcile-conversation-rendering.ts`) already owns healing
-  // that gap. Mount chunks' NULLs belong to the mount scan pipeline.
+  // that gap. Mount chunks' NULLs belong to `requeue-unembedded-chunks.ts`.
   const where = opts.includeNull ? `(embedding IS NULL OR ${NONCONFORMING})` : NONCONFORMING
   const row = db
     .prepare(`SELECT COUNT(*) AS n FROM "${table}" WHERE ${where} AND ${NOT_UNEMBEDDABLE}`)

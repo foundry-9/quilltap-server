@@ -11,8 +11,8 @@
  *
  * **At a shutdown** (a drain, `lib/process-lifecycle.ts`) what was waiting runs
  * at once and is waited for. It is not dropped: a chunk whose embedding pass
- * never ran has no vector until something else in its store changes, and the
- * next start does not look for it. Work marked `canWait` is dropped.
+ * never ran has no vector until the next start or the next daily maintenance
+ * looks for it. Work marked `canWait` is dropped.
  *
  * **At a lock** the same happens ({@link suspendDeferredWork}), and what is
  * asked for from then on, or can wait, is kept and runs at the unlock
@@ -116,6 +116,14 @@ export function oweWhileHeld(key: string, run: Run): boolean {
   log.debug('Work asked for while the instance is locked; it runs at the unlock', { key });
   state.owed.set(key, run);
   return true;
+}
+
+/**
+ * Whether a lock or a shutdown is finishing the work, or has. A long walk asks
+ * between two steps, tracks each step, and ends when the answer is yes.
+ */
+export function isDeferredWorkEnding(): boolean {
+  return state.mode !== 'open';
 }
 
 /** Start what waits, except what can wait longer, and wait until nothing runs. */

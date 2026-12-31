@@ -51,6 +51,8 @@ export function createStartupContext(
     vaultBackfillSettled: Promise.resolve(),
     mountScanSettled: Promise.resolve(),
     fileReferencesSettled: Promise.resolve(),
+    folderScanSettled: Promise.resolve(),
+    embeddingDimensionsSettled: Promise.resolve(),
     ...init,
   };
 }

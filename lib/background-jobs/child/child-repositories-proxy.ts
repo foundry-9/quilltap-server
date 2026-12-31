@@ -1779,15 +1779,15 @@ function applyCreatedJobsOverlay(scope: JobScope, args: unknown[], result: unkno
   const [type, statuses, payloadScope] = args as [
     BackgroundJobType,
     readonly BackgroundJobStatus[],
-    { payloadField?: 'chatId' | 'entityId' | 'characterId'; payloadValue?: string } | undefined,
+    { payloadField?: 'chatId' | 'entityId' | 'characterId'; payloadValue?: string; payloadValues?: readonly string[] } | undefined,
   ];
   const field = payloadScope?.payloadField;
-  const value = payloadScope?.payloadValue;
+  const values = payloadScope?.payloadValue !== undefined ? [payloadScope.payloadValue] : payloadScope?.payloadValues;
   const added = scope.createdJobs.filter((row) => {
     if (row.type !== type || !statuses.includes(row.status as BackgroundJobStatus)) return false;
-    if (field && value !== undefined) {
+    if (field && values) {
       const payload = row.payload as Record<string, unknown> | null | undefined;
-      return payload?.[field] === value;
+      return values.includes(payload?.[field] as string);
     }
     return true;
   });

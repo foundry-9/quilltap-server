@@ -322,7 +322,7 @@ Inside a container, a path that was not shared still accepts files, but they liv
 
 ## If something goes wrong
 
-**My files are listed but not found by search.** Check that the store card shows **Embedded**. A percentage means embedding is still running. If you have no embedding profile, or the provider is unreachable, nothing is embedded. See [Embedding Profiles](embedding-profiles.md). After you change profiles, click **Re-chunk** (database-backed) or **Scan** to rebuild.
+**My files are listed but not found by search.** Check that the store card shows **Embedded**. A percentage means embedding is still running. If you have no embedding profile, or the provider is unreachable, nothing is embedded. Quilltap tries again at startup and once a day. See [Embedding Profiles](embedding-profiles.md). After you change profiles, click **Re-chunk** (database-backed) or **Scan** to rebuild.
 
 **A file I added to the folder does not appear.** Check that the file type is one of the four indexed kinds (or matches a pattern you added), that it is not matched by an exclude pattern, that the store is **Enabled**, and that the file is not an unsynced cloud placeholder. Then click **Scan**.
 

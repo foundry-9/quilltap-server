@@ -120,9 +120,26 @@ Quilltap keeps all stored embeddings matched to the default profile automaticall
 - **A full re-embed replaces the embedding tasks from before it.** Tasks that are waiting, held or paused on the **Tasks Queue** card are removed, and new ones are queued. This includes an earlier **Re-embed All Memories** task that had not finished. Two kinds of task stay: a full re-embed you asked for after this one, and a **Vocabulary Refit** of the same profile.
 - **Only the default profile's work counts.** If you change the default again while a re-embed for the earlier profile is still waiting, that task ends without changing anything when its turn comes, and the new default's re-embed goes ahead.
 - **Every startup checks the stored embeddings.** Any embedding that does not match the default profile is queued for re-embedding. Embeddings that already match are left alone, so a healthy instance pays nothing.
+- **Document text with no embedding is tried again automatically.** This happens at every startup and once a day. See "Automatic retries for document text" below.
 - **Memory is not lost mid-change.** While a re-embed is running, old and new vectors cannot be compared. Quilltap still checks each new memory against the old ones by their words, so a character does not pick up duplicate memories in the meantime.
 - **One unreadable part does not stop the rest.** If Quilltap cannot read the help pages, one conversation or one document store during a re-embed, it goes on with everything else and writes a warning in its log that names what it left out. Click **Re-embed Everything** again once the problem is solved. If your memories cannot be read, the re-embed fails and is tried again.
 - **Help pages index themselves.** At startup Quilltap re-indexes any help page that is new or has changed since the last upgrade. This never touches your memories or document stores, and you do not need **Re-embed Everything** for it.
+
+### Automatic retries for document text
+
+Quilltap splits the files in your document stores into pieces and makes an embedding for each. A piece can end up without one, for example because the provider was down or Quilltap was closed at the wrong moment. Search by meaning cannot find that piece. At every startup, and once a day while it is running, Quilltap looks for these pieces and queues embedding tasks for them. If your provider charges for embeddings, it charges for these too. The first startup after an upgrade may queue many of them.
+
+Quilltap does not retry:
+
+- text that is empty, or that the provider refused as too long
+- files marked `embed: false` (see [Document Stores](mount-points.md))
+- stores that are switched off or being converted
+
+If the provider has accepted nothing since those pieces failed, Quilltap does not send everything again. Each time, it tries only 25 of the pieces that failed before, with up to three attempts each. Once the provider accepts anything for that profile, a memory for example, the next startup or daily check tries all the rest again. A piece that the provider refuses for a reason Quilltap does not recognize as final can therefore be sent again at every startup and every day. To retry a whole store without waiting, click **Scan** on the store's card.
+
+To see the tasks, open the **Tasks Queue** card in Settings. You can pause or delete a task there, or click **Stop Queue** to stop all background work. A deleted task can come back at the next check, because its text still has no embedding. A paused one stays paused. See [Managing Tasks](system-tasks-queue.md).
+
+### What re-embedding costs
 
 Re-embedding with a paid provider makes one call per piece of text, so a large collection costs real money the first time. Check the **Emb** badge for progress.
 
@@ -131,7 +148,7 @@ Re-embedding with a paid provider makes one call per piece of text, so a large c
 These appear on the default profile's card in the **By kind** list.
 
 - **Re-embed Everything** (or **Refit Vocabulary** for Built-in). Runs the full re-embed. One click starts it.
-- **Re-embed Mismatched**. Re-embeds only the items whose stored vector length differs from the profile's target length. Use it when you switched models and a few old vectors are left over. It does not cancel running jobs and makes no calls for items that already match. It appears for non-Built-in profiles that have a known length. Click once, then click again to confirm (**Confirm: re-embed misfits at …d**).
+- **Re-embed Mismatched**. Re-embeds only the items whose stored vector length differs from the profile's target length. Use it when you switched models and a few old vectors are left over. It does not cancel running jobs and makes no calls for items that already match. It also embeds memories, conversations and help pages that have no embedding, but not document text (see "Automatic retries for document text" above). It appears for non-Built-in profiles that have a known length. Click once, then click again to confirm (**Confirm: re-embed misfits at …d**).
 - **Re-apply (Matryoshka)**. Appears only when the profile has a truncation length set. See the next section.
 
 ## Shorten vectors (Matryoshka truncation)
@@ -195,7 +212,7 @@ Deleting is only done from the **By kind** list. Make another profile the defaul
 
 **An embedding task fails with a timeout error.** The provider accepted the request but did not answer in time, so Quilltap stopped waiting. Quilltap waits two minutes for each embedding request, whichever provider does it. Listing a provider's embedding models stops after 15 seconds. The task is retried on its own while it has attempts left (see [Managing Tasks](system-tasks-queue.md)). If it keeps failing, check that the provider, or your local server, is running and answering.
 
-**The embedded count stays at zero.** Check that a default profile exists and that its key is valid. The Embedding Profiles list shows `Embedded: x/y`, with counts of pending and failed items. A failed item is one that cannot be embedded, such as a text that is too long, or one that Quilltap stopped trying because your provider did not answer. Once the provider answers again, click **Re-embed Mismatched** to try the second kind again. For a document store, you can also click **Scan** (or **Re-chunk**) on the store. For Built-in, the vocabulary needs memories to learn from.
+**The embedded count stays at zero.** Check that a default profile exists and that its key is valid. The Embedding Profiles list shows `Embedded: x/y`, with counts of pending and failed items. A failed item is one that cannot be embedded, such as a text that is too long, or one that Quilltap stopped trying because your provider did not answer. Quilltap tries the second kind again by itself for document stores, a few at a time until the provider answers (see "Automatic retries for document text" above). To try a document store again at once, click **Scan** (or **Re-chunk**) on it after the provider is working. For memories, conversations and help pages, click **Re-embed Mismatched**. For Built-in, the vocabulary needs memories to learn from.
 
 **A few memories stay pending although the queue is empty.** A memory that you or a character changed at the moment it was being re-embedded stays in the pending count until the next **Re-embed Everything**. Its search entry is normally made when the change is saved, so you do not need to do anything.
 

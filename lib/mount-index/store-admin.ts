@@ -448,11 +448,12 @@ export async function deleteStore(
  * conversion is moving the store's bytes or another scan of it is running
  * (the claim is one compare-and-set, `docMountPoints.beginScan`, so two
  * requests that arrive together cannot both run), and when its folder cannot
- * be reached (the index is left as it is).
+ * be reached (the index is left as it is). When the files were indexed and the
+ * embeddings could not be queued, the answer has a `warning`.
  */
 export async function scanStore(
   id: string,
-): Promise<{ scanResult: ScanResult; embeddingJobsEnqueued: number }> {
+): Promise<{ scanResult: ScanResult; embeddingJobsEnqueued: number; warning?: string }> {
   const mountPoint = await loadStore(id);
   if (isMidConversion(mountPoint)) {
     throw new StoreAdminError(SCAN_REFUSED_CONVERTING, 'CONFLICT');
@@ -504,8 +505,14 @@ export async function scanStore(
     errors: scanResult.errors.length,
   });
 
-  const embeddingJobsEnqueued = await enqueueEmbeddingJobsForMountPoint(id);
-  return { scanResult, embeddingJobsEnqueued };
+  // The files are indexed by now, so this does not make the scan a failure.
+  const embeddingJobsEnqueued = await enqueueEmbeddingJobsForMountPoint(id).catch((err: unknown) => {
+    logger.warn('A scan could not queue the embeddings of the store', { mountPointId: id, error: getErrorMessage(err) });
+    return null;
+  });
+  return embeddingJobsEnqueued === null
+    ? { scanResult, embeddingJobsEnqueued: 0, warning: VECTORS_NOT_QUEUED }
+    : { scanResult, embeddingJobsEnqueued };
 }
 
 // ============================================================================
@@ -515,6 +522,8 @@ export async function scanStore(
 const SCAN_REFUSED_CONVERTING = 'A conversion is in progress for this mount point; scan it once that has finished';
 const SETTINGS_REFUSED_CONVERTING =
   'A conversion is in progress for this mount point; change its folder, type, patterns or enabled setting once that has finished';
+const VECTORS_NOT_QUEUED =
+  'The files were indexed, but their embedding jobs could not be queued. Quilltap tries again at the next start and in the daily maintenance.';
 const SCAN_REFUSED_SCANNING = 'This mount point is already being scanned';
 
 const CONVERT_REFUSED_DISABLED = 'This mount point is disabled; enable it before converting';
@@ -812,7 +821,11 @@ export async function deconvertStoreToFilesystem(
 
     const adopted = await adoptDiskAsSource(updated);
     const scanResult = await scanMountPoint(updated);
-    const embeddingJobsEnqueued = await enqueueEmbeddingJobsForMountPoint(id);
+    // Nor does this undo it: the next start asks for the vectors again.
+    const embeddingJobsEnqueued = await enqueueEmbeddingJobsForMountPoint(id).catch((err: unknown) => {
+      logger.warn('Deconvert could not queue the embeddings of the store', { mountPointId: id, error: getErrorMessage(err) });
+      return null;
+    });
     // The store is on disk by now. What this cannot release, the daily sweep does.
     const payloadsCollected = await repos.docMountFileLinks.sweepOrphanedFiles().catch((err: unknown) => {
       logger.warn('Deconvert could not release the database copies of the files', { mountPointId: id, error: getErrorMessage(err) });

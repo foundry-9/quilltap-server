@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 174 of 544 rows have landed; the last is S9.P5 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 175 of 544 rows have landed; the last is S9.P6 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -190,7 +190,7 @@ Medium and low faults in document stores and their index. S11.P6 comes first, so
 | S11.P8 | A store overwrite swaps at the end | S11.P6, S14.P9 | B ! |  | #1487 (L205) | 2026-12-31 |
 | S9.P4 | Three small rules of the links repository |  | B C |  | #1490 (L183), #1490 (L184), struck (L185) | 2026-12-31 |
 | S9.P5 | A caption reaches the album |  | B |  | #1491 (L181) | 2026-12-31 |
-| S9.P6 | Chunks without a vector are tried again | S4.P3 | B |  | L176 | |
+| S9.P6 | Chunks without a vector are tried again | S4.P3 | B |  | #1492 (L176) | 2026-12-31 |
 | S8.P12 | A save keeps the old text until the new is whole |  | B ! | deferrable | L162 | |
 
 ### Stage 4b: fixes in place: document tools and the CLI
@@ -1045,6 +1045,7 @@ Two more faults came out of these passes, each with a follow-up row: a backup le
 Decisions made or changed during the run, rows struck or added, and stage reports. Newest first.
 
 - 2026-12-31 — S9.P5 landed. It changes the parser of a picture's album record, which its phase did not name: a caption is everything after the caption sentence, where it was the first line. A reader ran the old and the new parser over every shape of record that any version has written; the sentence is always the last part of a record, so nothing but a caption of several lines reads differently.
+- 2026-12-31 — S9.P6 landed after two reworks and three readings. Beyond its phase: text that failed before is tried again 25 pieces a pass while the provider has accepted nothing since (a pass with no limit made 30,000 calls a day for 10,000 failing chunks); the reads of the store pass are strict and the queueing after a change cannot refuse the change; the partial reindex leaves a chunk with no vector to the pass, so **Re-embed Mismatched** no longer retries such text. On the copies a first start would queue 4 of 918 chunks and 41 of 15,971. Left: #1493 to #1498.
 - 2026-12-31 — S9.P4 landed. L185 is struck: its test passed on the code as it stood, because S8.P4 had already made the write of extracted text conditional on the content it was taken from. The test stays as a guard.
 - 2026-12-31 — S11.P8 landed after two rounds of rework and three risk readings. An overwriting import now builds a store's new content in a store of its own and swaps it in at the end; the first build of the row, and then its first mending, could each leave a store empty under a message that said it had been left alone (a store that the file lists twice; then such a store whose second read fails). The row now holds one rule in two places: a store that is left alone is never swapped. The last reading failed every database statement of an import in turn, about 335 of them, and each store ended whole, old or new, and was reported truly. Two things changed on purpose and are the owner's to overrule: a change made to a store while a file is imported over it (its content, name, patterns or on/off setting) refuses that store's overwrite, and one damaged record in the file stops its store's overwrite, where before the rest was written. Cases left: #1488, #1489.
 - 2026-12-31 — S8.P11 landed. Its phase said to read with a statement of its own inside `db.transaction`, because it was to run before S3.P13; S3.P13 had landed, so the move is one `unitOfWork` on the mount index from the start. The room check of S8.P7 is inside that unit for a folder move.

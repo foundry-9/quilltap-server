@@ -1003,7 +1003,7 @@ Create, `PATCH`, `scan`, `convert` and `deconvert` go through `lib/mount-index/s
 
 #### Scan
 
-`POST /api/v1/mount-points/[id]?action=scan` queues embedding jobs for new or changed chunks. `scanResult` also reports `filesInCloud` (files left unread because a cloud-sync provider evicted them) and `foldersPruned`. An unreadable `basePath` is never treated as empty: the scan is refused `409 UNAVAILABLE`, `scanStatus` becomes `error`, and nothing is removed from the index. An unreadable subdirectory is reported in `scanResult.errors` and its indexed files are kept.
+`POST /api/v1/mount-points/[id]?action=scan` queues embedding jobs for the store's chunks that have no vector. When the files were indexed and those jobs could not be queued, the answer is still a success, with `embeddingJobsEnqueued: 0` and a `warning`. `scanResult` also reports `filesInCloud` (files left unread because a cloud-sync provider evicted them) and `foldersPruned`. An unreadable `basePath` is never treated as empty: the scan is refused `409 UNAVAILABLE`, `scanStatus` becomes `error`, and nothing is removed from the index. An unreadable subdirectory is reported in `scanResult.errors` and its indexed files are kept.
 
 #### Convert and deconvert
 

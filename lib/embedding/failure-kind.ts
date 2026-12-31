@@ -37,6 +37,25 @@ const PERMANENT: readonly RegExp[] = [
   /dimension mismatch/,
 ]
 
+/**
+ * Other words for a text that is too long, as OpenAI-compatible servers, Google
+ * and Hugging Face say it. The same words are said of how much may be asked in a
+ * time ({@link ABOUT_A_RATE}), which passes.
+ */
+const TOO_LONG: readonly RegExp[] = [
+  /\bmaximum input (length|size)\b/,
+  // "Input string is too long", "the input you provided is too long"; not a queue
+  // of inputs, nor a wait for one.
+  /\binputs?( text)?\b(?!.{0,40}\b(took|queue|waiting)\b)(.{0,40}\bis)? too long\b/,
+  /\binputs?\b.{0,40}\btoo many tokens\b/,
+  /\binputs?\b.{0,40}\bmust have less than \d+ tokens\b/,
+  /\btoo many tokens and does not fit into the model's context window\b/,
+  /\b\d+ tokens, exceeding max \d+ tokens\b/,
+  /\brequest entity too large\b/,
+  /\binput token count\b.{0,40}\bexceeds the maximum number of tokens\b/,
+]
+const ABOUT_A_RATE = /\b429\b|rate.?limit|too many requests|quota|per (second|minute|hour|day)|please wait|try again/
+
 /** What `embedding-service.ts` says when there is nothing to embed with. */
 const NOT_SET_UP: readonly RegExp[] = [
   /no embedding profile configured/,
@@ -49,6 +68,7 @@ const NOT_SET_UP: readonly RegExp[] = [
 export function embeddingFailureKind(error: unknown): EmbeddingFailureKind {
   const message = getErrorMessage(error).toLowerCase()
   if (PERMANENT.some((pattern) => pattern.test(message))) return 'permanent'
+  if (TOO_LONG.some((pattern) => pattern.test(message)) && !ABOUT_A_RATE.test(message)) return 'permanent'
   if (NOT_SET_UP.some((pattern) => pattern.test(message))) return 'not-set-up'
   return 'passing'
 }

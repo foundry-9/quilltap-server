@@ -157,7 +157,7 @@ export class DocMountChunksRepository extends AbstractDedicatedDbRepository<DocM
    * the embedding pass needs, without decoding the vectors of the chunks that
    * have one. A pass runs after every write to a store, and decoding the
    * whole store's vectors each time is most of what a burst of writes used
-   * to cost in memory.
+   * to cost in memory. Throws when they cannot be read.
    */
   async findUnembeddedByMountPointId(
     mountPointId: string
@@ -169,7 +169,25 @@ export class DocMountChunksRepository extends AbstractDedicatedDbRepository<DocM
          WHERE mountPointId = ? AND (embedding IS NULL OR length(embedding) = 0)`
       ).all(mountPointId) as Array<{ id: string; linkId: string }>,
       'Error finding unembedded chunks by mount point ID',
-      { mountPointId }
+      { mountPointId },
+      'rethrow',
+    );
+  }
+
+  /**
+   * How many chunks of a store have no vector, counted in SQL without reading a
+   * vector. Throws when they cannot be counted.
+   */
+  async countUnembeddedByMountPointId(mountPointId: string): Promise<number> {
+    return this.withRawDb(
+      0,
+      (db) => (db.prepare(
+        `SELECT COUNT(*) AS count FROM doc_mount_chunks
+         WHERE mountPointId = ? AND (embedding IS NULL OR length(embedding) = 0)`
+      ).get(mountPointId) as { count: number }).count,
+      'Error counting the chunks without a vector',
+      { mountPointId },
+      'rethrow',
     );
   }
 

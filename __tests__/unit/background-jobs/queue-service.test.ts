@@ -924,7 +924,7 @@ describe('enqueueDeduped (refactor 4.13 §5.3)', () => {
 
   it('an embedding batch with no document-store chunk reads queued jobs only', async () => {
     await enqueueEmbeddingGenerateMany([{ entityType: 'MEMORY', entityId: 'm1', profileId: 'p' }]);
-    expect(backgroundJobs.findAbsorbers).toHaveBeenCalledWith('EMBEDDING_GENERATE', ['PENDING']);
+    expect(backgroundJobs.findAbsorbers).toHaveBeenCalledWith('EMBEDDING_GENERATE', ['PENDING'], { payloadField: 'entityId', payloadValues: ['m1'] });
   });
 
   it('a title update at the same checkpoint is absorbed by the running job', async () => {

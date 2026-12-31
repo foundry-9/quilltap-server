@@ -14,8 +14,15 @@ import { AbstractBaseRepository, CreateOptions } from './base.repository';
 import { isUniqueConstraintError } from '../sqlite-errors';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import { rawQuery } from '../manager';
-import { embeddingFailureKind } from '@/lib/embedding/failure-kind';
+import { embeddingFailureKind, type EmbeddingFailureKind } from '@/lib/embedding/failure-kind';
 import { embeddingStatus } from '../tables/memory';
+
+/** An entity that could not be embedded, why ({@link embeddingFailureKind}) and since when. */
+export interface EmbeddingFailure {
+  entityId: string;
+  kind: EmbeddingFailureKind;
+  failedAt: string;
+}
 
 const upsertChain = createKeyedLock('embedding-status.upsert');
 
@@ -99,6 +106,41 @@ export class EmbeddingStatusRepository extends AbstractBaseRepository<EmbeddingS
       'Error listing unembeddable embedding-status entity ids',
       { entityType, profileId },
       new Set<string>()
+    );
+  }
+
+  /**
+   * The entities of a type that are marked FAILED under a profile. Throws when
+   * they cannot be read: "none has failed" would send a text to the provider
+   * that it has refused for good.
+   */
+  async findFailures(entityType: EmbeddableEntityType, profileId: string): Promise<EmbeddingFailure[]> {
+    return this.safeQuery(
+      async () => {
+        const rows = await rawQuery<Array<{ entityId: string; error: string | null; updatedAt: string }>>(
+          "SELECT entityId, error, updatedAt FROM embedding_status WHERE entityType = ? AND profileId = ? AND status = 'FAILED'",
+          [entityType, profileId],
+        );
+        logger.debug('Read the embedding failures', { entityType, profileId, failures: rows.length });
+        return rows.map((row) => ({ entityId: row.entityId, kind: embeddingFailureKind(row.error), failedAt: row.updatedAt }));
+      },
+      'Error reading embedding failures',
+      { entityType, profileId },
+    );
+  }
+
+  /** When a job last embedded something under a profile, whatever it was; null when none has. Throws when that cannot be read. */
+  async findLastSuccessAt(profileId: string): Promise<string | null> {
+    return this.safeQuery(
+      async () => {
+        const [row] = await rawQuery<Array<{ at: string | null }>>(
+          "SELECT MAX(embeddedAt) AS at FROM embedding_status WHERE profileId = ? AND status = 'EMBEDDED'",
+          [profileId],
+        );
+        return row?.at ?? null;
+      },
+      'Error reading the last successful embedding',
+      { profileId },
     );
   }
 

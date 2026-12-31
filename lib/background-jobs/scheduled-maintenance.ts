@@ -28,7 +28,9 @@
  *      and token-dense chunks and drops whisper-only ones without a restart
  *      (`reconcileConversationRendering`, #699);
  *  15. files a console composer uploaded and never sent
- *      (`sweepUnsentConsoleUploads`, #1055).
+ *      (`sweepUnsentConsoleUploads`, #1055);
+ *  16. document chunks without a vector, the start-up pass run daily too
+ *      (`requeueUnembeddedChunks`).
  *
  * Content problems (an unparseable `state.json`, a Wardrobe note with no
  * types) are never "fixed" here: they are reported in The Almanack.
@@ -68,6 +70,7 @@ import { sweepUnsentConsoleUploads, type UnsentConsoleUploadSweepResult } from '
 import { checkBuiltinRefit } from '@/lib/embedding/builtin-refit-policy';
 import { pruneEmbeddingStatus, type EmbeddingStatusPruneResult } from '@/lib/embedding/prune-embedding-status';
 import { reconcileConversationRendering } from '@/lib/startup/reconcile-conversation-rendering';
+import { requeueUnembeddedChunks } from '@/lib/startup/requeue-unembedded-chunks';
 import type { ExtractionCursorMap } from '@/lib/schemas/memory-extraction-cursor.types';
 import type { ChatMetadata } from '@/lib/schemas/types';
 import {
@@ -121,6 +124,8 @@ export interface MaintenanceSweepSummary {
   conversationRenders: { incompleteChats: number; enqueued: number; reused: number };
   /** Console uploads past the age limit: how many, and what became of them. */
   unsentConsoleUploads: UnsentConsoleUploadSweepResult;
+  /** Embedding jobs queued for document chunks without a vector, those left for a later pass, and stores that could not be gone through. */
+  unembeddedChunks: { queued: number; heldBack: number; unreadStores: number };
   /** Sweeps that threw (and were swallowed so the rest could run). */
   failures: string[];
 }
@@ -231,6 +236,7 @@ export async function runScheduledMaintenance(): Promise<MaintenanceSweepSummary
     },
     conversationRenders: { incompleteChats: 0, enqueued: 0, reused: 0 },
     unsentConsoleUploads: { due: 0, deleted: 0, kept: 0 },
+    unembeddedChunks: { queued: 0, heldBack: 0, unreadStores: 0 },
     failures: [],
   };
 
@@ -371,6 +377,12 @@ export async function runScheduledMaintenance(): Promise<MaintenanceSweepSummary
   await runSweep(summary, 'unsent-console-uploads', 'Unsent console upload sweep failed — continuing',
     () => sweepUnsentConsoleUploads(),
     (result) => { summary.unsentConsoleUploads = result; });
+
+  // 16. Document chunks without a vector: one whose job was lost, or gave up
+  //     while the provider was down, in a store nothing has written to since.
+  await runSweep(summary, 'unembedded-chunks', 'Requeue of document chunks without a vector failed — continuing',
+    () => requeueUnembeddedChunks({ act: true }),
+    (result) => { summary.unembeddedChunks = { queued: result.queued, heldBack: result.heldBack, unreadStores: result.unread.length }; });
 
   try {
     await setLastMaintenanceSweepAt();

@@ -102,8 +102,8 @@ describe('reconcileConversationRendering', () => {
     // chunks that can never be embedded, then arm (C)'s
     // over-budget bound for the sub-chunk heal (no upper bound, #699).
     expect(all).toHaveBeenCalledWith(131072, '[]', 24000);
-    // Arm (D)'s FAILED-chunk read is scoped to the default profile.
-    expect(all).toHaveBeenCalledWith('profile-default');
+    // Arm (D)'s FAILED-chunk read is scoped to the default profile and to those same ids.
+    expect(all).toHaveBeenCalledWith('profile-default', '[]');
     expect(enqueueConversationRender).not.toHaveBeenCalled();
   });
 

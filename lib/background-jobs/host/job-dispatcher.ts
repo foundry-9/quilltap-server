@@ -944,6 +944,7 @@ async function rechunkDocumentsAfterCommit(
   try {
     const { reindexAfterDatabaseWrite } = await import('@/lib/mount-index/post-write-reindex');
     const { enqueueEmbeddingJobsForMountPoint } = await import('@/lib/mount-index/embedding-scheduler');
+    const { afterChange } = await import('@/lib/mount-index/after-change');
     const links = written.size > 0
       ? await getRepositories().docMountFileLinks.findByIdsWithContent([...written.keys()])
       : [];
@@ -962,8 +963,11 @@ async function rechunkDocumentsAfterCommit(
       await reindexAfterDatabaseWrite(doc.mountPointId, doc.relativePath);
     }
     for (const mountPointId of new Set([...documents, ...toIndex].map(d => d.mountPointId))) {
-      await enqueueEmbeddingJobsForMountPoint(mountPointId);
-      await getRepositories().docMountPoints.refreshStats(mountPointId);
+      // Each on its own: a failure for one store is not one for the next.
+      await afterChange('queue the vectors of the documents a job wrote', { jobId, mountPointId },
+        () => enqueueEmbeddingJobsForMountPoint(mountPointId), 0);
+      await afterChange('count the files of a store a job wrote to', { jobId, mountPointId },
+        async () => { await getRepositories().docMountPoints.refreshStats(mountPointId); }, undefined);
     }
   } catch (err) {
     log.error('Could not finish indexing documents after a committed batch', {

@@ -126,6 +126,8 @@ const storeUrl = (id: string, action?: string): string =>
 export interface ScanResponse {
   scanResult: ScanResult
   embeddingJobsEnqueued: number
+  /** The files were indexed, and something after that failed. */
+  warning?: string
 }
 
 /** What a conversion into the database answers. */
@@ -184,7 +186,9 @@ export function deconvertDocumentStore(id: string, targetPath: string) {
 export function scanCompleteMessage(result: ScanResponse): string {
   const files = result.scanResult.filesScanned
   const jobs = result.embeddingJobsEnqueued
-  return `Scan complete: ${files} ${files === 1 ? 'file' : 'files'} scanned, ${jobs} embedding ${jobs === 1 ? 'job' : 'jobs'} queued`
+  const scanned = `Scan complete: ${files} ${files === 1 ? 'file' : 'files'} scanned`
+  if (result.warning) return `${scanned}. ${result.warning}`
+  return `${scanned}, ${jobs} embedding ${jobs === 1 ? 'job' : 'jobs'} queued`
 }
 
 /** The toast after a conversion into the database. */

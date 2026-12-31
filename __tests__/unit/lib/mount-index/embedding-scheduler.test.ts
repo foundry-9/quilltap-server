@@ -18,14 +18,19 @@ jest.mock('@/lib/logging/create-logger', () => ({
 
 jest.mock('@/lib/background-jobs/queue-service', () => ({
   enqueueEmbeddingGenerate: jest.fn(),
+  enqueueEmbeddingGenerateMany: jest.fn(),
 }))
 
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler'
 import { getRepositories } from '@/lib/repositories/factory'
-import { enqueueEmbeddingGenerate } from '@/lib/background-jobs/queue-service'
+import { enqueueEmbeddingGenerate, enqueueEmbeddingGenerateMany } from '@/lib/background-jobs/queue-service'
+import type { EmbeddingProfile, User } from '@/lib/schemas/types'
+import { useFakeRepositories } from '../../../helpers/fake-repositories'
 
 const mockGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>
-const mockEnqueueEmbeddingGenerate = enqueueEmbeddingGenerate as jest.MockedFunction<typeof enqueueEmbeddingGenerate>
+const mockEnqueueMany = jest.mocked(enqueueEmbeddingGenerateMany)
+/** The chunks a job was asked for, in order. */
+const askedFor = () => mockEnqueueMany.mock.calls.flatMap(([payloads]) => payloads.map((payload) => payload.entityId))
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -75,6 +80,8 @@ function makeRepos(
     users: {
       findAll: jest.fn().mockResolvedValue(users),
     },
+    embeddingStatus: { findFailures: jest.fn(async () => []) },
+    backgroundJobs: { findAbsorbers: jest.fn(async () => []) },
   }
 }
 
@@ -85,7 +92,7 @@ function makeRepos(
 describe('enqueueEmbeddingJobsForMountPoint', () => {
   beforeEach(() => {
     jest.clearAllMocks()
-    mockEnqueueEmbeddingGenerate.mockResolvedValue({ jobId: 'job-1', isNew: true })
+    mockEnqueueMany.mockImplementation(async (payloads) => payloads.map((payload) => `job-${payload.entityId}`))
   })
 
   it('returns 0 when all chunks already have embeddings', async () => {
@@ -95,7 +102,7 @@ describe('enqueueEmbeddingJobsForMountPoint', () => {
     const count = await enqueueEmbeddingJobsForMountPoint('mp-1')
 
     expect(count).toBe(0)
-    expect(mockEnqueueEmbeddingGenerate).not.toHaveBeenCalled()
+    expect(mockEnqueueMany).not.toHaveBeenCalled()
   })
 
   it('returns 0 when there are no chunks at all', async () => {
@@ -105,7 +112,7 @@ describe('enqueueEmbeddingJobsForMountPoint', () => {
     const count = await enqueueEmbeddingJobsForMountPoint('mp-1')
 
     expect(count).toBe(0)
-    expect(mockEnqueueEmbeddingGenerate).not.toHaveBeenCalled()
+    expect(mockEnqueueMany).not.toHaveBeenCalled()
   })
 
   it('returns 0 and skips enqueueing when no embedding profile exists', async () => {
@@ -115,7 +122,7 @@ describe('enqueueEmbeddingJobsForMountPoint', () => {
     const count = await enqueueEmbeddingJobsForMountPoint('mp-1')
 
     expect(count).toBe(0)
-    expect(mockEnqueueEmbeddingGenerate).not.toHaveBeenCalled()
+    expect(mockEnqueueMany).not.toHaveBeenCalled()
   })
 
   it('returns 0 and skips enqueueing when no user exists', async () => {
@@ -129,7 +136,7 @@ describe('enqueueEmbeddingJobsForMountPoint', () => {
     const count = await enqueueEmbeddingJobsForMountPoint('mp-1')
 
     expect(count).toBe(0)
-    expect(mockEnqueueEmbeddingGenerate).not.toHaveBeenCalled()
+    expect(mockEnqueueMany).not.toHaveBeenCalled()
   })
 
   it('enqueues jobs for each un-embedded chunk', async () => {
@@ -143,7 +150,8 @@ describe('enqueueEmbeddingJobsForMountPoint', () => {
     const count = await enqueueEmbeddingJobsForMountPoint('mp-1')
 
     expect(count).toBe(3)
-    expect(mockEnqueueEmbeddingGenerate).toHaveBeenCalledTimes(3)
+    expect(askedFor()).toEqual(['chunk-1', 'chunk-2', 'chunk-3'])
+    expect(mockEnqueueMany).toHaveBeenCalledTimes(1)
   })
 
   it('only enqueues jobs for un-embedded chunks, skipping already-embedded ones', async () => {
@@ -158,22 +166,18 @@ describe('enqueueEmbeddingJobsForMountPoint', () => {
     const count = await enqueueEmbeddingJobsForMountPoint('mp-1')
 
     expect(count).toBe(2)
-    expect(mockEnqueueEmbeddingGenerate).toHaveBeenCalledTimes(2)
+    expect(askedFor()).toEqual(['chunk-2', 'chunk-4'])
   })
 
-  it('passes the correct payload to enqueueEmbeddingGenerate', async () => {
+  it('passes the correct payload to the queue', async () => {
     const repos = makeRepos([makeChunk('chunk-abc', false)])
     mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
     await enqueueEmbeddingJobsForMountPoint('mp-1')
 
-    expect(mockEnqueueEmbeddingGenerate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        entityType: 'MOUNT_CHUNK',
-        entityId: 'chunk-abc',
-        profileId: 'profile-1',
-      })
-    )
+    expect(mockEnqueueMany.mock.calls[0][0]).toEqual([
+      { entityType: 'MOUNT_CHUNK', entityId: 'chunk-abc', profileId: 'profile-1' },
+    ])
   })
 
   it('uses the default embedding profile', async () => {
@@ -186,9 +190,7 @@ describe('enqueueEmbeddingJobsForMountPoint', () => {
 
     await enqueueEmbeddingJobsForMountPoint('mp-1')
 
-    expect(mockEnqueueEmbeddingGenerate).toHaveBeenCalledWith(
-      expect.objectContaining({ profileId: 'default-profile' })
-    )
+    expect(mockEnqueueMany.mock.calls[0][0]).toEqual([expect.objectContaining({ profileId: 'default-profile' })])
   })
 
   it('skips enqueueing when no profile is marked default — never an arbitrary one', async () => {
@@ -205,36 +207,53 @@ describe('enqueueEmbeddingJobsForMountPoint', () => {
     const enqueued = await enqueueEmbeddingJobsForMountPoint('mp-1')
 
     expect(enqueued).toBe(0)
-    expect(mockEnqueueEmbeddingGenerate).not.toHaveBeenCalled()
+    expect(mockEnqueueMany).not.toHaveBeenCalled()
   })
 
-  it('does not count already-enqueued jobs (isNew: false)', async () => {
-    mockEnqueueEmbeddingGenerate.mockResolvedValue({ jobId: 'job-1', isNew: false })
+  it('counts only the jobs the queue took', async () => {
+    mockEnqueueMany.mockResolvedValue([])
 
     const repos = makeRepos([makeChunk('chunk-1', false), makeChunk('chunk-2', false)])
     mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
-    const count = await enqueueEmbeddingJobsForMountPoint('mp-1')
-
-    // count reflects only NEW jobs enqueued
-    expect(count).toBe(0)
-    // But enqueueing was still attempted
-    expect(mockEnqueueEmbeddingGenerate).toHaveBeenCalledTimes(2)
+    expect(await enqueueEmbeddingJobsForMountPoint('mp-1')).toBe(0)
+    expect(mockEnqueueMany).toHaveBeenCalledTimes(1)
   })
 
-  it('continues processing remaining chunks when one enqueue call fails', async () => {
-    mockEnqueueEmbeddingGenerate
-      .mockRejectedValueOnce(new Error('Queue service unavailable'))
-      .mockResolvedValueOnce({ jobId: 'job-1', isNew: true })
+  it('goes on with the next batch when one cannot be queued', async () => {
+    mockEnqueueMany.mockRejectedValueOnce(new Error('Queue service unavailable'))
 
-    const repos = makeRepos([makeChunk('chunk-1', false), makeChunk('chunk-2', false)])
+    const repos = makeRepos(Array.from({ length: 501 }, (_, i) => makeChunk(`chunk-${i}`, false)))
     mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
 
-    const count = await enqueueEmbeddingJobsForMountPoint('mp-1')
+    expect(await enqueueEmbeddingJobsForMountPoint('mp-1')).toBe(1)
+    expect(mockEnqueueMany.mock.calls.map(([payloads]) => payloads.length)).toEqual([500, 1])
+  })
 
-    // One succeeded
-    expect(count).toBe(1)
-    expect(mockEnqueueEmbeddingGenerate).toHaveBeenCalledTimes(2)
+  it('asks one by one in a job, where a later request sees only jobs made so', async () => {
+    const role = process.env.QUILLTAP_JOB_CHILD
+    process.env.QUILLTAP_JOB_CHILD = '1'
+    jest.mocked(enqueueEmbeddingGenerate)
+      .mockResolvedValueOnce({ jobId: 'job-1', isNew: false })
+      .mockResolvedValueOnce({ jobId: 'job-2', isNew: true })
+    useFakeRepositories({
+      docMountChunks: {
+        findUnembeddedByMountPointId: async () => [{ id: 'chunk-1', linkId: 'link-1' }, { id: 'chunk-2', linkId: 'link-1' }],
+      },
+      docMountFileLinks: { findByMountPointId: async () => [] },
+      embeddingProfiles: { findAll: async () => [{ id: 'profile-1', name: 'Default', isDefault: true } as EmbeddingProfile] },
+      users: { findAll: async () => [{ id: 'user-1' } as User] },
+      embeddingStatus: { findFailures: async () => [] },
+      backgroundJobs: { findAbsorbers: async () => [] },
+    })
+    try {
+      expect(await enqueueEmbeddingJobsForMountPoint('mp-1')).toBe(1)
+    } finally {
+      if (role === undefined) delete process.env.QUILLTAP_JOB_CHILD
+      else process.env.QUILLTAP_JOB_CHILD = role
+    }
+    expect(jest.mocked(enqueueEmbeddingGenerate).mock.calls.map(([payload]) => payload.entityId)).toEqual(['chunk-1', 'chunk-2'])
+    expect(mockEnqueueMany).not.toHaveBeenCalled()
   })
 
   // -------------------------------------------------------------------------
@@ -256,7 +275,7 @@ describe('enqueueEmbeddingJobsForMountPoint', () => {
     const count = await enqueueEmbeddingJobsForMountPoint('mp-1')
 
     expect(count).toBe(0)
-    expect(mockEnqueueEmbeddingGenerate).not.toHaveBeenCalled()
+    expect(mockEnqueueMany).not.toHaveBeenCalled()
   })
 
   it('erases existing embeddings for an embed:false link', async () => {
@@ -289,13 +308,7 @@ describe('enqueueEmbeddingJobsForMountPoint', () => {
     const count = await enqueueEmbeddingJobsForMountPoint('mp-1')
 
     expect(count).toBe(2)
-    expect(mockEnqueueEmbeddingGenerate).toHaveBeenCalledTimes(2)
-    expect(mockEnqueueEmbeddingGenerate).toHaveBeenCalledWith(
-      expect.objectContaining({ entityId: 'ok-1' })
-    )
-    expect(mockEnqueueEmbeddingGenerate).toHaveBeenCalledWith(
-      expect.objectContaining({ entityId: 'ok-2' })
-    )
+    expect(askedFor()).toEqual(['ok-1', 'ok-2'])
     // The blocked link's vectors are scrubbed even though its chunks weren't enqueued.
     expect(repos.docMountChunks.clearEmbeddingsByLinkId).toHaveBeenCalledWith('link-blocked')
   })

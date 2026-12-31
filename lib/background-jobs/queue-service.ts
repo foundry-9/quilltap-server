@@ -8,6 +8,7 @@
 import { getRepositories } from '@/lib/repositories/factory';
 import { BackgroundJobStatusEnum, BackgroundJobType, BackgroundJobTypeEnum, type BackgroundJob, type BackgroundJobStatus, type MessageEvent } from '@/lib/schemas/types';
 import { RUNNING } from '@/lib/schemas/job-status-sets';
+import { forEachRow } from '@/lib/utils/for-each-row';
 import { logger } from '@/lib/logger';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import type {
@@ -325,6 +326,38 @@ async function raiseWaitingLane(
       error: getErrorMessage(error),
     });
   }
+}
+
+/**
+ * {@link raiseWaitingLane} for the jobs a batch of embeddings found waiting, in
+ * one statement for each status and lane. Only a job that stands for the
+ * request is raised, which is a held one where the request itself is.
+ */
+async function raiseWaitingLanes(
+  inQueue: readonly BackgroundJob[],
+  requests: ReadonlyMap<string, EmbeddingGeneratePayload>,
+  options: EnqueueJobOptions | undefined,
+): Promise<void> {
+  const groups = new Map<string, { status: 'PENDING' | 'HELD'; priority: number; ids: string[] }>();
+  for (const { id, type, status, payload, priority: has } of inQueue) {
+    const request = requests.get((payload as { entityId?: string }).entityId ?? '');
+    if (!request || (status !== 'PENDING' && status !== 'HELD')) continue;
+    const priority = priorityForLane(options?.lane ?? laneForJob(type, { ...request }));
+    if (has >= priority) continue;
+    const group = groups.get(`${status} ${priority}`) ?? { status, priority, ids: [] };
+    group.ids.push(id);
+    groups.set(`${status} ${priority}`, group);
+  }
+  await forEachRow(groups.values(), async ({ status, priority, ids }) => {
+    try {
+      await getRepositories().backgroundJobs.updateQueuedPriorities(ids, status, priority);
+      publishRealtime('jobs');
+    } catch (error) {
+      logger.warn('Embedding batch: waiting jobs could not be raised; they keep their lane', {
+        jobs: ids.length, status, priority, error: getErrorMessage(error),
+      });
+    }
+  });
 }
 
 /**
@@ -956,9 +989,10 @@ export async function enqueueEmbeddingGenerate(
 
 /**
  * Enqueue `EMBEDDING_GENERATE` jobs for many entities at once: one read of the
- * embedding jobs in the queue, one batch insert. An entity whose job already
+ * jobs they have in the queue, one batch insert. An entity whose job already
  * stands for the request is skipped, by the rule `enqueueEmbeddingGenerate`
- * applies one at a time ({@link EMBEDDING_GENERATE_ABSORBS}); an entity whose
+ * applies one at a time ({@link EMBEDDING_GENERATE_ABSORBS}), and that job is
+ * raised to the lane of the request (#1010); an entity whose
  * profile needs an API key and has none is written HELD (#648). Returns the
  * ids of the jobs created (skipped entities add none), so its length is the
  * number actually queued.
@@ -988,7 +1022,10 @@ export async function enqueueEmbeddingGenerateMany(
   ];
   let inQueue: BackgroundJob[] = [];
   try {
-    inQueue = await repos.backgroundJobs.findAbsorbers('EMBEDDING_GENERATE', statuses);
+    inQueue = await repos.backgroundJobs.findAbsorbers('EMBEDDING_GENERATE', statuses, {
+      payloadField: 'entityId',
+      payloadValues: payloads.map((p) => p.entityId),
+    });
   } catch (error) {
     logger.warn('Embedding batch: could not read queued jobs; enqueueing every entity', {
       requested: payloads.length,
@@ -1003,6 +1040,7 @@ export async function enqueueEmbeddingGenerateMany(
     if (typeof entityId !== 'string') continue;
     (job.status === 'PROCESSING' ? running : job.status === 'HELD' ? heldInQueue : queued).add(entityId);
   }
+  await raiseWaitingLanes(inQueue, new Map(payloads.map((p) => [p.entityId, p])), options);
   const seen = new Set<string>();
   const fresh = payloads.filter((p) => {
     if (seen.has(p.entityId)) return false;

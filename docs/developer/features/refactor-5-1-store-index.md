@@ -81,7 +81,7 @@ Private findings: see `.claude/plans/`.
 | L173 (#1197) | high | Changing a store's settings during Convert leaves a folder watcher that later drops documents from the database | `lib/mount-index/store-admin.ts` `updateStore`, `convertStoreToDatabase` | traced | S9.P1 |
 | L174 (#1323) | high | A scan can delete an upload that was made while the scan was running | `lib/mount-index/scanner.ts` `scanMountPoint` (stale sweep), `removeMountFile` | traced | S9.P2 |
 | L175 (#1213) | high | Deconvert accepts a live character vault or a project's or group's own store, whose readers read only the database | `lib/mount-index/store-admin.ts` `deconvertStoreToFilesystem` | traced | S9.P3 |
-| L176 | medium | A document chunk left without a vector is not embedded again until its store is written to | `lib/mount-index/scan-runner.ts` `scanAllMountPoints`; `lib/startup/reconcile-embedding-dimensions.ts` | traced | S9.P6 |
+| L176 (#1492) | medium | A document chunk left without a vector is not embedded again until its store is written to | `lib/mount-index/scan-runner.ts` `scanAllMountPoints`; `lib/startup/reconcile-embedding-dimensions.ts` | traced | S9.P6 |
 | L177 (#1198) | medium | Two quick changes to a folder store leave a second watcher that nothing can stop | `lib/mount-index/watcher.ts` `refreshMountPoint`, `startWatcherFor` | traced | S9.P1 |
 | L178 | medium | A forced reindex that overlaps Convert undoes the conversion file by file | `lib/mount-index/reindex.ts` `reindexLinks`, `isReadFromDatabase` | traced | S9.P7 |
 | L179 (#1324) | medium | A readable file another program puts at an upload's path destroys the upload's only bytes | `lib/mount-index/scanner.ts` `indexFileOnDisk`; `linkFilesystemFile` in the links repository | traced | S9.P2 |
@@ -936,3 +936,38 @@ Left:
 - The restore (`applyCarriedRowFacts`) and the start-up pass over retired rows (`moveRowFactsOntoLink`) give a link without a caption the one of its old row, and do not touch its record.
 - `POST …/blobs` with a `description` over a kept picture (`linkBlobContent`'s update branch) sets the description, and the album record keeps the old caption. This is older than the row, and the fence does not look for it.
 - `caption-chokepoint.test.ts` cannot see `docMountFileLinks.update(id, patch)` with the description inside a variable, nor a call on an aliased repository.
+
+### S9.P6, 2026-12-31
+
+L176 had a failing test first, on a real instance and through the start-up phases. So did a file in a database store that the scan mended: without the listener in `watcher.ts` its chunks got no job. That a folder's new file is queued at a start held on `main` and is kept as a guard.
+
+- `requeueUnembeddedChunks({ act })` counts the missing vectors store by store and has the embedding scheduler queue them. It has three callers: the phase `requeue-unembedded-chunks`, the scans after a restore, and step 16 of the daily maintenance, which runs in the server. The phase is behind the start and waits for both scans, the upload-text pass and the dimension reconcile. With `act: false` it only plans.
+- **Which chunks get a job is decided in one place**, `settleChunks` in `embedding-scheduler.ts`, for this pass and for a write to a store alike. So a write no longer queues a chunk again that failed for good.
+- **"Already queued" is a row in `background_jobs`** in any unfinished status, one that waits for its retry or is paused included. The status row does not say it: it stays PENDING when its job is lost, and such a chunk is queued.
+- **Repeats are limited while the provider accepts nothing.** A pass queues every chunk that has no failure on its status row, and of the chunks that failed for a passing reason it tries 25 again (`RETRIES_PER_PASS`), over all stores together and less the ones that still have a job in hand. The oldest failures go first; one that fails again is then the newest, so none is starved. Once the profile has embedded anything, of any kind, after a chunk failed, that chunk is queued with the rest. A write to the store and **Scan** ask for all of the store's chunks, as before.
+- **Worst case, 10,000 failing chunks.** While the provider accepts nothing: 30,000 calls when the chunks are first tried, then 75 for each start and 75 a day (25 chunks, three attempts). The limit holds only for as long: one accepted text of any kind after the failures frees them all, so on an instance that works otherwise, chunks refused in words that `embeddingFailureKind` does not know are all tried again at each start and each day, 30,000 calls each time.
+- **A failed read queues nothing.** The files' policies, the failures, the chunks and the profile are read strictly. The pass names the store in `unread`; a write's pass rejects. Queueing follows a change that is made already, so none of its callers reports the change as failed: **Scan** answers with a `warning`, and closing the other names of a file that is deleted or moved, reading a moved file, a deconversion and the documents a job wrote go on (`vectors-not-queued.integration.test.ts`).
+- **A write raises a waiting job to its lane** (#1010), in the batch door (`enqueueEmbeddingGenerateMany`) as in the single one.
+- `embeddingFailureKind` knows more words for a text that is too long (`TOO_LONG`), unless the message speaks of a rate, a quota or a 429. The render reconcile takes its candidates for a re-render from the same judge, so it still splits such a chunk.
+- The server queues in batches of 500, and `findAbsorbers` takes a list of values, so that a batch reads only its own jobs.
+- `scanAllMountPoints` queues nothing any more.
+
+Departures:
+
+- The `mismatched-dim` reindex, which the dimension reconcile and **Re-embed Mismatched** ask for, leaves out a document chunk that has no vector. It queued them all, so each start in an outage went round the limit. The full reindex still takes everything.
+- A lock or a shutdown ends the pass at the store it is at.
+- With the API key missing the jobs are written as held, as for every other embedding job, and saving the key releases them. Only with no default profile, or a Built-in one that is not fitted, is nothing queued.
+
+With 50,000 chunks in 5 stores, 10,000 of them without a vector: 0.5 s for the pass, 20 batches, the event loop held for 66 ms at most. A pass with nothing to do took 0.2 s. One count is one statement, so its time grows with the largest store.
+
+Left:
+
+- The vectors of folder stores wait at a start until every folder has been scanned. A folder that never answers holds the phase, and the daily pass takes over.
+- **One success frees every chunk that was tried before.** With 60 chunks that are refused each time and one memory embedded between two passes, each of five passes made 180 calls. A bound needs a count of attempts for each chunk, which is a migration. (#1493)
+- A chunk whose job ended DEAD and left no failed status row counts as never tried, and is queued by every pass. (#1493)
+- The count of chunks without a vector visits every chunk row of the store (121 ms for 200,000 rows). No index covers a missing vector; a partial one is a migration. (#1497)
+- `quilltap maintenance run` counts the conversation chunks that a re-render would split by its own two wordings, so it misses the new ones. The number is for information only. (#1494)
+- A pass that an instance lock cuts short is not taken up at the unlock; its remaining stores wait for the next pass (#1495).
+- **Re-embed Mismatched** pressed twice queues two jobs for one wrong-width vector, as before this row (#1496).
+- Five more wordings of a text that is too long are still judged as passing (#1494). `help/mount-points.md` says **Re-chunk** re-embeds every document (#1498).
+- Added at the landing by the coordinator, after the third reading: the pattern for "input … is too long" takes a few words between the two again (three real wordings had been lost), the recount and the queueing in the upload-text pass each have their own catch, and the phase's comment says what the reindex now does.

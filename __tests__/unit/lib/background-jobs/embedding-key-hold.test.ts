@@ -172,11 +172,11 @@ beforeEach(() => {
       findAbsorbers: jest.fn(async (
         type: string,
         statuses: readonly string[],
-        scope: { payloadField?: string; payloadValue?: string } = {},
+        scope: { payloadField?: string; payloadValue?: string; payloadValues?: readonly string[] } = {},
       ) => jobs.filter((job) =>
         job.type === type
         && statuses.includes(job.status)
-        && (!scope.payloadField || (job.payload as Record<string, unknown>)[scope.payloadField] === scope.payloadValue))),
+        && (!scope.payloadField || (scope.payloadValues ?? [scope.payloadValue]).includes((job.payload as Record<string, string>)[scope.payloadField])))),
       create: jest.fn(async (row: Omit<FakeJob, 'id'>) => {
         const job = { ...row, id: `job-${jobs.length + 1}` }
         jobs.push(job)

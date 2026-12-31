@@ -64,8 +64,9 @@ export interface StartupPhase {
 /**
  * What the phases of one start-up share. The logger, state and progress are
  * set by `boot-progress` on the server (the job child's runner is given its
- * logger); the settle promises are what `track-background-settling` waits
- * for, resolved until the phase that starts the work replaces them.
+ * logger); the settle promises are what a later phase waits for
+ * (`track-background-settling` for the first three), resolved until the phase
+ * that starts the work replaces them.
  */
 export interface StartupContext {
   logger?: StartupLogger;
@@ -76,4 +77,7 @@ export interface StartupContext {
   vaultBackfillSettled: Promise<unknown>;
   mountScanSettled: Promise<unknown>;
   fileReferencesSettled: Promise<unknown>;
+  /** The scan of the folders on disk, which comes after the one `mountScanSettled` stands for. */
+  folderScanSettled: Promise<unknown>;
+  embeddingDimensionsSettled: Promise<unknown>;
 }

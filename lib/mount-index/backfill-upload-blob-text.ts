@@ -178,10 +178,19 @@ async function runPass(onlyStore: string | undefined): Promise<UploadBlobTextBac
     }
 
     for (const mountPointId of touchedStores) {
+      // Two steps, each with its own catch: a recount that fails does not keep
+      // the vectors from being asked for, nor the other way round.
       try {
         if (!(await isSwitchedOn(mountPointId))) continue;
-        await enqueueEmbeddingJobsForMountPoint(mountPointId);
         await repos.docMountPoints.refreshStats(mountPointId);
+      } catch (err) {
+        logger.warn('Recounting a backfilled store failed', {
+          mountPointId,
+          error: getErrorMessage(err),
+        });
+      }
+      try {
+        await enqueueEmbeddingJobsForMountPoint(mountPointId);
       } catch (err) {
         logger.warn('Queueing embeddings for a backfilled store failed', {
           mountPointId,

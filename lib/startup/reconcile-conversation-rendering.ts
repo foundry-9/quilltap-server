@@ -137,11 +137,12 @@ const SELECT_INCOMPLETE_CHATS = `
 `;
 
 /**
- * Arm (D)'s candidates: un-embedded chunks FAILED for the current default
- * profile with an error a re-render may fix. Judged in code: an empty-input
+ * Arm (D)'s candidates: un-embedded chunks that can never be embedded as they are
+ * under the current default profile, the ones arm (B) leaves out. Judged in code: an empty-input
  * chunk always qualifies (the render drops a whisper-only chunk); a token-limit
  * one only when {@link exceedsChunkBudget} says the renderer would now split
- * it. The `?` binds the default profile's id.
+ * it. The first `?` binds the default profile's id, the second the ids arm (B)
+ * leaves out, so that no wording of an error is known to one arm and not the other.
  */
 const SELECT_RERENDERABLE_FAILED_CHUNKS = `
   SELECT cc."chatId" AS chatId, cc."id" AS chunkId, es."error" AS error,
@@ -155,9 +156,7 @@ const SELECT_RERENDERABLE_FAILED_CHUNKS = `
   WHERE cc."embedding" IS NULL
     -- A chunk whose chat is gone is the orphan sweep's, not a render's.
     AND EXISTS (SELECT 1 FROM "chats" ch WHERE ch."id" = cc."chatId")
-    AND (es."error" LIKE 'Empty input%'
-         OR LOWER(es."error") LIKE '%maximum context length%'
-         OR LOWER(es."error") LIKE '%exceeds the context length%')
+    AND cc."id" IN (SELECT value FROM json_each(?))
 `;
 
 interface FailedChunkRow {
@@ -215,7 +214,7 @@ export async function findIncompleteConversationChats(): Promise<string[]> {
 
   let failedRerenderable = 0;
   if (defaultProfileId) {
-    const failed = db.prepare(SELECT_RERENDERABLE_FAILED_CHUNKS).all(defaultProfileId) as FailedChunkRow[];
+    const failed = db.prepare(SELECT_RERENDERABLE_FAILED_CHUNKS).all(defaultProfileId, JSON.stringify(unembeddable)) as FailedChunkRow[];
     for (const row of failed) {
       if (!isRerenderableFailure(row)) continue;
       failedRerenderable++;

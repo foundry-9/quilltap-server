@@ -8,6 +8,8 @@
  *
  *  15. files a console composer uploaded and never sent are swept (#1055).
  *
+ *  16. document chunks without a vector are queued for one (5.1, S9.P6).
+ *
  * Each step records its result in the summary, and one that throws is listed
  * in `failures` without stopping the rest.
  */
@@ -62,6 +64,10 @@ jest.mock('@/lib/embedding/prune-embedding-status', () => ({ pruneEmbeddingStatu
 
 jest.mock('@/lib/startup/reconcile-conversation-rendering', () => ({ reconcileConversationRendering: jest.fn() }));
 
+jest.mock('@/lib/startup/requeue-unembedded-chunks', () => ({
+  requeueUnembeddedChunks: jest.fn(async () => ({ skippedReason: null, stores: [], queued: 5, heldBack: 2, unread: ['store-1'] })),
+}));
+
 jest.mock('@/lib/terminal/pty-manager', () => ({ ptyManager: { get: jest.fn(() => undefined) } }));
 
 jest.mock('@/lib/background-jobs/interval-scheduler', () => ({
@@ -73,6 +79,7 @@ import { operationsOpenSince } from '@/lib/process/open-operations';
 import { getRepositories } from '@/lib/repositories/factory';
 import { sweepUnsentConsoleUploads } from '@/lib/background-jobs/maintenance/sweep-unsent-console-uploads';
 import { pruneEmbeddingStatus } from '@/lib/embedding/prune-embedding-status';
+import { requeueUnembeddedChunks } from '@/lib/startup/requeue-unembedded-chunks';
 import { reconcileConversationRendering } from '@/lib/startup/reconcile-conversation-rendering';
 
 const order: string[] = [];
@@ -150,6 +157,15 @@ describe('runScheduledMaintenance — the #699 steps', () => {
     await runScheduledMaintenance();
     expect(inside).toEqual(['maintenance: orphan-conversation-chunks']);
     expect(operationsOpenSince(performance.now())).toEqual([]);
+  });
+
+  it('queues document chunks without a vector, and lists a failure', async () => {
+    expect((await runScheduledMaintenance()).unembeddedChunks).toEqual({ queued: 5, heldBack: 2, unreadStores: 1 });
+    expect(requeueUnembeddedChunks).toHaveBeenCalledWith({ act: true });
+    jest.mocked(requeueUnembeddedChunks).mockRejectedValueOnce(new Error('the stores could not be read'));
+    const summary = await runScheduledMaintenance();
+    expect(summary.failures).toEqual(['unembedded-chunks']);
+    expect(summary.unembeddedChunks).toEqual({ queued: 0, heldBack: 0, unreadStores: 0 });
   });
 
   it('sweeps unsent console uploads, and lists a failure (#1055)', async () => {

@@ -397,7 +397,8 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
    * The jobs of one type an enqueue may be absorbed by — PENDING only, or
    * PENDING and PROCESSING — for `enqueueDeduped`. Optionally narrowed to one
    * payload field's value (`payload.chatId`, `payload.entityId`,
-   * `payload.characterId`) so a hot type is not read whole on every enqueue.
+   * `payload.characterId`) so a hot type is not read whole on every enqueue, or
+   * to any of several values with `payloadValues`.
    *
    * No row cap: a window that crowded out the absorbing job would enqueue a
    * duplicate. No fallback either: a failed read throws (a strict read, not
@@ -406,7 +407,7 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
   async findAbsorbers(
     type: BackgroundJobType,
     statuses: readonly BackgroundJobStatus[],
-    scope: { payloadField?: 'chatId' | 'entityId' | 'characterId'; payloadValue?: string } = {},
+    scope: { payloadField?: 'chatId' | 'entityId' | 'characterId'; payloadValue?: string; payloadValues?: readonly string[] } = {},
   ): Promise<BackgroundJob[]> {
     return this.safeQuery(
       async () => {
@@ -414,12 +415,16 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
         const query: QueryFilter = { ...filter };
         if (scope.payloadField && scope.payloadValue !== undefined) {
           query[`payload.${scope.payloadField}`] = scope.payloadValue;
+        } else if (scope.payloadField && scope.payloadValues) {
+          query[`payload.${scope.payloadField}`] = { $in: [...scope.payloadValues] };
         }
         const jobs = await this.findByFilterOrThrow(query as TypedQueryFilter<BackgroundJob>, { sort: { createdAt: 1 } });
         logger.debug('Read jobs that may absorb an enqueue', {
           type,
           statuses,
-          ...scope,
+          payloadField: scope.payloadField,
+          payloadValue: scope.payloadValue,
+          payloadValues: scope.payloadValues?.length,
           found: jobs.length,
         });
         return jobs;
@@ -1187,6 +1192,24 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
       },
       'Error raising a waiting background job\'s priority',
       { jobId: id, status, priority }
+    );
+  }
+
+  /** {@link updateQueuedPriority} for many jobs of one status, in one statement. Returns how many rows changed. */
+  async updateQueuedPriorities(ids: readonly string[], status: 'PENDING' | 'HELD', priority: number): Promise<number> {
+    if (ids.length === 0) return 0;
+    return this.safeWrite(
+      async () => {
+        const collection = await this.getCollection();
+        const { modifiedCount } = await collection.updateMany(
+          { id: { $in: [...ids] }, status, priority: { $lt: priority } } as TypedQueryFilter<BackgroundJob>,
+          { $set: { priority, updatedAt: this.getCurrentTimestamp() } }
+        );
+        logger.debug('Raised the priority of waiting jobs', { asked: ids.length, raised: modifiedCount, status, priority });
+        return modifiedCount;
+      },
+      'Error raising the priority of waiting background jobs',
+      { jobs: ids.length, status, priority }
     );
   }
 

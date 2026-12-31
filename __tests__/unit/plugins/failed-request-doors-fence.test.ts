@@ -125,7 +125,7 @@ defineFence({
   allowed: {
     'lib/llm/errors.ts': "the host's judge, with its lists for a prompt, an attachment and a spent account",
     [PLUGIN_ERRORS]: "the plugin's judge: the list that only findSizeLimit reads",
-    'lib/embedding/failure-kind.ts': { reason: 'the one judge of a text to embed, which no turn sends and no recovery answers', matches: 3 },
+    'lib/embedding/failure-kind.ts': { reason: 'the one judge of a text to embed, which no turn sends and no recovery answers', matches: 8 },
     'plugins/dist/qtap-plugin-llamacpp/embedding-provider.ts#parseInputTooLarge': 'reads the two numbers of one server\'s sentence, to split a text to embed',
     'lib/public-error-text.ts': 'tells words from a path when it takes a path out of a message',
     'lib/themes/drafts/service.ts#importDraftNow': 'the words of our own refusal of a theme archive',

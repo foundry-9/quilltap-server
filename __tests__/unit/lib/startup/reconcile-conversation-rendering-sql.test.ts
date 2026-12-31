@@ -111,11 +111,15 @@ describe('findIncompleteConversationChats (real SQL)', () => {
     addChunk(db, 'chat-dense', 'c-dense', '你好世界。'.repeat(3_000), {
       failed: "This model's maximum context length is 8192 tokens",
     });
+    addChat(db, 'chat-dense-too');
+    addChunk(db, 'chat-dense-too', 'c-dense-too', '你好世界。'.repeat(3_000), {
+      failed: "This model's maximum input length is 8192 tokens",
+    });
     addChat(db, 'chat-prose');
     addChunk(db, 'chat-prose', 'c-prose', prose(20_000), {
       failed: "This model's maximum context length is 8192 tokens",
     });
-    expect(await scan(db)).toEqual(['chat-dense']);
+    expect(await scan(db)).toEqual(['chat-dense', 'chat-dense-too']);
   });
 
   it('selects a chat whose chunk failed for a passing reason, and not one that can never be embedded (L072)', async () => {

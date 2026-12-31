@@ -32,7 +32,8 @@
  * In `mismatched-dim` scope, entities already marked FAILED for this profile
  * are skipped too — those are deterministic failures (oversize, over-context,
  * NaN inputs), and re-enqueueing them on every reconcile would re-pay for the
- * same guaranteed error.
+ * same guaranteed error. A document chunk that has no vector is not this scope's
+ * either: `lib/startup/requeue-unembedded-chunks.ts` asks for it.
  */
 
 import { BackgroundJob } from '@/lib/schemas/types';
@@ -322,7 +323,10 @@ export async function handleEmbeddingReindexAll(job: BackgroundJob): Promise<voi
 
     await forEachOwner('document store chunks', stores.rows.filter((store) => store.enabled).map((store) => store.id), async (mountPointId) => {
       const { rows: chunks } = await repos.docMountChunks.readEveryOfMountPoint(mountPointId);
-      const mountChunks = enqueue('MOUNT_CHUNK', chunks, failedMountChunkIds);
+      // In partial scope, one with no vector is left to `requeueUnembeddedChunks`,
+      // which limits how often a chunk that failed is tried again.
+      const theirs = scope === 'all' ? chunks : chunks.filter((chunk) => chunk.embedding && chunk.embedding.length > 0);
+      const mountChunks = enqueue('MOUNT_CHUNK', theirs, failedMountChunkIds);
       mountChunkCount += mountChunks.enqueued;
       mountChunksSkipped += mountChunks.skippedDim;
     });

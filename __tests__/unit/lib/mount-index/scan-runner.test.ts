@@ -41,20 +41,14 @@ jest.mock('@/lib/startup/progress', () => ({
   },
 }))
 
-jest.mock('@/lib/mount-index/embedding-scheduler', () => ({
-  enqueueEmbeddingJobsForMountPoint: jest.fn(),
-}))
-
 import { scanAllMountPoints } from '@/lib/mount-index/scan-runner'
 import { getRepositories } from '@/lib/repositories/factory'
 import { scanMountPoint } from '@/lib/mount-index/scanner'
-import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler'
 import { startupProgress } from '@/lib/startup/progress'
 import { enabledStores } from '../../../helpers/enabled-stores'
 
 const mockGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>
 const mockScanMountPoint = scanMountPoint as jest.MockedFunction<typeof scanMountPoint>
-const mockEnqueueEmbeddingJobsForMountPoint = enqueueEmbeddingJobsForMountPoint as jest.MockedFunction<typeof enqueueEmbeddingJobsForMountPoint>
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -121,7 +115,6 @@ describe('scanAllMountPoints', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     mockScanMountPoint.mockResolvedValue(makeOkScanResult('mp-1'))
-    mockEnqueueEmbeddingJobsForMountPoint.mockResolvedValue(0)
   })
 
   it('returns an empty array when there are no enabled mount points', async () => {
@@ -158,26 +151,6 @@ describe('scanAllMountPoints', () => {
     expect(ids).toContain('mp-3')
   })
 
-  it('enqueues embedding jobs when scan creates new chunks', async () => {
-    const mps = [makeMountPoint('mp-1')]
-    mockGetRepositories.mockReturnValue(makeRepos(mps) as unknown as ReturnType<typeof getRepositories>)
-    mockScanMountPoint.mockResolvedValue(makeOkScanResult('mp-1', 5)) // 5 chunks created
-
-    await scanAllMountPoints()
-
-    expect(mockEnqueueEmbeddingJobsForMountPoint).toHaveBeenCalledWith('mp-1')
-  })
-
-  it('does not enqueue embedding jobs when scan creates no new chunks', async () => {
-    const mps = [makeMountPoint('mp-1')]
-    mockGetRepositories.mockReturnValue(makeRepos(mps) as unknown as ReturnType<typeof getRepositories>)
-    mockScanMountPoint.mockResolvedValue(makeOkScanResult('mp-1', 0)) // 0 chunks
-
-    await scanAllMountPoints()
-
-    expect(mockEnqueueEmbeddingJobsForMountPoint).not.toHaveBeenCalled()
-  })
-
   it('passes on the scanner\'s refusal of an unreachable folder as that store\'s result', async () => {
     const mps = [makeMountPoint('mp-1', '/bad/path')]
     mockGetRepositories.mockReturnValue(makeRepos(mps) as unknown as ReturnType<typeof getRepositories>)
@@ -194,7 +167,6 @@ describe('scanAllMountPoints', () => {
     expect(results).toHaveLength(1)
     expect(results[0].errors).toEqual(["The path '/bad/path' does not exist."])
     expect(results[0].filesScanned).toBe(0)
-    expect(mockEnqueueEmbeddingJobsForMountPoint).not.toHaveBeenCalled()
   })
 
   it('continues scanning other mount points after one fails', async () => {
@@ -359,7 +331,6 @@ describe('scanAllMountPoints', () => {
     const mps = [makeMountPoint('mp-1')]
     mockGetRepositories.mockReturnValue(makeRepos(mps) as unknown as ReturnType<typeof getRepositories>)
     mockScanMountPoint.mockResolvedValue(makeOkScanResult('mp-1', 3))
-    mockEnqueueEmbeddingJobsForMountPoint.mockRejectedValue(new Error('Queue unavailable'))
 
     // Should not throw; scan result is still returned
     const results = await scanAllMountPoints()
