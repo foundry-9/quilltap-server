@@ -202,7 +202,7 @@ If `quilltap` is not installed globally, use `"command": "npx"` and `"args": ["-
 
 ## What the assistant can do over MCP
 
-By default the assistant can only read. Each read command becomes a tool named after the command, with an underscore for each space or hyphen: `quilltap chats grep` is the tool `chats_grep`, `quilltap characters show` is `characters_show`, and `quilltap stores docker-mounts` is `stores_docker_mounts`. The tool's options are the command's own arguments and options, named as on the command line without the dashes (`phrase`, `by-chat`, `limit`). The instance, `--json` and the other options that apply to every command are set by `quilltap mcp` and cannot be changed by the assistant.
+By default the assistant can only read. Each read command becomes a tool named after the command, with an underscore for each space or hyphen: `quilltap chats grep` is the tool `chats_grep`, `quilltap characters show` is `characters_show`, and `quilltap stores docker-mounts` is `stores_docker_mounts`. The tool's options are the command's own arguments and options, named as on the command line without the dashes (`phrase`, `by-chat`, `limit`). An option that takes a number, such as `limit` or `top`, must be sent as a number, not as text. The instance, `--json` and the other options that apply to every command are set by `quilltap mcp` and cannot be changed by the assistant.
 
 Every tool answers with the same JSON object that `--json` prints, described under "Asking for JSON" above, so the assistant sees `ok`, `data`, `page` and `warnings`, or `ok: false` and an `error` with its code. Lists stop at 50 rows unless the assistant passes `limit`, `offset` or `all`.
 

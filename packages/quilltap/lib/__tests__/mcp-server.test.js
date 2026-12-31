@@ -373,7 +373,7 @@ describe.each([
         expect(Object.keys(prop).filter((k) => !['type', 'description', 'minimum', 'maximum', 'enum', 'items'].includes(k))).toEqual([]);
       }
       // Required arguments are required; every key is an argument or a flag of the entry.
-      expect(s.required || []).toEqual((entry.args || []).filter((a) => a.required).map((a) => a.name));
+      expect(s.required || []).toEqual([...(entry.args || []), ...(entry.flags || [])].filter((spec) => spec.required).map((spec) => spec.name));
       const known = new Set([...(entry.args || []).map((a) => a.name), ...(entry.flags || []).map((f) => f.name)]);
       expect(keys.filter((k) => !known.has(k))).toEqual([]);
       if (entry.list) expect(keys).toEqual(expect.arrayContaining(['limit', 'offset', 'all']));
@@ -387,6 +387,35 @@ describe.each([
         expect(keys).not.toContain('dry-run');
       }
     }
+  });
+
+  it('an input that takes a number is a number in the schema, not a string', () => {
+    // The catalogue's placeholder says what a flag takes: n, 0..1, ms, tokens.
+    for (const { entry, tool } of records) {
+      for (const flag of entry.flags || []) {
+        const prop = tool.inputSchema.properties[flag.name];
+        if (!prop || !/^(n|ms|tokens|0\.\.1)$/.test(flag.value || '')) continue;
+        expect({ tool: tool.name, flag: flag.name, type: prop.type })
+          .toEqual({ tool: tool.name, flag: flag.name, type: expect.stringMatching(/^(integer|number)$/) });
+      }
+    }
+  });
+
+  it('output schemas: a closed object names every property it requires', () => {
+    // Strict validators refuse a value that is required but not among the
+    // properties, when additionalProperties is false.
+    const problems = [];
+    const walk = (node, at) => {
+      if (!node || typeof node !== 'object') return;
+      if (node.additionalProperties === false) {
+        for (const key of node.required || []) {
+          if (!(key in (node.properties || {}))) problems.push(`${at}: "${key}"`);
+        }
+      }
+      for (const [key, inner] of Object.entries(node)) walk(inner, `${at}.${key}`);
+    };
+    for (const { tool } of records) walk(tool.outputSchema, tool.name);
+    expect(problems).toEqual([]);
   });
 
   it('output schemas: the envelope, success or failure, around the entry\'s schema; annotations as specified', () => {

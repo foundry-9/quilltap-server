@@ -187,7 +187,7 @@ function inputSchema({ args, flags }) {
   const properties = {};
   for (const a of args) properties[a.name] = argSchema(a);
   for (const f of flags) properties[f.name] = flagSchema(f);
-  const required = args.filter((a) => a.required).map((a) => a.name);
+  const required = [...args, ...flags].filter((spec) => spec.required).map((spec) => spec.name);
   const schema = { type: 'object', properties };
   if (required.length) schema.required = required;
   schema.additionalProperties = false;

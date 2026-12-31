@@ -118,7 +118,7 @@ module.exports = [
     summary: 'List, or look up by name or id, characters, chats or projects',
     grammar: '<character|chat|project> [query]',
     details: 'Character names match aliases too.',
-    args: [{ name: 'kind', summary: 'character, chat or project' }, { name: 'query', variadic: true, summary: 'A name, title or id' }],
+    args: [{ name: 'kind', required: true, summary: 'character, chat or project' }, { name: 'query', variadic: true, summary: 'A name, title or id' }],
     effect: 'read',
     needsServer: 'never',
     list: true,
@@ -134,8 +134,8 @@ module.exports = [
       'Default --last 20. The table cuts each message at 120 characters; the global --full prints them whole. ' +
       'With --json, data is { chat, total, returned, messages }, every message whole.',
     flags: [
-      { name: 'chat', type: 'string', value: 'id|title', summary: 'The chat' },
-      { name: 'last', type: 'string', value: 'n', summary: 'How many messages (default 20)' },
+      { name: 'chat', type: 'string', required: true, value: 'id|title', summary: 'The chat' },
+      { name: 'last', type: 'integer', min: 0, value: 'n', summary: 'How many messages (default 20)' },
       { name: 'from', type: 'string', value: 'participantId', summary: 'Only messages from this participant' },
       { name: 'type', type: 'string', value: 'type', summary: 'Only messages of this type' },
     ],
@@ -150,13 +150,13 @@ module.exports = [
     summary: 'LLM request logs for a chat, a message or a character, or the most recent ones',
     grammar: '(--chat <id|title> | --message <id> | --character <name|id> | --tail N)',
     details:
-      'Newest first. --tail N is the most recent N logs of any kind: N is its limit, and --limit and --all do not ' +
+      'Needs one of chat, message, character or tail. Newest first. --tail N is the most recent N logs of any kind: N is its limit, and --limit and --all do not ' +
       'apply to it (--offset does).',
     flags: [
       { name: 'chat', type: 'string', value: 'id|title', summary: 'Logs for this chat' },
       { name: 'message', type: 'string', value: 'id', summary: 'Logs for this message' },
       { name: 'character', type: 'string', value: 'name|id', summary: 'Logs for this character' },
-      { name: 'tail', type: 'string', value: 'n', summary: 'The most recent N logs' },
+      { name: 'tail', type: 'integer', min: 0, value: 'n', summary: 'The most recent N logs' },
     ],
     effect: 'read',
     needsServer: 'never',
@@ -197,7 +197,7 @@ module.exports = [
       'A memory with no tier counts as hot. It prints a one-line pointer to "quilltap memories ls", which lists ' +
       'memories with more filters and sorts.',
     flags: [
-      { name: 'character', type: 'string', value: 'name|id', summary: 'The holder' },
+      { name: 'character', type: 'string', required: true, value: 'name|id', summary: 'The holder' },
       { name: 'about', type: 'string', value: 'name|id', summary: 'Only memories about this character' },
       { name: 'source', type: 'string', value: 'AUTO|MANUAL|CONSOLIDATED', complete: ['AUTO', 'MANUAL', 'CONSOLIDATED'], summary: 'Only this source' },
       { name: 'tier', type: 'string', value: 'hot|cold', complete: ['hot', 'cold'], summary: 'Only this recall tier' },

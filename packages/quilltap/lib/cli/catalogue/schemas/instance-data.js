@@ -16,8 +16,9 @@ const setting = {
   type: 'object',
   required: ['key', 'value', 'source'],
   additionalProperties: false,
-  // value: any JSON value, as stored.
-  properties: { key: str, source: { enum: ['instance_settings'] } },
+  // value: any JSON value, as stored. It must still be named here, or
+  // additionalProperties refuses it.
+  properties: { key: str, value: {}, source: { enum: ['instance_settings'] } },
 };
 
 const jobRow = {
