@@ -77,6 +77,14 @@ interface FolderWalk {
   folders: Map<string, SeenFolder>;
   /** Something that could be a Markdown name could not be looked at. */
   incomplete: boolean;
+  /** What that was, by the path from the store's folder. */
+  unread: string[];
+  /**
+   * Files that are not Markdown and could not be looked at. No Markdown name is
+   * hidden by one, so the walk is not `incomplete` for it; whoever asks for every
+   * name (`namesOnDisk`) has not seen them all.
+   */
+  unreadFiles: string[];
 }
 
 /** Files looked at together. */
@@ -116,9 +124,10 @@ const isAtOrIn = (folder: string, inside: string): boolean => {
 /** Note every file in a folder that has more than one name, whatever the store's patterns say of it. */
 async function walkFolder(folder: string): Promise<FolderWalk> {
   const startedAt = Date.now();
-  const walk: FolderWalk = { startedAt, files: new Map(), folders: new Map(), incomplete: false };
+  const walk: FolderWalk = { startedAt, files: new Map(), folders: new Map(), incomplete: false, unread: [], unreadFiles: [] };
   const missed = (relativePath: string, error: unknown): void => {
     walk.incomplete = true;
+    walk.unread.push(relativePath);
     logger.warn('A part of a store\'s folder could not be looked at for the names of a hard link', {
       folder, relativePath, error: getErrorMessage(error),
     });
@@ -139,6 +148,10 @@ async function walkFolder(folder: string): Promise<FolderWalk> {
       });
     } catch (error) {
       if (isMarkdown(relativePath)) missed(relativePath, error);
+      else if (!isGone(error)) {
+        walk.unreadFiles.push(relativePath);
+        logger.debug('A file of a store could not be looked at for the names of a hard link', { folder, relativePath, error: getErrorMessage(error) });
+      }
     }
   };
   // Noted before it is read, so that what arrives in it meanwhile shows as a change.
@@ -250,6 +263,12 @@ interface NamesSeen {
   paths: Set<string>;
   /** A part of a store could not be looked at, or the disk kept changing, so there may be more. */
   incomplete: boolean;
+  /** As many names were found as the disk says the file has, so there is no other one anywhere. */
+  all: boolean;
+  /** The absolute paths of what could not be looked at. */
+  unread: string[];
+  /** The disk kept changing, so that a later look may find what this one did not. */
+  restless: boolean;
 }
 
 /**
@@ -260,7 +279,7 @@ interface NamesSeen {
 async function lookForNames(absolutePath: string, folders: readonly string[], every: boolean): Promise<NamesSeen | 'changed'> {
   const file = await fs.stat(absolutePath, { bigint: true });
   const paths = new Set<string>();
-  if (Number(file.nlink) < 2) return { markdown: 'no', paths, incomplete: false };
+  if (Number(file.nlink) < 2) return { markdown: 'no', paths, incomplete: false, all: true, unread: [], restless: false };
   const real = await fs.realpath(absolutePath);
   const reached = await Promise.all(folders.map(async (folder) => {
     try {
@@ -276,48 +295,60 @@ async function lookForNames(absolutePath: string, folders: readonly string[], ev
   }));
   const names = new Set<string>();
   const walked = new Map<string, FolderWalk>();
+  const unread: string[] = [];
   let incomplete = false;
+  let all = false;
   let markdown = false;
+  const seenSoFar = (answer: MarkdownNameAnswer): NamesSeen => ({ markdown: answer, paths, incomplete, all, unread, restless: false });
   for (const { at } of reached.flat().sort((a, b) => Number(b.own) - Number(a.own))) {
     // A store in a folder of another one has been walked with it.
     if ([...walked.keys()].some((folder) => isAtOrIn(folder, at))) continue;
     const walk = await walkFor(at, file);
     walked.set(at, walk);
     incomplete ||= walk.incomplete;
+    unread.push(...walk.unread.map((relativePath) => path.join(at, relativePath)));
+    // Asked for every name, a file of any kind that could not be looked at may be one.
+    if (every && walk.unreadFiles.length > 0) {
+      incomplete = true;
+      unread.push(...walk.unreadFiles.map((relativePath) => path.join(at, relativePath)));
+    }
     const seen = walk.files.get(keyOf(file));
     markdown ||= seen?.markdown ?? false;
-    if (markdown && !every) return { markdown: 'yes', paths, incomplete };
+    if (markdown && !every) return seenSoFar('yes');
     // A name was made or removed while the walk went on.
     if (seen && seen.ctimeNs !== file.ctimeNs) return 'changed';
     for (const name of seen?.names ?? []) names.add(name);
     for (const relativePath of seen?.paths ?? []) paths.add(path.join(at, relativePath));
     if (names.size < Number(file.nlink)) continue;
+    // There is no name left for a place that could not be looked at.
+    incomplete = false;
+    all = true;
     // Where the names are is wanted too, and a folder that moved has taken its own along.
     if (every) break;
-    return { markdown: 'no', paths, incomplete: false };
+    return seenSoFar('no');
   }
-  if (incomplete && !every) return { markdown: 'unknown', paths, incomplete };
+  if (incomplete && !every) return seenSoFar('unknown');
   for (const [folder, walk] of walked) {
     if (await stillHolds(folder, walk)) continue;
     if (walks.peek(folder) === walk) walks.delete(folder);
     return 'changed';
   }
   logger.debug('Looked at the names a file has in the stores', { absolutePath, nlink: Number(file.nlink), named: names.size, markdown });
-  return { markdown: markdown ? 'yes' : incomplete ? 'unknown' : 'no', paths, incomplete };
+  return seenSoFar(markdown ? 'yes' : incomplete ? 'unknown' : 'no');
 }
 
 /** {@link lookForNames} until the disk holds still for one look. */
 async function lookAtNames(absolutePath: string, folders: readonly string[], every: boolean): Promise<NamesSeen> {
-  const nothingKnown: NamesSeen = { markdown: 'unknown', paths: new Set(), incomplete: true };
+  const nothingKnown: NamesSeen = { markdown: 'unknown', paths: new Set(), incomplete: true, all: false, unread: [], restless: false };
   try {
     for (let look = 0; look < MAX_LOOKS; look += 1) {
       const answer = await lookForNames(absolutePath, folders, every);
       if (answer !== 'changed') return answer;
     }
     logger.warn('The names of a hard link kept changing while they were looked for', { absolutePath });
-    return nothingKnown;
+    return { ...nothingKnown, restless: true };
   } catch (error) {
-    if (isGone(error)) return { markdown: 'no', paths: new Set(), incomplete: false };
+    if (isGone(error)) return { markdown: 'no', paths: new Set(), incomplete: false, all: false, unread: [], restless: false };
     logger.warn('The names of a hard link could not be looked for', { absolutePath, error: getErrorMessage(error) });
     return nothingKnown;
   }
@@ -331,9 +362,10 @@ export async function markdownNameOnDisk(absolutePath: string, folders: readonly
 /**
  * Every name the file at a path has in these store folders, its own included, as
  * real absolute paths; none for a file with one name. `incomplete` when a folder
- * that may hold another could not be looked at.
+ * that may hold another could not be looked at (`unread`) or the disk kept changing
+ * (`restless`), and not when `all` its names were found.
  */
-export async function namesOnDisk(absolutePath: string, folders: readonly string[]): Promise<{ paths: string[]; incomplete: boolean }> {
-  const { paths, incomplete } = await lookAtNames(absolutePath, folders, true);
-  return { paths: [...paths], incomplete };
+export async function namesOnDisk(absolutePath: string, folders: readonly string[]): Promise<Omit<NamesSeen, 'markdown' | 'paths'> & { paths: string[] }> {
+  const { paths, incomplete, all, unread, restless } = await lookAtNames(absolutePath, folders, true);
+  return { paths: [...paths], incomplete, all, unread, restless };
 }

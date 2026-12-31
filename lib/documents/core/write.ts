@@ -29,9 +29,13 @@ import { isJobChild } from '@/lib/process/runtime';
  * file store) — recognised by message, since two of them throw plain Errors —
  * or the database store's `CONFLICT`, which it also gives an edit whose
  * document was deleted or moved after it was read (#1007).
+ *
+ * Another `CONFLICT` of the disk writer (`writeOverFile`) is none: its message says
+ * what became of the file, and can name the only copy of the old text. It goes to
+ * whoever saved as it is.
  */
 function isWriteConflict(error: unknown): boolean {
-  if ((error as { code?: unknown } | null)?.code === 'CONFLICT') return true;
+  if ((error as { code?: unknown } | null)?.code === 'CONFLICT' && !(error instanceof FileOpError)) return true;
   const message = getErrorMessage(error);
   return message.includes('mtime mismatch') || message.includes('modified by another process');
 }

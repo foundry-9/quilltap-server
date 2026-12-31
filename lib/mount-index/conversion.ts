@@ -18,7 +18,7 @@
  * @module mount-index/conversion
  */
 
-import fs from 'fs/promises';
+import { constants as fsConstants, promises as fs } from 'fs';
 import path from 'path';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { sha256OfBuffer, sha256OfString } from '@/lib/utils/sha256';
@@ -435,7 +435,7 @@ export async function validateDeconvertTarget(targetPath: string): Promise<void>
     );
   }
   try {
-    await fs.access(targetPath, (await import('fs')).constants.W_OK);
+    await fs.access(targetPath, fsConstants.W_OK);
   } catch {
     throw new Error(`Target directory is not writable: ${targetPath}`);
   }

@@ -39,6 +39,7 @@ import path from 'path';
 import sharp from 'sharp';
 
 import { startRealInstance, type RealInstance } from '../../../helpers/real-instance';
+import { fillDiskAt } from '../../../helpers/failing-writes';
 import { getRepositories } from '@/lib/repositories/factory';
 import { getServerSession } from '@/lib/auth/session';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
@@ -48,6 +49,7 @@ import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-s
 import { storeMountFile } from '@/lib/mount-index/store-file';
 import { convertBufferToPlainText } from '@/lib/mount-index/converters';
 import { linkFile, moveFile } from '@/lib/mount-index/file-ops';
+import { scanMountPoint } from '@/lib/mount-index/scanner';
 import { writeStoreFile } from '@/lib/mount-index/sync/apply-store';
 import { deconvertStoreToFilesystem } from '@/lib/mount-index/store-admin';
 import { readStoredFileBytes } from '@/lib/files/stored-file-ref';
@@ -661,26 +663,79 @@ describe('a file in a folder on disk', () => {
   it.each([
     ['Quilltap made', () => linkFile({ sourceMountPointId: shelf, sourcePath: 'tides.txt', destMountPointId: shelf, destPath: 'other.txt' })],
     ['another program made', () => fs.link(path.join(root, 'tides.txt'), path.join(root, 'other.txt'))],
-  ])('is not replaced when it has a hard link that %s, and nothing is changed', async (_name, makeLink) => {
+  ])('is replaced under every name when it has a hard link that %s, and nothing of the old one stays', async (_name, makeLink) => {
     await makeLink();
-    const before = await linkOf(id);
+    await scanMountPoint((await repos().docMountPoints.findById(shelf))!);
+    const other = (await links().findByMountPointAndPath(shelf, 'other.txt'))!;
+    await links().update(other.id, { description: 'High water' } as never);
+    await meta().addLinkMeta(other.id, {
+      meta: { category: 'DOCUMENT', source: 'GENERATED', tags: [tagId], width: 8, height: 8, generationPrompt: 'a table of tides' } as never, subjects: [firstChat],
+    });
+    const { linkGroupId } = (await linkOf(id))!;
 
-    expect(await replaceInChat(secondChat, fileOf('tides.txt', 'the new table', 'text/plain'), id))
-      .toMatchObject({ status: 409, body: { code: 'CONFLICT' } });
+    // Its own bytes: nothing is written, so it is filed as any file is.
+    expect((await replaceInChat(secondChat, fileOf('tides.txt', 'the old table', 'text/plain'), id)).status).toBe(200);
+    expect(await linkOf(other.id)).toMatchObject({ description: 'High water' });
 
+    const replaced = await replaceInChat(secondChat, fileOf('tides.txt', 'the new table', 'text/plain'), id);
+
+    expect(replaced).toMatchObject({ status: 200, body: { file: { id } } });
+    for (const name of ['tides.txt', 'other.txt']) {
+      expect(await fs.readFile(path.join(root, name), 'utf-8')).toBe('the new table');
+    }
+    expect((await fs.stat(path.join(root, 'tides.txt'))).nlink).toBe(2);
+    expect((await fs.readdir(root)).sort()).toEqual(['other.txt', 'tides.txt']);
+    for (const link of [id, other.id]) {
+      expect(await linkOf(link)).toMatchObject({ description: '', linkGroupId });
+      expect((await repos().docMountChunks.findByLinkId(link)).map((chunk) => chunk.content).join()).toContain('the new table');
+    }
+    expect((await linkOf(other.id))?.sha256).toBe((await linkOf(id))?.sha256);
+    // The other name is filed as it was; only what described the old bytes has gone.
+    expect(await metaOf(other.id)).toMatchObject({ source: 'UPLOADED', category: 'DOCUMENT', tags: [tagId], width: null, height: null, generationPrompt: null });
+    expect(await subjectsOf(other.id)).toEqual([firstChat]);
+  });
+
+  it('keeps its bytes, its caption and its hard link when the disk fills up', async () => {
+    await linkFile({ sourceMountPointId: shelf, sourcePath: 'tides.txt', destMountPointId: shelf, destPath: 'other.txt' });
+    await fillDiskAt('the new table');
+    expect((await replaceInChat(secondChat, fileOf('tides.txt', 'the new table', 'text/plain'), id)).status).toBe(500);
     for (const name of ['tides.txt', 'other.txt']) {
       expect(await fs.readFile(path.join(root, name), 'utf-8')).toBe('the old table');
     }
-    expect((await fs.stat(path.join(root, 'tides.txt'))).nlink).toBe(2);
-    expect(await linkOf(id)).toEqual(before);
+    expect(await linkOf(id)).toMatchObject({ description: 'High water' });
     expect(await subjectsOf(id)).not.toContain(secondChat);
-    // The bytes it has already: nothing is written, so it is filed as any file is.
-    expect((await replaceInChat(secondChat, fileOf('tides.txt', 'the old table', 'text/plain'), id)).status).toBe(200);
-    expect(await subjectsOf(id)).toContain(secondChat);
-    // Its only name again, it is replaced.
-    await fs.unlink(path.join(root, 'other.txt'));
+  });
+
+  it('is refused, and nothing changes, when a hard link of it is in a store that is switched off', async () => {
+    const elsewhere = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'replace-by-upload-off-')));
+    const off = await makeStore(`Switched off ${counter}`, elsewhere);
+    await fs.link(path.join(root, 'tides.txt'), path.join(elsewhere, 'kept.txt'));
+    await scanMountPoint((await repos().docMountPoints.findById(off))!);
+    const kept = (await links().findByMountPointAndPath(off, 'kept.txt'))!;
+    await links().update(kept.id, { description: 'Kept as it was' } as never);
+    const before = await linkOf(kept.id);
+    await repos().docMountPoints.update(off, { enabled: false });
+    try {
+      expect(await replaceInChat(secondChat, fileOf('tides.txt', 'the new table', 'text/plain'), id))
+        .toMatchObject({ status: 409, body: { code: 'CONFLICT', error: expect.stringContaining(`Switched off ${counter}`) } });
+      expect(await fs.readFile(path.join(elsewhere, 'kept.txt'), 'utf-8')).toBe('the old table');
+      expect(await linkOf(kept.id)).toEqual(before);
+      expect(await linkOf(id)).toMatchObject({ description: 'High water' });
+    } finally {
+      await fs.rm(elsewhere, { recursive: true, force: true });
+    }
+  });
+
+  it('leaves the caption of a former hard link that has a text of its own by now', async () => {
+    await linkFile({ sourceMountPointId: shelf, sourcePath: 'tides.txt', destMountPointId: shelf, destPath: 'other.txt' });
+    const other = (await links().findByMountPointAndPath(shelf, 'other.txt'))!;
+    await links().update(other.id, { description: 'Low water' } as never);
+    // An editor that saves by replacing the file splits the two; the group stays.
+    await fs.writeFile(path.join(root, 'new.tmp'), 'their own table');
+    await fs.rename(path.join(root, 'new.tmp'), path.join(root, 'other.txt'));
     expect((await replaceInChat(secondChat, fileOf('tides.txt', 'the new table', 'text/plain'), id)).status).toBe(200);
-    expect(await fs.readFile(path.join(root, 'tides.txt'), 'utf-8')).toBe('the new table');
+    expect(await fs.readFile(path.join(root, 'other.txt'), 'utf-8')).toBe('their own table');
+    expect(await linkOf(other.id)).toMatchObject({ description: 'Low water' });
   });
 
   it('a picture whose store was turned into a folder keeps the bytes that were uploaded, and stays closed', async () => {

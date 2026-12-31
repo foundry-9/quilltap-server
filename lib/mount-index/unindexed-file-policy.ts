@@ -29,6 +29,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import type { DocMountFileLinkWithContent, DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { hasMarkdownName, isClosedFileRenamed, markdownNameInStores, textCloses } from './hard-link-names';
 import { detectNativeText } from './path-utils';
+import { isWriteLeftover } from './write-leftovers';
 
 const logger = createServiceLogger('MountIndex:UnindexedFilePolicy');
 
@@ -43,10 +44,15 @@ const NO_FILE_CODES = new Set(['ENOENT', 'ENOTDIR', 'EISDIR', 'ENAMETOOLONG', 'E
  * The policy a file on disk asks for in its own frontmatter, for a path the index
  * has no row at. Null when no file is there, or when its text has no frontmatter
  * (no name of it is Markdown). A Markdown file that is there and cannot be read
- * is closed: nothing says that it is open.
+ * is closed: nothing says that it is open. So is what a save left beside a
+ * document: it holds the document's text, and its name does not say what closes that.
  */
 export async function policyOfUnindexedFile(store: StoreFolder, relativePath: string): Promise<DocumentPolicy | null> {
   if (store.mountType === 'database' || !store.basePath) return null;
+  if (isWriteLeftover(relativePath)) {
+    logger.debug('A file that a save left beside a document is closed to characters', { mountPointId: store.id, relativePath });
+    return { ...CLOSED_DOCUMENT_POLICY };
+  }
   return isMarkdown(relativePath) ? policyInFile(store, relativePath) : policyOfHardLink(store, relativePath, null);
 }
 

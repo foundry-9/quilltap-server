@@ -2948,23 +2948,31 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
    * an upload has just replaced on disk: its caption goes, with a picture's
    * described text, and it is filed for what the upload names. The text of a
    * document or a PDF there is the indexer's, which has read the new bytes.
+   * `otherLinkIds` are the entries of the file's other names on disk, which hold the
+   * new bytes too: what described the old ones goes from them, and they are filed as they were.
    * Answers false when there is no such link.
    */
-  async updateReplacedFile(linkId: string, filedAs: RefiledAs): Promise<boolean> {
+  async updateReplacedFile(linkId: string, filedAs: RefiledAs, otherLinkIds: readonly string[] = []): Promise<boolean> {
     await this.ensureRawDb();
     const now = new Date().toISOString();
-    const link = unitOfWork('mountIndex', 'Replaced file', ({ db }) => {
-      const row = db.prepare('SELECT mountPointId, relativePath, conversionStatus FROM doc_mount_file_links WHERE id = ?').get(linkId) as
-        Pick<DocMountFileLink, 'mountPointId' | 'relativePath' | 'conversionStatus'> | undefined;
-      if (!row) return null;
-      clearCaptions(db, [linkId]);
-      if (!isExtractableBlobPath(row.relativePath)) retireDerivedBlobState(db, [linkId], row.conversionStatus);
-      refileReplacedLinkTx(db, linkId, [], filedAs, now);
-      return row;
+    const stores = unitOfWork('mountIndex', 'Replaced file', ({ db }) => {
+      const select = db.prepare('SELECT mountPointId, relativePath, conversionStatus FROM doc_mount_file_links WHERE id = ?');
+      const rowOf = (id: string) => select.get(id) as Pick<DocMountFileLink, 'mountPointId' | 'relativePath' | 'conversionStatus'> | undefined;
+      if (!rowOf(linkId)) return null;
+      const found = new Set<string>();
+      for (const id of [linkId, ...otherLinkIds]) {
+        const row = rowOf(id);
+        if (!row) continue;
+        found.add(row.mountPointId);
+        clearCaptions(db, [id]);
+        if (!isExtractableBlobPath(row.relativePath)) retireDerivedBlobState(db, [id], row.conversionStatus);
+      }
+      refileReplacedLinkTx(db, linkId, otherLinkIds, filedAs, now);
+      return found;
     });
-    if (link) invalidateMountPoint(link.mountPointId);
-    logger.debug('updateReplacedFile: re-filed a file replaced on disk', { linkId, found: link !== null });
-    return link !== null;
+    for (const mountPointId of stores ?? []) invalidateMountPoint(mountPointId);
+    logger.debug('updateReplacedFile: re-filed a file replaced on disk', { linkId, found: stores !== null, otherNames: otherLinkIds.length });
+    return stores !== null;
   }
 
   /**

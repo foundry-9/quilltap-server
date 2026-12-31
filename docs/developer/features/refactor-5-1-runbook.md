@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 175 of 546 rows have landed; the last is S9.P6 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 176 of 546 rows have landed; the last is S8.P12 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -191,7 +191,7 @@ Medium and low faults in document stores and their index. S11.P6 comes first, so
 | S9.P4 | Three small rules of the links repository |  | B C |  | #1490 (L183), #1490 (L184), struck (L185) | 2026-12-31 |
 | S9.P5 | A caption reaches the album |  | B |  | #1491 (L181) | 2026-12-31 |
 | S9.P6 | Chunks without a vector are tried again | S4.P3 | B |  | #1492 (L176) | 2026-12-31 |
-| S8.P12 | A save keeps the old text until the new is whole |  | B ! | deferrable | L162 | |
+| S8.P12 | A save keeps the old text until the new is whole |  | B ! | done on a copy | #1500 (L162) | 2026-12-31 |
 
 ### Stage 4b: fixes in place: document tools and the CLI
 
@@ -1052,6 +1052,7 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2026-12-31 — S9.P6 landed after two reworks and three readings. Beyond its phase: text that failed before is tried again 25 pieces a pass while the provider has accepted nothing since (a pass with no limit made 30,000 calls a day for 10,000 failing chunks); the reads of the store pass are strict and the queueing after a change cannot refuse the change; the partial reindex leaves a chunk with no vector to the pass, so **Re-embed Mismatched** no longer retries such text. On the copies a first start would queue 4 of 918 chunks and 41 of 15,971. Left: #1493 to #1498.
 - 2026-12-31 — Row S9.P30 added (a private fix; private findings: see `.claude/plans/`). The owner asked for it to be done inside the refactor. It runs after S8.P12, in stage 4a. The queue has 545 rows.
 - 2026-12-31 — Row S9.P31 added for #1499. The owner ruled that a sync into a store that is switched off is refused. It runs after S9.P30, in stage 4a. The queue has 546 rows.
+- 2026-12-31 — S8.P12 landed after two reworks and four readings. Decisions beyond its phase: the owner ruled that a save of any kind through a hard link into a store that is switched off or being converted is refused; Document Mode answers a refusal of the write door with a 423, because the editor shows words of its own for a 409; the safety copy is a real copy and never a clone; a leftover temporary file is named by the scan and not deleted. Costs measured: a save takes about 5 ms where it took a fraction of one, a two-name file about 40 ms in a store of 3,000 files, and a disk needs room for a second copy of the file. Left: #1501 to #1504.
 - 2026-12-31 — S9.P4 landed. L185 is struck: its test passed on the code as it stood, because S8.P4 had already made the write of extracted text conditional on the content it was taken from. The test stays as a guard.
 - 2026-12-31 — S11.P8 landed after two rounds of rework and three risk readings. An overwriting import now builds a store's new content in a store of its own and swaps it in at the end; the first build of the row, and then its first mending, could each leave a store empty under a message that said it had been left alone (a store that the file lists twice; then such a store whose second read fails). The row now holds one rule in two places: a store that is left alone is never swapped. The last reading failed every database statement of an import in turn, about 335 of them, and each store ended whole, old or new, and was reported truly. Two things changed on purpose and are the owner's to overrule: a change made to a store while a file is imported over it (its content, name, patterns or on/off setting) refuses that store's overwrite, and one damaged record in the file stops its store's overwrite, where before the rest was written. Cases left: #1488, #1489.
 - 2026-12-31 — S8.P11 landed. Its phase said to read with a statement of its own inside `db.transaction`, because it was to run before S3.P13; S3.P13 had landed, so the move is one `unitOfWork` on the mount index from the start. The room check of S8.P7 is inside that unit for a folder move.

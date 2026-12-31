@@ -67,6 +67,7 @@ import {
   onDocumentMoved,
 } from './db-store-events';
 import { reindexLinkGroupSiblings } from './link-groups';
+import { isWriteLeftover } from './write-leftovers';
 import { publishMountChange } from './realtime';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { withTimeout } from '@/lib/promise-timeout';
@@ -565,7 +566,8 @@ async function startWatcherFor(mountPointId: string, stopsBefore: number): Promi
   watcher.instance = createRecursiveWatcher({
     root: mountPoint.basePath,
     normalize: filename => path.normalize(filename),
-    ignore: rel => isExcluded(rel, mountPoint),
+    // Every save makes and removes one of the latter, and none of them is a document.
+    ignore: rel => isExcluded(rel, mountPoint) || isWriteLeftover(rel),
     polling: { snapshot: () => snapshotStore(mountPoint) },
     on: {
       file: rel => handle(watcher, store => handleAddOrChange(watcher, store, path.join(store.basePath, rel), rel)),

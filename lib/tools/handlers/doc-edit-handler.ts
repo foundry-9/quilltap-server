@@ -21,7 +21,7 @@
 import type { z } from 'zod';
 
 import { PathResolutionError } from '@/lib/doc-edit';
-import { FileOpError } from '@/lib/mount-index/file-op-error';
+import { FileOpError, ReachesElsewhereError } from '@/lib/mount-index/file-op-error';
 import { DatabaseStoreError } from '@/lib/mount-index/database-store-error';
 
 import { logger, type DocEditToolContext } from './doc-edit/shared';
@@ -216,7 +216,19 @@ export async function executeDocEditTool(
     // uploaded file (#1144) or is another spelling of one's name: an ordinary
     // refusal the model can read, not a fault.
     // So is a path at a folder of a database store, or below a file of one.
-    if ((error instanceof FileOpError && ['CONFLICT', 'INVALID_PATH', 'DEST_EXISTS'].includes(error.code))
+    // A refusal for what a hard link reaches names another store and a path in
+    // it. That sentence is the owner's; the character gets one without them.
+    if (error instanceof ReachesElsewhereError) {
+      logger.debug('Doc-edit tool refused for what a hard link reaches', { toolName, message: error.message });
+      return {
+        success: false,
+        error: error.forCharacter,
+        formattedText: `Error: ${error.forCharacter}`,
+      };
+    }
+
+    // A save that left a file with neither text says which copy has the old one.
+    if ((error instanceof FileOpError && ['CONFLICT', 'INVALID_PATH', 'DEST_EXISTS', 'VERIFY_FAILED'].includes(error.code))
       || (error instanceof DatabaseStoreError && error.code === 'PATH_TAKEN')) {
       logger.debug('Doc-edit tool refused', { toolName, message: error.message });
       return {

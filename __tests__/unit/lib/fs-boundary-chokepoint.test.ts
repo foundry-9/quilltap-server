@@ -55,8 +55,10 @@ const ALLOWED_FS_IMPORTERS = new Set<string>([
   'lib/mount-index/converters/markdown-converter.ts',
   'lib/mount-index/converters/pdf-converter.ts',
   'lib/mount-index/converters/txt-converter.ts',
+  'lib/mount-index/disk-write.ts', // the door for a write over a file of a store
   'lib/mount-index/file-ops.ts',
   'lib/mount-index/folder-ops.ts',
+  'lib/mount-index/folder-store-index.ts', // whether a file about to be written has other names on disk
   'lib/mount-index/folder-members.ts', // lstat of two spellings of a folder, to tell whether they are one, and directory listings, to tell which folders a row stands for
   'lib/mount-index/indexed-place.ts', // lstat along a path, to tell a symbolic link from another spelling
   'lib/mount-index/persistent-target.ts',

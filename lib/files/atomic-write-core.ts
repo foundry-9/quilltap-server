@@ -30,7 +30,9 @@
  * - With `beforeRename` (the awaiting write only), the function runs when the
  *   temporary file is ready, as the last thing before the rename; if it
  *   throws, nothing is renamed. It is for a last look at the target
- *   (`lib/files/json-store.ts`).
+ *   (`lib/files/json-store.ts`), and is given the temporary file's path for
+ *   what has to be set on the new file before anyone sees it
+ *   (`lib/mount-index/disk-write.ts`).
  * - `mode` is the new file's permission bits (before the umask), as for
  *   `fs.open`. A replaced file takes the new file's bits, not the old one's.
  *   With `exactMode` (off by default) the temporary file is set to exactly
@@ -83,8 +85,10 @@ export interface AtomicWriteCoreOptions extends AtomicWriteOptions {
 
 /** What only the awaiting write takes. */
 export interface AtomicWriteAwaited {
-  /** Runs just before the rename; a throw leaves the target untouched. */
-  beforeRename?: () => Promise<void>;
+  /** Told the temporary file's path before it is made, for a caller that keeps account of the ones in use. */
+  onTemp?: (temp: string) => void;
+  /** Runs just before the rename; a throw leaves the target untouched. `temp` is the file about to take its name. */
+  beforeRename?: (temp: string) => Promise<void>;
 }
 
 /** The temporary file did not hold the bytes asked for; the target is untouched. */
@@ -123,6 +127,11 @@ const LOG_MODULE = 'files:atomic-write';
 /** The temporary file for one write to `target`. */
 function tempPathFor(target: string, tempSuffix: string): string {
   return path.join(path.dirname(target), `.${path.basename(target)}.${randomUUID()}${tempSuffix}`);
+}
+
+/** Whether a file name is one {@link tempPathFor} makes for a write with the default suffix. */
+export function isAtomicWriteTemp(name: string): boolean {
+  return /^\..*\.[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(name.slice(0, -DEFAULT_TEMP_SUFFIX.length)) && name.endsWith(DEFAULT_TEMP_SUFFIX);
 }
 
 function sizeOf(data: string | Uint8Array): number {
@@ -192,11 +201,13 @@ export async function writeFileAtomicCore(
     syncDirectory = false,
     exactMode = false,
     owner,
+    onTemp,
     beforeRename,
     log,
   } = options;
   const temp = tempPathFor(target, tempSuffix);
   let handle: fs.promises.FileHandle | undefined;
+  onTemp?.(temp);
   try {
     handle = await fs.promises.open(temp, 'wx', mode);
     if (exactMode) await handle.chmod(mode);
@@ -216,7 +227,7 @@ export async function writeFileAtomicCore(
       const found = sha256OfBuffer(await fs.promises.readFile(temp));
       if (found !== expectSha256) throw new AtomicWriteChecksumError(target, expectSha256, found);
     }
-    if (beforeRename) await beforeRename();
+    if (beforeRename) await beforeRename(temp);
     await fs.promises.rename(temp, target);
   } catch (err) {
     if (handle) await handle.close().catch(() => undefined);

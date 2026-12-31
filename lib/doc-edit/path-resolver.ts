@@ -47,6 +47,7 @@ import { isValidUtf8, normaliseRelativePath } from '@/lib/mount-index/path-utils
 import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { assertBasePathAvailable, BasePathUnavailableError } from '@/lib/mount-index/base-path-availability';
 import { moveFileOnDisk, moveFolderOnDisk, type DiskMoveOutcome } from '@/lib/mount-index/move-file-on-disk';
+import { writeOverFile } from '@/lib/mount-index/disk-write';
 import { foldDiskPath } from '@/lib/mount-index/same-disk-file';
 import { findHeldUpload } from '@/lib/mount-index/indexed-place';
 import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
@@ -1176,6 +1177,11 @@ const runFileWriteSerialized = createKeyedLock('doc-edit.fileWriteChains');
  * database-backed document stores the same check runs against the stored
  * lastModified timestamp.
  *
+ * A file on disk has the old text or the new one afterwards, whole, whatever
+ * fails (`writeOverFile`, `lib/mount-index/disk-write.ts`). One with hard links is
+ * changed under all its names, so the save is refused when one of them is in a store
+ * that takes no writes (`guardOtherNames`). Only such a file is looked for elsewhere.
+ *
  * With `createOnly` the file is written only when nothing is at the path, and
  * the check and the write are one step (an exclusive create on disk, the
  * write's own transaction in a database store), so a file that arrives in
@@ -1231,9 +1237,10 @@ export async function writeFileWithMtimeCheck(
       const parentDir = path.dirname(absolutePath);
       await fs.mkdir(parentDir, { recursive: true });
 
-      // Verify the file hasn't changed since the writer read it, as the last
-      // step before the write.
-      if (expectedMtime !== undefined) {
+      // Verify the file hasn't changed since the writer read it: before the
+      // work of the write, and again as the last step before the file changes.
+      const assertUnchanged = async (): Promise<void> => {
+        if (expectedMtime === undefined) return;
         try {
           const stats = await fs.stat(absolutePath);
           const currentMtime = stats.mtime.getTime();
@@ -1248,11 +1255,21 @@ export async function writeFileWithMtimeCheck(
           if ((statError as NodeJS.ErrnoException)?.code !== 'ENOENT') throw statError;
           await assertHeldUploadUnchanged(target, expectedMtime);
         }
-      }
+      };
+      await assertUnchanged();
 
-      // Write the file. `wx` fails when anything is already at the path.
+      // Write the file. A create-only write fails when anything is already at the path.
       try {
-        await fs.writeFile(absolutePath, content, { encoding: 'utf-8', flag: opts.createOnly ? 'wx' : 'w' });
+        const { inPlace, mtime } = await writeOverFile(absolutePath, content, {
+          createOnly: opts.createOnly,
+          check: assertUnchanged,
+          beforeOtherNames: async (file) => {
+            const { guardOtherNames } = await import('@/lib/mount-index/folder-store-index');
+            await guardOtherNames(target.mountPointId, target.relativePath, file);
+          },
+        });
+        logger.debug('Wrote a file on disk', { path: target.relativePath, mountPointId: target.mountPointId, createOnly: opts.createOnly === true, inPlace });
+        return { mtime };
       } catch (writeError) {
         if (opts.createOnly && (writeError as NodeJS.ErrnoException)?.code === 'EEXIST') {
           logger.debug('Create-only write found the path held; nothing written', { path: target.relativePath });
@@ -1260,12 +1277,6 @@ export async function writeFileWithMtimeCheck(
         }
         throw writeError;
       }
-
-      // Get the new mtime
-      const stats = await fs.stat(absolutePath);
-      const mtime = stats.mtime.getTime();
-
-      return { mtime };
     } catch (error) {
       if (error instanceof PathResolutionError && error.code === 'PATH_TAKEN') {
         throw error;

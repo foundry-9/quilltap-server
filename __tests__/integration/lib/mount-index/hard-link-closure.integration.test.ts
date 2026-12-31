@@ -597,9 +597,6 @@ describe('a file that leaves Disguises/ under a name that is not Markdown', () =
     ['renamed with doc_move_file', () => viaTool('doc_move_file', { path: 'notes.md', new_path: 'other.txt' })],
     ['moved to a store in the database', async () => moveFile(pathsIn(store, 'notes.md', (await openStore('database')).id, 'notes.md'))],
     ['moved to a text name in another folder', async () => moveFile(pathsIn(store, 'notes.md', (await openStore('filesystem')).id, 'plain.txt'))],
-    ['replaced by an upload', () => storeMountFile({
-      mountPointId: store, relativePath: 'notes.md', data: Buffer.from(calm), collisionStrategy: 'error-if-exists', force: true,
-    })],
   ];
   const outside: typeof ways = [
     ['deleted by another program', () => fs.rm(at('notes.md'))],
@@ -634,6 +631,27 @@ describe('a file that leaves Disguises/ under a name that is not Markdown', () =
     await fs.link(at('notes.md'), at('notes.txt'));
     await change();
     await expectClosed();
+  });
+
+  it.each([['*.md'], ['*.json']])('has the text of an upload that replaces the Markdown name, and is as open as that says (indexed: %s)', async (pattern) => {
+    ({ id: store, root } = await openStore('filesystem', { includePatterns: [pattern] }));
+    await put('notes.md', closing);
+    await fs.link(at('notes.md'), at('notes.txt'));
+    await scan();
+    const replaceBy = (content: string) => storeMountFile({
+      mountPointId: store, relativePath: 'notes.md', data: Buffer.from(content), collisionStrategy: 'error-if-exists', force: true,
+    });
+    await replaceBy(`${closing} Twice.`);
+    expect(await fs.readFile(at('notes.txt'), 'utf-8')).toBe(`${closing} Twice.`);
+    expect(await useTool('doc_read_file', { path: 'notes.txt' })).toMatchObject({ success: false });
+    expect(await listed()).not.toContain('notes.txt');
+    expect(await found('lied')).toEqual([]);
+    await replaceBy(calm);
+    expect(await fs.readFile(at('notes.txt'), 'utf-8')).toBe(calm);
+    expect((await fs.stat(at('notes.txt'))).nlink).toBe(2);
+    expect(await useTool('doc_read_file', { path: 'notes.txt' })).toMatchObject({ success: true });
+    await scan();
+    expect(await flagsAt('notes.txt')).toBeNull();
   });
 
   it('stays closed when it was linked since the last scan', async () => {

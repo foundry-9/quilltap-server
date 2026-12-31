@@ -26,7 +26,7 @@
 
 import { z } from 'zod';
 import { logger } from '@/lib/logger';
-import { successResponse, badRequest, conflict, notFound, serverFailure, errorResponse, type ApiResponse } from '@/lib/api/responses';
+import { successResponse, badRequest, conflict, notFound, refusalResponse, serverFailure, errorResponse, type ApiResponse } from '@/lib/api/responses';
 import type { DocEditScope, ResolvedPath } from '@/lib/doc-edit';
 import { DatabaseStoreError } from '@/lib/mount-index/database-store';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
@@ -360,23 +360,32 @@ export async function readDocumentResponse(
 // ============================================================================
 
 /**
- * The answer for a `FileOpError('CONFLICT')`, or null for any other error. It
- * has two sources, and each says in its own sentence what happened:
+ * The answer for a `FileOpError` that says in its own sentence what became of the
+ * file, or null for any other error. A `VERIFY_FAILED`, where the disk does not hold
+ * what it should, is the 500 of its class. A `CONFLICT` has three sources:
  * - the document's store refused a write, create, rename or delete because it
  *   is being converted or is disabled (the document core's
  *   `guardDocumentWrite`, naming the store and the reason);
  * - a rename in a folder-backed store was undone, because the file was saved
  *   again, or another was saved at the new name, while it was under way
- *   (`moveFileOnDisk`).
+ *   (`moveFileOnDisk`);
+ * - a save into a hard-linked file was not made, or not undone, because another
+ *   program changed the file at the same moment (`writeOverFile`). The sentence
+ *   can name the copy that has the old text.
  *
  * A 423 (Locked), not a 409. On these routes a 409 already has a meaning the
  * pane acts on: a save's 409 is "the document changed elsewhere", which makes
  * Document Mode re-read the stored copy, and a rename's is "a file already
- * has that name". Neither source above is one of those; a 423 reaches the pane
+ * has that name". No source above is one of those; a 423 reaches the pane
  * as a refusal, and it shows the error's own sentence.
  */
 function storeRefusalResponse(error: unknown, action: string, log: DocumentHttpLog): ApiResponse | null {
-  if (!(error instanceof FileOpError) || error.code !== 'CONFLICT') return null;
+  if (!(error instanceof FileOpError)) return null;
+  if (error.code === 'VERIFY_FAILED') {
+    logger.error(`Could not ${action} ${log.subject} and leave the file as it was`, { ...log.fields, error: error.message });
+    return refusalResponse(error);
+  }
+  if (error.code !== 'CONFLICT') return null;
   logger.debug(`Refused to ${action} ${log.subject}`, { ...log.fields, error: error.message });
   return errorResponse(error.message, 423);
 }

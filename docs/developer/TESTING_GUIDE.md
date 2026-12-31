@@ -910,6 +910,7 @@ The GitHub Actions runner is roughly two to three times slower than a developer 
 - [real-instance.ts](../../__tests__/helpers/real-instance.ts) and [real-instance-mocks.ts](../../__tests__/helpers/real-instance-mocks.ts) - A real instance, and the mocks it needs
 - [locked-database.ts](../../__tests__/helpers/locked-database.ts) - A real instance's database that can be read and not written
 - [sqlite-fault.ts](../../__tests__/helpers/sqlite-fault.ts) - Errors as the SQLite driver throws them, and the errors a repository's read makes of them
+- [failing-writes.ts](../../__tests__/helpers/failing-writes.ts) - `fillDiskAt(text)`: a real file on a disk that fills up when half of that text is written; `afterSync(isNow, act)`: do something between a write that landed and its writer's next step
 - [repository-calls.ts](../../__tests__/helpers/repository-calls.ts) - Whether a call in the source is a repository's, and whether it reads or writes
 - [mock-repositories.ts](../../__tests__/unit/lib/fixtures/mock-repositories.ts) - Repository mocks (retired)
 - [__tests__/unit/](../../__tests__/unit/) - Example unit tests

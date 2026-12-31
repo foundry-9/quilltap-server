@@ -29,6 +29,7 @@
  */
 
 import path from 'path';
+import { promises as fs } from 'fs';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
@@ -39,19 +40,22 @@ import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 import { callParent } from '@/lib/process/parent-call';
 import { isJobChild } from '@/lib/process/runtime';
 import { getErrorMessage } from '@/lib/error-utils';
-import { FileOpError } from './file-op-error';
+import { FileOpError, ReachesElsewhereError } from './file-op-error';
 import { emitDocumentMoved } from './db-store-events';
 import { dropDiskEntry } from './disk-entry';
 import { afterChange } from './after-change';
 import { directoriesOfRow, isDirectoryAt, membersOfMoved, pathWithin } from './folder-members';
 import { ensureFolderPath } from './folder-paths';
 import { withIndexPathLock } from './index-path-lock';
-import { reindexLinkGroupSiblings } from './link-groups';
+import { reindexOtherNamesOnDisk } from './link-groups';
 import { publishMountChange } from './realtime';
 import { resolveFsAbsolute } from './resolve-fs-absolute';
-import { flagsOf, flagsToClose, forgetFreedFile, holdsOtherBytes, isMarkdownNameOfClosedLink } from './hard-link-names';
+import { guardStoreWrite } from './store-write-guard';
+import { flagsOf, flagsToClose, folderBackedStores, forgetFreedFile, holdsOtherBytes, isMarkdownNameOfClosedLink } from './hard-link-names';
 import { CLOSED_UNREAD_STATUS, CLOSURE_ONLY_STATUS, closeNamesOnDisk, detectFileType, indexedFileType, processMountFile, removeMountFile } from './scanner';
+import { namesOnDisk } from './names-on-disk';
 import { detectNativeText } from './path-utils';
+import { isInside } from '@/lib/paths/resolve-inside';
 import { foldStorePath, isInsideStoreFolder, sameStorePath } from './store-path-fold';
 import { policyOfMovedText } from './unindexed-file-policy';
 import { findUploadHiddenBy, indexedEntryPathAt, indexedPlaceOf, type IndexedPlace } from './indexed-place';
@@ -112,8 +116,9 @@ export async function changeFolderStoreIndex(change: FolderStoreIndexChange): Pr
 }
 
 /**
- * Ask before Quilltap takes a name of a file off the disk: deletes it, moves it, or
- * replaces it with a new file under the same name. When it is the Markdown name of
+ * Ask before Quilltap takes a name of a file off the disk: deletes it or moves it.
+ * (A write takes none: `writeOverFile` writes a file with several names in place.)
+ * When it is the Markdown name of
  * a file whose text closes it, the file's other names are closed by entries of
  * their own first ({@link closeNamesOnDisk}): afterwards nothing says that
  * `notes.txt` was a hard link of `notes.md`. When one of them cannot be closed, or
@@ -174,6 +179,107 @@ export async function closeBeforeArrival(
       });
     }
   };
+}
+
+/**
+ * {@link closeBeforeArrival} for a write over a file that is there. One with several
+ * names is written in place (`writeOverFile`), so the closed text comes under all of
+ * them, and where none is Markdown nothing would say so of the others: each is
+ * closed first. Refused (`CONFLICT`) when the names cannot all be found.
+ */
+export async function closeNamesBeforeArrival(
+  store: DocMountPoint,
+  relativePath: string,
+  absolutePath: string,
+  written: { sha256: string; sizeBytes: number },
+  closedAs: DocumentPolicy | undefined,
+): Promise<(leftAt?: string) => Promise<void>> {
+  const undos = [await closeBeforeArrival(store, relativePath, written, closedAs)];
+  const undoAll = async (leftAt?: string): Promise<void> => {
+    for (const undo of undos) await undo(leftAt);
+  };
+  if (!closedAs || (closedAs.embed && closedAs.characterRead && closedAs.characterWrite)) return undoAll;
+  try {
+    for (const name of await placesOfOtherNames(absolutePath)) {
+      undos.push(await closeBeforeArrival(name.store, name.relativePath, written, closedAs));
+      logger.debug('Closed another name of a file that closed text is about to be written into', {
+        mountPointId: name.store.id, relativePath: name.relativePath, writtenAt: relativePath,
+      });
+    }
+  } catch (err) {
+    await undoAll();
+    throw err;
+  }
+  return undoAll;
+}
+
+/**
+ * Ask the writers' guard of every other store that has a name of a file about to be
+ * written over: a write in place changes the file there too, and a store that is
+ * switched off or being converted takes no write, by whatever name it comes. The
+ * caller has asked for its own store (`ownStoreId`; none for a file that is in no store).
+ *
+ * @throws FileOpError `CONFLICT`, naming the store; also when the names cannot all be found
+ */
+export async function guardOtherNames(ownStoreId: string | undefined, relativePath: string, absolutePath: string): Promise<void> {
+  for (const name of await placesOfOtherNames(absolutePath)) {
+    if (name.store.id === ownStoreId) continue;
+    try {
+      guardStoreWrite(name.store, 'write', { door: 'folder-store-index.guardOtherNames', relativePath: name.relativePath });
+    } catch (err) {
+      if (!(err instanceof FileOpError)) throw err;
+      throw new ReachesElsewhereError(
+        `${relativePath} is hard-linked to ${name.relativePath} in another document store, so a write would change both. ${err.message} Nothing was written.`,
+        err.code,
+      );
+    }
+  }
+}
+
+/**
+ * Where the other names of a file on disk are, in every folder-backed store, indexed
+ * or not. None for a symbolic link.
+ *
+ * @throws FileOpError `CONFLICT` when a name may be where nobody could look; it says where that is
+ */
+async function placesOfOtherNames(absolutePath: string): Promise<Array<{ store: DocMountPoint; relativePath: string }>> {
+  const stat = await fs.lstat(absolutePath).catch((err: NodeJS.ErrnoException) => {
+    if (err.code === 'ENOENT') return null;
+    throw err;
+  });
+  if (!stat?.isFile() || stat.nlink < 2) return [];
+  const stores: Array<{ store: DocMountPoint; base: string }> = [];
+  const outOfReach: string[] = [];
+  for (const store of (await withStrictRepositoryFailures(() => folderBackedStores())).values()) {
+    try {
+      stores.push({ store, base: await fs.realpath(store.basePath) });
+    } catch (err) {
+      // A folder that is not there holds no name. One that cannot be reached may.
+      if (['ENOENT', 'ENOTDIR'].includes((err as NodeJS.ErrnoException).code ?? '')) continue;
+      logger.warn('The folder of a store cannot be reached to look for the names of a hard link', { mountPointId: store.id, error: getErrorMessage(err) });
+      outOfReach.push(`the folder of the document store "${store.name}"`);
+    }
+  }
+  const own = await fs.realpath(absolutePath);
+  const { paths, incomplete, all, unread, restless } = await namesOnDisk(absolutePath, stores.map(({ base }) => base));
+  if (incomplete || (!all && outOfReach.length > 0)) {
+    const places = [...outOfReach, ...unread.flatMap((place) => stores
+      .filter(({ base }) => isInside(base, place, true)).slice(0, 1)
+      .map(({ store, base }) => (place === base
+        ? `the folder of the document store "${store.name}"`
+        : `"${path.relative(base, place).split(path.sep).join('/')}" in the document store "${store.name}"`)))];
+    logger.warn('A file is not written over whose other names could not all be found', { absolutePath, found: paths.length, unread, outOfReach, restless });
+    const why = places.length > 0
+      ? `Quilltap could not look at ${places[0]}${places.length > 1 ? `, and at ${places.length - 1} more` : ''}, which may hold one of them`
+      : restless ? 'they kept changing while Quilltap looked for them' : 'Quilltap could not look for them';
+    throw new ReachesElsewhereError(
+      `${path.basename(absolutePath)} has other names on disk (hard links), and ${why}, so it cannot tell what a change would reach. Nothing was changed.${restless ? ' Try again.' : ''}`,
+      'CONFLICT',
+    );
+  }
+  return paths.filter((name) => name !== own).flatMap((name) => stores
+    .filter(({ base }) => isInside(base, name, false))
+    .map(({ store, base }) => ({ store, relativePath: path.relative(base, name).split(path.sep).join('/') })));
 }
 
 const isSamePolicy = (one: DocumentPolicy, two: DocumentPolicy): boolean =>
@@ -454,7 +560,7 @@ async function indexWrittenFile(
       const { status } = await processMountFile(store, absolutePath, relativePath, { overUpload, closedAs });
       logger.debug('Indexed a written file, or checked the entry of one its store does not index', { mountPointId, relativePath, status });
     }
-    const siblings = await reindexLinkGroupSiblings(mountPointId, relativePath);
+    const siblings = await reindexOtherNamesOnDisk(store, relativePath);
     const queued = await enqueueEmbeddingJobsForMountPoint(mountPointId);
     logger.debug('Indexed a file written in a folder-backed store', { mountPointId, relativePath, siblings, queued });
   } catch (err) {

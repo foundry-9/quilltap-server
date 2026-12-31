@@ -4,8 +4,8 @@
  * The one door for "replace this file's contents so that a crash, a full disk
  * or a refused write never leaves half of it": persistent state files (JSON
  * stores via `json-store.ts`, the theme index and registry cache among them;
- * the optimize gate, a sync manifest), a sync run's documents, a forced overwrite in a
- * folder-backed store.
+ * the optimize gate, a sync manifest), a sync run's documents, a save over a file in a
+ * folder-backed store (`lib/mount-index/disk-write.ts`, the door for those).
  *
  * The body, and its rules, are in `./atomic-write-core` (temporary file
  * beside the target, flushed, renamed; removed on failure; optional checksum,
@@ -22,13 +22,14 @@
 import { logger } from '@/lib/logger';
 import {
   AtomicWriteChecksumError,
+  AtomicWriteOwnerError,
   type AtomicWriteAwaited,
   type AtomicWriteOptions,
   writeFileAtomicCore,
   writeFileAtomicSyncCore,
 } from './atomic-write-core';
 
-export { AtomicWriteChecksumError };
+export { AtomicWriteChecksumError, AtomicWriteOwnerError };
 export type { AtomicWriteOptions };
 
 /** Write `data` to `target` through a temporary file and a rename. */

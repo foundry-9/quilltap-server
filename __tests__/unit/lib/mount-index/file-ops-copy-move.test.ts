@@ -21,6 +21,7 @@
  */
 
 import path from 'path';
+import { fillDiskAt } from '../../../helpers/failing-writes';
 import os from 'os';
 import fs from 'fs/promises';
 import { createHash, randomBytes, randomUUID } from 'crypto';
@@ -368,11 +369,12 @@ describe('a forced copy onto a folder file that is there', () => {
     expect((await fs.readdir(path.join(workDir, 'b'))).filter((n) => n.endsWith('.qtwrite'))).toEqual([]);
   });
 
-  // The failure is made with chmod, which root ignores (a container, a
-  // cloud session): there the write succeeds and the case proves nothing.
-  const canDenyWrite = process.platform !== 'win32' && process.getuid?.() !== 0;
-  (canDenyWrite ? it : it.skip)('keeps the file that was there when the copy cannot be written', async () => {
+  // The folder takes no new file, so the write goes into the old one, and the
+  // disk fills up half-way (S8.P12). Root ignores the chmod: there it is a
+  // file beside the old one that fails.
+  it('keeps the file that was there when the copy cannot be written', async () => {
     await putIndexed(FS_A, 'plan.md', 'the new plan');
+    await fillDiskAt('the new plan');
     await fs.mkdir(path.join(workDir, 'b', 'locked'));
     const { link: before } = await putIndexed(FS_B, 'locked/plan.md', 'the old plan');
     await fs.chmod(path.join(workDir, 'b', 'locked'), 0o555);
@@ -381,7 +383,7 @@ describe('a forced copy onto a folder file that is there', () => {
         copyFile({
           sourceMountPointId: FS_A, sourcePath: 'plan.md', destMountPointId: FS_B, destPath: 'locked/plan.md', force: true,
         }),
-      ).rejects.toThrow();
+      ).rejects.toMatchObject({ code: 'ENOSPC' });
     } finally {
       await fs.chmod(path.join(workDir, 'b', 'locked'), 0o755);
     }

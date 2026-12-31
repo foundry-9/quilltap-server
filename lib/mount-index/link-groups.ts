@@ -31,6 +31,7 @@
 import { getRepositories } from '@/lib/repositories/factory';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { logger } from '@/lib/logger';
+import type { DocMountFileLinkWithContent, DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { publishMountChange } from './realtime';
 import { normaliseRelativePath } from './path-utils';
 import { resolveFsAbsolute } from './resolve-fs-absolute';
@@ -161,8 +162,6 @@ export async function reindexLinkGroupSiblings(
   mountPointId: string,
   relativePath: string
 ): Promise<number> {
-  const repos = getRepositories();
-
   let group;
   try {
     group = await findLinkGroupSiblings(mountPointId, relativePath);
@@ -175,9 +174,43 @@ export async function reindexLinkGroupSiblings(
     return 0;
   }
   if (!group) return 0;
-  const { linkGroupId, siblings } = group;
+  return reindexNames(group.siblings, { mountPointId, relativePath, linkGroupId: group.linkGroupId });
+}
 
+/**
+ * {@link reindexLinkGroupSiblings} for a file on disk that Quilltap has written in
+ * place: the names of its group, and any other name it has on disk in any store,
+ * which another program linked and no group knows of. Never throws, and for the
+ * parent process only, as that one.
+ */
+export async function reindexOtherNamesOnDisk(store: DocMountPoint, relativePath: string): Promise<number> {
+  const where = { mountPointId: store.id, relativePath };
+  const names = new Map<string, Pick<DocMountFileLinkWithContent, 'id' | 'mountPointId' | 'relativePath'>>();
+  try {
+    const { otherEntriesOfFile } = await import('./hard-link-names');
+    const found = await withStrictRepositoryFailures(async () => [
+      ...(await findLinkGroupSiblings(store.id, relativePath))?.siblings ?? [],
+      ...await otherEntriesOfFile(store, relativePath),
+    ]);
+    for (const name of found) names.set(name.id, name);
+  } catch (err) {
+    logger.warn('Could not look up the other names of a file that was written; the next scan brings their entries up to date', {
+      ...where, error: getErrorMessage(err),
+    });
+    return 0;
+  }
+  return names.size > 0 ? reindexNames([...names.values()], where) : 0;
+}
+
+/** Index these names of a file again, each from its own path, and see to their stores. Never throws. */
+async function reindexNames(
+  siblings: ReadonlyArray<Pick<DocMountFileLinkWithContent, 'id' | 'mountPointId' | 'relativePath'>>,
+  { mountPointId, relativePath, linkGroupId }: { mountPointId: string; relativePath: string; linkGroupId?: string },
+): Promise<number> {
+  const repos = getRepositories();
+  // Loaded when needed: the scanner is far above this module.
   const { reindexSingleFile } = await import('@/lib/doc-edit/reindex-file');
+  const { indexedFileType, processMountFile } = await import('./scanner');
 
   let reindexed = 0;
   const touchedStores = new Set<string>();
@@ -207,7 +240,13 @@ export async function reindexLinkGroupSiblings(
         }
       }
 
-      await reindexSingleFile(sibling.mountPointId, sibling.relativePath, absolutePath);
+      if (mount && absolutePath && !indexedFileType(mount, sibling.relativePath)) {
+        // A picture, say: the document indexer passes it over, and its entry's hash
+        // has to follow the bytes all the same (#1032).
+        await processMountFile(mount, absolutePath, sibling.relativePath);
+      } else {
+        await reindexSingleFile(sibling.mountPointId, sibling.relativePath, absolutePath);
+      }
       reindexed += 1;
       touchedStores.add(sibling.mountPointId);
     } catch (err) {

@@ -45,6 +45,7 @@ import { checkBasePathAvailability } from './base-path-availability';
 import { markdownNameOnDisk, type MarkdownNameAnswer } from './names-on-disk';
 import { detectNativeText } from './path-utils';
 import { resolveFsEntry } from './resolve-fs-absolute';
+import { sameStorePath } from './store-path-fold';
 
 const logger = createServiceLogger('MountIndex:HardLinkNames');
 
@@ -118,18 +119,25 @@ export async function isMarkdownNameOfClosedLink(absolutePath: string): Promise<
 }
 
 /**
- * Whether the file at a path has more names than that one, whoever made them, so
- * that a new file put there would leave the others with the old bytes. The disk is
- * asked and not the group, which outlives a hard link that was split. False for a
- * file that is not there.
+ * The index entries of the other names of the file at a path, in every store and
+ * whoever made the hard links: what a write in place changes beside that path. The
+ * disk is asked and not the group, which outlives a hard link that was split. None
+ * for a symbolic link, and for a file that is not there.
+ *
+ * @throws a failed read of the index, inside `withStrictRepositoryFailures`
  */
-export async function hasOtherNamesOnDisk(store: DocMountPoint, relativePath: string): Promise<boolean> {
+export async function otherEntriesOfFile(store: DocMountPoint, relativePath: string): Promise<DocMountFileLinkWithContent[]> {
+  const absolutePath = await resolveFsEntry(store, relativePath);
   try {
-    return (await fs.lstat(await resolveFsEntry(store, relativePath))).nlink > 1;
+    if ((await fs.lstat(absolutePath)).nlink < 2) return [];
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
     throw error;
   }
+  const others = (await entriesOfFile(absolutePath, {}))
+    .filter((entry) => !(entry.mountPointId === store.id && sameStorePath(entry.relativePath, relativePath)));
+  logger.debug('Looked for the index entries of the other names of a file', { mountPointId: store.id, relativePath, found: others.length });
+  return others;
 }
 
 /** The other names of a file; none when its text closes nothing, whatever they are. */

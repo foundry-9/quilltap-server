@@ -40,3 +40,14 @@ export class FileOpError extends DomainError {
     this.name = 'FileOpError';
   }
 }
+
+/**
+ * A write refused for what it would reach through a hard link: a store that takes
+ * no write, or a place nobody could look at. Its sentence names that store, a path
+ * in it or a folder, which the person who owns the instance may read and a
+ * character may not: the character may have no way into that store, and the path
+ * may be of a file closed to characters. `forCharacter` is the sentence a tool gives.
+ */
+export class ReachesElsewhereError extends FileOpError {
+  readonly forCharacter = 'This file has another name on disk (a hard link) in a place that cannot be changed right now, so nothing was written. Its owner can see the reason by saving it themselves.';
+}

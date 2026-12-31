@@ -499,13 +499,15 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
   // ---------------------------------------------------------------------------
   if (assetStorage === 'auto' && isFilesystemMount(mp) && !input.onto) {
     // Optimistic concurrency: reject when the on-disk file changed under us.
-    if (input.expectedMtime !== undefined) await assertUnchangedInFolderStore(mp, rel, input.expectedMtime);
+    const { expectedMtime } = input;
+    const assertUnchanged = expectedMtime === undefined ? undefined : () => assertUnchangedInFolderStore(mp, rel, expectedMtime);
+    await assertUnchanged?.();
     let replace = false;
     if (strategy === 'error-if-exists' && (await destExists(mp, rel))) {
       if (!input.force) {
         throw pathHeld(rel);
       }
-      // Forced: replaced where it stands (a checked rename over it), never
+      // Forced: replaced where it stands (`writeOverFile`), never
       // deleted first, so a failed write leaves it and its index entry whole.
       replace = true;
       logger.debug('storeMountFile: forced overwrite of a file on disk', { mountPointId: mp.id, relativePath: rel });
@@ -515,6 +517,8 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
       // Not asked to overwrite: a file that arrived since the check is kept.
       createOnly,
       closedAs: input.closedAs,
+      // Asked again just before the file changes.
+      check: assertUnchanged,
     });
     // Written through a symbolic link, the file's entry is under its own path.
     // One that is an upload's is not the file's: the upload stayed beside it.

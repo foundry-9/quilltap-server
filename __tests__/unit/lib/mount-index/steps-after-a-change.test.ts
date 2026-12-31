@@ -17,7 +17,7 @@ import { defineFence, hitAt, type FenceFile, type Hit } from '../../../helpers/f
 
 /** Calls that change a file, on disk or in a database-backed store, or move an entry. */
 const CHANGES = new Set([
-  'moveFileOnDisk', 'moveFolderOnDisk', 'unlinkUnchanged', 'writeFileAtomic', 'moveResolvedFile', 'deleteResolvedFile', 'writeFileWithMtimeCheck',
+  'moveFileOnDisk', 'moveFolderOnDisk', 'unlinkUnchanged', 'writeFileAtomic', 'writeOverFile', 'moveResolvedFile', 'deleteResolvedFile', 'writeFileWithMtimeCheck',
   'deleteAtDest', 'deleteAtSource', 'writeFsFileBytes', 'writeDestBytes', 'hardLinkDbToDb',
   'copyDatabaseFile', 'moveDatabaseFile', 'deleteDatabaseDocument', 'moveLink', 'addLinkAt', 'deleteWithGC', 'updateLinkLocation', 'moveHeldUpload',
   'moveFile', 'copyFile', 'linkFile', 'deleteFile', 'storeMountFile', 'renameDocument', 'deleteDocument', 'createDocument', 'writeDocument',

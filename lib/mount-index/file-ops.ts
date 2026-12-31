@@ -49,16 +49,17 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { readOr } from '@/lib/database/repositories/read-or';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
-import { AtomicWriteChecksumError, writeFileAtomic } from '@/lib/files/atomic-write';
+import { AtomicWriteChecksumError } from '@/lib/files/atomic-write';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import type { ReadOfLink } from '@/lib/database/repositories/doc-mount-file-links.repository';
 import type { OpenBeforeMove, SweepLookups } from '@/lib/documents/core';
-import { beforeNameLeaves, changeFolderStoreIndex, closeBeforeArrival, settleWrittenPlace } from './folder-store-index';
+import { FileNotAsBeforeError, ReplacedMeanwhileError, writeOverFile } from './disk-write';
+import { beforeNameLeaves, changeFolderStoreIndex, closeBeforeArrival, closeNamesBeforeArrival, guardOtherNames, settleWrittenPlace } from './folder-store-index';
 import {
   assertNoUploadAbove, assertNoUploadAlong, findFileEntry, findUploadApartFromDisk, findUploadBesideFile, findUploadHoldingPath, indexedEntryPathAt, indexedEntryPathOf, indexedPlaceOf, nameOnDisk,
   leadsNowhere, uploadUnderWrite,
 } from './indexed-place';
-import { locateEntry } from '@/lib/paths/resolve-inside';
+import { locateEntry, realpathDeepest } from '@/lib/paths/resolve-inside';
 import { processMountFile } from './scanner';
 import { afterChange } from './after-change';
 import { publishMountChange } from './realtime';
@@ -68,7 +69,7 @@ import { detectNativeText, normaliseRelativePath } from './path-utils';
 import { sameStorePath } from './store-path-fold';
 import { assertNameSuitsContent, copyDatabaseFile, DatabaseStoreError, deleteDatabaseDocument, moveDatabaseFile } from './database-store';
 import { assertStoreFolderReachable, resolveFsAbsolute, resolveFsEntry } from './resolve-fs-absolute';
-import { reindexLinkGroupSiblings } from './link-groups';
+import { reindexLinkGroupSiblings, reindexOtherNamesOnDisk } from './link-groups';
 import { guardStoreWrite } from './store-write-guard';
 import { isJobChild } from '@/lib/process/runtime';
 import { DEFAULT_DOCUMENT_POLICY, type DocumentPolicy } from '@/lib/doc-edit/document-policy';
@@ -167,7 +168,7 @@ async function isCopyOntoItself(mp: DocMountPoint, sourceRel: string, destRel: s
  * its source. Nor is a directory made where an upload is that the store keeps in
  * the database ({@link assertNoUploadAbove}, `INVALID_PATH`).
  *
- * `through-link` is for a write in place, which follows a symbolic link at the
+ * `through-link` is for a plain write, which follows a symbolic link at the
  * path. Everything else makes or replaces the entry there, so the entry itself
  * has to be in the store (`resolveFsEntry`).
  */
@@ -1227,17 +1228,25 @@ interface WrittenDest {
  * canonical ingest pipeline (`store-file.ts`). Never transcodes: a folder
  * holds what it was given.
  *
- * `replace` is for a forced overwrite of a file that is already there: the
- * bytes go to a temporary file beside it, are checked, and are renamed over
- * it, so a write that fails (a full disk, a refused folder) leaves the old
- * file whole. The index entry at the path is kept (the indexer updates it in
- * place), so its id, chunks and caption survive. A plain write goes in place,
- * which keeps a hard-linked file's other names in step.
+ * A write over a file that is there leaves it with the old bytes or the new,
+ * whole, whatever fails (`writeOverFile`, `disk-write.ts`): it is replaced by a
+ * checked file beside it, or, when it has several names, written in place with a
+ * safety copy, so that they all keep the same bytes. Every store that has one of
+ * the other names is asked first whether it takes a write (`guardOtherNames`), and
+ * the index entries of those names follow. The index entry at the path is kept (the
+ * indexer updates it in place), so its id, chunks and caption survive.
+ *
+ * `replace` is for a forced overwrite: it takes the place of what is at the path
+ * itself, a symbolic link included, and of a file marked read-only that has one
+ * name. A read-only file with several names, or one that a new file cannot take the
+ * place of, is refused (`UNSUPPORTED`).
  *
  * `createOnly` is for a caller that was not asked to overwrite: the check for
  * a free path and the write are one step (an exclusive create), so a file
  * that arrived after the caller's own check is refused with `DEST_EXISTS` and
  * left as it is.
+ *
+ * `check` is a last look just before the file changes; when it throws, nothing has.
  *
  * `replace` and `createOnly` act on the entry at the path, so it has to be in
  * the store; a plain write follows a symbolic link there. `indexedPath` in the
@@ -1253,7 +1262,7 @@ export async function writeFsFileBytes(
   mp: DocMountPoint,
   relativePath: string,
   bytes: Buffer,
-  opts: { replace?: boolean; createOnly?: boolean; closedAs?: DocumentPolicy } = {},
+  opts: { replace?: boolean; createOnly?: boolean; closedAs?: DocumentPolicy; check?: () => Promise<void> } = {},
 ): Promise<{ sha256: string; sizeBytes: number; mtime: number; indexedPath: string }> {
   let abs = await prepareFsDestination(mp, relativePath, opts.replace || opts.createOnly ? 'on-entry' : 'through-link');
   // A rename over the file would give it the spelling asked for, and the index
@@ -1263,42 +1272,38 @@ export async function writeFsFileBytes(
   // takes the place of nothing, an upload that came since the caller looked included.
   const overUpload = !opts.createOnly && (await uploadUnderWrite(mp, relativePath, { followsLink: !opts.replace })) === 'replaced';
   const expected = sha256OfBuffer(bytes);
-  // The new file takes this name alone; the old one keeps its others.
-  if (opts.replace) await beforeNameLeaves(mp, abs);
-  const undoClosure = await closeBeforeArrival(mp, relativePath, { sha256: expected, sizeBytes: bytes.length }, opts.closedAs);
-  if (opts.replace) {
-    try {
-      await writeFileAtomic(abs, bytes, { fsync: false, expectSha256: expected });
-    } catch (err) {
-      await undoClosure();
-      logger.warn('Replacing a file failed; the file already there is untouched', {
-        mountPointId: mp.id,
-        relativePath,
-        error: getErrorMessage(err),
-      });
-      if (err instanceof AtomicWriteChecksumError) {
-        throw new FileOpError(
-          `Checksum mismatch after write: wrote ${expected}, found ${err.found} at ${relativePath}`,
-          'VERIFY_FAILED'
-        );
-      }
-      throw err;
-    }
-    logger.debug('Replaced a file in a folder-backed store', { mountPointId: mp.id, relativePath });
-  } else {
-    try {
-      await fs.writeFile(abs, bytes, { flag: opts.createOnly ? 'wx' : 'w' });
-    } catch (err) {
-      if (!opts.createOnly || (err as NodeJS.ErrnoException).code !== 'EEXIST') {
-        await undoClosure(abs);
-        throw err;
-      }
+  const arriving = { sha256: expected, sizeBytes: bytes.length };
+  // The file itself, whose other names a write in place changes with this one.
+  const file = opts.replace ? abs : await realpathDeepest(abs);
+  const beforeOtherNames = () => guardOtherNames(mp.id, relativePath, file);
+  // Before the index is touched, and again by the writer, for a name made meanwhile.
+  if (!opts.createOnly) await beforeOtherNames();
+  const undoClosure = opts.createOnly
+    ? await closeBeforeArrival(mp, relativePath, arriving, opts.closedAs)
+    : await closeNamesBeforeArrival(mp, relativePath, file, arriving, opts.closedAs);
+  let inPlace: boolean;
+  let mtime: number;
+  try {
+    ({ inPlace, mtime } = await writeOverFile(abs, bytes, { createOnly: opts.createOnly, onEntry: opts.replace, check: opts.check, beforeOtherNames, expectSha256: expected }));
+  } catch (err) {
+    if (opts.createOnly && (err as NodeJS.ErrnoException).code === 'EEXIST') {
       await undoClosure();
       logger.debug('Create-only write found the path held; nothing written', { mountPointId: mp.id, relativePath });
       throw writeDestExists(relativePath);
     }
+    // The file is as it was, but for a new one that could not be taken away again and an old text that was not put back.
+    // Under other names the bytes are there when only this path went to another file: those stay closed.
+    if (!(err instanceof ReplacedMeanwhileError)) await undoClosure(opts.createOnly || err instanceof FileNotAsBeforeError ? abs : undefined);
+    logger.warn('Writing a file into a folder-backed store failed', { mountPointId: mp.id, relativePath, error: getErrorMessage(err) });
+    if (err instanceof AtomicWriteChecksumError) {
+      throw new FileOpError(
+        `Checksum mismatch after write: wrote ${expected}, found ${err.found} at ${relativePath}`,
+        'VERIFY_FAILED'
+      );
+    }
+    throw err;
   }
-  const stat = await fs.stat(abs);
+  logger.debug('Wrote a file into a folder-backed store', { mountPointId: mp.id, relativePath, inPlace });
   const reread = await fs.readFile(abs);
   const sha256 = sha256OfBuffer(reread);
   if (sha256 !== expected) {
@@ -1308,7 +1313,9 @@ export async function writeFsFileBytes(
     );
   }
   const indexedPath = await indexFsDestination(mp, abs, relativePath, 'a write', { overUpload, closedAs: opts.closedAs });
-  return { sha256, sizeBytes: reread.length, mtime: stat.mtime.getTime(), indexedPath };
+  // In the job child the parent has done it, with the entry above.
+  if (inPlace && !isJobChild()) await reindexOtherNamesOnDisk(mp, indexedPath);
+  return { sha256, sizeBytes: reread.length, mtime, indexedPath };
 }
 
 /**
@@ -1322,7 +1329,7 @@ export async function writeFsFileBytes(
  * name, exactly as an upload of the same bytes would be. The path it reports
  * is the one stored, and the pipeline refuses to land on a file already at
  * that path unless `overwrite` is set. An overwrite replaces the file where
- * it stands (a folder's by a checked rename, a database store's by an upsert
+ * it stands (a folder's by `writeOverFile`, a database store's by an upsert
  * of its link) and never deletes it first, so a write that fails leaves the
  * old file, and one that succeeds keeps its link id, chunks and caption.
  * `createOnly` says the caller was not asked to overwrite, for a folder, whose

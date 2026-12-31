@@ -16,6 +16,7 @@
  */
 
 import path from 'path';
+import { fillDiskAt } from '../../../helpers/failing-writes';
 import os from 'os';
 import fs from 'fs/promises';
 import { createHash, randomUUID } from 'crypto';
@@ -408,21 +409,21 @@ describe('a forced write over a file that is there', () => {
     expect((await fs.readdir(workDir)).filter(n => n.endsWith('.qtwrite'))).toEqual([]);
   });
 
-  // The failure is made with chmod, which root ignores (a container, a
-  // cloud session): there the write succeeds and the case proves nothing.
-  const canDenyWrite = process.platform !== 'win32' && process.getuid?.() !== 0;
-  (canDenyWrite ? it : it.skip)('keeps the file on disk and its index entry when the write fails', async () => {
+  // The folder takes no new file, so the write goes into the old one, and the
+  // disk fills up half-way (S8.P12). Root ignores the chmod: there it is a
+  // file beside the old one that fails.
+  it('keeps the file on disk and its index entry when the write fails', async () => {
     await fs.mkdir(path.join(workDir, 'locked'));
     await writeDoc(DB_A, 'old.md', '# Old');
     await moveFile({ sourceMountPointId: DB_A, sourcePath: 'old.md', destMountPointId: FS_A, destPath: 'locked/old.md' });
     const before = linkAt(FS_A, 'locked/old.md');
     expect(before).toBeDefined();
-    // A folder nothing can be written into: the write fails as a full disk would.
+    await fillDiskAt('# New');
     await fs.chmod(path.join(workDir, 'locked'), 0o555);
     try {
       await expect(
         writeFile({ mountPointId: FS_A, relativePath: 'locked/old.md', data: Buffer.from('# New'), force: true }),
-      ).rejects.toThrow();
+      ).rejects.toMatchObject({ code: 'ENOSPC' });
     } finally {
       await fs.chmod(path.join(workDir, 'locked'), 0o755);
     }

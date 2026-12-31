@@ -696,6 +696,17 @@ describe('realtime hints for outside changes', () => {
     expect(mockPublish).not.toHaveBeenCalled();
   });
 
+  it('does not hear of the files a save makes beside a document (S8.P12)', async () => {
+    const listener = await attachTracked(makeMountPoint());
+    mockLstat.mockRejectedValue(Object.assign(new Error('gone'), { code: 'ENOENT' }));
+
+    for (const suffix of ['qtwrite', 'qtkeep']) listener('rename', `Notes/.a.md.3f2504e0-4f89-41d3-9a0c-0305e82c3301.${suffix}`);
+    await jest.advanceTimersByTimeAsync(1100);
+
+    expect(mockLstat).not.toHaveBeenCalled();
+    expect(mockPublish).not.toHaveBeenCalled();
+  });
+
   it('announces a removed file and a folder that arrived or left', async () => {
     const mp = makeMountPoint();
     const listener = await attachTracked(mp);

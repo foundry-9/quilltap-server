@@ -21,6 +21,7 @@ import os from 'os';
 import path from 'path';
 
 import { startRealInstance, type RealInstance } from '../../../helpers/real-instance';
+import { fillDiskAt } from '../../../helpers/failing-writes';
 import { getRepositories } from '@/lib/repositories/factory';
 import { isEvictedCloudPlaceholder } from '@/lib/files/cloud-placeholder';
 import { scanMountPoint } from '@/lib/mount-index/scanner';
@@ -251,7 +252,9 @@ describe('a closed file under a new name, when the index cannot be written', () 
       copyFile({ sourceMountPointId: store, sourcePath: 'notes.md', destMountPointId: store, destPath, force });
     try {
       await expect(copy('Shelf/new.txt')).rejects.toThrow();
-      await expect(copy('Shelf/held.txt', true)).rejects.toThrow();
+      // Written in place there, on a disk that fills up (S8.P12).
+      await fillDiskAt(closing);
+      await expect(copy('Shelf/held.txt', true)).rejects.toMatchObject({ code: 'ENOSPC' });
     } finally {
       await fs.chmod(at('Shelf'), 0o700);
     }
@@ -356,9 +359,6 @@ describe('a closed file under a new name, when the index cannot be written', () 
     const paths = { sourceMountPointId: store, sourcePath: 'notes.md', destMountPointId: annex.id, destPath: 'notes.md' };
     await expect(deleteFile({ mountPointId: store, relativePath: 'notes.md' })).rejects.toMatchObject({ code: 'CONFLICT' });
     await expect(moveFile(paths)).rejects.toMatchObject({ code: 'CONFLICT' });
-    await expect(storeMountFile({
-      mountPointId: store, relativePath: 'notes.md', data: Buffer.from(calm), collisionStrategy: 'error-if-exists', force: true,
-    })).rejects.toMatchObject({ code: 'CONFLICT' });
     expect(await fs.readFile(at('notes.md'), 'utf-8')).toBe(closing);
     expect(await read('notes.txt')).toMatchObject(REFUSED);
     jest.restoreAllMocks();

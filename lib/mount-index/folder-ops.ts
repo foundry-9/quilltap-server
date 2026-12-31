@@ -77,6 +77,7 @@ import { assertNoUploadAlong, findUploadBesideFile, indexedEntryPathAt, indexedE
 import { foldStorePath, isInsideStoreFolder, sameStorePath } from './store-path-fold';
 import { foldDiskPath } from './same-disk-file';
 import { isOsCruftName } from '@/lib/files/folder-utils';
+import { isWriteLeftover } from './write-leftovers';
 import { getErrorMessage } from '@/lib/error-utils';
 
 const logger = createServiceLogger('MountIndex:FolderOps');
@@ -227,8 +228,12 @@ async function folderIsOnlyRows(mp: DocMountPoint, rel: string, at: string): Pro
 /** The first three of a list of paths, for a refusal to name. */
 const firstFew = (paths: readonly string[]) => `${paths.slice(0, 3).join(', ')}${paths.length > 3 ? ', …' : ''}`;
 
-const folderNotEmpty = (rel: string) =>
-  new FileOpError(`Folder is not empty: ${rel}. Only empty folders can be deleted.`, 'CONFLICT');
+/** `holds`: what is in it on disk. What a save left there comes first, since nothing else shows it. */
+const folderNotEmpty = (rel: string, holds: readonly string[] = []) => {
+  const named = [...holds].sort((a, b) => Number(isWriteLeftover(b)) - Number(isWriteLeftover(a)));
+  return new FileOpError(
+    `Folder is not empty: ${rel}. ${named.length > 0 ? `It holds ${firstFew(named)}. ` : ''}Only empty folders can be deleted.`, 'CONFLICT');
+};
 
 /** {@link folderNotEmpty}, naming what nothing on disk shows. */
 const folderHoldsUploads = (rel: string, uploads: readonly string[]) =>
@@ -313,7 +318,7 @@ async function deleteEmptyFolder(input: {
     }
     throw err;
   }
-  if (entries.length > 0) throw folderNotEmpty(rel);
+  if (entries.length > 0) throw folderNotEmpty(rel, entries);
   await fs.rmdir(abs);
   for (const row of rows) {
     await afterChange('drop the row of a deleted folder', { mountPointId: mp.id, path: row.path }, async () => {
@@ -889,7 +894,7 @@ export async function moveFolder(input: FolderTransferInput): Promise<FolderTran
     const strays = await unindexedFilesUnder(source, tree.at, tree.files);
     if (strays.length > 0) {
       throw new FileOpError(
-        `Folder holds ${strays.length} file(s) the store does not index; they cannot move with it.`,
+        `Folder holds ${strays.length} file(s) the store does not index (${firstFew(strays)}); they cannot move with it.`,
         'CONFLICT',
       );
     }

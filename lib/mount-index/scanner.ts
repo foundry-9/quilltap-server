@@ -32,6 +32,7 @@ import {
   policyAmongNames, textCloses,
 } from './hard-link-names';
 import { namesOnDisk } from './names-on-disk';
+import { documentOfTemporary, isLeftBehind, isSafetyCopy, isWriteLeftover } from './write-leftovers';
 import { mayHaveFrontmatter } from './unindexed-file-policy';
 import { HeldUploadError } from '@/lib/database/repositories/held-upload-error';
 import { dropDiskEntry } from './disk-entry';
@@ -218,6 +219,9 @@ export function indexedFileType(
  *                          (`''` for the root). A caller that deletes what the
  *                          walk did not see must pass this: a directory that
  *                          could not be read says nothing about its contents.
+ * @param leftovers       - Collects what saves left beside documents in the folders
+ *                          walked (`write-leftovers.ts`), whatever the include
+ *                          patterns say of it. It is in no walk's answer.
  * @returns Array of { relativePath, absolutePath } for matching files
  */
 export async function walkDirectory(
@@ -226,6 +230,7 @@ export async function walkDirectory(
   excludePatterns: string[],
   currentRelative: string = '',
   unreadable?: string[],
+  leftovers?: string[],
 ): Promise<{ relativePath: string; absolutePath: string }[]> {
   const results: { relativePath: string; absolutePath: string }[] = [];
 
@@ -233,6 +238,10 @@ export async function walkDirectory(
     basePath,
     ({ relativePath, absolutePath, dirent }) => {
       if (dirent.isSymbolicLink()) return false;
+      if (dirent.isFile() && isWriteLeftover(relativePath)) {
+        leftovers?.push(relativePath);
+        return false;
+      }
       // Exclude patterns apply to directory and file names alike
       if (excludePatterns.some(pattern => matchesPattern(relativePath, pattern))) return false;
       if (dirent.isDirectory()) return true;
@@ -1264,6 +1273,41 @@ async function lookForRenamedFiles(
 }
 
 /**
+ * Say in the log which files saves have left in a store's folder. Nothing deletes
+ * them. A safety copy can be the only whole copy of a document's text. A temporary
+ * file can be the only text there is when its document is not there, because the
+ * first save of a new one was cut off, so each is named by whether it is.
+ */
+async function nameLeftovers(mountPoint: DocMountPoint, leftovers: readonly string[]): Promise<void> {
+  const copies = leftovers.filter(isSafetyCopy);
+  if (copies.length > 0) {
+    logger.warn('Files with the earlier text of a document are in the store\'s folder: a save was cut off, or is still running. They are not indexed and never deleted; compare one with the document before removing it', {
+      mountPointId: mountPoint.id, copies,
+    });
+  }
+  const statOf = (relativePath: string) => fs.stat(path.join(mountPoint.basePath, relativePath)).catch(() => null);
+  const documentPresent: string[] = [];
+  const noDocument: string[] = [];
+  for (const relativePath of leftovers) {
+    if (isSafetyCopy(relativePath)) continue;
+    // One that has gone by now belonged to a save that has ended.
+    const stat = await statOf(relativePath);
+    if (!stat || !isLeftBehind(relativePath, stat.mtimeMs)) continue;
+    ((await statOf(documentOfTemporary(relativePath))) ? documentPresent : noDocument).push(relativePath);
+  }
+  if (documentPresent.length > 0) {
+    logger.warn('Temporary files of saves that did not finish are in the store\'s folder, each beside its document. The save did not change the document, and the temporary file may be deleted by hand. Quilltap leaves them', {
+      mountPointId: mountPoint.id, documentPresent,
+    });
+  }
+  if (noDocument.length > 0) {
+    logger.warn('Temporary files of saves that did not finish are in the store\'s folder, and no document of that name was found beside them. Each may hold the only text of a new document whose first save was cut off; look at it before removing it. Quilltap leaves them', {
+      mountPointId: mountPoint.id, noDocument,
+    });
+  }
+}
+
+/**
  * Scan a single mount point: walk the filesystem, detect changes,
  * convert files to plain text, chunk, and persist to the database.
  *
@@ -1355,13 +1399,16 @@ export async function scanMountPoint(
 
     // 2. Walk filesystem to get all matching files
     const unreadableDirs: string[] = [];
+    const leftovers: string[] = [];
     const filesOnDisk = await walkDirectory(
       mountPoint.basePath,
       mountPoint.includePatterns,
       mountPoint.excludePatterns,
       '',
       unreadableDirs,
+      leftovers,
     );
+    await nameLeftovers(mountPoint, leftovers);
     if (unreadableDirs.includes('')) {
       // The root was there a moment ago and could not be listed now.
       throw new Error("The store's folder could not be read");

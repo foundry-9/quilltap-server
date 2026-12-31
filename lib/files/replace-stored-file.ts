@@ -7,19 +7,19 @@
  * where that link is, so a write that fails has changed nothing, and every
  * message, chat, character and project that names the file shows the new one.
  *
- * - **Kept:** the id, the subjects, the tags, the hard links (in the database)
- *   and the folder.
+ * - **Kept:** the id, the subjects, the tags, the hard links and the folder.
  * - **Added:** the upload's own subjects and tags. Its category is the file's now.
  * - **Gone:** the caption, the dimensions, the generation record and the text
- *   that described the old bytes. They describe another file.
+ *   that described the old bytes. They describe another file. They go from the
+ *   file's hard links too, which hold the new bytes as well.
  *
  * When the bytes are the same, only the subjects and tags are added.
  *
  * The name in the store changes only when the new bytes need another extension
  * (`StoreFileInput.onto`). A file on disk is replaced where it stands and cannot
- * change its name this way, and nor can a hard link: both are refused. So is any
- * replace of a file on disk that has hard links, because the new file would take
- * the one name and leave the others with the old bytes.
+ * change its name this way, and nor can a hard link: both are refused. A file on
+ * disk that has hard links is written in place (`writeOverFile`), so that all its
+ * names have the new bytes, one that another program made included.
  *
  * Parent process only, like `storeMountFile`.
  *
@@ -38,7 +38,7 @@ import { linkMetaFromFileRow } from '@/lib/files/link-meta-from-row';
 import { storedFileNameOf, storedMimeTypeOf } from '@/lib/files/stored-file-records';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { transcodeBlobForStore } from '@/lib/mount-index/normalize-blob-image';
-import { hasOtherNamesOnDisk } from '@/lib/mount-index/hard-link-names';
+import { otherEntriesOfFile } from '@/lib/mount-index/hard-link-names';
 import { detectNativeText } from '@/lib/mount-index/path-utils';
 import { storeMountFile } from '@/lib/mount-index/store-file';
 import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
@@ -69,8 +69,7 @@ export interface ReplacedFile extends Omit<StoredBlob, 'storageKey' | 'blobId'> 
  * (any more): the caller then stores the upload as a new one.
  *
  * @throws FileOpError `CONFLICT` when the store takes no writes, the file cannot
- *   take the type of the new one, or it is on disk and has hard links. Nothing
- *   has changed then.
+ *   take the type of the new one. Nothing has changed then.
  */
 export async function replaceStoredFile(linkId: string, input: ReplaceStoredFileInput): Promise<ReplacedFile | null> {
   for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
@@ -161,15 +160,12 @@ async function replaceOnDisk(link: DocMountFileLinkWithContent, input: ReplaceSt
       'CONFLICT',
     );
   }
-  // The strict read: one that failed must not pass for a file with one name.
-  const store = await withStrictRepositoryFailures(() => getRepositories().docMountPoints.findById(link.mountPointId));
-  if (store && await hasOtherNamesOnDisk(store, link.relativePath)) {
-    logger.debug('Refused to replace a file on disk that has hard links', { context: LOG_CONTEXT, linkId: link.id });
-    throw new FileOpError(
-      `${link.fileName} is a hard link: other names on disk share its contents, and they would keep the old ones. Keep both files instead.`,
-      'CONFLICT',
-    );
-  }
+  // Asked before the write, and strictly: a read that failed must not pass for a file with one name.
+  const others = await withStrictRepositoryFailures(async () => {
+    const store = await getRepositories().docMountPoints.findById(link.mountPointId);
+    return store ? otherEntriesOfFile(store, link.relativePath) : [];
+  });
+  logger.debug('Replacing a file on disk', { context: LOG_CONTEXT, linkId: link.id, otherNames: others.length });
   const closed = { embed: link.allowEmbed !== false, characterRead: link.allowCharacterRead !== false, characterWrite: link.allowCharacterWrite !== false };
   const stored = await storeMountFile({
     mountPointId: link.mountPointId,
@@ -182,7 +178,7 @@ async function replaceOnDisk(link: DocMountFileLinkWithContent, input: ReplaceSt
   });
   // The new bytes are there. The entry kept its id unless the file had just gone from the disk.
   const linkId = stored.linkId ?? link.id;
-  await getRepositories().docMountFileLinks.updateReplacedFile(linkId, filedAsOf(input));
+  await getRepositories().docMountFileLinks.updateReplacedFile(linkId, filedAsOf(input), others.map((other) => other.id));
   return {
     mountPointId: link.mountPointId,
     linkId,

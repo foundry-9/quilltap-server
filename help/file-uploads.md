@@ -53,7 +53,7 @@ When you attach a file to a project chat and the project already holds one with 
 - **Keep Both** uploads the new file under a changed name, such as `file (1).pdf`.
 - **Skip Upload** cancels and keeps the old file.
 
-A few files cannot be replaced this way, and a message then says so: a file in a folder on disk or a [hard link](file-organization.md) when the new file is of another type, a file in a folder on disk that has hard links, and any file whose document store is disabled or being converted. For another type or a hard link, choose **Keep Both** instead.
+A few files cannot be replaced this way, and a message then says so: a file in a folder on disk or a [hard link](file-organization.md) when the new file is of another type, and any file whose document store is disabled or being converted. For another type, choose **Keep Both** instead. If the old file is a hard link in a folder on disk, all its addresses show the new file, and their descriptions are removed too. That includes a hard link outside Quilltap, such as one in a backup that is made of hard links: the backup then holds the new file as well. If one of the addresses is in a document store that is disabled or being converted, the file is not replaced, and the message names that store.
 
 If the upload that follows gets stuck, click **Cancel** to give it up and close the dialog.
 

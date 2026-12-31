@@ -126,6 +126,31 @@ Before version 4.16, Markdown files in filesystem and Obsidian stores lost their
 
 Before version 5.1, search results could name the wrong section, such as a `#` comment in a code block or in the front matter, and often named none for files with Windows line ends. This too is corrected for a file the next time it changes, or when you rebuild the store.
 
+## How Quilltap saves a file in your folder
+
+When you, a character or an upload changes a file in a filesystem or Obsidian store, Quilltap writes the complete new text to a second file first and then puts that file in the place of the old one. If the save fails, for example because the disk is full, your old text is still there. While a save runs, the disk needs room for a second copy of the file. On a disk that is nearly full, saving a large file can therefore be refused even if the new text would fit.
+
+- The saved file is a new file to your computer. It keeps its name, its permissions and, on a Mac, its creation date. It loses **Finder tags** and other extended attributes, such as a Finder comment or a custom icon. If you use tags to sort these files, add them again after a save, or edit the files in a program that keeps tags.
+- A file with a hard link (see "Hard links" below) is not replaced, because its other addresses would keep the old text. Quilltap writes into the file itself, and it keeps its tags. The change reaches every address of the file, also one outside Quilltap, such as in a backup that is made of hard links. If one of the addresses is in a store that is disabled or being converted, a save of any kind is refused, and the message names the store. This includes a save in Document Mode, a save by a character, and an upload. A save is also refused if Quilltap cannot find all the addresses of the file because it cannot look into a folder; the message says which one.
+- Quilltap also writes into the file itself where it may change the file but may not add files to its folder. It cannot make a safety copy there (see below), so if Quilltap or your computer stops during such a save, the text can be lost.
+
+### Files that end in .qtkeep or .qtwrite
+
+Before Quilltap writes into a hard-linked file, it copies the old text to a hidden file in the same folder. The copy's name starts with a period and ends with `.qtkeep`, for example `.notes.md.3f2504e0-4f89-41d3-9a0c-0305e82c3301.qtkeep`. Quilltap removes the copy when the save has finished.
+
+Quilltap makes no such copy for a file without a hard link, unless it cannot replace the file for another reason, such as a file that belongs to another user.
+
+If Quilltap or your computer stops in the middle of a save that made a copy, the copy stays. It also stays if another program saves, moves, replaces or deletes the file during such a save. The document may then be cut off, and **the copy may be the only complete version of your old text**. **Quilltap never deletes a `.qtkeep` file that was left behind.** It is not indexed, it is not shown in the store browser, and characters cannot read it. Each scan of the store writes its name to Quilltap's log, unless it is in a folder that the store's exclude patterns leave out.
+
+If you find one:
+
+1. Show hidden files in your file manager. In Finder, press **Command+Shift+Period**.
+2. Open the `.qtkeep` file and the document in a text editor and compare them.
+3. If the document is cut off or missing text, copy the text from the `.qtkeep` file into it.
+4. Delete the `.qtkeep` file.
+
+A hidden file that ends in `.qtwrite` is different. It is the unfinished new text of a save that was cut off. If the document already existed, it still has its old text, and you can delete the `.qtwrite` file by hand. If the save was the first save of a new document, there is no document beside it, and the `.qtwrite` file holds whatever was written before the save stopped; look at it before you delete it. Quilltap does not delete it. Each scan writes the names of those that were left behind to the log, in one list for files whose document is there and another for files with no document. As with `.qtkeep` files, a scan does not look in folders that the store's exclude patterns leave out.
+
 ## Files stored in the cloud
 
 If a filesystem store is inside a folder synced by iCloud Drive (macOS) or OneDrive (Windows), the provider may replace some files with placeholders that are downloaded on demand. Quilltap does not read placeholders, because reading them would force the provider to download them all. A file that was indexed before it went to the cloud keeps its index entry. A file that was never indexed waits.
@@ -355,6 +380,10 @@ Earlier versions of Quilltap allowed this in database-backed stores. **Convert**
 **I cannot rename a store or Quilltap says the name is taken.** Names are unique and capitals do not count. Choose another name. To rename a character's vault, rename the character.
 
 **A link written before I renamed a store opens a different store, or nothing.** Another store has since been given the old name, so the name now belongs to that store. Rename that store to something else, or rewrite the link with the first store's current name. See "Renaming a store" above.
+
+**A save failed and the message names a file that ends in `.qtkeep`.** Quilltap could not finish the save and could not put your old text back. If the message says that another program wrote to the file at the same moment, Quilltap left the file as it was when it noticed, so the file may hold a mix of the texts. If the message says that another program moved, deleted or replaced the file, Quilltap left alone what that program did. The old text is in the file the message names, in the same folder. See "Files that end in .qtkeep or .qtwrite" above.
+
+**I cannot delete or move a folder, and the message names a file that ends in `.qtkeep` or `.qtwrite`.** A save was cut off and left it there. A `.qtwrite` file can be deleted when the document it belongs to is there beside it. A `.qtkeep` file may be the only copy of your old text, so compare it with the document first, as described in "Files that end in .qtkeep or .qtwrite" above.
 
 **A character says a file does not exist, but I can see it.** Check the file's frontmatter for `character_read: false`. Also check that the store is linked to the project, or is the character's own vault or a group store, because characters only reach stores connected to them.
 
