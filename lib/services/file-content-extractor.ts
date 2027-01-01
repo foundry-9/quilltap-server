@@ -22,6 +22,7 @@ import { whyOutOfSight } from '@/lib/mount-index/hidden-from-characters'
 import { readStoredFileBytes } from '@/lib/files/stored-file-ref'
 import { storedFileNameOf, storedMimeTypeOf, type StoredFileRecord } from '@/lib/files/stored-file-records'
 import { storedFileCaption } from '@/lib/files/stored-file-caption'
+import { MAX_EXTRACTED_CHARS } from '@/lib/files/source-note'
 
 /**
  * Result of content extraction
@@ -40,9 +41,6 @@ export interface ExtractedContent {
   /** Truncated flag if content was too large */
   truncated?: boolean
 }
-
-/** Maximum content length to return (chars) */
-const MAX_CONTENT_LENGTH = 50000
 
 /** Text-based MIME types that can be extracted directly */
 const TEXT_MIME_TYPES = [
@@ -136,8 +134,8 @@ async function extractTextContent(
     let content = buffer.toString('utf-8')
     let truncated = false
 
-    if (content.length > MAX_CONTENT_LENGTH) {
-      content = content.slice(0, MAX_CONTENT_LENGTH)
+    if (content.length > MAX_EXTRACTED_CHARS) {
+      content = content.slice(0, MAX_EXTRACTED_CHARS)
       truncated = true
     }
 
@@ -193,8 +191,8 @@ async function extractPdfContent(buffer: Buffer): Promise<ExtractedContent> {
     logger.debug('Extracted PDF content', { size: buffer.length, chars: content.length })
 
     let truncated = false
-    if (content.length > MAX_CONTENT_LENGTH) {
-      content = content.slice(0, MAX_CONTENT_LENGTH)
+    if (content.length > MAX_EXTRACTED_CHARS) {
+      content = content.slice(0, MAX_EXTRACTED_CHARS)
       truncated = true
     }
 

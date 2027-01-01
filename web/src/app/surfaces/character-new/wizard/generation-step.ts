@@ -16,6 +16,7 @@ import { Spinner } from '../../../ui/spinner';
 import { injectWorkspaceTabId } from '../../../workspace/workspace-tab';
 import { dressQtapLinks } from '../../qtap-links/dress-qtap-links';
 import { QtapLinks } from '../../qtap-links/qtap-links';
+import { SourceNotes } from '../source-notes';
 import { AiWizardStore } from './ai-wizard-store';
 import { generatedFieldText } from './generated-preview';
 
@@ -34,9 +35,13 @@ const PROMPTS: ReadonlyArray<{ field: keyof GeneratedPhysicalDescription; label:
 @Component({
   selector: 'qt-ai-wizard-generation-step',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Icon, MarkdownView, Spinner],
+  imports: [Icon, MarkdownView, SourceNotes, Spinner],
   host: { class: 'block space-y-6' },
   template: `
+    @if (wizard.progress().sourceNotes.length > 0) {
+      <qt-source-notes [notes]="wizard.progress().sourceNotes" />
+    }
+
     @if (wizard.generating()) {
       <div>
         <h3 class="qt-heading-4 qt-text mb-2">Generating Content...</h3>

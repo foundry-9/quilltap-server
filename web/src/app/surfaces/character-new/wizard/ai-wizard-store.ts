@@ -2,6 +2,7 @@ import { DestroyRef, Injectable, computed, inject, signal, type WritableSignal }
 import type { AttachmentSupport } from '@quilltap/plugin-sdk';
 
 import { getErrorMessage } from '@/lib/error-utils';
+import type { SourceNote } from '@/lib/files/source-note';
 import { declarationSendsImages, profileAcceptsMimeType } from '@/lib/llm/attachment-support';
 import { pickProfileId } from '@/lib/profiles/pick';
 import type { ConnectionProfile } from '@/lib/schemas/types';
@@ -37,6 +38,7 @@ export interface WizardSubject {
 /** One event of the `ai-wizard-stream` answer. */
 interface WizardStreamEvent {
   type?: string;
+  note?: SourceNote;
   field?: string;
   snippet?: string;
   error?: string;
@@ -50,7 +52,7 @@ interface ProviderAttachmentRow {
   attachmentSupport?: AttachmentSupport | null;
 }
 
-const NOTHING_YET: GenerationProgress = { inFlightFields: [], completedFields: [], snippets: {}, errors: {} };
+const NOTHING_YET: GenerationProgress = { inFlightFields: [], completedFields: [], snippets: {}, errors: {}, sourceNotes: [] };
 const NO_PROFILES: ConnectionProfile[] = [];
 
 type SupportByProvider = Map<string, AttachmentSupport | null | undefined>;
@@ -271,6 +273,12 @@ export class AiWizardStore {
   private hear(event: WizardStreamEvent): void {
     const field = event.field as GeneratableField;
     switch (event.type) {
+      case 'source_note':
+        if (event.note) {
+          const { note } = event;
+          this.progress.update((now) => ({ ...now, sourceNotes: [...now.sourceNotes, note] }));
+        }
+        break;
       case 'field_start':
         this.progress.update((now) => ({ ...now, inFlightFields: [...now.inFlightFields, field] }));
         break;

@@ -292,6 +292,7 @@
     "lib/search-replace/global/store-documents.ts": 1,
     "lib/search-replace/memory-rewrite.ts": 1,
     "lib/search-replace/search-replace-service.ts": 2,
+    "lib/services/ai-import.service.ts": 1,
     "lib/services/system-prompt-compiler/compiler.ts": 1,
     "lib/startup/requeue-unembedded-chunks.ts": 1,
     "lib/startup/sync-conversation-summary-titles.ts": 1,

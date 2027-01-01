@@ -4,6 +4,7 @@
  */
 
 import type { QuilltapExport } from '@/lib/export/types';
+import type { SourceNote } from '@/lib/files/source-note';
 
 // ============================================================================
 // Wizard Steps
@@ -58,6 +59,10 @@ export interface AIImportGenerationState {
   result: QuilltapExport | null;
   stepResults: Record<string, unknown> | null;
   errors: Record<string, string>;
+  /** What the run under way, or last ended, cut or left out. */
+  sourceNotes: SourceNote[];
+  /** The same of the run that made `result`, which a later failed run leaves standing. */
+  resultNotes: SourceNote[];
 }
 
 // ============================================================================

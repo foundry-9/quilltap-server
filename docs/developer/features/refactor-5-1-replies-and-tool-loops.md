@@ -104,7 +104,7 @@ Severity is after the second reading. "Traced" means read end to end, not run in
 | L228 | medium | A history sweep moves past a stretch whose draft was cut off or misshapen | `lib/history/draft.ts` `parseHistoryDraft`; `sweep.ts` | traced | P19 |
 | L229 (#1201) | medium | Anthropic: a stream closed partway runs a half-written tool call with empty arguments | `lib/llm/incomplete-tool-calls.ts` `findIncompleteToolCalls` | traced | P2 |
 | L230 | medium | Auto-Configure clears a saved profile's Uncensored mark when no model could judge it | `lib/services/auto-configure.service.ts` `profileUpdateFromAutoConfigure` | traced | P10 |
-| L231 | medium | Summon From Lore and the AI Wizard cut long sources, and Summon skips unreadable files, without saying so | `lib/services/file-content-extractor.ts` `truncated`; `ai-import.service.ts` `buildSourceContext` | traced | P11 |
+| L231 (#1628) | medium | Summon From Lore and the AI Wizard cut long sources, and Summon skips unreadable files, without saying so | `lib/services/file-content-extractor.ts` `truncated`; `ai-import.service.ts` `buildSourceContext` | traced | P11 |
 | L232 | medium | Auto-Configure saves invented settings from an empty, cut-off or misshapen answer | `lib/services/auto-configure.service.ts` `validateResult`, `analyzeWithProfile` | traced | P21 |
 | L233 (#1552) | medium | A failed danger classification is stored as the chat having been judged safe | `lib/background-jobs/handlers/chat-danger-classification.ts` | traced | P7 |
 | L234 | medium | A generated standalone prompt cut off at the output limit is returned as finished | `lib/services/external-prompt-generator.service.ts` | traced | P21 |
@@ -1300,3 +1300,13 @@ Left:
 - A stopped character answerer still ends as before: what it had written is posted, and with nothing written Prospero reports an empty response. That is P27.
 - A researched custom tool words every salvage as running out of turns. The verdict of P25 replaces that text.
 - Items struck: none.
+
+**S12.P11, 2027-01-01. Summon and the Wizard say what they left out.** L231 is closed (#1628). The row was built by a coding tool outside the run, from a brief written without building the row first (D26), and landed after one reader; its tests are the brief's, unchanged.
+
+- `sourceNoteFor` (`lib/files/source-note.ts`, which the browser loads too and which imports nothing) turns what the extractor answers into a note for the person: the file's name, whether it was cut or left out, and a sentence. Both services send one `source_note` event for each such file, in file order, before the first step and before the error that there was nothing to read. A note never enters the prompt.
+- **Summon goes on without a file it cannot read**, also when reading it throws, which used to end the run. The lookup of each file is strict, so a failed read is not called a missing file. A file that holds only white space counts as left out, and its empty section is no longer sent to the model: the one change to what the model receives.
+- **The Wizard** says when its document was cut or held nothing. A document that cannot be read still ends its run with the error.
+- **The pages** draw the notes through one component (`source-notes.ts`, `role="status"`, no move of the focus): above the steps and over the review in Summon, and at the top of the Wizard's fourth step. Summon keeps two lists, the run's and the reviewed character's, because a later run that fails leaves the first character standing.
+- Departure from the brief, not declared by the commit: three spacing classes on the notice's heading and list.
+- Left: #1629.
+

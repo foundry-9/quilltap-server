@@ -4,6 +4,7 @@ import type { FileUploadedResponse } from '@/lib/api/contract/responses/files';
 import { triggerDownload } from '@/lib/download-utils';
 import { getErrorMessage } from '@/lib/error-utils';
 import type { QuilltapExport } from '@/lib/export/types';
+import type { SourceNote } from '@/lib/files/source-note';
 import { pickProfileId } from '@/lib/profiles/pick';
 import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher';
 import {
@@ -40,6 +41,7 @@ export interface SummonedImport {
 /** One event of the `ai-import-stream` answer. */
 interface SummonEvent {
   type?: string;
+  note?: SourceNote;
   step?: AIImportStepName;
   snippet?: string;
   error?: string;
@@ -48,7 +50,15 @@ interface SummonEvent {
   errors?: Record<string, string>;
 }
 
-const NOT_BEGUN: AIImportGenerationState = { generating: false, steps: INITIAL_STEPS, result: null, stepResults: null, errors: {} };
+const NOT_BEGUN: AIImportGenerationState = {
+  generating: false,
+  steps: INITIAL_STEPS,
+  result: null,
+  stepResults: null,
+  errors: {},
+  sourceNotes: [],
+  resultNotes: [],
+};
 const NO_PROFILES: ProfileRow[] = [];
 
 /**
@@ -146,7 +156,7 @@ export class SummonStore {
   }
 
   async generate(): Promise<void> {
-    this.generation.update((now) => ({ ...now, generating: true, steps: INITIAL_STEPS, errors: {} }));
+    this.generation.update((now) => ({ ...now, generating: true, steps: INITIAL_STEPS, errors: {}, sourceNotes: [] }));
     this.actionError.set(null);
     this.step.set(3);
 
@@ -196,6 +206,12 @@ export class SummonStore {
       if (step) this.generation.update((now) => ({ ...now, steps: { ...now.steps, [step]: progress } }));
     };
     switch (event.type) {
+      case 'source_note':
+        if (event.note) {
+          const { note } = event;
+          this.generation.update((now) => ({ ...now, sourceNotes: [...now.sourceNotes, note] }));
+        }
+        return;
       case 'step_start':
         return mark({ status: 'in_progress' });
       case 'step_complete':
@@ -211,6 +227,7 @@ export class SummonStore {
           result: event.result || now.result,
           stepResults: event.stepResults || now.stepResults,
           errors: event.errors || now.errors,
+          resultNotes: event.result ? [...now.sourceNotes] : now.resultNotes,
         }));
         if (event.result) this.step.set(4);
         if (event.error) this.actionError.set(event.error);

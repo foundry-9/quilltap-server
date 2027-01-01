@@ -213,6 +213,23 @@ describe('AiWizardModal', () => {
     expect(bed.heard).toEqual([['applied', made], ['closed', undefined]]);
   });
 
+  it('says what was cut from its document, during the run and over the review', async () => {
+    const note = { filename: 'lore.md', kind: 'cut', detail: 'Only the first 50,000 characters were read; the rest never left the valise.' };
+    const said = `Not every page of the source material reached the model: lore.md: ${note.detail}`;
+    const notices = () => [...dialog()!.querySelectorAll('[role="status"]')].map((one) => text(one)).filter((one) => one.includes('lore.md'));
+    const stream = eventStream();
+    const bed = await open({ [STREAM]: stream.answer });
+    await bed.ready('Title');
+    button('Generate Character Content').click();
+    stream.send({ type: 'start' }, { type: 'source_note', note }, { type: 'field_start', field: 'title' });
+    await bed.until(() => expect(text(dialog())).toContain('Generating Title...'));
+    expect(notices()).toEqual([said]);
+    expect(text(dialog()).indexOf(said)).toBeLessThan(text(dialog()).indexOf('Generating Content...'));
+    stream.finish({ type: 'done', fullContent: { title: 'The Ferry Keeper' } });
+    await bed.until(() => expect(text(dialog())).toContain('Generation Complete'));
+    expect(notices()).toEqual([said]);
+  });
+
   it('shows every length of the physical description, the last as Markdown', async () => {
     const bed = await open({ [STREAM]: streamed({ type: 'done', fullContent: { physicalDescription: LOOKS } }) });
     await bed.ready('Physical Description');

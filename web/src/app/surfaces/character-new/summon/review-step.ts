@@ -3,6 +3,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, output } f
 import { PROMPT_FIELD_HINTS, type PromptFieldHintKey } from '@/lib/ui/prompt-fields/field-hints';
 import { truncateText } from '@/lib/utils/truncate-text';
 
+import { SourceNotes } from '../source-notes';
 import { SummonStore } from './summon-store';
 
 /** What each step answered, as far as the review reads it. */
@@ -38,6 +39,7 @@ const PROSE = ['identity', 'description', 'manifesto', 'personality', 'scenario'
 @Component({
   selector: 'qt-summon-review-step',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [SourceNotes],
   host: { class: 'block' },
   template: `
     @if (!results()) {
@@ -68,6 +70,10 @@ const PROSE = ['identity', 'description', 'manifesto', 'personality', 'scenario'
       </div>
     } @else {
       <div class="space-y-6">
+        @if (summon.generation().resultNotes.length > 0) {
+          <qt-source-notes [notes]="summon.generation().resultNotes" />
+        }
+
         <div>
           <h3 class="qt-heading-3 mb-2">Character Summary</h3>
           <div class="qt-bg-muted rounded-lg p-4 space-y-2">

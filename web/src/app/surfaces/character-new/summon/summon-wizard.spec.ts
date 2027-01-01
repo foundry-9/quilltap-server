@@ -42,6 +42,12 @@ async function open(routes: object = {}, component: typeof SummonWizard | typeof
 }
 
 const words = () => text(document.body);
+const HEADING = 'Not every page of the source material reached the model:';
+const LONG = { filename: 'long.txt', kind: 'cut', detail: 'Only the first 50,000 characters were read; the rest never left the valise.' };
+const TORN = { filename: 'torn.pdf', kind: 'skipped', detail: 'Failed to extract PDF content (no text found)' };
+const noted = (note: object) => ({ type: 'source_note', note });
+/** The notices about source files on the page, each as it reads. */
+const notices = () => [...document.querySelectorAll('[role="status"]')].map((one) => text(one)).filter((one) => one.startsWith(HEADING));
 
 describe('SummonWizard', () => {
   afterEach(() => {
@@ -183,6 +189,58 @@ describe('SummonWizard', () => {
     asked.mockResolvedValue(true);
     await bed.press('Start Over');
     await bed.until(() => expect(document.querySelector('textarea')?.value).toBe(''));
+  });
+
+  it('says above the steps what was cut or left out, as it is heard', async () => {
+    const stream = eventStream();
+    const bed = await open({ [STREAM]: stream.answer });
+    type(document.querySelector('textarea')!, 'Maud keeps the ferry.');
+    await bed.press('Next');
+    await bed.press('Generate Character');
+    expect(notices()).toEqual([]);
+    stream.send({ type: 'start' }, noted(LONG), noted(TORN), { type: 'step_start', step: 'character_basics' });
+    await bed.until(() => expect(words()).toContain('● Extracting Character Basics'));
+    expect(notices()).toEqual([`${HEADING} long.txt: ${LONG.detail} torn.pdf: ${TORN.detail}`]);
+    expect(words().indexOf(HEADING)).toBeLessThan(words().indexOf('Extracting Character Basics'));
+    stream.end();
+    await bed.until(() => expect(button('Retry').disabled).toBe(false));
+    expect(notices()).toHaveLength(1);
+  });
+
+  it('says it again over the review, until the character is brought in', async () => {
+    const bed = await open({ ...MADE, [STREAM]: streamed(noted(LONG), DONE) });
+    await bed.review();
+    expect(notices()).toEqual([`${HEADING} long.txt: ${LONG.detail}`]);
+    expect(words().indexOf(HEADING)).toBeLessThan(words().indexOf('Character Summary'));
+    await bed.press('Import Character');
+    await bed.until(() => expect(words()).toContain('Import Successful!'));
+    expect(notices()).toEqual([]);
+  });
+
+  it('forgets the notices of one run when the next one leaves nothing out', async () => {
+    let runs = 0;
+    const bed = await open({ [STREAM]: () => (++runs === 1 ? streamed(noted(LONG), DONE) : streamed(DONE))() });
+    await bed.review();
+    expect(notices()).toHaveLength(1);
+    await bed.press('Add More & Regenerate');
+    await bed.review();
+    expect(runs).toBe(2);
+    expect(notices()).toEqual([]);
+  });
+
+  it('keeps the notices of the character under review when a later run fails', async () => {
+    let runs = 0;
+    const bed = await open({
+      [STREAM]: () => (++runs === 1 ? streamed(noted(LONG), DONE) : streamed(noted(TORN), { type: 'done', error: 'The model balked', errors: {} }))(),
+    });
+    await bed.review();
+    await bed.press('Add More & Regenerate');
+    await bed.press('Next');
+    await bed.press('Generate Character');
+    await bed.until(() => expect(words()).toContain('The model balked'));
+    expect(notices()).toEqual([`${HEADING} torn.pdf: ${TORN.detail}`]);
+    await bed.press('Review Results');
+    expect(notices()).toEqual([`${HEADING} long.txt: ${LONG.detail}`]);
   });
 
   it('stops the run when it goes', async () => {

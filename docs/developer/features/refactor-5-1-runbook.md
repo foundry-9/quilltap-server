@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 211 of 552 rows have landed; the last is S6.P1 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 212 of 552 rows have landed; the last is S12.P11 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -250,7 +250,7 @@ Faults in tool loops and one-answer services, in the copies a turn reads, and in
 | S12.P7 | A classification that failed is unknown |  | B |  | L233 (#1552), L247 (#1553) | 2026-12-31 |
 | S12.P9 | A plugin tool has five minutes, and Stop ends the wait |  | B |  | #1444 (L224; fixed by a hand-off on 2026-12-30, and the row stays open for the limit on `getToolDefinitions`) | |
 | S12.P10 | Auto-Configure leaves a saved profile's own choices alone |  | B W |  | L230 | |
-| S12.P11 | Summon and the Wizard say what they left out |  | B W |  | L231 | |
+| S12.P11 | Summon and the Wizard say what they left out |  | B W |  | L231 (#1628) | 2027-01-01 |
 | S12.P12 | One door for a profile that is ready to call |  | B W |  | L246 | |
 | S6.P1 | A memory vector says which text it was made from |  | B |  | L100 (#1626) | 2027-01-01 |
 | S6.P2 | One way to queue a full re-embed |  | B |  | L102 | |
@@ -1133,3 +1133,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2027-01-01 — S7.P8 landed with no rework. One door, `findReceivingSeat` (`lib/characters/outward/receiving-seat.ts`), answers who a hand-over by name means for `inventory_give`, the inventory-give route and `wardrobe_create`. Decided during the run: an archived character is left out when another goes by the name, as the giver is; one character on two seats is not two people; `wardrobe_create` takes a character id, which Run Tool sends when two share a name; `whisper` leaves the caller out the same way; remove-chat answers 409 also for a chat in no project. What it left is #1621.
 - 2027-01-01 — S7.P7 landed with no rework. Decided during the run: the audience of an announcement is named only when an announcing character is given, so posting an announcement and sending an Inform no longer read names they do not use; the operator's part in a whisper is judged by the single user's id; the sweep of an untargeted row of the kind is in `sweepPriorWhispers` itself; a private custom tool run or its error with no seat behind it goes to the operator alone, as Carina's answer does. Rows stored before the change stay as they were. What it left is #1625.
 - 2027-01-01 — S6.P1 landed after one rework round. Every vector handed to the memory index says which text it was made from, and one made from text that has since changed is refused. Its reader showed that a provider is waited for while neighbours of another vector length are scored, so a fold reads its survivor again just before it re-embeds, and admission reads the fold target again before it plans; two sibling faults closed with it (entities another writer had set were overwritten; a cold memory brought back by a count was sent to the job child with its older vector). What it left is #1627.
+- 2027-01-01 — S12.P11 landed from a hand-off: the first row built outside the run from a brief that was written without building the row (D26). One reader; the brief's tests came back unchanged and nothing was blocking. What the brief had missed: the route itself refuses a run when one source file no longer exists, so the row's promise that a left-out file never ends a run holds only after that check. What it left is #1629.

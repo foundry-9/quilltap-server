@@ -7,6 +7,7 @@
 
 import { readStoredFileBytes, storedFileUrl } from '@/lib/files/stored-file-ref';
 import { findStoredFilesByLinkIds, storedFileNameOf, storedMimeTypeOf, type StoredFileRecord } from '@/lib/files/stored-file-records';
+import { sourceNoteFor, type SourceNote } from '@/lib/files/source-note';
 import { truncateText } from '@/lib/utils/truncate-text'
 import { createLLMProvider } from '@/lib/llm';
 import { withReasoningHeadroom } from '@/lib/llm/reasoning-headroom';
@@ -116,10 +117,11 @@ export interface WizardResult {
 }
 
 // Progress event types for streaming
-export type WizardProgressEventType = 'start' | 'field_start' | 'field_complete' | 'field_error' | 'done';
+export type WizardProgressEventType = 'start' | 'source_note' | 'field_start' | 'field_complete' | 'field_error' | 'done';
 
 export interface WizardProgressEvent {
   type: WizardProgressEventType;
+  note?: SourceNote;
   field?: string;
   snippet?: string;
   fullContent?: Record<string, unknown>;
@@ -1105,6 +1107,16 @@ export async function runCharacterWizardStreaming(
       const extractResult = await extractFileContent(documentFile);
       if (!extractResult.success || !extractResult.content) {
         throw new Error(extractResult.error || 'Failed to extract document content');
+      }
+
+      const note = sourceNoteFor(storedFileNameOf(documentFile.link), extractResult);
+      if (note) {
+        logger.debug('[CharacterWizard] Document source note', {
+          documentId: request.documentId,
+          filename: note.filename,
+          kind: note.kind,
+        });
+        onProgress({ type: 'source_note', note });
       }
 
       documentContent = extractResult.content;

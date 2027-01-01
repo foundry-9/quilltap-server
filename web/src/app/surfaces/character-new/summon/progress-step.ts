@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/c
 
 import { CORE_STEPS, STEP_DISPLAY_NAMES, type AIImportStepName, type StepStatus } from '@/lib/ui/character/ai-import';
 
+import { SourceNotes } from '../source-notes';
 import { SummonStore } from './summon-store';
 
 const MARKS: Record<StepStatus, { sign: string; look: string }> = {
@@ -16,10 +17,15 @@ const MARKS: Record<StepStatus, { sign: string; look: string }> = {
 @Component({
   selector: 'qt-summon-progress-step',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [SourceNotes],
   host: { class: 'block space-y-4' },
   template: `
     @if (summon.generation().generating) {
       <p class="qt-text-muted text-sm">Generating character data... This may take a minute depending on source material length.</p>
+    }
+
+    @if (summon.generation().sourceNotes.length > 0) {
+      <qt-source-notes [notes]="summon.generation().sourceNotes" />
     }
 
     <div class="space-y-2">

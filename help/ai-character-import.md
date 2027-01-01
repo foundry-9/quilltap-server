@@ -27,8 +27,8 @@ The wizard has four steps, shown as numbered circles at the top.
 
 Give the model something to read. You need at least one file or some pasted text before **Next** becomes available.
 
-- **Upload Source Files**: drop files onto the box or click it to browse. Accepted types are `.txt`, `.md` and `.pdf`. You can add several files. Each file shows its size and a **Remove** button. The files are uploaded to your Quilltap file library.
-- **Freeform Text**: paste anything else you want the model to know, such as backstory, personality notes or wiki text.
+- **Upload Source Files**: drop files onto the box or click it to browse. Accepted types are `.txt`, `.md` and `.pdf`. You can add several files. Each file shows its size and a **Remove** button. The files are uploaded to your Quilltap file library. Quilltap reads the first 50,000 characters of each file. If a file is longer, split it into several files. A file larger than 10 MB is not read at all.
+- **Freeform Text**: paste anything else you want the model to know, such as backstory, personality notes or wiki text. Pasted text is not cut.
 
 Several short documents work well together, for example a wiki page for the backstory and a separate note for personality.
 
@@ -60,6 +60,8 @@ Quilltap works through the character part by part and shows the state of each pa
 
 Only the character basics are required. If another part fails, the others still finish, and the failed part is marked with a warning.
 
+If a file is too long to read whole, or cannot be read, a notice above the list of parts names the file and gives the reason. The run goes on with the rest of your material. If nothing else is left to read, the run stops with an error.
+
 A part is also marked with a warning if the model ran out of room and stopped mid-sentence. Quilltap does not keep half-written text and call it done. The short appearance descriptions have strict length limits. If the model goes over, Quilltap trims the text back to the last complete phrase.
 
 Quilltap generates IDs and timestamps itself. The model never makes them up.
@@ -79,6 +81,7 @@ When generation finishes, click **Review Results**.
 
 Check the character before it is saved. The page shows:
 
+- A notice at the top, if a source file was cut or left out. It names each file and the reason.
 - **Character Summary**: name, title, pronouns, aliases and a short preview of the description.
 - **Generated Wording**: the generated prose fields and system prompts, each with a note about how that field is meant to be written.
 - **Generated Content**: a check mark for each part that succeeded and a warning for each part that did not.
@@ -126,6 +129,8 @@ A summoned character is created as a roleplay character. If you want an assistan
 **The profile list is empty.** You have no connection profiles. Create one in Settings first.
 
 **An uploaded file is rejected.** Only `.txt`, `.md` and `.pdf` files are accepted. For anything else, copy the text and paste it into the **Freeform Text** box. When you add several files and one fails, the others are still added, and a message names the one that failed.
+
+**A notice says that not every page of the source material reached the model.** A file was longer than 50,000 characters, was empty, or could not be read. The notice names the file. Split a long file into several files, or paste the missing text into the **Freeform Text** box. Then use **Add More & Regenerate**.
 
 **A part shows a warning.** That part failed or was cut off. The rest of the character is usable. Open the character after import and fill in the missing field by hand, or use **Add More & Regenerate** to run the failed part again before importing.
 

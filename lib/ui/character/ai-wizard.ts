@@ -3,6 +3,7 @@
  * words its lists use.
  */
 
+import type { SourceNote } from '@/lib/files/source-note'
 import { parseLLMJson } from '@/lib/llm/llm-json'
 import { PROMPT_FIELD_HINTS } from '@/lib/ui/prompt-fields/field-hints'
 
@@ -31,6 +32,7 @@ export interface GenerationProgress {
   completedFields: GeneratableField[]
   snippets: Record<string, string>
   errors: Record<string, string>
+  sourceNotes: SourceNote[]
 }
 
 export interface GeneratedPhysicalDescription {

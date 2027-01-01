@@ -10,6 +10,8 @@
  */
 
 import { findStoredFilesByLinkIds, storedFileNameOf } from '@/lib/files/stored-file-records';
+import { sourceNoteFor, type SourceNote } from '@/lib/files/source-note';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { truncateText } from '@/lib/utils/truncate-text'
 import { createLLMProvider } from '@/lib/llm';
 import { withReasoningHeadroom } from '@/lib/llm/reasoning-headroom';
@@ -86,6 +88,7 @@ export type AIImportStepName =
 
 export type AIImportProgressEventType =
   | 'start'
+  | 'source_note'
   | 'step_start'
   | 'step_complete'
   | 'step_error'
@@ -93,6 +96,7 @@ export type AIImportProgressEventType =
 
 export interface AIImportProgressEvent {
   type: AIImportProgressEventType;
+  note?: SourceNote;
   step?: AIImportStepName;
   snippet?: string;
   result?: QuilltapExport;
@@ -409,30 +413,57 @@ async function buildSourceContext(
   sourceText: string,
   repos: RepositoryContainer,
   analysis?: string
-): Promise<string> {
+): Promise<{ text: string; notes: SourceNote[] }> {
   const parts: string[] = [];
+  const notes: SourceNote[] = [];
 
   // Extract content from uploaded files
   for (const fileId of sourceFileIds) {
-    // A stored file's link id (refactor 4.17 Phase 5; the route refuses
-    // anything else): read from the link and its meta, whether or not a
-    // `files` row describes it (refactor 4.17 Phase 8 part 2).
-    const file = (await findStoredFilesByLinkIds([fileId], repos))[0];
-    if (!file) {
-      logger.warn('[AIImport] Source file not found or unauthorized', { fileId });
-      continue;
-    }
-    const filename = storedFileNameOf(file.link);
-    logger.debug('[AIImport] Extracting source file from its link', { fileId, filename, hasMeta: !!file.meta });
+    let filename: string | undefined;
+    try {
+      // A stored file's link id (refactor 4.17 Phase 5; the route refuses
+      // anything else): read from the link and its meta, whether or not a
+      // `files` row describes it (refactor 4.17 Phase 8 part 2).
+      const file = (await withStrictRepositoryFailures(() => findStoredFilesByLinkIds([fileId], repos)))[0];
+      if (!file) {
+        logger.warn('[AIImport] Source file not found or unauthorized', { fileId });
+        notes.push({
+          filename: 'An uploaded file',
+          kind: 'skipped',
+          detail: 'No such file could be found in the stacks.',
+        });
+        continue;
+      }
+      filename = storedFileNameOf(file.link);
+      logger.debug('[AIImport] Extracting source file from its link', { fileId, filename, hasMeta: !!file.meta });
 
-    const result = await extractFileContent(file);
-    if (result.success && result.content) {
-      parts.push(`=== Source File: ${filename} ===\n${result.content}`);
-    } else {
-      logger.warn('[AIImport] Failed to extract file content', {
+      const result = await extractFileContent(file);
+      const note = sourceNoteFor(filename, result);
+      if (note) {
+        notes.push(note);
+      }
+      if (note?.kind === 'skipped') {
+        logger.warn('[AIImport] Failed to extract file content', {
+          fileId,
+          filename,
+          error: result.error ?? note.detail,
+        });
+      } else {
+        if (note?.kind === 'cut') {
+          logger.debug('[AIImport] Source file was truncated', { fileId, filename });
+        }
+        parts.push(`=== Source File: ${filename} ===\n${result.content}`);
+      }
+    } catch (error) {
+      logger.warn('[AIImport] Failed to read source file', {
         fileId,
         filename,
-        error: result.error,
+        error: getErrorMessage(error),
+      });
+      notes.push({
+        filename: filename ?? 'An uploaded file',
+        kind: 'skipped',
+        detail: 'The file could not be fetched from the stacks — do try again.',
       });
     }
   }
@@ -447,9 +478,7 @@ async function buildSourceContext(
     parts.push(`=== Prior Analysis ===\n${analysis}`);
   }
 
-  const context = parts.join('\n\n');
-
-  return context;
+  return { text: parts.join('\n\n'), notes };
 }
 
 /**
@@ -1093,12 +1122,16 @@ export async function runAIImportStreaming(
     }
 
     // Step 0: Analyzing (only for large source material)
-    const sourceContext = await buildSourceContext(
+    const { text: sourceContext, notes: sourceNotes } = await buildSourceContext(
       request.sourceFileIds,
       request.sourceText,
       repos,
       stepResults.analyzing
     );
+
+    for (const note of sourceNotes) {
+      onProgress({ type: 'source_note', note });
+    }
 
     if (!sourceContext.trim()) {
       throw new Error('No source material provided. Upload files or enter text to import from.');
