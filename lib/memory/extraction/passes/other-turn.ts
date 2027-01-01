@@ -80,7 +80,9 @@ export function otherTurnPass(): ExtractionPass {
         // its memories by the turn's latest message, not its own earlier one.
         const ownNew = newSpeakerIds.has(observer.characterId) ? slice : null
         const sourceMessageId =
-          ownNew?.contributingMessageIds[ownNew.contributingMessageIds.length - 1] ?? transcript.latestAssistantMessageId
+          ownNew?.contributingMessageIds[ownNew.contributingMessageIds.length - 1]
+          ?? transcript.latestContributionMessageId
+          ?? transcript.latestAssistantMessageId
         const sourceTime = firstValidIso(ownNew?.lastMessageCreatedAt ?? null, transcript.turnTimestamp)
         calls.push({
           label: `OTHER memory ${observer.name}${slice.isUserControlled ? ' (user-controlled)' : ''} → ${subjects.length} subject(s)`,

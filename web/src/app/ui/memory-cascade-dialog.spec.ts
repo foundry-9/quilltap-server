@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 
 import { byText, clearBody, mount, nextFrame, pressKey, settle } from '../testing/dom';
-import { MemoryCascadeDialog, type MemoryCascadeChoice } from './memory-cascade-dialog';
+import { MemoryCascadeDialog, type MemoryCascadeAction, type MemoryCascadeChoice } from './memory-cascade-dialog';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -10,6 +10,11 @@ import { MemoryCascadeDialog, type MemoryCascadeChoice } from './memory-cascade-
     <qt-memory-cascade-dialog
       [open]="open()"
       [memoryCount]="memoryCount()"
+      [memoryCountBeyondLine]="beyond()"
+      [savedAction]="savedAction()"
+      [memorySource]="memorySource()"
+      [rereadable]="rereadable()"
+      [busy]="busy()"
       [isSwipeGroup]="isSwipeGroup()"
       [swipeCount]="swipeCount()"
       (closed)="closes.set(closes() + 1)"
@@ -20,6 +25,11 @@ import { MemoryCascadeDialog, type MemoryCascadeChoice } from './memory-cascade-
 class Host {
   readonly open = signal(true);
   readonly memoryCount = signal(2);
+  readonly beyond = signal(0);
+  readonly savedAction = signal<MemoryCascadeAction | null>(null);
+  readonly memorySource = signal<'turn' | 'carina'>('turn');
+  readonly rereadable = signal(true);
+  readonly busy = signal(false);
   readonly isSwipeGroup = signal(false);
   readonly swipeCount = signal(1);
   readonly closes = signal(0);
@@ -73,13 +83,22 @@ describe('MemoryCascadeDialog', () => {
     expect(document.body.textContent).not.toContain('Delete Message');
   });
 
+  it('says the count is the turn\'s', async () => {
+    const { fixture } = await show();
+    expect(dialog()!.textContent).toContain('the turn this line belongs to');
+
+    fixture.componentInstance.memorySource.set('carina');
+    await settle(fixture);
+    expect(byText('The Commonplace Book holds 2 memories drawn from this answer.')).toBeTruthy();
+  });
+
   it('counts the memories and singularises one', async () => {
     const { fixture } = await show();
-    expect(byText('This message has 2 associated memories.').className).toBe('qt-text-small mb-4');
+    expect(byText('The Commonplace Book holds 2 memories drawn from the turn this line belongs to.').className).toBe('qt-text-small mb-4');
 
     fixture.componentInstance.memoryCount.set(1);
     await settle(fixture);
-    expect(byText('This message has 1 associated memory.')).toBeTruthy();
+    expect(byText('The Commonplace Book holds 1 memory drawn from the turn this line belongs to.')).toBeTruthy();
     expect(byText('What would you like to do with the memories?').className).toBe('qt-text-small mb-4');
   });
 
@@ -88,17 +107,17 @@ describe('MemoryCascadeDialog', () => {
       host.isSwipeGroup.set(true);
       host.swipeCount.set(3);
     });
-    expect(byText('This message has 3 swipes with a total of 2 associated memories.')).toBeTruthy();
+    expect(byText('This message has 3 swipes. The Commonplace Book holds 2 memories drawn from the turn this line belongs to.')).toBeTruthy();
 
     fixture.componentInstance.memoryCount.set(1);
     fixture.componentInstance.swipeCount.set(1);
     await settle(fixture);
-    expect(byText('This message has 1 swipe with a total of 1 associated memory.')).toBeTruthy();
+    expect(byText('This message has 1 swipe. The Commonplace Book holds 1 memory drawn from the turn this line belongs to.')).toBeTruthy();
   });
 
   it('takes a swipe group with no count given as one swipe', async () => {
     await settle(mount(UncountedHost).fixture);
-    expect(byText('This message has 1 swipe with a total of 2 associated memories.')).toBeTruthy();
+    expect(byText('This message has 1 swipe. The Commonplace Book holds 2 memories drawn from the turn this line belongs to.')).toBeTruthy();
   });
 
   it('offers the three actions, each named and explained, with deletion chosen', async () => {
@@ -113,21 +132,47 @@ describe('MemoryCascadeDialog', () => {
       'Delete and regenerate',
     ]);
     expect(labels.map((label) => label.querySelector('p')!.textContent!.trim())).toEqual([
-      'Permanently remove associated memories',
+      'Permanently remove every one of them',
       'Memories will be orphaned (no link to source message)',
-      'Delete old memories and extract new ones from conversation context',
+      'Delete old memories and extract new ones from what is left of the turn',
     ]);
     expect(radios()[0].closest('label')!.className).toBe(
       'flex items-start gap-3 cursor-pointer p-2 rounded-lg hover:qt-bg-surface-hover transition-colors',
     );
     expect(byText('Keep memories').className).toBe('qt-text-small font-medium');
-    expect(byText('Permanently remove associated memories').className).toBe('qt-text-xs qt-text-secondary mt-0.5');
+    expect(byText('Permanently remove every one of them').className).toBe('qt-text-xs qt-text-secondary mt-0.5');
 
     expect(tickBox().checked).toBe(false);
     expect(tickBox().closest('label')!.textContent!.trim()).toBe('Remember this choice (can be changed in Settings)');
     expect(tickBox().closest('label')!.className).toBe(
       'flex items-center gap-2 cursor-pointer mb-6 p-2 rounded-lg hover:qt-bg-surface-hover transition-colors',
     );
+  });
+
+  it('offers no reread when nothing would be left to read, and says why', async () => {
+    const { fixture } = await show();
+    choose(radios()[2]);
+    await settle(fixture);
+    fixture.componentInstance.rereadable.set(false);
+    await settle(fixture);
+    expect(radios().map((radio) => radio.value)).toEqual(['DELETE_MEMORIES', 'KEEP_MEMORIES']);
+    expect(radios()[0].checked).toBe(true);
+    expect(dialog()!.textContent).toContain('With this line struck out, nothing remains from which fresh memories might be drawn.');
+    button('Delete message').click();
+    expect(fixture.componentInstance.confirmations()).toEqual([{ action: 'DELETE_MEMORIES', rememberChoice: false }]);
+  });
+
+  it('takes no second click while the deletion is under way, and can still be left', async () => {
+    const { fixture } = await show((host) => host.busy.set(true));
+    expect(button('Deleting…').disabled).toBe(true);
+    expect(button('Cancel').disabled).toBe(false);
+    button('Deleting…').click();
+    expect(fixture.componentInstance.closes()).toBe(0);
+    button('Cancel').click();
+    pressKey('Escape');
+    await settle(fixture);
+    expect(fixture.componentInstance.confirmations()).toEqual([]);
+    expect(fixture.componentInstance.closes()).toBe(2);
   });
 
   it('confirms with the default action and nothing remembered', async () => {
@@ -177,6 +222,47 @@ describe('MemoryCascadeDialog', () => {
     expect(fixture.componentInstance.closes()).toBe(2);
     expect(fixture.componentInstance.confirmations()).toEqual([]);
     expect(document.body.textContent).not.toContain('Discard changes');
+  });
+
+  const warning = () => document.querySelector<HTMLElement>('[data-testid="memory-cascade-warning"]');
+
+  it('warns only when memories of other lines would go, and says how many', async () => {
+    const { fixture } = await show((host) => host.memoryCount.set(30));
+    expect(warning()).toBeNull();
+
+    const host = fixture.componentInstance;
+    const says = async (all: number, others: number) => {
+      host.memoryCount.set(all);
+      host.beyond.set(others);
+      await settle(fixture);
+      return warning()!.textContent;
+    };
+    expect(await says(30, 29)).toBe(
+      'Take heed: a turn is remembered all of a piece, and its memories all go together. 29 of these 30 belong to other lines of the turn, ' +
+        'not to the one you are deleting, and would be struck out too, unless you keep the memories.',
+    );
+    expect(warning()!.classList.contains('qt-alert-warning')).toBe(true);
+    expect(await says(2, 1)).toContain('1 of these 2 belongs to another line');
+    expect(await says(2, 2)).toContain('All 2 belong to other lines');
+    expect(await says(1, 1)).toContain('This one belongs to another line');
+  });
+
+  it('opens on the saved choice each time it is asked in spite of one, and marks it', async () => {
+    const { fixture } = await show((host) => {
+      host.beyond.set(1);
+      host.savedAction.set('REGENERATE_MEMORIES');
+    });
+    expect(radios().map((radio) => radio.checked)).toEqual([false, false, true]);
+    expect(radios().map((radio) => radio.closest('label')!.textContent!.includes('(your standing instruction)'))).toEqual([false, false, true]);
+
+    choose(radios()[1]);
+    tickBox().click();
+    fixture.componentInstance.open.set(false);
+    await settle(fixture);
+    fixture.componentInstance.open.set(true);
+    await settle(fixture);
+    expect(radios().map((radio) => radio.checked)).toEqual([false, false, true]);
+    expect(tickBox().checked).toBe(false);
   });
 
   it('keeps the last choice while it stays on the page, closed and reopened', async () => {

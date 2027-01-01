@@ -511,6 +511,34 @@ describe('a rewritten line whose turn already has a job (#1009)', () => {
     expect(backgroundJobs.create).toHaveBeenCalledWith(expect.objectContaining({ payload: reread }));
   });
 
+  // S7.P1: lines that joined a turn, whose own memories are to stay.
+  it('a reread from given lines on joins a waiting reread and never a live job', async () => {
+    const from = { ...live, backfill: true, reread: { messageIds: ['b2'], reason: 'message-cascade' as const, fromLinesOn: true } };
+    queued = [extraction('waiting', 'PENDING', live)];
+    expect(await enqueueMemoryExtraction(from)).toBe('job-123');
+    expect(backgroundJobs.updateQueuedPayload).not.toHaveBeenCalled();
+
+    queued = [extraction('waiting', 'PENDING', live), extraction('whole', 'PENDING', reread, 100)];
+    expect(await enqueueMemoryExtraction(from)).toBe('whole');
+    expect(backgroundJobs.updateQueuedPayload).toHaveBeenLastCalledWith('whole', 'PENDING', {
+      ...from, reread: { messageIds: ['a1', 'b2'], reason: 'message-cascade' },
+    });
+
+    queued = [extraction('earlier', 'PENDING', { ...from, reread: { ...from.reread, messageIds: ['b1'] } }, 100)];
+    expect(await enqueueMemoryExtraction(from)).toBe('earlier');
+    expect(backgroundJobs.updateQueuedPayload).toHaveBeenLastCalledWith('earlier', 'PENDING', {
+      ...from, reread: { messageIds: ['b1', 'b2'], reason: 'message-cascade', fromLinesOn: true },
+    });
+  });
+
+  it('no live job or backfill joins a reread from given lines on, which may read nothing', async () => {
+    queued = [extraction('from', 'PENDING', { ...live, backfill: true, reread: { messageIds: ['gone'], reason: 'message-cascade', fromLinesOn: true } }, 100)];
+    expect(await enqueueMemoryExtraction(live)).toBe('job-123');
+    expect(await enqueueMemoryExtraction({ ...live, backfill: true })).toBe('job-123');
+    expect(backgroundJobs.updateQueuedPayload).not.toHaveBeenCalled();
+    expect(await enqueueMemoryExtraction(reread)).toBe('from');
+  });
+
   it("a running reread's follow-up leaves a waiting live job alone and gets its own row", async () => {
     queued = [extraction('running', 'PROCESSING', reread, 100), extraction('waiting', 'PENDING', live)];
     // The job child's buffered write: it answers nothing, and may miss when the parent applies it.

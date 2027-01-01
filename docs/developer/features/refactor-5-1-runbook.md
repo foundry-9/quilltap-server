@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 198 of 550 rows have landed; the last is S1.P36 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 199 of 550 rows have landed; the last is S7.P1 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -225,7 +225,7 @@ Faults in lines, seats, the Courier, disguises, room pauses and the consoles, wh
 | S5.P2 | Check first, then act |  | B |  | #1220 (L085), #1221 (L089), #1222 (L095) | 2026-12-28 |
 | S1.P8 | A failed read is not kept, and does not undress a disguise |  | B |  | L003 (#1558), L004 (#1559) | 2026-12-31 |
 | S1.P7 | A scene close says which histories it could not file |  | B W |  | L007 (#1555) | 2026-12-31 |
-| S7.P1 | Deleting a message |  | B W |  | L122, L130, L136, L139 | |
+| S7.P1 | Deleting a message |  | B W |  | L122 (#1580), L130 (#1581), L136 (#1582), L139 (#1583) | 2027-01-01 |
 | S7.P2 | The Courier's paste |  | B W |  | L115, L129, L148, L157 | |
 | S7.P3 | The Courier's delta |  | B |  | L134 (#1538) | 2026-12-31 |
 | S7.P4 | Pausing a room |  | B |  | L121 (#1567), L142 (#1568), L149 (#1569), L153 (#1570) | 2026-12-31 |
@@ -1117,3 +1117,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2026-12-31 — S1.P4 landed after two rework rounds and a take-over. L030 was struck: S1.P10 had already fixed it, and its test passed before any change. Decided during the run: a project or group without a usable pointer never adopts a store that another project, group or character points at, a built-in store, or the own-named store of another owner that has lost its pointer; it gets its own back, another linked store nobody holds, or a new one. The row also made the character Repair action and the seeding of an absent `properties.json` read strictly. What it left is #1576.
 - 2026-12-31 — S7.P5 landed after two rework rounds; it gained the W flag (a spec for the refusal in the disguise dialog; no web source changed). It adds a refusal code, `TURN_IN_PROGRESS`, because the dialog turns `RUN_IN_PROGRESS` into "Pause it", which is wrong for a paused room. Decided during the run: a hand-back of a job that could not be written is remembered by claim and made again at the next start of the dispatcher, and, after the processor has given up on its child, when a start is asked for, at most once a minute while any stays owed. What it left is #1578.
 - 2026-12-31 — S1.P36 landed after two rework rounds and a take-over (private findings: see .claude/plans/).
+- 2027-01-01 — S7.P1 landed after two rework rounds and a take-over. The reason given for decision 1 of the chat-doors spec was found false during the run: a memory is stamped with its holder's own last line of the turn, not with the turn's last line, so "the whole turn's memories" is far more than the deleted line's in a long turn. Owner's ruling, 2027-01-01: "Have it delete all the turn's memories, but have it warn the user." Built: the delete question says how many of the turn's memories belong to other lines; a saved choice to delete still asks when there are any; the answer carries the number that was warned of, and the question comes back if it has grown. Decided during the run: a deleted opener's replies are read with the turn before, whose memories stay; a regenerated line does not ask. What it left is #1584.

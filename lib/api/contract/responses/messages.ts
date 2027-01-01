@@ -6,10 +6,22 @@
  * Data layer: types only.
  */
 
-/** `DELETE /api/v1/messages/[id]` when memories came from the message and the caller has not said what to do with them: nothing was deleted. */
+import type { EditedMessageMemorySourceKind } from '@/lib/schemas/message-edit-impact.types';
+import type { MemoryCascadeAction } from '@/lib/schemas/settings.types';
+
+/** `DELETE /api/v1/messages/[id]` when the person has to say first what becomes of the memories: nothing was deleted. */
 export interface MessageDeleteConfirmationResponse {
   requiresConfirmation: true;
+  /** The memories of the whole turn the message is in, without those that stay whatever is chosen. */
   memoryCount: number;
+  /** How many of them are tied to other messages of the turn, not to this one (or its swipe group). */
+  memoryCountBeyondLine: number;
+  /** The saved choice that is not followed without asking, since other messages' memories would go too; null when there is none, or when the person was asked and is asked again. */
+  savedAction: MemoryCascadeAction | null;
+  /** What formed them: the turn, a Carina answer or an established fact (`memorySubject` puts it in words). */
+  memorySource: EditedMessageMemorySourceKind | null;
+  /** Whether anything of the turn would be left to read again; false, `REGENERATE_MEMORIES` only removes. */
+  rereadable: boolean;
   /** The message, or every message of its swipe group. */
   messageIds: string[];
   isSwipeGroup: boolean;
@@ -21,6 +33,12 @@ export interface MessageDeletedResponse {
   requiresConfirmation?: never;
   success: true;
   memoriesDeleted: number;
+  /** The job that reads the rest of the turn again; null when there is none. */
+  memoryJobId: string | null;
+  /** The message is gone, but memories that were to go with it could not be removed; some or all may still be there. */
+  memoryDeleteFailed: boolean;
+  /** The message is gone, a reread of its turn was asked for, and none is coming. With `memoriesDeleted` 0 the old memories are still there. */
+  memoryRegenerateFailed: boolean;
 }
 
 /** `DELETE /api/v1/messages/[id]`: a confirmation request, or the deletion. */

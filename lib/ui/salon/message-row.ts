@@ -104,7 +104,7 @@ export function seenSentence(impact: MessageEditImpact): string {
 }
 
 /** What the memories were drawn from, as the notice names it. */
-export function memorySubject(impact: MessageEditImpact): string {
+export function memorySubject(impact: Pick<MessageEditImpact, 'memorySource'>): string {
   switch (impact.memorySource) {
     case 'turn': return 'the turn this line belongs to'
     case 'carina': return 'this answer'

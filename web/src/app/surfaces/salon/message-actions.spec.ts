@@ -115,8 +115,8 @@ describe('deleting a line', () => {
 
   it('asks what becomes of its memories, and deletes only on the answer', async () => {
     const server = new SalonServer([message('m-1', 'USER', 'Oh.')], {}, {
-      'DELETE /api/v1/messages/m-1': { requiresConfirmation: true, memoryCount: 3, isSwipeGroup: false },
-      'DELETE /api/v1/messages/m-1?memoryAction=KEEP_MEMORIES&skipConfirmation=true': { memoriesDeleted: 0 },
+      'DELETE /api/v1/messages/m-1': { requiresConfirmation: true, memoryCount: 3, memoryCountBeyondLine: 0, savedAction: null, isSwipeGroup: false },
+      'DELETE /api/v1/messages/m-1?memoryAction=KEEP_MEMORIES&skipConfirmation=true&warnedOf=0': { memoriesDeleted: 0 },
     });
     const { session } = await openSalon(BareSalon);
     await session.actions.deleteMessage('m-1');
@@ -128,13 +128,91 @@ describe('deleting a line', () => {
     expect(server.asked('DELETE', '/api/v1/messages')).toHaveLength(2);
   });
 
+  it.each(['DELETE_MEMORIES', 'REGENERATE_MEMORIES'] as const)('a saved %s goes to the server as saved, and a question it answers with is asked', async (saved) => {
+    const server = new SalonServer([message('m-1', 'ASSISTANT', 'Oh.')], {}, {
+      settings: { memoryCascadePreferences: { onMessageDelete: saved } },
+      [`DELETE /api/v1/messages/m-1?memoryAction=${saved}`]: {
+        requiresConfirmation: true, memoryCount: 30, memoryCountBeyondLine: 29, savedAction: saved, memorySource: 'turn', rereadable: true, isSwipeGroup: false,
+      },
+      [`DELETE /api/v1/messages/m-1?memoryAction=${saved}&skipConfirmation=true&warnedOf=29`]: { success: true, memoriesDeleted: 30 },
+    });
+    const { session, toasts, until } = await openSalon(BareSalon);
+    await until(() => expect(server.asked('GET', '/api/v1/settings/chat')).not.toEqual([]));
+    await session.actions.deleteMessage('m-1');
+    expect(session.actions.memoryQuestion()).toMatchObject({ memoryCount: 30, memoryCountBeyondLine: 29, savedAction: saved });
+    expect(session.messages()).toHaveLength(1);
+    await session.actions.answerMemoryQuestion(saved, false);
+    expect(session.messages()).toEqual([]);
+    expect(toasts.success).toHaveBeenCalledWith('Deleted message and 30 memories');
+  });
+
+  const answerOn = (warnedOf: number) => `/api/v1/messages/m-1?memoryAction=DELETE_MEMORIES&skipConfirmation=true&warnedOf=${warnedOf}`;
+  const question = (memoryCount: number, memoryCountBeyondLine: number) => ({
+    requiresConfirmation: true, memoryCount, memoryCountBeyondLine, savedAction: null, memorySource: 'turn', rereadable: true, isSwipeGroup: false, messageIds: ['m-1'],
+  });
+
+  it('asked anew by the server, it shows the new numbers, deletes nothing by itself, and goes by the next click', async () => {
+    const server = new SalonServer([message('m-1', 'ASSISTANT', 'Oh.')], {}, {
+      'DELETE /api/v1/messages/m-1': question(2, 1),
+      [`DELETE ${answerOn(1)}`]: question(22, 21),
+      [`DELETE ${answerOn(21)}`]: { success: true, memoriesDeleted: 22 },
+    });
+    const { session, toasts } = await openSalon(BareSalon);
+    await session.actions.deleteMessage('m-1');
+    await session.actions.answerMemoryQuestion('DELETE_MEMORIES', false);
+    expect(session.actions.memoryQuestion()).toMatchObject({ messageId: 'm-1', memoryCount: 22, memoryCountBeyondLine: 21 });
+    expect(session.actions.answeringMemoryQuestion()).toBe(false);
+    expect(session.messages()).toHaveLength(1);
+    expect(server.asked('DELETE', '/api/v1/messages')).toHaveLength(2);
+    expect(toasts.success).not.toHaveBeenCalled();
+    expect(toasts.warning).toHaveBeenCalledWith('More memories have gathered since you were asked, so the message still stands. Pray look over the new count.');
+
+    await session.actions.answerMemoryQuestion('DELETE_MEMORIES', false);
+    expect(session.messages()).toEqual([]);
+    expect(session.actions.memoryQuestion()).toBeNull();
+    expect(toasts.success).toHaveBeenCalledWith('Deleted message and 22 memories');
+  });
+
+  it.each([['none', null], ['another line’s', 'm-2']])('asked anew after the question was left, with %s open', async (_what, other) => {
+    let land!: (answer: Response) => void;
+    const server = new SalonServer([message('m-1', 'USER', 'Oh.'), message('m-2', 'USER', 'Ah.')], {}, {
+      'DELETE /api/v1/messages/m-1': question(2, 1),
+      'DELETE /api/v1/messages/m-2': question(1, 0),
+      [`DELETE ${answerOn(1)}`]: () => new Promise<Response>((resolve) => { land = resolve; }),
+    });
+    const { session, toasts } = await openSalon(BareSalon);
+    await session.actions.deleteMessage('m-1');
+    const answered = session.actions.answerMemoryQuestion('DELETE_MEMORIES', false);
+    await vi.waitFor(() => expect(server.asked('DELETE', answerOn(1))).toHaveLength(1));
+    session.actions.memoryQuestion.set(null);
+    if (other) await session.actions.deleteMessage(other);
+    land(jsonResponse(question(3, 2)));
+    await answered;
+    expect(session.actions.memoryQuestion()?.messageId).toBe(other ?? 'm-1');
+    expect(toasts.warning).toHaveBeenCalledTimes(1);
+    expect(session.messages()).toHaveLength(2);
+  });
+
+  it('a saved choice the server follows at once asks nothing, and says what went', async () => {
+    const server = new SalonServer([message('m-1', 'ASSISTANT', 'Oh.')], {}, {
+      settings: { memoryCascadePreferences: { onMessageDelete: 'DELETE_MEMORIES' } },
+      'DELETE /api/v1/messages/m-1?memoryAction=DELETE_MEMORIES': { success: true, memoriesDeleted: 1 },
+    });
+    const { session, toasts } = await openSalon(BareSalon);
+    await session.actions.deleteMessage('m-1');
+    expect(session.actions.memoryQuestion()).toBeNull();
+    expect(session.messages()).toEqual([]);
+    expect(server.asked('DELETE', '/api/v1/messages')).toHaveLength(1);
+    expect(toasts.success).toHaveBeenCalledWith('Deleted message and 1 memory');
+  });
+
   it.each([
     ['the settings have loaded', { memoryCascadePreferences: { onMessageDelete: 'ASK_EVERY_TIME', onSwipeRegenerate: 'KEEP_MEMORIES' } }],
     ['the settings have not loaded', {}],
   ])('remembers the answer and nothing else, when %s', async (_when, settings) => {
     const server = new SalonServer([message('m-1', 'USER', 'Oh.')], {}, {
       settings,
-      'DELETE /api/v1/messages/m-1': { requiresConfirmation: true, memoryCount: 3, isSwipeGroup: false },
+      'DELETE /api/v1/messages/m-1': { requiresConfirmation: true, memoryCount: 3, memoryCountBeyondLine: 0, savedAction: null, isSwipeGroup: false },
     });
     const { session } = await openSalon(BareSalon);
     await session.actions.deleteMessage('m-1');
@@ -142,6 +220,95 @@ describe('deleting a line', () => {
     expect(server.asked('PUT', '/api/v1/settings/chat').map((one) => one.body)).toEqual([
       { memoryCascadePreferences: { onMessageDelete: 'KEEP_MEMORIES' } },
     ]);
+  });
+
+  it.each([
+    ['they went', { memoriesDeleted: 1 }, 'success', 'Deleted message and 1 memory'],
+    ['a reread is coming', { memoriesDeleted: 2, memoryJobId: 'j' }, 'success', 'Deleted message and 2 memories; fresh ones are being drawn from what is left of the turn'],
+    ['they could not be removed', { memoriesDeleted: 0, memoryDeleteFailed: true }, 'error', 'The message is struck from the record, but its memories would not go quietly: the Commonplace Book may still hold them.'],
+    ['there is nothing to read them again with', { memoriesDeleted: 0, memoryRegenerateFailed: true }, 'error', 'The message is struck from the record, but no fresh memories could be drawn from what is left of the turn, so the old ones may still stand.'],
+    ['they went and the reread did not come', { memoriesDeleted: 2, memoryRegenerateFailed: true }, 'error', 'The message is struck from the record, and 2 memories with it, but no fresh ones could be drawn from what is left of the turn.'],
+  ] as const)('takes the line away and says what became of its memories: %s', async (_what, answer, kind, words) => {
+    new SalonServer([message('m-1', 'USER', 'Oh.')], {}, {
+      'DELETE /api/v1/messages/m-1': { requiresConfirmation: true, memoryCount: 2, memoryCountBeyondLine: 0, savedAction: null, memorySource: 'turn', isSwipeGroup: false },
+      'DELETE /api/v1/messages/m-1?memoryAction=REGENERATE_MEMORIES&skipConfirmation=true&warnedOf=0': { success: true, ...answer },
+    });
+    const { session, toasts } = await openSalon(BareSalon);
+    await session.actions.deleteMessage('m-1');
+    await session.actions.answerMemoryQuestion('REGENERATE_MEMORIES', false);
+    expect(session.messages()).toEqual([]);
+    expect(toasts[kind]).toHaveBeenCalledWith(words);
+  });
+
+  it('asks the server once when the answer is given twice', async () => {
+    const forced = '/api/v1/messages/m-1?memoryAction=DELETE_MEMORIES&skipConfirmation=true&warnedOf=0';
+    const server = new SalonServer([message('m-1', 'USER', 'Oh.')], {}, {
+      'DELETE /api/v1/messages/m-1': { requiresConfirmation: true, memoryCount: 2, memoryCountBeyondLine: 0, savedAction: null, memorySource: 'turn', rereadable: false, isSwipeGroup: false },
+      [`DELETE ${forced}`]: { success: true, memoriesDeleted: 2 },
+    });
+    const { session, toasts } = await openSalon(BareSalon);
+    await session.actions.deleteMessage('m-1');
+    expect(session.actions.memoryQuestion()?.rereadable).toBe(false);
+    const first = session.actions.answerMemoryQuestion('DELETE_MEMORIES', false);
+    expect(session.actions.answeringMemoryQuestion()).toBe(true);
+    await Promise.all([first, session.actions.answerMemoryQuestion('DELETE_MEMORIES', false)]);
+    expect(server.asked('DELETE', forced)).toHaveLength(1);
+    expect(toasts.error).not.toHaveBeenCalled();
+    expect(session.actions.answeringMemoryQuestion()).toBe(false);
+  });
+
+  it('can be left while the server is silent: the delete goes on, says how it ended, and leaves another question alone', async () => {
+    const forced = '/api/v1/messages/m-1?memoryAction=DELETE_MEMORIES&skipConfirmation=true&warnedOf=0';
+    const asks = { requiresConfirmation: true, memoryCount: 2, memoryCountBeyondLine: 0, savedAction: null, memorySource: 'turn', rereadable: false, isSwipeGroup: false };
+    let land!: (answer: Response) => void;
+    const server = new SalonServer([message('m-1', 'USER', 'Oh.'), message('m-2', 'USER', 'Ah.')], {}, {
+      'DELETE /api/v1/messages/m-1': asks,
+      'DELETE /api/v1/messages/m-2': asks,
+      [`DELETE ${forced}`]: () => new Promise<Response>((resolve) => { land = resolve; }),
+    });
+    const { session, toasts } = await openSalon(BareSalon);
+    await session.actions.deleteMessage('m-1');
+    const answered = session.actions.answerMemoryQuestion('DELETE_MEMORIES', false);
+    await vi.waitFor(() => expect(server.asked('DELETE', forced)).toHaveLength(1));
+    session.actions.memoryQuestion.set(null);
+
+    await session.actions.deleteMessage('m-2');
+    expect(session.actions.answeringMemoryQuestion()).toBe(false);
+    land(jsonResponse({ success: true, memoriesDeleted: 2 }));
+    await answered;
+    expect(toasts.success).toHaveBeenCalledWith('Deleted message and 2 memories');
+    expect(session.messages().map((m) => m.id)).toEqual(['m-2']);
+    expect(session.actions.memoryQuestion()?.messageId).toBe('m-2');
+    expect(server.asked('DELETE', forced)).toHaveLength(1);
+  });
+
+  it('deletes nothing when it was left while the choice was being saved', async () => {
+    let land!: (answer: Response) => void;
+    const server = new SalonServer([message('m-1', 'USER', 'Oh.')], {}, {
+      'DELETE /api/v1/messages/m-1': { requiresConfirmation: true, memoryCount: 2, memoryCountBeyondLine: 0, savedAction: null, memorySource: 'turn', rereadable: false, isSwipeGroup: false },
+      'PUT /api/v1/settings/chat': () => new Promise<Response>((resolve) => { land = resolve; }),
+    });
+    const { session } = await openSalon(BareSalon);
+    await session.actions.deleteMessage('m-1');
+    const answered = session.actions.answerMemoryQuestion('DELETE_MEMORIES', true);
+    await vi.waitFor(() => expect(server.asked('PUT', '/api/v1/settings/chat')).toHaveLength(1));
+    session.actions.memoryQuestion.set(null);
+    land(jsonResponse({}));
+    await answered;
+    expect(server.asked('DELETE', '/api/v1/messages')).toHaveLength(1);
+    expect(session.messages()).toHaveLength(1);
+  });
+
+  it('keeps the line on the page when the delete fails', async () => {
+    new SalonServer([message('m-1', 'USER', 'Oh.')], {}, {
+      'DELETE /api/v1/messages/m-1': { requiresConfirmation: true, memoryCount: 2, memoryCountBeyondLine: 0, savedAction: null, memorySource: 'turn', isSwipeGroup: false },
+      'DELETE /api/v1/messages/m-1?memoryAction=DELETE_MEMORIES&skipConfirmation=true&warnedOf=0': () => jsonResponse({}, 500),
+    });
+    const { session, toasts } = await openSalon(BareSalon);
+    await session.actions.deleteMessage('m-1');
+    await session.actions.answerMemoryQuestion('DELETE_MEMORIES', false);
+    expect(session.messages()).toHaveLength(1);
+    expect(toasts.error).toHaveBeenCalledWith('Failed to delete message');
   });
 
   it('counts the swipes that go with it', async () => {
@@ -191,12 +358,23 @@ describe('resending a line', () => {
   it('really deletes a line that memories hang on, and keeps the memories', async () => {
     const forced = '/api/v1/messages/m-2?memoryAction=KEEP_MEMORIES&skipConfirmation=true';
     const server = new SalonServer(lost(), {}, {
-      'DELETE /api/v1/messages/m-2': { requiresConfirmation: true, memoryCount: 1, isSwipeGroup: false },
+      'DELETE /api/v1/messages/m-2': { requiresConfirmation: true, memoryCount: 1, memoryCountBeyondLine: 0, savedAction: null, isSwipeGroup: false },
       [`DELETE ${forced}`]: { memoriesDeleted: 0 },
     });
     const { session } = await openSalon(BareSalon);
     await session.resend(session.messages()[1]);
     expect(server.asked('DELETE', forced)).toHaveLength(1);
+  });
+
+  it('removes a blank reply without a question, though its turn has memories', async () => {
+    const blank = '/api/v1/messages/m-3?memoryAction=KEEP_MEMORIES&skipConfirmation=true';
+    const server = new SalonServer([...lost(), message('m-3', 'ASSISTANT', '')], {}, {
+      'DELETE /api/v1/messages/m-2': { success: true, memoriesDeleted: 0 },
+      [`DELETE ${blank}`]: { success: true, memoriesDeleted: 0 },
+    });
+    const { session } = await openSalon(BareSalon);
+    await session.resend(session.messages()[1]);
+    expect(server.asked('DELETE', blank)).toHaveLength(1);
   });
 
   it('leaves everything where it is when the line cannot be deleted', async () => {

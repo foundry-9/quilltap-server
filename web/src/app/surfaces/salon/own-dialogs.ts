@@ -64,6 +64,11 @@ import { SaveImageDialog, type SaveImageRequest } from './save-image-dialog';
     <qt-memory-cascade-dialog
       [open]="actions.memoryQuestion() !== null"
       [memoryCount]="actions.memoryQuestion()?.memoryCount ?? 0"
+      [memoryCountBeyondLine]="actions.memoryQuestion()?.memoryCountBeyondLine ?? 0"
+      [savedAction]="actions.memoryQuestion()?.savedAction ?? null"
+      [memorySource]="actions.memoryQuestion()?.memorySource ?? null"
+      [rereadable]="actions.memoryQuestion()?.rereadable ?? true"
+      [busy]="actions.answeringMemoryQuestion()"
       [isSwipeGroup]="actions.memoryQuestion()?.isSwipeGroup ?? false"
       [swipeCount]="actions.memoryQuestion()?.swipeCount ?? 1"
       (closed)="actions.memoryQuestion.set(null)"

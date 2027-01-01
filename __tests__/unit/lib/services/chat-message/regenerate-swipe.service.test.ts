@@ -77,6 +77,8 @@ import { runSwipeRegeneration } from '@/lib/services/chat-message/regenerate-swi
 import { stopActiveTurns } from '@/lib/chat/turn-control'
 import { allowRunsAfterUnlock, stopRunsForLock } from '@/lib/process/stoppable-runs'
 import { resolveRespondingParticipant } from '@/lib/services/chat-message/participant-resolver.service'
+import type { StoredLineMemory } from '@/lib/database/repositories/memories.repository'
+import { useFakeRepositories } from '@/__tests__/helpers/fake-repositories'
 import type { MessageEvent, ChatMetadataBase } from '@/lib/schemas/types'
 import { getRepositories } from '@/lib/repositories/factory'
 import { getInstanceSettings } from '@/lib/instance-settings'
@@ -383,8 +385,8 @@ describe('regenerateMessageAsSwipe', () => {
       yield { content: '', reasoningContent: 'thinking only', done: false }
       yield { content: '', done: true, usage: { totalTokens: 3, promptTokens: 3, completionTokens: 0 } }
     })
-    const findBySourceMessageId = jest.fn(async () => [{ id: 'mem-1' }])
-    const repos = buildRepos({ memories: { findBySourceMessageId } })
+    const findBySourceMessageIds = jest.fn(async () => [{ id: 'mem-1' }])
+    const repos = buildRepos({ memories: { findBySourceMessageIds } })
     const target = makeMessage('msg-abigail', 'ASSISTANT', now + 100, 'p-abigail')
 
     await expect(regenerateMessageAsSwipe({
@@ -397,7 +399,7 @@ describe('regenerateMessageAsSwipe', () => {
 
     expect((repos as any).chats.addMessage).not.toHaveBeenCalled()
     expect((repos as any).chats.updateMessage).not.toHaveBeenCalled()
-    expect(findBySourceMessageId).not.toHaveBeenCalled()
+    expect(findBySourceMessageIds).not.toHaveBeenCalled()
     expect(enqueueConversationRender).not.toHaveBeenCalled()
   })
 
@@ -435,8 +437,8 @@ describe('regenerateMessageAsSwipe', () => {
     }
 
     it('retires the replaced line\'s memories and enqueues extraction over the stored transcript', async () => {
-      const findBySourceMessageId = jest.fn(async () => [{ id: 'mem-1' }])
-      const repos = buildRepos({ memories: { findBySourceMessageId } }) as any
+      const findBySourceMessageIds = jest.fn(async () => [{ id: 'mem-1' }])
+      const repos = buildRepos({ memories: { findBySourceMessageIds } }) as any
       let stored: MessageEvent[] = [opener, target]
       repos.chats.addMessage.mockImplementation(async (_chatId: string, m: MessageEvent) => { stored = [...stored, m] })
       repos.chats.getMessages.mockImplementation(async () => stored)
@@ -453,7 +455,7 @@ describe('regenerateMessageAsSwipe', () => {
       expect(options).toEqual({ reason: 'swipe-regenerate' })
       // The helper retired them; no second retire beside it.
       expect(retireMemories).not.toHaveBeenCalled()
-      expect(findBySourceMessageId).not.toHaveBeenCalled()
+      expect(findBySourceMessageIds).not.toHaveBeenCalled()
     })
 
     it('treats REGENERATE_MEMORIES the same way', async () => {
@@ -475,22 +477,31 @@ describe('regenerateMessageAsSwipe', () => {
     })
 
     it('neither retires nor extracts under KEEP_MEMORIES', async () => {
-      const findBySourceMessageId = jest.fn(async () => [{ id: 'mem-1' }])
-      const repos = buildRepos({ ...cascade('KEEP_MEMORIES'), memories: { findBySourceMessageId } })
+      const findBySourceMessageIds = jest.fn(async () => [{ id: 'mem-1' }])
+      const repos = buildRepos({ ...cascade('KEEP_MEMORIES'), memories: { findBySourceMessageIds } })
       await regenerateMessageAsSwipe({ repos, userId: 'user-1', chat, targetMessage: target, allMessages: [opener, target] })
       expect(regenerateEditedMessageMemories).not.toHaveBeenCalled()
       expect(retireMemories).not.toHaveBeenCalled()
-      expect(findBySourceMessageId).not.toHaveBeenCalled()
+      expect(findBySourceMessageIds).not.toHaveBeenCalled()
     })
 
     it('still retires the replaced line\'s memories when nothing can extract the new one', async () => {
       regenerateEditedMessageMemories.mockResolvedValueOnce({ memoriesRetired: 0, jobId: null })
-      const findBySourceMessageId = jest.fn(async () => [
-        { id: 'mem-1' }, { id: 'mem-2' }, { id: 'from-a-close', sceneCloseId: 'close-1' }, { id: 'keystone', keystone: true },
-      ])
-      const repos = buildRepos({ memories: { findBySourceMessageId } })
-      await regenerateMessageAsSwipe({ repos, userId: 'user-1', chat, targetMessage: target, allMessages: [opener, target] })
-      expect(findBySourceMessageId).toHaveBeenCalledWith('msg-abigail')
+      const row = (id: string, extra: Partial<StoredLineMemory> = {}): StoredLineMemory => ({
+        id, sourceMessageId: 'msg-abigail', characterId: 'char-1', kind: 'semantic', source: 'AUTO', tier: 'hot',
+        sceneCloseId: null, keystone: false, keywords: [], ...extra,
+      })
+      const fake = useFakeRepositories({
+        chats: { addMessage: jest.fn(), updateMessage: jest.fn(), update: jest.fn(), getMessages: async () => [] },
+        memoryExtractionCursors: { updateForSwipeGroup: async () => 0 },
+        memories: {
+          findBySourceMessageIds: async () => [
+            row('mem-1'), row('mem-2'), row('from-a-close', { sceneCloseId: 'close-1' }), row('keystone', { keystone: true }),
+          ],
+        },
+      })
+      await regenerateMessageAsSwipe({ repos: fake.container, userId: 'user-1', chat, targetMessage: target, allMessages: [opener, target] })
+      expect(fake.mocks.memories.findBySourceMessageIds).toHaveBeenCalledWith(['msg-abigail'])
       expect(retireMemories).toHaveBeenCalledWith(['mem-1', 'mem-2'], { reason: 'swipe-regenerate' })
     })
 

@@ -1,7 +1,8 @@
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
 
 import { getErrorMessage } from '@/lib/error-utils';
-import type { MessageEditImpact } from '@/lib/schemas/message-edit-impact.types';
+import type { MessageDeleteConfirmationResponse, MessageDeletedResponse } from '@/lib/api/contract/responses/messages';
+import type { EditedMessageMemorySourceKind, MessageEditImpact } from '@/lib/schemas/message-edit-impact.types';
 import type { MemoryCascadeAction } from '@/lib/schemas/settings.types';
 import { canResendMessage } from '@/lib/ui/salon/resend-target';
 import type { Message } from '@/lib/ui/salon/types';
@@ -23,9 +24,30 @@ export interface EditImpactState {
 /** A delete that has to ask what becomes of the memories. */
 export interface MemoryCascadeQuestion {
   messageId: string;
+  /** The whole turn's. */
   memoryCount: number;
+  /** Those of them that belong to other lines of the turn. */
+  memoryCountBeyondLine: number;
+  /** The saved choice that was not followed without asking. */
+  savedAction: MemoryCascadeAction | null;
+  memorySource: EditedMessageMemorySourceKind | null;
+  /** Whether anything of the turn would be left to draw fresh memories from. */
+  rereadable: boolean;
   isSwipeGroup: boolean;
   swipeCount?: number;
+}
+
+function questionAbout(messageId: string, asked: MessageDeleteConfirmationResponse): MemoryCascadeQuestion {
+  return {
+    messageId,
+    memoryCount: asked.memoryCount,
+    memoryCountBeyondLine: asked.memoryCountBeyondLine,
+    savedAction: asked.savedAction,
+    memorySource: asked.memorySource,
+    rereadable: asked.rereadable,
+    isSwipeGroup: asked.isSwipeGroup,
+    swipeCount: Array.isArray(asked.messageIds) ? asked.messageIds.length : undefined,
+  };
 }
 
 /** What the actions ask of the page around the transcript. */
@@ -68,6 +90,13 @@ export class MessageActions {
   readonly regenerateMemories = signal(true);
   readonly sourceViews = signal<ReadonlySet<string>>(new Set());
   readonly memoryQuestion = signal<MemoryCascadeQuestion | null>(null);
+  /** The questions whose answer is being carried out; one that was left stays until its request answers. */
+  private readonly answering = signal<ReadonlySet<MemoryCascadeQuestion>>(new Set());
+  /** The answer to the open {@link memoryQuestion} is being carried out. */
+  readonly answeringMemoryQuestion = computed(() => {
+    const question = this.memoryQuestion();
+    return question !== null && this.answering().has(question);
+  });
   /** The words the open editor began with. */
   private original = '';
 
@@ -150,38 +179,44 @@ export class MessageActions {
     if (!confirmed) return;
 
     const preference = this.settings.data()?.memoryCascadePreferences?.onMessageDelete || 'ASK_EVERY_TIME';
-    if (preference !== 'ASK_EVERY_TIME') {
-      await this.deleteWithMemories(messageId, preference);
-      return;
-    }
     const next = this.lineAfter(messageId);
     try {
-      const { ok, result } = await askDeleteMessage(messageId);
+      const { ok, result } = await askDeleteMessage(messageId, preference === 'ASK_EVERY_TIME' ? undefined : preference);
       if (result.requiresConfirmation) {
-        this.memoryQuestion.set({
-          messageId,
-          memoryCount: result.memoryCount,
-          isSwipeGroup: result.isSwipeGroup,
-          swipeCount: Array.isArray(result.messageIds) ? result.messageIds.length : undefined,
-        });
+        this.memoryQuestion.set(questionAbout(messageId, result));
         return;
       }
       if (!ok) throw new Error('Failed to delete message');
       this.removed(messageId, next);
+      this.sayWhatWent(result);
     } catch (err) {
       this.toasts.error(getErrorMessage(err, 'Failed to delete message'));
     }
   }
 
-  /** The answer to {@link memoryQuestion}; a remembered one is kept in the chat settings. */
+  /**
+   * The answer to {@link memoryQuestion}; a remembered one is kept in the chat
+   * settings. The server asks anew when more would go than the person was shown;
+   * that question takes this one's place and waits for another click.
+   */
   async answerMemoryQuestion(action: MemoryCascadeAction, remember: boolean): Promise<void> {
     const question = this.memoryQuestion();
-    if (!question) return;
-    if (remember) {
-      await this.settingsWriter.save({ memoryCascadePreferences: { onMessageDelete: action } });
+    // A second click while the first is out would delete a line that is gone.
+    if (!question || this.answeringMemoryQuestion()) return;
+    this.answering.update((open) => new Set(open).add(question));
+    try {
+      if (remember) {
+        await this.settingsWriter.save({ memoryCascadePreferences: { onMessageDelete: action } });
+        // Left while the choice was being saved: the line was not to go after all.
+        if (this.memoryQuestion() !== question) return;
+      }
+      const again = await this.deleteWithMemories(question, action);
+      if (again) this.toasts.warning('More memories have gathered since you were asked, so the message still stands. Pray look over the new count.');
+      // Another line may be asked about by now. One that was left is asked about again, as the delete was given.
+      this.memoryQuestion.update((open) => (open === question || open === null ? again : open));
+    } finally {
+      this.answering.update((open) => new Set([...open].filter((one) => one !== question)));
     }
-    await this.deleteWithMemories(question.messageId, action);
-    this.memoryQuestion.set(null);
   }
 
   canResend(messageId: string): boolean {
@@ -194,7 +229,10 @@ export class MessageActions {
     const at = rows.findIndex((m) => m.id === message.id);
     if (at === -1) return;
     for (const row of rows.slice(at + 1)) {
-      if (row.role === 'ASSISTANT' && !row.content?.trim()) await askDeleteMessage(row.id).catch(() => undefined);
+      // A blank reply formed no memories; those of its turn are the line's, which keeps them below.
+      if (row.role === 'ASSISTANT' && !row.content?.trim()) {
+        await deleteMessageWithMemories(row.id, 'KEEP_MEMORIES').catch(() => undefined);
+      }
     }
     try {
       const { ok, result } = await askDeleteMessage(message.id);
@@ -242,16 +280,37 @@ export class MessageActions {
     });
   }
 
-  private async deleteWithMemories(messageId: string, action: MemoryCascadeAction): Promise<void> {
+  /** Delete the line by the answer to `question`. Answers the question the server asks instead, if it does. */
+  private async deleteWithMemories(question: MemoryCascadeQuestion, action: MemoryCascadeAction): Promise<MemoryCascadeQuestion | null> {
+    const { messageId } = question;
     const next = this.lineAfter(messageId);
     try {
-      const { memoriesDeleted } = await deleteMessageWithMemories(messageId, action);
+      const deleted = await deleteMessageWithMemories(messageId, action, question.memoryCountBeyondLine);
+      // The saved choice is still the one the dialog opened on and marked.
+      if (deleted.requiresConfirmation) return { ...questionAbout(messageId, deleted), savedAction: question.savedAction };
       this.removed(messageId, next);
-      if (memoriesDeleted > 0) {
-        this.toasts.success(`Deleted message and ${memoriesDeleted} ${memoriesDeleted === 1 ? 'memory' : 'memories'}`);
-      }
+      this.sayWhatWent(deleted);
     } catch (err) {
       this.toasts.error(getErrorMessage(err, 'Failed to delete message'));
+    }
+    return null;
+  }
+
+  /** The line is gone; say what became of the memories, and which half failed if one did. */
+  private sayWhatWent(deleted: MessageDeletedResponse): void {
+    const count = deleted.memoriesDeleted;
+    const memories = `${count} ${count === 1 ? 'memory' : 'memories'}`;
+    if (deleted.memoryDeleteFailed) {
+      this.toasts.error('The message is struck from the record, but its memories would not go quietly: the Commonplace Book may still hold them.');
+    } else if (deleted.memoryRegenerateFailed) {
+      this.toasts.error(
+        count > 0
+          ? `The message is struck from the record, and ${memories} with it, but no fresh ones could be drawn from what is left of the turn.`
+          : 'The message is struck from the record, but no fresh memories could be drawn from what is left of the turn, so the old ones may still stand.',
+      );
+    } else if (count > 0) {
+      const drawing = deleted.memoryJobId ? '; fresh ones are being drawn from what is left of the turn' : '';
+      this.toasts.success(`Deleted message and ${memories}${drawing}`);
     }
   }
 

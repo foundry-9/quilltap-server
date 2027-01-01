@@ -91,6 +91,13 @@ export interface TurnTranscript {
   /** The most recent ASSISTANT message ID in the turn — used as sourceMessageId on derived memories. */
   latestAssistantMessageId: string | null
   /**
+   * The last line of the new part that says something: what a listener's
+   * memories are stamped with. Not {@link latestAssistantMessageId}, which can
+   * be a blank reply, and a blank line's memories are no part of the turn's.
+   * Absent on a transcript built by hand.
+   */
+  latestContributionMessageId?: string | null
+  /**
    * Wall-clock anchor for the whole turn: `createdAt` of the most recent
    * message collected (opener or assistant). Feeds the extraction CLOCK and
    * the fallback `occurredAt` stamp. Null when nothing carried a timestamp.
@@ -144,6 +151,32 @@ export function findAutonomousTurnAnchorMessageId(messages: MessageEvent[]): str
 
 export function isAutonomousTurnAnchor(m: MessageEvent): boolean {
   return m.type === 'message' && m.role === 'ASSISTANT' && !m.systemSender && !m.isSilentMessage && !!m.participantId
+}
+
+/**
+ * Whether extraction reads words from a line: a user's or a seat's, and not a
+ * staff row, a tool row, a silent line or a reply that came back blank. A line
+ * it reads nothing from formed no memory. {@link buildTurnTranscript} goes by it.
+ */
+export function isReadByExtraction(m: MessageEvent): boolean {
+  return (opensTurn(m) || isAutonomousTurnAnchor(m)) && m.content.trim() !== ''
+}
+
+/** The character seat a line was said from, or null. */
+function characterSeatOf(m: MessageEvent, participants: readonly ChatParticipantBase[]): ChatParticipantBase | null {
+  const seat = participants.find(p => p.id === m.participantId)
+  return seat?.type === 'CHARACTER' && seat.characterId ? seat : null
+}
+
+/**
+ * Whether a line alone gives a turn something to form memories from: a
+ * character's reply, or a user's line said as a character the user plays. Of a
+ * turn with no such line nothing is extracted. {@link buildTurnTranscript} goes
+ * by it.
+ */
+export function isCharacterContribution(m: MessageEvent, participants: readonly ChatParticipantBase[]): boolean {
+  const seat = isReadByExtraction(m) ? characterSeatOf(m, participants) : null
+  return !!seat && (!opensTurn(m) || seat.controlledBy === 'user')
 }
 
 /** How a turn is addressed for extraction: its USER opener, and (autonomous rooms) the message that closes it. */
@@ -350,7 +383,7 @@ export function buildTurnTranscript(
         turnTimestamp = m.createdAt ?? turnTimestamp
         // Files sent with no words (#1094) open the turn, but nobody said
         // anything: no user message, and no slice to form a memory from.
-        if (!m.content.trim()) continue
+        if (!isReadByExtraction(m)) continue
         // An opener posted as established fact reaches the extractor framed,
         // so it is remembered as a fact of the world, not as the user's claim.
         userMessage = m.isEstablishedFact ? frameEstablishedFact(m.content, { kind: 'seat', voice: 'plain' }) : m.content
@@ -361,13 +394,8 @@ export function buildTurnTranscript(
         // userCharacterId option, which is just the first user-controlled
         // participant). Built before the forward walk; prepended below so it
         // reads first chronologically.
-        const openerParticipant = participants.find(p => p.id === m.participantId)
-        if (
-          openerParticipant?.type === 'CHARACTER' &&
-          openerParticipant.controlledBy === 'user' &&
-          openerParticipant.characterId
-        ) {
-          const character = participantCharacters.get(openerParticipant.characterId)
+        if (isCharacterContribution(m, participants)) {
+          const character = participantCharacters.get(characterSeatOf(m, participants)!.characterId!)
           if (character) {
             userSlice = {
               characterId: character.id,
@@ -385,23 +413,18 @@ export function buildTurnTranscript(
       continue
     }
 
-    if (m.role === 'USER' && !m.systemSender) {
+    if (opensTurn(m)) {
       end = index
       break
     }
 
-    if (m.systemSender) continue
-    if (m.role !== 'ASSISTANT') continue
-    if (m.isSilentMessage) continue
-    if (!m.participantId) continue
-
-    const participant = participants.find(p => p.id === m.participantId)
-    if (!participant || participant.type !== 'CHARACTER' || !participant.characterId) continue
-
-    const character = participantCharacters.get(participant.characterId)
+    if (!isAutonomousTurnAnchor(m)) continue
+    const seat = characterSeatOf(m, participants)
+    const character = seat && participantCharacters.get(seat.characterId!)
     if (!character) continue
 
-    lines.push({ message: m, index, character })
+    // A blank reply says nothing, but it holds its place as the turn's last line.
+    if (isCharacterContribution(m, participants)) lines.push({ message: m, index, character })
     latestAssistantMessageId = m.id
     turnTimestamp = m.createdAt ?? turnTimestamp
 
@@ -424,6 +447,8 @@ export function buildTurnTranscript(
   // inside the turn it is context too.
   if (userSlice) (bounded ? priorSlices : materialSlices).unshift(userSlice)
 
+  const latestContributionMessageId = material.at(-1)?.message.id ?? (bounded ? null : userSlice?.contributingMessageIds[0]) ?? null
+
   return {
     turnOpenerMessageId: options.turnOpenerMessageId,
     userMessage,
@@ -434,6 +459,7 @@ export function buildTurnTranscript(
     characterSlices: materialSlices,
     ...(priorSlices.length > 0 ? { priorSlices } : {}),
     latestAssistantMessageId,
+    latestContributionMessageId,
     turnTimestamp,
   }
 }

@@ -49,4 +49,5 @@ export const swipeQuery = z.object({
 export const deleteMessageQuery = z.object({
   memoryAction: z.string().optional(),
   skipConfirmation: z.string().optional(),
+  warnedOf: z.string().optional(),
 });

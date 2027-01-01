@@ -1004,13 +1004,21 @@ describe('a turn\'s own job that runs after its opener was deleted (#1130)', () 
     await repos().backgroundJobs.markCompleted(own.id);
     await runJob(live);
     expect(selfReads().flatMap((r) => r.lines)).toEqual(['s2']);
-    expect(await runWaiting()).toEqual([{ lines: ['u2', 'b2', 'b3', 's2'], prior: [] }]);
+    expect(await runWaiting()).toEqual([{ lines: ['b3', 's2'], prior: ['u2', 'b2'] }]);
   });
 
-  it.each([
-    ['a reread', { backfill: true, reread: { messageIds: ['b3'], reason: 'message-edit' } }],
-    ['a backfill', { backfill: true }],
-  ])('has the joined turn read whole, once, when it was %s', async (_case, payload) => {
+  it('has only the lines that joined read again when it was a reread: the turn before keeps its memories (S7.P1)', async () => {
+    await newChat(3);
+    await runJob(await turnJob('u2'));
+    const old = (await repos().memories.findBySourceMessageId(ids.b2)).map((m) => m.id);
+    await turnJob('u3', failed, { backfill: true, reread: { messageIds: [ids.b3], reason: 'message-edit' } });
+    await remove('u3');
+    expect(await runWaiting()).toEqual([{ lines: ['b3'], prior: ['u2', 'b2'] }]);
+    expect((await repos().memories.findBySourceMessageId(ids.b2)).map((m) => m.id)).toEqual(old);
+  });
+
+  it('has the joined turn read whole, once, when it was a backfill', async () => {
+    const payload = { backfill: true };
     await newChat(3);
     await runJob(await turnJob('u2'));
     const old = (await repos().memories.findBySourceMessageId(ids.b2)).map((m) => m.id);

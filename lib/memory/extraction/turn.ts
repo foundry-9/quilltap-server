@@ -62,7 +62,7 @@ export interface TurnExtractionResult extends PassResult {
    * The turn's messages up to the last line read, in the chat's order, opener
    * included ({@link messagesRead}): the turn's position is placed by whichever
    * of them is left, should the last one be deleted (#1127). For a turn closed
-   * by an anchor, only what this job read itself: such a turn can be a whole
+   * by an anchor, and a reread that starts past a given line, only what this job read itself: such a turn can be a whole
    * room, and a line before the job's own may still be unread.
    */
   readMessageIds: string[]
@@ -310,7 +310,7 @@ export async function runTurnExtraction(ctx: ExtractionContext, locator: TurnLoc
   if (!result.withheld) await advanceTurnCursor(ctx, transcript, readMessageIds, locator.reread ? bound : null)
   return {
     ...result,
-    readMessageIds: locator.extractionAnchorMessageId ? await readByThisJob(ctx, readMessageIds, after) : readMessageIds,
+    readMessageIds: locator.extractionAnchorMessageId || (locator.reread && bound) ? await readByThisJob(ctx, readMessageIds, after) : readMessageIds,
   }
 }
 

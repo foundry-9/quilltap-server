@@ -53,17 +53,24 @@ export const JoinedTurnSchema = z.object({
 export type JoinedTurn = z.infer<typeof JoinedTurnSchema>;
 
 /**
- * Marks a turn extraction asked for by an edited line or a swipe re-roll
- * (#1009). The turn is read whole and exactly once, so such a request takes
- * the place of a waiting job of the turn, waits for a running one, and retires
- * what that one wrote before it reads (`retireTurnMemoriesBeforeReread`,
- * `lib/services/chat-message/message-edit-impact.ts`).
+ * Marks a turn extraction asked for by an edited line, a swipe re-roll or a
+ * deleted line (#1009). The turn is read whole (or from `fromLinesOn`) and
+ * exactly once, so such a request takes the place of a waiting job of the turn,
+ * waits for a running one, and retires what that one wrote before it reads
+ * (`retireTurnMemoriesBeforeReread`, `lib/services/chat-message/message-edit-impact.ts`).
  */
 export const TurnRereadPayloadSchema = z.object({
-  /** The rewritten lines: the edited message, or the variant a re-roll replaced. */
+  /** The rewritten lines: the edited message, the variant a re-roll replaced, or a line that is left and the deleted ones. */
   messageIds: z.array(z.string()),
   /** Why the old memories go, for `retireMemories`. */
-  reason: z.enum(['message-edit', 'swipe-regenerate']),
+  reason: z.enum(['message-edit', 'swipe-regenerate', 'message-cascade']),
+  /**
+   * Retire and read only from the first of `messageIds` that is still in the
+   * chat to the end of its turn: lines that joined the turn when their own
+   * opener was deleted, beside memories of the turn that are to stay. With none
+   * left nothing is read, and only what is stamped with them is retired.
+   */
+  fromLinesOn: z.boolean().optional(),
 });
 export type TurnRereadPayload = z.infer<typeof TurnRereadPayloadSchema>;
 

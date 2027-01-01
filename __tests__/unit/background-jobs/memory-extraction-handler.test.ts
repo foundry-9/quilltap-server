@@ -22,7 +22,7 @@ import { CheapLLMTaskLostError } from '@/lib/memory/cheap-llm-tasks';
 import { createMemoryExtractionEvent } from '@/lib/services/system-events.service';
 import { estimateMessageCost } from '@/lib/services/cost-estimation.service';
 import { enqueueMemoryExtraction, joinedTurnOf, recordTurnReadThrough, turnExtractionWaitUntil, turnReadThrough } from '@/lib/background-jobs/queue-service';
-import { retireTurnMemoriesBeforeReread } from '@/lib/services/chat-message/message-edit-impact';
+import { rereadStart, retireTurnMemoriesBeforeReread } from '@/lib/services/chat-message/message-edit-impact';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 jest.mock('@/lib/logger', () => {
@@ -85,6 +85,7 @@ jest.mock('@/lib/background-jobs/queue-service', () => ({
 
 jest.mock('@/lib/services/chat-message/message-edit-impact', () => ({
   retireTurnMemoriesBeforeReread: jest.fn().mockResolvedValue(0),
+  rereadStart: jest.fn(async (payload: { extractAfterMessageId?: string | null }) => payload.extractAfterMessageId ?? null),
 }));
 
 const mockGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>;
@@ -350,9 +351,17 @@ describe('handleMemoryExtraction (per-turn)', () => {
     jest.mocked(joinedTurnOf).mockResolvedValueOnce({ turnOpenerMessageId: 'user-msg-0', lineIds: ['assistant-msg-1'] });
     await handleMemoryExtraction(buildJob({ backfill: true, reread: { messageIds: ['assistant-msg-1'], reason: 'message-edit' } }) as any);
     expect(enqueueMemoryExtraction).toHaveBeenCalledWith(
-      expect.objectContaining({ turnOpenerMessageId: 'user-msg-0', reread: { messageIds: ['assistant-msg-1'], reason: 'message-edit' } }),
+      expect.objectContaining({ turnOpenerMessageId: 'user-msg-0', reread: { messageIds: ['assistant-msg-1'], reason: 'message-edit', fromLinesOn: true } }),
       expect.objectContaining({ skipDedupCheck: true }),
     );
+  });
+
+  it('ends without a call when none of a reread\'s lines is left', async () => {
+    jest.mocked(rereadStart).mockResolvedValueOnce(undefined);
+    await handleMemoryExtraction(buildJob({ backfill: true, reread: { messageIds: ['gone'], reason: 'message-cascade', fromLinesOn: true } }) as any);
+    expect(mockBuildContext).not.toHaveBeenCalled();
+    expect(mockRunTurn).not.toHaveBeenCalled();
+    expect(enqueueMemoryExtraction).not.toHaveBeenCalled();
   });
 
   it('does not ask where the turn went when it was read', async () => {

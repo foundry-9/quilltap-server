@@ -40,6 +40,11 @@ export interface MergeRule<P> {
   /** Required, no default: see {@link JobAbsorbs}. */
   absorbs: JobAbsorbs | ((payload: P) => JobAbsorbs);
   /**
+   * Whether a request may join a job of its key at all; absent, it always may.
+   * For the one that asks for less than a waiting job's payload can be given.
+   */
+  mayJoin?(incoming: P, queued: P): boolean;
+  /**
    * What the waiting job is to run instead of its own payload; null leaves it
    * as it is. For what the handler reads from the payload and the key does not
    * say: without it a merged request silently loses that part. Asked of a job

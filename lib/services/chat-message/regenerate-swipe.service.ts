@@ -26,7 +26,7 @@ import { invalidateContextSummaryIfMessageCovered } from '@/lib/chat/context-sum
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { profileParams } from '@/lib/llm/cheap-llm'
 import { retireMemories } from '@/lib/memory/retire'
-import { outlivesItsLine, regenerateEditedMessageMemories } from './message-edit-impact'
+import { memoriesStampedWith, regenerateEditedMessageMemories } from './message-edit-impact'
 import { triggerConversationRender } from './memory-trigger.service'
 import {
   resolveRespondingParticipant,
@@ -459,14 +459,14 @@ export async function regenerateMessageAsSwipe({
           jobId: regen.jobId,
         })
       } else {
-        const memories = (await repos.memories.findBySourceMessageId(targetMessage.id)).filter((m) => !outlivesItsLine(m))
-        if (memories.length > 0) {
-          await retireMemories(memories.map((m) => m.id), { reason: 'swipe-regenerate' })
+        const memoryIds = await memoriesStampedWith([targetMessage.id])
+        if (memoryIds.length > 0) {
+          await retireMemories(memoryIds, { reason: 'swipe-regenerate' })
         }
         logger.debug('[RegenerateSwipe] No extraction for the new swipe; retired the old line\'s memories only', {
           chatId: chat.id,
           targetMessageId: targetMessage.id,
-          memoriesRetired: memories.length,
+          memoriesRetired: memoryIds.length,
         })
       }
     } catch (error) {

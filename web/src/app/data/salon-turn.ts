@@ -6,9 +6,10 @@
  */
 
 import type { ChatMemoryCountResponse } from '@/lib/api/contract/responses/memories';
-import type { MessageDeletedResponse, MessageDeleteResponse } from '@/lib/api/contract/responses/messages';
+import type { MessageDeleteResponse } from '@/lib/api/contract/responses/messages';
 import { ApiFetchError, apiFetch } from '@/lib/query/fetcher';
 import type { MessageEditImpact } from '@/lib/schemas/message-edit-impact.types';
+import type { MemoryCascadeAction } from '@/lib/schemas/settings.types';
 import type { StorytellerOrder } from '@/lib/schemas/storyteller.types';
 import type { Chat, Message } from '@/lib/ui/salon/types';
 
@@ -112,17 +113,33 @@ export async function saveMessageEdit(
   return (await res.json()) as SavedMessageEdit;
 }
 
-/** Delete a line. The server answers with a question instead when memories hang on it. */
-export async function askDeleteMessage(messageId: string): Promise<{ ok: boolean; result: MessageDeleteResponse }> {
-  const res = await fetch(`/api/v1/messages/${messageId}`, { method: 'DELETE' });
+/**
+ * Delete a line, by the choice `saved` for its memories if there is one. The
+ * server decides whether the person must be asked first, and answers with the
+ * question then.
+ */
+export async function askDeleteMessage(
+  messageId: string,
+  saved?: MemoryCascadeAction,
+): Promise<{ ok: boolean; result: MessageDeleteResponse }> {
+  const res = await fetch(`/api/v1/messages/${messageId}${saved ? `?memoryAction=${saved}` : ''}`, { method: 'DELETE' });
   return { ok: res.ok, result: (await res.json()) as MessageDeleteResponse };
 }
 
-/** Delete a line, its memories dealt with as `memoryAction` says; the server never asks. */
-export async function deleteMessageWithMemories(messageId: string, memoryAction: string): Promise<MessageDeletedResponse> {
-  const res = await fetch(`/api/v1/messages/${messageId}?memoryAction=${memoryAction}&skipConfirmation=true`, {
+/**
+ * Delete a line, its memories dealt with as `memoryAction` says: the person was
+ * asked. `warnedOf` is the number of other lines' memories they were shown; the
+ * server answers with a new question when there are more by now.
+ */
+export async function deleteMessageWithMemories(
+  messageId: string,
+  memoryAction: MemoryCascadeAction,
+  warnedOf?: number,
+): Promise<MessageDeleteResponse> {
+  const shown = warnedOf === undefined ? '' : `&warnedOf=${warnedOf}`;
+  const res = await fetch(`/api/v1/messages/${messageId}?memoryAction=${memoryAction}&skipConfirmation=true${shown}`, {
     method: 'DELETE',
   });
   if (!res.ok) throw new Error('Failed to delete message');
-  return (await res.json()) as MessageDeletedResponse;
+  return (await res.json()) as MessageDeleteResponse;
 }

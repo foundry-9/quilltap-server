@@ -411,7 +411,8 @@ export async function enqueueDeduped<P extends object>(
         ...(rule.scope && typeof scopeValue === 'string' ? { payloadField: rule.scope, payloadValue: scopeValue } : {}),
       });
       const wanted = rule.key(payload);
-      const matches = candidates.filter(job => rule.key(job.payload as unknown as P) === wanted);
+      const matches = candidates.filter(job => rule.key(job.payload as unknown as P) === wanted
+        && (rule.mayJoin?.(payload, job.payload as unknown as P) ?? true));
       const existing = matches.find(job => job.status !== 'PROCESSING') ?? matches[0];
       const combine = options?.keepWaitingPayload ? rule.combineOlder : rule.combine;
       const combined = existing && existing.status !== 'PROCESSING'
@@ -542,6 +543,34 @@ function runOneAtATime(first: MemoryExtractionPayload, second: MemoryExtractionP
   // A reread reads what a live job reads, and more.
   const asLive = (p: MemoryExtractionPayload) => (p.reread && !p.extractionAnchorMessageId ? { ...p, backfill: false } : p);
   return shareOpenerlessStretch(asLive(a), asLive(b));
+}
+
+/**
+ * The running job that reads this turn, or null. Asked before memories are
+ * looked up, so that one which ends meanwhile has its memories among them. A
+ * job whose turn lost its opener is found by either opener.
+ */
+export async function runningTurnExtraction(
+  chatId: string,
+  turn: Pick<MemoryExtractionPayload, 'turnOpenerMessageId' | 'extractionAnchorMessageId'>,
+): Promise<{ jobId: string; payload: MemoryExtractionPayload; turnOpenerMessageId: string | null } | null> {
+  const opener = turn.turnOpenerMessageId ?? null;
+  const running = await getRepositories().backgroundJobs.findAbsorbers('MEMORY_EXTRACTION', RUNNING, {
+    payloadField: 'chatId',
+    payloadValue: chatId,
+  });
+  for (const job of running) {
+    const payload = job.payload as unknown as MemoryExtractionPayload;
+    if (memoryExtractionPassOf(payload) !== 'turn') continue;
+    const current = currentTurnOpener(payload);
+    if ((payload.turnOpenerMessageId ?? null) !== opener && current !== opener) continue;
+    if (turn.extractionAnchorMessageId && payload.extractionAnchorMessageId !== turn.extractionAnchorMessageId) continue;
+    logger.debug('[MemoryExtraction] A job of the turn is running', {
+      context: 'background-jobs.queue', chatId, turnOpenerMessageId: opener, jobId: job.id,
+    });
+    return { jobId: job.id, payload, turnOpenerMessageId: current };
+  }
+  return null;
 }
 
 /** How long a live turn job waits for another job of its turn before it looks again. */

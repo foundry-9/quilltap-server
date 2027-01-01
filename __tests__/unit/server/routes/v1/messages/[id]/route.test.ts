@@ -92,48 +92,65 @@ jest.mock('@/lib/chat/context-summary', () => ({
 // The real trigger runs over a fake queue, so a queue failure is swallowed by it.
 jest.mock('@/lib/background-jobs/queue-service', () => ({
   enqueueConversationRender: jest.fn().mockResolvedValue({ jobId: 'job-1', isNew: true }),
+  enqueueMemoryExtraction: jest.fn(),
+  runningTurnExtraction: jest.fn(),
 }))
+jest.mock('@/lib/background-jobs/processor', () => ({ ensureProcessorRunning: jest.fn() }))
+jest.mock('@/lib/memory/extraction', () => ({ resolveChatExtractionProfileId: jest.fn() }))
+jest.mock('@/lib/memory/settings', () => ({ readExtractionSettings: jest.fn().mockResolvedValue({}) }))
 
 import { PUT, DELETE, POST } from '@/server/routes/v1/messages/[id]/route'
 import { regenerateMessageAsSwipe } from '@/lib/services/chat-message/regenerate-swipe.service'
 import { getActionParam } from '@/lib/api/middleware'
 import { retireMemories } from '@/lib/memory/retire'
 import { invalidateContextSummaryIfMessageCovered } from '@/lib/chat/context-summary'
-import { enqueueConversationRender } from '@/lib/background-jobs/queue-service'
+import { enqueueConversationRender, enqueueMemoryExtraction, runningTurnExtraction } from '@/lib/background-jobs/queue-service'
+import { resolveChatExtractionProfileId } from '@/lib/memory/extraction'
+import { AUTOMATIC_EPISODE_KEYWORD } from '@/lib/memory/origin-keywords'
+import { sqliteError } from '@/__tests__/helpers/sqlite-fault'
+import { useFakeRepositories, type FakeRepositories } from '@/__tests__/helpers/fake-repositories'
 
 const MESSAGE_ID = 'msg-1'
 const CHAT_ID = 'chat-1'
 const OWNER_ID = 'user-1'
 
 function buildMessage(overrides: Record<string, any> = {}) {
-  return { type: 'message', id: MESSAGE_ID, content: 'original', participantId: 'p1', ...overrides }
+  return { type: 'message', role: 'ASSISTANT', id: MESSAGE_ID, content: 'original', participantId: 'p1', ...overrides }
 }
 
-function buildRepos(overrides: Record<string, any> = {}) {
-  return {
+/** A memory as `findBySourceMessageIds` answers it. */
+const stored = (id: string, sourceMessageId: string, extra = {}) => ({
+  id, sourceMessageId, characterId: 'c1', kind: 'semantic', source: 'AUTO', tier: 'hot', sceneCloseId: null, keystone: false, keywords: [], ...extra,
+})
+
+/** The typed, loud stand-in, as the route gets it and as the modules under it do. */
+let fake: FakeRepositories
+function buildRepos(overrides: Record<string, any> = {}): any {
+  fake = useFakeRepositories({
     chats: {
       findChatIdForMessage: jest.fn().mockResolvedValue(CHAT_ID),
       findById: jest.fn().mockResolvedValue({ id: CHAT_ID }),
       getMessages: jest.fn().mockResolvedValue([buildMessage()]),
       updateMessage: jest.fn().mockResolvedValue(buildMessage({ content: 'edited' })),
-      deleteMessagesByIds: jest.fn().mockResolvedValue(undefined),
+      deleteMessagesByIds: jest.fn(async (_chatId: string, ids: string[]) => ids.length),
       update: jest.fn().mockResolvedValue(undefined),
       addMessage: jest.fn().mockResolvedValue(undefined),
       ...overrides.chats,
     },
     memories: {
-      countBySourceMessageIds: jest.fn().mockResolvedValue(0),
+      findBySourceMessageIds: jest.fn().mockResolvedValue([]),
       ...overrides.memories,
     },
-  }
+  })
+  return fake.mocks
 }
 
 function putReq(content: string) {
   return { json: async () => ({ content }) } as never
 }
 
-function deleteReq() {
-  return { url: `http://localhost/api/test?${new URLSearchParams()}` } as never
+function deleteReq(query = '') {
+  return { url: `http://localhost/api/test?${new URLSearchParams(query)}` } as never
 }
 
 const params = { params: Promise.resolve({ id: MESSAGE_ID }) }
@@ -204,6 +221,225 @@ describe('DELETE /api/v1/messages/[id]', () => {
   })
 })
 
+/** Refactor 5.1, S7.P1. The same on a real database: `message-delete-memories.integration.test.ts`. */
+describe('DELETE /api/v1/messages/[id] and the memories of the turn', () => {
+  const enqueueReread = enqueueMemoryExtraction as jest.Mock
+  const retire = retireMemories as jest.Mock
+  const line = (id: string, role: 'USER' | 'ASSISTANT', participantId: string, extra = {}) => buildMessage({ id, role, participantId, ...extra })
+  /** A turn two characters answered (the line in hand is the first answer), and the turn after it. */
+  const TURN = [line('u1', 'USER', 'p0'), line(MESSAGE_ID, 'ASSISTANT', 'p1'), line('a2', 'ASSISTANT', 'p2'), line('u2', 'USER', 'p0')]
+
+  /** `p0` is a character the user plays. */
+  const SEATS = ['p0', 'p1', 'p2'].map((id) => ({ id, type: 'CHARACTER', characterId: `c-${id}`, controlledBy: id === 'p0' ? 'user' : 'llm' }))
+
+  /** A chat holding `messages`; the delete takes the rows, so a read after it finds what is left. */
+  function prime(memories: ReturnType<typeof stored>[], messages = TURN) {
+    let rows: any[] = messages
+    const of = (ids: string[]) => memories.filter((m) => ids.includes(m.sourceMessageId))
+    const repos = buildRepos({
+      chats: {
+        findById: jest.fn().mockResolvedValue({ id: CHAT_ID, participants: SEATS }),
+        getMessages: jest.fn(async () => rows),
+        readEveryEvent: jest.fn(async () => ({ rows, skipped: [] })),
+        deleteMessagesByIds: jest.fn(async (_chatId: string, ids: string[]) => {
+          const before = rows.length
+          rows = rows.filter((m) => !ids.includes(m.id))
+          return before - rows.length
+        }),
+      },
+      memories: {
+        findBySourceMessageIds: jest.fn(async (ids: string[]) => of(ids)),
+      },
+    })
+    mockCtx = { user: { id: OWNER_ID }, repos }
+    return repos
+  }
+  const remove = (query = ''): Promise<any> => DELETE(deleteReq(query), params) as Promise<any>
+
+  beforeEach(() => {
+    retire.mockImplementation(async (ids: string[]) => ({ retired: ids.length }))
+    enqueueReread.mockResolvedValue('reread-1')
+    ;(runningTurnExtraction as jest.Mock).mockResolvedValue(null)
+    ;(resolveChatExtractionProfileId as jest.Mock).mockResolvedValue('profile-1')
+  })
+
+  it.each(['DELETE_MEMORIES', 'REGENERATE_MEMORIES'])('a delete that fails is an error and retires nothing under %s (L122)', async (action) => {
+    const repos = prime([stored('m1', MESSAGE_ID)])
+    repos.chats.deleteMessagesByIds.mockRejectedValue(sqliteError('SQLITE_BUSY'))
+
+    expect((await remove(`memoryAction=${action}`)).status).toBe(500)
+    expect(retire).not.toHaveBeenCalled()
+    expect(enqueueReread).not.toHaveBeenCalled()
+  })
+
+  it('a line somebody else deleted meanwhile is a 404, and its memories stay (L122)', async () => {
+    const repos = prime([stored('m1', MESSAGE_ID)])
+    repos.chats.deleteMessagesByIds.mockResolvedValue(0)
+
+    expect((await remove('memoryAction=DELETE_MEMORIES')).status).toBe(404)
+    expect(retire).not.toHaveBeenCalled()
+  })
+
+  it('the first line of a turn of two characters asks about the turn\'s memories (L130)', async () => {
+    const repos = prime([stored('m1', 'a2'), stored('m2', 'a2'), stored('next', 'u2')])
+
+    expect((await remove()).body).toMatchObject({ requiresConfirmation: true, memoryCount: 2, messageIds: [MESSAGE_ID] })
+    expect(repos.chats.deleteMessagesByIds).not.toHaveBeenCalled()
+  })
+
+  it.each(['DELETE_MEMORIES', 'REGENERATE_MEMORIES'])('a saved %s asks when memories of another line would go, and acts once the person was asked', async (action) => {
+    const repos = prime([stored('m1', MESSAGE_ID), stored('m2', 'a2')])
+
+    expect((await remove(`memoryAction=${action}`)).body)
+      .toMatchObject({ requiresConfirmation: true, memoryCount: 2, memoryCountBeyondLine: 1, savedAction: action })
+    expect(repos.chats.deleteMessagesByIds).not.toHaveBeenCalled()
+    expect(repos.memories.findBySourceMessageIds).toHaveBeenCalledTimes(1)
+    expect(retire).not.toHaveBeenCalled()
+    expect(enqueueReread).not.toHaveBeenCalled()
+
+    expect((await remove(`memoryAction=${action}&skipConfirmation=true`)).body).toMatchObject({ success: true, memoriesDeleted: 2 })
+  })
+
+  it('a keystone, a scene memory and an episode stamped with the line are kept and not counted (L136)', async () => {
+    const rows = [
+      stored('turn', MESSAGE_ID),
+      stored('keystone', MESSAGE_ID, { keystone: true }),
+      stored('scene', MESSAGE_ID, { kind: 'episodic', sceneCloseId: 'close-1' }),
+      stored('episode', MESSAGE_ID, { kind: 'episodic', keywords: [AUTOMATIC_EPISODE_KEYWORD] }),
+    ]
+    prime(rows)
+    expect((await remove()).body).toMatchObject({ requiresConfirmation: true, memoryCount: 1 })
+
+    await remove('memoryAction=DELETE_MEMORIES')
+    expect(retire).toHaveBeenCalledWith(['turn'], { reason: 'message-cascade' })
+  })
+
+  it('REGENERATE_MEMORIES retires the turn\'s memories and queues one reread of it (L139)', async () => {
+    prime([stored('m1', 'a2')])
+
+    const res = await remove('memoryAction=REGENERATE_MEMORIES&skipConfirmation=true')
+
+    expect(retire).toHaveBeenCalledWith(['m1'], { reason: 'message-cascade' })
+    expect(enqueueReread).toHaveBeenCalledTimes(1)
+    expect(enqueueReread).toHaveBeenCalledWith(expect.objectContaining({
+      chatId: CHAT_ID, turnOpenerMessageId: 'u1', connectionProfileId: 'profile-1', backfill: true,
+    }))
+    expect(res.body).toMatchObject({ success: true, memoriesDeleted: 1 })
+  })
+
+  it('a deletion that leaves the memories behind says so, and is still a deletion', async () => {
+    prime([stored('m1', MESSAGE_ID)])
+    retire.mockRejectedValue(sqliteError('SQLITE_IOERR'))
+
+    const res = await remove('memoryAction=DELETE_MEMORIES')
+
+    expect(res.status).toBe(200)
+    expect(res.body).toMatchObject({ success: true, memoriesDeleted: 0, memoryDeleteFailed: true, memoryRegenerateFailed: false })
+    expect(enqueueConversationRender).toHaveBeenCalledTimes(1)
+  })
+
+  it('with no profile to read with, the old memories stay and the answer says so', async () => {
+    ;(resolveChatExtractionProfileId as jest.Mock).mockResolvedValue(null)
+    prime([stored('m1', MESSAGE_ID)])
+
+    const res = await remove('memoryAction=REGENERATE_MEMORIES')
+
+    expect(res.body).toMatchObject({ success: true, memoriesDeleted: 0, memoryJobId: null, memoryRegenerateFailed: true })
+    expect(retire).not.toHaveBeenCalled()
+  })
+
+  it('says how many went when the reread could not be queued after them', async () => {
+    prime([stored('m1', MESSAGE_ID)])
+    enqueueReread.mockRejectedValue(new Error('the queue is shut'))
+    expect((await remove('memoryAction=REGENERATE_MEMORIES')).body)
+      .toMatchObject({ success: true, memoriesDeleted: 1, memoryJobId: null, memoryRegenerateFailed: true })
+  })
+
+  it('with no line of the turn left there is nothing to read: the memories go, and it is no failure', async () => {
+    ;(resolveChatExtractionProfileId as jest.Mock).mockResolvedValue(null)
+    prime([stored('m1', MESSAGE_ID)], [line(MESSAGE_ID, 'ASSISTANT', 'p1'), line('u2', 'USER', 'p0')])
+
+    const res = await remove('memoryAction=REGENERATE_MEMORIES')
+
+    expect(retire).toHaveBeenCalledWith(['m1'], { reason: 'message-cascade' })
+    expect(enqueueReread).not.toHaveBeenCalled()
+    expect(res.body).toMatchObject({ memoriesDeleted: 1, memoryRegenerateFailed: false })
+  })
+
+  it('a turn of which only the line of a character the user plays is left is read again from it', async () => {
+    prime([stored('m1', MESSAGE_ID)], [line('u1', 'USER', 'p0'), line(MESSAGE_ID, 'ASSISTANT', 'p1')])
+    await remove('memoryAction=REGENERATE_MEMORIES')
+    expect(enqueueReread).toHaveBeenCalledWith(expect.objectContaining({
+      turnOpenerMessageId: 'u1', reread: { messageIds: ['u1', MESSAGE_ID], reason: 'message-cascade' },
+    }))
+  })
+
+  it('a deleted opener leaves its lines to the turn before: they alone are read, and what that turn formed stays', async () => {
+    prime([stored('before', 'a0'), stored('m1', 'a1')], [
+      line('u0', 'USER', 'p0'), line('a0', 'ASSISTANT', 'p1'), line(MESSAGE_ID, 'USER', 'p0'), line('a1', 'ASSISTANT', 'p1'),
+    ])
+    await remove('memoryAction=REGENERATE_MEMORIES&skipConfirmation=true')
+    expect(retire.mock.calls).toEqual([[['m1'], { reason: 'message-cascade' }]])
+    expect(enqueueReread).toHaveBeenCalledTimes(1)
+    expect(enqueueReread).toHaveBeenCalledWith(expect.objectContaining({
+      turnOpenerMessageId: 'u0', reread: { messageIds: ['a1', MESSAGE_ID], reason: 'message-cascade', fromLinesOn: true },
+    }))
+  })
+
+  it('a turn with no memories is not read again: nothing was there to replace', async () => {
+    prime([])
+    expect((await remove('memoryAction=REGENERATE_MEMORIES')).body).toMatchObject({ memoriesDeleted: 0, memoryRegenerateFailed: false })
+    expect(enqueueReread).not.toHaveBeenCalled()
+  })
+
+  it('a turn with no memories yet is read again when a job of it is running, which may have read the line', async () => {
+    prime([])
+    ;(runningTurnExtraction as jest.Mock).mockResolvedValue({ jobId: 'job-9', payload: {}, turnOpenerMessageId: 'u1' })
+    expect((await remove('memoryAction=REGENERATE_MEMORIES')).body).toMatchObject({ memoriesDeleted: 0, memoryJobId: 'reread-1' })
+    expect(retire).not.toHaveBeenCalled()
+  })
+
+  it('a retire that fails under REGENERATE_MEMORIES says both halves', async () => {
+    prime([stored('m1', MESSAGE_ID)])
+    retire.mockRejectedValue(sqliteError('SQLITE_IOERR'))
+    expect((await remove('memoryAction=REGENERATE_MEMORIES')).body)
+      .toMatchObject({ success: true, memoriesDeleted: 0, memoryDeleteFailed: true, memoryRegenerateFailed: true })
+    expect(enqueueReread).not.toHaveBeenCalled()
+  })
+
+  it('a deleted room line leaves no turn of its own, and the next speaker\'s is not touched', async () => {
+    const repos = prime([stored('m1', MESSAGE_ID), stored('next', 'a2')], [
+      line('a0', 'ASSISTANT', 'p2'), line(MESSAGE_ID, 'ASSISTANT', 'p1'), line('a2', 'ASSISTANT', 'p2'),
+    ])
+    repos.chats.findById.mockResolvedValue({ id: CHAT_ID, participants: SEATS, chatType: 'autonomous' })
+    await remove('memoryAction=REGENERATE_MEMORIES')
+    expect(retire).toHaveBeenCalledWith(['m1'], { reason: 'message-cascade' })
+    expect(enqueueReread).not.toHaveBeenCalled()
+  })
+
+  it('keeps a row that cannot be told from one that must stay', async () => {
+    prime([
+      stored('turn', MESSAGE_ID), stored('odd-source', MESSAGE_ID, { source: '??' }), stored('odd-kind', MESSAGE_ID, { kind: '??' }),
+      stored('odd-tier', MESSAGE_ID, { tier: '??' }), stored('odd-keywords', MESSAGE_ID, { keywords: null }),
+    ])
+    await remove('memoryAction=DELETE_MEMORIES')
+    expect(retire).toHaveBeenCalledWith(['turn'], { reason: 'message-cascade' })
+  })
+
+  it.each(['chats', 'memories'] as const)('when the %s cannot be read it is an error, and nothing is deleted', async (key) => {
+    const repos = prime([stored('m1', MESSAGE_ID)])
+    if (key === 'chats') fake.failReads('chats', 'findChatIdForMessage')
+    else fake.failReads('memories', 'findBySourceMessageIds')
+    expect((await remove()).status).toBe(500)
+    expect(repos.chats.deleteMessagesByIds).not.toHaveBeenCalled()
+  })
+
+  it('reads the memories once, however many lines the turn has', async () => {
+    const repos = prime([stored('m1', 'a2')], [line('u1', 'USER', 'p0'), ...Array.from({ length: 40 }, (_, i) => line(`b${i}`, 'ASSISTANT', 'p2')), line(MESSAGE_ID, 'ASSISTANT', 'p1'), line('a2', 'ASSISTANT', 'p2')])
+    await remove()
+    expect(repos.memories.findBySourceMessageIds).toHaveBeenCalledTimes(1)
+  })
+})
 
 // jsdom has no WHATWG streams; the SSE handler builds a real ReadableStream.
 // Borrow Node's, rather than moving the whole file to the node environment and
@@ -455,7 +691,7 @@ describe('the conversation render after a stored line changes (#954)', () => {
 
   it('a delete that stops to ask about memories queues nothing', async () => {
     const repos = prime()
-    repos.memories.countBySourceMessageIds.mockResolvedValue(2)
+    repos.memories.findBySourceMessageIds.mockResolvedValue([stored('m1', MESSAGE_ID), stored('m2', MESSAGE_ID)])
 
     const res: any = await DELETE(deleteReq(), params)
 
@@ -502,7 +738,7 @@ describe('malformed input is a 400, not a fallback (#168)', () => {
   })
 
   it('rejects an unknown memoryAction before touching the message', async () => {
-    const repos = buildRepos({ memories: { countBySourceMessageIds: jest.fn().mockResolvedValue(3) } })
+    const repos = buildRepos({ memories: { findBySourceMessageIds: jest.fn().mockResolvedValue([stored('m1', MESSAGE_ID)]) } })
     mockCtx = { user: { id: OWNER_ID }, repos }
 
     const res: any = await DELETE(
@@ -515,7 +751,7 @@ describe('malformed input is a 400, not a fallback (#168)', () => {
   })
 
   it('still asks for confirmation when memoryAction is absent', async () => {
-    const repos = buildRepos({ memories: { countBySourceMessageIds: jest.fn().mockResolvedValue(3) } })
+    const repos = buildRepos({ memories: { findBySourceMessageIds: jest.fn().mockResolvedValue([stored('m1', MESSAGE_ID)]) } })
     mockCtx = { user: { id: OWNER_ID }, repos }
 
     const res: any = await DELETE(deleteReq(), params)

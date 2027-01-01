@@ -85,19 +85,32 @@ If Quilltap says **Saved, but the memories could not be regenerated**, your edit
 2. In the confirmation, click the red button. **Cancel** is selected when it opens.
    - For a message with one version, the button reads **Delete message**.
    - For a character message with several swipes (versions made by regenerating it), the button counts them, for example **Delete all 3 swipes**, and the confirmation says that every swipe in the group goes.
-3. If the message produced memories, you may be asked what to do with them (see the next section).
+3. If memories were drawn from the message's turn, you may be asked what to do with them (see the next section).
 
 Deletion is permanent and cannot be undone. Deleting a character message deletes every swipe in its group, because you cannot delete a single swipe on its own. Replies that followed it stay in the chat, so the conversation may read oddly around the gap. Editing is usually better than deleting when you only want to change what was said.
 
 ### What happens to the memories
 
-When the message you delete has memories attached, Quilltap uses your **Memory Cascade** settings. With the default setting, it asks you each time and shows these choices:
+Quilltap reads and remembers a turn as one piece: from your message to the last reply before your next one. A turn's memories are made from the whole exchange, not from one message at a time. So when you delete one message and its memories, the memories of the whole turn go, including those saved under its other messages. In a long turn that can be many: if a character gave 30 replies in a row, deleting one of them can remove the memories of all 30.
 
-- **Delete memories too** removes the memories along with the message.
+Quilltap warns you before that happens. A highlighted notice says how many of the memories belong to other messages of the turn. To keep them, choose **Keep memories**.
+
+What you are asked depends on your **Memory Cascade** settings. With the default setting, Quilltap asks you each time the turn has memories. If you saved **Always delete memories** or **Delete and regenerate**, it acts without asking when only this message's memories would go. It still asks, with your saved choice already selected, when memories of other messages in the turn would go too. **Always keep memories** never asks. If more memories of other messages turn up before you answer, for example because a background job has just saved some, nothing is deleted yet: Quilltap shows the question again with the new number. The question gives the number of memories drawn from the whole turn, not only from the message you are deleting, and shows these choices:
+
+- **Delete memories too** removes the message and all the memories that were counted. Nothing new is drawn from the rest of the turn. A memory you wrote by hand and attached to the deleted message itself is counted and goes with it; your other handwritten memories stay.
 - **Keep memories** leaves the memories in place without a link to a source message.
-- **Delete and regenerate** removes the old memories and extracts new ones from the conversation as it now stands.
+- **Delete and regenerate** removes the same memories, then reads what is left of the turn and draws new ones from it in the background. This makes one or more calls to a model. If you delete the message that began the turn, the replies that remain become part of the turn before. Only those replies are read again, and the memories of the turn before stay as they are. This choice is not offered when nothing would be left to read: for a Carina answer, an established fact, a character's message in an autonomous room, or a turn whose only reply you are deleting (unless your own message was said as a character you play).
 
-Tick **Remember this choice** to make your pick the new default. You can change it later in the **Memory Cascade** card. Click **Delete message** to go ahead or **Cancel** to keep the message.
+For a Carina answer or an established fact, the count is of the memories drawn from that message alone. A blank reply, a silent message and a tool result produce no memories, so deleting one leaves the turn's memories alone. Quilltap asks nothing, unless an older version saved a memory under that message.
+
+Some memories are not counted and stay whatever you choose: keystones, episodes, the memories of a closed scene, and memories drawn from a longer stretch of the chat (if saved by version 5.0.1 or later). Nothing would write them again.
+
+Tick **Remember this choice** to make your pick the new default. You can change it later in the **Memory Cascade** card. Click **Delete message** to go ahead or **Cancel** to keep the message. If memories were removed, a message in the corner says how many in all.
+
+If the message cannot be deleted, Quilltap says so and its memories are left alone. If the message was deleted but something went wrong with the memories, a message in the corner says which part failed:
+
+- "Its memories would not go quietly": the message is gone, but some or all of its memories may still be there. Delete them in the character's memory list.
+- "No fresh memories could be drawn" or "no fresh ones could be drawn": the message is gone, but the turn will not be read again. One cause is that no connection profile is available; the old memories then stay. Another is a damaged memory setting (see [Memory Maintenance](memory-maintenance.md)). If the message says that memories went with it, the old ones were removed; use **Re-extract Memories** to read the chat again.
 
 To change the defaults, open **Settings**, go to the **Context & Memory** group and open the **Memory Cascade** card. It has two menus. **When deleting a message:** (default **Ask every time**) offers **Ask every time**, **Always delete memories**, **Always keep memories** and **Delete and regenerate**. **When regenerating a response (swipe):** (default **Always delete memories**) offers the same choices except **Ask every time**, since a swipe never asks.
 
@@ -126,7 +139,7 @@ Details:
 - The original is kept, one swipe away. There is no limit on the number of swipes.
 - In a chat with several characters, regenerating a message does not use up that character's turn. If they are still due to speak in the current round, they still will.
 - The newest version is the one that counts. Later replies, the chat's running summary and the transcript that characters can search all use it, also while an older version is on screen. Moving back to an older version changes only what you see.
-- The memories of the old version follow your **When regenerating a response (swipe)** setting. By default the old memories are removed, except the ones that also stay when you edit a message (see "The notice about memories" above). With **Delete and regenerate** or **Always delete memories**, the exchange is re-read with the new version in place. With **Always keep memories**, the old memories stay and none are taken from the new version. Swiping back to an older version shows it, but does not bring back memories it produced. If Quilltap cannot read your saved choice, or it is damaged, the old memories stay.
+- The memories of the old version follow your **When regenerating a response (swipe)** setting. By default the old memories are removed, except the ones that also stay when you edit a message (see "The notice about memories" above). With **Delete and regenerate** or **Always delete memories**, the old memories of the whole turn are removed, and the exchange is re-read with the new version in place to make new ones. If no connection profile is available for that, only the memories saved under the old version are removed, including one you wrote by hand and attached to it. With **Always keep memories**, the old memories stay and none are taken from the new version. Regenerating never asks about memories. Swiping back to an older version shows it, but does not bring back memories it produced. If Quilltap cannot read your saved choice, or it is damaged, the old memories stay.
 - If the provider returns nothing at all, for example because a content filter blocked it, no blank swipe is saved. The original stays as it was, and you are told the reply was empty.
 
 ### What you see during a regeneration

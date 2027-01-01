@@ -59,7 +59,7 @@ import { createMemoryExtractionEvent } from '@/lib/services/system-events.servic
 import { estimateMessageCost } from '@/lib/services/cost-estimation.service';
 import { logger } from '@/lib/logger';
 import { withRecallLines } from '@/lib/memory/recall/deliver';
-import { retireTurnMemoriesBeforeReread } from '@/lib/services/chat-message/message-edit-impact';
+import { rereadStart, retireTurnMemoriesBeforeReread } from '@/lib/services/chat-message/message-edit-impact';
 import {
   enqueueMemoryExtraction,
   joinedTurnOf,
@@ -244,6 +244,11 @@ export async function handleMemoryExtraction(job: BackgroundJob): Promise<void> 
     return;
   }
   if (pass === 'turn' && payload.reread && await requeueRereadAfterRetiring(job, payload)) return;
+  const extractAfterMessageId = pass === 'turn' ? await rereadStart(payload) : null;
+  if (extractAfterMessageId === undefined) {
+    logger.debug('[MemoryExtraction] None of the reread\'s lines is left; nothing to read', { jobId: job.id, chatId: payload.chatId });
+    return;
+  }
   const ctx = await extractionContextForJob(job, payload.chatId, payload.connectionProfileId, {
     backfill: payload.backfill === true,
   });
@@ -308,7 +313,7 @@ export async function handleMemoryExtraction(job: BackgroundJob): Promise<void> 
   const result = await runTurnExtraction(ctx, {
     turnOpenerMessageId: payload.turnOpenerMessageId,
     extractionAnchorMessageId: payload.extractionAnchorMessageId ?? null,
-    extractAfterMessageId: payload.extractAfterMessageId ?? null,
+    extractAfterMessageId,
     earlierReadThrough: from => turnReadThrough(job, from),
     ...(payload.reread ? { reread: true } : {}),
     ...(job.attempts >= job.maxAttempts ? { lastAttempt: true } : {}),
@@ -344,9 +349,11 @@ export async function handleMemoryExtraction(job: BackgroundJob): Promise<void> 
  * It is asked here, after the reading, so that a job which had read its turn
  * when the opener went never has it read twice. A live job's successor reads
  * past the `turn` cursor, or past what the joined turn's own jobs noted, so
- * only the lines that joined are new to it. A reread or a backfill reads its
- * turn whole, whatever was read before; its successor is a reread of the
- * joined turn, which retires that turn's memories first. Like every reread
+ * only the lines that joined are new to it. A reread's successor is a reread of
+ * the lines that joined, and what the joined turn had formed stays (S7.P1). A
+ * backfill reads its turn whole, whatever was read before; its successor is a
+ * reread of the whole joined turn, since that turn's own backfill may have read
+ * the lines with it. Like every reread
  * queued from a running job, it is a row of its own
  * ({@link requeueRereadAfterRetiring}).
  */
@@ -361,7 +368,15 @@ async function handOnJoinedTurn(job: BackgroundJob, payload: MemoryExtractionPay
     connectionProfileId: payload.connectionProfileId,
     ...(payload.backfill ? { backfill: true } : {}),
     ...(rereads
-      ? { reread: { messageIds: joined.lineIds, reason: payload.reread?.reason ?? 'message-edit' } }
+      ? {
+          reread: {
+            // One that read from given lines on goes on with those: the others'
+            // memories stay, as when their opener was deleted with "Keep memories".
+            messageIds: payload.reread?.fromLinesOn ? payload.reread.messageIds : joined.lineIds,
+            reason: payload.reread?.reason ?? 'message-edit',
+            ...(payload.reread ? { fromLinesOn: true } : {}),
+          },
+        }
       : {}),
   }, {
     lane: laneOfJob(job),

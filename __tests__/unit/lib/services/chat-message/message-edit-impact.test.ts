@@ -11,12 +11,15 @@
 import {
   assessMessageEditImpact,
   locateMemorySource,
+  memoriesOfLines,
+  mustAskFirst,
   regenerateEditedMessageMemories,
   retireTurnMemoriesBeforeReread,
 } from '@/lib/services/chat-message/message-edit-impact'
 import { InvalidSettingError } from '@/lib/instance-settings/errors'
 import { readError } from '../../../../helpers/sqlite-fault'
-import { getRepositories } from '@/lib/repositories/factory'
+import { useFakeRepositories, type FakeRepositories } from '../../../../helpers/fake-repositories'
+import type { StoredLineMemory } from '@/lib/database/repositories/memories.repository'
 import { retireMemories } from '@/lib/memory/retire'
 import {
   enqueueCarinaMemoryExtraction,
@@ -27,6 +30,7 @@ import { resolveChatExtractionProfileId } from '@/lib/memory/extraction'
 import { AUTOMATIC_EPISODE_KEYWORD } from '@/lib/memory/extraction/parse'
 import { FOLD_MEMORY_KEYWORD } from '@/lib/memory/recall/tags'
 import type { ChatMetadata, MessageEvent } from '@/lib/schemas/types'
+import type { MemoryCascadeAction } from '@/lib/schemas/settings.types'
 import { damageMemorySetting, MEMORY_SETTING_NAMES } from '../../../../helpers/memory-setting-getters'
 
 jest.mock('@/lib/logger', () => ({
@@ -48,7 +52,6 @@ jest.mock('@/lib/background-jobs/queue-service', () => ({
 jest.mock('@/lib/background-jobs/processor', () => ({ ensureProcessorRunning: jest.fn() }))
 jest.mock('@/lib/memory/extraction', () => ({ resolveChatExtractionProfileId: jest.fn() }))
 
-const mockGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>
 const mockRetire = retireMemories as jest.MockedFunction<typeof retireMemories>
 const mockEnqueueTurn = enqueueMemoryExtraction as jest.MockedFunction<typeof enqueueMemoryExtraction>
 const mockEnqueueCarina = enqueueCarinaMemoryExtraction as jest.MockedFunction<typeof enqueueCarinaMemoryExtraction>
@@ -94,7 +97,7 @@ describe('locateMemorySource', () => {
   it('traces a character line to the turn its opener began', () => {
     const source = locateMemorySource(messages, a2, null)
     expect(source).toMatchObject({ kind: 'turn', locator: { turnOpenerMessageId: 'u2' } })
-    expect(source && source.kind === 'turn' && source.sourceMessageIds).toEqual(['u2', 'staff', 'a2'])
+    expect(source && source.kind === 'turn' && source.sourceMessageIds).toEqual(['u2', 'a2'])
   })
 
   it('traces the greeting to the null-opener turn', () => {
@@ -135,7 +138,7 @@ describe('locateMemorySource', () => {
     expect(locateMemorySource(room, whisper, 'autonomous')).toEqual({
       kind: 'turn',
       locator: { turnOpenerMessageId: null, extractionAnchorMessageId: 'r2', extractAfterMessageId: 'r1' },
-      sourceMessageIds: ['note', 'w', 'r2'],
+      sourceMessageIds: ['w', 'r2'],
     })
   })
 
@@ -177,26 +180,25 @@ describe('assessMessageEditImpact / regenerateEditedMessageMemories', () => {
   const a2 = msg('a2', 'ASSISTANT')
   const messages = [u1, a1, u2, a2]
 
-  const repos = {
-    llmLogs: { countForChatSince: jest.fn() },
-    memories: { findBySourceMessageId: jest.fn() },
-  }
+  /** A memory as stored; the turn's own unless `extra` says otherwise. */
+  const row = (id: string, sourceMessageId: string, extra: Partial<StoredLineMemory> = {}): StoredLineMemory => ({
+    id, sourceMessageId, characterId: 'char-1', kind: 'semantic', source: 'AUTO', tier: 'hot', sceneCloseId: null, keystone: false, keywords: [], ...extra,
+  })
+  let repos: FakeRepositories['mocks']
+  const remembers = (...rows: StoredLineMemory[]) =>
+    repos.memories.findBySourceMessageIds.mockImplementation(async (ids) => rows.filter(r => ids.includes(r.sourceMessageId!)))
 
   beforeEach(() => {
     jest.clearAllMocks()
-    mockGetRepositories.mockReturnValue(repos as unknown as ReturnType<typeof getRepositories>)
-    repos.memories.findBySourceMessageId.mockImplementation(async (id: string) =>
-      id === 'a1'
-        ? [{ id: 'm1', source: 'AUTO' }, { id: 'm2', source: 'AUTO' }, { id: 'hand', source: 'MANUAL' }]
-        : [],
-    )
+    repos = useFakeRepositories().mocks
+    remembers(row('m1', 'a1'), row('m2', 'a1'), row('hand', 'a1', { source: 'MANUAL' }))
     mockProfile.mockResolvedValue('profile-1')
     mockRetire.mockResolvedValue({ retired: 2 } as Awaited<ReturnType<typeof retireMemories>>)
     mockEnqueueTurn.mockResolvedValue('job-1')
   })
 
   it('reports later model calls less the line\'s own generation, and the turn\'s AUTO memories', async () => {
-    repos.llmLogs.countForChatSince.mockImplementation(async (_chat: string, _since: string, only?: unknown) => (only ? 1 : 4))
+    repos.llmLogs.countForChatSince.mockImplementation(async (_chat, _since, only) => (only ? 1 : 4))
     const impact = await assessMessageEditImpact(chat(), messages, a1)
     expect(impact).toEqual({
       seenByLlm: true,
@@ -271,7 +273,7 @@ describe('assessMessageEditImpact / regenerateEditedMessageMemories', () => {
     const result = await regenerateEditedMessageMemories(
       chat(), [u1, a1Grouped, a1b, u2, a2], a1Grouped, { reason: 'swipe-regenerate' },
     )
-    expect(repos.memories.findBySourceMessageId).toHaveBeenCalledWith('a1')
+    expect(repos.memories.findBySourceMessageIds.mock.calls[0][0]).toContain('a1')
     expect(mockRetire).toHaveBeenCalledWith(['m1', 'm2'], { reason: 'swipe-regenerate' })
     expect(mockEnqueueTurn).toHaveBeenCalledWith(expect.objectContaining({
       chatId: 'chat-1', turnOpenerMessageId: 'u1', backfill: true, reread: { messageIds: ['a1'], reason: 'swipe-regenerate' },
@@ -281,16 +283,12 @@ describe('assessMessageEditImpact / regenerateEditedMessageMemories', () => {
 
   it('leaves the rows the turn would not form again: a scene close\'s, an episode, a fold memory, a keystone', async () => {
     repos.llmLogs.countForChatSince.mockResolvedValue(0)
-    repos.memories.findBySourceMessageId.mockImplementation(async (id: string) =>
-      id === 'a1'
-        ? [
-            { id: 'turn', source: 'AUTO', kind: 'episodic', keywords: ['fair'] },
-            { id: 'close', source: 'AUTO', kind: 'episodic', keywords: [], sceneCloseId: 'close-1' },
-            { id: 'episode', source: 'AUTO', kind: 'episodic', keywords: ['fair', AUTOMATIC_EPISODE_KEYWORD] },
-            { id: 'fold', source: 'AUTO', kind: 'semantic', keywords: ['fair', FOLD_MEMORY_KEYWORD, 'present'] },
-            { id: 'keystone', source: 'AUTO', kind: 'semantic', keywords: [], keystone: true },
-          ]
-        : [],
+    remembers(
+      row('turn', 'a1', { kind: 'episodic', keywords: ['fair'] }),
+      row('close', 'a1', { kind: 'episodic', sceneCloseId: 'close-1' }),
+      row('episode', 'a1', { kind: 'episodic', keywords: ['fair', AUTOMATIC_EPISODE_KEYWORD] }),
+      row('fold', 'a1', { keywords: ['fair', FOLD_MEMORY_KEYWORD, 'present'] }),
+      row('keystone', 'a1', { keystone: true }),
     )
     // Editing the user's line: the turn's memories sit on the reply.
     expect((await assessMessageEditImpact(chat(), messages, u1)).memoryCount).toBe(1)
@@ -318,11 +316,10 @@ describe('assessMessageEditImpact / regenerateEditedMessageMemories', () => {
       chatId: 'chat-1', turnOpenerMessageId, extractionAnchorMessageId: null, connectionProfileId: 'profile-1',
       backfill: true, reread: { messageIds, reason: 'message-edit' as const },
     })
-    const inChat = (rows: MessageEvent[], found: ChatMetadata | null = chat()) =>
-      mockGetRepositories.mockReturnValue({
-        ...repos,
-        chats: { findById: jest.fn(async () => found), getMessages: jest.fn(async () => rows) },
-      } as unknown as ReturnType<typeof getRepositories>)
+    const inChat = (rows: MessageEvent[], found: ChatMetadata | null = chat()) => {
+      repos.chats.findById.mockResolvedValue(found)
+      repos.chats.getMessages.mockResolvedValue(rows)
+    }
 
     it('retires what the turn gained since, and nothing a whole read would not write again', async () => {
       inChat(messages)
@@ -334,13 +331,20 @@ describe('assessMessageEditImpact / regenerateEditedMessageMemories', () => {
       const variant = (id: string, swipeIndex: number) => ({ ...a1, id, swipeGroupId: 'swipe-a1', swipeIndex }) as MessageEvent
       inChat([u1, variant('a1', 0), variant('a1b', 1), variant('a1c', 2), u2, a2])
       expect(await retireTurnMemoriesBeforeReread(payload(['a1', 'a1b']))).toBe(2)
-      const asked = repos.memories.findBySourceMessageId.mock.calls.map(([id]) => id).sort()
+      const asked = [...repos.memories.findBySourceMessageIds.mock.calls[0][0]].sort()
       expect(asked).toEqual(['a1', 'a1b', 'a1c', 'u1'])
     })
 
     it('goes by the opener when the rewritten line was deleted since', async () => {
       inChat(messages)
       expect(await retireTurnMemoriesBeforeReread(payload(['gone']))).toBe(2)
+    })
+
+    it('takes what a job wrote for a line it had read before the line was deleted (S7.P1)', async () => {
+      inChat(messages)
+      remembers(row('late', 'gone'))
+      expect(await retireTurnMemoriesBeforeReread(payload(['a1', 'gone']))).toBe(2)
+      expect(mockRetire).toHaveBeenCalledWith(['late'], { reason: 'message-edit' })
     })
 
     it('retires nothing when the turn has none, is another turn, or the chat is gone', async () => {
@@ -353,12 +357,74 @@ describe('assessMessageEditImpact / regenerateEditedMessageMemories', () => {
     })
   })
 
+  describe('memoriesOfLines', () => {
+    const fact = msg('fact', 'ASSISTANT', { systemSender: 'host', systemKind: 'established-fact' } as Partial<MessageEvent>)
+
+    it('is the turn\'s own memories, and every line-bound row of the lines themselves', async () => {
+      remembers(
+        row('m1', 'a1'), row('hand-elsewhere', 'a1', { source: 'MANUAL' }), row('hand-here', 'u1', { source: 'MANUAL' }),
+        row('digest', 'u1', { source: 'CONSOLIDATED' }), row('next', 'a2'),
+      )
+      expect(await memoriesOfLines(chat(), messages, ['u1'])).toEqual({ ids: ['m1', 'hand-here'], beyondLine: ['m1'] })
+      expect(repos.memories.findBySourceMessageIds).toHaveBeenCalledTimes(1)
+    })
+
+    it('a fact is no part of the turn around it, and its keystone stays', async () => {
+      remembers(row('f1', 'fact', { source: 'MANUAL' }), row('f2', 'fact', { source: 'MANUAL', keystone: true }), row('m1', 'a1'))
+      expect(await memoriesOfLines(chat(), [u1, a1, fact, u2, a2], ['fact'])).toEqual({ ids: ['f1'], beyondLine: [] })
+    })
+  })
+
+  describe('mustAskFirst', () => {
+    const turn = [u1, a1, msg('b1', 'ASSISTANT'), u2, a2]
+    const room = { ...chat(), participants: [{ id: 'seat-ai', type: 'CHARACTER', characterId: 'char-1', controlledBy: 'llm' }] } as unknown as ChatMetadata
+    /** So many memories, so many of them another line's. */
+    const holds = (all: number, beyond: number) => remembers(...Array.from({ length: all }, (_, i) => row(`m${i}`, i < beyond ? 'b1' : 'a1')))
+    const saved = (memoryAction: MemoryCascadeAction | null) => ({ memoryAction, asked: false, warnedOf: null })
+    const answer = (memoryAction: MemoryCascadeAction | null, warnedOf: number | null) => ({ memoryAction, asked: true, warnedOf })
+
+    it.each([
+      [saved(null), 0, 0, false], [saved(null), 1, 0, true], [saved('ASK_EVERY_TIME'), 1, 0, true],
+      [saved('DELETE_MEMORIES'), 3, 0, false], [saved('DELETE_MEMORIES'), 3, 1, true],
+      [saved('REGENERATE_MEMORIES'), 3, 0, false], [saved('REGENERATE_MEMORIES'), 3, 3, true],
+      [saved('KEEP_MEMORIES'), 3, 3, false],
+      [answer('DELETE_MEMORIES', 1), 3, 1, false], [answer('DELETE_MEMORIES', 2), 3, 1, false], [answer('DELETE_MEMORIES', 1), 3, 2, true],
+      [answer('REGENERATE_MEMORIES', 0), 3, 1, true], [answer('DELETE_MEMORIES', null), 3, 3, false],
+      [answer('KEEP_MEMORIES', 0), 3, 3, false], [answer(null, null), 3, 3, false],
+    ] as const)('%j with %i memories, %i of other lines: %s', async (choice, all, beyond, asks) => {
+      holds(all, beyond)
+      expect((await mustAskFirst(room, turn, ['a1'], choice)).asks).toBe(asks)
+    })
+
+    it('"Delete and regenerate" has nothing to ask when the turn cannot be read again, and may take nothing of other lines', async () => {
+      holds(3, 1)
+      const quiet = { asks: false, memories: { ids: ['m0', 'm1', 'm2'], beyondLine: [] } }
+      mockProfile.mockResolvedValueOnce(null)
+      expect(await mustAskFirst(room, turn, ['a1'], saved('REGENERATE_MEMORIES'))).toEqual(quiet)
+      damageMemorySetting(MEMORY_SETTING_NAMES[0])
+      expect(await mustAskFirst(room, turn, ['a1'], saved('REGENERATE_MEMORIES'))).toEqual(quiet)
+    })
+
+    it('it asks without a profile too when nothing is left to read: the memories go then', async () => {
+      mockProfile.mockResolvedValue(null)
+      const b1 = { ...msg('b1', 'ASSISTANT'), participantId: 'seat-gone' } as MessageEvent
+      remembers(row('m1', 'b1'))
+      expect((await mustAskFirst(room, [a1, b1], ['a1'], saved('REGENERATE_MEMORIES'))).asks).toBe(true)
+    })
+
+    it('does not take a profile that cannot be read for none', async () => {
+      holds(3, 1)
+      mockProfile.mockRejectedValueOnce(new Error('the disk is away'))
+      await expect(mustAskFirst(room, turn, ['a1'], saved('REGENERATE_MEMORIES'))).rejects.toThrow('the disk is away')
+    })
+  })
+
   it('re-runs a Carina answer through its own job', async () => {
     const carina = msg('car', 'ASSISTANT', {
       systemSender: 'carina',
       carinaMeta: { answererId: 'char-9', question: 'Who?' },
     } as Partial<MessageEvent>)
-    repos.memories.findBySourceMessageId.mockResolvedValue([{ id: 'c1', source: 'AUTO' }])
+    remembers(row('c1', 'car'))
     mockEnqueueCarina.mockResolvedValue('job-c')
     const result = await regenerateEditedMessageMemories(chat(), [...messages, carina], carina)
     expect(mockRetire).toHaveBeenCalledWith(['c1'], { reason: 'message-edit' })
@@ -373,7 +439,7 @@ describe('assessMessageEditImpact / regenerateEditedMessageMemories', () => {
 
   it('re-admits an established fact (MANUAL rows) without needing a profile', async () => {
     const fact = msg('fact', 'ASSISTANT', { systemSender: 'host', systemKind: 'established-fact' } as Partial<MessageEvent>)
-    repos.memories.findBySourceMessageId.mockResolvedValue([{ id: 'f1', source: 'MANUAL' }])
+    remembers(row('f1', 'fact', { source: 'MANUAL' }))
     mockProfile.mockResolvedValue(null)
     mockEnqueueFact.mockResolvedValue('job-f')
     const result = await regenerateEditedMessageMemories(chat(), [...messages, fact], fact)

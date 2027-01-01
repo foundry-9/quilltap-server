@@ -51,12 +51,15 @@ export function combineExtractions(incoming: ExtractionPayload, waiting: Extract
   if (incoming.reread) {
     if (!waiting.reread) return incoming;
     // Two re-rolls of one line name two replaced variants, and a running job
-    // may still write memories stamped with either.
+    // may still write memories stamped with either. Only two rereads from
+    // given lines on stay one: a whole reading covers them.
+    const { fromLinesOn, ...reread } = incoming.reread;
     return {
       ...incoming,
       reread: {
-        ...incoming.reread,
+        ...reread,
         messageIds: Array.from(new Set([...waiting.reread.messageIds, ...incoming.reread.messageIds])),
+        ...(fromLinesOn && waiting.reread.fromLinesOn ? { fromLinesOn } : {}),
       },
     };
   }
@@ -81,7 +84,10 @@ export function combineExtractions(incoming: ExtractionPayload, waiting: Extract
  *
  * A reread (an edited line, a swipe re-roll) absorbs `'pending'` too, since a
  * running job may have read the old text (#1009). It takes the place of the
- * waiting job's payload: a whole read covers the lines that job was for. Beside
+ * waiting job's payload: a whole read covers the lines that job was for. One that
+ * reads only from given lines on does not, so it never joins a live job, and no
+ * live job or backfill joins it: it may read nothing at all, and the line that
+ * the other was for would never be read. Beside
  * a running job it gets a job of its own, which waits for that one and retires
  * what it wrote. A running reread that queues its own follow-up passes
  * `skipDedupCheck`: in the job child a replacement that misses goes unseen.
@@ -110,6 +116,8 @@ export const MEMORY_EXTRACTION: MergedJobDefinition<ExtractionPayload> = {
     key: memoryExtractionKey,
     scope: 'chatId',
     absorbs: p => (isOpenEndedTurnExtraction(p) || p.reread ? 'pending' : 'active'),
+    mayJoin: (incoming, queued) =>
+      incoming.reread ? !incoming.reread.fromLinesOn || !!queued.reread : !queued.reread?.fromLinesOn,
     combine: combineExtractions,
     combineOlder: withFoldFlags,
   },

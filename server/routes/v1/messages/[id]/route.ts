@@ -6,7 +6,8 @@
  *   (later model calls that read it; memories it formed)
  * PUT /api/v1/messages/[id] - Edit any message (optionally regenerating the
  *   memories it formed: `regenerateMemories: true`)
- * DELETE /api/v1/messages/[id] - Delete a message (with optional memory cascade)
+ * DELETE /api/v1/messages/[id] - Delete a message, and with it the memories of
+ *   its turn when asked (`memoryAction`). It asks first when it must
  * POST /api/v1/messages/[id]?action=swipe - Generate alternative response
  *   (add &stream=1 for a text/event-stream narration of the regeneration)
  * POST /api/v1/messages/[id]?action=reattribute - Re-attribute to different participant
@@ -20,13 +21,20 @@ import {
   runSwipeRegeneration,
   streamSwipeRegeneration,
 } from '@/lib/services/chat-message';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { retireMemories } from '@/lib/memory/retire';
 import { invalidateContextSummaryIfMessageCovered } from '@/lib/chat/context-summary';
 import { triggerConversationRender } from '@/lib/services/chat-message/memory-trigger.service';
 import {
   assessMessageEditImpact,
-  regenerateEditedMessageMemories,
+  leavesSomethingToRead,
+  locateMemorySource,
+  mustAskFirst,
   outlivesItsLine,
+  regenerateEditedMessageMemories,
+  settleMemoriesOfDeletedLines,
+  type DeletedLinesMemories,
+  type DeleteMemoryChoice,
 } from '@/lib/services/chat-message/message-edit-impact';
 import { logger } from '@/lib/logger';
 import type { ChatEvent, Memory, MessageEvent, ChatMetadata, ChatParticipant } from '@/lib/schemas/types';
@@ -209,11 +217,60 @@ export const PUT = createContextParamsHandler<{ id: string }>(
 // DELETE /api/v1/messages/[id] - Delete a message
 // =============================================================================
 
+/** The line that was to go is not there, or went while it was being asked about. */
+const GONE = { outcome: 'gone' } as const;
+
+type DeleteStep =
+  | typeof GONE
+  | { outcome: 'asks'; body: MessageDeleteResponse }
+  | { outcome: 'deleted'; chat: ChatMetadata; before: MessageEvent[]; messageIds: string[]; othersToTake: string[] };
+
+/**
+ * Delete the line, and the rest of its swipe group with it; or, when the
+ * person must be asked, or asked again (`mustAskFirst`), delete nothing and ask.
+ * Everything is read before the one write.
+ */
+async function deleteLineOrAsk(repos: any, messageId: string, choice: DeleteMemoryChoice): Promise<DeleteStep> {
+  const result = await findMessageInUserChats(repos, messageId);
+  if (!result) return GONE;
+  const { chat, message } = result;
+  const before = messageEventsOf(result);
+  const messageIds = message.swipeGroupId
+    ? before.filter((m) => m.swipeGroupId === message.swipeGroupId).map((m) => m.id)
+    : [messageId];
+
+  // Nothing is awaited between this count and the delete.
+  const { asks, memories } = await mustAskFirst(chat, before, messageIds, choice);
+  const memoryCount = memories.ids.length;
+  const memoryCountBeyondLine = memories.beyondLine.length;
+  logger.debug('[Messages API v1] Judged the memories of the turn before a delete', {
+    messageId, chatId: chat.id, ...choice, memoryCount, memoryCountBeyondLine, asks,
+  });
+  if (asks) {
+    return {
+      outcome: 'asks',
+      body: {
+        requiresConfirmation: true,
+        memoryCount,
+        memoryCountBeyondLine,
+        savedAction: choice.asked ? null : choice.memoryAction,
+        memorySource: locateMemorySource(before, message, chat.chatType)?.kind ?? null,
+        rereadable: leavesSomethingToRead(chat, before, messageIds),
+        messageIds,
+        isSwipeGroup: !!message.swipeGroupId,
+      },
+    };
+  }
+
+  // Only the named rows go, every other one is untouched, a corrupted one too.
+  const removed = await repos.chats.deleteMessagesByIds(chat.id, messageIds);
+  return removed > 0 ? { outcome: 'deleted', chat, before, messageIds, othersToTake: memories.beyondLine } : GONE;
+}
+
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<{ id: string }>(
   async (req, { user, repos }, { id: messageId }) => {
     try {
-      // Parse query params for memory handling
       const { searchParams } = requestUrl(req);
       const rawMemoryAction = searchParams.get('memoryAction');
       const parsedMemoryAction = rawMemoryAction === null ? null : MemoryCascadeActionEnum.safeParse(rawMemoryAction);
@@ -221,84 +278,52 @@ export const DELETE = createContextParamsHandler<{ id: string }>(
         return validationError(parsedMemoryAction.error);
       }
       const memoryAction = parsedMemoryAction?.data ?? null;
-      const skipConfirmation = searchParams.get('skipConfirmation') === 'true';
-const result = await findMessageInUserChats(repos, messageId);
-      if (!result) {
-        return notFound('Message');
+      const rawWarnedOf = searchParams.get('warnedOf');
+      if (rawWarnedOf !== null && !/^\d{1,9}$/.test(rawWarnedOf)) return badRequest('warnedOf must be a whole number');
+      const choice: DeleteMemoryChoice = {
+        memoryAction,
+        asked: searchParams.get('skipConfirmation') === 'true',
+        warnedOf: rawWarnedOf === null ? null : Number(rawWarnedOf),
+      };
+
+      // Strict: a line or a chat that cannot be read is an error, not a 404.
+      const step = await withStrictRepositoryFailures(() => deleteLineOrAsk(repos, messageId, choice));
+      if (step.outcome === 'gone') return notFound('Message');
+      if (step.outcome === 'asks') return successResponse<MessageDeleteResponse>(step.body);
+      const { chat, before, messageIds, othersToTake } = step;
+
+      // The line is gone. What follows never makes the answer "not deleted":
+      // each step fails alone, and the memories' own failures are in the answer.
+      const memories: DeletedLinesMemories =
+        memoryAction === 'DELETE_MEMORIES' || memoryAction === 'REGENERATE_MEMORIES'
+          ? await settleMemoriesOfDeletedLines(chat, before, messageIds, { reread: memoryAction === 'REGENERATE_MEMORIES', othersToTake })
+          : { memoriesDeleted: 0, memoryJobId: null, memoryDeleteFailed: false, memoryRegenerateFailed: false };
+
+      // A running summary that covers the line still tells it.
+      try {
+        await invalidateContextSummaryIfMessageCovered(chat.id, messageIds);
+      } catch (error) {
+        logger.error(
+          '[Messages API v1] The message was deleted, but the running summary could not be checked for it',
+          { messageId, chatId: chat.id },
+          toError(error)
+        );
       }
 
-      // Collect all message IDs to be deleted (for memory cascade)
-      let messageIdsToDelete: string[] = [];
-      if (result.message.swipeGroupId) {
-        // Get all messages in swipe group
-        messageIdsToDelete = result.allMessages
-          .filter(
-            (m): m is MessageEvent =>
-              m.type === 'message' && m.swipeGroupId === result.message.swipeGroupId
-          )
-          .map((m) => m.id);
-      } else {
-        messageIdsToDelete = [messageId];
-      }
-
-      // Check for associated memories
-      const memoryCount = await repos.memories.countBySourceMessageIds(messageIdsToDelete);
-
-      // If memories exist and no action specified, return info for confirmation dialog
-      if (memoryCount > 0 && !memoryAction && !skipConfirmation) {return successResponse<MessageDeleteResponse>({
-          requiresConfirmation: true,
-          memoryCount,
-          messageIds: messageIdsToDelete,
-          isSwipeGroup: !!result.message.swipeGroupId,
-        });
-      }
-
-      // Handle memory cascade based on action
-      let memoriesDeleted = 0;
-      if (memoryCount > 0 && memoryAction && memoryAction !== 'KEEP_MEMORIES') {
-        if (memoryAction === 'DELETE_MEMORIES' || memoryAction === 'REGENERATE_MEMORIES') {
-          const memoryIds: string[] = [];
-          for (const sourceMessageId of messageIdsToDelete) {
-            memoryIds.push(...(await repos.memories.findBySourceMessageId(sourceMessageId)).map((m) => m.id));
-          }
-          const report = await retireMemories(memoryIds, { reason: 'message-cascade' });
-          memoriesDeleted = report.retired;
-          logger.info('[Messages API v1] Cascade deleted memories with message', {
-            messageId,
-            memoriesDeleted: report.retired,
-            vectorsRemoved: report.vectorsRemoved,
-          });
-        }
-      }
-
-      // Delete only the targeted message(s) by id, leaving every other row —
-      // including any unrelated corrupted message — untouched. (The old path
-      // cleared the whole chat and re-inserted the survivors, which silently
-      // dropped any sibling message that failed validation on reload.)
-      await repos.chats.deleteMessagesByIds(result.chat.id, messageIdsToDelete);
-
-      // Update chat's updatedAt timestamp
-      await repos.chats.update(result.chat.id, {});
-
-      // Phase 4: invalidate the context summary if any deleted message was
-      // part of the set that fed it.
-      await invalidateContextSummaryIfMessageCovered(result.chat.id, messageIdsToDelete);
-
-      // The search chunks still hold the deleted text until the next render.
-      await triggerConversationRender(repos, { chatId: result.chat.id, userId: user.id });
+      // The search chunks still hold the deleted text until the next render. Never throws.
+      await triggerConversationRender(repos, { chatId: chat.id, userId: user.id });
 
       logger.info('[Messages API v1] Message deleted', {
         messageId,
-        chatId: result.chat.id,
-        memoriesDeleted,
+        chatId: chat.id,
+        messages: messageIds.length,
+        memoryAction,
+        ...memories,
       });
 
-      return successResponse<MessageDeleteResponse>({
-        success: true,
-        memoriesDeleted,
-      });
+      return successResponse<MessageDeleteResponse>({ success: true, ...memories });
     } catch (error) {
-      logger.error('[Messages API v1] Error deleting message', {}, toError(error));
+      logger.error('[Messages API v1] Error deleting message', { messageId }, toError(error));
       return serverError('Failed to delete message');
     }
   }

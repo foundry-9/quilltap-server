@@ -436,7 +436,7 @@
     "__tests__/unit/lib/services/chat-message/autonomous-room.service.test.ts": { "byHand": 1, "cast": 12 },
     "__tests__/unit/lib/services/chat-message/client-gone.test.ts": { "byHand": 1, "cast": 1 },
     "__tests__/unit/lib/services/chat-message/load-chat-message-events.test.ts": { "byHand": 1 },
-    "__tests__/unit/lib/services/chat-message/message-edit-impact.test.ts": { "byHand": 1, "cast": 2 },
+    "__tests__/unit/lib/services/chat-message/message-edit-impact.test.ts": { "byHand": 1 },
     "__tests__/unit/lib/services/chat-message/opening-greeting-failure.test.ts": { "byHand": 1 },
     "__tests__/unit/lib/services/chat-message/regenerate-swipe.service.test.ts": { "cast": 1 },
     "__tests__/unit/lib/services/chat-message/seat-compression.test.ts": { "byHand": 1, "cast": 1 },

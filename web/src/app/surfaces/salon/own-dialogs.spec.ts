@@ -259,15 +259,38 @@ describe('a file the server already has', () => {
 describe('deleting a line with memories', () => {
   it('asks what becomes of them', async () => {
     const server = new SalonServer(lines(), {}, {
-      'DELETE /api/v1/messages/m-2': { requiresConfirmation: true, memoryCount: 2, isSwipeGroup: false },
-      'DELETE /api/v1/messages/m-2?memoryAction=DELETE_MEMORIES&skipConfirmation=true': { memoriesDeleted: 2 },
+      'DELETE /api/v1/messages/m-2': { requiresConfirmation: true, memoryCount: 2, memoryCountBeyondLine: 0, savedAction: null, memorySource: 'turn', isSwipeGroup: false },
+      'DELETE /api/v1/messages/m-2?memoryAction=DELETE_MEMORIES&skipConfirmation=true&warnedOf=0': { memoriesDeleted: 2 },
     });
     const { session, until, toasts } = await openSalon(DialoguedSalon);
     await session.actions.deleteMessage('m-2');
-    await until(says('This message has 2 associated memories.'));
+    await until(says('The Commonplace Book holds 2 memories drawn from the turn this line belongs to.'));
     button(dialog()!, 'Delete message').click();
     await until(() => expect(dialog()).toBeNull());
     expect(toasts.success).toHaveBeenCalledWith('Deleted message and 2 memories');
     expect(server.asked('DELETE', '/api/v1/messages')).toHaveLength(2);
+  });
+
+  it('shows the question again with the new numbers, the choice still selected', async () => {
+    const question = (memoryCount: number, memoryCountBeyondLine: number) => ({
+      requiresConfirmation: true, memoryCount, memoryCountBeyondLine, savedAction: null, memorySource: 'turn', rereadable: true, isSwipeGroup: false, messageIds: ['m-2'],
+    });
+    const answerOn = (warnedOf: number) => `DELETE /api/v1/messages/m-2?memoryAction=REGENERATE_MEMORIES&skipConfirmation=true&warnedOf=${warnedOf}`;
+    new SalonServer(lines(), {}, {
+      'DELETE /api/v1/messages/m-2': question(2, 1),
+      [answerOn(1)]: question(3, 2),
+      [answerOn(2)]: { success: true, memoriesDeleted: 3, memoryJobId: 'j' },
+    });
+    const { session, until, toasts } = await openSalon(DialoguedSalon);
+    await session.actions.deleteMessage('m-2');
+    await until(says('1 of these 2 belongs to another line of the turn'));
+    const reread = () => dialog()!.querySelector<HTMLInputElement>('input[value="REGENERATE_MEMORIES"]')!;
+    reread().click();
+    button(dialog()!, 'Delete message').click();
+    await until(says('2 of these 3 belong to other lines of the turn'));
+    expect(reread().checked).toBe(true);
+    button(dialog()!, 'Delete message').click();
+    await until(() => expect(dialog()).toBeNull());
+    expect(toasts.success).toHaveBeenCalledWith('Deleted message and 3 memories; fresh ones are being drawn from what is left of the turn');
   });
 });

@@ -13,9 +13,9 @@
  *    be off or pruned, later character lines too.
  *  - **It fed memories.** Memories are stamped with one source message, and
  *    which one depends on the path that formed them:
- *      - a conversation line → its *turn* (a turn's memories carry the turn's
- *        last character line, so a user line's memories sit on someone
- *        else's row);
+ *      - a conversation line → its *turn* (a memory carries its holder's own
+ *        last line of the turn, or the turn's last when it only listened, so
+ *        what a line fed can sit on any row of the turn);
  *      - a Carina answer → the answer row (`CARINA_MEMORY_EXTRACTION`);
  *      - a machine established fact → the Host row (`ESTABLISHED_FACT_MEMORIES`).
  *    Other Staff rows are never extraction material, so they have none.
@@ -28,6 +28,12 @@
  * the edited text. It must run *after* the edit is written — the job reads
  * the transcript when it runs. {@link retireTurnMemoriesBeforeReread} is that
  * job's own first step, for what another job of the turn wrote meanwhile.
+ *
+ * Deleting a line asks the same question of the same turn:
+ * {@link memoriesOfLines} says which memories go with the lines, and
+ * {@link settleMemoriesOfDeletedLines} retires them once the lines are gone.
+ * A deleted line can take memories drawn from other lines of the turn with it;
+ * {@link mustAskFirst} says when the person is to be asked before.
  */
 
 import { getRepositories } from '@/lib/repositories/factory'
@@ -36,18 +42,30 @@ import {
   enqueueCarinaMemoryExtraction,
   enqueueEstablishedFactMemories,
   enqueueMemoryExtraction,
+  runningTurnExtraction,
   type MemoryExtractionPayload,
 } from '@/lib/background-jobs/queue-service'
 import { ensureProcessorRunning } from '@/lib/background-jobs/processor'
 import { resolveChatExtractionProfileId } from '@/lib/memory/extraction'
 import { readExtractionSettings } from '@/lib/memory/settings'
 import { InvalidSettingError } from '@/lib/instance-settings/errors'
-import { isAutonomousTurnAnchor, listExtractionTurns, type ExtractionTurnLocator } from './turn-transcript'
+import {
+  isAutonomousTurnAnchor,
+  isCharacterContribution,
+  isReadByExtraction,
+  listExtractionTurns,
+  opensTurn,
+  type ExtractionTurnLocator,
+} from './turn-transcript'
 import { liveSwipeVariantIds, withoutSupersededSwipes } from '@/lib/chat/swipe-variants'
 import { logger } from '@/lib/logger'
 import type { RetireReason } from '@/lib/memory/retire'
+import { MemoryKindEnum, MemorySourceEnum, MemoryTierEnum } from '@/lib/schemas/memory.types'
 import type { ChatMetadata, MessageEvent } from '@/lib/schemas/types'
-import { outlivesItsLine } from '@/lib/memory/origin-keywords'
+import type { MemoryCascadeAction } from '@/lib/schemas/settings.types'
+import type { StoredLineMemory } from '@/lib/database/repositories/memories.repository'
+import { isLineBound, outlivesItsLine } from '@/lib/memory/origin-keywords'
+import { getErrorMessage } from '@/lib/error-utils'
 import type { LLMLogType } from '@/lib/schemas/llm-log.types'
 import type { MessageEditImpact } from '@/lib/schemas/message-edit-impact.types'
 
@@ -59,7 +77,7 @@ export type EditedMessageMemorySource =
       kind: 'turn'
       /** The turn as extraction addresses it — exactly one of `listExtractionTurns`'s entries. */
       locator: ExtractionTurnLocator
-      /** Every message in the turn: its memories are stamped with one of these. */
+      /** The turn's messages, staff rows left out: its memories are stamped with one of these. */
       sourceMessageIds: string[]
     }
   | { kind: 'carina'; messageId: string; answererId: string }
@@ -77,7 +95,9 @@ const OWN_GENERATION_LOG_TYPES: LLMLogType[] = ['CHAT_MESSAGE', 'TOOL_CONTINUATI
  * (`loadChatMessageEvents`), so the turn is located on that reading too. A
  * superseded variant is located through the variant that replaced it — the
  * same turn — and its own id stays among the turn's sources, since memories
- * formed from it are stamped with it (#236).
+ * formed from it are stamped with it (#236). A staff row that stands in the
+ * turn is not one of them: a Carina answer's or a fact's memories are its own,
+ * and reading the turn again would not write them.
  */
 export function locateMemorySource(
   messages: MessageEvent[],
@@ -112,7 +132,7 @@ export function locateMemorySource(
   )
   if (!locator) return null
 
-  const sourceMessageIds = live.slice(span.start, span.end).map(m => m.id)
+  const sourceMessageIds = live.slice(span.start, span.end).filter(m => !m.systemSender).map(m => m.id)
   if (!sourceMessageIds.includes(target.id)) sourceMessageIds.push(target.id)
   return { kind: 'turn', locator, sourceMessageIds }
 }
@@ -137,14 +157,13 @@ function turnSpanFor(
     return { start: previous + 1, end: anchor + 1, turnOpenerMessageId: null, extractionAnchorMessageId: messages[anchor].id }
   }
 
-  const isOpener = (m: MessageEvent) => m.role === 'USER' && !m.systemSender
   let opener = -1
   for (let i = index; i >= 0; i--) {
-    if (isOpener(messages[i])) { opener = i; break }
+    if (opensTurn(messages[i])) { opener = i; break }
   }
   let next = messages.length
   for (let i = index + 1; i < messages.length; i++) {
-    if (isOpener(messages[i])) { next = i; break }
+    if (opensTurn(messages[i])) { next = i; break }
   }
   // Before the first user line: the greeting turn (null opener).
   return opener === -1
@@ -158,25 +177,122 @@ function memorySourceIds(source: EditedMessageMemorySource): string[] {
 
 export { outlivesItsLine }
 
+/**
+ * Whether a stored row cannot be told from one that must stay: its source, kind
+ * or tier is not a known value, or its keywords, where the marker of an episode
+ * or a fold memory would be, do not parse. A doubt keeps the row, as a chat
+ * wipe does. An empty kind or tier reads as the schema's default.
+ */
+function cannotBeTold(row: StoredLineMemory): boolean {
+  return !MemorySourceEnum.safeParse(row.source).success
+    || !MemoryKindEnum.safeParse(row.kind ?? 'semantic').success
+    || !MemoryTierEnum.safeParse(row.tier ?? 'hot').success
+    || row.keywords === null
+}
+
+/** Log what was left alone, and why, by count. */
+function notePassedOver(rows: readonly StoredLineMemory[], taken: readonly string[]): void {
+  if (rows.length === taken.length) return
+  const unreadable = rows.filter(cannotBeTold).map(row => row.id)
+  logger.debug('[MessageEdit] Memories stamped with the lines kept', { stamped: rows.length, kept: rows.length - taken.length })
+  if (unreadable.length > 0) {
+    logger.warn('[MessageEdit] Memories kept: what they are cannot be told', { memoryIds: unreadable })
+  }
+}
+
 /** The memories a regenerate would retire. */
-async function findSourcedMemoryIds(source: EditedMessageMemorySource): Promise<string[]> {
-  const repos = getRepositories()
-  const ids: string[] = []
-  let kept = 0
-  for (const sourceMessageId of memorySourceIds(source)) {
-    const rows = await repos.memories.findBySourceMessageId(sourceMessageId)
-    for (const row of rows) {
-      // An established fact is admitted as MANUAL rows; the extractors write AUTO.
-      if (source.kind === 'established-fact') ids.push(row.id)
-      else if (row.source !== 'AUTO') continue
-      else if (outlivesItsLine(row)) kept++
-      else ids.push(row.id)
-    }
-  }
-  if (kept > 0) {
-    logger.debug('[MessageEdit] Memories of the edited line kept: extraction would not form them again', { source: source.kind, kept })
-  }
+function findSourcedMemoryIds(source: EditedMessageMemorySource): Promise<string[]> {
+  return findExtractedFrom(memorySourceIds(source), source.kind)
+}
+
+/** What the source's own job wrote and stamped with these messages. */
+async function findExtractedFrom(messageIds: readonly string[], kind: EditedMessageMemorySource['kind']): Promise<string[]> {
+  const rows = await getRepositories().memories.findBySourceMessageIds(messageIds)
+  const ids = rows
+    // An established fact is admitted as MANUAL rows; the extractors write AUTO.
+    .filter(row => !cannotBeTold(row)
+      && (kind === 'established-fact' || (row.source === 'AUTO' && !outlivesItsLine(row))))
+    .map(row => row.id)
+  notePassedOver(rows, ids)
   return ids
+}
+
+/** The memories that go with some lines. */
+export interface LineMemories {
+  ids: string[]
+  /** Those of them that are stamped with none of those lines, but with another of the turn. */
+  beyondLine: string[]
+}
+
+/**
+ * The memories stamped with exactly these messages that go with them: every
+ * line-bound row, a person's own included, and not what outlives its line.
+ */
+export async function memoriesStampedWith(messageIds: readonly string[]): Promise<string[]> {
+  const rows = await getRepositories().memories.findBySourceMessageIds(messageIds)
+  const ids = rows.filter(row => !cannotBeTold(row) && isLineBound(row)).map(row => row.id)
+  notePassedOver(rows, ids)
+  return ids
+}
+
+/** Whether a line can have formed a memory: extraction reads it, or it has a memory job of its own. */
+function formsMemories(m: MessageEvent): boolean {
+  return m.systemSender === 'carina' || (m.systemSender === 'host' && m.systemKind === 'established-fact') || isReadByExtraction(m)
+}
+
+/** Those of the lines that can have formed a memory. */
+function formingLines(messages: readonly MessageEvent[], lineIds: readonly string[]): string[] {
+  const wanted = new Set(lineIds)
+  return messages.filter(m => wanted.has(m.id) && formsMemories(m)).map(m => m.id)
+}
+
+/** The turn each of these lines is in, as `messages` has it; lines that feed no turn have none. */
+function turnsOfLines(
+  chat: Pick<ChatMetadata, 'chatType'>,
+  messages: MessageEvent[],
+  lineIds: readonly string[],
+): Extract<EditedMessageMemorySource, { kind: 'turn' }>[] {
+  const wanted = new Set(lineIds)
+  return messages
+    .filter(m => wanted.has(m.id))
+    .map(m => locateMemorySource(messages, m, chat.chatType))
+    .filter(source => source?.kind === 'turn')
+}
+
+/**
+ * "The memories of these lines", the one answer: what the turns the lines are
+ * in formed, as the edit notice counts it, and the line-bound rows stamped with
+ * the lines themselves (a Carina answer's, an established fact's). A keystone,
+ * a closed scene's memory, an episode and a fold memory are never among them
+ * ({@link outlivesItsLine}). A line that fed extraction nothing (blank, silent, a
+ * tool's, any other staff row) brings none of its turn's along: only what is
+ * stamped with the line itself, as before 5.1 a listener's memory could be with
+ * a blank reply. One query, however many memories or lines.
+ *
+ * A memory is stamped with its holder's own last line of the turn, so a long
+ * turn's are mostly tied to lines other than these: `beyondLine` names those.
+ *
+ * @param messages the chat's message events in order, the lines among them.
+ * @throws when the memories cannot be read: that is not "none"
+ */
+export async function memoriesOfLines(
+  chat: Pick<ChatMetadata, 'id' | 'chatType'>,
+  messages: MessageEvent[],
+  lineIds: readonly string[],
+): Promise<LineMemories> {
+  const own = new Set(lineIds)
+  const ofTurns = turnsOfLines(chat, messages, formingLines(messages, lineIds)).flatMap(turn => turn.sourceMessageIds)
+  const rows = await getRepositories().memories.findBySourceMessageIds([...new Set([...own, ...ofTurns])])
+  const taken = rows.filter(row => !cannotBeTold(row) && isLineBound(row) && (row.source === 'AUTO' || own.has(row.sourceMessageId ?? '')))
+  const found: LineMemories = {
+    ids: taken.map(row => row.id),
+    beyondLine: taken.filter(row => !own.has(row.sourceMessageId ?? '')).map(row => row.id),
+  }
+  notePassedOver(rows, found.ids)
+  logger.debug('[MessageEdit] Found the memories of lines', {
+    chatId: chat.id, lines: lineIds.length, stamped: rows.length, memories: found.ids.length, beyondLine: found.beyondLine.length,
+  })
+  return found
 }
 
 /**
@@ -276,66 +392,362 @@ export async function regenerateEditedMessageMemories(
   options: RegenerateMemoriesOptions = {},
 ): Promise<RegenerateEditedMemoriesResult> {
   const reason = options.reason ?? 'message-edit'
-  const source = locateMemorySource(messages, target, chat.chatType)
-  if (!source) {
-    logger.debug('[MessageEdit] No memory source for edited line; nothing to regenerate', { chatId: chat.id, messageId: target.id })
-    return { memoriesRetired: 0, jobId: null }
-  }
+  const plan = await planReread(chat, messages, target)
+  if (!plan) return { memoriesRetired: 0, jobId: null }
 
-  // The established-fact job admits verbatim and needs no model.
-  const connectionProfileId = source.kind === 'established-fact'
-    ? null
-    : await resolveChatExtractionProfileId(chat)
-  if (source.kind !== 'established-fact' && !connectionProfileId) {
-    logger.warn('[MessageEdit] No connection profile to regenerate memories; keeping the old ones', { chatId: chat.id, messageId: target.id })
-    return { memoriesRetired: 0, jobId: null }
-  }
-
-  if (source.kind !== 'established-fact') await readExtractionSettings()
-
-  const memoryIds = await findSourcedMemoryIds(source)
+  const memoryIds = await findSourcedMemoryIds(plan.source)
   const report = memoryIds.length > 0
     ? await retireMemories(memoryIds, { reason })
     : { retired: 0 }
-
-  let jobId: string
-  switch (source.kind) {
-    case 'turn':
-      jobId = await enqueueMemoryExtraction({
-        chatId: chat.id,
-        turnOpenerMessageId: source.locator.turnOpenerMessageId,
-        extractionAnchorMessageId: source.locator.extractionAnchorMessageId ?? null,
-        ...(source.locator.extractAfterMessageId ? { extractAfterMessageId: source.locator.extractAfterMessageId } : {}),
-        connectionProfileId: connectionProfileId!,
-        // Read the turn whole, past the live cursor, and outside the rate limit.
-        backfill: true,
-        // Not to be absorbed by a job of the turn that reads only its newer lines (#1009).
-        reread: { messageIds: [target.id], reason },
-      })
-      break
-    case 'carina':
-      jobId = await enqueueCarinaMemoryExtraction({
-        chatId: chat.id,
-        carinaMessageId: source.messageId,
-        answererId: source.answererId,
-        connectionProfileId: connectionProfileId!,
-      })
-      break
-    case 'established-fact':
-      jobId = await enqueueEstablishedFactMemories({ chatId: chat.id, messageId: source.messageId })
-      break
-  }
-  ensureProcessorRunning()
+  const jobId = await enqueueReread(chat.id, plan, { messageIds: [target.id], reason })
 
   logger.info('[MessageEdit] Regenerating memories for edited line', {
     chatId: chat.id,
     messageId: target.id,
     reason,
-    source: source.kind,
+    source: plan.source.kind,
     memoriesRetired: report.retired,
     jobId,
   })
   return { memoriesRetired: report.retired, jobId }
+}
+
+/** What a reread of a line's source runs on; an established fact's needs no profile. */
+type RereadPlan =
+  | { source: Exclude<EditedMessageMemorySource, { kind: 'established-fact' }>; connectionProfileId: string }
+  | { source: Extract<EditedMessageMemorySource, { kind: 'established-fact' }>; connectionProfileId: null }
+
+/**
+ * Whether and how the line's source can be read again, asked before anything is
+ * retired. Null when it has none, or no profile to read it with.
+ *
+ * @throws when a memory setting cannot be read or is damaged
+ */
+async function planReread(
+  chat: Pick<ChatMetadata, 'id' | 'participants' | 'chatType'>,
+  messages: MessageEvent[],
+  target: MessageEvent,
+): Promise<RereadPlan | null> {
+  const source = locateMemorySource(messages, target, chat.chatType)
+  if (!source) {
+    logger.debug('[MessageEdit] No memory source for the line; nothing to regenerate', { chatId: chat.id, messageId: target.id })
+    return null
+  }
+  // The established-fact job admits verbatim and needs no model.
+  if (source.kind === 'established-fact') return { source, connectionProfileId: null }
+
+  const connectionProfileId = await resolveChatExtractionProfileId(chat)
+  if (!connectionProfileId) {
+    logger.warn('[MessageEdit] No connection profile to regenerate memories; keeping the old ones', { chatId: chat.id, messageId: target.id })
+    return null
+  }
+  await readExtractionSettings()
+  return { source, connectionProfileId }
+}
+
+/** Enqueue the source's own job. `reread` is for a turn: the lines it is read again for, and why. */
+async function enqueueReread(
+  chatId: string,
+  plan: RereadPlan,
+  reread: NonNullable<MemoryExtractionPayload['reread']>,
+): Promise<string> {
+  let jobId: string
+  if (plan.connectionProfileId === null) {
+    jobId = await enqueueEstablishedFactMemories({ chatId, messageId: plan.source.messageId })
+  } else if (plan.source.kind === 'carina') {
+    jobId = await enqueueCarinaMemoryExtraction({
+      chatId,
+      carinaMessageId: plan.source.messageId,
+      answererId: plan.source.answererId,
+      connectionProfileId: plan.connectionProfileId,
+    })
+  } else {
+    const { locator } = plan.source
+    jobId = await enqueueMemoryExtraction({
+      chatId,
+      turnOpenerMessageId: locator.turnOpenerMessageId,
+      extractionAnchorMessageId: locator.extractionAnchorMessageId ?? null,
+      ...(locator.extractAfterMessageId ? { extractAfterMessageId: locator.extractAfterMessageId } : {}),
+      connectionProfileId: plan.connectionProfileId,
+      // Read the turn whole, past the live cursor, and outside the rate limit.
+      backfill: true,
+      // Not to be absorbed by a job of the turn that reads only its newer lines (#1009).
+      reread,
+    })
+  }
+  ensureProcessorRunning()
+  return jobId
+}
+
+/** What became of the memories of deleted lines. */
+export interface DeletedLinesMemories {
+  memoriesDeleted: number
+  /** The job that reads the rest of the turn; null when none was asked for or there is nothing to read. */
+  memoryJobId: string | null
+  /** Memories that were to go could not be retired, or looked up; some or all of them may still be there. */
+  memoryDeleteFailed: boolean
+  /**
+   * A reread was asked for, there was something to read, and none is coming.
+   * With no profile, or while a memory setting is damaged, the old memories
+   * were kept on purpose: `memoriesDeleted` is 0 and `memoryDeleteFailed` false.
+   */
+  memoryRegenerateFailed: boolean
+}
+
+/** What is left to read of the turn of deleted lines: a line to find it by, and how it is read. */
+interface RestOfTurn {
+  target: MessageEvent
+  reread: NonNullable<MemoryExtractionPayload['reread']>
+}
+
+/**
+ * What is left to read of the deleted lines' turn in `now`, the transcript
+ * without them; null when extraction would form nothing from it. Lines whose
+ * opener was deleted have joined the turn before: they alone are read, as what
+ * that turn formed stays.
+ */
+function restOfTurn(
+  chat: Pick<ChatMetadata, 'participants' | 'chatType'>,
+  before: MessageEvent[],
+  deletedIds: readonly string[],
+  now: MessageEvent[],
+): RestOfTurn | null {
+  const gone = new Set(deletedIds)
+  const turns = turnsOfLines(chat, before, deletedIds)
+  const ofTurns = new Set(turns.flatMap(turn => turn.sourceMessageIds))
+  const lines = now.filter(m => ofTurns.has(m.id) && !gone.has(m.id))
+  const target = lines.find(m => isCharacterContribution(m, chat.participants))
+  if (!target) return null
+  const source = locateMemorySource(now, target, chat.chatType)
+  const joined = source?.kind === 'turn'
+    && !turns.some(turn => (turn.locator.turnOpenerMessageId ?? null) === (source.locator.turnOpenerMessageId ?? null))
+  return {
+    target,
+    reread: {
+      messageIds: [...(joined ? lines.map(m => m.id) : [target.id]), ...deletedIds],
+      reason: 'message-cascade',
+      ...(joined ? { fromLinesOn: true } : {}),
+    },
+  }
+}
+
+/** Whether anything would be left to read again once these lines are deleted. */
+export function leavesSomethingToRead(
+  chat: Pick<ChatMetadata, 'participants' | 'chatType'>,
+  messages: MessageEvent[],
+  lineIds: readonly string[],
+): boolean {
+  const going = new Set(lineIds)
+  return restOfTurn(chat, messages, lineIds, messages.filter(m => !going.has(m.id))) !== null
+}
+
+/**
+ * What is left to read of the deleted lines' turn, and how. Something left and
+ * no plan for it: a reread was wanted and cannot be made, so the old memories
+ * stay.
+ *
+ * @throws when a memory setting cannot be read or is damaged; they stay then too
+ */
+async function planRestOfTurn(
+  chat: Pick<ChatMetadata, 'id' | 'participants' | 'chatType'>,
+  before: MessageEvent[],
+  deletedIds: readonly string[],
+  now: MessageEvent[],
+): Promise<{ rest: RestOfTurn | null; plan: RereadPlan | null }> {
+  const rest = restOfTurn(chat, before, deletedIds, now)
+  return { rest, plan: rest ? await planReread(chat, now, rest.target) : null }
+}
+
+/** What the request to delete a line says becomes of the memories. */
+export interface DeleteMemoryChoice {
+  memoryAction: MemoryCascadeAction | null
+  /** The person was asked about this very line; else the action is a choice saved earlier. */
+  asked: boolean
+  /** How many memories of other lines the person was warned of when asked; null when the request does not say. */
+  warnedOf: number | null
+}
+
+/** Whether to ask before the lines go, and the memories that was judged on. */
+export interface DeleteVerdict {
+  asks: boolean
+  memories: LineMemories
+}
+
+/**
+ * Whether the person must be asked before these lines are deleted and their
+ * memories with them: the one rule. With no saved choice, whenever there are
+ * any. A saved choice that removes memories speaks for the line in hand and not
+ * for the rest of its turn, so it asks when other lines' would go too (the
+ * owner's ruling, 2027-01-01). An answer speaks for as many of those as the
+ * person was warned of, so it asks again when there are more by now: another
+ * window or a job can have written since, or joined the line to another turn.
+ * "Delete and regenerate" on a turn that cannot be read again keeps them all,
+ * and has nothing to ask. "Always keep" never asks.
+ *
+ * The memories in the verdict are the ones to settle by: no other line's goes
+ * that is not in `beyondLine` ({@link settleMemoriesOfDeletedLines}).
+ *
+ * @throws when the memories, the profile or a memory setting cannot be read: nothing was deleted yet
+ */
+export async function mustAskFirst(
+  chat: Pick<ChatMetadata, 'id' | 'participants' | 'chatType'>,
+  messages: MessageEvent[],
+  lineIds: readonly string[],
+  { memoryAction, asked, warnedOf }: DeleteMemoryChoice,
+): Promise<DeleteVerdict> {
+  const removes = memoryAction === 'DELETE_MEMORIES' || memoryAction === 'REGENERATE_MEMORIES'
+  if (!removes && (asked || memoryAction === 'KEEP_MEMORIES')) return { asks: false, memories: { ids: [], beyondLine: [] } }
+
+  const memories = await memoriesOfLines(chat, messages, lineIds)
+  if (!removes) return { asks: memories.ids.length > 0, memories }
+  const spokenFor = asked ? warnedOf ?? Infinity : 0
+  if (memories.beyondLine.length <= spokenFor) return { asks: false, memories }
+  if (memoryAction === 'REGENERATE_MEMORIES' && !(await takesMemories(chat, messages, lineIds))) {
+    return { asks: false, memories: { ...memories, beyondLine: [] } }
+  }
+  return { asks: true, memories }
+}
+
+/** Whether "Delete and regenerate" would take the memories: not when the rest of the turn is there and cannot be read again. */
+async function takesMemories(
+  chat: Pick<ChatMetadata, 'id' | 'participants' | 'chatType'>,
+  messages: MessageEvent[],
+  lineIds: readonly string[],
+): Promise<boolean> {
+  const going = new Set(lineIds)
+  try {
+    const { rest, plan } = await planRestOfTurn(chat, messages, lineIds, messages.filter(m => !going.has(m.id)))
+    return rest === null || plan !== null
+  } catch (error) {
+    if (error instanceof InvalidSettingError) return false
+    throw error
+  }
+}
+
+/**
+ * Have what a running job of the turn stamps with the deleted lines retired
+ * once it is done: a reread that finds none of its lines reads nothing.
+ */
+async function clearUpAfter(
+  running: NonNullable<Awaited<ReturnType<typeof runningTurnExtraction>>>,
+  deletedIds: readonly string[],
+): Promise<void> {
+  const jobId = await enqueueMemoryExtraction({
+    chatId: running.payload.chatId,
+    turnOpenerMessageId: running.turnOpenerMessageId,
+    extractionAnchorMessageId: running.payload.extractionAnchorMessageId ?? null,
+    connectionProfileId: running.payload.connectionProfileId,
+    backfill: true,
+    reread: { messageIds: [...deletedIds], reason: 'message-cascade', fromLinesOn: true },
+  })
+  ensureProcessorRunning()
+  logger.debug('[MessageEdit] A job of the turn is running; what it stamps with the deleted lines goes after it', {
+    chatId: running.payload.chatId, runningJobId: running.jobId, jobId, lines: deletedIds.length,
+  })
+}
+
+/**
+ * Retire the memories of lines that were deleted ({@link memoriesOfLines}), and
+ * with `reread` form them again from what is left of their turn
+ * ({@link restOfTurn}). Call after the rows are gone; `before` is the transcript
+ * with them. The memories are looked up again now: one stamped with a deleted
+ * line since goes too, but of other lines' only those in `othersToTake`, which
+ * the person was warned of ({@link mustAskFirst}). A job of the turn that is still running is followed by
+ * one that retires what it writes.
+ *
+ * With a reread: no memories and no running job, nothing to read again; nothing
+ * left that extraction reads, they are retired and no job is queued; no
+ * profile, they stay and the answer says so.
+ *
+ * Never throws: the lines are gone whatever happens here, so a step that fails
+ * is logged and named in the answer.
+ */
+export async function settleMemoriesOfDeletedLines(
+  chat: Pick<ChatMetadata, 'id' | 'participants' | 'chatType'>,
+  before: MessageEvent[],
+  deletedIds: readonly string[],
+  { reread, othersToTake }: { reread: boolean; othersToTake: readonly string[] },
+): Promise<DeletedLinesMemories> {
+  const outcome: DeletedLinesMemories = { memoriesDeleted: 0, memoryJobId: null, memoryDeleteFailed: false, memoryRegenerateFailed: false }
+  let step: 'look up' | 'plan' | 'retire' | 'queue the reread' | 'clear up' = 'look up'
+  try {
+    // No job drew on a line that says nothing.
+    const [turn] = turnsOfLines(chat, before, formingLines(before, deletedIds))
+    const running = turn ? await runningTurnExtraction(chat.id, turn.locator) : null
+    const found = await memoriesOfLines(chat, before, deletedIds)
+    const unspokenFor = new Set(found.beyondLine)
+    othersToTake.forEach(id => unspokenFor.delete(id))
+    const memoryIds = found.ids.filter(id => !unspokenFor.has(id))
+    if (unspokenFor.size > 0) {
+      logger.info('[MessageEdit] Memories of other lines were written after the count; they stay', { chatId: chat.id, memories: unspokenFor.size })
+    }
+    if (memoryIds.length === 0 && !running) return outcome
+
+    step = 'plan'
+    let plan: RereadPlan | null = null
+    let rest: RestOfTurn | null = null
+    if (reread) {
+      // Strict: an unreadable transcript is not one with no line left.
+      const now = (await getRepositories().chats.readEveryEvent(chat.id)).rows.filter((m): m is MessageEvent => m.type === 'message')
+      ;({ rest, plan } = await planRestOfTurn(chat, before, deletedIds, now))
+      if (rest && !plan) return { ...outcome, memoryRegenerateFailed: true }
+    }
+
+    step = 'retire'
+    if (memoryIds.length > 0) outcome.memoriesDeleted = (await retireMemories(memoryIds, { reason: 'message-cascade' })).retired
+
+    if (plan && rest) {
+      step = 'queue the reread'
+      outcome.memoryJobId = await enqueueReread(chat.id, plan, rest.reread)
+    } else if (running) {
+      step = 'clear up'
+      await clearUpAfter(running, deletedIds)
+    }
+    logger.info('[MessageEdit] Settled the memories of deleted lines', {
+      chatId: chat.id, lines: deletedIds.length, reread, lineLeft: rest?.target.id ?? null, joined: !!rest?.reread.fromLinesOn, ...outcome,
+    })
+    return outcome
+  } catch (error) {
+    logger.error('[MessageEdit] The lines were deleted, but their memories could not be dealt with', {
+      chatId: chat.id, messageIds: [...deletedIds], reread, step, memoriesDeleted: outcome.memoriesDeleted, error: getErrorMessage(error),
+    })
+    return {
+      ...outcome,
+      memoryDeleteFailed: step !== 'plan' && step !== 'queue the reread',
+      memoryRegenerateFailed: reread && step !== 'clear up',
+    }
+  }
+}
+
+/**
+ * The lines a reread with `fromLinesOn` covers: from the first of `messageIds`
+ * still in the chat to the end of its turn; one that was regenerated since is
+ * there as its new version. Empty when none of them is.
+ */
+function linesFromOn(messages: MessageEvent[], messageIds: readonly string[]): MessageEvent[] {
+  const live = withoutSupersededSwipes(messages)
+  const wanted = new Set(messageIds)
+  const standing = liveSwipeVariantIds(messages)
+  for (const m of messages) if (m.swipeGroupId && wanted.has(m.id)) wanted.add(standing.get(m.swipeGroupId)!)
+  const start = live.findIndex(m => wanted.has(m.id))
+  if (start === -1) return []
+  const next = live.findIndex((m, i) => i > start && opensTurn(m))
+  return live.slice(start, next === -1 ? undefined : next)
+}
+
+/**
+ * Where the job of a reread starts reading: after which message, or null from
+ * the turn's start. Undefined when there is nothing for it to read.
+ */
+export async function rereadStart(payload: MemoryExtractionPayload): Promise<string | null | undefined> {
+  const { chatId, reread } = payload
+  if (!reread?.fromLinesOn) return payload.extractAfterMessageId ?? null
+  const messages = (await getRepositories().chats.readEveryEvent(chatId)).rows.filter((m): m is MessageEvent => m.type === 'message')
+  const [first] = linesFromOn(messages, reread.messageIds)
+  const live = withoutSupersededSwipes(messages)
+  const after = first ? (live[live.findIndex(m => m.id === first.id) - 1]?.id ?? null) : undefined
+  logger.debug('[MessageEdit] Found where a reread starts', { chatId, firstLineId: first?.id ?? null, after: after ?? null })
+  return after
 }
 
 /**
@@ -357,10 +769,27 @@ export async function retireTurnMemoriesBeforeReread(payload: MemoryExtractionPa
   }
   const messages = (await repos.chats.getMessages(chatId)).filter((m): m is MessageEvent => m.type === 'message')
 
+  const retire = async (messageIds: readonly string[]) => {
+    const memoryIds = await findExtractedFrom(messageIds, 'turn')
+    const retired = memoryIds.length > 0 ? (await retireMemories(memoryIds, { reason: reread.reason })).retired : 0
+    logger.debug('[MessageEdit] Checked the turn for memories written since the line was rewritten', {
+      chatId,
+      messageIds: reread.messageIds,
+      turnOpenerMessageId: payload.turnOpenerMessageId,
+      fromLinesOn: !!reread.fromLinesOn,
+      retired,
+    })
+    return retired
+  }
+  if (reread.fromLinesOn) {
+    const lines = linesFromOn(messages, reread.messageIds).filter(m => !m.systemSender).map(m => m.id)
+    return retire([...new Set([...reread.messageIds, ...lines])])
+  }
+
   // The opener and the anchor stand in for a rewritten line deleted since.
   const lineIds = [...reread.messageIds, payload.turnOpenerMessageId, payload.extractionAnchorMessageId]
   const sourceMessageIds = new Set<string>()
-  let locator: ExtractionTurnLocator | null = null
+  let found = false
   for (const target of messages.filter(m => lineIds.includes(m.id))) {
     const source = locateMemorySource(messages, target, chat.chatType)
     if (
@@ -368,21 +797,17 @@ export async function retireTurnMemoriesBeforeReread(payload: MemoryExtractionPa
       (source.locator.turnOpenerMessageId ?? null) !== (payload.turnOpenerMessageId ?? null) ||
       (source.locator.extractionAnchorMessageId ?? null) !== (payload.extractionAnchorMessageId ?? null)
     ) continue
-    locator = source.locator
+    found = true
     source.sourceMessageIds.forEach(id => sourceMessageIds.add(id))
   }
-  if (!locator) {
+  if (!found) {
     logger.debug('[MessageEdit] The rewritten line\'s turn is no longer there; nothing to retire', { chatId, messageIds: reread.messageIds })
     return 0
   }
 
-  const memoryIds = await findSourcedMemoryIds({ kind: 'turn', locator, sourceMessageIds: [...sourceMessageIds] })
-  const retired = memoryIds.length > 0 ? (await retireMemories(memoryIds, { reason: reread.reason })).retired : 0
-  logger.debug('[MessageEdit] Checked the turn for memories written since the line was rewritten', {
-    chatId,
-    messageIds: reread.messageIds,
-    turnOpenerMessageId: payload.turnOpenerMessageId,
-    retired,
-  })
-  return retired
+  // A job that read a line before it was deleted stamps its memories with it.
+  const inChat = new Set(messages.map(m => m.id))
+  reread.messageIds.filter(id => !inChat.has(id)).forEach(id => sourceMessageIds.add(id))
+
+  return retire([...sourceMessageIds])
 }

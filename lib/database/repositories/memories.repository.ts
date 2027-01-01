@@ -88,6 +88,16 @@ export interface StoredChatMemory extends Pick<
   relatedMemoryIds: string[] | null;
 }
 
+/**
+ * One memory as stored, not validated, with what says whether it goes with the
+ * line it is stamped with ({@link MemoriesRepository.findBySourceMessageIds}).
+ * A damaged row may hold any value in a column.
+ */
+export interface StoredLineMemory extends Pick<StoredChatMemory, 'id' | 'characterId' | 'kind' | 'source' | 'sceneCloseId' | 'sourceMessageId' | 'keywords'> {
+  tier: string | null;
+  keystone: boolean;
+}
+
 /** A row a maintenance plan picked, and how often its memory had been counted when the plan read it. */
 export interface PlannedTierRow {
   id: string;
@@ -2224,25 +2234,28 @@ export class MemoriesRepository extends AbstractBaseRepository<Memory> {
   }
 
   /**
-   * Count memories associated with multiple source messages (for swipe groups)
-   * @param sourceMessageIds Array of source message IDs
-   * @returns Promise<number> Total number of memories
+   * Every memory stamped with any of these messages, in one query and read
+   * raw, as {@link findStoredRowsByChatId} reads: a row that does not validate
+   * is there too. For what counts or retires the memories of a line. No
+   * fallback: a failed read throws, since "no memories" would be acted on.
    */
-  async countBySourceMessageIds(sourceMessageIds: string[]): Promise<number> {
+  async findBySourceMessageIds(sourceMessageIds: readonly string[]): Promise<StoredLineMemory[]> {
+    if (sourceMessageIds.length === 0) return [];
     return this.safeQuery(
       async () => {
-        if (sourceMessageIds.length === 0) {
-          return 0;
-        }
-
-        const count = await this.count({
-          sourceMessageId: { $in: sourceMessageIds },
-        });
-        return count;
+        type Row = Omit<StoredLineMemory, 'keywords' | 'keystone'> & { keywords: string | null; keystone: number | null };
+        const list = sqlInList(sourceMessageIds);
+        const rows = await rawQuery<Row[]>(
+          `SELECT id, characterId, kind, source, tier, sceneCloseId, sourceMessageId, keywords, keystone
+             FROM memories
+            WHERE sourceMessageId IN ${list.sql}`,
+          list.params,
+        );
+        logger.debug('Read the memories stamped with messages as stored', { messages: sourceMessageIds.length, rows: rows.length });
+        return rows.map((row) => ({ ...row, keywords: readStoredIdList(row.keywords), keystone: !!row.keystone }));
       },
-      'Error counting memories for source messages',
+      'Error reading the memories stamped with messages as stored',
       { count: sourceMessageIds.length },
-      0
     );
   }
 

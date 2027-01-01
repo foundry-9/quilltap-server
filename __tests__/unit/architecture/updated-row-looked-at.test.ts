@@ -75,7 +75,7 @@ const ALLOWED: Readonly<Record<string, Allowance>> = {
   ...because('moves the date of a chat whose lines have just been written, and changes nothing else', {
     [`${TURN}/regenerate-swipe.service.ts`]: 1,
     'server/routes/v1/chats/[id]/actions/bulk.ts': 1,
-    'server/routes/v1/messages/[id]/route.ts': 3,
+    'server/routes/v1/messages/[id]/route.ts': 2,
   }),
   ...because('takes away or clears what a record that has gone no longer has', {
     'lib/chat/context-summary.ts#withdrawUnderLock': 1,
