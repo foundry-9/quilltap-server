@@ -57,7 +57,7 @@
     "test:watch": "node --no-sparkplug node_modules/jest/bin/jest.js --watch",
     "test:web": "ng test --watch=false",
     "test:e2e": "playwright test",
-    "typecheck:tests": "node scripts/typecheck-tests.mjs",
+    "typecheck:tests": "node --max-old-space-size=8192 scripts/typecheck-tests.mjs",
     "update:version": "./scripts/update_version.sh"
   },
   "dependencies": {
