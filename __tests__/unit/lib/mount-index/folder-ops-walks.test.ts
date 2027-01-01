@@ -28,11 +28,19 @@ jest.mock('@/lib/repositories/factory', () => ({ getRepositories: () => mockRepo
 
 const mockCopyFile = jest.fn()
 const mockMoveFile = jest.fn()
-const mockDeleteFile = jest.fn()
+type Moving = { sourceMountPointId: string; sourcePath: string; destMountPointId: string; destPath: string }
+type Told = { onMoved?: (result: Moving, as: object) => void }
 jest.mock('@/lib/mount-index/file-ops', () => ({
   copyFile: (...a: unknown[]) => mockCopyFile(...a),
   moveFile: (...a: unknown[]) => mockMoveFile(...a),
-  deleteFile: (...a: unknown[]) => mockDeleteFile(...a),
+  takeCopyBack: async (copy: { store: { id: string }; relativePath: string }) => {
+    stores[copy.store.id].files = stores[copy.store.id].files.filter((f) => f !== copy.relativePath)
+    return null
+  },
+  putFileBack: async (done: Moving) => {
+    await mockMoveFile({ sourceMountPointId: done.destMountPointId, sourcePath: done.destPath, destMountPointId: done.sourceMountPointId, destPath: done.sourcePath })
+    return null
+  },
   resolveFsAbsolute: jest.fn(),
 }))
 
@@ -86,18 +94,16 @@ beforeEach(() => {
     stores[id].folders = stores[id].folders.filter((f) => f !== p)
     return { deleted: true }
   })
-  mockCopyFile.mockImplementation(async (o: { destMountPointId: string; destPath: string }) => {
+  mockCopyFile.mockImplementation(async (o: Moving, onCopied?: (copy: object) => void) => {
     stores[o.destMountPointId].files.push(o.destPath)
+    onCopied?.({ store: { id: o.destMountPointId }, relativePath: o.destPath })
     return { destPath: o.destPath }
   })
-  mockMoveFile.mockImplementation(async (o: { sourceMountPointId: string; sourcePath: string; destMountPointId: string; destPath: string }) => {
+  mockMoveFile.mockImplementation(async (o: Moving, told?: Told) => {
     stores[o.sourceMountPointId].files = stores[o.sourceMountPointId].files.filter((f) => f !== o.sourcePath)
     stores[o.destMountPointId].files.push(o.destPath)
+    told?.onMoved?.(o, {})
     return { destPath: o.destPath }
-  })
-  mockDeleteFile.mockImplementation(async (o: { mountPointId: string; relativePath: string }) => {
-    stores[o.mountPointId].files = stores[o.mountPointId].files.filter((f) => f !== o.relativePath)
-    return { deleted: true }
   })
   mockDeleteStoredFiles.mockImplementation(async (ids: string[]) => {
     for (const store of Object.keys(stores)) {
@@ -126,8 +132,9 @@ describe('copyFolder', () => {
 
   it('undoes the copies when one file fails', async () => {
     mockCopyFile
-      .mockImplementationOnce(async (o: { destMountPointId: string; destPath: string }) => {
+      .mockImplementationOnce(async (o: Moving, onCopied?: (copy: object) => void) => {
         stores[o.destMountPointId].files.push(o.destPath)
+        onCopied?.({ store: { id: o.destMountPointId }, relativePath: o.destPath })
         return { destPath: o.destPath }
       })
       .mockRejectedValueOnce(new FileOpError('boom', 'VERIFY_FAILED'))
@@ -156,11 +163,12 @@ describe('moveFolder', () => {
 
   it('moves files back when one fails', async () => {
     let calls = 0
-    mockMoveFile.mockImplementation(async (o: { sourceMountPointId: string; sourcePath: string; destMountPointId: string; destPath: string }) => {
+    mockMoveFile.mockImplementation(async (o: Moving, told?: Told) => {
       calls++
       if (calls === 2) throw new FileOpError('nope', 'VERIFY_FAILED')
       stores[o.sourceMountPointId].files = stores[o.sourceMountPointId].files.filter((f) => f !== o.sourcePath)
       stores[o.destMountPointId].files.push(o.destPath)
+      told?.onMoved?.(o, {})
       return { destPath: o.destPath }
     })
     await expect(moveFolder({ mountPointId: 'a', fromPath: 'Lore', destMountPointId: 'b', toPath: 'Lore' })).rejects.toThrow('nope')
@@ -187,7 +195,6 @@ describe('deleteFolder', () => {
     expect(refused).toBeInstanceOf(FolderInUseError)
     expect(refused).toMatchObject({ code: 'CONFLICT', associations })
     expect(mockDeleteDbFolder).not.toHaveBeenCalled()
-    expect(mockDeleteFile).not.toHaveBeenCalled()
     expect(mockPublish).not.toHaveBeenCalled()
   })
 

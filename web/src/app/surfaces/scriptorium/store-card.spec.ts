@@ -43,6 +43,12 @@ describe('qt-store-card', () => {
     expect(button('Deconvert')).toBeTruthy();
   });
 
+  it('marks the vault of an archived character, and says what that means', async () => {
+    const { element, badges } = await show({ storeType: 'character', mountType: 'database', basePath: '', ownerArchived: true });
+    expect(badges()).toBe('Character Database Archived');
+    expect(hint(element)).toContain('nothing new is let in until they are rehydrated');
+  });
+
   it('offers Deconvert only where the server says the store may leave the database', async () => {
     for (const mayDeconvert of [false, undefined]) {
       const { element } = await show({ mountType: 'database', basePath: '', mayDeconvert });

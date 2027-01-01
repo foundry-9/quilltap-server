@@ -310,7 +310,7 @@ async function handleRemoveTag(req: Request, repos: RepositoryContainer, record:
   const imageId = record.linkId;
 
   // The tag comes off the stored file's meta (refactor 4.17 Phase 8 part 2).
-  await guardLinkStore(imageId, 'images.removeTag');
+  await guardLinkStore(imageId, 'images.removeTag', 'delete');
   await repos.docMountLinkMeta.removeTag(imageId, tagId);
 
   logger.info('[Images v1] Tag removed from image', {

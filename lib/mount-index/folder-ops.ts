@@ -58,10 +58,14 @@ import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict
 import type { DocMountFileLinkWithContent, DocMountPoint } from '@/lib/schemas/mount-index.types';
 import type { OpenBeforeMove, SweepLookups } from '@/lib/documents/core';
 import type { WatchRemoval } from '@/lib/files/delete-stored-file';
-import { FileOpError } from './file-op-error';
+import { FileOpError, type LeftBehind } from './file-op-error';
+import { withLeftBehind } from './left-behind';
 import { FolderInUseError } from './folder-in-use-error';
 import { normaliseRelativePath } from './path-utils';
-import { copyFile, deleteFile, moveFile, moveFilesBetweenStorage, resolveFsAbsolute } from './file-ops';
+import {
+  copyFile, moveFile, moveFilesBetweenStorage, putFileBack, resolveFsAbsolute, takeCopyBack,
+  type FileOpResult, type MadeCopy, type MovedAs,
+} from './file-ops';
 import { assertStoreFolderReachable, resolveFsEntry } from './resolve-fs-absolute';
 import { isPathHeld, moveFolderOnDisk } from './move-file-on-disk';
 import { createDatabaseFolder, DatabaseStoreError, deleteDatabaseFolder, moveDatabaseFolder } from './database-store';
@@ -74,6 +78,7 @@ import { publishMountChange } from './realtime';
 import { BasePathUnavailableError } from './base-path-availability';
 import { assertStoreMayBeRead } from './capabilities';
 import { guardStoreWrite } from './store-write-guard';
+import { writingThrough } from './write-through';
 import { assertNoUploadAlong, findUploadBesideFile, indexedEntryPathAt, indexedEntryPathOf, indexedPlaceOf } from './indexed-place';
 import { foldStorePath, isInsideStoreFolder, sameStorePath } from './store-path-fold';
 import { foldDiskPath } from './same-disk-file';
@@ -365,8 +370,8 @@ async function moveFolderWithinMount(input: {
   const mp = await loadMount(input.mountPointId);
   const fromRel = normaliseRelativePath(input.fromPath);
   const toRel = normaliseRelativePath(input.toPath);
-  guardStoreWrite(mp, 'moveIn', { door: 'folder-ops.moveFolder', relativePath: toRel });
-  guardStoreWrite(mp, 'moveOut', { door: 'folder-ops.moveFolder', relativePath: fromRel });
+  await guardStoreWrite(mp, 'moveIn', { door: 'folder-ops.moveFolder', relativePath: toRel });
+  await guardStoreWrite(mp, 'moveOut', { door: 'folder-ops.moveFolder', relativePath: fromRel });
 
   if (fromRel === toRel) {
     throw new FileOpError(`Source and destination are the same folder: ${toRel}`, 'INVALID_PATH');
@@ -640,7 +645,7 @@ async function removeEmptyFolders(mp: DocMountPoint, rel: string, subfolders: re
 export async function createFolder(input: { mountPointId: string; relativePath: string }): Promise<FolderOpResult> {
   const mp = await loadMount(input.mountPointId);
   const rel = normaliseRelativePath(input.relativePath);
-  guardStoreWrite(mp, 'createFolder', { door: 'folder-ops.createFolder', relativePath: rel });
+  await guardStoreWrite(mp, 'createFolder', { door: 'folder-ops.createFolder', relativePath: rel });
   if (isFilesystemMount(mp)) await assertNoUploadAlong(mp, rel, await indexedEntryPathAt(mp, rel));
   try {
     await createFolderAt(mp, rel);
@@ -675,7 +680,7 @@ export async function deleteFolder(input: {
 }): Promise<FolderOpResult & { deletedFiles: number }> {
   const mp = await loadMount(input.mountPointId);
   const rel = normaliseRelativePath(input.relativePath);
-  guardStoreWrite(mp, 'delete', { door: 'folder-ops.deleteFolder', relativePath: rel });
+  await guardStoreWrite(mp, 'delete', { door: 'folder-ops.deleteFolder', relativePath: rel });
   if (isFilesystemMount(mp)) await assertStoreFolderReachable(mp, rel);
   if (await isLinkToFolder(mp, rel)) {
     await deleteFolderLink(mp, rel);
@@ -769,9 +774,9 @@ async function planFolderTransfer(input: FolderTransferInput, kind: 'copy' | 'mo
   const fromRel = normaliseRelativePath(input.fromPath);
   const toRel = normaliseRelativePath(input.toPath);
   const door = kind === 'copy' ? 'folder-ops.copyFolder' : 'folder-ops.moveFolder';
-  guardStoreWrite(dest, 'moveIn', { door, relativePath: toRel });
+  await guardStoreWrite(dest, 'moveIn', { door, relativePath: toRel });
   if (kind === 'move') {
-    guardStoreWrite(source, 'moveOut', { door, relativePath: fromRel });
+    await guardStoreWrite(source, 'moveOut', { door, relativePath: fromRel });
   }
   assertStoreMayBeRead(source);
   // A copy too: what it leaves behind could not be seen, and so not named.
@@ -857,18 +862,24 @@ export async function copyFolder(input: FolderTransferInput): Promise<FolderCopy
     ? (await unindexedFilesUnder(source, tree.at, tree.files)).filter((p) => !p.split('/').some(isOsCruftName) && !tree.files.includes(p))
     : [];
   const madeFolders = await makeDestFolders(dest, toRel, tree.folders.map(rebase));
-  const copied: string[] = [];
+  const copied: MadeCopy[] = [];
   try {
     for (const file of tree.files) {
-      const result = await copyFile({ sourceMountPointId: source.id, sourcePath: file, destMountPointId: dest.id, destPath: rebase(file) });
-      copied.push(result.destPath);
+      await copyFile({ sourceMountPointId: source.id, sourcePath: file, destMountPointId: dest.id, destPath: rebase(file) }, (copy) => copied.push(copy));
     }
   } catch (err) {
     logger.warn('Folder copy failed; undoing', { mountPointId: source.id, fromRel, destMountPointId: dest.id, toRel, copied: copied.length, error: getErrorMessage(err) });
-    for (const file of copied) await deleteFile({ mountPointId: dest.id, relativePath: file }).catch(() => undefined);
-    await removeEmptyFolders(dest, toRel, madeFolders.filter((f) => f !== toRel)).catch(() => undefined);
+    const left: LeftBehind[] = [];
+    await writingThrough('putting-back', async () => {
+      // One that somebody has saved, captioned or filed since may be the only place that has the work.
+      for (const copy of copied) {
+        const stays = await takeCopyBack(copy);
+        if (stays) left.push(stays);
+      }
+      await removeEmptyFolders(dest, toRel, madeFolders.filter((f) => f !== toRel)).catch(() => undefined);
+    }, (id) => id === dest.id);
     publishMountChange(dest.id);
-    throw err;
+    throw await withLeftBehind(err, 'copied', dest, left);
   }
   publishMountChange(dest.id);
   logger.info('Copied folder', { mountPointId: source.id, fromRel, destMountPointId: dest.id, toRel, files: copied.length, folders: madeFolders.length, leftOut: leftOut.length });
@@ -903,37 +914,40 @@ export async function moveFolder(input: FolderTransferInput): Promise<FolderTran
     }
   }
   const madeFolders = await makeDestFolders(dest, toRel, tree.folders.map(rebase));
-  const moved: Array<{ from: string; to: string }> = [];
+  const moved: Array<{ result: FileOpResult; as: MovedAs }> = [];
+  let carried = 0;
   const moves = tree.files.map((file) => ({
     sourceMountPointId: source.id, sourcePath: file, destMountPointId: dest.id, destPath: rebase(file),
   }));
   try {
     if (isFilesystemMount(source) !== isFilesystemMount(dest)) {
-      const results = await moveFilesBetweenStorage(moves);
-      moved.push(...results.map((result) => ({ from: result.sourcePath, to: result.destPath })));
+      carried = (await moveFilesBetweenStorage(moves)).length;
     } else {
       const shared: SweepLookups = { links: new Map() };
       for (const move of moves) {
-        const result = await moveFile(move, { shared });
-        moved.push({ from: move.sourcePath, to: result.destPath });
+        await moveFile(move, { shared, onMoved: (result, as) => moved.push({ result, as }) });
       }
+      carried = moved.length;
     }
   } catch (err) {
     logger.warn('Folder move failed; moving back', { mountPointId: source.id, fromRel, destMountPointId: dest.id, toRel, moved: moved.length, error: getErrorMessage(err) });
-    for (const { from, to } of moved.reverse()) {
-      await moveFile({ sourceMountPointId: dest.id, sourcePath: to, destMountPointId: source.id, destPath: from }, { puttingBack: true }).catch((undoErr) => {
-        logger.error('Could not move a file back after a failed folder move', { from: to, to: from, error: getErrorMessage(undoErr) });
-      });
-    }
-    await removeEmptyFolders(dest, toRel, madeFolders.filter((f) => f !== toRel)).catch(() => undefined);
+    const left: LeftBehind[] = [];
+    // Either store may have been frozen since, or the one it leaves be an archived character's.
+    await writingThrough('putting-back', async () => {
+      for (const { result, as } of moved.reverse()) {
+        const stays = await putFileBack(result, as);
+        if (stays) left.push(stays);
+      }
+      await removeEmptyFolders(dest, toRel, madeFolders.filter((f) => f !== toRel)).catch(() => undefined);
+    }, (id) => id === source.id || id === dest.id);
     publishMountChange(source.id);
     publishMountChange(dest.id);
-    throw err;
+    throw await withLeftBehind(err, 'moved', dest, left);
   }
   // Every file is in the other store by now, and an empty folder can be deleted by hand.
   await afterChange('remove the emptied folder of a move', { mountPointId: source.id, path: fromRel }, () => removeEmptyFolders(source, fromRel, tree.folders), undefined);
   publishMountChange(source.id);
   publishMountChange(dest.id);
-  logger.info('Moved folder between stores', { mountPointId: source.id, fromRel, destMountPointId: dest.id, toRel, files: moved.length, folders: madeFolders.length });
-  return { mountPointId: source.id, fromPath: fromRel, destMountPointId: dest.id, toPath: toRel, files: moved.length, folders: madeFolders.length };
+  logger.info('Moved folder between stores', { mountPointId: source.id, fromRel, destMountPointId: dest.id, toRel, files: carried, folders: madeFolders.length });
+  return { mountPointId: source.id, fromPath: fromRel, destMountPointId: dest.id, toPath: toRel, files: carried, folders: madeFolders.length };
 }

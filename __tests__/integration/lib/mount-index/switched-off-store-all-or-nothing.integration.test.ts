@@ -547,7 +547,7 @@ describe('describe_image', () => {
     const linkId = await pictureIn(annex);
     await switchOff(annex);
     const answer = await ask(linkId);
-    expect(answer).toMatchObject({ success: false, error: expect.stringMatching(/frozen or being converted/) });
+    expect(answer).toMatchObject({ success: false, error: expect.stringMatching(/kept in a place that cannot be changed right now/) });
     expect(answer.error).not.toContain('Annex');
     await ask(linkId);
     expect(describer).not.toHaveBeenCalled();

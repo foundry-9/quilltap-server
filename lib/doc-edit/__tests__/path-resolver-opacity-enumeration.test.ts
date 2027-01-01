@@ -103,6 +103,7 @@ function mockWorld(opts: { transparency?: boolean; crossCharacterReads?: boolean
   jest.mocked(getRepositories).mockReturnValue({
     disguiseTimeline: { findByChatId: async () => [] },
     characters: {
+      findByStorePointerRawOrThrow: async () => null,
       findById: jest.fn().mockImplementation(async (id: string) =>
         id === ACTING
           ? { id: ACTING, name: 'Leilani', systemTransparency: transparency, characterDocumentMountPointId: OWN_VAULT.id }

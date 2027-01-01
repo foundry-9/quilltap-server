@@ -81,15 +81,15 @@ const NOT_APPLIED: Record<'state' | 'metadata' | 'inventory' | 'file', string> =
 
 /**
  * What is said of the effects of a run that were refused because the document store
- * they go to is frozen or being converted. The one thing Pascal adds to an author's
+ * they go to takes no write now. The one thing Pascal adds to an author's
  * message, which states them as done. It names no key, no store and no file.
  */
 export function notAppliedText(effects: ReadonlyArray<keyof typeof NOT_APPLIED>): { content: string; opaque: string } {
   const what = effects.map((effect) => NOT_APPLIED[effect]);
   const list = what.length < 2 ? what.join('') : `${what.slice(0, -1).join(', ')} and ${what[what.length - 1]}`;
   return {
-    content: `*Pascal is obliged to add that not all of this was entered in the book: ${list} did not take place. The cabinet is frozen, or in the hands of the converters, and the house enters nothing in a cabinet it cannot open.*`,
-    opaque: `Not applied: ${list} did not happen, whatever the outcome above says. The place where it is kept cannot be changed right now: it is frozen, or being converted.`,
+    content: `*Pascal is obliged to add that not all of this was entered in the book: ${list} did not take place. The cabinet is locked, and the house enters nothing in a cabinet it cannot open.*`,
+    opaque: `Not applied: ${list} did not happen, whatever the outcome above says. The place where it is kept cannot be changed right now; its owner can see the reason in the Scriptorium.`,
   };
 }
 

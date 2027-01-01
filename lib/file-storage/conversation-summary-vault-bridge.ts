@@ -415,7 +415,7 @@ async function removeSummariesIn(mountPointId: string, chatId: string, gone: boo
   const owed: Array<string | null> = [];
   const failures: unknown[] = [];
   try {
-    if (!(await storeTakesWrites(mountPointId, 'conversation-summary-vault-bridge.remove'))) {
+    if (!(await storeTakesWrites(mountPointId, 'conversation-summary-vault-bridge.remove', 'delete'))) {
       const copies = await findExistingSummaries(mountPointId, chatId);
       setSummaryRemovalsOwed(chatId, mountPointId, copies.map(({ linkId }) => linkId), { gone });
       logger.debug('The copies of the conversation summary stay for now: the vault takes no write', { ...about, copies: copies.length });

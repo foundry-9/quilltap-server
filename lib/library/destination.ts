@@ -22,7 +22,7 @@ export interface DocumentDestination {
 }
 
 /** The store list as a destination chooser shows it: by name, with capabilities derived. */
-export function summarizeStores(rows: DocMountPoint[]): StoreSummary[] {
+export function summarizeStores(rows: ReadonlyArray<DocMountPoint & { ownerArchived?: boolean }>): StoreSummary[] {
   return rows
     .map((mp) => ({
       id: mp.id,
@@ -30,7 +30,8 @@ export function summarizeStores(rows: DocMountPoint[]): StoreSummary[] {
       mountType: mp.mountType,
       storeType: mp.storeType,
       enabled: mp.enabled,
-      capabilities: deriveMountCapabilities(mp),
+      ownerArchived: mp.ownerArchived === true,
+      capabilities: deriveMountCapabilities(mp, { ownerArchived: mp.ownerArchived === true }),
     }))
     .sort((a, b) => compareTitles(a.name, b.name))
 }

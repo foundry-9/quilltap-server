@@ -28,8 +28,9 @@
  */
 
 import { logger } from '@/lib/logger';
-import { DocMountBlobMetadata, DocMountBlobMetadataSchema, type DocMountFileLink } from '@/lib/schemas/mount-index.types';
+import { DocMountBlobMetadata, DocMountBlobMetadataSchema, EDITABLE_TEXT_FILE_TYPES, type DocMountFileLink } from '@/lib/schemas/mount-index.types';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
+import { tableExists } from '../backends/sqlite/introspection';
 import { pathEquals, toldError } from './doc-mount-link-projection';
 import { writeLinkCaption, type RewriteAlbumRecord } from './link-caption-write';
 import { LIKE_ESCAPE_CHAR, escapeLikeLiteral } from './like-escape';
@@ -95,6 +96,15 @@ const BLOB_WITH_LINK_COLUMNS = `
   l.extractedText, l.extractedTextSha256, l.extractionStatus, l.extractionError,
   l.lastModified`;
 const BLOB_WITH_LINK_FROM = 'FROM doc_mount_file_links l JOIN doc_mount_blobs b ON b.fileId = l.fileId';
+
+/**
+ * Leaves out a link whose text is a document. Before #398 an upload of the same bytes as
+ * a document joined its content row, and such a row has both since (the empty file is the
+ * usual one). Every reader takes the document, so the upload's bytes are no file of their own.
+ */
+const NOT_A_DOCUMENT = `NOT EXISTS (
+  SELECT 1 FROM doc_mount_files f JOIN doc_mount_documents d ON d.fileId = f.id
+   WHERE f.id = l.fileId AND f.fileType IN (${EDITABLE_TEXT_FILE_TYPES.map((type) => `'${type}'`).join(', ')}))`;
 
 /** One link, by its id, while it holds the blob with the second id: a link can come to hold another file. */
 const WHERE_LINK_HOLDS_BLOB = `WHERE id = ? AND fileId = (SELECT fileId FROM "${TABLE}" WHERE id = ?)`;
@@ -396,7 +406,8 @@ export class DocMountBlobsRepository {
   }
 
   /**
-   * List every blob visible at a mount point (joined through links).
+   * List every blob visible at a mount point (joined through links). A file is listed
+   * here or among the documents, never in both ({@link NOT_A_DOCUMENT}).
    * Honors an optional folder filter — when set, results are limited to
    * blobs whose relativePath sits inside that folder prefix, taken literally
    * (LIKE wildcards in the name are escaped) and without regard to ASCII case.
@@ -408,7 +419,7 @@ export class DocMountBlobsRepository {
     return safeQuery(
       async () => {
         const db = this.db();
-        const baseSelect = `SELECT ${BLOB_WITH_LINK_COLUMNS} ${BLOB_WITH_LINK_FROM} WHERE l.mountPointId = ?`;
+        const baseSelect = `SELECT ${BLOB_WITH_LINK_COLUMNS} ${BLOB_WITH_LINK_FROM} WHERE l.mountPointId = ?${tableExists(db, 'doc_mount_documents') ? ` AND ${NOT_A_DOCUMENT}` : ''}`;
 
         let rows: DocMountBlobWithLink[];
         if (options.folder !== undefined) {

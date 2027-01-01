@@ -7,7 +7,8 @@
  * Three statuses have a rule:
  *
  *  - **423** is a store that is there and shut: disabled, being converted, or
- *    with its folder away. An archived character's vault is a 409.
+ *    with its folder away. An archived character's vault is a 409,
+ *    but for the document pane, where a 409 says something else (`operator-doc-http.ts`).
  *  - **503** is something that may work again in a moment. A read that failed is
  *    one, and is not a refusal: `lib/database/repository-errors.ts` has it.
  *  - **500** is only for content that was read and is damaged, or a step that

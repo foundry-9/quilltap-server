@@ -20,6 +20,7 @@ import { afterSaving, saveEach } from '@/lib/mount-index/save-each';
 import { foldStorePath } from '@/lib/mount-index/store-path-fold';
 import { getErrorMessage } from '@/lib/error-utils';
 import { parseFrontmatter, updateFrontmatterInContent } from '@/lib/doc-edit/markdown-parser';
+import { asOneChange } from '@/lib/process/one-change';
 import { besideToolCall } from '@/lib/process/tool-call';
 
 /** Options for {@link projectArrayIntoVaultFolder}. */
@@ -354,7 +355,21 @@ export function withPolicyLinesOf(previous: string | null | undefined, rendered:
  * Answers the files it was to remove and could not: whoever deletes an item asks
  * {@link assertFilesRemoved} before it says so, and before it changes what names it.
  */
-export async function projectArrayIntoVaultFolder<T>(
+export function projectArrayIntoVaultFolder<T>(
+  mountPointId: string,
+  folder: string,
+  items: readonly T[],
+  mapper: (item: T) => { fileName: string; content: string },
+  characterId: string,
+  opts?: ProjectArrayOptions<T>,
+): Promise<ProjectionResult> {
+  // An archived character's vault lets a delete through and no write: the old file of a
+  // renamed record must not go when the new one cannot be written (S10.P8).
+  return asOneChange(() => projectNow(mountPointId, folder, items, mapper, characterId, opts));
+}
+
+/** The body of {@link projectArrayIntoVaultFolder}. */
+async function projectNow<T>(
   mountPointId: string,
   folder: string,
   items: readonly T[],

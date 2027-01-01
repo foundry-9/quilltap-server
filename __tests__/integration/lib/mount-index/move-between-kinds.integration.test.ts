@@ -348,6 +348,12 @@ describe('a folder', () => {
 });
 
 describe('the copy that a refused move takes back', () => {
+  // The person is told that it is still there (S10.P8).
+  const LEFT = {
+    code: 'CONFLICT',
+    message: expect.stringContaining('Copied before the failure and not removed, because it changed meanwhile: "plan.md".'),
+  };
+
   it('stays in the database when it was edited there meanwhile', async () => {
     await fs.writeFile(onShelf('plan.md'), 'the first plan');
     whenCopied('plan.md', async () => {
@@ -355,7 +361,7 @@ describe('the copy that a refused move takes back', () => {
       await writeDatabaseDocument(cellar, 'plan.md', 'an edit of the copy');
     });
 
-    await expect(moveFile(toCellar('plan.md'))).rejects.toMatchObject(CONFLICT);
+    await expect(moveFile(toCellar('plan.md'))).rejects.toMatchObject(LEFT);
 
     expect(await readShelf('plan.md')).toBe('the second plan, longer');
     expect(await readCellar('plan.md')).toBe('an edit of the copy');
@@ -368,7 +374,7 @@ describe('the copy that a refused move takes back', () => {
       await fs.writeFile(onShelf('plan.md'), 'an edit of the copy');
     });
 
-    await expect(moveFile(toShelf('plan.md'))).rejects.toMatchObject(CONFLICT);
+    await expect(moveFile(toShelf('plan.md'))).rejects.toMatchObject(LEFT);
 
     expect(await readCellar('plan.md')).toBe('the second plan');
     expect(await readShelf('plan.md')).toBe('an edit of the copy');

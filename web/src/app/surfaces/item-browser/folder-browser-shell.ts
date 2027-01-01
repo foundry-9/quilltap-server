@@ -86,6 +86,14 @@ export class BrowserSelectActions {}
 @Directive({ selector: '[qtBrowserFooter]' })
 export class BrowserFooter {}
 
+/** What a browser offers for its folders: New folder, Rename, Delete, and Select for what is in them. */
+export interface FolderControls {
+  make: boolean;
+  rename: boolean;
+  remove: boolean;
+  select: boolean;
+}
+
 /** The slot markers a browser imports together. */
 export const BROWSER_SLOTS = [
   BrowserItemTemplate,
@@ -130,7 +138,8 @@ export const BROWSER_SLOTS = [
       @for (row of folders(); track row.view.path) {
         <qt-item-folder-row
           [row]="row.view"
-          [manageable]="managed()"
+          [renamable]="controls().rename"
+          [deletable]="controls().remove"
           [rename]="row.rename"
           [extraEntries]="row.extraEntries"
           [testId]="testIdPrefix() + '-folder-row'"
@@ -198,7 +207,8 @@ export const BROWSER_SLOTS = [
             [searching]="browser.searching()"
             [tierLabel]="browser.inOwnTier() ? null : browser.currentTierLabel()"
             [currentFolder]="browser.currentFolder()"
-            [managed]="managed()"
+            [canMakeFolder]="controls().make"
+            [selectable]="controls().select"
             [newFolderOpen]="browser.newFolder.open()"
             [selectMode]="browser.selectMode()"
             [testId]="testIdPrefix() + '-folder-bar'"
@@ -209,7 +219,7 @@ export const BROWSER_SLOTS = [
             (selectToggled)="browser.setSelectMode(!browser.selectMode())"
           />
         }
-        @if (browser.newFolder.open() && managed() && !browser.searching()) {
+        @if (browser.newFolder.open() && controls().make && !browser.searching()) {
           <qt-new-folder-input
             [name]="browser.newFolder.name()"
             (nameChanged)="browser.newFolder.setName($event)"
@@ -303,10 +313,11 @@ export class FolderBrowserShell<T extends BrowserItem> {
   /** More ⋮ entries on a folder row (Move to…, Copy to…). */
   readonly folderEntries = input<(row: FolderRowView) => readonly MenuEntryLike[]>();
   /**
-   * Whether folders here can be made, renamed and deleted; defaults to the
-   * state's `managed` (a read-only document store turns it off).
+   * What can be done with the folders here, all of it or each by itself (an archived
+   * character's vault gives up a folder and takes none). Defaults to all, and the
+   * state's `managed` goes first.
    */
-  readonly manageFolders = input<boolean>();
+  readonly manageFolders = input<boolean | FolderControls>();
   /** Cap the list's height (a dialog) instead of letting it grow (a card). */
   readonly scrollList = input(true);
   /**
@@ -324,11 +335,15 @@ export class FolderBrowserShell<T extends BrowserItem> {
   protected readonly showToggles = computed(
     () => this.toggles() !== undefined || !!this.togglesBefore() || !!this.togglesAfter(),
   );
-  protected readonly managed = computed(() => this.state().managed() && (this.manageFolders() ?? true));
+  protected readonly controls = computed((): FolderControls => {
+    const manage = this.state().managed() && (this.manageFolders() ?? true);
+    return typeof manage === 'boolean' ? { make: manage, rename: manage, remove: manage, select: manage } : manage;
+  });
   protected readonly copyBlocked = computed(() => this.folderFiling()?.copyBlocked?.(this.state().selectedItems()));
   protected readonly folders = computed(() => {
     const handlers = this.folderHandlers();
-    const entriesFor = this.folderEntries();
+    // Where nothing may be done with the folders, their rows have no menu at all.
+    const entriesFor = Object.values(this.controls()).some(Boolean) ? this.folderEntries() : undefined;
     return this.state()
       .folderRows()
       .map((view) => ({

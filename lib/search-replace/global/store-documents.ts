@@ -41,6 +41,7 @@ import { readDocument, writeDocument, DocumentConflictError } from '@/lib/docume
 import { resolveOperatorDocPathInStore } from '@/lib/documents/operator-doc-actions';
 import { resolveSearchableStores } from '@/lib/mount-index/searchable-stores';
 import { classifyMount, type OwnerScope } from '@/lib/mount-index/reach';
+import { storeRefusalNow } from '@/lib/mount-index/archived-owner';
 import { storeIsFrozen, storeWriteRefusal } from '@/lib/mount-index/capabilities';
 import { ownVaultPathSegments } from '@/lib/characters/vault/core-guard';
 import {
@@ -209,10 +210,12 @@ async function walkStores(wanted: ReadonlySet<ReplaceTargetId>): Promise<StoreLi
 
   await forEachRow(stores, async (store) => {
     // A store that is frozen or being converted takes no write. Say so once,
-    // rather than failing every document in it.
-    const refusal = storeWriteRefusal(store, 'write');
+    // rather than failing every document in it. The vaults of archived characters
+    // are not in the list, but for one archived since it was made.
+    const refusal = await storeRefusalNow(store, 'write');
     if (refusal) {
-      listing.notes.push(`"${store.name}" was left alone: it is ${storeIsFrozen(store) ? 'frozen' : 'being converted'}.`);
+      const shut = storeWriteRefusal(store, 'delete') !== null;
+      listing.notes.push(`"${store.name}" was left alone: it ${!shut ? 'belongs to an archived character' : storeIsFrozen(store) ? 'is frozen' : 'is being converted'}.`);
       log.debug('Skipping a store that would refuse a write', { mountPointId: store.id, refusal });
       return;
     }

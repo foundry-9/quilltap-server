@@ -153,7 +153,9 @@ export interface ImportPreview {
  *   documents, the avatar blob and its link. An id already present inside
  *   the *target character's own vault* (or the target character itself, or
  *   its own memories) is skipped — the surviving row wins and the record is
- *   not imported. An id that exists anywhere else — a different mount, a
+ *   not imported. So is the link of a file that a person moved out of the vault
+ *   while the character was archived: the file stays in the store it was moved
+ *   to, and a warning says so. An id that exists anywhere else — a different mount, a
  *   different character, another character's memory — still refuses the
  *   whole import, atomically, exactly as `refuse-on-collision` would.
  *
@@ -229,6 +231,8 @@ export interface ImportResult {
   imported: QuilltapExportCounts;
   skipped: QuilltapExportCounts;
   warnings: string[];
+  /** Why a wake's import was refused, in a sentence for the person, when they can clear the way themselves. */
+  refusal?: string;
   /**
    * Destination character IDs touched by the import (the values of the
    * character id-map). For the `duplicate` conflict strategy these are the
@@ -284,6 +288,12 @@ export interface IdMappingState {
    * claimed id exists at all.
    */
   preserveIdsSkips: Set<string>;
+  /**
+   * Of those, the links that a person moved out of the vault of an archived
+   * character. What names one still means it, but nothing of the bundle is
+   * written beside it.
+   */
+  movedOutLinks?: Set<string>;
   /**
    * Source wardrobe item id → the id `importCharacterWardrobeItems` minted for
    * it. Read by the wear-ledger import; a `Wardrobe/*.md` document carried in

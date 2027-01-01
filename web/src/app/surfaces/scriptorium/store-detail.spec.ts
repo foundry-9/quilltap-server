@@ -31,6 +31,11 @@ describe('qt-store-detail', () => {
     localStorage.clear();
   });
 
+  it('marks the vault of an archived character', async () => {
+    const { element } = await show({ storeType: 'character', ownerArchived: true });
+    expect(text(element)).toContain('Field Notes Archived');
+  });
+
   it('says where a folder’s store is, its patterns and its last scan’s failure', async () => {
     const { element } = await show({ enabled: false, scanStatus: 'error', lastScanError: 'No such folder' });
     const words = text(element);

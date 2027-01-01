@@ -19,7 +19,7 @@ const DOORS = new Set(['readEach', 'readOr', 'readForTier'])
 
 /** Reads that answer what is stored without asking a schema: they fail when the database does, never for one row. */
 const NOT_VALIDATED = new Set([
-  'docMountFileLinks.findByIdWithContent', 'docMountFileLinks.findByMountPointAndPath',
+  'docMountFileLinks.findByIdWithContent', 'docMountFileLinks.findByMountPointAndPath', 'docMountFileLinks.findFiling',
   'docMountBlobs.findByLinkId', 'docMountBlobs.findByMountPointAndPath',
   'docMountLinkAliases.findLinkIdByLegacyFileId', 'chats.findChatIdForMessage',
 ])

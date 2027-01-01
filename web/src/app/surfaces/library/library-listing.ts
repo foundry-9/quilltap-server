@@ -7,6 +7,7 @@ import {
   canLinkBetween,
   capabilitiesOf,
   documentFileActions,
+  mayLeave,
   documentFolderActions,
   documentPreviewKind,
   type BrowserAction,
@@ -90,7 +91,7 @@ export type FooterActions = TemplateRef<{ $implicit: string }>;
       [layout]="layout()"
       [folderHandlers]="folderHandlers"
       [folderEntries]="folderEntries"
-      [manageFolders]="!flat() && caps().canWrite"
+      [manageFolders]="folderControls()"
       [scrollList]="scrollList()"
     >
       <ng-container qtBrowserFilters>
@@ -272,6 +273,11 @@ export class LibraryListing {
   protected readonly flat = computed(() => this.source().kind() === 'flat');
   protected readonly store = computed(() => this.source().store());
   protected readonly caps = computed(() => capabilitiesOf(this.store()));
+  /** What may be done with the folders themselves, as the guard would let it. */
+  protected readonly folderControls = computed(() => {
+    const { canWrite, canCreateFolder, canMoveOut, canDelete } = this.caps();
+    return this.flat() ? false : { make: canCreateFolder, rename: canWrite, remove: canDelete, select: canMoveOut || canDelete };
+  });
   protected readonly wording = computed(() => viewWording(this.view()));
   protected readonly searchLabel = computed(() => this.wording().search.replace(/…$/, ''));
   protected readonly text = computed(() => ({
@@ -357,10 +363,11 @@ export class LibraryListing {
   protected readonly selectable = computed(() => {
     const stores = this.flat() ? this.state.selectedItems().map((entry) => this.storeOf(entry)) : [this.store()];
     const all = (allowed: (caps: StoreCapabilities) => boolean) => stores.every((store) => allowed(capabilitiesOf(store)));
+    const leave = this.state.selectedItems().every((entry) => mayLeave(this.storeOf(entry), entry));
     return {
-      move: all((caps) => caps.canWrite && caps.canMoveOut) && this.allows('move'),
+      move: leave && all((caps) => caps.canMoveOut) && this.allows('move'),
       copy: all((caps) => caps.canMoveOut) && this.allows('copy'),
-      delete: all((caps) => caps.canDelete) && this.allows('delete'),
+      delete: leave && all((caps) => caps.canDelete) && this.allows('delete'),
     };
   });
 

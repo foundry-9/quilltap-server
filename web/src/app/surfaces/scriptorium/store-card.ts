@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 
-import { frozenHint, frozenNotice, type DocumentStore } from '@/lib/library/document-stores';
+import { ARCHIVED_OWNER_HINT, frozenHint, frozenNotice, type DocumentStore } from '@/lib/library/document-stores';
 import { storeIsFrozen } from '@/lib/mount-index/capabilities';
 import { formatBytes } from '@/lib/utils/format-bytes';
 
@@ -97,6 +97,9 @@ const MOUNT_BADGES: Record<DocumentStore['mountType'], { look: string; label: st
         }
         @if (frozen()) {
           <span class="qt-badge-disabled inline-flex items-center" [attr.title]="hint()">Frozen</span>
+        }
+        @if (store().ownerArchived) {
+          <span class="qt-badge-disabled inline-flex items-center" [attr.title]="archivedHint">Archived</span>
         }
       </div>
 
@@ -216,6 +219,7 @@ export class StoreCard {
   protected readonly scanningNow = computed(() => this.scanning() || this.store().scanStatus === 'scanning');
   protected readonly frozen = computed(() => storeIsFrozen(this.store()));
   protected readonly hint = computed(() => frozenHint(this.store()));
+  protected readonly archivedHint = ARCHIVED_OWNER_HINT;
   protected readonly notice = computed(() => frozenNotice(this.store()));
   protected readonly busy = computed(() => this.scanningNow() || this.converting());
 

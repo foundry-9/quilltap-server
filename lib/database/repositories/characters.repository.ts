@@ -512,6 +512,14 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
   }
 
   /**
+   * An archived character goes first: it keeps the store from taking anything new,
+   * whoever else has it, as `archivedVaultsAmong` has it inside a write.
+   */
+  protected override ownerAmong(rows: CharacterRow[]): CharacterRow | null {
+    return rows.find((row) => row.archivedAt) ?? super.ownerAmong(rows);
+  }
+
+  /**
    * Take a tag that is being deleted off every character that carries it.
    * Returns how many rows changed.
    *

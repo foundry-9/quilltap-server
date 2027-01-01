@@ -16,6 +16,7 @@
  * @module lib/folder-browser/document-actions
  */
 
+import { isNeededToWake } from '@/lib/mount-index/needed-to-wake'
 import { carriesCaption } from '@/lib/mount-index/text-file-types'
 import { previewKindOf } from './preview-kind'
 
@@ -47,6 +48,8 @@ export interface BrowserStore {
   id: string
   mountType: 'filesystem' | 'obsidian' | 'database'
   enabled?: boolean
+  /** The store is the vault of an archived character. */
+  ownerArchived?: boolean
   capabilities?: StoreCapabilities | null
 }
 
@@ -95,6 +98,11 @@ export function hasDescription(file: BrowserFile): boolean {
   return file.source === 'database' && carriesCaption(file)
 }
 
+/** Whether the file may leave the store: an archived character cannot be rehydrated without one file (`isNeededToWake`). */
+export function mayLeave(store: BrowserStore | null | undefined, file: Pick<BrowserFile, 'relativePath'>): boolean {
+  return !(store?.ownerArchived && isNeededToWake(file.relativePath))
+}
+
 /**
  * The actions a file row offers. `linkTargets` says whether any store (this one
  * included) can take a hard link of it. `share` says whether this page can hand
@@ -109,7 +117,9 @@ export function documentFileActions(
 ): BrowserAction[] {
   const caps = capabilitiesOf(store)
   const actions: BrowserAction[] = ['open']
-  if (caps.canWrite && caps.canMoveOut) actions.push('rename', 'move')
+  // A rename writes in the store; a move takes the file out, which an archived character's vault allows.
+  if (caps.canWrite && caps.canMoveOut) actions.push('rename')
+  if (caps.canMoveOut && mayLeave(store, file)) actions.push('move')
   if (caps.canMoveOut) actions.push('copy')
   if (opts.linkTargets && caps.canMoveOut) actions.push('link')
   // Only a deliberate hard link is worth showing: files that merely share a
@@ -122,7 +132,7 @@ export function documentFileActions(
   if (isCustomToolDefinition(file.relativePath)) actions.push('workbench')
   actions.push('download')
   if (opts.share) actions.push('share')
-  if (caps.canDelete) actions.push('delete')
+  if (caps.canDelete && mayLeave(store, file)) actions.push('delete')
   return actions
 }
 
@@ -130,7 +140,8 @@ export function documentFileActions(
 export function documentFolderActions(store: BrowserStore): BrowserAction[] {
   const caps = capabilitiesOf(store)
   const actions: BrowserAction[] = []
-  if (caps.canWrite && caps.canMoveOut) actions.push('rename', 'move')
+  if (caps.canWrite && caps.canMoveOut) actions.push('rename')
+  if (caps.canMoveOut) actions.push('move')
   if (caps.canMoveOut) actions.push('copy')
   if (caps.canDelete) actions.push('delete')
   return actions

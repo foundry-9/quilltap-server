@@ -432,7 +432,7 @@ export async function deleteStoreFileAtPath(
   const link = await withStrictRepositoryFailures(async () => {
     const store = await repos.docMountPoints.findById(mountPointId);
     // One answer for every path, whatever uses the file or stands beside it.
-    if (store && !storeMayBeRead(store)) guardStoreWrite(store, 'delete', { door: 'deleteStoreFileAtPath', relativePath });
+    if (store && !storeMayBeRead(store)) await guardStoreWrite(store, 'delete', { door: 'deleteStoreFileAtPath', relativePath });
     return store && (opts.asBlob || !(await findUploadBesideFile(store, relativePath)))
       ? findFileEntry(store, relativePath, repos) : null;
   });

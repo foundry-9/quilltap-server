@@ -52,9 +52,6 @@ jest.mock('@/lib/doc-edit/reindex-file', () => ({
 jest.mock('@/lib/mount-index/link-groups', () => ({
   reindexLinkGroupSiblings: jest.fn().mockResolvedValue(0),
 }));
-jest.mock('@/lib/mount-index/character-vault', () => ({
-  getArchivedCharacterVaultMountPointIds: jest.fn().mockResolvedValue([]),
-}));
 
 import { logger } from '@/lib/logger';
 import { DocMountFileLinksRepository } from '@/lib/database/repositories/doc-mount-file-links.repository';
@@ -69,8 +66,8 @@ import type { SyncAction, SyncOptions } from '@/lib/mount-index/sync/types';
 
 const getRepositoriesMock = jest.requireMock('@/lib/repositories/factory').getRepositories as jest.Mock;
 const reindexSingleFileMock = jest.requireMock('@/lib/doc-edit/reindex-file').reindexSingleFile as jest.Mock;
-const archivedMock = jest.requireMock('@/lib/mount-index/character-vault')
-  .getArchivedCharacterVaultMountPointIds as jest.Mock;
+/** Whose vault the store is, as the writers' guard reads it. */
+const ownerMock = jest.fn();
 
 const MOUNT_ID = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
 const PNG = Buffer.from('\x89PNG\r\n\x1a\n and then some bytes that are not really a PNG');
@@ -171,7 +168,7 @@ beforeEach(async () => {
   jest.spyOn(logger, 'debug').mockImplementation(() => {});
   jest.spyOn(logger, 'info').mockImplementation(() => {});
   reindexSingleFileMock.mockClear();
-  archivedMock.mockResolvedValue([]);
+  ownerMock.mockResolvedValue(null);
 
   db = new Database(':memory:');
   db.pragma('foreign_keys = ON');
@@ -181,6 +178,7 @@ beforeEach(async () => {
   links = new DocMountFileLinksRepository();
   const repos = {
     docMountPoints: { findById: async () => store() }, // the writers' guard reads the store's own row
+    characters: { findByStorePointerRawOrThrow: ownerMock },
     docMountFileLinks: links,
     docMountFiles: new DocMountFilesRepository(),
     docMountFolders: new DocMountFoldersRepository(),
@@ -1248,7 +1246,7 @@ describe('refusals', () => {
   });
 
   it('refuses an archived character’s vault', async () => {
-    archivedMock.mockResolvedValue([MOUNT_ID]);
+    ownerMock.mockResolvedValue({ id: 'c-1', name: 'Ottoline Marsh', archivedAt: '2026-01-01T00:00:00.000Z' });
     await expect(
       syncMountPoint(store({ storeType: 'character' }), options())
     ).rejects.toThrow(SyncRefusedError);

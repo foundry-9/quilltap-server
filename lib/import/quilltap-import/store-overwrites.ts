@@ -29,6 +29,7 @@ const moduleLogger = logger.child({ module: 'import:store-overwrites' });
 const REFUSED: Record<SwapRefusal, string> = {
   conversion: 'is being converted, so it was left as it is. Import the file again when the conversion has finished.',
   frozen: 'is frozen, so it was left as it is. To replace it, unfreeze it in the Scriptorium and import the file again.',
+  archived: 'belongs to an archived character, so it was left as it is. To replace it, rehydrate the character and import the file again.',
   scan: 'is being scanned, so it was left as it is. Import the file again when the scan has finished.',
   changed: 'was changed while the import ran, so it was left as it is. Import the file again to replace it.',
   gone: 'was deleted while the import ran, so nothing was imported into it.',

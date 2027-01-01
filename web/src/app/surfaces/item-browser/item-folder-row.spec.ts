@@ -11,7 +11,8 @@ import { ItemFolderRow } from './item-folder-row';
   template: `
     <qt-item-folder-row
       [row]="{ path: 'Dress/Formal', name: 'Formal', itemCount: 2 }"
-      [manageable]="manageable()"
+      [renamable]="renamable()"
+      [deletable]="deletable()"
       [rename]="rename"
       [extraEntries]="extra()"
       [tile]="tile()"
@@ -22,7 +23,8 @@ import { ItemFolderRow } from './item-folder-row';
   `,
 })
 class Host {
-  readonly manageable = signal(true);
+  readonly renamable = signal(true);
+  readonly deletable = signal(true);
   readonly tile = signal(false);
   readonly extra = signal<MenuEntryLike[] | undefined>(undefined);
   readonly rename = vi.fn(async (_name: string) => true);
@@ -70,8 +72,15 @@ describe('ItemFolderRow', () => {
   });
 
   it('offers no menu where folders are not managed', async () => {
-    await show((host) => host.manageable.set(false));
+    await show((host) => { host.renamable.set(false); host.deletable.set(false); });
     expect(menuButton()).toBeNull();
+  });
+
+  it('offers Delete without Rename where a folder may go and not change', async () => {
+    await show((host) => { host.renamable.set(false); host.extra.set([{ key: 'move', label: 'Move to…' }]); });
+    menuButton()!.click();
+    await settle(fixture);
+    expect([...element.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent)).toEqual(['Move to…', 'Delete']);
   });
 
   it('puts extra entries between Rename and Delete', async () => {

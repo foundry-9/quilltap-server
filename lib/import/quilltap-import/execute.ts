@@ -69,6 +69,8 @@ import {
   withStrictRepositoryFailures,
   withRepositoryFallbacks,
 } from '@/lib/database/repositories/strict-failures';
+import { firstTen } from '@/lib/mount-index/file-op-error';
+import { readEach } from '@/lib/database/repositories/read-each';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
 
@@ -81,6 +83,9 @@ export class PreserveIdsCollisionError extends Error {
   }
 }
 
+/** A file of another store that has the link id of one in the archive of a character who is woken. The message is for the person. */
+class FileInTheWayError extends PreserveIdsCollisionError {}
+
 /**
  * Pre-scan every id the bundle would claim and check it against the live
  * instance, before a single write happens.
@@ -90,10 +95,15 @@ export class PreserveIdsCollisionError extends Error {
  * - `skip-if-present` (rehydrate only): a hit *inside the rehydrate target* —
  *   the target character itself, its vault mount, rows inside that vault, its
  *   own memories — is recorded in `idMaps.preserveIdsSkips` for the importers
- *   to skip. A hit anywhere else still throws, atomically.
+ *   to skip. So is the link of a vault file that is in another store by now, when it
+ *   is the one that the bundle was made from ({@link isTheBundledLink}): a
+ *   person moved it out while the character was archived, and it stays there; a
+ *   warning says which file and where ({@link movedOutWarnings}). A hit anywhere
+ *   else still throws, atomically.
  */
 async function preflightPreserveIds(
   data: ReturnType<typeof getExportData>,
+  bundledAt: string,
   options: ImportOptions,
   repos: RepositoryContainer,
   globalRepos: ReturnType<typeof getRepositories>,
@@ -126,6 +136,9 @@ async function preflightPreserveIds(
 
   const documents = data.documents ?? [];
   const blobs = data.blobs ?? [];
+  /** Of the vault's files in the bundle, those that a person has moved out since: where each link is now. */
+  const movedOut = new Map<string, { mountPointId: string; relativePath: string }>();
+  const contentOfLink = new Map([...documents, ...blobs].map(({ linkId, fileId }) => [linkId, fileId]));
   const isNonEmpty = (id: string | null | undefined): id is string => Boolean(id);
   // Hard-link groups share one content row, so the same fileId legitimately
   // appears on several document/blob records — dedupe rather than treating
@@ -172,6 +185,8 @@ async function preflightPreserveIds(
      * without one always refuse on collision.
      */
     skippable?: (id: string) => Promise<boolean>;
+    /** The refusal of a wake, where a person can do something about it; null where nothing can be named. */
+    inTheWay?: (id: string) => Promise<string | null>;
   }> = [
     {
       kind: 'character',
@@ -274,7 +289,20 @@ async function preflightPreserveIds(
       exists: async (id) => Boolean(await globalRepos.docMountFileLinks.findById(id)),
       skippable: async (id) => {
         const link = await globalRepos.docMountFileLinks.findById(id);
-        return isTargetVault(link?.mountPointId);
+        if (!link) return false;
+        if (isTargetVault(link.mountPointId)) return true;
+        if (!isTheBundledLink(link, contentOfLink.get(id), bundledAt)) return false;
+        movedOut.set(id, link);
+        return true;
+      },
+      inTheWay: async (id) => {
+        const link = await globalRepos.docMountFileLinks.findById(id);
+        const bundled = [...documents, ...blobs].find((record) => record.linkId === id);
+        if (!link || !bundled) return null;
+        const store = await globalRepos.docMountPoints.findById(link.mountPointId);
+        return `This character cannot be rehydrated yet: "${link.relativePath}" in ${store ? `the document store "${store.name}"` : 'another document store'} `
+          + `has the place of "${bundled.relativePath}" in this archive. If you want to keep it, copy it under another name. `
+          + `Then delete "${link.relativePath}" there and rehydrate the character again.`;
       },
     },
     {
@@ -310,6 +338,11 @@ async function preflightPreserveIds(
           seenIds.set(id, check.kind);
           continue;
         }
+        const inTheWay = skipTarget ? await check.inTheWay?.(id) : null;
+        if (inTheWay) {
+          moduleLogger.info('A wake is refused: a file in another store has the id of one in the archive', { linkId: id });
+          throw new FileInTheWayError(inTheWay);
+        }
         const message = `Preserve IDs collision for ${check.kind} ${id}`;
         warnings.push(message);
         throw new PreserveIdsCollisionError(message);
@@ -318,11 +351,46 @@ async function preflightPreserveIds(
     }
   }
 
+  if (movedOut.size > 0) {
+    idMaps.movedOutLinks = new Set(movedOut.keys());
+    warnings.push(...(await movedOutWarnings([...documents, ...blobs], movedOut, globalRepos)));
+  }
+
   if (idMaps.preserveIdsSkips.size > 0) {
     moduleLogger.debug('Preserve IDs preflight sanctioned skip-if-present ids', {
       skipCount: idMaps.preserveIdsSkips.size,
     });
   }
+}
+
+/**
+ * Whether a link that is in another store is the one the bundle was made from, and so
+ * was moved there. A move keeps the link's id, its content and the time it was made. An
+ * edit since gives it another content, but the row is still older than the bundle; a
+ * row that something else made with that id is not, unless it holds the same file.
+ */
+const isTheBundledLink = (link: { fileId: string; createdAt: string }, bundledFileId: string | null | undefined, bundledAt: string): boolean =>
+  link.fileId === bundledFileId || link.createdAt < bundledAt;
+
+/** One warning for each store that files of the vault were moved to while the character was archived. */
+async function movedOutWarnings(
+  records: ReadonlyArray<{ linkId?: string | null; relativePath: string }>,
+  movedOut: ReadonlyMap<string, { mountPointId: string; relativePath: string }>,
+  globalRepos: ReturnType<typeof getRepositories>,
+): Promise<string[]> {
+  const byStore = new Map<string, string[]>();
+  for (const { linkId, relativePath } of records) {
+    const now = linkId ? movedOut.get(linkId) : undefined;
+    if (!now) continue;
+    const said = now.relativePath === relativePath ? `"${relativePath}"` : `"${relativePath}" (now "${now.relativePath}")`;
+    byStore.set(now.mountPointId, [...(byStore.get(now.mountPointId) ?? []), said]);
+  }
+  const { rows: stores } = await readEach(byStore.keys(), (id) => globalRepos.docMountPoints.findById(id));
+  moduleLogger.info('Files moved out of an archived vault stay where they are', { files: movedOut.size, stores: byStore.size });
+  return [...byStore].map(([mountPointId, files]) => {
+    const store = stores.get(mountPointId);
+    return `Moved out while the character was archived, and not brought back: ${firstTen(files)}. ${files.length > 1 ? 'They are' : 'It is'} in ${store ? `the document store "${store.name}"` : 'another document store'}, and ${files.length > 1 ? 'stay' : 'stays'} there.`;
+  });
 }
 
 /** Queue one render for each chat this import wrote, under the id it has here; a skipped chat gets none. */
@@ -524,7 +592,7 @@ async function executeImportStrict(
   const data = applyImportSelection(repaired, options.selectedIds);
 
   try {
-    await preflightPreserveIds(data, options, repos, globalRepos, warnings, idMaps);
+    await preflightPreserveIds(data, exportData.manifest.createdAt, options, repos, globalRepos, warnings, idMaps);
   } catch (error) {
     const errorMessage = getErrorMessage(error);
     moduleLogger.warn('Preserve IDs preflight failed', { userId, error: errorMessage });
@@ -538,6 +606,7 @@ async function executeImportStrict(
       imported,
       skipped,
       warnings,
+      ...(error instanceof FileInTheWayError ? { refusal: error.message } : {}),
       importedCharacterIds: Array.from(idMaps.characters.values()),
     };
   }

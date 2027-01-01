@@ -72,7 +72,7 @@ A hard link gives one file a second address without making a second copy. Edit i
 
 The menu entry appears only where a link can be made. Between database-backed stores, a link works to any other store. Folder-based stores (stores that mirror a directory on disk) can only link within the same store. A link never crosses between the two kinds.
 
-A linked file shows a **Hard-linked** badge. Choose **Where else this appears…** to list every address. Choose **Unlink from its twins** to turn one address back into a separate file with its own copy of the contents. Two files that merely contain identical text are not linked. The full explanation is in [The Scriptorium](mount-points.md).
+A linked file shows a **Hard-linked** badge. Choose **Where else this appears…** to list every address. Choose **Unlink from its twins** to turn one address back into a separate file with its own copy of the contents. That also helps when a save is refused because the other address is in a store that takes no changes. Two files that merely contain identical text are not linked. The full explanation is in [The Scriptorium](mount-points.md).
 
 ## Rename
 

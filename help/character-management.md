@@ -89,7 +89,10 @@ An archived character:
 - cannot be added to new groups or project rosters, though existing memberships stay,
 - cannot be exported, because the bundle is their export,
 - gains no new memories. Adding one by hand is refused with a message saying the character is archived; restore the character first,
-- and cannot be edited. Their page is read-only.
+- cannot be edited. Their page is read-only,
+- and takes no new files. See below.
+
+**An archived character's document store takes nothing new.** Every character has a private document store, called a vault. While the character is archived, you cannot save a picture to their album, upload or write a file in their vault, make a folder there, or move or copy a file into it. This is true from a chat, from the Scriptorium (the page that lists document stores) and from the `quilltap` command line. Quilltap refuses with a message that says the store belongs to an archived character, and nothing is saved. In the Scriptorium the vault has an **Archived** badge, and a chat's **Save Image** dialog does not offer the character's album. You can still open the files that are there, copy them to another store, move them out or delete them: use the ⋮ menu of a file or folder in the Scriptorium. One file has to stay: `properties.json`, which holds the character's settings. Quilltap cannot rehydrate the character without it, so you cannot move or delete it until the character is back. To add something, click **Rehydrate** on the character's page first.
 
 The Characters page hides archived characters. Click **Show Archived** to see them at the end of the list, each marked "Resting in the archive."
 
@@ -108,9 +111,19 @@ The bundle is saved as a file named `character-archive.qtap` inside the `files/`
 1. Open the archived character's page.
 2. Click **Rehydrate**.
 
-Quilltap unpacks the bundle and puts back every memory, letter and photo in its original place, with the same identifiers. Each memory keeps its dates and its link to the chat and project it came from. Nothing is duplicated. The character's seats in their chats return as they were before the archive (active, silent or absent), and their memories are indexed again in the background, which can take a little while. A dialog then asks whether to keep the bundle as a spare copy (**Keep It**) or throw it away (**Discard the Bundle**). Keeping it costs only disk space. You can discard it later from the Files page, except while the character is still archived, because then it is the only copy.
+Quilltap unpacks the bundle and puts back every memory, letter and photo in its original place, with the same identifiers. Each memory keeps its dates and its link to the chat and project it came from. Nothing that is still in the vault is duplicated. The character's seats in their chats return as they were before the archive (active, silent or absent), and their memories are indexed again in the background, which can take a little while. A dialog then asks whether to keep the bundle as a spare copy (**Keep It**) or throw it away (**Discard the Bundle**). Keeping it costs only disk space. You can discard it later from the Files page, except while the character is still archived, because then it is the only copy.
+
+**Files you moved out stay where you put them.** If you moved a file from the archived character's vault to another document store, rehydrating does not bring it back, and the file keeps any change you made to it. When the rehydration is done, a message says which files these are and the store they are in now. The message names up to ten files for each store and counts the rest. A portrait that you moved out is still the character's portrait. If you want a file back in the vault, move it there after you rehydrate. There are exceptions, and the message names these too:
+
+- A file that you deleted from the vault, or moved out and then deleted, comes back from the bundle. If it was a picture that no longer serves as a portrait anywhere, it comes back without being named.
+- A file that you moved to a store that keeps its files in a folder on your disk comes back as well. You then have two copies.
+- A folder that you moved out comes back empty. Its files stay where you put them.
 
 If rehydration is interrupted, the character simply stays archived with the bundle intact. Click **Rehydrate** again and it picks up where it left off.
+
+If a message says that a file in another document store has the place of a file in the archive, nothing was rehydrated. To keep that file, copy it under another name. Then delete the one the message names and click **Rehydrate** again.
+
+A character whose vault has lost its `properties.json` file cannot be rehydrated. You can delete the character, or restore it from a [backup](system-backup-restore.md). Quilltap does not let you delete or move that file while the character is archived, so this only affects a vault that was damaged earlier.
 
 Before Quilltap 5.1, a rehydrated character's memories lost the chat, project and character they were linked to, and were dated to the day of the rehydration. Quilltap now puts these back by itself, in the background, from the archive bundle. It can only do so if you have not deleted the bundle. A memory whose text or summary you have edited since keeps the date of your edit as its updated date.
 
@@ -222,6 +235,8 @@ Quilltap has no Duplicate or Clone command. To make a variation, such as the sam
 ## Common Questions
 
 **I archived a character and now I cannot find them.** Click **Show Archived** on the Characters page.
+
+**A save says that a store belongs to an archived character.** The file or picture was going to that character's vault, or it has a hard link there (the same file under a second address), which the save would also have changed. Nothing was saved. Click **Rehydrate** on the character's page and save again, or save somewhere else. If the message says that the file is hard-linked, there is another way: open the ⋮ menu of the file you are saving, in the Scriptorium, choose **Unlink from its twins** and save again. The vault then keeps the old text.
 
 **The Rehydrate button does nothing, or says the bundle cannot be opened.** The bundle was sealed under a different passphrase than the one now in effect. Use the passphrase that was in effect when it was archived.
 

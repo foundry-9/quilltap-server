@@ -20,6 +20,7 @@ import type { Database as DatabaseType } from 'better-sqlite3';
 import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
 import { tableExists } from '@/lib/database/backends/sqlite/introspection';
 import { DatabaseUnavailableError } from '@/lib/database/repository-errors';
+import { archivedVaultsAmong } from '@/lib/database/repositories/archived-vaults';
 import { removeMountLinksTx } from '@/lib/database/repositories/doc-mount-file-links.repository';
 import { writeSettingsUnlessConverting, type StoreSettings } from '@/lib/database/repositories/doc-mount-points.repository';
 import { unitOfWork } from '@/lib/database/unit-of-work';
@@ -31,7 +32,7 @@ import { sha256OfString } from '@/lib/utils/sha256';
 const log = logger.child({ module: 'mount-index:swap-store' });
 
 /** Why a swap was refused. */
-export type SwapRefusal = 'conversion' | 'frozen' | 'scan' | 'changed' | 'gone';
+export type SwapRefusal = 'conversion' | 'frozen' | 'archived' | 'scan' | 'changed' | 'gone';
 
 /** The store may not be overwritten now. Nothing was changed. */
 export class StoreSwapRefusedError extends Error {
@@ -41,15 +42,16 @@ export class StoreSwapRefusedError extends Error {
   }
 }
 
-/** Refuse a store that is gone, that is frozen (#1512), that a conversion or a scan holds, or that is a folder now. */
+/** Refuse a store that is gone, that is frozen (#1512) or an archived character's vault, that a conversion or a scan holds, or that is a folder now. */
 function assertFree(db: DatabaseType, mountPointId: string): void {
   const row = db
-    .prepare('SELECT mountType, enabled, conversionStatus, scanStatus FROM doc_mount_points WHERE id = ?')
-    .get(mountPointId) as { mountType: string; enabled: number; conversionStatus: string | null; scanStatus: string | null } | undefined;
+    .prepare('SELECT id, storeType, mountType, enabled, conversionStatus, scanStatus FROM doc_mount_points WHERE id = ?')
+    .get(mountPointId) as { id: string; storeType: string; mountType: string; enabled: number; conversionStatus: string | null; scanStatus: string | null } | undefined;
   const refusal: SwapRefusal | null =
     !row ? 'gone'
       : row.conversionStatus === 'converting' || row.conversionStatus === 'deconverting' ? 'conversion'
         : storeIsFrozen({ enabled: row.enabled !== 0 }) ? 'frozen'
+          : archivedVaultsAmong([row]).has(row.id) ? 'archived'
           : row.scanStatus === 'scanning' ? 'scan'
             : row.mountType !== 'database' ? 'changed'
               : null;
@@ -106,7 +108,8 @@ export function readStoreToOverwrite(mountPointId: string): string {
  * Replace the contents of `existingId` with those of `builtId`, write its
  * settings and delete the built store, all or none.
  *
- * It is refused while a scan or a conversion holds the store or it is frozen, and when its files
+ * It is refused while a scan or a conversion holds the store, it is frozen or its owner is
+ * archived, and when its files
  * and settings are not those of `readAs` ({@link readStoreToOverwrite}): what somebody wrote
  * while the new contents were built would be lost without a word.
  *

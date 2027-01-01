@@ -5,9 +5,6 @@ import { StoreRaceError } from '@/lib/mount-index/sync/apply-store';
 import { useFakeRepositories, type FakeRepositories } from '../../../../helpers/fake-repositories';
 
 jest.mock('@/lib/repositories/factory');
-jest.mock('@/lib/mount-index/character-vault', () => ({
-  getArchivedCharacterVaultMountPointIds: jest.fn().mockResolvedValue([]),
-}));
 jest.mock('@/lib/mount-index/sync/apply-disk', () => ({
   applyDiskAction: jest.fn(),
   birthtimeIsSettable: jest.fn().mockReturnValue(true),
@@ -34,8 +31,6 @@ const manifest = jest.requireMock('@/lib/mount-index/sync/manifest');
 const planSync = jest.requireMock('@/lib/mount-index/sync/planner').planSync as jest.Mock;
 const walkDisk = jest.requireMock('@/lib/mount-index/sync/walk-disk').walkDisk as jest.Mock;
 const walkStore = jest.requireMock('@/lib/mount-index/sync/walk-store').walkStore as jest.Mock;
-const archived = jest.requireMock('@/lib/mount-index/character-vault')
-  .getArchivedCharacterVaultMountPointIds as jest.Mock;
 
 const mp = (over: Partial<DocMountPoint> = {}): DocMountPoint =>
   ({
@@ -64,8 +59,10 @@ describe('syncMountPoint', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     // The writers' guard reads the store's row before the first change.
-    repos = useFakeRepositories({ docMountPoints: { findById: async () => mp() } });
-    archived.mockResolvedValue([]);
+    repos = useFakeRepositories({
+      docMountPoints: { findById: async () => mp() },
+      characters: { findByStorePointerRawOrThrow: async () => null },
+    });
     applyDisk.birthtimeIsSettable.mockReturnValue(true);
     manifest.readManifest.mockResolvedValue(null);
     manifest.baseFromManifest.mockReturnValue(new Map());
@@ -91,12 +88,12 @@ describe('syncMountPoint', () => {
     });
 
     it('refuses an archived character vault but syncs a live one', async () => {
-      archived.mockResolvedValue(['mp-1']);
+      repos.mocks.characters.findByStorePointerRawOrThrow.mockResolvedValue({ id: 'c-1', name: 'Ottoline', archivedAt: '2026-01-01T00:00:00.000Z' } as never);
       await expect(syncMountPoint(mp({ storeType: 'character' }), opts())).rejects.toMatchObject({
         code: 'CHARACTER_ARCHIVED',
       });
 
-      archived.mockResolvedValue(['other']);
+      repos.mocks.characters.findByStorePointerRawOrThrow.mockResolvedValue({ id: 'c-1', name: 'Ottoline', archivedAt: null } as never);
       await expect(syncMountPoint(mp({ storeType: 'character' }), opts())).resolves.toBeDefined();
       expect(planSync).toHaveBeenCalledWith(expect.objectContaining({ isCharacterVault: true }));
     });

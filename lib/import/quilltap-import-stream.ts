@@ -124,6 +124,29 @@ interface BlobAccumulator {
 }
 
 /**
+ * A file made before 5.1 can carry one file of a store twice, as a document and as an
+ * upload (`NOT_A_DOCUMENT`, `doc-mount-blobs.repository.ts`): with one link id, which a
+ * wake refused as a collision, and the character was lost. The document is the file; it
+ * takes the caption, which only the upload's record had.
+ */
+function eachFileOnce(
+  documents: ExportedDocumentStoreDocument[],
+  blobs: ExportedDocumentStoreBlob[],
+): { documents: ExportedDocumentStoreDocument[]; blobs: ExportedDocumentStoreBlob[] } {
+  const ofDocuments = new Set(documents.flatMap(({ linkId }) => (linkId ? [linkId] : [])));
+  const doubled = new Map(blobs.flatMap((blob) => (blob.linkId && ofDocuments.has(blob.linkId) ? [[blob.linkId, blob] as const] : [])));
+  if (doubled.size === 0) return { documents, blobs };
+  logger.info('Files that an export lists as a document and as an upload are taken as documents', { files: doubled.size });
+  return {
+    documents: documents.map((doc) => {
+      const caption = doc.description || (doc.linkId && doubled.get(doc.linkId)?.description);
+      return caption ? { ...doc, description: caption } : doc;
+    }),
+    blobs: blobs.filter((blob) => !blob.linkId || !doubled.has(blob.linkId)),
+  };
+}
+
+/**
  * Consume an async iterator of NDJSON records (as parsed by the reader) and
  * reassemble a legacy-shape `QuilltapExport`. Throws on missing envelope,
  * unknown record kinds (logged as warnings and skipped), or inconsistent
@@ -579,9 +602,14 @@ export async function assembleExportFromStream(
 
   // If the footer carried counts, trust them over what we emitted on the
   // envelope — the writer leaves envelope counts empty on purpose.
-  const counts = footerCounts;
+  const once = eachFileOnce(documents, blobs);
+  const doubled = blobs.length - once.blobs.length;
+  const counts = doubled > 0 && footerCounts.documentStoreBlobs !== undefined
+    ? { ...footerCounts, documentStoreBlobs: footerCounts.documentStoreBlobs - doubled }
+    : footerCounts;
 
   const data = buildExportDataForType(manifest.exportType, {
+    ...once,
     tags,
     connectionProfiles,
     imageProfiles,
@@ -594,8 +622,6 @@ export async function assembleExportFromStream(
     memories,
     mountPoints,
     folders,
-    documents,
-    blobs,
     projectLinks,
     linkMeta,
     conversationAnnotations,

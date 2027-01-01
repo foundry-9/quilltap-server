@@ -33,6 +33,7 @@ import { withRepositoryFallbacks, withStrictRepositoryFailures } from '@/lib/dat
 import { normaliseRelativePath } from '@/lib/mount-index/path-utils';
 import { convertWrittenSvgBlobs, svgConversionWarning } from '@/lib/mount-index/svg-blob-conversion';
 import { builtInOpenedWarning, builtInStoreName } from '@/lib/mount-index/built-in-stores';
+import { archivedOwnerOf } from '@/lib/mount-index/archived-owner';
 import { storeIsFrozen } from '@/lib/mount-index/capabilities';
 import { storeTakesWrites } from '@/lib/mount-index/store-write-guard';
 import { StoreSwapRefusedError } from '@/lib/mount-index/swap-store';
@@ -92,13 +93,13 @@ async function asPath(work: () => string | Promise<string>): Promise<string> {
   }
 }
 
-/** The caption and origin a bundle carries for an SVG document (5.0 bundles), each when it is there. */
-function bundledSvgFacts(
+/** The caption a bundle carries for a document, and the origin of an SVG (5.0 bundles), each when it is there. */
+function bundledFacts(
   doc: ExportedDocumentStoreDocument,
   relativePath: string,
 ): Pick<ExportedDocumentStoreDocument, 'description' | 'originalFileName' | 'originalMimeType'> {
-  if (!isSvgFilePath(relativePath)) return {};
   const text = (value: unknown): string | undefined => (typeof value === 'string' && value ? value : undefined);
+  if (!isSvgFilePath(relativePath)) return doc.description ? { description: text(doc.description) } : {};
   const facts = {
     description: text(doc.description),
     originalFileName: text(doc.originalFileName),
@@ -209,8 +210,10 @@ async function importStoresAndContents(
           // The store as it is now: the list was read before the stores ahead
           // of this one were written, and what may be replaced goes by the kind.
           let here: Awaited<ReturnType<typeof globalRepos.docMountPoints.findById>>;
+          let ownerArchived = false;
           try {
             here = await withStrictRepositoryFailures(() => globalRepos.docMountPoints.findById(existing.id));
+            ownerArchived = here !== null && (await archivedOwnerOf(here)) !== null;
           } catch (error) {
             overwrites.leaveAlone(mp, existing, error);
             continue;
@@ -221,6 +224,12 @@ async function importStoresAndContents(
           if (storeIsFrozen(here)) {
             moduleLogger.debug('An overwrite of a frozen store is refused', { mountPointId: here.id });
             overwrites.leaveAlone(mp, here, new StoreSwapRefusedError(here.id, 'frozen'));
+            continue;
+          }
+          // Nor does the vault of an archived character take new contents or settings.
+          if (ownerArchived) {
+            moduleLogger.debug('An overwrite of an archived character\'s vault is refused', { mountPointId: here.id });
+            overwrites.leaveAlone(mp, here, new StoreSwapRefusedError(here.id, 'archived'));
             continue;
           }
           // The archive's name, unless another store now holds it (the
@@ -375,7 +384,11 @@ async function importStoresAndContents(
     leftAlone.add(targetMountId);
     const name = byId.get(targetMountId)?.name ?? targetMountId;
     moduleLogger.debug('Nothing is imported into a store that takes no write', { mountPointId: targetMountId });
-    warnings.push(`No files were imported into the document store "${name}", because it is frozen or being converted. Unfreeze it, or wait for the conversion to finish, and import the file again.`);
+    // Where a delete would pass, it is the owner that is in the way.
+    const ownerArchived = await storeTakesWrites(targetMountId, 'import.documentStores', 'delete');
+    warnings.push(`No files were imported into the document store "${name}", because ${ownerArchived
+      ? 'it belongs to an archived character. Rehydrate the character'
+      : 'it is frozen or being converted. Unfreeze it, or wait for the conversion to finish,'} and import the file again.`);
   }
 
   // One path of a database store is a file or a folder, and not both: the
@@ -569,7 +582,7 @@ async function importStoresAndContents(
         contentSha256: changed ? sha256OfString(content) : doc.contentSha256,
         plainTextLength: changed ? content.length : doc.plainTextLength,
         fileSizeBytes: Buffer.byteLength(content, 'utf-8'),
-        ...bundledSvgFacts(doc, relativePath),
+        ...bundledFacts(doc, relativePath),
         ...flagsToClose(relativePath, bundledClosedAs(doc)),
         ...(options.preserveIds
           ? { fileId: doc.fileId ?? undefined, linkId: doc.linkId ?? undefined }
@@ -824,6 +837,8 @@ async function importStoreLinkMeta(
   let unmapped = 0;
   let malformed = 0;
   for (const record of records) {
+    // A file moved out of an archived vault is as the person left it, tags and all.
+    if (idMaps.movedOutLinks?.has(record.linkId)) continue;
     const linkId = record.linkId ? idMaps.storedFiles.get(record.linkId) : undefined;
     if (!linkId) {
       unmapped++;

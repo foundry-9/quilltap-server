@@ -756,7 +756,7 @@ export async function handleDescribeImage(
   const describeFailed = (skipReason: string | undefined) => ({
     success: false,
     error: skipReason === 'store-shut'
-      ? `${filename} has no description yet, and it is kept in a place that cannot be changed right now (a document store that is frozen or being converted), so none could be saved. It was not looked at. Try again once its owner has unfrozen that store.`
+      ? `${filename} has no description yet, and it is kept in a place that cannot be changed right now, so none could be saved. It was not looked at. Do not try again in this turn; its owner can see the reason in the Scriptorium.`
       : `Could not describe ${filename}: the vision describer produced nothing (${skipReason ?? 'unknown reason'}). Check Settings → Chat → Image Description Profile.`,
   });
 

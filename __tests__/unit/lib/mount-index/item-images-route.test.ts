@@ -34,9 +34,9 @@ jest.mock('@/lib/photos/photo-album-options', () => ({
   ...jest.requireActual('@/lib/photos/photo-album-options'),
   listAllPhotoAlbumOptions: jest.fn(async () => [{ mountPointId: 'mp-1' }, { mountPointId: 'mp-frozen', frozen: true }]),
 }))
-jest.mock('@/lib/mount-index/character-vault', () => ({ getArchivedCharacterVaultMountPointIds: jest.fn(async () => ['mp-tomb']) }))
 
 import { createItemImagesRoute, type ItemImagesKind } from '@/lib/mount-index/item-images-route'
+import { StoreShutError } from '@/lib/mount-index/file-op-error'
 import { saveImageToAlbum } from '@/lib/photos/save-image-to-album'
 import { itemImagesRoute, type ItemImagesRoute } from '@/lib/api/contract/families/item-images'
 import { pictureIdOf, toWardrobeImageSummary } from '@/lib/wardrobe/item-images'
@@ -244,7 +244,7 @@ describe.each(['wardrobe', 'inventory'] as const)('createItemImagesRoute (%s)', 
     )
   })
 
-  it('save-to-store lets out only what the list shows, and never into an archived vault', async () => {
+  it('save-to-store lets out only what the list shows, and hands on the refusal of a store that takes no write', async () => {
     const { POST } = build()
     const shown = name === 'wardrobe' ? 'f-own' : 'f-arch'
     const ok = await POST(post('action=save-to-store&scope=general', { fileId: shown, mountPointId: 'mp-1' }), ctx, params)
@@ -253,9 +253,11 @@ describe.each(['wardrobe', 'inventory'] as const)('createItemImagesRoute (%s)', 
 
     const foreign = await POST(post('action=save-to-store&scope=general', { fileId: 'f-else', mountPointId: 'mp-1' }), ctx, params)
     expect(foreign.status).toBe(400)
-    const tomb = await POST(post('action=save-to-store&scope=general', { fileId: shown, mountPointId: 'mp-tomb' }), ctx, params)
-    expect(tomb.status).toBe(409)
     expect(saveImageToAlbum).toHaveBeenCalledTimes(1)
+
+    // The middleware answers it, as it does every refusal.
+    jest.mocked(saveImageToAlbum).mockRejectedValueOnce(new StoreShutError('it belongs to an archived character'))
+    await expect(POST(post('action=save-to-store&scope=general', { fileId: shown, mountPointId: 'mp-tomb' }), ctx, params)).rejects.toBeInstanceOf(StoreShutError)
   })
 
   it('save-targets lists every album', async () => {

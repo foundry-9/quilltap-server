@@ -67,7 +67,7 @@ import { ItemActionMenu, type MenuEntryLike, type MenuTrigger } from './item-act
           </div>
         }
         <div class="absolute top-1 right-1 z-10">
-          @if (manageable() && !renaming()) {
+          @if (hasMenu() && !renaming()) {
             <qt-item-action-menu
               [label]="menuLabel()"
               [room]="120"
@@ -92,7 +92,7 @@ import { ItemActionMenu, type MenuEntryLike, type MenuTrigger } from './item-act
           }}</button>
         }
         <span class="qt-text-xs qt-text-secondary flex-shrink-0">{{ count() }}</span>
-        @if (manageable() && !renaming()) {
+        @if (hasMenu() && !renaming()) {
           <qt-item-action-menu
             [label]="menuLabel()"
             [room]="120"
@@ -106,8 +106,8 @@ import { ItemActionMenu, type MenuEntryLike, type MenuTrigger } from './item-act
 })
 export class ItemFolderRow {
   readonly row = input.required<FolderRowView>();
-  /** Rename / Delete are offered only where folders are managed. */
-  readonly manageable = input.required<boolean>();
+  readonly renamable = input.required<boolean>();
+  readonly deletable = input.required<boolean>();
   /** Rename the folder; resolves false when it was refused. */
   readonly rename = input.required<(name: string) => Promise<boolean>>();
   /** `data-testid` of the row, e.g. `wardrobe-folder-row`. */
@@ -134,9 +134,10 @@ export class ItemFolderRow {
     ariaLabel: this.menuLabel(),
     className: 'qt-bg-overlay-caption qt-text-overlay hover:qt-bg-overlay-btn rounded px-2 py-0.5 text-sm',
   }));
+  protected readonly hasMenu = computed(() => this.renamable() || this.deletable() || (this.extraEntries() ?? []).some(Boolean));
   protected readonly entries = computed<MenuEntryLike[]>(() => [
     // A box reopened during a rename would be closed by its answer.
-    !this.submitting() && {
+    this.renamable() && !this.submitting() && {
       key: 'rename',
       label: 'Rename',
       onSelect: () => {
@@ -145,7 +146,7 @@ export class ItemFolderRow {
       },
     },
     ...(this.extraEntries() ?? []),
-    { key: 'delete', label: 'Delete', destructive: true, onSelect: () => this.deleteChosen.emit() },
+    this.deletable() && { key: 'delete', label: 'Delete', destructive: true, onSelect: () => this.deleteChosen.emit() },
   ]);
 
   protected onRenameKeydown(event: KeyboardEvent): void {

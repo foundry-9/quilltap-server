@@ -39,9 +39,18 @@ function makeMount(overrides: Partial<DocMountPoint> = {}): DocMountPoint {
   };
 }
 
+const awake = { ownerArchived: false };
+const archived = { ownerArchived: true };
+
 describe('deriveMountCapabilities', () => {
+  it('takes nothing new into an archived character\'s vault, and lets files out', () => {
+    expect(deriveMountCapabilities(makeMount({ mountType: 'database', storeType: 'character' }), archived)).toEqual({
+      canWrite: false, canCreateFolder: false, canMoveIn: false, canDelete: true, canMoveOut: true, canConvert: true,
+    });
+  });
+
   it('grants everything on an enabled, idle mount', () => {
-    expect(deriveMountCapabilities(makeMount())).toEqual({
+    expect(deriveMountCapabilities(makeMount(), awake)).toEqual({
       canWrite: true,
       canDelete: true,
       canCreateFolder: true,
@@ -52,7 +61,7 @@ describe('deriveMountCapabilities', () => {
   });
 
   it('denies everything on a frozen mount', () => {
-    expect(deriveMountCapabilities(makeMount({ enabled: false }))).toEqual({
+    expect(deriveMountCapabilities(makeMount({ enabled: false }), awake)).toEqual({
       canWrite: false,
       canDelete: false,
       canCreateFolder: false,
@@ -65,7 +74,7 @@ describe('deriveMountCapabilities', () => {
   it.each(['converting', 'deconverting'] as const)(
     'quiesces all verbs while %s',
     (conversionStatus) => {
-      const caps = deriveMountCapabilities(makeMount({ conversionStatus }));
+      const caps = deriveMountCapabilities(makeMount({ conversionStatus }), awake);
       expect(caps).toEqual({
         canWrite: false,
         canDelete: false,
@@ -78,7 +87,7 @@ describe('deriveMountCapabilities', () => {
   );
 
   it('keeps mutating verbs but refuses convert while scanning', () => {
-    const caps = deriveMountCapabilities(makeMount({ scanStatus: 'scanning' }));
+    const caps = deriveMountCapabilities(makeMount({ scanStatus: 'scanning' }), awake);
     expect(caps.canWrite).toBe(true);
     expect(caps.canDelete).toBe(true);
     expect(caps.canCreateFolder).toBe(true);
@@ -91,19 +100,19 @@ describe('deriveMountCapabilities', () => {
   it('treats a scan-error mount as convertible (error ≠ in-progress)', () => {
     // scanStatus 'error' is a resting state, not an in-flight scan, so it does
     // not block conversion — only an active 'scanning' does.
-    expect(deriveMountCapabilities(makeMount({ scanStatus: 'error' })).canConvert).toBe(true);
+    expect(deriveMountCapabilities(makeMount({ scanStatus: 'error' }), awake).canConvert).toBe(true);
   });
 
   it('derives identically regardless of mountType (policy is timing, not backend)', () => {
     for (const mountType of ['filesystem', 'obsidian', 'database'] as const) {
-      expect(deriveMountCapabilities(makeMount({ mountType })).canConvert).toBe(true);
+      expect(deriveMountCapabilities(makeMount({ mountType }), awake).canConvert).toBe(true);
     }
   });
 
   it('a conversion-error mount is idle again, so verbs return', () => {
     // conversionStatus 'error' is terminal/resting (not converting/deconverting),
     // so the mount is quiescent and accepts verbs (the user can retry).
-    const caps = deriveMountCapabilities(makeMount({ conversionStatus: 'error' }));
+    const caps = deriveMountCapabilities(makeMount({ conversionStatus: 'error' }), awake);
     expect(caps.canWrite).toBe(true);
     expect(caps.canConvert).toBe(true);
   });
@@ -119,7 +128,7 @@ describe('assertStoreWritable', () => {
 
   function refusalOf(mount: DocMountPoint, verb: StoreWriteVerb): FileOpError {
     try {
-      assertStoreWritable(mount, verb);
+      assertStoreWritable(mount, verb, awake);
     } catch (err) {
       return err as FileOpError;
     }
@@ -127,8 +136,8 @@ describe('assertStoreWritable', () => {
   }
 
   it.each(VERBS)('lets %s through on an enabled, idle store', (verb) => {
-    expect(() => assertStoreWritable(makeMount(), verb)).not.toThrow();
-    expect(storeWriteRefusal(makeMount(), verb)).toBeNull();
+    expect(() => assertStoreWritable(makeMount(), verb, awake)).not.toThrow();
+    expect(storeWriteRefusal(makeMount(), verb, awake)).toBeNull();
   });
 
   it.each(VERBS)('refuses %s on a frozen store with CONFLICT, naming the store and the reason', (verb) => {
@@ -153,6 +162,14 @@ describe('assertStoreWritable', () => {
     expect(err.message).toContain('being written back to a folder');
   });
 
+  it.each(VERBS)('%s, for an archived character\'s vault: refused when it puts something in, and says what to do', (verb) => {
+    const said = storeWriteRefusal(makeMount({ name: 'Lore', storeType: 'character' }), verb, archived);
+    if (['delete', 'moveOut', 'index'].includes(verb)) expect(said).toBeNull();
+    else expect(said).toMatch(/"Lore": it belongs to an archived character\. Rehydrate the character and try again\.$/);
+    // What stands in the way first is what the person can put right first.
+    expect(storeWriteRefusal(makeMount({ enabled: false }), verb, archived)).toContain('the store is frozen');
+  });
+
   it('says what was being attempted', () => {
     const mount = makeMount({ enabled: false });
     expect(refusalOf(mount, 'write').message).toMatch(/^Cannot write to /);
@@ -170,8 +187,8 @@ describe('assertStoreWritable', () => {
   });
 
   it('does not refuse for a scan, or for a conversion that ended in an error', () => {
-    expect(() => assertStoreWritable(makeMount({ scanStatus: 'scanning' }), 'write')).not.toThrow();
-    expect(() => assertStoreWritable(makeMount({ conversionStatus: 'error' }), 'write')).not.toThrow();
+    expect(() => assertStoreWritable(makeMount({ scanStatus: 'scanning' }), 'write', awake)).not.toThrow();
+    expect(() => assertStoreWritable(makeMount({ conversionStatus: 'error' }), 'write', awake)).not.toThrow();
   });
 
   it('never words a refusal as a stale-save conflict', () => {

@@ -116,7 +116,7 @@ afterEach(() => {
 /** The store table, with the columns the fan-out asks, each store switched on and idle. */
 const stores = (kinds: Record<string, string>) => {
   db.exec(`CREATE TABLE doc_mount_points
-    (id TEXT PRIMARY KEY, name TEXT, mountType TEXT, enabled INTEGER DEFAULT 1, conversionStatus TEXT DEFAULT 'idle', scanStatus TEXT DEFAULT 'idle')`);
+    (id TEXT PRIMARY KEY, name TEXT, mountType TEXT, storeType TEXT DEFAULT 'documents', enabled INTEGER DEFAULT 1, conversionStatus TEXT DEFAULT 'idle', scanStatus TEXT DEFAULT 'idle')`);
   for (const [id, kind] of Object.entries(kinds)) db.prepare('INSERT INTO doc_mount_points (id, name, mountType) VALUES (?, ?, ?)').run(id, id, kind);
 };
 

@@ -33,3 +33,20 @@ export async function isAnotherFileOnDisk(sourceAbsolute: string, destAbsolute: 
   const source = await fs.stat(sourceAbsolute, { bigint: true });
   return dest.dev !== source.dev || dest.ino !== source.ino;
 }
+
+/** A file on disk, whatever its name is: the disk's number for it, when it was made, and how many names it has. */
+export interface FileOnDisk {
+  dev: bigint;
+  ino: bigint;
+  birthtimeNs: bigint;
+  nlink: bigint;
+}
+
+/** The entry at a path on disk, or null when there is none or it cannot be looked at. */
+export async function fileOnDisk(absolutePath: string): Promise<FileOnDisk | null> {
+  const seen = await fs.lstat(absolutePath, { bigint: true }).catch(() => null);
+  return seen && { dev: seen.dev, ino: seen.ino, birthtimeNs: seen.birthtimeNs, nlink: seen.nlink };
+}
+
+// The time as well: a disk gives the number of a deleted file to a new one.
+export const isSameFileOnDisk = (a: FileOnDisk, b: FileOnDisk): boolean => a.dev === b.dev && a.ino === b.ino && a.birthtimeNs === b.birthtimeNs;

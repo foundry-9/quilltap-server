@@ -29,7 +29,7 @@ async function settleStore(mountPointId: string): Promise<void> {
   const owed = owedRemovals().filter((removal) => removal.mountPointId === mountPointId);
   if (owed.length === 0) return;
   if (!(await withStrictRepositoryFailures(() => getRepositories().docMountPoints.findById(mountPointId)))) return forgetRemovalsOwedBy(mountPointId);
-  if (!(await storeTakesWrites(mountPointId, 'settle-removals'))) return;
+  if (!(await storeTakesWrites(mountPointId, 'settle-removals', 'delete'))) return;
 
   const { back, unread } = await thingsBack(owed);
   const settled: OwedRemoval[] = [];

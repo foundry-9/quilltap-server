@@ -93,10 +93,6 @@ jest.mock('@/lib/photos/photo-album-options', () => ({
   listAllPhotoAlbumOptions: jest.fn(),
 }))
 
-jest.mock('@/lib/mount-index/character-vault', () => ({
-  getArchivedCharacterVaultMountPointIds: jest.fn(async () => []),
-}))
-
 import { GET, POST } from '@/server/routes/v1/wardrobe/[itemId]/images/route'
 import { CharacterArchivedError } from '@/lib/characters/archive-guard'
 import {
@@ -115,11 +111,10 @@ import {
 
 import { saveImageToAlbum, SaveImageToAlbumError } from '@/lib/photos/save-image-to-album'
 import { listAllPhotoAlbumOptions } from '@/lib/photos/photo-album-options'
-import { getArchivedCharacterVaultMountPointIds } from '@/lib/mount-index/character-vault'
+import { StoreShutError } from '@/lib/mount-index/file-op-error'
 
 const mockSaveToAlbum = saveImageToAlbum as jest.Mock
 const mockListAlbums = listAllPhotoAlbumOptions as jest.Mock
-const mockArchivedVaults = getArchivedCharacterVaultMountPointIds as jest.Mock
 const mockResolveHome = resolveWardrobeItemHome as jest.Mock
 const mockList = listWardrobeItemImages as jest.Mock
 const mockAdd = addWardrobeItemImage as jest.Mock
@@ -419,11 +414,10 @@ describe('save-to-store', () => {
     expect(mockSaveToAlbum).not.toHaveBeenCalled()
   })
 
-  it("refuses an archived character's vault", async () => {
-    mockArchivedVaults.mockResolvedValueOnce(['mp-tombstone'])
-    const res = await POST(jsonPost(query, { fileId: 'file-a', mountPointId: 'mp-tombstone' }), routeCtx)
-    expect(res.status).toBe(409)
-    expect(mockSaveToAlbum).not.toHaveBeenCalled()
+  it("hands on the refusal of an archived character's vault, which the middleware answers", async () => {
+    mockSaveToAlbum.mockRejectedValueOnce(new StoreShutError('it belongs to an archived character'))
+    await expect(POST(jsonPost(query, { fileId: 'file-a', mountPointId: 'mp-tombstone' }), routeCtx))
+      .rejects.toMatchObject({ refusal: { status: 409, extra: { storeShut: true } } })
   })
 
   it('answers 409 with the filing date when the store already holds the picture', async () => {

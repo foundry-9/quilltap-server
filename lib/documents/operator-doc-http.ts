@@ -364,7 +364,7 @@ export async function readDocumentResponse(
  * file, or null for any other error. A `VERIFY_FAILED`, where the disk does not hold
  * what it should, is the 500 of its class. A `CONFLICT` has three sources:
  * - the document's store refused a write, create, rename or delete because it
- *   is being converted or is disabled (the document core's
+ *   is being converted, is frozen or is an archived character's vault (the document core's
  *   `guardDocumentWrite`, naming the store and the reason);
  * - a rename in a folder-backed store was undone, because the file was saved
  *   again, or another was saved at the new name, while it was under way

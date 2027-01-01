@@ -970,7 +970,7 @@ Routes: [`mount-points`](#mount-points). Store kinds: `filesystem` (a host direc
 
 #### Listing and the Uploads store
 
-`GET /api/v1/mount-points` marks exactly one row `isUploadsStore: true`, the Quilltap Uploads store (`instance_settings.userUploadsMountPointId`), or none if it was never provisioned. Clients find that store by this flag, never by name. Each row also has `mayDeconvert`: `true` for a database store that `deconvert` accepts by its owner, `false` for a folder store and for one that must stay in the database (a character's vault, a project's or group's own store, and the stores every instance has: Quilltap General, Quilltap Uploads and Lantern Backgrounds). It is absent when the owners could not be read. `strandedInFolder` is `true` for one of those three that an earlier version moved out to a folder, where Quilltap does not use it; `convert` brings it back. It is absent when the pointers could not be read. `GET /api/v1/mount-points/[id]` answers both too. `mayDeconvert` says nothing about a scan or conversion in progress; `capabilities.canConvert` does.
+`GET /api/v1/mount-points` marks exactly one row `isUploadsStore: true`, the Quilltap Uploads store (`instance_settings.userUploadsMountPointId`), or none if it was never provisioned. Clients find that store by this flag, never by name. Each row also has `mayDeconvert`: `true` for a database store that `deconvert` accepts by its owner, `false` for a folder store and for one that must stay in the database (a character's vault, a project's or group's own store, and the stores every instance has: Quilltap General, Quilltap Uploads and Lantern Backgrounds). It is absent when the owners could not be read. `strandedInFolder` is `true` for one of those three that an earlier version moved out to a folder, where Quilltap does not use it; `convert` brings it back. It is absent when the pointers could not be read. `ownerArchived` is `true` for the vault of an archived character, which takes nothing new: a write, an upload, a new folder, or a file moved, copied or linked in is a `409` with `storeShut: true`, and a delete or a move out goes on. It is absent when the characters could not be read. `GET /api/v1/mount-points/[id]` answers all three too, and its `capabilities` follow them. `mayDeconvert` says nothing about a scan or conversion in progress; `capabilities.canConvert` does.
 
 #### Stray files
 
@@ -1560,7 +1560,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `0f073d1dd31e3614a764353738e1e28b6aaad88b57424640de02c74d518775bc`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `02b99aa0714e1a674d96a8cd14288e6c3d8d38f2be7dddb3ac05da196241d098`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -3115,7 +3115,7 @@ Provider models: the cached model lists, the one door that lists and probes a pr
 
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
-| GET | — | read | List every document store with its embedded chunk count, marking the Uploads store, the stores that may be deconverted (`mayDeconvert`), the built-in stores that are in a folder (`strandedInFolder`) and the built-in stores (`builtIn`), which cannot be frozen |  | json |
+| GET | — | read | List every document store with its embedded chunk count, marking the Uploads store, the stores that may be deconverted (`mayDeconvert`), the built-in stores that are in a folder (`strandedInFolder`), the built-in stores (`builtIn`), which cannot be frozen, and the vaults of archived characters (`ownerArchived`), which take nothing new |  | json |
 | GET | `search-files` | read | Find documents by file name or path (the composer's # menu) |  | json |
 | GET | `stray-files` | read | Count the files lying loose in the files directory, in no store, as copies of stored bytes (duplicates) or bytes held nowhere else (unique); thumbnails, archive bundles, migration archives and the directory of a project that names no store are not counted; all zeros with `waitingForStartupFiling: true` until the start-up filing has finished |  | json |
 | POST | — | write | Create a document store |  | json |
@@ -3131,7 +3131,7 @@ Provider models: the cached model lists, the one door that lists and probes a pr
 
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
-| GET | — | read | Get one store with its embedded chunk count, its capability flags, `mayDeconvert`, `strandedInFolder` and `builtIn` |  | json |
+| GET | — | read | Get one store with its embedded chunk count, its capability flags, `mayDeconvert`, `strandedInFolder`, `builtIn` and `ownerArchived` |  | json |
 | POST | `convert` | write | Move a folder-backed store's documents into the database |  | json |
 | POST | `copy-file` | write | Copy a file into this or another store; `force` replaces a file already there |  | json |
 | POST | `copy-folder` | write | Copy a folder within this store or into another |  | json |

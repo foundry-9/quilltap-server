@@ -379,6 +379,20 @@ describe('qt-character-page', () => {
     });
   });
 
+  it('says what a rehydration left where it was', async () => {
+    const state = server({ archivedAt: '2026-02-01T00:00:00.000Z' });
+    const warning = 'Moved out while the character was archived, and not brought back: "Wardrobe/coat.md".';
+    const bed = await openPage({
+      ...state.routes,
+      [`POST ${DETAIL}?action=rehydrate`]: () => (
+        state.rewrite({ archivedAt: null }), { restored: { memories: 0, documents: 0, blobs: 0 }, archiveBundleFileId: 'f1', warnings: [warning] }
+      ),
+    });
+    button('Rehydrate').click();
+    await bed.until(() => expect(document.querySelector('[data-testid="rehydrate-warnings"]')?.textContent).toContain(warning));
+    expect(dialog()!.textContent).not.toContain('fully unpacked');
+  });
+
   it('Start Chat opens New Chat with the character, once by itself when the shelf’s Chat asked', async () => {
     const open = vi.spyOn(NewChatDialogs.prototype, 'openFrom').mockReturnValue(undefined);
     const bed = await openPage(server().routes, { openChat: true });

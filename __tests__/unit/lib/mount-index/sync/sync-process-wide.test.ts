@@ -18,9 +18,6 @@ jest.mock('@/lib/logger', () => {
 
 const mockTargetExists = jest.fn();
 jest.mock('@/lib/repositories/factory', () => ({ getRepositories: () => ({}) }));
-jest.mock('@/lib/mount-index/character-vault', () => ({
-  getArchivedCharacterVaultMountPointIds: async () => [],
-}));
 jest.mock('@/lib/mount-index/persistent-target', () => ({
   checkPersistentTarget: async () => ({ persistent: true }),
 }));

@@ -7,12 +7,17 @@
  * off, or a conversion begun. The repositories below the store doors do not ask,
  * so the replay asks here for each write, inside the transaction that makes it.
  *
+ * The character whose vault it is may have been archived meanwhile. Such a vault takes
+ * nothing new, and a write that only takes something out of it is made (S10.P8).
+ *
  * @module background-jobs/host/shut-stores
  */
 
 import { readEach } from '@/lib/database/repositories/read-each';
 import { getRepositories } from '@/lib/repositories/factory';
+import { storeOwnerOf, storeRefusalNow } from '@/lib/mount-index/archived-owner';
 import { storeWriteRefusal } from '@/lib/mount-index/capabilities';
+import { isNeededToWake, leavingRefusal } from '@/lib/mount-index/needed-to-wake';
 import { logger } from '@/lib/logger';
 import type { ChildWritePayload } from '../ipc-types';
 import { UndoneWork } from './undone-work';
@@ -20,8 +25,8 @@ import { DOC_MOUNT_FOLDER_CREATE } from './write-partition';
 
 const log = logger.child({ module: 'jobs:host:shut-stores' });
 
-/** What a write names its store by: the store itself, a link, a folder, or a chunk. */
-type Named = { store?: unknown; link?: unknown; folder?: unknown; chunk?: unknown };
+/** What a write names its store by: the store itself, a link, a folder, or a chunk; whether it only takes something out of it; and whether the file itself leaves. */
+type Named = { store?: unknown; link?: unknown; folder?: unknown; chunk?: unknown; takesOut?: true; leaves?: 'delete' | 'moveOut' };
 
 const addressed = (arg: unknown): Named => ({ store: (arg as { mountPointId?: unknown } | undefined)?.mountPointId });
 const byLink = ([linkId]: readonly unknown[]): Named[] => [{ link: linkId }];
@@ -30,33 +35,42 @@ const byChunk = ([chunkId]: readonly unknown[]): Named[] => [{ chunk: chunkId }]
 const byBlob = ([, , linkId]: readonly unknown[]): Named[] => [{ link: linkId }];
 const byStore = ([mountPointId]: readonly unknown[]): Named[] => [{ store: mountPointId }];
 
+type NamesStores = (args: readonly unknown[]) => Named[];
+/**
+ * A write that only removes. Not one of a chunk: chunks are dropped where a text is
+ * written over, and a file whose new text was left out keeps those it has.
+ */
+const takesOut = (names: NamesStores): NamesStores => (args) => names(args).map((named) => ({ ...named, takesOut: true }));
+
+const fileGoes = ([linkId]: readonly unknown[]): Named[] => [{ link: linkId, takesOut: true, leaves: 'delete' }];
+
 /**
  * The writes that change what a store holds: its files, folders and chunks, and
  * what is filed beside a file (caption, provenance, tags, subjects). Every other
  * write the repositories of a store's content offer to a job is in
  * {@link NOT_ASKED}, with why; `shut-stores.test.ts` fails for one in neither.
  */
-export const CHANGES: Readonly<Record<string, (args: readonly unknown[]) => Named[]>> = {
+export const CHANGES: Readonly<Record<string, NamesStores>> = {
   'docMountFileLinks.create': ([input]) => [addressed(input)],
   'docMountFileLinks.linkDocumentContent': ([input]) => [addressed(input)],
   'docMountFileLinks.linkBlobContent': ([input]) => [addressed(input)],
-  'docMountFileLinks.moveLink': ([linkId, to]) => [{ link: linkId }, addressed(to)],
+  'docMountFileLinks.moveLink': ([linkId, to]) => [{ link: linkId, takesOut: true, leaves: 'moveOut' }, addressed(to)],
   'docMountFileLinks.addLinkAt': ([, to]) => [addressed(to)],
-  'docMountFileLinks.deleteWithGC': byLink,
-  'docMountFileLinks.delete': byLink,
+  'docMountFileLinks.deleteWithGC': fileGoes,
+  'docMountFileLinks.delete': fileGoes,
   'docMountFileLinks.update': byLink,
   'docMountFileLinks.updateDescription': byLink,
   'docMountFileLinks.updateReplacedFile': byLink,
   'docMountFileLinks.setLinkTimestamps': byLink,
   'docMountFileLinks.clearLinkGroup': byLink,
-  'docMountFileLinks.removeSubjects': byLink,
-  'docMountFileLinks.removeFiledUnder': ([, , mountPointId]) => [{ store: mountPointId }],
+  'docMountFileLinks.removeSubjects': takesOut(byLink),
+  'docMountFileLinks.removeFiledUnder': ([, , mountPointId]) => [{ store: mountPointId, takesOut: true }],
   'docMountLinkMeta.upsertLinkMeta': byLink,
   'docMountLinkMeta.addLinkMeta': byLink,
   'docMountLinkMeta.addSubject': byLink,
   'docMountLinkMeta.addSubjects': byLink,
   'docMountLinkMeta.addTag': byLink,
-  'docMountLinkMeta.removeTag': byLink,
+  'docMountLinkMeta.removeTag': takesOut(byLink),
   'docMountLinkMeta.setRefiledFromFolder': byLink,
   'docMountBlobs.create': ([input]) => [addressed(input)],
   'docMountBlobs.updateDescription': byBlob,
@@ -69,8 +83,8 @@ export const CHANGES: Readonly<Record<string, (args: readonly unknown[]) => Name
   'docMountChunks.replaceForLink': byLink,
   'docMountFolders.create': ([input]) => [addressed(input)],
   'docMountFolders.update': byFolder,
-  'docMountFolders.delete': byFolder,
-  'docMountFolders.deleteByMountPointId': byStore,
+  'docMountFolders.delete': takesOut(byFolder),
+  'docMountFolders.deleteByMountPointId': takesOut(byStore),
 };
 
 const VECTORS = 'the vector of a chunk: `askToEmbed` decides about those';
@@ -99,31 +113,52 @@ export interface ShutStore {
   why: string;
 }
 
-/** Asks of each write of one batch; a store's row is read once for the batch's transaction. */
+/** Why a store refuses what is put in, and what is taken out; null where it does not. */
+interface Refusals {
+  puttingIn: string | null;
+  takingOut: string | null;
+  /** Of one file that is to leave ({@link leavingRefusal}). */
+  leaving: (verb: 'delete' | 'moveOut', relativePath: string) => Promise<string | null>;
+}
+
+const idOnly = (mountPointId: string | undefined) => (mountPointId ? { mountPointId } : null);
+
+/** Asks of each write of one batch; a store's row, and its owner's, is read once for the batch's transaction. */
 export function shutStoresOfBatch(): (write: ChildWritePayload) => Promise<ShutStore | null> {
-  const refusals = new Map<string, string | null>();
-  const refusalOf = async (mountPointId: string): Promise<string | null> => {
-    let refusal = refusals.get(mountPointId);
-    if (refusal === undefined) {
+  const refusals = new Map<string, Refusals>();
+  const refusalsOf = async (mountPointId: string): Promise<Refusals> => {
+    let known = refusals.get(mountPointId);
+    if (!known) {
       const store = await getRepositories().docMountPoints.findById(mountPointId);
-      refusal = store ? storeWriteRefusal(store, 'write') : null;
-      refusals.set(mountPointId, refusal);
+      known = store
+        ? {
+          puttingIn: await storeRefusalNow(store, 'write'),
+          takingOut: storeWriteRefusal(store, 'delete'),
+          leaving: async (verb, relativePath) => (isNeededToWake(relativePath) ? leavingRefusal(store, verb, relativePath, await storeOwnerOf(store)) : null),
+        }
+        : { puttingIn: null, takingOut: null, leaving: async () => null };
+      refusals.set(mountPointId, known);
     }
-    return refusal;
+    return known;
   };
-  const storeOf = async ({ store, link, folder, chunk }: Named): Promise<string | null> => {
+  const placeOf = async ({ store, link, folder, chunk }: Named): Promise<{ mountPointId: string; relativePath?: string } | null> => {
     const { docMountFileLinks, docMountFolders, docMountChunks } = getRepositories();
-    if (typeof link === 'string') return (await docMountFileLinks.findByIdWithContent(link))?.mountPointId ?? null;
-    if (typeof folder === 'string') return (await docMountFolders.findById(folder))?.mountPointId ?? null;
-    if (typeof chunk === 'string') return (await docMountChunks.findById(chunk))?.mountPointId ?? null;
-    return typeof store === 'string' ? store : null;
+    if (typeof link === 'string') return docMountFileLinks.findByIdWithContent(link);
+    if (typeof folder === 'string') return idOnly((await docMountFolders.findById(folder))?.mountPointId);
+    if (typeof chunk === 'string') return idOnly((await docMountChunks.findById(chunk))?.mountPointId);
+    return idOnly(typeof store === 'string' ? store : undefined);
   };
   return async ({ method, args }) => {
     if (!Object.hasOwn(CHANGES, method)) return null;
     for (const named of CHANGES[method](args)) {
-      const mountPointId = await storeOf(named);
-      const why = mountPointId ? await refusalOf(mountPointId) : null;
-      if (mountPointId && why) return { mountPointId, why };
+      const place = await placeOf(named);
+      if (!place?.mountPointId) continue;
+      const { mountPointId, relativePath } = place;
+      const { puttingIn, takingOut, leaving } = await refusalsOf(mountPointId);
+      const why = named.takesOut
+        ? takingOut ?? (named.leaves && relativePath ? await leaving(named.leaves, relativePath) : null)
+        : puttingIn;
+      if (why) return { mountPointId, why };
     }
     return null;
   };
@@ -181,6 +216,9 @@ export async function changesLeftOut(
 
 /** Those of the stores that take no write now, one that cannot be read among them. */
 export async function shutStoresAmong(mountPointIds: Iterable<string>): Promise<Set<string>> {
-  const { rows, unread } = await readEach(mountPointIds, id => getRepositories().docMountPoints.findById(id));
-  return new Set([...unread.map(({ key }) => key), ...[...rows.values()].filter(store => storeWriteRefusal(store, 'write') !== null).map(store => store.id)]);
+  const { rows, unread } = await readEach(mountPointIds, async id => {
+    const store = await getRepositories().docMountPoints.findById(id);
+    return store && { id, shut: (await storeRefusalNow(store, 'write')) !== null };
+  });
+  return new Set([...unread.map(({ key }) => key), ...[...rows.values()].filter(({ shut }) => shut).map(({ id }) => id)]);
 }

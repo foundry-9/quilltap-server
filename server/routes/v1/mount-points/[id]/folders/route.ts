@@ -48,7 +48,7 @@ export const POST = createContextParamsHandler<{ id: string }>(
       }
       // A store that is disabled or being converted takes no new folder: a
       // 409 naming the store and the reason (through the catch below).
-      guardStoreWrite(mountPoint, 'createFolder', { door: 'folders.POST', relativePath: rel });
+      await guardStoreWrite(mountPoint, 'createFolder', { door: 'folders.POST', relativePath: rel });
 
       if (mountPoint.mountType === 'database') {
         const result = await createDatabaseFolder(id, rel);

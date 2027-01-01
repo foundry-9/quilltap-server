@@ -594,7 +594,8 @@ function assertMayConvert(mountPoint: DocMountPoint): void {
   if (isMidConversion(mountPoint)) {
     throw new StoreAdminError('A conversion is already in progress for this mount point', 'CONFLICT');
   }
-  if (!deriveMountCapabilities(mountPoint).canConvert) {
+  // Whose the store is has no part in it: a conversion adds nothing.
+  if (!deriveMountCapabilities(mountPoint, { ownerArchived: false }).canConvert) {
     throw new StoreAdminError(
       storeIsFrozen(mountPoint)
         ? CONVERT_REFUSED_FROZEN

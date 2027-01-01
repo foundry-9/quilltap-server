@@ -19,7 +19,7 @@ import { isJobChild } from '@/lib/process/runtime';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { DatabaseStoreError, type NoRoomReason } from './database-store-error';
 import { foldStorePath, isInsideStoreFolder } from './store-path-fold';
-import { guardStoreWrite, loadStoreForWrite } from './store-write-guard';
+import { guardStoreWriteById, loadStoreForWrite, type StoreWriteGuardContext } from './store-write-guard';
 
 /** What keeps a file or a folder from having a path ({@link findInTheWay}). */
 export interface InTheWay {
@@ -238,6 +238,10 @@ async function makeMissingFolders(
   // `path` values.
   let current: EnsuredFolderMemo | null = null;
   let storeIsThere = false;
+  const askForStore = async (door: StoreWriteGuardContext) => {
+    if (guarded) return guardStoreWriteById(mountPointId, 'createFolder', door);
+    return loadStoreForWrite(mountPointId, 'createFolder', door);
+  };
 
   for (const segment of segments) {
     // Build the path for this segment (canonical prefix + requested leaf)
@@ -266,8 +270,7 @@ async function makeMissingFolders(
     if (!folder) {
       if (!storeIsThere) {
         const door = { door: 'folder-paths.ensureFolder', relativePath: normalized };
-        const store = await loadStoreForWrite(mountPointId, 'createFolder', door);
-        if (store && guarded) guardStoreWrite(store, 'createFolder', door);
+        const store = await askForStore(door);
         // The whole path, before the first of its folders is made.
         if (!store || store.mountType === 'database') await assertRoomForFolder(mountPointId, normalized, leavingLinkId);
         storeIsThere = true;

@@ -38,7 +38,6 @@ jest.mock('@/lib/background-jobs/activity-registry', () => ({ trackActivity: (_k
 jest.mock('@/lib/images', () => ({ validateImageFile: jest.fn() }))
 jest.mock('@/lib/files/webp-conversion', () => ({ convertToWebP: jest.fn() }))
 jest.mock('@/lib/photos/photo-album-options', () => ({ listAllPhotoAlbumOptions: jest.fn(async () => []) }))
-jest.mock('@/lib/mount-index/character-vault', () => ({ getArchivedCharacterVaultMountPointIds: jest.fn(async () => []) }))
 
 import type { WardrobeItem } from '@/lib/schemas/wardrobe.types'
 import { deleteWardrobeItemImageLink } from '@/lib/file-storage/wardrobe-image-bridge'

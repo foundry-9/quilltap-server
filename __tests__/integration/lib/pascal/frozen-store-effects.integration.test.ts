@@ -85,10 +85,10 @@ it.each(CASES)('$what in a frozen store: the model and the chat read that it did
   await freeze(store());
   const { read, posted, recorded } = await deal();
   expect(read).toContain('The tide turns.');
-  expect(read).toMatch(new RegExp(`Not applied: ${said} did not happen.* frozen`));
-  expect(posted.opaqueContent).toMatch(new RegExp(`Not applied: ${said} did not happen.* frozen`));
+  expect(read).toMatch(new RegExp(`Not applied: ${said} did not happen.* cannot be changed right now`));
+  expect(posted.opaqueContent).toMatch(new RegExp(`Not applied: ${said} did not happen.* cannot be changed right now`));
   expect(posted.content).toContain(said);
-  expect(posted.content).toMatch(/frozen/);
+  expect(posted.content).toMatch(/The cabinet is locked/);
   expect(recorded).toEqual(['log']);
   for (const text of [read, posted.content, posted.opaqueContent]) {
     expect(text).not.toMatch(/traitor|luck|Findings|qtap:|Survey|Marsh/);

@@ -6,7 +6,8 @@
  * Returns the photo albums of a chat, which the Salon's Save-Image dialog saves to
  * and its file picker looks into:
  *
- *   - one entry per chat participant with a character vault
+ *   - one entry per chat participant with a character vault, but for an archived
+ *     character, whose vault takes no picture (as `listAllPhotoAlbumOptions` has it)
  *   - the project's own mount point (`officialMountPointId`) if any
  *   - every document store linked to the project
  *   - the instance-wide "Quilltap General" mount point
@@ -54,6 +55,10 @@ export async function handleGetPhotoAlbums(
       if (seenMountIds.has(vault.mountPointId)) continue;
 
       const character = await readOr(null, () => repos.characters.findByIdRaw(characterId), 'the album is listed under the name of its store');
+      if (character?.archivedAt) {
+        logger.debug('[Chats v1] The album of an archived participant is not offered', { chatId, characterId });
+        continue;
+      }
       const displayName = character?.name ?? vault.mountPointName;
       options.push({
         mountPointId: vault.mountPointId,

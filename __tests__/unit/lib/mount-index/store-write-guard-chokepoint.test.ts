@@ -2,7 +2,8 @@
  * Every writer into a document store asks the writers' guard first (#424).
  *
  * `deriveMountCapabilities` says a store that is being converted, or is
- * disabled, takes no write; `assertStoreWritable` (`capabilities.ts`) turns
+ * disabled, takes no write, and that an archived character's vault takes nothing
+ * new (S10.P8); `assertStoreWritable` (`capabilities.ts`) turns
  * that into a `FileOpError('CONFLICT')`, and server code asks it through
  * `guardStoreWrite` / `guardStoreWriteById` (`store-write-guard.ts`). The
  * flags were once read only by the UI, and every writer listed here accepted
@@ -10,8 +11,9 @@
  *
  * This test fails when a listed writer loses its call, when `database-store.ts`
  * exports a writer that is not listed, when a new file lets its work into a store
- * that is switched off, and when the conversion code starts calling a guarded door
- * (it would then refuse its own store).
+ * that is switched off or into an archived character's vault, when a call of the
+ * guard is not awaited (it then refuses nothing), and when the conversion code starts
+ * calling a guarded door (it would then refuse its own store).
  *
  * The repositories ask nothing themselves, so the fences at the end find whoever
  * writes through them: with the guard asked in the same function, or on a list with
@@ -95,18 +97,25 @@ const GUARDED_ROUTES = [
 ]
 
 /**
- * The only files that let their work into a store that is switched off
- * (`writingThrough`, `write-through.ts`), and why. There are four reasons, and no
- * fifth: a restore or an import into a store it is itself building, a
- * conversion's own writes, a migration, and the delete of a whole store. The
+ * The only files that let their work into a store that takes no write: one that is
+ * switched off, or the vault of an archived character (`writingThrough`,
+ * `write-through.ts`), and why. No route is among them. There are four reasons that
+ * open both: a restore or an import into a store it is itself building, a
+ * conversion's own writes, a migration, and the delete of a whole store. Work on several
+ * files that has begun is brought to an end, forwards (a sync) or back (a move or copy
+ * that failed). The wake of a character opens that character's own vault and no frozen store. The
  * conversions and the delete of a store write beneath the guarded doors, so they
  * enter no scope and are not in this list. Adding a file here is a decision about
  * what a switched-off store means; it is never a way round a refusal that a
  * person, a character or Quilltap itself met.
  */
 const MAY_WRITE_WHEN_DISABLED: Record<string, { reason: string; entries: number }> = {
+  'lib/characters/archive-service.ts': { reason: 'wake', entries: 1 },
   'lib/backup/restore/restore.ts': { reason: 'restore', entries: 10 },
   'lib/import/quilltap-import/execute.ts': { reason: 'import', entries: 1 },
+  // A move or copy of several files that failed takes back what it had done; left so, the files are in two stores (S10.P8).
+  'lib/mount-index/file-ops.ts': { reason: 'putting-back', entries: 1 },
+  'lib/mount-index/folder-ops.ts': { reason: 'putting-back', entries: 2 },
   // A sync that asked before its first change finishes; one stopped half way through a change loses text (S9.P31).
   'lib/mount-index/sync/apply-store.ts': { reason: 'begun-sync', entries: 2 },
   'migrations/index.ts': { reason: 'migration', entries: 1 },
@@ -117,7 +126,7 @@ const NAMES_THE_SCOPE = ['lib/mount-index/write-through.ts', ...Object.keys(MAY_
 
 defineFence({
   name: 'work let into a store that is switched off',
-  door: 'nothing: the guard has refused, and the refusal stands. A fifth reason is a decision (MAY_WRITE_WHEN_DISABLED, in this test)',
+  door: 'nothing: the guard has refused, and the refusal stands. Another reason is a decision (MAY_WRITE_WHEN_DISABLED, in this test)',
   roots: ['lib', 'server', 'migrations', 'scripts', 'packages/quilltap/lib'],
   extensions: ['.ts', '.tsx', '.js', '.mjs'],
   exclude: [/(^|\/)dist\//, /\.generated\.js$/],
@@ -144,6 +153,65 @@ it('and the two that read the scope import nothing else of it', () => {
   for (const file of ['lib/mount-index/store-write-guard.ts', 'lib/database/repositories/doc-mount-file-links.repository.ts']) {
     expect(read(file)).toMatch(/import \{ writeThroughReason \} from '[^']*write-through'/)
   }
+})
+
+/** What asks the guard and answers by a promise. */
+const ASKS = /\b(?:guardStoreWrite(?:ById)?|guardDatabaseStoreWrite|guardDocumentWrites?|guardLinkStore|guardVault|guardCharacterVault|guardLanternStore|guardBackdropStore|guardOtherNames|guardLinkedNames|guardRowStore|loadStoreForWrite|storeTakesWrites|linkStoreTakesWrites|archivedOwnerOf|storeOwnerOf|storeRefusalNow)\s*\(/g
+
+/** An arrow function whose promise its caller throws away, or takes for an answer: `each((x) => ask(x))`. */
+const NOBODY_WAITS = /\b(?:forEach|filter|some|every|find|findIndex|findLast|sort|setTimeout|setInterval|setImmediate|queueMicrotask|nextTick)\s*(?:<[^<>()]*>)?\(\s*(?:async\s*)?(?:\([^()]*\)|\w+)\s*(?::[^=()]*)?=>\s*$/
+/** The same of a `map`, unless something waits for all of them. */
+const MAPPED = /\b(?:map|flatMap)\s*(?:<[^<>()]*>)?\(\s*(?:async\s*)?(?:\([^()]*\)|\w+)\s*(?::[^=()]*)?=>\s*$/
+
+const isWaitedFor = (before: string): boolean => {
+  if (/\bawait\s*\(?\s*$|\breturn\s*$|\bfunction\s*$/.test(before)) return true
+  if (!/=>\s*$/.test(before) || NOBODY_WAITS.test(before)) return false
+  return !MAPPED.test(before) || /\bPromise\s*\.\s*(?:all|allSettled)\s*\([^;]*$/.test(before)
+}
+
+defineFence({
+  name: 'the guard asked and not waited for',
+  door: '`await` it, or hand its promise on (`return`, an arrow function that somebody waits for): a refusal that nobody waits for comes after the write',
+  roots: ['lib', 'server', 'migrations'],
+  sees: ['lib/mount-index/file-ops.ts', 'lib/mount-index/store-write-guard.ts', 'lib/photos/album-picture.ts', 'server/routes/v1/mount-points/[id]/folders/route.ts'],
+  find: (file) => [...file.code.matchAll(ASKS)]
+    .filter((match) => !isWaitedFor(file.code.slice(Math.max(0, match.index - 200), match.index)))
+    .map((match) => hitAt(file, match.index, match[0].length)),
+  allowed: {},
+  catches: [
+    "async function save() { guardStoreWrite(mp, 'write', ctx); await write() }",
+    "async function save() { if (storeTakesWrites(id, 'save')) await write() }",
+    "async function save() { void guardStoreWriteById(id, 'write', ctx) }",
+    "[mp].forEach((m) => guardStoreWrite(m, 'write', ctx))",
+    "[mp].forEach(async (m: DocMountPoint) => guardStoreWrite(m, 'write', ctx))",
+    "const open = stores.filter((s) => storeTakesWrites(s.id, 'save'))",
+    "stores.map((m) => guardStoreWrite(m, 'write', ctx))",
+    "setTimeout(() => guardStoreWrite(mp, 'write', ctx), 0)",
+  ],
+  passes: [
+    "async function save() { await guardStoreWrite(mp, 'write', ctx); await write() }",
+    "const ask = () => guardStoreWriteById(id, 'write', ctx)",
+    "await Promise.all(stores.map((m) => guardStoreWrite(m, 'write', ctx)))",
+    "async function takes() { return id === null || (await storeTakesWrites(id, 'save')) }",
+    'export async function guardStoreWrite(mp, verb, ctx) {}',
+  ],
+})
+
+// A guard inside is awaited there, and its refusal goes to nobody: `forEach` drops the
+// promise, and `filter` takes it for a yes. No rule about the guard alone sees that.
+defineFence({
+  name: 'an async function handed to `forEach` or `filter`',
+  door: '`for … of` with an `await`, or `await Promise.all(list.map(async …))` and a filter of its answer',
+  roots: ['lib', 'server', 'migrations'],
+  sees: ['lib/mount-index/file-ops.ts', 'server/routes/v1/mount-points/[id]/route.ts'],
+  find: (file) => [...file.code.matchAll(/\.\s*(?:forEach|filter)\s*(?:<[^<>()]*>)?\(\s*async\b/g)].map((match) => hitAt(file, match.index, match[0].length)),
+  allowed: {},
+  catches: [
+    "stores.forEach(async (s) => { await guardStoreWrite(s, 'write', ctx) })",
+    "const open = stores.filter(async (s) => storeTakesWrites(s.id, 'save'))",
+    'stores.forEach(async function (s) { await guardStoreWrite(s) })',
+  ],
+  passes: ['for (const s of stores) await guardStoreWrite(s)', 'await Promise.all(stores.map(async (s) => guardStoreWrite(s)))'],
 })
 
 describe('the writers\' guard', () => {
@@ -237,6 +305,39 @@ describe('the writers\' guard', () => {
       .map(({ rel }) => rel)
     expect(offenders).toEqual([])
   })
+
+  /** How often a file that asks the rule says itself that the owner is awake: outright, or by a name it gave a constant. */
+  const saysAwake = (source: string): number => {
+    if (!/\b(?:storeWriteRefusal|assertStoreWritable|deriveMountCapabilities)\s*\(/.test(source)) return 0
+    const NO = '(?:false|!1|!true|null|undefined)\\b'
+    const named = [...source.matchAll(new RegExp(`\\b(?:const|let|var)\\s+(\\w+)\\s*(?::[^=;]*)?=\\s*${NO}`, 'g'))].map(([, name]) => name)
+    const outright = source.match(new RegExp(`\\bownerArchived\\s*:\\s*${NO}`, 'g'))?.length ?? 0
+    const byName = [...source.matchAll(/\bownerArchived\s*:\s*(\w+)|[{,]\s*(ownerArchived)\s*(?=[,}])/g)]
+      .filter(([, value, shorthand]) => named.includes(value ?? shorthand)).length
+    return outright + byName
+  }
+
+  it('no caller of the rule says for itself that an owner is awake, but where nothing is put in', () => {
+    const offenders = Object.fromEntries(readSourceFiles({ roots: ['lib', 'server', 'migrations'] })
+      .map(({ rel, text }) => [rel, saysAwake(code(text))] as const).filter(([, times]) => times > 0))
+    expect(offenders).toEqual({
+      'lib/mount-index/archived-owner.ts': 1, // the first of two questions
+      'lib/mount-index/capabilities.ts': 1, // the rule's own default for a delete
+      'lib/mount-index/store-admin.ts': 1, // whether a store may be converted
+      'lib/mount-index/store-write-guard.ts': 4, // the first of two questions; the owner as it is read, the second question, and the log
+    })
+  })
+
+  it.each([
+    "storeWriteRefusal(row, 'write', { ownerArchived: false })",
+    "const ownerArchived = false; storeWriteRefusal(row, 'write', { ownerArchived })",
+    "let awake: boolean = false; assertStoreWritable(row, 'write', { ownerArchived: awake })",
+  ])('and that sees: %s', (source) => expect(saysAwake(source)).toBeGreaterThan(0))
+
+  it.each([
+    "storeWriteRefusal(row, 'write', await storeOwnerOf(row))",
+    "deriveMountCapabilities(mp, { ownerArchived: mp.ownerArchived === true })",
+  ])('and not: %s', (source) => expect(saysAwake(source)).toBe(0))
 
   it('a hard link asks for the stores of its other names, inside the write', () => {
     const source = read('lib/database/repositories/doc-mount-file-links.repository.ts')

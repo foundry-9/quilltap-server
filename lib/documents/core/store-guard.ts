@@ -4,7 +4,7 @@
  * Every write, create, rename and delete the core performs first asks whether
  * the document's store can take it (`guardStoreWriteById`,
  * `lib/mount-index/store-write-guard.ts`): a store that is being converted or
- * is disabled refuses with a `FileOpError('CONFLICT')` that names the store
+ * is disabled, or an archived character's vault, refuses with a `FileOpError('CONFLICT')` that names the store
  * and the reason. The operator's routes answer it as a 409 and the `doc_*`
  * tools as a plain tool error. A path in no store (a project's legacy
  * directory) has nothing to ask.

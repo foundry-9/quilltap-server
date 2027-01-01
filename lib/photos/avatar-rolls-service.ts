@@ -380,7 +380,7 @@ export async function deleteAvatarRoll(
 
   // The roll is its album copy: the link stays and stops being a roll.
   const { linkId: _linkId, createdAt: _createdAt, updatedAt: _updatedAt, ...descriptive } = roll.meta;
-  await guardStoreWriteById(roll.link.mountPointId, 'write', { door: 'avatar-rolls.forgetRoll', relativePath: roll.link.relativePath });
+  await guardStoreWriteById(roll.link.mountPointId, 'delete', { door: 'avatar-rolls.forgetRoll', relativePath: roll.link.relativePath });
   await repos.docMountLinkMeta.upsertLinkMeta(roll.linkId, { meta: { ...descriptive, generationKey: null } });
   logger.info('[AvatarRolls] Album copy that was the roll keeps its link and loses the key', {
     context: LOG_CONTEXT,

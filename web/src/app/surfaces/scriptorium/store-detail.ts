@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
 
-import { frozenHint, frozenNotice, type UpdateDocumentStoreData } from '@/lib/library/document-stores';
+import { ARCHIVED_OWNER_HINT, frozenHint, frozenNotice, type UpdateDocumentStoreData } from '@/lib/library/document-stores';
 import { storeView } from '@/lib/library/views';
 import { storeIsFrozen } from '@/lib/mount-index/capabilities';
 import { formatBytes } from '@/lib/utils/format-bytes';
@@ -47,6 +47,9 @@ import { EditStoreDialog } from './edit-store-dialog';
                 <h1 class="qt-page-title">{{ store.name }}</h1>
                 @if (frozen()) {
                   <span class="qt-badge-disabled inline-flex items-center" [attr.title]="hint()">Frozen</span>
+                }
+                @if (store.ownerArchived) {
+                  <span class="qt-badge-disabled inline-flex items-center" [attr.title]="archivedHint">Archived</span>
                 }
                 @if (inDatabase()) {
                   <span class="qt-badge inline-flex items-center">Database-backed</span>
@@ -178,6 +181,7 @@ export class StoreDetail {
     const store = this.detail.store();
     return !!store && storeIsFrozen(store);
   });
+  protected readonly archivedHint = ARCHIVED_OWNER_HINT;
   protected readonly hint = computed(() => {
     const store = this.detail.store();
     return store ? frozenHint(store) : null;

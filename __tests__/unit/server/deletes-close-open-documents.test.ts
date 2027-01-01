@@ -239,12 +239,11 @@ defineFence({
     'lib/file-storage/commonplace-digest-vault-bridge.ts#mirrorFiles': { matches: 1, reason: 'Quilltap\'s own mirror of a memory digest that is empty now' },
     'lib/file-storage/conversation-summary-vault-bridge.ts#removeSummaryFile': { matches: 1, reason: 'Quilltap\'s own summary of a conversation, replaced or withdrawn with it' },
     'lib/file-storage/wardrobe-image-bridge.ts#deleteWardrobeItemImageLink': { matches: 1, reason: 'a picture of an item, dropped on the item\'s own page' },
-    'lib/mount-index/folder-ops.ts#copyFolder': { matches: 1, reason: 'copies that a folder copy made and takes back when it fails' },
     'lib/startup/migrate-vault-physical-files.ts#migrateVaultPhysicalFiles': { matches: 1, reason: 'files of an older version, removed at start-up' },
     'lib/themes/drafts/store.ts#deleteDraftFile': { matches: 1, reason: 'a theme draft is edited in the Atelier, not in Document Mode' },
     'lib/themes/drafts/store.ts#deleteDraftFolder': { matches: 1, reason: 'a theme draft is edited in the Atelier, not in Document Mode' },
     'lib/tools/handlers/doc-edit/file-management-handlers.ts#handleDeleteFolder': { matches: 1, reason: 'doc_delete_folder deletes empty folders only' },
-    'lib/wardrobe/vault-sync.ts#projectVaultWardrobe': { matches: 1, reason: 'a wardrobe file of an older version, once its items have files of their own' },
+    'lib/wardrobe/vault-sync.ts#writeVaultWardrobe': { matches: 1, reason: 'a wardrobe file of an older version, once its items have files of their own' },
   },
   catches: [
     // One delete closed twice beside one closed by none (L302), in the bare form and through `watchRemoval`.

@@ -44,6 +44,7 @@ import { CreateOptions } from './base.repository';
 import { AbstractDedicatedDbRepository } from './dedicated-db.repository';
 import { requireMountIndexDb } from '../backends/sqlite/mount-index-guard';
 import { unitOfWork } from '../unit-of-work';
+import { filingOfLink, isFiledAs, type LinkFiling } from './link-filing';
 import { writeLinkCaption, type RewriteAlbumRecord, type WrittenCaption } from './link-caption-write';
 import { RepositoryReadError } from '../repository-errors';
 import { loggedUnreadable } from '../log-unreadable';
@@ -76,10 +77,11 @@ import {
   type OrphanedStoreChildrenSwept,
 } from '@/lib/mount-index/orphan-store-reaper';
 import { foldStorePath, isInsideStoreFolder, sameStorePath } from '@/lib/mount-index/store-path-fold';
-import { storeWriteRefusal, type StoreStanding } from '@/lib/mount-index/capabilities';
+import { storeWriteRefusal, type StoreOwner, type StoreStanding } from '@/lib/mount-index/capabilities';
 import { linkedStoreShutError } from '@/lib/mount-index/file-op-error';
 import { writeThroughReason } from '@/lib/mount-index/write-through';
 import { docMountFileLinks } from '../tables/mount-index';
+import { archivedVaultsAmong } from './archived-vaults';
 
 // Minimal subset of better-sqlite3's Database that the inline folder helper
 // uses. Avoids dragging the type into every link* method signature.
@@ -167,6 +169,8 @@ export interface RemovedFileOrigin {
 export interface ReadOfLink {
   fileId: string;
   descriptionUpdatedAt: string | null;
+  /** What was filed with it, when the caller asks for that too ({@link LinkFiling}). */
+  filed?: Partial<LinkFiling>;
 }
 
 /**
@@ -181,10 +185,13 @@ export interface ReadOfLinkAt extends ReadOfLink {
 
 /** Whether a link's row is as it was read. A name in another case is the same path ({@link pathEquals}). */
 function isAsRead(db: SyncDb, linkId: string, read: ReadOfLinkAt): boolean {
-  return db.prepare(
+  const stands = db.prepare(
     `SELECT 1 FROM doc_mount_file_links
       WHERE id = ? AND fileId = ? AND descriptionUpdatedAt IS ? AND mountPointId = ? AND ${pathEquals('relativePath')}`,
   ).get(linkId, read.fileId, read.descriptionUpdatedAt ?? null, read.mountPointId, read.relativePath) !== undefined;
+  if (!stands || !read.filed) return stands;
+  const filed = filingOfLink(db, linkId);
+  return filed !== null && isFiledAs(filed, read.filed);
 }
 
 /** {@link DocMountFileLinksRepository.deleteWithGC}'s answer. `changed`: refused by `onlyIf`, nothing deleted. */
@@ -490,15 +497,19 @@ export function removeMountLinksTx(db: SyncDb, mountPointId: string): RemovedLin
   return counts;
 }
 
+/** What is asked of the store of a hard link's other name. */
+type StoreOfName = StoreStanding & StoreOwner & { inFolder: boolean };
+
 /** The stores with these ids. None where the store table is not there yet. */
-function storesAmong(db: SyncDb, mountPointIds: string[]): Map<string, StoreStanding & { inFolder: boolean }> {
+function storesAmong(db: SyncDb, mountPointIds: string[]): Map<string, StoreOfName> {
   if (!tableExists(db, 'doc_mount_points')) return new Map();
   const list = sqlInList([...new Set(mountPointIds)]);
   const rows = db.prepare(
-    `SELECT id, name, mountType, enabled, conversionStatus, scanStatus FROM doc_mount_points WHERE id IN ${list.sql}`
-  ).all(...list.params) as (Omit<StoreStanding, 'enabled'> & { id: string; mountType: string; enabled: number })[];
-  return new Map(rows.map(({ id, mountType, enabled, ...row }) =>
-    [id, { ...row, enabled: enabled !== 0, inFolder: mountType !== 'database' }]));
+    `SELECT id, name, mountType, storeType, enabled, conversionStatus, scanStatus FROM doc_mount_points WHERE id IN ${list.sql}`
+  ).all(...list.params) as (Omit<StoreStanding, 'enabled'> & { id: string; mountType: string; storeType: string; enabled: number })[];
+  const archived = archivedVaultsAmong(rows);
+  return new Map(rows.map(({ id, mountType, storeType: _storeType, enabled, ...row }) =>
+    [id, { ...row, enabled: enabled !== 0, inFolder: mountType !== 'database', ownerArchived: archived.has(id) }]));
 }
 
 /** Another name of a hard-linked file, in a database-backed store that takes no write right now. */
@@ -509,18 +520,23 @@ export interface ShutHardLink {
   why: string;
 }
 
-type StoresOfGroup = ReadonlyMap<string, StoreStanding & { inFolder: boolean }>;
+type StoresOfGroup = ReadonlyMap<string, StoreOfName>;
 
 /** Why a member's database-backed store, another than the writer's, takes no write now; null when it does. */
 function whyShut(member: GroupSibling, stores: StoresOfGroup, writerMountPointId: string): string | null {
   const store = stores.get(member.mountPointId);
   if (!store || store.inFolder || member.mountPointId === writerMountPointId) return null;
-  return storeWriteRefusal(writeThroughReason(member.mountPointId) ? { ...store, enabled: true } : store, 'write');
+  return storeWriteRefusal(
+    writeThroughReason(member.mountPointId, 'frozen') ? { ...store, enabled: true } : store,
+    'write',
+    { ownerArchived: store.ownerArchived && !writeThroughReason(member.mountPointId, 'archived') },
+  );
 }
 
 /**
  * The first member whose bytes a write would change in another store than the
- * writer's that is switched off or being converted (#1507). A member that holds
+ * writer's that is switched off or being converted (#1507), or is the vault of an
+ * archived character. A member that holds
  * the same bytes already is not changed: a conversion and an import write those.
  */
 function findShutMember(
@@ -1771,6 +1787,19 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
     return removed;
   }
 
+  /**
+   * What is filed with a link beside its content and caption, or null when there is no such link.
+   *
+   * @throws when it cannot be read
+   */
+  async findFiling(linkId: string): Promise<LinkFiling | null> {
+    return this.safeQuery(async () => {
+      const filed = filingOfLink(await this.ensureRawDb(), linkId);
+      logger.debug('Read what is filed with a link', { linkId, found: filed !== null, subjects: filed?.subjects.length });
+      return filed;
+    }, 'Error reading what is filed with a link', { linkId });
+  }
+
   // ============================================================================
   // Joined-view query helpers — these are what most consumers call
   // ============================================================================
@@ -2371,12 +2400,16 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
    *
    * `origin` changes nothing here; see {@link MovedFileOrigin}.
    *
+   * With `onlyIf` the link moves only while it is as it was read: one that has
+   * been saved, captioned, tagged, filed or moved since stays, as though it were not there.
+   *
    * Returns the moved link, or null when there is no such link.
    */
   async moveLink(
     linkId: string,
     dest: LinkLocation,
     origin?: MovedFileOrigin,
+    onlyIf?: ReadOfLinkAt,
   ): Promise<DocMountFileLinkWithContent | null> {
     if (!dest.relativePath || !dest.fileName) {
       throw new Error(`moveLink: a destination needs a path and a file name (link ${linkId})`);
@@ -2388,7 +2421,7 @@ export class DocMountFileLinksRepository extends AbstractDedicatedDbRepository<D
         const before = db.prepare(
           'SELECT mountPointId, relativePath FROM doc_mount_file_links WHERE id = ?'
         ).get(linkId) as { mountPointId: string; relativePath: string } | undefined;
-        if (!before) return null;
+        if (!before || (onlyIf && !isAsRead(db, linkId, onlyIf))) return null;
 
         const now = new Date().toISOString();
         const { folderId } = ensureLinkFolderId(db, dest.mountPointId, dest.relativePath, now);

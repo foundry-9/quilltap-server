@@ -42,7 +42,7 @@ import { FileOpError } from '@/lib/mount-index/file-op-error';
 import { FolderInUseError } from '@/lib/mount-index/folder-in-use-error';
 import { storeAdminFailure } from '@/lib/api/store-admin-failure';
 import { deriveMountCapabilities } from '@/lib/mount-index/capabilities';
-import { storesBuiltIn, storesStrandedInFolder, storesThatMayDeconvert } from '@/lib/mount-index/deconvert-rule';
+import { storesBuiltIn, storesOfArchivedCharacters, storesStrandedInFolder, storesThatMayDeconvert } from '@/lib/mount-index/deconvert-rule';
 import {
   convertStoreToDatabase,
   deconvertStoreToFilesystem,
@@ -110,17 +110,19 @@ export const GET = createContextParamsHandler<IdParams>(
       const embeddedChunkCount =
         (await repos.docMountChunks.countEmbeddedByMountPointIds([id])).get(id) ?? 0;
 
-      // Derived (non-persisted) per-mount capability flags so the file-manager UI
-      // can gate verbs from a single server-side source of truth.
-      const capabilities = deriveMountCapabilities(mountPoint);
-
       // As the list says it; left out when the owners could not be read.
       const mayDeconvert = (await storesThatMayDeconvert([mountPoint]))?.has(id);
       const strandedInFolder = (await storesStrandedInFolder([mountPoint]))?.has(id);
       const builtIn = (await storesBuiltIn([mountPoint]))?.has(id);
+      const ownerArchived = (await storesOfArchivedCharacters([mountPoint]))?.has(id);
+
+      // Derived (non-persisted) per-mount capability flags so the file-manager UI
+      // can gate verbs from a single server-side source of truth. An owner that
+      // could not be read refuses a write, so nothing is offered that would be.
+      const capabilities = deriveMountCapabilities(mountPoint, { ownerArchived: ownerArchived ?? true });
 
       return successResponse({
-        mountPoint: { ...mountPoint, embeddedChunkCount, capabilities, mayDeconvert, strandedInFolder, builtIn },
+        mountPoint: { ...mountPoint, embeddedChunkCount, capabilities, mayDeconvert, strandedInFolder, builtIn, ownerArchived },
       });
     } catch (error) {
       logger.error('[Mount Points v1] Error fetching mount point', { mountPointId: id }, toError(error));

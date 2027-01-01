@@ -24,8 +24,8 @@
  * `trackActivity('image', …)` so the toolbar's Img chip lights for the call.
  *
  * `save-to-store` backs the full-screen viewer's Save: the picture must be one
- * the item shows, an archived character's vault is refused (409), and a copy
- * is filed through the shared `saveImageToAlbum` service. The item itself is
+ * the item shows, a store that takes no write is refused (409; the writers' guard
+ * asks, and an archived character's vault is one), and a copy is filed through the shared `saveImageToAlbum` service. The item itself is
  * not changed, so an archived character's item may still be copied *out*.
  *
  * Server-only.
@@ -38,7 +38,7 @@ import { z } from 'zod';
 import { createContextParamsHandler, withActionDispatch } from '@/lib/api/middleware';
 import type { RequestContext } from '@/lib/api/middleware/context';
 import { logger } from '@/lib/logger';
-import { badRequest, conflict, created, errorResponse, notFound, successResponse, type ApiResponse } from '@/lib/api/responses';
+import { badRequest, created, errorResponse, notFound, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { readOr } from '@/lib/database/repositories/read-or';
 import { trackActivity } from '@/lib/background-jobs/activity-registry';
 import { validateImageFile } from '@/lib/images';
@@ -46,7 +46,6 @@ import { convertToWebP } from '@/lib/files/webp-conversion';
 import { saveImageToAlbum, SaveImageToAlbumError, SaveImageRequestSchema } from '@/lib/photos/save-image-to-album';
 import { savedImageResponse, saveImageErrorResponse } from '@/lib/photos/save-image-response';
 import { listAllPhotoAlbumOptions, takesPictures } from '@/lib/photos/photo-album-options';
-import { getArchivedCharacterVaultMountPointIds } from '@/lib/mount-index/character-vault';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import { requireLinkIdField } from '@/lib/api/stored-file-field';
 import { findStoredFilesByLinkIds } from '@/lib/files/stored-file-records';
@@ -348,12 +347,6 @@ export function createItemImagesRoute<H extends { item: { imageFileId?: string |
       logger.info(`${logTag} Refused to save a picture that is not the item's`, meta);
       return badRequest(messages.foreignPicture);
     }
-    // An archived character's vault is a tombstone; nothing is filed into it.
-    if ((await getArchivedCharacterVaultMountPointIds()).includes(mountPointId)) {
-      logger.info(`${logTag} Refused to save into an archived character's vault`, meta);
-      return conflict('That store belongs to an archived character and cannot be written to');
-    }
-
     try {
       const saved = await saveImageToAlbum({
         mountPointId,
@@ -373,6 +366,7 @@ export function createItemImagesRoute<H extends { item: { imageFileId?: string |
         logger.info(`${logTag} Save to store rejected`, { ...meta, code: error.code, message: error.message });
         return saveImageErrorResponse(error);
       }
+      // A store that takes no write says so itself, and the middleware answers it.
       throw error;
     }
   };

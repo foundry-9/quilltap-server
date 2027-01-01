@@ -27,6 +27,12 @@
  * is read like any other. No reader looks at `enabled` itself
  * (`store-read-door.test.ts`).
  *
+ * The vault of an archived character is a third thing. It takes nothing new, as a
+ * frozen store does, but a file may be taken out of it: the archive's own prune, the
+ * delete of the character and the removal of what no longer stands all need that,
+ * and none can bring a character back. One file stays (`needed-to-wake.ts`). No column of a store's row says whose it is,
+ * so a caller does ({@link StoreOwner}; `archived-owner.ts` reads it).
+ *
  * @module mount-index/capabilities
  */
 
@@ -57,6 +63,12 @@ export interface MountCapabilities {
   canConvert: boolean;
 }
 
+/** What is known of a store's owner that its row does not say. */
+export interface StoreOwner {
+  /** The store is the vault of a character who is archived. */
+  ownerArchived: boolean;
+}
+
 /**
  * Derive the capability flags for a mount from its current state.
  *
@@ -65,6 +77,7 @@ export interface MountCapabilities {
  *   is quiesced: no writes, deletes, folder creates, or move/copy in either
  *   direction, and no fresh conversion may be kicked off.
  * - A frozen mount (`enabled` is off) allows nothing.
+ * - An archived character's vault takes nothing in; deletes and moves out go on.
  * - `canConvert` additionally refuses while a scan is running. The conversions
  *   themselves read this flag as their guard (`store-admin.ts`).
  *
@@ -72,16 +85,17 @@ export interface MountCapabilities {
  * thread it through here as an additional `&& !mp.readOnly` — this stays the
  * one place the policy lives.
  */
-export function deriveMountCapabilities(mp: Omit<StoreStanding, 'name'>): MountCapabilities {
+export function deriveMountCapabilities(mp: Omit<StoreStanding, 'name'>, { ownerArchived }: StoreOwner): MountCapabilities {
   const midConversion =
     mp.conversionStatus === 'converting' || mp.conversionStatus === 'deconverting';
   const quiescent = mp.enabled && !midConversion;
+  const takesNew = quiescent && !ownerArchived;
 
   return {
-    canWrite: quiescent,
+    canWrite: takesNew,
     canDelete: quiescent,
-    canCreateFolder: quiescent,
-    canMoveIn: quiescent,
+    canCreateFolder: takesNew,
+    canMoveIn: takesNew,
     canMoveOut: quiescent,
     canConvert: quiescent && mp.scanStatus !== 'scanning',
   };
@@ -171,8 +185,16 @@ const VERB_FLAG: Record<StoreWriteVerb, keyof MountCapabilities> = {
   moveIn: 'canMoveIn',
   moveOut: 'canMoveOut',
   sync: 'canWrite',
-  index: 'canWrite',
+  // The index of the files that are there: nothing new. It has the terms of a delete.
+  index: 'canDelete',
 };
+
+/** The verbs that an archived owner has no say in: they put nothing into the store. */
+export type VerbWithoutOwner = 'delete' | 'moveOut' | 'index';
+
+/** Whether a verb puts something into a store, so that its owner has to be asked about. */
+export const putsIn = (verb: StoreWriteVerb): verb is Exclude<StoreWriteVerb, VerbWithoutOwner> =>
+  verb !== 'delete' && verb !== 'moveOut' && verb !== 'index';
 
 const VERB_PHRASE: Record<StoreWriteVerb, string> = {
   write: 'write to',
@@ -190,13 +212,19 @@ export type StoreStanding = Pick<DocMountPoint, 'name' | 'enabled' | 'conversion
 /**
  * Why a store refuses `verb` right now, or null when it allows it. Derived
  * from {@link deriveMountCapabilities}; the sentence names the store and says
- * what is in the way.
+ * what is in the way. For a verb that puts something in, the caller says whether the
+ * store's owner is archived; server code asks `storeRefusalNow` (`archived-owner.ts`),
+ * which finds that out.
  */
+export function storeWriteRefusal(mp: StoreStanding, verb: VerbWithoutOwner, owner?: StoreOwner): string | null;
+export function storeWriteRefusal(mp: StoreStanding, verb: StoreWriteVerb, owner: StoreOwner): string | null;
 export function storeWriteRefusal(
   mp: StoreStanding,
   verb: StoreWriteVerb,
+  owner: StoreOwner = { ownerArchived: false },
 ): string | null {
-  if (deriveMountCapabilities(mp)[VERB_FLAG[verb]]) return null;
+  const may = deriveMountCapabilities(mp, owner);
+  if (may[VERB_FLAG[verb]]) return null;
 
   const what = `Cannot ${VERB_PHRASE[verb]} the document store "${mp.name}"`;
   if (mp.conversionStatus === 'converting') {
@@ -205,6 +233,8 @@ export function storeWriteRefusal(
   if (mp.conversionStatus === 'deconverting') {
     return `${what}: it is being written back to a folder. Try again once the conversion has finished.`;
   }
+  // Where a delete would pass, it is the owner that is in the way.
+  if (may.canDelete) return `${what}: it belongs to an archived character. Rehydrate the character and try again.`;
   return `${what}: the store is frozen. Unfreeze it and try again.`;
 }
 
@@ -219,13 +249,14 @@ export function missingStoreError(verb: StoreWriteVerb): FileOpError {
 /**
  * Refuse a write the store's present state forbids: a {@link StoreShutError},
  * `FileOpError('CONFLICT')` (a 409 at a route, a plain error from a tool) when
- * the store is mid-conversion or frozen. Server writers call it through
- * `guardStoreWrite` / `guardStoreWriteById` (`store-write-guard.ts`).
+ * the store is mid-conversion or frozen, or is an archived character's vault. Server
+ * writers call it through `guardStoreWrite` / `guardStoreWriteById` (`store-write-guard.ts`).
  */
 export function assertStoreWritable(
   mp: StoreStanding,
   verb: StoreWriteVerb,
+  owner: StoreOwner,
 ): void {
-  const refusal = storeWriteRefusal(mp, verb);
+  const refusal = storeWriteRefusal(mp, verb, owner);
   if (refusal) throw new StoreShutError(refusal);
 }

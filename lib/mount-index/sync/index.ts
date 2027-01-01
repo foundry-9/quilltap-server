@@ -19,9 +19,8 @@
 import path from 'path';
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
-import { getArchivedCharacterVaultMountPointIds } from '@/lib/mount-index/character-vault';
 import { FileOpError } from '@/lib/mount-index/file-op-error';
-import { storeIsFrozen } from '@/lib/mount-index/capabilities';
+import { storeIsFrozen, storeWriteRefusal } from '@/lib/mount-index/capabilities';
 import { checkPersistentTarget } from '@/lib/mount-index/persistent-target';
 import { guardStoreWrite, loadStoreForWrite } from '@/lib/mount-index/store-write-guard';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
@@ -117,8 +116,8 @@ const onlyReadsStore = (options: Pick<SyncOptions, 'dryRun' | 'direction'>): boo
 /**
  * Whether the store takes a write is the writers' guard's to say. A frozen store
  * takes none, so nothing is synced into it; a run that only reads it goes ahead,
- * as every reader does (#1512). A conversion stops both. The rest is the sync's
- * own. Asked when a run starts, and again before its first change.
+ * as every reader does (#1512). A conversion stops both, and so does an owner who
+ * is archived (S10.P8). The rest is the sync's own. Asked when a run starts, and again before its first change.
  */
 async function assertSyncable(mountPoint: DocMountPoint, options: Pick<SyncOptions, 'dryRun' | 'direction'>): Promise<void> {
   if (mountPoint.mountType !== 'database') {
@@ -128,31 +127,22 @@ async function assertSyncable(mountPoint: DocMountPoint, options: Pick<SyncOptio
       'NOT_DATABASE_BACKED'
     );
   }
+  const standing = onlyReadsStore(options) ? { ...mountPoint, enabled: true } : mountPoint;
   try {
-    guardStoreWrite(onlyReadsStore(options) ? { ...mountPoint, enabled: true } : mountPoint, 'sync', { door: 'syncMountPoint' });
+    await guardStoreWrite(standing, 'sync', { door: 'syncMountPoint' });
   } catch (err) {
     if (!(err instanceof FileOpError)) throw err;
     const converting = mountPoint.conversionStatus === 'converting' || mountPoint.conversionStatus === 'deconverting';
-    throw new SyncRefusedError(err.message, converting ? 'CONVERSION_IN_PROGRESS' : 'STORE_DISABLED');
+    if (converting) throw new SyncRefusedError(err.message, 'CONVERSION_IN_PROGRESS');
+    // Where a delete would pass, it is the owner: the vault of an archived
+    // character, which is not synced towards the disk either.
+    throw new SyncRefusedError(err.message, storeWriteRefusal(standing, 'delete') === null ? 'CHARACTER_ARCHIVED' : 'STORE_DISABLED');
   }
   if (mountPoint.scanStatus === 'scanning') {
     throw new SyncRefusedError(
       `"${mountPoint.name}" is being scanned; wait for that to finish`,
       'SCAN_IN_PROGRESS'
     );
-  }
-  if (mountPoint.storeType === 'character') {
-    // An archived character is a tombstone. Its vault is still a live, writable
-    // store, so the guards are the only thing stopping a sync from editing it
-    // back into existence.
-    const archived = await getArchivedCharacterVaultMountPointIds();
-    if (archived.includes(mountPoint.id)) {
-      throw new SyncRefusedError(
-        `"${mountPoint.name}" is an archived character's vault and cannot be synced. ` +
-        `Rehydrate the character first.`,
-        'CHARACTER_ARCHIVED'
-      );
-    }
   }
 }
 

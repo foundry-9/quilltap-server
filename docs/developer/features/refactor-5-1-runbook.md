@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 193 of 549 rows have landed; the last is S1.P35 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 194 of 549 rows have landed; the last is S10.P8 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -185,7 +185,7 @@ Medium and low faults in document stores and their index. S11.P6 comes first, so
 | S8.P9 | Album saves ask the guard |  | B |  | #1482 (L171) | 2026-12-31 |
 | S8.P10 | A hard link is one or it fails |  | B |  | #1484 (L172) | 2026-12-31 |
 | S8.P11 | A folder move is one transaction | S8.P1 | B |  | #1486 (L166) | 2026-12-31 |
-| S10.P8 | An archived vault takes nothing new | S8.P9 | B |  | L196 | |
+| S10.P8 | An archived vault takes nothing new | S8.P9 | B W |  | L196 (#1563), #1565 | 2026-12-31 |
 | S14.P9 | An overwrite never empties a store for nothing |  | B |  | #1333 (L275) | 2026-12-28 |
 | S11.P8 | A store overwrite swaps at the end | S11.P6, S14.P9 | B ! |  | #1487 (L205) | 2026-12-31 |
 | S9.P4 | Three small rules of the links repository |  | B C |  | #1490 (L183), #1490 (L184), struck (L185) | 2026-12-31 |
@@ -1110,3 +1110,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2026-12-31 — S1.P8 landed after two rework rounds. It is wider than its entry, because a loader that only throws would have left new harm behind: a seat that joins, returns, is merged or is continued has the disguises read before anything is saved; a stored prompt whose compile failed is dropped, so that the turn builds its own; a chat's opening that could not read is resumed at the next open, send or run start; and a failed read now keeps its kind when it crosses from the server to the job child, so that a job may pass over one room or one chat and go on. A tool's answer for a failed read is one plain sentence with no driver's words. What the row leaves is #1560. Private findings: see .claude/plans/.
 - 2026-12-31 — Row S1.P35 added: a private fix found while S1.P8 was read (private findings: see .claude/plans/). The queue has 549 rows.
 - 2026-12-31 — S1.P35 landed after two rework rounds (private findings: see .claude/plans/).
+- 2026-12-31 — S10.P8 landed after two rework rounds and a take-over; it gained the W flag (an Archived badge, the file menus, the rehydrate dialog's warnings). Its spec named a flag, `allowArchived`; the Frozen rows had replaced such flags with scopes, so a rehydrate writes under a scope of its own, and S9.P8 and S9.P9, which still name the flag in the store-index spec, take over the scope instead. Decided during the run: what a person moved out of an archived vault is not brought back by a rehydrate, which says so; and the undo of a folder move or copy that failed part-way may put back into a shut store exactly what it took out (same file, content, caption, tags and filings), naming anything it leaves. The owner has been asked whether that undo may open a frozen store; excluding frozen stores is one line (`lib/mount-index/write-through.ts`). A character's own record file cannot be deleted or moved out of an archived vault. What the row leaves is #1564.

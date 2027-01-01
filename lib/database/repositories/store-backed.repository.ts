@@ -203,11 +203,17 @@ export abstract class AbstractStoreBackedRepository<
   /**
    * {@link findByStorePointerRaw} for a caller that acts on "no owner": a read
    * that failed throws, and null means only that no row points at the store.
+   * Of several rows that do, {@link ownerAmong} says which.
    *
    * @throws whatever the underlying query threw
    */
   async findByStorePointerRawOrThrow(mountPointId: string): Promise<TRow | null> {
-    return this.findOneByFilterOrThrow({ [this.pointerField]: mountPointId } as unknown as TypedQueryFilter<TRow>);
+    return this.ownerAmong(await this.findByFilterOrThrow({ [this.pointerField]: mountPointId } as unknown as TypedQueryFilter<TRow>));
+  }
+
+  /** The one of the rows that point at a store that counts as its owner. */
+  protected ownerAmong(rows: TRow[]): TRow | null {
+    return rows[0] ?? null;
   }
 
   /**

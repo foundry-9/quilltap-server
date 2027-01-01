@@ -128,14 +128,17 @@ export async function removeSecondName(name: string, placed: BigIntStats): Promi
   }
 }
 
+/** A file that is not what was read of it, or not there any more: {@link sourceChanged}, {@link sourceGone}. */
+export class SourceChangedError extends FileOpError {}
+
 /** The refusal of a move whose source is not what was read any more. `from` is any path of the file. */
-export const sourceChanged = (from: string) => new FileOpError(
+export const sourceChanged = (from: string) => new SourceChangedError(
   `${path.basename(from)} was changed while it was being moved. The newer file was left where it is, and nothing was moved.`,
   'CONFLICT'
 );
 
 /** The refusal of a move whose source somebody else deleted, renamed or moved first. */
-export const sourceGone = (from: string) => new FileOpError(
+export const sourceGone = (from: string) => new SourceChangedError(
   `${path.basename(from)} was deleted or moved by something else while it was being moved. Nothing was moved.`,
   'CONFLICT'
 );

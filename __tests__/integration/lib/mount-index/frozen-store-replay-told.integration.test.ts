@@ -44,7 +44,8 @@ import { createInventoryItem } from '@/lib/inventory/item-mutations';
 import { resolveInventoryLocation } from '@/lib/inventory/location';
 import { flushPendingInventoryAnnouncements } from '@/lib/inventory/equip-effects';
 import { ensureBuiltInStores } from '@/lib/mount-index/built-in-stores';
-import { writeDatabaseDocument } from '@/lib/mount-index/database-store';
+import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
+import { readDatabaseDocument, writeDatabaseDocument } from '@/lib/mount-index/database-store';
 import { composeLetterContent } from '@/lib/post-office/mailbox';
 import { callHost } from '@/lib/background-jobs/child/host-rpc-client';
 import { saveImageToAlbumOnHost } from '@/lib/background-jobs/album-save-bridge';
@@ -125,7 +126,9 @@ type World = Awaited<ReturnType<typeof world>>;
 /** A note says what was not done and why, in both voices, and names no store and no path. */
 async function sound(w: World, note: Note) {
   for (const text of [note.content, note.opaque]) {
-    expect(text).toMatch(/frozen/i);
+    expect(text).toMatch(/stopped taking changes|sealed|locked|closed/);
+    // Which of the reasons it was, an archived owner among them, is for the operator (S10.P8).
+    expect(text).not.toMatch(/frozen|archive/i);
     for (const { name } of await repos().docMountPoints.findAll()) expect(text).not.toContain(name);
     expect(text).not.toMatch(/qtap:\/\/|\/\S+\.(?:md|json)/);
   }
@@ -189,6 +192,29 @@ it('an object made and put away is known to its maker alone', async () => {
   const w = await world();
   await w.turn(() => w.use('inventory_create', { name: 'vial', title: 'The Green Vial' }), [w.ottoline.vault]);
   expect(await w.notes()).toEqual([expect.objectContaining({ sender: 'pascal', to: [w.ottoline.seat], opaque: expect.stringContaining('"The Green Vial" was not made') })]);
+});
+
+it('an owner archived meanwhile: a renamed object keeps its old file, a deleted document is gone, and no note says otherwise', async () => {
+  const w = await world();
+  const { vault } = w.ottoline;
+  const own = (await resolveInventoryLocation('character', w.ottoline.id, repos()))!;
+  const lamp = await createInventoryItem(repos(), own, { title: 'A brass lamp', kind: 'item' } as never);
+  await writeDatabaseDocument(vault, 'papers/plan.md', 'The plan.');
+  await writeDatabaseDocument(vault, 'papers/draft.md', 'The draft.');
+  await w.turn(async () => {
+    await w.use('inventory_update', { ref: lamp.id, title: 'A tin lamp' });
+    await w.use('doc_str_replace', { scope: 'document_store', mount_point: 'self', path: 'papers/plan.md', find: 'The plan.', replace: 'The new plan.' });
+    await w.use('doc_delete_file', { scope: 'document_store', mount_point: 'self', path: 'papers/draft.md' });
+  }, [], () => getRawDatabase()!.prepare('UPDATE characters SET archivedAt = ? WHERE id = ?').run('2026-01-02T00:00:00.000Z', w.ottoline.id));
+
+  const held = (await repos().docMountFileLinks.findByMountPointId(vault)).map(({ relativePath }) => relativePath);
+  expect(held.filter((path) => /^(Inventory|papers)\//.test(path)).sort()).toEqual(['Inventory/A brass lamp.json', 'papers/plan.md']);
+  expect((await readDatabaseDocument(vault, 'papers/plan.md')).content).toBe('The plan.');
+  const notes = await w.notes();
+  const said = notes.map(({ content, opaque }) => `${content}\n${opaque}`).join('\n');
+  expect(said).toContain('the change to "A tin lamp" was not saved');
+  expect(notes.filter(({ sender }) => sender === 'librarian')).toEqual([expect.objectContaining({ opaque: expect.stringMatching(/^Change not saved: .*plan\.md/) })]);
+  expect(said).not.toMatch(/Nothing in it was changed|stands precisely as it stood|archive/i);
 });
 
 it('a change to an object that is there leaves it carried, as it was', async () => {
@@ -561,7 +587,7 @@ describe('a document that is closed to characters', () => {
       () => writeDatabaseDocument(w.projectStore, 'Charts/tides.md', 'Mine.'));
     const notes = await w.notes();
     expect(notes).toHaveLength(2);
-    expect(notes.map(({ opaque }) => opaque).join()).not.toMatch(/frozen/);
+    expect(notes.map(({ opaque }) => opaque).join()).not.toMatch(/stopped taking changes/);
   });
 });
 

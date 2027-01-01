@@ -26,6 +26,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { getErrorMessage } from '@/lib/error-utils';
 import { BUILT_IN_STORES } from './built-in-stores';
+import { getArchivedCharacterVaultMountPointIds } from './character-vault';
 import { classifyMountOrThrow } from './reach';
 
 const logger = createServiceLogger('MountIndex:DeconvertRule');
@@ -122,6 +123,25 @@ export async function storesBuiltIn(stores: ReadonlyArray<Pick<DocMountPoint, 'i
     return new Set(stores.filter(({ id }) => builtIn.has(id)).map(({ id }) => id));
   } catch (error) {
     logger.warn('Could not tell which stores are built in', { stores: stores.length, error: getErrorMessage(error) });
+    return null;
+  }
+}
+
+/**
+ * Those of the stores that are the vault of an archived character, for the store
+ * routes: such a vault takes nothing new (`archived-owner.ts`). Null when the
+ * characters could not be read.
+ */
+export async function storesOfArchivedCharacters(
+  stores: ReadonlyArray<Pick<DocMountPoint, 'id' | 'storeType'>>,
+): Promise<Set<string> | null> {
+  const vaults = stores.filter(({ storeType }) => storeType === 'character');
+  if (vaults.length === 0) return new Set();
+  try {
+    const archived = new Set(await getArchivedCharacterVaultMountPointIds());
+    return new Set(vaults.filter(({ id }) => archived.has(id)).map(({ id }) => id));
+  } catch (error) {
+    logger.warn('Could not tell which vaults belong to archived characters', { vaults: vaults.length, error: getErrorMessage(error) });
     return null;
   }
 }

@@ -12,6 +12,9 @@ import type { BrowserStore } from '@/lib/folder-browser/document-actions'
 const ALL = { canWrite: true, canDelete: true, canCreateFolder: true, canMoveIn: true, canMoveOut: true }
 const NONE = { canWrite: false, canDelete: false, canCreateFolder: false, canMoveIn: false, canMoveOut: false }
 
+/** An archived character's vault: nothing goes in, and what is there may go. */
+const GIVES_UP = { ...NONE, canDelete: true, canMoveOut: true }
+
 const db = (id: string, capabilities = ALL): BrowserStore => ({ id, mountType: 'database', capabilities })
 const fsStore = (id: string, capabilities = ALL): BrowserStore => ({ id, mountType: 'filesystem', capabilities })
 
@@ -97,6 +100,18 @@ describe('documentFileActions', () => {
 
   it('offers the Workbench for a root tool definition', () => {
     expect(documentFileActions(db('a'), { ...file, relativePath: 'Tools/dice.tool.json' }, { linkTargets: false })).toContain('workbench')
+  })
+
+  it('lets a file go from a store that takes nothing new, and offers no change in it', () => {
+    const linked = { ...file, fileType: 'pdf', linkCount: 2, linkGroupId: 'g' }
+    expect(documentFileActions(db('a', GIVES_UP), linked, { linkTargets: true })).toEqual([
+      'open', 'move', 'copy', 'link', 'show-links', 'download', 'delete',
+    ])
+    expect(documentFolderActions(db('a', GIVES_UP))).toEqual(['move', 'copy', 'delete'])
+    // The one file that a wake cannot do without.
+    const record = { ...file, relativePath: 'properties.json', fileName: 'properties.json', fileType: 'json' }
+    expect(documentFileActions({ ...db('a', GIVES_UP), ownerArchived: true }, record, { linkTargets: true })).toEqual(['open', 'copy', 'link', 'download'])
+    expect(documentFileActions(db('a'), record, { linkTargets: false })).toEqual(expect.arrayContaining(['move', 'delete']))
   })
 
   it('gates folder actions on the store', () => {

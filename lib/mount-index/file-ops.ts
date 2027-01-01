@@ -42,7 +42,7 @@
  */
 
 import path from 'path';
-import { foldDiskPath, isAnotherFileOnDisk } from './same-disk-file';
+import { fileOnDisk, foldDiskPath, isAnotherFileOnDisk, isSameFileOnDisk } from './same-disk-file';
 import { constants as fsConstants, promises as fs, type BigIntStats } from 'fs';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
@@ -52,6 +52,7 @@ import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { AtomicWriteChecksumError } from '@/lib/files/atomic-write';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import type { ReadOfLink } from '@/lib/database/repositories/doc-mount-file-links.repository';
+import { filingOfCopy, isFiledAs, NOTHING_FILED, type LinkFiling } from '@/lib/database/repositories/link-filing';
 import type { OpenBeforeMove, SweepLookups } from '@/lib/documents/core';
 import { FileNotAsBeforeError, ReplacedMeanwhileError, writeOverFile } from './disk-write';
 import { beforeNameLeaves, changeFolderStoreIndex, closeBeforeArrival, closeNamesBeforeArrival, guardOtherNames, settleWrittenPlace } from './folder-store-index';
@@ -63,8 +64,9 @@ import { locateEntry, realpathDeepest } from '@/lib/paths/resolve-inside';
 import { processMountFile } from './scanner';
 import { afterChange } from './after-change';
 import { publishMountChange } from './realtime';
-import { FileOpError } from './file-op-error';
-import { entryIsThere, isAsSeen, isPathHeld, isSameEntryInAnotherCase, moveFileOnDisk, removeSecondName, seeOnDisk, sourceChanged, sourceGone, unlinkUnchanged, type SeenOnDisk } from './move-file-on-disk';
+import { FileOpError, type LeftBehind } from './file-op-error';
+import { foundElsewhere, staysBehind, storeNow, withLeftBehind, type PutFile } from './left-behind';
+import { entryIsThere, isAsSeen, isPathHeld, isSameEntryInAnotherCase, moveFileOnDisk, removeSecondName, seeOnDisk, sourceChanged, SourceChangedError, sourceGone, unlinkUnchanged, type SeenOnDisk } from './move-file-on-disk';
 import { detectNativeText, normaliseRelativePath } from './path-utils';
 import { sameStorePath } from './store-path-fold';
 import { assertNameSuitsContent, copyDatabaseFile, DatabaseStoreError, deleteDatabaseDocument, moveDatabaseFile } from './database-store';
@@ -72,6 +74,7 @@ import { assertStoreFolderReachable, resolveFsAbsolute, resolveFsEntry } from '.
 import { reindexLinkGroupSiblings, reindexOtherNamesOnDisk } from './link-groups';
 import { assertStoreMayBeRead } from './capabilities';
 import { guardStoreWrite } from './store-write-guard';
+import { writingThrough } from './write-through';
 import { isJobChild } from '@/lib/process/runtime';
 import { DEFAULT_DOCUMENT_POLICY, type DocumentPolicy } from '@/lib/doc-edit/document-policy';
 import { fileWithOneName, hasMarkdownNameElsewhere, policyAsHardLink } from './hard-link-names';
@@ -492,13 +495,14 @@ const linkDestExists = (destRel: string) =>
 const writeDestExists = (destRel: string) =>
   new FileOpError(`Destination already exists: ${destRel}. Use --force to overwrite.`, 'DEST_EXISTS');
 
-async function copyFileUnpublished(opts: CopyOpts): Promise<FileOpResult> {
+/** With `track` the answer says what the copy is known by, for a caller that may have to take it back. */
+async function copyFileUnpublished(opts: CopyOpts, track = false): Promise<{ result: FileOpResult; made: MadeCopy | null }> {
   const sourceMount = await loadMount(opts.sourceMountPointId);
   const destMount = await loadMount(opts.destMountPointId);
   const sourceRel = normaliseRelativePath(opts.sourcePath);
   const destRel = normaliseRelativePath(opts.destPath);
   // The source is only read, so a frozen or converting store may be copied from.
-  guardStoreWrite(destMount, 'moveIn', { door: 'file-ops.copyFile', relativePath: destRel });
+  await guardStoreWrite(destMount, 'moveIn', { door: 'file-ops.copyFile', relativePath: destRel });
 
   const sourceInfo = await sourceExistsOrThrow(sourceMount, sourceRel);
 
@@ -544,6 +548,7 @@ async function copyFileUnpublished(opts: CopyOpts): Promise<FileOpResult> {
   let strategy: FileOpStrategy;
   let sourceSha = sourceInfo.sha256;
   let written: WrittenDest;
+  let filed: Partial<LinkFiling> = NOTHING_FILED;
 
   if (destTaken) {
     const { bytes } = await readSourceBytes(sourceMount, sourceRel, sourceInfo);
@@ -564,16 +569,17 @@ async function copyFileUnpublished(opts: CopyOpts): Promise<FileOpResult> {
         'SOURCE_NOT_FOUND'
       );
     }
+    if (track) filed = filingOfCopy(await filingOf(sourceInfo.linkId, sourceRel, false));
     // No group: a copy is an independent file that merely starts out sharing
     // a deduped content row. The first write to either side forks it.
-    await hardLinkDbToDb({
+    const linkId = await hardLinkDbToDb({
       sourceMountPointId: sourceMount.id,
       sourceRelativePath: sourceRel,
       destMountPointId: destMount.id,
       destRelativePath: destRel,
       bindGroup: false,
     }, writeDestExists);
-    written = { relativePath: destRel, sha256: sourceInfo.sha256, converted: false, sizeBytes: sourceInfo.sizeBytes };
+    written = { linkId, relativePath: destRel, sha256: sourceInfo.sha256, converted: false, sizeBytes: sourceInfo.sizeBytes };
     strategy = 'db-link';
   } else if (sourceIsFs && destIsFs && !sourceInfo.heldInDatabase) {
     // FS -> FS: a copy, never a hard link. A hard link is one file under two
@@ -638,7 +644,7 @@ async function copyFileUnpublished(opts: CopyOpts): Promise<FileOpResult> {
     sizeBytes: written.sizeBytes,
   });
 
-  return {
+  const result: FileOpResult = {
     strategy,
     sourceSha256: sourceSha,
     destSha256: written.sha256,
@@ -649,6 +655,7 @@ async function copyFileUnpublished(opts: CopyOpts): Promise<FileOpResult> {
     sourceMountPointId: sourceMount.id,
     destMountPointId: destMount.id,
   };
+  return { result, made: track ? await copyAsMade(destMount, written, sourceInfo.description, filed) : null };
 }
 
 /** What {@link moveFileUnpublished} settles before it changes anything. */
@@ -667,8 +674,8 @@ async function planMove(opts: MoveOpts): Promise<PlannedMove> {
   const destMount = await loadMount(opts.destMountPointId);
   const sourceRel = normaliseRelativePath(opts.sourcePath);
   const destRel = normaliseRelativePath(opts.destPath);
-  guardStoreWrite(destMount, 'moveIn', { door: 'file-ops.moveFile', relativePath: destRel });
-  guardStoreWrite(sourceMount, 'moveOut', { door: 'file-ops.moveFile', relativePath: sourceRel });
+  await guardStoreWrite(destMount, 'moveIn', { door: 'file-ops.moveFile', relativePath: destRel });
+  await guardStoreWrite(sourceMount, 'moveOut', { door: 'file-ops.moveFile', relativePath: sourceRel });
 
   if (sourceMount.id === destMount.id && sourceRel === destRel) {
     throw new FileOpError(
@@ -713,7 +720,7 @@ async function planMove(opts: MoveOpts): Promise<PlannedMove> {
  */
 async function copyToMoveDestination(
   { sourceMount, destMount, sourceRel, destRel, sourceInfo }: PlannedMove,
-): Promise<{ sourceSha: string; seen: SourceSeen; written: WrittenDest }> {
+): Promise<{ sourceSha: string; seen: SourceSeen; written: WrittenDest; made: MadeCopy }> {
   if (isFilesystemMount(destMount) && sourceInfo.description.trim()) {
     throw new FileOpError(
       `${sourceRel} has a caption, and a folder-backed store has nowhere to keep it. ` +
@@ -730,7 +737,7 @@ async function copyToMoveDestination(
     description: sourceInfo.description || undefined,
     closedAs,
   });
-  return { sourceSha, seen, written };
+  return { sourceSha, seen, written, made: await copyAsMade(destMount, written, sourceInfo.description, NOTHING_FILED) };
 }
 
 /**
@@ -789,27 +796,83 @@ export async function closeNewNameOf(
   return { closedAs, undo: await closeBeforeArrival(store, destPath, { sha256, sizeBytes: bytes.length }, closedAs) };
 }
 
+/** A copy that was made: where it was put, its bytes, the caption of its source, and what it was filed with. */
+export interface MadeCopy extends PutFile {
+  sha256: string;
+  caption: string;
+  filed: Partial<LinkFiling>;
+}
+
 /**
- * Take the copy a move made back out of its destination: a move that failed is no
- * move. The copy is removed as a source is, only while it is what the move wrote:
- * one that somebody has edited or captioned there since holds work of its own, and stays.
- * So does an upload that has its path by now, though its bytes are the same: a move
- * into a folder makes no upload, so it is somebody else's.
+ * What is filed with a file's link beside its content and caption. Of a file on disk no
+ * dates and no group: its entry has the dates of the file, and its names are counted.
  */
-async function removeMoveCopy({ destMount, sourceInfo }: PlannedMove, written: WrittenDest): Promise<void> {
-  const where = { destMountPointId: destMount.id, destPath: written.relativePath };
+async function filingOf(linkId: string | null | undefined, relativePath: string, onDisk: boolean): Promise<Partial<LinkFiling>> {
+  if (!linkId) return NOTHING_FILED;
+  const filed = await getRepositories().docMountFileLinks.findFiling(linkId);
+  if (!filed) throw sourceGone(relativePath);
+  return onDisk ? { meta: filed.meta, subjects: filed.subjects } : filed;
+}
+
+/** What a file just put at a path of a store can be found by later ({@link foundElsewhere}). */
+async function putFileAt(store: DocMountPoint, relativePath: string, linkId?: string | null): Promise<PutFile> {
+  let entryId = linkId ?? null;
   try {
-    const copy = await sourceExistsOrThrow(destMount, written.relativePath);
-    const { bytes, seen } = await readSourceBytes(destMount, written.relativePath, copy);
-    if (sha256OfBuffer(bytes) !== written.sha256 || (copy.description && copy.description !== sourceInfo.description)) {
-      logger.warn('The copy a failed move made has been changed since; leaving it beside the source', where);
-      return;
+    entryId ??= (await withStrictRepositoryFailures(() => findFileEntry(store, relativePath)))?.id ?? null;
+  } catch (err) {
+    // The file is there, and has to be known to its undo all the same.
+    logger.warn('Could not look up the entry of a file just put somewhere', { mountPointId: store.id, relativePath, error: getErrorMessage(err) });
+  }
+  return {
+    store,
+    relativePath,
+    linkId: entryId,
+    onDisk: isFilesystemMount(store) ? await fileOnDisk(resolveFsAbsolute(store, relativePath)) : null,
+  };
+}
+
+const copyAsMade = async (store: DocMountPoint, { relativePath, sha256, linkId }: WrittenDest, caption: string, filed: Partial<LinkFiling>): Promise<MadeCopy> =>
+  ({ ...(await putFileAt(store, relativePath, linkId)), sha256, caption, filed });
+
+/**
+ * Take the copy that a move or a copy made back out of its destination: one that failed is
+ * none. The copy is removed as a source is, only while it is what was written: one that
+ * somebody has edited, captioned, tagged or filed there since holds work of its own, and
+ * stays. So does an upload that has its path by now, though its bytes are the same: a move
+ * into a folder makes no upload, so it is somebody else's. Answers what stayed, by the path
+ * it has now, or null when the copy is gone. Never throws.
+ */
+export async function takeCopyBack(made: MadeCopy): Promise<LeftBehind | null> {
+  const { store, relativePath } = made;
+  const where = { destMountPointId: store.id, destPath: relativePath };
+  try {
+    const copy = await sourceExistsOrThrow(store, relativePath);
+    const { bytes, seen } = await readSourceBytes(store, relativePath, copy);
+    const now = 'onDisk' in seen ? await fileOnDisk(copy.absolutePath!) : null;
+    const isOther = now && made.onDisk ? !isSameFileOnDisk(now, made.onDisk) : !now && made.linkId !== null && copy.linkId !== made.linkId;
+    if (isOther || sha256OfBuffer(bytes) !== made.sha256 || (copy.description && copy.description !== made.caption)) {
+      throw sourceChanged(relativePath);
     }
-    await deleteAtSource(destMount, written.relativePath, { ...copy, hasUploadEntry: false }, seen);
-    if (isFilesystemMount(destMount)) refreshStatsUnwatched(destMount.id);
-    logger.debug('Removed the copy a failed move had made', where);
+    await writingThrough(
+      'putting-back',
+      () => deleteAtSource(store, relativePath, { ...copy, hasUploadEntry: false }, seen, made.filed),
+      (id) => id === store.id,
+    );
+    if (isFilesystemMount(store)) refreshStatsUnwatched(store.id);
+    logger.debug('Removed the copy a failed move or copy had made', where);
+    return null;
   } catch (cleanupErr) {
-    logger.error('Could not remove the copy a failed move left behind', { ...where, error: getErrorMessage(cleanupErr) });
+    if (cleanupErr instanceof FileOpError && cleanupErr.code === 'SOURCE_NOT_FOUND') {
+      const elsewhere = await foundElsewhere(made);
+      logger.debug('The copy a failed move or copy made is not where it was put', { ...where, now: elsewhere?.file.path });
+      return elsewhere;
+    }
+    if (!(cleanupErr instanceof SourceChangedError)) {
+      logger.error('Could not remove the copy a failed move or copy left behind', { ...where, error: getErrorMessage(cleanupErr) });
+      return staysBehind('failed', made);
+    }
+    logger.warn('The copy a failed move or copy made has been changed since; leaving it beside the source', where);
+    return staysBehind('changed', made);
   }
 }
 
@@ -840,15 +903,37 @@ function moveResult(
   };
 }
 
-async function moveFileUnpublished(opts: MoveOpts, puttingBack: boolean): Promise<FileOpResult> {
+/** A file as a move left it at its destination: what it is known by when the move has to be undone. */
+export interface MovedAs extends PutFile {
+  /** The content of a file kept in the database; null for one on disk, which goes by its bytes. */
+  fileId: string | null;
+  descriptionUpdatedAt: string | null;
+  filed: Partial<LinkFiling>;
+  sha256: string;
+}
+
+/**
+ * With `back` the move undoes another, and only a file that is as that one left it goes
+ * (`sourceChanged`). With `track` the answer says what the file is known by where it has gone.
+ */
+async function moveFileUnpublished(opts: MoveOpts, { back, track = false }: { back?: MovedAs; track?: boolean } = {}): Promise<{ result: FileOpResult; as: MovedAs | null }> {
   const plan = await planMove(opts);
   const { sourceMount, destMount, sourceRel, destRel, sourceInfo, movesUploadRow } = plan;
   const sourceIsFs = isFilesystemMount(sourceMount);
   const destIsFs = isFilesystemMount(destMount);
 
+  const isOnDisk = sourceIsFs && !sourceInfo.heldInDatabase;
+  const fileId = isOnDisk ? null : sourceInfo.fileId ?? null;
+  // Before the move, so that what is filed during it counts as a change too.
+  const filed = back || track ? await filingOf(sourceInfo.linkId, sourceRel, isOnDisk) : NOTHING_FILED;
+  const { descriptionUpdatedAt } = sourceInfo;
+  if (back && (back.fileId !== fileId || back.descriptionUpdatedAt !== descriptionUpdatedAt
+    || (back.linkId !== null && back.linkId !== sourceInfo.linkId) || !isFiledAs(filed, back.filed))) throw sourceChanged(sourceRel);
+
   let strategy: FileOpStrategy;
   let sourceSha = sourceInfo.sha256;
   let written: WrittenDest;
+  let movedSha: string | null = null;
 
   if (movesUploadRow) {
     const outcome = await moveHeldUpload({
@@ -857,7 +942,9 @@ async function moveFileUnpublished(opts: MoveOpts, puttingBack: boolean): Promis
       sourceRelativePath: sourceInfo.indexedPath ?? sourceRel,
       destMountPointId: destMount.id,
       destRelativePath: destRel,
+      ...(back && { onlyIf: { fileId: sourceInfo.fileId!, descriptionUpdatedAt, filed: back.filed } }),
     });
+    if (outcome === 'changed') throw sourceChanged(sourceRel);
     if (outcome === 'destination-taken') throw moveDestExists(destRel);
     written = { relativePath: destRel, sha256: sourceInfo.sha256, converted: false, sizeBytes: sourceInfo.sizeBytes };
     strategy = 'db-link';
@@ -875,7 +962,7 @@ async function moveFileUnpublished(opts: MoveOpts, puttingBack: boolean): Promis
     await moveDatabaseFile(
       { mountPointId: sourceMount.id, relativePath: sourceRel },
       { mountPointId: destMount.id, relativePath: destRel },
-      { puttingBack },
+      back && { back: { linkId: sourceInfo.linkId, fileId: sourceInfo.fileId, descriptionUpdatedAt, filed: back.filed } },
     );
     written = { relativePath: destRel, sha256: sourceInfo.sha256, converted: false, sizeBytes: sourceInfo.sizeBytes };
     strategy = 'db-link';
@@ -889,6 +976,11 @@ async function moveFileUnpublished(opts: MoveOpts, puttingBack: boolean): Promis
     // Asked of a file with an entry too: the entry can be older than the file or
     // than a hard link of it, and a move to another disk leaves the other names behind.
     const sourceBytes = sourceIsSymlink ? null : await fs.readFile(sourceAbs);
+    if (back) {
+      // A name it was given since would tie the file of a store that is shut to another place.
+      const names = (await fs.lstat(sourceAbs, { bigint: true })).nlink;
+      if (sha256OfBuffer(sourceBytes ?? await fs.readFile(sourceAbs)) !== back.sha256 || (back.onDisk && names > back.onDisk.nlink)) throw sourceChanged(sourceRel);
+    }
     const closedAs = sourceBytes ? await policyOfSource(sourceMount, sourceRel, sourceInfo, sourceBytes, sha256OfBuffer(sourceBytes), destRel) : undefined;
     await beforeNameLeaves(sourceMount, sourceAbs);
     const undoClosure = await closeBeforeArrival(
@@ -931,6 +1023,8 @@ async function moveFileUnpublished(opts: MoveOpts, puttingBack: boolean): Promis
     const destBytes = await afterChange<Buffer | null>('read a moved file', where, () => fs.readFile(destAbs), sourceBytes);
     sourceSha = destBytes ? sha256OfBuffer(destBytes) : sourceInfo.sha256;
     written = { relativePath: destRel, sha256: sourceSha, converted: false, sizeBytes: destBytes?.length ?? sourceInfo.sizeBytes };
+    // As it was read before the move, so that an edit since then is one.
+    if (sourceBytes) movedSha = sha256OfBuffer(sourceBytes);
     strategy = moved === 'renamed' ? 'rename' : 'byte-copy';
   } else {
     // Cross-storage move: write the destination, and only when that has
@@ -950,13 +1044,18 @@ async function moveFileUnpublished(opts: MoveOpts, puttingBack: boolean): Promis
         destPath: written.relativePath,
         error: getErrorMessage(err),
       });
-      await removeMoveCopy(plan, written);
-      throw err;
+      const left = await takeCopyBack(copied.made);
+      throw await withLeftBehind(err, 'copied', destMount, left ? [left] : []);
     }
     strategy = 'byte-copy';
   }
 
-  return moveResult(plan, strategy, sourceSha, written);
+  return {
+    result: moveResult(plan, strategy, sourceSha, written),
+    as: track
+      ? { ...(await putFileAt(destMount, destRel, sourceInfo.linkId)), fileId, descriptionUpdatedAt, filed, sha256: movedSha ?? written.sha256 }
+      : null,
+  };
 }
 
 /**
@@ -1052,8 +1151,8 @@ async function linkFileUnpublished(opts: MoveOpts): Promise<FileOpResult> {
   const destRel = normaliseRelativePath(opts.destPath);
   // A hard link writes both ends: the new link, and the group the source's
   // link is bound into.
-  guardStoreWrite(destMount, 'moveIn', { door: 'file-ops.linkFile', relativePath: destRel });
-  guardStoreWrite(sourceMount, 'moveOut', { door: 'file-ops.linkFile', relativePath: sourceRel });
+  await guardStoreWrite(destMount, 'moveIn', { door: 'file-ops.linkFile', relativePath: destRel });
+  await guardStoreWrite(sourceMount, 'moveOut', { door: 'file-ops.linkFile', relativePath: sourceRel, fileStays: true });
 
   if (sourceMount.id === destMount.id && sourceRel === destRel) {
     throw new FileOpError(`Source and destination are the same path: ${destRel}`, 'INVALID_PATH');
@@ -1220,6 +1319,8 @@ interface WrittenDest {
   /** True when the store re-encoded a picture: `sha256` is not of the bytes given. */
   converted: boolean;
   sizeBytes: number;
+  /** The link of a file in a database-backed store. */
+  linkId?: string | null;
 }
 
 /**
@@ -1378,6 +1479,7 @@ async function writeDestBytes(
     sha256: stored.sha256,
     converted: stored.converted,
     sizeBytes: stored.sizeBytes,
+    linkId: stored.linkId,
   };
 }
 
@@ -1387,7 +1489,8 @@ async function writeDestBytes(
  * (`deleteDatabaseDocument`: the Inventory title lint, the link with what
  * hangs from it, the delete event), as a delete by the document tools does.
  *
- * Only what was read goes (`seen`, and the caption `sourceInfo` was read with). A
+ * Only what was read goes (`seen`, and the caption `sourceInfo` was read with; with
+ * `filed`, also only what is still filed so). A
  * source that was saved or captioned since is a `CONFLICT` and stays, and so is one
  * that has gone: whoever deleted or moved it has decided where the file is, and
  * the caller takes its copy back. When this throws, the source has not been removed.
@@ -1396,12 +1499,13 @@ async function deleteAtSource(
   mp: DocMountPoint,
   relativePath: string,
   sourceInfo: Pick<SourceInfo, 'linkId' | 'fileId' | 'indexedPath' | 'heldInDatabase' | 'hasUploadEntry' | 'descriptionUpdatedAt'>,
-  seen: SourceSeen
+  seen: SourceSeen,
+  filed?: Partial<LinkFiling>,
 ): Promise<void> {
   const { linkId, descriptionUpdatedAt } = sourceInfo;
   if ('fileId' in seen) {
     if (!linkId) throw sourceGone(relativePath);
-    const read: ReadOfLink = { fileId: seen.fileId, descriptionUpdatedAt };
+    const read: ReadOfLink = { fileId: seen.fileId, descriptionUpdatedAt, ...(filed && { filed }) };
     if (sourceInfo.heldInDatabase) {
       const answer = await changeFolderStoreIndex({
         kind: 'upload-removed',
@@ -1422,6 +1526,7 @@ async function deleteAtSource(
   const abs = await resolveFsEntry(mp, relativePath);
   await assertStoreFolderReachable(mp, relativePath);
   await assertCaptionUnchanged(linkId, descriptionUpdatedAt, relativePath);
+  if (filed && !isFiledAs(await filingOf(linkId, relativePath, true), filed)) throw sourceChanged(relativePath);
   const indexedAt = sourceInfo.indexedPath ?? relativePath;
   // Asked again: the file can have become another one between the first look and the copy.
   const uploadGoes = sourceInfo.hasUploadEntry === true && (await findUploadBesideFile(mp, indexedAt)) === null;
@@ -1613,7 +1718,7 @@ async function hardLinkDbToDb(input: {
   destMountPointId: string;
   destRelativePath: string;
   bindGroup: boolean;
-}, destTaken: (destRel: string) => FileOpError): Promise<void> {
+}, destTaken: (destRel: string) => FileOpError): Promise<string> {
   const linkId = await copyDatabaseFile(
     { mountPointId: input.sourceMountPointId, relativePath: input.sourceRelativePath },
     { mountPointId: input.destMountPointId, relativePath: input.destRelativePath },
@@ -1632,6 +1737,7 @@ async function hardLinkDbToDb(input: {
     destRelativePath: input.destRelativePath,
     bindGroup: input.bindGroup,
   });
+  return linkId;
 }
 
 /**
@@ -1650,13 +1756,16 @@ export async function updateLinkLocation(input: {
   destRelativePath: string;
   /** The file at the old path, when the move was a copy that removed it for good (`fileWithOneName`). */
   freed?: string;
-}): Promise<void> {
-  await changeFolderStoreIndex({
+  /** For an upload: one that is not as it was read stays where it is, and the answer is `changed`. */
+  onlyIf?: ReadOfLink;
+}): Promise<'changed' | void> {
+  return changeFolderStoreIndex({
     kind: 'file-moved',
     linkId: input.linkId,
     from: { mountPointId: input.sourceMountPointId, relativePath: input.sourceRelativePath },
     to: { mountPointId: input.destMountPointId, relativePath: input.destRelativePath },
     freed: input.freed,
+    onlyIf: input.onlyIf,
   });
 }
 
@@ -1681,7 +1790,7 @@ export async function updateLinkLocation(input: {
  */
 export async function moveHeldUpload(
   input: Parameters<typeof updateLinkLocation>[0],
-): Promise<'moved' | 'destination-taken'> {
+): Promise<'moved' | 'destination-taken' | 'changed'> {
   assertNameSuitsContent(false, input.sourceRelativePath, input.destRelativePath);
   const destMount = await loadMount(input.destMountPointId);
   await assertStoreFolderReachable(destMount, input.destRelativePath);
@@ -1707,7 +1816,7 @@ export async function moveHeldUpload(
     logger.debug('The destination of an upload kept in the database is taken; nothing moved', { ...input });
     return 'destination-taken';
   }
-  await updateLinkLocation({ ...input, destRelativePath });
+  if (await updateLinkLocation({ ...input, destRelativePath }) === 'changed') return 'changed';
   // A file that took the path after the check keeps it, and the row stays put.
   const arrived = await afterChange<{ id: string } | null>('look at the new path of an upload', { linkId: input.linkId, destMountPointId: destMount.id, destRelativePath },
     () => withStrictRepositoryFailures(() => docMountFileLinks.findByMountPointAndPath(destMount.id, destRelativePath)), { id: input.linkId });
@@ -1748,7 +1857,7 @@ export interface WriteResult {
 async function writeFileUnpublished(opts: WriteOpts): Promise<WriteResult> {
   const mp = await loadMount(opts.mountPointId);
   const rel = normaliseRelativePath(opts.relativePath);
-  guardStoreWrite(mp, 'write', { door: 'file-ops.writeFile', relativePath: rel });
+  await guardStoreWrite(mp, 'write', { door: 'file-ops.writeFile', relativePath: rel });
 
   const exists = await destExists(mp, rel);
   if (exists && !opts.force) {
@@ -1836,7 +1945,7 @@ async function deleteFileUnpublished(input: {
 }): Promise<DeleteResult> {
   const mp = await loadMount(input.mountPointId);
   const rel = normaliseRelativePath(input.relativePath);
-  guardStoreWrite(mp, 'delete', { door: 'file-ops.deleteFile', relativePath: rel });
+  await guardStoreWrite(mp, 'delete', { door: 'file-ops.deleteFile', relativePath: rel });
   const existed = await isThereToDelete(mp, rel);
   if (!existed) {
     // With the store's folder away, everything in it reads as missing (#1148).
@@ -1873,8 +1982,10 @@ function publishBoth(result: { sourceMountPointId: string; destMountPointId: str
   if (result.sourceMountPointId !== result.destMountPointId) publishMountChange(result.sourceMountPointId);
 }
 
-export async function copyFile(opts: CopyOpts): Promise<FileOpResult> {
-  const result = await copyFileUnpublished(opts);
+/** `onCopied` is told what was made, for a caller that may have to take it back ({@link takeCopyBack}). */
+export async function copyFile(opts: CopyOpts, onCopied?: (copy: MadeCopy) => void): Promise<FileOpResult> {
+  const { result, made } = await copyFileUnpublished(opts, onCopied !== undefined);
+  if (made) onCopied?.(made);
   publishMountChange(result.destMountPointId);
   return result;
 }
@@ -1936,8 +2047,13 @@ async function openDocumentsOf(opts: MoveOpts, shared?: SweepLookups): Promise<O
 export async function moveFilesBetweenStorage(moves: readonly MoveOpts[]): Promise<FileOpResult[]> {
   const copies: Array<{ plan: PlannedMove; before: OpenBeforeMove } & Awaited<ReturnType<typeof copyToMoveDestination>>> = [];
   const shared: SweepLookups = { links: new Map() };
-  const removeCopies = async (from: number) => {
-    for (const { plan, written } of copies.slice(from)) await removeMoveCopy(plan, written);
+  const removeCopies = async (from: number, cause: unknown): Promise<unknown> => {
+    const left: LeftBehind[] = [];
+    for (const { made } of copies.slice(from)) {
+      const stays = await takeCopyBack(made);
+      if (stays) left.push(stays);
+    }
+    return copies.length === 0 ? cause : withLeftBehind(cause, 'copied', copies[0].plan.destMount, left);
   };
   try {
     for (const move of moves) {
@@ -1948,8 +2064,7 @@ export async function moveFilesBetweenStorage(moves: readonly MoveOpts[]): Promi
     logger.warn('A file could not be moved to another store; the copies made before it are removed', {
       copied: copies.length, of: moves.length, error: getErrorMessage(err),
     });
-    await removeCopies(0);
-    throw err;
+    throw await removeCopies(0, err);
   }
   logger.debug('Copied every file of a move between stores; removing the sources', { files: copies.length });
 
@@ -1961,13 +2076,12 @@ export async function moveFilesBetweenStorage(moves: readonly MoveOpts[]): Promi
       logger.warn('A source could not be removed after its copy to another store', {
         sourceMountPointId: plan.sourceMount.id, sourcePath: plan.sourceRel, moved: results.length, error: getErrorMessage(err),
       });
-      await removeCopies(results.length);
-      if (results.length === 0) throw err;
-      throw new FileOpError(
+      if (results.length === 0) throw await removeCopies(0, err);
+      throw await removeCopies(results.length, new FileOpError(
         `${plan.sourceRel} was changed during the move or could not be removed from its store, so it and the files after it were not moved. `
         + `These had been moved already and are now in the other store: ${results.map((result) => result.destPath).join(', ')}.`,
         'CONFLICT',
-      );
+      ));
     }
     const result = moveResult(plan, 'byte-copy', sourceSha, written);
     results.push(result);
@@ -1977,16 +2091,47 @@ export async function moveFilesBetweenStorage(moves: readonly MoveOpts[]): Promi
   return results;
 }
 
-/** `puttingBack` undoes a move: the file goes where it was (`moveDatabaseFile`). */
+/** `onMoved` is told what the file is known by at its destination, for a caller that may have to undo the move ({@link putFileBack}). */
 export async function moveFile(
   opts: MoveOpts,
-  { shared, puttingBack = false }: { shared?: SweepLookups; puttingBack?: boolean } = {},
+  { shared, back, onMoved }: { shared?: SweepLookups; back?: MovedAs; onMoved?: (result: FileOpResult, as: MovedAs) => void } = {},
 ): Promise<FileOpResult> {
   const before = await openDocumentsOf(opts, shared);
-  const result = await moveFileUnpublished(opts, puttingBack);
+  const { result, as } = await moveFileUnpublished(opts, { back, track: onMoved !== undefined });
+  if (as) onMoved?.(result, as);
   await sweepOpenDocumentsAfterMove(result, before);
   publishBoth(result);
   return result;
+}
+
+/**
+ * Undo a move: the file goes where it was, while it is still what the move left
+ * (`as`). One that has been saved, captioned, tagged, filed, moved or deleted since is
+ * left alone. Answers what became of a file that did not go back as it was, by the path
+ * it has now, or null for one that did. Never throws.
+ *
+ * In a database the question and the move are one transaction. On disk they are not: a
+ * save between them goes back with the file, so the bytes are read again afterwards.
+ */
+export async function putFileBack({ sourceMountPointId, sourcePath, destMountPointId, destPath }: FileOpResult, as: MovedAs): Promise<LeftBehind | null> {
+  const where = { destMountPointId, destPath, sourceMountPointId, sourcePath };
+  let back: FileOpResult;
+  try {
+    back = await moveFile({ sourceMountPointId: destMountPointId, sourcePath: destPath, destMountPointId: sourceMountPointId, destPath: sourcePath }, { back: as });
+  } catch (err) {
+    if (err instanceof SourceChangedError || (err instanceof FileOpError && err.code === 'SOURCE_NOT_FOUND')) {
+      logger.warn('A file that a failed move had moved is not what it was, and stays', { ...where, error: err.message });
+      return staysBehind('changed', as);
+    }
+    logger.error('Could not move a file back after a failed folder move', { ...where, error: getErrorMessage(err) });
+    return staysBehind('failed', as);
+  }
+  const isAsItWas = back.destSha256 === as.sha256 && (as.fileId !== null
+    || await afterChange('look at what is filed with a file that was put back', where, async () => isFiledAs(await filingOf(as.linkId, sourcePath, true), as.filed), true));
+  if (isAsItWas) return null;
+  logger.warn('A file changed while a failed move put it back', where);
+  const store = await storeNow(sourceMountPointId, null);
+  return { why: 'altered', file: { path: sourcePath, store: store?.name } };
 }
 
 export async function linkFile(opts: MoveOpts): Promise<FileOpResult> {

@@ -144,6 +144,13 @@ describe('Librarian doc-change announcements', () => {
     expect(lastMessage().content).toContain('qtap://Novel/Drafts/Plan.md');
     expect(lastMessage().opaqueContent).toMatch(/^File not saved: .*that move was not made\. The older file is still there/);
 
+    await postLibrarianEditRefusedAnnouncement({ ...refused, reason: 'shut' });
+    expect(lastMessage().opaqueContent).toMatch(/^Change not saved: .*This is about that change only/);
+    for (const text of [lastMessage().content, lastMessage().opaqueContent]) {
+      // A delete of the same turn may have been made (S10.P8), and the room does not learn that anyone is archived.
+      expect(text).not.toMatch(/Nothing in it was changed|Everything within stands|archive/i);
+    }
+
     await postLibrarianEditRefusedAnnouncement({ ...refused, reason: 'lost', movedTo: 'Archive/Plan.md' });
     const lost = lastMessage();
     expect(lost.systemKind).toBe('edit-refused');

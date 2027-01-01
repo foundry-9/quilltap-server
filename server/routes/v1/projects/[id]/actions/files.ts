@@ -367,7 +367,7 @@ export async function handleRemoveFile(
       mountPointId: link.mountPointId,
       projectMountPointId: store.ok ? store.mountPointId : null,
     });
-    await guardLinkStore(linkId, 'projects.removeFile');
+    await guardLinkStore(linkId, 'projects.removeFile', 'delete');
   }
 
   // Unfiled from the project wherever it now is.

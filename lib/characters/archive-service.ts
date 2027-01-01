@@ -66,6 +66,10 @@ import { readNdjsonLines } from '@/lib/import/ndjson-reader';
 import { executeImport } from '@/lib/import/quilltap-import/execute';
 import { reindexLinks } from '@/lib/mount-index/reindex';
 import { guardStoreWrite, storeTakesWrites } from '@/lib/mount-index/store-write-guard';
+import { namedFiles } from '@/lib/mount-index/file-op-error';
+import { foldStorePath } from '@/lib/mount-index/store-path-fold';
+import { publishMountChange } from '@/lib/mount-index/realtime';
+import { writingThrough } from '@/lib/mount-index/write-through';
 import type { StoreWriteVerb } from '@/lib/mount-index/capabilities';
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
 import { retireMemories } from '@/lib/memory/retire';
@@ -73,6 +77,7 @@ import { memoryIndex } from '@/lib/memory/index-store';
 import { restoreStrippedMemories } from '@/lib/memory/restore-stripped';
 import { CHARACTER_INVENTORY_FOLDER, CHARACTER_WARDROBE_FOLDER } from '@/lib/mount-index/character-vault';
 import { CHARACTER_VAULT_KEEP_PATHS } from '@/lib/characters/vault/layout';
+import type { CharacterRow } from '@/lib/schemas/character.types';
 import type { ChatParticipantBase } from '@/lib/schemas/chat.types';
 import { isTextDocumentFileType } from '@/lib/schemas/mount-index.types';
 import type { CharacterArchivedResponse, CharacterRehydratedResponse } from '@/lib/api/contract/responses/characters';
@@ -108,8 +113,9 @@ export type RehydrateCharacterResult = CharacterRehydratedResponse;
  * so fixing the cause and re-running is always safe.
  */
 export class CharacterRehydrationError extends Error {
-  constructor(characterId: string, detail: string) {
-    super(`Character ${characterId} cannot be rehydrated: ${detail}`);
+  /** `sentence` is the whole message, for a refusal the person can do something about. */
+  constructor(characterId: string, detail: string, sentence?: string) {
+    super(sentence ?? `Character ${characterId} cannot be rehydrated: ${detail}`);
     this.name = 'CharacterRehydrationError';
   }
 }
@@ -132,6 +138,96 @@ export class ArchiveVerificationError extends Error {
 const KEPT_FOLDERS: readonly string[] = [CHARACTER_WARDROBE_FOLDER, CHARACTER_INVENTORY_FOLDER];
 
 const KEPT_MANAGED_PATHS = new Set(CHARACTER_VAULT_KEEP_PATHS.map((p) => p.toLowerCase()));
+
+/** Whether a path, or a folder's with a slash behind it, is in one of them. */
+const isInKeptFolder = (path: string): boolean => KEPT_FOLDERS.some((folder) => path.toLowerCase().startsWith(`${folder.toLowerCase()}/`));
+
+/** Which files of a character's vault an archive leaves there. */
+async function linksKept(
+  character: Pick<CharacterRow, 'id' | 'defaultImageId' | 'avatarOverrides'>,
+  mountPointId: string,
+): Promise<(link: { id: string; relativePath: string }) => boolean> {
+  const { avatarTimeline, disguiseTimeline } = getRepositories();
+  const keptLinkIds = new Set<string>();
+  if (character.defaultImageId) keptLinkIds.add(character.defaultImageId);
+  for (const override of character.avatarOverrides ?? []) {
+    if (override.imageId) keptLinkIds.add(override.imageId);
+  }
+  // Every face a chat has drawn this character with — each per-chat avatar
+  // the timeline recorded, and each disguise portrait in the ledger's
+  // snapshots (a `Disguises/` image included) — so old bubbles keep theirs.
+  const timelineImageIds = await avatarTimeline.findImageIdsForCharacter(character.id);
+  const disguisePortraitIds = await disguiseTimeline.findPortraitImageIdsFor(character.id, mountPointId);
+  for (const id of [...timelineImageIds, ...disguisePortraitIds]) keptLinkIds.add(id);
+  logger.debug('An archive keeps the images chats still draw', {
+    characterId: character.id,
+    timelineImages: timelineImageIds.length,
+    disguisePortraits: disguisePortraitIds.length,
+  });
+  return (link) => keptLinkIds.has(link.id) || KEPT_MANAGED_PATHS.has(link.relativePath.toLowerCase()) || isInKeptFolder(link.relativePath);
+}
+
+/** What an archive had left in the vault and is not there when the character is to wake. */
+interface GoneFromVault {
+  mountPointId: string;
+  files: Array<{ linkId?: string | null; relativePath: string }>;
+  folders: string[];
+}
+
+/** Null for a character without a vault, whose bundle brings all of it. */
+async function goneFromVault(
+  character: Pick<CharacterRow, 'id' | 'defaultImageId' | 'avatarOverrides' | 'characterDocumentMountPointId'>,
+  data: ExportData['data'],
+): Promise<GoneFromVault | null> {
+  const mountPointId = character.characterDocumentMountPointId;
+  const { docMountFileLinks, docMountFolders, docMountPoints } = getRepositories();
+  if (!mountPointId || !(await docMountPoints.findById(mountPointId))) return null;
+  const isKept = await linksKept(character, mountPointId);
+  const links = await docMountFileLinks.findByMountPointId(mountPointId);
+  const isThere = filesIn(links);
+  const paths = new Set((await docMountFolders.findByMountPointId(mountPointId)).map(({ path }) => foldStorePath(path)));
+  const bundled = data as { documents?: GoneFromVault['files']; blobs?: GoneFromVault['files']; folders?: Array<{ path: string }> };
+  return {
+    mountPointId,
+    files: [...bundled.documents ?? [], ...bundled.blobs ?? []]
+      .filter(({ linkId, relativePath }) => isKept({ id: linkId ?? '', relativePath }) && !isThere({ linkId, relativePath })),
+    folders: (bundled.folders ?? []).map(({ path }) => path).filter((path) => isInKeptFolder(path) && !paths.has(foldStorePath(path))),
+  };
+}
+
+/** Whether a file of a bundle is among these links: by its id, or by its path in a bundle that has no ids. */
+function filesIn(links: ReadonlyArray<{ id: string; relativePath: string }>) {
+  const ids = new Set(links.map(({ id }) => id));
+  const paths = new Set(links.map(({ relativePath }) => foldStorePath(relativePath)));
+  return ({ linkId, relativePath }: { linkId?: string | null; relativePath: string }) => (linkId ? ids.has(linkId) : paths.has(foldStorePath(relativePath)));
+}
+
+/** Says which of those the wake brought back. What a person had moved to another store is not among them: the import says that. */
+async function broughtBackWarnings(gone: GoneFromVault | null): Promise<string[]> {
+  if (!gone || gone.files.length + gone.folders.length === 0) return [];
+  const { docMountFileLinks, docMountFolders } = getRepositories();
+  let links: Array<{ id: string; relativePath: string }>;
+  let folders: Array<{ path: string }>;
+  try {
+    [links, folders] = await withStrictRepositoryFailures(() => Promise.all([
+      docMountFileLinks.findByMountPointId(gone.mountPointId), docMountFolders.findByMountPointId(gone.mountPointId),
+    ]));
+  } catch (error) {
+    logger.warn('The wake is done, but what it brought back could not be listed', { mountPointId: gone.mountPointId, error: getErrorMessage(error) });
+    return ['Some files that were no longer in the character\'s document store may have been brought back from the archive. Which ones could not be read.'];
+  }
+  const isThere = filesIn(links);
+  const files = [...new Set(gone.files.filter(isThere).map(({ relativePath }) => relativePath))];
+  const made = new Set(folders.map(({ path }) => foldStorePath(path)));
+  const empty = gone.folders.filter((path) => made.has(foldStorePath(path))
+    && !links.some(({ relativePath }) => foldStorePath(relativePath).startsWith(`${foldStorePath(path)}/`)));
+  logger.debug('A wake brought back what was no longer in the vault', { mountPointId: gone.mountPointId, files: files.length, emptyFolders: empty.length });
+  const said = [
+    ...(files.length > 0 ? [`Brought back from the archive, although no longer in the character's document store: ${namedFiles(files)}. If you had moved ${files.length > 1 ? 'one of them' : 'it'} to a store that is a folder on disk, there are two of it now.`] : []),
+    ...(empty.length > 0 ? [`Brought back as ${empty.length > 1 ? 'empty folders' : 'an empty folder'}: ${namedFiles(empty)}.`] : []),
+  ];
+  return said.length > 0 ? [said.join(' ')] : [];
+}
 
 export async function archiveCharacter(
   userId: string,
@@ -190,6 +286,8 @@ export async function archiveCharacter(
       defaultConnectionProfileId: null,
       defaultImageProfileId: null,
     } as never), 'The character');
+    // The vault takes nothing new from here on, and a page that shows it has to know.
+    if (mountPointId) publishMountChange(mountPointId);
 
     // Seats are parked only once the tombstone is committed, so a failed
     // commit leaves every chat exactly as it was.
@@ -251,15 +349,21 @@ export async function rehydrateCharacter(
     throw new Error(`Character ${characterId} is not archived`);
   }
 
+  // The vault of an archived character takes nothing new, so the wake says what it
+  // is, and for this vault alone. Whatever else writes to it meanwhile is refused
+  // until the character is awake.
+  const vaultId = character.characterDocumentMountPointId ?? null;
+  const waking = <T>(work: () => Promise<T>): Promise<T> => writingThrough('wake', work, (id) => id === vaultId);
+
   // Before anything is read back: the bundle's files go into the vault.
-  await guardVault(character, 'write', 'rehydrateCharacter');
+  await waking(() => guardVault(character, 'write', 'rehydrateCharacter'));
 
   const archiveFileId = character.archiveFileId ?? null;
   let restored: RehydrateCharacterResult['restored'];
   let warnings: string[] = [];
 
   if (archiveFileId) {
-    const outcome = await restoreArchiveBundle(userId, characterId, character, archiveFileId);
+    const outcome = await waking(() => restoreArchiveBundle(userId, characterId, character, archiveFileId));
     restored = outcome.restored;
     warnings = outcome.warnings;
   }
@@ -271,6 +375,7 @@ export async function rehydrateCharacter(
   // The commit. The §4.4 guard sanctions exactly one patch on an archived
   // row — { archivedAt: null } alone — so the pointer cleanup rides second.
   stillThere(await repos.characters.update(characterId, { archivedAt: null } as never), 'The character');
+  if (vaultId) publishMountChange(vaultId);
 
   const followUp: Record<string, null> = {};
   if (archiveFileId) followUp.archiveFileId = null;
@@ -319,7 +424,7 @@ export async function rehydrateCharacter(
 async function restoreArchiveBundle(
   userId: string,
   characterId: string,
-  character: { characterDocumentMountPointId?: string | null },
+  character: Pick<CharacterRow, 'characterDocumentMountPointId' | 'defaultImageId' | 'avatarOverrides'>,
   archiveFileId: string
 ): Promise<{ restored: NonNullable<RehydrateCharacterResult['restored']>; warnings: string[] }> {
   const sidecar = await readArchiveSidecar(archiveFileId);
@@ -341,6 +446,8 @@ async function restoreArchiveBundle(
 
   const { exportData, warnings: bundleWarnings } = await openArchiveBundle(sidecar, raw, characterId);
 
+  // A vault that cannot be read is not an empty one: the wake stops here, and can be run again.
+  const gone = await withStrictRepositoryFailures(() => goneFromVault({ ...character, id: characterId }, exportData.data));
   const result = await executeImport(userId, exportData, {
     conflictStrategy: 'skip',
     includeMemories: true,
@@ -367,7 +474,7 @@ async function restoreArchiveBundle(
       archiveFileId,
       detail,
     });
-    throw new CharacterRehydrationError(characterId, `the bundle import failed: ${detail}`);
+    throw new CharacterRehydrationError(characterId, `the bundle import failed: ${detail}`, result.refusal);
   }
 
   return {
@@ -376,7 +483,7 @@ async function restoreArchiveBundle(
       documents: result.imported.documentStoreDocuments ?? 0,
       blobs: result.imported.documentStoreBlobs ?? 0,
     },
-    warnings: [...bundleWarnings, ...result.warnings],
+    warnings: [...bundleWarnings, ...result.warnings, ...(await broughtBackWarnings(gone))],
   };
 }
 
@@ -1023,31 +1130,9 @@ async function pruneVault(characterId: string, bundled: BundledIds): Promise<boo
     }
 
     // Switched off or being converted since the archive began: "prune incomplete", and it can be run again.
-    if (!(await storeTakesWrites(mountPointId, 'archive.pruneVault'))) return false;
+    if (!(await storeTakesWrites(mountPointId, 'archive.pruneVault', 'delete'))) return false;
 
-    const keptLinkIds = new Set<string>();
-    if (character?.defaultImageId) keptLinkIds.add(character.defaultImageId);
-    for (const override of character?.avatarOverrides ?? []) {
-      if (override.imageId) keptLinkIds.add(override.imageId);
-    }
-    // Every face a chat has drawn this character with — each per-chat avatar
-    // the timeline recorded, and each disguise portrait in the ledger's
-    // snapshots (a `Disguises/` image included) — so old bubbles keep theirs.
-    const timelineImageIds = await globalRepos.avatarTimeline.findImageIdsForCharacter(characterId);
-    const disguisePortraitIds = await globalRepos.disguiseTimeline.findPortraitImageIdsFor(characterId, mountPointId);
-    for (const id of [...timelineImageIds, ...disguisePortraitIds]) keptLinkIds.add(id);
-    logger.debug('Archive prune keeps the images chats still draw', {
-      characterId,
-      timelineImages: timelineImageIds.length,
-      disguisePortraits: disguisePortraitIds.length,
-    });
-
-    const keptPrefixes = KEPT_FOLDERS.map((folder) => `${folder.toLowerCase()}/`);
-    const isKeptLink = (link: { id: string; relativePath: string }): boolean => {
-      if (keptLinkIds.has(link.id)) return true;
-      const path = link.relativePath.toLowerCase();
-      return KEPT_MANAGED_PATHS.has(path) || keptPrefixes.some((prefix) => path.startsWith(prefix));
-    };
+    const isKeptLink = await linksKept(character, mountPointId);
     const isBundled = (link: { id: string; relativePath: string }): boolean =>
       bundled.linkIds.has(link.id) || bundled.pathsWithoutLinkId.has(link.relativePath.toLowerCase());
     const isDoomed = (link: { id: string; relativePath: string }): boolean => !isKeptLink(link) && isBundled(link);
@@ -1084,7 +1169,7 @@ async function pruneVault(characterId: string, bundled: BundledIds): Promise<boo
       return false;
     }
 
-    await pruneEmptyFolders(mountPointId, survivors, keptPrefixes);
+    await pruneEmptyFolders(mountPointId, survivors);
 
     logger.debug('Pruned vault for archived character', {
       characterId,
@@ -1116,7 +1201,7 @@ async function guardVault(
   const mountPointId = character.characterDocumentMountPointId;
   if (!mountPointId) return;
   const vault = await withStrictRepositoryFailures(() => getRepositories().docMountPoints.findById(mountPointId));
-  if (vault) guardStoreWrite(vault, verb, { door });
+  if (vault) await guardStoreWrite(vault, verb, { door });
 }
 
 /**
@@ -1128,7 +1213,6 @@ async function guardVault(
 async function pruneEmptyFolders(
   mountPointId: string,
   survivors: ReadonlyArray<{ relativePath: string }>,
-  keptPrefixes: readonly string[]
 ): Promise<void> {
   const globalRepos = getRepositories();
   const keptPaths = survivors.map((link) => link.relativePath.toLowerCase());
@@ -1136,12 +1220,7 @@ async function pruneEmptyFolders(
   const folders = await globalRepos.docMountFolders.findByMountPointId(mountPointId);
   for (const folder of folders) {
     const folderPath = folder.path.toLowerCase();
-    if (
-      folderPath === '' ||
-      keptPrefixes.some((prefix) => folderPath === prefix.slice(0, -1) || folderPath.startsWith(prefix))
-    ) {
-      continue;
-    }
+    if (folderPath === '' || isInKeptFolder(`${folderPath}/`)) continue;
     const shelters = keptPaths.some((path) => path.startsWith(`${folderPath}/`));
     if (!shelters) {
       await globalRepos.docMountFolders.delete(folder.id);

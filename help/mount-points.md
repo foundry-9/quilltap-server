@@ -240,6 +240,8 @@ Each folder has a ⋮ menu with **Rename**, **Move to…**, **Copy to…** and *
 
 A frozen store, or a store in the middle of a conversion, offers only viewing and downloading. This applies to everything that writes to the store, not only to this page, and to Quilltap's own records too (see "What stops while a store is frozen" above). A save from Document Mode, a character's document tool and a `quilltap stores` command are all refused, with a message that says the store is frozen or is being converted. A character is told only that it cannot be done right now.
 
+The vault of an archived character has an **Archived** badge. You can view, download, copy, move out and delete its files and folders, but nothing can be added, changed or renamed until you rehydrate the character. The file `properties.json` cannot be moved or deleted until then, because the character cannot be rehydrated without it. A file that you move to another store stays there when the character is rehydrated, with a few exceptions. See [Managing Characters](character-management.md).
+
 ## Store names and capitalization
 
 Quilltap treats capitals as irrelevant when comparing names, so `Lore` and `lore` count as the same name.
@@ -326,7 +328,7 @@ To make one, open a file's ⋮ menu and choose **Hard link to…**. The command 
 
 A linked file shows a **Hard-linked** badge. **Where else this appears…** lists every address. A description you write for one address stays with that address. Only content is shared.
 
-**Unlink from its twins** makes that address an independent document that keeps the current content. Deleting one address leaves the other address as an ordinary file. Quilltap removes the underlying bytes when the last address is gone.
+**Unlink from its twins** makes that address an independent document that keeps the current content. Use it also when a save is refused because the file's other address is in a store that is frozen, or in the vault of an archived character. Unlink the file you want to change and save again. The other address keeps the old text. Deleting one address leaves the other address as an ordinary file. Quilltap removes the underlying bytes when the last address is gone.
 
 Two files that happen to have identical content are not linked. Quilltap saves space by storing identical bytes once, but editing one of them does not change the other. A copy (`quilltap stores copy`, or **Copy to…**) is likewise independent from the moment you make it.
 

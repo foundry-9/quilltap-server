@@ -40,6 +40,7 @@ import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 import { callParent } from '@/lib/process/parent-call';
 import { isJobChild } from '@/lib/process/runtime';
 import { getErrorMessage } from '@/lib/error-utils';
+import { readEach } from '@/lib/database/repositories/read-each';
 import { storeMayBeRead } from './capabilities';
 import { FileOpError, isStoreShut, linkedStoreShutError, linkedStoreUnseenError, ReachesElsewhereError } from './file-op-error';
 import { emitDocumentMoved } from './db-store-events';
@@ -78,8 +79,11 @@ export type FolderStoreIndexChange =
   /** Asked before the disk is changed, and undone when it was not: see {@link closeBeforeArrival}. */
   | { kind: 'file-arriving'; file: StorePath; sha256: string; sizeBytes: number; closedAs: DocumentPolicy }
   | { kind: 'arrival-undone'; file: StorePath; sha256: string; flagsBefore: DocumentPolicy | null }
-  /** `freed`: the file at the old path, when the move was a copy to another disk that removed it for good; as for `file-removed`. */
-  | { kind: 'file-moved'; linkId: string; from: StorePath; to: StorePath; freed?: string }
+  /**
+   * `freed`: the file at the old path, when the move was a copy to another disk that removed it for good; as for `file-removed`.
+   * `onlyIf`: for an upload, which is nothing but its entry: one that is not as it was read stays, and the answer is `changed`.
+   */
+  | { kind: 'file-moved'; linkId: string; from: StorePath; to: StorePath; freed?: string; onlyIf?: ReadOfLink }
   /**
    * `linkId`: the file's entry, the only one that goes ({@link removeMountFile}).
    * `freed`: the file, when Quilltap took its only name off the disk itself (`fileWithOneName`): it is not one that another program renamed.
@@ -223,15 +227,21 @@ export async function closeNamesBeforeArrival(
  * @throws FileOpError `CONFLICT`, naming the store; also when the names cannot all be found
  */
 export async function guardOtherNames(ownStoreId: string | undefined, relativePath: string, absolutePath: string): Promise<void> {
-  for (const name of await placesOfOtherNames(absolutePath)) {
-    if (name.store.id === ownStoreId) continue;
+  const names = (await placesOfOtherNames(absolutePath)).filter((name) => name.store.id !== ownStoreId);
+  const { rows: refusals, unread } = await readEach(names, async (name) => {
     try {
-      guardStoreWrite(name.store, 'write', { door: 'folder-store-index.guardOtherNames', relativePath: name.relativePath });
+      await guardStoreWrite(name.store, 'write', { door: 'folder-store-index.guardOtherNames', relativePath: name.relativePath });
+      return null;
     } catch (err) {
       if (!isStoreShut(err)) throw err;
-      if (!storeMayBeRead(name.store)) throw linkedStoreUnseenError(relativePath, name.store.name);
-      throw linkedStoreShutError(relativePath, name.relativePath, err.message);
+      return err;
     }
+  });
+  // An owner that could not be read is not known to be awake.
+  if (unread.length > 0) throw unread[0].error;
+  for (const [name, refusal] of refusals) {
+    if (!storeMayBeRead(name.store)) throw linkedStoreUnseenError(relativePath, name.store.name);
+    throw linkedStoreShutError(relativePath, name.relativePath, refusal.message);
   }
 }
 
@@ -321,7 +331,7 @@ async function applyChange(change: FolderStoreIndexChange): Promise<IndexChangeA
       const to = await placeOfMovedEntry(linkId, change.to);
       const dir = path.posix.dirname(to.relativePath);
       const folderId = dir === '.' ? null : await ensureFolderRows(to.mountPointId, dir);
-      await moveFileLink(linkId, from, to, folderId);
+      if (await moveFileLink(linkId, from, to, folderId, change.onlyIf) === 'changed') return 'changed';
       // The folder watcher may have dropped the old entry as a file that went.
       if (change.freed) forgetFreedFile(change.freed);
       return;
@@ -597,7 +607,7 @@ async function withBothPathLocks(a: StorePath, b: StorePath, fn: () => Promise<v
  * more, because the watcher will not come back for it. An entry whose bytes
  * the store keeps in the database is a file of its own and is never dropped.
  */
-async function moveFileLink(linkId: string, from: StorePath, to: StorePath, folderId: string | null): Promise<void> {
+async function moveFileLink(linkId: string, from: StorePath, to: StorePath, folderId: string | null, onlyIf?: ReadOfLink): Promise<IndexChangeAnswer> {
   const { docMountFileLinks, docMountPoints } = getRepositories();
   const where = {
     linkId, mountPointId: from.mountPointId, from: from.relativePath, toMountPointId: to.mountPointId, to: to.relativePath,
@@ -624,14 +634,14 @@ async function moveFileLink(linkId: string, from: StorePath, to: StorePath, fold
       }
       replaced = true;
     }
-    moved = await docMountFileLinks.moveLink(linkId, {
-      mountPointId: to.mountPointId,
-      relativePath: to.relativePath,
-      fileName: path.posix.basename(to.relativePath),
-      folderId,
-    });
+    const dest = { mountPointId: to.mountPointId, relativePath: to.relativePath, fileName: path.posix.basename(to.relativePath), folderId };
+    const move: Parameters<typeof docMountFileLinks.moveLink> = onlyIf
+      ? [linkId, dest, undefined, { ...onlyIf, mountPointId: from.mountPointId, relativePath: from.relativePath }]
+      : [linkId, dest];
+    moved = await docMountFileLinks.moveLink(...move);
     logger.debug('Moved link to its new location', { ...where, replaced });
   });
+  if (onlyIf && !moved) return 'changed';
   // A file that is Markdown only by its new name has frontmatter nobody has read,
   // one that was Markdown only by its old name may have been closed since its
   // entry was made, and one out of `Disguises/` was re-opened by its path alone.

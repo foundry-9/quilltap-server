@@ -38,6 +38,8 @@ export interface DocumentStoreRecord extends BrowserStore {
   mayDeconvert?: boolean
   /** As `DocumentStore.builtIn`. */
   builtIn?: boolean
+  /** As `DocumentStore.ownerArchived`. */
+  ownerArchived?: boolean
   createdAt: string
   updatedAt: string
 }

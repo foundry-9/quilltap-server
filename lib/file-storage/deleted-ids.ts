@@ -31,7 +31,8 @@ export interface StoreThatOwes {
 
 /**
  * Take the id off the files of every store that takes a write, and owe it for the
- * others, and for one whose files could not be changed. A store that an import is
+ * others, and for one whose files could not be changed. An archived character's vault
+ * takes nothing new, but this takes something away. A store that an import is
  * still filling is not frozen, and nobody would settle a debt of it, so its files are
  * changed at once.
  *
@@ -48,7 +49,7 @@ export async function takeIdOffFiles(kind: OwedId['kind'], id: string): Promise<
       let reason: StillFiledUnder['reason'] = 'unwritable';
       try {
         const store = await docMountPoints.findById(mountPointId);
-        if (!store || storeOutOfSight(store) === 'being-built' || !storeWriteRefusal(store, 'write')) {
+        if (!store || storeOutOfSight(store) === 'being-built' || !storeWriteRefusal(store, 'delete')) {
           files += await docMountFileLinks.removeFiledUnder(kind, id, mountPointId);
           continue;
         }

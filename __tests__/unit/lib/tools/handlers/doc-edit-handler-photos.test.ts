@@ -218,7 +218,7 @@ const mockRepos = {
   },
   chats: { findById: jest.fn().mockResolvedValue(null) },
   disguiseTimeline: { findByChatId: jest.fn(async () => []) },
-  characters: { findById: jest.fn() },
+  characters: { findById: jest.fn(), findByStorePointerRawOrThrow: async () => null },
   docMountPoints: { findById: jest.fn(), refreshStats: jest.fn().mockResolvedValue(undefined) },
   docMountFileLinks: {
     linkBlobContent: jest.fn(),

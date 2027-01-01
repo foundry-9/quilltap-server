@@ -64,6 +64,8 @@ export interface DocumentStore {
    * cannot be frozen. Absent as `mayDeconvert` is.
    */
   builtIn?: boolean
+  /** True for the vault of an archived character, which takes nothing new. Absent as `mayDeconvert` is. */
+  ownerArchived?: boolean
   createdAt: string
   updatedAt: string
 }
@@ -273,6 +275,9 @@ export const frozenHint = (store: SwitchedStore): string =>
   storeOutOfSight(store) === null
     ? 'Read and searched as ever, and kept exactly as it stands'
     : 'Kept exactly as it stands, and not to be read just yet'
+
+/** What the Archived badge says when it is pointed at. */
+export const ARCHIVED_OWNER_HINT = 'The vault of a character who rests in the archive: nothing new is let in until they are rehydrated'
 
 /**
  * What a store's own page and card say beside its Frozen badge, when there is more

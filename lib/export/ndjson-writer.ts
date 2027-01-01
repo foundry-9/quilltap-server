@@ -725,19 +725,14 @@ async function* streamOneStore(
         bump(counts, 'documentStoreFolders');
       }
 
-      // An SVG is a picture as well as a document: its caption and origin are
-      // on its link and travel with it, as a blob's do.
-      const svgLinkIds = docs.filter((d) => isSvgFilePath(d.relativePath)).map((d) => d.linkId);
-      const svgLinks = new Map(
-        (svgLinkIds.length > 0 ? await repos.docMountFileLinks.findByIdsWithContent(svgLinkIds) : [])
-          .map((link) => [link.id, link]),
-      );
-      if (svgLinks.size > 0) {
-        logger.debug('Exporting SVG documents with their captions', { mountPointId: mp.id, svgs: svgLinks.size });
-      }
+      // A document's caption is on its link, as a blob's is. An SVG is a picture as
+      // well as a document, and its origin travels with it too.
+      const links = new Map((await repos.docMountFileLinks.findByIdsWithContentOrThrow(docs.map((d) => d.linkId))).map((link) => [link.id, link]));
+      logger.debug('Exporting documents with their captions', { mountPointId: mp.id, documents: docs.length, captioned: [...links.values()].filter((link) => link.description).length });
 
       for (const d of docs) {
-        const svgLink = svgLinks.get(d.linkId);
+        const link = links.get(d.linkId);
+        const svgLink = isSvgFilePath(d.relativePath) ? link : undefined;
         // doc_mount_documents row only ever holds text content — skip
         // links that point at blob-type content (they're exported as blobs).
         if (!isTextDocumentFileType(d.fileType)) {
@@ -762,7 +757,7 @@ async function* streamOneStore(
             fileId: d.fileId,
             linkId: d.linkId,
             linkGroupId: d.linkGroupId ?? null,
-            ...(svgLink?.description ? { description: svgLink.description } : {}),
+            ...(link?.description ? { description: link.description } : {}),
             ...(svgLink?.originalFileName ? { originalFileName: svgLink.originalFileName } : {}),
             ...(svgLink?.originalMimeType ? { originalMimeType: svgLink.originalMimeType } : {}),
             ...flagged.get(d.linkId),

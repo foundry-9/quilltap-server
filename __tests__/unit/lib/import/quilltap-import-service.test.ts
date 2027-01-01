@@ -1138,19 +1138,58 @@ describe('quilltap-import-service', () => {
       expect(result.importedCharacterIds).toContain('char-A');
     });
 
-    it('skip-if-present still refuses atomically when a claimed id lives outside the target', async () => {
+    it('skip-if-present leaves a file where a person moved it, and names it and its store', async () => {
       const exportData = createVaultBundle();
       configureFullKeepSetCollision();
-      // The blob's link now lives in a different mount: hard refusal.
+      configureFindById(mockGlobalRepos.docMountPoints.findById as any, [
+        { id: 'vault-A', mountType: 'database', enabled: true },
+        { id: 'shelf', name: 'The Shelf', mountType: 'database', enabled: true },
+      ]);
+      configureFindById(mockGlobalRepos.docMountFileLinks.findById as any, [
+        { id: 'link-1', mountPointId: 'vault-A', relativePath: 'identity.md' },
+        { id: 'link-2', mountPointId: 'shelf', relativePath: 'faces/ada.webp', fileId: 'file-2', createdAt: '2999-01-01T00:00:00.000Z' },
+      ]);
+
+      const result = await executeImport(testUserId, exportData as any, skipIfPresentOptions);
+
+      expect(result.success).toBe(true);
+      expect(result.warnings).toContain(
+        'Moved out while the character was archived, and not brought back: "photos/avatar.webp" (now "faces/ada.webp"). It is in the document store "The Shelf", and stays there.',
+      );
+      expect(mockGlobalRepos.docMountBlobs.create).not.toHaveBeenCalled();
+    });
+
+    it('and refuses a link of that id that something else made in another store', async () => {
+      const exportData = createVaultBundle();
+      configureFullKeepSetCollision();
+      configureFindById(mockGlobalRepos.docMountPoints.findById as any, [
+        { id: 'vault-A', mountType: 'database', enabled: true },
+        { id: 'shelf', name: 'The Shelf', mountType: 'database', enabled: true },
+      ]);
       configureFindById(mockGlobalRepos.docMountFileLinks.findById as any, [
         { id: 'link-1', mountPointId: 'vault-A' },
-        { id: 'link-2', mountPointId: 'vault-OTHER' },
+        { id: 'link-2', mountPointId: 'shelf', relativePath: 'photos/avatar.webp', fileId: 'file-of-another', createdAt: '2999-01-01T00:00:00.000Z' },
       ]);
 
       const result = await executeImport(testUserId, exportData as any, skipIfPresentOptions);
 
       expect(result.success).toBe(false);
-      expect(result.warnings.some((w) => w.includes('document store link link-2'))).toBe(true);
+      expect(result.refusal).toMatch(/^This character cannot be rehydrated yet: "photos\/avatar\.webp" in the document store "The Shelf" has the place of "photos\/avatar\.webp" in this archive\./);
+      expect(result.warnings).toEqual([`Import refused before anything was written: ${result.refusal}`]);
+    });
+
+    it('skip-if-present still refuses atomically when a claimed id lives outside the target', async () => {
+      const exportData = createVaultBundle();
+      configureFullKeepSetCollision();
+      // The folder is in a different mount: a move gives a folder a new id, so this is no move.
+      configureFindById(mockGlobalRepos.docMountFolders.findById as any, [
+        { id: 'folder-1', mountPointId: 'vault-OTHER' },
+      ]);
+
+      const result = await executeImport(testUserId, exportData as any, skipIfPresentOptions);
+
+      expect(result.success).toBe(false);
+      expect(result.warnings.some((w) => w.includes('document store folder folder-1'))).toBe(true);
       expect(mockUserRepos.characters.create).not.toHaveBeenCalled();
       expect(mockGlobalRepos.docMountFileLinks.linkDocumentContent).not.toHaveBeenCalled();
     });

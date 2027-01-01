@@ -40,7 +40,6 @@ jest.mock('@/lib/inventory/item-image-generation', () => {
 jest.mock('@/lib/photos/save-image-to-album', () => ({ saveImageToAlbum: jest.fn(), SaveImageToAlbumError: class extends Error {}, SaveImageRequestSchema: { safeParse: jest.fn() } }))
 jest.mock('@/lib/photos/save-image-response', () => ({ savedImageResponse: jest.fn(), saveImageErrorResponse: jest.fn() }))
 jest.mock('@/lib/photos/photo-album-options', () => ({ listAllPhotoAlbumOptions: jest.fn() }))
-jest.mock('@/lib/mount-index/character-vault', () => ({ getArchivedCharacterVaultMountPointIds: jest.fn(async () => new Set()) }))
 
 import { POST } from '@/server/routes/v1/inventory/[itemId]/images/route'
 import { generateInventoryItemImage } from '@/lib/inventory/item-image-generation'

@@ -473,7 +473,7 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
   const rel = normaliseRelativePath(input.relativePath);
   // Before anything is read, transcoded or deleted: a store that is being
   // converted, or is disabled, takes no bytes (#424).
-  guardStoreWrite(mp, 'write', {
+  await guardStoreWrite(mp, 'write', {
     door: 'storeMountFile',
     relativePath: rel,
   });

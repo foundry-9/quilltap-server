@@ -32,8 +32,22 @@ const DISCARD_FAILURE = 'Failed to discard the bundle';
       </div>
 
       <div class="px-6 py-5 space-y-4 overflow-y-auto flex-1">
+        @if (warnings().length > 0) {
+          <p class="qt-text-small">
+            {{ characterName() }} is unpacked, though not every last item has returned to its accustomed place:
+          </p>
+          <ul class="list-disc pl-5 space-y-1 qt-text-small" data-testid="rehydrate-warnings">
+            @for (warning of warnings(); track $index) {
+              <li class="break-words">{{ warning }}</li>
+            }
+          </ul>
+        } @else {
+          <p class="qt-text-small">
+            {{ characterName() }} is fully unpacked — memories, correspondence and photographs all back where they belong.
+          </p>
+        }
         <p class="qt-text-small">
-          {{ characterName() }} is fully unpacked — memories, correspondence and photographs all back where they belong. The sealed bundle they travelled in still sits in the file library, and keeping it costs nothing but shelf space: it is a spare copy of everything the archive held, exactly as it was.
+          The sealed bundle they travelled in still sits in the file library, and keeping it costs nothing but shelf space: it is a spare copy of everything the archive held, exactly as it was.
         </p>
         <p class="qt-text-small qt-text-secondary">
           Discard it and the spare copy is gone for good — though of course you can always archive {{ characterName() }} afresh, which packs a new bundle from their current state.
@@ -56,6 +70,8 @@ export class RehydrateBundleDialog {
   readonly characterName = input.required<string>();
   /** The archive file the rehydration left behind. */
   readonly bundleFileId = input.required<string>();
+  /** What the rehydration could not put back, or left where it was. */
+  readonly warnings = input<readonly string[]>([]);
   readonly closed = output<void>();
   /** The bundle was deleted; `closed` follows. */
   readonly discarded = output<void>();

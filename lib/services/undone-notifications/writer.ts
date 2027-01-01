@@ -8,10 +8,10 @@
  * object or a custom tool's effect, Prospero for saved state, the Librarian for a
  * change to a document store that has no note of her own.
  *
- * Both bodies state the same facts: what was not done, and that the place was frozen.
+ * Both bodies state the same facts: what was not done, and that the place takes no change now.
  * `content` is the persona's; `opaqueContent` is the plain one that a model reads in a
  * chat with an opaque character. Neither names a store or a path, which a character
- * may have no way into, but for the operator's own note on a document that is closed to
+ * may have no way into, nor what shut the store (its owner may be archived), but for the operator's own note on a document that is closed to
  * characters ({@link postClosedDocumentNotes}). The kind is the Librarian's `edit-refused`.
  *
  * Errors never propagate.
@@ -91,7 +91,7 @@ export function undoneClauses(kind: UndoneKind, facts: UndoneFacts): string[] {
 
 /** The plain body. */
 export function buildUndoneOpaqueContent(kind: UndoneKind, facts: UndoneFacts): string {
-  return `Not done: ${undoneClauses(kind, facts).join('; ')}. The place where this is kept stopped taking changes before the turn was saved: it was frozen, or is being converted. `
+  return `Not done: ${undoneClauses(kind, facts).join('; ')}. The place where this is kept stopped taking changes before the turn was saved; its owner can see the reason in the Scriptorium. `
     + 'Anything said earlier in this chat to the contrary is wrong. Do not try again until it can be changed again.';
 }
 
@@ -99,37 +99,37 @@ const VOICE: Record<UndoneKind, { sender: NonNullable<MessageEvent['systemSender
   letter: {
     sender: 'suparna',
     opening: 'Suparṇā returns from her round with a satchel less empty than she could wish, and must report that',
-    closing: 'The postbox had been frozen, or was in the hands of the converters, by the time she alighted, and not even an eagle of her standing may push a letter through a sealed slot. Pray post it anew when the thaw has come.',
+    closing: 'The postbox had been sealed by the time she alighted, and not even an eagle of her standing may push a letter through a sealed slot. Pray post it anew when the seal is off.',
   },
   garment: {
     sender: 'aurora',
     opening: 'Aurora lowers her pins with a sigh, for it transpires that',
-    closing: 'The wardrobe was frozen, or being converted, before the last stitch was in, and nothing may be hung there until its doors are opened again.',
+    closing: 'The wardrobe was locked before the last stitch was in, and nothing may be hung there until its doors are opened again.',
   },
   object: {
     sender: 'pascal',
     opening: 'Pascal begs the table\'s pardon and corrects the book:',
-    closing: 'The cabinet was frozen, or being converted, before the entry could be made, and the house enters nothing in a cabinet it cannot open.',
+    closing: 'The cabinet was locked before the entry could be made, and the house enters nothing in a cabinet it cannot open.',
   },
   effect: {
     sender: 'pascal',
     opening: 'Pascal begs the table\'s pardon. The dice fell as they fell, but',
-    closing: 'The cabinet was frozen, or being converted, before the entry could be made, and the house enters nothing in a cabinet it cannot open.',
+    closing: 'The cabinet was locked before the entry could be made, and the house enters nothing in a cabinet it cannot open.',
   },
   state: {
     sender: 'prospero',
     opening: 'Prospero closes his ledger with an apologetic cough:',
-    closing: 'That page was frozen, or being converted, before the ink could be applied, and it reads precisely as it did before.',
+    closing: 'That page was closed before the ink could be applied, and it reads precisely as it did before.',
   },
   document: {
     sender: 'librarian',
     opening: 'The Librarian regrets to report that',
-    closing: 'That wing of the library was frozen, or being converted, in the interval, and no pen is admitted while the shutters are down.',
+    closing: 'That wing of the library was closed in the interval, and no pen is admitted while the shutters are down.',
   },
   other: {
     sender: 'prospero',
     opening: 'Prospero closes his ledger with an apologetic cough:',
-    closing: 'The shelf it was meant for was frozen, or being converted, before it could be set down there.',
+    closing: 'The shelf it was meant for was closed before it could be set down there.',
   },
 };
 
@@ -198,10 +198,16 @@ export interface ClosedDocument {
   shut: boolean;
 }
 
+/** For a character, who learns neither what shut the store nor that anyone is archived. */
+const SHUT_FOR_A_CHARACTER = {
+  content: 'That wing was closed before the pen could touch the page.',
+  opaque: 'The place where it is kept stopped taking changes before the turn was saved; its owner can see the reason in the Scriptorium.',
+} as const;
+
 const CLOSED_WHY = {
   shut: {
-    content: 'That wing was frozen, or in the hands of the converters, before the pen could touch the page.',
-    opaque: 'The document store it is in stopped taking changes before the turn was saved: it was frozen, or is being converted.',
+    content: 'That wing was frozen, or in the hands of the converters, or its owner gone to the archive, before the pen could touch the page.',
+    opaque: 'The document store it is in stopped taking changes before the turn was saved: it was frozen, is being converted, or belongs to a character who was archived.',
   },
   changed: {
     content: 'Another hand had been there in the interval, and a librarian does not scribble over fresh ink.',
@@ -231,7 +237,8 @@ export async function postClosedDocumentNotes(
       to: [SINGLE_USER_ID],
     });
   }
-  const why = reasons.size === 1 ? CLOSED_WHY[[...reasons][0]] : { content: `${CLOSED_WHY.shut.content} ${CLOSED_WHY.changed.content}`, opaque: `${CLOSED_WHY.shut.opaque} Or: ${CLOSED_WHY.changed.opaque}` };
+  const [shut, { changed }] = [SHUT_FOR_A_CHARACTER, CLOSED_WHY];
+  const why = reasons.size === 1 ? { shut, changed }[[...reasons][0]] : { content: `${shut.content} ${changed.content}`, opaque: `${shut.opaque} Or: ${changed.opaque}` };
   for (const callerId of new Set(callerIds)) {
     if (callerId === null) continue;
     await post(chatId, 'closed-document', {

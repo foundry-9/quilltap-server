@@ -132,6 +132,7 @@ beforeEach(async () => {
     docMountLinkMeta: { findByLinkIds: async () => new Map() },
     characters: {
       findByStorePointerRaw: async () => null,
+      findByStorePointerRawOrThrow: async () => OLIVE,
       findById: async () => OLIVE,
       findByIdRaw: async () => OLIVE,
     },

@@ -43,6 +43,7 @@ describe('summarizeStores', () => {
       mountType: 'obsidian',
       storeType: 'character',
       enabled: true,
+      ownerArchived: false,
       capabilities: expect.objectContaining({ canMoveIn: true, canMoveOut: true }),
     })
     expect(byId('off').capabilities).toMatchObject({ canMoveIn: false })
@@ -51,6 +52,11 @@ describe('summarizeStores', () => {
 })
 
 describe('eligibleStores', () => {
+  it.each(['move', 'copy', 'save', 'link'] as const)('does not offer the vault of an archived character for a %s (S10.P8)', (mode) => {
+    const [vault, open] = summarizeStores([{ ...row('tomb', 'A vault', { storeType: 'character' }), ownerArchived: true }, row('open', 'B vault', { storeType: 'character' })])
+    expect(ids(eligibleStores([vault, open], mode, byId('db')))).toEqual(['open'])
+  })
+
   it.each(['move', 'copy', 'save'] as const)('offers every store that can receive a %s', (mode) => {
     expect(ids(eligibleStores(stores, mode, byId('fs')))).toEqual(['db2', 'obs', 'fs', 'db'])
   })

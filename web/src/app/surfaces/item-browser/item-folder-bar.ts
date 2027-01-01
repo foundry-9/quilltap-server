@@ -6,8 +6,8 @@ import { Autofocus } from '../../ui/autofocus';
 
 /**
  * The folder bar of a folder-of-items browser: the breadcrumb (root, the
- * borrowed tier when inside one, then each folder), and, where folders are
- * managed, New folder and Select. While searching it says so instead.
+ * borrowed tier when inside one, then each folder), and New folder and Select
+ * where each is offered. While searching it says so instead.
  */
 @Component({
   selector: 'qt-item-folder-bar',
@@ -47,9 +47,9 @@ import { Autofocus } from '../../ui/autofocus';
           }
         }
       </nav>
-      @if (managed()) {
+      @if (canMakeFolder() || selectable()) {
         <div class="flex items-center gap-1">
-          @if (!searching()) {
+          @if (canMakeFolder() && !searching()) {
             <button
               type="button"
               class="qt-button-ghost qt-button-sm"
@@ -57,13 +57,15 @@ import { Autofocus } from '../../ui/autofocus';
               [disabled]="newFolderOpen()"
             >New folder</button>
           }
-          <button
-            type="button"
-            class="qt-button-sm"
-            [class]="selectMode() ? 'qt-button-secondary' : 'qt-button-ghost'"
-            [attr.aria-pressed]="selectMode()"
-            (click)="selectToggled.emit()"
-          >Select</button>
+          @if (selectable()) {
+            <button
+              type="button"
+              class="qt-button-sm"
+              [class]="selectMode() ? 'qt-button-secondary' : 'qt-button-ghost'"
+              [attr.aria-pressed]="selectMode()"
+              (click)="selectToggled.emit()"
+            >Select</button>
+          }
         </div>
       }
     </div>
@@ -78,8 +80,10 @@ export class ItemFolderBar {
   /** The borrowed tier's label, or null in the browser's own tier. */
   readonly tierLabel = input.required<string | null>();
   readonly currentFolder = input.required<string>();
-  /** Folder controls shown (the tier being browsed is the browser's own). */
-  readonly managed = input.required<boolean>();
+  /** New folder is offered. */
+  readonly canMakeFolder = input.required<boolean>();
+  /** Select is offered. */
+  readonly selectable = input.required<boolean>();
   readonly newFolderOpen = input.required<boolean>();
   readonly selectMode = input.required<boolean>();
   /** `data-testid`, e.g. `wardrobe-folder-bar`. */

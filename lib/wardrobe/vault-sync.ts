@@ -28,6 +28,7 @@ import { hasLinkedVault } from '@/lib/characters/vault/parsers';
 import { isWardrobeItemDocument, wardrobeItemFileName } from '@/lib/wardrobe/vault-parsers';
 import { readCharacterVaultWardrobe } from '@/lib/wardrobe/vault-readers';
 import { projectArrayIntoVaultFolder, type ProjectionResult } from '@/lib/mount-index/vault-projection';
+import { asOneChange } from '@/lib/process/one-change';
 import { besideToolCall } from '@/lib/process/tool-call';
 import { getErrorMessage } from '@/lib/error-utils';
 
@@ -132,11 +133,21 @@ export interface ProjectVaultWardrobeOptions {
  *
  * Answers the files it was to remove and could not, the legacy one included.
  */
-export async function projectVaultWardrobe(
+export function projectVaultWardrobe(
   mountPointId: string,
   characterId: string,
   items: readonly WardrobeItem[],
   opts: ProjectVaultWardrobeOptions = {},
+): Promise<ProjectionResult> {
+  // The legacy file goes only with the files that took its place.
+  return asOneChange(() => writeVaultWardrobe(mountPointId, characterId, items, opts));
+}
+
+async function writeVaultWardrobe(
+  mountPointId: string,
+  characterId: string,
+  items: readonly WardrobeItem[],
+  opts: ProjectVaultWardrobeOptions,
 ): Promise<ProjectionResult> {
   const slugByItemId = buildSlugByItemIdMap(items);
   // Files that lose an id to another file are the operator's (a Scriptorium

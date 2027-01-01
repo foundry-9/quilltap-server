@@ -215,6 +215,7 @@ type PageDialog = 'avatar' | 'upload' | 'wizard' | 'optimize' | 'external-prompt
       <qt-rehydrate-bundle-dialog
         [characterName]="name"
         [bundleFileId]="bundleId"
+        [warnings]="wakeWarnings()"
         (discarded)="onBundleDiscarded()"
         (closed)="leftoverBundleId.set(null)"
       />
@@ -277,6 +278,7 @@ export class LoadedCharacterPage {
   protected readonly applyWizard = injectApplyWizard(() => this.invalidateLists());
   protected readonly rehydrating = signal(false);
   protected readonly leftoverBundleId = signal<string | null>(null);
+  protected readonly wakeWarnings = signal<readonly string[]>([]);
 
   constructor() {
     this.page.connect({
@@ -486,7 +488,10 @@ export class LoadedCharacterPage {
           ? `${name} is awake again — ${restored.memories} memories, ${restored.documents} papers and ${restored.blobs} photographs unpacked.`
           : `${name} is awake again.`,
       );
+      // The dialog says them, and stays until it is read; without a bundle there is no dialog.
+      this.wakeWarnings.set(answer.warnings ?? []);
       if (answer.archiveBundleFileId) this.leftoverBundleId.set(answer.archiveBundleFileId);
+      else for (const warning of answer.warnings ?? []) this.toasts.warning(warning);
     } finally {
       this.rehydrating.set(false);
     }

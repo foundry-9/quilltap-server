@@ -270,6 +270,50 @@ describe('LibraryBrowser', () => {
     expect(page().querySelector('[role="dialog"]')).toBeNull();
   });
 
+  it('offers what may be taken out of an archived character’s vault, and nothing that puts something in', async () => {
+    const vault = { ...store('mp-shelf', 'Cog Shelf', { storeType: 'character' }), ownerArchived: true };
+    open(storeView('mp-shelf'), {
+      'GET /api/v1/mount-points': { mountPoints: [vault, store('mp-attic', 'Attic')] },
+      'GET /api/v1/mount-points/mp-shelf': { mountPoint: { ...vault, capabilities: { ...CAPABILITIES, canWrite: false, canCreateFolder: false, canMoveIn: false } } },
+    });
+    await vi.waitFor(() => expect(rows()).toHaveLength(2));
+    const offered = async (of: string) => {
+      await press(of);
+      const items = [...page().querySelectorAll('[role="menuitem"]')].map((item) => item.textContent?.trim());
+      await press(of);
+      return items;
+    };
+    expect(await offered('Actions for notes.md')).toEqual(['Open', 'Move to…', 'Copy to…', 'Hard link to…', 'Download', 'Delete']);
+    expect(await offered('Folder actions for drafts')).toEqual(['Move to…', 'Copy to…', 'Delete']);
+    expect(button('New folder')).toBeUndefined();
+    expect(page().querySelector('input[aria-label="Upload files into this folder"]')).toBeNull();
+
+    await press('Select');
+    for (const name of ['Move…', 'Copy…', 'Delete']) expect(button(name), name).toBeTruthy();
+    page().querySelector<HTMLInputElement>('input[aria-label="Select notes.md"]')!.click();
+    await fixture.whenStable();
+    await press('Move…');
+    await vi.waitFor(() => expect(page().querySelector('[role="dialog"] select')).not.toBeNull());
+    expect([...page().querySelectorAll('[role="dialog"] option')].map((o) => o.textContent)).toEqual(['Attic']);
+  });
+
+  it('keeps the one file an archived character cannot be woken without, alone and in a selection', async () => {
+    const vault = { ...store('mp-shelf', 'Cog Shelf', { storeType: 'character' }), ownerArchived: true };
+    open(storeView('mp-shelf'), {
+      'GET /api/v1/mount-points': { mountPoints: [vault, store('mp-attic', 'Attic')] },
+      'GET /api/v1/mount-points/mp-shelf': { mountPoint: { ...vault, capabilities: { ...CAPABILITIES, canWrite: false, canCreateFolder: false, canMoveIn: false } } },
+      'GET /api/v1/mount-points/mp-shelf/files': { files: [file('notes.md'), file('properties.json')], folders: [] },
+    });
+    await vi.waitFor(() => expect(rows()).toHaveLength(2));
+    await press('Actions for properties.json');
+    expect([...page().querySelectorAll('[role="menuitem"]')].map((item) => item.textContent?.trim())).toEqual(['Open', 'Copy to…', 'Hard link to…', 'Download']);
+    await press('Actions for properties.json');
+    await press('Select');
+    for (const name of ['notes.md', 'properties.json']) page().querySelector<HTMLInputElement>(`input[aria-label="Select ${name}"]`)!.click();
+    await fixture.whenStable();
+    expect([button('Move…'), button('Copy…')?.textContent?.trim(), button('Delete')]).toEqual([undefined, 'Copy…', undefined]);
+  });
+
   it('names what the copy of a folder left behind', async () => {
     const leftOut = ['drafts/a.blend', 'drafts/b.blend', 'drafts/c.blend', 'drafts/twin.md'];
     open(storeView('mp-shelf'), { 'POST /api/v1/mount-points/mp-shelf?action=copy-folder': { files: 2, leftOut } });

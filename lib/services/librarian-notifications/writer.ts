@@ -713,7 +713,7 @@ export function buildEditRefusedContent(params: LibrarianEditRefusedAnnouncement
   const { displayTitle, filePath, mountPoint } = params;
   const pathDetails = librarianUri('document_store', mountPoint, filePath);
   if (params.reason === 'shut') {
-    return `The Librarian regrets to report that the change lately announced to ${params.isFolder ? 'the shelf ' : ''}"${displayTitle}" in ${scopeLabel('document_store', mountPoint)} never, in the event, took place. That wing of the library was closed in the interval, by order of the management, and no pen is admitted while the shutters are down. Everything within stands precisely as it stood before (${pathDetails}); pray wait until the doors are opened again before renewing the attempt.`;
+    return `The Librarian regrets to report that the change lately announced to ${params.isFolder ? 'the shelf ' : ''}"${displayTitle}" in ${scopeLabel('document_store', mountPoint)} never, in the event, took place. That wing of the library was closed in the interval, by order of the management, and no pen is admitted while the shutters are down (${pathDetails}). She speaks of that change alone: a volume struck off or carried out in the same hour may be gone all the same. Pray wait until the doors are opened again before renewing the attempt.`;
   }
   if (params.reason === 'gone') {
     return `The Librarian regrets to report that an alteration lately announced to "${displayTitle}" in ${scopeLabel('document_store', mountPoint)} was never, in the event, bound into the volume, for the volume itself had quitted its shelf in the interval: struck from the catalogue, rechristened, or carried off to another alcove. A librarian does not conjure a departed book back into being merely to scribble in it, and so nothing has been set down at the old address (${pathDetails}). Pray discover where it has gone, if indeed it has gone anywhere at all, before attempting the change again.`;
@@ -746,7 +746,7 @@ export function buildEditRefusedOpaqueContent(params: LibrarianEditRefusedAnnoun
   const { displayTitle, filePath, mountPoint } = params;
   const pathDetails = librarianUri('document_store', mountPoint, filePath);
   if (params.reason === 'shut') {
-    return `Change not saved: the change to the ${params.isFolder ? 'folder' : 'file'} "${displayTitle}" in ${scopeLabel('document_store', mountPoint)} announced earlier was not made, because that document store stopped taking changes in the meantime: it was frozen, or a conversion of it began. Nothing in it was changed (${pathDetails}). Do not try again until the store can be changed again.`;
+    return `Change not saved: the change to the ${params.isFolder ? 'folder' : 'file'} "${displayTitle}" in ${scopeLabel('document_store', mountPoint)} announced earlier was not made, because that document store stopped taking changes in the meantime (${pathDetails}). Its owner can see the reason in the Scriptorium. This is about that change only: something deleted from the store or moved out of it in the same turn may be gone. Do not try again until the store can be changed again.`;
   }
   if (params.reason === 'gone') {
     return `Edit not saved: an edit to "${displayTitle}" in ${scopeLabel('document_store', mountPoint)} announced earlier was not saved, because the document had been deleted, renamed or moved in the meantime. Nothing was written at the old address (${pathDetails}). Find out whether the document still exists, and where, before editing it again.`;

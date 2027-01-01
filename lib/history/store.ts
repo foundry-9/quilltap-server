@@ -14,7 +14,7 @@
 
 import { getRepositories } from '@/lib/repositories/factory'
 import { resolveOwnerStore } from '@/lib/mount-index/reach'
-import { assertStoreWritable } from '@/lib/mount-index/capabilities'
+import { storeRefusalNow } from '@/lib/mount-index/archived-owner'
 import { PathResolutionError, resolveDocEditPath, type ResolvedPath } from '@/lib/doc-edit/path-resolver'
 import {
   ensureDocument,
@@ -84,8 +84,7 @@ export async function historyStoreRefusal(mountPointId: string): Promise<string 
   try {
     const row = await getRepositories().docMountPoints.findById(mountPointId)
     if (!row) return 'The store is missing.'
-    assertStoreWritable(row, 'write')
-    return null
+    return await storeRefusalNow(row, 'write')
   } catch (error) {
     // The database did not answer, so the store refuses nothing.
     if (isReadFailure(error)) throw error

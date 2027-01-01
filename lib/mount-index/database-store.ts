@@ -40,6 +40,7 @@ import { afterChange } from './after-change';
 import { DatabaseStoreError } from './database-store-error';
 import type { StoreWriteVerb } from './capabilities';
 import { linkedStoreShutError } from './file-op-error';
+import { sourceChanged } from './move-file-on-disk';
 import { getErrorMessage } from '@/lib/error-utils';
 import { isJobChild } from '@/lib/process/runtime';
 import { yieldToEventLoop } from '@/lib/utils/sleep';
@@ -498,6 +499,9 @@ export async function writeDatabaseDocument(
 // DELETE
 // ============================================================================
 
+/** What was read of a link, without its id: a repository takes that by itself. */
+const readOf = ({ linkId: _linkId, ...read }: ReadOfLink & { linkId: string }): ReadOfLink => read;
+
 /**
  * Delete the file at a path. False when nothing is there, or when it went while
  * this looked; nothing is announced then. A delete that fails throws, and
@@ -543,7 +547,7 @@ export async function deleteDatabaseDocument(
   const afterLint = await lintInventoryChange({ kind: 'delete', mountPointId, relativePath: rel });
   const read = opts?.onlyIf;
   const rest: [RemovedFileOrigin?, { onlyIf: ReadOfLinkAt }?] = read
-    ? [origin, { onlyIf: { fileId: read.fileId, descriptionUpdatedAt: read.descriptionUpdatedAt, mountPointId, relativePath: rel } }]
+    ? [origin, { onlyIf: { ...readOf(read), mountPointId, relativePath: rel } }]
     : origin ? [origin] : [];
   // Undefined in the job child, whose delete is only buffered: it counts as made.
   const deleted: DeletedLink | undefined = await repos.docMountFileLinks.deleteWithGC(link.id, ...rest);
@@ -684,13 +688,14 @@ async function destinationFolderId(mountPointId: string, rel: string, made?: str
  * - The old path and the file's policy go with the move (`MovedFileOrigin`):
  *   in the job child it is only buffered, and the parent has nothing else to
  *   name the file by if it is deleted before the job commits (#1120).
- * - `puttingBack` is for undoing a move: the file goes where it was, also when
- *   its folder and a file have one path, as an earlier version could leave them.
+ * - `back` is for undoing a move: the file goes where it was, also when
+ *   its folder and a file have one path, as an earlier version could leave them. It
+ *   says which link that was and what it held; any other file stays (`sourceChanged`).
  */
 export async function moveDatabaseFile(
   from: DatabaseFileLocation,
   to: DatabaseFileLocation,
-  { puttingBack = false }: { puttingBack?: boolean } = {},
+  { back }: { back?: ReadOfLink & { linkId: string } } = {},
 ): Promise<DocMountFileLinkWithContent | null> {
   const repos = getRepositories();
   const fromRel = normaliseRelativePath(from.relativePath);
@@ -708,6 +713,7 @@ export async function moveDatabaseFile(
   if (!file) {
     throw new DatabaseStoreError(`Source file not found: ${fromRel}`, 'NOT_FOUND');
   }
+  if (back && file.link.id !== back.linkId) throw sourceChanged(fromRel);
   assertNameSuitsContent(!!file.document, fromRel, toRel);
 
   const caseOnlyRename = sameStore && fromRel !== toRel && sameStorePath(fromRel, toRel);
@@ -717,7 +723,7 @@ export async function moveDatabaseFile(
     });
   } else if (await repos.docMountFileLinks.findByMountPointAndPath(to.mountPointId, toRel)) {
     throw new DatabaseStoreError(`Target already exists: ${toRel}`, 'CONFLICT');
-  } else if (!puttingBack) {
+  } else if (!back) {
     await assertRoomInStore(to.mountPointId, toRel, 'file', { leavingLinkId: file.link.id });
   }
 
@@ -744,7 +750,8 @@ export async function moveDatabaseFile(
     relativePath: file.link.relativePath,
     characterRead: file.link.allowCharacterRead !== false,
     madeFolderIds,
-  });
+  }, ...(back ? [{ ...readOf(back), mountPointId: from.mountPointId, relativePath: fromRel }] : []));
+  if (back && moved === null) throw sourceChanged(fromRel);
 
   if (sameStore) {
     emitDocumentMoved({ mountPointId: from.mountPointId, fromRelativePath: fromRel, toRelativePath: toRel });

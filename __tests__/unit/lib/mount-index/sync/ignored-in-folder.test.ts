@@ -16,7 +16,6 @@ import type { SyncAction, SyncOptions } from '@/lib/mount-index/sync/types';
 
 jest.mock('@/lib/repositories/factory');
 jest.mock('@/lib/mount-index/store-row-counts', () => ({ countStoreLinks: () => 0, countStoreFolders: () => 0 }));
-jest.mock('@/lib/mount-index/character-vault', () => ({ getArchivedCharacterVaultMountPointIds: async () => [] }));
 jest.mock('@/lib/mount-index/persistent-target', () => ({ checkPersistentTarget: async () => ({ persistent: true }) }));
 jest.mock('@/lib/mount-index/sync/apply-store', () => ({ applyStoreAction: jest.fn(), readStoreBytes: jest.fn() }));
 
