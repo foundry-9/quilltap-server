@@ -142,6 +142,12 @@ const onRoom = { ...onChat, make: room, route: postRoom as Route, ownCatch: true
 const byTag = async () => ({ tagId: await tag() })
 const byCharacter = async () => ({ characterId: await character() })
 const byChat = async () => ({ chatId: await chat() })
+/** A chat that is in the project the request names. */
+const byChatIn = async (projectId: string) => {
+  const chatId = await chat()
+  await repos().chats.update(chatId, { projectId })
+  return { chatId }
+}
 
 const SAVES: Save[] = [
   { what: 'a tag', repo: 'tags', table: 'tags', method: 'update', route: putTag as Route, body: { quickHide: true }, make: tag },
@@ -229,7 +235,7 @@ const SAVES: Save[] = [
   { ...onProject, what: 'the tools of a project', action: 'update-tool-settings', body: { defaultDisabledTools: [], defaultDisabledToolGroups: [] } },
   { ...onProject, what: 'the state of a project', route: putProject as Route, verb: 'PUT', action: 'set-state', body: { state: { lamps: 2 } } },
   { ...onProject, repo: 'chats', table: 'chats', what: 'a chat in a project', action: 'add-chat', body: byChat },
-  { ...onProject, repo: 'chats', table: 'chats', what: 'a chat taken out of a project', route: deleteProject as Route, verb: 'DELETE', action: 'remove-chat', body: byChat },
+  { ...onProject, repo: 'chats', table: 'chats', what: 'a chat taken out of a project', route: deleteProject as Route, verb: 'DELETE', action: 'remove-chat', body: byChatIn },
   { ...onGroup, what: 'a group whose state is cleared', route: deleteGroup as Route, verb: 'DELETE', action: 'reset-state', ownCatch: true },
 
   { ...onConnection, what: 'a tag on a connection profile', method: 'addTag', action: 'add-tag', body: byTag, ok: 201 },

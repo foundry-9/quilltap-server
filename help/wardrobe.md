@@ -334,7 +334,7 @@ Characters with the right permissions change their own clothes in a chat with th
 - **wardrobe_take_off**: removes items, as an ordered list. Modes: `remove` (take off a worn item across its slots, optionally one slot only) or `clear_slot` (empty one slot).
 - **wardrobe_history**: lists the outfits worn in this chat (see below).
 - **wardrobe_rollback**: returns to an earlier outfit by number, or one step back.
-- **wardrobe_create**: creates a garment, or an outfit from `component_item_ids` or `component_titles`. It accepts a Portrait Cue (`image_prompt`), `equip_now`, and a `recipient` to give the item to another character in the chat.
+- **wardrobe_create**: creates a garment, or an outfit from `component_item_ids` or `component_titles`. It accepts a Portrait Cue (`image_prompt`), `equip_now`, and a `recipient` to give the item to another character in the chat. If two other characters in the chat go by that name, nothing is made and the character is told so.
 - **wardrobe_update**: changes an item the character owns. Only the fields supplied change.
 - **wardrobe_archive**: retires an item the character owns. Characters cannot delete permanently; only you can.
 

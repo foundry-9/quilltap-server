@@ -131,7 +131,7 @@ export const TOOL_FORM_FIELDS: Readonly<Record<string, Readonly<Record<string, T
   wardrobe_list: { type_filter: { source: 'static', options: WARDROBE_SLOTS } },
   wardrobe_read: { item_id: { source: 'wardrobe', which: 'reachable', label: 'Wardrobe item' } },
   wardrobe_create: {
-    recipient: { source: 'cast' },
+    recipient: { source: 'cast', acceptsId: true },
     component_item_ids: { source: 'wardrobe', which: 'reachable' },
   },
   wardrobe_update: {

@@ -69,7 +69,7 @@ export const projects = defineResource({
         default: destructive('Delete a project, detaching its chats and files; answers the stores whose files name it still, each with the reason (frozen, converting or unwritable)', { response: 'DeletedFromFilesResponse' }),
         actions: {
           'remove-character': write('Remove a character from the roster', { input: removeCharacterSchema }),
-          'remove-chat': write('Take a chat out of the project', { input: removeChatSchema }),
+          'remove-chat': write('Take a chat out of the project; 409 when it is not in this project, and it stays where it is', { input: removeChatSchema }),
           'remove-file': write("Move a file out of the project's store into Quilltap Uploads", { input: removeFileSchema }),
           'reset-state': destructive("Clear the project's state, returning the previous state"),
         },

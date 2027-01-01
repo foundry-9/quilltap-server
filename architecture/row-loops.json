@@ -76,7 +76,6 @@
     "lib/import/quilltap-import/reconcile.ts": 21,
     "lib/import/sillytavern-import-service.ts": 4,
     "lib/inventory/equip.ts": 2,
-    "lib/inventory/give.ts": 1,
     "lib/memory/admission/consolidation-writes.ts": 7,
     "lib/memory/admission/links.ts": 1,
     "lib/memory/admission/neighbours.ts": 3,

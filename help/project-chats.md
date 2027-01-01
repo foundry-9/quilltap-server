@@ -47,7 +47,7 @@ A message such as "Chat moved to" the project's name confirms the change. The ch
 Use either of these. The chat is not deleted.
 
 - In the chat, open the **Assign to Project** dialog as above, choose **No project** and click **Save**.
-- On the project page, use the remove action on the chat's card in the **Chats** section.
+- On the project page, use the remove action on the chat's card in the **Chats** section. If the chat has since been moved to another project, or is already out of this one, it stays as it is and a message says that it is not in this project.
 
 ## Finding Project Chats
 

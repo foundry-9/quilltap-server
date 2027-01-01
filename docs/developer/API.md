@@ -365,7 +365,7 @@ Only the chat actions for wardrobe-adjacent families and the operator's seat are
 
 - `GET /api/v1/chats/[id]?action=inventory` answers `{ inventory, projectId }`, keyed by character id: each entry has `equipped` (resolved objects) and `kits` (`'all' | 'some' | 'none'` per kit) for every seated character.
 - `inventory-equip` / `inventory-unequip` take `{ characterId, ids }` (objects or kits) and post one Pascal line per call. Equip answers `{ equipped, created, skipped, alreadyEquipped }`; unequip `{ unequipped, notEquipped }`. `inventory-reset-defaults` clears the character's entry and re-applies the equipped-by-default set.
-- `inventory-give` is the same give the `inventory_give` tool makes (`giveInventoryItem`, `lib/inventory/give.ts`): the file moves to the receiver's vault keeping its id, the giver stops carrying it in every chat, and Pascal posts one line. Answers `{ item, recipient: { id, name } }`. 409 `NOT_GIVABLE` (not the giver's own, a kit, the giver themselves, an archived or unseated receiver) or `KIT_STRANDED`; an unseated giver is 400 `NOT_A_PARTICIPANT`.
+- `inventory-give` is the same give the `inventory_give` tool makes (`giveInventoryItem`, `lib/inventory/give.ts`): the file moves to the receiver's vault keeping its id, the giver stops carrying it in every chat, and Pascal posts one line. Answers `{ item, recipient: { id, name } }`. 409 `NOT_GIVABLE` (not the giver's own, a kit, the giver themselves, an archived or unseated receiver, a name that more than one character in the chat goes by) or `KIT_STRANDED`; an unseated giver is 400 `NOT_A_PARTICIPANT`.
 
 #### Atlas mentions
 
@@ -1571,7 +1571,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `d2a01ecece47c08b6682ceeb0e8bcf2e88060cba5c94dc0be3047807e317443b`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `a5edb0aeb485570f62035a5499b85889d44092804d79a553c5ddc3644be87af1`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -3325,7 +3325,7 @@ Stored files as gallery entries: the /photos view, the user's saved pictures and
 | PUT | `set-state` | write | Replace the project's state |  | json |
 | DELETE | — | destructive | Delete a project, detaching its chats and files; answers the stores whose files name it still, each with the reason (frozen, converting or unwritable) |  | json |
 | DELETE | `remove-character` | write | Remove a character from the roster |  | json |
-| DELETE | `remove-chat` | write | Take a chat out of the project |  | json |
+| DELETE | `remove-chat` | write | Take a chat out of the project; 409 when it is not in this project, and it stays where it is |  | json |
 | DELETE | `remove-file` | write | Move a file out of the project's store into Quilltap Uploads |  | json |
 | DELETE | `reset-state` | destructive | Clear the project's state, returning the previous state |  | json |
 

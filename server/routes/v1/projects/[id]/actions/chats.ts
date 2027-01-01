@@ -10,7 +10,7 @@ import { exists, enrichWithDefaultImage } from '@/lib/api/middleware';
 import { resolveStoredFileImage } from '@/lib/files/stored-file-ref';
 import { readPagination } from '@/lib/api/query-params';
 import { logger } from '@/lib/logger';
-import { notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
+import { conflict, notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { addChatSchema, removeChatSchema } from '@/lib/api/contract/schemas/projects';
 import type { RequestContext } from '@/lib/api/middleware';
 import { byChatActivityDesc } from '@/lib/chat/chat-activity';
@@ -177,7 +177,15 @@ export async function handleRemoveChat(
   const body = await req.json();
   const { chatId } = removeChatSchema.parse(body);
 
-  // Remove projectId from chat
+  // A page may show a chat that has since been moved: what is taken out is this
+  // project's chat and no other's. A failed read is not "no such chat".
+  const chat = await withStrictRepositoryFailures(() => repos.chats.findById(chatId));
+  if (!chat) return notFound('Chat');
+  if (chat.projectId !== projectId) {
+    logger.debug('[Projects v1] Chat is not in this project; left where it is', { projectId, chatId, inProject: chat.projectId ?? null });
+    return conflict('That chat is not in this project');
+  }
+
   if (!(await repos.chats.update(chatId, { projectId: null }))) return notFound('Chat');
 
   logger.info('[Projects v1] Chat removed from project', { projectId, chatId });

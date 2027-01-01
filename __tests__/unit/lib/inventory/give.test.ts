@@ -114,4 +114,36 @@ describe('resolveGiveReceiver', () => {
     expect(stranger).toBeInstanceOf(InventoryGiveRefusal)
     expect(stranger).toMatchObject({ code: 'NOT_GIVABLE', status: 409 })
   })
+
+  /** Seat these characters, in this order, in the chat the giver (Vivienne) is in. */
+  const seat = (...characterIds: string[]) => {
+    state.chats.get('chat-1')!.participants = characterIds.map((characterId, displayOrder) => (
+      { id: `p-${characterId}`, characterId, type: 'CHARACTER', status: 'active', displayOrder }))
+  }
+
+  it('refuses a name that two others share, and gives to neither', async () => {
+    addCharacter('c-marcus-2', 'marcus ')
+    seat('c-viv', 'c-marcus', 'c-marcus-2')
+    const refused = await resolveGiveReceiver(repos(), chat(), 'c-viv', 'Marcus').catch((e) => e)
+    expect(refused).toBeInstanceOf(InventoryGiveRefusal)
+    expect(refused).toMatchObject({ code: 'NOT_GIVABLE', status: 409, message: expect.stringMatching(/More than one character/) })
+    // Who they are is not for the giver to learn from a refusal.
+    expect(JSON.stringify({ message: refused.message, details: refused.details })).not.toMatch(/c-marcus/)
+    // An id still says which.
+    expect(await resolveGiveReceiver(repos(), chat(), 'c-viv', 'c-marcus-2')).toEqual({ id: 'c-marcus-2', name: 'marcus ' })
+  })
+
+  it('takes a giver who shares the name to mean the other one, wherever they sit', async () => {
+    addCharacter('c-viv-2', 'Vivienne')
+    for (const order of [['c-viv', 'c-viv-2'], ['c-viv-2', 'c-viv']]) {
+      seat(...order)
+      expect(await resolveGiveReceiver(repos(), chat(), 'c-viv', 'vivienne')).toEqual({ id: 'c-viv-2', name: 'Vivienne' })
+    }
+  })
+
+  it('takes the one who can receive when the other of the name is archived', async () => {
+    addCharacter('c-old-2', 'Oldwyn')
+    seat('c-viv', 'c-old', 'c-old-2')
+    expect(await resolveGiveReceiver(repos(), chat(), 'c-viv', 'Oldwyn')).toEqual({ id: 'c-old-2', name: 'Oldwyn' })
+  })
 })

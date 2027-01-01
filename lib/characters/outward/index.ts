@@ -27,5 +27,6 @@ export {
 } from './cast'
 export { loadSpeakerNames, nameInForce, everySpeakerName, type SpeakerNames } from '@/lib/chat/speaker-names'
 export { seatNameTerms, loadSeatNameTerms, type SeatNameTerms } from './seat-names'
+export { findReceivingSeat, matchSeatsByOutwardName, severalGoByMessage, type ReceivingSeat } from './receiving-seat'
 export { outwardOfDisguise, disguisePhysicalDescription } from './disguised'
 export { EMPTY_DISGUISE_LEDGER } from '@/lib/disguises/ledger'

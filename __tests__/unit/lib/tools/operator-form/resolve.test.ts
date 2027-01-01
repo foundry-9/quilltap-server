@@ -136,6 +136,16 @@ describe('inventory_give', () => {
   })
 })
 
+describe('a receiver whose name another shares', () => {
+  it.each([['inventory_give', 'to'], ['wardrobe_create', 'recipient']])('%s is sent the id, because the name is refused', async (tool, field) => {
+    addCharacter('c-marcus-2', 'Marcus')
+    addChat('chat-1', [{ characterId: 'c-viv' }, { characterId: 'c-marcus' }, { characterId: 'c-marcus-2' }])
+    const choices = (await choicesFor(tool))[field]
+    expect(labels(choices)).toEqual(['Marcus', 'Marcus'])
+    expect(values(choices).sort()).toEqual(['c-marcus', 'c-marcus-2'])
+  })
+})
+
 describe('equip and unequip', () => {
   it('offers what is not yet carried to take up, and what is carried to set down', async () => {
     const viv = await loc('character', 'c-viv')

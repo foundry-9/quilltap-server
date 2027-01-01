@@ -166,7 +166,7 @@ A whisper is a private message that only its sender and its recipient can see.
 
 **You whisper to a character.** When three or more participants are active, a speech-bubble icon (**Whisper to** the character) appears on each card. Click it, type your message in the dialog, and click **Whisper**. It is visible only to you and that character.
 
-**Characters whisper to each other.** Characters whose model supports tool calling have a `whisper` tool. They use it to send a private note to another character by name.
+**Characters whisper to each other.** Characters whose model supports tool calling have a `whisper` tool. They use it to send a private note to another character by name. If two others in the chat go by that name, the whisper is refused. A character who shares a name with one other character whispers to the other one.
 
 **Who answers.** The character you whispered to answers once, and then the floor returns to you. The other characters do not treat a whisper as their cue to speak. If you whisper while a round is in progress, the whisper waits until the round ends.
 

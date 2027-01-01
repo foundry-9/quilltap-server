@@ -756,3 +756,76 @@ describe('wardrobe tool handlers', () => {
     })
   })
 })
+
+// ──────────────────────────────────────────── wardrobe_create, a gift by name
+
+describe('wardrobe_create for a recipient', () => {
+  const { useFakeRepositories } = require('@/__tests__/helpers/fake-repositories')
+
+  const people: Record<string, { id: string; name: string; aliases: string[]; archivedAt: string | null }> = {
+    'char-caller': { id: 'char-caller', name: 'Sam', aliases: [], archivedAt: null },
+    'char-sam': { id: 'char-sam', name: 'Sam', aliases: [], archivedAt: null },
+    'char-sam-2': { id: 'char-sam-2', name: 'sam', aliases: [], archivedAt: null },
+    'char-odile': { id: 'char-odile', name: 'Odile', aliases: [], archivedAt: null },
+  }
+  const create = jest.fn(async (item: unknown) => item)
+
+  /** `wardrobe_create` called by `caller` in a chat that seats these characters in this order. */
+  const give = async (caller: string, recipient: string, seated: string[]) => {
+    jest.clearAllMocks()
+    useFakeRepositories({
+      chats: {
+        findById: async () => ({
+          id: 'chat-1', projectId: null,
+          participants: seated.map((characterId, displayOrder) => (
+            { id: `seat-${characterId}`, type: 'CHARACTER', characterId, status: 'active', controlledBy: 'llm', displayOrder })),
+        }),
+      },
+      characters: {
+        findByIds: async (ids: string[]) => ids.map((id) => people[id]),
+        findByIdRaw: async (id: string) => people[id] ?? null,
+      },
+      disguiseTimeline: { findByChatId: async () => [] },
+      wardrobe: { findByCharacterId: async () => [], readSharedTiers: async () => [] },
+    })
+    tieredMountPool.resolveGroupMountsForCharacter.mockResolvedValue({ groups: [], unread: [] })
+    tieredMountPool.resolveProjectMountPointIds.mockResolvedValue({ mountPointIds: [], unread: [] })
+    getGeneralMountPointId.mockResolvedValue(GENERAL_MOUNT)
+    mockMaybeQueueImage.mockResolvedValue(undefined)
+    resolveWardrobeLocation.mockResolvedValue({ scope: 'character', origin: { scope: 'character', id: 'x', name: '' }, create })
+    const result = await executeWardrobeCreateTool(
+      { title: 'Red Scarf', types: ['accessories'], recipient },
+      { userId: 'user-1', chatId: 'chat-1', characterId: caller },
+    )
+    return { result, givenTo: resolveWardrobeLocation.mock.calls.map(([, id]: [string, string]) => id) }
+  }
+
+  it('refuses a name that two others share, and makes nothing', async () => {
+    const { result, givenTo } = await give('char-odile', 'Sam', ['char-odile', 'char-sam', 'char-sam-2'])
+    expect(result).toMatchObject({ success: false, error: expect.stringMatching(/More than one character/) })
+    expect(result.error).not.toMatch(/char-sam/)
+    expect(givenTo).toEqual([])
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('takes a caller who shares the name to mean the other one', async () => {
+    const { result, givenTo } = await give('char-caller', 'Sam', ['char-caller', 'char-sam'])
+    expect(result).toMatchObject({ success: true, recipient_name: 'Sam' })
+    expect(givenTo).toEqual(['char-sam'])
+  })
+
+  it('still makes the item for a caller who names only themselves', async () => {
+    const { givenTo } = await give('char-caller', 'sam', ['char-caller', 'char-odile'])
+    expect(givenTo).toEqual(['char-caller'])
+  })
+
+  it('takes an id, which is what Run Tool sends when two share the name', async () => {
+    const { givenTo } = await give('char-odile', 'char-sam-2', ['char-odile', 'char-sam', 'char-sam-2'])
+    expect(givenTo).toEqual(['char-sam-2'])
+  })
+
+  it('says so when nobody goes by the name', async () => {
+    const { result } = await give('char-odile', 'Beatrix', ['char-odile', 'char-sam'])
+    expect(result).toMatchObject({ success: false, error: 'Could not find a character named "Beatrix" in this chat' })
+  })
+})

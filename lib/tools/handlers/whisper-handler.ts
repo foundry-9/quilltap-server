@@ -118,12 +118,16 @@ export async function executeWhisperTool(
     });
 
     // Match the name or any alias (case-insensitive).
-    const matches: Array<{ participantId: string; characterName: string }> = [];
+    let matches: Array<{ participantId: string; characterName: string }> = [];
     for (const { participantId, name, terms } of resolved) {
       if (terms.some(term => term.toLowerCase() === targetLower)) {
         matches.push({ participantId, characterName: name });
       }
     }
+
+    // A caller who shares the name means the other one.
+    const others = matches.filter(m => m.participantId !== context.callingParticipantId);
+    if (others.length > 0) matches = others;
 
     if (matches.length === 0) {
       const availableNames = resolved.map(r => r.name);

@@ -25,6 +25,7 @@ jest.mock('@/lib/tools/legacy/text-block-parser', () => ({
   stripTextBlockMarkers: jest.fn((text: string) => text),
 }))
 
+import { useFakeRepositories } from '@/__tests__/helpers/fake-repositories'
 import { getRepositories } from '@/lib/repositories/factory'
 import {
   executeWhisperTool,
@@ -302,6 +303,21 @@ describe('executeWhisperTool', () => {
 
     expect(result.success).toBe(false)
     expect(result.error).toContain('Ambiguous target')
+  })
+
+  it('takes a caller who shares the name to mean the other one', async () => {
+    const seat = (id: string, characterId: string) => ({ id, characterId, type: 'CHARACTER', status: 'active', controlledBy: 'llm' })
+    const repos = useFakeRepositories({
+      chats: {
+        findById: async () => ({ id: 'chat-1', participants: [seat('caller-p', 'char-1'), seat('target-p', 'char-2')] }) as never,
+        addMessage: async (_chatId, message) => message,
+      },
+      characters: { findByIds: async (ids) => ids.map(id => ({ id, name: 'Alice', aliases: [] })) as never },
+      disguiseTimeline: { findByChatId: async () => [] },
+    })
+    const result = await executeWhisperTool({ target: 'Alice', message: 'Not a word.' }, context)
+    expect(result).toMatchObject({ success: true, targetParticipantId: 'target-p' })
+    expect(repos.mocks.chats.addMessage).toHaveBeenCalledWith('chat-1', expect.objectContaining({ targetParticipantIds: ['target-p'] }))
   })
 
   it('handles case-insensitive character name matching', async () => {

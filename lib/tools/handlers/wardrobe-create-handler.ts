@@ -20,7 +20,7 @@
 
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
-import { loadOutwardCast, ROOM_VIEWER, seatViewer } from '@/lib/characters/outward';
+import { findReceivingSeat, severalGoByMessage, type ReceivingSeat } from '@/lib/characters/outward';
 import type {
   WardrobeCreateToolInput,
   WardrobeCreateToolOutput,
@@ -54,47 +54,20 @@ export class WardrobeCreateError extends Error {
 }
 
 /**
- * Resolve a recipient character ID from a name string by searching chat
- * participants as the calling character's seat knows them (the outward door).
- * The name alone matches, never an alias. Returns { characterId, characterName }
- * or null if not found.
+ * The character a gift is for, by the name the calling character knows them by
+ * or by id (Run Tool sends an id when two share a name). Null when the chat is gone.
  */
 async function resolveRecipientFromChat(
   chatId: string,
-  recipientName: string,
+  recipient: string,
   callerCharacterId: string,
-): Promise<{ characterId: string; characterName: string } | null> {
+): Promise<ReceivingSeat | null> {
   const repos = getRepositories();
   const chat = await repos.chats.findById(chatId);
   if (!chat) return null;
-
-  const participants = chat.participants;
-  if (!participants || !Array.isArray(participants)) return null;
-
-  const callerSeat = participants.find(p => p.characterId === callerCharacterId && p.status !== 'removed');
-  const cast = await loadOutwardCast(chat, callerSeat ? seatViewer(callerSeat.id) : ROOM_VIEWER);
-  logger.debug('Wardrobe create resolving recipient from the caller\'s cast', {
-    context: 'wardrobe-create-handler',
-    chatId,
-    viewer: cast.viewer.kind,
-  });
-
-  const normalizedSearch = recipientName.trim().toLowerCase();
-
-  for (const participant of participants) {
-    if (participant.status === 'removed') continue;
-    const charId = participant.characterId;
-    if (!charId) continue;
-
-    const seat = cast.seat(participant.id);
-    if (!seat) continue;
-
-    if (seat.outward.name.trim().toLowerCase() === normalizedSearch) {
-      return { characterId: charId, characterName: seat.outward.name };
-    }
-  }
-
-  return null;
+  const found = await findReceivingSeat(repos, chat, callerCharacterId, recipient);
+  logger.debug('Wardrobe create resolved the recipient', { context: 'wardrobe-create-handler', chatId, outcome: found.kind });
+  return found;
 }
 
 /**
@@ -201,8 +174,9 @@ export async function executeWardrobeCreateTool(
     if (recipient) {
       const resolved = await resolveRecipientFromChat(context.chatId, recipient, context.characterId);
 
-      if (!resolved) {
-        logger.warn('Wardrobe create recipient not found in chat', {
+      if (resolved?.kind !== 'found') {
+        const several = resolved?.kind === 'several';
+        logger.warn(several ? 'Wardrobe create recipient fits more than one character' : 'Wardrobe create recipient not found in chat', {
           context: 'wardrobe-create-handler',
           userId: context.userId,
           chatId: context.chatId,
@@ -213,12 +187,12 @@ export async function executeWardrobeCreateTool(
           item_id: '',
           title: '',
           equipped: false,
-          error: `Could not find a character named "${recipient}" in this chat`,
+          error: several ? severalGoByMessage(recipient) : `Could not find a character named "${recipient}" in this chat`,
         };
       }
 
       targetCharacterId = resolved.characterId;
-      recipientName = resolved.characterName;
+      recipientName = resolved.name;
     }
 
     // Keyed on the *target* character, not the caller: a gift is assembled from

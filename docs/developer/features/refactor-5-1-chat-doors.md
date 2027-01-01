@@ -108,11 +108,11 @@ Facts the design rests on, checked on HEAD:
 | L138 | medium | Deleting a conversation while a reply is being written leaves the reply stored with no chat | `server/routes/v1/chats/[id]/handlers/delete.ts` `handleDeleteChat` and three siblings | traced | S7.P27 |
 | L139 (#1583) | medium | "Delete and regenerate" on a message deletes the memories and regenerates none | `messages/[id]/route.ts` `DELETE` | traced | S7.P1 |
 | L140 | low | The same character can be seated twice, by adding or by merging | `lib/database/repositories/chats-participants.ops.ts` `addParticipant`; `lib/chat/apply-chat-merge.ts` | traced | S7.P20 |
-| L141 | low | Giving an object to a name two characters share silently picks the first | `lib/inventory/give.ts` (receiver resolution); the same loop in `lib/tools/handlers/wardrobe-create-handler.ts` | traced | S7.P8 |
+| L141 (#1619) | low | Giving an object to a name two characters share silently picks the first | `lib/inventory/give.ts` (receiver resolution); the same loop in `lib/tools/handlers/wardrobe-create-handler.ts` | traced | S7.P8 |
 | L142 | low | A pause pressed during the turn that spends the budget is overwritten | `autonomous-room-turn.ts` (end-of-run check) | traced | S7.P4 (#1568) |
 | L143 | low | Skipping a turn writes back the turn order read at the start of the request | `actions/turn.ts` `handleTurnAction` | traced | S7.P16 |
 | L144 | low | A chat renamed by hand during a room's summary fold gets the automatic title back | `lib/chat/auto-title.ts` `applyAutoTitle` | traced | S7.P18 |
-| L145 | low | Removing a chat from project A also takes it out of project B | `server/routes/v1/projects/[id]/actions/chats.ts` `handleRemoveChat` | traced | S7.P8 |
+| L145 (#1620) | low | Removing a chat from project A also takes it out of project B | `server/routes/v1/projects/[id]/actions/chats.ts` `handleRemoveChat` | traced | S7.P8 |
 | L146 (#1344) | low | Merging a conversation seats an archived character as active | `lib/chat/apply-chat-merge.ts` `applyChatMerge` | traced | S7.P6 |
 | L147 (#1345) | low | A returning character's connection profile is not checked | `actions/participants.ts` `handleAddParticipantAction` | traced | S7.P6 |
 | L148 (#1607) | low | A Courier turn that fails after the reply is saved stays paused, and the retry is refused | `messages/[messageId]/route.ts` `handleResolveExternalTurn` | traced | S7.P2 |
@@ -1000,3 +1000,20 @@ The Courier's paste. L129, L148 and L157 are closed. The order is now: read, cle
 - Left: between the second look at the waiting row and the save there is still the write that unpauses the chat. Of two requests that arrive at almost the same moment, both can be taken: the second paste then overwrites the first, and a cancel beside a paste can delete the reply just filed. `updateMessage` has no condition on what it replaces.
 - Left: when the delete of a cancel fails, the chat stays unpaused with the turn still waiting; only a paste pauses it again. The same state is left when that repeat pause fails too. The turn can still be settled from its bubble.
 - Left: the other actions of this route (the danger flags, saving a picture, "Try uncensored") still answer 404 for a chat that could not be read. They change nothing then. S1.P24 to S1.P28 make the finder throw.
+
+### S7.P8 — 2027-01-01
+
+Two people with one name, two projects. L141 and L145 failed before the fix and are closed. `findReceivingSeat` (`lib/characters/outward/receiving-seat.ts`) answers who a hand-over by name means, for `inventory_give`, its route and `wardrobe_create`; `matchSeatsByOutwardName` is its pure half. `remove-chat` answers 409 for a chat that is not in the project.
+
+- **Departure: both callers share the whole question, not only the matching.** They had one copy each of the read of the room, the viewer and the cast. `wardrobe_create` read the characters with their vaults, so a namesake whose vault could not be read was left out, and the gift went to the other one in silence. The rows alone are read now. A failed read throws; before, `inventory_give` took it for a seat that is not there.
+- **Departure: an archived character is left out when another goes by the name**, as the giver is. It cannot receive anything, so nobody else can be meant.
+- **Added: one character on two seats (L140, open) is not two people.**
+- **Added: `wardrobe_create` takes a character id as `recipient`, as `inventory_give` does, and Run Tool sends one when two share a name.** With the refusal alone, the operator could not have given a garment to either of them from that form. The tool's description to the model is unchanged.
+- **Added: `whisper`** refused already when two share a name, but counted the whisperer as one of them. A whisperer who shares a name with one other reaches that one.
+- **Added: `remove-chat` reads the chat in the strict scope**, so a failed read is an error and not "no such chat". For S1.P28: that scope is a second one in `projects/[id]/actions/chats.ts`.
+- A second press of the remove button answers 409 too, because the chat is then in no project.
+- Left for S7.P18: `moveChat` with `onlyFrom` puts the check of `remove-chat` into the write. Until then a move that lands between the two is undone. `handleDeleteProject` has the same gap between its list of chats and each write.
+- Left: a character whose row is damaged has no name to compare, so a namesake in that state is not counted.
+- Left, the same rule in other places, where a name picks the first match or the oldest: `{{name}}` in an image prompt (`lib/image-gen/prompt-expansion.ts`, the room and then the workspace), `aboutCharacter` in `search` (`search-scriptorium-handler.ts`), and `lib/services/character-resolver.ts` (`send_mail`, the log filter, Carina), where the oldest wins by its own documented rule.
+- Left: Run Tool's `whisper` form offers two namesakes by one name, which the tool refuses, because `whisper` takes no id. The **Give to…** menu sends an id, but shows two namesakes with the same label.
+- Items struck: none.
