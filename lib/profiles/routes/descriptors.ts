@@ -305,7 +305,7 @@ async function handleAutoConfigureProfile(_req: Request, { user, repos }: Reques
       user.id
     );
 
-    const updateData = profileUpdateFromAutoConfigure(profile, result);
+    const { update: updateData, kept: keptSettings } = profileUpdateFromAutoConfigure(profile, result);
     const updatedProfile = await repos.connections.update(profile.id, updateData);
     if (!updatedProfile) {
       return serverError('Failed to update connection profile with auto-configure results');
@@ -329,9 +329,10 @@ async function handleAutoConfigureProfile(_req: Request, { user, repos }: Reques
         supportsImages: result.supportsImages,
         pseudoToolMode: updateData.pseudoToolMode ?? null,
       },
+      keptSettings,
     });
 
-    return successResponse({ profile: enrichedProfile, autoConfigureResult: result });
+    return successResponse({ profile: enrichedProfile, autoConfigureResult: result, keptSettings });
   } catch (error) {
     logger.error(`${CONNECTION_LOG} Error auto-configuring profile`, { profileId: profile.id }, toError(error));
     return serverError(publicErrorMessage(error, 'Failed to auto-configure connection profile'));

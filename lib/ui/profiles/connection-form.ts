@@ -6,6 +6,7 @@
  */
 
 import { DEFAULT_MULTI_CHARACTER_PREFILL } from '@/lib/llm/multi-character-prefill'
+import { STARTING_SAMPLING } from '@/lib/llm/sampling-params'
 import { providerAcceptsApiKey, providerRequiresApiKey } from '@/lib/llm/api-key-support'
 import { attachmentMimeTypes } from '@/lib/llm/attachment-support'
 import {
@@ -236,9 +237,9 @@ export const initialFormState: ProfileFormData = {
   apiKeyId: '',
   baseUrl: '',
   modelName: '',
-  temperature: 1,
+  temperature: STARTING_SAMPLING.temperature,
   maxTokens: 4096,
-  topP: 1,
+  topP: STARTING_SAMPLING.topP,
   isDefault: false,
   isCheap: false,
   isDangerousCompatible: false,

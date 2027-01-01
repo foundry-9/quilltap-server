@@ -34,6 +34,12 @@ function readNumber(
   return undefined
 }
 
+/**
+ * The sampling values a new profile's form starts with. Auto-Configure on a
+ * saved profile does not take these for a person's choice.
+ */
+export const STARTING_SAMPLING = { temperature: 1, topP: 1 } as const
+
 /** The sampling knobs an `LLMParams` object expects, in its own spelling. */
 export interface SamplingParams {
   temperature?: number

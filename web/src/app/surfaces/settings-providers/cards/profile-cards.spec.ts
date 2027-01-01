@@ -120,6 +120,20 @@ describe('qt-connection-profiles-card', () => {
     await until(() => expect(toasts()[1]).toEqual({ type: 'error', message: 'No oracle is appointed' }));
   });
 
+  it('says which settings Auto-Configure left as they were', async () => {
+    const { until, card } = await render([{ ...base, id: 'a', name: 'Aether' }], {
+      'POST /api/v1/connection-profiles/a?action=auto-configure': {
+        autoConfigureResult: { pseudoToolMode: null },
+        keptSettings: ['temperature', 'isDangerousCompatible'],
+      },
+    });
+    button('Auto-Configure', card('Aether')).click();
+    await until(() => expect(toasts()).toHaveLength(1));
+    expect(toasts()).toEqual([
+      { type: 'success', message: 'Profile auto-configured successfully. Left exactly as found: Temperature, Uncensored.' },
+    ]);
+  });
+
   it('opens a profile in the shared editor', async () => {
     const { until, card } = await render([{ ...base, id: 'a', name: 'Aether' }]);
     button('Edit', card('Aether')).click();

@@ -21,6 +21,9 @@ export type AutoConfigureField =
   | 'supportsTools'
   | 'supportsImages'
 
+/** The settings an Auto-Configure run on a saved profile can leave as they were. */
+export type AutoConfigureKeptSetting = 'temperature' | 'topP' | 'isDangerousCompatible' | 'pseudoToolMode'
+
 /**
  * Result of auto-configuration analysis
  */

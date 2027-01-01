@@ -28,6 +28,8 @@ import { getRepositories } from '@/lib/repositories/factory'
 import { plainRepositoryMocks } from '../../../helpers/plain-repository-mocks'
 import { logLLMCall } from '@/lib/services/llm-logging.service'
 import { resolveProviderTarget } from '@/lib/plugins/provider-target'
+import { resolveSamplingParams } from '@/lib/llm/sampling-params'
+import { initialFormState } from '@/lib/ui/profiles/connection-form'
 import { findOpenRouterPublicModel, findOpenRouterPublicSiblings } from '@/lib/llm/pricing-fetcher'
 import type { TextProvider } from '@/lib/llm'
 import type { WebSearchToolOutput } from '@/lib/tools/web-search-tool'
@@ -745,8 +747,8 @@ describe('autoConfigureProfile', () => {
       expect(result.supportsTools).toBe(false)
       expect(result.pseudoToolMode).toBe('simple-json')
       expect(result.fieldSources.supportsTools).toEqual(observed)
-      expect(profileUpdateFromAutoConfigure({ parameters: {}, pseudoToolMode: 'auto' }, result).pseudoToolMode).toBe('simple-json')
-      expect(profileUpdateFromAutoConfigure({ parameters: {}, pseudoToolMode: 'text-block' }, result)).not.toHaveProperty('pseudoToolMode')
+      expect(profileUpdateFromAutoConfigure({ parameters: {}, pseudoToolMode: 'auto', isDangerousCompatible: false }, result).update.pseudoToolMode).toBe('simple-json')
+      expect(profileUpdateFromAutoConfigure({ parameters: {}, pseudoToolMode: 'text-block', isDangerousCompatible: false }, result).update).not.toHaveProperty('pseudoToolMode')
     })
 
     it('should let facts outrank the LLM estimate and report their source', async () => {
@@ -855,6 +857,11 @@ describe('deriveModelClass', () => {
 })
 
 describe('profileUpdateFromAutoConfigure', () => {
+  const ESTIMATE = { kind: 'estimated' as const, label: 'a guess' }
+  const FALLBACK = { kind: 'default' as const, label: 'nothing better' }
+  const sourced = (source: typeof ESTIMATE | typeof FALLBACK) =>
+    ({ temperature: source, topP: source, isDangerousCompatible: source }) as AutoConfigureResult['fieldSources']
+
   const base: AutoConfigureResult = {
     maxContext: 200000,
     maxTokens: 8192,
@@ -866,43 +873,125 @@ describe('profileUpdateFromAutoConfigure', () => {
     supportsTools: null,
     supportsImages: null,
     pseudoToolMode: null,
-    fieldSources: {} as AutoConfigureResult['fieldSources'],
+    fieldSources: sourced(ESTIMATE),
     searchSources: [],
   }
+  /** What the service answers when no model did: figures of its own, marked as defaults. */
+  const unanswered: AutoConfigureResult = { ...base, temperature: 0.7, topP: 1, fieldSources: sourced(FALLBACK) }
+  const plain = { parameters: {}, pseudoToolMode: 'auto' as const, isDangerousCompatible: false }
 
-  it('should merge sampling into existing parameters', () => {
-    const update = profileUpdateFromAutoConfigure({ parameters: { seed: 7 }, pseudoToolMode: 'auto' }, base)
+  it('fills in sampling where the profile has none, beside its other parameters', () => {
+    const { update, kept } = profileUpdateFromAutoConfigure({ ...plain, parameters: { seed: 7 } }, base)
     expect(update.parameters).toEqual({ seed: 7, temperature: 0.8, max_tokens: 8192, top_p: 0.9 })
     expect(update).not.toHaveProperty('supportsImageUpload')
     expect(update).not.toHaveProperty('pseudoToolMode')
+    expect(kept).toEqual([])
+  })
+
+  it('keeps the sampling the person changed, and replaces only its Max Tokens', () => {
+    const parameters = { temperature: 0.4, top_p: 0.5, max_tokens: 100 }
+    const { update, kept } = profileUpdateFromAutoConfigure({ ...plain, parameters }, base)
+    expect(update.parameters).toEqual({ temperature: 0.4, top_p: 0.5, max_tokens: 8192 })
+    expect(kept).toEqual(['temperature', 'topP'])
+  })
+
+  it('judges temperature and Top P each by itself', () => {
+    const { update, kept } = profileUpdateFromAutoConfigure({ ...plain, parameters: { temperature: 0.4 } }, base)
+    expect(update.parameters).toEqual({ temperature: 0.4, max_tokens: 8192, top_p: 0.9 })
+    expect(kept).toEqual(['temperature'])
+  })
+
+  it('counts a zero, a number written as text and the other spelling of Top P as values', () => {
+    const parameters = { temperature: 0, topP: '0.5' }
+    const { update, kept } = profileUpdateFromAutoConfigure({ ...plain, parameters }, base)
+    expect(update.parameters).toEqual({ temperature: 0, topP: '0.5', max_tokens: 8192 })
+    expect(kept).toEqual(['temperature', 'topP'])
+  })
+
+  it.each([
+    ['as the form saves them', { temperature: initialFormState.temperature, top_p: initialFormState.topP }],
+    ['as numbers', { temperature: 1, top_p: 1.0 }],
+    ['as text', { temperature: '1', top_p: '1.0' }],
+    ['with the other spelling of Top P', { temperature: 1, topP: 1 }],
+  ])('replaces sampling still at the starting values of the form, and does not list it: %s', (_how, parameters) => {
+    const { update, kept } = profileUpdateFromAutoConfigure({ ...plain, parameters }, base)
+    const saved = update.parameters as Record<string, unknown>
+    expect(resolveSamplingParams(saved)).toEqual({ temperature: 0.8, topP: 0.9, maxTokens: 8192 })
+    expect(kept).toEqual([])
+  })
+
+  it.each([
+    ['temperature', { temperature: 0.4, top_p: 1 }, { temperature: 0.4, top_p: 0.9, max_tokens: 8192 }],
+    ['topP', { temperature: 1, top_p: 0.5 }, { temperature: 0.8, top_p: 0.5, max_tokens: 8192 }],
+  ])('keeps the one that was changed and replaces the one at its starting value: %s changed', (changed, parameters, expected) => {
+    const { update, kept } = profileUpdateFromAutoConfigure({ ...plain, parameters }, base)
+    expect(update.parameters).toEqual(expected)
+    expect(kept).toEqual([changed])
+  })
+
+  it.each([
+    ['numbers', { temperature: 1, top_p: 1 }],
+    ['text', { temperature: '1', top_p: '1' }],
+  ])('leaves starting values as they are, unlisted, when no model answered: %s', (_how, parameters) => {
+    const { update, kept } = profileUpdateFromAutoConfigure({ ...plain, parameters }, unanswered)
+    expect(update.parameters).toEqual({ ...parameters, max_tokens: 8192 })
+    expect(kept).toEqual([])
+  })
+
+  it('counts null as no value', () => {
+    const { update } = profileUpdateFromAutoConfigure({ ...plain, parameters: { temperature: null, top_p: null } }, base)
+    expect(update.parameters).toEqual({ temperature: 0.8, top_p: 0.9, max_tokens: 8192 })
+  })
+
+  it('saves no sampling of its own invention when no model answered', () => {
+    const { update, kept } = profileUpdateFromAutoConfigure(plain, unanswered)
+    expect(update.parameters).toEqual({ max_tokens: 8192 })
+    expect(kept).toEqual([])
+  })
+
+  it.each([
+    ['set, and no model answered', true, unanswered, ['isDangerousCompatible']],
+    ['set, and the model is judged moderated', true, base, ['isDangerousCompatible']],
+    ['set, and the model is judged uncensored', true, { ...base, isDangerousCompatible: true }, ['isDangerousCompatible']],
+    ['not set, and the model is judged uncensored', false, { ...base, isDangerousCompatible: true }, ['isDangerousCompatible']],
+    ['not set, and no model answered', false, unanswered, []],
+    ['not set, and the model is judged moderated', false, base, []],
+  ])('never writes the Uncensored mark: %s', (_when, isDangerousCompatible, result, expected) => {
+    const { update, kept } = profileUpdateFromAutoConfigure({ ...plain, isDangerousCompatible }, result)
+    expect(update).not.toHaveProperty('isDangerousCompatible')
+    expect(kept).toEqual(expected)
   })
 
   it('should record the class as derived', () => {
-    const update = profileUpdateFromAutoConfigure({ parameters: {}, pseudoToolMode: 'auto' }, base)
+    const { update } = profileUpdateFromAutoConfigure(plain, base)
     expect(update.modelClass).toBe('Extended')
     expect(update.modelClassSource).toBe('derived')
   })
 
   it('should write capability only when the analysis judged one', () => {
-    expect(profileUpdateFromAutoConfigure({ parameters: {}, pseudoToolMode: 'auto' }, base)).not.toHaveProperty('capability')
-    const judged = profileUpdateFromAutoConfigure({ parameters: {}, pseudoToolMode: 'auto' }, { ...base, capability: 'flagship' })
-    expect(judged.capability).toBe('flagship')
+    expect(profileUpdateFromAutoConfigure(plain, base).update).not.toHaveProperty('capability')
+    expect(profileUpdateFromAutoConfigure(plain, { ...base, capability: 'flagship' }).update.capability).toBe('flagship')
   })
 
   it('should write image support only when a catalog states it', () => {
-    const update = profileUpdateFromAutoConfigure({ parameters: {}, pseudoToolMode: 'auto' }, { ...base, supportsImages: false })
-    expect(update.supportsImageUpload).toBe(false)
+    expect(profileUpdateFromAutoConfigure(plain, { ...base, supportsImages: false }).update.supportsImageUpload).toBe(false)
   })
 
-  it('should move tool mode to Simple JSON from auto or native only', () => {
+  it('should move tool mode to Simple JSON from auto or native only, and say when it did not', () => {
     const noTools = { ...base, supportsTools: false, pseudoToolMode: 'simple-json' as const }
-    expect(profileUpdateFromAutoConfigure({ parameters: {}, pseudoToolMode: 'auto' }, noTools).pseudoToolMode).toBe('simple-json')
-    expect(profileUpdateFromAutoConfigure({ parameters: {}, pseudoToolMode: 'native' }, noTools).pseudoToolMode).toBe('simple-json')
-    expect(profileUpdateFromAutoConfigure({ parameters: {}, pseudoToolMode: 'text-block' }, noTools)).not.toHaveProperty('pseudoToolMode')
+    const from = (pseudoToolMode: 'auto' | 'native' | 'simple-json' | 'text-block') =>
+      profileUpdateFromAutoConfigure({ ...plain, pseudoToolMode }, noTools)
+    expect(from('auto')).toMatchObject({ update: { pseudoToolMode: 'simple-json' }, kept: [] })
+    expect(from('native')).toMatchObject({ update: { pseudoToolMode: 'simple-json' }, kept: [] })
+    expect(from('simple-json').update).not.toHaveProperty('pseudoToolMode')
+    expect(from('simple-json').kept).toEqual([])
+    expect(from('text-block').update).not.toHaveProperty('pseudoToolMode')
+    expect(from('text-block').kept).toEqual(['pseudoToolMode'])
   })
 
   it('should leave a hand-picked Simple JSON alone when the catalog claims native tools', () => {
-    const withTools = { ...base, supportsTools: true }
-    expect(profileUpdateFromAutoConfigure({ parameters: {}, pseudoToolMode: 'simple-json' }, withTools)).not.toHaveProperty('pseudoToolMode')
+    const { update, kept } = profileUpdateFromAutoConfigure({ ...plain, pseudoToolMode: 'simple-json' }, { ...base, supportsTools: true })
+    expect(update).not.toHaveProperty('pseudoToolMode')
+    expect(kept).toEqual([])
   })
 })

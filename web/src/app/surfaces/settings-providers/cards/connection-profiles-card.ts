@@ -2,7 +2,8 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 
 import { fetchJson } from '@/lib/fetch-helpers';
 import { apiErrorMessage, apiFetch } from '@/lib/query/fetcher';
-import type { AutoConfigureResult } from '@/lib/services/auto-configure.types';
+import type { AutoConfigureKeptSetting, AutoConfigureResult } from '@/lib/services/auto-configure.types';
+import { autoConfiguredMessage } from '@/lib/ui/profiles/auto-configure-sources';
 import type { ApiKey, ConnectionProfile, ProviderConfig } from '@/lib/ui/profiles/connection-form';
 import { compareTitles } from '@/lib/utils/title-sort';
 
@@ -201,16 +202,12 @@ export class ConnectionProfilesCard {
 
   protected async autoConfigure(id: string): Promise<void> {
     this.configuringId.set(id);
-    const result = await fetchJson<{ autoConfigureResult?: AutoConfigureResult }>(
+    const result = await fetchJson<{ autoConfigureResult?: AutoConfigureResult; keptSettings?: AutoConfigureKeptSetting[] }>(
       `/api/v1/connection-profiles/${id}?action=auto-configure`,
       { method: 'POST' },
     );
     if (result.ok) {
-      this.toasts.success(
-        result.data?.autoConfigureResult?.pseudoToolMode === 'simple-json'
-          ? 'Profile auto-configured; this route has no native tool calling, so tools now use Simple JSON'
-          : 'Profile auto-configured successfully',
-      );
+      this.toasts.success(autoConfiguredMessage(result.data?.autoConfigureResult, result.data?.keptSettings ?? []));
       void this.refresh();
     } else {
       this.toasts.error(result.error || 'Auto-configure failed');

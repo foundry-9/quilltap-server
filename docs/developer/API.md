@@ -638,7 +638,7 @@ Whether a profile runs a thinking turn is decided per profile by `evaluateThinki
 #### Tags and auto-configure
 
 - `GET /api/v1/connection-profiles/[id]` returns tags in the `{ tagId, tag }` envelope from `enrichWithTags`. `GET /api/v1/connection-profiles/[id]?action=get-tags` returns flat `{ tags: [{ id, name, visualStyle }] }` in the profile's tag order, via `resolveEditorTags` (shared by every entity's `get-tags`).
-- `POST /api/v1/connection-profiles/[id]?action=auto-configure` takes no body and saves `maxContext`, `maxTokens`, `modelClass` (with `modelClassSource: 'derived'`), `capability` when the analysis judged one, `isDangerousCompatible`, and `temperature` / `max_tokens` / `top_p` merged into `parameters`. Answers `{ profile, autoConfigureResult }`, where the result also lists `searchSources`.
+- `POST /api/v1/connection-profiles/[id]?action=auto-configure` takes no body and saves `maxContext`, `maxTokens`, `modelClass` (with `modelClassSource: 'derived'`), `capability` when the analysis judged one, and `max_tokens` merged into `parameters`. `temperature` and `top_p` are each saved only where a model suggested one and the profile has none or still has the form's starting value (`STARTING_SAMPLING`, 1 for both). `isDangerousCompatible` is never saved. Answers `{ profile, autoConfigureResult, keptSettings }`: the result also lists `searchSources`, and `keptSettings` names what was left as it was (`temperature`, `topP`, `isDangerousCompatible`, `pseudoToolMode`). `profileUpdateFromAutoConfigure` decides both.
 
 ### Notes: custom-tools
 

@@ -121,7 +121,17 @@ Three settings change only on good evidence:
 - **Capability** is set only when your default model gives an opinion on how strong the model is. No catalog publishes this, so Quilltap shows your default model what the model costs next to the same maker's other models (from OpenRouter's public catalog, when the model is listed there) and asks it to judge. It is a judgment, not a looked-up fact, so check it. When no model answers, or the model cannot tell, your choice stands.
 - **Tool format** moves to **Simple JSON** only when a catalog says this route has no native tool calling, or your logs show its native tool calls failing, and only if it was set to **Auto** or **Native**. A format you chose yourself is left alone.
 
-The log check needs logs to read. A brand-new profile has none, and logs older than your retention setting are gone. If Auto-Configure needs a default connection profile to estimate missing figures and you have none, it finishes anyway if the catalogs supplied both limits, using ordinary defaults for temperature and Top P.
+When you run Auto-Configure from a profile's card, the result is saved at once, so it leaves more of your own choices alone:
+
+- **Uncensored-compatible** is never changed. To change it, edit the profile.
+- **Temperature** and **Top P** are each changed only if the profile has no value for that setting, or still has the value the form starts a new profile with, which is 1 for both. A value you changed from 1 is kept. Quilltap cannot tell a 1 you chose on purpose from one you never touched, so it replaces that too.
+- A new temperature or Top P is saved only if your default model, or another model that stood in for it, suggested one. If no model answers, both settings stay as they are.
+
+The message that appears names the settings of yours that were left as they were. A value that an earlier run filled in counts as yours, unless it is exactly 1. To get a new suggestion, edit the profile and click **Auto-Configure** there, or click **Use provider default** under the slider, save, and run it from the card again.
+
+In the editor, Auto-Configure fills in all of these on the form. Check them before you save.
+
+The log check needs logs to read. A brand-new profile has none, and logs older than your retention setting are gone. If Auto-Configure needs a default connection profile to estimate missing figures and you have none, it finishes anyway if the catalogs supplied both limits, using ordinary defaults for temperature and Top P in the editor. From a profile's card, those defaults are not saved.
 
 ## Model parameters
 

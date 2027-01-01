@@ -103,7 +103,7 @@ Severity is after the second reading. "Traced" means read end to end, not run in
 | L227 | medium | Answer confirmation can replace a whole reply with a cut-off correction | `lib/services/chat-message/answer-confirmation.service.ts` `parseReaffirmationVerdict` | traced | P17 |
 | L228 | medium | A history sweep moves past a stretch whose draft was cut off or misshapen | `lib/history/draft.ts` `parseHistoryDraft`; `sweep.ts` | traced | P19 |
 | L229 (#1201) | medium | Anthropic: a stream closed partway runs a half-written tool call with empty arguments | `lib/llm/incomplete-tool-calls.ts` `findIncompleteToolCalls` | traced | P2 |
-| L230 | medium | Auto-Configure clears a saved profile's Uncensored mark when no model could judge it | `lib/services/auto-configure.service.ts` `profileUpdateFromAutoConfigure` | traced | P10 |
+| L230 (#1637) | medium | Auto-Configure clears a saved profile's Uncensored mark when no model could judge it | `lib/services/auto-configure.service.ts` `profileUpdateFromAutoConfigure` | traced | P10 |
 | L231 (#1628) | medium | Summon From Lore and the AI Wizard cut long sources, and Summon skips unreadable files, without saying so | `lib/services/file-content-extractor.ts` `truncated`; `ai-import.service.ts` `buildSourceContext` | traced | P11 |
 | L232 | medium | Auto-Configure saves invented settings from an empty, cut-off or misshapen answer | `lib/services/auto-configure.service.ts` `validateResult`, `analyzeWithProfile` | traced | P21 |
 | L233 (#1552) | medium | A failed danger classification is stored as the chat having been judged safe | `lib/background-jobs/handlers/chat-danger-classification.ts` | traced | P7 |
@@ -1309,4 +1309,12 @@ Left:
 - **The pages** draw the notes through one component (`source-notes.ts`, `role="status"`, no move of the focus): above the steps and over the review in Summon, and at the top of the Wizard's fourth step. Summon keeps two lists, the run's and the reviewed character's, because a later run that fails leaves the first character standing.
 - Departure from the brief, not declared by the commit: three spacing classes on the notice's heading and list.
 - Left: #1629.
+
+**S12.P10, 2027-01-01. Auto-Configure leaves a saved profile's own choices alone.** L230 is closed (#1637). The row was built by a coding tool outside the run, from a brief written without building the row first (D26) and revised once for the owner's ruling on starting values; it landed after one reader, with the brief's tests unchanged but for two calls of an older test that the new signature required.
+
+- `profileUpdateFromAutoConfigure` takes the profile and the result, stays pure, and answers `{ update, kept }`. It never writes `isDangerousCompatible`.
+- Temperature and Top P are judged one by one. Each is written only when a model suggested a figure and the profile has none or still has the starting value; any other value is kept and listed. With no suggestion nothing is written and nothing is listed.
+- **The starting values have one source**, `STARTING_SAMPLING` in `lib/llm/sampling-params.ts` (1 for both), which the form's `initialFormState` reads too; a test fails if they differ. The value is compared after `resolveSamplingParams`, so 1, "1" and either spelling of Top P count.
+- The route's answer always carries `keptSettings`, and the card's message names them: "Left exactly as found: …". A Text-block tool format that was kept is listed, and the message no longer says that tools use Simple JSON then.
+- Left: #1638. For S12.P21 to test: an answer that has limits and no temperature writes no temperature to a saved profile.
 

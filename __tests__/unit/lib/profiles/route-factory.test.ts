@@ -44,6 +44,8 @@
  * S5.P1 (L087) changed three: "connection POST reorder, unparseable body" and
  * "embedding item PUT unparseable body" answer 400 where they had answered
  * 500, and "embedding item POST reindex, bad scope" is refused by its schema.
+ * The 5.1 row S12.P10 added `keptSettings` to "connection item POST
+ * auto-configure".
  *
  * The plugins are fakes in the real provider registry; the provider door,
  * auto-configure, image generation and the HuggingFace lookup are stubs with

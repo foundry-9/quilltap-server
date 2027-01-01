@@ -31,6 +31,7 @@ import { getCheapLLMProvider, profileParams } from '@/lib/llm/cheap-llm'
 import { deriveModelClass } from '@/lib/llm/model-classes'
 import { MODEL_CAPABILITIES, compareProfileStrength, parseModelCapability } from '@/lib/llm/model-capability'
 import { lookupModelFacts, type ModelFacts, type ModelFactSource } from '@/lib/llm/model-catalog'
+import { STARTING_SAMPLING, resolveSamplingParams } from '@/lib/llm/sampling-params'
 import { sameRouteProfileIds } from '@/lib/llm/tool-reliability'
 import { getProviderMetadata } from '@/lib/plugins/provider-registry'
 import { findOpenRouterPublicModel, findOpenRouterPublicSiblings } from '@/lib/llm/pricing-fetcher'
@@ -44,9 +45,9 @@ import type { ConnectionProfile } from '@/lib/schemas/types'
 import type { ModelCapability } from '@/lib/schemas/profile.types'
 import { getErrorMessage } from '@/lib/error-utils'
 import { publicErrorMessage } from '@/lib/public-error-text'
-import type { AutoConfigureField, AutoConfigureResult } from '@/lib/services/auto-configure.types'
+import type { AutoConfigureField, AutoConfigureKeptSetting, AutoConfigureResult } from '@/lib/services/auto-configure.types'
 
-export type { AutoConfigureField, AutoConfigureResult }
+export type { AutoConfigureField, AutoConfigureKeptSetting, AutoConfigureResult }
 
 /**
  * What to configure: the profile's provider and model, plus the route it
@@ -537,7 +538,8 @@ async function estimateWithLLM(
  * LLM for the rest.
  *
  * Throws only when neither the facts nor any LLM could supply the context and
- * output limits; sampling settings fall back to defaults when no LLM answers.
+ * output limits; sampling settings fall back to defaults when no LLM answers
+ * (those defaults are never saved to a stored profile).
  *
  * @param target - The profile's provider, model, base URL and key
  * @param userId - The authenticated user's ID
@@ -706,30 +708,57 @@ export async function autoConfigureProfile(
 
 /**
  * The profile changes an Auto-Configure result implies, for a stored
- * profile. Tool mode moves only toward simple-json, and only from 'auto' or
- * 'native' — a mode the operator picked by hand for a flaky route is kept.
- * Image support is written only when a catalog states it, and capability
- * only when the analysis judged one. The class is recorded as derived.
+ * profile, and the list of settings left as they were.
+ *
+ * - `isDangerousCompatible` is never written; it is listed in `kept` when the
+ *   profile has the mark or the analysis judged the model uncensored.
+ * - `temperature` and `top_p` are each written only when the profile has none
+ *   or still has the form's starting value (`STARTING_SAMPLING`), and only
+ *   when the analysis value did not come from a `default` fallback. A value
+ *   changed from the starting value is kept as stored and listed in `kept`.
+ * - Tool mode moves only toward simple-json, and only from 'auto' or
+ *   'native'; a profile on 'text-block' is left alone and listed in `kept`.
+ * - Image support is written only when a catalog states it, capability only
+ *   when the analysis judged one, and the class is recorded as derived.
  */
 export function profileUpdateFromAutoConfigure(
-  profile: Pick<ConnectionProfile, 'parameters' | 'pseudoToolMode'>,
+  profile: Pick<ConnectionProfile, 'parameters' | 'pseudoToolMode' | 'isDangerousCompatible'>,
   result: AutoConfigureResult
-): Record<string, unknown> {
-  const existingParams = typeof profile.parameters === 'string'
+): { update: Record<string, unknown>; kept: AutoConfigureKeptSetting[] } {
+  const existingParams: Record<string, unknown> = typeof profile.parameters === 'string'
     ? JSON.parse(profile.parameters)
     : (profile.parameters || {})
+  const existingSampling = resolveSamplingParams(existingParams)
+  const kept: AutoConfigureKeptSetting[] = []
+
+  const keptTemperature = existingSampling.temperature !== undefined
+    && existingSampling.temperature !== STARTING_SAMPLING.temperature
+  const keptTopP = existingSampling.topP !== undefined
+    && existingSampling.topP !== STARTING_SAMPLING.topP
+
+  const parameters: Record<string, unknown> = { ...existingParams }
+  if (keptTemperature) {
+    kept.push('temperature')
+  } else if (result.fieldSources.temperature?.kind !== 'default') {
+    parameters.temperature = result.temperature
+  }
+  parameters.max_tokens = result.maxTokens
+  if (keptTopP) {
+    kept.push('topP')
+  } else if (result.fieldSources.topP?.kind !== 'default') {
+    parameters.top_p = result.topP
+  }
+
+  if (profile.isDangerousCompatible || result.isDangerousCompatible) {
+    kept.push('isDangerousCompatible')
+  }
+
   const update: Record<string, unknown> = {
     maxContext: result.maxContext,
     maxTokens: result.maxTokens,
     modelClass: result.modelClass,
     modelClassSource: result.modelClass ? 'derived' : null,
-    isDangerousCompatible: result.isDangerousCompatible,
-    parameters: {
-      ...existingParams,
-      temperature: result.temperature,
-      max_tokens: result.maxTokens,
-      top_p: result.topP,
-    },
+    parameters,
   }
   if (result.supportsImages !== null) {
     update.supportsImageUpload = result.supportsImages
@@ -738,8 +767,12 @@ export function profileUpdateFromAutoConfigure(
     update.capability = result.capability
   }
   const currentMode = profile.pseudoToolMode ?? 'auto'
-  if (result.pseudoToolMode === 'simple-json' && (currentMode === 'auto' || currentMode === 'native')) {
-    update.pseudoToolMode = 'simple-json'
+  if (result.pseudoToolMode === 'simple-json') {
+    if (currentMode === 'auto' || currentMode === 'native') {
+      update.pseudoToolMode = 'simple-json'
+    } else if (currentMode === 'text-block') {
+      kept.push('pseudoToolMode')
+    }
   }
-  return update
+  return { update, kept }
 }
