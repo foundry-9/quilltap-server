@@ -16,7 +16,7 @@ import { laneOfJob } from '../job-lanes';
 import type { ConversationRenderPayload } from '../queue-service';
 import type { InterchangeInfo } from '@/lib/schemas/scriptorium.types';
 import { getErrorMessage } from '@/lib/error-utils';
-import { hasWhisperTargets } from '@/lib/schemas/chat.types';
+import { isLeftOutOfRoomText } from '@/lib/schemas/chat.types';
 
 const logger = createServiceLogger('ConversationRenderHandler');
 
@@ -28,17 +28,17 @@ interface PlannedChunk {
 }
 
 /**
- * The ids, among every chunk's messages, of the messages that are whispers
- * (`hasWhisperTargets`, the one rule). Only the target columns are read.
+ * The ids, among every chunk's messages, of the messages that are left out of the
+ * room's text (`isLeftOutOfRoomText`, the one rule). Only their marks are read.
  */
-async function findWhisperedMessageIds(
+async function findLeftOutMessageIds(
   chatId: string,
   interchanges: readonly InterchangeInfo[],
 ): Promise<Set<string>> {
   const ids = [...new Set(interchanges.flatMap(ic => ic.messageIds))];
   if (ids.length === 0) return new Set();
-  const rows = await getRepositories().chats.findWhisperTargets(chatId, ids);
-  return new Set(rows.filter(row => hasWhisperTargets(row)).map(row => row.id));
+  const rows = await getRepositories().chats.findRoomTextMarks(chatId, ids);
+  return new Set(rows.filter(row => isLeftOutOfRoomText(row)).map(row => row.id));
 }
 
 /** Delete chunks the chat no longer renders to, with their embedding status rows. */
@@ -100,13 +100,14 @@ export async function handleConversationRender(job: BackgroundJob): Promise<void
   const storedChunks = await repos.conversationChunks.findByChatId(payload.chatId);
   const storedByIndex = new Map(storedChunks.map(chunk => [chunk.interchangeIndex, chunk]));
 
-  // A chunk made of nothing but whispers is not stored (#699): its embedding
+  // A chunk made of nothing but messages left out of the room's text (whispers,
+  // lines that drew on a file closed to embedding) is not stored (#699): its embedding
   // is the room's view, which is empty, so it could only ever sit FAILED, and
   // with no vector no search can reach it. Its index stays unused, so the
   // chunks after it keep theirs (and their vectors).
-  const whispered = await findWhisperedMessageIds(payload.chatId, result.interchanges);
+  const leftOut = await findLeftOutMessageIds(payload.chatId, result.interchanges);
   const kept = result.interchanges.filter(
-    ic => ic.messageIds.length === 0 || !ic.messageIds.every(id => whispered.has(id)),
+    ic => ic.messageIds.length === 0 || !ic.messageIds.every(id => leftOut.has(id)),
   );
 
   const plannedChunks: PlannedChunk[] = [];
@@ -122,7 +123,7 @@ export async function handleConversationRender(job: BackgroundJob): Promise<void
 
   // Chunks stored by an earlier render that this one does not produce: a chat
   // that now renders to fewer chunks (an old oversize chunk re-split, messages
-  // deleted) or a whisper-only chunk. They go, with their status rows.
+  // deleted) or one with nothing of the room's text. They go, with their status rows.
   const keptIndexes = new Set(kept.map(ic => ic.index));
   const staleIds = storedChunks.filter(chunk => !keptIndexes.has(chunk.interchangeIndex)).map(chunk => chunk.id);
 
@@ -150,7 +151,7 @@ export async function handleConversationRender(job: BackgroundJob): Promise<void
     jobId: job.id,
     chatId: payload.chatId,
     interchangeCount: result.interchanges.length,
-    whisperOnlySkipped: result.interchanges.length - kept.length,
+    nothingForRoomSkipped: result.interchanges.length - kept.length,
     staleRemoved: staleIds.length,
     needingEmbedding: toEmbed.length,
     fullReembed: !!payload.fullReembed,

@@ -73,6 +73,7 @@ import {
   assessMessageEditImpact,
   regenerateEditedMessageMemories,
   retireTurnMemoriesBeforeReread,
+  settleMemoriesOfLines,
 } from '@/lib/services/chat-message/message-edit-impact';
 import type { MessageEvent } from '@/lib/schemas/types';
 import { DELETE, POST } from '@/server/routes/v1/messages/[id]/route';
@@ -430,10 +431,11 @@ describe('what goes and what stays (rework of S7.P1)', () => {
       expect(left(memories)).toEqual(['answer']);
     });
 
-    it.each(['message-edit', 'swipe-regenerate'] as const)('keeps it when another line is rewritten (%s)', async (reason) => {
+    it.each(['edited', 'regenerated'] as const)('keeps it when another line is %s', async (how) => {
       const { chat, messages, lineOf, m, memories } = await turn();
       expect(await assessMessageEditImpact(chat, messages, lineOf(m.a1))).toMatchObject({ memoryCount: 1 });
-      await regenerateEditedMessageMemories(chat, messages, lineOf(m.a1), { reason });
+      if (how === 'edited') await regenerateEditedMessageMemories(chat, messages, lineOf(m.a1));
+      else await settleMemoriesOfLines('regenerate', chat, messages, [m.a1], { reread: true, othersToTake: [memories.turn] });
       expect(left(memories)).toEqual(['answer']);
     });
 
@@ -797,41 +799,195 @@ describe('the warning that memories of other lines go too', () => {
   });
 });
 
-/** The warning belongs to the delete: a regenerate reads the turn again, so nothing of it is lost for good. */
-describe.each([
-  ['a regenerate', (chatId: string, id: string) =>
-    (POST as unknown as (req: Request, ctx: unknown) => Promise<Response>)(
-      new Request(`http://localhost/api/v1/messages/${id}?action=swipe&stream=1`, { method: 'POST' }), { params: Promise.resolve({ id }) })],
-  ['"Try uncensored"', (chatId: string, id: string) =>
-    (POST_IN_CHAT as unknown as (req: Request, ctx: unknown) => Promise<Response>)(
-      new Request(`http://localhost/api/v1/chats/${chatId}/messages/${id}?action=retry-uncensored&stream=1`, { method: 'POST' }),
-      { params: Promise.resolve({ id: chatId, messageId: id }) })],
-])('%s asks nothing, whatever other lines stand to lose', (_what, roll) => {
-  afterEach(() => updateInstanceSettings({ memoryCascadePreferences: { onSwipeRegenerate: 'DELETE_MEMORIES' } } as never));
+/** The owner's second rulings of 2027-01-01. */
+const saveChoice = (memoryCascadePreferences: Record<string, unknown>) => updateInstanceSettings({ memoryCascadePreferences } as never);
+const forgetChoices = () => saveChoice({
+  onMessageDelete: 'ASK_EVERY_TIME', onSwipeRegenerate: 'ASK_EVERY_TIME', onMessageDeleteCoversTurn: false, onSwipeRegenerateCoversTurn: false,
+});
 
-  it.each([
-    ['DELETE_MEMORIES', [], 1],
-    ['REGENERATE_MEMORIES', [], 1],
-    ['KEEP_MEMORIES', ['own', 'other'], 0],
-  ] as const)('with %s saved it writes the new version at once', async (onSwipeRegenerate, stay, queued) => {
-    await updateInstanceSettings({ memoryCascadePreferences: { onSwipeRegenerate } } as never);
+describe('a saved choice is followed without asking, once the person was told that it covers the whole turn', () => {
+  const unasked = { asked: false };
+  afterEach(forgetChoices);
+
+  const turn = async () => {
     const { chatId, m } = await say(['u1', 'a1', 'b1']);
     const memories = { own: await remember(chatId, m.a1, 'The figs are ripe.'), other: await remember(chatId, m.b1, 'It rained.') };
+    return { chatId, m, memories };
+  };
 
-    const res = await roll(chatId, m.a1);
-
-    expect(res.headers.get('content-type')).toContain('text/event-stream');
-    expect(await res.text()).toContain('"kind":"swipeDone"');
-    expect(await linesOf(chatId)).toHaveLength(4);
-    expect(left(memories)).toEqual(stay);
-    expect(rereads(chatId)).toHaveLength(queued);
+  it.each(['DELETE_MEMORIES', 'REGENERATE_MEMORIES'])('%s, saved with the mark, takes the turn\'s memories at once', async (onMessageDelete) => {
+    await saveChoice({ onMessageDelete, onMessageDeleteCoversTurn: true });
+    const { chatId, m, memories } = await turn();
+    expect((await remove(m.a1, onMessageDelete, unasked)).body).toMatchObject({ success: true, memoriesDeleted: 2 });
+    expect(await linesOf(chatId)).not.toContain(m.a1);
+    expect(left(memories)).toEqual([]);
   });
 
-  it('with no profile to read the turn again, only the replaced line\'s memories go', async () => {
-    const { chatId, m } = await say(['u1', 'a1', 'b1'], { profile: false });
+  it.each([
+    ['one saved before there was a mark', { onMessageDelete: 'DELETE_MEMORIES' }],
+    ['one that is no longer the saved one', { onMessageDelete: 'REGENERATE_MEMORIES', onMessageDeleteCoversTurn: true }],
+    ['one saved for a regenerate', { onSwipeRegenerate: 'DELETE_MEMORIES', onSwipeRegenerateCoversTurn: true }],
+  ])('%s is asked about, and nothing goes', async (_what, stored) => {
+    await saveChoice(stored);
+    const { chatId, m, memories } = await turn();
+    expect((await remove(m.a1, 'DELETE_MEMORIES', unasked)).body)
+      .toMatchObject({ requiresConfirmation: true, memoryCount: 2, memoryCountBeyondLine: 1, savedAction: 'DELETE_MEMORIES' });
+    expect(await linesOf(chatId)).toContain(m.a1);
+    expect(left(memories)).toEqual(['own', 'other']);
+  });
+
+  it('a damaged setting is no permission: the person is asked', async () => {
+    await saveChoice({ onMessageDelete: 'DELETE_MEMORIES', onMessageDeleteCoversTurn: true });
+    const { m } = await turn();
+    const db = getRawDatabase()!;
+    const row = db.prepare(`SELECT value FROM instance_settings WHERE key = 'memoryCascadePreferences'`).get() as { value: string };
+    db.prepare(`UPDATE instance_settings SET value = '{"onMessageDelete":"SHRED"}' WHERE key = 'memoryCascadePreferences'`).run();
+    const { body } = await remove(m.a1, 'DELETE_MEMORIES', unasked);
+    db.prepare(`UPDATE instance_settings SET value = ? WHERE key = 'memoryCascadePreferences'`).run(row.value);
+    expect(body).toMatchObject({ requiresConfirmation: true });
+  });
+});
+
+describe('deleting the line that opened a turn takes the memories of the replies it leaves', () => {
+  it.each([['with words', 'say-u2'], ['of pictures alone', '']])('an opener %s', async (_what, content) => {
+    const { chatId, m } = await say(['u1', 'a1', { name: 'u2', content }, 'a2', 'b2', 'u3', 'a3']);
+    const memories = {
+      before: await remember(chatId, m.a1, 'The gate was shut.'),
+      first: await remember(chatId, m.a2, 'The figs are ripe.'),
+      second: await remember(chatId, m.b2, 'It rained.', { characterId: holders[1] }),
+      byHand: await remember(chatId, m.b2, 'Ask about the glass.', { source: 'MANUAL' }),
+      after: await remember(chatId, m.a3, 'The lamp is lit.'),
+    };
+    expect((await remove(m.u2)).body).toMatchObject({ requiresConfirmation: true, memoryCount: 2, memoryCountBeyondLine: 2 });
+    expect((await remove(m.u2, 'DELETE_MEMORIES', { warnedOf: 2 })).body).toMatchObject({ success: true, memoriesDeleted: 2, memoryJobId: null });
+    expect(await linesOf(chatId)).toEqual([m.u1, m.a1, m.a2, m.b2, m.u3, m.a3]);
+    expect(left(memories)).toEqual(['before', 'byHand', 'after']);
+  });
+});
+
+/** A regenerate asks as a delete does, by both its ways. */
+describe.each([
+  ['a regenerate', (_chatId: string, id: string, query: string) =>
+    (POST as unknown as (req: Request, ctx: unknown) => Promise<Response>)(
+      new Request(`http://localhost/api/v1/messages/${id}?action=swipe&stream=1${query}`, { method: 'POST' }), { params: Promise.resolve({ id }) })],
+  ['"Try uncensored"', (chatId: string, id: string, query: string) =>
+    (POST_IN_CHAT as unknown as (req: Request, ctx: unknown) => Promise<Response>)(
+      new Request(`http://localhost/api/v1/chats/${chatId}/messages/${id}?action=retry-uncensored&stream=1${query}`, { method: 'POST' }),
+      { params: Promise.resolve({ id: chatId, messageId: id }) })],
+])('%s asks as a delete does', (_what, roll) => {
+  afterEach(forgetChoices);
+  const answer = (action: string, warnedOf: number) => `&memoryAction=${action}&skipConfirmation=true&warnedOf=${warnedOf}`;
+  const turn = async (options?: { profile?: boolean }) => {
+    const { chatId, m } = await say(['u1', 'a1', 'b1'], options);
     const memories = { own: await remember(chatId, m.a1, 'The figs are ripe.'), other: await remember(chatId, m.b1, 'It rained.') };
-    await (await roll(chatId, m.a1)).text();
-    expect(left(memories)).toEqual(['other']);
+    return { chatId, m, memories };
+  };
+  /** The frames of a re-roll that ran. */
+  const ran = async (res: Response) => {
+    expect(res.headers.get('content-type')).toContain('text/event-stream');
+    const text = await res.text();
+    expect(text).toContain('"kind":"swipeDone"');
+    return text;
+  };
+
+  it('with the same numbers, and generates nothing until it is answered', async () => {
+    const { chatId, m, memories } = await turn();
+    const asked = await roll(chatId, m.a1, '');
+    expect(asked.status).toBe(200);
+    const { rereadable: _r, messageIds, ...numbers } = await asked.json();
+    const { rereadable: _d, messageIds: _ids, ...ofDelete } = (await remove(m.a1)).body;
+    expect(numbers).toEqual(ofDelete);
+    expect(numbers).toMatchObject({ requiresConfirmation: true, memoryCount: 2, memoryCountBeyondLine: 1, savedAction: null });
+    expect(messageIds).toEqual([m.a1]);
+    expect(await linesOf(chatId)).toHaveLength(3);
+    expect(left(memories)).toEqual(['own', 'other']);
+
+    await remember(chatId, m.b1, 'The gate was shut.');
+    expect(await (await roll(chatId, m.a1, answer('REGENERATE_MEMORIES', 1))).json())
+      .toMatchObject({ requiresConfirmation: true, memoryCount: 3, memoryCountBeyondLine: 2, savedAction: null });
+    expect(await linesOf(chatId)).toHaveLength(3);
+
+    await ran(await roll(chatId, m.a1, answer('REGENERATE_MEMORIES', 2)));
+    expect(await linesOf(chatId)).toHaveLength(4);
+    expect(textsOf(chatId)).toEqual([]);
+    expect(rereads(chatId)).toHaveLength(1);
+    expect(rereads(chatId)[0].reread).toMatchObject({ reason: 'swipe-regenerate' });
+    expect(rereads(chatId)[0].reread!.messageIds).toContain(m.a1);
+  });
+
+  it('"Keep" leaves the memories and reads nothing', async () => {
+    const { chatId, m, memories } = await turn();
+    await ran(await roll(chatId, m.a1, answer('KEEP_MEMORIES', 1)));
+    expect(await linesOf(chatId)).toHaveLength(4);
+    expect(left(memories)).toEqual(['own', 'other']);
     expect(rereads(chatId)).toEqual([]);
+  });
+
+  it.each(['DELETE_MEMORIES', 'REGENERATE_MEMORIES'])('a saved %s with the mark goes at once; without it, it is asked about', async (onSwipeRegenerate) => {
+    const { chatId, m, memories } = await turn();
+    await saveChoice({ onSwipeRegenerate });
+    expect(await (await roll(chatId, m.a1, `&memoryAction=${onSwipeRegenerate}`)).json())
+      .toMatchObject({ requiresConfirmation: true, savedAction: 'REGENERATE_MEMORIES' });
+    expect(left(memories)).toEqual(['own', 'other']);
+
+    await saveChoice({ onSwipeRegenerate, onSwipeRegenerateCoversTurn: true });
+    await ran(await roll(chatId, m.a1, `&memoryAction=${onSwipeRegenerate}`));
+    expect(left(memories)).toEqual([]);
+    expect(rereads(chatId)).toHaveLength(1);
+  });
+
+  it('with no memories it asks nothing, and the new line is read', async () => {
+    const { chatId, m } = await say(['u1', 'a1']);
+    await ran(await roll(chatId, m.a1, ''));
+    expect(rereads(chatId)).toHaveLength(1);
+    await runWaiting(chatId);
+    expect(calls.flatMap((call) => call.read)).toContain('anew');
+    expect(calls.flatMap((call) => call.read)).not.toContain('a1');
+  });
+
+  it('with no profile to read the turn again, the memories stay, as on a delete, and it says so', async () => {
+    const { chatId, m, memories } = await turn({ profile: false });
+    expect(await ran(await roll(chatId, m.a1, answer('REGENERATE_MEMORIES', 1)))).toContain('"memoryTrouble":"not-reread"');
+    expect(left(memories)).toEqual(['own', 'other']);
+    expect(rereads(chatId)).toEqual([]);
+  });
+
+  it('a memory written by hand for the line stays, and is not counted', async () => {
+    const { chatId, m, memories } = await turn();
+    const byHand = { byHand: await remember(chatId, m.a1, 'Ask about the glass.', { source: 'MANUAL' }) };
+    expect(await (await roll(chatId, m.a1, '')).json()).toMatchObject({ memoryCount: 2 });
+    await ran(await roll(chatId, m.a1, answer('REGENERATE_MEMORIES', 1)));
+    expect(left({ ...memories, ...byHand })).toEqual(['byHand']);
+  });
+
+  it('a second re-roll has every version in hand', async () => {
+    const { chatId, m } = await say(['u1', { name: 'a1', swipeGroupId: 'g', swipeIndex: 0 }, { name: 'a2', swipeGroupId: 'g', swipeIndex: 1 }]);
+    const memories = { old: await remember(chatId, m.a1, 'The figs are ripe.'), newer: await remember(chatId, m.a2, 'The figs are green.') };
+    expect(await (await roll(chatId, m.a2, '')).json()).toMatchObject({ memoryCount: 2, memoryCountBeyondLine: 0 });
+    await ran(await roll(chatId, m.a2, answer('REGENERATE_MEMORIES', 0)));
+    expect(left(memories)).toEqual([]);
+  });
+
+  it('a line of an autonomous room is asked about for its own turn', async () => {
+    const { chatId, m } = await say(['a1', 'b1', 'a2'], { chatType: 'autonomous' });
+    const memories = { before: await remember(chatId, m.a1, 'It rained.'), own: await remember(chatId, m.b1, 'The figs are ripe.') };
+    expect(await (await roll(chatId, m.b1, '')).json()).toMatchObject({ memoryCount: 1, memoryCountBeyondLine: 0 });
+    await ran(await roll(chatId, m.b1, answer('REGENERATE_MEMORIES', 0)));
+    expect(left(memories)).toEqual(['before']);
+  });
+
+  it.each(['&memoryAction=SHRED', '&memoryAction=DELETE_MEMORIES&warnedOf=many'])('refuses %s, and generates nothing', async (query) => {
+    const { chatId, m } = await turn();
+    expect((await roll(chatId, m.a1, query)).status).toBe(400);
+    expect(await linesOf(chatId)).toHaveLength(3);
+  });
+
+  it('memories that cannot be read are an error, not "none"', async () => {
+    const { chatId, m } = await turn();
+    const db = getRawDatabase()!;
+    db.exec('ALTER TABLE memories RENAME TO memories_away');
+    const res = await roll(chatId, m.a1, '').finally(() => db.exec('ALTER TABLE memories_away RENAME TO memories'));
+    expect(res.status).toBe(500);
+    expect(await linesOf(chatId)).toHaveLength(3);
   });
 });

@@ -28,6 +28,7 @@ beforeEach(() => {
     docMountChunks: { findAllWithEmbeddingsByMountPointIds: readChunks },
     docMountFileLinks: {
       findByMountPointId: async (id) => [linkOf(id)] as never,
+      findEmbeddingFlagsWithUnread: async (id) => ({ links: [{ id: `link-of-${id}`, relativePath: 'mill.md', allowEmbed: true }], unread: [] }),
       findByIdWithContent: async (id) => linkOf(id.replace('link-of-', '')) as never,
     },
     docMountPoints: { findAll: async () => ['lost', 'sound'].map((id) => ({ id, name: id, mountType: 'database', enabled: true })) as never },
@@ -50,6 +51,17 @@ it('is not told as "nothing found" when there was no other to search', async () 
   await expect(search('lost')).rejects.toMatchObject({ code: 'READ_FAILED' })
   mend()
   expect(await search('lost')).toEqual(['lost'])
+})
+
+it('a store whose files cannot be asked whether they are open is left out, and is not read as open', async () => {
+  mend()
+  const flags = repos.mocks.docMountFileLinks.findEmbeddingFlagsWithUnread
+  const sound = flags.getMockImplementation()!
+  repos.failReads('docMountFileLinks', 'findEmbeddingFlagsWithUnread')
+  const failed = flags.getMockImplementation()!
+  flags.mockImplementation((id, options) => (id === 'lost' ? failed(id, options) : sound(id, options)))
+  expect(await search('lost', 'sound')).toEqual(['sound'])
+  await expect(search('lost')).rejects.toMatchObject({ code: 'READ_FAILED' })
 })
 
 it('ends a search that has to be whole', async () => {

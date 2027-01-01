@@ -74,6 +74,7 @@ import { assertStoreFolderReachable, resolveFsAbsolute, resolveFsEntry } from '.
 import { reindexLinkGroupSiblings, reindexOtherNamesOnDisk } from './link-groups';
 import { assertStoreMayBeRead } from './capabilities';
 import { guardStoreWrite } from './store-write-guard';
+import { isWriteLeftover } from './write-leftovers';
 import { writingThrough } from './write-through';
 import { isJobChild } from '@/lib/process/runtime';
 import { DEFAULT_DOCUMENT_POLICY, type DocumentPolicy } from '@/lib/doc-edit/document-policy';
@@ -745,7 +746,9 @@ async function copyToMoveDestination(
  * `notes.txt` is closed because it is `notes.md` too, and the new file is not. The disk is asked,
  * as a conversion asks it, because the entry can be older than the file, or missing:
  * a closed file that another program has just renamed has none under its new name.
- * Nothing is asked for a Markdown destination, where the text says it all.
+ * Nothing is asked for a Markdown destination, where the text says it all. What a save
+ * left beside `notes.txt` has one name, and that does not say that `notes.txt` was
+ * `notes.md` too, so its text is read as if it were.
  */
 async function policyOfSource(
   sourceMount: DocMountPoint,
@@ -758,7 +761,7 @@ async function policyOfSource(
   if (detectNativeText(destRel) === 'markdown') return { ...DEFAULT_DOCUMENT_POLICY };
   const entry = linkId ? await withStrictRepositoryFailures(() => getRepositories().docMountFileLinks.findByIdWithContent(linkId)) : null;
   const relativePath = entry?.relativePath ?? indexedPath ?? sourceRel;
-  const markdown = absolutePath && !heldInDatabase
+  const markdown = isWriteLeftover(sourceRel) ? 'unknown' : absolutePath && !heldInDatabase
     ? await hasMarkdownNameElsewhere(relativePath, { absolutePath, bytes, nlink: (await fs.stat(absolutePath)).nlink, entry })
     : 'no';
   const onDisk = absolutePath && !heldInDatabase ? { mountPointId: sourceMount.id, absolutePath } : null;

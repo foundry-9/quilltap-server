@@ -2,6 +2,7 @@
  * Mount Points API v1 - Individual Mount Point Endpoint
  *
  * GET /api/v1/mount-points/[id] - Get mount point details
+ * GET /api/v1/mount-points/[id]?action=leftovers - The files that cut-off saves left in the store's folder
  * PATCH /api/v1/mount-points/[id] - Update mount point
  * DELETE /api/v1/mount-points/[id] - Delete mount point and associated data
  *
@@ -16,6 +17,7 @@
  *   (see API.md: folder moves and copies may name another store; a folder
  *   delete may be `recursive`, and is then refused while a file inside is in
  *   use unless it says `dissociate`)
+ * POST /api/v1/mount-points/[id]?action=remove-leftover | keep-leftover
  * POST /api/v1/mount-points/[id]?action=reindex | embed
  *
  * The route parses and answers. What a store may have done to it, and in what
@@ -35,6 +37,7 @@ import { copyFile, moveFile, writeFile, linkFile } from '@/lib/mount-index/file-
 import { copyFolder, deleteFolder, moveFolder } from '@/lib/mount-index/folder-ops';
 import { closingOpenDocuments } from '@/lib/services/librarian-notifications/deleted-open-documents';
 import { deleteStoreFileAtPath } from '@/lib/files/delete-stored-file';
+import { keepLeftover, listLeftovers, removeLeftover } from '@/lib/mount-index/store-leftovers';
 import { unlinkFileFromGroup } from '@/lib/mount-index/link-groups';
 import { fileOpFailure } from '@/lib/api/file-op-failure';
 import { fileInUseResponse } from '@/lib/api/stored-file-delete';
@@ -60,6 +63,7 @@ import {
   deleteFileSchema,
   deleteFolderSchema,
   filePathSchema,
+  leftoverSchema,
   moveFileSchema,
   moveFolderSchema,
   scopedWorkSchema,
@@ -98,37 +102,47 @@ async function parseActionBody<S extends z.ZodType>(
 // GET Handler
 // ============================================================================
 
-export const GET = createContextParamsHandler<IdParams>(
-  async (req: Request, { repos }: RequestContext, { id }) => {
-    try {
-      const mountPoint = await repos.docMountPoints.findById(id);
-      if (!mountPoint) {
-        return notFound('Mount point');
-      }
-
-      // A COUNT, as the list route does: no chunk or embedding is read.
-      const embeddedChunkCount =
-        (await repos.docMountChunks.countEmbeddedByMountPointIds([id])).get(id) ?? 0;
-
-      // As the list says it; left out when the owners could not be read.
-      const mayDeconvert = (await storesThatMayDeconvert([mountPoint]))?.has(id);
-      const strandedInFolder = (await storesStrandedInFolder([mountPoint]))?.has(id);
-      const builtIn = (await storesBuiltIn([mountPoint]))?.has(id);
-      const ownerArchived = (await storesOfArchivedCharacters([mountPoint]))?.has(id);
-
-      // Derived (non-persisted) per-mount capability flags so the file-manager UI
-      // can gate verbs from a single server-side source of truth. An owner that
-      // could not be read refuses a write, so nothing is offered that would be.
-      const capabilities = deriveMountCapabilities(mountPoint, { ownerArchived: ownerArchived ?? true });
-
-      return successResponse({
-        mountPoint: { ...mountPoint, embeddedChunkCount, capabilities, mayDeconvert, strandedInFolder, builtIn, ownerArchived },
-      });
-    } catch (error) {
-      logger.error('[Mount Points v1] Error fetching mount point', { mountPointId: id }, toError(error));
-      return serverError('Failed to fetch mount point');
-    }
+const handleLeftovers: ActionHandler<IdParams> = async (_req, _ctx, { id }) => {
+  try {
+    return successResponse(await listLeftovers(id));
+  } catch (error) {
+    return fileOpFailure(error, 'list leftover files', { mountPointId: id });
   }
+};
+
+const handleGetStore: ActionHandler<IdParams> = async (_req, { repos }, { id }) => {
+  try {
+    const mountPoint = await repos.docMountPoints.findById(id);
+    if (!mountPoint) {
+      return notFound('Mount point');
+    }
+
+    // A COUNT, as the list route does: no chunk or embedding is read.
+    const embeddedChunkCount =
+      (await repos.docMountChunks.countEmbeddedByMountPointIds([id])).get(id) ?? 0;
+
+    // As the list says it; left out when the owners could not be read.
+    const mayDeconvert = (await storesThatMayDeconvert([mountPoint]))?.has(id);
+    const strandedInFolder = (await storesStrandedInFolder([mountPoint]))?.has(id);
+    const builtIn = (await storesBuiltIn([mountPoint]))?.has(id);
+    const ownerArchived = (await storesOfArchivedCharacters([mountPoint]))?.has(id);
+
+    // Derived (non-persisted) per-mount capability flags so the file-manager UI
+    // can gate verbs from a single server-side source of truth. An owner that
+    // could not be read refuses a write, so nothing is offered that would be.
+    const capabilities = deriveMountCapabilities(mountPoint, { ownerArchived: ownerArchived ?? true });
+
+    return successResponse({
+      mountPoint: { ...mountPoint, embeddedChunkCount, capabilities, mayDeconvert, strandedInFolder, builtIn, ownerArchived },
+    });
+  } catch (error) {
+    logger.error('[Mount Points v1] Error fetching mount point', { mountPointId: id }, toError(error));
+    return serverError('Failed to fetch mount point');
+  }
+};
+
+export const GET = createContextParamsHandler<IdParams>(
+  withActionDispatch(API['/api/v1/mount-points/[id]'].GET, { leftovers: handleLeftovers }, handleGetStore)
 );
 
 // ============================================================================
@@ -391,6 +405,22 @@ const handleUnlinkFile = fileOpAction({
   missingLabel: 'File',
 });
 
+const LEFTOVER_BODY = 'Name the leftover file as the list gives it: "path", "sizeBytes" and "mtimeMs"';
+
+const handleRemoveLeftover = fileOpAction({
+  schema: leftoverSchema,
+  invalid: LEFTOVER_BODY,
+  label: 'remove leftover file',
+  run: (id, body) => removeLeftover(id, body),
+});
+
+const handleKeepLeftover = fileOpAction({
+  schema: leftoverSchema,
+  invalid: LEFTOVER_BODY,
+  label: 'keep leftover file',
+  run: (id, body) => keepLeftover(id, body),
+});
+
 const handleWriteFile: ActionHandler<IdParams> = async (req, _ctx, { id }) => {
   try {
     const contentType = req.headers.get('content-type') || '';
@@ -487,6 +517,8 @@ export const POST = createContextParamsHandler<IdParams>(
     'delete-folder': handleDeleteFolder,
     'move-folder': handleMoveFolder,
     'copy-folder': handleCopyFolder,
+    'remove-leftover': handleRemoveLeftover,
+    'keep-leftover': handleKeepLeftover,
     reindex: handleReindex,
     embed: handleEmbed,
   })

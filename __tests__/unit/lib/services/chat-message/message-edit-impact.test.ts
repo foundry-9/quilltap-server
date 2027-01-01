@@ -12,6 +12,7 @@ import {
   assessMessageEditImpact,
   locateMemorySource,
   memoriesOfLines,
+  askAboutLine,
   mustAskFirst,
   regenerateEditedMessageMemories,
   retireTurnMemoriesBeforeReread,
@@ -267,20 +268,6 @@ describe('assessMessageEditImpact / regenerateEditedMessageMemories', () => {
     expect(result).toEqual({ memoriesRetired: 2, jobId: 'job-1' })
   })
 
-  it('retires a replaced swipe variant\'s memories under the swipe reason and re-extracts its turn', async () => {
-    const a1b = msg('a1b', 'ASSISTANT', { swipeGroupId: 'swipe-a1', swipeIndex: 1 })
-    const a1Grouped = { ...a1, swipeGroupId: 'swipe-a1', swipeIndex: 0 } as MessageEvent
-    const result = await regenerateEditedMessageMemories(
-      chat(), [u1, a1Grouped, a1b, u2, a2], a1Grouped, { reason: 'swipe-regenerate' },
-    )
-    expect(repos.memories.findBySourceMessageIds.mock.calls[0][0]).toContain('a1')
-    expect(mockRetire).toHaveBeenCalledWith(['m1', 'm2'], { reason: 'swipe-regenerate' })
-    expect(mockEnqueueTurn).toHaveBeenCalledWith(expect.objectContaining({
-      chatId: 'chat-1', turnOpenerMessageId: 'u1', backfill: true, reread: { messageIds: ['a1'], reason: 'swipe-regenerate' },
-    }))
-    expect(result).toEqual({ memoriesRetired: 2, jobId: 'job-1' })
-  })
-
   it('leaves the rows the turn would not form again: a scene close\'s, an episode, a fold memory, a keystone', async () => {
     repos.llmLogs.countForChatSince.mockResolvedValue(0)
     remembers(
@@ -369,6 +356,22 @@ describe('assessMessageEditImpact / regenerateEditedMessageMemories', () => {
       expect(repos.memories.findBySourceMessageIds).toHaveBeenCalledTimes(1)
     })
 
+    it('the line that opened the turn brings the turn\'s along though it is blank; a blank reply does not', async () => {
+      remembers(row('m1', 'a1'), row('next', 'a2'))
+      const wordless = { ...u1, content: '' } as MessageEvent
+      const blank = msg('b1', 'ASSISTANT', { content: '' })
+      const lines = [wordless, a1, blank, u2, a2]
+      expect(await memoriesOfLines(chat(), lines, ['u1'])).toEqual({ ids: ['m1'], beyondLine: ['m1'] })
+      expect(await memoriesOfLines(chat(), lines, ['b1'])).toEqual({ ids: [], beyondLine: [] })
+      // Regenerated, the blank reply has the whole turn read again.
+      expect(await memoriesOfLines(chat(), lines, ['b1'], 'regenerate')).toEqual({ ids: ['m1'], beyondLine: ['m1'] })
+    })
+
+    it('a regenerate leaves a memory written by hand for the line', async () => {
+      remembers(row('m1', 'a1'), row('hand', 'a1', { source: 'MANUAL' }))
+      expect(await memoriesOfLines(chat(), messages, ['a1'], 'regenerate')).toEqual({ ids: ['m1'], beyondLine: [] })
+    })
+
     it('a fact is no part of the turn around it, and its keystone stays', async () => {
       remembers(row('f1', 'fact', { source: 'MANUAL' }), row('f2', 'fact', { source: 'MANUAL', keystone: true }), row('m1', 'a1'))
       expect(await memoriesOfLines(chat(), [u1, a1, fact, u2, a2], ['fact'])).toEqual({ ids: ['f1'], beyondLine: [] })
@@ -380,20 +383,34 @@ describe('assessMessageEditImpact / regenerateEditedMessageMemories', () => {
     const room = { ...chat(), participants: [{ id: 'seat-ai', type: 'CHARACTER', characterId: 'char-1', controlledBy: 'llm' }] } as unknown as ChatMetadata
     /** So many memories, so many of them another line's. */
     const holds = (all: number, beyond: number) => remembers(...Array.from({ length: all }, (_, i) => row(`m${i}`, i < beyond ? 'b1' : 'a1')))
-    const saved = (memoryAction: MemoryCascadeAction | null) => ({ memoryAction, asked: false, warnedOf: null })
-    const answer = (memoryAction: MemoryCascadeAction | null, warnedOf: number | null) => ({ memoryAction, asked: true, warnedOf })
+    /** A choice saved before it was said to cover the whole turn. */
+    const saved = (memoryAction: MemoryCascadeAction | null) => ({ memoryAction, asked: false, warnedOf: null, coversTurn: false })
+    const standing = (memoryAction: MemoryCascadeAction | null) => ({ ...saved(memoryAction), coversTurn: true })
+    const answer = (memoryAction: MemoryCascadeAction | null, warnedOf: number | null) => ({ memoryAction, asked: true, warnedOf, coversTurn: false })
 
     it.each([
       [saved(null), 0, 0, false], [saved(null), 1, 0, true], [saved('ASK_EVERY_TIME'), 1, 0, true],
       [saved('DELETE_MEMORIES'), 3, 0, false], [saved('DELETE_MEMORIES'), 3, 1, true],
       [saved('REGENERATE_MEMORIES'), 3, 0, false], [saved('REGENERATE_MEMORIES'), 3, 3, true],
       [saved('KEEP_MEMORIES'), 3, 3, false],
+      [standing('DELETE_MEMORIES'), 3, 3, false], [standing('REGENERATE_MEMORIES'), 3, 3, false],
       [answer('DELETE_MEMORIES', 1), 3, 1, false], [answer('DELETE_MEMORIES', 2), 3, 1, false], [answer('DELETE_MEMORIES', 1), 3, 2, true],
       [answer('REGENERATE_MEMORIES', 0), 3, 1, true], [answer('DELETE_MEMORIES', null), 3, 3, false],
       [answer('KEEP_MEMORIES', 0), 3, 3, false], [answer(null, null), 3, 3, false],
     ] as const)('%j with %i memories, %i of other lines: %s', async (choice, all, beyond, asks) => {
       holds(all, beyond)
       expect((await mustAskFirst(room, turn, ['a1'], choice)).asks).toBe(asks)
+    })
+
+    it.each([
+      [saved(null), 0, 0, false], [saved(null), 1, 0, true],
+      [saved('REGENERATE_MEMORIES'), 0, 0, false], [saved('REGENERATE_MEMORIES'), 1, 0, true], [standing('REGENERATE_MEMORIES'), 3, 2, false],
+      [answer('REGENERATE_MEMORIES', 1), 3, 1, false], [answer('REGENERATE_MEMORIES', 1), 3, 2, true], [saved('KEEP_MEMORIES'), 3, 3, false],
+    ] as const)('for a regenerate, %j with %i memories, %i of other lines: %s', async (choice, all, beyond, asks) => {
+      holds(all, beyond)
+      const verdict = await askAboutLine('regenerate', room, turn, a1, choice)
+      expect(verdict.question !== null).toBe(asks)
+      if (asks) expect(verdict.question).toMatchObject({ memoryCount: all, memoryCountBeyondLine: beyond, messageIds: ['a1'], rereadable: true })
     })
 
     it('"Delete and regenerate" has nothing to ask when the turn cannot be read again, and may take nothing of other lines', async () => {

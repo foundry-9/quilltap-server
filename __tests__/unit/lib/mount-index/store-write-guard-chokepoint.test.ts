@@ -61,6 +61,8 @@ const GUARDED: Record<string, string[]> = {
     'deleteFileUnpublished',
   ],
   'lib/mount-index/store-file.ts': ['storeMountFile'],
+  // What a cut-off save left: a person's removal of it, or its keeping as a file.
+  'lib/mount-index/store-leftovers.ts': ['removeLeftover', 'keepLeftover'],
   'lib/mount-index/folder-ops.ts': ['createFolder', 'deleteFolder', 'moveFolderWithinMount', 'planFolderTransfer'],
   'lib/mount-index/database-store.ts': [
     'writeDatabaseDocument',

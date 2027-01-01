@@ -75,6 +75,7 @@ import { profileParams } from '@/lib/llm/cheap-llm';
 import { endedWithoutFinishReason } from '@/lib/llm/extract-finish-reason';
 import { learnContextWindow } from '@/lib/llm/model-context-data';
 import { currentTurnStopSignal, isCurrentTurnStopped } from '@/lib/chat/turn-control';
+import { hasClosedFileText } from '@/lib/process/closed-file-text';
 import { fitHistoryToWindow } from '@/lib/services/chat-message/turn-fit';
 import { countToolSchemaTokens } from '@/lib/tokens/token-counter';
 import { renderRelevant } from '@/lib/memory/recall/render';
@@ -271,6 +272,9 @@ async function loadCarinaMemoryRecall(
       embeddingProfileId: undefined,
       limit: CARINA_MEMORY_LIMIT,
       minImportance: RECALL_MIN_IMPORTANCE,
+      // A question asked after a file closed to embedding was read may repeat it, so it
+      // is looked up by its words and not embedded.
+      skipEmbedding: hasClosedFileText(),
     });
     if (results.length === 0) return null;
 

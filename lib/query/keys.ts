@@ -481,6 +481,8 @@ export const queryKeys = {
     detail: (id: string) => ['mount-points', 'store', id, 'detail'] as const,
     /** One store's browser listing (`GET …/[id]/files`: files and folders). */
     files: (id: string) => ['mount-points', 'store', id, 'files'] as const,
+    /** The files that cut-off saves left in one store's folder (`GET …/[id]?action=leftovers`). */
+    leftovers: (id: string) => ['mount-points', 'store', id, 'leftovers'] as const,
     /** Where one file appears (`GET …/[id]/files/<path>?action=links`). */
     links: (id: string, path: string) => ['mount-points', 'store', id, 'links', path] as const,
     /** One file's text, for a viewer (`GET …/[id]/files/<path>`). */

@@ -55,7 +55,8 @@ import { spokenText } from '@/lib/chat/absent-mentions';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import { loadAtlasPool, type PooledAtlasEntry } from '@/lib/atlas/pool';
 import { buildAtlasMatcher, findNamedEntries, personTerms } from '@/lib/atlas/match';
-import { ATLAS_FOLDER, joinFolder } from '@/lib/atlas/folders';
+import { ATLAS_FOLDER } from '@/lib/atlas/folders';
+import { atlasEntryPath, noteAtlasText } from '@/lib/atlas/closed-entries';
 import { atlasKnowledgeOfBody } from '@/lib/atlas/vault-readers';
 import { parseFrontmatter } from '@/lib/doc-edit/markdown-parser';
 import { estimateTokens } from '@/lib/tokens/token-counter';
@@ -266,8 +267,8 @@ export function atlasRecallSourceFor(
 ): AtlasRecallSource {
   const byPath = new Map<string, PooledAtlasEntry>();
   for (const entry of entries) {
-    if (!entry.fileStem) continue;
-    byPath.set(pathKey(entry.mountPointId, joinFolder(ATLAS_FOLDER, entry.folder ?? '', `${entry.fileStem}.md`)), entry);
+    const relativePath = atlasEntryPath(entry);
+    if (relativePath) byPath.set(pathKey(entry.mountPointId, relativePath), entry);
   }
   return {
     resolve(hit) {
@@ -416,6 +417,10 @@ export async function buildNamedAtlasLore(input: BuildNamedAtlasLoreInput): Prom
       Math.max(0, budget - standing.tokens),
       count,
     );
+    // Found by their names and put into the prompt: a file's text that nobody asked for. An
+    // entry that is always on is no search result, and is left out of this on purpose.
+    const toldNames = new Set(packed.told.map((entry) => entry.name));
+    await noteAtlasText(named.flatMap((hit) => (toldNames.has(hit.entry.name) ? [hit.entry] : [])), 'atlas lore');
     if (alwaysOn.length > 0) {
       logger.debug('[AtlasLore] Packed the always-on entries', {
         chatId: chat.id,

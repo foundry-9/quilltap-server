@@ -21,9 +21,10 @@
  *    character. A generated picture may be filed for other characters too: they
  *    are who is in it. An uploaded one that is filed for another was uploaded
  *    for that one;
- *  - no line of another chat names it, attached or in its text; no other
- *    character, no other chat's backdrop or portraits, no project's background
- *    and not the operator's profile picture does either.
+ *  - no line of another chat carries it as an attachment; no other character,
+ *    no other chat's backdrop or portraits, no project's background and not the
+ *    operator's profile picture names it. What the text of a line shows is no
+ *    use: only attachments count (the owner's ruling, 2027-01-01).
  *
  * What cannot be told (an id that nothing knows, a store that is in a folder)
  * keeps the picture. What cannot be read throws {@link PicturesUncheckedError},
@@ -43,8 +44,7 @@ import type { AttachmentUse } from '@/lib/database/repositories/chats-messages.o
 import { CHAT_UPLOADS_FOLDER, isVaultAvatarPath } from '@/lib/file-storage/bridge-path-helpers';
 import { getBuiltInStoreIdOrThrow } from '@/lib/instance-settings';
 import { isPhotosRelativePath } from '@/lib/photos/photos-paths';
-import { findPicturesNamed, findProfilePictures } from './picture-references';
-import { pictureLineReader, type PictureInLine } from './pictures-in-lines';
+import { findProfilePictures } from './picture-references';
 import { findProjectsShowing } from '@/lib/projects/shown-pictures';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { DocMountFileLinkWithContent, DocMountLinkMeta } from '@/lib/schemas/mount-index.types';
@@ -119,12 +119,9 @@ async function withoutThoseInUse(
   pictures: readonly OwnedPicture[],
   { chatIds, characterId }: DeletedWithCharacter,
   attachmentUses: readonly AttachmentUse[],
-  readLines: () => Promise<PictureInLine[]>,
   repos: RepositoryContainer,
 ): Promise<OwnedPicture[]> {
   if (pictures.length === 0) return [];
-  // First: this one gives other work its turns, and the rest must not be older than that.
-  const inLines = await readLines();
   const deletedChats = new Set(chatIds);
   const ids = pictures.map(({ linkId }) => linkId);
   const { shown, unread } = await findProjectsShowing(ids, repos);
@@ -136,7 +133,6 @@ async function withoutThoseInUse(
   const inUse = new Set([
     ...shown,
     ...(await findProfilePictures(ids, repos)).keys(),
-    ...(await findPicturesNamed(inLines.filter(({ chatId }) => !deletedChats.has(chatId)).map(({ reference }) => reference), pictures, repos)).keys(),
     ...attachmentUses.filter((use) => !deletedChats.has(use.chatId)).map((use) => use.fileId),
     ...(await repos.chats.findShownPictures(ids)).filter((use) => !deletedChats.has(use.chatId)).map((use) => use.fileId),
     ...(await repos.characters.findPictureUsers(ids)).filter((use) => use.characterId !== characterId).map((use) => use.linkId),
@@ -153,8 +149,6 @@ async function withoutThoseInUse(
 export async function findPicturesOnlyIn(
   { chatIds, characterId }: DeletedWithCharacter,
   repos: RepositoryContainer,
-  /** What the chats' lines name. The preview asks twice and hands in one reader. */
-  readLines: () => Promise<PictureInLine[]> = pictureLineReader(repos),
 ): Promise<OwnedPicture[]> {
   return checking(characterId, repos, async () => {
     const character = await repos.characters.findForDelete(characterId);
@@ -202,7 +196,7 @@ export async function findPicturesOnlyIn(
         ? [{ linkId: link.id, mountPointId: link.mountPointId, relativePath: link.relativePath, subjects }]
         : [];
     });
-    const pictures = await withoutThoseInUse(filedForNothingElse, { chatIds, characterId }, attachmentUses, readLines, repos);
+    const pictures = await withoutThoseInUse(filedForNothingElse, { chatIds, characterId }, attachmentUses, repos);
     logger.debug('Pictures that only a character and its deleted chats use', {
       context: LOG_CONTEXT,
       characterId,
@@ -233,7 +227,6 @@ export async function picturesStillOnlyIn(
     /** Chats that were to be deleted and were not. */
     keptChatIds: readonly string[];
   },
-  readLines: () => Promise<PictureInLine[]>,
   repos: RepositoryContainer,
 ): Promise<{ still: OwnedPicture[]; gone: number }> {
   return checking(input.characterId, repos, async () => {
@@ -246,7 +239,7 @@ export async function picturesStillOnlyIn(
         && (subjectsNow.get(linkId) ?? []).every((id) => subjects.includes(id) && !input.keptChatIds.includes(id));
     });
     const gone = pictures.length - now.size;
-    const still = await withoutThoseInUse(candidates, input, await repos.chats.findAttachmentUses(ids), readLines, repos);
+    const still = await withoutThoseInUse(candidates, input, await repos.chats.findAttachmentUses(ids), repos);
     logger.debug('Asked again about pictures that are about to be deleted', {
       context: LOG_CONTEXT, characterId: input.characterId, asked: pictures.length, still: still.length, gone,
     });

@@ -15,6 +15,7 @@ import { logger } from '@/lib/logger';
 import { validateReadMailInput } from '../read-mail-tool';
 import type { ReadMailToolOutput } from '../read-mail-tool';
 import { ensureCharacterVault } from '@/lib/mount-index/character-vault';
+import { noteFileText } from '@/lib/mount-index/closed-file-text';
 import { letterFileName, markAlerted, readLetter, resolveMailPath } from '@/lib/post-office/mailbox';
 import { formatLetterActions, formatLetterDate } from '@/lib/post-office/instructions';
 import { getRepositories } from '@/lib/repositories/factory';
@@ -70,6 +71,7 @@ export async function executeReadMailTool(
       return fail(`No letter named "${letterFileName(path)}" rests in your postbox. list_mail will show you what does.`);
     }
 
+    await noteFileText([{ mountPointId: myVaultId, relativePath: path }], 'read_mail');
     const markedAlerted = !letter.frontmatter.alerted && await markAlerted(myVaultId, path);
 
     moduleLogger.debug('read_mail: letter read', {

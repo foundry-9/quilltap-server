@@ -4,6 +4,7 @@ import { getErrorMessage } from '@/lib/error-utils';
 import type { MessageDeleteConfirmationResponse, MessageDeletedResponse } from '@/lib/api/contract/responses/messages';
 import type { EditedMessageMemorySourceKind, MessageEditImpact } from '@/lib/schemas/message-edit-impact.types';
 import type { MemoryCascadeAction } from '@/lib/schemas/settings.types';
+import { cascadeChoicePatch, savedCascadeChoice, type LineAct } from '@/lib/settings/memory-cascade';
 import { canResendMessage } from '@/lib/ui/salon/resend-target';
 import type { Message } from '@/lib/ui/salon/types';
 
@@ -21,8 +22,9 @@ export interface EditImpactState {
   impact: MessageEditImpact | null;
 }
 
-/** A delete that has to ask what becomes of the memories. */
+/** A delete or a regenerate that has to ask what becomes of the memories. */
 export interface MemoryCascadeQuestion {
+  act: LineAct;
   messageId: string;
   /** The whole turn's. */
   memoryCount: number;
@@ -35,11 +37,21 @@ export interface MemoryCascadeQuestion {
   rereadable: boolean;
   isSwipeGroup: boolean;
   swipeCount?: number;
+  /** Do what was asked about, by the person's answer. Resolves once it is done or under way, with the question the server asks instead if it does. */
+  carryOut: (question: MemoryCascadeQuestion, action: MemoryCascadeAction) => Promise<MemoryCascadeQuestion | null>;
 }
 
-function questionAbout(messageId: string, asked: MessageDeleteConfirmationResponse): MemoryCascadeQuestion {
+/** The server's question, as the dialog shows it. */
+export function questionAbout(
+  act: LineAct,
+  messageId: string,
+  asked: MessageDeleteConfirmationResponse,
+  carryOut: MemoryCascadeQuestion['carryOut'],
+): MemoryCascadeQuestion {
   return {
+    act,
     messageId,
+    carryOut,
     memoryCount: asked.memoryCount,
     memoryCountBeyondLine: asked.memoryCountBeyondLine,
     savedAction: asked.savedAction,
@@ -178,12 +190,11 @@ export class MessageActions {
     });
     if (!confirmed) return;
 
-    const preference = this.settings.data()?.memoryCascadePreferences?.onMessageDelete || 'ASK_EVERY_TIME';
     const next = this.lineAfter(messageId);
     try {
-      const { ok, result } = await askDeleteMessage(messageId, preference === 'ASK_EVERY_TIME' ? undefined : preference);
+      const { ok, result } = await askDeleteMessage(messageId, this.savedChoice('delete'));
       if (result.requiresConfirmation) {
-        this.memoryQuestion.set(questionAbout(messageId, result));
+        this.askAboutMemories(questionAbout('delete', messageId, result, this.deleteWithMemories));
         return;
       }
       if (!ok) throw new Error('Failed to delete message');
@@ -194,6 +205,17 @@ export class MessageActions {
     }
   }
 
+  /** The choice saved for the memories of a line, or undefined when the person is to be asked. */
+  savedChoice(act: LineAct): MemoryCascadeAction | undefined {
+    const { action } = savedCascadeChoice(act, this.settings.data()?.memoryCascadePreferences);
+    return action === 'ASK_EVERY_TIME' ? undefined : action;
+  }
+
+  /** Put a question to the person; nothing has been done yet. */
+  askAboutMemories(question: MemoryCascadeQuestion): void {
+    this.memoryQuestion.set(question);
+  }
+
   /**
    * The answer to {@link memoryQuestion}; a remembered one is kept in the chat
    * settings. The server asks anew when more would go than the person was shown;
@@ -201,16 +223,16 @@ export class MessageActions {
    */
   async answerMemoryQuestion(action: MemoryCascadeAction, remember: boolean): Promise<void> {
     const question = this.memoryQuestion();
-    // A second click while the first is out would delete a line that is gone.
+    // A second click while the first is out would do it twice, or to a line that is gone.
     if (!question || this.answeringMemoryQuestion()) return;
     this.answering.update((open) => new Set(open).add(question));
     try {
       if (remember) {
-        await this.settingsWriter.save({ memoryCascadePreferences: { onMessageDelete: action } });
-        // Left while the choice was being saved: the line was not to go after all.
+        await this.settingsWriter.save({ memoryCascadePreferences: cascadeChoicePatch(question.act, action) });
+        // Left while the choice was being saved: the line was to stay as it is after all.
         if (this.memoryQuestion() !== question) return;
       }
-      const again = await this.deleteWithMemories(question, action);
+      const again = await question.carryOut(question, action);
       if (again) this.toasts.warning('More memories have gathered since you were asked, so the message still stands. Pray look over the new count.');
       // Another line may be asked about by now. One that was left is asked about again, as the delete was given.
       this.memoryQuestion.update((open) => (open === question || open === null ? again : open));
@@ -281,20 +303,20 @@ export class MessageActions {
   }
 
   /** Delete the line by the answer to `question`. Answers the question the server asks instead, if it does. */
-  private async deleteWithMemories(question: MemoryCascadeQuestion, action: MemoryCascadeAction): Promise<MemoryCascadeQuestion | null> {
+  private readonly deleteWithMemories: MemoryCascadeQuestion['carryOut'] = async (question, action) => {
     const { messageId } = question;
     const next = this.lineAfter(messageId);
     try {
       const deleted = await deleteMessageWithMemories(messageId, action, question.memoryCountBeyondLine);
       // The saved choice is still the one the dialog opened on and marked.
-      if (deleted.requiresConfirmation) return { ...questionAbout(messageId, deleted), savedAction: question.savedAction };
+      if (deleted.requiresConfirmation) return { ...questionAbout('delete', messageId, deleted, this.deleteWithMemories), savedAction: question.savedAction };
       this.removed(messageId, next);
       this.sayWhatWent(deleted);
     } catch (err) {
       this.toasts.error(getErrorMessage(err, 'Failed to delete message'));
     }
     return null;
-  }
+  };
 
   /** The line is gone; say what became of the memories, and which half failed if one did. */
   private sayWhatWent(deleted: MessageDeletedResponse): void {

@@ -111,7 +111,7 @@ function realRepos(options: { queued?: BackgroundJob[] } = {}) {
       addMessage: jest.fn(),
       addCallUsage: jest.fn(),
       update: jest.fn(),
-      findWhisperTargets: jest.fn(async () => []),
+      findRoomTextMarks: jest.fn(async () => []),
     },
     conversationChunks: {
       findByChatId: jest.fn(async () => []),

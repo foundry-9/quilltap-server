@@ -178,6 +178,7 @@
     "server/routes/v1/projects/[id]/actions/files.ts": 1
   },
   "strictScope": {
+    "lib/api/line-memory-choice.ts": 1,
     "lib/api/state-handlers.ts": 1,
     "lib/background-jobs/handlers/disguise-reveal-memories.ts": 1,
     "lib/background-jobs/handlers/established-fact-memories.ts": 2,
@@ -245,7 +246,7 @@
     "lib/memory/admission/neighbours.ts": 1,
     "lib/memory/commonplace-mirror.ts": 2,
     "lib/mount-index/built-in-stores.ts": 2,
-    "lib/mount-index/chunks-to-embed.ts": 2,
+    "lib/mount-index/chunks-to-embed.ts": 3,
     "lib/mount-index/conversion.ts": 1,
     "lib/mount-index/converted-entries.ts": 1,
     "lib/mount-index/database-store.ts": 3,
@@ -269,6 +270,7 @@
     "lib/mount-index/store-admin.ts": 1,
     "lib/mount-index/store-file.ts": 5,
     "lib/mount-index/store-holders.ts": 1,
+    "lib/mount-index/store-leftovers.ts": 1,
     "lib/mount-index/store-write-guard.ts": 2,
     "lib/mount-index/unread-tier.ts": 1,
     "lib/mount-index/watcher.ts": 1,
@@ -319,7 +321,6 @@
     "server/routes/v1/chats/[id]/helpers.ts": 1,
     "server/routes/v1/chats/route.ts": 1,
     "server/routes/v1/groups/[id]/actions/state.ts": 1,
-    "server/routes/v1/messages/[id]/route.ts": 1,
     "server/routes/v1/mount-points/[id]/blobs/[...path]/route.ts": 1,
     "server/routes/v1/mount-points/[id]/files/[...path]/route.ts": 2,
     "server/routes/v1/mount-points/[id]/folders/route.ts": 1,

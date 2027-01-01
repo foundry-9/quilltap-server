@@ -326,8 +326,19 @@ export const StreamFrameSchema = z.discriminatedUnion('kind', [
     content: z.string().optional(),
     ...seat,
   }),
-  /** A swipe regeneration finished; `message` is the persisted swipe. `endedWithoutReason` as on `done`. */
-  z.object({ kind: z.literal('swipeDone'), message: PostedMessageSchema, endedWithoutReason: z.boolean().optional(), ...seat }),
+  /**
+   * A swipe regeneration finished; `message` is the persisted swipe.
+   * `endedWithoutReason` as on `done`. `memoryTrouble` says what of the turn's
+   * memories did not go as asked: they could not be removed, or the turn is not
+   * read again.
+   */
+  z.object({
+    kind: z.literal('swipeDone'),
+    message: PostedMessageSchema,
+    endedWithoutReason: z.boolean().optional(),
+    memoryTrouble: z.enum(['not-removed', 'not-reread']).optional(),
+    ...seat,
+  }),
   /** The Green Room narrating a chat's opening (D7 of the opening spec). */
   z.object({ kind: z.literal('greenRoom'), greenRoom: GreenRoomEventSchema, ...seat }),
   /**

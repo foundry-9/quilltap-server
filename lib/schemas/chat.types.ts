@@ -384,6 +384,14 @@ export const MessageEventSchema = z.object({
    * kind (a Host row, `systemKind: 'established-fact'`) does not use this.
    */
   isEstablishedFact: z.boolean().nullable().optional(),
+  /**
+   * The line was written after text of a file closed to embedding (`embed: false`)
+   * was read in the same turn: it is left out of embedded chat text and out of memory
+   * extraction ({@link isLeftOutOfRoomText}). Set only as the line is written
+   * (`lib/process/closed-file-text.ts`). NULL everywhere else, and on every line
+   * from before the mark existed.
+   */
+  drewOnClosedFile: z.boolean().nullable().optional(),
   /** Identifies a personified feature ("the Staff") that authored this message in lieu of a participant. 'lantern' = Lantern image announcements; 'aurora' = character-avatar refreshes; 'librarian' = Document Mode open/save announcements; 'concierge' = dangerous-content classification announcements; 'prospero' = agent / connection-profile change announcements; 'host' = Salon participation announcements; 'commonplaceBook' = memory recall whispers (recap, relevant memories, inter-character memories); 'ariel' = terminal session announcements (PTY open/close); 'carina' = inline-query reference answers (Carina); 'suparna' = Suparṇā's Post Office mail-delivery announcements (new letters arrived in the character's vault Mail/ folder); 'pascal' = Pascal the Croupier's custom-tool (pseudo-tool) roll outcomes, posted server-side so a model cannot fudge a failure into a success. Note: a 'carina' message renders with the ANSWERER character's own avatar (resolved via `carinaMeta.answererId`), not a dedicated Staff avatar — the tag exists for memory suppression and the compact reference-card UI hook. */
   systemSender: SystemSenderEnum.nullable().optional(),
   /**
@@ -824,6 +832,26 @@ export function canReceiveWhisper(status: ParticipantStatus): boolean {
  */
 export function hasWhisperTargets(message: Pick<MessageEvent, 'targetParticipantIds'>): boolean {
   return Array.isArray(message.targetParticipantIds) && message.targetParticipantIds.length > 0;
+}
+
+/**
+ * Whether a line was written after text of a file closed to embedding was read in
+ * the same turn. No memory is made of it, for whoever heard it.
+ */
+export function drewOnClosedFile(message: Pick<MessageEvent, 'drewOnClosedFile'>): boolean {
+  return message.drewOnClosedFile === true;
+}
+
+/**
+ * Whether a line is left out of the text that stands for the room: what a
+ * conversation is embedded from, and what is made of it for everyone (memories,
+ * the running summary, a history, the title). A whisper is, and so is a line that
+ * drew on a file closed to embedding. Whoever reads chat text for one of those asks
+ * this and not one half of it. The prompt, the operator's view and a search by words
+ * are not such readers.
+ */
+export function isLeftOutOfRoomText(message: Pick<MessageEvent, 'targetParticipantIds' | 'drewOnClosedFile'>): boolean {
+  return hasWhisperTargets(message) || drewOnClosedFile(message);
 }
 
 /**

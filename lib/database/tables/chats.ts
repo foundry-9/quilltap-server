@@ -39,7 +39,7 @@ export const chatMessages = defineTable({
   // is the one that is searched, by the full-text index (`chat-message-fts.ts`).
   compressed: ['content', 'opaqueContent', 'description'],
   // Each is a union of a boolean and a number in the schema.
-  booleans: ['isSilentMessage', 'isEstablishedFact'],
+  booleans: ['isSilentMessage', 'isEstablishedFact', 'drewOnClosedFile'],
   heavy: [
     'content', 'opaqueContent', 'description', 'rawResponse', 'reasoningContent', 'reasoningSegments',
     'debugMemoryLogs', 'pendingExternalPrompt', 'pendingExternalPromptFull',

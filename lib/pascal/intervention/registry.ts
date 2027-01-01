@@ -21,6 +21,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { logger } from '@/lib/logger';
+import { scopeOfTheseLines } from '@/lib/process/closed-file-text';
 import { processSingleton } from '@/lib/utils/process-singleton';
 import { publishRealtime } from '@/lib/realtime/bus';
 import type { MountTier } from '@/lib/mount-index/tiered-mount-pool';
@@ -68,6 +69,8 @@ export interface PendingIntervention {
    * researched consult reads the conversation the way the run's own did.
    */
   callerParticipantId: string | null;
+  /** Runs a Re-ask as part of what the held run is writing, so that a file it reads counts for the run's lines. */
+  forTheRunsLines: ReturnType<typeof scopeOfTheseLines>;
 }
 
 interface Entry {
@@ -96,11 +99,11 @@ export interface HoldOptions {
  * Register a hold and wait for the operator's decision. Never rejects.
  */
 export function hold(
-  pending: Omit<PendingIntervention, 'id' | 'createdAt'>,
+  pending: Omit<PendingIntervention, 'id' | 'createdAt' | 'forTheRunsLines'>,
   options: HoldOptions = {}
 ): { id: string; decision: Promise<InterventionDecision> } {
   const id = randomUUID();
-  const entryPending: PendingIntervention = { ...pending, id, createdAt: Date.now() };
+  const entryPending: PendingIntervention = { ...pending, id, createdAt: Date.now(), forTheRunsLines: scopeOfTheseLines() };
 
   const decision = new Promise<InterventionDecision>((resolvePromise) => {
     let keepAlive: ReturnType<typeof setInterval> | null = null;

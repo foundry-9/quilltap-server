@@ -129,7 +129,7 @@ export class DocMountLinkAliasesRepository {
    * exists**: a map from `legacyFileId` to `linkId`, with ids that have no
    * live alias absent. One query. For an item's stored picture reference,
    * or for the ids in some text when only the ones that name given links matter
-   * (`findPicturesNamed`). An unreadable table answers an empty map
+   * (`findProfilePictures`). An unreadable table answers an empty map
    * (the reason is logged), so the reference names nothing.
    */
   async findLinkIdsByLegacyFileIds(legacyFileIds: readonly string[]): Promise<Map<string, string>> {

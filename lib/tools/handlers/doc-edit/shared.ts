@@ -45,6 +45,7 @@ import { matchStoreRef } from '@/lib/mount-index/store-ref';
 import { findUploadHoldingPath, pathsThroughLinks, type PathsThroughLinks } from '@/lib/mount-index/indexed-place';
 import { policyOfFileChangedSince, policyOfUnindexedFile, protectedUnindexedFilesUnder } from '@/lib/mount-index/unindexed-file-policy';
 import { foldStorePath, isInsideStoreFolder } from '@/lib/mount-index/store-path-fold';
+import { noteFileText } from '@/lib/mount-index/closed-file-text';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { PROJECT_SINGLE_FILE_OVERLAY_PATHS } from '@/lib/projects/project-store/schema';
 import { GROUP_SINGLE_FILE_OVERLAY_PATHS } from '@/lib/groups/group-store/schema';
@@ -706,6 +707,17 @@ async function refreshOwnIdentityStacks(characterId: string, relativePath: strin
       error: getErrorMessage(error),
     });
   }
+}
+
+/**
+ * Say that a tool's answer, or the note it posts, holds text of the file at a path
+ * (`noteFileText`): every doc tool that shows any of a file's text calls it, before the
+ * note is posted. `texts` are the file's whole texts the tool has in hand, as it was and
+ * as it is now.
+ */
+export async function noteTextShown(resolved: Pick<ResolvedPath, 'mountPointId' | 'relativePath'>, tool: string, ...texts: string[]): Promise<void> {
+  const file = { mountPointId: resolved.mountPointId, relativePath: resolved.relativePath };
+  await noteFileText(texts.length > 0 ? texts.map((text) => ({ ...file, text })) : [file], tool);
 }
 
 /** What the index says a character may do with a file. */

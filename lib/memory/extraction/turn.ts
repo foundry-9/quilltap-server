@@ -13,6 +13,7 @@
  */
 
 import type { Character, MessageEvent } from '@/lib/schemas/types'
+import { drewOnClosedFile } from '@/lib/schemas/chat.types'
 import { buildTurnTranscript, opensTurn, type TurnTranscript } from '@/lib/services/chat-message/turn-transcript'
 import { logger } from '@/lib/logger'
 import type { ExtractionContext } from './context'
@@ -346,7 +347,7 @@ export function carinaTranscript(ctx: ExtractionContext, message: MessageEvent, 
 /**
  * A Carina answer's memories: SELF only, with the `carina` provenance. The
  * context's user character is set aside, so the answerer forms nothing about
- * the asker.
+ * the asker. Null when the answer has no words, or drew on a file closed to embedding.
  */
 export async function runCarinaExtraction(
   ctx: ExtractionContext,
@@ -354,6 +355,12 @@ export async function runCarinaExtraction(
   answererId: string,
   opts: Pick<TurnLocator, 'lastAttempt'> = {},
 ): Promise<TurnExtractionResult | null> {
+  if (drewOnClosedFile(message)) {
+    logger.debug('[Extraction] A Carina answer drew on a file closed to embedding; no memory is made of it', {
+      chatId: ctx.chat.id, messageId: message.id,
+    })
+    return null
+  }
   const transcript = carinaTranscript(ctx, message, answererId)
   if (!transcript) return null
   // With the answerer the only speaker and no user character, the OTHER pass has no subject.

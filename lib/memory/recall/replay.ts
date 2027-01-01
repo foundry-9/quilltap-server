@@ -32,6 +32,7 @@ import { loadSpeakerNames } from '@/lib/chat/speaker-names'
 import { withoutSupersededSwipes } from '@/lib/chat/swipe-variants'
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
 import type { MessageEvent } from '@/lib/schemas/types'
+import { drewOnClosedFile } from '@/lib/schemas/chat.types'
 import type { EmbeddingResult } from '@/lib/embedding/embedding-service'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { createCache } from '@/lib/utils/cache'
@@ -243,6 +244,7 @@ export async function runRecallReplay(input: RunRecallReplayInput): Promise<Reca
   const window = (cutoff >= 0 ? spokenMessages.slice(0, cutoff + 1) : spokenMessages)
     .filter((m): m is MessageEvent => m.type === 'message')
     .filter(m => !m.systemSender && (m.role === 'USER' || m.role === 'ASSISTANT'))
+    .filter(m => !drewOnClosedFile(m))
 
   // Historical clock: the replayed turn resolves "last week" against ITS OWN
   // date, not today's — that is the whole point of replaying old turns.

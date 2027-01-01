@@ -23,6 +23,9 @@
  * `void autoDescribeChatImageAttachment(...)` and not await the result —
  * vision calls take 5-15 seconds and shouldn't block the upload response.
  *
+ * A picture that is closed to embedding (`isPictureClosed`) is not sent unless
+ * somebody asked for its description (`askedFor`).
+ *
  * @module photos/auto-describe-attachment
  */
 
@@ -34,6 +37,7 @@ import { storedFileCaption } from '@/lib/files/stored-file-caption';
 import { readStoredFileBytes, storedFileUrl } from '@/lib/files/stored-file-ref';
 import { chunkAndInsertExtractedText } from './chunk-extracted-text';
 import { sha256OfString } from './keep-image-markdown';
+import { isPictureClosed } from '@/lib/doc-edit/document-policy';
 import { isStoredSvgDocument } from '@/lib/mount-index/path-utils';
 import { enqueueEmbeddingJobsForMountPoint } from '@/lib/mount-index/embedding-scheduler';
 import type { getRepositories } from '@/lib/database/repositories';
@@ -65,6 +69,12 @@ export interface AutoDescribeInput {
    * description is never overwritten.
    */
   save?: boolean;
+  /**
+   * A person or a character asked for this picture to be described
+   * (`describe_image`). Left out, Quilltap does it of its own accord, and a
+   * closed picture is not sent.
+   */
+  askedFor?: boolean;
 }
 
 export interface AutoDescribeOutput {
@@ -79,6 +89,8 @@ export interface AutoDescribeOutput {
     | 'describe-failed'
     /** Every blank link to the bytes is in a store that takes no write now: nobody was asked. */
     | 'store-shut'
+    /** The picture is closed to embedding, and nobody asked for its description. */
+    | 'closed'
     | 'already-described';
 }
 
@@ -159,6 +171,10 @@ export async function autoDescribeChatImageAttachment(
   }
   if (!link.sha256) {
     return { ...EMPTY_RESULT, skipReason: 'no-sha' };
+  }
+  if (!input.askedFor && isPictureClosed(link)) {
+    logger.info('auto-describe: not described; the picture is closed to embedding', { linkId });
+    return { ...EMPTY_RESULT, skipReason: 'closed' };
   }
   const caption = storedFileCaption(link);
   if (save && caption && caption.trim().length > 0) {

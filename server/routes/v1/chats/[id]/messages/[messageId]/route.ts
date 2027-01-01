@@ -22,6 +22,7 @@ import { withActionDispatch } from '@/lib/api/middleware/actions';
 import { logger } from '@/lib/logger';
 import { badRequest, conflict, created, notFound, successResponse, serverError } from '@/lib/api/responses';
 import { storeRefusalResponse } from '@/lib/api/stored-file-delete';
+import { settleBeforeRegenerate } from '@/lib/api/line-memory-choice';
 import { runSwipeRegeneration, streamSwipeRegeneration } from '@/lib/services/chat-message';
 import {
   composeRetryRouteTrail,
@@ -506,6 +507,11 @@ async function handleRetryUncensored(
     return conflict(gate.reason);
   }
 
+  const busy = refuseRegenerateBesideRun(id);
+  if (busy) return busy;
+  // The question about the memories that an ordinary regenerate asks.
+  const settled = await settleBeforeRegenerate(req, chat, allMessages, targetMessage);
+  if (!settled.ok) return settled.response;
   const refusal = refuseRegenerateBesideRun(id);
   if (refusal) return refusal;
 
@@ -516,6 +522,7 @@ async function handleRetryUncensored(
     chat,
     targetMessage,
     allMessages,
+    memories: settled.memories,
     activeUserParticipantId: chat.activeTypingParticipantId ?? null,
     profileOverride: understudy,
     routeTrail: composeRetryRouteTrail(targetMessage.routeTrail, understudy.profile, 'connection'),

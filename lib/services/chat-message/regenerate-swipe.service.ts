@@ -25,8 +25,7 @@
 import { invalidateContextSummaryIfMessageCovered } from '@/lib/chat/context-summary'
 import { createServiceLogger } from '@/lib/logging/create-logger'
 import { profileParams } from '@/lib/llm/cheap-llm'
-import { retireMemories } from '@/lib/memory/retire'
-import { memoriesStampedWith, regenerateEditedMessageMemories } from './message-edit-impact'
+import { settleMemoriesOfLines, type SettledLineMemories } from './message-edit-impact'
 import { triggerConversationRender } from './memory-trigger.service'
 import {
   resolveRespondingParticipant,
@@ -40,10 +39,11 @@ import { resolveUserIdentity } from './user-identity-resolver.service'
 import type { getRepositories } from '@/lib/repositories/factory'
 import type { ChatMetadataBase, ConnectionProfile, MessageEvent } from '@/lib/schemas/types'
 import type { RouteAttempt } from '@/lib/schemas/chat.types'
-import type { MemoryCascadeAction } from '@/lib/schemas/settings.types'
 import { releaseHeldAvatarRefreshes } from '@/lib/background-jobs/queue-service'
 import { getInstanceSettings } from '@/lib/instance-settings'
 import { getErrorMessage } from '@/lib/error-utils'
+import { noteClosedFileText, whileWritingLines } from '@/lib/process/closed-file-text'
+import { turnDrewOnClosedFile } from './turn-transcript'
 import { cleanReplyAsSeat } from './reply-speaker-cleanup'
 import { isCurrentTurnStopped } from '@/lib/chat/turn-control'
 import { throwIfRunStopped } from '@/lib/process/stoppable-runs'
@@ -71,6 +71,8 @@ export type RegenerateSwipeProgress =
   | { kind: 'status'; stage: string; message: string; characterName?: string; characterId?: string }
   | { kind: 'delta'; content: string }
   | { kind: 'reasoning'; reasoning: string }
+  /** The new line is filed, and the memories of the turn were dealt with. Not sent when they were kept. */
+  | { kind: 'memories'; outcome: SettledLineMemories }
 
 export interface RegenerateSwipeOptions {
   repos: ReturnType<typeof getRepositories>
@@ -81,6 +83,14 @@ export interface RegenerateSwipeOptions {
   targetMessage: MessageEvent
   /** All events in the chat (already loaded by the caller) */
   allMessages: MessageEvent[]
+  /**
+   * What becomes of the turn's memories once the new line is filed. `'keep'`
+   * leaves them and draws none from the new line. Else they are retired and the
+   * turn is read again; `othersToTake` are those of other lines that may go, as
+   * `askAboutLine` named them. There is no default: a caller with nobody to ask
+   * says `'keep'`, as a delete that asks nobody does.
+   */
+  memories: 'keep' | { othersToTake: readonly string[] }
   /** The user-controlled participant the human is "Speaking As" (optional override) */
   activeUserParticipantId?: string | null
   /**
@@ -100,21 +110,25 @@ export interface RegenerateSwipeOptions {
   routeTrail?: RouteAttempt[] | null
 }
 
-/**
- * What becomes of the memories of a line that a new version replaces. The
- * default removes them, so it does not stand in for a choice that is damaged or
- * cannot be read: they are kept then, and the new version is not lost over it.
- */
-async function swipeCascadeAction(chatId: string): Promise<MemoryCascadeAction> {
+/** Retire what the replaced versions' turn formed, and have it read again. Never throws: the new line is filed. */
+async function settleReplacedLine(
+  repos: RegenerateSwipeOptions['repos'],
+  chat: ChatMetadataBase,
+  newSwipe: MessageEvent,
+  othersToTake: readonly string[],
+): Promise<SettledLineMemories> {
   try {
-    const { memoryCascadePreferences } = await getInstanceSettings({ require: ['memoryCascadePreferences'] })
-    return memoryCascadePreferences?.onSwipeRegenerate || 'DELETE_MEMORIES'
+    // Strict: a transcript that cannot be read is not an empty one.
+    const transcript = (await repos.chats.readEveryEvent(chat.id)).rows.filter((m): m is MessageEvent => m.type === 'message')
+    const replaced = transcript.filter((m) => m.swipeGroupId === newSwipe.swipeGroupId && m.id !== newSwipe.id).map((m) => m.id)
+    return await settleMemoriesOfLines('regenerate', chat, transcript, replaced, { reread: true, othersToTake })
   } catch (error) {
-    logger.warn('[RegenerateSwipe] The choice for the memories of a replaced line could not be read; they are kept', {
-      chatId,
+    logger.error('[RegenerateSwipe] The new line is filed, but the transcript could not be read to deal with the old one\'s memories', {
+      chatId: chat.id,
+      newSwipeId: newSwipe.id,
       error: getErrorMessage(error),
     })
-    return 'KEEP_MEMORIES'
+    return { memoriesDeleted: 0, memoryJobId: null, memoryDeleteFailed: true, memoryRegenerateFailed: true }
   }
 }
 
@@ -122,12 +136,18 @@ async function swipeCascadeAction(chatId: string): Promise<MemoryCascadeAction> 
  * Generate a fresh response for an existing assistant message and persist it as
  * a swipe variant. Returns the new swipe message.
  */
-export async function regenerateMessageAsSwipe({
+export function regenerateMessageAsSwipe(options: RegenerateSwipeOptions): Promise<MessageEvent> {
+  // A scope of its own, for the mark of a line that drew on a file closed to embedding.
+  return whileWritingLines(() => regenerateLine(options))
+}
+
+async function regenerateLine({
   repos,
   userId,
   chat,
   targetMessage,
   allMessages,
+  memories,
   activeUserParticipantId,
   onProgress,
   profileOverride,
@@ -141,6 +161,13 @@ export async function regenerateMessageAsSwipe({
   if (targetMessage.systemSender) {
     throw new Error('Staff and system messages cannot be regenerated')
   }
+
+  // The new version is a line of the turn the old one stands in.
+  const turnIsMarked = turnDrewOnClosedFile(allMessages, chat, targetMessage)
+  if (turnIsMarked) noteClosedFileText()
+  logger.debug('[RegenerateSwipe] Asked whether the turn has read a file closed to embedding', {
+    chatId: chat.id, targetMessageId: targetMessage.id, turnIsMarked,
+  })
 
   // A swipe is a character's turn too: held avatar refreshes start now.
   await releaseHeldAvatarRefreshes(chat.id)
@@ -433,49 +460,15 @@ export async function regenerateMessageAsSwipe({
   // again. Never throws: the swipe is filed whether or not the job is queued.
   await triggerConversationRender(repos, { chatId: chat.id, userId })
 
-  // Memory cascade: the variant being replaced may have seeded memories, and
-  // the new one has seeded none — no live turn ran for it. Retire the old
-  // line's and extract the turn again with the new line standing in its place,
-  // as an edit does (#236). Only when nothing could extract it (no profile, no
-  // turn to address) are the old memories simply retired, as before.
-  const cascadeAction = await swipeCascadeAction(chat.id)
-  if (cascadeAction !== 'KEEP_MEMORIES') {
-    try {
-      const transcript = (await repos.chats.getMessages(chat.id)).filter(
-        (m): m is MessageEvent => m.type === 'message'
-      )
-      const regen = await regenerateEditedMessageMemories(
-        chat,
-        transcript,
-        { ...targetMessage, swipeGroupId, swipeIndex: targetMessage.swipeIndex ?? 0 },
-        { reason: 'swipe-regenerate' }
-      )
-      if (regen.jobId) {
-        logger.debug('[RegenerateSwipe] Memory extraction enqueued for the new swipe', {
-          chatId: chat.id,
-          targetMessageId: targetMessage.id,
-          newSwipeId: newSwipe.id,
-          memoriesRetired: regen.memoriesRetired,
-          jobId: regen.jobId,
-        })
-      } else {
-        const memoryIds = await memoriesStampedWith([targetMessage.id])
-        if (memoryIds.length > 0) {
-          await retireMemories(memoryIds, { reason: 'swipe-regenerate' })
-        }
-        logger.debug('[RegenerateSwipe] No extraction for the new swipe; retired the old line\'s memories only', {
-          chatId: chat.id,
-          targetMessageId: targetMessage.id,
-          memoriesRetired: memoryIds.length,
-        })
-      }
-    } catch (error) {
-      logger.warn('[RegenerateSwipe] Memory cascade failed; swipe kept', {
-        chatId: chat.id,
-        targetMessageId: targetMessage.id,
-        error: getErrorMessage(error),
-      })
-    }
+  // Memory cascade: the versions replaced may have seeded memories, and the new
+  // one has seeded none, as no live turn ran for it. Retire the turn's and read
+  // it again with the new version in its place (#236), by the same door as a
+  // deleted line.
+  if (memories !== 'keep') {
+    onProgress?.({
+      kind: 'memories',
+      outcome: await settleReplacedLine(repos, chat, newSwipe, memories.othersToTake),
+    })
   }
 
   logger.info('[RegenerateSwipe] Generated swipe', {

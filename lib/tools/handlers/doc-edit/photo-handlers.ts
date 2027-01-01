@@ -47,6 +47,7 @@ import { pathsThroughLinks } from '@/lib/mount-index/indexed-place';
 import { getErrorMessage } from '@/lib/error-utils';
 import { toolErrorMessage } from '@/lib/tool-failure';
 import { foldStorePath } from '@/lib/mount-index/store-path-fold';
+import { noteFileText } from '@/lib/mount-index/closed-file-text';
 import { buildMountBlobUrl } from '@/lib/files/mount-file-url';
 import { isCharacterCaller, isHiddenFromCharacterCaller } from '@/lib/doc-edit/path-resolver';
 
@@ -470,14 +471,18 @@ async function listImages(
   candidates.sort((a, b) => b.link.createdAt.localeCompare(a.link.createdAt));
 
   const filtered: ListedImage[] = [];
+  const listedLinks: DocMountFileLinkWithContent[] = [];
   for (const { link, vault } of candidates) {
     const meta = parseKeptImageFrontmatter(link.extractedText ?? null);
     if (!matchesTagFilter(meta.tags, tagsFilter)) continue;
     if (!matchesSavedByFilter(meta, savedByFilter)) continue;
     const excerpt = extractPromptExcerpt(link.extractedText);
     filtered.push(buildListedImage(link, vault, excerpt));
+    listedLinks.push(link);
   }
 
+  // The list quotes what is kept with each picture.
+  await noteFileText(listedLinks.slice(offset, offset + limit), 'list_images');
   const total = filtered.length;
   const page = filtered.slice(offset, offset + limit);
   const hasMore = offset + limit < total;
@@ -599,6 +604,7 @@ async function showImage(
     characterId: vault.characterId,
   });
 
+  if (meta.caption) await noteFileText([link], 'show_image');
   const captionFragment = meta.caption ? ` ("${captionLine(meta.caption)}")` : '';
   const tagsFragment = meta.tags.length > 0 ? ` [${meta.tags.join(', ')}]` : '';
   return {
@@ -704,6 +710,8 @@ export async function handleDescribeImage(
     };
   }
 
+  await noteFileText([link], 'describe_image');
+
   // The picture's id is its link's (refactor 4.17, Phase 3).
   const base = {
     file_id: found.linkId,
@@ -777,6 +785,7 @@ export async function handleDescribeImage(
     logger.debug('describe_image look: asking the vision model', { linkId: found.linkId, labelled });
     let result = await autoDescribeChatImageAttachment({
       linkId: found.linkId,
+      askedFor: true,
       userId: context.userId,
       repos,
       chatId: context.chatId ?? null,
@@ -798,6 +807,7 @@ export async function handleDescribeImage(
       }
       result = await autoDescribeChatImageAttachment({
         linkId: found.linkId,
+        askedFor: true,
         userId: context.userId,
         repos,
         chatId: context.chatId ?? null,
@@ -828,6 +838,7 @@ export async function handleDescribeImage(
   //    other blank links to its bytes, so the next caller lands in case 2.
   const result = await autoDescribeChatImageAttachment({
     linkId: found.linkId,
+    askedFor: true,
     userId: context.userId,
     repos,
     chatId: context.chatId ?? null,

@@ -34,7 +34,7 @@ import {
   policyAmongNames, textCloses,
 } from './hard-link-names';
 import { namesOnDisk } from './names-on-disk';
-import { documentOfTemporary, isLeftBehind, isSafetyCopy, isWriteLeftover } from './write-leftovers';
+import { documentOfLeftover, isLeftBehind, isSafetyCopy, isWriteLeftover, leftoversTurn, rememberLeftovers } from './write-leftovers';
 import { storeMayBeRead } from './capabilities';
 import { mayHaveFrontmatter } from './unindexed-file-policy';
 import { HeldUploadError } from '@/lib/database/repositories/held-upload-error';
@@ -1358,9 +1358,10 @@ async function lookForRenamedFiles(
 
 /**
  * Say in the log which files saves have left in a store's folder. Nothing deletes
- * them. A safety copy can be the only whole copy of a document's text. A temporary
- * file can be the only text there is when its document is not there, because the
- * first save of a new one was cut off, so each is named by whether it is.
+ * them but a person, on the store's page (`store-leftovers.ts`). A safety copy can be
+ * the only whole copy of a document's text. A temporary file can be the only text
+ * there is when its document is not there, because the first save of a new one was cut
+ * off, so each is named by whether it is.
  */
 async function nameLeftovers(mountPoint: DocMountPoint, leftovers: readonly string[]): Promise<void> {
   const copies = leftovers.filter(isSafetyCopy);
@@ -1377,7 +1378,8 @@ async function nameLeftovers(mountPoint: DocMountPoint, leftovers: readonly stri
     // One that has gone by now belonged to a save that has ended.
     const stat = await statOf(relativePath);
     if (!stat || !isLeftBehind(relativePath, stat.mtimeMs)) continue;
-    ((await statOf(documentOfTemporary(relativePath))) ? documentPresent : noDocument).push(relativePath);
+    const document = documentOfLeftover(relativePath);
+    ((document !== null && await statOf(document)) ? documentPresent : noDocument).push(relativePath);
   }
   if (documentPresent.length > 0) {
     logger.warn('Temporary files of saves that did not finish are in the store\'s folder, each beside its document. The save did not change the document, and the temporary file may be deleted by hand. Quilltap leaves them', {
@@ -1484,6 +1486,7 @@ export async function scanMountPoint(
     // 2. Walk filesystem to get all matching files
     const unreadableDirs: string[] = [];
     const leftovers: string[] = [];
+    const turnBefore = leftoversTurn();
     const filesOnDisk = await walkDirectory(
       mountPoint.basePath,
       mountPoint.includePatterns,
@@ -1497,6 +1500,8 @@ export async function scanMountPoint(
       // The root was there a moment ago and could not be listed now.
       throw new Error("The store's folder could not be read");
     }
+    // For the store's page, which shows them (`store-leftovers.ts`).
+    rememberLeftovers(mountPoint, { paths: leftovers, unreadFolders: unreadableDirs.length, at: Date.now() }, turnBefore);
     result.filesScanned = filesOnDisk.length;
 
     // 3. Get existing files from database for this mount point. Keyed the way

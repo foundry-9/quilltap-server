@@ -278,7 +278,7 @@ export async function handleInterventionReask(
     const prompt = before.promptNow ?? pending.definition.llm.prompt;
     // Posed the way the run's own consult was: the same seat's view of the
     // conversation, and the same character's reach, for a researched one.
-    const consult = await poseLlmConsult(
+    const consult = await pending.forTheRunsLines(() => poseLlmConsult(
       pending.definition,
       prompt,
       buildCustomToolLlmInvoker({
@@ -289,7 +289,7 @@ export async function handleInterventionReask(
         invokedBy: pending.entrance,
         tool: { name: pending.definition.name, title: displayTitle(pending.definition) },
       }),
-    );
+    ));
     if (!addConsult(pending.id, consult)) return conflict('That run has already been settled');
     logger.debug('Custom tool hold re-asked', {
       context: HANDLER,

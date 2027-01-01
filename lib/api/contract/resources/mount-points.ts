@@ -13,6 +13,7 @@ import {
   deleteFolderSchema,
   descriptionBodySchema,
   filePathSchema,
+  leftoverSchema,
   listBlobsQuery,
   moveFileSchema,
   moveFolderSchema,
@@ -49,7 +50,12 @@ export const mountPoints = defineResource({
       },
     },
     '/api/v1/mount-points/[id]': {
-      GET: { default: read('Get one store with its embedded chunk count, its capability flags, `mayDeconvert`, `strandedInFolder`, `builtIn` and `ownerArchived`') },
+      GET: {
+        default: read('Get one store with its embedded chunk count, its capability flags, `mayDeconvert`, `strandedInFolder`, `builtIn` and `ownerArchived`'),
+        actions: {
+          leftovers: read('List the hidden files that cut-off saves left in a folder-backed store: the unfinished new text (`unfinished-save`) and the text from before the save (`earlier-text`); files of a save that is running are not listed, and a folder that cannot be read is a 409'),
+        },
+      },
       POST: {
         actions: {
           scan: write('Scan the store for new and changed files and queue their embedding'),
@@ -65,6 +71,8 @@ export const mountPoints = defineResource({
           'delete-folder': destructive('Delete a folder; `recursive` deletes everything inside it too, refused with `FILE_HAS_ASSOCIATIONS` when a file is in use unless `dissociate`', { input: deleteFolderSchema }),
           'move-folder': write('Move a folder within this store or into another', { input: moveFolderSchema }),
           'copy-folder': write('Copy a folder within this store or into another', { input: moveFolderSchema }),
+          'remove-leftover': destructive('Delete for good one file that a cut-off save left, as `?action=leftovers` listed it; refused when it has changed since or belongs to a running save', { input: leftoverSchema }),
+          'keep-leftover': write('Turn one file that a cut-off save left into a visible file of the store, under its document\'s name or beside the document; replaces nothing', { input: leftoverSchema }),
           reindex: write('Re-extract and re-chunk the store\'s files, optionally under one path; `force` redoes files already current', { input: scopedWorkSchema }),
           embed: write('Queue embedding jobs for the store\'s files, optionally under one path; the jobs call the embedding provider', { input: scopedWorkSchema }),
         },

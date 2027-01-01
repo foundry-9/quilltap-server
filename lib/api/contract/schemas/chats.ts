@@ -702,8 +702,11 @@ export const extractMemoriesDryRunQuery = z.object({
   concurrency: z.string().optional(),
 });
 
-/** Describes what `POST /api/v1/chats/[id]/messages/[messageId]?action=retry-uncensored` reads; the handler does not parse with it. */
+/** Describes what `POST /api/v1/chats/[id]/messages/[messageId]?action=retry-uncensored` reads, the same as the swipe action's (`swipeQuery`); the handler does not parse with it. */
 export const retryUncensoredQuery = z.object({
+  memoryAction: z.string().optional(),
+  skipConfirmation: z.string().optional(),
+  warnedOf: z.string().optional(),
   stream: z.string().optional(),
 });
 

@@ -6,7 +6,7 @@
  */
 
 import type { ChatMemoryCountResponse } from '@/lib/api/contract/responses/memories';
-import type { MessageDeleteResponse } from '@/lib/api/contract/responses/messages';
+import type { MessageDeleteConfirmationResponse, MessageDeleteResponse } from '@/lib/api/contract/responses/messages';
 import { ApiFetchError, apiFetch } from '@/lib/query/fetcher';
 import type { MessageEditImpact } from '@/lib/schemas/message-edit-impact.types';
 import type { MemoryCascadeAction } from '@/lib/schemas/settings.types';
@@ -81,9 +81,27 @@ export function postStorytellerRun(
   return fetch(`/api/v1/chats/${chatId}?action=storyteller-run`, { ...json(selection), signal });
 }
 
-/** Re-roll a line (`url` for the Concierge's desk), narrated as a stream. */
-export function postSwipe(messageId: string, url?: string): Promise<Response> {
-  return fetch(url ?? `/api/v1/messages/${messageId}?action=swipe&stream=1`, { method: 'POST' });
+/**
+ * What a person said of the memories of a line they delete or regenerate: a
+ * choice `saved` earlier, or their answer to the question, with the number of
+ * other lines' memories they were shown (`warnedOf`).
+ */
+export type LineMemoryAnswer = { saved?: MemoryCascadeAction } | { answer: MemoryCascadeAction; warnedOf?: number };
+
+/** The query fields that say so, each with its `&`. */
+function memoryFields(said: LineMemoryAnswer): string {
+  if (!('answer' in said)) return said.saved ? `&memoryAction=${said.saved}` : '';
+  return `&memoryAction=${said.answer}&skipConfirmation=true${said.warnedOf === undefined ? '' : `&warnedOf=${said.warnedOf}`}`;
+}
+
+/** What a re-roll answers: the question about the turn's memories, with nothing generated yet, or the response to read. */
+export type SwipeAnswer = { question: MessageDeleteConfirmationResponse } | { question: null; res: Response };
+
+/** Re-roll a line (`url` for the Concierge's desk), narrated as a stream. The server asks about the memories first when it must. */
+export async function postSwipe(messageId: string, url: string | undefined, said: LineMemoryAnswer): Promise<SwipeAnswer> {
+  const res = await fetch(`${url ?? `/api/v1/messages/${messageId}?action=swipe&stream=1`}${memoryFields(said)}`, { method: 'POST' });
+  if (!res.ok || !res.headers.get('content-type')?.includes('application/json')) return { question: null, res };
+  return { question: (await res.json()) as MessageDeleteConfirmationResponse };
 }
 
 export async function requestRaiseHand(chatId: string, raised: boolean): Promise<{ active?: boolean }> {

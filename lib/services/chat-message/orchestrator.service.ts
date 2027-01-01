@@ -118,6 +118,8 @@ import { processCharacterTemplates } from '@/lib/templates/processor'
 import { DOC_REFERENCE_READ_TOOL } from '@/lib/chat/context/doc-references-section'
 import { getInstanceSettings } from '@/lib/instance-settings'
 import { getErrorMessage } from '@/lib/error-utils'
+import { noteClosedFileText, whileWritingLines } from '@/lib/process/closed-file-text'
+import { turnDrewOnClosedFile } from './turn-transcript'
 import { readOr } from '@/lib/database/repositories/read-or'
 import { isUnreadableError } from '@/lib/database/repository-errors'
 import { publicErrorMessage } from '@/lib/public-error-text'
@@ -558,10 +560,19 @@ export async function handleStorytellerRun(
 }
 
 /**
+ * One character's turn, or a held post: {@link buildAndRunTurn} in a scope of its own,
+ * so that the lines written after it read a file closed to embedding are marked, and
+ * those of another character's turn, before, after or beside it, are not by that.
+ */
+function processMessage(...turn: Parameters<typeof buildAndRunTurn>): Promise<ProcessMessageResult> {
+  return whileWritingLines(() => buildAndRunTurn(...turn))
+}
+
+/**
  * Build and run one character's turn — or, when the post is held, record it
  * and stop before any character is asked.
  */
-async function processMessage(
+async function buildAndRunTurn(
   repos: ReturnType<typeof getRepositories>,
   chatId: string,
   userId: string,
@@ -800,6 +811,10 @@ async function processMessage(
 
   // The chat as it stands: of a regenerated reply, only the newest version.
   const existingMessages = withoutSupersededSwipes(await repos.chats.getMessages(chatId))
+  // With no post of its own this goes on with the turn that stands there. A line of it
+  // that drew on a file closed to embedding is in this character's context.
+  const goesOnWithMarkedTurn = turnDrewOnClosedFile(existingMessages, chat)
+  if (isContinueMode && goesOnWithMarkedTurn) noteClosedFileText()
 
   // The names this seat answers to, through the outward door: who counts as
   // having addressed it. The other seats' names come too, so a name that is
@@ -883,6 +898,10 @@ async function processMessage(
         encoder,
         status,
       })
+  if (!userMessageId && goesOnWithMarkedTurn) noteClosedFileText()
+  logger.debug('[Orchestrator] Asked whether the turn has read a file closed to embedding', {
+    chatId, newTurn: userMessageId !== null, goesOnWithMarkedTurn,
+  })
 
   // Everything above belongs to the message the operator just wrote;
   // everything below to a character's turn, which a held post grants none.

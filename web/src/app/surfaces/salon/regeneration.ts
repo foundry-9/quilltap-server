@@ -7,11 +7,18 @@ import { describeRetryFailure } from '@/lib/ui/salon/concierge-retry';
 import { ENDED_WITHOUT_REASON_WARNING } from '@/lib/ui/salon/stream-helpers';
 
 import { readFrameStream } from '../../data/frame-stream';
-import { postSwipe } from '../../data/salon-turn';
+import { postSwipe, type LineMemoryAnswer } from '../../data/salon-turn';
 import { RunStop, SALON_API, type StopAnswer } from '../../data/stop-turn';
 import { ToastService } from '../../ui/toast.service';
 import { SalonChatData } from './chat-data';
+import { MessageActions, questionAbout, type MemoryCascadeQuestion } from './message-actions';
 import { frameBuffer } from './streaming-buffers';
+
+/** Which half of the memories' part failed, once the new line is filed. */
+const MEMORY_TROUBLE = {
+  'not-removed': 'The new reply stands, but the old memories would not go quietly: the Commonplace Book may still hold them.',
+  'not-reread': 'The new reply stands, but the turn could not be read afresh: no new memories are on their way, and the old ones may still stand.',
+} as const;
 
 /** What the row being re-rolled shows. */
 export interface RegenerationState {
@@ -32,6 +39,7 @@ export interface RegenerationState {
 export class Regeneration {
   private readonly data = inject(SalonChatData);
   private readonly toasts = inject(ToastService);
+  private readonly actions = inject(MessageActions);
 
   private readonly started = signal<Omit<RegenerationState, 'stage' | 'content'> | null>(null);
   /** The finished line, shown in place of the last frame drawn. */
@@ -56,9 +64,39 @@ export class Regeneration {
     return this.stopOf ? this.stopOf.ask() : 'none';
   }
 
-  /** Re-roll a line; does nothing while another is being re-rolled. `url` sends it to another desk. */
+  /**
+   * Re-roll a line; does nothing while another is being re-rolled. `url` sends it
+   * to another desk. When the server must ask about the turn's memories first,
+   * the question is put as a delete's is, and its answer starts the re-roll.
+   */
   async regenerate(messageId: string, url?: string): Promise<void> {
     if (this.started()) return;
+    await this.roll(messageId, url, { saved: this.actions.savedChoice('regenerate') }, (question) => {
+      if (question) this.actions.askAboutMemories(question);
+    });
+  }
+
+  /** The person's answer: resolves as soon as the re-roll is under way, which the row then narrates, and not at its end. */
+  private byAnswer(url: string | undefined): MemoryCascadeQuestion['carryOut'] {
+    return (question, answer) => {
+      if (this.started()) {
+        this.toasts.error('Another line is being said afresh. Pray let it finish, and then ask for this one again.');
+        return Promise.resolve(null);
+      }
+      return new Promise((resolve) => {
+        const said = { answer, warnedOf: question.memoryCountBeyondLine };
+        void this.roll(question.messageId, url, said, (again) => resolve(again && { ...again, savedAction: question.savedAction }));
+      });
+    };
+  }
+
+  /** `begun` is called once, when the server has answered: with its question, or with null when there is none. */
+  private async roll(
+    messageId: string,
+    url: string | undefined,
+    said: LineMemoryAnswer,
+    begun: (question: MemoryCascadeQuestion | null) => void,
+  ): Promise<void> {
     this.prose.reset();
     this.finished.set(null);
     this.started.set({ messageId, reasoning: '' });
@@ -66,7 +104,13 @@ export class Regeneration {
     const stopOf = new RunStop(SALON_API, this.data.chatId);
     this.stopOf = stopOf;
     try {
-      const res = await postSwipe(messageId, url);
+      const answer = await postSwipe(messageId, url, said);
+      if (answer.question) {
+        begun(questionAbout('regenerate', messageId, answer.question, this.byAnswer(url)));
+        return;
+      }
+      begun(null);
+      const { res } = answer;
       // The stream never opened: the body is an ordinary error, or the Concierge declining.
       // On a 409 a run may be open that this page has not heard of: the read says so.
       if (res.status === 409) void this.data.refreshTranscript();
@@ -104,6 +148,7 @@ export class Regeneration {
             variantId = frame.message.id;
             this.finished.set(frame.message.content ?? content);
             if (frame.endedWithoutReason) this.toasts.warning(ENDED_WITHOUT_REASON_WARNING);
+            if (frame.memoryTrouble) this.toasts.error(MEMORY_TROUBLE[frame.memoryTrouble]);
             break;
           default:
             break;
@@ -119,6 +164,8 @@ export class Regeneration {
       if (variantId) this.data.selectSwipeVariant(variantId);
       notifyQueueChange();
     } catch (err) {
+      // The request itself may have failed: a question that waits on it is let go.
+      begun(null);
       this.toasts.error(getErrorMessage(err, 'Failed to generate alternative response'));
     } finally {
       this.stopOf = null;

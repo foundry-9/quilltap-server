@@ -91,6 +91,11 @@ function makeRepos(overrides: Record<string, unknown> = {}) {
     },
     docMountFileLinks: {
       findByMountPointId: jest.fn().mockResolvedValue([{ id: 'link-1', relativePath: 'notes/notes.md', allowCharacterRead: true }]),
+      // What the store's links say about embedding: of the links that the listing has.
+      findEmbeddingFlagsWithUnread: jest.fn(async (mountPointId: string) => ({
+        links: (await getRepositories().docMountFileLinks.findByMountPointId(mountPointId)).map((link) => ({ ...link, allowEmbed: link.allowEmbed !== false })),
+        unread: [],
+      })),
       findByIdWithContent: jest.fn().mockResolvedValue({
         id: 'link-1',
         fileId: 'file-1',
@@ -153,7 +158,8 @@ describe('searchDocumentChunks', () => {
       const search = async (options: object) =>
         (await searchDocumentChunks(new Float32Array([1, 0, 0]), { mountPointIds: ['mp-1'], limit: 1, ...options })).map((hit) => hit.relativePath)
       expect(await search({})).toEqual(['open.md'])
-      expect(await search({ includeBlocked: true })).toEqual(['shut.md'])
+      // `character_read: false` closes the file to embedding too, for the operator's search as well.
+      expect(await search({ includeBlocked: true })).toEqual(['open.md'])
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
@@ -559,7 +565,7 @@ describe('searchDocumentChunks', () => {
       expect(results).toEqual([])
     })
 
-    it('includes the blocked chunk when includeBlocked is set (operator path)', async () => {
+    it('includes a chunk hidden from characters only when includeBlocked is set (operator path)', async () => {
       const blocked = makeChunk({ id: 'secret', linkId: 'link-blocked', embedding: [1, 0, 0] })
       const repos = makeReposWithLinks([
         { id: 'link-blocked', relativePath: 'Roleplay/secret.md', allowCharacterRead: false },

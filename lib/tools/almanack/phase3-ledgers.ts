@@ -1011,7 +1011,7 @@ export function defaultFeatureConfig(): FeatureConfigInfo {
     autoLock: { enabled: false, idleMinutes: 15 },
     memoryCascade: {
       onMessageDelete: 'ASK_EVERY_TIME',
-      onSwipeRegenerate: 'DELETE_MEMORIES',
+      onSwipeRegenerate: 'ASK_EVERY_TIME',
     },
     autoDetectRng: true,
     customTools: true,
@@ -1156,7 +1156,7 @@ export async function collectFeatureConfig(): Promise<FeatureConfigInfo> {
     },
     memoryCascade: {
       onMessageDelete: mc?.onMessageDelete ?? 'ASK_EVERY_TIME',
-      onSwipeRegenerate: mc?.onSwipeRegenerate ?? 'DELETE_MEMORIES',
+      onSwipeRegenerate: mc?.onSwipeRegenerate ?? 'ASK_EVERY_TIME',
     },
     autoDetectRng: chatSettings?.autoDetectRng ?? true,
     customTools: chatSettings?.customTools ?? true,

@@ -874,6 +874,7 @@
   "  - paragraph: Control how memories behave when messages change",
   "- heading \"Memory Cascade Behavior\" [level=3]",
   "- paragraph: Control what happens to auto-extracted memories when you delete or regenerate messages.",
+  "- paragraph: \"Take heed: a turn is remembered all of a piece. Choose to strike memories out, and every memory of the whole turn goes, those of its other lines included, each time you delete a message or regenerate a reply, and nobody will ask you first.\"",
   "- text: \"When deleting a message:\"",
   "- combobox \"When deleting a message:\":",
   "  - option \"Ask every time\" [selected]",
@@ -883,10 +884,10 @@
   "- paragraph: Show a confirmation dialog to choose what to do",
   "- text: \"When regenerating a response (swipe):\"",
   "- combobox \"When regenerating a response (swipe):\":",
-  "  - option \"Always delete memories\" [selected]",
+  "  - option \"Ask every time\" [selected]",
   "  - option \"Always keep memories\"",
   "  - option \"Delete and regenerate\"",
-  "- paragraph: Strike out the memories drawn from the turn; after a swipe, fresh ones are drawn with the new version in its place. Should a deletion cost other lines of the turn theirs, you are asked first all the same"
+  "- paragraph: Show a confirmation dialog to choose what to do"
  ],
  "memory-extraction-grain": [
   "- button \"The Commonplace Book Extraction Grain Choose how often a character's observations of other characters are noted\" [expanded]:",

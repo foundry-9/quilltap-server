@@ -20,7 +20,8 @@ import { isUnreadableError } from '@/lib/database/repository-errors'
 import { strictRepositoryFailuresActive } from '@/lib/database/repositories/strict-failures'
 import { getErrorMessage } from '@/lib/error-utils'
 import { getChunksForMountPoints, type CachedMountChunk } from './mount-chunk-cache'
-import { policyOfFileChangedSince } from './unindexed-file-policy'
+import { storeMayBeRead } from './capabilities'
+import { chunksToFind, closedOnDiskSince } from './chunks-to-embed'
 import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types'
 
 const logger = createServiceLogger('DocumentSearch')
@@ -82,17 +83,18 @@ export interface DocumentSearchOptions {
    */
   literalBoostFraction?: number
   /**
-   * Include documents flagged `character_read:false` in the results. This is
-   * the human operator's escape hatch: Document-Mode search must still find
-   * every document, whereas the default character-facing retrieval path drops
-   * any chunk whose link is hidden from characters. Defaults to `false`
-   * (character-safe) — only the operator's surfaces opt in.
+   * Search for the human operator: what is hidden from characters only is not
+   * left out. Defaults to `false` (character-safe); only the operator's surfaces
+   * opt in. It does not bring back a document that is closed to embedding, as one
+   * with `character_read: false` is too: nobody finds that by its meaning, and the
+   * operator finds it by its name or its words.
    */
   includeBlocked?: boolean
 }
 
 /**
- * The embedded chunks of these stores. A store that cannot be read is left out,
+ * The embedded chunks of these stores whose files may be found by meaning
+ * (`chunksToFind`). A store that cannot be read is left out,
  * with a warning, and the search goes on over the others; nothing is kept of it,
  * so the next search reads it again.
  *
@@ -105,11 +107,12 @@ async function chunksOfReadableStores(mountPointIds: string[]): Promise<CachedMo
   for (const mountPointId of mountPointIds) {
     try {
       // One by one: a store can hold more chunks than a call takes arguments.
-      for (const chunk of await getChunksForMountPoints([mountPointId])) chunks.push(chunk)
+      const embedded = await getChunksForMountPoints([mountPointId])
+      for (const chunk of await chunksToFind(mountPointId, embedded)) chunks.push(chunk)
     } catch (error) {
       if (strictRepositoryFailuresActive() || !isUnreadableError(error)) throw error
       lost++
-      logger.warn('Document search goes on without a store whose chunks could not be read', {
+      logger.warn('Document search goes on without a store whose chunks or files could not be read', {
         mountPointId,
         error: getErrorMessage(error),
       })
@@ -179,10 +182,9 @@ export async function searchDocumentChunks(
   // link is hidden from characters is dropped before scoring (unless the
   // operator opted in via includeBlocked), and so is one whose link the store
   // no longer lists: nothing says that chunk may be read. In the job child
-  // that is a file the turn has deleted (#1106). `embed:false` usually erases the
-  // vectors already, so this is the suspenders to that belt — it covers the
-  // window between a flag flip and the next scheduler run. Both constraints
-  // are gathered in a single pass over the target mounts' link rows.
+  // that is a file the turn has deleted (#1106). Files closed to embedding are
+  // out already (`chunksOfReadableStores`). Both constraints are gathered in a
+  // single pass over the target mounts' link rows.
   const includeBlocked = options.includeBlocked === true
   const pathPrefix = options.pathPrefix
   const lowerPrefix = pathPrefix ? pathPrefix.toLowerCase() : null
@@ -246,16 +248,17 @@ export async function searchDocumentChunks(
 
   // A file on disk can have been closed since its row was made, as the doc
   // tools' gate allows for. Only the chunks about to be answered are asked
-  // about, and the next one takes the place of one left out.
+  // about, and the next one takes the place of one left out. The operator may
+  // find what the database keeps of a store that is out of sight, whose folder
+  // is not looked at.
   const storeById = new Map(mountPoints.map(mp => [mp.id, mp]))
   const closedNow = new Map<string, boolean>()
   const isClosedNow = async (linkId: string): Promise<boolean> => {
-    const link = readable.get(linkId)
-    const store = link && storeById.get(link.mountPointId)
-    if (!link || !store) return false
     let closed = closedNow.get(linkId)
     if (closed === undefined) {
-      closed = (await policyOfFileChangedSince(store, link))?.characterRead === false
+      const link = readable.get(linkId) ?? await repos.docMountFileLinks.findByIdWithContent(linkId)
+      const store = link && storeById.get(link.mountPointId)
+      closed = !!link && !!store && (!includeBlocked || storeMayBeRead(store)) && await closedOnDiskSince(store, link)
       closedNow.set(linkId, closed)
     }
     return closed

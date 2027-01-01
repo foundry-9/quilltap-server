@@ -20,6 +20,7 @@ import {
   resetInterventionRegistryForTests,
   type InterventionDecision,
 } from '@/lib/pascal/intervention/registry';
+import { hasClosedFileText, noteClosedFileText, whileWritingLines } from '@/lib/process/closed-file-text';
 import type { RunSnapshot } from '@/lib/pascal/intervention/recompute';
 import { buildCustomToolLlmInvoker } from '@/lib/pascal/llm-consult';
 import { publishRealtime } from '@/lib/realtime/bus';
@@ -283,6 +284,26 @@ describe('a held run that files and may not have consulted', () => {
 
     const moved = await (await post('chat-1', 'intervention-preview', { id, overrides: { outcomeIndex: 0 } })).json();
     expect(moved.preview.run.message).toBe('Only static.');
+  });
+
+  it('a closed file that a Re-ask reads counts for the lines of the held run', async () => {
+    jest.mocked(buildCustomToolLlmInvoker).mockReturnValue(
+      (async () => { noteClosedFileText(); return { ok: true, output: 'It is in the ledger.' }; }) as never
+    );
+    const definition = wagerDefinition({
+      name: 'archive',
+      llm: { prompt: 'Speak.', errorMessage: 'Only static.' },
+      outcomes: [{ when: true, message: '{{llm}}', state: 'success' }],
+    });
+    await whileWritingLines(async () => {
+      const { id } = await holdRun('chat-1', definition);
+      const before = hasClosedFileText();
+      const answered = await new Promise<Response>((resolve, reject) => {
+        void whileWritingLines(() => post('chat-1', 'intervention-reask', { id, overrides: {} }).then(resolve, reject));
+      });
+      expect(answered.status).toBe(200);
+      expect([before, hasClosedFileText()]).toEqual([false, true]);
+    });
   });
 
   it('counts a Re-ask on a run that posed no consult as a Re-ask, not as the original', async () => {

@@ -41,6 +41,7 @@ import {
   searchTerms,
 } from './text'
 import { unreadStoresNote } from '@/lib/mount-index/unread-stores'
+import { noteFileText } from '@/lib/mount-index/closed-file-text'
 import { resolveStoreArg, storesInScope, withOwners, type ResearchScope } from './scope'
 import { inFolder, outlineRows, storeAddress } from './outline'
 import { getErrorMessage } from '@/lib/error-utils'
@@ -281,6 +282,8 @@ export async function findDocuments(
       fileId: best.row.fileId,
     }
   })
+
+  await noteFileText(hits.filter((hit) => hit.snippets.length > 0).map((hit) => ({ mountPointId: hit.mountPointId, relativePath: hit.path })), 'find_documents')
 
   logger.debug('find_documents completed', {
     scope: scope.kind,

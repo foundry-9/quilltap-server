@@ -112,7 +112,7 @@ import {
   runFoldPass,
   runTurnExtraction,
 } from '@/lib/memory/extraction';
-import { regenerateEditedMessageMemories } from '@/lib/services/chat-message/message-edit-impact';
+import { regenerateEditedMessageMemories, settleMemoriesOfLines } from '@/lib/services/chat-message/message-edit-impact';
 import { PRIOR_TURN_CONTEXT_HEADING } from '@/lib/memory/extraction/window';
 import { summaryReaders } from '@/lib/chat/context/seat-reach';
 import type { ExtractionCursorPass } from '@/lib/schemas/memory-extraction-cursor.types';
@@ -1144,8 +1144,8 @@ describe('a line is read once, and none is passed over', () => {
     const late = await anchored('b2', failed);
     await regenerate('b2', 'b3');
     const messages = (await repos().chats.getMessages(chatId)).filter((m) => m.type === 'message') as any;
-    const { jobId } = await regenerateEditedMessageMemories(
-      (await repos().chats.findById(chatId))!, messages, messages.find((m: any) => m.id === ids.b2), { reason: 'swipe-regenerate' },
+    const { memoryJobId: jobId } = await settleMemoriesOfLines(
+      'regenerate', (await repos().chats.findById(chatId))!, messages, [ids.b2], { reread: true, othersToTake: [] },
     );
 
     expect(await readBy((await repos().backgroundJobs.findById(jobId!))!)).toEqual([{ lines: ['b3'], prior: ['b1', 's1'] }]);

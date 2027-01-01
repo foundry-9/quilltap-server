@@ -62,6 +62,7 @@ defineFence({
     'lib/mount-index/sync/index.ts': { reason: SETTING, matches: 1 },
     'lib/mount-index/unindexed-file-policy.ts': { reason: POLICY, matches: 8 },
     'lib/mount-index/watcher.ts': { reason: INDEXING, matches: 10 },
+    'lib/mount-index/write-leftovers.ts': { reason: SETTING, matches: 1 },
     'lib/pascal/custom-tools.ts': { reason: 'asks assertStoreMayBeRead on the line before', matches: 1 },
     'lib/photos/album-places.ts': { reason: PLACE, matches: 2 },
     'lib/themes/drafts/location.ts': { reason: PLACE, matches: 1 },

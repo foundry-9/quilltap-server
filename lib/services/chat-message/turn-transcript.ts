@@ -12,7 +12,9 @@
  * last finalizer of the turn).
  */
 
-import type { Character, ChatParticipantBase, MessageEvent } from '@/lib/schemas/types'
+import type { Character, ChatEvent, ChatParticipantBase, MessageEvent } from '@/lib/schemas/types'
+import { drewOnClosedFile } from '@/lib/schemas/chat.types'
+import { isAllLLMChat } from '@/lib/chat/turn-manager'
 import type { Pronouns } from '@/lib/schemas/character.types'
 import { frameEstablishedFact, isEstablishedFact } from '@/lib/chat/established-fact'
 import { withoutSupersededSwipes } from '@/lib/chat/swipe-variants'
@@ -155,11 +157,38 @@ export function isAutonomousTurnAnchor(m: MessageEvent): boolean {
 
 /**
  * Whether extraction reads words from a line: a user's or a seat's, and not a
- * staff row, a tool row, a silent line or a reply that came back blank. A line
- * it reads nothing from formed no memory. {@link buildTurnTranscript} goes by it.
+ * staff row, a tool row, a silent line, a reply that came back blank or a line that
+ * drew on a file closed to embedding. A line it reads nothing from formed no memory. {@link buildTurnTranscript} goes by it.
  */
 export function isReadByExtraction(m: MessageEvent): boolean {
-  return (opensTurn(m) || isAutonomousTurnAnchor(m)) && m.content.trim() !== ''
+  return (opensTurn(m) || isAutonomousTurnAnchor(m)) && m.content.trim() !== '' && !drewOnClosedFile(m)
+}
+
+/**
+ * Whether a line of the running turn drew on a file closed to embedding, so that what
+ * is written next in it does too: it is written with that line in its context.
+ *
+ * The turn is every line since the last one that opened a turn ({@link opensTurn}).
+ * Where nobody opens one, every reply is a turn of its own and none carries over: an
+ * autonomous room, and a chat of model-played characters in which no user has spoken.
+ *
+ * `regenerated` is the line being written again: the turn is then the one it stands in,
+ * the lines after it included, and for a turn of one reply its earlier versions.
+ */
+export function turnDrewOnClosedFile(
+  messages: readonly ChatEvent[],
+  chat: { chatType?: string | null; participants: ChatParticipantBase[] },
+  regenerated?: Pick<MessageEvent, 'id' | 'swipeGroupId'>,
+): boolean {
+  const lines = messages.filter((m): m is MessageEvent => m.type === 'message')
+  const isVersion = (m: MessageEvent) =>
+    !!regenerated && (m.id === regenerated.id || (!!regenerated.swipeGroupId && m.swipeGroupId === regenerated.swipeGroupId))
+  const everyReplyIsATurn = chat.chatType === 'autonomous' || (!lines.some(opensTurn) && isAllLLMChat(chat.participants))
+  if (everyReplyIsATurn) return lines.some(m => isVersion(m) && drewOnClosedFile(m))
+  const from = regenerated ? lines.findIndex(m => m.id === regenerated.id) : lines.length
+  const start = lines.slice(0, from === -1 ? lines.length : from).findLastIndex(opensTurn) + 1
+  const next = regenerated ? lines.findIndex((m, i) => i >= start && opensTurn(m)) : -1
+  return lines.slice(start, next === -1 ? lines.length : next).some(drewOnClosedFile)
 }
 
 /** The character seat a line was said from, or null. */
@@ -423,7 +452,8 @@ export function buildTurnTranscript(
     const character = seat && participantCharacters.get(seat.characterId!)
     if (!character) continue
 
-    // A blank reply says nothing, but it holds its place as the turn's last line.
+    // A blank reply says nothing, and one that drew on a closed file is not
+    // remembered, but each holds its place as the turn's last line.
     if (isCharacterContribution(m, participants)) lines.push({ message: m, index, character })
     latestAssistantMessageId = m.id
     turnTimestamp = m.createdAt ?? turnTimestamp

@@ -300,6 +300,17 @@ describe('Carina memories carry projectId (bug 222)', () => {
     expect(prompt).toContain('STORY SO FAR: They found the map.')
   })
 
+  it('makes no memory of an answer that drew on a file closed to embedding', async () => {
+    const marked = { ...carinaMessage, drewOnClosedFile: true } as MessageEvent
+    prime({ id: 'chat-1', chatType: 'salon', projectId: null, participants: [] }, [marked])
+    answerWith([{ content: 'Told them the vault opens at midnight.', summary: 'Vault opens at midnight', importance: 0.6 }])
+
+    const ctx = await buildExtractionContext('chat-1', 'u1', { summaryReaders, connectionProfileId: 'prof-1', extraCharacterIds: ['char-ada'] })
+    expect(await runCarinaExtraction(ctx, marked, 'char-ada')).toBeNull()
+    expect(admitCandidate).not.toHaveBeenCalled()
+    expect(executeCheapLLMTask).not.toHaveBeenCalled()
+  })
+
   it('marks autonomous-room provenance when the chat is autonomous', async () => {
     prime({ id: 'chat-1', chatType: 'autonomous', projectId: null, participants: [] }, [carinaMessage])
     answerWith([{ content: 'Told them the vault opens at midnight.', summary: 'Vault opens at midnight', importance: 0.6 }])

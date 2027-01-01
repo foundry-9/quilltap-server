@@ -295,7 +295,7 @@ export const MEMORY_CASCADE_ACTIONS = [
   {
     value: 'DELETE_MEMORIES' as const,
     label: 'Always delete memories',
-    description: 'Strike out the memories drawn from the turn; after a swipe, fresh ones are drawn with the new version in its place. Should a deletion cost other lines of the turn theirs, you are asked first all the same',
+    description: 'Strike out every memory drawn from the whole turn, those of its other lines included, and ask nothing',
   },
   {
     value: 'KEEP_MEMORIES' as const,
@@ -305,7 +305,7 @@ export const MEMORY_CASCADE_ACTIONS = [
   {
     value: 'REGENERATE_MEMORIES' as const,
     label: 'Delete and regenerate',
-    description: 'Strike out the memories drawn from the turn, and draw fresh ones from the turn as it then stands. Should a deletion cost other lines of the turn theirs, you are asked first all the same',
+    description: 'Strike out every memory drawn from the whole turn, those of its other lines included, and draw fresh ones from the turn as it then stands; all without asking',
   },
 ] as const
 

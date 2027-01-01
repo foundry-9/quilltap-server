@@ -1,9 +1,9 @@
 /**
  * How a text or an address names a stored picture: the one definition, shared
- * by the chat gallery, which lists the pictures woven into the prose, and by a
- * character's delete, which keeps them.
+ * by the chat gallery, which lists the pictures woven into the prose, and by
+ * the lookup of the operator's profile picture.
  *
- * The recogniser is pure. {@link findPicturesNamed} reads the aliases.
+ * The recogniser is pure. {@link findProfilePictures} reads the aliases.
  *
  * @module files/picture-references
  */
@@ -12,7 +12,6 @@ import path from 'node:path';
 
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { logger } from '@/lib/logger';
-import { foldStorePath } from '@/lib/mount-index/store-path-fold';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 
 /**
@@ -64,63 +63,10 @@ export function pictureReferencesIn(text: string): PictureReference[] {
 }
 
 /**
- * Which of these pictures the references name, by link id, each with the
- * references that name it. A relative path is taken to
- * name every picture at that path, whoever wrote it: for a caller that keeps
- * what is named, too many is safe.
- *
- * @throws when the aliases of retired ids cannot be read
- */
-export async function findPicturesNamed(
-  references: readonly PictureReference[],
-  pictures: ReadonlyArray<{ linkId: string; mountPointId?: string; relativePath?: string }>,
-  repos: Pick<RepositoryContainer, 'docMountLinkAliases'>,
-): Promise<Map<string, PictureReference[]>> {
-  const wanted = new Set(pictures.map(({ linkId }) => linkId));
-  const byPlace = new Map<string, string>();
-  const byPath = new Map<string, string[]>();
-  for (const { linkId, mountPointId, relativePath } of pictures) {
-    if (!mountPointId || !relativePath) continue;
-    const at = foldStorePath(relativePath);
-    byPlace.set(`${mountPointId}/${at}`, linkId);
-    byPath.set(at, [...(byPath.get(at) ?? []), linkId]);
-  }
-
-  const named = new Map<string, PictureReference[]>();
-  const names = (linkId: string, reference: PictureReference) => {
-    const known = named.get(linkId);
-    if (known) known.push(reference);
-    else named.set(linkId, [reference]);
-  };
-  const others: Array<Extract<PictureReference, { kind: 'file' }>> = [];
-  for (const reference of references) {
-    if (reference.kind === 'file') {
-      if (wanted.has(reference.id)) names(reference.id, reference);
-      else others.push(reference);
-    } else if (reference.kind === 'blob') {
-      const linkId = byPlace.get(`${reference.mountPointId}/${foldStorePath(reference.relativePath)}`);
-      if (linkId) names(linkId, reference);
-    } else if (reference.kind === 'relative') {
-      for (const linkId of byPath.get(foldStorePath(reference.relativePath)) ?? []) names(linkId, reference);
-    }
-  }
-  if (others.length > 0) {
-    const aliased = await withStrictRepositoryFailures(() => repos.docMountLinkAliases.findLinkIdsByLegacyFileIds(others.map(({ id }) => id)));
-    for (const reference of others) {
-      const linkId = aliased.get(reference.id);
-      if (linkId && wanted.has(linkId)) names(linkId, reference);
-    }
-  }
-  logger.debug('Looked up which pictures some references name', {
-    context: 'files.picture-references', references: references.length, pictures: pictures.length, named: named.size,
-  });
-  return named;
-}
-
-/**
  * Which of these stored files is the operator's profile picture, with the
- * addresses it is stored under (`users.image`). Asked by the delete door and by
- * a character's delete alike.
+ * addresses it is stored under (`users.image`). An address names a file by its
+ * link id or by a retired `files.id`. Asked by the delete door and by a
+ * character's delete alike.
  *
  * @throws when the operator's row or the aliases cannot be read
  */
@@ -128,10 +74,24 @@ export async function findProfilePictures(
   linkIds: readonly string[],
   repos: Pick<RepositoryContainer, 'users' | 'docMountLinkAliases'>,
 ): Promise<Map<string, string[]>> {
-  const addressOf = new Map((await repos.users.findImages()).flatMap((address) => {
+  const named = (await repos.users.findImages()).flatMap((address) => {
     const reference = pictureReferenceOf(address);
-    return reference ? [[reference, address] as const] : [];
-  }));
-  const named = await findPicturesNamed([...addressOf.keys()], linkIds.map((linkId) => ({ linkId })), repos);
-  return new Map([...named].map(([linkId, references]) => [linkId, references.map((reference) => addressOf.get(reference)!)]));
+    return reference?.kind === 'file' ? [{ id: reference.id, address }] : [];
+  });
+  const wanted = new Set(linkIds);
+  const others = named.filter(({ id }) => !wanted.has(id)).map(({ id }) => id);
+  const aliased = others.length > 0
+    ? await withStrictRepositoryFailures(() => repos.docMountLinkAliases.findLinkIdsByLegacyFileIds(others))
+    : new Map<string, string>();
+
+  const found = new Map<string, string[]>();
+  for (const { id, address } of named) {
+    const linkId = wanted.has(id) ? id : aliased.get(id);
+    if (!linkId || !wanted.has(linkId)) continue;
+    found.set(linkId, [...(found.get(linkId) ?? []), address]);
+  }
+  logger.debug('Looked up which files are the profile picture', {
+    context: 'files.picture-references', addresses: named.length, asked: linkIds.length, found: found.size,
+  });
+  return found;
 }

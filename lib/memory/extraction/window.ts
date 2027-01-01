@@ -13,7 +13,8 @@
  * And the fold rules both stretch passes share:
  *
  * - **Eligibility.** Only a spoken USER/ASSISTANT line from a seat, with text,
- *   is read. Staff whispers, tool rows and empty messages are not.
+ *   is read. Staff whispers, tool rows and empty messages are not, and neither is
+ *   a line that drew on a file closed to embedding: nobody remembers it.
  * - **Cursor.** A pass reads the messages strictly after its own cursor
  *   through the end of the window it was handed, ordered by the chat's own
  *   message order (`foldPassRange`) — so a stretch an earlier run lost to a
@@ -35,7 +36,7 @@ import { speakerLabel, type SpeakerNames } from '@/lib/chat/speaker-names'
 import { framedEstablishedFactBody, isEstablishedFact } from '@/lib/chat/established-fact'
 import { formatNameWithPronouns } from '../format-utils'
 import { filterMessagesByHistoryAccess, filterWhisperMessages, lateJoinCutFor } from '@/lib/chat/context/message-attribution'
-import { hasWhisperTargets } from '@/lib/schemas/chat.types'
+import { drewOnClosedFile, hasWhisperTargets, isLeftOutOfRoomText } from '@/lib/schemas/chat.types'
 import { logger } from '@/lib/logger'
 
 // ============================================================================
@@ -230,16 +231,17 @@ export function stretchHeardBy(
   seatId: string | null,
   historyCut: string | null,
 ): StretchWindow | null {
-  return stretchSinceCut(narrowStretch(window, filterWhisperMessages(window.messages, seatId ?? '')), historyCut)
+  return stretchSinceCut(narrowStretch(window, filterWhisperMessages(window.messages.filter(m => !drewOnClosedFile(m)), seatId ?? '')), historyCut)
 }
 
 /**
- * The stretch as the whole room heard it, with every whisper left out — for
+ * The stretch as the whole room heard it, with every whisper left out (and what
+ * `isLeftOutOfRoomText` leaves out beside it) — for
  * a call whose result several holders share (the episode pass, which then cuts
  * it to each holder's history with {@link stretchSinceCut}).
  */
 export function stretchHeardByRoom(window: StretchWindow): StretchWindow {
-  return narrowStretch(window, window.messages.filter(m => !hasWhisperTargets(m)))
+  return narrowStretch(window, window.messages.filter(m => !isLeftOutOfRoomText(m)))
 }
 
 /** A turn window over a built transcript. */
@@ -369,12 +371,16 @@ ${transcriptSections.join('\n\n')}`
 // Fold rules
 // ============================================================================
 
-/** A message that carries conversation: a spoken USER/ASSISTANT line from a seat, not staff or tool output. */
+/**
+ * A message that carries conversation to remember: a spoken USER/ASSISTANT line from a
+ * seat, not staff or tool output, and not one that drew on a file closed to embedding.
+ */
 export function isFoldEligibleMessage(m: MessageEvent): boolean {
   if (m.type !== 'message') return false
   if (m.role !== 'USER' && m.role !== 'ASSISTANT') return false
   if (m.systemSender) return false
   if (!m.participantId) return false
+  if (drewOnClosedFile(m)) return false
   return typeof m.content === 'string' && m.content.trim().length > 0
 }
 

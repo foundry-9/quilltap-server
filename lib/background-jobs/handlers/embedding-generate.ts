@@ -320,16 +320,17 @@ async function handleConversationChunkEmbedding(
 
   try {
     // The room's view, never the stored text as such: the stored chunk keeps
-    // every whisper for the operator, but its vector must not encode one
-    // (#698). A chunk that is all whispers has nothing to embed; whatever
+    // every message for the operator, but its vector must not encode one that is
+    // left out of the room's text (`isLeftOutOfRoomText`, #698). A chunk made
+    // only of those has nothing to embed; whatever
     // vector it carries from before is dropped, and the empty-input guard
     // below marks it failed so the reconciles leave it be.
-    const { text: textToEmbed, hadWhispers } = await conversationChunkEmbeddingText(chunk);
+    const { text: textToEmbed, leftOut } = await conversationChunkEmbeddingText(chunk);
     logger.debug('[EmbeddingGenerate] Built conversation chunk embedding text', {
       context: 'handleEmbeddingGenerate',
       chunkId: chunk.id,
       chatId: payload.chatId,
-      hadWhispers,
+      leftOut,
       textLength: textToEmbed.length,
     });
     if (textToEmbed.trim().length === 0 && chunk.embedding != null) {

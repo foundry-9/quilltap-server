@@ -70,6 +70,7 @@ const ALLOWED_FS_IMPORTERS = new Set<string>([
   'lib/mount-index/read-file.ts',
   'lib/mount-index/scanner.ts',
   'lib/mount-index/store-file.ts',
+  'lib/mount-index/store-leftovers.ts', // lstat of the files that cut-off saves left
   'lib/mount-index/sync/apply-disk.ts',
   'lib/mount-index/sync/manifest.ts',
   'lib/mount-index/sync/walk-disk.ts',

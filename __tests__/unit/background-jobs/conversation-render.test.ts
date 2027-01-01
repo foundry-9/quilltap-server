@@ -12,7 +12,7 @@ const mockUpdateChat = jest.fn()
 const mockUpsertChunk = jest.fn()
 const mockFindChunksByChatId = jest.fn<(...args: any[]) => Promise<any[]>>()
 const mockDeleteChunksForChat = jest.fn()
-const mockFindWhisperTargets = jest.fn<(...args: any[]) => Promise<any[]>>()
+const mockFindRoomTextMarks = jest.fn<(...args: any[]) => Promise<any[]>>()
 const mockDeleteStatusByEntityIds = jest.fn()
 const mockFindEmbeddingProfiles = jest.fn()
 const mockLogger = {
@@ -54,7 +54,7 @@ describe('conversation-render handler', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     mockFindChunksByChatId.mockResolvedValue([])
-    mockFindWhisperTargets.mockResolvedValue([])
+    mockFindRoomTextMarks.mockResolvedValue([])
     mockGetMessageCount.mockResolvedValue(0)
 
     mockGetRepositories.mockReturnValue({
@@ -64,7 +64,7 @@ describe('conversation-render handler', () => {
         getMessages: mockGetMessages,
         getMessageCount: mockGetMessageCount,
         update: mockUpdateChat,
-        findWhisperTargets: mockFindWhisperTargets,
+        findRoomTextMarks: mockFindRoomTextMarks,
       },
       characters: {
         findByIdRaw: mockFindCharacterById,
@@ -323,7 +323,7 @@ describe('conversation-render handler', () => {
     it('reads all committed chunks before buffering any upsert', async () => {
       const order: string[] = []
       mockFindChunksByChatId.mockImplementation(async () => { order.push('read'); return [] })
-      mockFindWhisperTargets.mockImplementation(async () => { order.push('read'); return [] })
+      mockFindRoomTextMarks.mockImplementation(async () => { order.push('read'); return [] })
       mockUpsertChunk.mockImplementation(async (input: any) => { order.push('write'); return { ...input, id: 'x' } })
 
       await handleConversationRender(job as any)
@@ -334,7 +334,7 @@ describe('conversation-render handler', () => {
     })
 
     it('stores no chunk made only of whispers, and keeps the next chunk at its own index (#699)', async () => {
-      mockFindWhisperTargets.mockResolvedValue([
+      mockFindRoomTextMarks.mockResolvedValue([
         { id: 'message-1', targetParticipantIds: ['participant-2'] },
         { id: 'message-2', targetParticipantIds: null },
       ])
@@ -349,7 +349,7 @@ describe('conversation-render handler', () => {
     })
 
     it('removes stored chunks this render no longer produces, with their status rows (#699)', async () => {
-      mockFindWhisperTargets.mockResolvedValue([{ id: 'message-1', targetParticipantIds: ['participant-2'] }])
+      mockFindRoomTextMarks.mockResolvedValue([{ id: 'message-1', targetParticipantIds: ['participant-2'] }])
       mockFindChunksByChatId.mockResolvedValue([
         { id: 'chunk-0', interchangeIndex: 0, content: 'whispers only', embedding: null },
         { id: 'chunk-1', interchangeIndex: 1, content: 'Chunk 1', embedding: [0.2] },

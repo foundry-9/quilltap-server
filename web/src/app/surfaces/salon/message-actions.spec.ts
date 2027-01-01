@@ -218,7 +218,17 @@ describe('deleting a line', () => {
     await session.actions.deleteMessage('m-1');
     await session.actions.answerMemoryQuestion('KEEP_MEMORIES', true);
     expect(server.asked('PUT', '/api/v1/settings/chat').map((one) => one.body)).toEqual([
-      { memoryCascadePreferences: { onMessageDelete: 'KEEP_MEMORIES' } },
+      { memoryCascadePreferences: { onMessageDelete: 'KEEP_MEMORIES', onMessageDeleteCoversTurn: false } },
+    ]);
+  });
+
+  it('remembers a choice that removes memories as one that covers the whole turn', async () => {
+    const server = new SalonServer([message('m-1', 'USER', 'Oh.')], {}, { 'DELETE /api/v1/messages/m-1': question(2, 1) });
+    const { session } = await openSalon(BareSalon);
+    await session.actions.deleteMessage('m-1');
+    await session.actions.answerMemoryQuestion('DELETE_MEMORIES', true);
+    expect(server.asked('PUT', '/api/v1/settings/chat').map((one) => one.body)).toEqual([
+      { memoryCascadePreferences: { onMessageDelete: 'DELETE_MEMORIES', onMessageDeleteCoversTurn: true } },
     ]);
   });
 
@@ -409,6 +419,99 @@ describe('regenerating a line', () => {
     expect(session.messages().map((m) => m.content)).toEqual(['Never.']);
     session.data.stepSwipe('g', 'prev');
     expect(session.data.swipeStates()['g'].current).toBe(0);
+  });
+
+  describe('asks about the turn’s memories as a delete does', () => {
+    const question = (memoryCount: number, memoryCountBeyondLine: number, savedAction: string | null = null) => ({
+      requiresConfirmation: true, memoryCount, memoryCountBeyondLine, savedAction, memorySource: 'turn', rereadable: true, isSwipeGroup: false, messageIds: ['m-1'],
+    });
+    const answerOn = (action: string, warnedOf: number, base = url) => `${base}&memoryAction=${action}&skipConfirmation=true&warnedOf=${warnedOf}`;
+    const done = (extra: object = {}) =>
+      sse({ kind: 'swipeDone', message: { id: 'm-2', role: 'ASSISTANT', content: 'Always.', createdAt: '2026-11-02T09:00:00.000Z' }, ...extra });
+
+    it('generates nothing until it is answered, and asks anew when more would go by then', async () => {
+      const server = new SalonServer([message('m-1', 'ASSISTANT', 'Never.')], {}, {
+        [`POST ${url}`]: question(2, 1),
+        [`POST ${answerOn('REGENERATE_MEMORIES', 1)}`]: question(3, 2),
+        [`POST ${answerOn('REGENERATE_MEMORIES', 2)}`]: () => done(),
+      });
+      const { session, toasts, until } = await openSalon(BareSalon);
+      await session.regeneration.regenerate('m-1');
+      expect(session.actions.memoryQuestion()).toMatchObject({ act: 'regenerate', messageId: 'm-1', memoryCount: 2, memoryCountBeyondLine: 1 });
+      expect(session.regeneration.running()).toBe(false);
+
+      await session.actions.answerMemoryQuestion('REGENERATE_MEMORIES', false);
+      expect(session.actions.memoryQuestion()).toMatchObject({ act: 'regenerate', memoryCountBeyondLine: 2 });
+      expect(toasts.warning).toHaveBeenCalledTimes(1);
+
+      await session.actions.answerMemoryQuestion('REGENERATE_MEMORIES', false);
+      expect(session.actions.memoryQuestion()).toBeNull();
+      await until(() => expect(session.regeneration.running()).toBe(false));
+      expect(server.asked('POST', url)).toHaveLength(3);
+      expect(toasts.error).not.toHaveBeenCalled();
+    });
+
+    it('closes the question once the re-roll is under way, not at its end', async () => {
+      const roll = new HeldTurn();
+      const server = new SalonServer([message('m-1', 'ASSISTANT', 'Never.')], {}, { [`POST ${url}`]: question(2, 1) });
+      server.answers[`POST ${answerOn('KEEP_MEMORIES', 1)}`] = roll.response;
+      const { session, until } = await openSalon(BareSalon);
+      await session.regeneration.regenerate('m-1');
+      await session.actions.answerMemoryQuestion('KEEP_MEMORIES', true);
+      expect(server.asked('PUT', '/api/v1/settings/chat').map((one) => one.body)).toEqual([
+        { memoryCascadePreferences: { onSwipeRegenerate: 'KEEP_MEMORIES', onSwipeRegenerateCoversTurn: false } },
+      ]);
+      expect(session.actions.memoryQuestion()).toBeNull();
+      expect(session.regeneration.running()).toBe(true);
+      roll.end();
+      await until(() => expect(session.regeneration.running()).toBe(false));
+    });
+
+    it.each(['DELETE_MEMORIES', 'REGENERATE_MEMORIES'])('sends a saved %s as saved, and asks nothing when the server does not', async (saved) => {
+      const server = new SalonServer([message('m-1', 'ASSISTANT', 'Never.')], {}, {
+        settings: { memoryCascadePreferences: { onSwipeRegenerate: saved, onSwipeRegenerateCoversTurn: true } },
+        [`POST ${url}&memoryAction=REGENERATE_MEMORIES`]: () => done(),
+      });
+      const { session, toasts, until } = await openSalon(BareSalon);
+      await until(() => expect(session.actions.savedChoice('regenerate')).toBe('REGENERATE_MEMORIES'));
+      await session.regeneration.regenerate('m-1');
+      expect(server.asked('POST', url)).toHaveLength(1);
+      expect(session.actions.memoryQuestion()).toBeNull();
+      expect(toasts.error).not.toHaveBeenCalled();
+    });
+
+    it('goes back to the uncensored desk with the answer', async () => {
+      const desk = `/api/v1/chats/${CHAT_ID}/messages/m-1?action=retry-uncensored&stream=1`;
+      const server = new SalonServer([message('m-1', 'ASSISTANT', 'Never.')], {}, {
+        [`POST ${desk}`]: question(2, 1),
+        [`POST ${answerOn('REGENERATE_MEMORIES', 1, desk)}`]: () => done(),
+      });
+      const { session, until } = await openSalon(BareSalon);
+      session.tryUncensored('m-1');
+      await until(() => expect(session.actions.memoryQuestion()).not.toBeNull());
+      await session.actions.answerMemoryQuestion('REGENERATE_MEMORIES', false);
+      expect(server.asked('POST', answerOn('REGENERATE_MEMORIES', 1, desk))).toHaveLength(1);
+      await until(() => expect(session.regeneration.running()).toBe(false));
+    });
+
+    it('lets the question go and says why when the request fails', async () => {
+      new SalonServer([message('m-1', 'ASSISTANT', 'Never.')], {}, {
+        [`POST ${url}`]: question(2, 1),
+        [`POST ${answerOn('REGENERATE_MEMORIES', 1)}`]: () => jsonResponse({ error: 'A reply is still being written.', code: 'RUN_OPEN' }, 409),
+      });
+      const { session, toasts } = await openSalon(BareSalon);
+      await session.regeneration.regenerate('m-1');
+      await session.actions.answerMemoryQuestion('REGENERATE_MEMORIES', false);
+      expect(session.actions.memoryQuestion()).toBeNull();
+      await vi.waitFor(() => expect(toasts.error.mock.calls[0]?.[0]).toContain('A reply is still being written.'));
+    });
+
+    it.each([['not-removed', 'would not go quietly'], ['not-reread', 'could not be read afresh']])('says so when the memories are %s', async (memoryTrouble, words) => {
+      new SalonServer([message('m-1', 'ASSISTANT', 'Never.')], {}, { [`POST ${url}`]: () => done({ memoryTrouble }) });
+      const { session, toasts } = await openSalon(BareSalon);
+      await session.regeneration.regenerate('m-1');
+      expect(toasts.error).toHaveBeenCalledWith(expect.stringContaining(words));
+    });
   });
 
   it('warns when the provider never said why the new answer stopped (#1091)', async () => {

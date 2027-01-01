@@ -62,6 +62,7 @@ import type { ConsolePersona, ConsoleRepos, ConsoleTurnPlanBase } from './person
 import { profileAllowsTools } from './tool-profile'
 import { getInstanceSettings } from '@/lib/instance-settings'
 import { getErrorMessage } from '@/lib/error-utils'
+import { whileWritingLines } from '@/lib/process/closed-file-text'
 import { currentTurnStopSignal, isCurrentTurnStopped, runWithTurnControl } from '@/lib/chat/turn-control'
 import { isCurrentRunStopped, runDetached, RunStoppedError } from '@/lib/process/stoppable-runs'
 
@@ -209,7 +210,9 @@ export async function runConsoleTurn<Plan extends ConsoleTurnPlanBase>(
           throw new Error(refusal)
         }
 
-        await processConsoleResponse(persona, repos, chat, userId, connectionProfile, controller, encoder, userMessage.id, options.describedPictures)
+        // A scope of its own, for the mark of an answer that drew on a file closed to embedding.
+        await whileWritingLines(() =>
+          processConsoleResponse(persona, repos, chat, userId, connectionProfile, controller, encoder, userMessage.id, options.describedPictures))
 
         // Fire async background tasks — context-summary check (for auto-titling
         // of the past-chats list) and cost tracking. NEVER memory extraction:

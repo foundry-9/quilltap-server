@@ -261,7 +261,7 @@ export const chats = defineResource({
           'resolve-external-turn': write('Fill a Courier placeholder turn with a pasted reply and unpause the chat', { input: resolveExternalTurnSchema }),
           'cancel-external-turn': destructive('Delete a Courier placeholder turn and unpause the chat'),
           'save-image': write('Save an image attached to the message to a photo album'),
-          'retry-uncensored': write('Regenerate an assistant message as a new swipe on the uncensored desk (SSE with stream=1); calls the LLM provider', { query: retryUncensoredQuery }),
+          'retry-uncensored': write('Regenerate an assistant message as a new swipe on the uncensored desk (SSE with stream=1); asks first, as the swipe action does, when the turn has memories; calls the LLM provider', { query: retryUncensoredQuery }),
         },
       },
     },

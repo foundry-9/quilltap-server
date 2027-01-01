@@ -9,7 +9,8 @@
  * DELETE /api/v1/messages/[id] - Delete a message, and with it the memories of
  *   its turn when asked (`memoryAction`). It asks first when it must
  * POST /api/v1/messages/[id]?action=swipe - Generate alternative response
- *   (add &stream=1 for a text/event-stream narration of the regeneration)
+ *   (add &stream=1 for a text/event-stream narration of the regeneration). It
+ *   asks first about the memories of the turn, as DELETE does
  * POST /api/v1/messages/[id]?action=reattribute - Re-attribute to different participant
  */
 
@@ -21,24 +22,23 @@ import {
   runSwipeRegeneration,
   streamSwipeRegeneration,
 } from '@/lib/services/chat-message';
-import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
+import type { RegenerateSwipeOptions } from '@/lib/services/chat-message/regenerate-swipe.service';
 import { retireMemories } from '@/lib/memory/retire';
 import { invalidateContextSummaryIfMessageCovered } from '@/lib/chat/context-summary';
 import { triggerConversationRender } from '@/lib/services/chat-message/memory-trigger.service';
 import {
   assessMessageEditImpact,
-  leavesSomethingToRead,
-  locateMemorySource,
-  mustAskFirst,
+  askAboutLine,
   outlivesItsLine,
   regenerateEditedMessageMemories,
-  settleMemoriesOfDeletedLines,
-  type DeletedLinesMemories,
-  type DeleteMemoryChoice,
+  settleMemoriesOfLines,
+  type LineMemoryChoice,
+  type SettledLineMemories,
 } from '@/lib/services/chat-message/message-edit-impact';
 import { logger } from '@/lib/logger';
 import type { ChatEvent, Memory, MessageEvent, ChatMetadata, ChatParticipant } from '@/lib/schemas/types';
-import { MemoryCascadeActionEnum } from '@/lib/schemas/settings.types';
+import { removesMemories } from '@/lib/settings/memory-cascade';
+import { judgeStrictly, readLineMemoryChoice, settleBeforeRegenerate } from '@/lib/api/line-memory-choice';
 import { readJsonBody } from '@/lib/api/request-body';
 import { API } from '@/lib/api/contract';
 import { refuseRegenerateBesideRun } from '@/lib/api/second-run';
@@ -227,76 +227,44 @@ type DeleteStep =
 
 /**
  * Delete the line, and the rest of its swipe group with it; or, when the
- * person must be asked, or asked again (`mustAskFirst`), delete nothing and ask.
+ * person must be asked, or asked again (`askAboutLine`), delete nothing and ask.
  * Everything is read before the one write.
  */
-async function deleteLineOrAsk(repos: any, messageId: string, choice: DeleteMemoryChoice): Promise<DeleteStep> {
+async function deleteLineOrAsk(repos: any, messageId: string, choice: LineMemoryChoice): Promise<DeleteStep> {
   const result = await findMessageInUserChats(repos, messageId);
   if (!result) return GONE;
   const { chat, message } = result;
   const before = messageEventsOf(result);
-  const messageIds = message.swipeGroupId
-    ? before.filter((m) => m.swipeGroupId === message.swipeGroupId).map((m) => m.id)
-    : [messageId];
 
-  // Nothing is awaited between this count and the delete.
-  const { asks, memories } = await mustAskFirst(chat, before, messageIds, choice);
-  const memoryCount = memories.ids.length;
-  const memoryCountBeyondLine = memories.beyondLine.length;
-  logger.debug('[Messages API v1] Judged the memories of the turn before a delete', {
-    messageId, chatId: chat.id, ...choice, memoryCount, memoryCountBeyondLine, asks,
-  });
-  if (asks) {
-    return {
-      outcome: 'asks',
-      body: {
-        requiresConfirmation: true,
-        memoryCount,
-        memoryCountBeyondLine,
-        savedAction: choice.asked ? null : choice.memoryAction,
-        memorySource: locateMemorySource(before, message, chat.chatType)?.kind ?? null,
-        rereadable: leavesSomethingToRead(chat, before, messageIds),
-        messageIds,
-        isSwipeGroup: !!message.swipeGroupId,
-      },
-    };
-  }
+  // Nothing is awaited between the verdict and the delete.
+  const { question, messageIds, othersToTake } = await askAboutLine('delete', chat, before, message, choice);
+  if (question) return { outcome: 'asks', body: question };
 
   // Only the named rows go, every other one is untouched, a corrupted one too.
   const removed = await repos.chats.deleteMessagesByIds(chat.id, messageIds);
-  return removed > 0 ? { outcome: 'deleted', chat, before, messageIds, othersToTake: memories.beyondLine } : GONE;
+  return removed > 0 ? { outcome: 'deleted', chat, before, messageIds, othersToTake } : GONE;
 }
 
 // No actions on DELETE: an unknown `?action=` is a 400, never a deletion.
 export const DELETE = createContextParamsHandler<{ id: string }>(
   async (req, { user, repos }, { id: messageId }) => {
     try {
-      const { searchParams } = requestUrl(req);
-      const rawMemoryAction = searchParams.get('memoryAction');
-      const parsedMemoryAction = rawMemoryAction === null ? null : MemoryCascadeActionEnum.safeParse(rawMemoryAction);
-      if (parsedMemoryAction && !parsedMemoryAction.success) {
-        return validationError(parsedMemoryAction.error);
-      }
-      const memoryAction = parsedMemoryAction?.data ?? null;
-      const rawWarnedOf = searchParams.get('warnedOf');
-      if (rawWarnedOf !== null && !/^\d{1,9}$/.test(rawWarnedOf)) return badRequest('warnedOf must be a whole number');
-      const choice: DeleteMemoryChoice = {
-        memoryAction,
-        asked: searchParams.get('skipConfirmation') === 'true',
-        warnedOf: rawWarnedOf === null ? null : Number(rawWarnedOf),
-      };
+      const read = await readLineMemoryChoice(req, 'delete');
+      if (!read.ok) return read.response;
+      const { choice } = read;
+      const { memoryAction } = choice;
 
       // Strict: a line or a chat that cannot be read is an error, not a 404.
-      const step = await withStrictRepositoryFailures(() => deleteLineOrAsk(repos, messageId, choice));
+      const step = await judgeStrictly(() => deleteLineOrAsk(repos, messageId, choice));
       if (step.outcome === 'gone') return notFound('Message');
       if (step.outcome === 'asks') return successResponse<MessageDeleteResponse>(step.body);
       const { chat, before, messageIds, othersToTake } = step;
 
       // The line is gone. What follows never makes the answer "not deleted":
       // each step fails alone, and the memories' own failures are in the answer.
-      const memories: DeletedLinesMemories =
-        memoryAction === 'DELETE_MEMORIES' || memoryAction === 'REGENERATE_MEMORIES'
-          ? await settleMemoriesOfDeletedLines(chat, before, messageIds, { reread: memoryAction === 'REGENERATE_MEMORIES', othersToTake })
+      const memories: SettledLineMemories =
+        removesMemories(memoryAction)
+          ? await settleMemoriesOfLines('delete', chat, before, messageIds, { reread: memoryAction === 'REGENERATE_MEMORIES', othersToTake })
           : { memoriesDeleted: 0, memoryJobId: null, memoryDeleteFailed: false, memoryRegenerateFailed: false };
 
       // A running summary that covers the line still tells it.
@@ -370,20 +338,22 @@ async function handleSwipeAction(
   // the Salon shows the re-roll arriving in place of the line being replaced.
   const wantsStream = requestUrl(req).searchParams.get('stream') === '1';
   return wantsStream
-    ? handleGenerateSwipeStreaming(repos, user.id, messageId)
-    : handleGenerateSwipe(repos, user.id, messageId);
+    ? handleGenerateSwipeStreaming(req, repos, user.id, messageId)
+    : handleGenerateSwipe(req, repos, user.id, messageId);
 }
 
 /**
  * Everything a regeneration needs, or the error response that says why it can't
- * happen. Shared by the JSON and SSE handlers so both refuse the same things
- * for the same reasons.
+ * happen, or the question about the memories that must be answered first. Shared
+ * by the JSON and SSE handlers so both refuse the same things for the same
+ * reasons.
  */
 async function resolveSwipeTarget(
+  req: Request,
   repos: any,
   messageId: string
 ): Promise<
-  | { ok: true; result: MessageSearchResult }
+  | { ok: true; result: MessageSearchResult; memories: RegenerateSwipeOptions['memories'] }
   | { ok: false; response: ApiResponse }
 > {
   const result = await findMessageInUserChats(repos, messageId);
@@ -400,7 +370,16 @@ async function resolveSwipeTarget(
     return { ok: false, response: badRequest('Staff and system messages cannot be regenerated') };
   }
 
-  return { ok: true, result };
+  // Asked about only when the answer can be acted on, and looked at again once
+  // the memories are read: a run may have opened meanwhile.
+  const busy = refuseRegenerateBesideRun(result.chat.id);
+  if (busy) return { ok: false, response: busy };
+  const settled = await settleBeforeRegenerate(req, result.chat, messageEventsOf(result), result.message);
+  if (!settled.ok) return settled;
+  const refusal = refuseRegenerateBesideRun(result.chat.id);
+  if (refusal) return { ok: false, response: refusal };
+
+  return { ok: true, result, memories: settled.memories };
 }
 
 /**
@@ -417,15 +396,14 @@ async function resolveSwipeTarget(
  * that happens after it is an `error` event, because the headers are long gone.
  */
 async function handleGenerateSwipeStreaming(
+  req: Request,
   repos: any,
   userId: string,
   messageId: string
 ): Promise<ApiResponse> {
-  const target = await resolveSwipeTarget(repos, messageId);
+  const target = await resolveSwipeTarget(req, repos, messageId);
   if (!target.ok) return target.response;
-  const { result } = target;
-  const refusal = refuseRegenerateBesideRun(result.chat.id);
-  if (refusal) return refusal;
+  const { result, memories } = target;
 
   return streamSwipeRegeneration(
     {
@@ -433,9 +411,8 @@ async function handleGenerateSwipeStreaming(
       userId,
       chat: result.chat,
       targetMessage: result.message,
-      allMessages: result.allMessages.filter(
-        (m): m is MessageEvent => m.type === 'message'
-      ),
+      allMessages: messageEventsOf(result),
+      memories,
       activeUserParticipantId: result.chat.activeTypingParticipantId ?? null,
     },
     '[Messages API v1]'
@@ -443,15 +420,14 @@ async function handleGenerateSwipeStreaming(
 }
 
 async function handleGenerateSwipe(
+  req: Request,
   repos: any,
   userId: string,
   messageId: string
 ): Promise<ApiResponse> {
-  const target = await resolveSwipeTarget(repos, messageId);
+  const target = await resolveSwipeTarget(req, repos, messageId);
   if (!target.ok) return target.response;
-  const { result } = target;
-  const refusal = refuseRegenerateBesideRun(result.chat.id);
-  if (refusal) return refusal;
+  const { result, memories } = target;
 
   try {
     // Run the regeneration through the same context engine a normal turn uses,
@@ -462,9 +438,8 @@ async function handleGenerateSwipe(
       userId,
       chat: result.chat,
       targetMessage: result.message,
-      allMessages: result.allMessages.filter(
-        (m): m is MessageEvent => m.type === 'message'
-      ),
+      allMessages: messageEventsOf(result),
+      memories,
       activeUserParticipantId: result.chat.activeTypingParticipantId ?? null,
     });
 
