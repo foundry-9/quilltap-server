@@ -13,7 +13,6 @@ import { dressArrivals, followUpDisguisedArrivals } from '@/lib/disguises/arriva
 import { buildDisguiseLedger, disguiseLedgerRow, knownToOf, nextEntryIndex } from '@/lib/disguises/ledger'
 import { revealMemoryRequest } from '@/lib/disguises/reveal-memories'
 import { snapshotDisguise } from '@/lib/disguises/snapshot'
-import { getRepositories } from '@/lib/repositories/factory'
 import { loadDisguiseLedger } from '@/lib/disguises/ledger-loader'
 import { lookupDisguiseRef } from '@/lib/disguises/location'
 import { loadDisguisePool } from '@/lib/disguises/pool'
@@ -34,6 +33,7 @@ import type { ChatDisguiseTimelineRow } from '@/lib/schemas/chat-disguise-timeli
 import type { DisguiseRecord } from '@/lib/schemas/disguise.types'
 import { setChatAvatar } from '@/lib/chat/chat-avatar'
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
+import { useFakeRepositories, type FakeRepositories } from '../../../helpers/fake-repositories'
 
 jest.mock('@/lib/logger', () => {
   const mock = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), child: jest.fn() }
@@ -104,6 +104,7 @@ let files: Map<string, DisguiseRecord>
 let ledgerRows: ChatDisguiseTimelineRow[]
 
 const recordRow = jest.fn()
+let fake: FakeRepositories
 
 function file(path: string, rec: DisguiseRecord, mountPointId = GENERAL) {
   files.set(`${mountPointId}:${path}`, rec)
@@ -142,18 +143,19 @@ beforeEach(() => {
   files = new Map()
   ledgerRows = []
   recordRow.mockImplementation(async (row) => ({ ...row, id: 'r-new', entryIndex: 1, createdAt: row.effectiveAt }))
-  jest.mocked(getRepositories).mockReturnValue({
-    chats: { findById: jest.fn(async () => chat) },
+  fake = useFakeRepositories({
+    chats: { findById: async () => chat as never },
+    backgroundJobs: { findWorkingForChat: async () => [] },
     characters: {
-      findById: jest.fn(async (id: string) => characters[id] ?? null),
-      findByIdRaw: jest.fn(async (id: string) => characters[id] ?? null),
-      findByIds: jest.fn(async (ids: string[]) => ids.map((id) => characters[id]).filter(Boolean)),
-      findAll: jest.fn(async () => Object.values(characters)),
+      findById: async (id) => (characters[id] ?? null) as never,
+      findByIdRaw: async (id) => (characters[id] ?? null) as never,
+      findByIds: async (ids) => ids.map((id) => characters[id]).filter(Boolean) as never,
+      findAll: async () => Object.values(characters) as never,
     },
     disguiseTimeline: { record: recordRow },
-    wardrobeHistory: { findEntries: jest.fn(async () => []) },
-    avatarTimeline: { findByChatId: jest.fn(async () => []) },
-  } as never)
+    wardrobeHistory: { findEntries: async () => [] },
+    avatarTimeline: { findByChatId: async () => [] },
+  })
   jest.mocked(loadDisguiseLedger).mockImplementation(async () => buildDisguiseLedger(ledgerRows))
   jest.mocked(loadDisguisePool).mockImplementation(async () => poolFromFiles() as never)
   jest.mocked(lookupDisguiseRef).mockImplementation(async (ref) => {
@@ -302,7 +304,7 @@ describe('changing between disguises: Change back goes to the wearer\'s own clot
   beforeEach(() => {
     // The wearer's own clothes are entry 3; each fitting committed adds an entry and becomes current.
     history = [{ entryIndex: 3, isCurrent: true }]
-    jest.mocked(getRepositories()).wardrobeHistory.findEntries = jest.fn(async () => history) as never
+    fake.mocks.wardrobeHistory.findEntries.mockImplementation(async () => history as never)
     jest.mocked(loadWearablePool).mockResolvedValue({} as never)
     jest.mocked(composeFittingFromRefs).mockReturnValue({ slots: {}, skipped: [] } as never)
     jest.mocked(commitFitting).mockImplementation((async () => {
@@ -367,7 +369,7 @@ describe('an arrival goes through the same resolver', () => {
 
   it('builds an arrival row from the baseline at casting, and writes nothing', async () => {
     file('Disguises/The Stranger.md', record(STRANGER, 'The Stranger'))
-    const repos = getRepositories()
+    const repos = fake.container
     const result = await dressArrivals(repos, chat, [
       arriving('p-ai', 'Disguises/The Stranger.md'),
     ], { source: 'chat-start', ledger: buildDisguiseLedger([]) })
@@ -386,14 +388,14 @@ describe('an arrival goes through the same resolver', () => {
 
   it('refuses a disguise that is not there, and one that is not named', async () => {
     const opts = { source: 'chat-start' as const, ledger: buildDisguiseLedger([]) }
-    await expect(dressArrivals(getRepositories(), chat, [arriving('p-b', 'Disguises/Nobody.md')], opts)).rejects.toMatchObject({ code: 'DISGUISE_NOT_FOUND' })
+    await expect(dressArrivals(fake.container, chat, [arriving('p-b', 'Disguises/Nobody.md')], opts)).rejects.toMatchObject({ code: 'DISGUISE_NOT_FOUND' })
     const unnamed = { ...arriving('p-b', ''), selection: { mode: 'chosen' } as never }
-    await expect(dressArrivals(getRepositories(), chat, [unnamed], opts)).rejects.toMatchObject({ code: 'DISGUISE_NOT_FOUND' })
+    await expect(dressArrivals(fake.container, chat, [unnamed], opts)).rejects.toMatchObject({ code: 'DISGUISE_NOT_FOUND' })
   })
 
   it('follows each arriving wearer up: the private note, the company\'s memories, then held mail', async () => {
     file('Disguises/The Stranger.md', record(STRANGER, 'The Stranger'))
-    const repos = getRepositories()
+    const repos = fake.container
     const result = await dressArrivals(repos, chat, [
       arriving('p-ai', 'Disguises/The Stranger.md'),
     ], { source: 'chat-start', ledger: buildDisguiseLedger([]) })
@@ -415,7 +417,7 @@ describe('an arrival goes through the same resolver', () => {
 
   it('admits no memories when the company is not told', async () => {
     file('Disguises/The Stranger.md', record(STRANGER, 'The Stranger'))
-    const repos = getRepositories()
+    const repos = fake.container
     const quiet = { ...arriving('p-ai', 'Disguises/The Stranger.md'), selection: { mode: 'chosen', disguise: { mountPointId: GENERAL, path: 'Disguises/The Stranger.md' } } as never }
     const result = await dressArrivals(repos, chat, [quiet], { source: 'chat-start', ledger: buildDisguiseLedger([]) })
     await followUpDisguisedArrivals(repos, chat, result.rows)
@@ -438,7 +440,7 @@ describe('an arrival answers to the same room checks as a put-on (#438)', () => 
 
   it('refuses a second seat arriving in the disguise another arrival already wears', async () => {
     file('Disguises/The Stranger.md', record(STRANGER, 'The Stranger'))
-    await expect(dressArrivals(getRepositories(), chat, [
+    await expect(dressArrivals(fake.container, chat, [
       arriving('p-ai', 'Disguises/The Stranger.md'),
       arriving('p-b', 'Disguises/The Stranger.md'),
     ], { source: 'chat-start', ledger: buildDisguiseLedger([]) })).rejects.toThrow(/already wearing The Stranger/)
@@ -446,16 +448,40 @@ describe('an arrival answers to the same room checks as a put-on (#438)', () => 
 
   it('refuses a seat arriving under a name a seat in the room answers to', async () => {
     file('Disguises/Bertie.md', record(STRANGER, 'Bertie'))
-    await expect(dressArrivals(getRepositories(), chat, [
+    await expect(dressArrivals(fake.container, chat, [
       arriving('p-ai', 'Disguises/Bertie.md'),
     ], { source: 'participant-added', ledger: buildDisguiseLedger([]) })).rejects.toThrow(/"Bertie" already belongs/)
+  })
+})
+
+describe('a turn of the room is still being written', () => {
+  it.each(['paused', 'stopped'])('refuses a change of face in a %s room, and writes nothing', async (runState) => {
+    fake.mocks.chats.findById.mockResolvedValue({ ...chat, chatType: 'autonomous', runState } as never)
+    fake.mocks.backgroundJobs.findWorkingForChat.mockResolvedValue(['job-1'])
+    file('Disguises/The Stranger.md', record(STRANGER, 'The Stranger'))
+
+    await expect(
+      putOnDisguise({ ...base, participantId: 'p-ai', disguise: { mountPointId: GENERAL, path: 'Disguises/The Stranger.md' } }),
+    ).rejects.toMatchObject({ code: 'TURN_IN_PROGRESS', status: 409 })
+    expect(fake.mocks.backgroundJobs.findWorkingForChat).toHaveBeenCalledWith(CHAT, 'AUTONOMOUS_ROOM_TURN')
+    expect(postHostDisguiseAnnouncement).not.toHaveBeenCalled()
+    expect(recordRow).not.toHaveBeenCalled()
+  })
+
+  it('refuses when the queue cannot be read, and does not take it for no turn', async () => {
+    fake.failReads('backgroundJobs', 'findWorkingForChat')
+    wearing('p-ai')
+
+    await expect(takeOffDisguise({ ...base, participantId: 'p-ai' })).rejects.toMatchObject({ code: 'READ_FAILED' })
+    expect(postHostDisguiseAnnouncement).not.toHaveBeenCalled()
+    expect(recordRow).not.toHaveBeenCalled()
   })
 })
 
 describe('the room checks count a seat that stepped away (#438)', () => {
   it('refuses a name a seat that is away answers to', async () => {
     const away = { ...chat, participants: chat.participants.map((p) => (p.id === 'p-b' ? { ...p, status: 'absent' } : p)) }
-    jest.mocked(getRepositories().chats.findById).mockResolvedValue(away as never)
+    fake.mocks.chats.findById.mockResolvedValue(away as never)
     file('Disguises/Bertie.md', record(STRANGER, 'Bertie'))
 
     await expect(
@@ -497,7 +523,7 @@ describe('taking off the last of a chain of wearings restores the wearer\'s own 
   it('passes over a face drawn while wearing A when B, changed into from A, comes off', async () => {
     onRow(A, 'Disguise A', '2026-12-01T10:00:00.000Z')
     onRow(B, 'Disguise B', '2026-12-01T11:00:00.000Z')
-    jest.mocked(getRepositories().avatarTimeline.findByChatId).mockResolvedValue([
+    fake.mocks.avatarTimeline.findByChatId.mockResolvedValue([
       avatarRow('img-own', 'baseline', '1970-01-01T00:00:00.000Z'),
       avatarRow('img-hand', 'operator', '2026-12-01T09:00:00.000Z'),
       avatarRow(null, 'disguise', '2026-12-01T10:00:00.000Z'),
@@ -513,7 +539,7 @@ describe('taking off the last of a chain of wearings restores the wearer\'s own 
   it('keeps the chat\'s baseline face for a seat that arrived disguised at casting', async () => {
     onRow(A, 'Disguise A', '1970-01-01T00:00:00.000Z')
     onRow(B, 'Disguise B', '2026-12-01T11:00:00.000Z')
-    jest.mocked(getRepositories().avatarTimeline.findByChatId).mockResolvedValue([
+    fake.mocks.avatarTimeline.findByChatId.mockResolvedValue([
       avatarRow('img-own', 'baseline', '1970-01-01T00:00:00.000Z'),
       avatarRow('img-drawn-as-a', 'cache', '2026-12-01T10:30:00.000Z'),
     ] as never)
@@ -556,8 +582,7 @@ describe('a ledger write that fails (4.16 bug hunt SA3, SA4)', () => {
 
   beforeEach(() => {
     recordRow.mockResolvedValue(null)
-    deleteMessagesByIds = jest.fn(async () => 1)
-    ;(getRepositories() as unknown as { chats: Record<string, unknown> }).chats.deleteMessagesByIds = deleteMessagesByIds
+    deleteMessagesByIds = fake.mocks.chats.deleteMessagesByIds.mockResolvedValue(1)
   })
 
   it('takes back the Host announcement of a put-on that was never recorded', async () => {

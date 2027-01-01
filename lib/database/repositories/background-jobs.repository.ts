@@ -410,6 +410,32 @@ export class BackgroundJobsRepository extends AbstractBaseRepository<BackgroundJ
   }
 
   /**
+   * The ids of a chat's jobs of one type that a handler has now. A claimed job
+   * stays PROCESSING until the transaction that applies its writes, so none
+   * that is left out still has writes to land. One that waits is left out: it
+   * has read nothing yet.
+   *
+   * No fallback: a failed read throws, because "none" lets the caller change
+   * what the job is working from. A row with a broken payload is passed over;
+   * the claimer gives such a job up and never runs it.
+   */
+  async findWorkingForChat(chatId: string, type: BackgroundJobType): Promise<string[]> {
+    return this.safeQuery(
+      async () => {
+        const rows = await rawQuery<Array<{ id: string }>>(
+          `SELECT "id" FROM "background_jobs"
+            WHERE "type" = ? AND "status" IN (${RUNNING.map(() => '?').join(', ')}) AND ${JOBS_OF_CHAT}`,
+          [type, ...RUNNING, chatId],
+        );
+        logger.debug('Read the jobs of a chat that are at work', { chatId, type, found: rows.length });
+        return rows.map(row => row.id);
+      },
+      'Error finding the jobs of a chat that are at work',
+      { chatId, type }
+    );
+  }
+
+  /**
    * The jobs of one type an enqueue may be absorbed by — PENDING only, or
    * PENDING and PROCESSING — for `enqueueDeduped`. Optionally narrowed to one
    * payload field's value (`payload.chatId`, `payload.entityId`,

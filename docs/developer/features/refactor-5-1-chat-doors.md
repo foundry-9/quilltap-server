@@ -86,7 +86,7 @@ Facts the design rests on, checked on HEAD:
 | L116 (#1228) | medium | An overwrite import of a chat open in a tab leaves the tab on the old transcript | `lib/import/quilltap-import/import-entities.ts` `importChats` | traced | S7.P11 |
 | L117 | medium | Character-voiced announcements name disguised characters by their real names | `lib/services/announcer/audience.ts` `resolveAnnouncementAudience`; `character-voiced.ts` `buildRoster` | traced | S7.P7 |
 | L118 | medium | A storyteller round whose last speaker passed or failed gets no memories, summary or scene tracking | `lib/services/chat-message/orchestrator.service.ts` (round run); `lib/storyteller/round.service.ts` `runStorytellerRound` | traced | S7.P9 |
-| L119 | medium | Pausing a room mid-turn lets a disguise change land under a turn still being written | `lib/disguises/wear.ts` `loadRoom` | traced | S7.P5 |
+| L119 (#1577) | medium | Pausing a room mid-turn lets a disguise change land under a turn still being written | `lib/disguises/wear.ts` `loadRoom` | traced | S7.P5 |
 | L120 | medium | Taking a character in a running room leaves the old turn to post into the new ordinary chat | `lib/services/chat-message/autonomous-room.service.ts` `convertAutonomousRoomForOperator` | traced | S7.P28 |
 | L121 | medium | A daily-cap pause after a turn is counted against the room's time budget | `lib/background-jobs/handlers/autonomous-room-turn.ts` (end-of-run check) | traced | S7.P4 (#1567) |
 | L122 | medium | Deleting a message reports success when the delete failed, after its memories were removed | `server/routes/v1/messages/[id]/route.ts` `DELETE` | traced | S7.P1 |
@@ -911,4 +911,29 @@ Departures and what is left:
 - Left: a run that ends in error, and one paused because its turn could not be saved, do not move a slot that came due during the run, so the next tick begins a new run. Older.
 - Left: paused time is left out twice when Resume finds a turn that still waits from before the pause and Quilltap goes down before that job is claimed. Nothing stored then tells when the Resume was.
 - Left: the notice of a pause for the day says "The room will resume when the budget rolls over", also in a room with no schedule, which stays paused until somebody clicks Resume (both places in `autonomous-room-turn.ts`). Older.
+- Items struck: none.
+
+### S7.P5 — 2026-12-31
+
+A room's turn that is still working. L119 failed before the fix (a disguise went on in a room paused while its turn job was `PROCESSING`) and is closed. `whatKeepsRoomBusy` (`lib/chat/room-busy.ts`) is the one question, and `loadRoom` and `handleRebuildSummary` ask it in place of their own look at the run state. It counts after a Stop too, and after the operator took a seat and the room became an ordinary chat. `room-still-finishing-a-turn.integration.test.ts` has real job rows.
+
+- **Only `PROCESSING` counts.** A waiting turn has read nothing, and finds the room paused when it runs. A row left by a server that died is given up when the dispatcher first starts, and one that nobody has at work by the stuck-job sweep (every five minutes, for a job claimed more than ten minutes ago). A turn that a handler still has counts for as long as it runs.
+- **Added: a hand-back that could not be written is made again.** When `markFailed` failed for a job whose child had gone, its row could stay `PROCESSING` for a long time, or until Quilltap was restarted, and the room was refused as long: the sweep stops with the queue, and after five crashes it does not run again. `handBackAgain` (`job-dispatcher.ts`) makes that write at the next start of the queue, and when a start is asked for after five crashes: one pass for all who ask, ended at the first sign of a locked database, and after a failed one not again for a minute. It is not a reset at every start: jobs can be in flight, settling or running in the server when the dispatcher starts again.
+- **Departure: the question is asked in a turn on the connection.** A finished turn is marked completed first and its writes are replayed after that in the same transaction. Asked in between, on the same connection, the queue said "no turn" with half of it landed.
+- **Departure: a code of its own, `TURN_IN_PROGRESS`.** The dialog turns `RUN_IN_PROGRESS` into "Pause it", which is no help in a room that is paused. The rebuild's 409 has the sentence and no code, as its other one.
+- **Departure: `findWorkingForChat` answers ids**, not rows, in one query, and passes over a row whose payload is broken.
+- **Departure: also `help/disguises.md`, `help/chats.md` and the text of API.md**, which named the refusals.
+- **Added: `lib/chat/room-busy.ts` is in the domain layer** by a path rule, because the disguises ask it.
+- No tool changes a disguise, so no turn can be refused by itself. A fence lets only the operator's route call the operations.
+- Left for S7.P26: a run started, resumed or begun by its schedule between the answer and the change. The turn then overlaps the change, as it could before.
+- Left for S7.P26 and S4.P17: the wait has no upper limit while a live handler runs. A model call of ten minutes means ten minutes of refusals, and Stop does not clear it.
+- Left: after Stop Queue, a row whose hand-back failed keeps the room refused until the queue is started again, which every new job does too.
+- Left: while the queue runs, a failed result whose `markFailed` is refused is remembered, but nothing makes the write again until the sweep (10 to 15 minutes) or the next start. The room is refused that long.
+- Left: after five crashes, a start asked for while the instance is locked is not remembered, so the unlock hands nothing back. The next ask does.
+- Left: when a failed result's `markFailed` throws, the hook that pauses the room does not run. The schedule tick looks for such rooms. Older.
+- Left: the fences do not see `chat['runState']` or a comparison through a cast.
+- Left: other jobs can still carry the old face, as a picture begun before the change does. Older.
+- Left for S7.P26: what does not ask at all, in a running room or a paused one: seats, take-over, scenario, merge, outfit, inventory (`beside` in §5.7), and deleting the chat.
+- Left: editing, deleting, re-attributing or regenerating a line withdraws the summary through `invalidateContextSummaryIfMessageCovered` without asking, also while a turn is being written. Older; §5.7 has no row for it.
+- Left: a room that became an ordinary chat while its turn was being written takes a send beside that turn, because `refuseSecondRun` knows only the streams of this process. S4.P17 ends it.
 - Items struck: none.

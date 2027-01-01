@@ -192,6 +192,7 @@
     "lib/chat/apply-chat-merge.ts": 2,
     "lib/chat/opening/arrival.ts": 1,
     "lib/chat/opening/cast.ts": 1,
+    "lib/chat/room-busy.ts": 1,
     "lib/console-engine/attachments.ts": 4,
     "lib/database/repositories/characters.repository.ts": 1,
     "lib/database/repositories/chats-messages.ops.ts": 1,

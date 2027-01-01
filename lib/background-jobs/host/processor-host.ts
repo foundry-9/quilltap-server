@@ -49,6 +49,7 @@ import {
   applyAlwaysWrite,
   abandonInFlightJobs,
   returnInFlightJobsToQueue,
+  handBackWhenAsked,
   getInFlightJobIds,
   settlePostCommitWork,
 } from './job-dispatcher';
@@ -550,7 +551,12 @@ export function ensureProcessorRunning(): void {
   // a fresh enqueue silently respawn. Without this, every enqueueJob() call
   // re-enters the crash loop because the give-up path only suppresses the
   // setTimeout respawn — not the lazy spawn from this entrypoint.
-  if (state.childCrashed) return;
+  if (state.childCrashed) {
+    // No claim loop will start, and with it no sweep. Not while it is held: a
+    // lock closes the databases and a wipe empties them.
+    if (getHolders().size === 0) trackParentWork(handBackWhenAsked());
+    return;
+  }
   // Held: a start now would fork a child that opens the databases a lock is
   // closing, or claims jobs while a wipe empties them. `resumeProcessor`
   // starts it.

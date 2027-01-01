@@ -17,6 +17,7 @@
 
 import { logger } from '@/lib/logger';
 import { badRequest, conflict, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
+import { ROOM_FINISHING_MESSAGE, whatKeepsRoomBusy } from '@/lib/chat/room-busy';
 import { withdrawContextSummary } from '@/lib/chat/context-summary';
 import { enqueueContextSummary } from '@/lib/background-jobs/queue-service';
 import { publishRealtime } from '@/lib/realtime/bus';
@@ -35,9 +36,12 @@ export async function handleRebuildSummary(
   try {
     // An autonomous room in flight owns its own summary cadence; pulling the
     // anchor out from under a running turn loop is the operator's call to make
-    // from a paused room, not ours to make mid-run.
-    if (chat.chatType === 'autonomous' && chat.runState === 'running') {
-      return conflict('Pause the room before rebuilding its summary.');
+    // from a paused room, not ours to make mid-run. A turn that outlasts the
+    // pause still counts.
+    const busy = await whatKeepsRoomBusy(chatId);
+    if (busy) {
+      logger.info('[Chats v1] Summary rebuild refused: the room is busy', { chatId, busy });
+      return conflict(busy === 'running' ? 'Pause the room before rebuilding its summary.' : ROOM_FINISHING_MESSAGE);
     }
 
     const availableProfiles = await repos.connections.findAll();

@@ -28,6 +28,7 @@ const CONTEXT = 'disguises'
 export type WearRefusalCode =
   | 'CHAT_NOT_FOUND'
   | 'RUN_IN_PROGRESS'
+  | 'TURN_IN_PROGRESS'
   | 'SEAT_NOT_PRESENT'
   | 'CHARACTER_ARCHIVED'
   | 'DISGUISE_NOT_FOUND'

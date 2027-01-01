@@ -218,6 +218,8 @@ Story backgrounds and `generate_image` draw the disguise. The wearer's depiction
 
 **"The autonomous room is running."** Changes are refused while an autonomous room is running. Pause the room first.
 
+**"The room is still finishing a turn. Try again in a moment."** You paused or stopped an autonomous room, and a character was in the middle of a turn. Nothing was changed. Wait for the turn to finish, which is usually when the reply appears, then make the change again.
+
 **The dialog says "Not a single disguise within reach."** The character cannot reach any live disguise. Make one on their own shelf, their group's, the chat's project's, or Quilltap General. Archived disguises are not offered.
 
 **A reply fails, or a character cannot be added, because the disguises could not be read.** Quilltap keeps a record of who wears which disguise in each chat. If it cannot read that record, for example because the database is busy, it does not go ahead, because a character's real name could be shown to the others. What to do next depends on what failed:

@@ -36,6 +36,7 @@ import {
 import {
   abandonInFlightJobs,
   getInFlightJobIds,
+  handBackWhenAsked,
   settlePostCommitWork,
   startDispatcher,
   stopDispatcher,
@@ -52,6 +53,7 @@ jest.mock('../job-dispatcher', () => ({
   getDispatcherSnapshot: jest.fn(() => ({ inFlight: 2 })),
   handleChildJobResult: jest.fn(async () => undefined),
   abandonInFlightJobs: jest.fn(async () => 0),
+  handBackWhenAsked: jest.fn(async () => undefined),
   getInFlightJobIds: jest.fn(() => []),
   settlePostCommitWork: jest.fn(async () => undefined),
 }));
@@ -180,6 +182,24 @@ describe('processor host: a child that goes away', () => {
 
       expect(getProcessorStatus().childCrashed).toBe(true);
       expect(abandonInFlightJobs).toHaveBeenCalledTimes(5);
+    });
+
+    it('once it has given up, a start forks nothing but hands back what could not be handed back, unless it is held', async () => {
+      ensureProcessorRunning();
+      for (let i = 0; i < 5; i++) {
+        childGoesAway(children[i], 1);
+        jest.advanceTimersByTime(RESTART_BACKOFF_MS);
+      }
+      const forks = mockFork.mock.calls.length;
+      expect(handBackWhenAsked).not.toHaveBeenCalled();
+
+      ensureProcessorRunning();
+      expect(handBackWhenAsked).toHaveBeenCalledTimes(1);
+
+      await suspendProcessor('lock');
+      ensureProcessorRunning();
+      expect(handBackWhenAsked).toHaveBeenCalledTimes(1);
+      expect(mockFork).toHaveBeenCalledTimes(forks);
     });
   });
 

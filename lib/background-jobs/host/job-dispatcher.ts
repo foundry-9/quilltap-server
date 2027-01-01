@@ -24,6 +24,7 @@ import type { Database } from 'better-sqlite3';
 import { logger } from '@/lib/logger';
 import { holdRealtimeWhile, publishRealtime } from '@/lib/realtime/bus';
 import { topicsForCompletedJob, topicsForWriteBatch } from '@/lib/realtime/job-topics';
+import { classifyDatabaseError } from '@/lib/database/sqlite-errors';
 import { getErrorMessage } from '@/lib/error-utils';
 import { isStoreShut } from '@/lib/mount-index/file-op-error';
 import { changesLeftOut, shutStoresAmong, shutStoresOfBatch, type LeftOutChanges } from './shut-stores';
@@ -82,6 +83,8 @@ const POLL_INTERVAL_MS = 2_000;
 const DEFAULT_MAX_IN_FLIGHT = 4;
 const MAX_WAKE_DELAY_MS = 5 * 60 * 1000;
 const STUCK_JOB_CHECK_INTERVAL_MS = 5 * 60 * 1000;
+/** How long {@link handBackWhenAsked} does nothing after a pass that left a hand-back owed. */
+const HAND_BACK_PAUSE_MS = 60_000;
 
 // ============================================================================
 // HMR-safe global state
@@ -130,6 +133,15 @@ interface DispatcherState {
   postCommitWork?: Set<Promise<unknown>>;
   /** The start-up orphan reset has run in this process. */
   orphansReset?: boolean;
+  /**
+   * The hand-backs that could not be written, by claim ({@link claimKey}): each
+   * is made again by {@link handBackAgain}. A new claim takes its entry out.
+   */
+  handBacksOwed?: Map<string, () => Promise<unknown>>;
+  /** The pass of {@link handBackAgain} under way; whoever asks meanwhile shares it. */
+  handingBack?: Promise<void> | null;
+  /** When a pass last ended with a hand-back still owed, by `performance.now()`. */
+  handBackFailedAt?: number | null;
 }
 
 declare global {
@@ -150,6 +162,7 @@ function getState(): DispatcherState {
       applyChain: Promise.resolve(),
       postCommitWork: new Set(),
       settling: new Map(),
+      handBacksOwed: new Map(),
     };
   }
   const state = globalThis.__quilltapJobDispatcher;
@@ -158,6 +171,7 @@ function getState(): DispatcherState {
   state.applyChain ??= Promise.resolve();
   state.postCommitWork ??= new Set();
   if (!(state.settling instanceof Map)) state.settling = new Map();
+  state.handBacksOwed ??= new Map();
   return state;
 }
 
@@ -270,6 +284,9 @@ export function startDispatcher(childIsThere?: () => boolean): void {
     });
   } else {
     log.debug('Dispatcher restarted; start-up orphan reset already done in this process');
+    // Not a reset: jobs may still be in flight (a child that has exited and not
+    // closed), settling, or running in the server.
+    orphansReset = handBackAgain();
   }
 
   // Re-rank rows an older build queued with a priority that is not a lane.
@@ -376,7 +393,10 @@ async function pumpClaim(): Promise<void> {
           const types = mayClaim(state) ? claimableTypes(state) : [];
           if (types.length === 0) return null;
           if (types.some(type => JOB_DEFINITIONS[type].runsIn === 'server')) claimIsOver = beginServerClaim();
-          return repos.backgroundJobs.claimNextJob(claimRules(types, subjectHolders(state), () => publishRealtime('jobs')));
+          const claimed = await repos.backgroundJobs.claimNextJob(claimRules(types, subjectHolders(state), () => publishRealtime('jobs')));
+          // In the claim's own turn, so that no hand-back of an earlier claim reaches this one.
+          if (claimed) state.handBacksOwed!.delete(claimKey(claimed.id, claimed.attempts));
+          return claimed;
         });
         if (!job && !mayClaim(state)) {
           log.debug('Dispatcher stopped, or its child gone, before the next claim; nothing claimed', { running: state.running });
@@ -423,7 +443,7 @@ function dispatchJob(job: BackgroundJob): void {
     state.inFlight.delete(job.id);
     log.warn('Child unavailable; marking job failed for retry', { jobId: job.id });
     inQueueTurn('fail', () =>
-      getRepositories().backgroundJobs.markFailed(job.id, 'Child process unavailable', job.attempts))
+      handBackRow(claimKey(job.id, job.attempts), () => getRepositories().backgroundJobs.markFailed(job.id, 'Child process unavailable', job.attempts)))
       .catch(err => {
         log.error('Could not return a job to the queue after the child had gone', {
           jobId: job.id,
@@ -527,7 +547,7 @@ async function settleJobResult(
   if (!msg.ok) {
     const errorMessage = msg.error?.message ?? 'Unknown handler error';
     log.warn('Job failed', { jobId: msg.jobId, type: job?.type, error: errorMessage });
-    await inQueueTurn('fail', () => repos.backgroundJobs.markFailed(msg.jobId, errorMessage, claimedAttempts));
+    await inQueueTurn('fail', () => handBackRow(claimKey(msg.jobId, claimedAttempts), () => repos.backgroundJobs.markFailed(msg.jobId, errorMessage, claimedAttempts)));
     await runTerminalFailureHooks(job, errorMessage);
     publishRealtime('jobs');
     return;
@@ -572,7 +592,7 @@ async function settleJobResult(
         type: job?.type,
         error: errorMessage,
       });
-      await inQueueTurn('fail', () => repos.backgroundJobs.markFailed(msg.jobId, errorMessage, claimedAttempts));
+      await inQueueTurn('fail', () => handBackRow(claimKey(msg.jobId, claimedAttempts), () => repos.backgroundJobs.markFailed(msg.jobId, errorMessage, claimedAttempts)));
       await runTerminalFailureHooks(job, errorMessage);
       publishRealtime('jobs');
     }
@@ -3045,7 +3065,7 @@ async function failJobs(jobs: readonly BackgroundJob[], reason: string): Promise
   await inQueueTurn('fail', async () => {
     for (const job of jobs) {
       try {
-        await repos.backgroundJobs.markFailed(job.id, reason, job.attempts);
+        await handBackRow(claimKey(job.id, job.attempts), () => repos.backgroundJobs.markFailed(job.id, reason, job.attempts));
       } catch (err) {
         log.error('Could not return an abandoned job to the queue', {
           jobId: job.id,
@@ -3090,7 +3110,7 @@ async function putBack(jobs: readonly BackgroundJob[]): Promise<void> {
   await inQueueTurn('hand back', async () => {
     for (const job of jobs) {
       try {
-        await repos.backgroundJobs.returnToQueue(job.id, job.attempts);
+        await handBackRow(claimKey(job.id, job.attempts), () => repos.backgroundJobs.returnToQueue(job.id, job.attempts));
       } catch (err) {
         log.error('Could not return a job to the queue', {
           jobId: job.id,
@@ -3100,6 +3120,91 @@ async function putBack(jobs: readonly BackgroundJob[]): Promise<void> {
     }
   });
   publishRealtime('jobs');
+}
+
+/** One claim of a job. A job's id alone would let a late result of an older attempt speak for the newest. */
+const claimKey = (jobId: string, attempts: number): string => `${jobId}:${attempts}`;
+
+/**
+ * Write one claim's hand-back: nothing will report on it any more. Call it in a
+ * turn. When the write fails (a locked database) the row stays PROCESSING with
+ * nobody at work, which keeps its room busy and its subject closed, and the
+ * sweep that would find it stops with the claim loop. So the write is
+ * remembered, for {@link handBackAgain}, and the failure is thrown.
+ */
+async function handBackRow(claim: string, write: () => Promise<unknown>): Promise<void> {
+  const owed = getState().handBacksOwed!;
+  try {
+    await write();
+    owed.delete(claim);
+  } catch (err) {
+    owed.set(claim, write);
+    throw err;
+  }
+}
+
+/**
+ * Make the hand-backs that could not be written. Runs at each later start of
+ * the dispatcher, before it claims, and through {@link handBackWhenAsked}. It
+ * touches only claims this process has given up itself, each on its own
+ * attempt, and never one made since. Never rejects.
+ *
+ * Calls made while a pass is under way share it. A pass ends at the first
+ * failure that is the database's own (locked, closed), since the next write
+ * would wait as long for the same answer: so it waits out at most one busy
+ * timeout. A row that is refused for itself is passed over. What fails stays owed.
+ */
+export function handBackAgain(): Promise<void> {
+  const state = getState();
+  if (state.handBacksOwed!.size === 0) return Promise.resolve();
+  state.handingBack ??= makeOwedHandBacks().finally(() => { state.handingBack = null; });
+  return state.handingBack;
+}
+
+/**
+ * {@link handBackAgain} for the processor that has given up on its child, which
+ * asks at every new job. Nothing is done for a minute after a pass that left a
+ * hand-back owed, so a database that stays locked holds the server for at most
+ * one busy timeout a minute, however many jobs are queued.
+ */
+export function handBackWhenAsked(): Promise<void> {
+  const { handingBack, handBackFailedAt } = getState();
+  if (!handingBack && handBackFailedAt != null && performance.now() - handBackFailedAt < HAND_BACK_PAUSE_MS) {
+    return Promise.resolve();
+  }
+  return handBackAgain();
+}
+
+async function makeOwedHandBacks(): Promise<void> {
+  const state = getState();
+  const owed = state.handBacksOwed!;
+  let handedBack = 0;
+  let refused = 0;
+  let lastError: string | null = null;
+  try {
+    await inQueueTurn('hand back again', async () => {
+      for (const [claim, write] of [...owed]) {
+        try {
+          await handBackRow(claim, write);
+          handedBack++;
+        } catch (err) {
+          refused++;
+          lastError = getErrorMessage(err);
+          if (classifyDatabaseError(err) === 'environment') break;
+        }
+      }
+    });
+  } catch (err) {
+    lastError = getErrorMessage(err);
+  }
+  state.handBackFailedAt = owed.size > 0 ? performance.now() : null;
+  if (handedBack > 0) {
+    log.info('Handed back jobs whose hand-back had failed', { handedBack });
+    publishRealtime('jobs');
+  }
+  if (lastError !== null) {
+    log.error('Could not hand back jobs again', { refused, stillOwed: owed.size, error: lastError });
+  }
 }
 
 async function resetOrphanedJobs(): Promise<void> {

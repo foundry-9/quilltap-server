@@ -12,6 +12,7 @@
     { "glob": "lib/profiles/kinds.ts", "layer": "core", "reason": "Imports nothing, and the API contract's profile family (data) reads it." },
     { "glob": "lib/embedding/failure-kind.ts", "layer": "core", "reason": "Pure, and the embedding-status repository (data) tells a failure for good from one that may pass by it." },
     { "glob": "lib/chat/swipe-variants.ts", "layer": "core", "reason": "Imports nothing, and repositories and domains read a chat's transcript through it." },
+    { "glob": "lib/chat/room-busy.ts", "layer": "domain", "reason": "Reads two rows and imports only the data layer, and the disguises (domain) ask it before a change of face." },
     { "glob": "lib/mount-index/capabilities.ts", "layer": "data", "reason": "Pure over a store's row, and the link repository (data) asks it whether the store of a hard link takes a write." },
     { "glob": "lib/mount-index/file-op-error.ts", "layer": "core", "reason": "Imports only the base of every refusal, and the link repository (data) refuses with it." },
     { "glob": "lib/mount-index/save-each.ts", "layer": "core", "reason": "Imports only the refusals and the logger, and the document-store overlay of the repositories (data) saves its files with it." },

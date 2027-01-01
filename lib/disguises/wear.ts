@@ -14,10 +14,11 @@
  *
  * Every operation waits for the chat's running turn chain, and any turn that
  * opens meanwhile waits for it (so no reply straddles a change of face),
- * refuses while an autonomous run is running, and is serialised per chat. Then: validate, snapshot, (announce), record,
- * bind the face, dress or undress, recompile `{{user}}` when the operator's
- * seat changed face, the private notes, the reveal memories, and the held
- * mail.
+ * refuses while an autonomous run is running or a turn of one is still being
+ * written, and is serialised per chat. Then: validate, snapshot, (announce),
+ * record, bind the face, dress or undress, recompile `{{user}}` when the
+ * operator's seat changed face, the private notes, the reveal memories, and the
+ * held mail.
  *
  * The room, its checks and the resolver are `wear-room.ts`; the outfit and the
  * face `wear-wardrobe.ts`; what follows a change `wear-effects.ts`.
@@ -41,6 +42,7 @@ import type {
   DisguiseLedgerSource,
 } from '@/lib/schemas/chat-disguise-timeline.types'
 import type { DisguiseRef, DisguiseSnapshot } from '@/lib/schemas/disguise.types'
+import { ROOM_FINISHING_MESSAGE, whatKeepsRoomBusy } from '@/lib/chat/room-busy'
 import { runRoomChange } from '@/lib/chat/turn-control'
 import { runSerialized } from '@/lib/mount-index/item-folder-ops'
 import { foldItemName } from '@/lib/mount-index/item-rules'
@@ -139,11 +141,13 @@ async function underChatLock<T>(chatId: string, label: string, fn: () => Promise
 
 async function loadRoom(input: WearBase): Promise<WearRoom> {
   const repos = getRepositories()
-  const chat = await repos.chats.findById(input.chatId)
-  if (!chat) throw new WearRefusal('CHAT_NOT_FOUND', 'Chat not found', 404)
-  if (chat.chatType === 'autonomous' && chat.runState === 'running') {
+  const busy = await whatKeepsRoomBusy(input.chatId)
+  if (busy === 'running') {
     throw new WearRefusal('RUN_IN_PROGRESS', 'The autonomous room is running; pause it before changing a face.', 409)
   }
+  if (busy === 'finishing') throw new WearRefusal('TURN_IN_PROGRESS', ROOM_FINISHING_MESSAGE, 409)
+  const chat = await repos.chats.findById(input.chatId)
+  if (!chat) throw new WearRefusal('CHAT_NOT_FOUND', 'Chat not found', 404)
   const seat = chat.participants.find(p => p.id === input.participantId)
   if (!seat || seat.type !== 'CHARACTER' || !seat.characterId || !isParticipantPresent(seat.status)) {
     throw new WearRefusal('SEAT_NOT_PRESENT', 'That seat is not present in the room.', 400)

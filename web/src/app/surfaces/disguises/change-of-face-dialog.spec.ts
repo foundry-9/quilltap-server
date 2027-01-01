@@ -183,6 +183,35 @@ describe('a seat as itself', () => {
     expect(toasts.error).toHaveBeenCalledWith(said);
   });
 
+  it('shows why a room still finishing a turn is refused, keeps the choices, and can send them again', async () => {
+    const said = 'The room is still finishing a turn. Try again in a moment.';
+    let finishing = true;
+    await show({
+      answers: {
+        'POST /api/v1/chats/chat1?action=disguise': () => (finishing ? refusal(said, 'TURN_IN_PROGRESS') : jsonResponse({ data: DONE })),
+      },
+    });
+    await click(face('Count Orlov'));
+    await click(box('Kit')!);
+    await click(box('Dress the part')!);
+    await click(button('Put It On'));
+    await until(() => expect(words(dialog().querySelector('[role="alert"]'))).toBe(said));
+    expect(toasts.error).toHaveBeenCalledWith(said);
+    expect(words()).not.toContain('Waiting for the room to finish speaking…');
+    expect(dialog().getAttribute('aria-busy')).not.toBe('true');
+    expect(face('Count Orlov').getAttribute('aria-pressed')).toBe('true');
+    expect(box('Kit')!.checked).toBe(true);
+    expect(box('Dress the part')!.checked).toBe(false);
+    expect(button('Put It On').disabled).toBe(false);
+
+    finishing = false;
+    await click(button('Put It On'));
+    await until(() => expect(dialog()).toBeNull());
+    const [first, second] = server.writes().map((request) => request.body);
+    expect(second).toEqual(first);
+    expect(second).toMatchObject({ op: 'put-on', knownTo: ['seat-k'], dress: false });
+  });
+
   it('is busy while the room finishes speaking', async () => {
     let answer!: (response: Response) => void;
     await show({

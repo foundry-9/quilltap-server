@@ -379,7 +379,7 @@ Only the chat actions for wardrobe-adjacent families and the operator's seat are
 
 #### Disguises in a chat
 
-- `POST /api/v1/chats/[id]?action=disguise` waits for a running turn chain and answers `{ data: { row, hostMessageId, impostorOf, outfitSkipped, mailReleased } }`. Refusals are `{ error, code }`: `RUN_IN_PROGRESS` (409, an autonomous run is running), `SEAT_NOT_PRESENT`, `CHARACTER_ARCHIVED`, `DISGUISE_NOT_FOUND` (404), `NOT_REACHABLE`, `DISGUISE_ARCHIVED`, `ALREADY_WORN` (409), `NAME_IN_ROOM` (409), `NOT_DISGUISED`, `NO_SOURCE`.
+- `POST /api/v1/chats/[id]?action=disguise` waits for a running turn chain and answers `{ data: { row, hostMessageId, impostorOf, outfitSkipped, mailReleased } }`. Refusals are `{ error, code }`: `RUN_IN_PROGRESS` (409, an autonomous run is running), `TURN_IN_PROGRESS` (409, no run is running, but a turn of the room is still being written), `SEAT_NOT_PRESENT`, `CHARACTER_ARCHIVED`, `DISGUISE_NOT_FOUND` (404), `NOT_REACHABLE`, `DISGUISE_ARCHIVED`, `ALREADY_WORN` (409), `NAME_IN_ROOM` (409), `NOT_DISGUISED`, `NO_SOURCE`.
 - `GET ?action=disguise-ledger` answers `{ data: { rows, portraitUrls } }` (operator view).
 - Arrivals in disguise: `POST /api/v1/chats` takes `disguiseSelections`, `?action=add-participant` takes `disguiseSelection`, and `?action=merge-conversation` takes `disguiseSelections` (each `{ characterId, mode: 'none' | 'chosen' | 'previous_chat', disguise?, inOnIt? }`). `GET /api/v1/chats?action=casting-defaults` answers `disguiseModes` and `previousDisguises`. A disguise that cannot be worn or saved refuses the arrival: no seat is added and no chat is made (`code`: `DISGUISE_NOT_FOUND` 404, `NOT_REACHABLE` 400, `DISGUISE_ARCHIVED`, `ALREADY_WORN` or `NAME_IN_ROOM` 409, `RECORD_FAILED` 500; 503 `READ_FAILED` for a failed read). `?action=send-mail` takes `toDisguiseId` in place of `toCharacterId`.
 
@@ -420,7 +420,7 @@ Only the chat actions for wardrobe-adjacent families and the operator's seat are
 
 - `?action=rebuild-summary` withdraws the summary through `withdrawContextSummary` (`lib/chat/context-summary.ts`): one update clears `contextSummary`, `summaryAnchorMessageIds` and `lastSummaryTurn` and bumps `compactionGeneration`, then the Librarian's summary whisper is deleted and the copies are removed from every participant's vault (a failure of either is logged and does not stop the rebuild) (#1093). Only then does it enqueue one `CONTEXT_SUMMARY` job with `forceRegenerate: false`; the ordinary fold cadence rebuilds from turn 1 in `FOLD_TURN_BATCH` steps. The summary is empty until it catches up; no conversation message is touched.
 - `lastFullRebuildTurn` is deliberately kept: zeroing it would route a long chat into the single-shot `forceRegenerate` path, which does not fit a cheap model's window.
-- The cheap profile is the first `CHARACTER` participant's profile when available, else the first available profile; `400` when there is none. `409` on an autonomous room whose run is `running` (pause it first). Publishes `chats` realtime.
+- The cheap profile is the first `CHARACTER` participant's profile when available, else the first available profile; `400` when there is none. `409` on an autonomous room whose run is `running` (pause it first), and while a turn of the room is still being written, whatever its run state. Publishes `chats` realtime.
 
 #### Participants
 

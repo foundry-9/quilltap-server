@@ -28,21 +28,6 @@ jest.mock('@/lib/realtime/bus', () => ({
   publishRealtime: jest.fn(),
 }));
 
-const mockUpdate = jest.fn();
-const mockFindById = jest.fn();
-const mockGetMessages = jest.fn();
-const mockDeleteMessagesByIds = jest.fn();
-jest.mock('@/lib/repositories/factory', () => ({
-  getRepositories: () => ({
-    chats: {
-      findById: mockFindById,
-      update: mockUpdate,
-      getMessages: mockGetMessages,
-      deleteMessagesByIds: mockDeleteMessagesByIds,
-    },
-  }),
-}));
-
 const mockRemoveFromVaults = jest.fn();
 jest.mock('@/lib/file-storage/conversation-summary-vault-bridge', () => ({
   writeConversationSummaryToVaults: jest.fn(),
@@ -53,6 +38,7 @@ jest.mock('@/lib/file-storage/conversation-summary-vault-bridge', () => ({
 import { handleRebuildSummary } from '@/server/routes/v1/chats/[id]/actions/rebuild-summary';
 import { enqueueContextSummary } from '@/lib/background-jobs/queue-service';
 import { publishRealtime } from '@/lib/realtime/bus';
+import { useFakeRepositories, type FakeRepositories } from '@/__tests__/helpers/fake-repositories';
 
 const enqueue = enqueueContextSummary as jest.MockedFunction<typeof enqueueContextSummary>;
 const publish = publishRealtime as jest.MockedFunction<typeof publishRealtime>;
@@ -79,25 +65,25 @@ function makeChat(over: AnyRecord = {}) {
   } as never;
 }
 
+let fake: FakeRepositories;
+
 function makeCtx(options: { profiles?: AnyRecord[] } = {}) {
-  const update = mockUpdate;
-  const findAll = jest.fn(async () => options.profiles ?? [{ id: PROFILE_A }, { id: PROFILE_B }]);
-
-  const ctx = {
-    user: { id: 'user-1' },
-    repos: { connections: { findAll } },
-  } as never;
-
-  return { ctx, update, findAll };
+  fake.mocks.connections.findAll.mockResolvedValue((options.profiles ?? [{ id: PROFILE_A }, { id: PROFILE_B }]) as never);
+  return { ctx: { user: { id: 'user-1' }, repos: fake.container } as never, update: fake.mocks.chats.update };
 }
 
 beforeEach(() => {
   jest.clearAllMocks();
   enqueue.mockResolvedValue('job-1');
-  mockUpdate.mockReset().mockResolvedValue(undefined);
-  mockFindById.mockReset().mockResolvedValue(makeChat());
-  mockGetMessages.mockReset().mockResolvedValue([]);
-  mockDeleteMessagesByIds.mockReset().mockResolvedValue(1);
+  fake = useFakeRepositories({
+    chats: {
+      findById: async () => makeChat(),
+      update: async () => makeChat(),
+      getMessages: async () => [],
+      deleteMessagesByIds: async () => 1,
+    },
+    backgroundJobs: { findWorkingForChat: async () => [] },
+  });
   mockRemoveFromVaults.mockReset().mockResolvedValue(undefined);
 });
 
@@ -162,31 +148,45 @@ describe('handleRebuildSummary', () => {
     expect(publish).toHaveBeenCalledWith('chats', CHAT_ID);
   });
 
-  it('refuses an autonomous room that is currently running', async () => {
-    const { ctx, update } = makeCtx();
+  describe('a room with a turn to finish', () => {
+    const rebuildIn = async (runState: string, working: string[]) => {
+      const room = makeChat({ chatType: 'autonomous', runState });
+      fake.mocks.chats.findById.mockResolvedValue(room);
+      fake.mocks.backgroundJobs.findWorkingForChat.mockResolvedValue(working);
+      const { ctx } = makeCtx();
+      const res = await handleRebuildSummary(CHAT_ID, room, ctx);
+      return { status: res.status, error: (await res.json() as { error?: string }).error };
+    };
+    const expectNothingDone = () => {
+      expect(fake.mocks.chats.update).not.toHaveBeenCalled();
+      expect(fake.mocks.chats.deleteMessagesByIds).not.toHaveBeenCalled();
+      expect(mockRemoveFromVaults).not.toHaveBeenCalled();
+      expect(enqueue).not.toHaveBeenCalled();
+    };
 
-    const res = await handleRebuildSummary(
-      CHAT_ID,
-      makeChat({ chatType: 'autonomous', runState: 'running' }),
-      ctx
-    );
+    it('refuses an autonomous room that is currently running', async () => {
+      expect(await rebuildIn('running', [])).toEqual({ status: 409, error: 'Pause the room before rebuilding its summary.' });
+      expectNothingDone();
+    });
 
-    expect(res.status).toBe(409);
-    expect(update).not.toHaveBeenCalled();
-    expect(enqueue).not.toHaveBeenCalled();
-  });
+    it.each(['paused', 'stopped'])('refuses a %s room whose turn is still being written', async (runState) => {
+      expect(await rebuildIn(runState, ['job-9'])).toEqual({
+        status: 409, error: 'The room is still finishing a turn. Try again in a moment.',
+      });
+      expectNothingDone();
+    });
 
-  it('allows a paused autonomous room', async () => {
-    const { ctx, update } = makeCtx();
+    it('allows a paused autonomous room', async () => {
+      expect((await rebuildIn('paused', [])).status).toBe(200);
+      expect(fake.mocks.chats.update).toHaveBeenCalledTimes(1);
+    });
 
-    const res = await handleRebuildSummary(
-      CHAT_ID,
-      makeChat({ chatType: 'autonomous', runState: 'paused' }),
-      ctx
-    );
-
-    expect(res.status).toBe(200);
-    expect(update).toHaveBeenCalledTimes(1);
+    it('does nothing when the queue cannot be read', async () => {
+      fake.failReads('backgroundJobs', 'findWorkingForChat');
+      const { ctx } = makeCtx();
+      expect((await handleRebuildSummary(CHAT_ID, makeChat(), ctx)).status).toBe(500);
+      expectNothingDone();
+    });
   });
 
   it('refuses when there is no connection profile to source a summariser from', async () => {
@@ -208,7 +208,7 @@ describe('handleRebuildSummary', () => {
     expect(res.status).toBe(500);
     expect(enqueue).not.toHaveBeenCalled();
     expect(publish).not.toHaveBeenCalled();
-    expect(mockDeleteMessagesByIds).not.toHaveBeenCalled();
+    expect(fake.mocks.chats.deleteMessagesByIds).not.toHaveBeenCalled();
     expect(mockRemoveFromVaults).not.toHaveBeenCalled();
   });
 
@@ -233,20 +233,20 @@ describe('handleRebuildSummary', () => {
 
   it('takes the old summary’s whisper out of the chat before the job is queued', async () => {
     const { ctx, update } = makeCtx();
-    mockGetMessages.mockResolvedValue([
+    fake.mocks.chats.getMessages.mockResolvedValue([
       {
         type: 'message', id: 'w-3', role: 'ASSISTANT', systemSender: 'librarian',
         content: 'The story so far', summaryAnchor: { compactionGeneration: 3 },
       },
       { type: 'message', id: 'm-1', role: 'ASSISTANT', content: 'A line.' },
-    ]);
+    ] as never);
 
     await handleRebuildSummary(CHAT_ID, makeChat(), ctx);
 
     const [, patch] = update.mock.calls[0] as unknown as [string, AnyRecord];
     expect(patch.compactionGeneration).toBe(4);
-    expect(mockDeleteMessagesByIds).toHaveBeenCalledWith(CHAT_ID, ['w-3']);
-    expect(mockDeleteMessagesByIds.mock.invocationCallOrder[0]).toBeLessThan(
+    expect(fake.mocks.chats.deleteMessagesByIds).toHaveBeenCalledWith(CHAT_ID, ['w-3']);
+    expect(fake.mocks.chats.deleteMessagesByIds.mock.invocationCallOrder[0]).toBeLessThan(
       enqueue.mock.invocationCallOrder[0]
     );
   });
@@ -254,24 +254,24 @@ describe('handleRebuildSummary', () => {
   it('withdraws a summary stored after the request read the chat (#1102)', async () => {
     const { ctx, update } = makeCtx();
     // A fold landed in between: the row is a generation further on.
-    mockFindById.mockResolvedValue(makeChat({ compactionGeneration: 4 }));
-    mockGetMessages.mockResolvedValue([
+    fake.mocks.chats.findById.mockResolvedValue(makeChat({ compactionGeneration: 4 }));
+    fake.mocks.chats.getMessages.mockResolvedValue([
       {
         type: 'message', id: 'w-4', role: 'ASSISTANT', systemSender: 'librarian',
         content: 'The story so far', summaryAnchor: { compactionGeneration: 4 },
       },
-    ]);
+    ] as never);
 
     await handleRebuildSummary(CHAT_ID, makeChat(), ctx);
 
     const [, patch] = update.mock.calls[0] as unknown as [string, AnyRecord];
     expect(patch.compactionGeneration).toBe(5);
-    expect(mockDeleteMessagesByIds).toHaveBeenCalledWith(CHAT_ID, ['w-4']);
+    expect(fake.mocks.chats.deleteMessagesByIds).toHaveBeenCalledWith(CHAT_ID, ['w-4']);
   });
 
   it('still queues the rebuild when the whisper and the copies cannot be removed', async () => {
     const { ctx } = makeCtx();
-    mockGetMessages.mockRejectedValue(new Error('db error'));
+    fake.failReads('chats', 'getMessages');
     mockRemoveFromVaults.mockRejectedValue(new Error('vault error'));
 
     const res = await handleRebuildSummary(CHAT_ID, makeChat(), ctx);
