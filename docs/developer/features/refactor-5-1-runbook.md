@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 214 of 552 rows have landed; the last is S7.P9 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 215 of 552 rows have landed; the last is S14.P5 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -301,7 +301,7 @@ The remaining faults in import, in heavy reads and in start-up, and two CLI rows
 | Row | Phase | Needs | Flags | Live | Closes | Done |
 |---|---|---|---|---|---|---|
 | S14.P4 | A SillyTavern import that fails leaves nothing | S14.P2, S7.P12, S11.P2 | B |  | L270 | |
-| S14.P5 | An imported room waits to be started |  | B W |  | L271 | |
+| S14.P5 | An imported room waits to be started |  | B W |  | L271 (#1635) | 2027-01-01 |
 | S14.P6 | Skip leaves a group and its links alone |  | B |  | L277 | |
 | S14.P7 | Tags are matched by name |  | B |  | L273 | |
 | S14.P10 | A copied inform can be withdrawn |  | B |  | L278 | |
@@ -1137,3 +1137,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2027-01-01 — S10.P9 landed after one rework round (a sentence of the help page promised more than the row does). Decided during the run: the offer a document tool sees is the turn's offer cut to its effect ceiling (`offerWithinCeiling`), because the turn's own list keeps tools the ceiling takes away; `offer` is optional, and without one no tool is named, which is what a person on a route or in Run Tool gets; a resolver's error carries its advice apart from its message. Text that is not a tool's own answer, and the handlers outside the document tools, still name tools unasked: #1631.
 - 2027-01-01 — The owner's ruling for S12.P10, before the row is built: Auto-Configure run from the card also replaces a temperature or Top P that is still at the form's starting value, and keeps and names one the person changed. New profiles are saved with the starting values, so filling only empty settings would have kept them on most profiles. The spec's entry and its decision say so.
 - 2027-01-01 — S7.P9 landed with no rework. A Storyteller round answers the context of the last turn that saved a line, so a last speaker who passed, failed or was stopped no longer costs the round its memories, summary and scene. The pause is read again as a turn closes (`readPauseNow`), so a Resume during a reply lets the chain go on; a failed read keeps the pause the turn began with. Decided during the run: the scene and the render follow a round in which anybody spoke; a round that was played and cannot be closed logs the error and goes on to its after-round work. What it left is #1634.
+- 2027-01-01 — S14.P5 landed from a hand-off, the second built from a brief written without building the row. One reader; the brief's tests came back unchanged and nothing was blocking. The brief had missed a fence (`room-busy-chokepoint.test.ts`), so the tool stopped and asked the owner before adding an allowance, which the reader judged right. Decided in the brief: every autonomous room that arrives as a copy is stopped and named in a warning; on a Replace only a room that was running changes. What it left is #1636.

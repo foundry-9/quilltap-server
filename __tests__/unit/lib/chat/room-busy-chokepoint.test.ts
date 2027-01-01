@@ -19,6 +19,8 @@ defineFence({
       'picks the rooms whose slot may begin a run, and those left running with no turn queued',
     'lib/services/chat-message/autonomous-room.service.ts':
       'Start, Pause and Resume act on the run state, and the two reconciles look for a run that was broken off',
+    'lib/backup/arrival/room.ts':
+      'settles the row of a room from a file before it is created, and ends a run that was under way when the backup was made; no turn of that row exists yet',
   },
   catches: [
     "if (chat.chatType === 'autonomous' && chat.runState === 'running') return conflict('busy')",

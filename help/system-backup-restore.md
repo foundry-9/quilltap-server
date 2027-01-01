@@ -89,6 +89,7 @@ Archives that contain symbolic links, or an unreasonable number of entries or am
 - Anything you created after the backup was made is lost.
 - Default profiles are restored as they were in the backup.
 - A backup made before Quilltap 4.17 can hold two profiles of the same kind whose names differ only in capital letters or spaces. The later one arrives with a number added, for example "Flux (2)", because names are now unique within each kind.
+- Autonomous rooms keep their schedules, so a room can start at its next scheduled time. A room that was running when the backup was made comes back idle, and a warning names it.
 
 **Import as New Data** keeps what you have and adds the backup's contents alongside it, with new internal IDs.
 
@@ -96,6 +97,7 @@ Archives that contain symbolic links, or an unreasonable number of entries or am
 - Existing data is left untouched. Items from the backup become additional copies. A theme already installed here is kept as it is.
 - Restored themes are loaded right away, so you can choose them without restarting Quilltap. If a restored theme cannot be loaded, the restore says so in its warnings, and that theme is not offered until you install a working copy.
 - Background tasks keep running, and none are removed.
+- Autonomous rooms arrive stopped and do not run until you start them, so that a copy does not spend money by itself. Their schedules and limits are kept, and a warning names each one. See [Autonomous Rooms](autonomous-rooms.md).
 - Your chat and display settings stay as they are. On a new installation where some of them have never been saved, those take the backup's values. A backup setting that points at a profile, template, tag or character points at that item's new copy.
 - A profile from the backup whose name is already used by a profile of the same kind here arrives with a number added, for example "Flux (2)". Names are compared ignoring capital letters and extra spaces.
 - Your default connection, image and embedding profiles stay the defaults. Profiles from the backup arrive as ordinary profiles, even if they were the defaults where the backup was made. To use one as a default, edit it in **Settings** and tick the default box (**Set as default connection profile**, **Set as default image profile** or **Set as default embedding profile**).

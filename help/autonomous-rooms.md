@@ -186,6 +186,16 @@ Open **Settings**, go to the **Games & Tools** group and open the **Scheduled Au
 
 Scheduled rooms always appear. Rooms with no schedule appear only while idle, running or paused. Once such a room is stopped, out of budget or in error it drops off this list and the toolbar. You can still start it again from the panel inside the room's own chat (see "In the room itself" above). If you want a room you can restart from the toolbar or this list, give it a schedule (even one that rarely fires), or leave it paused rather than stopping it.
 
+## Rooms from an import or a backup
+
+A room that you bring in with **Import Data**, or from a backup with **Import as New Data**, arrives **Stopped**, whatever it was doing where it came from. Nobody in it speaks until you start it. Its schedule and its limits are kept, and its counts begin at zero. A warning in the import or restore summary names each such room.
+
+To set it going, open the room and click **Start**. This begins a run at once, and from then on the schedule applies again. To run it only at its scheduled times, click **Start** and then **Pause**: the turn in progress finishes, and the next run begins at the next scheduled time.
+
+A room with no schedule that arrives this way is not in the toolbar or the management list, because it is stopped. If you do not see it in the Salon list either, open the user menu and choose **Show Autonomous Rooms**.
+
+**Replace Existing Data** is different. It brings your rooms back as they were, so their schedules go on. Only a room that was running when the backup was made changes: its run has ended and the room is **Idle**, and a warning names it.
+
 ## Who can see a room
 
 By default, autonomous rooms are hidden from the main Salon chat list so they do not clutter it. You can still open them from the toolbar badges and the management list. Options:

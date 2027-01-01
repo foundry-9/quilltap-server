@@ -46,6 +46,11 @@ export function describeRunStateMessage(message: string | null | undefined): str
       if (detail === 'paused') return 'Paused by your hand.'
       if (detail === 'stopped') return 'Stopped by your hand.'
       return message
+    case 'arrival':
+      if (detail === 'stopped') {
+        return 'The room arrived with its clock stopped; it will neither stir nor spend a farthing until you start it.'
+      }
+      return message
     case 'restart':
       return 'Quilltap was shut down mid-run; the room was paused where it stood.'
     case 'start':

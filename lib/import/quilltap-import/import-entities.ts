@@ -28,6 +28,7 @@ import { stripScenarioSeededSummary } from '@/lib/chat/scenario-seeded-summary';
 import { withConciergeModeFromLegacy } from '@/lib/concierge/chat-override';
 import { type ImportOptions, type IdMappingState, type ImportCounts, arrivalDates, countsFrom, noteWritten } from './types';
 import { insertUnderPolicy, OutcomeTally } from '@/lib/backup/insert-policy';
+import { settleArrivedRoom } from '@/lib/backup/arrival/room';
 import { archivedRotationOf } from '@/lib/backup/chat-rotation';
 import { replayTranscript, replayWhatLands, refusedRowWarnings, type ReplayOptions } from '@/lib/chat/lines/replay-transcript';
 import { countChatMessages } from '@/lib/backup/chat-rows';
@@ -499,7 +500,7 @@ export async function importChats(
       // Asked before the overwrite's `remove`, of the row as it will be created,
       // after the legacy conversions. Fresh message ids do not change the
       // answer, so they are not minted here.
-      assertCreatable: () => repos.chats.assertCreatable(chatRowToCreate(chatData).row),
+      assertCreatable: () => repos.chats.assertCreatable(settleArrivedRoom(chatRowToCreate(chatData).row, 'copy').chat),
       refuseOverwrite: () => transcriptRefusal(chat, idMaps),
       overwrite: {
         // Every write below goes to the main database on its one connection, so
@@ -534,10 +535,13 @@ export async function importChats(
         const { row, cursors } = chatRowToCreate(
           reminted ? { ...chatData, ...reminted.chatPatch } : chatData
         );
+        const titledRow = duplicate ? { ...row, title: `${chatData.title} (imported)` } : row;
+        const { chat: settledRow, warning: roomWarning } = settleArrivedRoom(titledRow, 'copy');
         const newChat = await repos.chats.create(
-          duplicate ? { ...row, title: `${chatData.title} (imported)` } : row,
+          settledRow,
           { ...(id ? { id } : {}), ...dates }
         );
+        if (roomWarning) createWarnings.push(roomWarning);
         createdTitle = newChat.title;
         bundledCursors = cursors;
         // A seed's dates are the moment it was laid down, not its file's.

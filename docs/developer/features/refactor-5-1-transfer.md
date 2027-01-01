@@ -91,7 +91,7 @@ All were traced in the code and confirmed by a second reading. None was run.
 | L268 (#1208) | medium | Imported chats are all dated to the moment of the import | `import-entities.ts` `importChats`; both SillyTavern paths | traced | P3 |
 | L269 (#1417) | medium | An export can contain a chat with no messages and no warning | `ndjson-writer.ts` `streamChats` | traced | P14 |
 | L270 | medium | A SillyTavern import that fails leaves new characters and half a chat, and a retry makes them again | `sillytavern-import-service.ts` `importMultiCharacterChat` | traced | P4 |
-| L271 | medium | An imported or duplicated autonomous room starts running on its own | `importChats`; `restore` in new-account mode; read by `handleAutonomousRoomScheduleTick` and `healWedgedRuns` | traced | P5 |
+| L271 (#1635) | medium | An imported or duplicated autonomous room starts running on its own | `importChats`; `restore` in new-account mode; read by `handleAutonomousRoomScheduleTick` and `healWedgedRuns` | traced | P5 |
 | L272 (#1359) | medium | A chats export reads every character's whole memory table once per chat | `ndjson-writer.ts` `streamChats` | traced | P12 |
 | L273 | medium | Import as New Data drops every tag whose name is already here | `lib/backup/restore/restore.ts` step 1; the same in `importTags` | traced | P7 |
 | L274 | medium | Importing the same file again adds every memory again | `importMemories` | traced | P8 |
@@ -1091,3 +1091,13 @@ Closes L279. Its tests failed before the fix for the Disguises, in Import as New
 - A repointed disguise ends with two chunk rows while its `chunkCount` says 1. The wardrobe already did.
 - An archived character's vault is not written, so a character woken after the restore still names the picture links of the original vault.
 - The step does not yield: about 4 s for 2,000 garments when nothing is refused, where it was about 124 s, and longer when something is.
+
+**S14.P5, 2027-01-01. An imported room waits to be started.** L271 is closed (#1635). The row was built by a coding tool outside the run, from a brief written without building the row first (D26), and landed after one reader; its tests are the brief's, unchanged.
+
+- `settleArrivedRoom(chat, 'copy' | 'replace')` (`lib/backup/arrival/room.ts`) is pure and answers a new row and, where it changed one, a warning. The `.qtap` import and the restore call it before the row is created, so a room is never created running and stopped afterwards: a tick that falls due during the replay of its lines finds a stopped room.
+- **A copy** (any `.qtap` strategy, and Import as New Data) arrives stopped, with its run cleared and no next run. Its schedule is kept: the cron, the freshness window, the budgets, the visibility and the tool permission. Every such room is named in a warning, also one with no schedule.
+- **A Replace** keeps every schedule. Only a room that was running when the backup was made changes: it comes back idle, and a warning names it.
+- The room shows a sentence of its own for the state (`room-run-state.ts`), and the help pages say how a schedule is armed again: Start, then Pause.
+- **Departure, declared by the commit: an allowance in `room-busy-chokepoint.test.ts`** for the new file, which compares `runState` with `'running'`. The fence's door asks the database about a room that is here; this function reads a row from a file that has no turn yet, so the allowance is right. The brief had missed the fence.
+- Left: #1636.
+

@@ -87,6 +87,7 @@ import { withoutLegacyOwner } from '@/lib/database/legacy-owner-columns';
 import { insertUnderPolicy, OutcomeTally, type InsertOutcome } from '../insert-policy';
 import { RESTORED_ITEM_PICTURES } from '../item-picture-kinds';
 import { repointItemPictures, type PlannedItemPictures } from './repoint-item-pictures';
+import { settleArrivedRoom } from '../arrival/room';
 import { archivedRotationOf } from '../chat-rotation';
 import { replayWhatLands } from '@/lib/chat/lines/replay-transcript';
 import { assertReplaceKeepsNothingUnread } from '../unread-parts';
@@ -453,7 +454,11 @@ async function restoreArchive(
       // in. The scenario itself is untouched.
       // A backup from before the three Concierge states carries only the
       // legacy pair; derive the state so the restored chat keeps its behaviour.
-      const createdChat = await repos.chats.create(withConciergeModeFromLegacy(stripScenarioSeededSummary(chatData)), { id: chat.id, ...archivedTimestamps(chat) });
+      const { chat: settledChat, warning: roomWarning } = settleArrivedRoom(
+        withConciergeModeFromLegacy(stripScenarioSeededSummary(chatData)),
+        mode === 'new-account' ? 'copy' : 'replace',
+      );
+      const createdChat = await repos.chats.create(settledChat, { id: chat.id, ...archivedTimestamps(chat) });
       await restoreBundleCursors(createdChat.id, cursors);
 
       // Add messages to the chat. A backup from a version that still wrote
@@ -485,6 +490,7 @@ async function restoreArchive(
         'restore',
         warnings,
       );
+      if (roomWarning) warnings.push(roomWarning);
       messagesRestored += replay.messages;
       systemEventsRestored += replay.landed.length - replay.messages;
     });
