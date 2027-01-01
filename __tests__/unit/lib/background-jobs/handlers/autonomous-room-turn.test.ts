@@ -22,6 +22,7 @@ import { estimateRunSpendUSD } from '@/lib/services/cost-estimation.service'
 import { getInstanceSettings, defaultInstanceSettings } from '@/lib/instance-settings'
 import { LLMLogsRepository } from '@/lib/database/repositories/llm-logs.repository'
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
+import { useFakeRepositories } from '../../../../helpers/fake-repositories'
 import { readError } from '../../../../helpers/sqlite-fault'
 
 jest.mock('@/lib/logger', () => ({
@@ -1130,6 +1131,174 @@ describe('handleAutonomousRoomTurn — a room whose use cannot be counted', () =
 
       expect(repos.chats.findById).toHaveBeenCalledTimes(failing)
       expect(mockEnqueueAutonomousRoomTurn).not.toHaveBeenCalled()
+    })
+  })
+})
+
+describe('handleAutonomousRoomTurn — a pause and the end of a run', () => {
+  const NEAR_END = 2
+  const GRACE = 4
+
+  /**
+   * A room as the job child has it: reads answer the committed row, and writes
+   * wait in `updates` for the end of the job. `row` is changed by a test where
+   * the operator acts in the server meanwhile.
+   */
+  const roomInHand = (overrides: Record<string, unknown>) => {
+    const row: Record<string, unknown> = baseChat(overrides)
+    const updates: Array<Record<string, unknown>> = []
+    const notices: unknown[] = []
+    const repos = useFakeRepositories({
+      chats: {
+        findById: async () => ({ ...row }) as never,
+        getMessages: async () => [],
+        update: async (_id, patch) => { updates.push({ ...patch }); return null },
+        addMessage: async (_id, message) => { notices.push((message as { systemKind?: string }).systemKind); return message },
+      },
+      llmLogs: {
+        getTotalTokenUsageForRun: async () => ({ totalTokens: 0 }) as never,
+        getAutonomousTokenUsageSince: async () => ({ totalTokens: 0 }) as never,
+      },
+    })
+    return { row, updates, notices, repos, states: () => updates.filter((u) => 'runState' in u) }
+  }
+  const dailyBudget = (dailyTokenBudget: number) => {
+    const defaults = defaultInstanceSettings()
+    settingsAre({ ...defaults, autonomousRoomSettings: { ...defaults.autonomousRoomSettings, dailyTokenBudget } } as never)
+  }
+  /** What happens while the turn is being written. */
+  const duringTurn = (act: () => void) => mockHandleSendMessage.mockImplementationOnce(async () => {
+    act()
+    return drainableStream() as never
+  })
+
+  it('stamps the pause when the daily budget is reached after a turn (L121)', async () => {
+    dailyBudget(10_000)
+    const { repos, notices, states } = roomInHand({ runMilestonesAnnounced: NEAR_END })
+    duringTurn(() => repos.mocks.llmLogs.getAutonomousTokenUsageSince.mockResolvedValue({ totalTokens: 10_500 } as never))
+
+    await handleAutonomousRoomTurn(baseJob() as never)
+
+    expect(states()).toEqual([{
+      runState: 'paused', runStateMessage: 'budget:tokens_user_daily', runEndedAt: expect.any(String), runPausedAt: expect.any(String),
+    }])
+    expect(notices).toEqual(['autonomous-room-paused'])
+  })
+
+  it('stamps no pause on a run that is over', async () => {
+    const { states } = roomInHand({ runTurnsConsumed: 7, budgetMaxTurns: 8, runMilestonesAnnounced: NEAR_END })
+
+    await handleAutonomousRoomTurn(baseJob() as never)
+
+    expect(states()).toEqual([{
+      runState: 'budgetExhausted', runStateMessage: 'budget:turns', runEndedAt: expect.any(String), runPausedAt: null,
+    }])
+  })
+
+  it.each([
+    ['the turn that spends the budget', { runMilestonesAnnounced: NEAR_END }],
+    ['a turn that would earn the company one last word', { runMilestonesAnnounced: 0 }],
+  ])('leaves a room paused during %s as it is, with no notice (L142)', async (_label, mask) => {
+    const { row, updates, notices } = roomInHand({ runTurnsConsumed: 7, budgetMaxTurns: 8, ...mask })
+    duringTurn(() => { row.runState = 'paused' })
+
+    await handleAutonomousRoomTurn(baseJob() as never)
+
+    // The turn was taken, so it counts, and the run worked until its end.
+    expect(updates).toEqual([{ runTurnsConsumed: 8, runTokensConsumed: 1000, runPausedAt: expect.any(String) }])
+    expect(notices).toEqual([])
+    expect(mockEnqueueAutonomousRoomTurn).not.toHaveBeenCalled()
+  })
+
+  it('does not give a second last turn after a pause during the first', async () => {
+    const room = { runTurnsConsumed: 8, budgetMaxTurns: 8, runMilestonesAnnounced: GRACE }
+    const first = roomInHand(room)
+    duringTurn(() => { first.row.runState = 'paused' })
+    await handleAutonomousRoomTurn(baseJob() as never)
+    expect(first.states()).toEqual([])
+
+    // Resumed: the limit is still spent, and the last word has been said.
+    const resumed = roomInHand(Object.assign({ ...room }, ...first.updates))
+    mockHandleSendMessage.mockClear()
+    await handleAutonomousRoomTurn(baseJob() as never)
+
+    expect(mockHandleSendMessage).not.toHaveBeenCalled()
+    expect(resumed.states()).toEqual([expect.objectContaining({ runState: 'budgetExhausted' })])
+  })
+
+  it.each([
+    ['a pause', { runState: 'paused' }, [{ runTurnsConsumed: 6, runTokensConsumed: 1000, runPausedAt: expect.any(String) }]],
+    ['a stop', { runState: 'stopped', currentRunId: 'run-stopped' }, []],
+    ['a new run', { runState: 'running', currentRunId: 'run-B', runTurnsConsumed: 0 }, []],
+  ])('lets %s stand that came while the use was being counted, when a later count fails', async (_label, meanwhile, written) => {
+    dailyBudget(10_000)
+    const { row, repos, updates, notices } = roomInHand({})
+    duringTurn(() => {
+      repos.mocks.llmLogs.getTotalTokenUsageForRun.mockImplementation(async () => {
+        Object.assign(row, meanwhile)
+        return { totalTokens: 0 } as never
+      })
+      repos.failReads('llmLogs', 'getAutonomousTokenUsageSince')
+    })
+
+    await handleAutonomousRoomTurn(baseJob() as never)
+
+    expect(updates).toEqual(written)
+    expect(notices).toEqual([])
+    expect(mockEnqueueAutonomousRoomTurn).not.toHaveBeenCalled()
+  })
+
+  it('goes by the limits and the schedule as they are when the count has failed', async () => {
+    dailyBudget(10_000)
+    const { row, repos, states } = roomInHand({})
+    duringTurn(() => {
+      repos.mocks.llmLogs.getTotalTokenUsageForRun.mockImplementation(async () => {
+        row.scheduleCron = '0 4 * * *'
+        return { totalTokens: 0 } as never
+      })
+      repos.failReads('llmLogs', 'getAutonomousTokenUsageSince')
+    })
+
+    await handleAutonomousRoomTurn(baseJob() as never)
+
+    expect(states()).toEqual([expect.objectContaining({
+      runState: 'paused', runStateMessage: 'budget:usage_unreadable', scheduleNextRunAt: expect.any(String),
+    })])
+  })
+
+  describe.each(['budgetExhausted', 'error'])('a run that is over (%s)', (runState) => {
+    it('takes no turn from a job that was left waiting', async () => {
+      const { updates } = roomInHand({ runState })
+
+      await handleAutonomousRoomTurn(baseJob() as never)
+
+      expect(mockHandleSendMessage).not.toHaveBeenCalled()
+      expect(updates).toEqual([])
+      expect(mockEnqueueAutonomousRoomTurn).not.toHaveBeenCalled()
+    })
+
+    it('stays as it is when it ended during the turn: no nudge and no next turn', async () => {
+      // Turn 5 of 10 would bring the halfway nudge.
+      const { row, updates, notices } = roomInHand({ runTurnsConsumed: 4, budgetMaxTurns: 10 })
+      duringTurn(() => { row.runState = runState })
+
+      await handleAutonomousRoomTurn(baseJob() as never)
+
+      expect(updates).toEqual([{ runTurnsConsumed: 5, runTokensConsumed: 1000 }])
+      expect(notices).toEqual([])
+      expect(mockEnqueueAutonomousRoomTurn).not.toHaveBeenCalled()
+    })
+
+    it('stays as it is when the turn then fails', async () => {
+      const { row, updates } = roomInHand({})
+      mockHandleSendMessage.mockImplementationOnce(async () => {
+        row.runState = runState
+        throw new Error('network')
+      })
+
+      await handleAutonomousRoomTurn(baseJob() as never)
+
+      expect(updates).toEqual([])
     })
   })
 })

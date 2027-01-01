@@ -88,7 +88,7 @@ Facts the design rests on, checked on HEAD:
 | L118 | medium | A storyteller round whose last speaker passed or failed gets no memories, summary or scene tracking | `lib/services/chat-message/orchestrator.service.ts` (round run); `lib/storyteller/round.service.ts` `runStorytellerRound` | traced | S7.P9 |
 | L119 | medium | Pausing a room mid-turn lets a disguise change land under a turn still being written | `lib/disguises/wear.ts` `loadRoom` | traced | S7.P5 |
 | L120 | medium | Taking a character in a running room leaves the old turn to post into the new ordinary chat | `lib/services/chat-message/autonomous-room.service.ts` `convertAutonomousRoomForOperator` | traced | S7.P28 |
-| L121 | medium | A daily-cap pause after a turn is counted against the room's time budget | `lib/background-jobs/handlers/autonomous-room-turn.ts` (end-of-run check) | traced | S7.P4 |
+| L121 | medium | A daily-cap pause after a turn is counted against the room's time budget | `lib/background-jobs/handlers/autonomous-room-turn.ts` (end-of-run check) | traced | S7.P4 (#1567) |
 | L122 | medium | Deleting a message reports success when the delete failed, after its memories were removed | `server/routes/v1/messages/[id]/route.ts` `DELETE` | traced | S7.P1 |
 | L123 | medium | A restarted autonomous run can inherit the old run's counters | `lib/background-jobs/handlers/autonomous-room-turn.ts` (bookkeeping) | traced | S7.P19 |
 | L124 | medium | Bulk Replace blocks the server on a long chat | `server/routes/v1/chats/[id]/actions/bulk.ts` `handleBulkReattribute` | traced | S7.P14 |
@@ -109,18 +109,18 @@ Facts the design rests on, checked on HEAD:
 | L139 | medium | "Delete and regenerate" on a message deletes the memories and regenerates none | `messages/[id]/route.ts` `DELETE` | traced | S7.P1 |
 | L140 | low | The same character can be seated twice, by adding or by merging | `lib/database/repositories/chats-participants.ops.ts` `addParticipant`; `lib/chat/apply-chat-merge.ts` | traced | S7.P20 |
 | L141 | low | Giving an object to a name two characters share silently picks the first | `lib/inventory/give.ts` (receiver resolution); the same loop in `lib/tools/handlers/wardrobe-create-handler.ts` | traced | S7.P8 |
-| L142 | low | A pause pressed during the turn that spends the budget is overwritten | `autonomous-room-turn.ts` (end-of-run check) | traced | S7.P4 |
+| L142 | low | A pause pressed during the turn that spends the budget is overwritten | `autonomous-room-turn.ts` (end-of-run check) | traced | S7.P4 (#1568) |
 | L143 | low | Skipping a turn writes back the turn order read at the start of the request | `actions/turn.ts` `handleTurnAction` | traced | S7.P16 |
 | L144 | low | A chat renamed by hand during a room's summary fold gets the automatic title back | `lib/chat/auto-title.ts` `applyAutoTitle` | traced | S7.P18 |
 | L145 | low | Removing a chat from project A also takes it out of project B | `server/routes/v1/projects/[id]/actions/chats.ts` `handleRemoveChat` | traced | S7.P8 |
 | L146 (#1344) | low | Merging a conversation seats an archived character as active | `lib/chat/apply-chat-merge.ts` `applyChatMerge` | traced | S7.P6 |
 | L147 (#1345) | low | A returning character's connection profile is not checked | `actions/participants.ts` `handleAddParticipantAction` | traced | S7.P6 |
 | L148 | low | A Courier turn that fails after the reply is saved stays paused, and the retry is refused | `messages/[messageId]/route.ts` `handleResolveExternalTurn` | traced | S7.P2 |
-| L149 | low | A pause that arrives as a run ends reopens the finished run | `autonomous-room.service.ts` `pauseAutonomousRoom` | traced | S7.P4 |
+| L149 | low | A pause that arrives as a run ends reopens the finished run | `autonomous-room.service.ts` `pauseAutonomousRoom` | traced | S7.P4 (#1569) |
 | L150 | low | Regenerate all memories uses the first connection profile it reads, not the default one | `server/routes/v1/memories/route.ts` `handleRegenerateAll` | traced | S7.P10 |
 | L151 | low | Characters answering at once in a storyteller round overwrite each other's recall record and scene cache | `lib/memory/recall/deliver.ts` `deliverRecall`; `lib/chat/context/turn-scene-state.ts` | traced | S7.P17 |
 | L152 | low | Re-attribution retires a line's memories even when the line was not moved | `actions/bulk.ts`; `messages/[id]/route.ts` `handleReattributeAction` | traced | S7.P14 |
-| L153 | low | Pausing a paused room charges the earlier pause to its time budget | `autonomous-room.service.ts` `pauseAutonomousRoom` | traced | S7.P4 |
+| L153 | low | Pausing a paused room charges the earlier pause to its time budget | `autonomous-room.service.ts` `pauseAutonomousRoom` | traced | S7.P4 (#1570) |
 | L154 | low | Resume pressed during a reply in a paused room is ignored | `message-finalizer.service.ts` `finalizeMessageResponse` | traced | S7.P9 |
 | L155 | low | Cancelling a parked Courier turn leaves the character's turn spent | `messages/[messageId]/route.ts` `handleCancelExternalTurn` | traced | S7.P24 |
 | L156 | low | Two other ways of removing a character skip the rules and clean-up of removal, and one way back skips the arrival | `server/routes/v1/chats/[id]/helpers.ts` `handleParticipantUpdate`, `processChatUpdates` | traced | S7.P20 |
@@ -881,4 +881,34 @@ Live checks on the scratch instance: P11 (restore a backup with a long chat whil
 The Courier's delta. L134 is closed (#1538). A checkpoint is the moment a bundle was made, not the moment its paste arrived, and it never goes back (`lib/llm/courier/checkpoint.ts`); a row still waiting for its paste is not counted as said. The new field lives in JSON the chat and its messages already hold, so no column changed; it travels in exports, backups and both kinds of import, and a checkpoint an older version wrote is read as before. An outside coding tool wrote this row from a brief.
 - Departures: none.
 - Left: a tool result staged in the composer carries the browser's date, so a delta can delay it (a browser clock ahead of the server; new with the upper bound) or never carry it (staged before a bundle and sent after; older). A line that lands while a FULL bundle is being built is in no bundle and in no later delta (older). Two pastes at the same moment can lose one seat's checkpoint, which costs a repeated line or a full bundle; the `patchChatMap` row covers that column.
+- Items struck: none.
+
+### S7.P4 — 2026-12-31
+
+Pausing a room. L121, L142, L149 and L153 failed before the fix and are closed, and so is the case left by S12.P36: the count that fails after a turn is handled below the second read of the room, by what that read says. Both budget ends go through `endRunForBudget`, and the entry check, the failed turn and the end-of-run check ask one question, `isRunAtRest`. The page needed no change: it rolls the badge back, shows the server's words in a toast and reads the list again.
+
+The first version of the row let three sequences play more paid turns than before. They are fixed in the same commit, with the older faults in the same lines. `autonomous-room-sequences.test.ts` counts the turns, with the real handler, service, run-start core and schedule tick.
+
+- **A Pause in the turn that crosses 90%** lost the near-end notice, and the run then got a last turn it was not owed: 11 turns for a limit of 10. The pacing now runs for a paused room, short of the limit. Only the fold and the next turn are left out. A stopped room gets no notice.
+- **A Pause after a slot came due during the run** was followed by a new scheduled run within a minute. `slotAfterRun` (`autonomous-room-cron.ts`) moves such a slot on, for a pause by hand, both budget ends and a pause for use that cannot be counted. A slot still to come stands.
+- **Paused time could be left out twice**, when the first turn after a Resume could not be saved or Quilltap restarted during it: about 200 turns where 12 were due. A failed turn now stamps the present time. The start-up reconcile takes the last sign of life: the latest of the last message, the run's start, or the time its turn job was queued or claimed. A job that is DEAD counts too, because the dispatcher's first start gives up a broken-off turn and can come before the reconcile (`autonomous-room-restart.integration.test.ts`, both orders).
+- **The start-up reconcile pauses every room it can.** It reads the turn jobs once for all rooms. A job whose payload cannot be read is passed over with a warning that names it. When no job can be read, a room is paused by its own stamps. A room that cannot be paused does not hold back the others.
+- **Bit 3 of `runMilestonesAnnounced`: the one last turn was taken.** It is decided in one place, with the turn's counts, so a pause by hand, for the day or for use that cannot be counted does not earn another. No column changed.
+- **The pause counts from the end of the turn it was pressed in**, because the run worked until then. `runPausedAt` is moved there with the turn's counts.
+- **A manual start uses up the coming slot**, as the help page says. It asked for the next time after now, which was that same slot; and a run that ended before the slot set it back, which `slotAfterRun` does not.
+- **Several manual starts before one slot use up that one.** A stored slot further on than the schedule's next time shows that an earlier start has used that time up.
+- **A daily pause written by an older version** has no `runPausedAt`. Resume takes `runEndedAt`, written at the same moment, if it is not from before the run began.
+- **No run begins or goes on while the daily budget is spent** (`autonomous-room-daily-budget.ts`). Each slot, Start and Resume used to give the room one last turn. A scheduled start now moves its slot on and tells the room once a day. Start and Resume are refused with the reason. So "the room pauses again at once" in the help page became: it stays as it is, and a message says why. When the day cannot be counted, the check before the turn pauses the room, as before. That holds for Resume also when the settings cannot be read; a start is then refused.
+
+Departures and what is left:
+
+- **Departure: the turn's counts are written after the second read, not before it.** A run that began, or a stop that came, while the use was being counted no longer gets the old run's counts. It narrows L123, which stays with S7.P19. When the room cannot be read, the counts are still written, as before.
+- **Departure: a run that is over or in error is also left alone by the two checks after a turn**, not only a paused or stopped one.
+- Left for S7.P19: the gap between the check and the write. In a job it lasts until the batch is applied; in the server, between the read and the update of Pause, Resume, Stop and Start. A Resume in that gap can find a `runPausedAt` written back on the running room. The card's time readout would take it for the end of a run that is over, so Stop, both error transitions and the end of a run for its own limit clear it. The checks before a turn go by the room as it was read when the job began.
+- Left: a restart does not move a slot that came due during the run: the first tick begins a new run over the paused room with its counts at 0. Older.
+- Left: a last turn that cannot be saved is given again on Resume (5 paid calls for a limit of 3). Older.
+- Left: `beginAutonomousRun` does not look at the run state, so a tick with an old read can replace a run that was started by hand meanwhile. Older.
+- Left: a run that ends in error, and one paused because its turn could not be saved, do not move a slot that came due during the run, so the next tick begins a new run. Older.
+- Left: paused time is left out twice when Resume finds a turn that still waits from before the pause and Quilltap goes down before that job is claimed. Nothing stored then tells when the Resume was.
+- Left: the notice of a pause for the day says "The room will resume when the budget rolls over", also in a room with no schedule, which stays paused until somebody clicks Resume (both places in `autonomous-room-turn.ts`). Older.
 - Items struck: none.

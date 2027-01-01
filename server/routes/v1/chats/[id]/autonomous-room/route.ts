@@ -8,7 +8,8 @@
  * POST /api/v1/chats/[id]/autonomous-room?action=start
  *   - Manually start a run. Refuses when runState === 'running'.
  * POST /api/v1/chats/[id]/autonomous-room?action=pause
- *   - Pause the current run. The next scheduled tick re-evaluates.
+ *   - Pause the current run. The next scheduled tick re-evaluates. A paused
+ *     room answers success unchanged; one with no run under way is a 400.
  * POST /api/v1/chats/[id]/autonomous-room?action=stop
  *   - Stop the current run. Bumps currentRunId so any queued turn job
  *     exits via the stale-run guard.

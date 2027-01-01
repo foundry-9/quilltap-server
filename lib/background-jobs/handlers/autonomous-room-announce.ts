@@ -21,6 +21,7 @@ import { getActiveCharacterParticipants } from '@/lib/chat/turn-manager';
 import { logger } from '@/lib/logger';
 import type { ChatMetadata, ChatMetadataBase, MessageEvent } from '@/lib/schemas/types';
 import { getErrorMessage } from '@/lib/error-utils';
+import { dailyBudgetNoticeId, wasPausedForTheDay } from '@/lib/services/chat-message/autonomous-room-daily-budget';
 
 const HANDLER = 'background-jobs.autonomous-room-announce';
 
@@ -28,6 +29,7 @@ export type AutonomousRoomKind =
   | 'autonomous-room-start'
   | 'autonomous-room-end'
   | 'autonomous-room-paused'
+  | 'autonomous-room-not-begun'
   | 'autonomous-room-halfway'
   | 'autonomous-room-nearing-end'
   | 'autonomous-room-grace';
@@ -87,11 +89,12 @@ export async function postAutonomousRoomAnnouncement(
   systemKind: AutonomousRoomKind,
   content: string,
   opaqueContent: string | null = null,
+  id: string = randomUUID(),
 ): Promise<void> {
   const repos = getRepositories();
   const message: MessageEvent = {
     type: 'message',
-    id: randomUUID(),
+    id,
     role: 'ASSISTANT',
     content,
     opaqueContent,
@@ -109,6 +112,33 @@ export async function postAutonomousRoomAnnouncement(
       error: getErrorMessage(error),
     });
   }
+}
+
+const DAILY_BUDGET_SPENT =
+  'The Host consults the ledger and closes it again: the day’s token budget for the autonomous rooms is spent, so this room does not begin its run. Nobody has been called upon to speak.';
+const DAILY_BUDGET_NOTICE = {
+  scheduled: `${DAILY_BUDGET_SPENT} The next appointed hour after midnight stands, or you may raise the budget and start the room yourself.`,
+  // Nothing starts this room but the operator.
+  unscheduled: `${DAILY_BUDGET_SPENT} This room keeps no appointed hours and will not stir of its own accord: kindly start it yourself once midnight has struck, or raise the budget and start it sooner.`,
+};
+
+/**
+ * Tell a room that its run did not begin because the daily budget is spent:
+ * once a day, whatever the number of its slots, and not when a pause for the
+ * same reason told it today. Throws when it cannot be read whether the notice is
+ * there, since a second one would follow at every slot.
+ */
+export async function postDailyBudgetNotice(
+  chat: Pick<ChatMetadataBase, 'id' | 'runState' | 'runStateMessage' | 'runPausedAt' | 'scheduleCron'>,
+  now: number,
+): Promise<void> {
+  const id = dailyBudgetNoticeId(chat.id, now);
+  const told = wasPausedForTheDay(chat, now)
+    || (await getRepositories().chats.findMessage(chat.id, id)) !== null;
+  logger.debug('Autonomous-room: a run did not begin for the daily budget', { context: HANDLER, chatId: chat.id, told });
+  if (told) return;
+  const notice = chat.scheduleCron ? DAILY_BUDGET_NOTICE.scheduled : DAILY_BUDGET_NOTICE.unscheduled;
+  await postAutonomousRoomAnnouncement(chat.id, 'autonomous-room-not-begun', notice, null, id);
 }
 
 /**

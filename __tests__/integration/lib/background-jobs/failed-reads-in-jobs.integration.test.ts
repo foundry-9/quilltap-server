@@ -164,7 +164,7 @@ describe('a name or a pointer beside the work', () => {
     const room = await chatOf([seat(sound.id), seat(broken.id)], { chatType: 'autonomous' });
     const runId = crypto.randomUUID();
     const result = await beginAutonomousRun({
-      chatId: room.id, userId: SINGLE_USER_ID, runId, nowIso: new Date().toISOString(), onEnqueueFailure: 'error',
+      chatId: room.id, userId: SINGLE_USER_ID, runId, nowIso: new Date().toISOString(), startedBy: 'hand', onEnqueueFailure: 'error',
     });
     expect(result).toMatchObject({ ok: true, runId });
     expect((await linesOf(room.id)).at(-1).content).toContain('Sound and Broken');
@@ -181,7 +181,7 @@ describe('a name or a pointer beside the work', () => {
       return made;
     });
     const result = await asAfterTheFlip(() => beginAutonomousRun({
-      chatId: room.id, userId: SINGLE_USER_ID, runId: crypto.randomUUID(), nowIso: new Date().toISOString(), onEnqueueFailure: 'error',
+      chatId: room.id, userId: SINGLE_USER_ID, runId: crypto.randomUUID(), nowIso: new Date().toISOString(), startedBy: 'hand', onEnqueueFailure: 'error',
     }));
     expect(result).toMatchObject({ ok: true });
     expect((await linesOf(room.id)).at(-1).content).toContain('Autonomous room run begun.');

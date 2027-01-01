@@ -51,6 +51,7 @@ const KIND_DISPLAY_OVERRIDES: Record<string, string> = {
   'autonomous-room-start': 'run begun',
   'autonomous-room-end': 'run ended',
   'autonomous-room-paused': 'run paused',
+  'autonomous-room-not-begun': 'run not begun',
   'autonomous-room-halfway': 'halfway through',
   'autonomous-room-nearing-end': 'nearing the end',
   'room-converted': 'now an ordinary chat',
@@ -363,6 +364,7 @@ const IMPORTANCE_TABLE: Record<NonNullable<Message['systemSender']>, Record<stri
     'autonomous-room-start': 'medium',
     'autonomous-room-end': 'high',
     'autonomous-room-paused': 'high',
+    'autonomous-room-not-begun': 'high',
     'autonomous-room-halfway': 'medium',
     'autonomous-room-nearing-end': 'high',
     // The room stopped running itself: the user took a seat.

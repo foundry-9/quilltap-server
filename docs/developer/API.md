@@ -553,7 +553,7 @@ Only the chat actions for wardrobe-adjacent families and the operator's seat are
 
 - Routes: `/api/v1/chats/[id]/autonomous-room`. Every action requires `chatType === 'autonomous'`; other chats answer `400`.
 - The room's `GET`, and each row of `GET /api/v1/system/autonomous-rooms`, carry `runPausedAt`: when the run was paused, or `null`.
-- `start` refuses while `runState` is `running`. `pause` leaves the next scheduled tick to re-evaluate. `stop` bumps `currentRunId`, so a queued turn job exits through the stale-run guard. `resume` keeps the turn and token counters and the existing `currentRunId`.
+- `start` refuses while `runState` is `running`. `start` and `resume` are a `400` that changes nothing while the daily token budget is spent; a scheduled run is then skipped and its slot moved on. `pause` acts on a `running` room only: a `paused` room answers success and keeps its `runPausedAt` and its `runStateMessage`, and any other state is a `400` that changes nothing. A pause moves a `scheduleNextRunAt` that is already past on to the next slot, and leaves one still to come for the scheduled tick. A turn in progress finishes, and `runPausedAt` is then set to its end. `stop` bumps `currentRunId`, so a queued turn job exits through the stale-run guard. `resume` keeps the turn and token counters and the existing `currentRunId`.
 - `update-settings` applies to a running run on its next turn; `null` clears a field. A changed cron recomputes `scheduleNextRunAt`, and an invalid cron is a `400`. `clampedDestructive: true` means the user-level destructive-tool policy forced the room's flag off.
 
 #### The Post Office

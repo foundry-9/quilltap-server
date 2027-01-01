@@ -39,7 +39,8 @@ import type {
 } from '@/lib/schemas/types';
 import { logger } from '@/lib/logger';
 import { isUserDrivenSeat } from '@/lib/schemas/participant-seats';
-import { computeNextRunFromCron } from '@/lib/services/chat-message/autonomous-room-cron';
+import { slotAfterRun } from '@/lib/services/chat-message/autonomous-room-cron';
+import { readDailyTokens } from '@/lib/services/chat-message/autonomous-room-daily-budget';
 import { estimateRunSpendUSD } from '@/lib/services/cost-estimation.service';
 import type { AutonomousRoomTurnPayload } from '../queue-service';
 import { enqueueAutonomousRoomTurn } from '../queue-service';
@@ -75,18 +76,6 @@ export interface BudgetExhausted {
 
 // @port-oracle-export — see note on BudgetVerdict above.
 export type BudgetCheckResult = BudgetVerdict | BudgetExhausted;
-
-/**
- * Compute the ISO timestamp of the most recent instance-local midnight.
- * The autonomous-room daily user-token cap rolls over at the *instance's*
- * local-time midnight (per the resolved-decisions section of the spec).
- */
-function lastLocalMidnightIso(now: number): string {
-  const d = new Date(now);
-  // Construct a Date at 00:00:00 in the instance's local timezone.
-  const midnight = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0, 0);
-  return midnight.toISOString();
-}
 
 /**
  * Pre-turn budget verdict. Reads the per-row chat caps directly; for the
@@ -195,6 +184,7 @@ export function computeAutonomousContextCap(chat: ChatMetadataBase): number | un
 const MILESTONE_HALFWAY = 1; // bit 0
 const MILESTONE_NEAR_END = 2; // bit 1
 const MILESTONE_GRACE = 4; // bit 2 — a one-turn grace round was granted (budget reached without a near-end warning)
+const MILESTONE_GRACE_TAKEN = 8; // bit 3 — the grace turn was taken, so a run paused with it gets no second one
 const HALFWAY_THRESHOLD = 0.5;
 const NEAR_END_THRESHOLD = 0.9; // 10% of the budget remaining
 
@@ -396,24 +386,31 @@ async function transitionRunState(
   } as unknown as Partial<ChatMetadataBase>);
 }
 
+/** Whether a run in this state takes no turn: held by a pause, or over. */
+function isRunAtRest(runState: AutonomousRunState | null | undefined): boolean {
+  return runState === 'paused' || runState === 'stopped' || runState === 'budgetExhausted' || runState === 'error';
+}
+
 /**
- * Compute the next cron occurrence strictly after the given anchor time.
- * Returns null if the cron is missing or invalid — the caller treats null as
- * "leave scheduleNextRunAt where it is" so a misconfigured cron does not
- * accidentally clear the timestamp.
+ * End a run, or pause it for the day, because a limit is reached. Both budget
+ * checks, before a turn and after it, end a run through here.
  */
-function recomputeNextRun(cronExpr: string | null | undefined, anchor: Date): string | null {
-  if (!cronExpr) return null;
-  const next = computeNextRunFromCron(cronExpr, anchor);
-  if (!next.ok) {
-    logger.warn('Autonomous-room: invalid cron expression at run end', {
-      context: HANDLER,
-      cronExpr,
-      error: next.error,
-    });
-    return null;
-  }
-  return next.nextRunAt;
+async function endRunForBudget(
+  chatId: string,
+  end: BudgetExhausted,
+  room: Pick<ChatMetadataBase, 'scheduleCron' | 'scheduleNextRunAt'>,
+  at: Date,
+): Promise<void> {
+  const nextRunIso = slotAfterRun(room, at);
+  await transitionRunState(chatId, end.nextState, {
+    runEndedAt: at.toISOString(),
+    runStateMessage: `budget:${end.reason}`,
+    // A daily-cap pause can be resumed, and Resume leaves the time since
+    // `runPausedAt` out of the wall-clock budget, as after a pause by hand. A
+    // run that is over has no pause under way.
+    runPausedAt: end.nextState === 'paused' ? at.toISOString() : null,
+    ...(nextRunIso ? { scheduleNextRunAt: nextRunIso } : {}),
+  });
 }
 
 /**
@@ -463,21 +460,18 @@ async function readRunTokens(
   return (await repos.llmLogs.getTotalTokenUsageForRun(runId, { includeCacheHits })).totalTokens;
 }
 
-/** Every room's tokens since local midnight. Throws when they cannot be read. */
-async function readDailyTokens(repos: ReturnType<typeof getRepositories>, now: number): Promise<number> {
-  return (await repos.llmLogs.getAutonomousTokenUsageSince(lastLocalMidnightIso(now))).totalTokens;
-}
-
 /**
  * Pause a run whose limits cannot be checked, because a limit that cannot be
  * counted is not a limit. The run keeps its id and its counts, so a resume
  * goes on where it stopped, and checks again.
  */
-async function pauseUncountableRun(chatId: string, scheduleCron: string | null | undefined, notice: string): Promise<void> {
+async function pauseUncountableRun(
+  chatId: string,
+  room: Pick<ChatMetadataBase, 'scheduleCron' | 'scheduleNextRunAt'>,
+  notice: string,
+): Promise<void> {
   const at = new Date();
-  // A slot that came due while the room was running must not begin a new run
-  // over the one just paused.
-  const nextRunIso = recomputeNextRun(scheduleCron, at);
+  const nextRunIso = slotAfterRun(room, at);
   await transitionRunState(chatId, 'paused', {
     runStateMessage: 'budget:usage_unreadable',
     runPausedAt: at.toISOString(),
@@ -539,8 +533,7 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
   // waiting until the one before it has been applied (the type's `serialKey`).
 
   // 3. Lifecycle entry
-  if (chat.runState === 'paused' || chat.runState === 'stopped'
-   || chat.runState === 'budgetExhausted' || chat.runState === 'error') {
+  if (isRunAtRest(chat.runState)) {
     logger.info('Autonomous-room turn: run not active, exiting', {
       context: HANDLER, chatId, runState: chat.runState,
     });
@@ -596,7 +589,7 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
     logger.error('Autonomous-room turn: the settings could not be read before the turn; pausing the room', {
       context: HANDLER, chatId, runId, error: getErrorMessage(error),
     });
-    await pauseUncountableRun(chatId, chat.scheduleCron, COUNT_FAILED_BEFORE_TURN_NOTICE);
+    await pauseUncountableRun(chatId, chat, COUNT_FAILED_BEFORE_TURN_NOTICE);
     return;
   }
   const dailyTokenBudget = chatSettings.autonomousRoomSettings?.dailyTokenBudget ?? null;
@@ -607,14 +600,14 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
         context: HANDLER, chatId, runId, dailyTokenBudget,
         budgetMaxTokens: chat.budgetMaxTokens, budgetEstimatedSpendCapUSD: chat.budgetEstimatedSpendCapUSD,
       });
-      await pauseUncountableRun(chatId, chat.scheduleCron, LOGGING_OFF_NOTICE);
+      await pauseUncountableRun(chatId, chat, LOGGING_OFF_NOTICE);
       return;
     }
     // The run's own sum is read again after the turn, where it is used. It is
     // tried here so that a room whose count is unreadable calls no model.
     try {
       const runTokens = await readRunTokens(repos, chat, runId);
-      if (dailyTokenBudget != null) dailyTokensSpent = await readDailyTokens(repos, now);
+      if (dailyTokenBudget != null) dailyTokensSpent = await readDailyTokens(now);
       logger.debug('Autonomous-room turn: use can be counted', {
         context: HANDLER, chatId, runId, runTokens, dailyTokensSpent, dailyTokenBudget,
       });
@@ -622,37 +615,30 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
       logger.error('Autonomous-room turn: use could not be counted before the turn; pausing the room', {
         context: HANDLER, chatId, runId, error: getErrorMessage(error),
       });
-      await pauseUncountableRun(chatId, chat.scheduleCron, COUNT_FAILED_BEFORE_TURN_NOTICE);
+      await pauseUncountableRun(chatId, chat, COUNT_FAILED_BEFORE_TURN_NOTICE);
       return;
     }
   }
 
   const budget = checkBudget(chat, now, { dailyTokenBudget, dailyTokensSpent });
+  let isGraceTurn = false;
   if (budget.exhausted) {
     const mask = chat.runMilestonesAnnounced ?? 0;
-    if ((mask & MILESTONE_GRACE) !== 0) {
+    if ((mask & MILESTONE_GRACE) !== 0 && (mask & MILESTONE_GRACE_TAKEN) === 0) {
       // This is the granted grace turn: let it run one last time even though
       // the budget is spent. The post-turn check (step 9) sees the grace bit
       // and ends the run cleanly once this final word is delivered.
       logger.info('Autonomous-room turn: proceeding with grace turn (over budget, one last word)', {
         context: HANDLER, chatId, runId, reason: budget.reason,
       });
+      isGraceTurn = true;
       // fall through — do NOT end here
-    } else if ((mask & MILESTONE_NEAR_END) !== 0) {
-      // The company already had their near-end warning, so end now.
+    } else if ((mask & (MILESTONE_NEAR_END | MILESTONE_GRACE_TAKEN)) !== 0) {
+      // The company already had their near-end warning or their last word, so end now.
       logger.info('Autonomous-room turn: budget exhausted before turn', {
         context: HANDLER, chatId, reason: budget.reason, dailyTokensSpent, dailyTokenBudget,
       });
-      const nextRunIso = recomputeNextRun(chat.scheduleCron, new Date(now));
-      await transitionRunState(chatId, budget.nextState, {
-        runEndedAt: nowIso,
-        runStateMessage: `budget:${budget.reason}`,
-        // A daily-cap pause may be manually resumed before the cap rolls over;
-        // stamp runPausedAt so that resume can exclude the paused interval from
-        // the wall-clock budget the same way a manual pause does.
-        ...(budget.nextState === 'paused' ? { runPausedAt: nowIso } : {}),
-        ...(nextRunIso ? { scheduleNextRunAt: nextRunIso } : {}),
-      });
+      await endRunForBudget(chatId, budget, chat, new Date(now));
       const kind = budget.nextState === 'paused' ? 'autonomous-room-paused' : 'autonomous-room-end';
       const reasonText = budget.reason === 'tokens_user_daily'
         ? `Daily user-token budget reached. The room will resume when the budget rolls over (instance-local midnight).`
@@ -702,6 +688,7 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
     await transitionRunState(chatId, 'error', {
       runEndedAt: nowIso,
       runStateMessage: `no_eligible_speaker:${selection.reason}`,
+      runPausedAt: null,
     });
     return;
   }
@@ -758,7 +745,7 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
       context: HANDLER, chatId, runId, respondingParticipantId, error: turnFailure,
     });
     const failed = await repos.chats.findById(chatId);
-    if (failed?.currentRunId !== runId || failed.runState === 'paused' || failed.runState === 'stopped') {
+    if (failed?.currentRunId !== runId || isRunAtRest(failed.runState)) {
       logger.info('Autonomous-room turn: the operator paused or stopped the room during the failed turn; leaving it so', {
         context: HANDLER, chatId, runId, runState: failed?.runState ?? null,
       });
@@ -767,6 +754,7 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
     await transitionRunState(chatId, 'error', {
       runEndedAt: new Date().toISOString(),
       runStateMessage: `turn_error:${turnFailure}`,
+      runPausedAt: null,
     });
     return;
   }
@@ -860,45 +848,26 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
         context: HANDLER, chatId, runId, runSpendUSD: newSpendUSD, capUSD: chat.budgetEstimatedSpendCapUSD,
       });
     }
-    if (dailyTokenBudget != null) postDailySpent = await readDailyTokens(repos, Date.now());
+    if (dailyTokenBudget != null) postDailySpent = await readDailyTokens(Date.now());
   } catch (error) {
     countFailure = getErrorMessage(error);
   }
 
-  await repos.chats.update(chatId, {
-    runTurnsConsumed: newTurnsConsumed,
-    runTokensConsumed: newTokensConsumed,
-    ...(chat.budgetEstimatedSpendCapUSD != null ? { runSpendUSD: newSpendUSD } : {}),
-  } as unknown as Partial<ChatMetadataBase>);
-
-  if (countFailure !== null) {
-    // The caps come off `post`: they may have been edited during the turn, and
-    // this handler never writes them.
-    const limited = isLimitedByUse(post, dailyTokenBudget);
-    logger.warn('Autonomous-room turn: use could not be counted after the turn', {
-      context: HANDLER, chatId, runId, limited, error: countFailure,
-    });
-    if (limited) {
-      if (post.runState === 'paused' || post.runState === 'stopped') {
-        logger.info('Autonomous-room turn: the operator paused or stopped the room during the turn; leaving it so', {
-          context: HANDLER, chatId, runId, runState: post.runState,
-        });
-        return;
-      }
-      await pauseUncountableRun(chatId, post.scheduleCron, COUNT_FAILED_NOTICE);
-      return;
-    }
-  }
-
-  // 9. End-of-run check
+  // 9. End-of-run check. The sums and the price lookup take time, and a Pause,
+  //    a Stop or a new run may have come meanwhile. So the room is read once
+  //    more, and nothing below is written over a newer run or a newer state.
   const postCheck = await readRoomAfterTurn(repos, chatId);
-  if (!postCheck || postCheck.currentRunId !== runId) {
+  if (postCheck !== undefined && postCheck?.currentRunId !== runId) {
+    logger.info('Autonomous-room turn: superseded while its use was counted; writing nothing', {
+      context: HANDLER, chatId, runId, currentRunId: postCheck?.currentRunId ?? null,
+    });
     return;
   }
+
   // Pass the freshly-computed counter values into the budget check rather
-  // than `postCheck.run{Turns,Tokens}Consumed` — the update we just queued
-  // is still in the buffer, so the re-read sees the previous turn's value
-  // and would miss budget exhaustion that just happened this turn.
+  // than `postCheck.run{Turns,Tokens}Consumed` — they are written below,
+  // so the read above saw the previous turn's value and would miss budget
+  // exhaustion that just happened this turn.
   //
   // Same buffered-read hazard applies to the wall-clock anchor: on the first
   // turn of a fresh run the idle → running reset wrote `runStartedAt = now`,
@@ -908,7 +877,8 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
   // falsely exhaust after a single turn. The local `chat` snapshot carries the
   // authoritative start (mutated on the reset) and paused-accumulator, so pin
   // both from it — exactly as the turn/token counters are pinned above.
-  const verdict = checkBudget(
+  const turnEndedAt = Date.now();
+  const verdict = postCheck && checkBudget(
     {
       ...postCheck,
       runStartedAt: chat.runStartedAt,
@@ -917,11 +887,61 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
       runTokensConsumed: newTokensConsumed,
       runSpendUSD: newSpendUSD,
     },
-    Date.now(),
+    turnEndedAt,
     { dailyTokenBudget, dailyTokensSpent: postDailySpent },
   );
+
+  // The one place that says the grace turn was taken. Every pause that follows
+  // it, by hand, for the day or because the use cannot be counted, can be
+  // resumed, and Resume must not give another. Only a limit known to have been
+  // raised during the turn means that it was not the last one.
+  const graceTaken = isGraceTurn && (countFailure !== null || !verdict || verdict.exhausted);
+  const mask = (chat.runMilestonesAnnounced ?? 0) | (graceTaken ? MILESTONE_GRACE_TAKEN : 0);
+
+  // A turn finishes after a Pause is pressed, and the run worked until then. So
+  // the pause counts from here, or the rest of the turn would be left out of
+  // the wall-clock budget.
+  const pausedDuringTurn = postCheck?.runState === 'paused'
+    && !(Date.parse(postCheck.runPausedAt ?? '') > turnEndedAt);
+
+  await repos.chats.update(chatId, {
+    runTurnsConsumed: newTurnsConsumed,
+    runTokensConsumed: newTokensConsumed,
+    ...(chat.budgetEstimatedSpendCapUSD != null ? { runSpendUSD: newSpendUSD } : {}),
+    ...(graceTaken ? { runMilestonesAnnounced: mask } : {}),
+    ...(pausedDuringTurn ? { runPausedAt: new Date(turnEndedAt).toISOString() } : {}),
+  } as unknown as Partial<ChatMetadataBase>);
+
+  // It could not be read: the turn is counted, and the schedule tick goes on.
+  if (!postCheck || !verdict) return;
+
+  // A Pause pressed during the turn stands, also when the turn reached a limit:
+  // no ending, no grace turn and no next turn. Resume queues the next one, and
+  // the check before that turn finds the limit. Short of the limit the nudges
+  // below are still posted: a near-end warning that is lost would earn the
+  // company a grace turn they are not owed.
+  const atRest = isRunAtRest(postCheck.runState);
+  if (atRest && (verdict.exhausted || postCheck.runState !== 'paused')) {
+    logger.info('Autonomous-room turn: the run was paused or ended during the turn; leaving it so', {
+      context: HANDLER, chatId, runId, runState: postCheck.runState, budgetReached: verdict.exhausted, graceTaken,
+    });
+    return;
+  }
+
+  if (countFailure !== null && !atRest) {
+    // The caps come off `postCheck`: they may have been edited during the turn,
+    // and this handler never writes them.
+    const limited = isLimitedByUse(postCheck, dailyTokenBudget);
+    logger.warn('Autonomous-room turn: use could not be counted after the turn', {
+      context: HANDLER, chatId, runId, limited, error: countFailure,
+    });
+    if (limited) {
+      await pauseUncountableRun(chatId, postCheck, COUNT_FAILED_NOTICE);
+      return;
+    }
+  }
+
   if (verdict.exhausted) {
-    const mask = chat.runMilestonesAnnounced ?? 0;
     if ((mask & MILESTONE_GRACE) === 0 && (mask & MILESTONE_NEAR_END) === 0) {
       // Reached budget this turn without a near-end warning ever firing (a
       // single turn vaulted the [90%, 100%) band). Grant one grace turn so the
@@ -935,13 +955,7 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
     logger.info('Autonomous-room turn: run exhausted post-turn', {
       context: HANDLER, chatId, reason: verdict.reason, turns: newTurnsConsumed, tokens: newTokensConsumed,
     });
-    const endNow = new Date();
-    const nextRunIso = recomputeNextRun(postCheck.scheduleCron, endNow);
-    await transitionRunState(chatId, verdict.nextState, {
-      runEndedAt: endNow.toISOString(),
-      runStateMessage: `budget:${verdict.reason}`,
-      ...(nextRunIso ? { scheduleNextRunAt: nextRunIso } : {}),
-    });
+    await endRunForBudget(chatId, verdict, postCheck, new Date());
     const kind = verdict.nextState === 'paused' ? 'autonomous-room-paused' : 'autonomous-room-end';
     const elapsedMs = postCheck.runStartedAt ? Date.now() - Date.parse(postCheck.runStartedAt) : 0;
     const reasonText = verdict.reason === 'tokens_user_daily'
@@ -971,7 +985,6 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
     newSpendUSD,
   );
   if (progress) {
-    const mask = chat.runMilestonesAnnounced ?? 0;
     let fire: { milestone: 'halfway' | 'near-end'; nextMask: number } | null = null;
     if (progress.fraction >= NEAR_END_THRESHOLD && (mask & MILESTONE_NEAR_END) === 0) {
       // A single long turn can vault straight past the halfway mark; fire only
@@ -994,6 +1007,13 @@ export async function handleAutonomousRoomTurn(job: BackgroundJob): Promise<void
       const { content, opaqueContent, systemKind } = buildMilestoneMessage(progress.binding, fire.milestone);
       await postAutonomousRoomAnnouncement(chatId, systemKind, content, opaqueContent);
     }
+  }
+
+  if (atRest) {
+    logger.info('Autonomous-room turn: the room was paused during the turn; no next turn is queued', {
+      context: HANDLER, chatId, runId, countFailure,
+    });
+    return;
   }
 
   // 9c. Context-summary fold. Run it HERE — outside the runWithAutonomousRunId

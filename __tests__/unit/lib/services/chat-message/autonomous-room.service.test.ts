@@ -17,6 +17,7 @@ import {
 } from '@/lib/services/chat-message/autonomous-room.service'
 import { getRepositories } from '@/lib/repositories/factory'
 import { enqueueAutonomousRoomTurn } from '@/lib/background-jobs/queue-service'
+import { useFakeRepositories } from '../../../../helpers/fake-repositories'
 
 jest.mock('@/lib/logger', () => ({
   logger: {
@@ -156,6 +157,55 @@ describe('pauseAutonomousRoom', () => {
     expect(typeof updates[0].runPausedAt).toBe('string')
     expect(Number.isNaN(Date.parse(updates[0].runPausedAt as string))).toBe(false)
   })
+
+  /** A room whose row takes what is written to it. */
+  const storedRoom = (overrides: Record<string, unknown>) => {
+    const row: Record<string, unknown> = baseChat(overrides)
+    const repos = useFakeRepositories({
+      chats: {
+        findById: async () => ({ ...row }) as never,
+        update: async (_id, patch) => Object.assign(row, patch) as never,
+      },
+    })
+    return { row, repos }
+  }
+
+  it.each(['budgetExhausted', 'stopped', 'error', 'idle', null])(
+    'changes nothing in a room that is not running (%s), and says so (L149)',
+    async (runState) => {
+      const { row, repos } = storedRoom({ runState, runPausedAt: null, runEndedAt: '2026-05-26T16:10:00.000Z' })
+      const before = { ...row }
+
+      const result = await pauseAutonomousRoom('chat-1')
+
+      expect(result).toEqual({ ok: false, reason: 'not_running', message: expect.stringContaining('nothing to pause') })
+      expect(row).toEqual(before)
+      expect(repos.mocks.chats.update).not.toHaveBeenCalled()
+    },
+  )
+
+  it('keeps the first stamp when a paused room is paused again, so that Resume leaves out the whole pause (L153)', async () => {
+    jest.useFakeTimers({ now: new Date('2026-05-26T09:00:00.000Z') })
+    try {
+      const { row } = storedRoom({ runState: 'running', runPausedAt: null })
+      await expect(pauseAutonomousRoom('chat-1')).resolves.toEqual({ ok: true })
+      jest.setSystemTime(new Date('2026-05-26T11:00:00.000Z'))
+      await expect(pauseAutonomousRoom('chat-1')).resolves.toEqual({ ok: true })
+      expect(row.runPausedAt).toBe('2026-05-26T09:00:00.000Z')
+
+      jest.setSystemTime(new Date('2026-05-26T11:05:00.000Z'))
+      await resumeAutonomousRoom('chat-1', 'user-1')
+      expect(row.runPausedAccumMs).toBe(125 * 60_000)
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it('keeps the reason of a pause that Quilltap made', async () => {
+    const { row } = storedRoom({ runState: 'paused', runStateMessage: 'budget:tokens_user_daily' })
+    await expect(pauseAutonomousRoom('chat-1')).resolves.toEqual({ ok: true })
+    expect(row.runStateMessage).toBe('budget:tokens_user_daily')
+  })
 })
 
 describe('resumeAutonomousRoom — continuing a paused run', () => {
@@ -267,6 +317,7 @@ describe('reconcileAutonomousRunsAtStartup', () => {
         }),
       },
       llmLogs: { updateRunIdForChat: jest.fn(async () => 0) },
+      backgroundJobs: { findAbsorbers: async () => [] },
     }
     return { repos, updates }
   }

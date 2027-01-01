@@ -218,7 +218,7 @@ const SAVES: Save[] = [
     body: async (id) => ({ participantId: await seatOf(id, 1) }), when: (patch) => 'impersonatingParticipantIds' in patch,
   },
 
-  { ...onRoom, what: 'a room that is paused', action: 'pause' },
+  { ...onRoom, what: 'a room that is paused', action: 'pause', make: () => room({ runState: 'running' }) },
   { ...onRoom, what: 'a room that is stopped', action: 'stop' },
   { ...onRoom, what: 'a room that is resumed', action: 'resume' },
   { ...onRoom, what: 'a room whose run is started', action: 'start', make: () => room({ runState: 'idle', currentRunId: null }) },

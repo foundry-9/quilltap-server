@@ -85,7 +85,7 @@ describe('beginAutonomousRun', () => {
       nowIso: '2026-06-11T00:00:00.000Z',
       scheduleLastRunAt: '2026-06-11T00:00:00.000Z',
       scheduleNextRunAt: '2026-06-12T10:00:00.000Z',
-      onEnqueueFailure: 'idle',
+      startedBy: 'schedule' as const, onEnqueueFailure: 'idle',
     })
 
     expect(result).toEqual({ ok: true, runId: 'run-NEW', jobId: 'job-1' })
@@ -107,7 +107,7 @@ describe('beginAutonomousRun', () => {
 
     await beginAutonomousRun({
       chatId: 'chat-1', userId: 'user-1', runId: 'run-NEW',
-      nowIso: '2026-06-11T00:00:00.000Z', onEnqueueFailure: 'error',
+      nowIso: '2026-06-11T00:00:00.000Z', startedBy: 'hand' as const, onEnqueueFailure: 'error',
     })
 
     expect(mockRunOpening).toHaveBeenCalledWith(expect.objectContaining({ chatId: 'chat-1', trigger: 'run-start' }))
@@ -119,7 +119,7 @@ describe('beginAutonomousRun', () => {
     await beginAutonomousRun({
       chatId: 'chat-1', userId: 'user-1', runId: 'run-NEW',
       nowIso: '2026-06-11T00:00:00.000Z', scheduleLastRunAt: '2026-06-11T00:00:00.000Z',
-      onEnqueueFailure: 'error',
+      startedBy: 'hand' as const, onEnqueueFailure: 'error',
     })
     expect(h.chatUpdates[0]).not.toHaveProperty('scheduleNextRunAt')
   })
@@ -133,7 +133,7 @@ describe('beginAutonomousRun', () => {
 
     const result = await beginAutonomousRun({
       chatId: 'chat-1', userId: 'user-1', runId: 'run-NEW',
-      nowIso: '2026-06-11T00:00:00.000Z', onEnqueueFailure: 'idle',
+      nowIso: '2026-06-11T00:00:00.000Z', startedBy: 'schedule' as const, onEnqueueFailure: 'idle',
     })
 
     expect(result).toMatchObject({ ok: false, reason: 'enqueue_failed', message: 'schedule:enqueue_failed' })
@@ -147,7 +147,7 @@ describe('beginAutonomousRun', () => {
     mockEnqueue.mockImplementation(async () => { throw new Error('db down') })
     const result = await beginAutonomousRun({
       chatId: 'chat-1', userId: 'user-1', runId: 'run-NEW',
-      nowIso: '2026-06-11T00:00:00.000Z', onEnqueueFailure: 'error',
+      nowIso: '2026-06-11T00:00:00.000Z', startedBy: 'hand' as const, onEnqueueFailure: 'error',
     })
     expect(result).toMatchObject({ ok: false, reason: 'enqueue_failed', message: 'start:enqueue_failed' })
     expect(h.chatUpdates[1]).toMatchObject({ runState: 'error', runStateMessage: 'start:enqueue_failed' })
@@ -156,13 +156,13 @@ describe('beginAutonomousRun', () => {
   it('returns chat_not_found / not_autonomous without writing', async () => {
     const missing = makeRepos(null)
     expect(await beginAutonomousRun({
-      chatId: 'x', userId: 'u', runId: 'r', nowIso: 'now', onEnqueueFailure: 'idle',
+      chatId: 'x', userId: 'u', runId: 'r', nowIso: 'now', startedBy: 'schedule' as const, onEnqueueFailure: 'idle',
     })).toMatchObject({ ok: false, reason: 'chat_not_found' })
     expect(missing.repos.chats.update).not.toHaveBeenCalled()
 
     const wrong = makeRepos({ id: 'chat-1', chatType: 'group' })
     expect(await beginAutonomousRun({
-      chatId: 'chat-1', userId: 'u', runId: 'r', nowIso: 'now', onEnqueueFailure: 'idle',
+      chatId: 'chat-1', userId: 'u', runId: 'r', nowIso: 'now', startedBy: 'schedule' as const, onEnqueueFailure: 'idle',
     })).toMatchObject({ ok: false, reason: 'not_autonomous' })
     expect(wrong.repos.chats.update).not.toHaveBeenCalled()
   })
@@ -171,7 +171,7 @@ describe('beginAutonomousRun', () => {
 describe('startScheduledAutonomousRun (child-aware bridge)', () => {
   const input = {
     chatId: 'chat-1', userId: 'user-1', runId: 'run-NEW',
-    nowIso: '2026-06-11T00:00:00.000Z', onEnqueueFailure: 'idle' as const,
+    nowIso: '2026-06-11T00:00:00.000Z', startedBy: 'schedule' as const, onEnqueueFailure: 'idle' as const,
   }
 
   it('routes to host-RPC (does NOT touch the DB) when running in the job child', async () => {

@@ -31,5 +31,8 @@ export const QUEUED_OR_RUNNING: StatusSet = [...WAITING, ...RUNNING];
 /** It can still run: also a job the operator paused, or one held for an event. */
 export const UNFINISHED: StatusSet = [...QUEUED_OR_RUNNING, 'PAUSED', 'HELD'];
 
+/** It was asked for and has not succeeded: it can still run, or was given up, as a job broken off by a restart is. */
+export const NOT_COMPLETED: StatusSet = [...UNFINISHED, 'DEAD'];
+
 /** It will never run again: it succeeded, gave up or was cancelled. */
 export const FINISHED: StatusSet = ['COMPLETED', 'DEAD'];

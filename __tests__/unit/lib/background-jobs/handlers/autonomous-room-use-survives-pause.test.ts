@@ -126,6 +126,7 @@ beforeEach(async () => {
       },
     },
     connections: { findAll: async () => [] },
+    backgroundJobs: { findAbsorbers: async () => [] },
     llmLogs: realLogs(),
   })
   await used(ROOM, RUN, 600)
@@ -174,6 +175,7 @@ describe('what the pause moves', () => {
         update: async (id, patch) => Object.assign(rooms.find((r) => r.id === id)!, patch) as never,
       },
       llmLogs: realLogs(),
+      backgroundJobs: { findAbsorbers: async () => [] },
     })
     await reconcileAutonomousRunsAtStartup()
     for (const { runState, currentRunId } of rooms) {
@@ -184,7 +186,8 @@ describe('what the pause moves', () => {
 
   it('finds the count again when the pause itself was not saved the first time', async () => {
     updateFails = true
-    await expect(reconcileAutonomousRunsAtStartup()).rejects.toThrow('disk I/O error')
+    await expect(reconcileAutonomousRunsAtStartup()).resolves.toEqual({ reconciledCount: 0 })
+    expect(room).toMatchObject({ runState: 'running', currentRunId: RUN })
     updateFails = false
     await reconcileAutonomousRunsAtStartup()
     await expect(logs.getTotalTokenUsageForRun(room.currentRunId as string)).resolves.toMatchObject({ totalTokens: 600 })

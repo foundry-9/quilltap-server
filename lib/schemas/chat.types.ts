@@ -1405,7 +1405,8 @@ export const ChatMetadataBaseSchema = z.object({
   runSpendUSD: z.number().nonnegative().nullable().optional(),
   /**
    * Bitmask of the per-run pacing milestones the Host has already announced
-   * (bit 0 = halfway, bit 1 = near-end / 10% remaining). Reset to 0 at each
+   * (bit 0 = halfway, bit 1 = near-end / 10% remaining, bit 2 = one last turn
+   * granted, bit 3 = that turn taken). Reset to 0 at each
    * run start so a fresh run announces its milestones anew. The milestones
    * track the *binding* room budget — the turns / tokens / wall-clock cap
    * closest to exhaustion (whichever ends the run first). Only meaningful on

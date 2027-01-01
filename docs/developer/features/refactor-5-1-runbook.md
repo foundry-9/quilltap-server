@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 194 of 549 rows have landed; the last is S10.P8 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 195 of 549 rows have landed; the last is S7.P4 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -228,7 +228,7 @@ Faults in lines, seats, the Courier, disguises, room pauses and the consoles, wh
 | S7.P1 | Deleting a message |  | B W |  | L122, L130, L136, L139 | |
 | S7.P2 | The Courier's paste |  | B W |  | L115, L129, L148, L157 | |
 | S7.P3 | The Courier's delta |  | B |  | L134 (#1538) | 2026-12-31 |
-| S7.P4 | Pausing a room |  | B |  | L121, L142, L149, L153 | |
+| S7.P4 | Pausing a room |  | B |  | L121 (#1567), L142 (#1568), L149 (#1569), L153 (#1570) | 2026-12-31 |
 | S7.P5 | A room's turn that is still working counts |  | B |  | L119 | |
 | S7.P6 | Seats, small fixes |  | B |  | #1342 (L127), #1343 (L133), #1344 (L146), #1345 (L147) | 2026-12-29 |
 | S7.P7 | Who a Staff line is for |  | B W |  | L117, L131, L132 | |
@@ -1111,3 +1111,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2026-12-31 — Row S1.P35 added: a private fix found while S1.P8 was read (private findings: see .claude/plans/). The queue has 549 rows.
 - 2026-12-31 — S1.P35 landed after two rework rounds (private findings: see .claude/plans/).
 - 2026-12-31 — S10.P8 landed after two rework rounds and a take-over; it gained the W flag (an Archived badge, the file menus, the rehydrate dialog's warnings). Its spec named a flag, `allowArchived`; the Frozen rows had replaced such flags with scopes, so a rehydrate writes under a scope of its own, and S9.P8 and S9.P9, which still name the flag in the store-index spec, take over the scope instead. Decided during the run: what a person moved out of an archived vault is not brought back by a rehydrate, which says so; and the undo of a folder move or copy that failed part-way may put back into a shut store exactly what it took out (same file, content, caption, tags and filings), naming anything it leaves. The owner has been asked whether that undo may open a frozen store; excluding frozen stores is one line (`lib/mount-index/write-through.ts`). A character's own record file cannot be deleted or moved out of an archived vault. What the row leaves is #1564.
+- 2026-12-31 — S7.P4 landed after two rework rounds and a take-over. Decided during the run, because each turn is paid for: the row also fixes older budget faults its readers counted (a scheduled room kept starting runs after the daily budget was spent; paused time left out twice after an unclean restart; a manual start used up more than one scheduled slot). A Start or Resume by hand over a spent daily budget is refused with a message and changes nothing; a scheduled start over one begins no run, moves its slot on and tells an opened room once that day. What it left is #1571.

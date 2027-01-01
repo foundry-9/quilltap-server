@@ -30,7 +30,7 @@ Long runs stay affordable. As a run goes on, Quilltap folds older exchanges into
 
 What happens next depends on the schedule:
 
-- **No schedule (an ad-hoc room).** The first run starts at once.
+- **No schedule (an ad-hoc room).** The first run starts at once, unless the day's token budget is already spent (see "Daily token budget" below).
 - **A schedule (cron expression).** The room sits idle until the first scheduled time.
 
 An autonomous room has no character you play, so choosing **Autonomous room** hands every character to the AI and hides the **Chat as…** ticks. If you switch back to **Chat as…** before you start, the characters you had ticked are ticked again. The form will not submit with fewer than two characters; the reason is shown beside the button.
@@ -65,7 +65,13 @@ You can also set a cap on tokens for one day. Open **Settings**, go to the **Gam
 
 The cap covers autonomous rooms only. Quilltap adds up the model calls made inside every room's runs since local midnight and compares that total to the budget. Your ordinary chats, the Console and background work such as memory extraction are not counted. Cached tokens are left out of the count. As with a run's limits, the last call or so of a turn may not be counted until after the next turn.
 
-When the total reaches the budget, a room pauses instead of ending, and the Host posts a notice saying so. A paused room does not wake itself after midnight. A room with a schedule starts a fresh run at its next scheduled time (if the daily total is below the budget by then). A room with no schedule stays paused until you click **Resume**. If you resume while the day's total is still over the budget, the room pauses again at once.
+When the total reaches the budget, a room pauses instead of ending, and the Host posts a notice saying so. A paused room does not wake itself after midnight. A room with a schedule starts a fresh run at its next scheduled time (if the daily total is below the budget by then). A room with no schedule stays paused until you click **Resume**.
+
+While the day's total is at or over the budget, no run begins and no paused run goes on, in any room:
+
+- A scheduled run is skipped, and the room waits for its next scheduled time. If the room has been opened, the Host says so in it, once that day. A room that was itself paused by the daily budget that day has had its notice and gets no second one.
+- If you click **Start** or **Resume**, a message says that the day's budget is spent, and the room stays as it is. Raise or clear the budget to go on the same day.
+- A new room with no schedule does not start by itself. The Host says so in the room. Click **Start** once there is budget again.
 
 ## How a token limit paces the run
 
@@ -88,8 +94,8 @@ You see the Host's messages in the transcript. In a room where any character is 
 
 You can use these controls at any time (see the later section on where they are):
 
-- **Pause** stops the run after the current turn. The run and its totals are kept. A turn already in progress finishes first.
-- **Resume** continues a paused run from exactly where it stopped. The turn and token counts keep climbing from where they were, and no "run begun" notice is posted. Paused minutes are not charged to the wall-clock limit.
+- **Pause** stops the run after the current turn. The run and its totals are kept. A turn already in progress finishes first. The room stays paused even if that turn reaches one of the run's limits; the run then ends after you click **Resume**, once the characters have had their one last turn if they are still owed it. Only a running room can be paused. If the run ended just before you clicked, a message says that there is nothing to pause, and the room stays as it is. In a room with a schedule, a scheduled time that came up during the run is used up by the pause. One that comes up later starts a new run, even if the room is still paused.
+- **Resume** continues a paused run from exactly where it stopped. The turn and token counts keep climbing from where they were, and no "run begun" notice is posted. Paused minutes are not charged to the wall-clock limit, whether you paused the room or the daily token budget did. They count from the end of the turn that was in progress when you clicked **Pause**, or from the click if that turn fails. Clicking **Pause** again, for example in another window, changes nothing.
 - **Start** begins a brand-new run with counts reset to zero. Use it for a room that is idle, stopped or out of budget. If a character is still writing when you click **Stop** and then **Start**, the new run's first turn begins when that line is finished.
 - **Stop** ends the run. A stopped room can be started again later with **Start**, from the management list, if it is still listed there.
 
@@ -112,7 +118,7 @@ The form shows the next run time under the field, and shows an error for an expr
 
 If Quilltap was off at a scheduled time, the **Catch-up freshness window (hours)** decides whether the run still happens. If Quilltap comes back within the window, the missed run starts. After that, the missed slot is skipped and the next run is calculated from the schedule. Blank means your default, which is 12 hours unless you changed it in **Settings**, **Games & Tools**, **Autonomous Rooms**, **Default freshness window**. Type a whole number of hours above zero. Anything else is refused, as with the limits above.
 
-A manual start close to the next scheduled time (within the window) uses up that slot. This stops a 4 AM run from firing on top of an evening conversation you just started.
+A manual start close to the next scheduled time (within the window) uses up that slot. Starting the room several times before the same scheduled time uses up only that one. This stops a 4 AM run from firing on top of an evening conversation you just started.
 
 ## Edit a room
 

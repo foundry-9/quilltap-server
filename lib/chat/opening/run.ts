@@ -182,6 +182,11 @@ export const OPENING_PHASES: readonly OpeningPhase[] = [
         const result = await startAutonomousRoomManually(chat.id, userId)
         if (!result.ok) {
           logger.warn('[Opening] Start of ad-hoc autonomous room declined', { chatId: chat.id, reason: result.reason })
+          if (result.reason === 'daily_budget_spent') {
+            // Nobody sees this answer, and the room was to start by itself.
+            const { postDailyBudgetNotice } = await import('@/lib/background-jobs/handlers/autonomous-room-announce')
+            await postDailyBudgetNotice(chat, Date.now())
+          }
         }
       } catch (error) {
         logger.error('[Opening] Start of ad-hoc autonomous room threw', { chatId: chat.id, error: getErrorMessage(error) })

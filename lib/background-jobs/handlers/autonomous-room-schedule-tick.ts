@@ -78,6 +78,7 @@ export async function handleAutonomousRoomScheduleTick(job: BackgroundJob): Prom
   let dueCount = 0;
   let staleCount = 0;
   let enqueuedCount = 0;
+  let budgetSpentCount = 0;
 
   for (const chat of autonomousChats) {
     if (!chat.scheduleCron) continue;
@@ -139,6 +140,7 @@ export async function handleAutonomousRoomScheduleTick(job: BackgroundJob): Prom
         userId,
         runId,
         nowIso,
+        startedBy: 'schedule',
         scheduleLastRunAt: nowIso,
         scheduleNextRunAt: nextNext,
         onEnqueueFailure: 'idle',
@@ -163,6 +165,9 @@ export async function handleAutonomousRoomScheduleTick(job: BackgroundJob): Prom
         runId,
         nextRunAt: nextNext,
       });
+    } else if (result.reason === 'daily_budget_spent') {
+      // The core moved the slot on and told the room.
+      budgetSpentCount++;
     } else {
       // The core already rolled the row back (to 'idle') on an enqueue failure;
       // scheduleNextRunAt has advanced, so the next due slot can retry.
@@ -186,6 +191,7 @@ export async function handleAutonomousRoomScheduleTick(job: BackgroundJob): Prom
     dueCount,
     staleCount,
     enqueuedCount,
+    budgetSpentCount,
     healedCount,
   });
 }

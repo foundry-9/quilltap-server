@@ -27,7 +27,8 @@
 
 import { getRepositories } from '@/lib/repositories/factory';
 import { enqueueAutonomousRoomTurn } from '@/lib/background-jobs/queue-service';
-import { runStartPatch, postRunStartAnnouncement } from './autonomous-room-announce';
+import { postDailyBudgetNotice, postRunStartAnnouncement, runStartPatch } from './autonomous-room-announce';
+import { DAILY_BUDGET_SPENT_MESSAGE, dailyBudgetStanding } from '@/lib/services/chat-message/autonomous-room-daily-budget';
 import { logger } from '@/lib/logger';
 import { publishRealtime } from '@/lib/realtime/bus';
 import type { ChatMetadataBase } from '@/lib/schemas/types';
@@ -41,6 +42,8 @@ export interface BeginAutonomousRunInput {
   userId: string;
   runId: string;
   nowIso: string;
+  /** A scheduled start that the daily budget refuses moves its slot on and tells the room; one by hand changes nothing. */
+  startedBy: 'hand' | 'schedule';
   /** Stamp the run-start time onto `scheduleLastRunAt`. Omit to leave untouched. */
   scheduleLastRunAt?: string | null;
   /**
@@ -64,7 +67,7 @@ export type BeginAutonomousRunResult =
   | { ok: true; runId: string; jobId: string }
   | {
       ok: false;
-      reason: 'chat_not_found' | 'not_autonomous' | 'enqueue_failed';
+      reason: 'chat_not_found' | 'not_autonomous' | 'daily_budget_spent' | 'enqueue_failed';
       message: string;
       /**
        * The original thrown error for `enqueue_failed`, so the manual-start
@@ -94,6 +97,25 @@ export async function beginAutonomousRun(
   }
   if (chat.chatType !== 'autonomous') {
     return { ok: false, reason: 'not_autonomous', message: 'This chat is not an autonomous room.' };
+  }
+
+  // Before the opening, which calls models too.
+  const now = Date.parse(nowIso);
+  if ((await dailyBudgetStanding(now)) === 'spent') {
+    logger.info('Autonomous run-start: the daily token budget is spent; no run begins', {
+      context: HANDLER, chatId, startedBy: input.startedBy, scheduleNextRunAt: input.scheduleNextRunAt ?? null,
+    });
+    if (input.startedBy === 'schedule') {
+      // A room that was never opened is told nothing: the opening writes its first lines.
+      // Before the slot is moved on, so that a failed read leaves it due and the next tick asks again.
+      if ((await repos.chats.getOpeningState(chatId)).state === 'done') await postDailyBudgetNotice(chat, now);
+      const moved = await repos.chats.update(chatId, {
+        scheduleNextRunAt: input.scheduleNextRunAt ?? null,
+      } as unknown as Partial<ChatMetadataBase>);
+      if (moved === null) return { ok: false, reason: 'chat_not_found', message: 'Chat not found.' };
+      publishRealtime('autonomousRooms');
+    }
+    return { ok: false, reason: 'daily_budget_spent', message: DAILY_BUDGET_SPENT_MESSAGE };
   }
 
   // A room cast but never opened is opened first — dressed, packed, compiled,

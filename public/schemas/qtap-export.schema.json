@@ -914,7 +914,7 @@
         },
         "runMilestonesAnnounced": {
           "type": "integer",
-          "description": "Bitmask of per-run pacing nudges the Host has already posted for the current/most-recent autonomous-room run (bit 0 = halfway, bit 1 = near-end / 10% remaining). Reset to 0 at each run start."
+          "description": "Bitmask of per-run pacing nudges the Host has already posted for the current/most-recent autonomous-room run (bit 0 = halfway, bit 1 = near-end / 10% remaining, bit 2 = one last turn granted, bit 3 = that turn taken). Reset to 0 at each run start."
         },
         "runDestructiveToolsAllowed": {
           "type": "integer",

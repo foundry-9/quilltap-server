@@ -20,9 +20,12 @@ import { cancelJob, enqueueAutonomousRoomTurn, getPendingJobsForChat } from '@/l
 import { beginAutonomousRun } from '@/lib/background-jobs/handlers/autonomous-run-start';
 import { logger } from '@/lib/logger';
 import { publishRealtime } from '@/lib/realtime/bus';
-import { computeNextRunFromCron } from './autonomous-room-cron';
-import type { ChatMetadataBase } from '@/lib/schemas/types';
+import { computeNextRunFromCron, slotAfterRun } from './autonomous-room-cron';
+import { DAILY_BUDGET_SPENT_MESSAGE, dailyBudgetStanding } from './autonomous-room-daily-budget';
+import { NOT_COMPLETED } from '@/lib/schemas/job-status-sets';
+import type { BackgroundJob, ChatMetadataBase } from '@/lib/schemas/types';
 import { getInstanceSettings } from '@/lib/instance-settings';
+import { isUnreadableError } from '@/lib/database/repository-errors';
 import { resolveChatSetting } from '@/lib/settings/chat-ladder';
 import { getErrorMessage } from '@/lib/error-utils';
 
@@ -30,7 +33,7 @@ const HANDLER = 'autonomous-room.service';
 
 export type StartManualRunResult =
   | { ok: true; runId: string; jobId: string }
-  | { ok: false; reason: 'not_autonomous' | 'already_running' | 'chat_not_found'; message: string };
+  | { ok: false; reason: 'not_autonomous' | 'already_running' | 'chat_not_found' | 'daily_budget_spent'; message: string };
 
 /**
  * Start an autonomous-room run manually, immediately. Rejects if the chat
@@ -75,12 +78,22 @@ export async function startAutonomousRoomManually(
   // Consume the upcoming cron slot if it falls inside the freshness window:
   // a manual start that happens close to the scheduled slot replaces it,
   // and the next scheduled run advances forward past the consumed slot.
+  // However many manual starts come before a slot, they use up that one: when
+  // the stored slot is further on than the next time of the schedule, an
+  // earlier start has used that time up already.
   let nextScheduledRunAt = chat.scheduleNextRunAt ?? null;
   if (chat.scheduleCron && chat.scheduleNextRunAt) {
     const nextMs = Date.parse(chat.scheduleNextRunAt);
     const distance = Math.abs(nextMs - now);
-    if (distance <= freshnessWindowMs) {
-      const advanced = computeNextRunFromCron(chat.scheduleCron, new Date(now));
+    const coming = computeNextRunFromCron(chat.scheduleCron, new Date(now));
+    const usedUp = coming.ok && coming.nextRunAt !== null && nextMs > Date.parse(coming.nextRunAt);
+    if (usedUp) {
+      logger.debug('Manual start: the coming slot is used up already', {
+        context: HANDLER, chatId, comingSlot: coming.nextRunAt, scheduleNextRunAt: chat.scheduleNextRunAt,
+      });
+    } else if (distance <= freshnessWindowMs) {
+      // Past the slot itself, which may be still to come.
+      const advanced = computeNextRunFromCron(chat.scheduleCron, new Date(Math.max(now, nextMs)));
       if (advanced.ok) {
         nextScheduledRunAt = advanced.nextRunAt ?? nextScheduledRunAt;
       } else {
@@ -105,6 +118,7 @@ export async function startAutonomousRoomManually(
     userId,
     runId,
     nowIso,
+    startedBy: 'hand',
     scheduleLastRunAt: nowIso,
     ...(advancedNextRunAt ? { scheduleNextRunAt: nextScheduledRunAt } : {}),
     onEnqueueFailure: 'error',
@@ -112,6 +126,7 @@ export async function startAutonomousRoomManually(
   if (!result.ok) {
     // It was there above, and may have been deleted since.
     if (result.reason === 'chat_not_found') return chatGone(chatId);
+    if (result.reason === 'daily_budget_spent') return { ok: false, reason: result.reason, message: result.message };
     // The type was validated above too, so what is left is an enqueue error: the core already rolled the row to
     // `error`. Re-throw the original cause (the route maps a throw to a 500),
     // preserving the manual-start contract.
@@ -132,7 +147,9 @@ export async function startAutonomousRoomManually(
 }
 
 /** What pausing or stopping a room came to. */
-export type RoomControlResult = { ok: true } | { ok: false; reason?: 'chat_not_found'; message: string };
+export type RoomControlResult =
+  | { ok: true }
+  | { ok: false; reason?: 'chat_not_found' | 'not_running'; message: string };
 
 const CHAT_GONE = { ok: false, reason: 'chat_not_found', message: 'Chat not found.' } as const;
 
@@ -143,8 +160,10 @@ function chatGone(chatId: string): typeof CHAT_GONE {
 }
 
 /**
- * Pause an active or eligible autonomous-room run. Idempotent; transitions
- * to 'paused' regardless of starting state when the chat is autonomous.
+ * Pause a running autonomous room. A room that is paused already stays as it
+ * is, with its first stamp and its reason: Resume counts the pause from that
+ * stamp. Any other room has no run to pause. It is refused, because Resume
+ * would take a finished run marked `paused` for one to go on with.
  */
 export async function pauseAutonomousRoom(
   chatId: string,
@@ -157,15 +176,30 @@ export async function pauseAutonomousRoom(
   if (chat.chatType !== 'autonomous') {
     return { ok: false, message: 'This chat is not an autonomous room.' };
   }
+  if (chat.runState === 'paused') {
+    logger.debug('Autonomous-room: already paused; keeping the first pause', {
+      context: HANDLER, chatId, runPausedAt: chat.runPausedAt ?? null, runStateMessage: chat.runStateMessage ?? null,
+    });
+    return { ok: true };
+  }
+  if (chat.runState !== 'running') {
+    logger.debug('Autonomous-room: pause refused, no run is under way', { context: HANDLER, chatId, runState: chat.runState ?? null });
+    return { ok: false, reason: 'not_running', message: 'No run is under way in this room, so there is nothing to pause.' };
+  }
+  const at = new Date();
+  // A slot that came due during the run is used up by the pause. One that comes
+  // due after it still begins a run.
+  const nextSlot = slotAfterRun(chat, at);
   const updated = await repos.chats.update(chatId, {
     runState: 'paused',
     runStateMessage: 'manual:paused',
+    ...(nextSlot ? { scheduleNextRunAt: nextSlot } : {}),
     // Stamp when the pause took effect so a later resume can fold this
     // interval into runPausedAccumMs and keep it out of the wall-clock budget.
-    runPausedAt: new Date().toISOString(),
+    runPausedAt: at.toISOString(),
   } as unknown as Partial<ChatMetadataBase>);
   if (updated === null) return chatGone(chatId);
-  logger.info('Autonomous-room: paused', { context: HANDLER, chatId });
+  logger.info('Autonomous-room: paused', { context: HANDLER, chatId, nextSlot });
   publishRealtime('autonomousRooms');
   return { ok: true };
 }
@@ -191,6 +225,9 @@ export async function stopAutonomousRoom(
     runStateMessage: 'manual:stopped',
     currentRunId: randomUUID(),
     runEndedAt: new Date().toISOString(),
+    // A paused run stopped speaking when it was paused, and its time is read up
+    // to then. A stamp on a running one is left over from an earlier pause.
+    ...(chat.runState === 'paused' ? {} : { runPausedAt: null }),
   } as unknown as Partial<ChatMetadataBase>);
   if (updated === null) return chatGone(chatId);
   logger.info('Autonomous-room: stopped', { context: HANDLER, chatId });
@@ -221,6 +258,24 @@ export async function settleConvertedRoom(chatId: string): Promise<void> {
   }
   logger.info('Autonomous-room: converted to an ordinary chat', { context: HANDLER, chatId, cancelledTurns: cancelled });
   publishRealtime('autonomousRooms');
+}
+
+/**
+ * {@link dailyBudgetStanding} for Resume, which goes on when the settings cannot
+ * be read: the check before the turn then pauses the room, calls no model, and
+ * says why in the room. A start is refused instead, since it would clear the
+ * last run's counts.
+ */
+async function dailyStandingForResume(chatId: string, now: number): ReturnType<typeof dailyBudgetStanding> {
+  try {
+    return await dailyBudgetStanding(now);
+  } catch (error) {
+    if (!isUnreadableError(error)) throw error;
+    logger.warn('Autonomous-room: the daily budget could not be read on Resume; leaving it to the check before the turn', {
+      context: HANDLER, chatId, error: getErrorMessage(error),
+    });
+    return 'unknown';
+  }
 }
 
 /**
@@ -271,14 +326,29 @@ export async function resumeAutonomousRoom(
   const now = Date.now();
   const runId = chat.currentRunId;
 
+  if ((await dailyStandingForResume(chatId, now)) === 'spent') {
+    logger.info('Autonomous-room: not resumed, the daily token budget is spent', { context: HANDLER, chatId, runId });
+    return { ok: false, reason: 'daily_budget_spent', message: DAILY_BUDGET_SPENT_MESSAGE };
+  }
+
   // Exclude the paused interval from the wall-clock budget by accumulating it
   // into runPausedAccumMs — NOT by shifting runStartedAt. runStartedAt is also
   // the token-accounting window start (the turn handler sums llm_logs since
   // that instant), so moving it forward would drop every pre-pause token from
   // the count. The wall-clock check subtracts runPausedAccumMs instead.
+  //
+  // Paused time is left out once: this is the only place that adds it, and a
+  // pause is not stamped with a moment before the last Resume, whose pause is
+  // in the sum already. `lastSignOfLife` names the one exception.
+  //
+  // A daily-cap pause written by an older version has no stamp. Its run was
+  // marked as ended at the same moment. An end from before this run began is
+  // an earlier run's and says nothing of this pause.
   let runPausedAccumMs = chat.runPausedAccumMs ?? 0;
-  if (chat.runPausedAt) {
-    const pausedForMs = now - Date.parse(chat.runPausedAt);
+  const endedInThisRun = Date.parse(chat.runEndedAt ?? '') >= Date.parse(chat.runStartedAt ?? '');
+  const pausedAt = chat.runPausedAt ?? (endedInThisRun ? chat.runEndedAt : null);
+  if (pausedAt) {
+    const pausedForMs = now - Date.parse(pausedAt);
     if (Number.isFinite(pausedForMs) && pausedForMs > 0) {
       runPausedAccumMs += pausedForMs;
     }
@@ -361,9 +431,8 @@ export type UpdateAutonomousRoomSettingsResult =
  * recomputes `scheduleNextRunAt` (so the scheduler tick honours the new
  * cadence), and clearing it drops the room back to manual-only. We validate the
  * expression here and reject the whole edit on a bad cron rather than silently
- * dropping the schedule — the private `recomputeNextRun` in the turn handler
- * can't be reused because it collapses "missing" and "invalid" to the same
- * null.
+ * dropping the schedule — `slotAfterRun`, which a run's end uses, can't be
+ * reused because it answers null for a missing expression and an invalid one.
  *
  * The user-level destructive-tool ceiling is enforced at write time: if the
  * household's policy is `always_refuse`, the per-room flag is forced off no
@@ -519,24 +588,73 @@ async function rotateRunId(chat: { id: string; currentRunId?: string | null }): 
  * Build the chat patch that pauses an autonomous run but leaves it *resumable in
  * place*: a new `currentRunId` (so any zombie/retry turn job exits via the
  * stale-run guard) that the run's logged use has been moved to
- * ({@link rotateRunId}), `runEndedAt` cleared, and `runPausedAt` anchored to the last
- * activity so a later resume excludes the outage from the wall-clock budget. The
+ * ({@link rotateRunId}), `runEndedAt` cleared, and `runPausedAt` set to when the run
+ * stopped, so that a later resume leaves the pause out of the wall-clock budget. The
  * cause is recorded in `runStateMessage`; the turn/token counters are
  * deliberately left untouched. Single source for both the startup reconcile and
  * the terminal-failure reconcile, so the resume contract can't drift between them.
  */
 async function buildResumablePausePatch(
-  chat: { id: string; currentRunId?: string | null; lastMessageAt?: string | null; runStartedAt?: string | null },
+  chat: { id: string; currentRunId?: string | null },
   runStateMessage: string,
-  nowIso: string,
+  runPausedAt: string,
 ): Promise<Partial<ChatMetadataBase>> {
   return {
     runState: 'paused',
     runStateMessage,
     currentRunId: await rotateRunId(chat),
     runEndedAt: null,
-    runPausedAt: chat.lastMessageAt ?? chat.runStartedAt ?? nowIso,
+    runPausedAt,
   } as unknown as Partial<ChatMetadataBase>;
+}
+
+/**
+ * Every turn job that has not completed, for {@link lastSignOfLife}. Read whole
+ * and not by chat: a filter that looks inside the payload fails for every room
+ * when one row's payload is not valid JSON. Here such a row is left out, with a
+ * warning that names the job, because it is a sign of life for no run.
+ *
+ * When the jobs cannot be read at all there are none: a room left `running`
+ * would be given a turn that nobody asked for, so it is paused by its own stamps.
+ */
+async function turnJobsLeftBehind(): Promise<BackgroundJob[]> {
+  let jobs: BackgroundJob[] = [];
+  try {
+    jobs = await getRepositories().backgroundJobs.findAbsorbers('AUTONOMOUS_ROOM_TURN', NOT_COMPLETED);
+  } catch (error) {
+    logger.warn('Autonomous-room: the turn jobs could not be read at startup; going by the rooms’ own stamps', {
+      context: HANDLER, error: getErrorMessage(error),
+    });
+  }
+  logger.debug('Autonomous-room: read the turn jobs left behind', { context: HANDLER, jobs: jobs.length });
+  return jobs;
+}
+
+/**
+ * The last moment at which a run that a restart broke off is known to have been
+ * going. The time since is the outage. The last message alone may be older than
+ * the last Resume, and the pause before that Resume would be left out of the
+ * time limit twice. So the run's turn job counts too, by when it was queued and
+ * when it was claimed. Resume queues one, or finds one that waits from before
+ * the pause. That one is from after the Resume only once it has been claimed:
+ * if Quilltap goes down before then, nothing tells of the Resume, and the pause
+ * is left out twice.
+ *
+ * The job can be DEAD by now: the dispatcher gives up a broken-off turn when it
+ * first starts, which can be before this. A job counts only for the run it
+ * names, and the run's own start bounds them all, so nothing of an earlier run
+ * is taken.
+ */
+function lastSignOfLife(
+  chat: Pick<ChatMetadataBase, 'id' | 'currentRunId' | 'lastMessageAt' | 'runStartedAt'>,
+  turnJobs: readonly BackgroundJob[],
+): string | null {
+  const signs = [chat.lastMessageAt, chat.runStartedAt];
+  for (const job of turnJobs) {
+    if (job.payload.chatId === chat.id && job.payload.runId === chat.currentRunId) signs.push(job.createdAt, job.startedAt);
+  }
+  return signs.reduce<string | null>(
+    (last, sign) => (sign && (!last || Date.parse(sign) > Date.parse(last)) ? sign : last), null);
 }
 
 /**
@@ -551,9 +669,8 @@ async function buildResumablePausePatch(
  * the turn/token counters and transcript rather than starting over. We bump
  * `currentRunId` so any zombie AUTONOMOUS_ROOM_TURN job re-claimed by the
  * dispatcher's orphan reset exits cleanly via the stale-run guard, and stamp
- * `runPausedAt` from the last message (the best proxy for when the run
- * actually stopped conversing) so a later resume excludes the outage from the
- * wall-clock budget. Counters and `runEndedAt` are deliberately left as the
+ * `runPausedAt` with the run's last sign of life ({@link lastSignOfLife}) so a
+ * later resume excludes the outage from the wall-clock budget. Counters and `runEndedAt` are deliberately left as the
  * resumable state expects (counters preserved; not ended).
  *
  * Scheduled (cron) rooms are unaffected operationally: the scheduler tick
@@ -576,8 +693,19 @@ export async function reconcileAutonomousRunsAtStartup(): Promise<{ reconciledCo
   }
 
   const nowIso = new Date().toISOString();
+  const turnJobs = await turnJobsLeftBehind();
+  let reconciledCount = 0;
   for (const chat of stuck) {
-    await repos.chats.update(chat.id, await buildResumablePausePatch(chat, 'restart:interrupted', nowIso));
+    try {
+      await repos.chats.update(chat.id, await buildResumablePausePatch(chat, 'restart:interrupted', lastSignOfLife(chat, turnJobs) ?? nowIso));
+    } catch (error) {
+      // The other rooms are paused all the same.
+      logger.error('Autonomous-room: a stuck run could not be paused at startup', {
+        context: HANDLER, chatId: chat.id, runId: chat.currentRunId, error: getErrorMessage(error),
+      });
+      continue;
+    }
+    reconciledCount++;
     logger.info('Autonomous-room: reconciled stuck run at startup (paused, resumable)', {
       context: HANDLER,
       chatId: chat.id,
@@ -589,9 +717,10 @@ export async function reconcileAutonomousRunsAtStartup(): Promise<{ reconciledCo
 
   logger.info('Autonomous-room startup reconcile complete', {
     context: HANDLER,
-    reconciledCount: stuck.length,
+    reconciledCount,
+    failed: stuck.length - reconciledCount,
   });
-  return { reconciledCount: stuck.length };
+  return { reconciledCount };
 }
 
 /**
@@ -636,6 +765,8 @@ export async function reconcileFailedAutonomousTurn(
     if (chat.currentRunId !== runId) return;
     if (chat.runState !== 'running' && chat.runState !== 'idle') return;
 
+    // The turn has only now failed, so the pause begins now. The last message
+    // may be from before a pause that Resume has already left out.
     const nowIso = new Date().toISOString();
     await repos.chats.update(chatId, await buildResumablePausePatch(chat, `turn_failed:${failureReason}`.slice(0, 500), nowIso));
 

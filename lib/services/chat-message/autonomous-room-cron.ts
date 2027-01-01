@@ -16,6 +16,7 @@
 
 import { Cron } from 'croner';
 import { getErrorMessage } from '@/lib/error-utils';
+import { logger } from '@/lib/logger';
 
 export type CronNextRunResult =
   | { ok: true; nextRunAt: string | null }
@@ -44,4 +45,30 @@ export function computeNextRunFromCron(cron: string, anchor: Date = new Date()):
       error: getErrorMessage(error),
     };
   }
+}
+
+/**
+ * The slot a scheduled room is to wait for once its run has ended or been
+ * paused at `at`, or null to leave `scheduleNextRunAt` as it is. A slot that
+ * came due while the room was running is used up by that run: left where it is,
+ * the next tick would begin a new run over the paused one. A slot still to come
+ * stands, also one that a manual start has moved on to.
+ */
+export function slotAfterRun(
+  room: { scheduleCron?: string | null; scheduleNextRunAt?: string | null },
+  at: Date,
+): string | null {
+  if (!room.scheduleCron) return null;
+  if (room.scheduleNextRunAt && Date.parse(room.scheduleNextRunAt) > at.getTime()) return null;
+  const next = computeNextRunFromCron(room.scheduleCron, at);
+  if (!next.ok) {
+    logger.warn('Autonomous-room: invalid cron expression when a run ended or was paused', {
+      context: 'autonomous-room-cron', cronExpr: room.scheduleCron, error: next.error,
+    });
+    return null;
+  }
+  logger.debug('Autonomous-room: a slot that came due during the run is used up', {
+    context: 'autonomous-room-cron', usedUp: room.scheduleNextRunAt ?? null, nextRunAt: next.nextRunAt,
+  });
+  return next.nextRunAt;
 }
