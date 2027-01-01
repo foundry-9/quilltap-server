@@ -35,7 +35,7 @@ import {
   type AccessibleStoreOption,
   type LibraryTarget,
 } from '@/lib/documents/operator-doc-actions';
-import { documentExists, openDocumentsBeforeMove, sweepChatDocumentsAfterMove } from '@/lib/documents/core';
+import { documentExists, openDocumentRow, openDocumentsBeforeMove, sweepChatDocumentsAfterMove } from '@/lib/documents/core';
 import {
   documentTargetFields,
   openDocumentFields,
@@ -398,12 +398,13 @@ export async function handleOpenDocument(
     // The row names its store by id, so the document stays open — and stays
     // in the recent list — through a rename of the store.
     const doc = await changeOpenDocuments(async () => {
-      const row = await repos.chatDocuments.openDocument(chatId, {
+      const row = await openDocumentRow(chatId, {
         filePath,
         scope: effectiveScope,
         mountPoint: recordedMountPoint(effectiveScope, opened, data.mountPoint),
+        mountPointId: opened.mountPointId,
         displayTitle,
-      });
+      }, repos);
       const updatedChat = await repos.chats.update(chatId, {
         documentMode: data.mode,
       } as Record<string, unknown>);

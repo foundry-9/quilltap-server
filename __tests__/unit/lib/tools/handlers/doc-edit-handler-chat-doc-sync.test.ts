@@ -146,6 +146,7 @@ const mockRepos = {
     findUnderFolder: jest.fn().mockResolvedValue([]),
     findOpenForChat: jest.fn().mockResolvedValue([]),
     update: jest.fn().mockImplementation(async (id: string) => ({ id })),
+    givePlace: async (id: string, _from: unknown, patch: unknown): Promise<boolean> => !!(await mockRepos.chatDocuments.update(id, patch)),
   },
   // Per-document policy gates look these up; no protected docs in these tests.
   docMountFileLinks: {

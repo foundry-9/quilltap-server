@@ -34,7 +34,7 @@ import {
   resolveGeneralLibrary,
   resolveOperatorDocPath,
 } from '@/lib/documents/operator-doc-actions';
-import { documentExists, openDocumentsBeforeMove, sweepChatDocumentsAfterMove } from '@/lib/documents/core';
+import { documentExists, openDocumentRow, openDocumentsBeforeMove, sweepChatDocumentsAfterMove } from '@/lib/documents/core';
 import {
   documentTargetFields,
   openDocumentFields,
@@ -190,12 +190,13 @@ async function handleOpenDocument(
   // Record the open in recent-documents history. Failing to track must not
   // sink the open itself, so log and continue if the write throws.
   try {
-    await repos.chatDocuments.openDocument(STANDALONE_CHAT_ID, {
+    await openDocumentRow(STANDALONE_CHAT_ID, {
       filePath: opened.filePath,
       scope: data.scope,
       mountPoint,
+      mountPointId: opened.mountPointId,
       displayTitle: opened.displayTitle,
-    });
+    }, repos);
   } catch (trackError) {
     logger.warn('Failed to record standalone document in recent history', {
       filePath: opened.filePath,

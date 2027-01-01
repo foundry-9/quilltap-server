@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 200 of 552 rows have landed; the last is S10.P3 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 201 of 552 rows have landed; the last is S10.P4 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -200,7 +200,7 @@ Medium and low faults in the document tools, in what they read, and in the CLI.
 | Row | Phase | Needs | Flags | Live | Closes | Done |
 |---|---|---|---|---|---|---|
 | S10.P3 | A new document is made in one step |  | B W |  | L197 (#1585) | 2027-01-01 |
-| S10.P4 | One document, one open row |  | B |  | L188 | |
+| S10.P4 | One document, one open row |  | B |  | L188 (#1598) | 2027-01-01 |
 | S10.P5 | Listing and searching match paths by the store's rules |  | B |  | L189, L190 | |
 | S10.P6 | Listing and searching say what they could not read |  | B |  | L191, L192 | |
 | S10.P7 | A file that is not UTF-8 says so |  | B W C | deferrable | L195 | |
@@ -1122,3 +1122,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2027-01-01 — S7.P1 landed after two rework rounds and a take-over. The reason given for decision 1 of the chat-doors spec was found false during the run: a memory is stamped with its holder's own last line of the turn, not with the turn's last line, so "the whole turn's memories" is far more than the deleted line's in a long turn. Owner's ruling, 2027-01-01: "Have it delete all the turn's memories, but have it warn the user." Built: the delete question says how many of the turn's memories belong to other lines; a saved choice to delete still asks when there are any; the answer carries the number that was warned of, and the question comes back if it has grown. Decided during the run: a deleted opener's replies are read with the turn before, whose memories stay; a regenerated line does not ask. What it left is #1584.
 - 2027-01-01 — S10.P3 landed after two rework rounds; it gained the W flag (the Writing Assistant's card shows why an overwrite was refused). Both places its spec listed as unverified were real faults. Decided during the run: an overwrite reads first and creates only when nothing is there, because create-first trips the gate `steps-after-a-change.test.ts`; the refusal of an overwrite whose file changed meanwhile carries the code `CHANGED_ELSEWHERE`, the one S5.P22 plans; a custom tool's filing that is refused when the job's writes are applied is told by Pascal to those who read the roll, naming no title or place, and never by the Librarian. What it left is #1586.
 - 2027-01-01 — The owner's rulings on four questions the rows of 2026-12-31 had left. The undo of a failed move or copy of several files (`putting-back`, S10.P8) may open a frozen store, which is frozen again afterwards; the scope never changes the store's switch, so nothing was built. Three were about private findings, and two of them need work: rows S1.P37 and S1.P38 added, each a private fix (private findings: see .claude/plans/). The queue has 552 rows.
+- 2027-01-01 — S10.P4 landed after one rework round. It is one door, `openDocumentRow`, in place of three callers, and the gate refuses any other call of `chatDocuments.openDocument`. Decided during the run: in a folder store the disk says whether two spellings are one file, where the spec said a fold; a row is given another path by one conditional write (`chatDocuments.givePlace`) that says where the row was seen, so that a job's replay does not undo a rename made during its turn; a new document is recorded with its folders as the store spells them; opens in one chat run one at a time. What it left is #1599.

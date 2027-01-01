@@ -684,7 +684,7 @@ describe('a new document whose path is taken before it is saved (#1090)', () => 
 
     beforeEach(() => {
       resolveTo(NEW);
-      repos.chatDocuments = { openDocument: async () => ({ id: 'cd-1' }) };
+      repos.chatDocuments = { findByChatId: async () => [], openDocument: async () => ({ id: 'cd-1' }) };
       repos.chats.update = async () => ({});
     });
 

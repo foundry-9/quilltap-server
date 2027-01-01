@@ -78,6 +78,15 @@ export function rowsAtPath<T extends Pick<ChatDocument, 'filePath'>>(rows: reado
   return rows.filter(r => foldSweepPath(r.filePath) === wanted);
 }
 
+/** Where a row is: its path, and the store or scope the path is in. */
+export type ChatDocumentAddress = Pick<ChatDocument, 'filePath' | 'scope' | 'mountPoint'>;
+
+/** Whether a row is where it was seen, a path in other letter case being the same one ({@link foldSweepPath}). */
+export function isRowStillAt(row: ChatDocumentAddress, seen: ChatDocumentAddress): boolean {
+  return rowsAtPath([row], seen.filePath).length > 0
+    && row.scope === seen.scope && (row.mountPoint || null) === (seen.mountPoint || null);
+}
+
 /** The rows under a folder ({@link ChatDocumentsRepository.findUnderFolder}); the job child's overlay asks it too. */
 export function rowsUnderFolder(rows: ChatDocument[], folderPath: string): ChatDocument[] {
   const prefix = foldSweepPath(folderPath.endsWith('/') ? folderPath : `${folderPath}/`);
@@ -150,6 +159,38 @@ export class ChatDocumentsRepository extends AbstractBaseRepository<ChatDocument
   ): Promise<void> {
     logger.debug('A chat document follows its file', { context: 'ChatDocumentsRepository.followMove', id, ...from });
     await this.update(id, data);
+  }
+
+  /**
+   * Give a row the path its file has now. A chat has one row for one document, so
+   * where the same chat has the file open by that path already, that row stays: its
+   * id is the one its tab holds, and the one a rename has just answered with. The
+   * row that arrives goes, and so an old closed entry never takes the place of an
+   * open one. Where the row that is there is closed, it is older history, and
+   * {@link update} puts this one in its place (#414).
+   *
+   * Only while the row is still `from` (letter case aside, {@link isRowStillAt}). The
+   * job child buffers this, and the parent applies it at the end of the turn: a
+   * rename that somebody made meanwhile has taken the row along, and stands.
+   *
+   * @returns whether the row got the place; false when it had gone from `from`
+   */
+  async givePlace(id: string, from: ChatDocumentAddress, patch: Partial<ChatDocument>): Promise<boolean> {
+    const row = await this.readForUpdate(id);
+    if (!row || !isRowStillAt(row, from)) {
+      logger.debug('A chat document is no longer where it was seen; it stays where it is', {
+        context: 'ChatDocumentsRepository.givePlace', id, seenAt: from.filePath, isAt: row?.filePath ?? null,
+      });
+      return false;
+    }
+    const there = await this.findByIdentityStrict(row.chatId, { ...row, ...patch });
+    if (there && there.id !== id && there.isActive) {
+      logger.debug('A chat has this file open by its new path already; that entry stays and the other goes', {
+        context: 'ChatDocumentsRepository.givePlace', chatId: row.chatId, kept: there.id, removed: id, from: row.filePath, to: there.filePath,
+      });
+      return this.delete(id);
+    }
+    return (await this.update(id, patch)) !== null;
   }
 
   // ============================================================================

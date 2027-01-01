@@ -37,11 +37,13 @@ import {
   ensureDocument,
   pathTaken,
   readDocument,
+  recordedPathOf,
   viewTargetFor,
   writeDocument,
   DocumentConflictError,
   DocumentMissingError,
   DocumentReadOnlyError,
+  type RecordedPath,
 } from './core';
 import path from 'path';
 
@@ -208,7 +210,8 @@ export interface OpenDocumentFileParams {
 }
 
 export interface OpenedDocumentFile {
-  filePath: string;
+  /** The store's own spelling of the path, which the row records and the client is answered with. */
+  filePath: RecordedPath;
   displayTitle: string;
   content: string;
   mtime?: number;
@@ -246,20 +249,21 @@ export async function openDocumentFile(
   params: OpenDocumentFileParams,
 ): Promise<OpenedDocumentFile> {
   if (params.filePath) {
-    const displayTitle = params.title || path.basename(params.filePath);
     try {
       const resolved = await resolveOperatorDocPath(ctx, {
         scope: params.scope,
         filePath: params.filePath,
         mountPoint: params.mountPoint,
       });
+      const filePath = await recordedPathOf(resolved);
+      const displayTitle = params.title || path.basename(filePath);
       const viewer = await viewTargetFor(resolved);
       if (viewer) {
-        logger.debug('openDocumentFile: opening read-only', { filePath: params.filePath, mountPointId: viewer.mountPointId });
-        return { filePath: params.filePath, displayTitle, content: '', isNew: false, viewer, ...storeOf(resolved) };
+        logger.debug('openDocumentFile: opening read-only', { filePath, mountPointId: viewer.mountPointId });
+        return { filePath, displayTitle, content: '', isNew: false, viewer, ...storeOf(resolved) };
       }
       const { content, mtime } = await readDocument(resolved);
-      return { filePath: params.filePath, displayTitle, content, mtime, isNew: false, ...storeOf(resolved) };
+      return { filePath, displayTitle, content, mtime, isNew: false, ...storeOf(resolved) };
     } catch (error) {
       logger.debug('openDocumentFile: file not readable', {
         filePath: params.filePath,
@@ -277,14 +281,16 @@ export async function openDocumentFile(
     params.mountPoint,
     params.targetFolder,
   );
+  // Before the blank is made, so that a read that fails leaves none behind.
+  const filePath = await recordedPathOf(picked.resolved);
   const ensured = await ensureDocument(picked.resolved);
   if (!ensured.created) {
     // The name was free a moment ago; something else took it.
     throw new DocumentConflictError('A file already exists at that name.');
   }
   return {
-    filePath: picked.filePath,
-    displayTitle: params.title || path.basename(picked.filePath),
+    filePath,
+    displayTitle: params.title || path.basename(filePath),
     content: '',
     mtime: ensured.mtime,
     isNew: true,

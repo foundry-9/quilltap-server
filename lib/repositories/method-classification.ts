@@ -58,6 +58,8 @@ export const METHOD_OVERRIDES: Record<string, 'read' | 'write'> = {
   'chatDocuments.closeDocumentById': 'write',
   'chatDocuments.closeDocument': 'write',
   'chatDocuments.renameFilePath': 'write',
+  // Asks at the replay where the row is by then, and leaves one that has moved on.
+  'chatDocuments.givePlace': 'write',
   // Never replayed: the child proxy records it for the job's own reads and
   // drops it, the parent re-pointing the row itself (#1115).
   'chatDocuments.followMove': 'write',

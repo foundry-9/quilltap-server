@@ -793,8 +793,8 @@ const canLinkSymbolically = process.platform !== 'win32';
           const writes = flushPendingWrites();
           expect(writes.filter((w) => w.method === 'chatDocuments.openDocument').map((w) => w.args[1]))
             .toEqual([expect.objectContaining({ filePath: 'drafts/gone.md' })]);
-          expect(writes.filter((w) => w.method === 'chatDocuments.update').at(-1)?.args)
-            .toEqual([committed, expect.objectContaining({ filePath: 'drafts/gone.md' })]);
+          expect(writes.filter((w) => w.method === 'chatDocuments.givePlace').at(-1)?.args)
+            .toEqual([committed, expect.objectContaining({ filePath: 'alias/quay.md' }), expect.objectContaining({ filePath: 'drafts/gone.md' })]);
         });
       } finally {
         if (before === undefined) delete process.env.QUILLTAP_JOB_CHILD;

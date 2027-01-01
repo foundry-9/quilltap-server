@@ -205,6 +205,31 @@ export async function ensureFolderRows(mountPointId: string, folderPath: string)
   return (await makeMissingFolders(mountPointId, folderPath, { guarded: false }))?.id ?? null;
 }
 
+/**
+ * The path a file made at `relativePath` of a database store gets: the folders
+ * that are there as the store spells them, and the rest as given. The walk is
+ * {@link ensureFolder}'s, and makes nothing. A folder the running job has made
+ * counts.
+ *
+ * @throws the read's error
+ */
+export async function storedFolderSpelling(mountPointId: string, relativePath: string): Promise<string> {
+  const segments = relativePath.split('/');
+  const madeInJob = getJobFolderEnsureCache();
+  const { docMountFolders } = getRepositories();
+  return withStrictRepositoryFailures(async () => {
+    let at = '';
+    for (let depth = 0; depth < segments.length - 1; depth += 1) {
+      const asked = at ? `${at}/${segments[depth]}` : segments[depth];
+      const folder = madeInJob?.get(`${mountPointId}:${foldStorePath(asked)}`)
+        ?? await docMountFolders.findByMountPointAndPath(mountPointId, asked);
+      if (!folder) return [asked, ...segments.slice(depth + 1)].join('/');
+      at = folder.path;
+    }
+    return at ? `${at}/${segments[segments.length - 1]}` : relativePath;
+  });
+}
+
 async function makeMissingFolders(
   mountPointId: string,
   folderPath: string,

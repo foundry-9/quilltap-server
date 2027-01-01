@@ -682,7 +682,6 @@
     "lib/terminal/__tests__/pty-transcript-error.test.ts": { "byHand": 1, "cast": 1 },
     "lib/terminal/__tests__/pty-windows.test.ts": { "byHand": 1 },
     "lib/tools/handlers/__tests__/doc-blob-and-open-guards.test.ts": { "cast": 1 },
-    "lib/tools/handlers/__tests__/doc-open-document-scope.test.ts": { "cast": 1 },
     "lib/tools/handlers/__tests__/list-mail-handler.test.ts": { "cast": 1 },
     "lib/tools/handlers/__tests__/read-mail-handler.test.ts": { "cast": 1 },
     "lib/tools/handlers/__tests__/search-scriptorium-brahma.test.ts": { "cast": 2 },

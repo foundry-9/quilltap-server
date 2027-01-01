@@ -15,7 +15,7 @@
  */
 
 import { handleOpenDocument } from '../doc-edit/document-ui-handlers';
-import { getRepositories } from '@/lib/repositories/factory';
+import { useFakeRepositories, type FakeRepositories } from '@/__tests__/helpers/fake-repositories';
 import { resolveDocEditPath } from '@/lib/doc-edit';
 import { ensureDocument, readDocument, viewTargetFor } from '@/lib/documents/core';
 import { postLibrarianOpenAnnouncement } from '@/lib/services/librarian-notifications/writer';
@@ -26,6 +26,7 @@ jest.mock('@/lib/doc-edit', () => {
 });
 
 jest.mock('@/lib/documents/core', () => ({
+  ...jest.requireActual('@/lib/documents/core'),
   ensureDocument: jest.fn(),
   readDocument: jest.fn(),
   viewTargetFor: jest.fn(),
@@ -59,14 +60,16 @@ const VAULT = { id: 'vault-ada', name: 'Ada Character Vault' };
 const GENERAL = { id: 'mp-general', name: 'Quilltap General' };
 const ctx = { userId: 'user-1', chatId: 'chat-1', characterId: 'char-ada' };
 
-let chatDocuments: { openDocument: jest.Mock };
-let chats: { update: jest.Mock };
+let repos: FakeRepositories;
 
 beforeEach(() => {
   jest.clearAllMocks();
-  chatDocuments = { openDocument: jest.fn(async () => ({ id: 'cd-1' })) };
-  chats = { update: jest.fn(async () => ({})) };
-  jest.mocked(getRepositories).mockReturnValue({ chatDocuments, chats } as never);
+  repos = useFakeRepositories({
+    chatDocuments: { findByChatId: async () => [], openDocument: async () => ({ id: 'cd-1' }) as never },
+    chats: { update: async () => ({}) as never },
+    docMountFileLinks: { findByMountPointAndPath: async () => null },
+    docMountFolders: { findByMountPointAndPath: async () => null },
+  });
   jest.mocked(viewTargetFor).mockResolvedValue(null);
   jest.mocked(readDocument).mockResolvedValue({ content: 'notes', mtime: 5 } as never);
   jest.mocked(ensureDocument).mockResolvedValue({ created: true, mtime: 9 } as never);
@@ -98,7 +101,7 @@ describe('doc_open_document with a mount_point and no scope (#403)', () => {
   it('records the vault by its id and announces it by its real name, never "self"', async () => {
     const result = await handleOpenDocument({ mount_point: 'self', path: 'Notes/x.md' }, ctx);
 
-    expect(chatDocuments.openDocument).toHaveBeenCalledWith('chat-1', expect.objectContaining({
+    expect(repos.mocks.chatDocuments.openDocument).toHaveBeenCalledWith('chat-1', expect.objectContaining({
       filePath: 'Notes/x.md',
       scope: 'document_store',
       mountPoint: VAULT.id,
@@ -125,7 +128,7 @@ describe('a mount_point beside project scope (#403)', () => {
     const result = await handleOpenDocument({ scope: 'project', mount_point: 'self', path: 'Notes/x.md' }, ctx);
 
     expect(result.success).toBe(true);
-    expect(chatDocuments.openDocument).toHaveBeenCalledWith('chat-1', expect.objectContaining({
+    expect(repos.mocks.chatDocuments.openDocument).toHaveBeenCalledWith('chat-1', expect.objectContaining({
       scope: 'project',
       mountPoint: null,
     }));
@@ -150,7 +153,7 @@ describe('a new blank document outside a project (#402)', () => {
     expect(result.success).toBe(true);
     expect(jest.mocked(resolveDocEditPath).mock.calls[0][0]).toBe('general');
     expect(ensureDocument).toHaveBeenCalledWith(expect.objectContaining({ mountPointId: GENERAL.id }), { neverReplace: true });
-    expect(chatDocuments.openDocument).toHaveBeenCalledWith('chat-1', expect.objectContaining({
+    expect(repos.mocks.chatDocuments.openDocument).toHaveBeenCalledWith('chat-1', expect.objectContaining({
       scope: 'general',
       mountPoint: null,
     }));

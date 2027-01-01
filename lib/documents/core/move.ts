@@ -15,7 +15,7 @@ import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict
 import { getErrorMessage } from '@/lib/error-utils';
 import { isJobChild } from '@/lib/process/runtime';
 import type { ChatDocument } from '@/lib/schemas/chat-document.types';
-import { rowsAtPath, type ChatDocumentPlace } from '@/lib/database/repositories/chat-documents.repository';
+import { isRowStillAt, rowsAtPath, type ChatDocumentPlace } from '@/lib/database/repositories/chat-documents.repository';
 import { storeMayBeRead } from '@/lib/mount-index/capabilities';
 import { resolveProjectStore } from '@/lib/mount-index/reach';
 import type { DocMountFileLinkWithContent, DocMountPoint } from '@/lib/schemas/mount-index.types';
@@ -357,7 +357,7 @@ interface SweepStore {
   mountPointId?: string | null;
 }
 
-const projectIdOfChat = async (chatId: string, repos: RepositoryContainer): Promise<string | null> =>
+export const projectIdOfChat = async (chatId: string, repos: RepositoryContainer): Promise<string | null> =>
   (await repos.chats.findById(chatId))?.projectId ?? null;
 
 /**
@@ -375,7 +375,7 @@ const projectIdOfChat = async (chatId: string, repos: RepositoryContainer): Prom
  * path in any other project is another file. Every row matches literally when
  * the caller has neither. Lookups are cached for one sweep.
  */
-function sameStoreMatcher(store: SweepStore, repos: RepositoryContainer, legacy?: LegacyDirectory) {
+export function sameStoreMatcher(store: SweepStore, repos: RepositoryContainer, legacy?: LegacyDirectory) {
   const callerMount = store.mountPoint ?? null;
   const byChat = new Map<string, Promise<string | null>>();
   const projectOfChat = new Map<string, Promise<string | null>>();
@@ -468,26 +468,14 @@ async function rowMover(
 }
 
 /**
- * Give a row the path its file has now. A chat has one row for one document, so
- * where the same chat has the file open by that path already, that row stays: its
- * id is the one its tab holds, and the one a rename has just answered with. The
- * row that arrives goes, and so an old closed entry never takes the place of an
- * open one. Where the row that is there is closed, it is older history, and
- * `update` puts this one in its place (#414).
+ * Give a row the path its file has now (`chatDocuments.givePlace`),
+ * if it is still where the caller saw it when it is written. In the job child that
+ * is when the parent applies the batch, and the write answers nothing here.
  */
-async function giveRowPlace(row: ChatDocument, patch: Partial<ChatDocument>, repos: RepositoryContainer): Promise<boolean> {
-  const at = { ...row, ...patch };
-  const open = (await repos.chatDocuments.findOpenForChat(row.chatId)).find((other) => other.id !== row.id
-    && other.filePath === at.filePath && other.scope === at.scope && (other.mountPoint || null) === (at.mountPoint || null));
-  if (open) {
-    logger.debug('A chat has this file open by its new path already; that entry stays and the other goes', {
-      chatId: row.chatId, kept: open.id, removed: row.id, from: row.filePath, to: at.filePath,
-    });
-    await repos.chatDocuments.delete(row.id);
-    return true;
-  }
-  const updated = await repos.chatDocuments.update(row.id, patch);
-  return isJobChild() || !!updated;
+export async function giveRowPlace(row: ChatDocument, patch: Partial<ChatDocument>, repos: RepositoryContainer): Promise<boolean> {
+  const { filePath, scope, mountPoint } = row;
+  const moved = await repos.chatDocuments.givePlace(row.id, { filePath, scope, mountPoint: mountPoint ?? null }, patch);
+  return isJobChild() || moved;
 }
 
 /** Where the file of an open document is on disk. */
@@ -516,8 +504,8 @@ export interface OpenBeforeMove {
 type DiskArea = StoreFolder;
 
 /** A folder-backed store's folder, or a project's legacy directory; null for a database store, which has no links, and for one that is out of sight, which is not looked at. */
-async function diskAreaOf(
-  { mountPointId }: SweepStore,
+export async function diskAreaOf(
+  { mountPointId }: Pick<SweepStore, 'mountPointId'>,
   legacy: LegacyDirectory | undefined,
   repos: RepositoryContainer,
 ): Promise<DiskArea | null> {
@@ -527,7 +515,7 @@ async function diskAreaOf(
 }
 
 /** Whether a file is there. A disk that cannot say throws: that is no "nothing there". */
-async function isFileAt(area: DiskArea, relativePath: string): Promise<boolean> {
+export async function isFileAt(area: DiskArea, relativePath: string): Promise<boolean> {
   const absolutePath = path.join(area.basePath, relativePath);
   return (await statResolvedFile({ scope: 'document_store', relativePath, absolutePath }))?.isFile ?? false;
 }
@@ -795,7 +783,7 @@ async function rowStillAt(
   { id, filePath, scope, mountPoint }: OpenThroughLink,
 ): Promise<ChatDocument | null> {
   return (await repos.chatDocuments.findByFilePath(filePath)).find((row) => row.id === id
-    && row.scope === scope && (row.mountPoint || null) === (mountPoint || null)) ?? null;
+    && isRowStillAt(row, { filePath, scope, mountPoint })) ?? null;
 }
 
 /**

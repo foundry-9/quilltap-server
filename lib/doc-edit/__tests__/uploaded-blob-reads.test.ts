@@ -153,6 +153,7 @@ function mockWorld() {
       listByMountPoint: jest.fn().mockResolvedValue([]),
     },
     chatDocuments: {
+      findByChatId: jest.fn().mockResolvedValue([]),
       openDocument: mockOpenChatDocument,
       findOpenForChat: mockFindOpenForChat,
     },

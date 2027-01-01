@@ -1,8 +1,8 @@
 /**
  * The document core: every file-level job on a document in a store — read
  * (with the one blob fallback), write (with the one refresh), rename/move
- * (with the one `chat_documents` sweep), delete, create, and the read-only
- * view classification.
+ * (with the one `chat_documents` sweep), delete, create, the read-only
+ * view classification, and the row and path a document is open under.
  *
  * Two kinds of caller drive it and keep only what is theirs: the operator's
  * Document Mode routes (`lib/documents/operator-doc-actions` /
@@ -34,6 +34,15 @@ export {
   type RenameTarget,
   type SweepLookups,
 } from './move';
+export {
+  canonicalOrTyped,
+  maySpellOneDocument,
+  openDocumentRow,
+  recordedPathOf,
+  spellOneDocument,
+  type DocumentToOpen,
+  type RecordedPath,
+} from './recorded-path';
 export { deleteDocument } from './delete';
 export { deleteClosingDocuments } from './delete-closing';
 export type { DocumentWriteOptions } from './store-guard';

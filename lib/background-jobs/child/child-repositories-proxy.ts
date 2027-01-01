@@ -38,7 +38,7 @@ import { getJobFolderEnsureCache, runWithJobFolderCache, type JobMoves } from '.
 import { bufferedLinkId } from '../buffered-link-id';
 import { cloneEquippedSlots } from '@/lib/schemas/wardrobe.types';
 import { normalizeEquippedInventory } from '@/lib/database/repositories/chats.repository';
-import { rowsAtPath, rowsUnderFolder } from '@/lib/database/repositories/chat-documents.repository';
+import { isRowStillAt, rowsAtPath, rowsUnderFolder, type ChatDocumentAddress } from '@/lib/database/repositories/chat-documents.repository';
 import type { EquippedSlots } from '@/lib/schemas/wardrobe.types';
 import type { DocMountDocumentWithLink } from '@/lib/database/repositories/doc-mount-documents.repository';
 import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
@@ -1373,6 +1373,7 @@ type ChatDocumentOp =
   | { kind: 'close'; chatId: string; id: string; at: string }
   | { kind: 'closeEarliest'; chatId: string; at: string }
   | { kind: 'update'; id: string; patch: Partial<ChatDocument> }
+  | { kind: 'place'; id: string; from: ChatDocumentAddress; patch: Partial<ChatDocument> }
   | {
       /** The row's file is being moved; only this job's reads are told ({@link pathSeenByJob}). */
       kind: 'follow';
@@ -1540,8 +1541,10 @@ function recordBufferedChatDocumentWrite(
       scope.chatDocumentOps.push({ kind: 'closeEarliest', chatId, at });
       break;
     }
+    case 'givePlace':
     case 'update': {
-      const [id, patch] = args as [unknown, Partial<ChatDocument> | undefined];
+      const [id, from, patch] = (methodName === 'givePlace' ? args : [args[0], undefined, args[1]]) as
+        [unknown, ChatDocumentAddress | undefined, Partial<ChatDocument> | undefined];
       if (typeof id !== 'string' || !patch || typeof patch !== 'object') return;
       const minted = mintingOpen(scope, id);
       if (minted) {
@@ -1561,7 +1564,7 @@ function recordBufferedChatDocumentWrite(
         dropBufferedWrite(scope, write);
         return;
       }
-      scope.chatDocumentOps.push({ kind: 'update', id, patch: { ...patch } });
+      scope.chatDocumentOps.push(from ? { kind: 'place', id, from, patch: { ...patch } } : { kind: 'update', id, patch: { ...patch } });
       break;
     }
     case 'followMove': {
@@ -1608,6 +1611,7 @@ function chatDocumentOverlayTouches(scope: JobScope | undefined, chatId: unknown
     switch (op.kind) {
       case 'create': return op.row.chatId === chatId;
       case 'update':
+      case 'place':
       case 'follow':
       case 'delete':
       case 'renamePath': return true;
@@ -1668,6 +1672,17 @@ function replayChatDocuments(scope: JobScope, chatId: string, snapshot: ChatDocu
       case 'follow': {
         const row = rows.find((r) => r.id === op.id);
         if (row) Object.assign(row, op.patch);
+        break;
+      }
+      // As `givePlace` decides it: an open row that is there stays, and a closed one goes.
+      case 'place': {
+        const row = rows.find((r) => r.id === op.id);
+        if (!row || !isRowStillAt(row, op.from)) break;
+        const placed = { ...row, ...op.patch };
+        const there = rows.find((r) => r.id !== op.id
+          && sameOpenDocument(r, { ...placed, mountPoint: placed.mountPoint ?? null, displayTitle: null }));
+        if (there) rows.splice(rows.indexOf(there.isActive ? row : there), 1);
+        if (!there?.isActive) Object.assign(row, op.patch);
         break;
       }
       case 'delete': {

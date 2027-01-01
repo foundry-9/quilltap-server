@@ -39,6 +39,8 @@ jest.mock('@/lib/doc-edit', () => {
 });
 
 jest.mock('@/lib/documents/core', () => ({
+  // Which path and row a document is open under is the core's, and real.
+  ...jest.requireActual('@/lib/documents/core'),
   ensureDocument: jest.fn(),
   readDocument: jest.fn(),
   takenByOtherSpelling: jest.fn(async () => null),
@@ -84,6 +86,8 @@ let real: {
   chatDocuments: Record<string, jest.Mock>;
   chats: Record<string, jest.Mock>;
   docMountPoints: Record<string, jest.Mock>;
+  docMountFileLinks: Record<string, jest.Mock>;
+  docMountFolders: Record<string, jest.Mock>;
 };
 
 beforeEach(() => {
@@ -100,6 +104,9 @@ beforeEach(() => {
     },
     chats: { update: jest.fn() },
     docMountPoints: { findAll: jest.fn(async () => []) },
+    // No entry says otherwise, so a path is recorded as it was given.
+    docMountFileLinks: { findByMountPointAndPath: jest.fn(async () => null) },
+    docMountFolders: { findByMountPointAndPath: jest.fn(async () => null) },
   };
   jest.mocked(realRepositorySource).mockReturnValue(real as never);
   jest.mocked(getRepositories).mockImplementation(() => getChildRepositoriesProxy());

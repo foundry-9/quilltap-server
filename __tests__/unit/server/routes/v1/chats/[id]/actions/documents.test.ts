@@ -1,5 +1,7 @@
 import { describe, expect, it, jest, beforeEach } from '@jest/globals'
 
+import { useFakeRepositories } from '@/__tests__/helpers/fake-repositories'
+
 jest.mock('@/lib/logger', () => ({
   logger: {
     error: jest.fn(),
@@ -60,6 +62,9 @@ const {
   handleWriteDocument,
   handleResolveDocument,
 } = require('@/server/routes/v1/chats/[id]/actions/documents')
+
+/** The store's index has no entry for a path, so it is recorded as it was given. */
+const indexHasNoEntry = () => useFakeRepositories({ docMountFileLinks: { findByMountPointAndPath: async () => null } })
 
 describe('chats [id] document actions', () => {
   let ctx: any
@@ -267,6 +272,7 @@ describe('chats [id] document actions', () => {
       relativePath: 'properties.json',
     })
     readFileWithMtime.mockResolvedValueOnce({ content: '{}', mtime: 42, size: 2 })
+    indexHasNoEntry()
     ctx.repos.chatDocuments.openDocument.mockImplementationOnce(async (_chatId: string, data: any) => ({
       id: 'doc-vault',
       ...data,
@@ -355,6 +361,7 @@ describe('chats [id] document actions', () => {
     })
     ctx.repos.docMountFileLinks.findByMountPointAndPath.mockResolvedValue(null)
     readDatabaseDocument.mockResolvedValueOnce({ content: '# Today', mtime: 42, size: 7 })
+    indexHasNoEntry()
     ctx.repos.chatDocuments.openDocument.mockImplementationOnce(async (_chatId: string, data: any) => ({
       id: 'doc-1',
       ...data,

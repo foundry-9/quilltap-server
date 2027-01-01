@@ -131,6 +131,33 @@ describe('document core chokepoint', () => {
     expect(files.flatMap(({ rel, text }) => functionsThatFillABlank(rel, text))).toEqual([])
   })
 
+  /**
+   * One document has one row in a chat (L188): `openDocumentRow` moves a row the
+   * chat has under another spelling, and takes only what `recordedPathOf` answers.
+   */
+  const ROW_DOOR = 'lib/documents/core/recorded-path.ts'
+  const opensPastTheDoor = (text: string): string[] =>
+    [/\.\s*openDocument\s*\(/, /\bas\s+(?:unknown\s+as\s+)?RecordedPath\b/].filter(pattern => pattern.test(code(text))).map(String)
+
+  it('a document is opened in a chat through openDocumentRow, under the path recordedPathOf answers', () => {
+    const files = readSourceFiles({ roots: ['lib', 'server', 'migrations', 'plugins', 'packages'] })
+    expect(opensPastTheDoor(files.find(({ rel }) => rel === ROW_DOOR)!.text)).toHaveLength(2)
+    expect(files.filter(({ rel, text }) => rel !== ROW_DOOR && opensPastTheDoor(text).length > 0).map(({ rel }) => rel)).toEqual([])
+    const callers = files.filter(({ rel, text }) => rel !== ROW_DOOR && /\bopenDocumentRow\(/.test(code(text))).map(({ rel }) => rel)
+    expect(callers.sort()).toEqual([
+      'lib/tools/handlers/doc-edit/document-ui-handlers.ts',
+      'server/routes/v1/chats/[id]/actions/documents.ts',
+      'server/routes/v1/documents/route.ts',
+    ])
+  })
+
+  it('and would see one that goes past it', () => {
+    expect(opensPastTheDoor('await repos.chatDocuments.openDocument(chatId, { filePath })')).toHaveLength(1)
+    expect(opensPastTheDoor('await chatDocuments\n  .openDocument(chatId, data)')).toHaveLength(1)
+    expect(opensPastTheDoor('const filePath = input.path as RecordedPath')).toHaveLength(1)
+    expect(opensPastTheDoor("const OPEN = 'chatDocuments.openDocument'; // .openDocument(")).toEqual([])
+  })
+
   it('and would see one', () => {
     const fills = (text: string) => functionsThatFillABlank('sample.ts', text)
     expect(fills('async function make() {\n  const e = await ensureDocument(at)\n  if (e.created) await writeDocument(at, text, e.mtime)\n}')).toEqual(['sample.ts:1'])

@@ -58,6 +58,7 @@ jest.mock('@/lib/repositories/factory', () => ({
       findUnderFolder: mockFindUnderFolder,
       findOpenForChat: async () => [],
       update: mockUpdateChatDocument,
+      givePlace: async (id: string, _from: unknown, patch: unknown) => !!(await mockUpdateChatDocument(id, patch)),
     },
     chats: { findById: mockFindChat },
     projects: { findById: mockFindProject, findByIdRaw: mockFindProject },
@@ -749,12 +750,12 @@ describe('sweepChatDocumentsAfterMove', () => {
 
   it('uses the repositories it is handed', async () => {
     const findByFilePath = jest.fn().mockResolvedValue([rows[4]])
-    const update = jest.fn().mockResolvedValue({})
+    const givePlace = jest.fn().mockResolvedValue(true)
     await sweepChatDocumentsAfterMove(
       { scope: 'general', mountPoint: undefined, oldFilePath: 'a.md', newFilePath: 'b.md' },
-      { repos: { chatDocuments: { findByFilePath, findPlaces: findByFilePath, findOpenForChat: async () => [], update } } as never },
+      { repos: { chatDocuments: { findByFilePath, findPlaces: findByFilePath, givePlace } } as never },
     )
-    expect(update).toHaveBeenCalledWith('r-general', { filePath: 'b.md', displayTitle: 'b.md' })
+    expect(givePlace).toHaveBeenCalledWith('r-general', { filePath: 'a.md', scope: 'general', mountPoint: null }, { filePath: 'b.md', displayTitle: 'b.md' })
     expect(mockFindByFilePath).not.toHaveBeenCalled()
   })
 

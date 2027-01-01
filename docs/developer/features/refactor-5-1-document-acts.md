@@ -99,7 +99,7 @@ Read in the code on HEAD. "Run" means the pure function was called from a scratc
 |---|---|---|---|---|---|
 | L186 (#1189) | high | Updating a section joins the next heading onto the end of the new text | `lib/doc-edit/markdown-parser.ts` `replaceHeadingContent` | run | S10.P1 |
 | L187 (#1184) | high | Updating a document's properties deletes the existing ones when the YAML has one error | `lib/doc-edit/markdown-parser.ts` `updateFrontmatterInContent` | run | S10.P2 |
-| L188 | medium | Opening a document by tool records the path as typed, so one document can be open twice | `DE/document-ui-handlers.ts` `handleOpenDocument` | traced | S10.P4 |
+| L188 (#1598) | medium | Opening a document by tool records the path as typed, so one document can be open twice | `DE/document-ui-handlers.ts` `handleOpenDocument` | traced | S10.P4 |
 | L189 | medium | The listing tool ignores `recursive: false` in every database-backed store | `DE/text-handlers.ts` `handleListFiles`; `lib/mount-index/database-store.ts` `listDatabaseFiles` | traced | S10.P5 |
 | L190 | medium | The search tool matches its path as a raw case-sensitive prefix in a database store | `DE/text-handlers.ts` `handleGrep` | traced | S10.P5 |
 | L191 | medium | With a folder store's drive away, listing and searching say there is nothing there | `DE/text-handlers.ts` `walkAndSearch`, `collectFiles` | traced | S10.P6 |
@@ -976,5 +976,43 @@ Left as they are:
 - **A roll's record still lists effects that the parent later refused** (`pascalMeta.effects`), a filing's address among them. The page's transcript, the live event and exports of whole rows carry it; no prompt builder or character tool was found that reads it. This is older.
 - On disk, a half-written file stays when it cannot be deleted either (`createFile` in `lib/mount-index/disk-write.ts`).
 - `writeDraftFile` and `writeDraftDocument` (`lib/themes/drafts/store.ts`) make a theme draft's new files with `writeDocument`. They replace by design, and there is no blank.
+
+### S10.P4 — 2027-01-01
+
+L188 was reproduced through all three doors (`doc_open_document`, Document Mode in a chat, and with no chat) and is fixed. Nothing was struck. On the old code 24 of the first 32 cases of the test failed. The other 8 hold what must not change: documents that differ in an accented capital, other chats and stores, symbolic links, and what `doc_focus` and a failed read answer.
+
+Landed as planned: `recordedPathOf`; the three doors record its answer and give it back; an older row of the chat is given that path before the open; `doc_focus` finds a document by any spelling of its path; no migration.
+
+Departures and additions:
+
+- **One door and not three callers.** `openDocumentRow` (`recorded-path.ts`) moves the older rows and then opens. The gate is stronger for it: nobody else may call `chatDocuments.openDocument(`, and `openDocumentRow` takes only what `recordedPathOf` answers (a type of its own, which nothing else may cast to).
+- **An upload that a folder store keeps in the database** is recorded under its entry's path. Nothing on disk shows it, so the disk has no spelling of its name.
+- **Whether two spellings are one document is asked of the disk** in a folder store (`spellOneDocument`), since a folded comparison alone would join `notes.md` and `Notes.md` on a disk that keeps them apart. In a database store it is the index's fold, so `Café.md` and `CAFÉ.md` stay two documents. `doc_focus` takes a document spelled the same way first.
+- **The path is asked for before a new document is made,** so that a read that fails leaves no document that nobody was told of. Nothing is at the path yet, so the answer is the folders that are there, as the store spells them (`storedFolderSpelling`, `folder-paths.ts`), and the rest as given: `notes/new.md` is recorded as `Notes/new.md`.
+- **A row is moved by one write that says where the row was seen** (`chatDocuments.givePlace`, which `giveRowPlace` now only calls). It asks again when it is made, and in the job child that is when the parent applies the batch. Before, the child decided by what it had read and sent a plain update or delete, which undid a rename made during the turn. The sweeps after a move on disk go the same way.
+- **An older row that names its store by name** is given the id with the path.
+- **Opens in one chat run one after another,** as two at once could each move the same older rows.
+- The address (`uri`), the title and the Librarian's note of `doc_open_document` have the recorded path too. Its errors keep the path that was typed.
+
+The five questions:
+
+1. *What changes while it runs?* Each older row is read again by the write that moves it, so one that a rename has just taken along stays where the rename put it (a rename that changes letter case only is not seen as a move; #1599). In the job child the parent asks this when it applies the write. The job's open itself still names the old path, so after such a rename the chat also has a row for a file that is not there, as before this row.
+2. *What does a failed step leave?* A failed read or write of the rows fails the open, in a chat; with no chat it is logged and the document still opens, as before. An older row that was moved by then is right in any case. A damaged row of another document holds nothing up.
+3. *Who else writes or reads the rows?* The sweeps after a move and a delete go by the same paths, and find a corrected row. The client keeps a tab by the row's id and takes the path from the answer. Of two open tabs for one file, the one whose row goes saves its text first and closes, as after a move.
+4. *Where else does it run?* In the job child the moves of older rows and the open are buffered, in that order; the job's own reads show one document, and so does the parent afterwards, unless the file was renamed meanwhile (no. 1).
+5. *Many?* One lookup by path more for each open, and one read of the chat's rows. The disk is asked only about rows whose path differs in spelling.
+
+Left as they are (#1599):
+
+- **A file open by its own path and through a symbolic link** has two rows, as §6 has it. S9.P20 records the file's own path.
+- **A document opened by `project` or `general` scope and again through its store** has two rows, since a row is found by its scope. S9.P20's link id joins them.
+- **An older row that is not opened again** keeps the path that was typed. A `./` in it hides it from the sweeps after a move and a delete (`findByFilePath`), as before.
+- **The list of recent documents** (`dedupeRecentDocuments`) compares paths exactly, so a file that another chat has under an older spelling is listed twice.
+- **The save that makes a deleted document again** (`closedEntryOfMissingFile`) finds the closed row by its exact path. A tab that still has an older spelling makes the file, and its row stays closed.
+- **A rename or a move** gives the row the new path as it was asked for (`newFilePath` of the sweeps), which may spell a folder otherwise than the store does. The next open corrects the row.
+- **In the job child, a path that the same turn has moved a file or a folder to** is recorded and answered as the store had it before the move, when only its letter case changed. The row is right once the batch is applied.
+- **Older rows are looked for inside `changeOpenDocuments`,** which holds every realtime event until it ends. In a folder store that asks the disk, if the chat has the path in another spelling, so a disk that does not answer would hold the events up.
+- **`doc_focus` with the operator's override** answers that no open document matches when the store of a row in another spelling could not be read. A character is told that it could not be checked.
+- **The lock on opens in one chat** has no test that fails without it.
 
 The two high items (L186, L187) are P1 and P2, which need nothing, so neither waits for the foundation.

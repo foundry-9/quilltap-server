@@ -52,7 +52,7 @@ defineFence({
     'lib/mount-index/database-store.ts': { reason: 'not one row for each: the folders of one loop, and the documents of the other, are in one store', matches: 2 },
     'lib/mount-index/file-ops.ts': { reason: 'the files of one move stand together: when one cannot be moved, the copies are taken back', matches: 3 },
     'lib/mount-index/folder-ops.ts': { reason: 'not one row for each: the folders and files of the loops are in the one or two stores of the call', matches: 11 },
-    'lib/mount-index/folder-paths.ts': { reason: 'not one row for each: the segments of one path. In the fifth the rows are folders that the running job has just moved, and one unread must not pass for a free path', matches: 5 },
+    'lib/mount-index/folder-paths.ts': { reason: 'not one row for each: the segments of one path. In one of them the rows are folders that the running job has just moved, and one unread must not pass for a free path', matches: 6 },
     'lib/mount-index/folder-store-index.ts': { reason: 'not one row for each: the entries of one store follow one folder. In the fifth the rows are the names of one file, and one that cannot be read must stop the write', matches: 5 },
     'lib/mount-index/item-folder-ops.ts': { reason: 'not one row for each: the subfolders of one folder', matches: 3 },
     'lib/mount-index/reindex.ts': { reason: 'the row is the store of the loop, asked at each file whether it is still switched on', matches: 1 },

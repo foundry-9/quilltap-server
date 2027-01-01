@@ -29,7 +29,10 @@ import {
   documentHiddenFromCharacters,
   toLibrarianOpenKind,
 } from '@/lib/services/librarian-notifications/writer';
-import { ensureDocument, pathTaken, readDocument, takenByOtherSpelling, viewTargetFor } from '@/lib/documents/core';
+import {
+  canonicalOrTyped, ensureDocument, maySpellOneDocument, openDocumentRow, pathTaken, readDocument, recordedPathOf, spellOneDocument, takenByOtherSpelling,
+  viewTargetFor, type RecordedPath,
+} from '@/lib/documents/core';
 import type { ChatDocument } from '@/lib/schemas/chat-document.types';
 import { recordedMountPoint, sameStoreRef } from '@/lib/chat-documents/store-ref';
 import { changeOpenDocuments } from '@/lib/chat-documents/document-mode';
@@ -52,10 +55,33 @@ import { getErrorMessage } from '@/lib/error-utils';
 import { toolErrorMessage, toolFailureText } from '@/lib/tool-failure';
 
 /**
+ * Whether an open document's path and the one a caller typed are two spellings of
+ * one file. Asked in the store the row itself names, as the person resolves it: a
+ * character is told of the document only if {@link openDocumentStanding} allows it.
+ */
+async function isTypedOtherwise(document: ChatDocument, typed: string, context: Pick<DocEditToolContext, 'projectId'>): Promise<boolean> {
+  if (!maySpellOneDocument(document.filePath, typed)) return false;
+  try {
+    const { projectId } = context;
+    const { mountPointId } = await resolveDocEditPath(document.scope, document.filePath, {
+      mountPoint: document.mountPoint ?? undefined, projectId, operatorOverride: true,
+    });
+    return await spellOneDocument({ mountPointId, projectId }, document.filePath, typed);
+  } catch (error) {
+    // Its store is gone or could not be read, and whoever asks is told so by its standing.
+    logger.debug('doc_focus: an open document could not be compared with the path asked for', {
+      chatDocumentId: document.id, error: getErrorMessage(error),
+    });
+    return false;
+  }
+}
+
+/**
  * Resolve which open document a per-document UI tool (doc_focus) targets. With
  * several documents open at once, the caller names one by file path (optionally
  * narrowed by scope / mount_point); when no path is given we default to the most
- * recently opened document. No target when nothing is open or the named document
+ * recently opened document. A path names a document however it is spelled, one
+ * spelled the same way first. No target when nothing is open or the named document
  * isn't. A document that is closed to characters counts as not open for a
  * character: the tool's answer names its target. `unchecked` goes with no target
  * and says that one of the open documents, whichever was asked for, could not be
@@ -86,12 +112,16 @@ async function resolveOpenDocTarget(
     ? undefined
     : await resolveMountPointRef(selector.mount_point, context.characterId);
   const stores = wanted === undefined ? [] : await repos.docMountPoints.findAll();
-  const matches = open.filter(
+  const typed = canonicalOrTyped(selector.path);
+  const inScope = open.filter(
     (d) =>
-      d.filePath === selector.path &&
       (selector.scope === undefined || d.scope === selector.scope) &&
       (wanted === undefined || sameStoreRef(d.mountPoint, wanted, stores)),
   );
+  const matches = inScope.filter((d) => canonicalOrTyped(d.filePath) === typed);
+  for (const document of inScope) {
+    if (!matches.includes(document) && await isTypedOtherwise(document, typed, context)) matches.push(document);
+  }
   for (const document of matches) if (await standingOf(document) === 'open') return { target: document };
   let unchecked = 0;
   for (const document of open) if (await standingOf(document) === 'unchecked') unchecked++;
@@ -156,7 +186,8 @@ export async function handleOpenDocument(
   // asked for; a new blank document picks its own (#137).
   let scope = requestedScope;
   const mode = input.mode || 'split';
-  let filePath = input.path;
+  const { path: askedPath } = input;
+  let filePath: RecordedPath;
   let displayTitle = input.title || 'Untitled document';
   let isNew = false;
   let mtime: number | undefined;
@@ -171,6 +202,7 @@ export async function handleOpenDocument(
   // What the chat_documents row records: that store's id, so the document
   // stays open through a rename of the store.
   let recordedStore = recordedMountPoint(requestedScope, null, input.mount_point);
+  let mountPointId: string | undefined;
 
   // A new document at a path the caller names (`create: true`): a write,
   // resolved and guarded as `doc_write_file`'s is, and made through the core's
@@ -179,17 +211,17 @@ export async function handleOpenDocument(
   // One this same job moved there cannot be read at the path yet, so the call is
   // refused. One the parent finds there when it applies the write is left alone
   // too, and the Librarian says so (`neverReplace`, #1111).
-  let createdAtPath = false;
-  if (filePath && input.create === true) {
+  let createdAtPath: RecordedPath | null = null;
+  if (askedPath && input.create === true) {
     try {
       const resolved = await resolvePathToCreate(
         requestedScope,
-        filePath,
+        askedPath,
         await buildWriteResolutionContext({ mount_point: input.mount_point }, context),
       );
       // By the name alone, so before the gate: a closed file is not told from a missing one.
       if (!isTextFile(resolved.relativePath)) {
-        return { success: false, error: `A new document must be a text file, such as a .md file: ${filePath}` };
+        return { success: false, error: `A new document must be a text file, such as a .md file: ${askedPath}` };
       }
       // character_write:false, a peer's vault, an owner-managed file → refused.
       await assertCharacterMayCreateAt(resolved, context);
@@ -197,24 +229,27 @@ export async function handleOpenDocument(
         return {
           success: false,
           error:
-            `You have already moved a file to ${filePath} this turn, so no new document was created. ` +
+            `You have already moved a file to ${askedPath} this turn, so no new document was created. ` +
             'The moved file can be opened at that path once this turn is over.',
         };
       }
+      // Asked before there is anything to lose: a read that fails leaves no document nobody was told of.
+      const madeAt = await recordedPathOf(resolved);
       const ensured = await ensureDocument(resolved, { neverReplace: true });
       if (ensured.created) {
-        createdAtPath = true;
+        createdAtPath = madeAt;
         isNew = true;
         mtime = ensured.mtime;
         storeName = publishedMountPoint(resolved, input.mount_point);
         recordedStore = recordedMountPoint(requestedScope, resolved, input.mount_point);
-        docUri = await uriForResolvedPath(resolved);
+        ({ mountPointId } = resolved);
+        docUri = await uriForResolvedPath({ ...resolved, relativePath: createdAtPath });
         if (!input.title) {
-          displayTitle = path.basename(filePath);
+          displayTitle = path.basename(createdAtPath);
         }
         logger.debug('doc_open_document: created a new document at the path given', {
           chatId: context.chatId,
-          filePath,
+          filePath: createdAtPath,
           scope: requestedScope,
           mountPoint: storeName,
         });
@@ -224,7 +259,7 @@ export async function handleOpenDocument(
         if (taken) return { success: false, error: taken };
         logger.debug('doc_open_document: create asked for a path that is taken; opening what is there', {
           chatId: context.chatId,
-          filePath,
+          filePath: askedPath,
           scope: requestedScope,
         });
       }
@@ -235,28 +270,32 @@ export async function handleOpenDocument(
       const errorMsg = toolErrorMessage(error);
       logger.debug('doc_open_document: could not create a document at the path given', {
         chatId: context.chatId,
-        filePath,
+        filePath: askedPath,
         error: getErrorMessage(error),
       });
       return { success: false, error: `Failed to create the document: ${errorMsg}` };
     }
   }
 
-  if (filePath && createdAtPath) {
+  if (createdAtPath !== null) {
     // Made above; there is nothing more to resolve.
-  } else if (filePath) {
+    filePath = createdAtPath;
+  } else if (askedPath) {
     // Opening an existing file — resolve the path to verify it exists.
     // Treated as a read so peer vaults are reachable when the chat's
     // cross-character read flag is enabled.
     let resolved: ResolvedPath | undefined;
     try {
-      resolved = await resolveDocEditPath(requestedScope, filePath, await buildReadResolutionContext({ mount_point: input.mount_point }, context));
+      resolved = await resolveDocEditPath(requestedScope, askedPath, await buildReadResolutionContext({ mount_point: input.mount_point }, context));
       // character_read:false → not-found for characters (operator unaffected).
       await assertCharacterMayRead(resolved, context);
       hiddenFromCharacters = await documentHiddenFromCharacters(resolved.mountPointId, resolved.relativePath);
       storeName = publishedMountPoint(resolved, input.mount_point);
       recordedStore = recordedMountPoint(requestedScope, resolved, input.mount_point);
-      docUri = await uriForResolvedPath(resolved);
+      ({ mountPointId } = resolved);
+      // The store's own spelling, whatever was typed: one document, one open row.
+      filePath = await recordedPathOf(resolved);
+      docUri = await uriForResolvedPath({ ...resolved, relativePath: filePath });
       // Open what the operator's Document Mode would open: a file it only
       // views (an image, a PDF) by its view target, anything else — an
       // uploaded text blob included — by reading it through the core.
@@ -280,14 +319,14 @@ export async function handleOpenDocument(
         return {
           success: false,
           error:
-            `You have moved a file to ${filePath} this turn, and the move is not saved yet. ` +
+            `You have moved a file to ${askedPath} this turn, and the move is not saved yet. ` +
             'The moved file can be opened at that path once this turn is over.',
         };
       }
       return {
         success: false,
         error:
-          `File not found: ${filePath}. Check the path and the store with doc_list_files. ` +
+          `File not found: ${askedPath}. Check the path and the store with doc_list_files. ` +
           'To start a new document at this path instead, call again with `create: true`.',
       };
     }
@@ -295,7 +334,7 @@ export async function handleOpenDocument(
     // Creating a new blank document
     isNew = true;
     const uuid = crypto.randomUUID();
-    filePath = `${uuid}.md`;
+    const blankPath = `${uuid}.md`;
 
     // Determine save location based on project context: the project's store
     // when the roster admits the character, otherwise the `general` scope,
@@ -305,15 +344,16 @@ export async function handleOpenDocument(
         ? 'project'
         : 'general';
     try {
-      const resolved = await resolveDocEditPath(targetScope as DocEditScope, filePath, {
+      const resolved = await resolveDocEditPath(targetScope as DocEditScope, blankPath, {
         projectId: context.projectId,
         characterId: context.characterId,
       });
+      filePath = await recordedPathOf(resolved);
       // Create the blank file through the core's writer — a database store
       // gets a document row and every store its refresh, never raw `fs`.
       const ensured = await ensureDocument(resolved, { neverReplace: true });
       if (!ensured.created) {
-        return { success: false, error: `Failed to create blank document: ${filePath} already exists` };
+        return { success: false, error: `Failed to create blank document: ${blankPath} already exists` };
       }
       mtime = ensured.mtime;
       docUri = await uriForResolvedPath(resolved);
@@ -322,6 +362,7 @@ export async function handleOpenDocument(
       scope = targetScope;
       storeName = publishedMountPoint(resolved, undefined);
       recordedStore = recordedMountPoint(targetScope, resolved);
+      ({ mountPointId } = resolved);
       logger.debug('doc_open_document: created a blank document', {
         chatId: context.chatId,
         filePath,
@@ -339,12 +380,7 @@ export async function handleOpenDocument(
   try {
     // The row and the chat's mode as one change to the windows that show the chat.
     await changeOpenDocuments(async () => {
-      await repos.chatDocuments.openDocument(context.chatId, {
-        filePath,
-        scope,
-        mountPoint: recordedStore,
-        displayTitle,
-      });
+      await openDocumentRow(context.chatId, { filePath, scope, mountPoint: recordedStore, mountPointId, displayTitle }, repos);
       const updated = await repos.chats.update(context.chatId, {
         documentMode: mode,
       } as Record<string, unknown>);
