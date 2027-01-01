@@ -82,7 +82,7 @@ Facts the design rests on, checked on HEAD:
 | Id | Severity | Title | Site | Basis | Phase |
 |---|---|---|---|---|---|
 | L114 (#1315) | high | Restoring or importing a long chat takes quadratic time and freezes the server | `lib/database/repositories/chats-messages.ops.ts` `addMessage` | traced | S7.P12 |
-| L115 | medium | A pasted Courier reply can be lost and still be reported as filed | `server/routes/v1/chats/[id]/messages/[messageId]/route.ts` `handleResolveExternalTurn` | traced | S7.P2 |
+| L115 (what was left: #1609) | medium | A pasted Courier reply can be lost and still be reported as filed | `server/routes/v1/chats/[id]/messages/[messageId]/route.ts` `handleResolveExternalTurn` | struck as read: S1.P12 made the write throw; see §9 | S7.P2 |
 | L116 (#1228) | medium | An overwrite import of a chat open in a tab leaves the tab on the old transcript | `lib/import/quilltap-import/import-entities.ts` `importChats` | traced | S7.P11 |
 | L117 | medium | Character-voiced announcements name disguised characters by their real names | `lib/services/announcer/audience.ts` `resolveAnnouncementAudience`; `character-voiced.ts` `buildRoster` | traced | S7.P7 |
 | L118 | medium | A storyteller round whose last speaker passed or failed gets no memories, summary or scene tracking | `lib/services/chat-message/orchestrator.service.ts` (round run); `lib/storyteller/round.service.ts` `runStorytellerRound` | traced | S7.P9 |
@@ -96,7 +96,7 @@ Facts the design rests on, checked on HEAD:
 | L126 | medium | Re-extract Memories answers "queued" when the character's profile no longer exists | `server/routes/v1/chats/[id]/actions/memories.ts` `prepareExtraction`; `lib/memory/extraction/context.ts` `pickExtractionConnectionProfileId` | traced | S7.P10 |
 | L127 (#1342) | medium | Turning on character avatars draws and pays for characters who have left | `server/routes/v1/chats/[id]/actions/toggle-avatar-generation.ts` `handleToggleAvatarGeneration` | traced | S7.P6 |
 | L128 | medium | A newcomer can take a turn before being dressed, prepared and welcomed | `server/routes/v1/chats/[id]/actions/participants.ts` `handleAddParticipantAction` | traced | S7.P21 |
-| L129 | medium | A pasted Courier reply keeps its name tag and lines written for other characters | `messages/[messageId]/route.ts` `handleResolveExternalTurn` | traced | S7.P2 |
+| L129 (#1606) | medium | A pasted Courier reply keeps its name tag and lines written for other characters | `messages/[messageId]/route.ts` `handleResolveExternalTurn` | traced | S7.P2 |
 | L130 (#1581) | medium | Deleting an earlier line of a turn never mentions the memories it fed | `messages/[id]/route.ts` `DELETE` | traced | S7.P1 |
 | L131 | medium | Recalled conversations are posted to the whole room when one model character is present | `lib/services/commonplace-notifications/relevant-conversations-refresh.ts` `refreshRelevantConversationsOnFold` | traced | S7.P7 |
 | L132 | medium | A whispered Carina question is answered in public when the asker has no seat | `lib/services/carina/writer.ts` `postCarinaResponse`; `prospero-notifications/writer.ts` `postProsperoCarinaError` | traced | S7.P7 |
@@ -115,7 +115,7 @@ Facts the design rests on, checked on HEAD:
 | L145 | low | Removing a chat from project A also takes it out of project B | `server/routes/v1/projects/[id]/actions/chats.ts` `handleRemoveChat` | traced | S7.P8 |
 | L146 (#1344) | low | Merging a conversation seats an archived character as active | `lib/chat/apply-chat-merge.ts` `applyChatMerge` | traced | S7.P6 |
 | L147 (#1345) | low | A returning character's connection profile is not checked | `actions/participants.ts` `handleAddParticipantAction` | traced | S7.P6 |
-| L148 | low | A Courier turn that fails after the reply is saved stays paused, and the retry is refused | `messages/[messageId]/route.ts` `handleResolveExternalTurn` | traced | S7.P2 |
+| L148 (#1607) | low | A Courier turn that fails after the reply is saved stays paused, and the retry is refused | `messages/[messageId]/route.ts` `handleResolveExternalTurn` | traced | S7.P2 |
 | L149 | low | A pause that arrives as a run ends reopens the finished run | `autonomous-room.service.ts` `pauseAutonomousRoom` | traced | S7.P4 (#1569) |
 | L150 | low | Regenerate all memories uses the first connection profile it reads, not the default one | `server/routes/v1/memories/route.ts` `handleRegenerateAll` | traced | S7.P10 |
 | L151 | low | Characters answering at once in a storyteller round overwrite each other's recall record and scene cache | `lib/memory/recall/deliver.ts` `deliverRecall`; `lib/chat/context/turn-scene-state.ts` | traced | S7.P17 |
@@ -124,7 +124,7 @@ Facts the design rests on, checked on HEAD:
 | L154 | low | Resume pressed during a reply in a paused room is ignored | `message-finalizer.service.ts` `finalizeMessageResponse` | traced | S7.P9 |
 | L155 | low | Cancelling a parked Courier turn leaves the character's turn spent | `messages/[messageId]/route.ts` `handleCancelExternalTurn` | traced | S7.P24 |
 | L156 | low | Two other ways of removing a character skip the rules and clean-up of removal, and one way back skips the arrival | `server/routes/v1/chats/[id]/helpers.ts` `handleParticipantUpdate`, `processChatUpdates` | traced | S7.P20 |
-| L157 | low | A pasted Courier reply forms no memories when the seat's profile has been deleted | `messages/[messageId]/route.ts` `handleResolveExternalTurn` | traced | S7.P2 |
+| L157 (#1608) | low | A pasted Courier reply forms no memories when the seat's profile has been deleted | `messages/[messageId]/route.ts` `handleResolveExternalTurn` | traced | S7.P2 |
 | L353 (#1272) | low | A chat opened while Continue Elsewhere is still copying its messages gets its opening in the middle of them | `lib/chat/opening/cast.ts` `castChat`; `lib/chat/opening/run.ts` `runOpening` | reproduced | S7.P33 |
 | L354 (#1273) | low | A chat deleted while an import is filling it is still reported as imported, and the import goes on writing for it | `lib/import/quilltap-import/import-entities.ts` `importChats`; `lib/backup/restore/restore.ts` | reproduced | S7.P33 |
 | L355 (#1274) | low | A tab still open on a deleted chat stays on the old messages after a restore brings that chat back | `web/src/app/surfaces/salon/chat-data.ts` `SalonChatData` | reproduced | S7.P33 |
@@ -981,3 +981,22 @@ Deleting a message. L122, L130, L136 and L139 failed before the fix and are clos
   - Departure: a caller that regenerates with nobody to ask must say `memories: 'keep'`; there is no default and no such caller.
   - Left: a job of the turn that is running, or waiting, when the opener is deleted with "Delete memories too" can still write memories stamped with the replies. It is the same gap as for any other line of the turn, noted above.
 - Items struck: none.
+
+### S7.P2 — 2027-01-01
+
+The Courier's paste. L129, L148 and L157 are closed. The order is now: read, clean, ask again whether the turn still waits, unpause, save the reply, and then the checkpoint, the delivery, the render and the after-turn work, each failing alone.
+- What the row leaves is #1610.
+- **Items struck: L115, as it was read.** A write that fails has thrown since S1.P12, so the route already answered an error and spent nothing; the phase's own test passes on the old code. What was left of it is fixed here: when the row had gone by the time the reply was written (the turn cancelled in another window), the route dropped the null, spent the informs and letters and answered success. It is a 404 now.
+- Added: a chat unpaused for a reply that then cannot be written is paused again, because its turn still waits. The phase's order would have left it running.
+- Added: the waiting row is read again just before the writes, since cleaning the text reads the cast. A second paste handed in during those reads no longer overwrites the first. The checkpoints are read again before they are written.
+- Added: a paste with no words of the seat's own (blank, or a name tag alone) is refused with a 400. It would have been filed as a silent line.
+- Added: `cancel-external-turn` had the fault of L148 in its own order (it deleted, then unpaused), so it unpauses first now.
+- Departure: the profile is found before the reply is saved, not after. A failed read is then an error that can be tried again, and not a reply without memories. A damaged profile gives way to the next one, and no longer refuses the reply.
+- **For S1.P28: the two strict scopes in `messages/[messageId]/route.ts` (`unlessDamaged` and `readCourierChat`) must be on its list.** The finders of chats, characters and profiles still answer null for a read that failed. Without the scopes the reply was filed and its after-turn work ran on another profile or not at all, and a chat that could not be read was answered as a 404, for a paste and a cancel alike. `failed-reads-in-routes.integration.test.ts` proves both on a real database.
+- Departure: the notice of a cut is a toast that the bubble raises, and it stays until it is closed. The bubble itself goes when the reply is filed. `cleanReplyAsSeat` answers `cutAt`, the name at which it cut.
+- Left for S7.P22: `preservePartialOnError` (`primary-stream.service.ts`) strips the seat's own tag and does not cut at another character's line.
+- Left: a seat whose character has gone or whose vault cannot be read has no name terms, so its paste is filed uncleaned. A seat removed from the chat while the turn waited is not in the cast that is read at the paste, so a line for it is not cut.
+- Left: a paste whose first line, after the seat's own tag, is another character's is filed whole with no notice: `cleanReplyAsSeat` never empties a reply, for every reply alike. It also does not know a label in Markdown bold. The help page says both.
+- Left: between the second look at the waiting row and the save there is still the write that unpauses the chat. Of two requests that arrive at almost the same moment, both can be taken: the second paste then overwrites the first, and a cancel beside a paste can delete the reply just filed. `updateMessage` has no condition on what it replaces.
+- Left: when the delete of a cancel fails, the chat stays unpaused with the turn still waiting; only a paste pauses it again. The same state is left when that repeat pause fails too. The turn can still be settled from its bubble.
+- Left: the other actions of this route (the danger flags, saving a picture, "Try uncensored") still answer 404 for a chat that could not be read. They change nothing then. S1.P24 to S1.P28 make the finder throw.

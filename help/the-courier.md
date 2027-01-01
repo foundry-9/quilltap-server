@@ -45,6 +45,18 @@ When it is a Courier character's turn to speak, the Salon pauses and shows a pla
 4. When the LLM answers, copy its reply.
 5. In Quilltap, paste it under **Paste the reply from your LLM:** and click **Submit reply**. The text becomes the character's message.
 
+Quilltap tidies the pasted text the way it tidies any reply:
+
+- If it starts with the character's own name as a label, such as `[Odessa]` or `Odessa:`, the label is removed.
+- If it goes on with a line that starts with another character's name as a label, the reply is cut just before that line, so that one character never speaks for another. A notice tells you where it was cut and stays until you close it. The rest of the text is not kept. If you wanted it, edit the message.
+- If the very first line (after the character's own label, if there is one) already belongs to another character, nothing is cut and no notice appears, because nothing would be left. The whole text becomes the character's message, so read it before you submit it.
+
+Quilltap only recognizes a label in plain text, such as `Barnaby:` or `[Barnaby]`. A label in bold, such as `**Barnaby:**`, is left as it is.
+
+If nothing is left once the name label is removed, Quilltap refuses the reply and the turn keeps waiting.
+
+If Quilltap cannot save the reply, it shows an error, and the text stays in the box so you can click **Submit reply** again.
+
 Click **Cancel turn** instead to drop the turn without any reply from the character. **Submit reply** stays disabled until you have pasted something.
 
 While the message waits, the chat is paused. Quilltap does not start the next character's turn until you submit or cancel.
@@ -98,6 +110,8 @@ A Courier profile also cannot be used as the uncensored fallback in The Concierg
 **Several characters use the same Courier profile.** Each character's turn pauses in turn for its own paste.
 
 **I can't find the Courier setting.** It lives on the connection profile form, as the **Transport** menu at the top. There is no separate Courier page in Settings.
+
+**I deleted the connection profile while a turn was waiting.** You can still paste the reply. Memories are then made with the character's default profile or, if there is none, with your default profile.
 
 **Memories are not being extracted.** Memory extraction runs after a turn using your cheap LLM profile. If that profile is a Courier profile, it will wait for a paste. Choose an API profile.
 

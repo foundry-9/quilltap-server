@@ -1571,7 +1571,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `1bd0c5b83f4ec6b117e63d43e221c0c043f1cee51ef0f565a6627855bc56a893`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `d2a01ecece47c08b6682ceeb0e8bcf2e88060cba5c94dc0be3047807e317443b`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -2359,9 +2359,9 @@ Stored files seen as chat attachments: tagging one with a character and deleting
 
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
-| POST | `cancel-external-turn` | destructive | Delete a Courier placeholder turn and unpause the chat |  | json |
+| POST | `cancel-external-turn` | destructive | Unpause the chat and delete a Courier placeholder turn |  | json |
 | POST | `override-danger-flag` | write | Mark a message's danger flags as overridden by the operator |  | json |
-| POST | `resolve-external-turn` | write | Fill a Courier placeholder turn with a pasted reply and unpause the chat |  | json |
+| POST | `resolve-external-turn` | write | Fill a Courier placeholder turn with a pasted reply, cleaned as the character's own words, and unpause the chat; the answer's cutAt names the other character at whose line the reply was cut |  | json |
 | POST | `retry-uncensored` | write | Regenerate an assistant message as a new swipe on the uncensored desk (SSE with stream=1); asks first, as the swipe action does, when the turn has memories; calls the LLM provider |  | json |
 | POST | `save-image` | write | Save an image attached to the message to a photo album |  | json |
 

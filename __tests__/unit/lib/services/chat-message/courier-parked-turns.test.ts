@@ -65,7 +65,7 @@ beforeEach(() => {
   fake = useFakeRepositories({
     chats: {
       findById: (async () => ({ ...chat })) as never,
-      getMessages: (async () => stored()) as never,
+      findMessage: (async (_chatId: string, messageId: string) => rows.find((row) => row.id === messageId) ?? null) as never,
       readEveryEvent: (async () => {
         beforeRead?.()
         beforeRead = null
@@ -79,7 +79,8 @@ beforeEach(() => {
       }) as never,
       update: (async (_chatId: string, patch: object) => { chat = { ...chat, ...patch }; return chat }) as never,
     },
-    characters: { findById: (async () => null) as never, findByIdRaw: (async () => null) as never },
+    characters: { findById: async () => null, findByIdRaw: async () => null, findByIds: async () => [] },
+    connections: { findDefault: async () => null },
     disguiseTimeline: { findByChatId: async () => [] },
   })
   mockCtx.repos = fake.container

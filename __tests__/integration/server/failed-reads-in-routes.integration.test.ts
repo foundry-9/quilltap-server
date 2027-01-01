@@ -90,6 +90,21 @@ const chatOf = (participants: object[], more: object = {}) =>
 const notices = async (chatId: string) =>
   (await repos().chats.getMessages(chatId)).filter((m: any) => m.type === 'message' && m.systemSender === 'host');
 
+/** A chat paused on a Courier turn of `place`, and the two ways to settle it. */
+async function parkedTurn(place: ReturnType<typeof seat>) {
+  const chat = await chatOf([place], { isPaused: true });
+  const id = crypto.randomUUID();
+  await repos().chats.addMessage(chat.id, {
+    type: 'message', id, role: 'ASSISTANT', content: '', participantId: place.id, attachments: [],
+    pendingExternalPrompt: '# Continuing the conversation', createdAt: new Date().toISOString(),
+  } as any);
+  const settle = (action: 'resolve-external-turn' | 'cancel-external-turn') => messagePost(
+    post(`chats/${chat.id}/messages/${id}?action=${action}`, { replyContent: 'She folds the note away.' }),
+    paramsOf({ id: chat.id, messageId: id }),
+  );
+  return { chat, id, settle };
+}
+
 /** Damage a table for the rest of the test; `mend` puts it right. */
 const damage = (table: string) => { mend ??= instance.breakTable(table); };
 
@@ -167,17 +182,8 @@ describe('a character whose vault cannot be read', () => {
   });
 
   it('does not make a pasted Courier reply that was saved look like one that failed', async () => {
-    const place = seat(broken.id);
-    const chat = await chatOf([place]);
-    const id = crypto.randomUUID();
-    await repos().chats.addMessage(chat.id, {
-      type: 'message', id, role: 'ASSISTANT', content: '', participantId: place.id, attachments: [],
-      pendingExternalPrompt: '# Continuing the conversation', createdAt: new Date().toISOString(),
-    } as any);
-    const res = await messagePost(
-      post(`chats/${chat.id}/messages/${id}?action=resolve-external-turn`, { replyContent: 'She folds the note away.' }),
-      paramsOf({ id: chat.id, messageId: id }),
-    );
+    const { chat, id, settle } = await parkedTurn(seat(broken.id));
+    const res = await settle('resolve-external-turn');
     expect(res.status).toBe(200);
     expect(await repos().chats.findMessage(chat.id, id)).toMatchObject({ content: 'She folds the note away.' });
   });
@@ -232,6 +238,27 @@ describe('a chat update, in a chat with a character whose vault cannot be read',
     expect(stored.title).toBe('Kettle');
     expect(stored.turnMode ?? 'rotation').toBe('rotation');
     expect(stored.participants.find((p) => p.id === place.id)?.status).toBe('active');
+  });
+});
+
+describe('a Courier turn that is settled while the database does not answer', () => {
+  it.each([
+    ['resolve-external-turn', 'connection_profiles'],
+    ['resolve-external-turn', 'chats'],
+    ['cancel-external-turn', 'chats'],
+  ] as const)('%s is an error that can be tried again when %s cannot be read', async (action, table) => {
+    const profile = await repos().connections.create({
+      name: `Errand ${action} ${table}`, provider: 'OPENAI', modelName: 'gpt-4o', parameters: {},
+    } as any);
+    const { chat, id, settle } = await parkedTurn(seat(sound.id, { connectionProfileId: profile.id }));
+    damage(table);
+    expect((await settle(action)).status).toBe(500);
+    mend?.();
+    mend = undefined;
+    expect(await repos().chats.findMessage(chat.id, id)).toMatchObject({
+      content: '', pendingExternalPrompt: '# Continuing the conversation',
+    });
+    expect((await repos().chats.findById(chat.id))?.isPaused).toBe(true);
   });
 });
 

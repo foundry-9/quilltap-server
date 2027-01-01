@@ -171,6 +171,20 @@ describe('a turn the Courier carries', () => {
     await until(() => expect(field(element).value).toBe(''));
   });
 
+  it.each([
+    ['says where the reply was cut, until told to go', 'Ada Thistlewood', 1],
+    ['says nothing of a reply that was kept whole', null, 0],
+  ])('%s', async (_what, cutAt, notices) => {
+    const { element, server, toasts, until } = await open([carried()], {}, { [RESOLVE]: () => jsonResponse({ resolved: true, cutAt }) });
+    await until(() => paste(element, 'My dear fellow.\nAda Thistlewood: Quite.'));
+    await until(() => expect(button(element, 'Submit reply').disabled).toBe(false));
+    button(element, 'Submit reply').click();
+    await vi.waitFor(() => expect(server.asked('POST', RESOLVE.slice(5))).toHaveLength(1));
+    await until(() => expect(field(element).value).toBe(''));
+    expect(toasts.warning).toHaveBeenCalledTimes(notices);
+    if (cutAt) expect(toasts.warning).toHaveBeenCalledWith(expect.stringContaining(`speak for ${cutAt}`), { duration: 'sticky' });
+  });
+
   it('keeps the reply, and says why, when it is refused', async () => {
     const { element, until } = await open([carried()], {}, { [RESOLVE]: () => jsonResponse({ error: 'That turn is over.' }, 409) });
     await until(() => paste(element, 'Too late.'));

@@ -258,8 +258,8 @@ export const chats = defineResource({
       POST: {
         actions: {
           'override-danger-flag': write("Mark a message's danger flags as overridden by the operator"),
-          'resolve-external-turn': write('Fill a Courier placeholder turn with a pasted reply and unpause the chat', { input: resolveExternalTurnSchema }),
-          'cancel-external-turn': destructive('Delete a Courier placeholder turn and unpause the chat'),
+          'resolve-external-turn': write('Fill a Courier placeholder turn with a pasted reply, cleaned as the character\'s own words, and unpause the chat; the answer\'s cutAt names the other character at whose line the reply was cut', { input: resolveExternalTurnSchema }),
+          'cancel-external-turn': destructive('Unpause the chat and delete a Courier placeholder turn'),
           'save-image': write('Save an image attached to the message to a photo album'),
           'retry-uncensored': write('Regenerate an assistant message as a new swipe on the uncensored desk (SSE with stream=1); asks first, as the swipe action does, when the turn has memories; calls the LLM provider', { query: retryUncensoredQuery }),
         },

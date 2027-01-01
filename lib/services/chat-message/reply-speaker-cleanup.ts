@@ -4,9 +4,9 @@
  * with several characters — the reply cut where the model began writing
  * another participant's turn (the anti-hijack safeguard).
  *
- * The turn's finalizer and the swipe regeneration both file a reply, so both
- * call this; a re-roll that skipped it stored "[Alice] …" with Bob's invented
- * lines after it, and its memories were extracted from that.
+ * The turn's finalizer, the swipe regeneration and the Courier's paste all file
+ * a reply, so all call this; a re-roll that skipped it stored "[Alice] …" with
+ * Bob's invented lines after it, and its memories were extracted from that.
  *
  * @module services/chat-message/reply-speaker-cleanup
  */
@@ -39,6 +39,8 @@ export interface ReplySpeakerCleanupResult {
   leadingStripped: string
   /** What is filed: `leadingStripped`, cut at a foreign speaker when one began. */
   cleaned: string
+  /** The name at which it was cut, as the reply spells it; null when it was not cut. */
+  cutAt: string | null
 }
 
 export function cleanReplyAsSeat(input: ReplySpeakerCleanupInput): ReplySpeakerCleanupResult {
@@ -73,10 +75,12 @@ export function cleanReplyAsSeat(input: ReplySpeakerCleanupInput): ReplySpeakerC
     }
   }
   let cleaned = leadingStripped
+  let cutAt: string | null = null
   if (foreignSpeakerNames.length > 0) {
-    const { text: truncated, truncatedAt } = truncateAtForeignSpeaker(leadingStripped, foreignSpeakerNames)
+    const { text: truncated, truncatedAt, speaker } = truncateAtForeignSpeaker(leadingStripped, foreignSpeakerNames)
     if (truncatedAt !== null && truncated.trim().length > 0) {
       cleaned = truncated
+      cutAt = speaker
       logger.warn('Truncated response at a foreign speaker tag (anti-hijack)', {
         chatId,
         characterName: character.name,
@@ -100,5 +104,5 @@ export function cleanReplyAsSeat(input: ReplySpeakerCleanupInput): ReplySpeakerC
     truncated: cleaned.length !== leadingStripped.length,
   })
 
-  return { normalized, leadingStripped, cleaned }
+  return { normalized, leadingStripped, cleaned, cutAt }
 }

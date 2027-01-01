@@ -42,11 +42,13 @@ describe('cleanReplyAsSeat', () => {
     }))
     expect(out.leadingStripped).toContain('[Barnaby]')
     expect(out.cleaned).toBe('I set out two cups.')
+    expect(out.cutAt).toBe('Barnaby')
   })
 
   it('cuts at a foreign alias too', () => {
     const out = cleanReplyAsSeat(input({ response: 'I set out two cups.\nBarns: Splendid.' }))
     expect(out.cleaned).toBe('I set out two cups.')
+    expect(out.cutAt).toBe('Barns')
   })
 
   it('never cuts in a one-character chat', () => {
@@ -59,6 +61,7 @@ describe('cleanReplyAsSeat', () => {
     const response = '[Barnaby] I drink both and leave.'
     const out = cleanReplyAsSeat(input({ response }))
     expect(out.cleaned).toBe(response)
+    expect(out.cutAt).toBeNull()
   })
 
   it('uses the seat names (the outward door) over the characters when given', () => {

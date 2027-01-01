@@ -5,9 +5,9 @@
  *   - Override danger flags on a message
  * POST /api/v1/chats/[id]/messages/[messageId]?action=resolve-external-turn
  *   - Resolve a Courier (manual / clipboard) placeholder turn by attaching
- *     the pasted reply
+ *     the pasted reply; `cutAt` names the character at whose line it was cut
  * POST /api/v1/chats/[id]/messages/[messageId]?action=cancel-external-turn
- *   - Cancel a Courier placeholder turn: delete the message and unpause
+ *   - Cancel a Courier placeholder turn: unpause and delete the message
  * POST /api/v1/chats/[id]/messages/[messageId]?action=save-image
  *   - Save an attached image to a chosen photo album
  * POST /api/v1/chats/[id]/messages/[messageId]?action=retry-uncensored
@@ -28,7 +28,7 @@ import {
   composeRetryRouteTrail,
   resolveTextRetryUnderstudy,
 } from '@/lib/services/dangerous-content/retry-uncensored';
-import type { MessageEvent } from '@/lib/schemas/types';
+import type { ChatMetadata, ConnectionProfile, MessageEvent } from '@/lib/schemas/types';
 import {
   triggerTurnMemoryExtraction,
   triggerChatDangerClassification,
@@ -52,7 +52,11 @@ import { runDetached } from '@/lib/process/stoppable-runs';
 import { publicErrorMessage } from '@/lib/public-error-text';
 import { markMailAlertsDelivered } from '@/lib/post-office/mailbox';
 import { checkpointAfterPaste } from '@/lib/llm/courier/checkpoint';
+import { loadSeatNameTerms } from '@/lib/characters/outward/seat-names';
+import { isMultiCharacterChat } from '@/lib/chat/turn-manager/utils';
+import { cleanReplyAsSeat } from '@/lib/services/chat-message/reply-speaker-cleanup';
 import { isReadFailure, isUnreadableError } from '@/lib/database/repository-errors';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 
 /**
  * Handle overriding danger flags on a message
@@ -155,25 +159,182 @@ async function spendCourierDelivery(
   }
 }
 
-/** A character's default connection profile; null when it has none or its vault cannot be read. */
-async function defaultProfileOf(characterId: string, repos: RequestContext['repos']): Promise<string | null> {
+/** The chat of a Courier turn; null when it has gone. A read that failed is thrown, and never "gone". */
+async function readCourierChat(repos: RequestContext['repos'], chatId: string): Promise<ChatMetadata | null> {
+  return withStrictRepositoryFailures(() => repos.chats.findById(chatId));
+}
+
+/** What `read` finds; null when its record is there and damaged. A read that failed is thrown, and never "not there". */
+async function unlessDamaged<T>(read: () => Promise<T | null>, what: string, chatId: string): Promise<T | null> {
   try {
-    return (await repos.characters.findById(characterId))?.defaultConnectionProfileId ?? null;
+    return await withStrictRepositoryFailures(read);
   } catch (error) {
     if (!isUnreadableError(error) || isReadFailure(error)) throw error;
-    logger.warn('[Courier] The character of a resolved turn cannot be read; going on without its default profile', {
-      characterId, error: error.message,
+    logger.warn(`[Courier] Going on without ${what} of a resolved turn: its record is damaged or its vault cannot be read`, {
+      chatId, error: error.message,
     });
     return null;
   }
 }
 
 /**
+ * The profile the work after a pasted reply runs on: the seat's, else the
+ * character's default, else the default profile. One that has been deleted, or
+ * is damaged, gives way to the next; a read that failed is thrown, so that the
+ * work never runs on another profile because of it. Null when none is left; the
+ * work that needs a model is then not done.
+ */
+async function profileAfterPaste(
+  chat: ChatMetadata,
+  participantId: string | null | undefined,
+  repos: RequestContext['repos'],
+): Promise<ConnectionProfile | null> {
+  const seat = chat.participants.find((p) => p.id === participantId);
+  const profileById = (profileId: string | null | undefined, what: string) =>
+    profileId ? unlessDamaged(() => repos.connections.findById(profileId), what, chat.id) : null;
+
+  const ofSeat = await profileById(seat?.connectionProfileId, 'the seat\'s profile');
+  if (ofSeat) return ofSeat;
+  const characterId = seat?.characterId;
+  const character = characterId
+    ? await unlessDamaged(() => repos.characters.findById(characterId), 'the character', chat.id)
+    : null;
+  const found = (await profileById(character?.defaultConnectionProfileId, 'the character\'s default profile'))
+    ?? (await unlessDamaged(() => repos.connections.findDefault(), 'the default profile', chat.id));
+  logger.debug('[Courier] The seat has no profile of its own any more; using a fallback', {
+    chatId: chat.id, participantId: participantId ?? null, profileId: found?.id ?? null,
+  });
+  return found;
+}
+
+/**
+ * The pasted text as the seat's own words, through the clean-up every filed
+ * reply gets. `cutAt` is the name of the other character whose line ended it.
+ * A seat with no character to name has no name tag to take off, so its text is
+ * filed as it was pasted.
+ */
+async function pastedReplyAsSeat(
+  chat: ChatMetadata,
+  participantId: string | null | undefined,
+  pasted: string,
+): Promise<{ content: string; cutAt: string | null }> {
+  const seatNames = participantId ? await loadSeatNameTerms(chat, participantId) : null;
+  if (!seatNames) {
+    logger.debug('[Courier] No name to clean a pasted reply by; filing it as it is', { chatId: chat.id, participantId });
+    return { content: pasted, cutAt: null };
+  }
+  const { cleaned, cutAt } = cleanReplyAsSeat({
+    response: pasted,
+    seatNames,
+    character: {
+      id: chat.participants.find((p) => p.id === participantId)?.characterId ?? '',
+      name: seatNames.anchorName,
+      aliases: [],
+    },
+    isMultiCharacter: isMultiCharacterChat(chat.participants),
+    participantCharacters: new Map(),
+    chatId: chat.id,
+  });
+  return { content: cleaned, cutAt };
+}
+
+/** The Courier turn that waits in this row, or the answer to give when none does. */
+async function readParkedTurn(
+  repos: RequestContext['repos'],
+  chatId: string,
+  messageId: string,
+): Promise<{ message: MessageEvent } | { response: Response }> {
+  const message = await repos.chats.findMessage(chatId, messageId);
+  if (!message || message.type !== 'message') return { response: notFound('Message') };
+  if (!message.pendingExternalPrompt) return { response: badRequest('Message is not awaiting an external reply') };
+  return { message };
+}
+
+/**
+ * Advance the seat's delta checkpoint and the chat's dates, now that its reply
+ * is saved. The NEXT Courier turn of this character then renders only what the
+ * bundle just answered did not carry: it counts from when that bundle was made,
+ * since lines may have come in while it waited. The stored checkpoints are read
+ * again here, as another seat's paste may have moved its own. A failure costs a
+ * repeat in the next bundle, never the saved reply.
+ */
+async function noteCourierPaste(repos: RequestContext['repos'], chatId: string, message: MessageEvent): Promise<void> {
+  try {
+    const chat = await readCourierChat(repos, chatId);
+    if (!chat) {
+      logger.warn('[Courier] The chat of a resolved turn has gone; no checkpoint kept', { chatId, messageId: message.id });
+      return;
+    }
+    const nowIso = new Date().toISOString();
+    const existing = chat.courierCheckpoints ?? {};
+    const characterId = chat.participants.find((p) => p.id === message.participantId)?.characterId;
+    const checkpoint = characterId ? checkpointAfterPaste(existing[characterId], message) : null;
+    const updated = await repos.chats.update(chatId, {
+      lastMessageAt: nowIso,
+      updatedAt: nowIso,
+      ...(characterId && checkpoint ? { courierCheckpoints: { ...existing, [characterId]: checkpoint } } : {}),
+    });
+    logger.debug('[Courier] Checkpoint for the next delta', {
+      chatId,
+      messageId: message.id,
+      characterId,
+      chatFound: updated !== null,
+      advanced: checkpoint !== null,
+      renderedAt: message.createdAt,
+      stillParked: checkpoint?.stillParked.length ?? 0,
+    });
+  } catch (error) {
+    logger.warn('[Courier] Could not advance the checkpoint; the next bundle will repeat some lines', {
+      chatId,
+      messageId: message.id,
+      error: getErrorMessage(error),
+    });
+  }
+}
+
+/** Save the reply into its waiting row. False when the row has gone meanwhile. */
+async function savePastedReply(
+  repos: RequestContext['repos'],
+  chatId: string,
+  messageId: string,
+  content: string,
+  wasPaused: boolean,
+): Promise<boolean> {
+  try {
+    const saved = await repos.chats.updateMessage(chatId, messageId, {
+      content,
+      pendingExternalPrompt: null,
+      pendingExternalPromptFull: null,
+      pendingExternalAttachments: null,
+      pendingExternalDelivery: null,
+    });
+    return saved !== null;
+  } catch (error) {
+    // The turn still waits for its paste, so the chat waits with it.
+    if (wasPaused) {
+      try {
+        const paused = await repos.chats.update(chatId, { isPaused: true });
+        logger.debug('[Courier] Paused the chat again: the reply was not saved', { chatId, messageId, chatFound: paused !== null });
+      } catch (pauseError) {
+        logger.warn('[Courier] Could not pause the chat again after a reply was not saved', {
+          chatId, messageId, error: getErrorMessage(pauseError),
+        });
+      }
+    }
+    throw error;
+  }
+}
+
+/**
  * Resolve a Courier (manual / clipboard) placeholder turn.
- * Clears the pending fields, attaches the pasted reply as the message
- * content, marks the informs and letters the bundle carried as delivered,
- * queues the conversation render, unpauses the chat, and fires the same
- * memory/danger triggers a normal turn would.
+ *
+ * Everything that may refuse the paste comes first: what is needed is read, the
+ * text is cleaned as the seat's own, the chat is unpaused, and the reply is
+ * saved. Until then a failure is an error and the turn goes on waiting, so the
+ * same paste can be sent again. Once the reply is saved the answer is success,
+ * because a second try would be refused: the checkpoint, the informs and
+ * letters the bundle carried, the conversation render and the memory / danger /
+ * summary triggers each fail alone.
  */
 async function handleResolveExternalTurn(
   req: Request,
@@ -187,86 +348,45 @@ async function handleResolveExternalTurn(
       return badRequest(parsed.error.issues.map((i) => i.message).join('; '));
     }
 
-    const chat = await repos.chats.findById(id);
+    const chat = await readCourierChat(repos, id);
     if (!chat) {
       return notFound('Chat');
     }
 
-    const messages = await repos.chats.getMessages(id);
-    const message = messages.find((m: { id: string }) => m.id === messageId);
-    if (!message || message.type !== 'message') {
-      return notFound('Message');
-    }
-    if (!message.pendingExternalPrompt) {
-      return badRequest('Message is not awaiting an external reply');
-    }
-    if (message.role !== 'ASSISTANT') {
+    const asked = await readParkedTurn(repos, id, messageId);
+    if ('response' in asked) return asked.response;
+    const { participantId } = asked.message;
+    if (asked.message.role !== 'ASSISTANT') {
       return badRequest('Only assistant placeholder messages can be resolved');
     }
 
-    // The profile the after-reply triggers run on; without one (deleted in the
-    // meantime, say) they are skipped. Read before the reply is saved, since a
-    // turn takes its reply only once. A character whose vault cannot be read
-    // has no default to offer, which is no reason to refuse the reply.
-    let connectionProfile = null;
-    if (message.participantId) {
-      const participant = chat.participants.find((p) => p.id === message.participantId);
-      if (participant?.characterId) {
-        const profileId = participant.connectionProfileId
-          || await defaultProfileOf(participant.characterId, repos);
-        if (profileId) {
-          connectionProfile = await repos.connections.findById(profileId);
-        }
-      }
+    const { content, cutAt } = await pastedReplyAsSeat(chat, participantId, parsed.data.replyContent);
+    if (!content.trim()) {
+      logger.info('[Courier] A paste with no words of the character was refused', { chatId: id, messageId });
+      return badRequest('There are no words for the character in that reply');
     }
+    const connectionProfile = await profileAfterPaste(chat, participantId, repos);
     const chatSettings = await getInstanceSettings();
 
-    const replyContent = parsed.data.replyContent;
-    const nowIso = new Date().toISOString();
+    // Asked again after the reads above: another window may have handed in a
+    // reply, or cancelled the turn, while they ran.
+    const waiting = await readParkedTurn(repos, id, messageId);
+    if ('response' in waiting) return waiting.response;
+    const { message } = waiting;
 
-    await repos.chats.updateMessage(id, messageId, {
-      content: replyContent,
-      pendingExternalPrompt: null,
-      pendingExternalPromptFull: null,
-      pendingExternalAttachments: null,
-      pendingExternalDelivery: null,
-    });
+    const unpaused = await repos.chats.update(id, { isPaused: false, updatedAt: new Date().toISOString() });
+    if (unpaused === null) return notFound('Chat');
+    if (!(await savePastedReply(repos, id, messageId, content, chat.isPaused === true))) {
+      logger.warn('[Courier] The turn had gone before its reply could be saved', { chatId: id, messageId });
+      return notFound('Message');
+    }
+
+    await noteCourierPaste(repos, id, message);
     await spendCourierDelivery(repos, id, messageId, message.pendingExternalDelivery);
     // A parked turn queues no render of its own, so this one puts both the
     // reply and the user's line before it into conversation search. It needs no
-    // model, so it does not wait on the profile below.
+    // model, so it does not wait on the profile below. It never throws.
     await triggerConversationRender(repos, { chatId: id, userId: user.id });
-
-    // The Courier — advance the per-character delta-mode checkpoint so the
-    // NEXT Courier turn for this character renders only what the bundle just
-    // answered did not carry: it counts from when that bundle was made, since
-    // lines may have come in while it waited.
-    const participantForCheckpoint = message.participantId
-      ? chat.participants.find((p) => p.id === message.participantId)
-      : undefined;
-    const characterIdForCheckpoint = participantForCheckpoint?.characterId ?? null;
-    const existingCheckpoints =
-      (chat.courierCheckpoints as Record<string, unknown> | null | undefined) ?? {};
-    const chatUpdate: Record<string, unknown> = {
-      isPaused: false,
-      lastMessageAt: nowIso,
-      updatedAt: nowIso,
-    };
-    if (characterIdForCheckpoint) {
-      const checkpoint = checkpointAfterPaste(existingCheckpoints[characterIdForCheckpoint], message);
-      if (checkpoint) {
-        chatUpdate.courierCheckpoints = { ...existingCheckpoints, [characterIdForCheckpoint]: checkpoint };
-      }
-      logger.debug('[Courier] Checkpoint for the next delta', {
-        chatId: id,
-        messageId,
-        characterId: characterIdForCheckpoint,
-        advanced: checkpoint !== null,
-        renderedAt: message.createdAt,
-        stillParked: checkpoint?.stillParked.length ?? 0,
-      });
-    }
-    if ((await repos.chats.update(id, chatUpdate)) === null) return notFound('Chat');
 
     const memoryChatSettings: MemoryChatSettings = {
       cheapLLMSettings: chatSettings?.cheapLLMSettings,
@@ -303,14 +423,17 @@ async function handleResolveExternalTurn(
       chatId: id,
       messageId,
       userId: user.id,
-      replyLength: replyContent.length,
-      hasConnectionProfile: !!connectionProfile,
+      pastedLength: parsed.data.replyContent.length,
+      replyLength: content.length,
+      cut: cutAt !== null,
+      connectionProfileId: connectionProfile?.id ?? null,
     });
 
     return successResponse({
       resolved: true,
       messageId,
-      participantId: message.participantId ?? null,
+      participantId: participantId ?? null,
+      cutAt,
     });
   } catch (error) {
     logger.error('[Courier] Failed to resolve external turn', {
@@ -323,12 +446,14 @@ async function handleResolveExternalTurn(
 }
 
 /**
- * Cancel a Courier placeholder turn. Deletes the placeholder message and
- * unpauses the chat. Does not chain a next turn — the user explicitly chose
- * to abort this one. What the bundle carried (`pendingExternalDelivery`) goes
- * with the row unspent, so its informs and letters wait for the next turn.
- * The user's line that asked for the turn stays, and the parked send queued no
- * render for it, so one is queued here.
+ * Cancel a Courier placeholder turn. Unpauses the chat and deletes the
+ * placeholder message, in that order: a cancel that fails halfway leaves the
+ * turn waiting in a chat that goes on, where it can be cancelled again, and
+ * never a paused chat with nothing to settle. Does not chain a next turn — the
+ * user explicitly chose to abort this one. What the bundle carried
+ * (`pendingExternalDelivery`) goes with the row unspent, so its informs and
+ * letters wait for the next turn. The user's line that asked for the turn
+ * stays, and the parked send queued no render for it, so one is queued here.
  */
 async function handleCancelExternalTurn(
   _req: Request,
@@ -336,24 +461,18 @@ async function handleCancelExternalTurn(
   { id, messageId }: { id: string; messageId: string }
 ) {
   try {
-    const chat = await repos.chats.findById(id);
+    const chat = await readCourierChat(repos, id);
     if (!chat) {
       return notFound('Chat');
     }
 
-    const messages = await repos.chats.getMessages(id);
-    const message = messages.find((m: { id: string }) => m.id === messageId);
-    if (!message || message.type !== 'message') {
-      return notFound('Message');
-    }
-    if (!message.pendingExternalPrompt) {
-      return badRequest('Message is not awaiting an external reply');
-    }
+    const asked = await readParkedTurn(repos, id, messageId);
+    if ('response' in asked) return asked.response;
 
-    await repos.chats.deleteMessagesByIds(id, [messageId]);
-    await triggerConversationRender(repos, { chatId: id, userId: user.id });
     const unpaused = await repos.chats.update(id, { isPaused: false, updatedAt: new Date().toISOString() });
     if (unpaused === null) return notFound('Chat');
+    await repos.chats.deleteMessagesByIds(id, [messageId]);
+    await triggerConversationRender(repos, { chatId: id, userId: user.id });
 
     logger.info('[Courier] External turn cancelled', {
       chatId: id,

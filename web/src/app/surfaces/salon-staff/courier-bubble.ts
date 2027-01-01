@@ -6,6 +6,7 @@ import { formatBytes } from '@/lib/utils/format-bytes';
 
 import { cancelCourierTurn, resolveCourierTurn } from '../../data/salon-staff';
 import { copyToClipboard } from '../../ui/copy-to-clipboard';
+import { ToastService } from '../../ui/toast.service';
 import { SalonSession } from '../salon/salon-session';
 import { CourierReplies } from './courier-replies';
 
@@ -108,6 +109,7 @@ export class CourierBubble {
   private readonly session = inject(SalonSession);
   protected readonly replies = inject(CourierReplies);
   private readonly clipboard = copyToClipboard();
+  private readonly toasts = inject(ToastService);
   protected readonly sizeOf = formatBytes;
 
   protected readonly fullPrompt = computed(() => this.message().pendingExternalPromptFull || null);
@@ -129,7 +131,21 @@ export class CourierBubble {
   protected async submit(): Promise<void> {
     const text = this.reply().trim();
     if (!text) return;
-    await this.settle('submitting', "Couldn't dispatch the reply", () => resolveCourierTurn(this.session.chatId(), this.message().id, text));
+    await this.settle('submitting', "Couldn't dispatch the reply", async () => {
+      const { cutAt } = await resolveCourierTurn(this.session.chatId(), this.message().id, text);
+      if (cutAt) this.sayItWasCut(cutAt);
+    });
+  }
+
+  /**
+   * The bubble goes once the reply is filed, so the notice is a toast. It stays
+   * until it is closed: what was cut is kept nowhere.
+   */
+  private sayItWasCut(at: string): void {
+    this.toasts.warning(
+      `The carrier's reply went on to speak for ${at}, so it has been filed only as far as that line. What followed was not kept; should you want it, edit the message.`,
+      { duration: 'sticky' },
+    );
   }
 
   protected async cancel(): Promise<void> {

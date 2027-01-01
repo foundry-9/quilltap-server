@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 204 of 552 rows have landed; the last is S10.P5 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 205 of 552 rows have landed; the last is S7.P2 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -226,7 +226,7 @@ Faults in lines, seats, the Courier, disguises, room pauses and the consoles, wh
 | S1.P8 | A failed read is not kept, and does not undress a disguise |  | B |  | L003 (#1558), L004 (#1559) | 2026-12-31 |
 | S1.P7 | A scene close says which histories it could not file |  | B W |  | L007 (#1555) | 2026-12-31 |
 | S7.P1 | Deleting a message |  | B W |  | L122 (#1580), L130 (#1581), L136 (#1582), L139 (#1583) | 2027-01-01 |
-| S7.P2 | The Courier's paste |  | B W |  | L115, L129, L148, L157 | |
+| S7.P2 | The Courier's paste |  | B W |  | L115 (struck as read; what was left: #1609), L129 (#1606), L148 (#1607), L157 (#1608) | 2027-01-01 |
 | S7.P3 | The Courier's delta |  | B |  | L134 (#1538) | 2026-12-31 |
 | S7.P4 | Pausing a room |  | B |  | L121 (#1567), L142 (#1568), L149 (#1569), L153 (#1570) | 2026-12-31 |
 | S7.P5 | A room's turn that is still working counts |  | B W |  | L119 (#1577) | 2026-12-31 |
@@ -1126,3 +1126,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2027-01-01 — S16.P6 landed after one rework round; it gained the W flag (the page an older server shows). The stored version is read by one shared module, `lib/startup/highest-app-version.ts`, which the server's guard, the door, `doctor` and `db backups` all use. Decided during the run: the key is loaded before the lock is claimed, because loading may ask for a passphrase; after a crash the version is read on a writable connection, so that `db optimize` and `maintenance run` still work in that state; a fourth fence allows only `db backup` a session that does not ask the version. The owner's ruling, 2027-01-01: the older server's page no longer offers the command that lowers the stored version. What it left is #1600.
 - 2027-01-01 — Decision 26 (the owner): one reader for a row that is flagged neither `!` nor `M`, and a brief for a coding tool outside the run is written without building the row first. S13.P12 landed: it had been built twice to prove such a brief, so it landed from the second build, with one reader and no hand-off. Every listing of LLM logs is now ordered by date and then id, and a failed read of a chat's list is an error the panel shows. What it left is #1602.
 - 2027-01-01 — S10.P5 landed with no rework. Decided during the run: on disk no names are compared, and the search starts at the place the disk gives for the path, as the listing does, so on a disk that keeps letter case apart `lore` does not find `Lore/`; a hidden folder is searched when the path names it; a one-level listing of a database store names a folder that has files and no row of its own; the first part of a name is no longer a path. What it left is #1605.
+- 2027-01-01 — S7.P2 landed after one rework round. L115 was struck as it was read: a write that fails has thrown since S1.P12, and its test passed before any change; what was left of it, a paste into a turn that had just been cancelled, was real and is fixed (#1609). Decided during the run: everything that may refuse a paste comes before the reply is saved; a profile, character or chat that could not be read refuses the paste, and the turn stays waiting; the chat is paused again when the save fails after the unpause; a blank paste is refused; the cancel unpauses before it deletes; the person is told where a paste was cut by a notice that stays. What it left is #1610.

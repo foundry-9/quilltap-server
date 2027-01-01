@@ -230,6 +230,8 @@ export interface ForeignSpeakerTruncation {
    * a foreign tag.
    */
   truncatedAt: number | null
+  /** The name that opened that line, as the input spells it; `null` if no foreign tag was found. */
+  speaker: string | null
 }
 
 /**
@@ -253,25 +255,25 @@ export function truncateAtForeignSpeaker(
   content: string,
   foreignNames: string[],
 ): ForeignSpeakerTruncation {
-  if (!content || foreignNames.length === 0) return { text: content, truncatedAt: null }
+  if (!content || foreignNames.length === 0) return { text: content, truncatedAt: null, speaker: null }
 
   const escaped = foreignNames
     .map((n) => n.trim())
     .filter((n) => n.length > 0)
     .map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-  if (escaped.length === 0) return { text: content, truncatedAt: null }
+  if (escaped.length === 0) return { text: content, truncatedAt: null, speaker: null }
 
   const names = escaped.join('|')
   // Line-anchored (start of string or after a newline), optional leading
   // whitespace, then either "[Name]" or "Name:" — the two screenplay speaker
   // formats LLMs slip into when continuing the scene for everyone.
-  const re = new RegExp(`(?:^|\\n)[ \\t]*(?:\\[(?:${names})\\]|(?:${names})[ \\t]*:)`, 'i')
+  const re = new RegExp(`(?:^|\\n)[ \\t]*(?:\\[(${names})\\]|(${names})[ \\t]*:)`, 'i')
   const m = re.exec(content)
-  if (!m) return { text: content, truncatedAt: null }
+  if (!m) return { text: content, truncatedAt: null, speaker: null }
 
   // m.index is the position of the matched newline (or 0 at string start).
   // Slicing there drops the newline and everything after it.
   const cut = m.index
   const text = content.slice(0, cut).replace(/\s+$/, '')
-  return { text, truncatedAt: cut }
+  return { text, truncatedAt: cut, speaker: m[1] ?? m[2] }
 }

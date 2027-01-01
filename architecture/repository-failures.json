@@ -320,6 +320,7 @@
     "server/routes/v1/chats/[id]/actions/memories.ts": 1,
     "server/routes/v1/chats/[id]/actions/participants.ts": 2,
     "server/routes/v1/chats/[id]/helpers.ts": 1,
+    "server/routes/v1/chats/[id]/messages/[messageId]/route.ts": 2,
     "server/routes/v1/chats/route.ts": 1,
     "server/routes/v1/groups/[id]/actions/state.ts": 1,
     "server/routes/v1/llm-logs/route.ts": 1,

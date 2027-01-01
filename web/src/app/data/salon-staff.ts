@@ -136,7 +136,8 @@ export async function postWhisper(
 
 // --- the Courier -----------------------------------------------------------------------
 
-export function resolveCourierTurn(chatId: string, messageId: string, replyContent: string): Promise<unknown> {
+/** Hand in the reply. `cutAt` names the other character at whose line the server ended it; null when it was kept whole. */
+export function resolveCourierTurn(chatId: string, messageId: string, replyContent: string): Promise<{ cutAt: string | null }> {
   return apiFetch(`/api/v1/chats/${chatId}/messages/${messageId}?action=resolve-external-turn`, json({ replyContent }));
 }
 
