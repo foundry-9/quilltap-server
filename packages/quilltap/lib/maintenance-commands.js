@@ -7,10 +7,12 @@
  *
  * The CLI is plain Node — it cannot import the TypeScript `runScheduledMaintenance()`
  * and it speaks raw SQL to the encrypted databases. `maintenance run` is a DB
- * writer and is lock-gated: it claims `<dataDir>/quilltap.lock` and REFUSES
- * while a running server (or another writer) holds it, so it only ever touches
- * the database when the server is down. Because it can't reach the server, it
- * performs only the sweeps expressible as faithful direct SQL/fs:
+ * writer, so it goes through the write door (./write-door.js): it claims
+ * `<dataDir>/quilltap.lock` and REFUSES while a running server (or another
+ * writer) holds it, so it only ever touches the database when the server is
+ * down, and refuses an instance that a newer Quilltap has opened. Because it
+ * can't reach the server, it performs only the sweeps expressible as faithful
+ * direct SQL/fs:
  *   - finished background jobs (COMPLETED short window, DEAD longer window),
  *   - closed terminal sessions + their transcript files,
  *   - the orphaned-mount-index-file sweep,
@@ -47,7 +49,7 @@ const {
   loadDbKey,
   cliCore,
 } = require('./db-helpers');
-const { acquireWriteLock, releaseWriteLock } = require('./lock-helpers');
+const { withWriteSession } = require('./write-door');
 const { out } = require('./cli/output');
 const { CliError } = require('./cli/errors');
 
@@ -253,9 +255,9 @@ function sumCounts(counts) {
   return Object.values(counts).reduce((a, n) => a + (n || 0), 0);
 }
 
-function openMountsQuietly(dataDir, pepper, readonly) {
+function openMountsQuietly(dataDir, pepper) {
   try {
-    return openMountIndexDb(dataDir, pepper, { readonly });
+    return openMountIndexDb(dataDir, pepper, { readonly: true });
   } catch {
     return null;
   }
@@ -323,7 +325,7 @@ async function handleStatus(flags) {
   let orphanedConversationChunks = null;
   let deadEmbeddingStatusRows = null;
   let conversationChunksToRerender = null;
-  const mountsForStatus = openMountsQuietly(resolved.dataDir, pepper, true);
+  const mountsForStatus = openMountsQuietly(resolved.dataDir, pepper);
   try {
     orphanedConversationChunks = countOrphanedConversationChunks(mainDb);
     deadEmbeddingStatusRows = judgeDeadStatusRows(mainDb, mountsForStatus, false);
@@ -425,6 +427,109 @@ function sweepOrphanedMountFiles(mountsDb) {
 }
 
 /**
+ * The sweeps of `maintenance run`, which fill in `summary`. Returns why the
+ * sweep of the mount index failed, or null; any other failure throws.
+ */
+function sweep(openForWrite, dataDir, summary) {
+  let mountsDb = null;
+  let orphanSweepFailure = null;
+  const mainDb = openForWrite('main');
+
+  const {
+    COMPLETED_JOB_RETENTION_DAYS,
+    DEAD_JOB_RETENTION_DAYS,
+    CLOSED_TERMINAL_RETENTION_DAYS,
+  } = cliCore();
+  const now = Date.now();
+  const completedCutoff = cutoffIso(COMPLETED_JOB_RETENTION_DAYS, now);
+  const deadCutoff = cutoffIso(DEAD_JOB_RETENTION_DAYS, now);
+  const terminalCutoff = cutoffIso(CLOSED_TERMINAL_RETENTION_DAYS, now);
+
+  // 1. Finished background jobs.
+  const jobTx = mainDb.transaction(() => {
+    const completed = mainDb
+      .prepare(
+        "DELETE FROM background_jobs " +
+          "WHERE status = 'COMPLETED' AND completedAt IS NOT NULL AND completedAt < ?"
+      )
+      .run(completedCutoff).changes;
+    const dead = mainDb
+      .prepare(
+        "DELETE FROM background_jobs " +
+          "WHERE status = 'DEAD' AND completedAt IS NOT NULL AND completedAt < ?"
+      )
+      .run(deadCutoff).changes;
+    return { completed, dead };
+  });
+  const jobRes = jobTx();
+  summary.completedJobs = jobRes.completed;
+  summary.deadJobs = jobRes.dead;
+
+  // 2. Closed terminal sessions + transcript files. Never select a session
+  //    still running (exitedAt IS NULL). Transcripts live under
+  //    <instanceRoot>/logs/terminals/<id>.log (data dir's sibling).
+  const logsTerminalsDir = path.join(dataDir, '..', 'logs', 'terminals');
+  const closed = mainDb
+    .prepare(
+      'SELECT id, transcriptPath FROM terminal_sessions ' +
+        'WHERE exitedAt IS NOT NULL AND exitedAt < ?'
+    )
+    .all(terminalCutoff);
+  const delTerminal = mainDb.prepare('DELETE FROM terminal_sessions WHERE id = ?');
+  const terminalTx = mainDb.transaction((rows) => {
+    let n = 0;
+    for (const r of rows) {
+      delTerminal.run(r.id);
+      n++;
+    }
+    return n;
+  });
+  summary.terminalRows = terminalTx(closed);
+  for (const r of closed) {
+    const transcriptPath =
+      r.transcriptPath || path.join(logsTerminalsDir, `${r.id}.log`);
+    try {
+      fs.unlinkSync(transcriptPath);
+      summary.terminalTranscripts++;
+    } catch (e) {
+      if (e.code !== 'ENOENT') {
+        out().warn('TRANSCRIPT_NOT_REMOVED', `could not unlink transcript ${transcriptPath}: ${e.message}`, {
+          text: `  warning: could not unlink transcript ${transcriptPath}: ${e.message}`,
+        });
+      }
+    }
+  }
+
+  // 3. Orphaned mount-index files (belt-and-suspenders). Mount-index DB may
+  //    be absent on older instances — skip gracefully; any other failure is
+  //    recorded so the rest of the run finishes and exits with an error.
+  try {
+    mountsDb = openForWrite('mount-index', { mustExist: false });
+    summary.orphanedFiles = mountsDb ? sweepOrphanedMountFiles(mountsDb) : 0;
+  } catch (err) {
+    summary.orphanedFiles = null;
+    orphanSweepFailure = `The orphaned mount-index files could not be swept: ${err.message}`;
+    out().warn('MOUNT_INDEX_UNREADABLE', orphanSweepFailure, { text: false });
+    mountsDb = null;
+  }
+
+  // 4. Conversation chunks whose chat is gone, then the embedding status
+  //    rows whose entity or profile is gone (the chunks just removed
+  //    included), in one transaction. Mirrors the server sweep's steps 12–13.
+  const statusTx = mainDb.transaction(() => {
+    const orphans = hasTable(mainDb, 'conversation_chunks') && hasTable(mainDb, 'chats')
+      ? mainDb.prepare(`DELETE FROM "conversation_chunks" ${ORPHANED_CHUNKS_WHERE}`).run().changes
+      : 0;
+    const dead = judgeDeadStatusRows(mainDb, mountsDb, true);
+    return { orphans, dead: sumCounts(dead) };
+  });
+  const statusRes = statusTx();
+  summary.orphanedConversationChunks = statusRes.orphans;
+  summary.deadEmbeddingStatusRows = statusRes.dead;
+  return orphanSweepFailure;
+}
+
+/**
  * `data`: `{ completedJobs, deadJobs, terminalRows, terminalTranscripts,
  * orphanedFiles, orphanedConversationChunks, deadEmbeddingStatusRows }`,
  * what the sweep removed. A failed sweep of orphaned mount-index files is an
@@ -447,14 +552,6 @@ async function handleRun(flags) {
     throw openFailure(err);
   }
 
-  // Lock-gated: refuse while a running server (or another writer) holds it.
-  try {
-    acquireWriteLock(resolved.dataDir);
-  } catch (err) {
-    if (err instanceof CliError) throw err;
-    throw new CliError(err.locked ? 'LOCKED' : 'ERROR', err.message);
-  }
-
   const summary = {
     completedJobs: 0,
     deadJobs: 0,
@@ -465,121 +562,14 @@ async function handleRun(flags) {
     deadEmbeddingStatusRows: 0,
   };
 
-  let mainDb;
-  let mountsDb;
   let orphanSweepFailure = null;
-  try {
-    mainDb = openMainDb(resolved.dataDir, pepper, { readonly: false });
-
-    const {
-      COMPLETED_JOB_RETENTION_DAYS,
-      DEAD_JOB_RETENTION_DAYS,
-      CLOSED_TERMINAL_RETENTION_DAYS,
-    } = cliCore();
-    const now = Date.now();
-    const completedCutoff = cutoffIso(COMPLETED_JOB_RETENTION_DAYS, now);
-    const deadCutoff = cutoffIso(DEAD_JOB_RETENTION_DAYS, now);
-    const terminalCutoff = cutoffIso(CLOSED_TERMINAL_RETENTION_DAYS, now);
-
-    // 1. Finished background jobs.
-    const jobTx = mainDb.transaction(() => {
-      const completed = mainDb
-        .prepare(
-          "DELETE FROM background_jobs " +
-            "WHERE status = 'COMPLETED' AND completedAt IS NOT NULL AND completedAt < ?"
-        )
-        .run(completedCutoff).changes;
-      const dead = mainDb
-        .prepare(
-          "DELETE FROM background_jobs " +
-            "WHERE status = 'DEAD' AND completedAt IS NOT NULL AND completedAt < ?"
-        )
-        .run(deadCutoff).changes;
-      return { completed, dead };
-    });
-    const jobRes = jobTx();
-    summary.completedJobs = jobRes.completed;
-    summary.deadJobs = jobRes.dead;
-
-    // 2. Closed terminal sessions + transcript files. Never select a session
-    //    still running (exitedAt IS NULL). Transcripts live under
-    //    <instanceRoot>/logs/terminals/<id>.log (data dir's sibling).
-    const logsTerminalsDir = path.join(resolved.dataDir, '..', 'logs', 'terminals');
-    const closed = mainDb
-      .prepare(
-        'SELECT id, transcriptPath FROM terminal_sessions ' +
-          'WHERE exitedAt IS NOT NULL AND exitedAt < ?'
-      )
-      .all(terminalCutoff);
-    const delTerminal = mainDb.prepare('DELETE FROM terminal_sessions WHERE id = ?');
-    const terminalTx = mainDb.transaction((rows) => {
-      let n = 0;
-      for (const r of rows) {
-        delTerminal.run(r.id);
-        n++;
-      }
-      return n;
-    });
-    summary.terminalRows = terminalTx(closed);
-    for (const r of closed) {
-      const transcriptPath =
-        r.transcriptPath || path.join(logsTerminalsDir, `${r.id}.log`);
-      try {
-        fs.unlinkSync(transcriptPath);
-        summary.terminalTranscripts++;
-      } catch (e) {
-        if (e.code !== 'ENOENT') {
-          out().warn('TRANSCRIPT_NOT_REMOVED', `could not unlink transcript ${transcriptPath}: ${e.message}`, {
-            text: `  warning: could not unlink transcript ${transcriptPath}: ${e.message}`,
-          });
-        }
-      }
-    }
-
-    // 3. Orphaned mount-index files (belt-and-suspenders). Mount-index DB may
-    //    be absent on older instances — skip gracefully; any other failure is
-    //    recorded so the rest of the run finishes and exits with an error.
+  await withWriteSession({ dataDir: resolved.dataDir, pepper }, { purpose: 'change' }, ({ openForWrite }) => {
     try {
-      mountsDb = openMountIndexDb(resolved.dataDir, pepper, { readonly: false });
-      summary.orphanedFiles = sweepOrphanedMountFiles(mountsDb);
+      orphanSweepFailure = sweep(openForWrite, resolved.dataDir, summary);
     } catch (err) {
-      if (isMissingDatabase(err)) {
-        summary.orphanedFiles = 0;
-      } else {
-        summary.orphanedFiles = null;
-        const message = `The orphaned mount-index files could not be swept: ${err.message}`;
-        orphanSweepFailure = message;
-        out().warn('MOUNT_INDEX_UNREADABLE', message, { text: false });
-        if (mountsDb) {
-          try { mountsDb.close(); } catch {}
-          mountsDb = undefined;
-        }
-      }
+      throw new CliError('ERROR', `Maintenance run failed: ${err.message}`);
     }
-
-    // 4. Conversation chunks whose chat is gone, then the embedding status
-    //    rows whose entity or profile is gone (the chunks just removed
-    //    included), in one transaction. Mirrors the server sweep's steps 12–13.
-    const statusTx = mainDb.transaction(() => {
-      const orphans = hasTable(mainDb, 'conversation_chunks') && hasTable(mainDb, 'chats')
-        ? mainDb.prepare(`DELETE FROM "conversation_chunks" ${ORPHANED_CHUNKS_WHERE}`).run().changes
-        : 0;
-      const dead = judgeDeadStatusRows(mainDb, mountsDb || null, true);
-      return { orphans, dead: sumCounts(dead) };
-    });
-    const statusRes = statusTx();
-    summary.orphanedConversationChunks = statusRes.orphans;
-    summary.deadEmbeddingStatusRows = statusRes.dead;
-  } catch (err) {
-    if (mountsDb) try { mountsDb.close(); } catch {}
-    if (mainDb) try { mainDb.close(); } catch {}
-    releaseWriteLock(resolved.dataDir);
-    throw new CliError('ERROR', `Maintenance run failed: ${err.message}`);
-  }
-
-  if (mountsDb) try { mountsDb.close(); } catch {}
-  if (mainDb) try { mainDb.close(); } catch {}
-  releaseWriteLock(resolved.dataDir);
+  });
 
   const o = out();
   if (!o.json) {

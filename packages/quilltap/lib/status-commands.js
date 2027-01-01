@@ -249,8 +249,7 @@ function databasesCheck(state) {
 /** What the version and migration checks need from the main database, read while it is open. */
 function readMainFacts(db, state) {
   try {
-    const row = db.prepare("SELECT value FROM instance_settings WHERE key = 'highest_app_version'").get();
-    state.highestAppVersion = row ? String(row.value) : null;
+    state.highestAppVersion = require('./db-helpers').cliCore().readHighestAppVersion(db);
   } catch {
     state.highestAppVersion = null;
   }
@@ -291,12 +290,12 @@ async function serverCheck(ctx, state) {
 }
 
 function versionsCheck(state) {
-  const { compareVersions } = require('./db-helpers').cliCore();
+  const { isOlderThanInstance } = require('./db-helpers').cliCore();
   const mine = cliVersion();
   const notes = [];
   let level = 'ok';
   if (state.highestAppVersion) {
-    if (compareVersions(state.highestAppVersion, mine) > 0) {
+    if (isOlderThanInstance(mine, state.highestAppVersion)) {
       level = 'warn';
       notes.push(`the instance has been opened by Quilltap ${state.highestAppVersion}, newer than this CLI (${mine})`);
     } else {

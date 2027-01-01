@@ -24,14 +24,13 @@ import semver from 'semver';
 import { logger } from '@/lib/logger';
 import { getDbKeyPath } from '@/lib/startup/dbkey';
 import { readDbKeyFile, writeDbKeyFile } from '@/lib/startup/dbkey-file';
+import { HIGHEST_VERSION_KEY, readHighestAppVersion } from '@/lib/startup/highest-app-version';
 import { startupState } from '@/lib/startup/startup-state';
 import { getErrorMessage } from '@/lib/error-utils';
+import { isOlderThanInstance } from '@/lib/utils/semver';
 
 /** Version assumed for databases without an instance_settings table */
 const LEGACY_ASSUMED_VERSION = '3.3.0-dev.127';
-
-/** Key used in instance_settings for the highest version */
-const HIGHEST_VERSION_KEY = 'highest_app_version';
 
 export type VersionGuardResult = {
   blocked: false;
@@ -86,11 +85,7 @@ export async function checkVersionGuard(): Promise<VersionGuardResult> {
 
     if (tableExists) {
       // Read the highest version from the table
-      const row = db.prepare(
-        `SELECT "value" FROM "instance_settings" WHERE "key" = ?`
-      ).get(HIGHEST_VERSION_KEY) as { value: string } | undefined;
-
-      storedVersion = row?.value ?? null;
+      storedVersion = readHighestAppVersion(db);
     } else {
       // No instance_settings table — this is a pre-version-guard database.
       // Assume 3.3.0-dev.127 as the baseline.
@@ -117,8 +112,8 @@ export async function checkVersionGuard(): Promise<VersionGuardResult> {
       return { blocked: false };
     }
 
-    // Compare: if current version is less than stored, block
-    if (semver.lt(currentVersion, storedVersion)) {
+    // The same rule as the CLI's write door (packages/quilltap/lib/write-door.js)
+    if (isOlderThanInstance(currentVersion, storedVersion)) {
       log.error('Version guard BLOCKED — current version is older than database version', {
         currentVersion,
         highestVersion: storedVersion,
@@ -130,6 +125,7 @@ export async function checkVersionGuard(): Promise<VersionGuardResult> {
       };
     }
 
+    log.debug('Version guard passed', { currentVersion, highestVersion: storedVersion });
     return { blocked: false };
   } catch (error) {
     // If the version guard itself fails, log and allow startup to continue.

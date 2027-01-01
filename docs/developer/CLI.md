@@ -101,7 +101,7 @@ Rendering, phase parsing and the body builder are unit-tested in
 `{ folder, copies }`: a folder's name, which it looks for in this instance's own `data/backups`, so the
 copies of another instance's server are never taken for this one's. It then moves them to `--out` and runs
 `quick_check`. It never falls back to copying the live files. Otherwise `snapshotOffline` holds the lock
-(`acquireWriteLock`) and copies the files under `BEGIN IMMEDIATE`, or with `VACUUM INTO` for a write-ahead
+(`withWriteSession`, purpose `'copy'`) and copies the files under `BEGIN IMMEDIATE`, or with `VACUUM INTO` for a write-ahead
 log. Tests: `__tests__/integration/packages/quilltap/db-backup.integration.test.js` (a stub server),
 `__tests__/integration/server/database-snapshot-route.integration.test.ts` (the action) and
 `__tests__/integration/lib/database/snapshot.integration.test.ts` (the copy).
@@ -216,7 +216,7 @@ entry that can write, `--dry-run` on every entry that can need `--write` (an ent
   so a missed guard cannot report success.
 - **`dynamicEffect`** (`db sql`): the class is known only once the statement is prepared. The handler
   runs a reader on a read-only connection; anything else calls `ctx.refuseIfReadOnly('destructive')`,
-  takes the instance lock, and previews it inside `BEGIN … ROLLBACK` (`previewStatement`). A statement
+  goes through the write door (below), and previews it inside `BEGIN … ROLLBACK` (`previewStatement`). A statement
   that cannot run in a transaction (`VACUUM`, a journal-mode change) and `ATTACH`/`DETACH` (which
   create files) are not run in a preview.
 - **Questions** go through `lib/cli/input.js` (`requireInput`, `askLine`, `askYesNo`);
@@ -532,6 +532,19 @@ given `ctx.instance`) uses `'explicit-only'`. An unusable default prints one std
 process and falls through. The registry's own folder (`instances.js` `getAppDir`) is
 `platformAppDir`, not Docker-aware. Nothing else in the CLI reads `QUILLTAP_DATA_DIR` or spells an
 OS folder.
+
+**The write door.** A command that writes to a database file itself does it inside
+`withWriteSession({ dataDir, pepper }, { purpose }, work)` (`lib/write-door.js`), which claims the
+instance lock, then checks the version, and only then gives `work` its `openForWrite('main' |
+'llm-logs' | 'mount-index', { mustExist })`. When `work` ends, its connections are closed and then the
+lock is released. Load the key first: it may ask for a passphrase, and that is no time to hold the lock.
+The version rule is the server's, from the core: `readHighestAppVersion`
+(`lib/startup/highest-app-version.ts`) and `isOlderThanInstance` (`lib/utils/semver.ts`). An older CLI
+gets `VERSION_TOO_OLD` (exit 7). Purpose `'copy'` skips the check, for `db backup` alone.
+`withInstanceLockOnly` skips it for `instances restore-key`, which runs when no key opens the databases.
+The fences in `cli-chokepoints.test.js` fail on a lock claimed, or a database opened for writing,
+anywhere else. Tests: `lib/__tests__/write-door.test.js`, and the refusals of each command in
+`__tests__/integration/packages/quilltap/exit-codes.integration.test.js`.
 
 And it carries the instance lock's shared half: `lib/database/backends/sqlite/instance-lock-core.ts`,
 the server's own records, constants, verdict (`decideLockClaim`), file primitives (`readLockFile`,

@@ -94,3 +94,27 @@ export function compareVersions(a: string, b: string): number {
   if (preA.length === preB.length) return 0
   return preA.length < preB.length ? -1 : 1
 }
+
+const IDENTIFIER = '(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)'
+/** A whole version by the semver 2.0.0 grammar: nothing missing, nothing after it. */
+const WHOLE_VERSION = new RegExp(
+  `^v?(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)\\.(?:0|[1-9]\\d*)(?:-${IDENTIFIER}(?:\\.${IDENTIFIER})*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$`,
+)
+
+/**
+ * Whether a Quilltap of version `appVersion` must leave an instance alone,
+ * because a newer one has opened it (`storedVersion`, from
+ * `readHighestAppVersion`). The server asks before it starts (the version
+ * guard) and the CLI before it writes.
+ *
+ * False when either is missing or is not a version: there is nothing to
+ * compare.
+ */
+export function isOlderThanInstance(appVersion: string | null | undefined, storedVersion: string | null | undefined): boolean {
+  if (!appVersion || !storedVersion) return false
+  // Spaces around a version do not count, as in the `semver` package.
+  const mine = appVersion.trim()
+  const stored = storedVersion.trim()
+  if (!WHOLE_VERSION.test(mine) || !WHOLE_VERSION.test(stored)) return false
+  return compareVersions(mine, stored) < 0
+}

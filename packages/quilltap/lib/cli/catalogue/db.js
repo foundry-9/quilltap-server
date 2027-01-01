@@ -32,7 +32,8 @@ module.exports = [
       'without --write it runs inside a transaction that is rolled back, reports how many rows it would change ' +
       'and which rows of other tables would go with them (a cascade, a trigger), and changes nothing. On a terminal it then asks whether to apply it; elsewhere it exits 2 ' +
       '(WRITE_REQUIRED, the preview in error.details), or 0 with --dry-run. With --write it runs for real. Both ' +
-      'hold the instance lock while they run, and refuse (exit 5, LOCKED) while a running server holds it. ' +
+      'hold the instance lock while they run, and refuse (exit 5, LOCKED) while a running server holds it, or (exit 7, ' +
+      'VERSION_TOO_OLD) when a newer Quilltap than this tool has opened the instance. ' +
       '--read-only refuses a statement that changes anything. A statement that cannot run inside a transaction ' +
       '(VACUUM) cannot be previewed; the preview says so. A failed statement exits 1 (SQL_ERROR).',
     args: [{ name: 'sql', required: true, summary: 'One SQL statement; quote it' }],
@@ -83,7 +84,8 @@ module.exports = [
     details:
       'Dot commands: .tables, .schema <table>, .cols <table>, .find <text>; anything else is SQL. Read-only unless ' +
       '--write, which opens the database read-write and holds the instance lock until you leave (Ctrl+D); --write ' +
-      'makes it destructive, so --read-only refuses it. It needs a person at the keyboard: --no-input (on whenever ' +
+      'makes it destructive, so --read-only refuses it, and it exits 7 (VERSION_TOO_OLD) when a newer Quilltap than ' +
+      'this tool has opened the instance. It needs a person at the keyboard: --no-input (on whenever ' +
       'stdin is not a terminal) refuses it. No JSON form.',
     flags: [
       DATABASE,
@@ -216,7 +218,8 @@ module.exports = [
       'VACUUM rewrites each database file, so this is destructive and needs --write. Without it, the command lists ' +
       'the databases it would rewrite and their sizes, changes nothing, and asks on a terminal; elsewhere it exits 2 ' +
       '(WRITE_REQUIRED), or 0 with --dry-run. With --write it takes the instance lock and refuses (exit 5, LOCKED) ' +
-      'while a live instance holds it. Default: every database.',
+      'while a live instance holds it, or (exit 7, VERSION_TOO_OLD) when a newer Quilltap than this tool has opened it. ' +
+      'Default: every database.',
     args: [TARGETS],
     flags: [],
     effect: 'destructive',

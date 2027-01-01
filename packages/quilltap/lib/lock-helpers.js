@@ -17,7 +17,8 @@ function core() {
 //
 // One predicate answers that for the whole CLI: the writers (`db sql --write`,
 // `db optimize`, `instances restore-key`, `maintenance run`), each of which
-// claims the lock for its run through acquireWriteLock() (judged by
+// claims the lock for its run through the write door (write-door.js), which
+// alone calls acquireWriteLock() (judged by
 // getLockStatus()), and `lock status` / `lock clean` / `lock override`
 // through assessLock() directly. It is the server's own decision,
 // decideLockClaim, behind the CLI's active / suspect / stale wording, and the

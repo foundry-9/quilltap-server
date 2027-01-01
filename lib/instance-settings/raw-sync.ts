@@ -13,7 +13,8 @@
  * statement, so a caller keeps its own handling of a failure.
  *
  * Only this module names the table in SQL outside `migrations/` and the
- * version guard (`settings-store-chokepoint.test.ts`).
+ * version guard with its read, `lib/startup/highest-app-version.ts`
+ * (`settings-store-chokepoint.test.ts`).
  *
  * @module instance-settings/raw-sync
  */

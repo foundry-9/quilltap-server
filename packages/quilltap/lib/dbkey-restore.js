@@ -38,7 +38,7 @@ const {
   writeDbKeyBackup,
 } = require('./dbkey');
 const { promptPassphrase, openEncryptedDb, resolveDataDirAndPassphrase } = require('./db-helpers');
-const { acquireWriteLock, releaseWriteLock } = require('./lock-helpers');
+const { withInstanceLockOnly } = require('./write-door');
 const { expandPath, setInstancePassphrase, readInstances } = require('./instances');
 const { out } = require('./cli/output');
 const { CliError, CliUsageError } = require('./cli/errors');
@@ -194,7 +194,6 @@ function passphraseGiven(opts) {
 
 async function restoreKey(opts) {
   const o = out();
-  const guard = opts.guard;
 
   // A run that will write without a terminal must say what the new key file's
   // passphrase is; it never defaults to none (§5.5). Refused before the lock.
@@ -218,13 +217,14 @@ async function restoreKey(opts) {
   // The server keeps the pepper and the effective passphrase in memory; a file
   // rewritten underneath it would leave both stale (archive encryption reads
   // the cached passphrase). Recovery happens with the instance down.
-  try {
-    acquireWriteLock(dataDir);
-  } catch (err) {
-    if (err instanceof CliError) throw err;
-    throw new CliError(err && err.locked ? 'LOCKED' : 'ERROR', err && err.message ? err.message : String(err));
-  }
+  return withInstanceLockOnly(dataDir, () => restoreKeyUnderLock(opts, target));
+}
 
+/** The rest of `restoreKey`, from the pepper to the written file, with the instance lock held. */
+async function restoreKeyUnderLock(opts, target) {
+  const o = out();
+  const { guard } = opts;
+  const { dataDir } = target;
   const record = {
     instance: target.instanceName || null,
     dataDir,
@@ -239,247 +239,243 @@ async function restoreKey(opts) {
     archivesNeedOldPassphrase: false,
   };
 
+  // ---- 1. The pepper. Never a flag: a command line lands in shell history
+  // and in `ps`. Environment or hidden prompt only.
+  let pepper = (process.env.ENCRYPTION_MASTER_PEPPER || '').trim();
+  if (pepper) {
+    record.pepperSource = 'environment';
+    o.line('Pepper:      from ENCRYPTION_MASTER_PEPPER');
+  } else {
+    pepper = (await promptPassphrase('Encryption master pepper (hidden): ')).trim();
+    if (!pepper) {
+      throw new CliError('INPUT_REQUIRED', 'No pepper provided. Set ENCRYPTION_MASTER_PEPPER or paste it at the prompt.');
+    }
+    record.pepperSource = 'prompt';
+  }
+  if (Buffer.from(pepper, 'base64').length !== 32) {
+    o.warn('PEPPER_SHAPE', 'that does not look like a Quilltap pepper (44-char base64 of 32 bytes).', {
+      text: 'Warning:     that does not look like a Quilltap pepper (44-char base64 of 32 bytes).',
+    });
+  }
+
+  // ---- 2. Prove it against the databases before writing anything.
+  const { proved, results } = provePepper(dataDir, pepper);
+  record.databases = results;
+  record.proved = proved;
+  o.line('');
+  for (const r of results) {
+    if (r.state === 'absent') {
+      o.line(`  ${r.filename.padEnd(28)} absent`);
+    } else if (r.state === 'plaintext') {
+      o.line(`  ${r.filename.padEnd(28)} unencrypted (nothing to check against)`);
+    } else if (r.ok) {
+      o.line(`  ${r.filename.padEnd(28)} opens with this pepper ✓`);
+    } else {
+      o.line(`  ${r.filename.padEnd(28)} DOES NOT OPEN — ${r.error.split('\n')[0]}`);
+    }
+  }
+  o.line('');
+
+  const failures = results.filter((r) => r.ok === false);
+  if (failures.length > 0) {
+    throw new CliError(
+      'ERROR',
+      'This pepper does not open the databases on disk. Refusing to write a .dbkey that\n' +
+      'would make an intact instance look corrupt. If the files are cloud-evicted rather\n' +
+      'than wrongly keyed, run `quilltap file-verify` first and try again.',
+      { details: { databases: results } },
+    );
+  }
+  if (!proved) {
+    o.line('No encrypted database exists here, so the pepper cannot be proved.');
+    if (results.some((r) => r.state === 'plaintext')) {
+      o.line('The databases are still unencrypted — the server will encrypt them with');
+      o.line('this pepper on its next start, whether or not it is the original one.');
+    }
+  }
+
+  // ---- 3. What is already on disk. A key file that is there but cannot be
+  // parsed (a write cut short, a damaged disk) is what this command exists
+  // for: it is kept as a backup, byte for byte, and replaced (#563). One
+  // that cannot be read at all (an fs error: permissions, an I/O error) is
+  // not damaged: stop, naming the path and the system error, and change
+  // nothing. A parse error's message quotes the file's text, so it is
+  // never repeated; an fs error's names only the call and the path.
+  let existing = null;
+  let existingDamaged = false;
   try {
-    // ---- 1. The pepper. Never a flag: a command line lands in shell history
-    // and in `ps`. Environment or hidden prompt only.
-    let pepper = (process.env.ENCRYPTION_MASTER_PEPPER || '').trim();
-    if (pepper) {
-      record.pepperSource = 'environment';
-      o.line('Pepper:      from ENCRYPTION_MASTER_PEPPER');
+    existing = readDbKeyFile(dataDir);
+  } catch (err) {
+    if (err && err.code) {
+      throw new CliError('ERROR', `Could not read the existing .dbkey at ${record.dbkeyPath}: ${err.message}`);
+    }
+    existingDamaged = true;
+    record.existing = 'damaged';
+    o.line('The existing .dbkey cannot be parsed; it will be kept as a backup and replaced.');
+  }
+  let replacingDifferentPepper = false;
+  if (existing) {
+    if (existing.pepperHash === hashPepper(pepper)) {
+      record.existing = 'same-pepper';
+      o.line('An existing .dbkey already holds this pepper — rewrapping it.');
     } else {
-      pepper = (await promptPassphrase('Encryption master pepper (hidden): ')).trim();
-      if (!pepper) {
-        throw new CliError('INPUT_REQUIRED', 'No pepper provided. Set ENCRYPTION_MASTER_PEPPER or paste it at the prompt.');
-      }
-      record.pepperSource = 'prompt';
-    }
-    if (Buffer.from(pepper, 'base64').length !== 32) {
-      o.warn('PEPPER_SHAPE', 'that does not look like a Quilltap pepper (44-char base64 of 32 bytes).', {
-        text: 'Warning:     that does not look like a Quilltap pepper (44-char base64 of 32 bytes).',
-      });
-    }
-
-    // ---- 2. Prove it against the databases before writing anything.
-    const { proved, results } = provePepper(dataDir, pepper);
-    record.databases = results;
-    record.proved = proved;
-    o.line('');
-    for (const r of results) {
-      if (r.state === 'absent') {
-        o.line(`  ${r.filename.padEnd(28)} absent`);
-      } else if (r.state === 'plaintext') {
-        o.line(`  ${r.filename.padEnd(28)} unencrypted (nothing to check against)`);
-      } else if (r.ok) {
-        o.line(`  ${r.filename.padEnd(28)} opens with this pepper ✓`);
-      } else {
-        o.line(`  ${r.filename.padEnd(28)} DOES NOT OPEN — ${r.error.split('\n')[0]}`);
+      replacingDifferentPepper = true;
+      record.existing = 'different-pepper';
+      // A risk the person is about to take: on stderr even under --json
+      // and --quiet.
+      o.warn(
+        'DIFFERENT_PEPPER',
+        'the existing .dbkey holds a DIFFERENT pepper than the one given.',
+        { text: 'WARNING: the existing .dbkey holds a DIFFERENT pepper than the one given.', always: true },
+      );
+      if (proved) {
+        o.line('The databases opened with the new one, so the file on disk is the stale part.');
       }
     }
-    o.line('');
+  }
 
-    const failures = results.filter((r) => r.ok === false);
-    if (failures.length > 0) {
+  // ---- 4. The guard: the preview above, then --write, the terminal's
+  // "Apply?", --dry-run, or WRITE_REQUIRED.
+  if (!opts.write) {
+    o.line(`Would write ${record.dbkeyPath}${existing || existingDamaged ? ' (the current file is kept as a timestamped backup)' : ''}.`);
+  }
+  if (!(await guard.confirmWrite(record, { writeHint: passphraseGiven(opts) ? null : PASSPHRASE_CHOICE_HINT }))) {
+    return guard.dryRun(record);
+  }
+
+  // ---- 5. The passphrase for the rebuilt file: --no-passphrase, the
+  // global --passphrase-file (or --passphrase), else asked (on a terminal;
+  // checked above otherwise).
+  let newPassphrase;
+  if (opts.noPassphrase) {
+    newPassphrase = '';
+  } else if (opts.passphrase !== undefined && opts.passphrase !== '') {
+    newPassphrase = opts.passphrase;
+  } else {
+    newPassphrase = await promptPassphrase('Passphrase for the rebuilt .dbkey (blank for none): ');
+    if (newPassphrase) {
+      const again = await promptPassphrase('Confirm passphrase: ');
+      if (again !== newPassphrase) {
+        throw new CliError('BAD_VALUE', 'Passphrases did not match.');
+      }
+    }
+  }
+
+  const hadUserPassphrase = existing
+    ? tryDecryptDbKey(existing, INTERNAL_PASSPHRASE) === null
+    : false;
+  const effective = newPassphrase.length > 0 ? newPassphrase : INTERNAL_PASSPHRASE;
+
+  // ---- 6. Write, then read back and prove the round trip.
+  // The backup is taken before the write; if it cannot be taken, nothing is
+  // written, so the only copy of the old file stays where it is.
+  let backupPath = null;
+  if (existing || existingDamaged) {
+    try {
+      backupPath = backupDbKey(dataDir);
+    } catch (err) {
+      throw new CliError('ERROR', `Could not keep the existing .dbkey as a backup (${err && err.message ? err.message : String(err)}); nothing was written.`);
+    }
+  }
+
+  // `minServerVersion` (the Electron shell's version floor) rides along in
+  // the same file without belonging to the wrapping — carry it, and anything
+  // like it, across the rebuild.
+  const rebuilt = preserveExtraFields(existing, encryptDbKey(pepper, effective));
+  try {
+    writeDbKeyFile(dataDir, rebuilt);
+  } catch (err) {
+    // A refused write (a key file this process may not write, a full disk)
+    // is reported with the path and the system error, which names the call
+    // and the path only. The backup taken above stays where it is, so the
+    // message names it.
+    throw new CliError(
+      'ERROR',
+      `Could not write the .dbkey at ${getDbKeyPath(dataDir)} (${err && err.message ? err.message : String(err)}).` +
+      (backupPath ? ` The previous key file is kept at ${backupPath}.` : ''),
+    );
+  }
+
+  // The read-back is strict: a file that cannot be read back, or does not
+  // unwrap to this pepper, is a failed round trip. A read that throws is
+  // one too; its message is never printed (a parse error quotes the
+  // file's text, and the new file holds a wrapping).
+  let written = null;
+  try {
+    written = readDbKeyFile(dataDir);
+  } catch {
+    written = null;
+  }
+  record.backupPath = backupPath;
+  record.passphrase = newPassphrase ? 'set' : 'none';
+  const roundTrip = written && tryDecryptDbKey(written, effective);
+  if (roundTrip !== pepper) {
+    if (!backupPath) {
+      // No previous file: nothing to put back. Say so, and leave the
+      // unverified file where it is for the operator to inspect.
       throw new CliError(
         'ERROR',
-        'This pepper does not open the databases on disk. Refusing to write a .dbkey that\n' +
-        'would make an intact instance look corrupt. If the files are cloud-evicted rather\n' +
-        'than wrongly keyed, run `quilltap file-verify` first and try again.',
-        { details: { databases: results } },
+        'Wrote the .dbkey but could not read the pepper back. There was no previous key file to put back; ' +
+        `the unverified file is left at ${getDbKeyPath(dataDir)}.`,
       );
     }
-    if (!proved) {
-      o.line('No encrypted database exists here, so the pepper cannot be proved.');
-      if (results.some((r) => r.state === 'plaintext')) {
-        o.line('The databases are still unencrypted — the server will encrypt them with');
-        o.line('this pepper on its next start, whether or not it is the original one.');
-      }
-    }
-
-    // ---- 3. What is already on disk. A key file that is there but cannot be
-    // parsed (a write cut short, a damaged disk) is what this command exists
-    // for: it is kept as a backup, byte for byte, and replaced (#563). One
-    // that cannot be read at all (an fs error: permissions, an I/O error) is
-    // not damaged: stop, naming the path and the system error, and change
-    // nothing. A parse error's message quotes the file's text, so it is
-    // never repeated; an fs error's names only the call and the path.
-    let existing = null;
-    let existingDamaged = false;
+    // Put the previous file back through the same safe write as the
+    // rebuild, never a copy over the key file in place. The backup is left
+    // where it is either way; if the put-back fails, it is the one copy of
+    // the old key, so the error names it.
     try {
-      existing = readDbKeyFile(dataDir);
+      putBackDbKeyFile(dataDir, backupPath);
     } catch (err) {
-      if (err && err.code) {
-        throw new CliError('ERROR', `Could not read the existing .dbkey at ${record.dbkeyPath}: ${err.message}`);
-      }
-      existingDamaged = true;
-      record.existing = 'damaged';
-      o.line('The existing .dbkey cannot be parsed; it will be kept as a backup and replaced.');
-    }
-    let replacingDifferentPepper = false;
-    if (existing) {
-      if (existing.pepperHash === hashPepper(pepper)) {
-        record.existing = 'same-pepper';
-        o.line('An existing .dbkey already holds this pepper — rewrapping it.');
-      } else {
-        replacingDifferentPepper = true;
-        record.existing = 'different-pepper';
-        // A risk the person is about to take: on stderr even under --json
-        // and --quiet.
-        o.warn(
-          'DIFFERENT_PEPPER',
-          'the existing .dbkey holds a DIFFERENT pepper than the one given.',
-          { text: 'WARNING: the existing .dbkey holds a DIFFERENT pepper than the one given.', always: true },
-        );
-        if (proved) {
-          o.line('The databases opened with the new one, so the file on disk is the stale part.');
-        }
-      }
-    }
-
-    // ---- 4. The guard: the preview above, then --write, the terminal's
-    // "Apply?", --dry-run, or WRITE_REQUIRED.
-    if (!opts.write) {
-      o.line(`Would write ${record.dbkeyPath}${existing || existingDamaged ? ' (the current file is kept as a timestamped backup)' : ''}.`);
-    }
-    if (!(await guard.confirmWrite(record, { writeHint: passphraseGiven(opts) ? null : PASSPHRASE_CHOICE_HINT }))) {
-      return guard.dryRun(record);
-    }
-
-    // ---- 5. The passphrase for the rebuilt file: --no-passphrase, the
-    // global --passphrase-file (or --passphrase), else asked (on a terminal;
-    // checked above otherwise).
-    let newPassphrase;
-    if (opts.noPassphrase) {
-      newPassphrase = '';
-    } else if (opts.passphrase !== undefined && opts.passphrase !== '') {
-      newPassphrase = opts.passphrase;
-    } else {
-      newPassphrase = await promptPassphrase('Passphrase for the rebuilt .dbkey (blank for none): ');
-      if (newPassphrase) {
-        const again = await promptPassphrase('Confirm passphrase: ');
-        if (again !== newPassphrase) {
-          throw new CliError('BAD_VALUE', 'Passphrases did not match.');
-        }
-      }
-    }
-
-    const hadUserPassphrase = existing
-      ? tryDecryptDbKey(existing, INTERNAL_PASSPHRASE) === null
-      : false;
-    const effective = newPassphrase.length > 0 ? newPassphrase : INTERNAL_PASSPHRASE;
-
-    // ---- 6. Write, then read back and prove the round trip.
-    // The backup is taken before the write; if it cannot be taken, nothing is
-    // written, so the only copy of the old file stays where it is.
-    let backupPath = null;
-    if (existing || existingDamaged) {
-      try {
-        backupPath = backupDbKey(dataDir);
-      } catch (err) {
-        throw new CliError('ERROR', `Could not keep the existing .dbkey as a backup (${err && err.message ? err.message : String(err)}); nothing was written.`);
-      }
-    }
-
-    // `minServerVersion` (the Electron shell's version floor) rides along in
-    // the same file without belonging to the wrapping — carry it, and anything
-    // like it, across the rebuild.
-    const rebuilt = preserveExtraFields(existing, encryptDbKey(pepper, effective));
-    try {
-      writeDbKeyFile(dataDir, rebuilt);
-    } catch (err) {
-      // A refused write (a key file this process may not write, a full disk)
-      // is reported with the path and the system error, which names the call
-      // and the path only. The backup taken above stays where it is, so the
-      // message names it.
       throw new CliError(
         'ERROR',
-        `Could not write the .dbkey at ${getDbKeyPath(dataDir)} (${err && err.message ? err.message : String(err)}).` +
-        (backupPath ? ` The previous key file is kept at ${backupPath}.` : ''),
+        'Wrote the .dbkey but could not read the pepper back, and could not put the previous file back ' +
+        `(${err && err.message ? err.message : String(err)}). The previous key file is kept at ${backupPath}.`,
       );
     }
+    throw new CliError('ERROR', 'Wrote the .dbkey but could not read the pepper back — restored the previous file.');
+  }
 
-    // The read-back is strict: a file that cannot be read back, or does not
-    // unwrap to this pepper, is a failed round trip. A read that throws is
-    // one too; its message is never printed (a parse error quotes the
-    // file's text, and the new file holds a wrapping).
-    let written = null;
-    try {
-      written = readDbKeyFile(dataDir);
-    } catch {
-      written = null;
-    }
-    record.backupPath = backupPath;
-    record.passphrase = newPassphrase ? 'set' : 'none';
-    const roundTrip = written && tryDecryptDbKey(written, effective);
-    if (roundTrip !== pepper) {
-      if (!backupPath) {
-        // No previous file: nothing to put back. Say so, and leave the
-        // unverified file where it is for the operator to inspect.
-        throw new CliError(
-          'ERROR',
-          'Wrote the .dbkey but could not read the pepper back. There was no previous key file to put back; ' +
-          `the unverified file is left at ${getDbKeyPath(dataDir)}.`,
-        );
-      }
-      // Put the previous file back through the same safe write as the
-      // rebuild, never a copy over the key file in place. The backup is left
-      // where it is either way; if the put-back fails, it is the one copy of
-      // the old key, so the error names it.
-      try {
-        putBackDbKeyFile(dataDir, backupPath);
-      } catch (err) {
-        throw new CliError(
-          'ERROR',
-          'Wrote the .dbkey but could not read the pepper back, and could not put the previous file back ' +
-          `(${err && err.message ? err.message : String(err)}). The previous key file is kept at ${backupPath}.`,
-        );
-      }
-      throw new CliError('ERROR', 'Wrote the .dbkey but could not read the pepper back — restored the previous file.');
-    }
+  o.line('');
+  // 0600 after the safe write; a key file written in place (where its place
+  // allows no rename) keeps the mode it had, so the line reads it back.
+  const writtenMode = (fs.statSync(getDbKeyPath(dataDir)).mode & 0o777).toString(8).padStart(4, '0');
+  o.line(`Wrote ${getDbKeyPath(dataDir)} (mode ${writtenMode}).`);
+  if (backupPath) {
+    o.line(existingDamaged
+      ? `The existing .dbkey could not be parsed and has been kept as ${backupPath}.`
+      : `Previous file kept at ${path.basename(backupPath)}.`);
+  }
+  o.line(
+    newPassphrase
+      ? 'The instance now unlocks with the passphrase you just set.'
+      : 'The instance now opens with no passphrase.',
+  );
 
-    o.line('');
-    // 0600 after the safe write; a key file written in place (where its place
-    // allows no rename) keeps the mode it had, so the line reads it back.
-    const writtenMode = (fs.statSync(getDbKeyPath(dataDir)).mode & 0o777).toString(8).padStart(4, '0');
-    o.line(`Wrote ${getDbKeyPath(dataDir)} (mode ${writtenMode}).`);
-    if (backupPath) {
-      o.line(existingDamaged
-        ? `The existing .dbkey could not be parsed and has been kept as ${backupPath}.`
-        : `Previous file kept at ${path.basename(backupPath)}.`);
-    }
+  // ---- 7. Keep the registry's stored passphrase honest.
+  if (target.instanceName) {
+    setInstancePassphrase(target.instanceName, newPassphrase);
+    record.registryPassphrase = newPassphrase ? 'updated' : 'cleared';
     o.line(
       newPassphrase
-        ? 'The instance now unlocks with the passphrase you just set.'
-        : 'The instance now opens with no passphrase.',
+        ? `Updated the stored passphrase for "${target.instanceName}".`
+        : `Cleared the stored passphrase for "${target.instanceName}".`,
     );
-
-    // ---- 7. Keep the registry's stored passphrase honest.
-    if (target.instanceName) {
-      setInstancePassphrase(target.instanceName, newPassphrase);
-      record.registryPassphrase = newPassphrase ? 'updated' : 'cleared';
-      o.line(
-        newPassphrase
-          ? `Updated the stored passphrase for "${target.instanceName}".`
-          : `Cleared the stored passphrase for "${target.instanceName}".`,
-      );
-    }
-
-    // ---- 8. The one thing a re-wrap does NOT carry with it.
-    const passphraseChanged =
-      replacingDifferentPepper ||
-      hadUserPassphrase !== (newPassphrase.length > 0) ||
-      (hadUserPassphrase && newPassphrase.length > 0);
-    if (existing && passphraseChanged) {
-      record.archivesNeedOldPassphrase = true;
-      o.line('');
-      o.line('Note: character ARCHIVE bundles in files/ are encrypted with the passphrase,');
-      o.line('not the pepper. This command does not rewrite them — bundles made under the');
-      o.line('old passphrase still want the old one. The server\'s Change Passphrase card');
-      o.line('re-encrypts them; this offline path cannot.');
-    }
-    return record;
-  } finally {
-    releaseWriteLock(dataDir);
   }
+
+  // ---- 8. The one thing a re-wrap does NOT carry with it.
+  const passphraseChanged =
+    replacingDifferentPepper ||
+    hadUserPassphrase !== (newPassphrase.length > 0) ||
+    (hadUserPassphrase && newPassphrase.length > 0);
+  if (existing && passphraseChanged) {
+    record.archivesNeedOldPassphrase = true;
+    o.line('');
+    o.line('Note: character ARCHIVE bundles in files/ are encrypted with the passphrase,');
+    o.line('not the pepper. This command does not rewrite them — bundles made under the');
+    o.line('old passphrase still want the old one. The server\'s Change Passphrase card');
+    o.line('re-encrypts them; this offline path cannot.');
+  }
+  return record;
 }
 
 module.exports = { restoreKey, provePepper, databaseState, resolveTarget };

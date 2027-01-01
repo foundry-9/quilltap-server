@@ -139,9 +139,11 @@ export {
   isEncryptedArchive,
 } from '@/lib/characters/archive-format';
 
-// Version order (major.minor.patch; a pre-release tag is not compared), for
-// `quilltap doctor`'s CLI-against-instance check.
-export { compareVersions } from '@/lib/utils/semver';
+// Version order by the semver rules, a pre-release below its release. And
+// whether this CLI is older than an instance (the version guard's rule), with
+// the stored version that decides it, for the write door and `quilltap doctor`.
+export { compareVersions, isOlderThanInstance } from '@/lib/utils/semver';
+export { readHighestAppVersion } from '@/lib/startup/highest-app-version';
 
 // Chats: which message rows a reader sees (the search index's rule and its
 // wider levels), the index's query plan, the snippet around a hit, the

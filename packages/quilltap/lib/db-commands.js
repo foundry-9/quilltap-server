@@ -19,7 +19,8 @@ const {
   printDefaultInstanceHint,
   loadDbKey,
 } = require('./db-helpers');
-const { getLockStatus, heldByCliCommand, acquireWriteLock, releaseWriteLock } = require('./lock-helpers');
+const { getLockStatus, heldByCliCommand } = require('./lock-helpers');
+const { withWriteSession } = require('./write-door');
 const { LONG_TIMEOUT_MS } = require('./cli/server-client');
 const { out, result, makePage, listBounds, pageOf } = require('./cli/output');
 const { CliError, CliUsageError } = require('./cli/errors');
@@ -1437,15 +1438,10 @@ async function cmdOptimize(input, ctx) {
   // holds it, and releases it after, as `maintenance run` does. Checking the
   // lock without taking it left a window in which a server could start beside
   // the VACUUM.
-  acquireWriteLock(ctx.dataDir);
-  try {
-    return optimizeTargets(targets, ctx, json);
-  } finally {
-    releaseWriteLock(ctx.dataDir);
-  }
+  return withWriteSession(ctx, { purpose: 'change' }, ({ openForWrite }) => optimizeTargets(targets, ctx, openForWrite, json));
 }
 
-function optimizeTargets(targets, ctx, json) {
+function optimizeTargets(targets, ctx, openForWrite, json) {
   const results = [];
   for (const key of targets) {
     const target = OPTIMIZE_TARGETS[key];
@@ -1455,7 +1451,7 @@ function optimizeTargets(targets, ctx, json) {
       results.push({ target: target.label, skipped: true, reason: 'not found' });
       continue;
     }
-    const result = optimizeOneDb(key, dbPath, ctx, json);
+    const result = optimizeOneDb(key, dbPath, openForWrite, json);
     results.push(result);
   }
 
@@ -1485,9 +1481,8 @@ function progressPrinter(json) {
   return json ? () => {} : say;
 }
 
-function optimizeOneDb(key, dbPath, ctx, json = false) {
+function optimizeOneDb(key, dbPath, openForWrite, json = false) {
   const target = OPTIMIZE_TARGETS[key];
-  const opener = key === 'main' ? openMainDb : key === 'llm-logs' ? openLlmLogsDb : openMountIndexDb;
   const say = progressPrinter(json);
 
   say('');
@@ -1497,7 +1492,7 @@ function optimizeOneDb(key, dbPath, ctx, json = false) {
 
   let db;
   try {
-    db = opener(ctx.dataDir, ctx.pepper, { readonly: false });
+    db = openForWrite(DATABASE_NAMES[key]);
   } catch (err) {
     say(`  open failed: ${err.message}`);
     // An open that fails is a failed target, not a skip: only a database the
@@ -1556,9 +1551,11 @@ function optimizeOneDb(key, dbPath, ctx, json = false) {
 const BACKUP_TARGETS = OPTIMIZE_TARGETS;
 const INTEGRITY_TARGETS = OPTIMIZE_TARGETS;
 
-// The running server's action, and its names for the databases.
+/** What the server and the write door call each target's database. */
+const DATABASE_NAMES = { main: 'main', 'llm-logs': 'llm-logs', 'mount-points': 'mount-index' };
+
+// The running server's action.
 const SNAPSHOT_ROUTE = '/api/v1/system/backup?action=snapshot';
-const SERVER_DATABASES = { main: 'main', 'llm-logs': 'llm-logs', 'mount-points': 'mount-index' };
 const SNAPSHOT_WHY = 'A running Quilltap makes the backup itself, because copying its files from outside would hold up ' +
   'its reads and saves. If it does not answer, stop it and run the command again.';
 /** How long the server may take over all the copies. Node's fetch waits no longer than this for an answer. */
@@ -1605,12 +1602,8 @@ async function cmdBackup(input, ctx) {
     return backupReport(await snapshotFromServer(targets, outDir, ctx));
   }
   // Refuses (exit 5) while another command holds the lock, and one that cannot be read.
-  acquireWriteLock(ctx.dataDir);
-  try {
-    return backupReport(snapshotOffline(targets, outDir, ctx));
-  } finally {
-    releaseWriteLock(ctx.dataDir);
-  }
+  return withWriteSession(ctx, { purpose: 'copy' }, ({ openForWrite }) =>
+    backupReport(snapshotOffline(targets, outDir, openForWrite, ctx)));
 }
 
 /** The command's data, from `{ destDir, results }`; a snapshot that failed or was skipped fails the run. */
@@ -1662,7 +1655,7 @@ async function snapshotFromServer(targets, outDir, ctx) {
   if (wanted.length > 0) {
     say('Quilltap is running, so it makes the snapshot. It answers nothing else while it copies a database.');
     const answer = await client.request('POST', SNAPSHOT_ROUTE, {
-      body: { databases: wanted.map(key => SERVER_DATABASES[key]) },
+      body: { databases: wanted.map(key => DATABASE_NAMES[key]) },
       action: 'snapshot',
       timeoutMs: SNAPSHOT_TIMEOUT_MS,
       why: SNAPSHOT_WHY,
@@ -1679,7 +1672,7 @@ async function snapshotFromServer(targets, outDir, ctx) {
     const destDir = outDir || serverDir;
     say(`Destination: ${destDir}`);
     for (const key of wanted) {
-      const copy = answer.copies.find(c => c && c.database === SERVER_DATABASES[key]);
+      const copy = answer.copies.find(c => c && c.database === DATABASE_NAMES[key]);
       settled.set(key, receiveServerCopy(key, copy, serverDir, destDir, ctx));
     }
     if (outDir) {
@@ -1750,7 +1743,7 @@ function copyWhole(write, dest) {
 }
 
 /** With no server running and the instance lock held: the copies, made here. */
-function snapshotOffline(targets, outDir, ctx) {
+function snapshotOffline(targets, outDir, openForWrite, ctx) {
   const say = progressPrinter(out().json);
   // Default: <dataDir>/backups/<timestamp>/
   const destDir = outDir || path.join(ctx.dataDir, 'backups', isoTimestampForDir());
@@ -1759,15 +1752,14 @@ function snapshotOffline(targets, outDir, ctx) {
   const results = targets.map((key) => {
     const target = BACKUP_TARGETS[key];
     const sourcePath = path.join(ctx.dataDir, target.filename);
-    return missingSource(target, sourcePath) || backupOneDb(key, sourcePath, destDir, ctx);
+    return missingSource(target, sourcePath) || backupOneDb(key, sourcePath, destDir, openForWrite, ctx);
   });
   return { destDir, results };
 }
 
-function backupOneDb(key, sourcePath, destDir, ctx) {
+function backupOneDb(key, sourcePath, destDir, openForWrite, ctx) {
   const target = BACKUP_TARGETS[key];
   const say = progressPrinter(out().json);
-  const opener = key === 'main' ? openMainDb : key === 'llm-logs' ? openLlmLogsDb : openMountIndexDb;
   const destPath = path.join(destDir, target.filename);
 
   say('');
@@ -1785,7 +1777,7 @@ function backupOneDb(key, sourcePath, destDir, ctx) {
   // a server that crashed left half-written.
   let src;
   try {
-    src = opener(ctx.dataDir, ctx.pepper, { readonly: false });
+    src = openForWrite(DATABASE_NAMES[key]);
   } catch (err) {
     say(`  open failed: ${err.message}`);
     return { ...base, ok: false, error: err.message };
@@ -1846,7 +1838,7 @@ function verifiedCopy(key, base, ctx) {
     verifyDb = openEncryptedDb(base.dest, ctx.pepper, {
       readonly: true,
       friendlyName: `snapshot of ${target.label}`,
-      connection: SERVER_DATABASES[key],
+      connection: DATABASE_NAMES[key],
     });
   } catch (err) {
     say(`  verify failed: ${err.message}`);

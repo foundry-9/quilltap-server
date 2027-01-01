@@ -325,6 +325,8 @@ npx quilltap db optimize main --write        # one: main, llm-logs or mount-poin
 
 This does the same work as the daily tidy. It rewrites the database files, so it needs `--write`; without it, the command lists the databases and their sizes and changes nothing. It refuses to run while Quilltap has the database open, because `VACUUM` rewrites the whole file. Stop Quilltap first. While it runs, it holds the instance lock, so Quilltap cannot start until it finishes.
 
+If a newer version of Quilltap has opened the instance, an older command-line tool refuses to tidy it and names the version to use. See [Scripting the Command Line](cli-scripting.md).
+
 ## Restoring from a physical backup
 
 Use this if the main database is corrupted and you do not want to restore a full backup.
@@ -371,7 +373,7 @@ Something is at `data/quilltap.lock` that Quilltap cannot open, most often becau
 Another Quilltap process may be creating the lock right now. Start again in a few seconds. If the file is a leftover from a crash, Quilltap claims it on that next start. `npx quilltap lock clean` also removes a damaged lock file once it is more than five seconds old.
 
 **I see "A Most Regrettable Anachronism".**
-You are running an older Quilltap than the one that last opened this data. Install the newer version. If you went back to this version because the newer one failed during an upgrade, restore your most recent backup from before the upgrade (see "Version floor" above); the database may be partly upgraded. If you are certain you need to go back and you have a backup, stop Quilltap, run the `npx quilltap db sql "UPDATE instance_settings …" --write` command the page shows, and start again.
+You are running an older Quilltap than the one that last opened this data. Install the newer version. If you went back to this version because the newer one failed during an upgrade, restore your most recent backup from before the upgrade (see "Version floor" above); the database may be partly upgraded.
 
 **The unlock screen says to wait.**
 You entered the wrong passphrase several times. Wait for the time shown and try again.

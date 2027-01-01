@@ -81,7 +81,7 @@ Every command ends with one of these exit statuses. In a shell script, read it f
 | 4 | A name matched more than one thing. The matches are listed. | `AMBIGUOUS` |
 | 5 | The instance is in use: a running server holds its lock. | `LOCKED` |
 | 6 | The command needs the running Quilltap server and none was found, it did not answer, another instance's server answered, or the server is locked and waiting for its passphrase. | `SERVER_NOT_RUNNING`, `SERVER_UNREACHABLE`, `WRONG_INSTANCE`, `SERVER_LOCKED` |
-| 7 | A conflict: the destination already exists, or a sync left a conflict unresolved. | `DEST_EXISTS`, `SYNC_CONFLICT`, `CONFLICT` |
+| 7 | A conflict: the destination already exists, a sync left a conflict unresolved, or a newer version of Quilltap has opened the instance, so this older tool does not write to it. | `DEST_EXISTS`, `SYNC_CONFLICT`, `CONFLICT`, `VERSION_TOO_OLD` |
 | 8 | A check found problems: `db integrity`, `memories validate`, `themes validate`, or a failed `doctor` check. The report is printed, and in JSON it is in `error.details`. | `PROBLEMS_FOUND` |
 
 When you run `quilltap start` (or plain `quilltap`) and the server stops with an error status of its own, `quilltap` ends with the server's own status.
@@ -121,6 +121,14 @@ A destructive command needs `--write` (or its short forms `-y` and `--yes`). So 
 `db sql` previews a statement that changes data by running it inside a transaction that is then undone, and reports how many rows it would change. It also reports the rows that would be added to or removed from other tables as a result. With `--json`, these are in `otherRows`, a list of tables with a number for each (negative for rows removed), and `otherRowsMayChangeIn` names tables whose rows might change in a way that is not counted, such as an edit. Both cover only what the database itself does. Things that Quilltap cleans up in its own code, such as the messages of a deleted chat, are not removed by SQL and not listed. A statement that uses `random()` can count different rows in the preview than it changes for real. A statement that cannot run inside a transaction, such as `VACUUM`, is not tried; the preview says so. One case is not counted: a row that `INSERT OR REPLACE` or `UPDATE OR REPLACE` pushes out of the same table.
 
 `--write` together with `--dry-run` is a mistake and exits with status 2.
+
+### When a newer Quilltap has opened the instance
+
+A newer version of Quilltap may have changed how the instance stores its data. An older command-line tool does not know about those changes, so it does not write to the database files: `db sql` with a statement that changes data (and its preview), `db repl --write`, `db optimize --write` and `maintenance run --write` stop with status 7 and the code `VERSION_TOO_OLD`. Nothing is changed. The message names both versions.
+
+Run the command again with the version it names, for example `npx quilltap@5.1.0 db optimize --write`. A development version (one with `-dev` in its number) may not be on npm; use the command in its own checkout then. There is no way to skip the check. Commands that only read still work, and so do `db backup` and `instances restore-key`.
+
+The tool finds the newest version in the main database. If that file is there but cannot be read, these commands stop with status 1 and the code `DB_OPEN_FAILED`.
 
 ## Read-only mode
 

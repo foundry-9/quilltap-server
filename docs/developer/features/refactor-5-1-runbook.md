@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 201 of 552 rows have landed; the last is S10.P4 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 202 of 552 rows have landed; the last is S16.P6 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -214,7 +214,7 @@ Medium and low faults in the document tools, in what they read, and in the CLI.
 | S16.P2 | maintenance run leaves the server's sweep time alone, and says when a sweep failed |  | B C |  | #1428 (L293), #1429 (L297) | 2026-12-29 |
 | S16.P3 | db sql says what else would change |  | B C |  | #1510 (L295) | 2026-12-31 |
 | S16.P4 | A backup beside a running server is made by the server |  | B C | deferrable | L294 (#1544) | 2026-12-31 |
-| S16.P6 | One door for writes, with the version checked | S16.P4 | B C |  |  | |
+| S16.P6 | One door for writes, with the version checked | S16.P4 | B C W |  |  | 2027-01-01 |
 
 ### Stage 5a: fixes in place: lines, seats, rooms and the Courier
 
@@ -1123,3 +1123,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2027-01-01 — S10.P3 landed after two rework rounds; it gained the W flag (the Writing Assistant's card shows why an overwrite was refused). Both places its spec listed as unverified were real faults. Decided during the run: an overwrite reads first and creates only when nothing is there, because create-first trips the gate `steps-after-a-change.test.ts`; the refusal of an overwrite whose file changed meanwhile carries the code `CHANGED_ELSEWHERE`, the one S5.P22 plans; a custom tool's filing that is refused when the job's writes are applied is told by Pascal to those who read the roll, naming no title or place, and never by the Librarian. What it left is #1586.
 - 2027-01-01 — The owner's rulings on four questions the rows of 2026-12-31 had left. The undo of a failed move or copy of several files (`putting-back`, S10.P8) may open a frozen store, which is frozen again afterwards; the scope never changes the store's switch, so nothing was built. Three were about private findings, and two of them need work: rows S1.P37 and S1.P38 added, each a private fix (private findings: see .claude/plans/). The queue has 552 rows.
 - 2027-01-01 — S10.P4 landed after one rework round. It is one door, `openDocumentRow`, in place of three callers, and the gate refuses any other call of `chatDocuments.openDocument`. Decided during the run: in a folder store the disk says whether two spellings are one file, where the spec said a fold; a row is given another path by one conditional write (`chatDocuments.givePlace`) that says where the row was seen, so that a job's replay does not undo a rename made during its turn; a new document is recorded with its folders as the store spells them; opens in one chat run one at a time. What it left is #1599.
+- 2027-01-01 — S16.P6 landed after one rework round; it gained the W flag (the page an older server shows). The stored version is read by one shared module, `lib/startup/highest-app-version.ts`, which the server's guard, the door, `doctor` and `db backups` all use. Decided during the run: the key is loaded before the lock is claimed, because loading may ask for a passphrase; after a crash the version is read on a writable connection, so that `db optimize` and `maintenance run` still work in that state; a fourth fence allows only `db backup` a session that does not ask the version. The owner's ruling, 2027-01-01: the older server's page no longer offers the command that lowers the stored version. What it left is #1600.

@@ -8,7 +8,7 @@
  */
 
 import semver from 'semver';
-import { compareVersions, isPrerelease, parseVersion } from '@/lib/utils/semver';
+import { compareVersions, isOlderThanInstance, isPrerelease, parseVersion } from '@/lib/utils/semver';
 
 /** Each version is lower than the next (the semver 2.0.0 specification's own example, extended). */
 const ASCENDING = [
@@ -116,5 +116,25 @@ describe('isPrerelease', () => {
     expect(isPrerelease('1.2.0')).toBe(false);
     expect(isPrerelease('1.2.0+build.7')).toBe(false);
     expect(isPrerelease('not-a-version')).toBe(false);
+  });
+});
+
+describe('isOlderThanInstance', () => {
+  const ODD = ['1.2', '1.2.3.4', '01.2.3', '1.2.3-', '1.2.3-beta..1', '1.2.3-01', '1.2.3 extra', 'unknown', 'v1.2.3', '1.2.3+build.7', '1.2.3-x-y.7', ' 1.2.3', '1.2.3\n', '1.2. 3'];
+
+  it("is the semver package's answer, and false when either side is not a version", () => {
+    const all = [...ASCENDING, ...QUILLTAP_ASCENDING, ...ODD];
+    for (const mine of all) {
+      for (const stored of all) {
+        const expected = Boolean(semver.valid(mine) && semver.valid(stored) && semver.lt(mine, stored));
+        expect([mine, stored, isOlderThanInstance(mine, stored)]).toEqual([mine, stored, expected]);
+      }
+    }
+  });
+
+  it('is false when either side is missing', () => {
+    expect(isOlderThanInstance('5.1.0', null)).toBe(false);
+    expect(isOlderThanInstance(undefined, '5.1.0')).toBe(false);
+    expect(isOlderThanInstance('5.1.0', '')).toBe(false);
   });
 });

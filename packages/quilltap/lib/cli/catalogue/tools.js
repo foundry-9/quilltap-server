@@ -109,7 +109,8 @@ module.exports = [
       'Removes finished background jobs, closed terminal sessions and their transcripts, and orphaned mount-index ' +
       'files: destructive, so it needs --write. Without it the command prints what "maintenance status" prints, ' +
       'changes nothing, and asks on a terminal; elsewhere it exits 2 (WRITE_REQUIRED), or 0 with --dry-run. With ' +
-      '--write it takes the instance lock and refuses while the server holds it (exit 5).',
+      '--write it takes the instance lock and refuses while the server holds it (exit 5), or when a newer Quilltap ' +
+      'than this tool has opened the instance (exit 7).',
     effect: 'destructive',
     needsServer: 'never',
     output: 'MaintenanceRun',

@@ -147,6 +147,12 @@ const TWINS: Twin[] = [
     pattern: /\bSTAT_BLOCK_BYTES\s*=/,
     sample: 'const STAT_BLOCK_BYTES = 512;',
   },
+  {
+    phase: 'S16.P6',
+    what: "a read of the version stamp by hand (the core's readHighestAppVersion)",
+    pattern: /\bhighest_app_version\b/,
+    sample: "db.prepare(\"SELECT value FROM instance_settings WHERE key = 'highest_app_version'\").get();",
+  },
 ]
 
 const files = readSourceFiles({

@@ -298,6 +298,8 @@ async function withWriteSession(ctx, { purpose }, work)   // purpose: 'change' |
 async function withInstanceLockOnly(dataDir, reason, work) // restore-key alone
 ```
 
+As built, both signatures differ a little; §9 says how.
+
 - **The order is the lock, then the version, then the open.** The version is read under the lock, so a newer server cannot start in between.
 - **The rule is the server's:** refuse when this CLI's version is lower than `highest_app_version` by `compareVersions`. `isOlderThanInstance(appVersion, storedVersion)` goes in `lib/utils/semver.ts`, and `version-guard.ts` uses it too. No stored version, or one that is no version, is allowed, as the server allows it. A main database that is missing is allowed. One that is there and cannot be read is an error, not "no version".
 - **The refusal** is a new code, `VERSION_TOO_OLD` (exit 7). The hint is `npx quilltap@<version>`. There is no override flag.
@@ -650,3 +652,32 @@ Left:
 
 - The pause on a real, large instance was not measured (deferrable by hand).
 - If another process, or a transaction so large that it is already writing to the file, holds the database for more than five seconds, that copy fails and is reported.
+
+**S16.P6, 2027-01-01. One door for writes, with the version checked.** Landed: `packages/quilltap/lib/write-door.js` (`withWriteSession`, `withInstanceLockOnly`), used by `db sql`, `db repl --write`, `db optimize`, an offline `db backup`, `maintenance run` and `instances restore-key`; `isOlderThanInstance` in `lib/utils/semver.ts`, which the server's version guard now uses too; the code `VERSION_TOO_OLD` (exit 7). Four fences in `cli-chokepoints.test.js` hold it: a writable open, a claim of the lock, `withInstanceLockOnly`, and a session that skips the version each have their one place. The phase closes no item, so none is struck.
+
+Departures from the plan:
+
+- **The version is read by a shared leaf, `lib/startup/highest-app-version.ts`** (`readHighestAppVersion`), which the guard, the door, `doctor` and `db backups` all call. Three copies of the query are gone, a row in `cli-no-hand-twins.test.ts` keeps them out, and `architecture/cli-sql.json` is lower by one for each of `backups-report-command.js` and `status-commands.js`. The gate that keeps SQL on `instance_settings` inside `lib/instance-settings/` allows this file beside `version-guard.ts`, because the CLI's core may not reach that folder.
+- **The key is loaded before the lock and handed to the door** (`{ dataDir, pepper }`), and not by the door. Loading it may ask for a passphrase, and `db sql` needs it earlier for its read-only look.
+- **`withInstanceLockOnly` takes no reason.** Nothing would have read it; the fence names the one caller and why.
+- **The door closes the connections it opened** before it releases the lock, also when the work throws.
+- **After a crash the version is read on a writable connection.** A read-only one cannot roll back what a killed process left half-written, and `db optimize` and `maintenance run` worked in that state before. It is opened so only when the read-only one says that it is needed.
+- **`isOlderThanInstance` wants a whole version on both sides,** as the `semver` package does, and a test holds the two equal. `doctor` uses it, so its warning and the door agree.
+
+- **The version-guard page offers no command.** The page an older server shows (`web/src/app/startup/version-guard-gate.ts`) gave, as a last resort, a `db sql` command that lowers the stamp. The door refuses it to an older CLI, and the row's rework made it name the newer version's tool. The owner's ruling, 2027-01-01: remove it. The page's ways back are the newer version and a backup from before the upgrade, and decision 3 (no override) has no exception on a page.
+- **The fence on writable opens also finds `{ readonly }`.** Two places had it: the opener in `db-helpers.js`, which is allowed, and a helper in `maintenance-commands.js`, which now always opens read-only.
+
+What a user may notice beside the refusal: when the main database is there and cannot be read, `db optimize` and a write to another database stop with `DB_OPEN_FAILED`. `db optimize` used to report the main database as failed and go on with the others.
+
+The five questions:
+
+1. **What can change while this runs?** The version is read under the lock, so no server can start and raise it before the write.
+2. **What if a step fails?** An unreadable main database is an error and not "no version". A refusal leaves the files as they were and releases the lock; the one exception is after a crash, when the version is read on a writable connection, which rolls back what the killed process left half-written before anything is refused.
+3. **Who else writes?** The running server, which does not hand its writes to this door. The fences fail on a new writer in the CLI.
+4. **Where else does it run?** On an instance from before the guard, or without a stamp, writes are allowed, as the server allows them. In the job child, never.
+5. **Zero, two, huge, slow?** No main database is allowed. Two writers: the second gets exit 5. The check is one more open of the main database and two small reads.
+
+Left:
+
+- **The previews of `db optimize` and `maintenance run` do not check the version,** because they open nothing for writing. They show what would happen and the real run is then refused.
+- **`npx quilltap@<version>` may not work for a development version,** which is not always on npm. The hint, the page, the help and the README say to use the CLI in its own checkout then.

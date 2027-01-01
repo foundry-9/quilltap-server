@@ -14,8 +14,9 @@
  *   every call to a Quilltap server is found, checked and timed by it (§5.6).
  *   theme-commands.js fetches theme bundles from the registry on the internet:
  *   that is no Quilltap server and stays outside it.
- * - A database is opened for writing only where the instance lock is held
- *   around it. Beside a running server the server does the work.
+ * - Only lib/write-door.js claims the instance lock and opens a database for
+ *   writing, and it checks the instance's version between the two. Beside a
+ *   running server the server does the work.
  *
  * Generated bundles (`*.generated.js`) are built from the server's own
  * modules and are not scanned. Comments are stripped first.
@@ -29,13 +30,14 @@ const { readSourceFiles, stripComments } = require('../../../../__tests__/helper
 const OUTPUT = 'packages/quilltap/lib/cli/output.js';
 const COLOUR = 'packages/quilltap/lib/cli/colour.js';
 const BIN = 'packages/quilltap/bin/quilltap.js';
+const WRITE_DOOR = 'packages/quilltap/lib/write-door.js';
 const SERVER_CLIENT = 'packages/quilltap/lib/cli/server-client.js';
 
 const CLI = {
   roots: ['packages/quilltap/lib', 'packages/quilltap/bin'],
   extensions: ['.js'],
   exclude: [/\.generated\.js$/, /\/completion\//],
-  sees: [OUTPUT, COLOUR, BIN, SERVER_CLIENT],
+  sees: [OUTPUT, COLOUR, BIN, SERVER_CLIENT, WRITE_DOOR],
 };
 
 defineFence({
@@ -122,21 +124,52 @@ defineFence({
 
 defineFence({
   ...CLI,
-  name: 'a database is opened for writing only under the instance lock',
-  door: 'acquireWriteLock (lib/lock-helpers.js) around the work, or the running server, asked through lib/cli/server-client.js',
-  // A mode that is anything but `true` may be a writable one.
-  find: /\breadonly:\s*(?!true\b)[^\s,}]|\bnew Database\((?!.*\breadonly\b)/,
+  name: 'only lib/write-door.js opens a database for writing',
+  door: 'withWriteSession (lib/write-door.js), or the running server, asked through lib/cli/server-client.js',
+  // A mode that is anything but `true` may be a writable one, `{ readonly }` among them.
+  find: /\breadonly:\s*(?!true\b)[^\s,}]|\breadonly\s*[,}]|\bnew Database\((?!.*\breadonly\b)/,
   allowed: {
-    'packages/quilltap/lib/db-commands.js#optimizeOneDb': { reason: 'cmdOptimize holds the lock around it', matches: 1 },
-    'packages/quilltap/lib/db-commands.js#backupOneDb': {
-      reason: 'cmdBackup holds the lock around it, and asks the server when one holds the lock',
-      matches: 1,
-    },
-    'packages/quilltap/lib/db-raw.js': { reason: 'execute, the preview and the REPL each take the lock first', matches: 3 },
-    'packages/quilltap/lib/maintenance-commands.js#handleRun': { reason: 'takes the lock first', matches: 2 },
+    [WRITE_DOOR]: { reason: 'the door itself: the session, and the rollback after a crash', matches: 2 },
+    'packages/quilltap/lib/db-helpers.js': { reason: "the opener, which passes on its caller's mode (read-only when none is given)", matches: 1 },
   },
-  catches: ['openMainDb(dir, pepper, { readonly: false });', 'openMainDb(dir, pepper, { readonly: !writable });', 'const db = new Database(file);'],
-  passes: ['openMainDb(dir, pepper, { readonly: true });', 'const db = new Database(file, { readonly });'],
+  catches: ['openMainDb(dir, pepper, { readonly: false });', 'openMainDb(dir, pepper, { readonly });', 'openMainDb(dir, pepper, { readonly: !writable });', 'const db = new Database(file);'],
+  passes: ['openMainDb(dir, pepper, { readonly: true });', 'const db = new Database(file, { readonly: true });', 'if (stmt.readonly) return;'],
+});
+
+defineFence({
+  ...CLI,
+  name: 'only lib/write-door.js claims the instance lock',
+  door: 'withWriteSession (lib/write-door.js), which also checks the version',
+  find: /\b(?:acquireWriteLock|releaseWriteLock)\b/,
+  allowed: {
+    [WRITE_DOOR]: 'the door itself, which claims and releases it',
+    'packages/quilltap/lib/lock-helpers.js': 'where the claim and the release are written',
+  },
+  catches: ['acquireWriteLock(dataDir);', "const { releaseWriteLock } = require('./lock-helpers');"],
+  passes: ["withWriteSession(ctx, { purpose: 'change' }, work);", 'const status = getLockStatus(dataDir);'],
+});
+
+defineFence({
+  ...CLI,
+  name: 'only restore-key holds the lock without the version check',
+  door: 'withWriteSession (lib/write-door.js)',
+  find: /\bwithInstanceLockOnly\(/,
+  allowed: {
+    [WRITE_DOOR]: { reason: 'where it is written', matches: 1 },
+    'packages/quilltap/lib/dbkey-restore.js': { reason: 'runs when no key opens the databases, so it cannot read the version', matches: 1 },
+  },
+  catches: ['return withInstanceLockOnly(dataDir, work);'],
+  passes: ["withWriteSession(ctx, { purpose: 'copy' }, work);"],
+});
+
+defineFence({
+  ...CLI,
+  name: 'only a backup opens a write session that does not check the version',
+  door: "withWriteSession (lib/write-door.js) with the purpose 'change'",
+  find: /\bpurpose:(?!\s*'change')/,
+  allowed: { 'packages/quilltap/lib/db-commands.js#cmdBackup': { reason: 'a backup changes nothing in the instance', matches: 1 } },
+  catches: ["withWriteSession(ctx, { purpose: 'copy' }, work);", 'withWriteSession(ctx, { purpose: why }, work);'],
+  passes: ["withWriteSession(ctx, { purpose: 'change' }, work);"],
 });
 
 describe('CLI tests', () => {

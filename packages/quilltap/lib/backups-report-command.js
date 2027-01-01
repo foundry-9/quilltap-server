@@ -190,10 +190,7 @@ function tableExists(db, name) {
 /** What a main-database backup records about the versions that opened it. */
 function readMainEvidence(db) {
   const evidence = { stamp: null, latestMigration: null, createdBy: null, migrationsRecorded: 0, pending: null };
-  if (tableExists(db, 'instance_settings')) {
-    const row = db.prepare(`SELECT "value" FROM "instance_settings" WHERE "key" = 'highest_app_version'`).get();
-    evidence.stamp = row ? row.value : null;
-  }
+  evidence.stamp = cliCore().readHighestAppVersion(db);
   if (tableExists(db, 'migrations_state')) {
     const latest = db.prepare(
       'SELECT quilltapVersion AS version, completedAt AS at FROM migrations_state ORDER BY completedAt DESC LIMIT 1',

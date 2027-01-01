@@ -5,7 +5,7 @@
  *
  * A statement that reads runs on a read-only connection. One that changes
  * anything is destructive (spec 4.17 CLI surface, §5.5): it holds the
- * instance lock, and without --write it runs inside a transaction that is
+ * instance lock (./write-door.js), and without --write it runs inside a transaction that is
  * rolled back, so the preview reports what it would change and changes
  * nothing; the dispatcher's guard (`ctx.confirmWrite`) then decides. What else
  * changes with the statement (a cascade, a trigger) is the core's to measure
@@ -22,6 +22,7 @@ const {
 } = require('./db-helpers');
 const { out } = require('./cli/output');
 const { CliError } = require('./cli/errors');
+const { withWriteSession } = require('./write-door');
 
 /** The server's own modules, bundled for the CLI; loaded on first use. */
 function cliCore() {
@@ -57,17 +58,17 @@ function requireDbFile(dbPath) {
 }
 
 /**
- * Open one database through the one shared opener. It picks the
+ * Open one database to read, through the one shared opener. It picks the
  * SQLCipher-capable build and prepares the connection as the server does:
  * qt_text() on every database (without it raw SQL cannot read inside a
  * compressed text column, and a write to chat_messages fails outright because
  * the search-index triggers call it, bug 162) and REGEXP on the LLM logs
- * (#503).
+ * (#503). One that will be written to comes from the write door.
  */
-function open(dataDir, pepper, which, { readonly }) {
+function openReadOnly(dataDir, pepper, which) {
   const spec = DATABASES[which];
   return openEncryptedDb(dbPathOf(dataDir, which), pepper, {
-    readonly,
+    readonly: true,
     friendlyName: spec.friendlyName,
     connection: spec.connection,
   });
@@ -288,7 +289,7 @@ async function sql(input, ctx) {
 
   // First, on a read-only connection: a statement that only reads runs here.
   {
-    const db = open(dataDir, pepper, which, { readonly: true });
+    const db = openReadOnly(dataDir, pepper, which);
     try {
       let stmt;
       try {
@@ -313,11 +314,10 @@ async function sql(input, ctx) {
 
   // A statement that changes data: destructive (§5.5).
   ctx.refuseIfReadOnly('destructive', 'with a statement that changes data');
-  const { acquireWriteLock, releaseWriteLock } = require('./lock-helpers');
-  acquireWriteLock(dataDir);
-  try {
+  const { connection } = DATABASES[which];
+  return withWriteSession({ dataDir, pepper }, { purpose: 'change' }, async ({ openForWrite }) => {
     if (!input.flags.write) {
-      const db = open(dataDir, pepper, which, { readonly: false });
+      const db = openForWrite(connection);
       let preview;
       try {
         preview = { statement, database: which, ...previewStatement(db, statement) };
@@ -333,7 +333,7 @@ async function sql(input, ctx) {
       }
       if (!(await ctx.confirmWrite(preview))) return ctx.dryRun(preview);
     }
-    const db = open(dataDir, pepper, which, { readonly: false });
+    const db = openForWrite(connection);
     try {
       let res;
       try {
@@ -345,9 +345,7 @@ async function sql(input, ctx) {
     } finally {
       db.close();
     }
-  } finally {
-    releaseWriteLock(dataDir);
-  }
+  });
 }
 
 /** `db tables`: the table names of one database. */
@@ -355,7 +353,7 @@ async function tables(input, ctx) {
   const which = input.flags.database || 'main';
   const { dataDir, pepper } = await instanceKey(ctx);
   requireDbFile(dbPathOf(dataDir, which));
-  const db = open(dataDir, pepper, which, { readonly: true });
+  const db = openReadOnly(dataDir, pepper, which);
   try {
     const names = tableNames(db);
     if (!out().json) for (const t of names) out().line(t);
@@ -383,7 +381,7 @@ async function count(input, ctx) {
   for (const which of order) {
     const dbPath = dbPathOf(dataDir, which);
     if (!fs.existsSync(dbPath)) continue;
-    const db = open(dataDir, pepper, which, { readonly: true });
+    const db = openReadOnly(dataDir, pepper, which);
     try {
       if (!tableNames(db).includes(table)) continue;
       const row = db.prepare(`SELECT count(*) AS count FROM "${table.replace(/"/g, '""')}"`).get();
@@ -493,19 +491,17 @@ async function repl(input, ctx) {
   const { dataDir, pepper } = await instanceKey(ctx);
   const dbPath = dbPathOf(dataDir, which);
   requireDbFile(dbPath);
-  const { acquireWriteLock, releaseWriteLock } = require('./lock-helpers');
-  if (writable) acquireWriteLock(dataDir);
-  try {
-    const db = open(dataDir, pepper, which, { readonly: !writable });
+  const session = async (db) => {
     try {
       await runRepl(db, { dbPath, writable });
       return null;
     } finally {
       db.close();
     }
-  } finally {
-    if (writable) releaseWriteLock(dataDir);
-  }
+  };
+  if (!writable) return session(openReadOnly(dataDir, pepper, which));
+  return withWriteSession({ dataDir, pepper }, { purpose: 'change' }, ({ openForWrite }) =>
+    session(openForWrite(DATABASES[which].connection)));
 }
 
 module.exports = { handlers: { sql, tables, count, repl }, DATABASES, previewStatement, runRepl, stripLeadingComments };

@@ -55,20 +55,6 @@ import { injectHealth } from './health';
                 the newer edition has begun to alter is not one this edition can safely
                 read.
               </li>
-              <li>
-                If you are quite certain you know what you are doing and have a backup,
-                you may adjust the stored version via the CLI. First stop Quilltap entirely
-                — the CLI will not write while a running server holds the instance lock —
-                then run:<br />
-                <code class="qt-code-inline text-xs mt-1 inline-block">
-                  npx quilltap db sql "UPDATE instance_settings SET value = '{{ block.currentVersion }}' WHERE key = 'highest_app_version';" --write
-                </code>
-                <br />
-                <span class="text-xs">
-                  For an instance outside the usual place, add <code class="qt-code-inline">--instance &lt;name&gt;</code>&ngsp;
-                  or <code class="qt-code-inline">--data-dir &lt;path&gt;</code>. Then start Quilltap again.
-                </span>
-              </li>
             </ol>
           </div>
 

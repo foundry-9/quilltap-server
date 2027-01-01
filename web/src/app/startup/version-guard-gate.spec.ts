@@ -48,12 +48,9 @@ describe('qt-version-guard-gate', () => {
     expect(text).toContain('To set things right:');
     expect(text).toContain('Upgrade to Quilltap v5.2.1 or newer. This is by far the most civilised course of action.');
     expect(text).toContain('three database files of the same vintage from data/backups/, or restore a Backup & Restore download');
-    expect(text).toContain(
-      `npx quilltap db sql "UPDATE instance_settings SET value = '5.0.0' WHERE key = 'highest_app_version';" --write`,
-    );
-    expect(text).toContain(
-      'For an instance outside the usual place, add --instance <name> or --data-dir <path>. Then start Quilltap again.',
-    );
+    // The page offers no command: the only ways back are the newer edition and a backup.
+    expect(text).not.toContain('db sql');
+    expect(text).not.toContain('highest_app_version');
     expect(text).toContain('This page will dismiss automatically should the situation resolve itself.');
     expect(element.querySelector('strong')?.textContent).toBe('v5.2.1');
     expect(element.querySelector('.qt-pretheme-bg')?.className).toContain('fixed inset-0');

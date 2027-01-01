@@ -289,8 +289,10 @@ function openEncryptedDb(dbPath, pepper, { readonly = true, friendlyName = 'data
     core.prepareConnection(db, spec, pepper || null);
   } catch (err) {
     db.close();
-    throw new CliError('DB_OPEN_FAILED', `Cannot open ${friendlyName}: ${err.message}\n` +
+    const failure = new CliError('DB_OPEN_FAILED', `Cannot open ${friendlyName}: ${err.message}\n` +
       'The database may be encrypted with a different key, or the .dbkey file may be missing.');
+    failure.cause = err;
+    throw failure;
   }
 
   return db;

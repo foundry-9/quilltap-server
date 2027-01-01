@@ -45,7 +45,7 @@ const INSTANCE_SETTINGS_SQL =
 /** Files besides the module (and `migrations/`, outside these roots) that may, and why. */
 const SQL_ALLOWED: Record<string, string> = {
   'lib/startup/version-guard.ts': 'runs before the backend exists, on its own connection',
-  'web/src/app/startup/version-guard-gate.ts': 'a command shown to the operator, not a query the server runs',
+  'lib/startup/highest-app-version.ts': "the version guard's read, which the CLI shares; the CLI's core may not reach lib/instance-settings",
 }
 
 /** The functions of the module's index that may call each writing primitive, and why a scalar may skip the patch door. */
