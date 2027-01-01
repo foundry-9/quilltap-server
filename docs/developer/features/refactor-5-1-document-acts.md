@@ -106,7 +106,7 @@ Read in the code on HEAD. "Run" means the pure function was called from a scratc
 | L192 (#1617) | medium | One unreadable subfolder silently ends a whole listing or search | the same two walks | traced | S10.P6 |
 | L193 | medium | Document Mode's delete and the delete tools remove a file in use without asking about or clearing its uses | `lib/documents/core/delete.ts` `deleteDocument`; its callers `handleDeleteFile`, `handleDeleteBlob`, `deleteDocumentResponse` | traced | S10.P15 |
 | L194 (#1630) | low | Errors tell a model to use the listing tool where that tool is withheld | `lib/doc-edit/path-resolver.ts` `resolveDocumentStorePath`; `DE/document-ui-handlers.ts` `handleOpenDocument` | traced | S10.P9 |
-| L195 | low | Reading a text file that is not UTF-8 returns damaged text without saying so | `lib/mount-index/read-file.ts` `readMountFile` | traced | S10.P7 |
+| L195 (#1639) | low | Reading a text file that is not UTF-8 returns damaged text without saying so | `lib/mount-index/read-file.ts` `readMountFile` | traced | S10.P7 |
 | L196 (#1563) | low | A picture can be saved into an archived character's vault | `lib/photos/save-image-to-album.ts` `saveImageToAlbum`; `lib/photos/character-gallery-service.ts` `saveToCharacterGallery` | traced | S10.P8 |
 | L197 (#1585) | low | A failed Writing Assistant save leaves an empty file that blocks the next try | `server/routes/v1/brahma-console/[id]/route.ts`, the `save-output` action | traced | S10.P3 |
 | L311 (#1240) | low | The heading tools cannot find the first heading of a file saved with a byte order mark | `lib/doc-edit/markdown-parser.ts` `parseHeadingTree` | run | S10.P26 |
@@ -1109,5 +1109,35 @@ Left as they are:
 - **Text that is not a tool's own answer names tools without asking**, and no row has it yet: Prospero's whisper about a character's vault and group stores (`doc_list_files`, `search`, `doc_copy_file`), the Librarian's notes about opened documents and pictures, the fixed descriptions of tools (`doc_delete_folder` and `project_info` name `doc_list_files`), the notice for a call that was cut off (`requested-tool-calls.ts` names `doc_str_replace`), and the consoles' table of other tools to try (`loop-guard.ts`). The help page first said that no message names a tool that is switched off; it now claims this only for the document tools' own messages, and says that other text may.
 - **`applyEffectCeilingToTools`** (`streaming.service.ts`) and `offerWithinCeiling` apply one rule in two places.
 - **A stand-in model with a smaller tool budget** may be offered fewer tools than the turn's offer says. The permit goes by the same offer, so the call it is told to make is run.
+
+### S10.P7 — 2027-01-01
+
+L195 was reproduced and is fixed, and so was the candidate about `quilltap stores read --json`. Nothing was struck. On the old code 8 of the 14 new cases of `not-utf8-files.integration.test.ts` failed, 2 of the 3 new cases of `docs-output.test.js`, and the new case of `document-viewer.spec.ts`. The other cases hold what must not change.
+
+Landed as planned: `notUtf8` on the answer of `readMountFile`; the JSON `PUT` refuses text with a replacement character over a file that is not valid UTF-8, and takes bytes and text without one; the document viewer says that some characters could not be read, for plain text, Markdown and diagrams, and so in the Salon's Document pane, which hosts it; `stores read --json` gives such a file as binary. S9.P4's and S16.P1's changes to `docs-commands.js` had landed and are kept.
+
+Departures and additions:
+
+- **The refusal is in `storeMountFile`,** not in the route. The route says that the bytes came as text (`sentAsText`). On disk the question is asked again just before the file changes, with the check of the modification time.
+- **A code of its own, `NOT_UTF8` (400),** so that a client does not take it for a file that changed meanwhile (`409 CONFLICT`, whose cure is to reload or write over it).
+- **`--rendered` gives text with a flag.** It was asked for as text, and gave the damaged text without a word. Its record has `notUtf8: true` and there is a `NOT_UTF8` warning.
+- **`isValidUtf8` is in a module of its own** (`lib/mount-index/valid-utf8.ts`), which `path-utils.ts` exports again, so that the CLI runs the server's test from its core bundle.
+- **An upload that a folder store keeps in the database** counts as the file there. A write over it would have put the damaged text on disk in front of it.
+
+The five questions:
+
+1. *What changes while it runs?* On disk the file is read again just before it is replaced. In a database store one is read before the write; `expected_mtime` covers a change in between, as for every write.
+2. *What does a failed step leave?* A read of the file there that fails ends the write with nothing changed. "No such file", and a folder at the path, are left to the write to answer.
+3. *Who else writes or reads?* Every JSON `PUT` comes this way: Pascal's Workbench, the saved settings of a custom tool, a script. The Workbench shows the refusal's sentence. Document Mode, the `doc_*` tools, theme drafts and search and replace write through the core, which refused already. The CLI sends bytes.
+4. *Where else does it run?* The other callers of `storeMountFile` pass bytes and are not asked. The viewer also runs in a window of its own.
+5. *Zero, two, many, huge?* An empty file is valid. The file there is read only when the text has a replacement character. A person who means to write that character over such a file sends the text as `base64`.
+
+Left as they are:
+
+- **Pascal's Workbench and the loader of custom tools** do not say that a definition they opened is not UTF-8. The Workbench's save is refused while the damage is in it; **Duplicate** makes a new file with the damaged text, and the original stays whole.
+- **The values of a saved tool preset** are taken from such a file as they decode.
+- **`quilltap stores grep`** searches and prints such a file as it decodes, as `doc_grep` does.
+- **`doc_read_file`** has `notUtf8` from the core and does not pass it on (by reading): its text has the replacement characters, and an edit is refused in words.
+- The live pass in the browser is deferred.
 
 The two high items (L186, L187) are P1 and P2, which need nothing, so neither waits for the foundation.

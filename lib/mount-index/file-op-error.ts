@@ -18,6 +18,7 @@ export type FileOpErrorCode =
   | 'MOUNT_NOT_FOUND'
   | 'INVALID_PATH'
   | 'UNSUPPORTED'
+  | 'NOT_UTF8'
   | 'VERIFY_FAILED'
   | 'CONFLICT';
 
@@ -27,6 +28,7 @@ const STATUS: Record<FileOpErrorCode, RefusalStatus> = {
   MOUNT_NOT_FOUND: 404,
   INVALID_PATH: 400,
   UNSUPPORTED: 400,
+  NOT_UTF8: 400,
   VERIFY_FAILED: 500,
   CONFLICT: 409,
 };

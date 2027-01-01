@@ -50,6 +50,9 @@ export { STORE_OUT_OF_SIGHT, storeIsFrozen, storeMayBeRead, storeOutOfSight } fr
 // looks up itself.
 export { normaliseRelativePath } from '@/lib/mount-index/relative-path';
 
+// Whether a file's bytes are text, for what the CLI reads from a folder itself.
+export { isValidUtf8 } from '@/lib/mount-index/valid-utf8';
+
 // Store path equality and folder membership in SQL, for the CLI's mount-index
 // lookups and listings.
 export {

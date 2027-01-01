@@ -1239,7 +1239,8 @@ function ttyGuard(fileType, flags, label) {
  * is a string for text (`encoding: 'utf8'`) and for `--base64`
  * (`encoding: 'base64'`); for binary bytes it is a Buffer (`encoding:
  * 'binary'`), which the envelope prints as `{ blob: { bytes } }`, with the
- * bytes under `--blobs base64|hex`.
+ * bytes under `--blobs base64|hex`. A text file on disk that is not valid
+ * UTF-8 is binary too; its `--rendered` text carries `notUtf8: true`.
  */
 function readRecord(mount, relativePath, fields) {
   return { store: { id: mount.id, name: mount.name }, path: relativePath, ...fields };
@@ -1319,7 +1320,7 @@ function readRaw(db, mount, relativePath, flags) {
     }
     if (out().json) {
       const bytes = fs.readFileSync(fullPath);
-      return record(isText ? bytes.toString('utf8') : bytes);
+      return record(isText && cliCore().isValidUtf8(bytes) ? bytes.toString('utf8') : bytes);
     }
     // Stream with backpressure so a huge file is never held in memory.
     return out().streamFrom(fs.createReadStream(fullPath)).then(() => null);
@@ -1368,13 +1369,17 @@ function readRendered(db, mount, relativePath) {
   }
 
   const storedPath = file.relativePath;
-  const emit = (text) => {
+  const emit = (text, { notUtf8 = false } = {}) => {
+    if (notUtf8) {
+      out().warn('NOT_UTF8', `${storedPath} is not saved as UTF-8 text: each character that could not be read is shown as \uFFFD. Leave out --rendered for the file's own bytes.`);
+    }
     if (out().json) {
       return readRecord(mount, storedPath, {
         fileType: file.fileType,
         source: file.source,
         rendered: true,
         encoding: 'utf8',
+        ...(notUtf8 ? { notUtf8: true } : {}),
         content: text,
       });
     }
@@ -1396,7 +1401,8 @@ function readRendered(db, mount, relativePath) {
   if (file.source === 'filesystem' && isTextFileType(file.fileType)) {
     const fullPath = pathOnDisk(mount, storedPath);
     if (fs.existsSync(fullPath)) {
-      return emit(fs.readFileSync(fullPath, 'utf8'));
+      const bytes = fs.readFileSync(fullPath);
+      return emit(bytes.toString('utf8'), { notUtf8: !cliCore().isValidUtf8(bytes) });
     }
   }
 

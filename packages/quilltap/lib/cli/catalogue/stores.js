@@ -138,7 +138,8 @@ module.exports = [
     details:
       'A binary file is not printed to a terminal unless --force is given; redirect it to a file instead. ' +
       '--base64 fetches the raw bytes from the running server. With --json the content is in data.content: ' +
-      'text as a string, binary bytes as a blob (add --blobs base64 for the bytes), --base64 as a base64 string.',
+      'text as a string, binary bytes as a blob (add --blobs base64 for the bytes), --base64 as a base64 string. ' +
+      'A text file on disk that is not UTF-8 is given as binary; with --rendered it is given as text marked notUtf8.',
     args: [MOUNT, PATH],
     flags: [
       { name: 'rendered', type: 'boolean', summary: 'Print the extracted plain text' },

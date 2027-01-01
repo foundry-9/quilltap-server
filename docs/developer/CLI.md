@@ -507,7 +507,9 @@ and nothing in the CLI matches a store name in SQL. The previews, `stores ls`, `
 `stores read` and `stores write` clean a typed store path through `cleanStorePath`
 (`docs-commands.js`), and nothing in the CLI tidies one by hand: it runs the server's
 `normaliseRelativePath` (`lib/mount-index/relative-path.ts`) and turns `INVALID_PATH` into a usage
-error (exit 2) in the server's words (#1034). Path equality and folder membership in the CLI's SQL
+error (exit 2) in the server's words (#1034). Whether a file that `stores read` takes from a folder is
+text is the server's `isValidUtf8` (`lib/mount-index/valid-utf8.ts`), never a decode that replaces
+what it cannot read without a word (L195). Path equality and folder membership in the CLI's SQL
 come from `store-path-sql.ts` through the core bundle, so letter case (A to Z) does not matter and
 `_` and `%` in a folder name are literal. `maintenance` takes its windows from
 `retention-windows.ts`, and `status` reads the stale-chat window from the `dataRetention` setting

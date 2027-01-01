@@ -90,6 +90,8 @@ Add `--base64` to `read` to fetch the file through the server, which is useful f
 
 `export` writes every file in the store into the folder you name, creating the folder if it does not exist. It is a one-way copy of the files only. It does not keep timestamps, empty folders or descriptions. To keep a store and a folder matching in both directions, use `quilltap stores sync`.
 
+A text file in a folder that was not saved as UTF-8 (for example, one in an older Windows or Latin-1 encoding) is printed byte for byte by `read`. With `--json` it is reported as a binary file, so add `--blobs base64` to get its contents. With `--rendered` you get text in which each character that could not be read appears as `�`, along with a warning.
+
 ## Searching
 
 ```text

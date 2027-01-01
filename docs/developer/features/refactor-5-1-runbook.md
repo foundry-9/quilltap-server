@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 216 of 552 rows have landed; the last is S12.P10 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 217 of 552 rows have landed; the last is S10.P7 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -203,7 +203,7 @@ Medium and low faults in the document tools, in what they read, and in the CLI.
 | S10.P4 | One document, one open row |  | B |  | L188 (#1598) | 2027-01-01 |
 | S10.P5 | Listing and searching match paths by the store's rules |  | B |  | L189 (#1603), L190 (#1604) | 2027-01-01 |
 | S10.P6 | Listing and searching say what they could not read |  | B |  | L191 (#1616), L192 (#1617) | 2027-01-01 |
-| S10.P7 | A file that is not UTF-8 says so |  | B W C | deferrable | L195 | |
+| S10.P7 | A file that is not UTF-8 says so |  | B W C | deferrable | L195 (#1639) | 2027-01-01 |
 | S10.P9 | An error names only tools the model has |  | B |  | L194 (#1630) | 2027-01-01 |
 | S1.P4 | Stores, names and owners | S1.P1 | B |  | L016 (#1572), L017 (#1573), L024 (#1574), L030 (struck: fixed by S1.P10), L032 (#1575) | 2026-12-31 |
 | S1.P6 | Help pages and history files |  | B |  | L026 (#1534), L027 (#1535), L028 (#1536) | 2026-12-31 |
@@ -1044,6 +1044,7 @@ Two more faults came out of these passes, each with a follow-up row: a backup le
 
 **Still waiting:**
 
+- **S10.P7** — On the scratch instance, put a text file saved as Latin-1 into a folder store and open it in the Scriptorium's viewer: the notice that some characters could not be read is there, and a save from Pascal's Workbench of such a tool file is refused with its reason.
 - **S13.P29** — No pass is required, but on the next scratch-instance pass search for a very common word and check that **Messages** reads `100+` and the end of its list says there are more.
 - **S5.P6** — On the scratch instance, replace a picture in the Library under the same name, reload the page, and check that the tile, the viewer and the download all give the new picture.
 - **S13.P7** — Run `quilltap recall-replay` on the scratch instance over the same turns, at the commit before this row and after it; the delivered memories should be the same, or each difference explained in section 9.
@@ -1139,3 +1140,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2027-01-01 — S7.P9 landed with no rework. A Storyteller round answers the context of the last turn that saved a line, so a last speaker who passed, failed or was stopped no longer costs the round its memories, summary and scene. The pause is read again as a turn closes (`readPauseNow`), so a Resume during a reply lets the chain go on; a failed read keeps the pause the turn began with. Decided during the run: the scene and the render follow a round in which anybody spoke; a round that was played and cannot be closed logs the error and goes on to its after-round work. What it left is #1634.
 - 2027-01-01 — S14.P5 landed from a hand-off, the second built from a brief written without building the row. One reader; the brief's tests came back unchanged and nothing was blocking. The brief had missed a fence (`room-busy-chokepoint.test.ts`), so the tool stopped and asked the owner before adding an allowance, which the reader judged right. Decided in the brief: every autonomous room that arrives as a copy is stopped and named in a warning; on a Replace only a room that was running changes. What it left is #1636.
 - 2027-01-01 — S12.P10 landed from a hand-off, the third built from a brief written without building the row. One reader, nothing blocking. What the brief had missed: an older test outside the block it replaced calls the changed function; and the analysis's own 0.7 and 1 are labelled as estimates, so "only a figure a model suggested" is not wholly true until S12.P21. What it left is #1638.
+- 2027-01-01 — S10.P7 landed with no rework; its pass in a browser is deferred. Decided during the run: the refusal is in `storeMountFile`, asked again just before a file on disk changes, with a code of its own (`NOT_UTF8`, 400) so that a client does not take it for a conflict and offer to write over the file; `stores read --rendered` of such a file in a folder gives text with a flag and a warning; an upload a folder store keeps in the database counts as the file there. What it left is #1640.

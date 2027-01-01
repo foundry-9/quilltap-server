@@ -204,6 +204,7 @@ module.exports = {
       source: str,
       rendered: { type: 'boolean' },
       encoding: { enum: ['utf8', 'binary', 'base64'] },
+      notUtf8: { type: 'boolean' },
       content: { anyOf: [str, blob] },
     },
   },

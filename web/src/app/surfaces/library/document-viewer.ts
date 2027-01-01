@@ -45,6 +45,11 @@ export class DocumentDownload {
   imports: [DiagramFileView, FilePreviewDocx, FilePreviewFallback, FilePreviewImage, FilePreviewPdf, FilePreviewText],
   host: { class: 'contents' },
   template: `
+    @if (damaged()) {
+      <div class="qt-alert-warning text-sm mb-4" role="note">
+        Some characters in this file could not be read: it was set down in an encoding other than UTF-8, and a � stands in for each. The file itself is unharmed, and Download fetches it exactly as it was written.
+      </div>
+    }
     @switch (kind()) {
       @case ('image') {
         <qt-file-preview-image [file]="file()" [fileUrl]="url()" />
@@ -60,18 +65,18 @@ export class DocumentDownload {
         <qt-file-preview-docx [html]="rendered.data() ?? null" [loading]="rendered.isLoading()" [error]="documentError()" />
       }
       @case ('diagram') {
-        <qt-diagram-file-view [path]="entry().relativePath" [content]="text.data() ?? null" [loading]="text.isLoading()" [error]="textError()" />
+        <qt-diagram-file-view [path]="entry().relativePath" [content]="text.data()?.content ?? null" [loading]="text.isLoading()" [error]="textError()" />
       }
       @case ('markdown') {
         @defer (on immediate) {
-          <qt-file-preview-text [file]="file()" [content]="text.data() ?? null" [loading]="text.isLoading()" [error]="textError()" />
+          <qt-file-preview-text [file]="file()" [content]="text.data()?.content ?? null" [loading]="text.isLoading()" [error]="textError()" />
         } @placeholder {
           <div class="animate-pulse qt-text-secondary p-6">Opening the file…</div>
         }
       }
       @case ('text') {
         @defer (on immediate) {
-          <qt-file-preview-text [file]="file()" [content]="text.data() ?? null" [loading]="text.isLoading()" [error]="textError()" />
+          <qt-file-preview-text [file]="file()" [content]="text.data()?.content ?? null" [loading]="text.isLoading()" [error]="textError()" />
         } @placeholder {
           <div class="animate-pulse qt-text-secondary p-6">Opening the file…</div>
         }
@@ -95,10 +100,12 @@ export class DocumentViewer {
       queryKey: queryKeys.mountPoints.content(mountPointId, relativePath),
       queryFn: ({ signal }: { signal: AbortSignal }) =>
         // A text file stored as a blob reads as base64 by default; the viewer wants its text.
-        apiFetch<{ content: string }>(`${buildMountFileItemUrl(mountPointId, relativePath)}?encoding=utf-8`, { signal }).then((r) => r.content),
+        apiFetch<{ content: string; notUtf8?: true }>(`${buildMountFileItemUrl(mountPointId, relativePath)}?encoding=utf-8`, { signal }),
       enabled: ['markdown', 'text', 'diagram'].includes(this.kind()),
     };
   });
+  /** The text shown has replacement characters for what did not decode (L195). */
+  protected readonly damaged = computed(() => this.text.data()?.notUtf8 === true);
   protected readonly rendered = injectQuery(() => {
     const { mountPointId, relativePath } = this.entry();
     return {

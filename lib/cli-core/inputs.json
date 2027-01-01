@@ -31,6 +31,7 @@
   "lib/mount-index/store-ref.ts",
   "lib/mount-index/stored-blob-path.ts",
   "lib/mount-index/unique-mount-point-name.ts",
+  "lib/mount-index/valid-utf8.ts",
   "lib/paths/instance-root.ts",
   "lib/process/withheld-env.ts",
   "lib/schemas/job-status-sets.ts",

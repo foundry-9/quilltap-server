@@ -3,7 +3,9 @@
  * was read from it has replacement characters in it, and writing that back
  * would put them in the file. Document Mode opens it read-only, the character
  * tools and a save are refused in words, and Search & Replace leaves it alone
- * and says so. A real instance, a real folder and the real doors.
+ * and says so. The store's own file route flags the text it gives, and takes no
+ * text with replacement characters over such a file (L195). A real instance, a
+ * real folder and the real doors.
  */
 
 import '../../../helpers/real-instance-mocks';
@@ -12,9 +14,14 @@ import os from 'os';
 import path from 'path';
 
 import { startRealInstance, type RealInstance } from '../../../helpers/real-instance';
+import { getServerSession } from '@/lib/auth/session';
+import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { getRepositories } from '@/lib/repositories/factory';
+import { startupState } from '@/lib/startup/startup-state';
+import { GET, PUT } from '@/server/routes/v1/mount-points/[id]/files/[...path]/route';
 import { DocumentEncodingError, readDocument, readDocumentForEdit, writeDocument } from '@/lib/documents/core';
 import { openDocumentFile, resolveOperatorDocPathInStore, writeDocumentFile, STANDALONE_ACCESS_CONTEXT } from '@/lib/documents/operator-doc-actions';
+import { readMountFileBytes } from '@/lib/mount-index/read-file';
 import { processMountFile } from '@/lib/mount-index/scanner';
 import { storeMountFile } from '@/lib/mount-index/store-file';
 import { storeDocumentsHandler } from '@/lib/search-replace/global/store-documents';
@@ -51,8 +58,27 @@ const blobBytes = async (relativePath: string) => {
   return blob && blobs.readData(blob.id);
 };
 
+/** The store's file route, as the Library and a script call it. */
+const fileRoute = async (method: 'GET' | 'PUT', storeId: string, relativePath: string, { query = '', body }: { query?: string; body?: object | FormData } = {}) => {
+  const res = await (method === 'GET' ? GET : PUT)(
+    new Request(`http://localhost:3000/api/v1/mount-points/${storeId}/files/${relativePath}${query}`, {
+      method,
+      ...(body instanceof FormData ? { body } : body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
+    }),
+    { params: Promise.resolve({ id: storeId, path: relativePath.split('/') }) } as never,
+  );
+  return { status: res.status, body: await res.json() };
+};
+
 beforeAll(async () => {
   instance = await startRealInstance('not-utf8');
+  const { users } = getRepositories();
+  if (!(await users.findById(SINGLE_USER_ID))) {
+    await users.create({ username: 'operator' } as never, { id: SINGLE_USER_ID } as never);
+  }
+  // The routes ask the start-up stand-in one thing jest.setup.ts leaves out.
+  Object.assign(startupState, { areMigrationsComplete: () => true });
+  jest.mocked(getServerSession).mockResolvedValue({ user: { id: SINGLE_USER_ID } } as never);
   workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'not-utf8-work-'));
   folderStore = await makeStore('Kitchen', 'filesystem', workDir);
   databaseStore = await makeStore('Pantry', 'database');
@@ -149,4 +175,105 @@ it('a UTF-8 file with accents, and one with a byte-order mark, are edited as bef
     await writeDocument(resolved, `${read.content}more\n`, read.mtime);
     expect(await fs.readFile(absolute, 'utf-8')).toBe(`${content}more\n`);
   }
+});
+
+describe("the store's file route (L195)", () => {
+  let held = 0;
+  /** A file that is not UTF-8 in either kind of store, and how to see its bytes. */
+  const places = [
+    ['on disk', async () => {
+      const absolute = await put('menus.txt', LATIN);
+      return { storeId: folderStore, file: 'menus.txt', bytes: () => fs.readFile(absolute) };
+    }],
+    ['an upload in a database store', async () => {
+      await storeMountFile({ mountPointId: databaseStore, relativePath: 'menus.txt', data: LATIN, force: true, enqueueEmbedding: false });
+      return { storeId: databaseStore, file: 'menus.txt', bytes: () => blobBytes('menus.txt') };
+    }],
+    ['an upload that a folder store keeps in the database', async () => {
+      // A write over such an upload makes a file on disk beside it, so each has a name of its own.
+      const file = `held-${(held += 1)}.txt`;
+      await storeMountFile({ mountPointId: folderStore, relativePath: file, data: LATIN, assetStorage: 'database', enqueueEmbedding: false });
+      return { storeId: folderStore, file, bytes: async () => (await readMountFileBytes(folderStore, file)).bytes };
+    }],
+  ] as const;
+
+  it.each(places)('flags the text it gives: %s', async (_where, make) => {
+    const { storeId, file } = await make();
+    expect(await fileRoute('GET', storeId, file, { query: '?encoding=utf-8' }))
+      .toMatchObject({ status: 200, body: { encoding: 'utf-8', notUtf8: true, content: expect.stringContaining('two eggs') } });
+  });
+
+  it.each(places)('changes nothing when that text is put back with force: %s', async (_where, make) => {
+    const { storeId, file, bytes } = await make();
+    const read = await fileRoute('GET', storeId, file, { query: '?encoding=utf-8' });
+    for (const more of [{}, { expected_mtime: read.body.mtime }]) {
+      const answer = await fileRoute('PUT', storeId, file, { body: { content: read.body.content, force: true, ...more } });
+      expect(answer).toMatchObject({ status: 400, body: { code: 'NOT_UTF8', error: expect.stringMatching(/not saved as UTF-8.*Nothing was written/) } });
+      expect(await bytes()).toEqual(LATIN);
+    }
+  });
+
+  it.each(places)('takes text without one, and bytes in either form: %s', async (_where, make) => {
+    const clean = 'crème brûlée, three eggs\n';
+    const damaged = Buffer.from('cr\uFFFDme, three eggs\n');
+
+    const typed = await make();
+    expect((await fileRoute('PUT', typed.storeId, typed.file, { body: { content: clean, force: true } })).status).toBe(200);
+    expect((await readMountFileBytes(typed.storeId, typed.file)).bytes.toString()).toBe(clean);
+
+    const encoded = await make();
+    expect((await fileRoute('PUT', encoded.storeId, encoded.file, { body: { content: damaged.toString('base64'), encoding: 'base64', force: true } })).status).toBe(200);
+    expect((await readMountFileBytes(encoded.storeId, encoded.file)).bytes).toEqual(damaged);
+
+    const uploaded = await make();
+    const form = new FormData();
+    form.append('file', new File([damaged], uploaded.file, { type: 'text/plain' }));
+    form.append('force', 'true');
+    expect((await fileRoute('PUT', uploaded.storeId, uploaded.file, { body: form })).status).toBe(200);
+    expect((await readMountFileBytes(uploaded.storeId, uploaded.file)).bytes).toEqual(damaged);
+  });
+
+  it('says nothing of a file that is UTF-8, or that is given as base64', async () => {
+    await put('soup.txt', 'crème, and a real \uFFFD\n');
+    await put('menus.txt', LATIN);
+    expect((await fileRoute('GET', folderStore, 'soup.txt')).body).not.toHaveProperty('notUtf8');
+    expect((await fileRoute('GET', folderStore, 'menus.txt', { query: '?encoding=base64' })).body).not.toHaveProperty('notUtf8');
+  });
+
+  it('flags a window of lines that holds none of the damage: the flag is of the file', async () => {
+    await put('long.txt', Buffer.concat([Buffer.from('plain\n'), LATIN]));
+    expect((await fileRoute('GET', folderStore, 'long.txt', { query: '?offset=0&limit=1' })).body).toMatchObject({ content: 'plain', notUtf8: true });
+  });
+
+  it('takes a replacement character over a UTF-8 file, and into a new one', async () => {
+    for (const storeId of [folderStore, databaseStore]) {
+      const note = 'the mark \uFFFD, explained\n';
+      expect((await fileRoute('PUT', storeId, 'mark.txt', { body: { content: note } })).status).toBe(200);
+      expect((await fileRoute('PUT', storeId, 'mark.txt', { body: { content: `${note}more\n`, force: true } })).status).toBe(200);
+      expect((await readMountFileBytes(storeId, 'mark.txt')).bytes.toString()).toBe(`${note}more\n`);
+    }
+  });
+
+  it('answers as before where no write could land: a file there without force, and a folder', async () => {
+    const absolute = await put('menus.txt', LATIN);
+    await fs.mkdir(path.join(workDir, 'courses.txt'), { recursive: true });
+    const content = 'cr\uFFFDme\n';
+    expect(await fileRoute('PUT', folderStore, 'menus.txt', { body: { content } })).toMatchObject({ status: 409, body: { code: 'DEST_EXISTS' } });
+    expect(await fs.readFile(absolute)).toEqual(LATIN);
+    const plain = await fileRoute('PUT', folderStore, 'courses.txt', { body: { content: 'plain', force: true } });
+    expect(await fileRoute('PUT', folderStore, 'courses.txt', { body: { content, force: true } })).toEqual(plain);
+  });
+
+  it('writes nothing when the file there cannot be read', async () => {
+    const absolute = await put('menus.txt', LATIN);
+    const readFile = fs.readFile;
+    const failing = jest.spyOn(fs, 'readFile').mockImplementation((async (file: never, ...rest: never[]) => {
+      if (String(file).endsWith('menus.txt')) throw Object.assign(new Error('EIO: i/o error, read'), { code: 'EIO', errno: -5, syscall: 'read' });
+      return readFile(file, ...rest);
+    }) as never);
+    const answer = await fileRoute('PUT', folderStore, 'menus.txt', { body: { content: 'cr\uFFFDme\n', force: true } });
+    failing.mockRestore();
+    expect(answer.status).toBe(500);
+    expect(await fs.readFile(absolute)).toEqual(LATIN);
+  });
 });

@@ -42,7 +42,8 @@ import type { DocMountFile, DocMountFileLinkWithContent, DocMountPoint } from '@
 import { FileOpError } from './file-op-error';
 import type { DocumentPolicy } from '@/lib/doc-edit/document-policy';
 import { flagsToClose } from './hard-link-names';
-import { normaliseRelativePath, detectNativeText, mimeForExtension, detectBlobFileType, isExtractableBlobPath, textDocumentTypeOf } from './path-utils';
+import { normaliseRelativePath, detectNativeText, mimeForExtension, detectBlobFileType, isExtractableBlobPath, isValidUtf8, textDocumentTypeOf } from './path-utils';
+import { readMountFileBytes } from './read-file';
 import { destExists, writeFsFileBytes, resolveFsAbsolute } from './file-ops';
 import { resolveFsEntry, assertStoreFolderReachable } from './resolve-fs-absolute';
 import { assertNoUploadAbove, findHeldUpload, findUploadHoldingPath, indexedEntryPathAt } from './indexed-place';
@@ -122,6 +123,13 @@ export interface StoreFileInput {
    * file in a database store, since any file there refuses that.
    */
   expectedMtime?: number;
+  /**
+   * The bytes are text that the caller sent as a string, not as bytes. Such text
+   * may come from a read of a file that is not valid UTF-8, with a replacement
+   * character for whatever did not decode. With one in it, it does not replace a
+   * file that is not valid UTF-8 (`NOT_UTF8`, L195).
+   */
+  sentAsText?: boolean;
   /** Transcode bitmap images to WebP (default true). */
   transcodeImages?: boolean;
   /** Extract text from PDF/DOCX and native-text blobs and enqueue chunks (default true). */
@@ -413,6 +421,38 @@ async function assertUnchangedInFolderStore(mp: DocMountPoint, relativePath: str
   throw changedSinceRead();
 }
 
+/** What a decoder puts in place of bytes that are not UTF-8. */
+const REPLACEMENT_CHARACTER = '\uFFFD';
+
+/** A read that says nothing is there to be damaged: no such file, or a folder. The write itself answers for a path it cannot take. */
+const NO_FILE_THERE: readonly unknown[] = ['SOURCE_NOT_FOUND', 'EISDIR', 'ENOTDIR'];
+
+/**
+ * Refuse text with a replacement character in it over a file that is not valid
+ * UTF-8: it is most likely what was read from that file, and the write would lose
+ * every character that could not be read. A read that fails throws.
+ *
+ * @throws FileOpError `NOT_UTF8`
+ */
+async function assertNoCharactersLost(mp: DocMountPoint, relativePath: string): Promise<void> {
+  let current: Buffer;
+  try {
+    current = (await readMountFileBytes(mp.id, relativePath)).bytes;
+  } catch (err) {
+    if (NO_FILE_THERE.includes((err as NodeJS.ErrnoException).code)) return;
+    throw err;
+  }
+  if (isValidUtf8(current)) return;
+  logger.info('storeMountFile: refused text with replacement characters over a file that is not valid UTF-8', {
+    mountPointId: mp.id, relativePath, currentBytes: current.length,
+  });
+  throw new FileOpError(
+    `${relativePath} is not saved as UTF-8 text, and the text sent for it has the character ${REPLACEMENT_CHARACTER} in it, which stands for a character that could not be read. ` +
+    'Saving it would lose those characters. Nothing was written. Save the file as UTF-8 in the program it came from, or replace it with a complete copy.',
+    'NOT_UTF8'
+  );
+}
+
 /**
  * The stored file that bytes are to replace.
  *
@@ -485,6 +525,11 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
   const enqueueEmbedding = input.enqueueEmbedding ?? true;
   const treatNativeTextAsDocument = input.treatNativeTextAsDocument ?? true;
 
+  // A write that replaces nothing has nothing to damage.
+  const assertNothingLost = input.sentAsText && !createOnly && strategy !== 'unique-suffix' && input.data.includes(REPLACEMENT_CHARACTER)
+    ? () => assertNoCharactersLost(mp, rel)
+    : undefined;
+
   // ---------------------------------------------------------------------------
   // Filesystem mounts (auto storage): bytes go to disk, indexed by the scanner.
   // ---------------------------------------------------------------------------
@@ -492,7 +537,13 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
     // Optimistic concurrency: reject when the on-disk file changed under us.
     const { expectedMtime } = input;
     const assertUnchanged = expectedMtime === undefined ? undefined : () => assertUnchangedInFolderStore(mp, rel, expectedMtime);
-    await assertUnchanged?.();
+    const assertReplaceable = assertUnchanged || assertNothingLost
+      ? async () => {
+          await assertUnchanged?.();
+          await assertNothingLost?.();
+        }
+      : undefined;
+    await assertReplaceable?.();
     let replace = false;
     if (strategy === 'error-if-exists' && (await destExists(mp, rel))) {
       if (!input.force) {
@@ -509,7 +560,7 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
       createOnly,
       closedAs: input.closedAs,
       // Asked again just before the file changes.
-      check: assertUnchanged,
+      check: assertReplaceable,
     });
     // Written through a symbolic link, the file's entry is under its own path.
     // One that is an upload's is not the file's: the upload stayed beside it.
@@ -532,6 +583,8 @@ export async function storeMountFile(input: StoreFileInput): Promise<StoreFileRe
       linkId: link?.id,
     };
   }
+
+  await assertNothingLost?.();
 
   // ---------------------------------------------------------------------------
   // Database storage — native-text documents.

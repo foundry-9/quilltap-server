@@ -94,7 +94,7 @@ export const mountPoints = defineResource({
     },
     '/api/v1/mount-points/[id]/files/[...path]': {
       GET: {
-        default: read('Read a file as UTF-8 or base64 in a JSON envelope, with an optional line window; `raw=1` answers its bytes', { query: readFileQuery }),
+        default: read('Read a file as UTF-8 or base64 in a JSON envelope, with an optional line window (`notUtf8` marks text of a file that is not valid UTF-8); `raw=1` answers its bytes', { query: readFileQuery }),
         actions: {
           links: read('List every place the file\'s content appears and which are hard-linked to it'),
           'render-html': read('Render a .docx file as HTML for the read-only viewer'),

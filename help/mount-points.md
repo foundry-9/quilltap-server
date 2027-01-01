@@ -229,7 +229,7 @@ The browser has a breadcrumb path at the top, then folders (empty ones too), the
 
 Two buttons, **List** and **Pictures**, switch the layout. **List** shows one row per file. **Pictures** shows large tiles, with images shown as thumbnails, which helps you find a picture you remember by sight. Quilltap remembers your choice and uses it in every store browser, including the picker behind the Salon's **Attach file from library** button.
 
-Click a file name to open it in a read-only viewer: images and PDFs as themselves, Markdown rendered, plain text as text and Word documents as a reading copy (headings, lists, tables and links survive; finer typography does not). Other files show their details and a **Download** button. You cannot change a file from the viewer.
+Click a file name to open it in a read-only viewer: images and PDFs as themselves, Markdown rendered, plain text as text and Word documents as a reading copy (headings, lists, tables and links survive; finer typography does not). Other files show their details and a **Download** button. You cannot change a file from the viewer. If a text file was not saved as UTF-8, a note above the text says that some characters could not be read, and each of them appears as `�`. **Download** gives you the file exactly as it was saved.
 
 ### Upload and create
 
@@ -446,6 +446,10 @@ If you write over the name instead, for example with `quilltap stores write --fo
 If you delete the name, only the file in the folder is deleted. The uploaded file stays, and opening the name now always shows it. Delete the name again to remove the uploaded file too. A folder that holds such a pair cannot be deleted, or moved to another store, until you have renamed or deleted one of the two. If you copy the folder, the copy gets the file in the folder and not the uploaded file.
 
 If you **Convert** the store, it keeps the uploaded file. The other file stays in the old folder and is not in the store. The message at the end of the conversion names it. To have both in the store, rename the file in the folder and click **Scan** before you convert.
+
+**The viewer says that some characters in a file could not be read.** UTF-8 is the usual way of saving text with accents and symbols. This file was saved in an older encoding, such as Windows-1252 or Latin-1. Quilltap shows `�` for each character it could not read, and the file itself is unchanged. To see all of the text, open the file in the program it came from, save it as UTF-8, and replace the old file with the new one.
+
+**A save is refused because the file "is not saved as UTF-8 text".** The text you tried to save still has the character `�` in it, and the file in the store was saved in another encoding. Saving would lose every character that could not be read, so nothing was written. This can happen with a custom tool opened in [Pascal's Workbench](pascals-workbench.md). Save the file as UTF-8 in the program it came from, then open it again. You can also replace each `�` with the right character and then save.
 
 **A file in a Docker store lists but will not open.** The folder was not shared with the container. See "Running Quilltap in Docker" above.
 

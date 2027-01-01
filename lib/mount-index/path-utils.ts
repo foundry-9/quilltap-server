@@ -21,6 +21,7 @@ import {
   textFileTypeFor,
   type NativeTextType,
 } from './text-file-types';
+import { isValidUtf8 } from './valid-utf8';
 
 /**
  * Native-text types: what a text file is stored as in `doc_mount_documents`
@@ -29,17 +30,9 @@ import {
  */
 export type { NativeTextType };
 
-// Pure, so it lives in a module of its own that the CLI bundles.
+// Pure, so they live in modules of their own that the CLI bundles.
 export { normaliseRelativePath } from './relative-path';
-
-/**
- * True when `bytes` round-trips through UTF-8 unchanged. A database store
- * holds text-native content as a string, so only such bytes can be stored as
- * a document and come back verbatim.
- */
-export function isValidUtf8(bytes: Buffer): boolean {
-  return Buffer.compare(Buffer.from(bytes.toString('utf-8'), 'utf-8'), bytes) === 0;
-}
+export { isValidUtf8 };
 
 /**
  * True when a normalised relative path is safe to create as a folder or file

@@ -64,6 +64,28 @@ describe('DocumentViewer', () => {
     await vi.waitFor(() => expect(element.querySelector('pre')?.textContent).toBe('one\ntwo'));
   });
 
+  it('says that some characters could not be read, for every kind of text, and only then', async () => {
+    const answer = { content: 'graph TD; cr\uFFFDme-->B', notUtf8: true };
+    const { fixture, element } = view(entry('menu.txt'), {
+      [`GET ${ITEM}/menu.txt?encoding=utf-8`]: answer,
+      [`GET ${ITEM}/menu.md?encoding=utf-8`]: answer,
+      [`GET ${ITEM}/menu.mmd?encoding=utf-8`]: answer,
+      [`GET ${ITEM}/soup.txt?encoding=utf-8`]: { content: 'a real \uFFFD' },
+    });
+    const notice = () => element.querySelector('[role="note"]');
+    await vi.waitFor(() => expect(notice()?.textContent).toContain('could not be read'));
+    await vi.waitFor(() => expect(element.querySelector('pre')?.textContent).toContain('cr\uFFFDme'));
+    fixture.componentRef.setInput('entry', entry('soup.txt'));
+    await vi.waitFor(() => expect(element.querySelector('pre')?.textContent).toBe('a real \uFFFD'));
+    expect(notice()).toBeNull();
+    for (const file of [entry('menu.md', { fileType: 'markdown' }), entry('menu.mmd')]) {
+      fixture.componentRef.setInput('entry', file);
+      await vi.waitFor(() => expect(notice()?.textContent).toContain('UTF-8'));
+      fixture.componentRef.setInput('entry', entry('soup.txt'));
+      await vi.waitFor(() => expect(notice()).toBeNull());
+    }
+  });
+
   it('places a .docx sanitised', async () => {
     const { element } = view(entry('a.docx', { fileType: 'docx' }), {
       [`GET ${ITEM}/a.docx?action=render-html`]: { html: '<h1>Will</h1><script>alert(1)</script><p onclick="x()">I leave <a href="javascript:x()">all</a></p>' },

@@ -295,6 +295,49 @@ describe('a document whose entry still holds the text of an earlier version (L18
   });
 });
 
+describe('a text file on disk that is not UTF-8 (L195)', () => {
+  const LATIN = Buffer.from('cr\xe8me, two eggs\n', 'latin1');
+  beforeEach(() => {
+    fs.writeFileSync(path.join(storeDir, 'menu.txt'), LATIN);
+    fs.writeFileSync(path.join(storeDir, 'soup.txt'), '\uFEFFcrème \uFFFD\n');
+    mockOpenIndex = () => {
+      const db = index();
+      for (const name of ['menu', 'soup']) {
+        db.prepare("INSERT INTO doc_mount_files VALUES (?, 'txt', 'filesystem', 16, NULL)").run(name);
+        db.prepare('INSERT INTO doc_mount_file_links (id, fileId, mountPointId, relativePath, fileName) VALUES (?, ?, ?, ?, ?)')
+          .run(`l-${name}`, name, ATLAS, `${name}.txt`, `${name}.txt`);
+      }
+      return db;
+    };
+  });
+
+  it('is given as binary under --json, with every byte', async () => {
+    const r = await runLine(['stores', 'read', 'Atlas', 'menu.txt', '--json', '--blobs', 'base64']);
+    expect(r.code).toBe(0);
+    expect(r.json.data).toMatchObject({ fileType: 'txt', encoding: 'binary', content: { blob: { bytes: LATIN.length, base64: LATIN.toString('base64') } } });
+    expect(validate(loadSchemas().StoreRead, r.json.data)).toEqual([]);
+  });
+
+  it('is said to be damaged where text was asked for', async () => {
+    const r = await runLine(['stores', 'read', 'Atlas', 'menu.txt', '--rendered', '--json']);
+    expect(r.json.data).toMatchObject({ encoding: 'utf8', notUtf8: true, content: 'cr\uFFFDme, two eggs\n' });
+    expect(validate(loadSchemas().StoreRead, r.json.data)).toEqual([]);
+    const text = await runLine(['stores', 'read', 'Atlas', 'menu.txt', '--rendered']);
+    expect(text.code).toBe(0);
+    expect(text.stdout).toBe('cr\uFFFDme, two eggs\n');
+    expect(text.stderr).toMatch(/menu\.txt is not saved as UTF-8/);
+  });
+
+  it('a UTF-8 file is text, with a byte-order mark and a replacement character of its own', async () => {
+    for (const more of [[], ['--rendered']]) {
+      const r = await runLine(['stores', 'read', 'Atlas', 'soup.txt', '--json', ...more]);
+      expect(r.json.data).toMatchObject({ encoding: 'utf8', content: '\uFEFFcrème \uFFFD\n' });
+      expect(r.json.data).not.toHaveProperty('notUtf8');
+      expect(r.json.warnings ?? []).toEqual([]);
+    }
+  });
+});
+
 describe('store lookup', () => {
   it('an unknown store is NOT_FOUND (3)', async () => {
     const r = await runLine(['docs', 'show', 'Nonesuch']);

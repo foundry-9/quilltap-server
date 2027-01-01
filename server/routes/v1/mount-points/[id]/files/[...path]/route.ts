@@ -15,7 +15,8 @@
  *
  * GET shapes:
  *   - default / `?encoding=utf-8` → JSON envelope (text, with optional
- *     `?offset`/`?limit` line window).
+ *     `?offset`/`?limit` line window; `notUtf8: true` when the file is not
+ *     valid UTF-8, and then that text put back is refused, `NOT_UTF8`).
  *   - `?encoding=base64` → JSON envelope with base64 content (any file).
  *   - `?raw=1` or `Accept: application/octet-stream` → raw byte stream.
  *
@@ -206,6 +207,7 @@ export const PUT = createContextParamsHandler<Params>(
       let force: boolean | undefined;
       let originalMimeType: string | undefined;
       let originalFileName: string | undefined;
+      let sentAsText = false;
 
       if (contentType.includes('multipart/form-data')) {
         const form = await req.formData();
@@ -231,6 +233,7 @@ export const PUT = createContextParamsHandler<Params>(
         if (!parsed.success) {
           return badRequest(`Invalid body: ${parsed.error.issues.map(i => i.message).join(', ')}`);
         }
+        sentAsText = parsed.data.encoding === 'utf-8';
         data = Buffer.from(parsed.data.content, parsed.data.encoding === 'base64' ? 'base64' : 'utf-8');
         expectedMtime = parsed.data.expected_mtime;
         force = parsed.data.force;
@@ -244,6 +247,7 @@ export const PUT = createContextParamsHandler<Params>(
         originalFileName,
         expectedMtime,
         force,
+        sentAsText,
         // An occupied destination (the stored path, which a transcoded bitmap
         // changes to .webp) is refused with DEST_EXISTS unless `force` is set.
         collisionStrategy: force ? 'overwrite' : 'error-if-exists',

@@ -21,7 +21,7 @@ import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { isTextFile } from '@/lib/doc-edit/path-resolver';
 import type { DocMountFile, DocMountFileLinkWithContent, DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { FileOpError } from './file-op-error';
-import { normaliseRelativePath, detectNativeText, mimeForExtension } from './path-utils';
+import { normaliseRelativePath, detectNativeText, isValidUtf8, mimeForExtension } from './path-utils';
 import { assertStoreMayBeRead, storeMayBeRead, storeOutOfSight } from './capabilities';
 import { resolveFsAbsolute } from './file-ops';
 import { findHeldUpload } from './indexed-place';
@@ -55,6 +55,12 @@ export interface ReadMountFileResult {
   totalLines?: number;
   /** True when a line window omitted trailing lines. */
   truncated?: boolean;
+  /**
+   * On a UTF-8 read, set when the file (the whole of it, whatever the line
+   * window) is not valid UTF-8: `content` has a replacement character for
+   * whatever did not decode, so it may be shown and never written back.
+   */
+  notUtf8?: true;
 }
 
 export interface MountFileBytes {
@@ -207,7 +213,8 @@ async function readBlobOf(link: DocMountFileLinkWithContent): Promise<MountFileB
 /**
  * Read a mount file into a JSON-friendly envelope. Text files come back as
  * UTF-8 (optionally line-windowed); binary files come back as base64. The
- * caller may force `encoding`.
+ * caller may force `encoding`. Text of bytes that are not valid UTF-8 is
+ * flagged `notUtf8`.
  */
 export async function readMountFile(
   mountPointId: string,
@@ -253,6 +260,10 @@ export async function readMountFile(
     };
   }
 
+  const notUtf8 = !isValidUtf8(raw.bytes);
+  if (notUtf8) {
+    logger.debug('Giving text of a file that is not valid UTF-8, flagged', { mountPointId: mp.id, relativePath: rel, sizeBytes: raw.sizeBytes });
+  }
   const fullText = raw.bytes.toString('utf-8');
   const allLines = fullText.split('\n');
   const totalLines = allLines.length;
@@ -279,5 +290,6 @@ export async function readMountFile(
     fileType: raw.fileType,
     totalLines,
     truncated,
+    ...(notUtf8 ? { notUtf8: true as const } : {}),
   };
 }
