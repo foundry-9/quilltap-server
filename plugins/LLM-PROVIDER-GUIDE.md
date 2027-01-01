@@ -111,4 +111,4 @@ See [TESTING_GUIDE.md](../docs/developer/TESTING_GUIDE.md) for the suite's conve
 - [`@quilltap/plugin-sdk` README](../packages/plugin-sdk/README.md)
 - [PLUGIN_MANIFEST.md](../docs/developer/PLUGIN_MANIFEST.md): every manifest field
 - [PLUGIN_INITIALIZATION.md](../docs/developer/PLUGIN_INITIALIZATION.md): how plugins are found and loaded
-- [refactor-4-17-first-party-plugins.md](../docs/developer/features/complete/refactor-4-17-first-party-plugins.md): how the bundled plugins moved to contract 1
+- [refactor-4-17-first-party-plugins.md](https://github.com/foundry-9/quilltap-server/blob/5a6663288c57574b22462272bf5c11d7f1ca2a5b/docs/developer/features/complete/refactor-4-17-first-party-plugins.md): how the bundled plugins moved to contract 1

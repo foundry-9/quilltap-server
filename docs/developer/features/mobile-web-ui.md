@@ -8,7 +8,7 @@ A phone or a tablet reaches Quilltap only as a web page in a browser. There is n
 - **A tablet gets everything.** Every surface works by touch at tablet widths, with the desktop's rail and tab strip.
 - **It can be installed** to the home screen and then runs without browser chrome. It still needs the server; nothing works offline.
 
-The 4.17 refactor built the first narrow layout ([refactor-4-17-workspace-navigation.md](complete/refactor-4-17-workspace-navigation.md) §5.5, bug #473): below 640 pixels the rail is a drawer, a split workspace shows one pane at a time, and a chat stacks its message rows and folds the composer's tools into a sheet. That work made a chat usable at 375 pixels. This set starts from it and keeps its doors (`NARROW_MAX_WIDTH`, `injectNarrowLayout()`, `_narrow.css`, the `qt-salon` container query).
+The 4.17 refactor built the first narrow layout ([refactor-4-17-workspace-navigation.md](https://github.com/foundry-9/quilltap-server/blob/5a6663288c57574b22462272bf5c11d7f1ca2a5b/docs/developer/features/complete/refactor-4-17-workspace-navigation.md) §5.5, bug #473): below 640 pixels the rail is a drawer, a split workspace shows one pane at a time, and a chat stacks its message rows and folds the composer's tools into a sheet. That work made a chat usable at 375 pixels. This set starts from it and keeps its doors (`NARROW_MAX_WIDTH`, `injectNarrowLayout()`, `_narrow.css`, the `qt-salon` container query).
 
 ## The set
 

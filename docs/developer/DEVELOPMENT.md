@@ -555,7 +555,8 @@ pushes the result to the wiki. It can also be run by hand from the Actions tab.
   each spec as `Feature-<file name>` under the sidebar's **Features** or **Completed features**
   section, titled by its first `# ` heading less any `Feature:` prefix. The page name ignores the
   folder, so a spec keeps its wiki URL when it moves to `complete/`. A new spec goes up on the next
-  push to `main`; a deleted one comes down.
+  push to `main`; a deleted one comes down. An archived spec is listed in
+  [ARCHIVED_FEATURES.md](ARCHIVED_FEATURES.md), which says how to archive one.
 - **To publish another guide,** add it to `WIKI_PAGES`. To try a change locally, clone the wiki and run
   `npx tsx scripts/sync-wiki.ts <wiki-checkout>`; it only writes files.
 

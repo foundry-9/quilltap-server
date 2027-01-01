@@ -6,7 +6,7 @@ Guidance for Claude Code in this repository. This file is loaded on every turn, 
 
 Quilltap is a self-hosted AI workspace for writers, worldbuilders and roleplayers: characters with real personalities and memory, projects with persistent files, any LLM provider. One user per instance; there is no login.
 
-- **What exists:** [README](README.md), [docs/FEATURES.md](docs/FEATURES.md). **Roadmap and specs:** `enhancement` issues and `docs/developer/features/` (finished work in `complete/`).
+- **What exists:** [README](README.md), [docs/FEATURES.md](docs/FEATURES.md). **Roadmap and specs:** `enhancement` issues and `docs/developer/features/` (finished work in `complete/`, older in [ARCHIVED_FEATURES.md](docs/developer/ARCHIVED_FEATURES.md)).
 - **Stack:** our own Node server built and served by Vite (`vite.config.mts`) + the Angular app in `web/` + TypeScript, npm, Jest (Vitest for the Angular app), TanStack Query; encrypted SQLite through `better-sqlite3`; local-filesystem storage; background jobs in a forked child process. Details: [platform.md](docs/developer/rules/platform.md).
 
 ## Rules for every task

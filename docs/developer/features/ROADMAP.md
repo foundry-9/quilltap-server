@@ -59,4 +59,4 @@ The largest goal on this page: Quilltap as a rule-based engine for tabletop role
 
 ## Finished specs
 
-Finished specs move to [complete/](complete/). How to read a spec that was closed before 4.14.0 is in the [developer docs index](../README.md#plans-and-decisions).
+Finished specs move to [complete/](complete/). Older ones are in the [archived feature index](../ARCHIVED_FEATURES.md), by release.

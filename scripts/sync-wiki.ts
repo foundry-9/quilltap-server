@@ -60,6 +60,7 @@ export const WIKI_PAGES: WikiPage[] = [
   { source: 'docs/developer/THEME_HOOKS.md', page: 'Theme-Hooks', title: 'Theme hooks', section: 'Themes' },
   { source: 'docs/developer/API.md', page: 'API', title: 'HTTP API', section: 'Reference' },
   { source: 'docs/developer/CLI.md', page: 'CLI', title: 'CLI internals', section: 'Reference' },
+  { source: 'docs/developer/ARCHIVED_FEATURES.md', page: 'Archived-Features', title: 'Archived feature index', section: 'Reference' },
 ]
 
 /** The roadmap and design specs, mirrored by walking the folder. */

@@ -62,7 +62,7 @@ Never released on its own; these fixes shipped in 4.15.0.
 
 #### Refactor: front-end pass (shared hooks and components, dead code, server state into the query cache)
 
-A whole-tree audit of the client (`app/`, `components/`, `hooks/`, `lib/hooks`, `lib/query`) followed by the refactors it found. About 390 files, roughly 6,100 lines added and 12,200 removed. Meant to be behavior-neutral except where listed. Record, with what was examined and left alone: [refactor-4-14-front-end.md](developer/features/complete/refactor-4-14-front-end.md). The audit's 115 verified bugs are filed as #237–#351; the ones this change fixes are listed below, the rest are open.
+A whole-tree audit of the client (`app/`, `components/`, `hooks/`, `lib/hooks`, `lib/query`) followed by the refactors it found. About 390 files, roughly 6,100 lines added and 12,200 removed. Meant to be behavior-neutral except where listed. Record, with what was examined and left alone: [refactor-4-14-front-end.md](https://github.com/foundry-9/quilltap-server/blob/5a6663288c57574b22462272bf5c11d7f1ca2a5b/docs/developer/features/complete/refactor-4-14-front-end.md). The audit's 115 verified bugs are filed as #237–#351; the ones this change fixes are listed below, the rest are open.
 
 - **One shape where there were copies.**
   - Documents: `DocumentSaver` (`app/salon/[id]/hooks/document-saver.ts`) is the one autosave / in-flight join / 409 reload machine for Document Mode and standalone document tabs.
