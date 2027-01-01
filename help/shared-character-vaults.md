@@ -35,6 +35,8 @@ Each character reads only its own vault plus the stores linked to the chat's pro
 
 This switch is only about reading documents. The results of most other tools stay with the character that used them, and you, in every chat. See "Who sees a tool's result" in [Tools](tools.md).
 
+The Librarian's notices follow the switch. When you or a character open, create, change, move or delete a document in a character's vault, the notice in the chat goes only to that character and to you while Shared Vaults is off, because a notice can quote the document's text. While it is on, the notice is for everyone in the chat. If the vault is linked to the chat's project, the notice is always for everyone. A picture or file you attach to the chat is shown to everyone, whichever store it comes from.
+
 In particular, the tools `search` and `read_conversation` keep their results private in every chat, whether Shared Vaults is on or not. Memories and conversation histories belong to a single character, so a result could expose another character's private recollection. A character can still quote what it found in its own reply. See [Conversation Records and Search](scriptorium.md).
 
 ## A character must have System Transparency on

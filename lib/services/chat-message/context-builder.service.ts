@@ -1104,7 +1104,7 @@ export interface SeatConversation {
   scope: string
 }
 
-const SEAT_CONVERSATION_RULE = 3
+const SEAT_CONVERSATION_RULE = 4
 
 /**
  * The visible conversation of {@link seatReadableRows}, from the seat's history

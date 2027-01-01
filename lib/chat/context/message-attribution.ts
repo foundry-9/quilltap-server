@@ -12,6 +12,7 @@ import { logger } from '@/lib/logger'
 import { isParticipantPresent } from '@/lib/schemas/chat.types'
 import { isUserDrivenSeat } from '@/lib/chat/turn-manager/utils'
 import { nameInForce, type SpeakerNames } from '@/lib/chat/speaker-name-book'
+import { isUnmarkedVaultNote } from '@/lib/chat/vault-notes'
 import { isUnmarkedPrivateToolRow } from '@/lib/tools/tool-result-audience'
 
 /**
@@ -267,18 +268,21 @@ export function filterMessagesByPresenceWindows(
  * A whisper is only visible to the sender and the target(s)
  * Public messages (no targetParticipantIds) are always visible, except another
  * seat's private tool result that was saved before 5.1 with no targets
- * (`isUnmarkedPrivateToolRow`), so pass the stored rows, role and content too.
+ * (`isUnmarkedPrivateToolRow`), and a Librarian's note about a character's vault
+ * from then (`isUnmarkedVaultNote`), so pass the stored rows, role, sender, kind
+ * and content too.
  */
 export function filterWhisperMessages<
   T extends Pick<MessageWithParticipant, 'participantId' | 'targetParticipantIds'>
-    & { role?: string | null; content?: string | null; systemSender?: string | null },
+    & { role?: string | null; content?: string | null; systemSender?: string | null; systemKind?: string | null },
 >(
   messages: T[],
   respondingParticipantId: string
 ): T[] {
   return messages.filter(msg => {
-    // Public message - include, unless it is an old private tool result
+    // Public message - include, unless it is an old private tool result or vault note
     if (!msg.targetParticipantIds || msg.targetParticipantIds.length === 0) {
+      if (isUnmarkedVaultNote(msg)) return false
       return msg.participantId === respondingParticipantId || !isUnmarkedPrivateToolRow(msg)
     }
     // Sender can see their own whispers

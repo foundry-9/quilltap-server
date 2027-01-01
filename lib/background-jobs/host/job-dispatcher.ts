@@ -2170,7 +2170,7 @@ async function reportRefusedDocumentWrites(
     const { postLibrarianEditRefusedAnnouncement } = await import('@/lib/services/librarian-notifications/writer');
     const told = new Set<string>();
     for (const refusal of refused) {
-      const { mountPointId, relativePath, reason, stillAt, isFolder, movedTo, newPathFilled, editLost } = refusal;
+      const { mountPointId, relativePath, reason, stillAt, isFolder, movedTo, newPathFilled, editLost, toolCall } = refusal;
       const address = documentAddress({ mountPointId, relativePath });
       const key = reason === 'unmoved' || reason === 'kept' || reason === 'lost' || reason === 'shut' ? `${address}\u0000${reason}\u0000${stillAt ?? ''}` : address;
       if (told.has(key)) {
@@ -2189,6 +2189,8 @@ async function reportRefusedDocumentWrites(
         ...(movedTo ? { movedTo } : {}),
         ...(newPathFilled ? { newPathFilled } : {}),
         ...(editLost ? { editLost } : {}),
+        // A document tool's change was announced to those who can read the store; the correction follows it.
+        ...(toolCall && !toolCall.tool.startsWith('doc_') ? { toldRoom: true } : {}),
         hiddenFromCharacters: refusalIsClosed(refusal),
       });
     }

@@ -41,6 +41,7 @@ import { policyFor } from '@/lib/doc-edit/document-policy';
 import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 import { matchStoreRef } from '@/lib/mount-index/store-ref';
 import type { MessageEvent } from '@/lib/schemas/types';
+import { vaultNoteAudience } from './vault-audience';
 
 // ---------------------------------------------------------------------------
 // Suppression for character_read:false documents.
@@ -144,6 +145,9 @@ export interface LibrarianSaveAnnouncement {
   chatId: string;
   /** Pre-formatted diff content (from formatAutosaveNotification) — caller owns the diff */
   diffContent: string;
+  /** Where the document is. The note does not print it; it decides who is told. */
+  scope: 'project' | 'document_store' | 'general';
+  mountPoint?: string | null;
   /** When true, suppress the announcement (the document is character_read:false). */
   hiddenFromCharacters?: boolean;
 }
@@ -341,6 +345,17 @@ async function withAnnouncedStore<T extends { mountPoint?: string | null }>(para
   }
 }
 
+/** The store an announcement is about; only the document-store scope names one (#403). */
+function storesOf(params: { scope?: 'project' | 'document_store' | 'general'; mountPoint?: string | null }): Array<string | null | undefined> {
+  return params.scope === undefined || params.scope === 'document_store' ? [params.mountPoint] : [];
+}
+
+/**
+ * The one post. `aboutStores` are the stores the note is about, by name or id: a
+ * note about a character's vault goes only to those who can read it
+ * (`vaultNoteAudience`, #1588). Required, so that a new note has to say: `[]` is
+ * for one that names no document, or that shows the room a file on purpose.
+ */
 async function postLibrarianMessage(
   chatId: string,
   content: string,
@@ -349,6 +364,7 @@ async function postLibrarianMessage(
   attachments: string[] = [],
   targetParticipantIds: string[] | null = null,
   summaryAnchor: { compactionGeneration: number } | null = null,
+  aboutStores: ReadonlyArray<string | null | undefined>,
 ): Promise<MessageEvent | null> {
   try {
     const repos = getRepositories();
@@ -358,9 +374,16 @@ async function postLibrarianMessage(
       return null;
     }
 
-    // A row that names a disguised wearer's own vault goes only to those who know.
-    const narrowed = await narrowRowNamingDisguisedVault(chat, `${content}\n${opaqueContent ?? ''}`, targetParticipantIds);
-    if (narrowed) targetParticipantIds = narrowed;
+    const vault = await vaultNoteAudience(chat, aboutStores);
+    if (vault && !vault.openToRoom) {
+      targetParticipantIds = vault.targets;
+    } else {
+      // A row that names a disguised wearer's own vault goes only to those who know.
+      // One about a vault open to the room names every seat: with no targets it
+      // would read as a note from before 5.1 (`isUnmarkedVaultNote`).
+      const narrowed = await narrowRowNamingDisguisedVault(chat, `${content}\n${opaqueContent ?? ''}`, targetParticipantIds);
+      targetParticipantIds = narrowed ?? vault?.targets ?? targetParticipantIds;
+    }
 
     const messageId = randomUUID();
     const now = new Date().toISOString();
@@ -411,7 +434,7 @@ export async function postLibrarianOpenAnnouncement(
   const content = buildOpenContent(params);
   const opaqueContent = buildOpenOpaqueContent(params);
   const kindLabel = params.origin.kind;
-  return postLibrarianMessage(params.chatId, content, opaqueContent, kindLabel);
+  return postLibrarianMessage(params.chatId, content, opaqueContent, kindLabel, [], null, null, storesOf(params));
 }
 
 export async function postLibrarianSaveAnnouncement(
@@ -423,7 +446,7 @@ export async function postLibrarianSaveAnnouncement(
   }
   const content = buildSaveContent(params.diffContent);
   const opaqueContent = buildSaveOpaqueContent(params.diffContent);
-  return postLibrarianMessage(params.chatId, content, opaqueContent, 'saved');
+  return postLibrarianMessage(params.chatId, content, opaqueContent, 'saved', [], null, null, storesOf(params));
 }
 
 export async function postLibrarianRenameAnnouncement(
@@ -433,7 +456,7 @@ export async function postLibrarianRenameAnnouncement(
   if (params.hiddenFromCharacters) return null;
   const content = buildRenameContent(params);
   const opaqueContent = buildRenameOpaqueContent(params);
-  return postLibrarianMessage(params.chatId, content, opaqueContent, 'renamed');
+  return postLibrarianMessage(params.chatId, content, opaqueContent, 'renamed', [], null, null, storesOf(params));
 }
 
 export function buildDeleteContent(params: LibrarianDeleteAnnouncement): string {
@@ -492,7 +515,7 @@ export async function postLibrarianDeleteAnnouncement(
   const content = buildDeleteContent(params);
   const opaqueContent = buildDeleteOpaqueContent(params);
   const kindLabel = params.origin.kind === 'by-user' ? 'deleted-by-user' : 'deleted-by-character';
-  return postLibrarianMessage(params.chatId, content, opaqueContent, kindLabel);
+  return postLibrarianMessage(params.chatId, content, opaqueContent, kindLabel, [], null, null, storesOf(params));
 }
 
 export async function postLibrarianFolderCreatedAnnouncement(
@@ -503,7 +526,7 @@ export async function postLibrarianFolderCreatedAnnouncement(
   const content = buildFolderCreatedContent(params);
   const opaqueContent = buildFolderCreatedOpaqueContent(params);
   const kindLabel = params.origin.kind === 'by-user' ? 'folder-created-by-user' : 'folder-created-by-character';
-  return postLibrarianMessage(params.chatId, content, opaqueContent, kindLabel);
+  return postLibrarianMessage(params.chatId, content, opaqueContent, kindLabel, [], null, null, storesOf(params));
 }
 
 function isImageMime(mime: string): boolean {
@@ -566,7 +589,7 @@ export async function postLibrarianAttachAnnouncement(
   const params = await withAnnouncedStore(given);
   const content = buildAttachContent(params);
   const opaqueContent = buildAttachOpaqueContent(params);
-  return postLibrarianMessage(params.chatId, content, opaqueContent, 'attached', [params.mountFileId]);
+  return postLibrarianMessage(params.chatId, content, opaqueContent, 'attached', [params.mountFileId], null, null, []);
 }
 
 export async function postLibrarianFolderDeletedAnnouncement(
@@ -577,7 +600,7 @@ export async function postLibrarianFolderDeletedAnnouncement(
   const content = buildFolderDeletedContent(params);
   const opaqueContent = buildFolderDeletedOpaqueContent(params);
   const kindLabel = params.origin.kind === 'by-user' ? 'folder-deleted-by-user' : 'folder-deleted-by-character';
-  return postLibrarianMessage(params.chatId, content, opaqueContent, kindLabel);
+  return postLibrarianMessage(params.chatId, content, opaqueContent, kindLabel, [], null, null, storesOf(params));
 }
 
 // ---------------------------------------------------------------------------
@@ -705,6 +728,12 @@ export interface LibrarianEditRefusedAnnouncement {
   newPathFilled?: boolean;
   /** For `lost`: an edit of it was announced too, and was not saved either. */
   editLost?: boolean;
+  /**
+   * The change was not announced by the Librarian but made by another kind of tool
+   * (an object taken up, a gift), of which the room may have read. The correction
+   * then goes to the room, whosever store it was for.
+   */
+  toldRoom?: boolean;
   /** When true, suppress the announcement (the document is character_read:false). */
   hiddenFromCharacters?: boolean;
 }
@@ -782,6 +811,7 @@ export async function postLibrarianEditRefusedAnnouncement(
   if (params.hiddenFromCharacters) return null;
   return postLibrarianMessage(
     params.chatId, buildEditRefusedContent(params), buildEditRefusedOpaqueContent(params), 'edit-refused',
+    [], null, null, params.toldRoom ? [] : storesOf(params),
   );
 }
 
@@ -796,7 +826,7 @@ export async function postLibrarianChangesLostAnnouncement(given: { chatId: stri
     given.chatId,
     'The Librarian regrets to report a calamity in the stacks. Every alteration lately announced this turn to a volume kept in a database-backed document store — each new book, amendment, removal and striking-off — was, at the very moment of filing, refused by the cabinet, and not one of them has been bound in. Those shelves stand precisely as they did before the turn began. (Volumes kept in an ordinary folder on disk are not affected.) Pray look at each book afresh before attempting the work again.',
     'Document changes not saved: none of the changes to documents in database-backed document stores announced earlier in this turn were saved, because of an error when they were stored. New files, edits, moves and deletions are all affected. Those stores are as they were before the turn. Changes to files in folder-backed stores were made and still stand. Read each document again before repeating a change.',
-    'edit-refused',
+    'edit-refused', [], null, null, [],
   );
 }
 
@@ -898,7 +928,7 @@ export async function postLibrarianWriteAnnouncement(
   const opaqueContent = buildWriteOpaqueContent(params);
   const verb = params.change.kind === 'created' ? 'created' : 'edited';
   const kindLabel = params.origin.kind === 'by-user' ? `${verb}-by-user` : `${verb}-by-character`;
-  return postLibrarianMessage(params.chatId, content, opaqueContent, kindLabel);
+  return postLibrarianMessage(params.chatId, content, opaqueContent, kindLabel, [], null, null, storesOf(params));
 }
 
 export async function postLibrarianMoveAnnouncement(
@@ -909,7 +939,7 @@ export async function postLibrarianMoveAnnouncement(
   const content = buildMoveContent(params);
   const opaqueContent = buildMoveOpaqueContent(params);
   const kindLabel = params.origin.kind === 'by-user' ? 'moved-by-user' : 'moved-by-character';
-  return postLibrarianMessage(params.chatId, content, opaqueContent, kindLabel);
+  return postLibrarianMessage(params.chatId, content, opaqueContent, kindLabel, [], null, null, storesOf(params));
 }
 
 export async function postLibrarianCopyAnnouncement(
@@ -919,7 +949,7 @@ export async function postLibrarianCopyAnnouncement(
   const content = buildCopyContent(params);
   const opaqueContent = buildCopyOpaqueContent(params);
   const kindLabel = params.origin.kind === 'by-user' ? 'copied-by-user' : 'copied-by-character';
-  return postLibrarianMessage(params.chatId, content, opaqueContent, kindLabel);
+  return postLibrarianMessage(params.chatId, content, opaqueContent, kindLabel, [], null, null, [params.sourceMountPoint, params.destMountPoint]);
 }
 
 export async function postLibrarianBlobWriteAnnouncement(
@@ -930,7 +960,7 @@ export async function postLibrarianBlobWriteAnnouncement(
   const content = buildBlobWriteContent(params);
   const opaqueContent = buildBlobWriteOpaqueContent(params);
   const kindLabel = params.origin.kind === 'by-user' ? 'blob-written-by-user' : 'blob-written-by-character';
-  return postLibrarianMessage(params.chatId, content, opaqueContent, kindLabel);
+  return postLibrarianMessage(params.chatId, content, opaqueContent, kindLabel, [], null, null, storesOf(params));
 }
 
 // ---------------------------------------------------------------------------
@@ -992,7 +1022,7 @@ export async function postLibrarianUploadAnnouncement(
   // looks at ASSISTANT attachments, so duplicating here would double-feed any
   // future vision-bearing walker without buying anything for the photo-album
   // surface.
-  return postLibrarianMessage(params.chatId, content, opaqueContent, 'uploaded');
+  return postLibrarianMessage(params.chatId, content, opaqueContent, 'uploaded', [], null, null, []);
 }
 
 export const SUMMARY_CONTENT_PREFIX =
@@ -1051,6 +1081,7 @@ export async function postLibrarianSummaryAnnouncement(
     [],
     params.targetParticipantIds ?? null,
     params.summaryAnchor ?? null,
+    [],
   );
 }
 
@@ -1087,7 +1118,7 @@ export async function postLibrarianHistoryFilingAnnouncement(
     params.chatId,
     buildHistoryFilingContent(params),
     buildHistoryFilingOpaqueContent(params),
-    'history-filed',
+    'history-filed', [], null, null, [],
   );
 }
 
@@ -1129,6 +1160,6 @@ export async function postLibrarianSceneCloseAnnouncement(
     params.chatId,
     buildSceneCloseContent(params),
     buildSceneCloseOpaqueContent(params),
-    'scene-closed',
+    'scene-closed', [], null, null, [],
   );
 }

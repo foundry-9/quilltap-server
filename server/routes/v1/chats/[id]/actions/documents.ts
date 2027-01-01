@@ -610,6 +610,8 @@ export async function handleWriteDocument(
     ? await postLibrarianSaveAnnouncement({
         chatId,
         diffContent: data.diffContent,
+        scope: target.scope,
+        mountPoint: target.mountPoint,
         // Derive from the content just written — its frontmatter is the
         // authority, and a brand-new hidden file isn't indexed yet.
         hiddenFromCharacters: contentHiddenFromCharacters(data.content, data.filePath, written.diskRelativePath),

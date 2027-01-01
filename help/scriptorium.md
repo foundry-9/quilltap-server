@@ -111,7 +111,7 @@ These files are indexed like the rest of a vault, so a character can recall the 
 
 ## The document desk (Document Mode)
 
-Document Mode puts a document beside the conversation so you and a character can work on it together. The Librarian is the Quilltap announcer for this feature. When a document is opened, saved, renamed or deleted, the Librarian posts a short system message in the chat so that everyone knows. If a character did it with a `doc_*` tool, the message names the character. These messages do not take your turn.
+Document Mode puts a document beside the conversation so you and a character can work on it together. The Librarian is the Quilltap announcer for this feature. When a document is opened, saved, renamed or deleted, the Librarian posts a short system message in the chat so that everyone knows. If the document is in a character's private vault, only that character and you are told, unless the chat [shares its vaults](shared-character-vaults.md). If a character did it with a `doc_*` tool, the message names the character. These messages do not take your turn.
 
 Details of the tools characters use here are in [Document Editing Tools](document-editing-tools.md). The two ways in are:
 

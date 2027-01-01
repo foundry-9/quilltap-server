@@ -26,10 +26,10 @@ jest.mock('@/lib/repositories/factory', () => {
   const findById = jest.fn();
   const chats = { findById, addMessage };
   // The stores an announcement names a reference from.
+  const stores = [{ id: '11111111-1111-4111-8111-111111111111', name: 'Novel', formerNames: ['Novel Drafts'] }];
   const docMountPoints = {
-    findAll: jest.fn(async () => [
-      { id: '11111111-1111-4111-8111-111111111111', name: 'Novel', formerNames: ['Novel Drafts'] },
-    ]),
+    findAll: jest.fn(async () => stores),
+    readEvery: jest.fn(async () => ({ rows: stores, skipped: [] })),
   };
   return { getRepositories: () => ({ disguiseTimeline: { findByChatId: async () => [] }, chats, docMountPoints }) };
 });

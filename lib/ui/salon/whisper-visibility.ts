@@ -6,6 +6,17 @@ type SystemSender = NonNullable<Message['systemSender']>
 const NOT_SAVED = 'edit-refused'
 
 /**
+ * The Librarian's notes about a document or a folder. One about a character's
+ * vault is whispered so that the other characters do not read it; the documents
+ * are the operator's, who sees the note as before (#1588).
+ */
+const DOCUMENT_NOTES = [
+  'opened-by-user', 'opened-by-character', 'saved', 'renamed',
+  ...['deleted', 'folder-created', 'folder-deleted', 'created', 'edited', 'moved', 'copied', 'blob-written']
+    .flatMap(act => [`${act}-by-user`, `${act}-by-character`]),
+]
+
+/**
  * Staff whispers that render for the human operator even when "All Whispers"
  * is off, keyed by sender *and* `systemKind`.
  *
@@ -32,7 +43,7 @@ export const OPERATOR_FACING_WHISPER_KINDS: ReadonlyMap<SystemSender, ReadonlySe
     ['pascal', new Set(['custom-tool-result', NOT_SAVED])],
     ['suparna', new Set([NOT_SAVED])],
     ['aurora', new Set([NOT_SAVED])],
-    ['librarian', new Set([NOT_SAVED])],
+    ['librarian', new Set([NOT_SAVED, ...DOCUMENT_NOTES])],
     ['lantern', new Set([NOT_SAVED])],
     // A private Run Tool result, and the two failure notices Prospero authors
     // on behalf of other subsystems — an error the operator cannot see is an
