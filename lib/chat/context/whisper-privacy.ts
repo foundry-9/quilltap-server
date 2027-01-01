@@ -5,9 +5,14 @@
  * **The mark** (`frameIncomingWhispers`): a seat's whisper to the responder is
  * prefixed, in the responder's context only, with {@link WHISPER_MARK} — read
  * time, never stored — so a private line in history does not read like one
- * said to the room. The responder's own whispers are left unmarked (they sit
- * beside the `whisper` tool call that sent them, and a marked line of its own
- * would invite the model to write the mark into a public reply).
+ * said to the room.
+ *
+ * **Its own whispers** (`frameOwnWhispers`) are marked too, with whom they went
+ * to: the tool call beside one ages out of the history, and the words would then
+ * read as said aloud. A mark in an assistant line would invite the model to write
+ * marks into its public replies, so the line is handed over in the user's role,
+ * as the Staff's notes are, by nobody: a whisper is sent by a tool and was never
+ * part of a reply.
  *
  * **The note** (`buildWhisperReplyNote`) — a trailing section telling a seat
  * that what it is answering reached it as a whisper, and that its own reply is
@@ -42,7 +47,7 @@
 
 import { logger } from '@/lib/logger'
 import { isParticipantPresent } from '@/lib/schemas/chat.types'
-import type { SpeakerNames } from '@/lib/chat/speaker-names'
+import { nameInForce, type SpeakerNames } from '@/lib/chat/speaker-name-book'
 import { findLastOwnTurnMs } from './core-whisper-trigger'
 import type { ChatEvent, ChatParticipantBase, MessageEvent } from '@/lib/schemas/types'
 
@@ -104,6 +109,63 @@ export function frameIncomingWhispers<T extends WhisperRow & { content?: string 
     return { ...m, content: `${mark} ${m.content}` }
   })
   return { rows: framed > 0 ? out : rows, framed }
+}
+
+/** A whisper `participantId` sent: a seat line of its own, to somebody. */
+export function isOwnSeatWhisper(m: WhisperRow, participantId: string): boolean {
+  if (m.systemSender || m.participantId !== participantId) return false
+  if (m.role !== 'USER' && m.role !== 'ASSISTANT') return false
+  return !!m.targetParticipantIds && m.targetParticipantIds.length > 0
+}
+
+/** The mark of a whisper its reader sent, naming each recipient as it went by then. */
+function ownWhisperMark(m: WhisperRow & { createdAt?: string | null }, names: SpeakerNames): string {
+  const to = (m.targetParticipantIds ?? []).map(id => nameInForce(names, id, m.createdAt)).filter((n): n is string => !!n)
+  return `(you whispered this privately to ${joinNames(to) || 'someone'}; no one else present heard it)`
+}
+
+/**
+ * Hand the responder's own whispers over as marked notes in the user's role. The
+ * row keeps its id and time. It loses its seat, so that no name is put before it,
+ * and its targets, having been filtered for its one reader; `speaker` keeps the
+ * name for a transcript. Other rows pass through untouched (same object).
+ */
+export function frameOwnWhispers<T extends WhisperRow & { content?: string; createdAt?: string; thoughtSignature?: string | null; speaker?: string }>(
+  rows: T[],
+  respondingParticipantId: string,
+  names: SpeakerNames,
+): { rows: T[]; framed: number } {
+  let framed = 0
+  const out = rows.map(m => {
+    if (!isOwnSeatWhisper(m, respondingParticipantId) || !m.content) return m
+    framed++
+    return {
+      ...m,
+      role: 'USER',
+      content: `${ownWhisperMark(m, names)} ${m.content}`,
+      participantId: null,
+      targetParticipantIds: null,
+      thoughtSignature: null,
+      speaker: nameInForce(names, respondingParticipantId, m.createdAt),
+    }
+  })
+  return { rows: framed > 0 ? out : rows, framed }
+}
+
+/**
+ * One row's text as `participantId` is to read it, for a transport that labels each
+ * line with its speaker itself (the Courier's delta): marked when it is a whisper to
+ * or from that seat.
+ */
+export function withWhisperMark(
+  m: WhisperRow & { content?: string; createdAt?: string | null },
+  participantId: string,
+  names: SpeakerNames,
+): string {
+  const content = m.content ?? ''
+  if (!content) return content
+  if (isOwnSeatWhisper(m, participantId)) return `${ownWhisperMark(m, names)} ${content}`
+  return frameIncomingWhispers([{ ...m, content }], participantId).rows[0].content
 }
 
 function joinNames(names: string[]): string {

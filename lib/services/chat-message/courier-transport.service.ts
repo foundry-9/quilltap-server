@@ -17,6 +17,7 @@
 
 import { ESTABLISHED_FACT_SPEAKER_LABEL, framedEstablishedFactBody, isEstablishedFact, isEstablishedFactAnnouncement } from '@/lib/chat/established-fact'
 import { loadSpeakerNames, nameInForce, nameOfSeatNow } from '@/lib/chat/speaker-names'
+import { withWhisperMark } from '@/lib/chat/context/whisper-privacy'
 import { filterMessagesByHistoryAccess, filterWhisperMessages, historyCutFor } from '@/lib/chat/context/message-attribution'
 import { withoutSummaryPastCut } from '@/lib/chat/context/running-summary'
 import { withoutSupersededSwipes } from '@/lib/chat/swipe-variants'
@@ -412,7 +413,7 @@ async function buildCourierDeltaEvents(
     deltaEvents.push({
       speaker: resolveSpeaker(event),
       createdAt: event.createdAt as string,
-      content: framedFact ?? event.content ?? '',
+      content: framedFact ?? withWhisperMark(event, respondingParticipantId, speakerNames),
       attachments: attachments.length > 0 ? attachments : undefined,
     })
   }

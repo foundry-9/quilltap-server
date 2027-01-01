@@ -30,6 +30,7 @@ import {
 import { extractMemorySearchKeywords, stripToolArtifacts } from '@/lib/memory/cheap-llm-tasks'
 import { buildSeatConversation, establishedFactRowIds, normalizeWhisperRoles, seatReadableRows } from './context-builder.service'
 import { buildRecallQuery } from '@/lib/memory/recall/query'
+import { frameOwnWhispers } from '@/lib/chat/context/whisper-privacy'
 import { filterWhisperMessages, historyCutFor } from '@/lib/chat/context/message-attribution'
 import { withoutSummaryPastCut } from '@/lib/chat/context/running-summary'
 import { loadSpeakerNames } from '@/lib/chat/speaker-names'
@@ -165,7 +166,9 @@ async function compressionTask(
       chat.summaryAnchorMessageIds,
       { chatId, participantId: characterParticipant.id, via: 'compression-lookup' },
     )
-    const { messages: seatMessages, scope } = buildSeatConversation(normalizeWhisperRoles(readable, false), {
+    // As the turn hands them over; only how many lines there are is asked here, so no names.
+    const { rows: asCounted } = frameOwnWhispers(readable, characterParticipant.id, new Map())
+    const { messages: seatMessages, scope } = buildSeatConversation(normalizeWhisperRoles(asCounted, false), {
       historyCut,
       factRowIds: establishedFactRowIds(readable),
     })

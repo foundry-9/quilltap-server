@@ -270,6 +270,7 @@ describe('who said what', () => {
     row(3, 'ASSISTANT', 'MARA-SPEAKS', MARA),
     row(4, 'ASSISTANT', 'OLIN-WHISPERS', OLIN, { targetParticipantIds: [MARA] }),
     row(5, 'ASSISTANT', 'OLIN-TO-PELL', OLIN, { targetParticipantIds: [PELL] }),
+    row(10, 'ASSISTANT', 'MARA-WHISPERS', MARA, { targetParticipantIds: [OLIN] }),
     row(6, 'ASSISTANT', 'STAFF-NOTE', null, { systemSender: 'host', systemKind: 'timestamp' }),
     row(7, 'ASSISTANT', 'STAFF-PICTURE', null, { systemSender: 'lantern', systemKind: 'image', attachments: ['pic'] }),
     row(8, 'TOOL', JSON.stringify({ tool: 'rng', success: true, result: 'A-ROLL' }), OLIN),
@@ -294,11 +295,34 @@ describe('who said what', () => {
     const { text, prompt } = await requestFor(path)
     for (const line of [
       'Pell: PELL-SPEAKS', 'Olin: OLIN-SPEAKS', 'Mara: MARA-SPEAKS',
-      `Olin: ${WHISPER_MARK} OLIN-WHISPERS`, 'System: STAFF-NOTE', 'System: STAFF-PICTURE', 'System: [Tool Result: rng',
+      `Olin: ${WHISPER_MARK} OLIN-WHISPERS`,
+      'Mara: (you whispered this privately to Olin; no one else present heard it) MARA-WHISPERS', 'System: STAFF-NOTE', 'System: STAFF-PICTURE', 'System: [Tool Result: rng',
     ]) expect(text).toContain(line)
     expect(text).toContain('Established fact: ')
     expect(text).not.toContain('OLIN-TO-PELL')
     expect(prompt).toContain('Mara')
     expect(prompt).not.toContain('{{')
+  })
+})
+
+/** A character can tell what it whispered from what it said aloud. */
+describe('the seat\'s own whispers', () => {
+  const ALOUD = row(51, 'ASSISTANT', 'MARA-ALOUD', MARA)
+  const WHISPERED = row(52, 'ASSISTANT', 'MARA-WHISPERS', MARA, { targetParticipantIds: [OLIN, PELL] })
+  const roomy = { contextCompressionSettings: null, connectionProfile: { id: 'p', provider: 'OPENAI', modelName: 'gpt-4o', maxContext: 60000, parameters: { max_tokens: 1000 } } }
+
+  it('are marked in the history, and never in the voice the model answers in', async () => {
+    const { formattedMessages } = await build([...ROWS, ALOUD, WHISPERED, row(53, 'USER', 'LAST', PELL)], {}, roomy)
+    const holding = (text: string) => formattedMessages.find(m => m.content.includes(text))!
+    expect(holding('MARA-ALOUD').role).toBe('assistant')
+    expect(holding('MARA-WHISPERS')).toMatchObject({ role: 'user' })
+    expect(holding('MARA-WHISPERS').content).toContain('(you whispered this privately to Olin and Pell; no one else present heard it) MARA-WHISPERS')
+    for (const m of formattedMessages) if (m.role === 'assistant') expect(m.content).not.toContain('whispered this privately')
+  })
+
+  it('are counted the same when a stored compression is looked up, one of only tool markup included', async () => {
+    const rows = [...ROWS, ALOUD, WHISPERED, { ...WHISPERED, id: id(54), createdAt: at(54), content: '[[WHISPER to="Olin"]]psst[[/WHISPER]]' }]
+    const { seatConversation } = await build(rows)
+    expect(await lookedUpBy(rows)).toEqual({ count: seatConversation.messages.length, scope: seatConversation.scope })
   })
 })

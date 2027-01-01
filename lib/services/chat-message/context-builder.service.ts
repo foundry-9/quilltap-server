@@ -58,7 +58,7 @@ import type {
 import type { AttachedFile } from './types'
 import { RECALL_MIN_IMPORTANCE } from '@/lib/memory/scoring';
 import { countEstablishedFacts, frameEstablishedFacts, isEstablishedFact } from '@/lib/chat/established-fact';
-import { frameIncomingWhispers } from '@/lib/chat/context/whisper-privacy';
+import { frameIncomingWhispers, frameOwnWhispers, isOwnSeatWhisper } from '@/lib/chat/context/whisper-privacy';
 import { chatIsOpaqueAnywhere } from '@/lib/chat/context/opaque-anywhere';
 import {
   buildTurnDocReferences,
@@ -1116,7 +1116,7 @@ export interface SeatConversation {
   scope: string
 }
 
-const SEAT_CONVERSATION_RULE = 5
+const SEAT_CONVERSATION_RULE = 6
 
 /**
  * The visible conversation of {@link seatReadableRows}, from the seat's history
@@ -1300,10 +1300,23 @@ export async function buildMessageContext(
     })
   }
 
+  // Its own whispers, marked and handed over in the user's role, so that the
+  // character can tell them from what it said aloud.
+  const ownWhispersMarked = respondingParticipantId && whispersMarked.rows.some(m => isOwnSeatWhisper(m, respondingParticipantId))
+    ? frameOwnWhispers(whispersMarked.rows, respondingParticipantId, await loadSpeakerNames(chat))
+    : { rows: whispersMarked.rows, framed: 0 }
+  if (ownWhispersMarked.framed > 0) {
+    logger.debug('[Context] Marked the seat\'s own whispers as private', {
+      chatId: chat.id,
+      participantId: respondingParticipantId,
+      framed: ownWhispersMarked.framed,
+    })
+  }
+
   // Whisper-role normalization (re-role Staff whispers to USER, preserve
   // attachment-bearing whispers as ASSISTANT, apply opaque body swap). See
   // `normalizeWhisperRoles` for the full rationale.
-  const filteredExistingMessages = normalizeWhisperRoles(whispersMarked.rows, isOpaqueAnywhere)
+  const filteredExistingMessages = normalizeWhisperRoles(ownWhispersMarked.rows, isOpaqueAnywhere)
 
   // Row ids of the *human's* own turns, captured before normalization erases
   // the distinction. Staff whispers are re-roled to USER above, so after this
@@ -1323,7 +1336,8 @@ export async function buildMessageContext(
   // said in its first stay is history it has no access to either.
   const sinceCut = (m: { createdAt?: string }) =>
     historyCut === null || !m.createdAt || Date.parse(m.createdAt) >= Date.parse(historyCut)
-  const hasPriorResponse = filteredExistingMessages.some(
+  // Asked of the rows as they were: a whisper is no longer the seat's own line above.
+  const hasPriorResponse = messagesAfterWhisperFilter.some(
     m => m.type === 'message' && m.role === 'ASSISTANT' && m.participantId === characterParticipant?.id && sinceCut(m)
   )
   const attachmentHistoryCutoff = hasPriorResponse ? null : historyCut

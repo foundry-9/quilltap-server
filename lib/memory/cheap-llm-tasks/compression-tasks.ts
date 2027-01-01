@@ -23,7 +23,7 @@ The summary is for {{characterName}}, who takes part in the conversation. The us
 **Who said what:**
 - Each message starts with the name of whoever said it. Credit every statement, decision, feeling and promise to that person by name. Never credit one person's words to another.
 - Messages labelled "System" are notes and tool results. Nobody in the conversation said them.
-- A message marked as whispered privately was heard only by the people it says. Keep that it was private, and name who whispered it.
+- A message marked as whispered privately was heard only by the people it says; "you" in such a mark is {{characterName}}. Keep that it was private, and say who whispered it to whom. Everything else was said aloud.
 
 **What to PRESERVE:**
 - Decisions made and conclusions reached

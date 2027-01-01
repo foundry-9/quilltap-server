@@ -133,3 +133,14 @@ describe('where the chat begins for the seat (#958)', () => {
     expect(delta).toContain('BACK')
   })
 })
+
+it('marks a whisper as private, whichever way it went, and leaves what was said aloud', async () => {
+  const delta = (await park([
+    row(11, 'TO-WREN', { targetParticipantIds: [WREN] }),
+    row(12, 'FROM-WREN', { role: 'ASSISTANT', participantId: WREN, targetParticipantIds: [HOLLIS] }),
+    row(13, 'ALOUD', { role: 'ASSISTANT', participantId: WREN }),
+  ], { multi: true })).pendingExternalPrompt
+  expect(delta).toContain('(whispered privately to you; no one else present heard this) TO-WREN')
+  expect(delta).toMatch(/\(you whispered this privately to [^;]+; no one else present heard it\) FROM-WREN/)
+  expect(delta).not.toMatch(/\) ALOUD/)
+})

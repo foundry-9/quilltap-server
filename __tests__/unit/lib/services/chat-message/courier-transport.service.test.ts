@@ -1,4 +1,5 @@
 import { describe, it, expect, jest, beforeEach } from '@jest/globals'
+import { WHISPER_MARK } from '@/lib/chat/context/whisper-privacy'
 import type { ChatMetadataBase } from '@/lib/schemas/types'
 
 const mockRenderCourierRequestAsMarkdown = jest.fn()
@@ -374,7 +375,7 @@ describe('courier-transport.service', () => {
 
     const deltaCallArgs = mockRenderCourierDeltaAsMarkdown.mock.calls[0]?.[0] as { events: Array<{ content: string }> } | undefined
     expect(deltaCallArgs?.events).toHaveLength(1)
-    expect(deltaCallArgs?.events[0]?.content).toBe('audible to char-1')
+    expect(deltaCallArgs?.events[0]?.content).toBe(`${WHISPER_MARK} audible to char-1`)
   })
 
   it('resolves Staff systemSender labels in the delta speaker column', async () => {
