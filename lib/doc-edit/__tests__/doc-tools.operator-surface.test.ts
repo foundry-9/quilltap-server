@@ -118,7 +118,7 @@ describe('doc_list_files on the operator surface', () => {
     jest.mocked(listDatabaseFiles).mockResolvedValue([] as never);
     const result = await handleListFiles({ scope: 'document_store', mount_point: STORE_A.name } as never, OPERATOR);
     expect(result.success).toBe(true);
-    expect(jest.mocked(listDatabaseFiles)).toHaveBeenCalledWith(STORE_A.id, {});
+    expect(jest.mocked(listDatabaseFiles)).toHaveBeenCalledWith(STORE_A.id, { folder: undefined, recursive: true });
     expect(jest.mocked(listDatabaseFiles)).not.toHaveBeenCalledWith(STORE_B.id, expect.anything());
   });
 });

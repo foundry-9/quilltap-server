@@ -884,9 +884,16 @@ export interface DatabaseFileListEntry {
   kind?: 'file' | 'folder';
 }
 
+/**
+ * The files and folders of a database store: all of them, or those in `folder` at
+ * any depth, by the store's own rule of what is inside what. `recursive: false`
+ * gives only what is directly in the folder (or at the top of the store). A file
+ * further down can be in a folder that has no row; one level down that folder is
+ * named all the same, with no `id`, or nothing would lead to the file.
+ */
 export async function listDatabaseFiles(
   mountPointId: string,
-  options: { folder?: string } = {}
+  options: { folder?: string; recursive?: boolean } = {}
 ): Promise<DatabaseFileListEntry[]> {
   const repos = getRepositories();
   const links = await repos.docMountFileLinks.findByMountPointId(mountPointId);
@@ -933,31 +940,40 @@ export async function listDatabaseFiles(
     kind: 'file',
   });
 
-  if (!normalisedFolder) {
-    for (const link of links) {
-      entries.push(linkToEntry(link));
-    }
-    for (const folder of folders) {
-      entries.push(folderEntry(folder));
-    }
-    return entries;
-  }
+  // By the store's own idea of "inside": a lookup of `lore/notes.md` finds a row
+  // stored as `Lore/notes.md`, so a listing of `lore` shows it too.
+  const recursive = options.recursive !== false;
+  const isListed = (at: string): boolean => !normalisedFolder || isInsideStoreFolder(at, normalisedFolder);
+  const startOfName = normalisedFolder ? normalisedFolder.length + 1 : 0;
+  /** Where the name directly in the folder ends, or -1 when that is the whole path. */
+  const endOfName = (at: string): number => at.indexOf('/', startOfName);
 
-  // Filter to a specific folder, by the store's own idea of "inside": a
-  // lookup of `lore/notes.md` finds a row stored as `Lore/notes.md`, so a
-  // listing of `lore` shows it too.
+  const foldersNamed = new Set(recursive ? [] : folders.map((folder) => foldStorePath(folder.path)));
+  let foldersWithoutRow = 0;
   for (const link of links) {
-    if (isInsideStoreFolder(link.relativePath, normalisedFolder)) {
+    if (!isListed(link.relativePath)) continue;
+    const end = recursive ? -1 : endOfName(link.relativePath);
+    if (end === -1) {
       entries.push(linkToEntry(link));
+      continue;
     }
+    const above = link.relativePath.slice(0, end);
+    if (foldersNamed.has(foldStorePath(above))) continue;
+    foldersNamed.add(foldStorePath(above));
+    foldersWithoutRow += 1;
+    entries.push({
+      ...linkToEntry(link), id: '', relativePath: above, fileName: path.basename(above), fileType: 'markdown',
+      sha256: '', fileSizeBytes: 0, lastModified: new Date(0).toISOString(), source: 'database', folderId: null, kind: 'folder',
+    });
   }
 
   for (const folder of folders) {
-    if (isInsideStoreFolder(folder.path, normalisedFolder)) {
-      entries.push(folderEntry(folder));
-    }
+    if (isListed(folder.path) && (recursive || endOfName(folder.path) === -1)) entries.push(folderEntry(folder));
   }
 
+  logger.debug('Listed the files of a database store', {
+    mountPointId, folder: normalisedFolder, recursive, links: links.length, entries: entries.length, foldersWithoutRow,
+  });
   return entries;
 }
 

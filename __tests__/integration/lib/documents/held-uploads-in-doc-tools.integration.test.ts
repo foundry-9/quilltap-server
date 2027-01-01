@@ -248,7 +248,7 @@ describe('an upload kept in the database, beside the files of a folder-backed st
       transcodeImages: false, extractText: false, treatNativeTextAsDocument: false, assetStorage: 'database',
     });
     expect(await useTool('doc_read_file', { path: 'Maps/chart.svg' })).toMatchObject({ success: true, result: { content: svg } });
-    expect(await found('lantern', { path: 'Maps/chart' }, character())).toEqual(['Maps/chart.svg']);
+    expect(await found('lantern', { path: 'Maps/chart.svg' }, character())).toEqual(['Maps/chart.svg']);
   });
 
   it('is found through a linked folder, and hidden there by the rules of its own place', async () => {

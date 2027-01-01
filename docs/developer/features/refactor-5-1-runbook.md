@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 203 of 552 rows have landed; the last is S13.P12 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 204 of 552 rows have landed; the last is S10.P5 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -201,7 +201,7 @@ Medium and low faults in the document tools, in what they read, and in the CLI.
 |---|---|---|---|---|---|---|
 | S10.P3 | A new document is made in one step |  | B W |  | L197 (#1585) | 2027-01-01 |
 | S10.P4 | One document, one open row |  | B |  | L188 (#1598) | 2027-01-01 |
-| S10.P5 | Listing and searching match paths by the store's rules |  | B |  | L189, L190 | |
+| S10.P5 | Listing and searching match paths by the store's rules |  | B |  | L189 (#1603), L190 (#1604) | 2027-01-01 |
 | S10.P6 | Listing and searching say what they could not read |  | B |  | L191, L192 | |
 | S10.P7 | A file that is not UTF-8 says so |  | B W C | deferrable | L195 | |
 | S10.P9 | An error names only tools the model has |  | B |  | L194 | |
@@ -1125,3 +1125,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2027-01-01 — S10.P4 landed after one rework round. It is one door, `openDocumentRow`, in place of three callers, and the gate refuses any other call of `chatDocuments.openDocument`. Decided during the run: in a folder store the disk says whether two spellings are one file, where the spec said a fold; a row is given another path by one conditional write (`chatDocuments.givePlace`) that says where the row was seen, so that a job's replay does not undo a rename made during its turn; a new document is recorded with its folders as the store spells them; opens in one chat run one at a time. What it left is #1599.
 - 2027-01-01 — S16.P6 landed after one rework round; it gained the W flag (the page an older server shows). The stored version is read by one shared module, `lib/startup/highest-app-version.ts`, which the server's guard, the door, `doctor` and `db backups` all use. Decided during the run: the key is loaded before the lock is claimed, because loading may ask for a passphrase; after a crash the version is read on a writable connection, so that `db optimize` and `maintenance run` still work in that state; a fourth fence allows only `db backup` a session that does not ask the version. The owner's ruling, 2027-01-01: the older server's page no longer offers the command that lowers the stored version. What it left is #1600.
 - 2027-01-01 — Decision 26 (the owner): one reader for a row that is flagged neither `!` nor `M`, and a brief for a coding tool outside the run is written without building the row first. S13.P12 landed: it had been built twice to prove such a brief, so it landed from the second build, with one reader and no hand-off. Every listing of LLM logs is now ordered by date and then id, and a failed read of a chat's list is an error the panel shows. What it left is #1602.
+- 2027-01-01 — S10.P5 landed with no rework. Decided during the run: on disk no names are compared, and the search starts at the place the disk gives for the path, as the listing does, so on a disk that keeps letter case apart `lore` does not find `Lore/`; a hidden folder is searched when the path names it; a one-level listing of a database store names a folder that has files and no row of its own; the first part of a name is no longer a path. What it left is #1605.

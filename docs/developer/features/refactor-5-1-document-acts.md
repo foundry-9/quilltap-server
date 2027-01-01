@@ -100,8 +100,8 @@ Read in the code on HEAD. "Run" means the pure function was called from a scratc
 | L186 (#1189) | high | Updating a section joins the next heading onto the end of the new text | `lib/doc-edit/markdown-parser.ts` `replaceHeadingContent` | run | S10.P1 |
 | L187 (#1184) | high | Updating a document's properties deletes the existing ones when the YAML has one error | `lib/doc-edit/markdown-parser.ts` `updateFrontmatterInContent` | run | S10.P2 |
 | L188 (#1598) | medium | Opening a document by tool records the path as typed, so one document can be open twice | `DE/document-ui-handlers.ts` `handleOpenDocument` | traced | S10.P4 |
-| L189 | medium | The listing tool ignores `recursive: false` in every database-backed store | `DE/text-handlers.ts` `handleListFiles`; `lib/mount-index/database-store.ts` `listDatabaseFiles` | traced | S10.P5 |
-| L190 | medium | The search tool matches its path as a raw case-sensitive prefix in a database store | `DE/text-handlers.ts` `handleGrep` | traced | S10.P5 |
+| L189 (#1603) | medium | The listing tool ignores `recursive: false` in every database-backed store | `DE/text-handlers.ts` `handleListFiles`; `lib/mount-index/database-store.ts` `listDatabaseFiles` | traced | S10.P5 |
+| L190 (#1604) | medium | The search tool matches its path as a raw case-sensitive prefix in a database store | `DE/text-handlers.ts` `handleGrep` | traced | S10.P5 |
 | L191 | medium | With a folder store's drive away, listing and searching say there is nothing there | `DE/text-handlers.ts` `walkAndSearch`, `collectFiles` | traced | S10.P6 |
 | L192 | medium | One unreadable subfolder silently ends a whole listing or search | the same two walks | traced | S10.P6 |
 | L193 | medium | Document Mode's delete and the delete tools remove a file in use without asking about or clearing its uses | `lib/documents/core/delete.ts` `deleteDocument`; its callers `handleDeleteFile`, `handleDeleteBlob`, `deleteDocumentResponse` | traced | S10.P15 |
@@ -1014,5 +1014,35 @@ Left as they are (#1599):
 - **Older rows are looked for inside `changeOpenDocuments`,** which holds every realtime event until it ends. In a folder store that asks the disk, if the chat has the path in another spelling, so a disk that does not answer would hold the events up.
 - **`doc_focus` with the operator's override** answers that no open document matches when the store of a row in another spelling could not be read. A character is told that it could not be checked.
 - **The lock on opens in one chat** has no test that fails without it.
+
+### S10.P5 — 2027-01-01
+
+L189 (#1603) and L190 (#1604) were reproduced and are fixed. Nothing was struck. What the row leaves is #1605. On the old code 29 of the 47 cases of the first table failed.
+
+Landed as planned: `listDatabaseFiles` takes `recursive`, and both places where `doc_list_files` lists a database store pass it; `doc_grep` puts its `path` in canonical form once, refuses an absolute path or a `..` in the words of the listing, and asks `sameStorePath` or `isInsideStoreFolder` of the rows of a database store and of the uploads a folder store keeps there. The same table of cases runs on both kinds of store.
+
+Departures and additions:
+
+- **On disk no names are compared.** §5.4 has the walk ask `sameStorePath` as well. The walk now starts at the place `diskPathOf` gives, as the listing's does, so the disk decides what a path leads to (as S10.P4 settled). A folded comparison would also search `notes/` for `Notes` on a disk that holds both. A search of one folder no longer reads the whole store.
+- **A hidden folder is searched when the path names it**, or a file in it. The listing and a read did that already, and so did a search of a database store. One below the place named is passed over, as before. Files closed to characters stay closed.
+- **The listing of a folder store gives the folder in the disk's spelling** when it was typed in another (`Lore/harbor.md` for `lore`), as a database store gives its own. A folder reached through a link keeps the name that was typed.
+- **A folder with files and no row of its own** is named in a listing of one level, or nothing would lead to its files. Before, the files themselves were listed there.
+- **Whether an upload stands behind a document of the same path** was asked with a fold of all of Unicode, so the text of `Café.md` was not searched when a document `CAFÉ.md` was there. It is asked by the index's fold now.
+- **The first part of a name** is no longer a limit: `Maps/chart` does not find `Maps/chart.svg`. A case in `held-uploads-in-doc-tools.integration.test.ts` used that and was changed. Five unit cases that state the exact arguments of `listDatabaseFiles` now include `recursive`.
+
+The five questions:
+
+1. *What changes while it runs?* A listing and a search are views of a moving store, and nothing is written.
+2. *What does a failed step leave?* A read of the index that fails still fails the call. What the walk of a disk cannot read is still passed over in silence: S10.P6.
+3. *Who else reads by path?* `doc_list_blobs` asks the index, which folds the same letters. The other callers of `listDatabaseFiles` want every level and get it as before. The places left are below.
+4. *Where else does it run?* With no chat, in the job child and for a project's legacy directory the path is read in the same way.
+5. *Zero, two, many?* An empty path and `./` mean the whole store. Two folders that differ in letter case on a disk that keeps them apart are two. A listing of one level still reads every row of the store (S13.P22).
+
+Left as they are:
+
+- **The research kit** (`inFolder`, `normalizeFolder` in `lib/research/`) compares folders by `foldName`, without the canonical form. S10.P14 moves it to the shared code.
+- **The prefix of a search by meaning** (`pathPrefix` in `lib/mount-index/document-search.ts`) folds all of Unicode. Quilltap's own callers pass ASCII folder names with a final slash.
+- **Code that looks in a folder of fixed name** compares with a prefix of its own: `listDraftFolders` and `listDraftFiles` (`lib/themes/drafts/store.ts`), `lib/pascal/tool-presets.ts`, `lib/subprompts/subprompts.ts`, `lib/memory/commonplace-file.ts`, `lib/post-office/mailbox.ts` and `isInKeptFolder` in `lib/characters/archive-service.ts`. By reading, not by a test: the first two and `tool-presets.ts` are sensitive to letter case, so theme drafts under `themes/` and tool presets under `tools/` are not seen.
+- **`listToolsFolderFiles`** (`lib/pascal/custom-tools.ts`) lists every level of `Tools/` and drops the lower ones itself.
 
 The two high items (L186, L187) are P1 and P2, which need nothing, so neither waits for the foundation.

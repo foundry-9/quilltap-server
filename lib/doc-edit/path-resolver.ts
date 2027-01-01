@@ -274,7 +274,7 @@ export class FileNotFoundError extends PathResolutionError {
  * is a fixed point of that rule, so a reader that normalises it again arrives
  * at the same string. Every resolution returns this form as `relativePath`; a
  * handler that addresses a store without `resolveDocEditPath` (the blob tools,
- * a listing's folder) calls this itself.
+ * a listing's folder, the path a search is limited to) calls this itself.
  *
  * Refused: a value that is not a string, an absolute path under either
  * separator (never re-rooted), and any `..` segment under either separator.

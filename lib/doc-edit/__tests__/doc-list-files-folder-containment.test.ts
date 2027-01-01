@@ -213,7 +213,7 @@ describe('doc_list_files in the general scope (#402)', () => {
   it('asks a database-backed General store for the canonical folder', async () => {
     mockWorld({ linked: [], officialMountPointId: null, generalMountPointId: 'mp-db' });
     await handleListFiles({ scope: 'general', folder: './Notes//' } as never, context);
-    expect(listDatabaseFiles).toHaveBeenCalledWith('mp-db', { folder: 'Notes' });
+    expect(listDatabaseFiles).toHaveBeenCalledWith('mp-db', { folder: 'Notes', recursive: true });
   });
 
   it('lists nothing when the instance has no Quilltap General store', async () => {
@@ -229,12 +229,12 @@ describe('doc_list_files in a database-backed store', () => {
 
   it('asks the store for the canonical folder', async () => {
     await handleListFiles({ scope: 'document_store', mount_point: 'Archive', folder: './Notes//' } as never, context);
-    expect(listDatabaseFiles).toHaveBeenCalledWith('mp-db', { folder: 'Notes' });
+    expect(listDatabaseFiles).toHaveBeenCalledWith('mp-db', { folder: 'Notes', recursive: true });
   });
 
   it('reads the store root as no folder at all', async () => {
     await handleListFiles({ scope: 'document_store', mount_point: 'Archive', folder: './' } as never, context);
-    expect(listDatabaseFiles).toHaveBeenCalledWith('mp-db', {});
+    expect(listDatabaseFiles).toHaveBeenCalledWith('mp-db', { folder: undefined, recursive: true });
   });
 
   it('refuses a folder with a traversal segment before the store is asked', async () => {
@@ -246,6 +246,6 @@ describe('doc_list_files in a database-backed store', () => {
 
   it('takes a qtap:// folder address through the same rule', async () => {
     await handleListFiles({ uri: 'qtap://Archive/.%2FNotes/' } as never, context);
-    expect(listDatabaseFiles).toHaveBeenCalledWith('mp-db', { folder: 'Notes' });
+    expect(listDatabaseFiles).toHaveBeenCalledWith('mp-db', { folder: 'Notes', recursive: true });
   });
 });
