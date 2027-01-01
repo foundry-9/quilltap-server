@@ -88,7 +88,7 @@ Also left out:
 | L097 | medium | The stored history compression keeps the old words after a line is edited, regenerated, re-attributed or deleted | `lib/services/chat-message/compression-cache.service.ts` `isCacheValid` | traced | S6.P4 |
 | L098 | medium | Editing a character's personality, prompt or other identity field does not reach chats already under way | `server/routes/v1/characters/[id]/handlers/put.ts` `handleUpdateCharacter`; `lib/services/system-prompt-compiler/compiler.ts` `getCompiledIdentityStack` | traced | S6.P5 |
 | L099 | medium | In an autonomous room, a deleted or edited memory stays in the Memory Anchors | `lib/memory/recall/archive.ts` `invalidateFrozenArchive` | traced | S6.P6 |
-| L100 | medium | A memory edited while it is being re-embedded can end up with the old text's search vector | `lib/memory/admission/apply.ts` `reembedRow` | traced | S6.P1 |
+| L100 (#1626) | medium | A memory edited while it is being re-embedded can end up with the old text's search vector | `lib/memory/admission/apply.ts` `reembedRow` | traced | S6.P1 |
 | L101 | medium | Adding a character the operator plays leaves the other characters' cached prompts with the old `{{user}}` | `server/routes/v1/chats/[id]/actions/participants.ts` `handleAddParticipantAction`; `lib/chat/opening/arrival.ts` | traced | S6.P5 |
 | L102 | medium | A new Built-in embedding profile saved as default clears help vectors and fails every embedding job | `lib/profiles/routes/descriptors.ts` `reembedForNewDefault` | traced; see note 1 | S6.P2 |
 | L103 | medium | A replace restore can leave another open window with an empty character list | `lib/backup/restore/restore.ts` `restore` | traced | S6.P7 |
@@ -789,3 +789,23 @@ Two edges of the phase have landed. L097 and the phase stay open: the check of a
 - **The wipe.** `wipe()` in `delete-service.ts` calls `clearCompressionCache()` beside the other in-memory copies it drops. A pass still running cannot store its summary afterwards, because `mayPersist` refuses one whose entry is gone.
 - After the setting is changed, the new size takes effect when the next summary is made.
 - Items struck: none.
+
+### S6.P1 — 2027-01-01
+
+L100 was reproduced and is fixed. Nothing was struck.
+
+Landed as planned: `madeFrom` is required on every entry of `memoryIndex.upsert`. `reembedRow` passes the hash of the row it embedded, and answers null when the row had changed or was gone. `updateMemory`, the embedding job and the backfill pass their hash under the new name; the last two go through `storeMemoryVector`, which came with S4.P22, so there are four callers and not five. The digest revision passes `'written-together'`. Its update sets every field the vector is made from, and a test holds that.
+
+Departures:
+
+- **`applyFold` reads the survivor again when it did not take the new vector.** The field alone was not enough. An archived memory that a fold brings back is sent to the job child with its vector, and that was the one from before the edit. The same holds when the fold's embedding fails after an edit. If the row cannot be found again, no vector is handed on, and the job child is told to drop its copy.
+- **A fold reads its target again, before it plans and before it re-embeds.** While the index holds vectors of another length (after a change of embedding profile), admission scores up to five rows by embedding each again, and it read them before that. An edit made in that time had three effects: the fold's vector was made with the old summary and refused, so the row's vector lacked the added detail; anchors that another writer had set were overwritten; and an archived memory brought back by a count alone was sent to the job child with its older vector.
+- **A grep-test lets only `consolidation-writes.ts` say `'written-together'`.** The type cannot refuse it for a vector written alone.
+- The option of `updateForCharacter` and the field of `StoreMemoryVectorRequest` keep the name `expectedTextHash`. The chunk repositories use the same name.
+
+What the check does to an ordinary request: a fold whose survivor nobody touched stores its vector as before. A refused vector is not made again.
+
+Left:
+
+- Admission decides on the neighbours as it first read them. An edit made while they are scored does not make it decide again, so a memory can still be folded into one whose text has just changed. Nothing of the edit is lost, and the vector fits the combined text.
+- For a digest that took a memory in, admission sends the job child the new vector after the Commonplace file is written. An edit in that time is overwritten in the child's copy only, until that copy is next dropped.

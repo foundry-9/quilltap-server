@@ -14,6 +14,7 @@
 import type { Memory } from '@/lib/schemas/types'
 import { getRepositories } from '@/lib/repositories/factory'
 import { logger } from '@/lib/logger'
+import { embeddedMemoryHash } from '@/lib/database/embedded-text-hash'
 import { generateEmbeddingForUser } from '@/lib/embedding/embedding-service'
 import { memoryIndex, embeddingTextFor, lexicalEmbeddingTextFor } from '../index-store'
 import { calculateReinforcedImportance } from '../scoring'
@@ -76,8 +77,11 @@ export async function insertRow(row: AdmissionRow, embedding: Float32Array): Pro
 
 /**
  * Re-embed a row from its current text and write the vector through the index
- * (tier kept). Best-effort: a failure leaves the old vector and returns null;
- * otherwise the new vector.
+ * (tier kept). Answers the new vector, or null when the row did not take it:
+ *
+ *  - the embedding or the write failed, and the row keeps the vector it has;
+ *  - the row was edited (or deleted) while the provider was answering. The edit
+ *    wrote the vector of its own text, which stays (L100).
  */
 export async function reembedRow(memory: Memory): Promise<Float32Array | null> {
   try {
@@ -86,9 +90,13 @@ export async function reembedRow(memory: Memory): Promise<Float32Array | null> {
       undefined,
       { priority: 'background', lexicalText: lexicalEmbeddingTextFor(memory) },
     )
-    await memoryIndex.upsert(memory.characterId, [
-      { id: memory.id, embedding, tier: memory.tier === 'cold' ? 'cold' : 'hot' },
+    const [row] = await memoryIndex.upsert(memory.characterId, [
+      { id: memory.id, embedding, tier: memory.tier === 'cold' ? 'cold' : 'hot', madeFrom: embeddedMemoryHash(memory) },
     ])
+    if (!row) {
+      log.debug('Memory changed or went while it was re-embedded; the vector is not used', { memoryId: memory.id })
+      return null
+    }
     log.debug('Re-embedded memory', { memoryId: memory.id })
     return embedding
   } catch (error) {
@@ -101,6 +109,23 @@ export async function reembedRow(memory: Memory): Promise<Float32Array | null> {
 }
 
 /**
+ * The row once more, for a caller that read it before a wait: an edit made
+ * meanwhile left another text and another vector there. When the row is gone or
+ * cannot be read, `known` without its vector, because nobody can say which one
+ * the row holds. The caller's next write finds out whether the row is there.
+ */
+export async function asItNowStands(known: Memory): Promise<Memory> {
+  let row: Memory | null = null
+  try {
+    row = await getRepositories().memories.findByIdForCharacter(known.characterId, known.id)
+  } catch (error) {
+    log.warn('Could not read a memory again', { memoryId: known.id, error: getErrorMessage(error) })
+  }
+  log.debug('Read a memory again', { memoryId: known.id, found: row !== null })
+  return row ?? withoutEmbedding(known)
+}
+
+/**
  * Write a fold plan to its survivor and re-embed it when the plan says so.
  * Returns the survivor as it now stands, or null when nothing landed (the row
  * is gone). The first write that lands is the commit point: once the survivor
@@ -108,7 +133,13 @@ export async function reembedRow(memory: Memory): Promise<Float32Array | null> {
  * stands, so a caller deleting the absorbed rows does not keep them beside a
  * survivor that already took them in.
  *
- * The returned row carries its vector (the new one after a re-embed). Without
+ * The re-embed reads the survivor first, because the caller's copy may be older
+ * than an edit: a vector of the old words with the new detail would be refused,
+ * and the row would keep one without the detail.
+ *
+ * The returned row carries its vector (the new one after a re-embed). When the
+ * row did not take the new vector it is read again, so an edit made during the
+ * re-embed is in the answer; if that read finds nothing, no vector is. Without
  * a `userId` a changed survivor keeps its old vector (logged) until the next
  * reindex.
  *
@@ -185,10 +216,13 @@ export async function applyFold(
   let reembedded = false
   if (plan.reembed && landed) {
     if (opts.userId) {
+      current = await asItNowStands(current)
       const embedding = await reembedRow(current)
       if (embedding) {
         current = { ...current, embedding }
         reembedded = true
+      } else {
+        current = await asItNowStands(current)
       }
     } else {
       log.warn('Survivor changed but no userId to re-embed with', { survivorId: id })

@@ -116,7 +116,7 @@ it('does not write the old vector over a memory edited during the embedding call
   mockGenerate.mockImplementation(async () => {
     // The edit lands with the vector of its own text while the job waits.
     await memoryIndex.upsert(HOLDER, [
-      { id: memory.id, embedding: NEW_VECTOR, alongside: { content: 'The last ferry leaves at ten.' } },
+      { id: memory.id, embedding: NEW_VECTOR, alongside: { content: 'The last ferry leaves at ten.' }, madeFrom: 'written-together' },
     ]);
     return { embedding: OLD_VECTOR, dimensions: 2 } as never;
   });

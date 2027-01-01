@@ -111,12 +111,12 @@ function setup(rows: Row[]) {
   }
   jest.mocked(getRepositories).mockReturnValue({ memories, characters } as never)
   // The index writes the text and its vector in one row update, and only while
-  // the row still holds the text the caller read (`expectedTextHash`).
+  // the row still holds the text the caller read (`madeFrom`).
   jest.mocked(memoryIndex.upsert).mockImplementation(async (characterId, entries) => {
     const rows = []
     for (const e of entries) {
       const row = byId.get(e.id)
-      if (row && e.expectedTextHash !== undefined && embeddedMemoryHash(row as never) !== e.expectedTextHash) {
+      if (row && e.madeFrom !== 'written-together' && embeddedMemoryHash(row as never) !== e.madeFrom) {
         rows.push(null)
         continue
       }
@@ -156,7 +156,7 @@ describe('updateMemory (bug 203)', () => {
         id: 'm1',
         embedding: NEW_VECTOR,
         alongside: { content: 'new text' },
-        expectedTextHash: embeddedMemoryHash({ summary: 'old', content: 'old text' }),
+        madeFrom: embeddedMemoryHash({ summary: 'old', content: 'old text' }),
       },
     ])
     expect(byId.get('m1')!.content).toBe('new text')

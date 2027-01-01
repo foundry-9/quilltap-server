@@ -178,7 +178,7 @@ describe('Memory index backfill', () => {
       const result = await generateMissingEmbeddings('char-1', { userId: 'user-1' })
 
       expect(mockIndex.upsert).toHaveBeenCalledWith('char-1', [
-        expect.objectContaining({ id: 'edited', expectedTextHash: embeddedMemoryHash(edited) }),
+        expect.objectContaining({ id: 'edited', madeFrom: embeddedMemoryHash(edited) }),
       ])
       expect(result).toEqual({ processed: 1, failed: 0, skipped: 1 })
     })

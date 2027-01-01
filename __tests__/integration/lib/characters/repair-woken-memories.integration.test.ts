@@ -34,6 +34,7 @@ import { runWokenMemoryRepair } from '@/lib/characters/woken-memory-marker';
 import { createBackup } from '@/lib/backup/backup-service';
 import { restore } from '@/lib/backup/restore/restore';
 import { deleteInstanceSettingSync, readInstanceSettingTextSync, writeInstanceSettingTextSync } from '@/lib/instance-settings/raw-sync';
+import { embeddedMemoryHash } from '@/lib/database/embedded-text-hash';
 import { memoryIndex } from '@/lib/memory/index-store';
 import { owedCommonplaceFiles } from '@/lib/memory/commonplace-owed';
 import { getOrComputeFrozenArchive } from '@/lib/memory/recall/archive';
@@ -128,7 +129,7 @@ it('L316: leaves an edited text its date, a filled field its value, a vector and
   const vectored = await makeMemory(sable, 'b. Hums.', place);
   await archiveAndWake(sable);
   db().prepare('UPDATE memories SET content = ?, updatedAt = ?, chatId = ? WHERE id = ?').run('a. Salts the steps at dusk.', EDITED, elsewhere.chatId, edited);
-  await memoryIndex.upsert(sable, [{ id: vectored, embedding: new Float32Array([0.1, 0.2, 0.3]), tier: 'hot' }]);
+  await memoryIndex.upsert(sable, [{ id: vectored, embedding: new Float32Array([0.1, 0.2, 0.3]), tier: 'hot', madeFrom: embeddedMemoryHash((await repos().memories.findById(vectored))!) }]);
   const vector = rowsOf(sable)[1].embedding;
   const since = (await repos().memories.create(
     { characterId: sable, content: 'c. Bought a bell.', summary: 'c', keywords: [], tags: [], importance: 0.5, source: 'AUTO', relatedMemoryIds: [] } as never,

@@ -53,6 +53,7 @@ import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict
 import { trackActivity } from '@/lib/background-jobs/activity-registry'
 import { publishRealtime } from '@/lib/realtime/bus'
 import { embeddingTextFor, lexicalEmbeddingTextFor, memoryIndex } from '../index-store'
+import { dropChildMemoryIndex } from '../index-store/child-cache'
 import { refreshMemoryTimeZone } from '../time/calendar-refresh'
 import { ADMISSION_THRESHOLDS, admissionThresholdsForProvider } from '../settings-defaults'
 import { toAdmissionRow, type MemoryCandidate, type ResolvedCandidateTime } from '../candidate'
@@ -61,7 +62,7 @@ import { foldInto, FOLD_CAPS, type FoldPlan } from './fold'
 import { ADMISSION_TOP_K, gatherNeighbours, type NeighbourProbe } from './neighbours'
 import { bookNeighbours, recordBookFold, recordBookInsert, withBookFolds, type DryRunBook } from './dry-run-book'
 import { applyEpisodicFallbackAnchors, applyNamePresenceCheck } from './prepare'
-import { applyFold, insertRow, raiseImportance, withoutEmbedding } from './apply'
+import { applyFold, asItNowStands, insertRow, raiseImportance, withoutEmbedding } from './apply'
 import { linkBothWays } from './links'
 import { admissionInserted } from './outcome'
 import { recordAdmissionInsert } from './rate-ledger'
@@ -721,6 +722,10 @@ async function applyAction(
         target = { ...target, tier: 'hot', supersededById: null }
         notes.push(`promoted cold row ${target.id} to hot`)
       }
+      // Scoring the neighbours can wait for the provider, row by row, and the
+      // target was read before that. Plan against the row as it is now: an edit
+      // made meanwhile keeps its anchors, and its vector is the one handed on.
+      target = await asItNowStands(target)
 
       const observedAt = observationTime(row)
       const withFootnotes = foldsWords(action)
@@ -746,13 +751,11 @@ async function applyAction(
       }
       if (row.source === 'MANUAL') memory = await raiseImportance(memory, row.importance)
       const changedIndex = action.kind === 'promote-and-reinforce' || (withFootnotes && memory.embedding !== target.embedding)
-      return {
-        action,
-        memory: withoutEmbedding(memory),
-        novelDetails,
-        linkedIds: [],
-        indexEntries: changedIndex ? indexEntryOf(memory) : [],
-      }
+      const indexEntries = changedIndex ? indexEntryOf(memory) : []
+      // No vector to send: the row was deleted meanwhile, could not be read
+      // again, or holds no vector. The child reloads what there is.
+      if (changedIndex && indexEntries.length === 0) dropChildMemoryIndex(memory.characterId)
+      return { action, memory: withoutEmbedding(memory), novelDetails, linkedIds: [], indexEntries }
     }
   }
 }

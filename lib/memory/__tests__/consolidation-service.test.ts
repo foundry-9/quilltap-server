@@ -515,7 +515,12 @@ describe('the consolidate phase', () => {
       answer(true)
       await runConsolidation(HOLDER, { now: NOW })
       expect(repos.memories.create).not.toHaveBeenCalled()
-      expect((memoryIndex.upsert as jest.Mock).mock.calls[0][1][0].id).toBe('digest-1')
+      const [written] = (memoryIndex.upsert as jest.Mock).mock.calls[0][1]
+      expect(written).toMatchObject({ id: 'digest-1', madeFrom: 'written-together' })
+      // So it must set every field the vector was made from (`embeddedMemoryHash`).
+      expect(Object.keys(written.alongside)).toEqual(
+        expect.arrayContaining(['summary', 'content', 'occurredAt', 'narrativeTime', 'entities']),
+      )
     })
 
     it('#906: contradictions left alone are neither counted nor reported as applied', async () => {

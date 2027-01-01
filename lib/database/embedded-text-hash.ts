@@ -10,8 +10,7 @@
  * when the row's current text hashes the same (refactor 4.13 §5.3).
  *
  * Memories have the same race (#907) and their own hash,
- * {@link embeddedMemoryHash}, passed as `expectedTextHash` to
- * `memoryIndex.upsert`.
+ * {@link embeddedMemoryHash}, passed as `madeFrom` to `memoryIndex.upsert`.
  *
  * @module database/embedded-text-hash
  */

@@ -14,6 +14,7 @@
 
 import type { Memory } from '@/lib/schemas/types'
 import { calculateReinforcedImportance } from '@/lib/memory/scoring/reinforced-importance'
+import { embeddedMemoryHash } from '@/lib/database/embedded-text-hash'
 import { appendCappedFootnotes } from '@/lib/memory/reinforcement-footnotes'
 
 export interface FakeMemoryStore {
@@ -179,11 +180,11 @@ export function fakeMemoryIndex(store: FakeMemoryStore) {
       Array.from(store.rows.values())
         .filter((m) => m.characterId === characterId && m.embedding)
         .map((m) => ({ id: m.id, embedding: m.embedding as Float32Array, metadata: { memoryId: m.id, characterId } })),
-    upsert: async (_c: string, entries: Array<{ id: string; embedding: Float32Array; alongside?: Partial<Memory> }>) => {
+    upsert: async (_c: string, entries: Array<{ id: string; embedding: Float32Array; alongside?: Partial<Memory>; madeFrom: string }>) => {
       store.writes.push('index.upsert')
       return entries.map((e) => {
         const row = store.rows.get(e.id)
-        if (!row) return null
+        if (!row || (e.madeFrom !== 'written-together' && e.madeFrom !== embeddedMemoryHash(row))) return null
         if (e.alongside) Object.assign(row, e.alongside)
         row.embedding = e.embedding
         return { ...row }

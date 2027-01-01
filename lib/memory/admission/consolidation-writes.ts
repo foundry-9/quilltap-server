@@ -282,9 +282,10 @@ async function applyBatch(
       ),
     )
     if (update.embedding) {
-      // The revised text and its vector land in one row update.
+      // The revised text and its vector land in one row update; the patch sets
+      // every field the vector was made from.
       await memoryIndex.upsert(characterId, [
-        { id: update.id, embedding: update.embedding, tier: 'hot', alongside: update.patch },
+        { id: update.id, embedding: update.embedding, tier: 'hot', alongside: update.patch, madeFrom: 'written-together' },
       ])
     } else {
       await repos.memories.updateForCharacter(characterId, update.id, update.patch)

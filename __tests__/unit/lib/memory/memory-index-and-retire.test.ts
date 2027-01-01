@@ -68,6 +68,8 @@ import { retireMemories, retireChatMemories, scrubDanglingMemoryLinks } from '@/
 const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite3'))
 
 const CHAR = 'char-1'
+/** The text a vector was made from. The repository below does not compare it; the real one does. */
+const madeFrom = 'hash-of-the-row'
 let db: InstanceType<typeof Database>
 
 function vec(...xs: number[]): Float32Array {
@@ -181,8 +183,8 @@ describe('memoryIndex — the rows are the index', () => {
     expect((await memoryIndex.search(CHAR, vec(1, 0, 0), { limit: 5, hotOnly: false })).map((h) => h.id)).toEqual(['a', 'b'])
 
     // Upsert writes the row and the loaded cache.
-    await memoryIndex.upsert(CHAR, [{ id: 'c', embedding: vec(0.9, 0.1, 0) }])
-    expect(repos.updateForCharacter).toHaveBeenCalledWith(CHAR, 'c', expect.objectContaining({ embedding: expect.any(Float32Array) }))
+    await memoryIndex.upsert(CHAR, [{ id: 'c', embedding: vec(0.9, 0.1, 0), madeFrom }])
+    expect(repos.updateForCharacter).toHaveBeenCalledWith(CHAR, 'c', expect.objectContaining({ embedding: expect.any(Float32Array) }), { expectedTextHash: madeFrom })
     expect(read('c')!.embedding).not.toBeNull()
     expect((await memoryIndex.search(CHAR, vec(1, 0, 0), { limit: 2, hotOnly: false })).map((h) => h.id)).toEqual(['a', 'c'])
 
@@ -214,7 +216,7 @@ describe('memoryIndex — the rows are the index', () => {
     installRepos()
     await memoryIndex.search(CHAR, vec(1, 0), { limit: 1, hotOnly: false }) // load
 
-    await memoryIndex.upsert(CHAR, [{ id: 'cold', embedding: vec(0.8, 0.2) }])
+    await memoryIndex.upsert(CHAR, [{ id: 'cold', embedding: vec(0.8, 0.2), madeFrom }])
     expect(await memoryIndex.search(CHAR, vec(1, 0), { limit: 5, hotOnly: true })).toEqual([])
   })
 
@@ -227,7 +229,7 @@ describe('memoryIndex — the rows are the index', () => {
     db.prepare('DELETE FROM memories WHERE id = ?').run('a')
     memoryIndex.reload(CHAR)
     await memoryIndex.search(CHAR, vec(1, 0), { limit: 1, hotOnly: false }) // reload, now empty
-    const rows = await memoryIndex.upsert(CHAR, [{ id: 'a', embedding: vec(1, 0) }])
+    const rows = await memoryIndex.upsert(CHAR, [{ id: 'a', embedding: vec(1, 0), madeFrom }])
 
     expect(rows).toEqual([null])
     expect(await memoryIndex.search(CHAR, vec(1, 0), { limit: 5, hotOnly: false })).toEqual([])
@@ -236,7 +238,7 @@ describe('memoryIndex — the rows are the index', () => {
   it('does not load a cache just to take a write', async () => {
     seed([{ id: 'a' }])
     const repos = installRepos()
-    await memoryIndex.upsert(CHAR, [{ id: 'a', embedding: vec(1, 0) }])
+    await memoryIndex.upsert(CHAR, [{ id: 'a', embedding: vec(1, 0), madeFrom }])
     expect(repos.findIndexRowsByCharacterId).not.toHaveBeenCalled()
     // The next search loads the row as written.
     expect((await memoryIndex.search(CHAR, vec(1, 0), { limit: 1, hotOnly: false })).map((h) => h.id)).toEqual(['a'])
@@ -514,7 +516,7 @@ describe('the job child\'s copy of the index (#910)', () => {
   })
 
   it.each([
-    ['upsert', () => memoryIndex.upsert(CHAR, [{ id: 'a-1', embedding: vec(0, 1) }])],
+    ['upsert', () => memoryIndex.upsert(CHAR, [{ id: 'a-1', embedding: vec(0, 1), madeFrom }])],
     ['indexInserted', () => memoryIndex.indexInserted(CHAR, [{ id: 'new', embedding: vec(0, 1) }])],
     ['setTier', () => memoryIndex.setTier(CHAR, ['a-1'], 'cold')],
     ['demote', () => memoryIndex.demote(CHAR, [{ id: 'a-1', reinforcementCount: 1 }])],
@@ -593,6 +595,14 @@ describe('chokepoint grep-tests', () => {
     // The index's own write builds the patch first; it is the one writer.
     const index = fs.readFileSync(path.join(ROOT, 'lib/memory/index-store/memory-index.ts'), 'utf8')
     expect(index).toMatch(/embedding: entry\.embedding/)
+  })
+
+  it('only a digest revision writes a vector without saying which text it was made from', () => {
+    // The words anywhere, so a constant or a conditional does not pass. The index defines them.
+    expect(filesMatching(/['"`]written-together['"`]/)).toEqual([
+      'lib/memory/admission/consolidation-writes.ts',
+      'lib/memory/index-store/memory-index.ts',
+    ])
   })
 
   it('no caller of retireMemories deletes MEMORY status rows itself (#702)', () => {

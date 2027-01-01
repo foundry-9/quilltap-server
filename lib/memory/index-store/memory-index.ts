@@ -69,12 +69,17 @@ export interface MemoryIndexUpsert extends MemoryIndexEntry {
    */
   alongside?: Partial<Omit<Memory, 'embedding' | 'tier' | 'id' | 'characterId'>>
   /**
-   * `embeddedMemoryHash` of the row the vector was made from. Set by a writer
-   * that read the row, embedded it and only then writes (an embedding job, the
-   * backfill): if the memory changed in between, neither the row nor the cache
-   * takes the vector, and the result is null (#907).
+   * Which text the vector was made from. A writer that read the row, embedded
+   * and only then writes gives `embeddedMemoryHash` of the row it read: if the
+   * memory changed in between, neither the row nor the cache takes anything of
+   * the entry, and the result is null (#907).
+   *
+   * `'written-together'` is for a writer that holds the admission lock and
+   * puts the whole embedded text (every field `embeddedMemoryHash` reads) in
+   * `alongside`, so the vector fits whatever the row held before. Never for a
+   * vector written alone.
    */
-  expectedTextHash?: string
+  madeFrom: string | 'written-together'
 }
 
 export interface MemoryIndexSearchOptions {
@@ -214,11 +219,9 @@ class ProcessMemoryIndex implements MemoryIndex {
     for (const entry of entries) {
       const patch: Partial<Memory> = { ...(entry.alongside ?? {}), embedding: entry.embedding }
       rows.push(
-        entry.expectedTextHash === undefined
+        entry.madeFrom === 'written-together'
           ? await repos.memories.updateForCharacter(characterId, entry.id, patch)
-          : await repos.memories.updateForCharacter(characterId, entry.id, patch, {
-              expectedTextHash: entry.expectedTextHash,
-            }),
+          : await repos.memories.updateForCharacter(characterId, entry.id, patch, { expectedTextHash: entry.madeFrom }),
       )
     }
 
@@ -229,7 +232,7 @@ class ProcessMemoryIndex implements MemoryIndex {
         // An explicit null is the repository saying the row is gone (retired
         // between the caller's read and this write): caching its vector would
         // be the orphan-at-rank-1 of bug 200. It also says the row no longer
-        // holds the text that was embedded (`expectedTextHash`), and then the
+        // holds the text that was embedded (`madeFrom`), and then the
         // cache keeps the vector it has for the new text.
         if (rows[i] === null) {
           log.debug('Upsert wrote no row (gone, or changed since it was embedded); vector not cached', { characterId, memoryId: entry.id })

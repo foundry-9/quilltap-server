@@ -36,6 +36,7 @@ jest.mock('@/lib/logger', () => {
 
 import type { Memory } from '@/lib/schemas/types'
 import { foldAddsDetails, foldInto, mayTakeIn, type FoldCaps } from '@/lib/memory/admission/fold'
+import { embeddedMemoryHash } from '@/lib/database/embedded-text-hash'
 import { applyFold } from '@/lib/memory/admission/apply'
 import { calculateReinforcedImportance } from '@/lib/memory/scoring'
 import {
@@ -264,7 +265,8 @@ describe('applyFold', () => {
     factoryMock.getRepositories.mockReturnValue({
       memories: { updateForCharacter, incrementReinforcement, appendReinforcementFootnotes, addRelatedMemoryIds },
     })
-    indexMock.memoryIndex.upsert.mockResolvedValue([])
+    // The index answers the row it wrote.
+    indexMock.memoryIndex.upsert.mockImplementation(async (characterId: string, [{ id }]: Array<{ id: string }>) => [makeMemory({ id, characterId })])
     embedMock.generateEmbeddingForUser.mockResolvedValue({ embedding: EMBEDDING })
   })
 
@@ -284,7 +286,9 @@ describe('applyFold', () => {
     expect(updated?.reinforcementCount).toBe(8)
     expect(updated?.relatedMemoryIds).toEqual(['n2'])
     expect(embedMock.generateEmbeddingForUser).toHaveBeenCalledTimes(1)
-    expect(indexMock.memoryIndex.upsert).toHaveBeenCalledWith('char-1', [{ id: 'keep', embedding: EMBEDDING, tier: 'hot' }])
+    expect(indexMock.memoryIndex.upsert).toHaveBeenCalledWith('char-1', [
+      { id: 'keep', embedding: EMBEDDING, tier: 'hot', madeFrom: embeddedMemoryHash(updated!) },
+    ])
   })
 
   it('writes anchor changes in one row update', async () => {

@@ -106,7 +106,7 @@ describe('bug 204 — background memory embeds carry the anchor line', () => {
         id: 'mem-1',
         embedding: new Float32Array([1, 0]),
         // Only onto the row as it was read (#907).
-        expectedTextHash: embeddedMemoryHash(anchoredMemory),
+        madeFrom: embeddedMemoryHash(anchoredMemory),
       },
     ])
   })

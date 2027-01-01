@@ -353,7 +353,7 @@ async function writeEdit(
         id: memoryId,
         embedding: embedded.vector,
         alongside: update,
-        expectedTextHash: embeddedMemoryHash(before),
+        madeFrom: embeddedMemoryHash(before),
       }])
       if (memory) {
         // The job child keeps its own copy of the index, still holding the old vector.

@@ -18,6 +18,7 @@ import { archiveCharacter, rehydrateCharacter } from '@/lib/characters/archive-s
 import { streamExportRecords } from '@/lib/export/ndjson-writer';
 import { assembleExportFromStream } from '@/lib/import/quilltap-import-stream';
 import { executeImport } from '@/lib/import/quilltap-import-service';
+import { embeddedMemoryHash } from '@/lib/database/embedded-text-hash';
 import { memoryIndex } from '@/lib/memory/index-store';
 import { seedInitialData } from '@/lib/startup/seed-initial-data';
 import { handleImportExecute } from '@/lib/system-tools/import';
@@ -101,7 +102,8 @@ it('L266: a woken character has every memory with its chat, project, subject and
 it('L266: the vector a woken memory is then given does not date it anew', async () => {
   const sable = await makeCharacter('Sable Fenwick');
   const id = await makeMemory(sable, 'Salts the steps.', {});
-  const vector = { id, embedding: new Float32Array([0.1, 0.2, 0.3]), tier: 'hot' as const };
+  const madeFrom = embeddedMemoryHash((await repos().memories.findById(id))!);
+  const vector = { id, embedding: new Float32Array([0.1, 0.2, 0.3]), tier: 'hot' as const, madeFrom };
   const { updatedAt } = (await memoryIndex.upsert(sable, [vector]))[0]!;
   expect(updatedAt).toBe(UPDATED);
   expect(anchorsOf(sable)).toMatchObject([{ createdAt: CREATED, updatedAt: UPDATED }]);

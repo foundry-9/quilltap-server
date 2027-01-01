@@ -44,7 +44,7 @@ export async function storeMemoryVectorOnHost(request: StoreMemoryVectorRequest)
   // after the caller was told that it had landed. No tier is stated, so the
   // cache takes the row's as it is now.
   const [row] = await withConnectionTurn('main', 'store a memory vector', () =>
-    memoryIndex.upsert(characterId, [{ id: memoryId, embedding, expectedTextHash }]))
+    memoryIndex.upsert(characterId, [{ id: memoryId, embedding, madeFrom: expectedTextHash }]))
   const stored = Boolean(row)
   if (stored) dropChildMemoryIndex(characterId)
   log.debug('Stored the vector of a memory', { characterId, memoryId, stored, dimensions: embedding.length })

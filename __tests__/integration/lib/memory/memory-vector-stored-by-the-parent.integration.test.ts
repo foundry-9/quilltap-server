@@ -157,7 +157,7 @@ it('L081: a job whose batch never lands leaves the index as the rows are', async
 it('L081: leaves the status alone when the memory was edited meanwhile and the vector refused', async () => {
   const id = await memory('Keeps bees.');
   await pending(id);
-  meanwhile = () => memoryIndex.upsert(holder, [{ id, embedding: EDITED, alongside: { content: 'Keeps geese.' } }]);
+  meanwhile = () => memoryIndex.upsert(holder, [{ id, embedding: EDITED, alongside: { content: 'Keeps geese.' }, madeFrom: 'written-together' }]);
 
   await land(await embed(id));
 
