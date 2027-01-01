@@ -675,6 +675,12 @@ These are cases that rows already landed left behind, found by their own reports
 
 **Tests first:** one failing test for each numbered fault above. **Docs:** a CHANGELOG line for each fault a user could meet; the records and documents the items name.
 
+### S1.P35 A private fix
+
+Flags: B. Needs S1.P8.
+
+This row carries a private fix: private findings: see .claude/plans/. It is never filed as an issue.
+
 ## 7. Tests and gates
 
 | File | Fails on | Phase |
