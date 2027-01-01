@@ -515,6 +515,23 @@ export class ChatMessagesOps {
   }
 
   /**
+   * The id of every row of a chat, in the order of the transcript: messages,
+   * system events, and rows that do not validate. No text is read.
+   *
+   * @throws when the messages cannot be read: that is not "the chat has none"
+   */
+  async findMessageIds(chatId: string): Promise<string[]> {
+    return safeQuery(async () => {
+      const rows = await rawQuery<Array<{ id: string }>>(
+        `SELECT "id" FROM "chat_messages" WHERE "chatId" = ? ORDER BY "createdAt", rowid`,
+        [chatId],
+      );
+      logger.debug('Message ids of a chat', { chatId, ids: rows.length });
+      return rows.map((row) => row.id);
+    }, 'Failed to read the ids of the messages of a chat', { chatId });
+  }
+
+  /**
    * When these messages were said: the `createdAt` of each one that is here, by
    * id, in any chat. Read straight from the column, so a message whose row does
    * not validate still has its date. An id with no row is absent.

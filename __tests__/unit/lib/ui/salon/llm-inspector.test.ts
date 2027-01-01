@@ -8,6 +8,7 @@ import {
   formatLogDuration,
   formatLogTime,
   formatLogTokens,
+  nextLogOffset,
   type LogFilter,
 } from '@/lib/ui/salon/llm-inspector'
 import { LLMLogTypeEnum } from '@/lib/schemas/llm-log.types'
@@ -17,6 +18,17 @@ const all = LLMLogTypeEnum.options.map((type) => log(type))
 const types = (filter: LogFilter, logs = all) => filterLogs(logs, filter).map((l) => l.type)
 
 describe('LLM inspector', () => {
+  it.each([
+    { offset: 0, total: 1200, next: 500 },
+    { offset: 500, total: 1200, next: 1000 },
+    { offset: 1000, total: 1200, next: undefined },
+    { offset: 0, total: 501, next: 500 },
+    { offset: 0, total: 500, next: undefined },
+    { offset: 0, total: 0, next: undefined },
+  ])('reads on from $next after the page at $offset of $total', ({ offset, total, next }) => {
+    expect(nextLogOffset({ offset, limit: 500, total })).toBe(next)
+  })
+
   it('writes tokens in and out, or nothing', () => {
     expect(formatLogTokens({ usage: { promptTokens: 1200, completionTokens: 34 } } as never)).toBe(
       `${(1200).toLocaleString()} → 34`,

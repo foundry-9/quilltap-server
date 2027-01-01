@@ -865,7 +865,8 @@ Refusals answer 409 (or 400) with `details.code`: `ARCHETYPE_IN_USE` (with `depe
 #### Paging
 
 - `limit` defaults to 50 (max 100); with `includeMessages=true` the default and max are 500. A missing, non-numeric or non-positive `limit` is the default; a bad `offset` is 0.
-- The recent, `type`, `standalone`, `chatId` and `characterId` listings page in SQL, and `total` counts every matching row. The `messageId` and `includeMessages=true` listings load the whole set and page it in memory; `total` is that set's size.
+- Every listing is newest first. All but the `messageId` one page in SQL, logs of the same instant go by `id`, and `total` counts every matching row; an `offset` past the end answers no rows and the same `total`. The `messageId` listing loads its whole set and pages it in memory; `total` is that set's size.
+- `chatId` with `includeMessages=true` lists the logs written with that `chatId` and those tied only to one of the chat's messages. It is a 500 when the message ids, the page or the count cannot be read, never a shorter list.
 - `standalone=true` lists logs with no message, chat or character association.
 
 ### Notes: memories

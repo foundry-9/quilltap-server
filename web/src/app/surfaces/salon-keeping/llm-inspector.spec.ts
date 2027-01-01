@@ -1,7 +1,10 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import type { LLMLog } from '@/lib/schemas/types';
+
 import { clearBody, mount, pressKey, settle } from '../../testing/dom';
+import { jsonResponse } from '../../testing/query-harness';
 import { fakeSession } from '../../testing/workspace';
 import { WorkspaceTabRef } from '../../workspace/workspace-tab';
 import { WorkspaceService } from '../../workspace/workspace.service';
@@ -35,6 +38,8 @@ class InspectedSalon {
 }
 
 const LOGS = `GET /api/v1/llm-logs?chatId=${CHAT_ID}&includeMessages=true`;
+/** What the server answers: one page, three calls long where the real one has 500, of `total` calls. */
+const page = (logs: LLMLog[], total = logs.length, offset = 0) => ({ logs, count: logs.length, total, limit: 3, offset });
 const COST = `GET /api/v1/chats/${CHAT_ID}?action=cost`;
 const lines = () => [message('m-1', 'USER', 'Is it raining?'), message('m-2', 'ASSISTANT', 'It is not.'), message('m-3', 'ASSISTANT', 'Yet.')];
 // Newest first, as the server sends them.
@@ -57,6 +62,8 @@ async function open(settings: object = {}, answers: Record<string, unknown> = {}
   return { ...salon, server };
 }
 const panel = () => document.querySelector<HTMLElement>('.qt-slide-over-panel')!;
+const logIds = () => entries().map((entry) => entry.dataset['logId']);
+const buttonNames = () => [...panel().querySelectorAll('button')].map((each) => words(each));
 const entries = () => [...panel().querySelectorAll<HTMLElement>('.qt-inspector-entry')];
 
 beforeAll(() => {
@@ -147,6 +154,165 @@ describe('the LLM Inspector', () => {
     expect(off.host.llm.inspectorOpen()).toBe(false);
     off.host.llm.inspectorOpen.set(true);
     await off.until(() => expect(words(panel())).toContain('LLM logging is disabled.'));
+  });
+});
+
+describe('the LLM Inspector of a chat with more calls than one page', () => {
+  const OLDER_LOGS = `${LOGS}&offset=3`;
+  /** Five calls, the newest three on the first page. The second page gives one of them again, as it does when a call was logged in between. */
+  const older = () => page([log('one', { messageId: 'm-2' }), log('zero', { messageId: 'm-3' }), log('first')], 1800, 3);
+  const lastPage = () => ({ ...older(), total: 5 });
+
+  async function openPanel(answers: Record<string, unknown>, settings: object = {}) {
+    const salon = await open(settings, answers);
+    salon.host.llm.toggleInspector();
+    await salon.until(() => expect(entries().length).toBeGreaterThan(0));
+    const reads = (address: string) => salon.server.requests.filter(({ method, path }) => `${method} ${path}` === address).length;
+    /** As `until`, but for a page with a request still out, which never settles. */
+    const meanwhile = (check: () => void) =>
+      vi.waitFor(() => {
+        salon.fixture.detectChanges();
+        check();
+      });
+    return { ...salon, reads, meanwhile };
+  }
+
+  it('says how many it shows of how many, and offers the older ones', async () => {
+    await openPanel({ [LOGS]: () => page(calls(), 1800) });
+    expect(words(panel().querySelector('[role="status"]'))).toBe(`Showing the newest 3 of ${(1800).toLocaleString()}`);
+    expect(buttonNames()).toContain('Show older calls');
+  });
+
+  it('says nothing of the kind when every call is shown', async () => {
+    await openPanel({ [LOGS]: () => page(calls(), 3) });
+    expect(words(panel())).not.toContain('Showing the newest');
+    expect(buttonNames()).not.toContain('Show older calls');
+  });
+
+  it('puts the next page before the rest, each call once, and stops offering at the end', async () => {
+    const { until, reads } = await openPanel({ [LOGS]: () => page(calls(), 5), [OLDER_LOGS]: lastPage });
+    button(panel(), 'Show older calls').click();
+    await until(() => expect(logIds()).toEqual(['first', 'zero', 'one', 'two', 'three']));
+    expect(reads(OLDER_LOGS)).toBe(1);
+    expect(words(panel())).not.toContain('Showing the newest');
+    expect(buttonNames()).not.toContain('Show older calls');
+    // The button is gone; the keyboard is still in the panel.
+    expect(panel().contains(document.activeElement)).toBe(true);
+  });
+
+  it('counts the calls read so far, and goes on offering while there are more', async () => {
+    const { until } = await openPanel({ [LOGS]: () => page(calls(), 1800), [OLDER_LOGS]: older });
+    button(panel(), 'Show older calls').click();
+    await until(() => expect(words(panel().querySelector('[role="status"]'))).toBe(`Showing the newest 5 of ${(1800).toLocaleString()}`));
+    expect(buttonNames()).toContain('Show older calls');
+  });
+
+  it('offers them also when the filter hides every call read so far', async () => {
+    const { until } = await openPanel({ [LOGS]: () => page(calls(), 1800) });
+    type(field(panel(), 'Filter log entries'), 'image');
+    await until(() => expect(entries()).toHaveLength(0));
+    expect(words(panel())).toContain('Showing the newest 3 of');
+    expect(buttonNames()).toContain('Show older calls');
+  });
+
+  it('reads one page for two clicks', async () => {
+    let answer!: (body: unknown) => void;
+    const held = new Promise((resolve) => (answer = resolve));
+    const { server, until, meanwhile } = await openPanel({ [LOGS]: () => page(calls(), 1800), [OLDER_LOGS]: () => held });
+    const offered = button(panel(), 'Show older calls');
+    offered.click();
+    offered.click();
+    await meanwhile(() => expect(button(panel(), 'Loading older calls…').disabled).toBe(true));
+    answer(older());
+    await until(() => expect(entries()).toHaveLength(5));
+    await until(() => expect(button(panel(), 'Show older calls').disabled).toBe(false));
+    expect(server.asked('GET', '/api/v1/llm-logs')).toHaveLength(2);
+  });
+
+  it('keeps what it has when a page cannot be read, and tries again when asked', async () => {
+    let broken = true;
+    const { until, toasts } = await openPanel({
+      [LOGS]: () => page(calls(), 5),
+      [OLDER_LOGS]: () => (broken ? jsonResponse({ error: 'Failed to list LLM logs' }, 500) : lastPage()),
+    });
+    button(panel(), 'Show older calls').click();
+    await until(() => expect(button(panel(), 'Try again').disabled).toBe(false));
+    expect(logIds()).toEqual(['one', 'two', 'three']);
+    expect(words(panel())).toContain('Showing the newest 3 of 5');
+    // The button says it; a toast about a failed refresh would be untrue.
+    expect(toasts.warning).not.toHaveBeenCalled();
+    broken = false;
+    button(panel(), 'Try again').click();
+    await until(() => expect(entries()).toHaveLength(5));
+  });
+
+  it('reads the newest calls after an older page, when a turn ends while that page is on its way', async () => {
+    let answer!: (body: unknown) => void;
+    const held = new Promise((resolve) => (answer = resolve));
+    let asked = 0;
+    const { session, until, meanwhile, reads } = await openPanel({
+      [LOGS]: () => page(calls(), 5),
+      [OLDER_LOGS]: () => (asked++ === 0 ? held : lastPage()),
+    });
+    button(panel(), 'Show older calls').click();
+    await meanwhile(() => expect(reads(OLDER_LOGS)).toBe(1));
+    session.streams.waitingForResponse.set(true);
+    await meanwhile(() => expect(session.streams.responding()).toBe(true));
+    session.streams.waitingForResponse.set(false);
+    await meanwhile(() => expect(session.streams.responding()).toBe(false));
+    expect(reads(LOGS)).toBe(1);
+    answer(lastPage());
+    await until(() => expect(reads(LOGS)).toBe(2));
+    await until(() => expect(reads(OLDER_LOGS)).toBe(2));
+    expect(entries()).toHaveLength(5);
+  });
+
+  it('reads the older page after a refresh that is under way, and cancels neither', async () => {
+    let answer!: (body: unknown) => void;
+    const held = new Promise((resolve) => (answer = resolve));
+    let asked = 0;
+    const { host, until, meanwhile, reads } = await openPanel({
+      [LOGS]: () => (asked++ === 0 ? page(calls(), 5) : held),
+      [OLDER_LOGS]: () => page([log('two'), log('one')], 6, 3),
+    });
+    host.llm.refresh();
+    await meanwhile(() => expect(reads(LOGS)).toBe(2));
+    // A refresh does not switch the button off: that would take the keyboard out of the panel.
+    expect(button(panel(), 'Show older calls').disabled).toBe(false);
+    button(panel(), 'Show older calls').click();
+    await meanwhile(() => expect(button(panel(), 'Loading older calls…').disabled).toBe(true));
+    expect(reads(OLDER_LOGS)).toBe(0);
+    answer(page([log('newest'), ...calls().slice(0, 2)], 6));
+    await until(() => expect(logIds()).toEqual(['one', 'two', 'three', 'newest']));
+    expect(reads(LOGS)).toBe(2);
+    expect(reads(OLDER_LOGS)).toBe(1);
+  });
+
+  it('offers a line its calls once the page that holds them is read, and lets go of the marked line', async () => {
+    const { element, host, until } = await openPanel({ [LOGS]: () => page(calls(), 5), [OLDER_LOGS]: lastPage });
+    const ofLine = '#m-3 [aria-label="View LLM request/response logs"]';
+    expect(element.querySelector(ofLine)).toBeNull();
+    host.llm.inspect('m-2');
+    button(panel(), 'Show older calls').click();
+    await until(() => expect(element.querySelector(ofLine)).not.toBeNull());
+    expect(host.llm.inspectedMessageId()).toBeNull();
+  });
+});
+
+describe('the LLM Inspector whose calls cannot be read', () => {
+  it('says so instead of saying that there are none, and reads them when asked', async () => {
+    let broken = true;
+    const { host, until } = await open({}, {
+      [LOGS]: () => (broken ? jsonResponse({}, 500) : page(calls())),
+    });
+    host.llm.toggleInspector();
+    await until(() => expect(words(panel())).toContain('The logged calls could not be read.'));
+    expect(words(panel())).not.toContain('No log entries yet.');
+    broken = false;
+    button(panel(), 'Retry').click();
+    await until(() => expect(entries()).toHaveLength(3));
+    // The alert went when its button was pressed; the keyboard is still in the panel.
+    expect(panel().contains(document.activeElement)).toBe(true);
   });
 });
 

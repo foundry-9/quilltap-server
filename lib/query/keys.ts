@@ -321,6 +321,7 @@ export const queryKeys = {
   },
   llmLogs: {
     all: ['llm-logs'] as const,
+    /** An infinite query: a chat's calls, newest first, a page at a time. */
     byChat: (chatId: string) => ['llm-logs', 'chat', chatId] as const,
     byCharacter: (characterId: string, limit: number) => ['llm-logs', 'character', characterId, limit] as const,
     recent: (limit: number) => ['llm-logs', 'recent', limit] as const,

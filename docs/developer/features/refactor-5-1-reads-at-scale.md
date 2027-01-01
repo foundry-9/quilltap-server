@@ -112,7 +112,7 @@ Also left out, with the reason:
 | L253 | medium | Searching a character's conversations decompresses all their messages in one statement | `lib/database/repositories/chats-search.ops.ts` `findChatIdsWithMessageText` | traced | S13.P9 |
 | L261 (#1445) | low | Two outbound requests have no time limit | `lib/tools/handlers/web-search-handler.ts` `executeSerperFallback`; `server/routes/v1/plugins/route.ts` `searchNpm` | traced | S13.P10 |
 | L262 | low | Listing a message's memories reads every chat until it finds the message | `server/routes/v1/memories/route.ts` `getMemoriesByMessage` | traced; no caller in `web/` or the CLI | S13.P11 (#1513) |
-| L263 | low | A chat's LLM log list reports 500 as the total and has no second page | `server/routes/v1/llm-logs/route.ts` `GET` | traced | S13.P12 |
+| L263 | low | A chat's LLM log list reports 500 as the total and has no second page | `server/routes/v1/llm-logs/route.ts` `GET` | traced | S13.P12 (#1601) |
 | L314 (#1244) | low | Search says it is showing all 100 results when more messages or documents match | `server/routes/v1/ui/search/route.ts` `GET` | traced | S13.P29 |
 | L315 (#1245) | low | The Almanack can report a computer's short sleep as Quilltap's longest pause | `lib/process/event-loop-delay.ts` | traced | S13.P29 |
 | L371 (#1415) | low | A memory whose summary matches a search except for the case of an accented letter is labelled a summary match but sorted as a content match | `lib/database/repositories/memories.repository.ts` `searchSummaries`; `server/routes/v1/ui/search/route.ts` `GET` | traced | S13.P15 |
@@ -888,3 +888,15 @@ Each gate uses `__tests__/helpers/source-tree.ts`, strips comments with its `str
 - `concierge-and-images.md` says nothing that this phase changes and is as it was. `characters.md` is changed instead.
 - **Changed tests:** `cascade-delete.test.ts` stands in for `deleteStoredFiles` and no longer for `deleteStoredFile`; the stand-in chats of `attachments-store.test.ts` answer the new method; the allowance in `deletes-close-open-documents.test.ts` names `deleteOwnedImages`. Three cases of `cascade-delete-own-pictures.integration.test.ts` act when the door has read the links of its batch, which is one read now; what they assert is unchanged, and each also asserts that its moment came. `cascade-delete-pictures.integration.test.ts` and `file-uses-from-messages.test.ts` pass unedited.
 - Items struck: L254.
+
+**S13.P12, 2027-01-01. The LLM log list has pages.** L263 is closed (#1601). With 1,200 logs in a chat the route answered a total of 500 and no second page; it now answers the real total, and `offset` reads further.
+
+- The chat listing with its messages asks for the chat's message ids by a narrow read, `findMessageIds` (`chats-messages.ops.ts`), and no longer loads the transcript. `findAllForChat` is gone.
+- The Inspector reads pages of 500 as one infinite query. It says "Showing the newest 500 of 1,800" while there are more, and **Show older calls** reads the next page. The next offset is the server's `offset + limit`, not the number of rows received, because a damaged row is left out of a page. A call that arrives on two pages, when one was logged between the reads, is shown once.
+- **Departure: every listing of LLM logs is ordered by `createdAt`, then `id`.** Paging needs one fixed order, and logs of one instant had none. Five assertions of older tests changed for it.
+- **Departure: a failed read of this listing is a 500, and the panel shows an error with Retry**, where it said that there were no entries. The page and the count run in one strict scope. The other listings of the route keep their soft reads (#1602).
+- **Decided during the run:** a refresh, the one after each turn included, reads again every page loaded so far; pressing the button or Retry moves the focus to the list, so that Escape and Tab stay in the panel, and clears the marked line; no index on `llm_logs.messageId`, which would be a migration.
+- The route's tests are in a new file over real SQLite, `llm-logs-chat-paging.test.ts`, because the hand-made mocks of `llm-logs-api.test.ts` cannot show the cap.
+- The row was built from a brief meant for a coding tool outside the run, by two agents one after the other, and landed from the second build. It had one reader (D26).
+- Left: #1602.
+

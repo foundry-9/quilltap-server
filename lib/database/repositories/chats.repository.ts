@@ -832,6 +832,11 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
     return this.messagesOps.findAttachmentIdsInChats(chatIds);
   }
 
+  /** The id of every row of a chat, in the order of the transcript. Throws when they cannot be read. */
+  async findMessageIds(chatId: string): Promise<string[]> {
+    return this.messagesOps.findMessageIds(chatId);
+  }
+
   /** When these messages were said, by id; absent means not here. Throws when that cannot be read. */
   async findMessageDates(ids: readonly string[]): Promise<Map<string, string>> {
     return this.messagesOps.findDatesByIds(ids);

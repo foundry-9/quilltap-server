@@ -64,6 +64,15 @@ const Database = require(path.join(process.cwd(), 'node_modules', 'better-sqlite
 const USER = '11111111-1111-4111-8111-111111111111';
 const CHARACTER = '55555555-5555-4555-8555-555555555555';
 const CHAT = '44444444-4444-4444-8444-444444444444';
+const LOG = {
+  userId: USER,
+  type: 'CHAT_MESSAGE',
+  provider: 'STAND_IN',
+  modelName: 'stand-in-chat',
+  request: { messageCount: 1, messages: [], temperature: null, maxTokens: null, toolCount: 0 },
+  response: { content: 'Hello', contentLength: 5, error: null },
+  usage: null,
+} as unknown as Omit<LLMLog, 'id' | 'createdAt' | 'updatedAt'>;
 
 beforeEach(() => {
   mockDb = new Database(':memory:');
@@ -120,24 +129,31 @@ describe('$in past the SQLite variable limit (#205)', () => {
     expect(rows.map(r => r.id)).toEqual([keep.id]);
   });
 
-  it('llmLogs.findAllForChat with 40,000 message ids returns the linked logs', async () => {
+  it('the logs of a chat and its 40,000 messages are listed and counted', async () => {
     const repo = new LLMLogsRepository();
     const messageId = randomUUID();
-    const base = {
-      userId: USER,
-      type: 'CHAT_MESSAGE',
-      provider: 'openai',
-      modelName: 'gpt-4o',
-      request: { messageCount: 1, messages: [], temperature: null, maxTokens: null, toolCount: 0 },
-      response: { content: 'Hello', contentLength: 5, error: null },
-      usage: null,
-    } as unknown as Omit<LLMLog, 'id' | 'createdAt' | 'updatedAt'>;
-    const byMessage = await repo.create({ ...base, messageId });
-    const byChat = await repo.create({ ...base, chatId: CHAT });
+    const byMessage = await repo.create({ ...LOG, messageId });
+    const byChat = await repo.create({ ...LOG, chatId: CHAT });
+    await repo.create({ ...LOG, messageId: randomUUID() });
+    const scope = { kind: 'chatWithMessages', chatId: CHAT, messageIds: [...manyIds(40_000), messageId] } as const;
 
-    const found = await repo.findAllForChat(CHAT, [...manyIds(40_000), messageId]);
+    const found = await repo.findPage(scope, 500);
 
     expect(found.map(l => l.id).sort()).toEqual([byMessage.id, byChat.id].sort());
+    expect(await repo.countByScope(scope)).toBe(2);
+  });
+});
+
+describe('a page of LLM logs', () => {
+  it('has one order for logs of the same instant, so no page repeats or skips one', async () => {
+    const repo = new LLMLogsRepository();
+    const ids = [1, 2, 3, 4].map(n => `00000005-0000-4000-8000-00000000000${n}`);
+    for (const id of ids) await repo.create({ ...LOG, chatId: CHAT }, { id, createdAt: '2026-01-01T00:00:00.000Z' });
+    const scope = { kind: 'chat', chatId: CHAT } as const;
+
+    const pages = [...(await repo.findPage(scope, 2)), ...(await repo.findPage(scope, 2, 2))];
+
+    expect(pages.map(l => l.id)).toEqual([...ids].reverse());
   });
 });
 

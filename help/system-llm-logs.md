@@ -37,6 +37,10 @@ The toolbar button and the shortcut are available only while **Enable Logging** 
 
 After each reply, the panel refreshes itself. You can also click the refresh button at its top.
 
+The panel first reads the newest 500 calls. If the chat has more, a line at the top says so, for example "Showing the newest 500 of 1,800". Click **Show older calls** next to it to read the next 500, as often as you need. The line and the button disappear when every call is shown. If the button reads **Try again**, the older calls could not be read; the ones already shown stay, and another click asks again.
+
+If the panel cannot read the calls at all, it shows an error with a **Retry** button.
+
 ## Read an entry
 
 Each row in the Inspector shows:
@@ -56,7 +60,7 @@ Click a row to open it. It has three tabs:
 
 ### Filter the Inspector
 
-The drop-down at the top of the panel narrows the list:
+The drop-down at the top of the panel narrows the list. It works on the calls read so far, so in a long chat click **Show older calls** to look further back.
 
 - **All**: every entry.
 - **Chat Messages**: the replies and their tool continuations.
@@ -121,7 +125,7 @@ Cache read tokens are normally billed at a lower rate than ordinary prompt token
 
 **The Inspector button is missing.** Logging is off. Turn on **Enable Logging** in the **LLM Logging** card. Only calls made after that are recorded.
 
-**A message has no "View LLM request/response logs" button.** No log is attached to it. It may be older than your retention period, or logging was off at the time.
+**A message has no "View LLM request/response logs" button.** No log is attached to it, or its log has not been read yet. In a chat with more than 500 calls, open the Inspector and click **Show older calls**; the button appears once the message's call has been read. Otherwise the log may be older than your retention period, or logging was off at the time.
 
 **Older logs are gone.** The retention period deleted them. Raise **Keep LLM logs for** or set it to 0.
 

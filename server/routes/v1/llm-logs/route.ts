@@ -13,6 +13,8 @@
  *   - includeMessages: Set to 'true' with chatId to include logs linked via message IDs
  *   - limit: Max results (default 50, max 100; default 500, max 500 when includeMessages=true)
  *   - offset: Pagination offset
+ *
+ * The list is newest first, and `total` counts the whole listing, not the page.
  */
 
 import { requestUrl } from '@/lib/api/request-url';
@@ -23,6 +25,7 @@ import { logger } from '@/lib/logger';
 import { readPagination } from '@/lib/api/query-params';
 import type { LLMLogType } from '@/lib/schemas/types';
 import type { LLMLogListScope } from '@/lib/database/repositories/llm-logs.repository';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { toError } from '@/lib/error-utils';
 
 export const GET = createContextHandler(async (req, { repos }) => {
@@ -52,10 +55,17 @@ export const GET = createContextHandler(async (req, { repos }) => {
       }
 
       if (includeMessagesParam) {
-        // Fetch all message IDs for this chat to find associated logs
-        const chatMessages = await repos.chats.getMessages(chatId);
-        const messageIds = chatMessages.map((m: { id: string }) => m.id);
-        logs = await repos.llmLogs.findAllForChat(chatId, messageIds);
+        const messageIds = await repos.chats.findMessageIds(chatId);
+        const scope: LLMLogListScope = { kind: 'chatWithMessages', chatId, messageIds };
+        // A page or a total that cannot be read is a failure, not a shorter list.
+        const { page, total } = await withStrictRepositoryFailures(async () => ({
+          page: await repos.llmLogs.findPage(scope, limit, offset),
+          total: await repos.llmLogs.countByScope(scope),
+        }));
+        logger.debug('[LLM Logs API] Listed the logs of a chat and its messages', {
+          chatId, messages: messageIds.length, limit, offset, rows: page.length, total,
+        });
+        return successResponse<LLMLogListResponse>({ logs: page, count: page.length, total, limit, offset });
       } else {
         listScope = { kind: 'chat', chatId };
         logs = await repos.llmLogs.findPage(listScope, limit, offset);
@@ -80,8 +90,8 @@ export const GET = createContextHandler(async (req, { repos }) => {
       logs = await repos.llmLogs.findRecent(limit, offset);
     }
 
-    // The scoped listings page in SQL and count in SQL (#167). The message
-    // and include-messages paths return the whole set, so page those here.
+    // The scoped listings page in SQL and count in SQL (#167). The
+    // `messageId` listing returns the whole set, so page that one here.
     let totalCount: number;
     if (listScope) {
       logger.debug('[LLM Logs API] Counting scoped listing', { scope: listScope.kind, limit, offset });

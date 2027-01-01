@@ -7,6 +7,7 @@
  * @module lib/ui/salon/llm-inspector
  */
 
+import type { LLMLogListResponse } from '@/lib/api/contract/responses/llm-logs'
 import { LLMLogTypeEnum } from '@/lib/schemas/llm-log.types'
 import type { LLMLog, LLMLogType } from '@/lib/schemas/types'
 
@@ -139,6 +140,16 @@ export const LOG_FILTER_LABELS: Record<LogFilter, string> = {
   image: 'Image',
   safety: 'Safety',
   other: 'Other',
+}
+
+/**
+ * Where the page after this one begins, or undefined when this is the last. It
+ * goes by the limit and not by the rows on the page: the server leaves out a
+ * row that is damaged, so a page can hold fewer rows than its limit.
+ */
+export function nextLogOffset(page: Pick<LLMLogListResponse, 'offset' | 'limit' | 'total'>): number | undefined {
+  const next = page.offset + page.limit
+  return next < page.total ? next : undefined
 }
 
 /** The logs a filter shows, in the order given. */

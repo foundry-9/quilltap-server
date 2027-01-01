@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 202 of 552 rows have landed; the last is S16.P6 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 203 of 552 rows have landed; the last is S13.P12 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -308,7 +308,7 @@ The remaining faults in import, in heavy reads and in start-up, and two CLI rows
 | S14.P12 | Logs are read to the end, and a chat's memories once |  | B |  | #1359 (L272), #1360 (L276) | 2026-12-29 |
 | S13.P2 | A digest is found by one scan |  | B |  | #1432 (L258) | 2026-12-29 |
 | S13.P11 | memories?messageId= is retired |  | B |  | L262 (#1513) | 2026-12-31 |
-| S13.P12 | The LLM log list has pages |  | B W |  | L263 | |
+| S13.P12 | The LLM log list has pages |  | B W |  | L263 (#1601) | 2027-01-01 |
 | S15.P3 | State keys say whose fact they are | S15.P1, S11.P12 | B W |  | L288 | |
 | S15.P4 | Watchers follow a restore and a wipe | S9.P1 | B |  | L286 | |
 | S15.P5 | Restored themes are there at once |  | B |  | #1452 (L289) | 2026-12-30 |
@@ -1124,3 +1124,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2027-01-01 — The owner's rulings on four questions the rows of 2026-12-31 had left. The undo of a failed move or copy of several files (`putting-back`, S10.P8) may open a frozen store, which is frozen again afterwards; the scope never changes the store's switch, so nothing was built. Three were about private findings, and two of them need work: rows S1.P37 and S1.P38 added, each a private fix (private findings: see .claude/plans/). The queue has 552 rows.
 - 2027-01-01 — S10.P4 landed after one rework round. It is one door, `openDocumentRow`, in place of three callers, and the gate refuses any other call of `chatDocuments.openDocument`. Decided during the run: in a folder store the disk says whether two spellings are one file, where the spec said a fold; a row is given another path by one conditional write (`chatDocuments.givePlace`) that says where the row was seen, so that a job's replay does not undo a rename made during its turn; a new document is recorded with its folders as the store spells them; opens in one chat run one at a time. What it left is #1599.
 - 2027-01-01 — S16.P6 landed after one rework round; it gained the W flag (the page an older server shows). The stored version is read by one shared module, `lib/startup/highest-app-version.ts`, which the server's guard, the door, `doctor` and `db backups` all use. Decided during the run: the key is loaded before the lock is claimed, because loading may ask for a passphrase; after a crash the version is read on a writable connection, so that `db optimize` and `maintenance run` still work in that state; a fourth fence allows only `db backup` a session that does not ask the version. The owner's ruling, 2027-01-01: the older server's page no longer offers the command that lowers the stored version. What it left is #1600.
+- 2027-01-01 — Decision 26 (the owner): one reader for a row that is flagged neither `!` nor `M`, and a brief for a coding tool outside the run is written without building the row first. S13.P12 landed: it had been built twice to prove such a brief, so it landed from the second build, with one reader and no hand-off. Every listing of LLM logs is now ordered by date and then id, and a failed read of a chat's list is an error the panel shows. What it left is #1602.

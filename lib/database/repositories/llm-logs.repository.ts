@@ -65,13 +65,15 @@ function typeFilter(type?: LLMLogType | readonly LLMLogType[]): { clause: string
 /**
  * The listings that page in SQL; `countByScope` totals the same rows.
  * `chat` is the logs written with that `chatId`; `character` those written
- * with that `characterId`.
+ * with that `characterId`. `chatWithMessages` is the logs written with that
+ * `chatId` and those tied to one of `messageIds`, the messages of the chat.
  */
 export type LLMLogListScope =
   | { kind: 'recent' }
   | { kind: 'standalone' }
   | { kind: 'type'; type: LLMLogType }
   | { kind: 'chat'; chatId: string }
+  | { kind: 'chatWithMessages'; chatId: string; messageIds: readonly string[] }
   | { kind: 'character'; characterId: string };
 
 /** Token counts added up over a set of logs. */
@@ -114,39 +116,6 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
   }
 
   /**
-   * Find all logs associated with a chat - both direct chatId matches and
-   * logs linked via messageIds belonging to the chat.
-   * Used by the LLM Inspector panel to show all activity for a chat.
-   * @param chatId The chat ID
-   * @param messageIds Array of message IDs belonging to the chat
-   * @param limit Maximum results (default 500)
-   * @returns Promise<LLMLog[]> Combined logs sorted by createdAt DESC
-   */
-  async findAllForChat(chatId: string, messageIds: string[], limit: number = 500): Promise<LLMLog[]> {
-    return this.safeQuery(
-      async () => {
-        const filter: TypedQueryFilter<LLMLog> = {
-          $or: [
-            { chatId },
-            ...(messageIds.length > 0 ? [{ messageId: { $in: messageIds } }] : []),
-          ],
-        };
-
-        const options: QueryOptions = {
-          sort: { createdAt: -1 },
-          limit,
-        };
-
-        const logs = await this.findByFilter(filter, options);
-        return logs;
-      },
-      'Error finding all LLM logs for chat',
-      { chatId, messageIdCount: messageIds.length },
-      []
-    );
-  }
-
-  /**
    * The filter behind each paged listing. One builder, so a page and its
    * total can never disagree about which rows they count (#167).
    */
@@ -162,6 +131,13 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
         return { type: scope.type };
       case 'chat':
         return { chatId: scope.chatId };
+      case 'chatWithMessages':
+        return {
+          $or: [
+            { chatId: scope.chatId },
+            ...(scope.messageIds.length > 0 ? [{ messageId: { $in: [...scope.messageIds] } }] : []),
+          ],
+        };
       case 'character':
         return { characterId: scope.characterId };
       case 'recent':
@@ -169,7 +145,11 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
     }
   }
 
-  /** One page of a listing, newest first, paged in SQL. */
+  /**
+   * One page of a listing, newest first, paged in SQL. Logs of the same instant
+   * go by `id`: without one fixed order, two pages could both hold a log, or
+   * neither.
+   */
   async findPage(
     scope: LLMLogListScope,
     limit: number,
@@ -179,7 +159,7 @@ export class LLMLogsRepository extends AbstractDedicatedDbRepository<LLMLog> {
     return this.safeQuery(
       async () => {
         const options: QueryOptions = {
-          sort: { createdAt: -1 },
+          sort: { createdAt: -1, id: -1 },
           limit,
           ...(offset > 0 ? { skip: offset } : {}),
         };

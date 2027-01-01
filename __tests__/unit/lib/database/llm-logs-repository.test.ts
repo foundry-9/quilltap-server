@@ -215,7 +215,7 @@ describe('LLMLogsRepository', () => {
       expect(mockCollection.find).toHaveBeenCalledWith(
         {},
         expect.objectContaining({
-          sort: { createdAt: -1 },
+          sort: { createdAt: -1, id: -1 },
           limit: 50,
         })
       );
@@ -274,7 +274,7 @@ describe('LLMLogsRepository', () => {
       expect(result).toHaveLength(1);
       expect(mockCollection.find).toHaveBeenCalledWith(
         { chatId: CHAT_ID_2 },
-        { sort: { createdAt: -1 }, limit: 1 }
+        { sort: { createdAt: -1, id: -1 }, limit: 1 }
       );
     });
 
@@ -283,7 +283,7 @@ describe('LLMLogsRepository', () => {
 
       expect(mockCollection.find).toHaveBeenCalledWith(
         { characterId: CHAR_ID_2 },
-        { sort: { createdAt: -1 }, limit: 25, skip: 50 }
+        { sort: { createdAt: -1, id: -1 }, limit: 25, skip: 50 }
       );
     });
 
@@ -313,7 +313,7 @@ describe('LLMLogsRepository', () => {
 
       expect(mockCollection.find).toHaveBeenCalledWith(
         { type: 'IMAGE_PROMPT_CRAFTING' },
-        expect.objectContaining({ sort: { createdAt: -1 }, limit: 50 })
+        expect.objectContaining({ sort: { createdAt: -1, id: -1 }, limit: 50 })
       );
     });
 
@@ -337,7 +337,7 @@ describe('LLMLogsRepository', () => {
 
       expect(mockCollection.find).toHaveBeenCalledWith(
         {},
-        expect.objectContaining({ sort: { createdAt: -1 }, limit: 20 })
+        expect.objectContaining({ sort: { createdAt: -1, id: -1 }, limit: 20 })
       );
     });
 
