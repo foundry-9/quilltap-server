@@ -120,16 +120,105 @@ defineFence({
 
 defineFence({
   name: 'writes to the disguise ledger',
-  door: 'wearing (lib/disguises/wear.ts), or the arrival step (lib/disguises/arrival.ts)',
+  door: 'wearing (lib/disguises/wear.ts); a seat that arrives is saved with its row (saveArrivingSeat)',
   roots: SOURCE,
   sees: SEES,
   find: /disguiseTimeline\.record\(/,
   allowed: {
     'lib/disguises/wear.ts': 'records what is put on or taken off',
-    'lib/disguises/arrival.ts': 'records what a character arrives in',
   },
   catches: ['await repos.disguiseTimeline.record(entry)'],
   passes: ['const entries = await repos.disguiseTimeline.findByChatId(chatId)'],
+})
+
+// A seat and the disguise it arrives in are one change.
+defineFence({
+  name: 'ledger rows written with a seat or a chat',
+  door: 'ChatsRepository.create, addParticipant and updateParticipant, which save the seat in the same transaction',
+  roots: SOURCE,
+  sees: [...SEES, 'lib/database/repositories/chats.repository.ts'],
+  find: /(?<!function )\b(?:append|insert)DisguiseRows?\(/,
+  allowed: {
+    'lib/database/repositories/chats.repository.ts': { matches: 2, reason: 'saves a seat, or a chat, with its rows' },
+    'lib/database/repositories/chat-disguise-timeline.repository.ts': { matches: 1, reason: 'record: a seat that is in the room already' },
+  },
+  catches: ['appendDisguiseRow(tx, row)', 'insertDisguiseRows(tx, rows)'],
+  passes: ['export function appendDisguiseRow(tx: UnitOfWork) {}', 'await repos.chats.addParticipant(chatId, seat, { disguise: row })'],
+})
+
+defineFence({
+  name: 'ledger rows put in by themselves',
+  door: 'the chat they belong to (ChatsRepository.create with `disguises`); a restore and an import write them after it',
+  roots: SOURCE,
+  sees: [...SEES, 'lib/backup/restore/restore.ts'],
+  find: /disguiseTimeline\.upsertRows\(/,
+  allowed: {
+    'lib/backup/restore/restore.ts': 'puts back the rows of a backup, after their chats',
+    'lib/import/quilltap-import/import-disguise-timeline.ts': 'puts in the rows of a bundle, after their chats',
+  },
+  catches: ['await repos.disguiseTimeline.upsertRows(rows)'],
+  passes: ['await repos.chats.create(chat, { id, disguises: rows })'],
+})
+
+defineFence({
+  name: 'a new seat saved without asking what it wears',
+  door: 'prepareArrival, then saveArrivingSeat (lib/chat/opening/arrival.ts)',
+  roots: ['lib', 'server'],
+  exclude: ['lib/database/repositories'],
+  sees: ['lib/chat/apply-chat-merge.ts', 'server/main.ts'],
+  find: (file) => [...file.code.matchAll(/\.addParticipant\(/g)]
+    .filter((m) => !/saveArrivingSeat\([^;]*$/.test(file.code.slice(0, m.index)))
+    .map((m) => hitAt(file, m.index, m[0].length)),
+  catches: ['const saved = await repos.chats.addParticipant(chatId, seat)', 'saveArrivingSeat(id, prepared, save); await repos.chats.addParticipant(id, seat)'],
+  passes: ['await saveArrivingSeat(id, prepared, (dressed) => repos.chats.addParticipant(id, seat, dressed))'],
+})
+
+defineFence({
+  name: 'a seat saved with nothing prepared',
+  door: 'prepareArrival, whose answer is handed on as `prepared`',
+  roots: ['lib', 'server'],
+  sees: ['lib/chat/apply-chat-merge.ts', 'server/main.ts'],
+  find: /\bsaveArrivingSeat\(\s*[^,()]+,(?!\s*prepared,)/,
+  catches: ['await saveArrivingSeat(chatId, { row: null }, save)', 'saveArrivingSeat(chatId, nothing as never, save)'],
+  passes: ['await saveArrivingSeat(chatId, prepared, save)'],
+})
+
+defineFence({
+  name: 'a seat made present beside its door',
+  door: 'prepareArrival, then saveArrivingSeat (lib/chat/opening/arrival.ts)',
+  roots: ['lib', 'server'],
+  exclude: ['lib/database/repositories'],
+  sees: ['server/routes/v1/chats/[id]/actions/participants.ts', 'server/main.ts'],
+  find: (file) => (/\.updateParticipant\(/.test(file.code)
+    ? [...file.code.matchAll(/\bstatus: '(?:active|silent)'/g)].map((m) => hitAt(file, m.index, m[0].length))
+    : []),
+  allowed: {
+    'server/routes/v1/chats/[id]/actions/participants.ts': { matches: 1, reason: 'the returning seat, which goes through the door' },
+    'server/routes/v1/chats/[id]/helpers.ts': { matches: 1, reason: 'the new seat, which goes through the door' },
+  },
+  catches: [
+    "await repos.chats.updateParticipant(chatId, id, { status: 'active', removedAt: null })",
+    "await repos.chats.updateParticipant(chatId, id, { status: 'silent', removedAt: null })",
+  ],
+  passes: ["await repos.chats.updateParticipant(chatId, id, { connectionProfileId })", "const seat = { status: 'active' }"],
+})
+
+// A turn sends a stored prompt as it stands, so what it was built from takes it along.
+defineFence({
+  name: 'stored prompts written past their door',
+  door: 'the compiler, which fills them, and the repositories, which drop them with what they were built from',
+  roots: ['lib', 'server'],
+  sees: ['lib/services/system-prompt-compiler/compiler.ts', 'server/main.ts'],
+  find: /(?:\{|,)\s*compiledIdentityStacks:|compiledIdentityStacks\s*=(?!=)|\.storeIdentityStacks\(/,
+  allowed: {
+    'lib/services/system-prompt-compiler/compiler.ts': 'fills them, and drops one it cannot compile',
+    'lib/database/repositories/chats.repository.ts': 'drops them with a change of the seats or the scene',
+    'lib/database/repositories/chat-disguise-timeline.repository.ts': 'drops them with a change of face',
+    'lib/schemas/chat.types.ts': 'declares the column of the chat',
+    'lib/background-jobs/maintenance/collapse-stale-chat-caches.ts': 'drops those of a stale chat',
+  },
+  catches: ['await repos.chats.update(id, { compiledIdentityStacks: stacks })', 'chat.compiledIdentityStacks = null'],
+  passes: ['if (chat.compiledIdentityStacks === null) return', 'const stacks = getCompiledIdentityStack(chat, id)'],
 })
 
 defineFence({

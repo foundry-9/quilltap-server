@@ -230,13 +230,14 @@ export class MergeDialog {
 
   protected async merge(): Promise<void> {
     const source = this.source();
-    const characterIds = this.joining().map(({ id }) => id);
+    const joining = this.joining();
+    const characterIds = joining.map(({ id }) => id);
     if (!source || characterIds.length === 0) return;
     const coming = <S extends { characterId: string }>(all: S[]) => all.filter((one) => characterIds.includes(one.characterId));
     const disguiseSelections = coming(this.disguiseSelections());
     this.merging.set(true);
     try {
-      const data = await this.session.change<{ merge?: { mergedCharacterIds?: string[] } } | undefined>('merge-conversation', {
+      const data = await this.session.change<{ merge?: { mergedCharacterIds?: string[]; notSeated?: { characterId: string; reason: string }[] } } | undefined>('merge-conversation', {
         sourceChatId: source.id,
         characterIds,
         outfitSelections: coming(this.outfitSelections()),
@@ -247,6 +248,9 @@ export class MergeDialog {
       this.toasts.success(
         count === 1 ? `Merged 1 character from “${source.title}”` : `Merged ${count} characters from “${source.title}”`,
       );
+      for (const { characterId, reason } of data?.merge?.notSeated ?? []) {
+        this.toasts.error(`${joining.find(({ id }) => id === characterId)?.name ?? 'Somebody'} was not merged in: ${reason}`);
+      }
       await this.queryClient.invalidateQueries({ queryKey: queryKeys.chats.all });
       await this.session.data.fetchChat();
       this.dialog.close();

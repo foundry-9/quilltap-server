@@ -4,6 +4,11 @@ jest.mock('@/lib/logger', () => ({
   logger: (() => { const l: Record<string, unknown> = { error: jest.fn(), warn: jest.fn(), info: jest.fn(), debug: jest.fn() }; l.child = jest.fn(() => l); return l })(),
 }))
 
+/** What a save leaves in the conversion it is handed: another window may have converted the room first. */
+let converts = true
+const saves = (conversion: unknown) => { if (conversion) (conversion as { converted: boolean }).converted = converts }
+beforeEach(() => { converts = true })
+
 const resolveParticipantCharacterName = jest.fn(async (..._args: unknown[]) => 'Echo')
 const handleRemoveParticipant = jest.fn()
 const handleParticipantUpdate = jest.fn()
@@ -14,8 +19,8 @@ const wearing = new Map<string, string>()
 const resolveSeatNameInForce = jest.fn(async (_chat: unknown, participantId: string, fallback: string) => wearing.get(participantId) ?? fallback)
 jest.mock('@/server/routes/v1/chats/[id]/helpers', () => ({
   enrichParticipant: jest.fn(async (p: unknown) => p),
-  handleAddParticipant: (...args: unknown[]) => handleAddParticipant(...args),
-  handleParticipantUpdate: (...args: unknown[]) => handleParticipantUpdate(...args),
+  handleAddParticipant: (...args: unknown[]) => { saves(args[5]); return handleAddParticipant(...args) },
+  handleParticipantUpdate: (...args: unknown[]) => { saves(args[4]); return handleParticipantUpdate(...args) },
   handleRemoveParticipant: (...args: unknown[]) => handleRemoveParticipant(...args),
   readParticipantNotice: jest.fn(),
   resolveParticipantCharacterName: (...args: unknown[]) => resolveParticipantCharacterName(...args),
@@ -33,13 +38,14 @@ jest.mock('@/lib/services/host-notifications/writer', () => ({
 
 const seatArrival = jest.fn(async (..._args: unknown[]) => undefined)
 jest.mock('@/lib/chat/opening/arrival', () => ({
-  readArrivalDisguises: jest.fn(async () => ({ ledger: 'read before the seat was saved', source: null })),
+  prepareArrival: jest.fn(async () => ({ row: null, ledger: 'as the seat is saved with it', sourceChat: null })),
+  saveArrivingSeat: (_chatId: unknown, _prepared: unknown, save: () => unknown, conversion: unknown) => { saves(conversion); return save() },
   seatArrival: (...args: unknown[]) => seatArrival(...args),
 }))
 
-const convertAutonomousRoomForOperator = jest.fn(async (..._args: unknown[]) => ({ ok: true, converted: true }))
+const settleConvertedRoom = jest.fn(async (..._args: unknown[]) => undefined)
 jest.mock('@/lib/services/chat-message/autonomous-room.service', () => ({
-  convertAutonomousRoomForOperator: (...args: unknown[]) => convertAutonomousRoomForOperator(...args),
+  settleConvertedRoom: (...args: unknown[]) => settleConvertedRoom(...args),
 }))
 
 const compileAllIdentityStacks = jest.fn()
@@ -109,7 +115,7 @@ describe('impersonation actions overlay controlledBy without moving it (Bug 44)'
     const res = await handleImpersonate(makeRequest({ participantId: partA }), chatId, chat, { user: { id: 'u1' }, repos })
     const body = await res.json()
 
-    expect(repos.chats.addImpersonation).toHaveBeenCalledWith(chatId, partA)
+    expect(repos.chats.addImpersonation).toHaveBeenCalledWith(chatId, partA, undefined)
     // No column moves, no identity-stack churn.
     expect(repos.chats.updateParticipant).not.toHaveBeenCalled()
     expect(compileAllIdentityStacks).not.toHaveBeenCalled()
@@ -248,27 +254,32 @@ describe('taking a character in an autonomous room converts it, after a confirma
     const res = await handleImpersonate(makeRequest({ participantId: partA }), chatId, room(), { user: { id: 'u1' }, repos })
     expect(res.status).toBe(409)
     expect((await res.json()).code).toBe('AUTONOMOUS_ROOM_CONVERSION_REQUIRED')
-    expect(convertAutonomousRoomForOperator).not.toHaveBeenCalled()
+    expect(settleConvertedRoom).not.toHaveBeenCalled()
     expect(repos.chats.addImpersonation).not.toHaveBeenCalled()
   })
 
   it('converts, impersonates and has the Host say so with convertToSalon', async () => {
     const after = { ...room(), chatType: 'salon', impersonatingParticipantIds: [partA], activeTypingParticipantId: partA }
-    const repos: any = { chats: { addImpersonation: jest.fn().mockResolvedValue(after) } }
-    const res = await handleImpersonate(
-      makeRequest({ participantId: partA, convertToSalon: true }), chatId, room(), { user: { id: 'u1' }, repos },
+    const addImpersonation = jest.fn(async (_chat: string, _seat: string, saved: { convertRoom: unknown }) => { saves(saved.convertRoom); return after })
+    const impersonate = () => handleImpersonate(
+      makeRequest({ participantId: partA, convertToSalon: true }), chatId, room(), { user: { id: 'u1' }, repos: { chats: { addImpersonation } } },
     )
-    expect(res.status).toBe(200)
-    expect(convertAutonomousRoomForOperator).toHaveBeenCalledWith(chatId)
-    expect(repos.chats.addImpersonation).toHaveBeenCalledWith(chatId, partA)
+    expect((await impersonate()).status).toBe(200)
+    expect(addImpersonation).toHaveBeenCalledWith(chatId, partA, { convertRoom: { converted: true } })
+    expect(settleConvertedRoom).toHaveBeenCalledWith(chatId)
     expect(postHostRoomConvertedAnnouncement).toHaveBeenCalledWith({ chatId, characterNames: ['Echo'] })
+    // The same again, when the save finds the room converted already.
+    converts = false
+    expect((await impersonate()).status).toBe(200)
+    expect(settleConvertedRoom).toHaveBeenCalledTimes(1)
+    expect(postHostRoomConvertedAnnouncement).toHaveBeenCalledTimes(1)
   })
 
   it('impersonates in an ordinary chat with no conversion', async () => {
     const chat = { ...room(), chatType: 'salon' }
     const repos: any = { chats: { addImpersonation: jest.fn().mockResolvedValue(chat) } }
     await handleImpersonate(makeRequest({ participantId: partA }), chatId, chat, { user: { id: 'u1' }, repos })
-    expect(convertAutonomousRoomForOperator).not.toHaveBeenCalled()
+    expect(settleConvertedRoom).not.toHaveBeenCalled()
     expect(postHostRoomConvertedAnnouncement).not.toHaveBeenCalled()
   })
 
@@ -290,7 +301,7 @@ describe('taking a character in an autonomous room converts it, after a confirma
       makeRequest({ participantId: partA, controlledBy: 'user', convertToSalon: true }), chatId, { user: { id: 'u1' }, repos },
     )
     expect(res.status).toBe(200)
-    expect(convertAutonomousRoomForOperator).toHaveBeenCalledWith(chatId)
+    expect(settleConvertedRoom).toHaveBeenCalledWith(chatId)
     expect(handleParticipantUpdate.mock.calls[0][1]).not.toHaveProperty('convertToSalon')
     expect(postHostRoomConvertedAnnouncement).toHaveBeenCalled()
   })
@@ -327,7 +338,7 @@ describe('taking a character in an autonomous room converts it, after a confirma
       chatId, { user: { id: 'u1' }, repos },
     )
     expect(res.status).toBe(404)
-    expect(convertAutonomousRoomForOperator).not.toHaveBeenCalled()
+    expect(settleConvertedRoom).not.toHaveBeenCalled()
     expect(handleParticipantUpdate).not.toHaveBeenCalled()
     expect(postHostRoomConvertedAnnouncement).not.toHaveBeenCalled()
   })
@@ -341,7 +352,7 @@ describe('taking a character in an autonomous room converts it, after a confirma
       chatId, room(), { user: { id: 'u1' }, repos },
     )
     expect(res.status).toBe(404)
-    expect(convertAutonomousRoomForOperator).not.toHaveBeenCalled()
+    expect(settleConvertedRoom).not.toHaveBeenCalled()
     expect(handleAddParticipant).not.toHaveBeenCalled()
   })
 })
@@ -389,14 +400,14 @@ describe('the notice that a room became an ordinary chat names the seat as the r
     jest.clearAllMocks()
     wearing.clear()
     order = []
-    // The disguise is put on by the arrival, not before it.
+    // The disguise is on once the seat has arrived.
     seatArrival.mockImplementation(async () => { order.push('arrival'); wearing.set(partC, 'The Magpie'); return undefined })
     postHostRoomConvertedAnnouncement.mockImplementation(async () => { order.push('notice'); return null })
   })
 
   it('when the operator speaks as a disguised character', async () => {
     wearing.set(partA, 'The Magpie')
-    const repos = { chats: { addImpersonation: jest.fn(async () => room()) } }
+    const repos = { chats: { addImpersonation: jest.fn(async (_chat: string, _seat: string, saved: { convertRoom: unknown }) => { saves(saved.convertRoom); return room() }) } }
     const res = await handleImpersonate(makeRequest({ participantId: partA, convertToSalon: true }), chatId, room(), { user: { id: 'u1' }, repos })
     expect(postHostRoomConvertedAnnouncement).toHaveBeenCalledWith({ chatId, characterNames: ['The Magpie'] })
     // The answer is the operator's own, who knows who it is.
@@ -437,7 +448,7 @@ describe('the notice that a room became an ordinary chat names the seat as the r
     characters.findById.mockResolvedValueOnce({ id: newcomer, name: 'Echo', controlledBy: 'llm', archivedAt: '2026-01-01T00:00:00.000Z' } as never)
     const res = await add(chat, repos)
     expect(res.status).toBe(409)
-    expect(convertAutonomousRoomForOperator).not.toHaveBeenCalled()
+    expect(settleConvertedRoom).not.toHaveBeenCalled()
     expect(seatArrival).not.toHaveBeenCalled()
   })
 })

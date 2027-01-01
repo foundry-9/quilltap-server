@@ -17,6 +17,7 @@ import type { ChatMetadata } from '@/lib/schemas/types';
 import { applyChatMerge } from '@/lib/chat/apply-chat-merge';
 import { getErrorMessage } from '@/lib/error-utils';
 import { isReadFailure } from '@/lib/database/repository-errors';
+import { isDomainError } from '@/lib/domain-error';
 import { readOr } from '@/lib/database/repositories/read-or';
 
 export async function handleMergeConversation(
@@ -69,12 +70,14 @@ export async function handleMergeConversation(
       mergedCount: mergeResult.mergedCharacterIds.length,
       skippedAlreadyPresentCount: mergeResult.skippedAlreadyPresentCharacterIds.length,
       skippedArchivedCount: mergeResult.skippedArchivedCharacterIds.length,
+      notSeatedCount: mergeResult.notSeated.length,
     });
 
     return Response.json({ success: true, merge: mergeResult, chat: refreshed ?? chat });
   } catch (error) {
-    // Nobody came across: `mapRouteError` answers a 503, to be tried again.
-    if (isReadFailure(error)) throw error;
+    // Nobody came across. `mapRouteError` answers a failed read with a 503, to be
+    // tried again, and a disguise that cannot be worn with what it says itself.
+    if (isReadFailure(error) || isDomainError(error)) throw error;
     logger.error('[Chats v1] Conversation merge failed', {
       chatId,
       sourceChatId,

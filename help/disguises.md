@@ -165,7 +165,7 @@ Yes. New Chat, **Add Character** and **Merge In…** each have an **Arrives as**
 
 A character who has no disguise within reach, and none to continue, has no row.
 
-The same rules apply as when you put a disguise on during a chat. Two characters cannot arrive in the same disguise, and a character cannot arrive under a name (or alias) that another character in the chat already uses. The row shows a warning when two arriving characters clash. If a clash gets past the dialog (for example, with a character already in the chat), the character arrives as themself; when you add a character with the Green Room showing, it says why.
+The same rules apply as when you put a disguise on during a chat. Two characters cannot arrive in the same disguise, and a character cannot arrive under a name (or alias) that another character in the chat already uses. The row shows a warning when two arriving characters clash. If the disguise cannot be worn (for example, because of a clash with a character already in the chat, or because the disguise's file is gone), or if it cannot be saved, a message says why and the character is not added. With New Chat and **Continue Elsewhere**, the new chat is not created. With **Merge In…**, the other characters are still merged, and a message names the one who was not. You can then try again, choose another disguise, or set **Arrives as** to the character themself.
 
 - **As before** is the default when you continue a chat elsewhere, merge another chat in, or add back a character who was removed while disguised. They return in the disguise they had.
 - When you **Continue Elsewhere**, travelling characters keep their disguises and what they knew.

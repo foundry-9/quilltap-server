@@ -1625,3 +1625,7 @@ Left for later rows:
 - S1.P25: the other finders of `chat-disguise-timeline.repository.ts` still throw the driver's error.
 - S1.P26: `getOrComputeFrozenArchive` (`lib/memory/recall/archive.ts`) keeps an archive computed from the soft finders of `memories`, so one failed read leaves a chat's frozen archive empty until the next compaction. The draft fonts' facts (`fontFactsCache`, `lib/themes/drafts/service.ts`) keep a failed read as null until the next start, for no row. No other cache in `lib/` was found to keep one for long: `isEmbeddingReindexInProgress` keeps a false for its few seconds, and the memory index and the help pages keep none.
 - `searchAlbums` asks again for a store whose album is a symbolic link; if only that store cannot be read, the whole search by meaning fails.
+
+### S1.P35, 2026-12-31
+
+S1.P35, 2026-12-31. A private fix landed (private findings: see .claude/plans/).

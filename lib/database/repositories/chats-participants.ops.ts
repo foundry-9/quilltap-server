@@ -15,7 +15,7 @@ import {
 } from '@/lib/schemas/types';
 import { seatRemovalRefusal } from '@/lib/schemas/participant-seats';
 import { logger } from '@/lib/logger';
-import { ChatOpsContext } from './chats-ops-context';
+import type { ChatOpsContext, SavedWithSeat } from './chats-ops-context';
 import { safeWrite } from './safe-query';
 
 export interface SetParticipantStatusOptions {
@@ -30,10 +30,12 @@ export class ChatParticipantsOps {
    * Add a participant to a chat
    * @param chatId The chat ID
    * @param participant The participant data (without id, createdAt, updatedAt). Fields with defaults are optional.
+   * @param saved What is saved with the seat; it takes the id its disguise row names
    */
   async addParticipant(
     chatId: string,
-    participant: Omit<ChatParticipantBaseInput, 'id' | 'createdAt' | 'updatedAt'>
+    participant: Omit<ChatParticipantBaseInput, 'id' | 'createdAt' | 'updatedAt'>,
+    saved?: SavedWithSeat,
   ): Promise<ChatMetadata | null> {
     return safeWrite(async () => {
       const chat = await this.ctx.readValidForUpdate(chatId);
@@ -44,7 +46,7 @@ export class ChatParticipantsOps {
       const now = this.ctx.getCurrentTimestamp();
       const participantInput = {
         ...participant,
-        id: this.ctx.generateId(),
+        id: saved?.disguise?.participantId ?? this.ctx.generateId(),
         createdAt: now,
         updatedAt: now,
       };
@@ -69,17 +71,19 @@ export class ChatParticipantsOps {
         }
       }
 
-      return await this.ctx.update(chatId, updateData);
+      return await this.ctx.update(chatId, updateData, saved);
     }, 'Failed to add participant to chat', { chatId });
   }
 
   /**
    * Update a participant in a chat
+   * @param saved What is saved with the seat
    */
   async updateParticipant(
     chatId: string,
     participantId: string,
-    data: Partial<Omit<ChatParticipantBase, 'id' | 'createdAt'>>
+    data: Partial<Omit<ChatParticipantBase, 'id' | 'createdAt'>>,
+    saved?: SavedWithSeat,
   ): Promise<ChatMetadata | null> {
     return safeWrite(async () => {
       const chat = await this.ctx.readValidForUpdate(chatId);
@@ -108,7 +112,7 @@ export class ChatParticipantsOps {
       const participants = [...chat.participants];
       participants[participantIndex] = updatedParticipant;
 
-      return await this.ctx.update(chatId, { participants });
+      return await this.ctx.update(chatId, { participants }, saved);
     }, 'Failed to update participant in chat', { chatId, participantId });
   }
 

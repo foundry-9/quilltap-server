@@ -57,6 +57,7 @@ function mergeResult(overrides: Partial<{ mergedCharacterIds: string[]; skippedA
     mergedCharacterIds: [CHAR_A],
     skippedAlreadyPresentCharacterIds: [],
     skippedArchivedCharacterIds: [],
+    notSeated: [],
     ...overrides,
   } as never;
 }

@@ -17,6 +17,18 @@ export function isParticipantPresent(status: ParticipantStatus): boolean {
 }
 
 /**
+ * The seat that speaks for a character an old chat may seat twice: the first
+ * that is present, else the first that stepped away, else a removed one.
+ */
+export function decidingSeatOf<P extends Pick<ChatParticipantBase, 'characterId' | 'status'>>(
+  participants: readonly P[],
+  characterId: string,
+): P | undefined {
+  const seats = participants.filter((p) => p.characterId === characterId);
+  return seats.find((p) => isParticipantPresent(p.status)) ?? seats.find((p) => p.status !== 'removed') ?? seats[0];
+}
+
+/**
  * Why a seat cannot be removed from a chat, or null when it can: it is not in
  * the chat, or nobody would be left present. The one statement of the rule, for
  * the removal (`removeParticipant`) and for a request that must know before it

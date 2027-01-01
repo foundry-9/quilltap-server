@@ -1,28 +1,30 @@
 /**
- * Step 0 of an arrival: a disguise from a seat's first moment.
+ * A disguise from a seat's first moment.
  *
- * `applyDisguiseSelections` resolves each arriving seat's selection, takes the
- * snapshot and records an `on` row with `announcement: 'arrival'` — dated the
+ * {@link dressArrivals} works out, **before a seat is saved**, the ledger row it
+ * will be saved with: it resolves each arriving seat's selection, takes the
+ * snapshot and builds an `on` row with `announcement: 'arrival'` — dated the
  * chat-start baseline (so everything the seat writes is covered) at a chat's
- * casting, and "now" for a join or a merge. It answers the chat's ledger with
- * the new rows **in memory**: a later step must never read the ledger back
- * (an opening can run in the job child, where a write is only buffered).
+ * casting, and "now" for a join or a merge. It writes nothing. The door hands
+ * the row to the save (`ChatsRepository.create`, `addParticipant`,
+ * `updateParticipant`), which lands both or neither. It answers the chat's
+ * ledger with the new rows **in memory**, so nothing after the save reads the
+ * ledger back.
  *
  * The one default rule for every door is `defaultDisguiseMode`
  * (`lib/chat/opening/arrival.ts`).
  *
  * Each disguise is resolved inside the wearer's reach and then put to the
  * same room checks a mid-chat put-on makes (`checkRoomFor`, against the rows
- * recorded so far): two seats cannot arrive in one disguise, and a seat cannot
+ * built so far): two seats cannot arrive in one disguise, and a seat cannot
  * arrive under a name another seat answers to.
  *
- * A seat whose disguise cannot be resolved or is refused by the room arrives as
- * itself, with a `warn`, and the refusal is answered in `refused` for the caller
- * to tell the operator. It throws only when a ledger the caller did not hand in
- * cannot be read, before anything is recorded; the doors hand theirs in, read
- * before the seat was saved. A room that cannot be read refuses nobody.
+ * **A seat is saved in the disguise chosen or carried for it, or not at all.**
+ * One that cannot be found, is refused by the room or cannot be read throws,
+ * and the seat is not saved. Asking again works once the cause is gone, and so
+ * does asking for the seat as itself (`mode: 'none'`).
  *
- * `followUpDisguisedArrivals` is what every door does with the rows recorded:
+ * `followUpDisguisedArrivals` is what every door does once the seat is saved:
  * the LLM wearer is told privately, the company that knows (`inOnIt:
  * 'everyone'`) remembers the unmasking, and held mail for the disguise goes out.
  *
@@ -33,11 +35,14 @@
 
 import { randomUUID } from 'node:crypto'
 import { logger } from '@/lib/logger'
-import { isUnreadableError } from '@/lib/database/repository-errors'
-import { getErrorMessage } from '@/lib/error-utils'
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
+import { isReadFailure } from '@/lib/database/repository-errors'
+import { isDomainError } from '@/lib/domain-error'
+import { getErrorMessage, toError } from '@/lib/error-utils'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
-import type { ChatMetadataBase, ChatParticipantBase } from '@/lib/schemas/chat.types'
+import type { ChatMetadataBase } from '@/lib/schemas/chat.types'
 import { isParticipantPresent } from '@/lib/schemas/chat.types'
+import { decidingSeatOf } from '@/lib/schemas/participant-seats'
 import type { Character } from '@/lib/schemas/types'
 import { buildWearerNote, postDisguiseNote, queueRevealMemories } from '@/lib/services/host-notifications/disguise-announcements'
 import { releaseHeldMail } from '@/lib/post-office/held-mail'
@@ -49,25 +54,26 @@ import {
 import type { DisguiseSelection, DisguiseSnapshot } from '@/lib/schemas/disguise.types'
 import { buildDisguiseLedger, disguiseLedgerRow, nextEntryIndex, type DisguiseLedger } from './ledger'
 import { loadDisguiseLedger } from './ledger-loader'
-import { checkRoomFor, resolveDisguiseInReach, WearRefusal } from './wear-room'
+import { checkRoomFor, refusalOf, resolveDisguiseInReach, WearRefusal } from './wear-room'
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
 
 const CONTEXT = 'disguises'
 
 export interface ArrivingDisguiseSeat {
   characterId: string
-  participant: ChatParticipantBase
-  /** What the operator chose; absent → the default mode the caller resolved. */
+  /** The seat's id: a returning one's own, or the one a new seat will be saved under. */
+  participantId: string
+  /** Who arrives, to word a refusal. */
+  name?: string
+  /** What the operator chose, or the default mode the caller resolved. */
   selection: DisguiseSelection
 }
 
-export interface ApplyDisguiseSelectionsResult {
-  /** The chat's ledger with every row recorded here, in memory. */
+export interface DressedArrivals {
+  /** The chat's ledger with every row built here, as it will stand once the seats are saved. */
   ledger: DisguiseLedger
-  /** The rows recorded, by participant. */
-  recorded: Map<string, ChatDisguiseTimelineRow>
-  /** Seats whose disguise the room refused (they arrive as themselves): participant → the reason. */
-  refused: Map<string, string>
+  /** The rows to save the seats with, by participant. */
+  rows: Map<string, ChatDisguiseTimelineRow>
 }
 
 /** The wearing a character's seat has on now in another chat (a merge's or a continuation's source). */
@@ -78,90 +84,73 @@ export async function sourceWearingFor(
 ): Promise<{ snapshot: DisguiseSnapshot } | null> {
   if (!sourceChat) return null
   const book = ledger ?? (await loadDisguiseLedger(sourceChat.id))
-  for (const p of sourceChat.participants) {
-    if (p.characterId !== characterId) continue
-    const wearing = book.currentWearing(p.id)
-    if (wearing) return { snapshot: wearing.snapshot }
-  }
+  const seat = decidingSeatOf(sourceChat.participants, characterId)
+  const wearing = seat ? book.currentWearing(seat.id) : null
+  if (wearing) return { snapshot: wearing.snapshot }
   return null
 }
 
-export async function applyDisguiseSelections(
+/** The snapshot a selection puts on, or null when it asks for none or there is none to carry. */
+async function snapshotFor(
+  repos: RepositoryContainer,
+  chat: Pick<ChatMetadataBase, 'projectId'>,
+  { characterId, name, selection }: ArrivingDisguiseSeat,
+  source: { chat: Pick<ChatMetadataBase, 'id' | 'participants'>; ledger: DisguiseLedger } | null,
+): Promise<DisguiseSnapshot | null> {
+  if (selection.mode === 'none') return null
+  if (selection.mode === 'previous_chat') {
+    return source ? (await sourceWearingFor(source.chat, characterId, source.ledger))?.snapshot ?? null : null
+  }
+  if (!selection.disguise) throw new WearRefusal('DISGUISE_NOT_FOUND', 'No disguise was named.', 400)
+  const ref = selection.disguise
+  const resolved = await withStrictRepositoryFailures(() => resolveDisguiseInReach({
+    repos,
+    userId: SINGLE_USER_ID,
+    wearer: { id: characterId, name },
+    projectId: chat.projectId ?? null,
+    ref,
+  }))
+  if (!resolved.ok) throw refusalOf(resolved)
+  return resolved.snapshot
+}
+
+/**
+ * Build the ledger row each arriving seat is to be saved with. Nothing is
+ * written. `chat` may not exist yet.
+ *
+ * @throws WearRefusal when a disguise cannot be worn, and a read failure when
+ *   that cannot be told: no seat may be saved then
+ */
+export async function dressArrivals(
   repos: RepositoryContainer,
   chat: Pick<ChatMetadataBase, 'id' | 'participants' | 'projectId'>,
   seats: readonly ArrivingDisguiseSeat[],
   opts: {
     source: DisguiseLedgerSource
-    sourceChat?: Pick<ChatMetadataBase, 'id' | 'participants'> | null
-    /** The source chat's ledger, when the caller holds it. */
-    sourceLedger?: DisguiseLedger
-    /** The chat's ledger as it stands, when the caller holds it. */
-    ledger?: DisguiseLedger
+    /** A merge's source chat and its ledger. */
+    from?: { chat: Pick<ChatMetadataBase, 'id' | 'participants'>; ledger: DisguiseLedger } | null
+    /** The chat's ledger as it stands. */
+    ledger: DisguiseLedger
   },
-): Promise<ApplyDisguiseSelectionsResult> {
-  const before = opts.ledger ?? (await loadDisguiseLedger(chat.id))
-  const rows: ChatDisguiseTimelineRow[] = [...before.rows]
-  const recorded = new Map<string, ChatDisguiseTimelineRow>()
-  const refused = new Map<string, string>()
+): Promise<DressedArrivals> {
+  const all: ChatDisguiseTimelineRow[] = [...opts.ledger.rows]
+  const rows = new Map<string, ChatDisguiseTimelineRow>()
   const now = new Date().toISOString()
 
   for (const seat of seats) {
-    const { participant, selection } = seat
+    const { participantId, characterId, selection } = seat
+    const current = buildDisguiseLedger(all).currentWearing(participantId)
+    if (selection.mode === 'previous_chat' && current) continue // a returning seat returns as it left
     try {
-      const current = buildDisguiseLedger(rows).currentWearing(participant.id)
-      let snapshot: DisguiseSnapshot | null = null
-      if (selection.mode === 'none') {
-        // A returning seat the operator sent back as themself.
-        if (!current) continue
-      } else if (selection.mode === 'previous_chat') {
-        if (current) continue // a returning seat returns as it left
-        snapshot = (await sourceWearingFor(opts.sourceChat, seat.characterId, opts.sourceLedger))?.snapshot ?? null
-        if (!snapshot) continue
-      } else {
-        if (!selection.disguise) continue
-        const resolved = await resolveDisguiseInReach({
-          repos,
-          userId: SINGLE_USER_ID,
-          wearer: { id: seat.characterId },
-          projectId: chat.projectId ?? null,
-          ref: selection.disguise,
-        })
-        if (!resolved.ok) {
-          logger.warn('[Disguises] An arriving seat\'s disguise could not be worn; it arrives as itself', {
-            context: CONTEXT, chatId: chat.id, participantId: participant.id, code: resolved.code,
-          })
-          continue
-        }
-        snapshot = resolved.snapshot
-      }
+      const snapshot = await snapshotFor(repos, chat, seat, opts.from ?? null)
+      if (!snapshot && !(selection.mode === 'none' && current)) continue
+      // The same room a mid-chat put-on answers to, with this door's rows so far.
+      if (snapshot) await checkRoomFor({ repos, chat, seat: { id: participantId }, ledger: buildDisguiseLedger(all) }, snapshot)
 
-      if (snapshot) {
-        try {
-          // The same room a mid-chat put-on answers to, with this door's rows so far.
-          await checkRoomFor({ repos, chat, seat: participant, ledger: buildDisguiseLedger(rows) }, snapshot)
-        } catch (error) {
-          if (error instanceof WearRefusal) {
-            logger.warn('[Disguises] The room refused an arriving seat\'s disguise; it arrives as itself', {
-              context: CONTEXT, chatId: chat.id, participantId: participant.id, code: error.code,
-            })
-            refused.set(participant.id, error.message)
-            continue
-          }
-          if (!isUnreadableError(error)) throw error
-          // Whether the room minds could not be read. The disguise goes on: a
-          // name used twice shows nobody, and the wearer's own name would.
-          logger.warn('[Disguises] Could not check the room for an arriving seat\'s disguise; it is worn unchecked', {
-            context: CONTEXT, chatId: chat.id, participantId: participant.id, error: getErrorMessage(error),
-          })
-        }
-      }
-
-      const index = nextEntryIndex(rows, participant.id)
+      const index = nextEntryIndex(all, participantId)
       // A fresh seat at casting is covered from before its first line; a seat
       // with a history (a continuation's) changes from now.
-      const seatOf = (effectiveAt: string) => ({
-        chatId: chat.id, participantId: participant.id, characterId: seat.characterId, source: opts.source, effectiveAt,
-      })
+      const seatOf = (effectiveAt: string) => ({ chatId: chat.id, participantId, characterId, source: opts.source, effectiveAt })
       const draft = snapshot
         ? disguiseLedgerRow(seatOf(opts.source === 'chat-start' && index === 0 ? DISGUISE_LEDGER_BASELINE_AT : now), {
             kind: 'on',
@@ -172,26 +161,41 @@ export async function applyDisguiseSelections(
           })
         : disguiseLedgerRow(seatOf(now), { kind: 'off', disguiseName: current?.snapshot.name ?? null, announcement: 'none' })
       const row: ChatDisguiseTimelineRow = { ...draft, id: randomUUID(), entryIndex: index, createdAt: now }
-      // The one writer; the row is kept in hand (no read-back). The repository
-      // answers null on a failed write: the seat then arrives as itself.
-      const written = await repos.disguiseTimeline.record(row)
-      if (!written) throw new Error('The disguise ledger row was not written')
-      rows.push(row)
-      recorded.set(participant.id, row)
-      logger.debug('[Disguises] An arriving seat\'s disguise recorded', {
-        context: CONTEXT, chatId: chat.id, participantId: participant.id, mode: selection.mode, kind: row.kind,
+      all.push(row)
+      rows.set(participantId, row)
+      logger.debug('[Disguises] An arriving seat\'s disguise is ready to be saved with it', {
+        context: CONTEXT, chatId: chat.id, participantId, mode: selection.mode, kind: row.kind,
       })
     } catch (error) {
-      logger.warn('[Disguises] Could not apply an arriving seat\'s disguise; it arrives as itself', {
-        context: CONTEXT, chatId: chat.id, participantId: participant.id, error: getErrorMessage(error),
+      logger.warn('[Disguises] An arriving seat\'s disguise cannot be worn; the seat is not saved', {
+        context: CONTEXT, chatId: chat.id, participantId, mode: selection.mode, error: getErrorMessage(error),
       })
+      throw error
     }
   }
-  return { ledger: buildDisguiseLedger(rows), recorded, refused }
+  return { ledger: buildDisguiseLedger(all), rows }
 }
 
 /**
- * After `applyDisguiseSelections`: for each seat that arrived wearing a
+ * Save a seat, or a chat, with the disguises it arrives in. A failed write
+ * saves neither, and is told in a sentence for a person.
+ *
+ * @throws WearRefusal `RECORD_FAILED`, or the refusal or the failed read `save` threw
+ */
+export async function saveDressed<T>(chatId: string, save: () => Promise<T>): Promise<T> {
+  try {
+    return await save()
+  } catch (error) {
+    if (isDomainError(error) || isReadFailure(error)) throw error
+    logger.error('[Disguises] An arrival in disguise could not be saved; the seat is empty', {
+      context: CONTEXT, chatId, error: getErrorMessage(error),
+    }, toError(error))
+    throw new WearRefusal('RECORD_FAILED', 'The disguise would not go on, and so the seat was left empty. Kindly try again.', 500)
+  }
+}
+
+/**
+ * Once the seats are saved with their rows: for each seat that arrived wearing a
  * disguise, tell an LLM wearer privately; when the company knows who it is,
  * let each other present character seat remember the unmasking; then release
  * the mail held for the disguise. `characterFor` answers a seat's real

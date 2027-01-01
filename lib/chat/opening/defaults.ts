@@ -172,9 +172,8 @@ export async function resolveCastingDefaults(input: ResolveCastingDefaultsInput)
   }
 
   const defaults: CastingDefaults = {
-    // The cast as chosen. A disguise is not worn until casting records it, so a
-    // chat cast in one is retitled then, by the names the room knows
-    // (`castDisguises`).
+    // The cast as chosen. A chat cast in a disguise is created under another
+    // title, by the names the room knows (`dressCast`).
     title: request?.title || titleForCast(llmSeats.map((s) => s.character.name)),
     timestampConfig,
     imageProfileId,

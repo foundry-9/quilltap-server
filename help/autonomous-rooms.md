@@ -137,6 +137,8 @@ An autonomous room plays nobody for you. If you take a character in one, it stop
 - Changing a character's control to **User (you type)** in the **Participants** list.
 - **Add Character** with **User (you will type for this character)** chosen under **Controlled By**.
 
+You can only take a character whose status is **Active** or **Silent**. If the character is absent or was removed, bring them back first.
+
 Before it happens, Quilltap asks you to confirm with **Make it an ordinary chat**. If you confirm:
 
 - A run in progress stops. If a character is already writing a turn, that turn finishes and is kept, and nothing runs after it.

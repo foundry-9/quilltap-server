@@ -23,8 +23,14 @@
  *
  * The narrator is optional and silent when absent: a join narrates when the
  * operator is watching and says nothing for a script. Every step fails soft —
- * nothing here may keep a character out of a chat — but for the reads an
- * arrival cannot do without, which come before its first write.
+ * nothing here may keep a character out of a chat.
+ *
+ * What may is settled before the seat is saved. A join and a merge ask
+ * {@link prepareArrival} first: it reads the chat, the source chat and both
+ * disguise ledgers, and works out the disguise the seat is saved in. A failure
+ * there leaves no seat behind, and after the save nothing of it is read again:
+ * {@link seatArrival} is handed what was prepared, and the chat as the save
+ * left it.
  *
  * Server-only.
  *
@@ -35,7 +41,8 @@
 
 import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward';
 import type { DisguiseSelection, DisguiseSelectionMode } from '@/lib/schemas/disguise.types'
-import { applyDisguiseSelections, followUpDisguisedArrivals, sourceWearingFor } from '@/lib/disguises/arrival'
+import type { ChatDisguiseTimelineRow } from '@/lib/schemas/chat-disguise-timeline.types'
+import { dressArrivals, followUpDisguisedArrivals, saveDressed, sourceWearingFor } from '@/lib/disguises/arrival'
 import { loadDisguiseLedger } from '@/lib/disguises/ledger-loader'
 import type { DisguiseLedger } from '@/lib/disguises/ledger'
 import { composeFittingFromRefs } from '@/lib/wardrobe/fitting'
@@ -53,7 +60,7 @@ import { applyInventoryDefaults } from '@/lib/inventory/apply-defaults'
 import { buildCheapLLMConfig } from '@/lib/llm/cheap-llm'
 import { resolveProjectMountPointIds } from '@/lib/mount-index/tiered-mount-pool'
 import type { TierMounts } from '@/lib/mount-index/unread-tier'
-import { compileIdentityStackForParticipant } from '@/lib/services/system-prompt-compiler/compiler'
+import { compileAllIdentityStacks, compileIdentityStackForParticipant } from '@/lib/services/system-prompt-compiler/compiler'
 import { postHostAddAnnouncement } from '@/lib/services/host-notifications/writer'
 import { postOpeningOutfitWhisper } from '@/lib/services/aurora-notifications/writer'
 import { loadSpeakerNames, nameInForce } from '@/lib/chat/speaker-names'
@@ -62,6 +69,9 @@ import { loadWearablePool } from '@/lib/wardrobe/pool'
 import { buildOutfitSlotValues } from '@/lib/wardrobe/outfit-description'
 import type { GreenRoomNarrator } from './narrator'
 import { readOr } from '@/lib/database/repositories/read-or';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
+import type { RoomConversion, SavedWithSeat } from '@/lib/database/repositories/chats-ops-context';
+import { missing } from '@/lib/domain-error';
 import { getInstanceSettings } from '@/lib/instance-settings';
 
 /** Which door a seat came through — also the wear ledger's `source`. */
@@ -124,8 +134,6 @@ export interface ArrivingSeat {
   characterId: string
   /** What the operator chose; absent → {@link defaultOutfitMode}. */
   outfitSelection?: OutfitSelection
-  /** How the seat arrives disguised; absent → {@link defaultDisguiseMode}. */
-  disguiseSelection?: DisguiseSelection
   /**
    * Re-dress the seat even when it already has an outfit on file. False for a
    * returning seat the caller sent nothing for (it keeps what it had on), and
@@ -134,32 +142,89 @@ export interface ArrivingSeat {
   redress?: boolean
 }
 
-/** The disguises an arrival needs to know: the chat's, and its source chat's. */
-export interface ArrivalDisguises {
+/** What is settled about an arrival before its seat is saved. */
+export interface PreparedArrival {
+  character: Character
+  /** The ledger row the seat is saved with; null when its face does not change by arriving. */
+  row: ChatDisguiseTimelineRow | null
+  /** The chat's ledger as it stands once the seat is saved. */
   ledger: DisguiseLedger
-  /** Of a merge's source chat. */
-  source: DisguiseLedger | null
+  /** A merge's source chat. */
+  sourceChat: ChatMetadataBase | null
 }
 
 /**
- * What a join or a merge reads **before** it saves the seat, and hands to
- * {@link seatArrival}. A ledger that cannot be read then keeps the seat out, and
- * the operator can ask again; read after the save, it would leave the seat in
- * the room as itself.
+ * What a join or a merge does **before** it saves the seat: read everything the
+ * arrival cannot do without, and build the row the seat is saved with
+ * ({@link saveArrivingSeat}). What fails here keeps the seat out, and the
+ * operator can ask again; nothing is found out after the save.
  *
- * @throws RepositoryReadError when either ledger cannot be read
+ * @throws a read failure, a WearRefusal (the disguise cannot be worn), or a
+ *   NotFoundError for a chat that is gone
  */
-export async function readArrivalDisguises(chatId: string, sourceChatId?: string | null): Promise<ArrivalDisguises> {
+export async function prepareArrival(
+  repos: RepositoryContainer,
+  chatId: string,
+  arriving: {
+    character: Character
+    /** A returning seat's id; a new seat gets one here. */
+    participantId?: string
+    /** How the seat arrives disguised; absent → {@link defaultDisguiseMode}. */
+    disguiseSelection?: DisguiseSelection
+  },
+  door: { source: Exclude<ArrivalSource, 'chat-start'>; sourceChatId?: string | null },
+): Promise<PreparedArrival> {
+  const { character } = arriving
+  const participantId = arriving.participantId ?? crypto.randomUUID()
+  const sourceChatId = door.sourceChatId ?? null
+  const { chat, sourceChat } = await withStrictRepositoryFailures(async () => ({
+    chat: (await repos.chats.findById(chatId)) ?? missing('Chat'),
+    sourceChat: sourceChatId ? (await repos.chats.findById(sourceChatId)) ?? missing('Source chat') : null,
+  }))
   const ledger = await loadDisguiseLedger(chatId)
-  const source = sourceChatId ? await loadDisguiseLedger(sourceChatId) : null
-  logger.debug('[SeatArrival] Read the disguises before the seat is saved', { chatId, sourceChatId: sourceChatId ?? null })
-  return { ledger, source }
+  const from = sourceChat ? { chat: sourceChat, ledger: await loadDisguiseLedger(sourceChat.id) } : null
+  const selection: DisguiseSelection = arriving.disguiseSelection ?? {
+    characterId: character.id,
+    mode: defaultDisguiseMode({
+      sourceHasDisguise: !!from && !!(await sourceWearingFor(from.chat, character.id, from.ledger)),
+      returningInDisguise: !!ledger.currentWearing(participantId),
+    }),
+  }
+  const dressed = await dressArrivals(
+    repos, chat, [{ characterId: character.id, participantId, name: character.name, selection }], { source: door.source, from, ledger },
+  )
+  const row = dressed.rows.get(participantId) ?? null
+  logger.debug('[SeatArrival] The arrival is settled; the seat may be saved', {
+    chatId, sourceChatId, participantId, mode: selection.mode, row: row?.kind ?? null,
+  })
+  return { character, row, ledger: dressed.ledger, sourceChat }
+}
+
+/**
+ * Save an arriving seat through `save`, which hands `saved` on to the
+ * repository: the seat, its disguise and the conversion of an autonomous room
+ * (`convertRoom`, when the operator takes the seat) land together or not at all.
+ */
+export function saveArrivingSeat<T>(
+  chatId: string,
+  { row }: PreparedArrival,
+  save: (saved?: SavedWithSeat) => Promise<T>,
+  convertRoom?: RoomConversion,
+): Promise<T> {
+  const room = convertRoom ? { convertRoom } : undefined
+  if (row) return saveDressed(chatId, () => save({ disguise: row, ...room }))
+  return save(room)
 }
 
 export type SeatArrivalOptions = SeatArrivalCommon & (
   // Casting has written its rows by then; the arrival reads them itself.
   | { source: 'chat-start' }
-  | { source: Exclude<ArrivalSource, 'chat-start'>; disguises: ArrivalDisguises }
+  | {
+      source: Exclude<ArrivalSource, 'chat-start'>
+      /** The chat as the save of the seat left it. */
+      chat: ChatMetadataBase
+      prepared: PreparedArrival
+    }
 )
 
 interface SeatArrivalCommon {
@@ -202,13 +267,15 @@ export async function seatArrivals(
   options: SeatArrivalOptions,
 ): Promise<DisguiseLedger | null> {
   if (seats.length === 0) return null
-  const chat = await repos.chats.findById(chatId)
+  const prepared = options.source === 'chat-start' ? null : options.prepared
+  const chat = options.source === 'chat-start' ? await repos.chats.findById(chatId) : options.chat
   if (!chat) {
     logger.warn('[SeatArrival] No such chat; nobody arrives', { chatId, source: options.source })
     return null
   }
   const { narrator } = options
-  const sourceChat = options.sourceChatId ? await repos.chats.findById(options.sourceChatId) : null
+  const sourceChat = prepared?.sourceChat
+    ?? (options.sourceChatId ? await repos.chats.findById(options.sourceChatId) : null)
   // The seat is in the chat already, so it arrives whatever can be read.
   const chatSettings = await readOr(null, getInstanceSettings, 'a character who chooses an outfit does so on the default background model')
   const cheapLLMConfig = buildCheapLLMConfig(chatSettings)
@@ -216,14 +283,18 @@ export async function seatArrivals(
 
   const arrivals = await Promise.all(seats.map(async (seat) => {
     const participant = presentSeatFor(chat, seat.characterId)
-    const character = await readOr(null, () => repos.characters.findById(seat.characterId), 'the seat arrives without its character sheet')
+    const character = prepared?.character.id === seat.characterId
+      ? prepared.character
+      : await readOr(null, () => repos.characters.findById(seat.characterId), 'the seat arrives without its character sheet')
     return { seat, participant, character }
   }))
 
-  // 0. A disguise from the first moment. At a chat's casting the rows are
-  // already written (they must precede every Staff line); a join or a merge
-  // writes them here. Every later step is handed the ledger in memory.
-  const ledger = await arriveInDisguise(repos, chat, arrivals, sourceChat, options)
+  // 0. A disguise from the first moment: its row was saved with the seat, or
+  // with the chat, before any Staff line. Every later step is handed the ledger.
+  const ledger = prepared?.ledger ?? await loadDisguiseLedger(chatId)
+  if (prepared?.row) {
+    await followUpDisguisedArrivals(repos, chat, new Map([[prepared.row.participantId, prepared.row]]), () => prepared.character)
+  }
 
   // 1. Outfit. A seat already dressed keeps its outfit unless the caller asked
   // for a change — a returning seat, or an opening resumed after a break.
@@ -282,15 +353,24 @@ export async function seatArrivals(
     },
   })
 
-  // 3. Identity stacks — one seat at a time, each against a fresh read, since
-  // the compiler merges into the chat's stored map.
-  for (const { participant } of arrivals) {
-    if (!participant) continue
+  // 3. Identity stacks. `{{user}}` is in every seat's, so when the operator's
+  // own seat joins they are all compiled; the save has dropped the old ones.
+  // (A chat's opening has compiled them all in a phase of its own.)
+  if (prepared && arrivals.some(({ participant }) => participant?.controlledBy === 'user')) {
     try {
-      const fresh = await repos.chats.findById(chatId)
-      if (fresh) await compileIdentityStackForParticipant(fresh, participant.id)
+      await compileAllIdentityStacks(chat)
+      logger.debug('[SeatArrival] Every stored prompt compiled as the operator\'s seat arrives', { chatId, source: options.source })
     } catch (error) {
-      logger.warn('[SeatArrival] Failed to compile identity stack', { chatId, participantId: participant.id, error: getErrorMessage(error) })
+      logger.warn('[SeatArrival] Failed to compile the identity stacks; the turns build their own', { chatId, error: getErrorMessage(error) })
+    }
+  } else {
+    for (const { participant } of arrivals) {
+      if (!participant) continue
+      try {
+        await compileIdentityStackForParticipant(chat, participant.id)
+      } catch (error) {
+        logger.warn('[SeatArrival] Failed to compile identity stack', { chatId, participantId: participant.id, error: getErrorMessage(error) })
+      }
     }
   }
 
@@ -348,51 +428,6 @@ export async function seatArrivals(
     }
   }
   return ledger
-}
-
-/**
- * Step 0: record each arriving seat's disguise (a join or a merge; a chat's
- * casting has already), follow each wearer up (`followUpDisguisedArrivals`),
- * and answer the ledger in memory.
- *
- * @throws RepositoryReadError at a chat's opening, when its ledger cannot be
- *   read: the opening is resumed at the next open. A join or a merge holds its ledgers already
- */
-async function arriveInDisguise(
-  repos: RepositoryContainer,
-  chat: ChatMetadataBase,
-  arrivals: ReadonlyArray<{ seat: ArrivingSeat; participant?: ChatParticipantBase; character: Character | null }>,
-  sourceChat: ChatMetadataBase | null,
-  options: SeatArrivalOptions,
-): Promise<DisguiseLedger> {
-  if (options.source === 'chat-start') return loadDisguiseLedger(chat.id)
-  const { ledger, source } = options.disguises
-  const selections = []
-  for (const { seat, participant } of arrivals) {
-    if (!participant) continue
-    const selection: DisguiseSelection = seat.disguiseSelection ?? {
-      characterId: seat.characterId,
-      mode: defaultDisguiseMode({
-        sourceHasDisguise: !!(await sourceWearingFor(sourceChat, seat.characterId, source ?? undefined)),
-        returningInDisguise: !!ledger.currentWearing(participant.id),
-      }),
-    }
-    selections.push({ characterId: seat.characterId, participant, selection })
-  }
-  const applied = await applyDisguiseSelections(repos, chat, selections, {
-    source: options.source === 'merge' ? 'merge' : 'participant-added',
-    sourceChat,
-    sourceLedger: source ?? undefined,
-    ledger,
-  })
-  // The room said no: the seat arrives as itself, and the Green Room says why.
-  for (const [participantId, reason] of applied.refused) {
-    const name = arrivals.find((a) => a.participant?.id === participantId)?.character?.name ?? 'The newcomer'
-    options.narrator?.log(`${name} arrives as themself: ${reason}`, 'warn')
-  }
-  await followUpDisguisedArrivals(repos, chat, applied.recorded, (participantId) =>
-    arrivals.find((a) => a.participant?.id === participantId)?.character)
-  return applied.ledger
 }
 
 /**

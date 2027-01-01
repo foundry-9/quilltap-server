@@ -238,15 +238,13 @@ const ALLOWED: Readonly<Record<string, string>> = {
   'lib/background-jobs/host/job-dispatcher.ts#resetStuckJobs':
     "server only: the dispatcher's own timer, and the child's proxy refuses backgroundJobs.resetStuckJobs",
   'lib/background-jobs/queue-service.ts#cancelJob':
-    'server only: its one caller is convertAutonomousRoomForOperator, which only the participants route calls',
+    'server only: its one caller is settleConvertedRoom, which only the participants route calls',
   'lib/chat/context-summary.ts#storeFoldedSummaryOnHost':
     'server only: the child asks for it over host-RPC (storeFoldedSummary)',
   'lib/chat/opening/run.ts#reconcileStaleOpeningsAtStartup':
     'server only: a start-up phase (lib/startup/phases/server.ts), which the child does not load',
   'lib/database/repositories/wardrobe-wear.repository.ts#commitEquippedOutfit':
     'server only: the child buffers commitEquippedOutfit whole, so its body runs when the parent applies it',
-  'lib/disguises/arrival.ts#applyDisguiseSelections':
-    'server only: reached by casting, by a merge and by the participants route; an opening passes chat-start, which skips it, and a scheduled start opens the room in the parent (startScheduledAutonomousRun)',
   'lib/file-storage/wardrobe-image-bridge.ts#deleteWardrobeItemImageLink':
     'server only: it throws in the child (refuseInJobChild) before it reads or writes',
   'lib/files/dissociate-stored-file.ts#clear':
@@ -277,8 +275,6 @@ const ALLOWED: Readonly<Record<string, string>> = {
     'server only: called by the autonomous-room route alone',
   'lib/services/chat-message/stop-pause.ts#pauseForStop':
     'server only: called by the Stop route, and by the lock for an open turn stream',
-  'lib/services/chat-message/autonomous-room.service.ts#convertAutonomousRoomForOperator':
-    'server only: called by the participants route alone',
   'lib/services/dangerous-content/manual-flip.ts#applyConciergeFlip':
     "server only: the Concierge's own flip is refused on isJobChild(), and the operator's comes from a route",
   'lib/storyteller/round.service.ts#recordCard':

@@ -16,14 +16,15 @@
  * @module chat/opening/cast
  */
 
-import { applyDisguiseSelections, followUpDisguisedArrivals } from '@/lib/disguises/arrival'
+import { dressArrivals, followUpDisguisedArrivals, saveDressed } from '@/lib/disguises/arrival'
 import { loadDisguiseLedger } from '@/lib/disguises/ledger-loader'
 import { EMPTY_DISGUISE_LEDGER, type DisguiseLedger } from '@/lib/disguises/ledger'
 import { loadOutwardCast, ROOM_VIEWER } from '@/lib/characters/outward'
 import { logger } from '@/lib/logger'
 import { getErrorMessage, toError } from '@/lib/error-utils'
 import type { RepositoryContainer } from '@/lib/repositories/factory'
-import type { Character, ChatMetadata, ChatParticipantBaseInput } from '@/lib/schemas/types'
+import { ChatParticipantBaseSchema, type Character, type ChatMetadata, type ChatParticipantBase, type ChatParticipantBaseInput } from '@/lib/schemas/types'
+import type { ChatDisguiseTimelineRow } from '@/lib/schemas/chat-disguise-timeline.types'
 import {
   resolveScenarioSelection,
   ScenarioRefRefusedError,
@@ -51,7 +52,6 @@ import { whileCasting } from './castings'
 import type { OpeningPlan } from './run'
 import { getInstanceSettings, type InstanceSettings } from '@/lib/instance-settings'
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
-import { stillThere } from '@/lib/database/repository-errors'
 
 /** Why casting refused, as the route maps it. */
 export type CastingRefusal = { status: 400 | 404; message: string }
@@ -159,7 +159,8 @@ export async function castChat(
   const isAutonomous = input.chatType === 'autonomous'
 
   // The continuation source must be an existing chat.
-  const sourceChat = input.continuationFromChatId ? await repos.chats.findById(input.continuationFromChatId) : null
+  const sourceId = input.continuationFromChatId
+  const sourceChat = sourceId ? await withStrictRepositoryFailures(() => repos.chats.findById(sourceId)) : null
   if (input.continuationFromChatId && !sourceChat) {
     logger.warn('[Casting] continuationFromChatId names a chat not owned by the current user', {
       userId,
@@ -243,7 +244,7 @@ export async function castChat(
   }
 
   const now = new Date().toISOString()
-  const participants: ChatParticipantBaseInput[] = built.map((s) => ({
+  const participants = built.map((s) => ChatParticipantBaseSchema.parse({
     ...s.participant,
     id: crypto.randomUUID(),
     createdAt: now,
@@ -262,9 +263,14 @@ export async function castChat(
   const source: ContinuationSource | null = sourceChat
     ? { chat: sourceChat, ledger: await loadDisguiseLedger(sourceChat.id) }
     : null
-  const chat = await repos.chats.create({
+  // Settled before there is a chat, too: the chat is created with the disguises
+  // of its seats. One that cannot be worn stops the cast.
+  const newChat = { id: crypto.randomUUID(), participants, projectId: input.projectId ?? null }
+  const dressed = await dressCast(repos, newChat, input, source, built.map((s) => s.character))
+  const disguises = [...dressed.ledger.rows]
+  const create = () => repos.chats.create({
     participants,
-    title: defaults.title,
+    title: dressed.title ?? defaults.title,
     // A scenario is a stage direction; `contextSummary` is the record of a
     // conversation that has happened, and only the summarizer writes it (bug 158).
     contextSummary: null,
@@ -300,11 +306,12 @@ export async function castChat(
       runTokensConsumed: 0,
       runSpendUSD: 0,
     } : {}),
-  })
+  }, { id: newChat.id, ...(disguises.length > 0 ? { disguises } : {}) })
+  const chat = disguises.length > 0 ? await saveDressed(newChat.id, create) : await create()
 
   // An opening asked for from here on waits until this has ended.
   const conciergeColumns = await whileCasting(chat.id, () =>
-    settleCastChat(repos, chat, { input, userId, chatSettings, source, characters: built.map((s) => s.character) }))
+    settleCastChat(repos, chat, { input, userId, chatSettings, source, chosen: dressed.chosen }))
   if (!conciergeColumns) {
     logger.warn('[Casting] The new chat was deleted while it was being cast', {
       chatId: chat.id,
@@ -325,7 +332,8 @@ export async function castChat(
 
 /**
  * What a created chat needs before it may be opened: its opening plan, the
- * Concierge's state, a continuation's history and the chosen disguises.
+ * Concierge's state, a continuation's history and the word to those who arrive
+ * in disguise.
  *
  * @returns null when the chat was deleted while its history was copied in;
  *   nothing more is written for it then
@@ -333,14 +341,14 @@ export async function castChat(
 async function settleCastChat(
   repos: RepositoryContainer,
   chat: ChatMetadata,
-  { input, userId, chatSettings, source, characters }: {
+  { input, userId, chatSettings, source, chosen }: {
     input: CreateChatInput
     userId: string
     chatSettings: InstanceSettings
     /** A continuation's source chat and its disguises, read before the chat was made. */
     source: ContinuationSource | null
-    /** The seats' characters, as they were cast. */
-    characters: Character[]
+    /** The ledger rows of the disguises the operator chose, saved with the chat. */
+    chosen: ReadonlyMap<string, ChatDisguiseTimelineRow>
   },
 ): Promise<ConciergeColumns | null> {
   // The opening is the Salon's to start; until then the chat is "not yet opened".
@@ -357,10 +365,6 @@ async function settleCastChat(
     requestedConciergeStateAtCreation(input.conciergeState, chatSettings, chat),
     repos,
   )
-
-  // A chat just made has no disguises but the ones carried over, so nothing here
-  // reads its ledger back: a read that failed would cost every seat its own.
-  const carried = source ? await carryDisguises(repos, source, chat) : EMPTY_DISGUISE_LEDGER
 
   let carriedLines = 0
   if (source) {
@@ -383,10 +387,9 @@ async function settleCastChat(
     }
   }
 
-  // Disguises from the first moment: recorded at casting (after a
-  // continuation has carried its travelling seats' over), dated before any
-  // message, so every Staff line and the identity stacks meet the disguise.
-  await castDisguises(repos, chat, input, carried, characters)
+  // The disguises were saved with the chat; the wearers hear of theirs after the
+  // carried lines, as they come in.
+  await followUpDisguisedArrivals(repos, chat, chosen)
 
   // The carried lines are found by conversation search from now on, not from
   // the first turn: a chat that never gets one would wait for the daily sweep.
@@ -396,88 +399,42 @@ async function settleCastChat(
 }
 
 /**
- * Record each seat's chosen disguise (and, for a continuation, the travelling
- * seats' are copied by `carryDisguises`; an explicit choice here wins
- * for a seat that has one) and follow each wearer up
- * (`followUpDisguisedArrivals`); then retitle the chat by the names the room
- * knows. `carried` is the ledger as it stands. Never throws.
+ * The disguises a new chat is created with, worked out while there is no chat
+ * yet: a continuation's carried rows, and over them what the operator chose
+ * (`none` takes a carried disguise off). With them, the chat's title by the
+ * names the room will know, unless the operator gave one or nobody is disguised:
+ * the chat is created under it, and nothing has to be renamed afterwards.
+ *
+ * @throws a WearRefusal or a read failure; the chat is then not made
  */
-async function castDisguises(
+async function dressCast(
   repos: RepositoryContainer,
-  chat: ChatMetadata,
+  newChat: { id: string; participants: ChatParticipantBase[]; projectId: string | null },
   input: CreateChatInput,
-  carried: DisguiseLedger,
+  source: ContinuationSource | null,
   characters: Character[],
-): Promise<void> {
-  // `previous_chat` is the continuation's copy, already made; `none` takes a
-  // carried disguise off; `chosen` puts one on.
-  const chosen = (input.disguiseSelections ?? []).filter((s) => s.mode !== 'previous_chat')
-  let ledger = carried
-  if (chosen.length > 0) {
-    try {
-      const seats = chosen
-        .map((selection) => ({
-          characterId: selection.characterId,
-          participant: chat.participants.find((p) => p.characterId === selection.characterId),
-          selection,
-        }))
-        .filter((s): s is { characterId: string; participant: NonNullable<typeof s.participant>; selection: typeof s.selection } => !!s.participant)
-      const applied = await applyDisguiseSelections(repos, chat, seats, { source: 'chat-start', ledger: carried })
-      ledger = applied.ledger
-      await followUpDisguisedArrivals(repos, chat, applied.recorded)
-      logger.debug('[Casting] Disguises recorded at casting', { chatId: chat.id, worn: applied.recorded.size, refused: applied.refused.size })
-    } catch (error) {
-      logger.warn('[Casting] Disguises could not be recorded; the seats arrive as themselves', {
-        chatId: chat.id,
-        error: getErrorMessage(error),
-      })
-    }
-  }
-  // An operator's own title stands. Only a chosen disguise or a continuation's
-  // carried one can be on a seat this early.
-  if (!input.title) await retitleForDisguises(repos, chat, ledger, characters)
-}
-
-/**
- * The default title names each LLM seat as the room knows it. Casting's
- * default is the real names (no disguise is worn until casting records it), so
- * once the chosen disguises and a continuation's carried ones are on, a chat
- * with any seat disguised is retitled. The copy of a continuation lets other
- * requests in, so the chat is read again first, and a name it was given
- * meanwhile stands. Never throws.
- */
-async function retitleForDisguises(
-  repos: RepositoryContainer,
-  chat: ChatMetadata,
-  ledger: DisguiseLedger,
-  characters: Character[],
-): Promise<void> {
-  try {
-    if (ledger.currentWearings().length === 0) return
-    const cast = await loadOutwardCast(chat, ROOM_VIEWER, { ledger, characters, charactersOnly: true })
-    const names = chat.participants
+): Promise<{ ledger: DisguiseLedger; chosen: Map<string, ChatDisguiseTimelineRow>; title: string | null }> {
+  const carried = source ? carryDisguises(source, newChat) : EMPTY_DISGUISE_LEDGER
+  // `previous_chat` is the continuation's copy, already made.
+  const seats = (input.disguiseSelections ?? [])
+    .filter((selection) => selection.mode !== 'previous_chat')
+    .flatMap((selection) => {
+      const { characterId } = selection
+      const seat = newChat.participants.find((p) => p.characterId === characterId)
+      return seat ? [{ characterId, participantId: seat.id, name: characters.find((c) => c.id === characterId)?.name, selection }] : []
+    })
+  const { ledger, rows: chosen } = await dressArrivals(repos, newChat, seats, { source: 'chat-start', ledger: carried })
+  const worn = ledger.currentWearings().length
+  let title: string | null = null
+  if (worn > 0 && !input.title) {
+    const cast = await loadOutwardCast(newChat, ROOM_VIEWER, { ledger, characters, charactersOnly: true })
+    title = titleForCast(newChat.participants
       .filter((p) => p.controlledBy !== 'user' && p.characterId)
       .map((p) => cast.seat(p.id)?.outward.name ?? '')
-    const title = titleForCast(names.filter(Boolean))
-    logger.debug('[Casting] Default title by the names the room knows', {
-      chatId: chat.id,
-      worn: ledger.currentWearings().length,
-      changed: title !== chat.title,
-    })
-    if (title === chat.title) return
-    const now = await withStrictRepositoryFailures(() => repos.chats.findById(chat.id))
-    if (!now) return
-    if (now.isManuallyRenamed || now.title !== chat.title) {
-      logger.debug('[Casting] The chat was renamed while it was being cast; keeping its name', { chatId: chat.id })
-      chat.title = now.title
-      return
-    }
-    stillThere(await repos.chats.update(chat.id, { title }), 'The chat')
-    chat.title = title
-  } catch (error) {
-    logger.warn('[Casting] Could not retitle the chat for its disguises; its title stands', {
-      chatId: chat.id,
-      error: getErrorMessage(error),
-    })
+      .filter(Boolean))
   }
+  logger.debug('[Casting] The cast is dressed; the chat may be made', {
+    chatId: newChat.id, carried: carried.rows.length, chosen: chosen.size, worn, retitled: title !== null,
+  })
+  return { ledger, chosen, title }
 }

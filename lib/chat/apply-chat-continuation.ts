@@ -25,7 +25,7 @@
  *      chat.
  *
  * The travelling seats' disguises are carried by `carryDisguises`, which casting
- * calls first; replayed lines keep the names they were spoken under.
+ * calls before it creates the chat; replayed lines keep the names they were spoken under.
  *
  * The create handler then runs the rest of init (Prospero project context,
  * Host scenario announcement, Host adds for additional LLMs, Aurora opening
@@ -42,7 +42,8 @@
  */
 
 import { loadOutwardCast, outwardOf, ROOM_VIEWER } from '@/lib/characters/outward';
-import { buildDisguiseLedger, type DisguiseLedger } from '@/lib/disguises/ledger';
+import { buildDisguiseLedger, disguiseLedgerRow, nextEntryIndex, type DisguiseLedger } from '@/lib/disguises/ledger';
+import type { ChatDisguiseTimelineRow } from '@/lib/schemas/chat-disguise-timeline.types';
 import { randomUUID } from 'node:crypto';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -61,7 +62,7 @@ import { replayWhatLands, type ReplayReport } from '@/lib/chat/lines/replay-tran
 import { TranscriptInsertError, type TranscriptRotation } from '@/lib/database/repositories/chats-transcript.ops';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { sleep } from '@/lib/utils/sleep';
-import { isUserDrivenSeat } from '@/lib/schemas/participant-seats';
+import { decidingSeatOf, isUserDrivenSeat } from '@/lib/schemas/participant-seats';
 import {
   isUserPersonaInRoom,
   resolveUserIdentity,
@@ -101,25 +102,43 @@ export interface ContinuationSource {
 /**
  * Travelling seats keep their disguises and what they know (D46): the ledger
  * rows come along, participant ids remapped, and a seat left behind drops out
- * of every `knownTo`. Casting calls this before `applyChatContinuation`, with
- * the ledger in hand: one that cannot be read has to stop the cast while there
- * is no chat for the seats to arrive in as themselves. Answers the new chat's
- * ledger. Never throws: a failed write is logged.
+ * of every `knownTo`. Answers the new chat's ledger and writes nothing: casting
+ * asks before there is a new chat and creates the chat with these rows, so
+ * either all of them are there or there is no chat.
  */
-export async function carryDisguises(
-  repos: Repos,
+export function carryDisguises(
   source: ContinuationSource,
   newChat: Pick<ChatMetadata, 'id' | 'participants'>,
-): Promise<DisguiseLedger> {
+): DisguiseLedger {
   const newChatId = newChat.id;
   const participantMap = buildParticipantIdMap(source.chat.participants, newChat.participants);
-  const copied = source.ledger.rows
-    .filter((row) => participantMap.has(row.participantId))
-    .map((row) => ({
+  // An old chat can seat one character twice, and both seats travel as one: the
+  // seat that decides comes last, and the other leaves nothing on.
+  const decides = new Set(source.chat.participants.flatMap((p) => (p.characterId ? decidingSeatOf(source.chat.participants, p.characterId)?.id ?? [] : [])));
+  const now = new Date().toISOString();
+  const closings = source.chat.participants.flatMap((p): ChatDisguiseTimelineRow[] => {
+    const wearing = participantMap.has(p.id) && !decides.has(p.id) ? source.ledger.currentWearing(p.id) : null;
+    if (!wearing) return [];
+    const off = disguiseLedgerRow(
+      { chatId: newChatId, participantId: p.id, characterId: wearing.characterId, source: 'continuation', effectiveAt: p.removedAt ?? now },
+      { kind: 'off', disguiseName: wearing.snapshot.name, announcement: 'none' },
+    );
+    return [{ ...off, id: randomUUID(), entryIndex: nextEntryIndex(source.ledger.rows, p.id), createdAt: now }];
+  });
+  const order = (row: ChatDisguiseTimelineRow) => (decides.has(row.participantId) ? 1 : 0);
+  const travelling = [...source.ledger.rows.filter((row) => participantMap.has(row.participantId)), ...closings]
+    .sort((a, b) => order(a) - order(b));
+  const entries = new Map<string, number>();
+  const copied = travelling.map((row) => {
+    const participantId = participantMap.get(row.participantId)!;
+    const entryIndex = entries.get(participantId) ?? 0;
+    entries.set(participantId, entryIndex + 1);
+    return {
       ...row,
       id: randomUUID(),
       chatId: newChatId,
-      participantId: participantMap.get(row.participantId)!,
+      participantId,
+      entryIndex,
       knownTo: row.knownTo === 'everyone'
         ? ('everyone' as const)
         : row.knownTo.map((id) => participantMap.get(id)).filter((id): id is string => !!id),
@@ -128,19 +147,10 @@ export async function carryDisguises(
       // travel: here it would offer a "Change back" to an unrelated outfit.
       outfitEntryBefore: null,
       source: 'continuation' as const,
-    }));
-  const ledger = buildDisguiseLedger(copied);
-  if (copied.length === 0) return ledger;
-  try {
-    const written = await repos.disguiseTimeline.upsertRows(copied);
-    logger.debug('[ChatContinuation] Carried the travelling seats\' disguises', { newChatId, rows: copied.length, written });
-  } catch (err) {
-    logger.warn('[ChatContinuation] Could not carry disguises; the seats arrive as themselves', {
-      newChatId,
-      error: getErrorMessage(err),
-    });
-  }
-  return ledger;
+    };
+  });
+  logger.debug('[ChatContinuation] The travelling seats\' disguises are ready to be saved with the chat', { newChatId, rows: copied.length });
+  return buildDisguiseLedger(copied);
 }
 
 /**

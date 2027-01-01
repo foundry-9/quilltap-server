@@ -4,7 +4,7 @@
  *
  * `castChat` creates the row and marks it `'pending'` before it is done with
  * it: a continuation's history goes in line by line, with a turn of the event
- * loop between batches, and the chosen disguises are recorded after that. The
+ * loop between batches, and those who arrive in disguise are told after that. The
  * chat is in every list from the first of those turns on, and whoever opens it
  * starts its opening. The opening waits here, whoever asked for it (the Salon,
  * a send, `?action=open`, an autonomous room's run start), or its staff rows

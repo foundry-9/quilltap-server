@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 192 of 549 rows have landed; the last is S1.P8 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 193 of 549 rows have landed; the last is S1.P35 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -837,7 +837,7 @@ Rows added during the run. Each gathers cases that landed rows left behind and t
 | S14.P30 | Cases left by S14.P28 | S14.P28 | B |  | #1352 (L419), #1353 (L420), #1354 (L421), #1355 (L422) | 2026-12-29 |
 | S8.P40 | Cases left by S8.P34 | S8.P34 | B |  | L423 |  |
 | S1.P34 | Cases left by S1.P30 | S1.P30 | B |  | L424, L425, L426 |  |
-| S1.P35 | A private fix | S1.P8 | B |  | private |  |
+| S1.P35 | A private fix | S1.P8 | B |  | private | 2026-12-31 |
 | S3.P28 | Cases left by S3.P24 | S3.P24 |  |  |  |  |
 | S17.P41 | Cases left by S17.P37, S17.P38 | S17.P37, S17.P38 |  |  |  |  |
 | S11.P28 | Cases left by S11.P26 | S11.P26 | B |  | L427, L428, L429, L430 |  |
@@ -1109,3 +1109,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2026-12-31 — S9.P33's second part landed after two rework rounds and a take-over, and the row is done. Decided by the owner during it: a restore brings every store back with the switch the backup had, so a built-in store that was frozen in the backup comes back frozen, is said so, can be unfrozen, and after that cannot be frozen again. Found by its readers and closed in the row: a note about a dropped write named garments and objects that nobody had touched, to the whole room; a note now names only what the call was about, and only to readers who had seen it. Which garments exist is asked of the wardrobe's own reader. What the row leaves is #1557.
 - 2026-12-31 — S1.P8 landed after two rework rounds. It is wider than its entry, because a loader that only throws would have left new harm behind: a seat that joins, returns, is merged or is continued has the disguises read before anything is saved; a stored prompt whose compile failed is dropped, so that the turn builds its own; a chat's opening that could not read is resumed at the next open, send or run start; and a failed read now keeps its kind when it crosses from the server to the job child, so that a job may pass over one room or one chat and go on. A tool's answer for a failed read is one plain sentence with no driver's words. What the row leaves is #1560. Private findings: see .claude/plans/.
 - 2026-12-31 — Row S1.P35 added: a private fix found while S1.P8 was read (private findings: see .claude/plans/). The queue has 549 rows.
+- 2026-12-31 — S1.P35 landed after two rework rounds (private findings: see .claude/plans/).

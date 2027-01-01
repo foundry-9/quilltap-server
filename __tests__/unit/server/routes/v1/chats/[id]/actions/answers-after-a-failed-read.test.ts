@@ -17,7 +17,7 @@ const SOURCE = '22222222-2222-4222-8222-222222222222';
 
 it('a merge that is made is not reported as failed', async () => {
   jest.mocked(applyChatMerge).mockResolvedValue({
-    mergedCharacterIds: ['char-1'], skippedAlreadyPresentCharacterIds: [], skippedArchivedCharacterIds: [],
+    mergedCharacterIds: ['char-1'], skippedAlreadyPresentCharacterIds: [], skippedArchivedCharacterIds: [], notSeated: [],
   } as never);
   const repos = fakeRepositories();
   repos.failReads('chats', 'findById');

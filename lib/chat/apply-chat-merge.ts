@@ -20,8 +20,9 @@
  * recap stands in for the history, and new participants slot into the turn
  * order naturally via `addParticipant`.
  *
- * Errors during a single character's join are logged and swallowed so one bad
- * character can't abort the whole merge; the recap and back-link are posted
+ * A character who cannot be seated (a disguise that cannot be worn here, a read
+ * or a write that fails) is left out and named in `notSeated`, so one
+ * can't abort the whole merge; the recap and back-link are posted
  * last so we never cross-link a merge that failed to populate.
  */
 
@@ -35,9 +36,12 @@ import {
   postHostMergeFromAnnouncement,
   postHostMergeToAnnouncement,
 } from '@/lib/services/host-notifications/writer';
-import { readArrivalDisguises, seatArrival } from '@/lib/chat/opening/arrival';
+import { prepareArrival, saveArrivingSeat, seatArrival } from '@/lib/chat/opening/arrival';
 import { liveProfileOrDefault, loadJoiningCharacter } from '@/lib/chat/seats/joining';
-import { isUnreadableError, stillThere } from '@/lib/database/repository-errors';
+import { stillThere } from '@/lib/database/repository-errors';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
+import { DomainError, NotFoundError } from '@/lib/domain-error';
+import { publicErrorMessage } from '@/lib/public-error-text';
 
 type Repos = RepositoryContainer;
 
@@ -68,6 +72,8 @@ export interface ApplyChatMergeResult {
   skippedAlreadyPresentCharacterIds: string[];
   /** Source character IDs left out because the character is archived. */
   skippedArchivedCharacterIds: string[];
+  /** Who could not be seated, and why, in a sentence for the operator. */
+  notSeated: Array<{ characterId: string; reason: string }>;
   /** Whether the recap bubble was posted in the target chat. */
   postedRecap: boolean;
   /** Whether the back-link bubble was posted in the source chat. */
@@ -78,7 +84,7 @@ export interface ApplyChatMergeResult {
  * Add the source chat's missing characters into the target chat, then post the
  * recap and back-link bubbles. See module header for the full contract.
  *
- * @throws UnreadableError when no character came across and a read failed
+ * @throws the first failure, when no character came across because of one
  */
 export async function applyChatMerge(
   params: ApplyChatMergeParams,
@@ -89,6 +95,7 @@ export async function applyChatMerge(
     mergedCharacterIds: [],
     skippedAlreadyPresentCharacterIds: [],
     skippedArchivedCharacterIds: [],
+    notSeated: [],
     postedRecap: false,
     postedSourceBackLink: false,
   };
@@ -98,13 +105,13 @@ export async function applyChatMerge(
     return result;
   }
 
-  const sourceChat = await repos.chats.findById(sourceChatId);
+  const sourceChat = await withStrictRepositoryFailures(() => repos.chats.findById(sourceChatId));
   if (!sourceChat) {
     logger.warn('[ChatMerge] Source chat not found, skipping merge', { targetChatId, sourceChatId });
     return result;
   }
 
-  const targetChat = await repos.chats.findById(targetChatId);
+  const targetChat = await withStrictRepositoryFailures(() => repos.chats.findById(targetChatId));
   if (!targetChat) {
     logger.error('[ChatMerge] Target chat not found, aborting merge', { targetChatId, sourceChatId });
     return result;
@@ -151,8 +158,8 @@ export async function applyChatMerge(
   const tagsToMerge = new Set<string>();
 
   let displayOrder = targetChat.participants.filter((p) => p.status !== 'removed').length;
-  /** The first read that failed. */
-  let unread: Error | undefined;
+  /** The first failure that kept somebody out. */
+  let failure: unknown;
 
   for (const sourceParticipant of incoming) {
     const characterId = sourceParticipant.characterId as string;
@@ -160,32 +167,40 @@ export async function applyChatMerge(
       const joining = await loadJoiningCharacter(characterId, repos);
       if ('error' in joining) {
         if (joining.code === 'CHARACTER_ARCHIVED') result.skippedArchivedCharacterIds.push(characterId);
+        else failure ??= new DomainError(joining.error, { status: joining.status, code: 'NOT_FOUND' });
+        result.notSeated.push({ characterId, reason: joining.error });
         logger.warn('[ChatMerge] Source character cannot take a seat, skipping', { sourceChatId, characterId, reason: joining.error });
         continue;
       }
       const { character } = joining;
 
-      // Read anew for each seat: the ones before it may have come in disguise.
-      const disguises = await readArrivalDisguises(targetChatId, sourceChatId);
+      // Anew for each seat: the ones before it may have come in disguise. What
+      // the source chat's cast knew does not travel (D47).
+      const prepared = await prepareArrival(repos, targetChatId, {
+        character,
+        disguiseSelection: disguiseSelections.find((s) => s.characterId === characterId),
+      }, { source: 'merge', sourceChatId });
 
       // The profile they used in the source chat, while it is still there.
       const connectionProfileId = await liveProfileOrDefault(sourceParticipant.connectionProfileId, repos);
 
-      const updatedChat = await repos.chats.addParticipant(targetChatId, {
-        type: 'CHARACTER',
+      const seat = {
+        type: 'CHARACTER' as const,
         characterId,
-        controlledBy: 'llm',
+        controlledBy: 'llm' as const,
         connectionProfileId,
         imageProfileId: null,
         displayOrder,
         isActive: true,
-        status: 'active',
+        status: 'active' as const,
         hasHistoryAccess: false,
         joinScenario: null,
-      });
+      };
+      const updatedChat = await saveArrivingSeat(targetChatId, prepared, (saved) =>
+        repos.chats.addParticipant(targetChatId, seat, saved));
       if (!updatedChat) {
         logger.error('[ChatMerge] Failed to add merged participant', { targetChatId, characterId });
-        continue;
+        throw new NotFoundError('Chat');
       }
       displayOrder += 1;
 
@@ -194,7 +209,7 @@ export async function applyChatMerge(
       );
       if (!newParticipant) {
         logger.error('[ChatMerge] Added participant not found after insert', { targetChatId, characterId });
-        continue;
+        throw new NotFoundError('Participant');
       }
 
       result.mergedCharacterIds.push(characterId);
@@ -207,10 +222,8 @@ export async function applyChatMerge(
       await seatArrival(repos, targetChatId, {
         characterId,
         outfitSelection: selection,
-        // What the source chat's cast knew does not travel (D47).
-        disguiseSelection: disguiseSelections.find((s) => s.characterId === characterId),
         redress: true,
-      }, { source: 'merge', userId, sourceChatId, disguises });
+      }, { source: 'merge', userId, sourceChatId, chat: updatedChat, prepared });
 
       logger.info('[ChatMerge] Merged character into chat', {
         targetChatId,
@@ -220,7 +233,11 @@ export async function applyChatMerge(
         outfitMode: selection?.mode ?? 'default rule',
       });
     } catch (error) {
-      if (isUnreadableError(error)) unread ??= error;
+      // Seated already when it is only what follows an arrival that failed.
+      if (!result.mergedCharacterIds.includes(characterId)) {
+        failure ??= error;
+        result.notSeated.push({ characterId, reason: publicErrorMessage(error) });
+      }
       logger.error('[ChatMerge] Failed to merge character', {
         targetChatId,
         sourceChatId,
@@ -230,9 +247,9 @@ export async function applyChatMerge(
     }
   }
 
-  // Nobody came across because something could not be read: that is a failure to
-  // try again, not a merge with nothing to do.
-  if (unread && result.mergedCharacterIds.length === 0) throw unread;
+  // Nobody came across because something failed or was refused: that is to be
+  // told, and is not a merge with nothing to do.
+  if (failure && result.mergedCharacterIds.length === 0) throw failure;
 
   // Fold merged characters' tags into the chat's tag set (one update).
   if (tagsToMerge.size > 0) {
@@ -300,6 +317,7 @@ export async function applyChatMerge(
     mergedCount: result.mergedCharacterIds.length,
     skippedAlreadyPresentCount: result.skippedAlreadyPresentCharacterIds.length,
     skippedArchivedCount: result.skippedArchivedCharacterIds.length,
+    notSeatedCount: result.notSeated.length,
     postedRecap: result.postedRecap,
     postedSourceBackLink: result.postedSourceBackLink,
   });

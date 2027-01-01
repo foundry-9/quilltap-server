@@ -195,6 +195,22 @@ describe('merging a conversation in', () => {
     await until(() => expect(dialog()).toBeNull());
     expect(server.asked('POST', `${CHAT}?action=merge-conversation`)[0].body).toMatchObject({ sourceChatId: 'c-2', characterIds: ['character-Lucasta'] });
     expect(toasts.success).toHaveBeenCalledWith('Merged 1 character from “The Regatta”');
+    expect(toasts.error).not.toHaveBeenCalled();
+  });
+
+  it('names whoever could not be seated, and says why', async () => {
+    new SalonServer([], {}, { ...answers, [`POST ${CHAT}?action=merge-conversation`]: {
+      merge: { mergedCharacterIds: ['character-Orlando'], notSeated: [{ characterId: 'character-Lucasta', reason: '"The Magpie" already belongs to someone in the room.' }] },
+    } });
+    const { host, until, toasts } = await openKeptSalon();
+    void host.dialogs.open('merge');
+    await until(() => expect(rows()).toContain('The Regatta'));
+    dialog()!.querySelector<HTMLElement>('button.w-full')!.click();
+    await until(() => expect(button(dialog()!, 'Merge In (2)').disabled).toBe(false));
+    press('Merge In (2)');
+    await until(() => expect(dialog()).toBeNull());
+    expect(toasts.success).toHaveBeenCalledWith('Merged 1 character from “The Regatta”');
+    expect(toasts.error).toHaveBeenCalledWith('Lucasta was not merged in: "The Magpie" already belongs to someone in the room.');
   });
 
   it('says so when everyone is here already', async () => {

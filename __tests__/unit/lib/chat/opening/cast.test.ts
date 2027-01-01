@@ -24,7 +24,7 @@ jest.mock('@/lib/services/dangerous-content/manual-flip', () => ({
 }))
 jest.mock('@/lib/chat/apply-chat-continuation', () => ({
   applyChatContinuation: jest.fn(async () => ({ replayedMessageCount: 0, newChatGone: false })),
-  carryDisguises: jest.fn(async () => jest.requireActual<typeof import('@/lib/disguises/ledger')>('@/lib/disguises/ledger').EMPTY_DISGUISE_LEDGER),
+  carryDisguises: jest.fn(() => jest.requireActual<typeof import('@/lib/disguises/ledger')>('@/lib/disguises/ledger').EMPTY_DISGUISE_LEDGER),
 }))
 jest.mock('@/lib/chat/scenario-selection', () => {
   class ScenarioRefRefusedError extends Error {}
@@ -355,14 +355,11 @@ describe('a continuation whose seat carries its disguise over', () => {
 
   function withCarriedDisguise() {
     const repos = makeRepos()
-    const update = jest.fn(async () => ({}))
-    Object.assign(repos.chats, { update })
     // Alice's seat in the old chat is disguised, and its copy in the new one goes on so.
     jest.mocked(carryDisguises).mockImplementation(jest.requireActual<typeof import('@/lib/chat/apply-chat-continuation')>('@/lib/chat/apply-chat-continuation').carryDisguises)
     repos.chats.findById.mockImplementation((async (id: string) => (id === SOURCE
       ? { id: SOURCE, participants: [{ id: 'old-alice', type: 'CHARACTER', characterId: ALICE, status: 'active' }], equippedOutfit: {} }
-      : repos.chats.create.mock.calls.length > 0 ? { id, title: 'Chat with Alice and Bob' } : null)) as never)
-    Object.assign(repos.disguiseTimeline, { upsertRows: jest.fn(async (rows: unknown[]) => rows.length) })
+      : null)) as never)
     jest.mocked(getRepositories).mockReturnValue({
       disguiseTimeline: {
         findByChatId: jest.fn(async () => [{
@@ -379,19 +376,23 @@ describe('a continuation whose seat carries its disguise over', () => {
         ]),
       },
     } as never)
-    return { repos, update }
+    return repos
   }
 
-  it('retitles the chat by the name the room knows', async () => {
-    const { repos, update } = withCarriedDisguise()
-    await cast({ participants: [seat(ALICE), seat(BOB)], continuationFromChatId: SOURCE }, repos)
-    expect(update).toHaveBeenCalledWith(NEW_CHAT, { title: 'Chat with Captain Ashby Vane and Bob' })
+  it('is created with its disguise, under the name the room knows', async () => {
+    const repos = withCarriedDisguise()
+    const { row } = await cast({ participants: [seat(ALICE), seat(BOB)], continuationFromChatId: SOURCE }, repos)
+    expect(row!.title).toBe('Chat with Captain Ashby Vane and Bob')
+    const [[, options]] = repos.chats.create.mock.calls as unknown as [[unknown, { disguises: object[] }]]
+    expect(options.disguises).toEqual([expect.objectContaining({
+      participantId: (row!.participants as Array<{ id: string }>)[0].id, kind: 'on', disguiseName: 'Captain Ashby Vane', source: 'continuation',
+    })])
   })
 
   it('leaves a title the operator supplied', async () => {
-    const { repos, update } = withCarriedDisguise()
-    await cast({ participants: [seat(ALICE), seat(BOB)], continuationFromChatId: SOURCE, title: 'The Customs House' }, repos)
-    expect(update).not.toHaveBeenCalled()
+    const repos = withCarriedDisguise()
+    const { row } = await cast({ participants: [seat(ALICE), seat(BOB)], continuationFromChatId: SOURCE, title: 'The Customs House' }, repos)
+    expect(row!.title).toBe('The Customs House')
   })
 })
 

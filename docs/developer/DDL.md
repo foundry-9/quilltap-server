@@ -715,11 +715,15 @@ refresh its snapshot or let more seats in on it. The only place a chat's
 disguise state exists: a seat's current state is its latest row, the past the
 rows before it. Append-only.
 
-- The only runtime writer is `ChatDisguiseTimelineRepository.record`
+- For a seat in the room the writer is `ChatDisguiseTimelineRepository.record`
   (`lib/database/repositories/chat-disguise-timeline.repository.ts`), called from
-  `lib/disguises/wear.ts` and the arrival step. One transaction assigns
-  `entryIndex`. From the job child it is buffered whole and replayed in the
-  parent. `upsertRows` is for restore, import and a continuation's copy.
+  `lib/disguises/wear.ts`. From the job child it is buffered whole and replayed
+  in the parent. A seat that arrives in a disguise is saved with its row, and a
+  new chat with the rows of its seats, in one transaction (`ChatsRepository`).
+  A row appended to a seat's ledger gets its `entryIndex` in that transaction;
+  the rows of a new chat are numbered by the caller. An appended row of a seat
+  the operator plays clears `chats.compiledIdentityStacks` with it.
+  `upsertRows` is for restore and import.
 - Keyed by seat, not character: the same character in two seats wears two
   ledgers.
 - Chat deletion cascades. Character deletion calls `deleteByCharacter`.

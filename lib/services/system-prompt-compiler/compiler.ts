@@ -12,9 +12,15 @@
  * reinforcement. The cache lets the LLM provider see a stable
  * cache-friendly prefix across turns, and lets us skip the rebuild work.
  *
- * Invalidation hooks:
- *   - Chat creation (compile every LLM-controlled CHARACTER participant).
- *   - Participant added or reactivated (compile that participant alone).
+ * Invalidation is the write's own: a change of the seats, of who plays one, of
+ * a seat's chosen prompts or of the scene drops the stacks built from it in the
+ * same UPDATE (`ChatsRepository.update`, `stacksAfter`), and so does a change of
+ * face of a seat the operator plays (`appendDisguiseRow`). What follows only
+ * fills the cache again:
+ *   - Chat opening (compile every LLM-controlled CHARACTER participant).
+ *   - Participant added or reactivated (compile that participant alone; every
+ *     one when the operator plays the seat, because `{{user}}` is in each).
+ *   - The operator's seat left, stepped away or changed its face (every one).
  *   - Participant `selectedSystemPromptId` changed (recompile that one).
  *   - Chat `scenarioText` changed (recompile every LLM character).
  *
@@ -33,14 +39,16 @@
  * A stored stack is used as it stands, however old. So one that could not be
  * compiled anew (a read failed) is dropped, never left: the next turn then
  * builds its own. Both compile functions do so themselves and then throw, so a
- * caller that goes on has nothing to clean up. A failed cache write is logged
- * and does not propagate.
+ * caller that goes on has nothing to clean up. A cache write that fails throws
+ * too: what is stored then is what the change left.
  */
 
 import { loadUserBinding } from '@/lib/characters/outward';
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
-import { getErrorMessage } from '@/lib/error-utils';
+import { getErrorMessage, toError } from '@/lib/error-utils';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
+import { promptChangesOf } from '@/lib/database/repositories/stored-prompts';
 import { resolveSelectedSubprompts } from '@/lib/subprompts/subprompts';
 import {
   buildIdentityStack,
@@ -163,38 +171,38 @@ async function buildStackFor(
   return stack.length > 0 ? stack : null;
 }
 
+/** How often a compile that was overtaken starts again. */
+const TRIES = 3;
+
 /**
- * Persist a new `compiledIdentityStacks` map onto the chat row, stamped with
- * the current builder version. An empty map still writes `null` — the null
- * column is the "nothing cached" state and needs no version. Failure logs
- * but does not throw — read-through fallback in `buildSystemPrompt` covers
- * any miss.
+ * Store what was built ({@link ChatsRepository.storeIdentityStacks}).
+ *
+ * @returns false when the chat changed since the compile began: nothing was stored
+ * @throws when the write fails
  */
-async function writeStacks(
+async function storeStacks(
   chatId: string,
-  stacks: Record<string, string>,
-): Promise<void> {
+  seats: Record<string, string | null>,
+  options: { since: number | null; whole: boolean },
+): Promise<boolean> {
   try {
-    const repos = getRepositories();
-    const envelope: CompiledIdentityStacks = {
-      version: IDENTITY_STACK_BUILDER_VERSION,
-      stacks,
-    };
-    await repos.chats.update(chatId, {
-      compiledIdentityStacks:
-        Object.keys(stacks).length > 0 ? (envelope as unknown as Record<string, unknown>) : null,
+    const outcome = await getRepositories().chats.storeIdentityStacks(chatId, IDENTITY_STACK_BUILDER_VERSION, seats, options);
+    logger.debug('[SystemPromptCompiler] Stored identity stacks', {
+      context: 'system-prompt-compiler', chatId, seats: Object.keys(seats).length, outcome,
     });
+    return outcome !== 'overtaken';
   } catch (error) {
     logger.error('[SystemPromptCompiler] Failed to persist identity stacks', {
       context: 'system-prompt-compiler',
       chatId,
       error: getErrorMessage(error),
-    }, error as Error);
+    }, toError(error));
+    throw error;
   }
 }
 
 /** A seat whose stack could not be built, so that none is kept for it. */
-function logUncompiled(chatId: string, participantId: string, error: unknown): void {
+function logUncompiled(chatId: string, participantId: string | null, error: unknown): void {
   logger.warn('[SystemPromptCompiler] Could not compile an identity stack; none is kept for the seat', {
     context: 'system-prompt-compiler',
     chatId,
@@ -203,89 +211,84 @@ function logUncompiled(chatId: string, participantId: string, error: unknown): v
   });
 }
 
+/** @throws when it cannot be read; null only when it is gone */
+const readChat = (chatId: string): Promise<ChatMetadataBase | null> =>
+  withStrictRepositoryFailures(() => getRepositories().chats.findById(chatId));
+
 /**
- * Compile the identity stack for every LLM-controlled CHARACTER participant
- * on a chat and persist the result. Used at chat creation and on chat-level
- * changes that affect every character (e.g., scenario edit).
- *
- * @throws the first failure, once every other seat is compiled and the old
- *   stacks are gone
+ * Build and store the stacks of one seat, or of all. The chat is read here,
+ * after the count of its changes is taken, so what is built is of the chat as it
+ * is; when it changes meanwhile, nothing is stored and the compile starts again.
+ * After {@link TRIES} the turns are left to build their own.
  */
-export async function compileAllIdentityStacks(chat: ChatMetadataBase): Promise<void> {
-  const stacks: Record<string, string> = {};
-  const failures: unknown[] = [];
-  for (const participant of chat.participants) {
+async function compileSeats(chatId: string, onlySeat: string | null): Promise<void> {
+  const whole = onlySeat === null;
+  for (let attempt = 1; attempt <= TRIES; attempt++) {
+    const since = promptChangesOf(chatId);
+    let chat: ChatMetadataBase | null;
     try {
-      const stack = await buildStackFor({ chat, participant });
-      if (stack) stacks[participant.id] = stack;
+      chat = await readChat(chatId);
     } catch (error) {
-      logUncompiled(chat.id, participant.id, error);
-      failures.push(error);
+      logUncompiled(chatId, onlySeat, error);
+      if (onlySeat !== null) await storeStacks(chatId, { [onlySeat]: null }, { since: null, whole });
+      throw error;
     }
+    const seats = chat?.participants.filter((p) => whole || p.id === onlySeat) ?? [];
+    if (!chat || (!whole && seats.length === 0)) {
+      logger.debug('[SystemPromptCompiler] No such chat or seat; nothing to compile', { context: 'system-prompt-compiler', chatId, participantId: onlySeat });
+      return;
+    }
+
+    const built: Record<string, string | null> = {};
+    const failures: unknown[] = [];
+    for (const participant of seats) {
+      built[participant.id] = null;
+      try {
+        built[participant.id] = await buildStackFor({ chat, participant });
+      } catch (error) {
+        logUncompiled(chatId, participant.id, error);
+        failures.push(error);
+      }
+    }
+    if (await storeStacks(chatId, built, { since, whole })) {
+      logger.info('[SystemPromptCompiler] Compiled identity stacks', {
+        context: 'system-prompt-compiler',
+        chatId,
+        participantId: onlySeat,
+        participantCount: Object.values(built).filter((stack) => stack !== null).length,
+      });
+      if (failures.length > 0) throw failures[0];
+      return;
+    }
+    logger.info('[SystemPromptCompiler] The chat changed while its stacks were compiled', { context: 'system-prompt-compiler', chatId, attempt });
   }
-  logger.info('[SystemPromptCompiler] Compiled identity stacks', {
-    context: 'system-prompt-compiler',
-    chatId: chat.id,
-    participantCount: Object.keys(stacks).length,
-  });
-  await writeStacks(chat.id, stacks);
-  if (failures.length > 0) throw failures[0];
+  // What is stored for the seat may be of before the edit that asked for this.
+  if (onlySeat !== null) await storeStacks(chatId, { [onlySeat]: null }, { since: null, whole });
 }
 
 /**
- * Compile (or recompile) the identity stack for a single participant.
- * Merges into any existing map. Used on participant add and on
- * `selectedSystemPromptId` changes.
+ * Compile the identity stack for every LLM-controlled CHARACTER participant
+ * on a chat and persist the result. Used at chat creation and on chat-level
+ * changes that affect every character (e.g., scenario edit). Only the chat's id
+ * is used; the chat is read here.
  *
- * @throws when it cannot be compiled, once the seat's old stack is gone
+ * @throws the first failure, once every other seat is compiled and the old
+ *   stacks are gone; or the failure to read the chat or to store them
+ */
+export async function compileAllIdentityStacks(chat: Pick<ChatMetadataBase, 'id'>): Promise<void> {
+  await compileSeats(chat.id, null);
+}
+
+/**
+ * Compile (or recompile) the identity stack for a single participant, merged
+ * into the stored map. A seat that has none (the operator plays it, it is
+ * removed) loses the one it had. Only the chat's id is used.
+ *
+ * @throws when it cannot be compiled, once the seat's old stack is gone, or stored
  */
 export async function compileIdentityStackForParticipant(
-  chat: ChatMetadataBase,
+  chat: Pick<ChatMetadataBase, 'id'>,
   participantId: string,
 ): Promise<void> {
-  const participant = chat.participants.find((p) => p.id === participantId);
-  if (!participant) {
-    return;
-  }
-
-  let stack: string | null = null;
-  const failures: unknown[] = [];
-  try {
-    stack = await buildStackFor({ chat, participant });
-  } catch (error) {
-    logUncompiled(chat.id, participantId, error);
-    failures.push(error);
-  }
-  if (!stack) {
-    // Drop a stale entry if there is one (e.g., participant became
-    // user-controlled or removed, or the stack could not be built). On a version mismatch there is nothing
-    // meaningful to drop — write the cleared value rather than rewriting the
-    // stale map back.
-    const existing = readCurrentStacks(chat);
-    if (existing) {
-      if (participantId in existing) {
-        const { [participantId]: _drop, ...rest } = existing;
-        void _drop;
-        await writeStacks(chat.id, rest);
-      }
-    } else if (chat.compiledIdentityStacks) {
-      await writeStacks(chat.id, {});
-    }
-    if (failures.length > 0) throw failures[0];
-    return;
-  }
-
-  // Merge only into a version-current map. A stale or legacy map must be
-  // DISCARDED entirely, never merged into: blending a fresh stack into stale
-  // siblings and then stamping the result current would make the stamp lie,
-  // silently defeating the whole mechanism.
-  const existing = readCurrentStacks(chat) ?? {};
-  const next = { ...existing, [participantId]: stack };
-  logger.info('[SystemPromptCompiler] Compiled identity stack for participant', {
-    context: 'system-prompt-compiler',
-    chatId: chat.id,
-    participantId,
-    characterId: participant.characterId,
-  });
-  await writeStacks(chat.id, next);
+  await compileSeats(chat.id, participantId);
 }

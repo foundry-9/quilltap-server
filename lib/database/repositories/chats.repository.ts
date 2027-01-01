@@ -29,6 +29,12 @@ import { TaggableBaseRepository, CreateOptions } from './base.repository';
 import type { EveryRow } from './every-row';
 import { deleteWaitingJobsOfChat } from './background-jobs.repository';
 import { unitOfWork } from '../unit-of-work';
+import { appendDisguiseRow, insertDisguiseRows } from './chat-disguise-timeline.repository';
+import { isUnreadableError, RepositoryReadError } from '../repository-errors';
+import { loggedUnreadable } from '../log-unreadable';
+import { classifyDatabaseError } from '../sqlite-errors';
+import { promptChangesOf, promptsChanged, stacksAfter } from './stored-prompts';
+import type { ChatDisguiseTimelineRow } from '@/lib/schemas/chat-disguise-timeline.types';
 import {
   ChatMetadata,
   ChatMetadataInput,
@@ -44,7 +50,7 @@ import { sqlInList } from '../backends/sqlite/in-list';
 import { tableExists } from '../backends/sqlite/introspection';
 import type { EquippedSlots, EquippedOutfitState } from '@/lib/schemas/wardrobe.types';
 import { WARDROBE_SLOT_TYPES, normalizeEquippedSlots } from '@/lib/schemas/wardrobe.types';
-import type { ChatOpsContext, ChatMessageRow } from './chats-ops-context';
+import type { ChatOpsContext, ChatMessageRow, SavedWithSeat } from './chats-ops-context';
 import { ChatParticipantsOps, type SetParticipantStatusOptions } from './chats-participants.ops';
 import { ChatImpersonationOps } from './chats-impersonation.ops';
 import { ChatTokenTrackingOps } from './chats-tokens.ops';
@@ -102,9 +108,11 @@ function readOpeningPlan(value: unknown): unknown {
 
 /**
  * The autonomous block of a chat row as a new ordinary chat has it: no
- * budgets, no schedule, no run. What `convertAutonomousRoomToSalon` writes.
+ * budgets, no schedule, no run. What a seat saved with
+ * `convertRoom` writes.
  */
-const ORDINARY_CHAT_AUTONOMOUS_FIELDS = {
+const TO_ORDINARY_CHAT = {
+  chatType: 'salon',
   budgetMaxTurns: null,
   budgetMaxTokens: null,
   budgetMaxWallClockMs: null,
@@ -148,6 +156,12 @@ function publishChatListChanged(
   for (const projectId of new Set(projectIds)) {
     if (projectId) publishRealtime('projects', projectId);
   }
+}
+
+/** How a chat is created. */
+export interface ChatCreateOptions extends CreateOptions {
+  /** The ledger rows its seats arrive with, written with the chat or not at all. */
+  disguises?: readonly ChatDisguiseTimelineRow[];
 }
 
 /** How many rows of each kind went with a chat ({@link deleteChatRows}). */
@@ -331,15 +345,20 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
   /**
    * Create a new chat
    * @param data The chat data (without id, createdAt, updatedAt). Fields with defaults are optional.
-   * @param options Optional CreateOptions to specify ID and createdAt (for sync)
+   * @param options Optional CreateOptions to specify ID and createdAt (for sync).
+   *   `disguises` are the rows its seats arrive with: the chat and they are one
+   *   change.
    */
   async create(
     data: Omit<ChatMetadataInput, 'id' | 'createdAt' | 'updatedAt'>,
-    options?: CreateOptions
+    options?: ChatCreateOptions
   ): Promise<ChatMetadata> {
     return this.safeWrite(
       async () => {
-        const chat = await this._create(this.withCreateDefaults(data), options);
+        const { disguises = [], ...createOptions } = options ?? {};
+        const chat = disguises.length > 0
+          ? this.createDressed(this.withCreateDefaults(data), createOptions, disguises)
+          : await this._create(this.withCreateDefaults(data), options);
 
         logger.info('Chat created successfully', {
           chatId: chat.id,
@@ -352,6 +371,27 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
       'Failed to create chat',
       {}
     );
+  }
+
+  /** The chat and the ledger rows of its seats, in one transaction. */
+  private createDressed(
+    data: Omit<ChatMetadata, 'id' | 'createdAt' | 'updatedAt'>,
+    options: CreateOptions,
+    disguises: readonly ChatDisguiseTimelineRow[],
+  ): ChatMetadata {
+    const now = this.getCurrentTimestamp();
+    const chat = this.validate({
+      ...data,
+      id: options.id || this.generateId(),
+      createdAt: options.createdAt || now,
+      updatedAt: options.updatedAt || now,
+    });
+    unitOfWork('main', 'Chat with its disguises', (tx) => {
+      tx.table(chats).insert(this.toPersistedRow(chat));
+      insertDisguiseRows(tx, disguises);
+    });
+    logger.debug('Chat created with its disguise ledger', { chatId: chat.id, rows: disguises.length });
+    return chat;
   }
 
   /**
@@ -398,14 +438,31 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
    * To update updatedAt, explicitly include it in the data parameter.
    * Background jobs (danger classification, title update, etc.) must NOT
    * pass updatedAt so the chat's modified timestamp reflects the last message.
+   *
+   * @param saved What is saved with it, in one transaction
    */
-  async update(id: string, data: Partial<ChatMetadata>): Promise<ChatMetadata | null> {
+  async update(
+    id: string,
+    data: Partial<ChatMetadata>,
+    saved?: SavedWithSeat,
+  ): Promise<ChatMetadata | null> {
     // What a chat list shows of a chat that is not a message's doing: its
     // title and its project. A write that names either is compared with the
     // row, so that the hundred other updates a turn makes publish nothing.
     const mayChangeLists = data.title !== undefined || data.projectId !== undefined;
-    const existing = mayChangeLists ? await this.readForUpdate(id) : null;
-    const updated = await this._update(id, data);
+    // A change of the seats or the scene takes the prompts built from them along.
+    const mayChangePrompts =
+      data.compiledIdentityStacks === undefined && (data.participants !== undefined || data.scenarioText !== undefined);
+    let existing: ChatMetadata | null = null;
+    let updated: ChatMetadata | null;
+    if (mayChangePrompts || saved) {
+      const both = await this.updateWithPrompts(id, data, mayChangePrompts, saved);
+      existing = both?.existing ?? null;
+      updated = both?.updated ?? null;
+    } else {
+      existing = mayChangeLists ? await this.readForUpdate(id) : null;
+      updated = await this._update(id, data, existing ?? undefined);
+    }
     if (updated && existing && mayChangeLists) {
       const renamed = data.title !== undefined && data.title !== existing.title;
       const moved = data.projectId !== undefined && (data.projectId ?? null) !== (existing.projectId ?? null);
@@ -416,28 +473,97 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
     return updated;
   }
 
-  /** A chat's date is its last message's: an update that names none leaves it alone. */
-  protected override readonly updatesMoveDate = false;
+  /**
+   * An update of the seats or the scene. What it means for the stored prompts is
+   * worked out from the row as the transaction finds it, and `saved` lands with it.
+   */
+  private async updateWithPrompts(
+    id: string,
+    data: Partial<ChatMetadata>,
+    mayChangePrompts: boolean,
+    saved: SavedWithSeat = {},
+  ): Promise<{ existing: ChatMetadata; updated: ChatMetadata } | null> {
+    return this.safeWrite(async () => {
+      await this.getCollection();
+      const both = unitOfWork('main', 'Chat with its seats', (tx) => {
+        const table = tx.table(chats);
+        const existing = this.inHand(() => table.get(id) as ChatMetadata | null, id);
+        if (!existing) return null;
+        const converts = !!saved.convertRoom && existing.chatType === 'autonomous';
+        const stacks = mayChangePrompts ? stacksAfter(existing, data) : undefined;
+        const patch = {
+          ...data,
+          ...(converts ? TO_ORDINARY_CHAT : {}),
+          ...(stacks === undefined ? {} : { compiledIdentityStacks: stacks }),
+        } as Partial<ChatMetadata>;
+        const updated = this.mergeForUpdate(existing, patch);
+        table.updateById(id, this.namedColumns(updated, patch) as Partial<ChatMetadata>);
+        if (stacks !== undefined) promptsChanged(id);
+        if (saved.disguise) appendDisguiseRow(tx, saved.disguise);
+        logger.debug('Chat written with its seats', {
+          chatId: id, columns: Object.keys(patch), converts, disguise: saved.disguise?.kind ?? null,
+          prompts: stacks === undefined ? 'kept' : stacks === null ? 'dropped' : 'some dropped',
+        });
+        return { existing, updated, converts };
+      });
+      if (both?.converts && saved.convertRoom) saved.convertRoom.converted = true;
+      return both;
+    }, this.updateErrorMessage(), { id });
+  }
+
+  /** A read inside a transaction, whose failure is named as {@link readForUpdate} names it. */
+  private inHand<R>(read: () => R, id: string): R {
+    try {
+      return read();
+    } catch (error) {
+      if (isUnreadableError(error) || classifyDatabaseError(error) !== 'environment') throw error;
+      throw loggedUnreadable(
+        new RepositoryReadError(this.collectionName, 'Error reading the row to update', { cause: error }),
+        'Error reading the row to update',
+        { collection: this.collectionName, id, error: getErrorMessage(error) },
+      );
+    }
+  }
 
   /**
-   * Turn an autonomous room into an ordinary chat, for good (#671): the only
-   * code that writes `chatType` on an existing chat (a grep-test holds it).
-   * In one write it sets `chatType: 'salon'` and puts every field of the
-   * autonomous block (budgets, schedule, run state and counters, visibility)
-   * back to what a new ordinary chat has, so nothing schedules or runs it
-   * again. The run itself is stopped and its jobs cancelled first, by
-   * `convertAutonomousRoomForOperator` (`autonomous-room.service.ts`).
+   * Store identity stacks as the compiler built them, stamped with its `version`.
+   * `seats` has a stack for each seat compiled, or null to keep none for it. With
+   * `whole` they replace what is there; otherwise they are merged into the stored
+   * map, which is discarded when it is of another version or shape. An empty map
+   * is stored as null. It counts as a change itself, so of two compiles that
+   * overlap the one that stores second starts again.
+   *
+   * @param since The count of `promptChangesOf` when the compile began; null
+   *   compares nothing
+   * @returns `'overtaken'` when the count has moved: nothing is stored then
    */
-  async convertAutonomousRoomToSalon(chatId: string): Promise<ChatMetadata | null> {
-    const chat = await this.readValidForUpdate(chatId);
-    if (!chat) return null;
-    if (chat.chatType !== 'autonomous') {
-      logger.debug('[ChatsRepository] convertAutonomousRoomToSalon: not an autonomous room', { chatId, chatType: chat.chatType });
-      return chat;
-    }
-    logger.info('[ChatsRepository] Converting an autonomous room to an ordinary chat', { chatId });
-    return this.update(chatId, { chatType: 'salon', ...ORDINARY_CHAT_AUTONOMOUS_FIELDS } as Partial<ChatMetadata>);
+  async storeIdentityStacks(
+    id: string,
+    version: number,
+    seats: Readonly<Record<string, string | null>>,
+    { since, whole }: { since: number | null; whole: boolean },
+  ): Promise<'stored' | 'overtaken' | 'gone'> {
+    return this.safeWrite(async () => {
+      await this.getCollection();
+      const outcome = unitOfWork('main', 'Identity stacks', (tx) => {
+        if (since !== null && promptChangesOf(id) !== since) return 'overtaken' as const;
+        const table = tx.table(chats);
+        const [row] = whole ? [] : this.inHand(() => table.select({ id }, { columns: ['compiledIdentityStacks'], onUnreadable: () => {} }), id);
+        const stored = row?.compiledIdentityStacks as { version?: unknown; stacks?: Record<string, string> } | null | undefined;
+        const before = stored?.version === version && stored.stacks ? stored.stacks : {};
+        const stacks = Object.fromEntries(Object.entries({ ...before, ...seats }).filter(([, stack]) => stack !== null));
+        const compiledIdentityStacks = Object.keys(stacks).length > 0 ? { version, stacks } : null;
+        // An edit of a character is no change of the chat: a compile under way may have read it as it was.
+        promptsChanged(id);
+        return table.updateById(id, { compiledIdentityStacks }) ? 'stored' as const : 'gone' as const;
+      });
+      logger.debug('Identity stacks written', { chatId: id, seats: Object.keys(seats).length, whole, outcome });
+      return outcome;
+    }, 'Error storing identity stacks', { id });
   }
+
+  /** A chat's date is its last message's: an update that names none leaves it alone. */
+  protected override readonly updatesMoveDate = false;
 
   /**
    * Delete a chat. Its row, messages, annotations, open documents and waiting
@@ -590,17 +716,19 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
 
   async addParticipant(
     chatId: string,
-    participant: Omit<ChatParticipantBaseInput, 'id' | 'createdAt' | 'updatedAt'>
+    participant: Omit<ChatParticipantBaseInput, 'id' | 'createdAt' | 'updatedAt'>,
+    saved?: SavedWithSeat,
   ): Promise<ChatMetadata | null> {
-    return this.participantsOps.addParticipant(chatId, participant);
+    return this.participantsOps.addParticipant(chatId, participant, saved);
   }
 
   async updateParticipant(
     chatId: string,
     participantId: string,
-    data: Partial<Omit<ChatParticipantBase, 'id' | 'createdAt'>>
+    data: Partial<Omit<ChatParticipantBase, 'id' | 'createdAt'>>,
+    saved?: SavedWithSeat,
   ): Promise<ChatMetadata | null> {
-    return this.participantsOps.updateParticipant(chatId, participantId, data);
+    return this.participantsOps.updateParticipant(chatId, participantId, data, saved);
   }
 
   async removeParticipant(chatId: string, participantId: string): Promise<ChatMetadata | null> {
@@ -620,8 +748,8 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
   // IMPERSONATION OPERATIONS (delegated to ChatImpersonationOps)
   // ============================================================================
 
-  async addImpersonation(chatId: string, participantId: string): Promise<ChatMetadata | null> {
-    return this.impersonationOps.addImpersonation(chatId, participantId);
+  async addImpersonation(chatId: string, participantId: string, saved?: SavedWithSeat): Promise<ChatMetadata | null> {
+    return this.impersonationOps.addImpersonation(chatId, participantId, saved);
   }
 
   async removeImpersonation(chatId: string, participantId: string): Promise<ChatMetadata | null> {

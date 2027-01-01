@@ -83,10 +83,10 @@ export const METHOD_OVERRIDES: Record<string, 'read' | 'write'> = {
   // server process and read its report; classified so it can never be mistaken
   // for a read.
   'chats.insertTranscript': 'write',
-  // chats: the one door that turns an autonomous room into an ordinary chat
-  // (#671). Parent-side today (the participant actions); classified so it can
-  // never be mistaken for a read.
-  'chats.convertAutonomousRoomToSalon': 'write',
+  // chats: the compiled prompts of a chat's seats, merged into the row where it is
+  // true. Every compile runs in the server process and reads the answer; classified so
+  // it can never be mistaken for a read.
+  'chats.storeIdentityStacks': 'write',
   // Wardrobe wear ledger. `commitEquippedOutfit` is the equip chokepoint: it
   // writes a character's slots and credits the wears the write represents,
   // diffing against the prior slots. Buffered whole so the parent replays it

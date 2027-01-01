@@ -1,6 +1,6 @@
 /**
  * One door for `chatType` on an existing chat (#671): only
- * `ChatsRepository.convertAutonomousRoomToSalon` writes it. A chat is cast
+ * the save of a seat with `convertRoom` (`ChatsRepository.update`) writes it. A chat is cast
  * with its type (`castChat`, the help and console creators) and keeps it,
  * except that an autonomous room becomes an ordinary chat for good when the
  * operator takes a character in it. Any other update that names `chatType`
@@ -33,16 +33,10 @@ function chatTypeWrites(file: FenceFile): Hit[] {
 
 defineFence({
   name: 'chatType on an existing chat',
-  door: 'ChatsRepository.convertAutonomousRoomToSalon',
+  door: 'the save of the seat the operator takes, with `convertRoom` (ChatsRepository.update)',
   roots: ['server', 'lib', 'web/src'],
   sees: ['lib/database/repositories/chats.repository.ts', 'server/main.ts', 'web/src/app/app.ts'],
   find: chatTypeWrites,
-  allowed: {
-    'lib/database/repositories/chats.repository.ts': {
-      reason: 'the door itself, convertAutonomousRoomToSalon',
-      matches: 1,
-    },
-  },
   catches: [
     "await repos.chats.update(chatId, { chatType: 'salon' })",
     'await repos.chats.updateChat(chatId, withDefaults({ title: name(chat), chatType }))',

@@ -71,7 +71,6 @@ const ALLOWED: Readonly<Record<string, Allowance>> = {
     [`${TURN}/compression-cache.service.ts`]: 4,
     'lib/chat/context/turn-scene-state.ts': 1,
     'lib/memory/recall/deliver.ts': 1,
-    'lib/services/system-prompt-compiler/compiler.ts#writeStacks': 1,
   }),
   ...because('moves the date of a chat whose lines have just been written, and changes nothing else', {
     [`${TURN}/regenerate-swipe.service.ts`]: 1,

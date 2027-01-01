@@ -27,7 +27,8 @@ jest.mock('@/lib/services/host-notifications/writer', () => ({
 
 const seatArrival = jest.fn()
 jest.mock('@/lib/chat/opening/arrival', () => ({
-  readArrivalDisguises: jest.fn(async () => ({ ledger: 'read before the seat was saved', source: null })),
+  prepareArrival: jest.fn(async () => ({ row: null, ledger: 'as the seat is saved with it', sourceChat: null })),
+  saveArrivingSeat: (_chatId: unknown, _prepared: unknown, save: () => unknown) => save(),
   seatArrival: (...args: unknown[]) => seatArrival(...args),
 }))
 

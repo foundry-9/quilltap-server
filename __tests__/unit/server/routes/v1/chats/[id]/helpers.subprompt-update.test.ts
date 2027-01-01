@@ -8,7 +8,7 @@
 import { describe, expect, it, jest, beforeEach } from '@jest/globals'
 
 jest.mock('@/lib/logger', () => ({
-  logger: { error: jest.fn(), warn: jest.fn(), info: jest.fn(), debug: jest.fn() },
+  logger: (() => { const l: Record<string, unknown> = { error: jest.fn(), warn: jest.fn(), info: jest.fn(), debug: jest.fn() }; l.child = jest.fn(() => l); return l })(),
 }))
 
 jest.mock('@/lib/api/middleware', () => ({
@@ -95,6 +95,7 @@ describe('handleParticipantUpdate — selectedSubpromptIds', () => {
       chatId,
       participantId,
       expect.objectContaining({ selectedSubpromptIds: ['terse', 'verse'] }),
+      undefined,
     )
     expect(compileIdentityStackForParticipant).toHaveBeenCalledTimes(1)
     expect(compileIdentityStackForParticipant).toHaveBeenCalledWith(finalChat, participantId)

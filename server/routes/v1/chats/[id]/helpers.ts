@@ -14,6 +14,8 @@ import type { ChatMetadata, ChatParticipantBase, ParticipantStatus } from '@/lib
 import { seatRemovalRefusal } from '@/lib/schemas/participant-seats';
 import type { RepositoryContainer } from '@/lib/repositories/factory';
 import { readOr } from '@/lib/database/repositories/read-or';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
+import type { RoomConversion } from '@/lib/database/repositories/chats-ops-context';
 import {
   updateParticipantSchema,
   addParticipantSchema,
@@ -33,6 +35,7 @@ import {
 } from '@/lib/services/system-prompt-compiler/compiler';
 import { getErrorMessage } from '@/lib/error-utils';
 import { loadJoiningCharacter, resolveSeatProfile, type SeatRefusal } from '@/lib/chat/seats/joining';
+import { saveArrivingSeat, type PreparedArrival } from '@/lib/chat/opening/arrival';
 
 type Repos = RepositoryContainer;
 
@@ -194,7 +197,7 @@ const statusOf = (seat: ChatParticipantBase | undefined) =>
 
 /**
  * Read what the announcements of a participant update will say, before its
- * first write (and before the room gate, which converts a room for good). The
+ * first write (which also converts an autonomous room the operator takes a seat in). The
  * room hears of a change from them, and a second try finds nothing changed to
  * announce, so a read that fails has to stop the change itself.
  */
@@ -232,19 +235,22 @@ export async function readParticipantNotice(
 /**
  * Handle participant update with impersonation sync. `notice` is what the
  * caller read already ({@link readParticipantNotice}); otherwise it is read here.
+ * `convertRoom`: the operator takes the seat, so an autonomous room is converted
+ * in the write that hands it over.
  */
 export async function handleParticipantUpdate(
   chatId: string,
   data: z.infer<typeof updateParticipantSchema>,
   repos: Repos,
   notice?: ParticipantNotice,
+  convertRoom?: RoomConversion,
 ): Promise<{ chat: ChatMetadata } | { error: string; status: number }> {
   const { participantId, ...participantData } = data;
 
   const invalid = await validateParticipantUpdate(participantData, repos);
   if (invalid) return invalid;
 
-  const chat = await repos.chats.findById(chatId);
+  const chat = await withStrictRepositoryFailures(() => repos.chats.findById(chatId));
   if (!chat) {
     return { error: 'Chat not found', status: 404 };
   }
@@ -253,7 +259,7 @@ export async function handleParticipantUpdate(
   const oldStatus = statusOf(oldParticipant);
   const { presenceChanged, seatName, profileLabels } = notice ?? await readParticipantNotice(chat, data, repos);
 
-  const result = await repos.chats.updateParticipant(chatId, participantId, participantData);
+  const result = await repos.chats.updateParticipant(chatId, participantId, participantData, convertRoom ? { convertRoom } : undefined);
   if (!result) {
     return { error: 'Participant not found', status: 404 };
   }
@@ -372,9 +378,10 @@ export async function handleParticipantUpdate(
   // selected system prompt changes — that's a direct input to the stack
   // build. Other updates (impersonation, status, etc.) don't change the stack
   // for this participant, but a new user-controlled participant could affect
-  // {{user}}/{{persona}} for everyone, so when controlledBy flips we
-  // recompile all stacks. One that fails is not kept (the compiler drops it),
-  // and that seat's turns build their own.
+  // {{user}}/{{persona}} for everyone, so when controlledBy flips, or a seat
+  // the operator plays comes or goes, we recompile all stacks. The save itself
+  // has dropped what no longer holds (`ChatsRepository.update`), so one that
+  // fails here leaves that seat's turns to build their own.
   if (finalChat) {
     try {
       const promptChanged =
@@ -391,9 +398,11 @@ export async function handleParticipantUpdate(
         });
       }
       // Every seat's stack covers this one's.
-      if (participantData.controlledBy !== undefined) {
+      const now = finalChat.participants.find((p) => p.id === participantId);
+      const playerCameOrWent = oldParticipant?.controlledBy === 'user' && statusOf(now) !== oldStatus;
+      if (participantData.controlledBy !== undefined || playerCameOrWent) {
         await compileAllIdentityStacks(finalChat);
-      } else if (promptChanged || subpromptsChanged) {
+      } else if (promptChanged || subpromptsChanged || (oldStatus === 'removed' && statusOf(now) !== 'removed')) {
         await compileIdentityStackForParticipant(finalChat, participantId);
       }
     } catch (error) {
@@ -419,12 +428,16 @@ function sameIdSet(a: readonly string[], b: readonly string[]): boolean {
 
 /**
  * Handle adding a new participant to a chat. An archived character is refused.
+ * `prepared` is what the arrival settled first (`prepareArrival`): the seat is
+ * saved with its disguise or not at all. `convertRoom`: and with the room's conversion.
  */
 export async function handleAddParticipant(
   chatId: string,
   data: z.infer<typeof addParticipantSchema>,
   currentParticipantCount: number,
-  repos: Repos
+  repos: Repos,
+  prepared: PreparedArrival,
+  convertRoom?: RoomConversion,
 ): Promise<{ chat: ChatMetadata } | SeatRefusal | { error: string; status: number }> {
   if (!data.characterId) {
     return { error: 'characterId is required for CHARACTER participants', status: 400 };
@@ -438,18 +451,19 @@ export async function handleAddParticipant(
   const profile = await resolveSeatProfile(controlledBy, data.connectionProfileId, repos);
   if ('error' in profile) return profile;
 
-  let result = await repos.chats.addParticipant(chatId, {
-    type: 'CHARACTER',
+  const seat = {
+    type: 'CHARACTER' as const,
     characterId: data.characterId,
     controlledBy: controlledBy,
     connectionProfileId: profile.connectionProfileId,
     imageProfileId: data.imageProfileId || null,
     displayOrder: data.displayOrder ?? currentParticipantCount,
     isActive: true,
-    status: 'active',
+    status: 'active' as const,
     hasHistoryAccess: data.hasHistoryAccess ?? false,
     joinScenario: data.joinScenario || null,
-  });
+  };
+  const result = await saveArrivingSeat(chatId, prepared, (saved) => repos.chats.addParticipant(chatId, seat, saved), convertRoom);
 
   if (!result) {
     return CHAT_NOT_FOUND;
@@ -459,7 +473,8 @@ export async function handleAddParticipant(
     const existingTagIds = new Set(result.tags || []);
     const newTags = character.tags.filter((tagId: string) => !existingTagIds.has(tagId));
 
-    if (newTags.length > 0) {const mergedTags = [...(result.tags || []), ...newTags];
+    if (newTags.length > 0) {
+      const mergedTags = [...(result.tags || []), ...newTags];
       const updatedChat = await repos.chats.update(chatId, { tags: mergedTags });
       if (!updatedChat) return CHAT_NOT_FOUND;
       return { chat: updatedChat };
@@ -469,11 +484,25 @@ export async function handleAddParticipant(
   return { chat: result };
 }
 
+/** Every seat's stored prompt again, once a seat the operator plays has left, stepped away or come back. Fails soft. */
+async function recompileForPlayer(chat: ChatMetadata, participantId: string): Promise<void> {
+  try {
+    await compileAllIdentityStacks(chat);
+    logger.debug('[Chats v1] Every stored prompt compiled again after a change to the operator\'s seats', { chatId: chat.id, participantId });
+  } catch (error) {
+    logger.warn('[Chats v1] Failed to recompile identity stacks; the turns build their own', {
+      chatId: chat.id, participantId, error: getErrorMessage(error),
+    });
+  }
+}
+
 const PARTICIPANT_NOT_FOUND = { error: 'Participant not found', status: 404 };
 const LAST_PARTICIPANT = { error: 'Cannot remove the last participant from a chat', status: 400 };
 
 /**
- * Handle removing a participant from a chat
+ * Handle removing a participant from a chat. When the seat was one the operator
+ * plays, the save has dropped every stored prompt, which were built from it;
+ * they are compiled again here, and a turn without one builds its own.
  */
 export async function handleRemoveParticipant(
   chatId: string,
@@ -484,6 +513,9 @@ export async function handleRemoveParticipant(
     const result = await repos.chats.removeParticipant(chatId, participantId);
     if (!result) {
       return PARTICIPANT_NOT_FOUND;
+    }
+    if (result.participants.find((p) => p.id === participantId)?.controlledBy === 'user') {
+      await recompileForPlayer(result, participantId);
     }
     return { chat: result };
   } catch (error) {

@@ -65,10 +65,8 @@ describe('fanOutSubpromptChange', () => {
     await fanOutSubpromptChange(CHAR, 'terse', { removeSelection: true });
     expect(updateParticipant).toHaveBeenCalledWith('chat-a', 'seat-a1', { selectedSubpromptIds: ['verse'] });
     expect(updateParticipant).toHaveBeenCalledWith('chat-b', 'seat-b1', { selectedSubpromptIds: [] });
-    // The recompile sees the post-strip chat.
-    const [chatArg] = jest.mocked(compileIdentityStackForParticipant).mock.calls[0];
-    const strippedSeat = (chatArg.participants as Array<{ id: string; selectedSubpromptIds?: string[] }>).find((p) => p.id === 'seat-a1');
-    expect(strippedSeat?.selectedSubpromptIds).toEqual(['verse']);
+    // The recompile, which reads the chat, comes after the strip.
+    expect(jest.mocked(compileIdentityStackForParticipant).mock.invocationCallOrder[0]).toBeGreaterThan(updateParticipant.mock.invocationCallOrder[0]);
   });
 
   it('keeps going when one seat fails to recompile', async () => {

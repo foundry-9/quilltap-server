@@ -19,24 +19,21 @@ import {
   type DisguiseChange,
 } from '@/lib/services/host-notifications/disguise-announcements'
 import { releaseHeldMail } from '@/lib/post-office/held-mail'
-import { readOr } from '@/lib/database/repositories/read-or'
 import type { DisguiseLedger, Wearing } from './ledger'
 import type { WearRoom } from './wear-room'
 
 const CONTEXT = 'disguises'
 
 /**
- * `{{user}}` follows the operator's seat's face: recompile every other seat's
- * stack when it changed. One that cannot be compiled is dropped by the
- * compiler, because it names the old face; the turn then builds its own.
+ * `{{user}}` follows the operator's seat's face. The ledger row took every
+ * stored stack of the chat with it when it was written (`appendDisguiseRow`),
+ * because each was built from it; they are compiled again here. One that
+ * cannot be is missing, and the turn then builds its own.
  */
-export async function recompileIfOperatorSeat(room: WearRoom, bindsUser: boolean): Promise<void> {
-  if (!bindsUser) return
+export async function recompileIfOperatorSeat(room: WearRoom, operatorPlays: boolean): Promise<void> {
+  if (!operatorPlays) return
   try {
-    // Every seat is compiled anew, so the seats as the change found them will do:
-    // left alone, the old stacks would go on naming the old face.
-    const fresh = (await readOr(null, () => room.repos.chats.findById(room.chat.id), 'the prompts are compiled for the seats as they were')) ?? room.chat
-    await compileAllIdentityStacks(fresh)
+    await compileAllIdentityStacks(room.chat)
     logger.debug('[Disguises] Recompiled identity stacks after the operator\'s seat changed face', { context: CONTEXT, chatId: room.chat.id })
   } catch (error) {
     logger.warn('[Disguises] Could not recompile identity stacks after a change of face; the turns build their own', { context: CONTEXT, chatId: room.chat.id, error: getErrorMessage(error) })
@@ -51,11 +48,11 @@ export async function afterChange(room: WearRoom, input: {
   previous: Wearing | null
   announcement: DisguiseAnnouncement
   newlyKnowing: ChatParticipantBase[]
-  /** The changing seat is the `{{user}}` binding's (ignored for `audience`). */
-  bindsUser?: boolean
+  /** The operator plays the changing seat, so `{{user}}` may name it (ignored for `audience`). */
+  operatorPlays?: boolean
 }): Promise<number> {
   const { chat, seat, wearer } = room
-  if (input.change !== 'audience') await recompileIfOperatorSeat(room, input.bindsUser === true)
+  if (input.change !== 'audience') await recompileIfOperatorSeat(room, input.operatorPlays === true)
 
   // The private notes: the wearer, and each seat newly in on it.
   if (input.change !== 'audience') {

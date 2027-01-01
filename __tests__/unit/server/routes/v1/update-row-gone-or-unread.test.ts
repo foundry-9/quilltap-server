@@ -254,7 +254,7 @@ describe.each(SAVES)('saving $what', ({ repo, table, method, make, route, verb, 
     let met = 0
     jest.spyOn(door(), method).mockImplementation(async (...args) => {
       const through = () => real(...args)
-      if (when && !when(args[args.length - 1] as Record<string, unknown>)) return through()
+      if (when && !when(args.filter((arg) => arg !== undefined).at(-1) as Record<string, unknown>)) return through()
       met++
       return answer(through)
     })

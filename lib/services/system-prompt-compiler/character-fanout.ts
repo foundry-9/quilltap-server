@@ -10,8 +10,8 @@
  * `lib/tools/handlers/doc-edit/shared.ts`) call it.
  *
  * Every LLM-controlled, non-removed seat of the character is a candidate;
- * `seatFilter` narrows that, and `prepareSeat` may write to the seat (and
- * return the updated chat) before it is recompiled. Everything fails soft: a
+ * `seatFilter` narrows that, and `prepareSeat` may write to the seat
+ * before it is recompiled. Everything fails soft: a
  * seat that cannot be recompiled logs, the compiler drops its old stack, and
  * its turns build their own. Parent process only.
  *
@@ -20,8 +20,7 @@
 
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
-import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
-import { compileIdentityStackForParticipant } from '@/lib/services/system-prompt-compiler/compiler';
+import { compileAllIdentityStacks, compileIdentityStackForParticipant } from '@/lib/services/system-prompt-compiler/compiler';
 import { publishRealtime } from '@/lib/realtime/bus';
 import type { ChatMetadataBase, ChatParticipantBase } from '@/lib/schemas/types';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -40,26 +39,8 @@ export interface CharacterSeatFanoutOptions {
   reason: string;
   /** Narrows the candidate seats. */
   seatFilter?: (seat: ChatParticipantBase) => boolean;
-  /** Runs before a seat's recompile; returns the updated chat when it wrote one. */
-  prepareSeat?: (chat: ChatMetadataBase, seat: ChatParticipantBase) => Promise<ChatMetadataBase | null>;
-}
-
-/**
- * The chat as it is now, for the next seat's recompile, which merges into the
- * stacks it is handed: from the row as it was before the fan-out, it would put
- * another seat's old stack back. Null when the chat is gone. When it cannot be
- * read, no stack of it is taken over, and the other seats' turns build their own.
- */
-async function chatNow(chat: ChatMetadataBase): Promise<ChatMetadataBase | null> {
-  try {
-    return await withStrictRepositoryFailures(() => getRepositories().chats.findById(chat.id));
-  } catch (error) {
-    logger.warn('Could not read a chat again in an identity-stack fan-out; no stored stack of it is kept', {
-      chatId: chat.id,
-      error: getErrorMessage(error),
-    });
-    return { ...chat, compiledIdentityStacks: {} };
-  }
+  /** Runs before a seat's recompile, which reads the chat after it. */
+  prepareSeat?: (chat: ChatMetadataBase, seat: ChatParticipantBase) => Promise<unknown>;
 }
 
 /** Recompile the identity stack of every matching seat of `characterId`. */
@@ -95,10 +76,9 @@ export async function recompileCharacterSeats(
     chatsTouched += 1;
 
     for (const seat of seats) {
-      let current: ChatMetadataBase | null = null;
       if (options.prepareSeat) {
         try {
-          current = await options.prepareSeat(chat, seat);
+          await options.prepareSeat(chat, seat);
         } catch (error) {
           // The seat is compiled as it stands: its stored stack is of before the change.
           logger.warn('Failed to prepare a seat in an identity-stack fan-out', {
@@ -110,10 +90,8 @@ export async function recompileCharacterSeats(
           });
         }
       }
-      current ??= await chatNow(chat);
-      if (!current) break;
       try {
-        await compileIdentityStackForParticipant(current, seat.id);
+        await compileIdentityStackForParticipant(chat, seat.id);
         seatsRecompiled += 1;
       } catch (error) {
         // The compiler has dropped the seat's old stack; its turns build their own.
@@ -136,4 +114,28 @@ export async function recompileCharacterSeats(
     seatsRecompiled,
   });
   return { chatsTouched, seatsRecompiled };
+}
+
+/**
+ * Compile every stored prompt again in each chat where the operator plays this
+ * character: for what changes its seats in all of them (an archive, a wake).
+ * Fails soft, chat by chat: a turn without a stored prompt builds its own.
+ */
+export async function recompilePlayedChats(characterId: string, reason: string): Promise<void> {
+  let compiled = 0;
+  try {
+    const chats = (await getRepositories().chats.findByCharacterId(characterId)).filter((chat) =>
+      chat.participants.some((p) => p.characterId === characterId && p.controlledBy === 'user' && p.status !== 'removed'));
+    for (const chat of chats) {
+      try {
+        await compileAllIdentityStacks(chat);
+        compiled += 1;
+      } catch (error) {
+        logger.warn('Failed to recompile the prompts of a chat', { chatId: chat.id, characterId, reason, error: getErrorMessage(error) });
+      }
+    }
+    logger.debug('Prompts compiled again in the chats where the operator plays a character', { characterId, reason, chats: chats.length, compiled });
+  } catch (error) {
+    logger.warn('Could not list the chats where the operator plays a character', { characterId, reason, error: getErrorMessage(error) });
+  }
 }

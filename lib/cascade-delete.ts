@@ -300,14 +300,6 @@ export async function executeCascadeDelete(
     logger.error(`Failed to drop avatar timeline for character ${characterId}`, { context: { characterId } }, toError(err))
   }
 
-  // Drop the character's disguise ledger rows: the wearer is gone, and so are their wearings.
-  try {
-    await repos.disguiseTimeline.deleteByCharacter(characterId)
-    logger.debug('[CascadeDelete] Dropped disguise ledger rows', { context: { characterId } })
-  } catch (err) {
-    logger.error(`Failed to drop disguise ledger rows for character ${characterId}`, { context: { characterId } }, toError(err))
-  }
-
   // Drop the character's outfit timelines: a departed character's history has no reader.
   try {
     await repos.wardrobeHistory.deleteByCharacter(characterId)
@@ -319,6 +311,16 @@ export async function executeCascadeDelete(
   const success = await repos.characters.delete(characterId)
   if (!success) {
     logger.debug('[CascadeDelete] The character was gone before its own delete', { context: { characterId } })
+  }
+  // Drop the character's disguise ledger rows once the character is gone: a
+  // delete that fails leaves the character in its chats, and its rows with it.
+  if (success) {
+    try {
+      await repos.disguiseTimeline.deleteByCharacter(characterId)
+      logger.debug('[CascadeDelete] Dropped disguise ledger rows', { context: { characterId } })
+    } catch (err) {
+      logger.error(`Failed to drop disguise ledger rows for character ${characterId}`, { context: { characterId } }, toError(err))
+    }
   }
   // A character that another delete took is that one's to finish, its images too.
   const taken = success

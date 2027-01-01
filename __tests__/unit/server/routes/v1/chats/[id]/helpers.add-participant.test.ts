@@ -24,7 +24,7 @@ function open(character: object | null, profiles = [LIVE]) {
   })
 }
 const add = (more: object = {}) =>
-  handleAddParticipant(CHAT, { type: 'CHARACTER', characterId: CHARACTER, ...more }, 1, repos.container)
+  handleAddParticipant(CHAT, { type: 'CHARACTER', characterId: CHARACTER, ...more }, 1, repos.container, { row: null } as never)
 const seated = () => repos.mocks.chats.addParticipant.mock.calls.map(([, seat]) => seat)
 
 it('refuses an archived character, and seats nobody', async () => {

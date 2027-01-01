@@ -7,7 +7,7 @@
 
 import { ChatMetadata } from '@/lib/schemas/types';
 import { logger } from '@/lib/logger';
-import { ChatOpsContext } from './chats-ops-context';
+import type { ChatOpsContext, SavedWithSeat } from './chats-ops-context';
 import { safeWrite } from './safe-query';
 
 export class ChatImpersonationOps {
@@ -17,9 +17,10 @@ export class ChatImpersonationOps {
    * Add impersonation for a participant
    * @param chatId The chat ID
    * @param participantId The participant ID to impersonate
+   * @param saved What is saved with the change
    * @returns Updated chat metadata
    */
-  async addImpersonation(chatId: string, participantId: string): Promise<ChatMetadata | null> {
+  async addImpersonation(chatId: string, participantId: string, saved?: SavedWithSeat): Promise<ChatMetadata | null> {
     return safeWrite(async () => {
       const chat = await this.ctx.readValidForUpdate(chatId);
       if (!chat) {
@@ -44,7 +45,7 @@ export class ChatImpersonationOps {
       return await this.ctx.update(chatId, {
         impersonatingParticipantIds: impersonatingIds,
         activeTypingParticipantId: activeTyping,
-      });
+      }, saved);
     }, 'Failed to add impersonation', { chatId, participantId });
   }
 

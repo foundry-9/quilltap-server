@@ -20,6 +20,7 @@
 
 import { readdressRehydratedVault } from '@/lib/startup/settle-legacy-file-references';
 import { exists, enrichWithDefaultImage } from '@/lib/api/middleware';
+import { recompilePlayedChats } from '@/lib/services/system-prompt-compiler/character-fanout';
 import { dispatchAction } from '@/lib/api/middleware/actions';
 import { requireLinkIdField } from '@/lib/api/stored-file-field';
 import { z } from 'zod';
@@ -440,6 +441,7 @@ function hydratedPostHandlers(
     archive: async () => {
       try {
         const result = await archiveCharacter(user.id, id);
+        await recompilePlayedChats(id, 'archived');
         logger.info('[Characters v1] Character archived', {
           characterId: id,
           archiveFileId: result.archiveFileId,
@@ -466,6 +468,7 @@ function hydratedPostHandlers(
     rehydrate: async () => {
       try {
         const result = await rehydrateCharacter(user.id, id);
+        await recompilePlayedChats(id, 'rehydrated');
         // The boot step left the tombstone's vault alone: re-address its item
         // pictures now it is live (refactor 4.17 Phase 5). Never fails the
         // rehydrate; a failure is a warning.

@@ -9,7 +9,7 @@
  */
 
 import { refreshDisguise, putOnDisguise, changeDisguise, takeOffDisguise, WearRefusal } from '@/lib/disguises/wear'
-import { applyDisguiseSelections, followUpDisguisedArrivals } from '@/lib/disguises/arrival'
+import { dressArrivals, followUpDisguisedArrivals } from '@/lib/disguises/arrival'
 import { buildDisguiseLedger, disguiseLedgerRow, knownToOf, nextEntryIndex } from '@/lib/disguises/ledger'
 import { revealMemoryRequest } from '@/lib/disguises/reveal-memories'
 import { snapshotDisguise } from '@/lib/disguises/snapshot'
@@ -360,21 +360,20 @@ describe('an arrival goes through the same resolver', () => {
     const participant = chat.participants.find((p) => p.id === participantId)!
     return {
       characterId: participant.characterId,
-      participant: participant as never,
+      participantId: participant.id,
       selection: { mode: 'chosen', disguise: { mountPointId: GENERAL, path }, inOnIt: 'everyone' } as never,
     }
   }
 
-  it('records an arrival row from the baseline at casting, and skips a disguise out of reach', async () => {
+  it('builds an arrival row from the baseline at casting, and writes nothing', async () => {
     file('Disguises/The Stranger.md', record(STRANGER, 'The Stranger'))
     const repos = getRepositories()
-    const result = await applyDisguiseSelections(repos, chat, [
+    const result = await dressArrivals(repos, chat, [
       arriving('p-ai', 'Disguises/The Stranger.md'),
-      arriving('p-b', 'Disguises/Nobody.md'),
     ], { source: 'chat-start', ledger: buildDisguiseLedger([]) })
 
-    expect(recordRow).toHaveBeenCalledTimes(1)
-    expect(result.recorded.get('p-ai')).toMatchObject({
+    expect(recordRow).not.toHaveBeenCalled()
+    expect(result.rows.get('p-ai')).toMatchObject({
       kind: 'on',
       announcement: 'arrival',
       knownTo: 'everyone',
@@ -382,16 +381,23 @@ describe('an arrival goes through the same resolver', () => {
       effectiveAt: '1970-01-01T00:00:00.000Z',
       sourcePath: 'Disguises/The Stranger.md',
     })
-    expect(result.recorded.has('p-b')).toBe(false)
     expect(result.ledger.currentWearing('p-ai')?.snapshot.name).toBe('The Stranger')
   })
+
+  it('refuses a disguise that is not there, and one that is not named', async () => {
+    const opts = { source: 'chat-start' as const, ledger: buildDisguiseLedger([]) }
+    await expect(dressArrivals(getRepositories(), chat, [arriving('p-b', 'Disguises/Nobody.md')], opts)).rejects.toMatchObject({ code: 'DISGUISE_NOT_FOUND' })
+    const unnamed = { ...arriving('p-b', ''), selection: { mode: 'chosen' } as never }
+    await expect(dressArrivals(getRepositories(), chat, [unnamed], opts)).rejects.toMatchObject({ code: 'DISGUISE_NOT_FOUND' })
+  })
+
   it('follows each arriving wearer up: the private note, the company\'s memories, then held mail', async () => {
     file('Disguises/The Stranger.md', record(STRANGER, 'The Stranger'))
     const repos = getRepositories()
-    const result = await applyDisguiseSelections(repos, chat, [
+    const result = await dressArrivals(repos, chat, [
       arriving('p-ai', 'Disguises/The Stranger.md'),
     ], { source: 'chat-start', ledger: buildDisguiseLedger([]) })
-    await followUpDisguisedArrivals(repos, chat, result.recorded)
+    await followUpDisguisedArrivals(repos, chat, result.rows)
 
     expect(postDisguiseNote).toHaveBeenCalledWith(CHAT, undefined, ['p-ai'])
     expect(queueRevealMemories).toHaveBeenCalledWith(expect.objectContaining({
@@ -411,8 +417,8 @@ describe('an arrival goes through the same resolver', () => {
     file('Disguises/The Stranger.md', record(STRANGER, 'The Stranger'))
     const repos = getRepositories()
     const quiet = { ...arriving('p-ai', 'Disguises/The Stranger.md'), selection: { mode: 'chosen', disguise: { mountPointId: GENERAL, path: 'Disguises/The Stranger.md' } } as never }
-    const result = await applyDisguiseSelections(repos, chat, [quiet], { source: 'chat-start', ledger: buildDisguiseLedger([]) })
-    await followUpDisguisedArrivals(repos, chat, result.recorded)
+    const result = await dressArrivals(repos, chat, [quiet], { source: 'chat-start', ledger: buildDisguiseLedger([]) })
+    await followUpDisguisedArrivals(repos, chat, result.rows)
 
     expect(postDisguiseNote).toHaveBeenCalledTimes(1)
     expect(queueRevealMemories).not.toHaveBeenCalled()
@@ -425,33 +431,24 @@ describe('an arrival answers to the same room checks as a put-on (#438)', () => 
     const participant = chat.participants.find((p) => p.id === participantId)!
     return {
       characterId: participant.characterId,
-      participant: participant as never,
+      participantId: participant.id,
       selection: { mode: 'chosen', disguise: { mountPointId: GENERAL, path } } as never,
     }
   }
 
   it('refuses a second seat arriving in the disguise another arrival already wears', async () => {
     file('Disguises/The Stranger.md', record(STRANGER, 'The Stranger'))
-    const result = await applyDisguiseSelections(getRepositories(), chat, [
+    await expect(dressArrivals(getRepositories(), chat, [
       arriving('p-ai', 'Disguises/The Stranger.md'),
       arriving('p-b', 'Disguises/The Stranger.md'),
-    ], { source: 'chat-start', ledger: buildDisguiseLedger([]) })
-
-    expect(recordRow).toHaveBeenCalledTimes(1)
-    expect(result.recorded.has('p-ai')).toBe(true)
-    expect(result.recorded.has('p-b')).toBe(false)
-    expect(result.refused.get('p-b')).toMatch(/already wearing The Stranger/)
+    ], { source: 'chat-start', ledger: buildDisguiseLedger([]) })).rejects.toThrow(/already wearing The Stranger/)
   })
 
   it('refuses a seat arriving under a name a seat in the room answers to', async () => {
     file('Disguises/Bertie.md', record(STRANGER, 'Bertie'))
-    const result = await applyDisguiseSelections(getRepositories(), chat, [
+    await expect(dressArrivals(getRepositories(), chat, [
       arriving('p-ai', 'Disguises/Bertie.md'),
-    ], { source: 'participant-added', ledger: buildDisguiseLedger([]) })
-
-    expect(recordRow).not.toHaveBeenCalled()
-    expect(result.refused.get('p-ai')).toMatch(/"Bertie" already belongs/)
-    expect(result.ledger.currentWearing('p-ai')).toBeNull()
+    ], { source: 'participant-added', ledger: buildDisguiseLedger([]) })).rejects.toThrow(/"Bertie" already belongs/)
   })
 })
 
@@ -577,21 +574,6 @@ describe('a ledger write that fails (4.16 bug hunt SA3, SA4)', () => {
 
     await expect(takeOffDisguise({ ...base, participantId: 'p-ai' })).rejects.toMatchObject({ code: 'RECORD_FAILED' })
     expect(deleteMessagesByIds).toHaveBeenCalledWith(CHAT, ['host-1'])
-  })
-
-  it('lets an arriving seat arrive as itself when its row was not written', async () => {
-    file('Disguises/The Stranger.md', record(STRANGER, 'The Stranger'))
-    const repos = getRepositories()
-    const participant = chat.participants.find((p) => p.id === 'p-ai')!
-    const result = await applyDisguiseSelections(repos, chat, [{
-      characterId: participant.characterId,
-      participant: participant as never,
-      selection: { mode: 'chosen', disguise: { mountPointId: GENERAL, path: 'Disguises/The Stranger.md' }, inOnIt: 'everyone' } as never,
-    }], { source: 'chat-start', ledger: buildDisguiseLedger([]) })
-
-    expect(recordRow).toHaveBeenCalledTimes(1)
-    expect(result.recorded.has('p-ai')).toBe(false)
-    expect(result.ledger.currentWearing('p-ai')).toBeNull()
   })
 })
 

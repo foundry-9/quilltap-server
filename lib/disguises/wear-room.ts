@@ -98,6 +98,10 @@ export async function resolveDisguiseInReach(input: {
   const inReach = pool.disguises.some(d => d.id === found.record.id && d.mountPointId === found.mountPointId)
   if (!inReach) {
     logger.debug('[Disguises] The disguise is off every shelf the wearer can reach', { context: CONTEXT, wearerId: wearer.id, disguiseId: found.record.id })
+    // A shelf that could not be read is not a shelf without it.
+    if (pool.unread.length > 0) {
+      return { ok: false, code: 'NOT_REACHABLE', message: `Some of the shelves could not be read just now, and ${found.record.name} may be on one of them. Kindly try again.` }
+    }
     return { ok: false, code: 'NOT_REACHABLE', message: `${found.record.name} is not on a shelf ${wearer.name || 'the wearer'} can reach.` }
   }
   const snapshot = snapshotDisguise(found.record, {
@@ -109,6 +113,11 @@ export async function resolveDisguiseInReach(input: {
 }
 
 const REFUSAL_STATUS = { DISGUISE_NOT_FOUND: 404, DISGUISE_ARCHIVED: 409, NOT_REACHABLE: 400 } as const
+
+/** A disguise that is not there or out of reach, as the refusal a person reads. */
+export function refusalOf({ code, message }: Extract<DisguiseInReach, { ok: false }>): WearRefusal {
+  return new WearRefusal(code, message, REFUSAL_STATUS[code])
+}
 
 /** Resolve a ref inside the wearer's reach and snapshot it, or refuse. */
 export async function snapshotFromRef(
@@ -124,7 +133,7 @@ export async function snapshotFromRef(
     ref,
     ...opts,
   })
-  if (!resolved.ok) throw new WearRefusal(resolved.code, resolved.message, REFUSAL_STATUS[resolved.code])
+  if (!resolved.ok) throw refusalOf(resolved)
   return resolved.snapshot
 }
 
@@ -133,7 +142,8 @@ export async function snapshotFromRef(
  * about to wear the disguise, and the ledger as it stands (an arrival passes
  * the rows it has recorded so far, in memory). A {@link WearRoom} is one.
  */
-export type RoomCheck = Pick<WearRoom, 'repos' | 'seat' | 'ledger'> & {
+export type RoomCheck = Pick<WearRoom, 'repos' | 'ledger'> & {
+  seat: Pick<ChatParticipantBase, 'id'>
   chat: Pick<ChatMetadataBase, 'id' | 'participants'>
 }
 

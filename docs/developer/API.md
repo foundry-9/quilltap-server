@@ -375,13 +375,13 @@ Only the chat actions for wardrobe-adjacent families and the operator's seat are
 
 - `POST /api/v1/chats` refuses (400) an ordinary chat whose resolved seats include no character the operator plays, and an autonomous room with one; a seat that omits `controlledBy` takes the character's own (#671).
 - A chat where the operator plays nobody (`chatType: 'salon'`, no present played or impersonated seat) refuses an operator post with 409 `OPERATOR_SEAT_REQUIRED`: a send on `POST /api/v1/chats/[id]/messages` or `POST /api/v1/messages` (continue mode is not a post), `inform`, `announcement` and `send-mail`.
-- In an autonomous room, `impersonate`, `add-participant` (a seat played by `controlledBy: 'user'` or by the character's own flag) and `update-participant` to `controlledBy: 'user'` need `convertToSalon: true`; without it they answer 409 `AUTONOMOUS_ROOM_CONVERSION_REQUIRED` and change nothing. With it the room's run stops, its queued turns are cancelled, the chat becomes `chatType: 'salon'` with its schedule and budgets cleared, and the Host posts a `room-converted` notice, which gives a disguised character the disguise's name.
+- In an autonomous room, `impersonate`, `add-participant` (a seat played by `controlledBy: 'user'` or by the character's own flag) and `update-participant` to `controlledBy: 'user'` need `convertToSalon: true`; without it they answer 409 `AUTONOMOUS_ROOM_CONVERSION_REQUIRED` and change nothing. A seat that is not active or silent, or would not be after the update, cannot be taken (400). With it the room's run stops, its queued turns are cancelled, the chat becomes `chatType: 'salon'` with its schedule and budgets cleared, and the Host posts a `room-converted` notice, which gives a disguised character the disguise's name.
 
 #### Disguises in a chat
 
 - `POST /api/v1/chats/[id]?action=disguise` waits for a running turn chain and answers `{ data: { row, hostMessageId, impostorOf, outfitSkipped, mailReleased } }`. Refusals are `{ error, code }`: `RUN_IN_PROGRESS` (409, an autonomous run is running), `SEAT_NOT_PRESENT`, `CHARACTER_ARCHIVED`, `DISGUISE_NOT_FOUND` (404), `NOT_REACHABLE`, `DISGUISE_ARCHIVED`, `ALREADY_WORN` (409), `NAME_IN_ROOM` (409), `NOT_DISGUISED`, `NO_SOURCE`.
 - `GET ?action=disguise-ledger` answers `{ data: { rows, portraitUrls } }` (operator view).
-- Arrivals in disguise: `POST /api/v1/chats` takes `disguiseSelections`, `?action=add-participant` takes `disguiseSelection`, and `?action=merge-conversation` takes `disguiseSelections` (each `{ characterId, mode: 'none' | 'chosen' | 'previous_chat', disguise?, inOnIt? }`). `GET /api/v1/chats?action=casting-defaults` answers `disguiseModes` and `previousDisguises`. `?action=send-mail` takes `toDisguiseId` in place of `toCharacterId`.
+- Arrivals in disguise: `POST /api/v1/chats` takes `disguiseSelections`, `?action=add-participant` takes `disguiseSelection`, and `?action=merge-conversation` takes `disguiseSelections` (each `{ characterId, mode: 'none' | 'chosen' | 'previous_chat', disguise?, inOnIt? }`). `GET /api/v1/chats?action=casting-defaults` answers `disguiseModes` and `previousDisguises`. A disguise that cannot be worn or saved refuses the arrival: no seat is added and no chat is made (`code`: `DISGUISE_NOT_FOUND` 404, `NOT_REACHABLE` 400, `DISGUISE_ARCHIVED`, `ALREADY_WORN` or `NAME_IN_ROOM` 409, `RECORD_FAILED` 500; 503 `READ_FAILED` for a failed read). `?action=send-mail` takes `toDisguiseId` in place of `toCharacterId`.
 
 #### Casting and the opening
 
@@ -438,7 +438,7 @@ Only the chat actions for wardrobe-adjacent families and the operator's seat are
 
 - `merge-conversation` is the inverse of "Continue Elsewhere"; `[id]` is the target. Source characters not already present join as LLM-controlled (a source user character is converted); the target keeps its own user character.
 - `characterIds` is an optional allowlist; an explicit empty array is `400`. Omitted `outfitSelections` entries default to `previous_chat`.
-- An archived character is left out. The answer's `merge` lists `mergedCharacterIds`, `skippedAlreadyPresentCharacterIds` and `skippedArchivedCharacterIds`.
+- An archived character is left out. The answer's `merge` lists `mergedCharacterIds`, `skippedAlreadyPresentCharacterIds`, `skippedArchivedCharacterIds` and `notSeated` (`{ characterId, reason }` for each who was not brought in, except those already present; when nobody came across because of one, the answer is that error).
 - Posts a Host recap (`systemKind: "merge-from"`) in the target with the source's summary and a link, and a back-link (`systemKind: "merge-to"`) in the source. Turns are not replayed and the target's turn state is untouched.
 - `400` when `sourceChatId` equals `[id]`, or when nobody is left to bring in, because each is already present or archived (no side effects).
 

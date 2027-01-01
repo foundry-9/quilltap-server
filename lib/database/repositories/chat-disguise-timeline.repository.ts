@@ -7,21 +7,26 @@
  *
  * ## The chokepoint
  *
- * {@link ChatDisguiseTimelineRepository.record} is the one runtime writer,
- * and only `lib/disguises/wear.ts` and the arrival step call it (a grep-test
- * holds it). One transaction assigns the row's `entryIndex`; the call
+ * {@link ChatDisguiseTimelineRepository.record} is the writer for a seat that
+ * is in the room already, and only `lib/disguises/wear.ts` calls it. A seat
+ * that arrives in a disguise is saved with its row, and a chat with the rows of
+ * its seats: `ChatsRepository` writes those through {@link appendDisguiseRow}
+ * and {@link insertDisguiseRows}, inside its own transaction (a fence holds
+ * both). One transaction assigns the row's `entryIndex` and drops the stored
+ * prompts built from it; `record`
  * publishes `chats` and never throws. From the job child it is buffered whole
  * and replayed in the parent (`METHOD_OVERRIDES`), so a caller there must hand
  * the row on in memory and never read the ledger back.
  *
- * `upsertRows` is for restore, import and a continuation's copy.
+ * `upsertRows` is for restore and import.
  *
  * Design of record: docs/developer/features/complete/disguises.md ("The ledger").
  */
 
 import { randomUUID } from 'node:crypto';
 import { rawQuery } from '../manager';
-import { unitOfWork } from '../unit-of-work';
+import { unitOfWork, type UnitOfWork } from '../unit-of-work';
+import { chats } from '../tables/chats';
 import { publishRealtime } from '@/lib/realtime/bus';
 import {
   CHAT_DISGUISE_TIMELINE_COLUMNS,
@@ -31,6 +36,7 @@ import {
 import { sqlInList } from '../backends/sqlite/in-list';
 import { upsertLedgerRows, type LedgerUpsertOptions } from './ledger-upsert';
 import { ledgerLog } from './ledger-rows';
+import { promptsChanged } from './stored-prompts';
 import { safeQuery } from './safe-query';
 import { keepSound } from './stored-row';
 import type { EveryRow } from './every-row';
@@ -92,35 +98,59 @@ function insertParams(row: ChatDisguiseTimelineRow): unknown[] {
 
 const ORDER = `ORDER BY "participantId", "entryIndex" ASC`;
 
+/** Put rows in as they are given, inside the caller's transaction: a chat's, as it is made. */
+export function insertDisguiseRows(tx: UnitOfWork<'main'>, rows: readonly ChatDisguiseTimelineRow[]): void {
+  const insert = tx.db.prepare(CHAT_DISGUISE_TIMELINE_INSERT_SQL);
+  for (const row of rows) insert.run(...insertParams(row));
+  tx.afterCommit(() => {
+    for (const chatId of new Set(rows.map((row) => row.chatId))) publishRealtime('chats', chatId);
+  });
+}
+
+/**
+ * Append one row to a seat's ledger, inside the caller's transaction. A row of
+ * a seat the operator plays drops every stored prompt of the chat: each was
+ * built from it, and is compiled again.
+ */
+export function appendDisguiseRow(tx: UnitOfWork<'main'>, entry: DisguiseLedgerEntryInput): ChatDisguiseTimelineRow {
+  const latest = tx.db
+    .prepare(
+      `SELECT MAX("entryIndex") AS "max" FROM "${CHAT_DISGUISE_TIMELINE_TABLE}" WHERE "chatId" = ? AND "participantId" = ?`,
+    )
+    .get(entry.chatId, entry.participantId) as { max: number | null } | undefined;
+  const row: ChatDisguiseTimelineRow = {
+    ...entry,
+    id: entry.id ?? randomUUID(),
+    entryIndex: latest?.max === null || latest?.max === undefined ? 0 : Number(latest.max) + 1,
+    createdAt: new Date().toISOString(),
+  };
+  tx.db.prepare(CHAT_DISGUISE_TIMELINE_INSERT_SQL).run(...insertParams(row));
+  if (row.kind !== 'audience') {
+    const [chat] = tx.table(chats).select({ id: row.chatId }, { columns: ['participants'] });
+    const played = chat?.participants.find((p) => p.id === row.participantId)?.controlledBy === 'user';
+    if (played) {
+      tx.table(chats).updateById(row.chatId, { compiledIdentityStacks: null });
+      promptsChanged(row.chatId);
+    }
+    log.debug('Appended a disguise ledger row', { chatId: row.chatId, participantId: row.participantId, kind: row.kind, promptsDropped: played });
+  }
+  tx.afterCommit(() => publishRealtime('chats', row.chatId));
+  return row;
+}
+
 export class ChatDisguiseTimelineRepository {
   /** The job applier's write partition: these rows live in the main database. */
   readonly dbTarget = 'main' as const;
 
   /**
-   * Append one row to a seat's ledger. The one runtime writer; see the module
+   * Append one row to the ledger of a seat in the room; see the module
    * doc. Returns the row written, or null when it could not be (logged at
    * `warn`). From the job child the call is buffered and returns nothing
    * useful — callers there keep the row they built.
    */
   async record(entry: DisguiseLedgerEntryInput): Promise<ChatDisguiseTimelineRow | null> {
     try {
-      const createdAt = new Date().toISOString();
-      const row = unitOfWork('main', 'Disguise ledger', ({ db }): ChatDisguiseTimelineRow => {
-        const latest = db
-          .prepare(
-            `SELECT MAX("entryIndex") AS "max" FROM "${CHAT_DISGUISE_TIMELINE_TABLE}" WHERE "chatId" = ? AND "participantId" = ?`,
-          )
-          .get(entry.chatId, entry.participantId) as { max: number | null } | undefined;
-        const next: ChatDisguiseTimelineRow = {
-          ...entry,
-          id: entry.id ?? randomUUID(),
-          entryIndex: latest?.max === null || latest?.max === undefined ? 0 : Number(latest.max) + 1,
-          createdAt,
-        };
-        db.prepare(CHAT_DISGUISE_TIMELINE_INSERT_SQL).run(...insertParams(next));
-        return next;
-      });
-      publishRealtime('chats', entry.chatId);
+      const row = unitOfWork('main', 'Disguise ledger', (tx) => appendDisguiseRow(tx, entry));
       log.debug('Recorded disguise ledger row', {
         chatId: entry.chatId,
         participantId: entry.participantId,
@@ -142,7 +172,7 @@ export class ChatDisguiseTimelineRepository {
     }
   }
 
-  /** Restore, import and a continuation's copy: write rows as given, ids preserved. A failing row is logged and skipped. */
+  /** Restore and import: write rows as given, ids preserved. A failing row is logged and skipped. */
   async upsertRows(rows: ChatDisguiseTimelineRow[], options?: LedgerUpsertOptions): Promise<number> {
     const written = await upsertLedgerRows({
       insertSql: CHAT_DISGUISE_TIMELINE_INSERT_SQL,

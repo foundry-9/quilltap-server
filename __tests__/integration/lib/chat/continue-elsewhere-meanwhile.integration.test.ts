@@ -24,9 +24,9 @@ import { castChat } from '@/lib/chat/opening/cast';
 import { createChatSchema } from '@/lib/chat/opening/schema';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { ROWS_PER_TRANSCRIPT_BATCH } from '@/lib/database/repositories/chats-transcript.ops';
-import { applyDisguiseSelections } from '@/lib/disguises/arrival';
 import { createDisguise } from '@/lib/disguises/item-mutations';
 import { resolveDisguiseLocation } from '@/lib/disguises/location';
+import { putOnDisguise } from '@/lib/disguises/wear';
 import { getRepositories } from '@/lib/repositories/factory';
 import type { ChatEvent, MessageEvent } from '@/lib/schemas/types';
 
@@ -201,13 +201,13 @@ describe('from the New Chat dialog', () => {
 
   it('the new chat is queued once for conversation search, after its disguises are on', async () => {
     const created = jest.spyOn(repos().backgroundJobs, 'create');
-    const recorded = jest.spyOn(repos().disguiseTimeline, 'record');
+    const saved = jest.spyOn(chats(), 'create');
     const result = await cast(await longChat(10), chosen());
     if (!result.ok) throw new Error(result.refusal.message);
     expect(renders(result.chat.id)).toEqual([{ priority: LANE_PRIORITY.backfill }]);
     const queued = created.mock.calls.findIndex(([job]) => job.type === 'CONVERSATION_RENDER');
-    expect(recorded).toHaveBeenCalled();
-    expect(created.mock.invocationCallOrder[queued]).toBeGreaterThan(recorded.mock.invocationCallOrder.at(-1)!);
+    expect(saved).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ disguises: [expect.objectContaining({ kind: 'on' })] }));
+    expect(created.mock.invocationCallOrder[queued]).toBeGreaterThan(saved.mock.invocationCallOrder.at(-1)!);
   }, 240_000);
 
   it('a chat that got none of the old lines is not queued', async () => {
@@ -265,23 +265,20 @@ describe('from the New Chat dialog', () => {
 
   it.each([
     ['another name', 'The Renamed Room'],
-    // Kept by hand: only the flag tells it from the name casting gave.
-    ['the name it has', 'Chat with Hesper'],
+    ['the name the characters would give', 'Chat with Hesper'],
   ])('a rename to %s stands over the name a chosen disguise would give', async (_what, title) => {
     const sourceChatId = await longChat();
     const { result, chatId } = await castWhile(
       sourceChatId, (id) => chats().update(id, { title, isManuallyRenamed: true }), chosen(),
     );
-    expect(result).toMatchObject({ ok: true, chat: { id: chatId, title } });
+    expect(result).toMatchObject({ ok: true, chat: { id: chatId } });
     expect((await chats().findById(chatId))!.title).toBe(title);
   }, 240_000);
 
   it('a rename stands over the name a carried disguise would give', async () => {
     const sourceChatId = await longChat();
     const source = (await chats().findById(sourceChatId))!;
-    await applyDisguiseSelections(repos(), source, [{
-      characterId: hesper, participant: source.participants[0], selection: { characterId: hesper, mode: 'chosen', disguise } as never,
-    }], { source: 'chat-start' });
+    await putOnDisguise({ userId: SINGLE_USER_ID, chatId: sourceChatId, participantId: source.participants[0].id, disguise, announce: 'none' });
     const { chatId } = await castWhile(
       sourceChatId, (id) => chats().update(id, { title: 'The Renamed Room', isManuallyRenamed: true }), {},
     );

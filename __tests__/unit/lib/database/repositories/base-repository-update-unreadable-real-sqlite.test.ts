@@ -292,7 +292,7 @@ describe('writes that work their patch out from the row', () => {
     ['addImpersonation', (id) => repos().chats.addImpersonation(id, seat)],
     ['removeImpersonation', (id) => repos().chats.removeImpersonation(id, seat)],
     ['setActiveTypingParticipant', (id) => repos().chats.setActiveTypingParticipant(id, null)],
-    ['convertAutonomousRoomToSalon', (id) => repos().chats.convertAutonomousRoomToSalon(id)],
+    ['a seat saved with the conversion of its room', (id) => repos().chats.updateParticipant(id, seat, { displayOrder: 3 }, { convertRoom: { converted: false } })],
   ]
   it.each(WRITES)('chats.%s tells a chat it could not read, and a damaged one, from no chat', async (_name, write) => {
     const id = await chat()
