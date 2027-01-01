@@ -337,6 +337,8 @@ function projectMessageForNewChat(
     targetParticipantIds: newTargets,
     isSilentMessage: source.isSilentMessage ?? null,
     isEstablishedFact: source.isEstablishedFact ?? null,
+    // The copy is the same words: it stays out of embedded text and memories too.
+    drewOnClosedFile: source.drewOnClosedFile ?? null,
     dangerFlags: source.dangerFlags ?? null,
     // Intentionally NOT copied:
     // - rawResponse, tokenCount, promptTokens, completionTokens

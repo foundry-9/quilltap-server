@@ -27,7 +27,7 @@ import { logger } from '@/lib/logger'
 import { loadOutwardCast, ROOM_VIEWER, seatViewer, type OutwardCharacter } from '@/lib/characters/outward'
 import { findActiveUserParticipant } from '@/lib/chat/turn-manager'
 import type { ChatMessage } from '@/lib/memory/cheap-llm-tasks/types'
-import { isInWhisperScope } from '@/lib/schemas/chat.types'
+import { drewOnClosedFile, isInWhisperScope } from '@/lib/schemas/chat.types'
 import { retrieveKnowledgeForTurn, type KnowledgeDebugEntry } from './knowledge-injector'
 import type { AtlasRecallSource } from '@/lib/atlas/prompt-section'
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
@@ -41,7 +41,7 @@ import type {
   Provider,
 } from '@/lib/schemas/types'
 
-type HistoryRow = { role: string; content: string; participantId?: string | null; targetParticipantIds?: string[] | null; createdAt?: string | null; speaker?: string }
+type HistoryRow = { role: string; content: string; participantId?: string | null; targetParticipantIds?: string[] | null; createdAt?: string | null; speaker?: string; drewOnClosedFile?: boolean | null }
 
 /**
  * Whether a row is one the responding seat could hear: a public line, or a
@@ -52,6 +52,14 @@ function audibleTo(row: HistoryRow, seatId: string | null): boolean {
   if (!targets || targets.length === 0) return true
   if (!seatId) return false
   return row.participantId === seatId || targets.includes(seatId)
+}
+
+/**
+ * Whether recall may search on a row: the responding seat could hear it, and it did
+ * not draw on a file closed to embedding. A query is embedded like any other text.
+ */
+function searchableFor(row: HistoryRow, seatId: string | null): boolean {
+  return audibleTo(row, seatId) && !drewOnClosedFile(row)
 }
 
 /** Max characters of recent-window prose used as the memory-search query. */
@@ -85,7 +93,7 @@ export function buildRecentWindowQuery(
   const parts: string[] = []
   for (let i = existingMessages.length - 1; i >= 0 && parts.length < 3; i--) {
     const m = existingMessages[i]
-    if (!audibleTo(m, respondingSeatId)) continue
+    if (!searchableFor(m, respondingSeatId)) continue
     const role = m.role.toLowerCase()
     if (role !== 'user' && role !== 'assistant') continue
     const trimmed = conversationText(m).trim()
@@ -219,7 +227,7 @@ export async function assembleTurnRecall(input: TurnRecallInput): Promise<Recall
 
   const recapRelevanceQuery =
     newUserMessage ||
-    (existingMessages.length > 0 ? existingMessages[existingMessages.length - 1].content : '') ||
+    existingMessages.findLast(m => !drewOnClosedFile(m))?.content ||
     chat.scenarioText ||
     chat.contextSummary ||
     ''
@@ -234,7 +242,7 @@ export async function assembleTurnRecall(input: TurnRecallInput): Promise<Recall
       ? findActiveUserParticipant(chat.participants, chat.activeTypingParticipantId, chat.impersonatingParticipantIds)
       : null
     const messages: ChatMessage[] = [
-      ...existingMessages.filter(m => audibleTo(m, respondingSeatId)).slice(-DISTILL_WINDOW_ROWS)
+      ...existingMessages.filter(m => searchableFor(m, respondingSeatId)).slice(-DISTILL_WINDOW_ROWS)
         .map((m): ChatMessage => ({
           role: m.role.toLowerCase() as ChatMessage['role'],
           content: conversationText(m),

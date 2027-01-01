@@ -119,7 +119,7 @@ afterEach(() => {
 })
 
 describe('the registry', () => {
-  const pendingOf = (): Omit<PendingIntervention, 'id' | 'createdAt'> => ({
+  const pendingOf = (): Parameters<typeof hold>[0] => ({
     chatId: CHAT_ID,
     userId: 'user-1',
     entrance: 'llm',

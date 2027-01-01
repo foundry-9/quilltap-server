@@ -40,7 +40,7 @@ export const messages = defineResource({
       },
       POST: {
         actions: {
-          swipe: write('Generate an alternative reply, streamed with stream=1, or switch to the swipe at swipeIndex; calls the LLM provider', {
+          swipe: write('Generate an alternative reply, streamed with stream=1, or switch to the swipe at swipeIndex; asks first, as DELETE does, when the turn has memories; calls the LLM provider', {
             input: swipeActionSchema,
             query: swipeQuery,
             returns: 'sse',

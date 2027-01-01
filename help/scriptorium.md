@@ -28,7 +28,7 @@ Messages are grouped into interchanges. An interchange is one turn of conversati
 
 Each interchange is stored as a searchable chunk with an embedding. This lets a character find a past discussion by meaning, not just by keyword. Every conversation is indexed, however old, so a chat you have not opened in a year is as easy to find as one from this morning.
 
-A long interchange is split into several chunks at message boundaries, so each one fits what the embedding model can read. A chat where only characters speak is one long interchange, and it is split the same way. Text that uses more of the model's room per character, such as Chinese or Japanese, tables of figures, or code, is split into smaller chunks. A chunk made up only of whispers is not stored, because whispers are never part of a chunk's embedding.
+A long interchange is split into several chunks at message boundaries, so each one fits what the embedding model can read. A chat where only characters speak is one long interchange, and it is split the same way. Text that uses more of the model's room per character, such as Chinese or Japanese, tables of figures, or code, is split into smaller chunks. A chunk made up only of whispers is not stored, because whispers are never part of a chunk's embedding. The same goes for lines written after a character read a document marked `embed: false`; see [Document Stores](mount-points.md).
 
 ## The search index badge
 

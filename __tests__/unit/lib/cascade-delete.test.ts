@@ -433,9 +433,6 @@ describe('Cascade Delete Utilities', () => {
             rows.db.prepare('DELETE FROM chat_messages WHERE chatId = ?').run(id)
             return true
           },
-          // The message index is not in this database; what a text names has its own cases, in the integration suite.
-          findLastLineNumber: async () => 0,
-          findSaidLinesNamingPictures: async () => [],
         },
         memories: { countByCharacterId: async () => 0 },
         users: { findImages: async () => [] },

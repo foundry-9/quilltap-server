@@ -114,6 +114,16 @@ export const deleteFileSchema = filePathSchema.extend({
   dissociate: z.boolean().optional(),
 });
 
+/**
+ * `remove-leftover` / `keep-leftover`: a file that a cut-off save left, as
+ * `GET …?action=leftovers` listed it. One that has changed since is refused.
+ */
+export const leftoverSchema = z.object({
+  path: z.string().min(1),
+  sizeBytes: z.number().int().min(0),
+  mtimeMs: z.number().int(),
+}).strict();
+
 /** `reindex` / `embed`: an optional path scope, and whether to redo finished work. */
 export const scopedWorkSchema = z.object({
   path: z.string().optional(),

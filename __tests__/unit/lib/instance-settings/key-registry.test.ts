@@ -24,7 +24,8 @@ import { LegacyChatSettingsRowSchema } from '@/lib/instance-settings/legacy-row'
  * What `defaultChatSettings(userId)` in `chat-settings.repository.ts` returned
  * before the registry (4.17.0-dev, 2026-12-09), less `userId`: a fresh
  * instance's chat settings. Copied as literals so the registry cannot agree
- * with itself by construction.
+ * with itself by construction. Since 5.1 a regenerate asks about memories, and a
+ * saved choice carries its mark.
  */
 const TODAYS_DEFAULT_CHAT_SETTINGS = {
   avatarDisplayMode: 'ALWAYS',
@@ -34,7 +35,9 @@ const TODAYS_DEFAULT_CHAT_SETTINGS = {
   themePreference: { activeThemeId: null, colorMode: 'system' },
   dynamicBackgrounds: { enabled: false, allowUncensored: false, refreshMinutes: 3 },
   defaultTimestampConfig: { mode: 'NONE', format: 'FRIENDLY', useFictionalTime: false, autoPrepend: true, intervalMinutes: 15 },
-  memoryCascadePreferences: { onMessageDelete: 'ASK_EVERY_TIME', onSwipeRegenerate: 'DELETE_MEMORIES' },
+  memoryCascadePreferences: {
+    onMessageDelete: 'ASK_EVERY_TIME', onSwipeRegenerate: 'ASK_EVERY_TIME', onMessageDeleteCoversTurn: false, onSwipeRegenerateCoversTurn: false,
+  },
   autonomousRoomSettings: {
     dailyTokenBudget: null,
     defaultFreshnessWindowMs: 12 * 60 * 60 * 1000,

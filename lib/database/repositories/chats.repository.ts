@@ -56,7 +56,7 @@ import { ChatImpersonationOps } from './chats-impersonation.ops';
 import { ChatTokenTrackingOps } from './chats-tokens.ops';
 import type { UsageTally } from '@/lib/llm/profile-usage';
 import { ChatMessageRowSchema } from '@/lib/schemas/chat-message-row.types';
-import { ChatMessagesOps, type AttachmentsOfChats, type AttachmentUse, type LineText } from './chats-messages.ops';
+import { ChatMessagesOps, type AttachmentsOfChats, type AttachmentUse, type RoomTextMarks } from './chats-messages.ops';
 import {
   ChatTranscriptOps,
   type TranscriptInsertOptions,
@@ -804,12 +804,9 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
     return this.messagesOps.findMessage(chatId, messageId);
   }
 
-  /** Some messages' whisper targets, with no message text read (#698). */
-  async findWhisperTargets(
-    chatId: string,
-    messageIds: readonly string[],
-  ): Promise<Array<{ id: string; targetParticipantIds: string[] | null }>> {
-    return this.messagesOps.findWhisperTargets(chatId, messageIds);
+  /** What says which of some messages are left out of the room's text, with no message text read (#698). */
+  async findRoomTextMarks(chatId: string, messageIds: readonly string[]): Promise<RoomTextMarks[]> {
+    return this.messagesOps.findRoomTextMarks(chatId, messageIds);
   }
 
   async findChatIdForMessage(messageId: string): Promise<string | null> {
@@ -848,21 +845,6 @@ export class ChatsRepository extends TaggableBaseRepository<ChatMetadata> {
   /** Which messages use these files, by their `attachments`; throws when that cannot be read. */
   async findAttachmentUses(ids: readonly string[]): Promise<AttachmentUse[]> {
     return this.messagesOps.findAttachmentUses(ids);
-  }
-
-  /** The said lines whose text may name a stored picture, found through the message index; throws when they cannot be read. */
-  async findSaidLinesNamingPictures(): Promise<LineText[]> {
-    return this.messagesOps.findSaidLinesNamingPictures();
-  }
-
-  /** The number of the last stored line; throws when it cannot be read. */
-  async findLastLineNumber(): Promise<number> {
-    return this.messagesOps.findLastLineNumber();
-  }
-
-  /** The lines outside the message index, in one stretch of lines, whose text holds a Markdown image; throws when they cannot be read. */
-  async findUnindexedLinesWithImages(after: number, upTo: number): Promise<LineText[]> {
-    return this.messagesOps.findUnindexedLinesWithImages(after, upTo);
   }
 
   /**

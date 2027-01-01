@@ -16,6 +16,7 @@ import { executeToolCallWithContext } from '@/lib/chat/tool-executor';
 import type { ToolExecutionContext } from '@/lib/chat/tool-executor';
 import { lostPicturesNote } from '@/lib/image-gen/generation-record';
 import { OPERATOR_TOOL_OFFER } from '@/lib/tools/effects';
+import { whileWritingLines } from '@/lib/process/closed-file-text';
 import type { RequestContext } from '@/lib/api/middleware';
 
 /**
@@ -41,9 +42,15 @@ export function resolveRunCharacter<P extends { type?: string | null; isActive?:
 }
 
 /**
- * Execute an arbitrary tool and add result as a message to the chat
+ * Execute an arbitrary tool and add result as a message to the chat. In a scope of its
+ * own, so that the row is marked when the tool gave out text of a file closed to
+ * embedding; the turn it stands in goes on from there.
  */
-export async function handleRunTool(
+export function handleRunTool(req: Request, chatId: string, ctx: RequestContext): Promise<ApiResponse> {
+  return whileWritingLines(() => runTool(req, chatId, ctx));
+}
+
+async function runTool(
   req: Request,
   chatId: string,
   { user, repos }: RequestContext

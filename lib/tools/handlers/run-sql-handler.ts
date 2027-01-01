@@ -34,6 +34,7 @@ import { createResearchDocumentsView } from '@/lib/research/sql-view';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { getRawLLMLogsDatabase } from '@/lib/database/backends/sqlite/llm-logs-client';
 import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
+import { noteTextOfUnknownFiles } from '@/lib/mount-index/closed-file-text';
 import { runSqlToolInputSchema, type RunSqlOutput } from '../run-sql-tool';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
@@ -591,6 +592,9 @@ export async function executeRunSqlTool(
     });
     return { success: false, error: `SQL error: ${message}.${explainSqlError(message, sql, db, database)}` };
   }
+
+  // The documents are in this database, and a row does not say which file it is of.
+  if (database === 'mount-index' && rawRows.length > 0) noteTextOfUnknownFiles('run_sql');
 
   const sliced = rawRows.slice(0, maxRows);
   const columns = sliced.length > 0 ? Object.keys(sliced[0]) : safeColumnNames(stmt);

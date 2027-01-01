@@ -42,7 +42,8 @@ const CASES: Case[] = [
   ['Answer Confirmation', AnswerConfirmationCard, {}, press('Confirm looked-up answers by default'), { answerConfirmationSettings: { enabled: true } }],
   ['Image Description', ImageDescriptionCard, {}, pick('Primary image description profile', 'prim'), { imageDescriptionProfileId: 'prim' }],
   ['Image Description, chosen by itself', ImageDescriptionCard, { imageDescriptionProfileId: 'prim' }, pick('Primary image description profile', ''), { imageDescriptionProfileId: null }],
-  ['Memory Cascade', MemoryCascadeCard, { memoryCascadePreferences: { onMessageDelete: 'ASK_EVERY_TIME', onSwipeRegenerate: 'DELETE_MEMORIES' } }, pick('When deleting a message:', 'KEEP_MEMORIES'), { memoryCascadePreferences: { onMessageDelete: 'KEEP_MEMORIES' } }],
+  ['Memory Cascade', MemoryCascadeCard, { memoryCascadePreferences: { onMessageDelete: 'ASK_EVERY_TIME', onSwipeRegenerate: 'DELETE_MEMORIES' } }, pick('When deleting a message:', 'KEEP_MEMORIES'), { memoryCascadePreferences: { onMessageDelete: 'KEEP_MEMORIES', onMessageDeleteCoversTurn: false } }],
+  ['Memory Cascade: a swipe, covering the whole turn', MemoryCascadeCard, {}, pick('When regenerating a response (swipe):', 'REGENERATE_MEMORIES'), { memoryCascadePreferences: { onSwipeRegenerate: 'REGENERATE_MEMORIES', onSwipeRegenerateCoversTurn: true } }],
   ['Cheap LLM: the Green Room', CheapLlmCard, { cheapLLMSettings: { strategy: 'PROVIDER_CHEAPEST', fallbackToLocal: true } }, pick('Green Room Wardrobe Model (Optional)', 'spare'), { cheapLLMSettings: { outfitSelectionProfileId: 'spare' } }],
   ['Autonomous Rooms', AutonomousRoomsCard, { autonomousRoomSettings: { visibilityDefault: 'household', destructiveToolPolicy: 'always_refuse' } }, () => choose(document.querySelectorAll('select')[0]!, 'open'), { autonomousRoomSettings: { visibilityDefault: 'open' } }],
 ];
@@ -74,6 +75,17 @@ describe('the chat cards', () => {
     clearBody();
     localStorage.clear();
     vi.unstubAllGlobals();
+  });
+
+  it.each([[false, true], [true, false]])('say whether a saved choice will be asked about once more (covers the turn: %s)', async (covers, said) => {
+    const { element, until } = await mountChatCard(MemoryCascadeCard, {
+      memoryCascadePreferences: { onMessageDelete: 'DELETE_MEMORIES', onMessageDeleteCoversTurn: covers, onSwipeRegenerate: 'DELETE_MEMORIES', onSwipeRegenerateCoversTurn: true },
+    });
+    await until(() => expect(control<HTMLSelectElement>('When deleting a message:').value).toBe('DELETE_MEMORIES'));
+    // For a swipe the two that remove are one.
+    expect(control<HTMLSelectElement>('When regenerating a response (swipe):').value).toBe('REGENERATE_MEMORIES');
+    expect(element.textContent).toContain('every memory of the whole turn goes');
+    expect(element.textContent!.includes('you will be asked once more')).toBe(said);
   });
 
   it('keep the token switches apart', async () => {

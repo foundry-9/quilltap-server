@@ -9,6 +9,7 @@ import { MemoryCascadeDialog, type MemoryCascadeAction, type MemoryCascadeChoice
   template: `
     <qt-memory-cascade-dialog
       [open]="open()"
+      [act]="act()"
       [memoryCount]="memoryCount()"
       [memoryCountBeyondLine]="beyond()"
       [savedAction]="savedAction()"
@@ -24,6 +25,7 @@ import { MemoryCascadeDialog, type MemoryCascadeAction, type MemoryCascadeChoice
 })
 class Host {
   readonly open = signal(true);
+  readonly act = signal<'delete' | 'regenerate'>('delete');
   readonly memoryCount = signal(2);
   readonly beyond = signal(0);
   readonly savedAction = signal<MemoryCascadeAction | null>(null);
@@ -143,9 +145,12 @@ describe('MemoryCascadeDialog', () => {
     expect(byText('Permanently remove every one of them').className).toBe('qt-text-xs qt-text-secondary mt-0.5');
 
     expect(tickBox().checked).toBe(false);
-    expect(tickBox().closest('label')!.textContent!.trim()).toBe('Remember this choice (can be changed in Settings)');
+    expect(tickBox().closest('label')!.textContent!.trim()).toBe(
+      'Remember this choice: whenever I delete a message, strike out every memory of its whole turn, those of its other lines included, ' +
+        'and do not ask me again (can be changed in Settings)',
+    );
     expect(tickBox().closest('label')!.className).toBe(
-      'flex items-center gap-2 cursor-pointer mb-6 p-2 rounded-lg hover:qt-bg-surface-hover transition-colors',
+      'flex items-start gap-2 cursor-pointer mb-6 p-2 rounded-lg hover:qt-bg-surface-hover transition-colors',
     );
   });
 
@@ -262,7 +267,59 @@ describe('MemoryCascadeDialog', () => {
     fixture.componentInstance.open.set(true);
     await settle(fixture);
     expect(radios().map((radio) => radio.checked)).toEqual([false, false, true]);
+    expect(tickBox().checked).toBe(true);
+  });
+
+  it('asked in spite of a saved choice, it says why, and is ticked to confirm that choice and no other', async () => {
+    const { fixture } = await show((host) => {
+      host.beyond.set(1);
+      host.savedAction.set('DELETE_MEMORIES');
+    });
+    expect(document.querySelector('[data-testid="memory-cascade-standing"]')!.textContent).toContain('before such instructions were made to cover the whole turn');
+    expect(tickBox().checked).toBe(true);
+
+    choose(radios()[1]);
+    await settle(fixture);
     expect(tickBox().checked).toBe(false);
+    expect(tickBox().closest('label')!.textContent).toContain('keep the memories and do not ask me again');
+
+    choose(radios()[0]);
+    await settle(fixture);
+    tickBox().click();
+    await settle(fixture);
+    button('Delete message').click();
+    expect(fixture.componentInstance.confirmations()).toEqual([{ action: 'DELETE_MEMORIES', rememberChoice: false }]);
+  });
+
+  describe('for a regenerate', () => {
+    it('names the deed, offers what a regenerate can do, and says what a remembered choice covers', async () => {
+      const { fixture } = await show((host) => {
+        host.act.set('regenerate');
+        host.memoryCount.set(3);
+        host.beyond.set(2);
+        host.isSwipeGroup.set(true);
+      });
+      expect(byText('Regenerate Reply', dialog()!).tagName).toBe('H2');
+      expect(radios().map((radio) => [radio.value, radio.checked])).toEqual([['REGENERATE_MEMORIES', true], ['KEEP_MEMORIES', false]]);
+      expect(warning()!.textContent).toContain('2 of these 3 belong to other lines of the turn, not to the one you are regenerating');
+      expect(dialog()!.textContent).not.toContain('swipe');
+      expect(tickBox().closest('label')!.textContent).toContain(
+        'whenever I regenerate a reply, strike out every memory of its whole turn, those of its other lines included',
+      );
+      button('Regenerate reply').click();
+      expect(fixture.componentInstance.confirmations()).toEqual([{ action: 'REGENERATE_MEMORIES', rememberChoice: false }]);
+    });
+
+    it('does not take over a tick given for a delete', async () => {
+      const { fixture } = await show();
+      tickBox().click();
+      fixture.componentInstance.open.set(false);
+      await settle(fixture);
+      fixture.componentInstance.act.set('regenerate');
+      fixture.componentInstance.open.set(true);
+      await settle(fixture);
+      expect(tickBox().checked).toBe(false);
+    });
   });
 
   it('keeps the last choice while it stays on the page, closed and reopened', async () => {

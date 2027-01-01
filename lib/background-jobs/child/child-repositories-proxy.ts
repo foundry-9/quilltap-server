@@ -31,6 +31,7 @@ import type { RepositoryContainer } from '@/lib/repositories/factory';
 import type { ChildWritePayload } from '../ipc-types';
 import { currentChange } from '@/lib/process/one-change';
 import { currentToolCall } from '@/lib/process/tool-call';
+import { withClosedFileMark } from '@/lib/process/closed-file-text';
 import { logger } from '@/lib/logger';
 import { noteStoreMadeInJob, runWithStoresMadeInJob } from '@/lib/mount-index/stores-made-in-job';
 import { getJobFolderEnsureCache, runWithJobFolderCache, type JobMoves } from './job-folder-cache';
@@ -2073,6 +2074,11 @@ function wrapRepo<T extends object>(repoKey: string, instance: T): T {
 
       if (classification === 'write') {
         const buffer = (...args: unknown[]) => {
+          // The parent makes the write outside this job's scopes, so a line takes here
+          // the mark that `ChatsRepository.addMessage` gives one in the server.
+          if (repoKey === 'chats' && key === 'addMessage' && args[1] && typeof args[1] === 'object') {
+            args[1] = withClosedFileMark(args[1]);
+          }
           // Generate the synthetic result first — for create/upsert this
           // also injects an ID into args[1] (CreateOptions), so the
           // buffered write the parent applies uses the same ID the

@@ -36,6 +36,7 @@ jest.mock('@/lib/database/backends/sqlite/client', () => ({
 import { logger } from '@/lib/logger';
 import { AbstractBaseRepository } from '@/lib/database/repositories/base.repository';
 import { ChatMessagesOps } from '@/lib/database/repositories/chats-messages.ops';
+import { isLeftOutOfRoomText } from '@/lib/schemas/chat.types';
 import type { ChatOpsContext } from '@/lib/database/repositories/chats-ops-context';
 import type { SkippedRow } from '@/lib/database/repositories/every-row';
 import type { ColumnName, SelectColumnsOptions } from '@/lib/database/repositories/select-columns';
@@ -268,27 +269,31 @@ describe('readInBatches', () => {
   });
 });
 
-describe('findWhisperTargets', () => {
+describe('findRoomTextMarks', () => {
   const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
   const SEAT = uuid(9);
 
-  it('answers the targets, no text, and a list that cannot be read as a whisper', async () => {
-    mockDb.exec('CREATE TABLE chat_messages (id TEXT PRIMARY KEY, chatId TEXT, content BLOB, targetParticipantIds TEXT)');
-    const add = (n: number, targets: string | null, chat = uuid(100)) =>
-      mockDb.prepare('INSERT INTO chat_messages VALUES (?, ?, ?, ?)').run(uuid(n), chat, Buffer.from([1]), targets);
+  it('answers the targets and the closed-file mark, no text, and a list that cannot be read as a whisper', async () => {
+    mockDb.exec('CREATE TABLE chat_messages (id TEXT PRIMARY KEY, chatId TEXT, content BLOB, targetParticipantIds TEXT, drewOnClosedFile INTEGER)');
+    const add = (n: number, targets: string | null, chat = uuid(100), drew: number | null = null) =>
+      mockDb.prepare('INSERT INTO chat_messages VALUES (?, ?, ?, ?, ?)').run(uuid(n), chat, Buffer.from([1]), targets, drew);
     add(1, null);
     add(2, '[]');
     add(3, JSON.stringify([SEAT]));
     add(4, '["' + SEAT);
     add(5, '{"to":"everyone"}');
     add(6, JSON.stringify([SEAT]), uuid(101));
+    add(7, null, uuid(100), 1);
+    add(8, null, uuid(100), 0);
     const ops = new ChatMessagesOps({ getMessagesCollection: async () => ({}) } as unknown as ChatOpsContext);
 
-    const found = await ops.findWhisperTargets(uuid(100), [1, 2, 3, 4, 5, 6].map(uuid));
+    const found = await ops.findRoomTextMarks(uuid(100), [1, 2, 3, 4, 5, 6, 7, 8].map(uuid));
 
     expect(Object.fromEntries(found.map((row) => [Number(row.id.slice(-2)), row.targetParticipantIds]))).toEqual({
-      2: [], 3: [SEAT], 4: ['unreadable'], 5: ['unreadable'],
+      2: [], 3: [SEAT], 4: ['unreadable'], 5: ['unreadable'], 7: null,
     });
+    expect(found.filter((row) => row.drewOnClosedFile).map((row) => row.id)).toEqual([uuid(7)]);
+    expect(found.filter(isLeftOutOfRoomText).map((row) => Number(row.id.slice(-2))).sort()).toEqual([3, 4, 5, 7]);
     expect(statements.filter((sql) => /content/.test(sql))).toEqual([]);
   });
 });

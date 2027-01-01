@@ -79,7 +79,7 @@ import {
   partitionMessagesIntoTurns,
   rewriteContextSummary,
   turnsFolded,
-  withoutWhispers,
+  withoutLinesLeftOut,
 } from '@/lib/chat/context-summary'
 import { runFoldPass } from '@/lib/memory/extraction'
 import { postLibrarianSummaryAnnouncement } from '@/lib/services/librarian-notifications/writer'
@@ -306,7 +306,7 @@ describe('the gate', () => {
  */
 describe('a summary folded while whispers were still turns', () => {
   const covered = (messages: Row[], chat: { lastSummaryTurn: number; summaryAnchorMessageIds: string[] }) =>
-    turnsFolded(partitionMessagesIntoTurns(withoutWhispers(messages as never)), chat)
+    turnsFolded(partitionMessagesIntoTurns(withoutLinesLeftOut(messages as never)), chat)
 
   it('folds a public line that followed a whispered opener just past the old boundary', async () => {
     // Turn 6 was opened by a whisper and answered aloud; turns 1-5 were folded.

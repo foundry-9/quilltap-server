@@ -278,7 +278,7 @@ export interface BuildContextOptions {
   /** Chat metadata */
   chat: ChatMetadataBase
   /** Existing messages in the conversation */
-  existingMessages: Array<{ role: string; content: string; id?: string; thoughtSignature?: string | null; participantId?: string | null; targetParticipantIds?: string[] | null; createdAt?: string | null; speaker?: string }>
+  existingMessages: Array<{ role: string; content: string; id?: string; thoughtSignature?: string | null; participantId?: string | null; targetParticipantIds?: string[] | null; createdAt?: string | null; speaker?: string; drewOnClosedFile?: boolean | null }>
   /** New user message being sent (optional for continue mode) */
   newUserMessage?: string
   /**

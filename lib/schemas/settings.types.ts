@@ -126,8 +126,17 @@ export type MemoryCascadeAction = z.infer<typeof MemoryCascadeActionEnum>;
 export const MemoryCascadePreferencesSchema = z.object({
   /** What to do when deleting a message with associated memories */
   onMessageDelete: MemoryCascadeActionEnum.default('ASK_EVERY_TIME'),
-  /** What to do when generating a new swipe (regenerating response) */
-  onSwipeRegenerate: MemoryCascadeActionEnum.default('DELETE_MEMORIES'),
+  /** What to do when generating a new swipe (regenerating response); `DELETE_MEMORIES` does what `REGENERATE_MEMORIES` does */
+  onSwipeRegenerate: MemoryCascadeActionEnum.default('ASK_EVERY_TIME'),
+  /**
+   * Whether the person who saved `onMessageDelete` was told that it takes the
+   * memories of the whole turn, and is followed without asking. A choice saved
+   * before 5.1 has no mark, and is asked about once more
+   * (`lib/settings/memory-cascade.ts`).
+   */
+  onMessageDeleteCoversTurn: z.boolean().default(false),
+  /** The same for `onSwipeRegenerate`. */
+  onSwipeRegenerateCoversTurn: z.boolean().default(false),
 });
 
 export type MemoryCascadePreferences = z.infer<typeof MemoryCascadePreferencesSchema>;
@@ -1016,7 +1025,9 @@ export const InstanceSettingsSchema = z.object({
   /** Memory cascade preferences for message deletion/regeneration */
   memoryCascadePreferences: MemoryCascadePreferencesSchema.default({
     onMessageDelete: 'ASK_EVERY_TIME',
-    onSwipeRegenerate: 'DELETE_MEMORIES',
+    onSwipeRegenerate: 'ASK_EVERY_TIME',
+    onMessageDeleteCoversTurn: false,
+    onSwipeRegenerateCoversTurn: false,
   }),
   /** 4.6 Private Character Rooms — user-level defaults for autonomous rooms */
   autonomousRoomSettings: AutonomousRoomSettingsSchema.default({

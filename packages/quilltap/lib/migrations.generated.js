@@ -1227,5 +1227,9 @@ module.exports = [
   {
     "id": "date-imported-chat-seats-v1",
     "description": "Main database: chats imported before 5.1 are dated by their own lines"
+  },
+  {
+    "id": "add-drew-on-closed-file-field-v1",
+    "description": "chat_messages.drewOnClosedFile (lines written after a file closed to embedding was read)"
   }
 ];

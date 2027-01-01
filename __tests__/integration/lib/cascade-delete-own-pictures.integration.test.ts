@@ -36,7 +36,6 @@ import { applyChatContinuation } from '@/lib/chat/apply-chat-continuation';
 import { EMPTY_DISGUISE_LEDGER } from '@/lib/disguises/ledger';
 import { uploadChatFile } from '@/lib/chat-files';
 import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
-import { countIndexedChatMessages, rebuildChatMessageFtsIndex } from '@/lib/database/backends/sqlite/chat-message-fts';
 import { getRawMountIndexDatabase } from '@/lib/database/backends/sqlite/mount-index-client';
 import { writeCharacterAvatarToVault } from '@/lib/file-storage/character-vault-bridge';
 import { writeLanternBackgroundToMountStore } from '@/lib/file-storage/lantern-store-bridge';
@@ -49,7 +48,6 @@ import { createIdMappingState } from '@/lib/import/quilltap-import/types';
 import { moveFile } from '@/lib/mount-index/file-ops';
 import { storeMountFile } from '@/lib/mount-index/store-file';
 import { deleteStoredFile } from '@/lib/files/delete-stored-file';
-import { buildMountBlobUrl } from '@/lib/files/mount-file-url';
 import { readStoredFileBytes } from '@/lib/files/stored-file-ref';
 import { getRepositories } from '@/lib/repositories/factory';
 import { postLibrarianAttachAnnouncement } from '@/lib/services/librarian-notifications/writer';
@@ -913,116 +911,13 @@ describe('the operator\'s profile picture', () => {
   });
 });
 
-describe('a picture that the text of a kept chat names', () => {
-  const write = (chatId: string, content: string, more: Record<string, unknown> = {}) =>
-    repos().chats.addMessage(chatId, { id: randomUUID(), type: 'message', role: 'ASSISTANT', content, attachments: [], createdAt: AT, ...more } as never);
-  const forms: Array<[string, (linkId: string) => Promise<string>]> = [
-    ['the file\'s address', async (linkId) => `/api/v1/files/${linkId}`],
-    ['the address with a query', async (linkId) => `/api/v1/files/${linkId}?action=thumbnail`],
-    ['a files.id from before 4.17', async (linkId) => {
-      const old = randomUUID();
-      await repos().docMountLinkAliases.addAliases([{ legacyFileId: old, linkId, matchedBy: 'recorded' }] as never);
-      return `/api/v1/files/${old}`;
-    }],
-    ['its place in the store', async (linkId) => {
-      const link = await linkOf(linkId);
-      return buildMountBlobUrl(link.mountPointId, link.relativePath);
-    }],
-  ];
-  it.each(forms)('by %s stays, and another goes', async (_form, addressOf) => {
-    const [named, free] = [await generateIn([chat]), await generateIn([chat])];
-    await write(await makeChat([]), `Look: ![it](${await addressOf(named)}) there.`);
-    expect(await outcome({ named, free })).toMatchObject({ offered: ['free'], gone: ['free'], success: true });
-  });
-
-  it('by its path in the vault, written by a character that keeps a seat, stays', async () => {
-    const portrait = await portraitInVault(hesper, [hesper]);
-    await repos().characters.update(hesper, { defaultImageId: portrait });
-    await write(await makeChat([hesper, await makeCharacter('Tobiah')]), `![me](${(await linkOf(portrait)).relativePath})`);
-    await expectKept({ portrait });
-  });
-
-  it.each([['the staff', { systemSender: 'librarian' }], ['a tool', { role: 'TOOL' }]])('in a line of %s, which the message index leaves out, stays', async (_who, more) => {
-    const named = await generateIn([chat]);
-    await write(await makeChat([]), `![it](/api/v1/files/${named})`, more);
-    await expectKept({ named });
-  });
-
-  it.each([
-    ['brackets in the words for it', (id: string) => `![a [fern] leaf](/api/v1/files/${id})`],
-    ['its address in angle brackets', (id: string) => `![a](</api/v1/files/${id}>)`],
-  ])('with %s, stays', async (_form, lineOf) => {
-    const named = await generateIn([chat]);
-    await write(await makeChat([]), lineOf(named));
-    await expectKept({ named });
-  });
-
-  describe('while the message index lacks lines', () => {
-    const raw = () => getRawDatabase()!;
-    /** One transaction for each step, as the server's own rebuild has. */
-    const atomically = ((step: () => unknown) => raw().transaction(step)()) as never;
-    afterEach(() => { rebuildChatMessageFtsIndex(raw(), atomically); });
-    const prepare = async () => {
-      const [named, free] = [await generateIn([chat]), await generateIn([chat])];
-      const elsewhere = await makeChat([]);
-      return { named, free, elsewhere, line: `![it](/api/v1/files/${named})` };
-    };
-
-    it('all of them: a picture that one names stays', async () => {
-      const { named, free, elsewhere, line } = await prepare();
-      await write(elsewhere, line);
-      raw().exec('DELETE FROM chat_messages_fts; DELETE FROM chat_messages_fts_map');
-      expect(await outcome({ named, free })).toMatchObject({ offered: ['free'], gone: ['free'] });
-    });
-
-    it('all of them, though its list says it has them: a picture that one names stays', async () => {
-      const { named, free, elsewhere, line } = await prepare();
-      await write(elsewhere, line);
-      raw().exec('DELETE FROM chat_messages_fts');
-      expect(await outcome({ named, free })).toMatchObject({ offered: ['free'], gone: ['free'] });
-    });
-
-    it('the later ones, because a rebuild stopped at its second step: a picture that one of them names stays', async () => {
-      const { named, free, elsewhere, line } = await prepare();
-      const early = await generateIn([chat]);
-      await write(elsewhere, `![it](/api/v1/files/${early})`);
-      const insert = raw().prepare(`INSERT INTO chat_messages (id, chatId, type, role, content, attachments, createdAt) VALUES (?, ?, 'message', 'USER', 'Rain.', '[]', ?)`);
-      raw().transaction(() => { for (let n = 0; n < 600; n++) insert.run(randomUUID(), elsewhere, AT); })();
-      await write(elsewhere, line);
-      let steps = 0;
-      expect(() => rebuildChatMessageFtsIndex(raw(), ((step: () => unknown) => {
-        if (++steps === 2) throw new Error('database or disk is full');
-        return raw().transaction(step)();
-      }) as never)).toThrow('database or disk is full');
-      expect(countIndexedChatMessages(raw())).toBe(500);
-      expect(await outcome({ named, early, free })).toMatchObject({ offered: ['free'], gone: ['free'] });
-    });
-  });
-
-  it('only in the deleted chat, or not as a picture, goes', async () => {
-    const [own, prose] = [await generateIn([chat]), await generateIn([chat])];
-    await write(chat, `![it](/api/v1/files/${own})`);
-    await write(await makeChat([]), `The address was /api/v1/files/${prose}, she said.`);
-    await expectTaken({ own, prose });
-  });
-
-  it('written after the character went stays', async () => {
-    const [named, free] = [await generateIn([chat]), await generateIn([chat])];
-    const elsewhere = await makeChat([]);
-    const drop = repos().characters.delete.bind(repos().characters);
-    jest.spyOn(repos().characters, 'delete').mockImplementationOnce(async (id: string) => {
-      await write(elsewhere, `![it](/api/v1/files/${named})`);
-      return drop(id);
-    });
-    expect(await deleteWith()).toMatchObject({ deletedImages: 1, keptImages: 1 });
-    expect([await isThere(named), await isThere(free)]).toEqual([true, false]);
-  });
-
-  it.each([['chat_messages_fts_map', 'findSaidLinesNamingPictures'], ['chat_messages', 'findUnindexedLinesWithImages']])('with %s unreadable: refused', async (table, method) => {
-    const named = await generateIn([chat]);
-    failWith(table, () => repos().chats, method);
-    await expect(deleteWith()).rejects.toMatchObject({ name: 'CascadeImagesUncheckedError' });
-    expect([characterRowIsThere(), await isThere(named)]).toEqual([true, true]);
+describe('what a line shows in its text is no use of a picture', () => {
+  it('a picture made here that a line of another chat names only in its text, and does not attach, goes', async () => {
+    const own = await generateIn([chat]);
+    await repos().chats.addMessage(await makeChat([]), {
+      id: randomUUID(), type: 'message', role: 'ASSISTANT', content: `Look: ![it](/api/v1/files/${own}) there.`, attachments: [], createdAt: AT,
+    } as never);
+    await expectTaken({ own });
   });
 });
 

@@ -71,6 +71,7 @@ import { GET as brahmaMessagesGET, POST as brahmaPOST } from '@/server/routes/v1
 import { GET as calliopeGET, POST as calliopePOST } from '@/server/routes/v1/calliope/[id]/messages/route'
 import { GET as helpGET, POST as helpPOST } from '@/server/routes/v1/help-chats/[id]/messages/route'
 import { handleStorytellerRunAction } from '@/server/routes/v1/chats/[id]/actions/storyteller'
+import { useFakeRepositories } from '@/__tests__/helpers/fake-repositories'
 
 const ID = '11111111-1111-4111-8111-111111111111'
 const SEAT = '22222222-2222-4222-8222-222222222222'
@@ -199,6 +200,8 @@ describe('a regenerate is a run like a send', () => {
     const { repos } = (globalThis as any).__ctx
     repos.chats.getMessages = async () => [said]
     repos.chats.findChatIdForMessage = async () => ID
+    // The line has no memories, so there is nothing to ask.
+    useFakeRepositories({ memories: { findBySourceMessageIds: async () => [] } })
   })
 
   it.each(WAYS)('%s: it is reported and stoppable, and a send beside it is refused', async (_name, ask) => {

@@ -44,6 +44,7 @@ import { startHistory } from '@/lib/history/manage'
 import { resolveHistoryRoute } from '@/lib/history/route'
 import { resolveHistorySourceChats } from '@/lib/history/sources'
 import type { MessageEvent } from '@/lib/schemas/types'
+import { drewOnClosedFile } from '@/lib/schemas/chat.types'
 import type { ChatSceneClose, History, HistoryFiling, HistoryOwnerKind, SceneRecordItem, SceneScope } from '@/lib/schemas/history.types'
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
@@ -207,7 +208,7 @@ async function closeLines(view: ChatLedgerView, messages: readonly MessageEvent[
       })
       continue
     }
-    if (isEstablishedFactAnnouncement(m)) {
+    if (isEstablishedFactAnnouncement(m) && !drewOnClosedFile(m)) {
       lines.push({ n: lines.length + 1, messageId: m.id, createdAt: m.createdAt ?? null, speaker: null, text: m.content ?? '', heardBy: present(m.id), public: true, kind: 'established-fact' })
       continue
     }

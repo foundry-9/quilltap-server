@@ -64,6 +64,7 @@ import { profileParams } from '@/lib/llm/cheap-llm'
 import { endedWithoutFinishReason, extractFinishReason, isTruncatedFinishReason } from '@/lib/llm/extract-finish-reason'
 import { getInstanceSettings } from '@/lib/instance-settings'
 import { getErrorMessage } from '@/lib/error-utils'
+import { whileWritingLines } from '@/lib/process/closed-file-text'
 import { currentTurnStopSignal, isCurrentTurnStopped, runWithTurnControl } from '@/lib/chat/turn-control'
 import { isCurrentRunStopped, runDetached, RunStoppedError } from '@/lib/process/stoppable-runs'
 import { loadSpeakerNames, nameInForce } from '@/lib/chat/speaker-names'
@@ -201,7 +202,9 @@ export async function handleHelpChatMessage(
 
       try {
         // A run the operator or the lock can stop: what streamed is kept as the reply.
-        await runWithTurnControl(chatId, turn, { label: 'help-chat', close: () => safeClose(controller) })
+        // The answers to one question are one scope, for the mark of a line that drew on
+        // a file closed to embedding: each helper reads what the one before it said.
+        await runWithTurnControl(chatId, () => whileWritingLines(turn), { label: 'help-chat', close: () => safeClose(controller) })
       } catch (error) {
         logger.error('Help chat message error', {
           chatId,

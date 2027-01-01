@@ -42,6 +42,8 @@ Read before adding or changing a tool in `lib/tools/`, a tool executor entry poi
 
 ## Tool permits: `resolveToolPermit`
 
+**A tool that gives the text of a store's file names the file to `noteFileText`** (`lib/mount-index/closed-file-text.ts`), in the function that reads it: a whole file, an excerpt, a matching line, a caption or a description. When the file is closed to embedding (`embed: false`), or nobody can say whether it is, the lines of the turn from there on are marked ([salon-turn.md](salon-turn.md)). Use `noteTextOfUnknownFiles` where the files cannot be named, as `run_sql` does. A search by meaning needs no call, because closed files never reach its answer. A new built-in tool either does this or is listed with what it gives instead in `__tests__/unit/architecture/closed-file-text.test.ts`, which fails on a tool it does not know.
+
 **Every tool call passes `resolveToolPermit`** (`lib/tools/effects.ts`): the seat's offered set for the turn (`buildTools` returns it as `offer`; `OPERATOR_TOOL_OFFER` for operator runs), operator-surface-only tools, then the effect ceiling. A loop started from a turn (Carina, Brahma) inherits that turn's `effectCeiling`. A new executor entry point sets `toolOffer` (`tool-permit-chokepoint.test.ts`).
 
 ## Who sees a tool result: `computeToolMessageTargets`

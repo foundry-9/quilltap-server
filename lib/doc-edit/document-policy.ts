@@ -171,6 +171,26 @@ export const DIAGRAM_FILE_POLICY: DocumentPolicy = {
 };
 
 /**
+ * Whether a file is closed to embedding by what was asked for it, and not only by its
+ * type. A diagram (`.svg`, `.mmd`, …) is never embedded because its source is code
+ * ({@link DIAGRAM_FILE_POLICY}), which nobody asked for; one that characters may not
+ * read either is closed like any other.
+ */
+export function isClosedToEmbeddingByRequest(
+  link: { relativePath: string; allowEmbed?: boolean; allowCharacterRead?: boolean },
+): boolean {
+  if (link.allowEmbed !== false) return false;
+  return link.allowCharacterRead === false || !isDiagramFilePath(link.relativePath);
+}
+
+/**
+ * Whether a picture is closed to embedding by more than its type, so that Quilltap
+ * does not send it to a vision model of its own accord. That an `.svg` is never
+ * embedded as code says nothing of the picture ({@link isClosedToEmbeddingByRequest}).
+ */
+export const isPictureClosed = isClosedToEmbeddingByRequest;
+
+/**
  * The policy of the file at `relativePath`: the one door for the link flags.
  *
  *   - Under a store's `Disguises/` folder (any depth, any file type): closed

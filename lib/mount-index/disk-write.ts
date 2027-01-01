@@ -21,7 +21,7 @@
  *
  * In place, somebody who reads the file during the write can see part of it, and a
  * server that stops leaves the safety copy as the whole text: a dot-file ending
- * `.qtkeep` (`write-leftovers.ts`), which nothing in Quilltap deletes. In a folder
+ * `.qtkeep` (`write-leftovers.ts`), which Quilltap never deletes by itself. In a folder
  * that takes no new files there is no such copy, so there a stop during the write
  * can still lose the text.
  *
@@ -46,7 +46,7 @@ import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { FileOpError, type FileOpErrorCode } from './file-op-error';
 import { foldDiskPath } from './same-disk-file';
 import { applyDiskTimes, birthtimeIsSettable } from './sync/apply-disk';
-import { safetyCopyPathFor, temporaryFilesInUse } from './write-leftovers';
+import { noteLeftBehind, safetyCopyPathFor, saveFilesInUse } from './write-leftovers';
 
 const logger = createServiceLogger('MountIndex:DiskWrite');
 
@@ -238,7 +238,7 @@ async function replaceWhole(target: string, old: Stats | null, bytes: string | U
     expectSha256,
     onTemp: (temp) => {
       temps.push(path.basename(temp));
-      temporaryFilesInUse().add(path.basename(temp));
+      saveFilesInUse().add(path.basename(temp));
     },
     ...(old ? { mode: old.mode & 0o7777, exactMode: true } : {}),
     ...(old && process.platform !== 'win32' ? { owner: { uid: old.uid, gid: old.gid } } : {}),
@@ -252,7 +252,7 @@ async function replaceWhole(target: string, old: Stats | null, bytes: string | U
       mtime = (await fs.stat(temp)).mtime.getTime();
     },
   }).finally(() => {
-    for (const temp of temps) temporaryFilesInUse().delete(temp);
+    for (const temp of temps) saveFilesInUse().delete(temp);
   });
   logger.debug('Replaced a file on disk by a new one', { target, wasThere: old !== null, bytes: bytes.length });
   return mtime;
@@ -279,7 +279,14 @@ async function createFile(target: string, bytes: string | Uint8Array): Promise<n
 }
 
 /** The old text of a file about to be written in place: in a copy beside it, or in memory. */
-type OldText = { copy: string } | { held: Buffer };
+type OldText = { copy: string; dropped?: true } | { held: Buffer };
+
+/** The write is over, so a safety copy that is still there is a leftover now, which the store's page shows. */
+function letGoOfCopy(kept: OldText | undefined): void {
+  if (!kept || !('copy' in kept)) return;
+  saveFilesInUse().delete(path.basename(kept.copy));
+  if (!kept.dropped) noteLeftBehind(kept.copy);
+}
 
 /**
  * The copy is written byte by byte and not cloned by the disk, so that it has room
@@ -290,6 +297,8 @@ type OldText = { copy: string } | { held: Buffer };
 async function keepOldText(target: string, file: fs.FileHandle, { mode }: Stats): Promise<OldText> {
   const copy = safetyCopyPathFor(target);
   let to: fs.FileHandle | undefined;
+  // Until the write is over (`letGoOfCopy`), so that nobody takes it for one that a crash left.
+  saveFilesInUse().add(path.basename(copy));
   try {
     to = await fs.open(copy, 'wx', mode & 0o7777);
     let at = 0;
@@ -301,6 +310,7 @@ async function keepOldText(target: string, file: fs.FileHandle, { mode }: Stats)
     await to.close();
     return { copy };
   } catch (err) {
+    saveFilesInUse().delete(path.basename(copy));
     if (to !== undefined) {
       await to.close().catch(() => undefined);
       await fs.rm(copy, { force: true }).catch(() => undefined);
@@ -409,9 +419,10 @@ async function writeInPlace(target: string, bytes: string | Uint8Array, options:
     const file = await fs.open(target, 'r+').catch((err: unknown) => {
       throw TAKES_NO_FILES.has(codeOf(err)) ? notWritable(target, { onEntry, names }, err) : err;
     });
+    let kept: OldText | undefined;
     try {
       const before = await file.stat();
-      const kept = await keepOldText(target, file, before);
+      kept = await keepOldText(target, file, before);
       let isAsCopied: boolean;
       try {
         await check?.();
@@ -433,6 +444,7 @@ async function writeInPlace(target: string, bytes: string | Uint8Array, options:
       logger.debug('Wrote a file in place', { target, names: before.nlink, bytes: data.length, copied: 'copy' in kept });
       return { inPlace: true, mtime };
     } finally {
+      letGoOfCopy(kept);
       await file.close().catch(() => undefined);
     }
   }
@@ -515,7 +527,7 @@ async function putBack(target: string, file: fs.FileHandle, before: Stats, data:
 /** The copy has done its work: the file was read again, and holds one of its two texts whole. */
 async function dropCopy(kept: OldText): Promise<void> {
   if (!('copy' in kept)) return;
-  await fs.unlink(kept.copy).catch((err: unknown) => {
+  await fs.unlink(kept.copy).then(() => { kept.dropped = true; }, (err: unknown) => {
     logger.warn('The safety copy of a save that has ended could not be removed; it is not needed any more', {
       copy: kept.copy, error: getErrorMessage(err),
     });

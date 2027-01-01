@@ -51,7 +51,7 @@ export async function handleCarinaMemoryExtraction(job: BackgroundJob): Promise<
     lastAttempt: job.attempts >= job.maxAttempts,
   });
   if (!result) {
-    logger.info('[CarinaMemoryExtraction] Carina message has no answer text; skipping', {
+    logger.info('[CarinaMemoryExtraction] Nothing of the Carina message is to be remembered; skipping', {
       jobId: job.id,
       chatId: payload.chatId,
       carinaMessageId: payload.carinaMessageId,

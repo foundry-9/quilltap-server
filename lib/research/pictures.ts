@@ -50,6 +50,7 @@ import { listUserGallery } from '@/lib/photos/user-gallery-service'
 import { listChatGallery } from '@/lib/photos/chat-gallery'
 import { parseKeptImageFrontmatter } from '@/lib/photos/keep-image-markdown'
 import { unreadStoresNote } from '@/lib/mount-index/unread-stores'
+import { noteFileText } from '@/lib/mount-index/closed-file-text'
 import { isInAlbum, searchAlbums } from '@/lib/photos/album-places'
 import { isCharacterAlbumRelativePath } from '@/lib/photos/photos-paths'
 import { resolveCharacterRef } from './characters'
@@ -559,6 +560,7 @@ export async function lookupPictures(
     }
   }
 
+  await noteFileText(page.flatMap((c) => stored.get(c.linkId)?.link ?? []), 'lookup_pictures')
   const characterNames = await characterNameMap()
   const records: string[] = []
   for (const c of page) {

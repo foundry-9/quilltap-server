@@ -19,6 +19,7 @@ import { detectNativeText, mimeForExtension } from '@/lib/mount-index/path-utils
 import { writeDocToolBlob } from '@/lib/file-storage/doc-tool-blob-bridge';
 import { FileOpError, storeShutForCharacter } from '@/lib/mount-index/file-op-error';
 import { guardStoreWriteById } from '@/lib/mount-index/store-write-guard';
+import { noteFileText } from '@/lib/mount-index/closed-file-text';
 import { ownVaultCoreRefusal } from '@/lib/characters/vault/core-guard';
 import { getRepositories } from '@/lib/repositories/factory';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
@@ -51,6 +52,7 @@ import {
   docStoreUriFor,
   buildDocStoreUriResolver,
   linkChangesPendingInTurn,
+  noteTextShown,
   resolveActorOrigin,
 } from './shared';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -533,6 +535,7 @@ export async function handleReadBlob(
     if (own.refusal) return { success: false, error: `Blob not found: ${target.path}` };
   }
 
+  await noteTextShown({ mountPointId: mp.id, relativePath: meta.relativePath }, 'doc_read_blob');
   const result: DocReadBlobOutput = {
     mount_point: mp.name,
     relative_path: meta.relativePath,
@@ -601,6 +604,8 @@ export async function handleListBlobs(
     await repos.docMountBlobs.listByMountPoint(mp.id, folder ? { folder } : {}),
     context
   );
+  // A listing quotes a file by its description.
+  await noteFileText(metas.filter((m) => m.description).map((m) => ({ mountPointId: mp.id, relativePath: m.relativePath })), 'doc_list_blobs');
   const uriResolver = await buildDocStoreUriResolver();
   const result: DocListBlobsOutput = {
     mount_point: mp.name,

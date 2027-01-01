@@ -16,7 +16,6 @@ import {
   PicturesUncheckedError,
   type OwnedPicture,
 } from '@/lib/files/files-of-deleted-chats'
-import { pictureLineReader } from '@/lib/files/pictures-in-lines'
 import { forEachRow } from '@/lib/utils/for-each-row'
 import type { ChatMetadata } from '@/lib/schemas/types'
 import { toError } from '@/lib/error-utils'
@@ -121,9 +120,8 @@ export async function getCascadeDeletePreview(
   let imagesUnchecked: string | null = null
   try {
     // Asked twice: a portrait that one of the chats uses as well goes only with the chat.
-    const readLines = pictureLineReader(repos)
-    const alone = await findPicturesOnlyIn({ chatIds: [], characterId }, repos, readLines)
-    const withChats = chatIds.length > 0 ? await findPicturesOnlyIn({ chatIds, characterId }, repos, readLines) : alone
+    const alone = await findPicturesOnlyIn({ chatIds: [], characterId }, repos)
+    const withChats = chatIds.length > 0 ? await findPicturesOnlyIn({ chatIds, characterId }, repos) : alone
     const aloneIds = new Set(alone.map(image => image.linkId))
     exclusiveCharacterImages = alone
     exclusiveChatImages = withChats.filter(image => !aloneIds.has(image.linkId))
@@ -164,7 +162,6 @@ async function deleteOwnedImages(
   deleted: { characterId: string; chatIds: readonly string[]; keptChatIds: readonly string[] },
 ): Promise<Pick<CascadeDeleteResult, 'deletedImages' | 'keptImages' | 'imagesUnchecked'>> {
   const { characterId } = deleted
-  const readLines = pictureLineReader(getRepositories())
   const batches = Array.from(
     { length: Math.ceil(images.length / IMAGES_PER_CHECK) },
     (_, n) => images.slice(n * IMAGES_PER_CHECK, (n + 1) * IMAGES_PER_CHECK),
@@ -178,7 +175,7 @@ async function deleteOwnedImages(
     if (imagesUnchecked !== null) return
     let still: OwnedPicture[] = []
     try {
-      const asked = await picturesStillOnlyIn(batch, deleted, readLines, getRepositories())
+      const asked = await picturesStillOnlyIn(batch, deleted, getRepositories())
       still = asked.still
       goneImages += asked.gone
     } catch (error) {

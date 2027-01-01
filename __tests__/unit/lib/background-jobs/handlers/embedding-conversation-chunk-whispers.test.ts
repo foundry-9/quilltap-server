@@ -113,7 +113,7 @@ function makeRepos(chunk: ReturnType<typeof storedChunk>) {
     chats: {
       findById: jest.fn().mockResolvedValue(chat),
       getMessages: jest.fn().mockResolvedValue(events),
-      findWhisperTargets: jest.fn(async (_chatId: string, ids: readonly string[]) =>
+      findRoomTextMarks: jest.fn(async (_chatId: string, ids: readonly string[]) =>
         events
           .filter(e => ids.includes(e.id) && e.targetParticipantIds !== undefined)
           .map(e => ({ id: e.id, targetParticipantIds: e.targetParticipantIds ?? null }))),
@@ -180,7 +180,7 @@ describe('conversation chunk embedding — the room\'s view (#698)', () => {
 
     expect(mockEmbed.mock.calls[0][0]).toBe(chunk.content)
     expect(repos.chats.getMessages).not.toHaveBeenCalled()
-    expect(repos.chats.findWhisperTargets).toHaveBeenCalledWith('chat-1', chunk.messageIds)
+    expect(repos.chats.findRoomTextMarks).toHaveBeenCalledWith('chat-1', chunk.messageIds)
   })
 
   it('gives a chunk of nothing but whispers no embedding, dropping the vector it had', async () => {

@@ -207,7 +207,7 @@ S8.P22 moves the check inside the transaction.
 
 - If the safety copy cannot be made because the disk is full, nothing has been touched and the save fails.
 - If putting it back fails, the copy stays and the error names it.
-- After a crash the copy stays too, as a dot-file ending `.qtkeep`. The next scan logs it. Nothing deletes it.
+- After a crash the copy stays too, as a dot-file ending `.qtkeep`. The next scan logs it. Nothing deletes it but a person (the ruling of 2027-01-01, below).
 - A replaced file is a new file to the operating system. It loses extended attributes, such as Finder tags. Its creation date is set back where the system allows, with the same two steps as `sync/apply-disk.ts`.
 
 ### 5.2 The path types
@@ -1220,3 +1220,5 @@ Left as they are:
 By hand, not done yet: save a file in a folder store that is open in another editor (§7).
 
 Added at the landing by the coordinator (2026-12-31), after the last reading: a name that is not Markdown and cannot be looked at now counts when every name of a file is asked for (`names-on-disk.ts`, `unreadFiles`), so the guard of the other names refuses for any file type; a refusal for what a hard link reaches is a `ReachesElsewhereError`, and a character's tool is given a sentence without the other store's name or a path in it; the sentences on a leftover `.qtwrite` say that it is the only copy when the first save of a new file was cut off. Filed as left: #1501 (theme drafts), #1502 (the Console's save-output), #1503 (names in a store that cannot be reached when a file is closed), #1504 (the other cases listed above). The check by hand was made on a clone of the scratch copy: a save over a file another program held open, a save after another editor's, a hard-linked pair, and a hard link into a store that was switched off and on again.
+
+**Ruling by the owner (2027-01-01): show the leftovers in the app.** Quilltap still deletes no `.qtwrite` or `.qtkeep` file by itself. The store's page in the Scriptorium lists them, each with **Keep as a file** and **Remove** (`lib/mount-index/store-leftovers.ts`; `?action=leftovers`, `remove-leftover` and `keep-leftover` on `/api/v1/mount-points/[id]`). Putting the old text back over the document is not offered: a safety copy that was itself cut off holds less than its document, and nothing in it says so. A safety copy in use is now in the same account as a temporary file in use (`saveFilesInUse`).

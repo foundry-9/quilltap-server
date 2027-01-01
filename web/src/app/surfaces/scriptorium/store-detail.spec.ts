@@ -10,12 +10,14 @@ import { StoreDetail } from './store-detail';
 import { button, buttons, dialog, field, mountScriptorium, store, text, type } from './spec-harness';
 
 const RECORD = 'GET /api/v1/mount-points/s1';
+const LEFTOVERS = 'GET /api/v1/mount-points/s1?action=leftovers';
 
 async function show(fields: Partial<DocumentStore> = {}, more: Record<string, RouteAnswer> = {}) {
   let row = store(fields);
   const routes: Record<string, RouteAnswer> = {
     [RECORD]: () => ({ mountPoint: row }),
     'GET /api/v1/mount-points/s1/files': { files: [], folders: [] },
+    [LEFTOVERS]: { leftovers: [], notShown: 0, notRead: 0, lookedAt: null },
     'PATCH /api/v1/mount-points/s1': ({ body }) => ({ mountPoint: (row = { ...row, ...(body as object) }) }),
     ...more,
   };
@@ -94,6 +96,15 @@ describe('qt-store-detail', () => {
     const { element } = await show({ enabled: false, lastScannedAt: null });
     expect(element.querySelector('.qt-badge-disabled')!.getAttribute('title')).toContain('not to be read just yet');
     expect(text(element.querySelector('.qt-alert-warning'))).toContain('has not been scanned here yet');
+  });
+
+  it.each<[string, Partial<DocumentStore>, number]>([
+    ['a folder that has been scanned', { lastScannedAt: '2026-12-01T00:00:00.000Z', enabled: false }, 1],
+    ['a folder that no scan has finished, and is frozen', { lastScannedAt: null, enabled: false }, 0],
+    ['a database', { mountType: 'database' }, 0],
+  ])('asks what interrupted saves left only where it may look: %s', async (_store, fields, asked) => {
+    const { requests } = await show(fields);
+    expect(requests.filter(({ url }) => url.endsWith('action=leftovers'))).toHaveLength(asked);
   });
 
   it('keeps the dialog when the name is refused', async () => {

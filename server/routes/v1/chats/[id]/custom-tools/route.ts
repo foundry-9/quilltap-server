@@ -81,6 +81,7 @@ import {
 import { API } from '@/lib/api/contract';
 import { customToolRunSchema } from '@/lib/api/contract/schemas/chats';
 import { isReadFailure, isUnreadableError } from '@/lib/database/repository-errors';
+import { whileWritingLines } from '@/lib/process/closed-file-text';
 
 const HANDLER = 'api.v1.chats.custom-tools';
 
@@ -513,7 +514,8 @@ async function handleRun(
   // publish exactly that: the human's hand on the scale, from which a character
   // could infer the roll was arranged. The deal itself is the shared run
   // service's (lib/pascal/run-service.ts).
-  const outcome = await runCustomTool({
+  // A scope of its own, for the mark of an outcome that drew on a file closed to embedding.
+  const outcome = await whileWritingLines(() => runCustomTool({
     userId: ctx.user.id,
     chatId: id,
     chat,
@@ -527,7 +529,7 @@ async function handleRun(
     // The operator set this run's parameters themselves; it is never held.
     mayHold: false,
     callerParticipantId: null,
-  });
+  }));
 
   if (outcome.ok === 'vetoed') {
     // Unreachable (`mayHold: false`), but a veto is never an error to report.

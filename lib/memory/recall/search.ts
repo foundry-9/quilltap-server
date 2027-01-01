@@ -142,6 +142,8 @@ export interface SearchMemoriesOptions extends RecallSearchOptions {
   /** Extra embedding probes (≤ 2): each one's top-K joins the pool, a row keeping its best cosine. */
   probes?: readonly string[]
   embeddingMemo?: EmbeddingMemo
+  /** Leave `text` unembedded: the search goes by its words. */
+  skipEmbedding?: boolean
 }
 
 /**
@@ -162,6 +164,7 @@ export async function searchMemories(
       text,
       embeddingMemo: options.embeddingMemo,
       probes: options.probes,
+      skipEmbedding: options.skipEmbedding,
     },
     trace,
   )

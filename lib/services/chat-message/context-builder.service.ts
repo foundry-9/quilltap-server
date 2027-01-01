@@ -807,12 +807,12 @@ const TOOL_RESULT_SPEAKER = 'System'
  * character, by the name it went by then.
  */
 export function buildConversationMessages(
-  existingMessages: Array<{ type: string; role?: string; content?: string; id?: string; thoughtSignature?: string | null; participantId?: string | null; targetParticipantIds?: string[] | null; createdAt?: string; speaker?: string }>,
+  existingMessages: Array<{ type: string; role?: string; content?: string; id?: string; thoughtSignature?: string | null; participantId?: string | null; targetParticipantIds?: string[] | null; createdAt?: string; speaker?: string; drewOnClosedFile?: boolean | null }>,
   isMultiCharacter: boolean,
   toolResultVerbatimTurns: number = DEFAULT_TOOL_RESULT_VERBATIM_TURNS,
   reader?: { participantId: string; names: SpeakerNames },
 ): {
-  conversationMessages: Array<{ role: string; content: string; id?: string; thoughtSignature?: string | null; participantId?: string | null; targetParticipantIds?: string[] | null; createdAt?: string; speaker?: string }>
+  conversationMessages: Array<{ role: string; content: string; id?: string; thoughtSignature?: string | null; participantId?: string | null; targetParticipantIds?: string[] | null; createdAt?: string; speaker?: string; drewOnClosedFile?: true }>
   messagesWithParticipants?: MessageWithParticipant[]
 } {
   // Filtered sequence: only type=message, roles USER/ASSISTANT/TOOL.
@@ -849,6 +849,8 @@ export function buildConversationMessages(
             content: renderToolResultContent(toolData, assistantAfter[i], toolResultVerbatimTurns, ranByAnother(msg)),
             id: msg.id,
             speaker: TOOL_RESULT_SPEAKER,
+            // Recall does not search on it.
+            ...(msg.drewOnClosedFile ? { drewOnClosedFile: true as const } : {}),
           }
         } catch {
           return null
@@ -868,6 +870,7 @@ export function buildConversationMessages(
         // When it was said: a line carries the name its seat went by then.
         ...(msg.createdAt ? { createdAt: msg.createdAt } : {}),
         ...(msg.speaker ? { speaker: msg.speaker } : {}),
+        ...(msg.drewOnClosedFile ? { drewOnClosedFile: true as const } : {}),
       }
     })
     .filter((msg): msg is NonNullable<typeof msg> => msg !== null)
@@ -1155,7 +1158,7 @@ export function establishedFactRowIds(rows: ReadonlyArray<StoredRow & { isEstabl
  */
 export async function buildMessageContext(
   options: BuildMessageContextOptions,
-  storedMessages: Array<{ type: string; role?: string; content?: string; opaqueContent?: string | null; id?: string; swipeGroupId?: string | null; swipeIndex?: number | null; thoughtSignature?: string | null; participantId?: string | null; targetParticipantIds?: string[] | null; createdAt?: string; attachments?: string[] | null; systemSender?: string | null; systemKind?: string | null; customAnnouncer?: CustomAnnouncer | null; isEstablishedFact?: boolean | null }>,
+  storedMessages: Array<{ type: string; role?: string; content?: string; opaqueContent?: string | null; id?: string; swipeGroupId?: string | null; swipeIndex?: number | null; thoughtSignature?: string | null; participantId?: string | null; targetParticipantIds?: string[] | null; createdAt?: string; attachments?: string[] | null; systemSender?: string | null; systemKind?: string | null; customAnnouncer?: CustomAnnouncer | null; isEstablishedFact?: boolean | null; drewOnClosedFile?: boolean | null }>,
   attachmentsToSend: unknown[]
 ): Promise<MessageContextResult> {
   const {

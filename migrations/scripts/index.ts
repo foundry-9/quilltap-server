@@ -361,6 +361,8 @@ import { closeOtherTextByFrontmatterMigration } from './close-other-text-by-fron
 import { addCreatedAtIndexesMigration } from './add-created-at-indexes-v1';
 // Main database: chats imported before 5.1 are dated by their own lines
 import { dateImportedChatSeatsMigration } from './date-imported-chat-seats-v1';
+// chat_messages.drewOnClosedFile (lines written after a file closed to embedding was read)
+import { addDrewOnClosedFileFieldMigration } from './add-drew-on-closed-file-field-v1';
 // Impersonated lines: impersonationVoiceRewrite (on/off) → impersonationVoiceMode (off / ask / always)
 import { impersonationVoiceModeMigration } from './impersonation-voice-mode';
 // Add textReplacementsEnabled column to chat_settings (Layer 1.5 master toggle)
@@ -1195,6 +1197,8 @@ export const migrations: Migration[] = [
   addCreatedAtIndexesMigration,
   // Main database: chats imported before 5.1 are dated by their own lines (seats, lastMessageAt)
   dateImportedChatSeatsMigration,
+  // chat_messages.drewOnClosedFile (lines written after a file closed to embedding was read)
+  addDrewOnClosedFileFieldMigration,
 ];
 
 export {
@@ -1724,5 +1728,6 @@ export {
   closeOtherTextByFrontmatterMigration,
   addCreatedAtIndexesMigration,
   dateImportedChatSeatsMigration,
+  addDrewOnClosedFileFieldMigration,
 };
 

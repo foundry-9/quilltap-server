@@ -20,6 +20,7 @@
  */
 
 import { type BackgroundJob, type MessageEvent } from '@/lib/schemas/types';
+import { drewOnClosedFile } from '@/lib/schemas/chat.types';
 import { admitConfirmedText } from '@/lib/memory/admission';
 import type { MemoryCandidateInput } from '@/lib/memory/candidate';
 import { isEstablishedFactAnnouncement } from '@/lib/chat/established-fact';
@@ -90,6 +91,12 @@ export async function handleEstablishedFactMemories(job: BackgroundJob): Promise
   }
   const fact = message.content.trim();
   if (!fact) return;
+  if (drewOnClosedFile(message)) {
+    logger.debug('[EstablishedFactMemories] The fact drew on a file closed to embedding; no memory is made of it', {
+      jobId: job.id, chatId: payload.chatId, messageId: message.id,
+    });
+    return;
+  }
 
   // Every LLM seat that is not removed. Absent and silent seats know it too;
   // a user-controlled seat is the operator's, and forms no memory here.

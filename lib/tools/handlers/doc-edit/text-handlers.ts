@@ -49,6 +49,7 @@ import { createDocument, pathTaken, pictureWithoutText, readDocument, readDocume
 import { BINARY_CONTENT_FILE_TYPES, detectNativeText, svgFitsAsTextDocument } from '@/lib/mount-index/path-utils';
 import { diskPathOf, indexedEntryPathAt, indexedPlaceOf, openFolder, type IndexedPlace } from '@/lib/mount-index/indexed-place';
 import { foldStorePath, isInsideStoreFolder } from '@/lib/mount-index/store-path-fold';
+import { noteFileText, type GivenFile } from '@/lib/mount-index/closed-file-text';
 import type { DocMountFileLinkWithContent } from '@/lib/schemas/mount-index.types';
 import { compilePathGlob } from '@/lib/doc-edit/path-glob';
 // Imported from the module, not the barrel: the canonical-path rule is the
@@ -82,6 +83,7 @@ import {
   assertSomethingAt,
   isNothingThere,
   readOrNotFound,
+  noteTextShown,
 } from './shared';
 import { truncateText } from '@/lib/utils/truncate-text';
 import { insertAtEdge } from '@/lib/doc-edit/markdown-parser';
@@ -296,6 +298,7 @@ export async function handleReadFile(
         throw error;
       });
       if (blob?.source === 'blob-text') {
+        await noteTextShown(resolved, 'doc_read_file');
         return derivedTextResult(input, uri, blob);
       }
     }
@@ -317,6 +320,7 @@ export async function handleReadFile(
     if (!picture) return answerFileNotFound(resolved);
     const { description, ...facts } = picture;
     if (description !== null) {
+      await noteTextShown(resolved, 'doc_read_file');
       return derivedTextResult(input, uri, { ...facts, content: description, source: 'blob-text' }, 'description');
     }
     logger.info('doc_read_file: the file is kept as a picture and has no text to read', { path: input.path, scope });
@@ -327,6 +331,7 @@ export async function handleReadFile(
         `and has no text to read: no SVG code, record or description can be shown for it. It cannot be edited as text.`,
     };
   }
+  await noteTextShown(resolved, 'doc_read_file', ...(read.source === 'blob-text' ? [] : [read.content]));
   // An .svg kept as a picture has no readable code, only its record.
   if (read.source === 'blob-text') return derivedTextResult(input, uri, read);
   const { mtime, size } = read;
@@ -603,6 +608,8 @@ export async function handleWriteFile(
   }
 
   const writtenUri = await uriForResolvedPath(resolved);
+  // The Librarian's note shows the new text, or what changed in the old one.
+  await noteTextShown(resolved, 'doc_write_file', contentToWrite, ...(previousContent === null ? [] : [previousContent]));
 
   const announceScope = scope as 'project' | 'document_store' | 'general';
   const displayTitle = path.basename(input.path);
@@ -727,6 +734,7 @@ export async function handleStrReplace(
   );
 
   const { mtime } = await writeDocument(resolved, newContent, readMtime, { mergeBase: content });
+  await noteTextShown(resolved, 'doc_str_replace', content, newContent);
 
   const lineNumber = getLineNumber(content, matchResult.index);
 
@@ -843,6 +851,7 @@ export async function handleInsertText(
   );
 
   const { mtime } = await writeDocument(resolved, newContent, readMtime, { mergeBase: content });
+  await noteTextShown(resolved, 'doc_insert_text', content, newContent);
 
   const lineNumber = getLineNumber(newContent, insertOffset);
 
@@ -909,6 +918,10 @@ async function grepDocuments(
   const maxResults = Math.min(input.max_results || 100, 500);
   const contextLines = input.context_lines || 0;
   const matches: DocGrepMatch[] = [];
+  /** The files a match was found in, which the answer quotes. */
+  const quoted: GivenFile[] = [];
+  /** The store being searched; undefined in the legacy project directory. */
+  let searchedStoreId: string | undefined;
   let unreadStores: string[] = [];
 
   // Build search pattern
@@ -943,6 +956,7 @@ async function grepDocuments(
     try {
       // An item file's glyph SVG is never searched or shown (line for line).
       const content = hideGlyphSvg(storePath, await fs.readFile(absolutePath, 'utf-8'));
+      const found = matches.length;
 
       // For diacritics normalization, we need custom matching
       if (input.normalize_diacritics !== false && !input.is_regex) {
@@ -1002,6 +1016,7 @@ async function grepDocuments(
           searchPattern.lastIndex = 0; // Reset for next line test
         }
       }
+      if (matches.length > found) quoted.push({ mountPointId: searchedStoreId, relativePath: storePath, text: content });
     } catch {
       // Skip files that can't be read
     }
@@ -1088,6 +1103,7 @@ async function grepDocuments(
     if (matches.length >= maxResults) return;
     // An item file's glyph SVG is never searched or shown (line for line).
     const content = hideGlyphSvg(displayPath, rawContent);
+    const found = matches.length;
     if (input.normalize_diacritics !== false && !input.is_regex) {
       const normalizedMatches = findAllMatches(content, input.query, {
         caseSensitive: input.case_sensitive ?? false,
@@ -1133,6 +1149,7 @@ async function grepDocuments(
         searchPattern.lastIndex = 0;
       }
     }
+    if (matches.length > found) quoted.push({ mountPointId: searchedStoreId, relativePath: displayPath, text: content });
   };
 
   // Search document store mount points. Translate the reserved self-token to
@@ -1172,6 +1189,7 @@ async function grepDocuments(
       const isOwnVaultCore = ownVaultEntryFilter(mp);
       const isBlocked = (rel: string) => isClosed(rel) || isOwnVaultCore(rel, 'file');
       const makeUri = (relPath: string) => uriResolver.uriForMount(mp.name, mp.id, relPath);
+      searchedStoreId = mp.id;
       if (mp.mountType === 'database') {
         const repos = getRepositories();
         const documents = await repos.docMountDocuments.findByMountPointId(mp.id);
@@ -1246,6 +1264,7 @@ async function grepDocuments(
       });
       const { getFilesDir } = await import('@/lib/paths');
       const projectDir = path.join(getFilesDir(), context.projectId);
+      searchedStoreId = undefined;
       try {
         await fs.access(projectDir);
         await walkAndSearch(projectDir, '[project]');
@@ -1262,6 +1281,7 @@ async function grepDocuments(
     logger.debug('doc_grep: left Disguises/ matches out for a character', { dropped: matches.length - visibleMatches.length });
     matches.splice(0, matches.length, ...visibleMatches);
   }
+  await noteFileText(quoted.filter((file) => !isHiddenFromCharacterCaller(file.relativePath, context)), 'doc_grep');
 
   const result: DocGrepOutput = {
     matches,

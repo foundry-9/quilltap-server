@@ -114,6 +114,13 @@ it('admits one MANUAL memory per non-removed LLM seat, absent and silent include
   })
 })
 
+it('makes no memory of a fact that drew on a file closed to embedding', async () => {
+  const [fact] = await repos.container.chats.getMessages('chat-1')
+  repos.mocks.chats.getMessages.mockResolvedValue([{ ...fact, drewOnClosedFile: true } as never])
+  await handleEstablishedFactMemories(job())
+  expect(written).toEqual([])
+})
+
 describe('a seat that misses out for a passing reason (L065)', () => {
   it('stops no other; the job fails, and the retry admits it and counts nobody twice', async () => {
     embeddingErrors = { 'c-alice': 'Request timed out.' }

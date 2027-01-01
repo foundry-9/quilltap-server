@@ -16,6 +16,7 @@ import { randomUUID } from 'node:crypto';
 import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
+import { withClosedFileMark } from '@/lib/process/closed-file-text';
 import type { MessageEvent } from '@/lib/schemas/types';
 
 export interface PostCarinaResponseParams {
@@ -51,7 +52,8 @@ export async function postCarinaResponse(
     const targetParticipantIds =
       params.whisper && params.askerParticipantId ? [params.askerParticipantId] : null;
 
-    const message: MessageEvent = {
+    // Marked here and not only by the write: the asker's turn goes on with this object.
+    const message: MessageEvent = withClosedFileMark({
       type: 'message',
       id: messageId,
       role: 'ASSISTANT',
@@ -66,7 +68,7 @@ export async function postCarinaResponse(
       systemKind: 'carina-response',
       targetParticipantIds,
       carinaMeta: { answererId: params.answererId, question: params.question },
-    };
+    });
 
     await repos.chats.addMessage(params.chatId, message);
 

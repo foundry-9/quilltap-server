@@ -854,14 +854,14 @@ Departures from §5.4, and additions:
 - **A picture that is moved after the check stays**: `deleteStoredFile` takes `onlyAt`.
 - Reset Built-in Characters goes on when a built-in is already gone.
 
-- **The operator's profile picture and the text of other chats' lines protect a picture** (two rules §5.4 lacks). The profile is asked by the rule and by the delete door, which now refuses such a file for every delete, names the use, and clears the profile when the person goes ahead. What a text names is the chat gallery's rule, moved to `lib/files/picture-references.ts` and shared; it now also reads an address with a pair of parentheses or an escaped character in the file name. It reads brackets in the alt text and an address in angle brackets as well. Lines are found through the message index, and the ones that are not in it (staff, tools, and any it lacks because a rebuild stopped part-way) are decoded a thousand at a time.
+- **The operator's profile picture protects a picture** (a rule §5.4 lacks). The profile is asked by the rule and by the delete door, which now refuses such a file for every delete, names the use, and clears the profile when the person goes ahead. How an address names a picture is the chat gallery's rule, moved to `lib/files/picture-references.ts` and shared; it now also reads an address with a pair of parentheses or an escaped character in the file name. It reads brackets in the alt text and an address in angle brackets as well.
+- **The text of other chats' lines does not protect a picture** (the owner's ruling, 2027-01-01). The phase first added that rule; it was taken out, with the queries and the reader it needed. Only attachments count as a line's use of a picture, as §5.4 has it.
 - A generated picture in the vault counts as made in its chat only where portraits are stored.
 
 Left:
 
-- A backdrop, chat portrait, project background or line of text that is set while a batch of up to 25 pictures is being deleted, after that batch was checked, is not seen; an attachment, a portrait of a character or the profile picture that takes one up in that time is, by the door. A line that is not in the message index is read once, before the first batch.
+- A backdrop, chat portrait or project background that is set while a batch of up to 25 pictures is being deleted, after that batch was checked, is not seen; an attachment, a portrait of a character or the profile picture that takes one up in that time is, by the door.
 - (#1478) A document in a store that only mentions a picture by its address does not protect it. No repository read asks the text of every document at once.
-- (#1478) A line that names a picture in a form the recogniser does not read does not protect it: a `/mount-points/…/files/…?raw=1` address, an absolute address of this server, a store address with a query, and any image in a `SYSTEM` line.
 - An open Profile view beside the Library goes on showing a deleted profile picture until its tab is activated: no realtime topic covers the profile.
 - (#1476) The same bytes uploaded again by hand are answered with the chat's own link (`createFile`, `lib/images.ts`), so an untagged, unused upload by hand goes with the chat. A test records this.
 - (#1476) Another chat's composer that uploads the same bytes after the batch check and before the delete: the door does not read the subjects again.

@@ -81,17 +81,19 @@ A character's memories are often extracted automatically from messages. The **Me
 - **Always keep memories**: the memories stay. Those saved under the deleted message are no longer tied to any message.
 - **Delete and regenerate**: the same memories are deleted, and new ones are extracted from what is left of the turn. If nothing is left to read, no new ones are extracted. If no connection profile is available to do that, the old memories stay and a message says so.
 
-**Always delete memories** and **Delete and regenerate** normally act without asking. They still ask when the delete would also take memories that belong to other messages of the turn. The question says how many, and your saved choice is already selected. **Always keep memories** never asks.
+**Always delete memories** and **Delete and regenerate** act without asking, and they cover the whole turn: each time you delete a message, the memories of the turn's other messages go too. The notice at the top of the card says so. **Always keep memories** never asks either.
 
 Keystones, episodes, the memories of a closed scene and memories drawn from a longer stretch of the chat always stay. See "What happens to the memories" in [Message Actions](chat-message-actions.md).
 
-**When regenerating a response (swipe)** (default **Always delete memories**):
+**When regenerating a response (swipe)** (default **Ask every time**):
 
-- **Always delete memories**: the memories drawn from the turn are deleted, and new ones are extracted from the turn with the new version in its place. If no connection profile is available to do that, only the memories saved under the old version are deleted.
+- **Ask every time**: a dialog asks what to do each time, before the new version is written.
 - **Always keep memories**: the memories stay as they are, and none are extracted from the new version.
-- **Delete and regenerate**: does the same as **Always delete memories** here.
+- **Delete and regenerate**: the memories drawn from the whole turn are deleted, and new ones are extracted from the turn with the new version in its place. If no connection profile is available to do that, the old memories stay and a message says so.
 
-**Ask every time** is not offered for a swipe. Regenerating never asks about memories.
+**Always delete memories** is not offered for a swipe, because the turn is always read again. If you had saved it in an earlier version, the menu shows **Delete and regenerate**, which does the same thing.
+
+If a menu has the note "This was set down before it covered the whole turn", the choice was saved in version 5.0 or earlier. Quilltap asks you once more before it follows the choice. Confirm it in that question, or choose another option here and then choose yours again.
 
 Choose **Always keep memories** if you treat deleting a message as tidying the transcript and not as taking back what a character learned. Choose **Always delete memories** if a removed message should leave no trace. Memory extraction needs a working embedding profile; see [Embedding Profiles](embedding-profiles.md).
 

@@ -1,8 +1,9 @@
 import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
 
 import { ARCHIVED_OWNER_HINT, frozenHint, frozenNotice, type UpdateDocumentStoreData } from '@/lib/library/document-stores';
+import { capabilitiesOf } from '@/lib/folder-browser/document-actions';
 import { storeView } from '@/lib/library/views';
-import { storeIsFrozen } from '@/lib/mount-index/capabilities';
+import { storeIsFrozen, storeMayBeRead } from '@/lib/mount-index/capabilities';
 import { formatBytes } from '@/lib/utils/format-bytes';
 
 import { Icon } from '../../ui/icon';
@@ -10,6 +11,7 @@ import { onTabActivated } from '../../workspace/workspace-tab';
 import { LibraryBrowser } from '../library/library-browser';
 import { injectDocumentStoreDetail } from './document-stores-data';
 import { EditStoreDialog } from './edit-store-dialog';
+import { StoreLeftoversNotice } from './store-leftovers-notice';
 
 /**
  * One store's page: where it is kept, how its scan and embedding stand, its
@@ -22,7 +24,7 @@ import { EditStoreDialog } from './edit-store-dialog';
 @Component({
   selector: 'qt-store-detail',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [EditStoreDialog, Icon, LibraryBrowser],
+  imports: [EditStoreDialog, Icon, LibraryBrowser, StoreLeftoversNotice],
   host: { class: 'contents' },
   template: `
     @if (detail.loading()) {
@@ -83,6 +85,10 @@ import { EditStoreDialog } from './edit-store-dialog';
 
         @if (notice(); as said) {
           <p class="qt-alert-warning mb-6">{{ said }}</p>
+        }
+
+        @if (hasReadableFolder()) {
+          <qt-store-leftovers-notice [storeId]="storeId()" [canRemove]="can().canDelete" [canKeep]="can().canWrite" />
         }
 
         <div class="grid grid-cols-2 gap-4 mb-8 sm:grid-cols-4">
@@ -177,6 +183,12 @@ export class StoreDetail {
   protected readonly view = computed(() => storeView(this.storeId()));
 
   protected readonly inDatabase = computed(() => this.detail.store()?.mountType === 'database');
+  /** A folder that Quilltap may look into: what cut-off saves left there is shown. */
+  protected readonly hasReadableFolder = computed(() => {
+    const store = this.detail.store();
+    return !!store && store.mountType !== 'database' && storeMayBeRead(store);
+  });
+  protected readonly can = computed(() => capabilitiesOf(this.detail.store()));
   protected readonly frozen = computed(() => {
     const store = this.detail.store();
     return !!store && storeIsFrozen(store);

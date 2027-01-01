@@ -63,6 +63,7 @@ import { SaveImageDialog, type SaveImageRequest } from './save-image-dialog';
     }
     <qt-memory-cascade-dialog
       [open]="actions.memoryQuestion() !== null"
+      [act]="actions.memoryQuestion()?.act ?? 'delete'"
       [memoryCount]="actions.memoryQuestion()?.memoryCount ?? 0"
       [memoryCountBeyondLine]="actions.memoryQuestion()?.memoryCountBeyondLine ?? 0"
       [savedAction]="actions.memoryQuestion()?.savedAction ?? null"

@@ -42,6 +42,7 @@ import {
   managedFieldNoteFor,
   publishedMountPoint,
   readOrNotFound,
+  noteTextShown,
 } from './shared';
 import { toolFailureText } from '@/lib/tool-failure';
 import { glyphHiddenUnifiedDiff, hideGlyphSvg, restoreHiddenGlyphSvg } from '@/lib/doc-edit/glyph-redaction';
@@ -77,6 +78,7 @@ export async function handleReadFrontmatter(
 
   const uri = await uriForResolvedPath(resolved);
   const { content } = await readOrNotFound(resolved, readDocument(resolved));
+  await noteTextShown(resolved, 'doc_read_frontmatter', content);
   // An Atlas entry's glyph SVG never reaches a model.
   const read = readFrontmatter(hideGlyphSvg(resolved.relativePath, content));
 
@@ -154,6 +156,7 @@ export async function handleUpdateFrontmatter(
   );
 
   const { mtime } = await writeDocument(resolved, newContent, readMtime, { mergeBase: content });
+  await noteTextShown(resolved, 'doc_update_frontmatter', content, newContent);
 
   const editedUri = await uriForResolvedPath(resolved);
   const displayTitle = path.basename(input.path);
@@ -213,6 +216,7 @@ export async function handleReadHeading(
 
   const uri = await uriForResolvedPath(resolved);
   const { content } = await readOrNotFound(resolved, readDocument(resolved));
+  await noteTextShown(resolved, 'doc_read_heading', content);
 
   try {
     const heading = findHeadingSection(content, headingArg, levelArg);
@@ -277,6 +281,7 @@ export async function handleUpdateHeading(
     );
 
     const { mtime } = await writeDocument(resolved, newContent, readMtime, { mergeBase: content });
+    await noteTextShown(resolved, 'doc_update_heading', content, newContent);
 
     const editedUri = await uriForResolvedPath(resolved);
     const displayTitle = path.basename(input.path);

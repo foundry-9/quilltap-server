@@ -40,14 +40,21 @@ export const reattributeActionSchema = z.object({
   newParticipantId: z.uuid('New participant ID is required'),
 });
 
-/** Describes what `POST /api/v1/messages/[id]?action=swipe` reads; the handler does not parse with it. */
-export const swipeQuery = z.object({
-  stream: z.string().optional(),
-});
-
-/** Describes what `DELETE /api/v1/messages/[id]` reads; the handler does not parse with it. */
-export const deleteMessageQuery = z.object({
+/**
+ * What becomes of the memories of a line that is deleted or regenerated. Describes
+ * what `readLineMemoryChoice` reads (`lib/api/line-memory-choice.ts`), which does
+ * not parse with it.
+ */
+export const lineMemoryQuery = z.object({
   memoryAction: z.string().optional(),
   skipConfirmation: z.string().optional(),
   warnedOf: z.string().optional(),
 });
+
+/** Describes what `POST /api/v1/messages/[id]?action=swipe` reads to regenerate; the handler does not parse with it. */
+export const swipeQuery = lineMemoryQuery.extend({
+  stream: z.string().optional(),
+});
+
+/** Describes what `DELETE /api/v1/messages/[id]` reads; the handler does not parse with it. */
+export const deleteMessageQuery = lineMemoryQuery;

@@ -43,6 +43,7 @@ jest.mock('@/lib/services/dangerous-content/retry-uncensored', () => ({
 import { POST } from '@/server/routes/v1/chats/[id]/messages/[messageId]/route'
 import { runSwipeRegeneration, streamSwipeRegeneration } from '@/lib/services/chat-message'
 import { resolveTextRetryUnderstudy } from '@/lib/services/dangerous-content/retry-uncensored'
+import { useFakeRepositories } from '@/__tests__/helpers/fake-repositories'
 
 const mockRegenerate = jest.mocked(runSwipeRegeneration)
 const mockStream = jest.mocked(streamSwipeRegeneration)
@@ -80,6 +81,8 @@ beforeEach(() => {
       setConciergeMode: jest.fn(),
     },
   }
+  // The turn has no memories, so there is nothing to ask.
+  useFakeRepositories({ memories: { findBySourceMessageIds: async () => [] } })
 })
 
 it('409 no-understudy when there is nobody to send it to', async () => {

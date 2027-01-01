@@ -48,7 +48,7 @@ import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override'
 
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
 import type { ChatMetadataBase, ChatParticipantBase, Character, ConnectionProfile, MessageEvent } from '@/lib/schemas/types'
-import type { ChatEvent } from '@/lib/schemas/chat.types'
+import { drewOnClosedFile, type ChatEvent } from '@/lib/schemas/chat.types'
 import type { ResolvedConciergePolicy } from '@/lib/concierge/resolver'
 import { RECALL_MIN_IMPORTANCE } from '@/lib/memory/scoring';
 import { getErrorMessage } from '@/lib/error-utils'
@@ -232,6 +232,8 @@ async function proactiveRecallTask(
   const messagesSinceLastSpoke = messageEvents
     .slice(lastCharacterMessageIndex + 1)
     .filter(m => m.role === 'USER' || m.role === 'ASSISTANT')
+    // The keywords are embedded, and a line that drew on a closed file is not.
+    .filter(m => !drewOnClosedFile(m))
 
   // Include the new user message that was just saved but isn't in the
   // existingMessages snapshot.

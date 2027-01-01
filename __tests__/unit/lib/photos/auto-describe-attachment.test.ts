@@ -92,6 +92,35 @@ describe('autoDescribeChatImageAttachment', () => {
     expect(mockGenerate).not.toHaveBeenCalled();
   });
 
+  describe('a picture that is closed to embedding', () => {
+    const closed = { ...UPLOAD_LINK, allowEmbed: false };
+
+    it.each([
+      ['by its flag', closed],
+      ['in a folder that closes it', { ...closed, relativePath: 'Disguises/images/photo.webp', allowCharacterRead: false }],
+      ['as a drawing that characters may not read', { ...closed, relativePath: 'Disguises/plan.svg', fileName: 'plan.svg', originalMimeType: 'image/svg+xml', allowCharacterRead: false }],
+    ])('%s: is not read and not sent', async (_how, link) => {
+      const result = await autoDescribeChatImageAttachment({ linkId: 'link-chat', userId: 'user-1', repos: buildRepos(link) as any });
+
+      expect(result).toEqual({ linksUpdated: 0, description: null, skipReason: 'closed' });
+      expect(mockReadBytes).not.toHaveBeenCalled();
+      expect(mockGenerate).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['somebody asked for its description', closed, true],
+      // Never embedded, because its source is code; the picture is open.
+      ['it is an ordinary drawing', { ...closed, relativePath: 'chat/plan.svg', fileName: 'plan.svg', originalMimeType: 'image/svg+xml', allowCharacterRead: true }, undefined],
+    ])('is sent when %s', async (_why, link, askedFor) => {
+      mockGenerate.mockResolvedValue({ type: 'image_description', imageDescription: 'A plan.' } as never);
+
+      const result = await autoDescribeChatImageAttachment({ linkId: 'link-chat', userId: 'user-1', repos: buildRepos(link) as any, askedFor });
+
+      expect(mockGenerate).toHaveBeenCalledTimes(1);
+      expect(result.description).toBe('A plan.');
+    });
+  });
+
   it('skips a file whose link already carries a caption', async () => {
     const repos = buildRepos({ ...UPLOAD_LINK, description: 'already done' });
 

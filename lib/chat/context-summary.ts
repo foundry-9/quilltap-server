@@ -13,7 +13,7 @@ import { getCheapLLMProvider, resolveUncensoredCheapLLMSelection } from '@/lib/l
 import { warnIfParallelCallsOnLocal } from '@/lib/llm/local-parallel-calls'
 import { foldChatSummary, ChatMessage, generateTitleFromSummary, generateHelpChatTitleFromSummary } from '@/lib/memory/cheap-llm-tasks'
 import { Provider, ConnectionProfile, ChatEvent, ChatMetadata, MessageEvent, isHelpLikeChatType } from '@/lib/schemas/types'
-import { hasWhisperTargets } from '@/lib/schemas/chat.types'
+import { isLeftOutOfRoomText } from '@/lib/schemas/chat.types'
 import { resolveConciergeSettings } from '@/lib/concierge/resolver'
 import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override'
 import { resolveMaxTokens } from '@/lib/llm/model-context-data'
@@ -367,14 +367,15 @@ export function partitionMessagesIntoTurns(
 }
 
 /**
- * What the running summary may read: every row but the whispers. The summary is
- * posted to the whole room and copied into every participant's vault, so a line
- * meant for one seat never enters it. A whisper is therefore no turn of the
- * fold and no anchor either: it stays word for word in the history of the seats
- * it was between.
+ * What the running summary may read: every row but those that are left out of the
+ * room's text (`isLeftOutOfRoomText`). The summary is posted to the whole room and
+ * copied into every participant's vault, where it is embedded, so a line meant for one
+ * seat never enters it, and neither does one that drew on a file closed to embedding.
+ * Such a line is therefore no turn of the fold and no anchor either: it stays word for
+ * word in the history of the seats that heard it.
  */
-export function withoutWhispers(messages: readonly ChatEvent[]): ChatEvent[] {
-  return messages.filter(m => m.type !== 'message' || !hasWhisperTargets(m))
+export function withoutLinesLeftOut(messages: readonly ChatEvent[]): ChatEvent[] {
+  return messages.filter(m => m.type !== 'message' || !isLeftOutOfRoomText(m))
 }
 
 /**
@@ -534,11 +535,11 @@ async function runContextSummaryFold(
     // Read once without the versions a regenerate replaced: the fold, its stats
     // and its memory passes all take the newest version as what was said.
     const allChatMessages = withoutSupersededSwipes(await repos.chats.getMessages(chatId))
-    const roomMessages = withoutWhispers(allChatMessages)
+    const roomMessages = withoutLinesLeftOut(allChatMessages)
     if (roomMessages.length < allChatMessages.length) {
-      logger.debug('[Context Summary] Left whispers out of the fold', {
+      logger.debug('[Context Summary] Left out of the fold what is no part of the room\'s text', {
         chatId,
-        whispers: allChatMessages.length - roomMessages.length,
+        leftOut: allChatMessages.length - roomMessages.length,
       })
     }
     const allTurns = partitionMessagesIntoTurns(roomMessages, chat.chatType)
@@ -875,7 +876,7 @@ export function storeFoldedSummaryOnHost(fold: FoldedSummary): Promise<StoreFold
     // that lands after this read finds the new anchors: its hook waits for
     // this lock.
     const events = withoutSupersededSwipes(await repos.chats.getMessages(chatId))
-    const digest = coveredLinesDigest(withoutWhispers(events), summaryAnchorMessageIds)
+    const digest = coveredLinesDigest(withoutLinesLeftOut(events), summaryAnchorMessageIds)
     if (digest === null || digest !== fold.coveredLinesDigest) {
       logger.debug('[Context Summary] A line changed during the fold that read it', {
         chatId, coveredCount: summaryAnchorMessageIds.length, lineGone: digest === null,
@@ -1420,10 +1421,10 @@ export async function checkAndGenerateSummaryIfNeeded(
     return
   }
 
-  // The fold counts turns without whispers, so its gate does too. How far the
+  // The fold counts turns without the lines left out, so its gate does too. How far the
   // summary reaches is measured on the same turns: a count kept from when a
   // whisper was a turn would hold the next fold back.
-  const roomMessages = withoutWhispers(allMessages)
+  const roomMessages = withoutLinesLeftOut(allMessages)
   const currentTurn = calculateInterchangeCount(roomMessages, chat.chatType)
   const lastFoldedTurn = turnsFolded(partitionMessagesIntoTurns(roomMessages, chat.chatType), chat)
   const decision = evaluateSummarizationGate({

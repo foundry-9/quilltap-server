@@ -30,6 +30,7 @@ import { zonedDayBoundsIso } from '@/lib/memory/time/calendar'
 import { refreshMemoryTimeZone } from '@/lib/memory/time/calendar-refresh'
 import { resolveOwnerStore, resolveProjectMountPointIds, type OwnerScope } from '@/lib/mount-index/reach'
 import { noMounts } from '@/lib/mount-index/unread-tier'
+import { noteAtlasText } from '@/lib/atlas/closed-entries'
 import { buildDocStoreUriResolver } from '@/lib/doc-edit/uri-producers'
 import { loadWearablePool } from '@/lib/wardrobe/pool'
 import { resolveWardrobeLocation } from '@/lib/wardrobe/location'
@@ -647,6 +648,7 @@ export async function lookupAtlas(q: LookupAtlasQuery, ctx: { userId: string }):
       data: { entries: 0 },
     }
   }
+  await noteAtlasText(hits.map(({ loc, entry }) => ({ ...entry, mountPointId: loc.mountPointId })), 'lookup_atlas')
   const records = hits.map(({ loc, entry }) =>
     [
       `## ${entry.name} (${labelOf(loc)})`,

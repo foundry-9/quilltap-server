@@ -58,6 +58,7 @@ defineFence({
     'lib/mount-index/reindex.ts': { reason: 'the row is the store of the loop, asked at each file whether it is still switched on', matches: 1 },
     'lib/mount-index/scenarios-common.ts': { reason: 'not one row for each: the scenarios of one folder, of which one is to be the default', matches: 1 },
     'lib/mount-index/store-file.ts': { reason: 'not one row for each: the loop tries the next free name in one store', matches: 2 },
+    'lib/mount-index/store-leftovers.ts': { reason: 'not one row for each: the loop tries the next free name in one store', matches: 1 },
     'lib/mount-index/unique-path-reservation.ts': { reason: 'not one row for each: the loop tries the next free name in one store', matches: 1 },
     'lib/mount-index/vault-projection.ts': { reason: 'not one row for each: the files of one vault, which are written together', matches: 3 },
     'lib/mount-index/watcher.ts': { reason: 'the same store at each turn, asked whether it is still watched', matches: 1 },

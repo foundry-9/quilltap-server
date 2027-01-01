@@ -27,6 +27,7 @@ import {
 } from './streaming.service'
 import { sseStreamResponse } from './request-helpers'
 import { encodeFrame } from '@/lib/chat/stream-frames'
+import type { SettledLineMemories } from './message-edit-impact'
 import { runWithTurnControl } from '@/lib/chat/turn-control'
 import { getErrorMessage, toError } from '@/lib/error-utils'
 
@@ -46,6 +47,12 @@ export function runSwipeRegeneration(
   })
 }
 
+/** Which half of the memories' part failed, for the page to say; undefined when neither did. */
+function memoryTroubleOf(memories: SettledLineMemories | null): 'not-removed' | 'not-reread' | undefined {
+  if (memories?.memoryDeleteFailed) return 'not-removed'
+  return memories?.memoryRegenerateFailed ? 'not-reread' : undefined
+}
+
 export function streamSwipeRegeneration(
   options: Omit<RegenerateSwipeOptions, 'onProgress'>,
   logContext: string,
@@ -53,6 +60,7 @@ export function streamSwipeRegeneration(
   const encoder = new TextEncoder()
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
+      let memories: SettledLineMemories | null = null
       try {
         const newSwipe = await runSwipeRegeneration({
           ...options,
@@ -61,6 +69,8 @@ export function streamSwipeRegeneration(
               safeEnqueue(controller, encodeStatusEvent(encoder, event))
             } else if (event.kind === 'delta') {
               safeEnqueue(controller, encodeContentChunk(encoder, event.content))
+            } else if (event.kind === 'memories') {
+              memories = event.outcome
             } else {
               safeEnqueue(controller, encodeReasoningChunk(encoder, event.reasoning))
             }
@@ -71,6 +81,7 @@ export function streamSwipeRegeneration(
           kind: 'swipeDone',
           message: newSwipe,
           endedWithoutReason: endedWithoutFinishReason(newSwipe.rawResponse, newSwipe.provider) || undefined,
+          memoryTrouble: memoryTroubleOf(memories),
         }))
       } catch (error) {
         if (error instanceof SwipeStoppedError) {
