@@ -681,6 +681,12 @@ Flags: B. Needs S1.P8.
 
 This row carries a private fix: private findings: see .claude/plans/. It is never filed as an issue.
 
+### S1.P36 A private fix
+
+Flags: B. Needs S1.P4.
+
+This row carries a private fix: private findings: see .claude/plans/. It is never filed as an issue.
+
 ## 7. Tests and gates
 
 | File | Fails on | Phase |
