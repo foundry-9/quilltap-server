@@ -565,6 +565,7 @@
 
 #### Documentation
 
+- The 5.1 reads-at-scale spec and the index record the owner's ruling for the Conversations tab's search: a search in a script written without spaces keeps the scan that finds any part of the text.
 - New archived feature index, `docs/developer/ARCHIVED_FEATURES.md`: every finished spec that is no longer in the tree, by the release that finished it, each linked to its last version on GitHub. It is mirrored to the wiki as `Archived-Features`.
 - Removed the 34 specs finished before 4.20 from `docs/developer/features/complete/`. Links to them in the other documents now open the last version on GitHub. Code comments keep the old paths.
 - The 5.1 runbook records the owner's ruling that the undo of a failed move or copy of several files may write into a frozen store, which stays frozen, and has two new rows, S1.P37 and S1.P38, each a private fix. The queue has 552 rows.

@@ -421,6 +421,7 @@ Every phase leaves `npm run lint`, `npx tsc`, `npm run typecheck:tests` and the 
 - Needs: nothing.
 - Test first: `chats-search-chat-ids.test.ts`: the tab's search runs no `LIKE` over `qt_text` for a word of two letters or more; `arb` finds "arbour"; a one-letter search still works. The scan for Search & Replace over 50 chats runs in more than one statement, finds part of a word, and a failure in the second group rejects.
 - Docs: `help/character-editing.md`: it finds whole words, the last one by its beginning, in what was said; it no longer searches posts by Quilltap's staff. CHANGELOG.
+- The owner's ruling, 2027-01-01: a search with any letter of a script written without spaces keeps the substring scan, by the check `findMessageIdsByPhrase` already uses (`UNSPACED_SCRIPT`), bounded as the one-letter scan is. Korean is written with spaces and goes to the index. A failed index stays an error on the tab. The search bar has no such check yet (#1645).
 
 **S13.P10 — No request without a limit.** Flags B. Closes L261. Size small, risk low.
 - What: §5.8. `searchNpm` throws on a failure, and the route answers 502 with a sentence when both searches failed. One that failed alone is logged.
@@ -659,7 +660,7 @@ Each gate uses `__tests__/helpers/source-tree.ts`, strips comments with its `str
 | A damaged list of attachments on a line of a chat being deleted does not stop the delete of the pictures, or of a console conversation's other files. The console delete logs it and counts it in its answer (during the run, 2026-12-31). | Since S11.P1 a picture that a line merely names is never one that may go, and `findAttachmentUses` judges the doubt about use elsewhere, so a stop would protect nothing. | P4 |
 | Global search leaves out memories whose character is gone. | Today it asks character by character, so it does too. | P6 |
 | At most 500 anchor hits join the recall pool, and at most 500 rows per word without vectors. | A name in 8,000 memories does not narrow anything. The replay shows whether it matters. | P7 |
-| The Conversations tab matches whole words, the last one by its beginning, and no longer searches posts by Quilltap's staff. | It is what the search bar does. Matching inside words means decompressing every message. | P9 |
+| The Conversations tab matches whole words, the last one by its beginning, and no longer searches posts by Quilltap's staff. A search that holds any letter of a script written without spaces (Chinese, Japanese, Thai, Lao, Khmer, Myanmar) keeps the scan that finds any part of the text (the owner's ruling, 2027-01-01). | It is what the search bar does. Matching inside words means decompressing every message. In those scripts a word is not set off by spaces, so whole-word matching would find less than the tab finds today. | P9 |
 | The exact-phrase boost in a conversation search finds its candidates through the message index. | Otherwise every search decodes every chunk. The boost itself is unchanged. | P8 |
 | The Serper fallback is given a limit and not deleted. | Someone may still use the old variable. | P10 |
 | A failed plugin search is an error. | "No plugins found" is not true. | P10 |

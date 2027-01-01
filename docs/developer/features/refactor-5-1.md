@@ -190,7 +190,7 @@ Each is in its spec's §8 with its reason. Each stands unless it is overruled be
 
 **S13, Reads at scale on one thread**
 
-- Searching a character's conversations will match whole words (the last one by its beginning) as the search bar does, and will no longer look inside words or in posts by Quilltap's staff. *(before S13.P9)*
+- Searching a character's conversations will match whole words (the last one by its beginning) as the search bar does, and will no longer look inside words or in posts by Quilltap's staff. A search in a script written without spaces, such as Japanese or Thai, still finds any part of the text (the owner's ruling, 2027-01-01). *(before S13.P9)*
 - When a character's name appears in a very large number of memories, at most the best 500 of them are considered for recall on a turn. *(before S13.P7)*
 - The tool a character uses to list files stops at 1,000 entries, says how many more there are, and says how to narrow the list. *(before S13.P26)*
 - The server log always warns when something holds the whole server for a quarter of a second or more, and names what was running, in everyday use as well as in development. *(before S13.P13)*
