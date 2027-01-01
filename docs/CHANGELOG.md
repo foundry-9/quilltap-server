@@ -466,6 +466,7 @@
 
 #### Internal
 
+- `write-door.test.js` makes its own three empty database files instead of a fixture built with the real SQLite driver. The fixture exists only where the CLI package's own dependencies are installed, which the unit jobs of CI do not do, so three of its cases failed there.
 - The CLI takes its text file types, finished job statuses, log levels and evicted-file test from the server's own code. Nothing it prints changes.
 - The test that keeps one function in charge of which document store a reference means now searches scripts and the CLI too, and refuses a lookup that knows only a store's current name. Its list of compliant files is gone.
 - The pre-commit hook no longer stops `node` processes that belong to a linked worktree under `.claude/worktrees/`. A commit in the main checkout used to end test runs going on in every worktree.

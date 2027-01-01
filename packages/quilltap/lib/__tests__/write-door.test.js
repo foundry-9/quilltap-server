@@ -14,25 +14,31 @@
 
 const fs = require('fs');
 const path = require('path');
-const { buildFixtureInstance } = require('../../../../__tests__/helpers/cli-fixture-instance');
+const os = require('os');
 const { withWriteSession, withInstanceLockOnly } = require('../write-door');
 
 // acquireWriteLock hooks exit and termination signals; take them off again.
 const HOOKED_EVENTS = ['exit', 'SIGINT', 'SIGTERM'];
 let listenersBefore;
-let instance;
+let root;
 let target;
 let lockPath;
 
 beforeEach(() => {
   listenersBefore = new Map(HOOKED_EVENTS.map((event) => [event, process.listeners(event)]));
-  instance = buildFixtureInstance();
-  target = { dataDir: path.join(instance.root, 'data'), pepper: null };
+  // The three files only have to be there: the mock driver reads nothing from them.
+  // (A fixture made with the real driver exists only where the CLI package is installed.)
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'qtap-write-door-'));
+  target = { dataDir: path.join(root, 'data'), pepper: null };
+  fs.mkdirSync(target.dataDir);
+  for (const file of ['quilltap.db', 'quilltap-llm-logs.db', 'quilltap-mount-index.db']) {
+    fs.writeFileSync(path.join(target.dataDir, file), '');
+  }
   lockPath = path.join(target.dataDir, 'quilltap.lock');
 });
 
 afterEach(() => {
-  instance.cleanup();
+  fs.rmSync(root, { recursive: true, force: true });
   for (const [event, kept] of listenersBefore) {
     for (const listener of process.listeners(event)) {
       if (!kept.includes(listener)) process.removeListener(event, listener);
