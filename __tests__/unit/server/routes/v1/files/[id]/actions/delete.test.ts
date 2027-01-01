@@ -35,14 +35,7 @@ jest.mock('@/lib/characters/archive-bundles', () => ({
   deleteArchiveBundle: jest.fn(),
 }));
 
-const mockFindAllRaw = jest.fn();
-
-jest.mock('@/lib/repositories/factory', () => ({
-  getRepositories: jest.fn(() => ({
-    characters: { findAllRaw: mockFindAllRaw },
-  })),
-}));
-
+import { useFakeRepositories, type FakeRepositories } from '../../../../../../../helpers/fake-repositories';
 import { handleDeleteFile } from '@/server/routes/v1/files/[id]/actions/delete';
 import { deleteStoredFile } from '@/lib/files/delete-stored-file';
 import { resolveStoredFile } from '@/lib/files/stored-file-ref';
@@ -71,10 +64,11 @@ const DELETED = {
 
 describe('files item delete action', () => {
   let ctx: any;
+  let repos: FakeRepositories;
 
   beforeEach(() => {
     jest.clearAllMocks();
-    mockFindAllRaw.mockResolvedValue([] as never);
+    repos = useFakeRepositories({ characters: { findArchiveHolder: async () => null } });
     mockResolve.mockResolvedValue(null);
     mockDeleteStoredFile.mockResolvedValue(DELETED);
     mockSidecar.mockResolvedValue(null);
@@ -170,23 +164,28 @@ describe('files item delete action', () => {
 
     it('refuses to delete a bundle an archived character still points at', async () => {
       setBundle();
-      mockFindAllRaw.mockResolvedValue([
-        { id: 'char-1', name: 'Ghost', archivedAt: '2026-08-01T00:00:00Z', archiveFileId: ARCHIVE_ID },
-      ] as never);
+      repos.mocks.characters.findArchiveHolder.mockResolvedValue({ id: 'char-1', name: 'Ghost' });
 
       const response = await handleDeleteFile(makeRequest(), ctx, ARCHIVE_ID);
       const body = await response.json();
 
       expect(response.status).toBe(400);
       expect(body.details.code).toBe('ARCHIVE_BUNDLE_HELD');
+      expect(repos.mocks.characters.findArchiveHolder).toHaveBeenCalledWith(ARCHIVE_ID);
+      expect(mockDeleteBundle).not.toHaveBeenCalled();
+    });
+
+    // A holder whose row is damaged is in `stores-names-and-owners.integration.test.ts`.
+    it('deletes nothing when it cannot be read who holds the bundle (S1.P4)', async () => {
+      setBundle();
+      repos.failReads('characters', 'findArchiveHolder');
+
+      await expect(handleDeleteFile(makeRequest(), ctx, ARCHIVE_ID)).rejects.toMatchObject({ code: 'READ_FAILED' });
       expect(mockDeleteBundle).not.toHaveBeenCalled();
     });
 
     it('deletes a loose bundle no character references', async () => {
       setBundle();
-      mockFindAllRaw.mockResolvedValue([
-        { id: 'char-1', name: 'Ghost', archiveFileId: 'some-other-bundle' },
-      ] as never);
 
       const response = await handleDeleteFile(makeRequest(), ctx, ARCHIVE_ID);
 
@@ -205,9 +204,7 @@ describe('files item delete action', () => {
 
     it('force=true overrides the hold', async () => {
       setBundle();
-      mockFindAllRaw.mockResolvedValue([
-        { id: 'char-1', name: 'Ghost', archiveFileId: ARCHIVE_ID },
-      ] as never);
+      repos.mocks.characters.findArchiveHolder.mockResolvedValue({ id: 'char-1', name: 'Ghost' });
 
       const response = await handleDeleteFile(
         makeRequest(`https://localhost:3000/api/v1/files/${ARCHIVE_ID}?force=true`),
@@ -217,7 +214,7 @@ describe('files item delete action', () => {
 
       expect(response.status).toBe(200);
       expect(mockDeleteBundle).toHaveBeenCalledWith(ARCHIVE_ID);
-      expect(mockFindAllRaw).not.toHaveBeenCalled();
+      expect(repos.mocks.characters.findArchiveHolder).not.toHaveBeenCalled();
     });
   });
 });

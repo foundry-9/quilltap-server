@@ -79,7 +79,7 @@ function makeRepos(existing: Array<{ id: string; relativePath: string }> = []) {
       countByMountPointId: jest.fn().mockResolvedValue({ files: existing.length, bytes: 0, linkChunks: 0 }),
     },
     docMountFolders: {
-      findByMountPointId: jest.fn().mockResolvedValue([]),
+      readEveryOfMountPoint: jest.fn().mockResolvedValue({ rows: [], skipped: [] }),
     },
     docMountChunks: {
       deleteByLinkId: jest.fn(),

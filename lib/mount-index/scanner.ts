@@ -17,11 +17,13 @@ import fs from 'fs/promises';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { sha256OfBuffer } from '@/lib/utils/sha256';
 import { getRepositories } from '@/lib/repositories/factory';
+import { skippedIds, type EveryRow, type SkippedRow } from '@/lib/database/repositories/every-row';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
+import { isUnreadableError } from '@/lib/database/repository-errors';
 import { convertBufferToPlainText, type SupportedFileType } from './converters';
 import { chunkStoreFile } from './chunker';
 import { textFileTypeFor } from './text-file-types';
-import type { DocMountFileLinkWithContent, DocMountPoint } from '@/lib/schemas/mount-index.types';
+import type { DocMountFileLinkWithContent, DocMountFolder, DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { DEFAULT_DOCUMENT_POLICY, isClosedBeyondPath, policyFor, strictestPolicy, type DocumentPolicy } from '@/lib/doc-edit/document-policy';
 import { isUnderDisguisesFolder } from '@/lib/disguises/folders';
 import { afterChange } from './after-change';
@@ -278,6 +280,11 @@ function isNotThereError(err: unknown): boolean {
   return code === 'ENOENT' || code === 'ENOTDIR';
 }
 
+/** Whether the store's own folder is still there. When it is not, every path in it reads as missing. */
+async function storeFolderIsThere(mountPoint: DocMountPoint): Promise<boolean> {
+  return (await checkBasePathAvailability(mountPoint.basePath)).available;
+}
+
 /**
  * Whether a walk of the store made now would list this indexed path.
  *
@@ -304,7 +311,7 @@ export async function isListedOnDiskNow(mountPoint: DocMountPoint, relativePath:
     if (throughSymlink) return false;
     // Nothing is there when the store's own folder has gone (a drive unplugged
     // since the walk), and that says nothing about the file.
-    if (isNotThereError(err) && (await checkBasePathAvailability(mountPoint.basePath)).available) return false;
+    if (isNotThereError(err) && (await storeFolderIsThere(mountPoint))) return false;
     logger.warn('Could not check an indexed file on disk; its index entry is kept', {
       mountPointId: mountPoint.id,
       relativePath,
@@ -340,6 +347,35 @@ export async function isListedOnDiskNow(mountPoint: DocMountPoint, relativePath:
 }
 
 /**
+ * What the damaged rows among a store's folders keep in place: each of them, and
+ * the folders above it, by its parent and by its path as they are stored. With a
+ * line for each that a person can read.
+ */
+function damagedFolders(
+  skipped: readonly SkippedRow[],
+  places: ReadonlyArray<{ id: string; path: unknown; parentId: unknown }>,
+): { kept: Set<string>; errors: string[] } {
+  const byId = new Map(places.map(place => [place.id, place]));
+  const kept = new Set<string>();
+  const errors: string[] = [];
+  for (const id of skippedIds(skipped)) {
+    const damaged = byId.get(id);
+    if (!damaged) continue;
+    for (let at: typeof damaged | undefined = damaged; at && !kept.has(at.id); at = typeof at.parentId === 'string' ? byId.get(at.parentId) : undefined) {
+      kept.add(at.id);
+    }
+    const folderPath = typeof damaged.path === 'string' ? damaged.path : null;
+    if (folderPath !== null) {
+      for (const place of places) {
+        if (typeof place.path === 'string' && folderPath.startsWith(`${place.path}/`)) kept.add(place.id);
+      }
+    }
+    errors.push(`${folderPath || `folder ${id}`}: the record of this folder is damaged (${id}), so it stays listed, with the folders above it, whether or not it is on disk`);
+  }
+  return { kept, errors };
+}
+
+/**
  * Remove the folder rows of a folder-backed store whose directory has gone.
  *
  * Indexing a file records its folders as rows, and nothing else took them
@@ -350,17 +386,47 @@ export async function isListedOnDiskNow(mountPoint: DocMountPoint, relativePath:
  *
  * A row survives when its directory is still there, when the walk could not
  * read it (absence proves nothing), or when a file or a surviving folder row
- * is still filed under it.
+ * is still filed under it. All of them survive when the folders or the files
+ * cannot be read, or the store's own folder has gone since the walk: the scan
+ * goes on then, and the next one looks again. A row that is damaged survives with
+ * the rows above it, and `errors` names it.
  *
- * @returns how many rows were removed
+ * @returns how many rows were removed, and a line for each damaged one
  */
 async function pruneFolderRowsWithoutDirectory(
   mountPoint: DocMountPoint,
   unreadableDirs: readonly string[],
-): Promise<number> {
+): Promise<{ pruned: number; errors: string[] }> {
   const repos = getRepositories();
-  const rows = await repos.docMountFolders.findByMountPointId(mountPoint.id);
-  if (rows.length === 0) return 0;
+  const errors: string[] = [];
+  const pruneNothing = (why: string, context: Record<string, unknown> = {}): { pruned: number; errors: string[] } => {
+    logger.warn('No folder row was removed: it could not be told which folders are gone and empty', {
+      mountPointId: mountPoint.id, why, ...context,
+    });
+    return { pruned: 0, errors };
+  };
+  const unreadReason = (err: unknown): string => {
+    if (!isUnreadableError(err)) throw err;
+    return getErrorMessage(err);
+  };
+
+  let folders: EveryRow<DocMountFolder>;
+  let kept = new Set<string>();
+  try {
+    folders = await repos.docMountFolders.readEveryOfMountPoint(mountPoint.id);
+    if (folders.skipped.length > 0) {
+      const damaged = damagedFolders(folders.skipped, await repos.docMountFolders.readPlacesOfMountPoint(mountPoint.id));
+      kept = damaged.kept;
+      errors.push(...damaged.errors);
+      logger.warn('The rows of some folders are damaged; they stay listed, with the folders above them', {
+        mountPointId: mountPoint.id, folderIds: skippedIds(folders.skipped).slice(0, 20),
+      });
+    }
+  } catch (err) {
+    return pruneNothing('the folders could not be read', { error: unreadReason(err) });
+  }
+  const { rows } = folders;
+  if (rows.length === 0) return { pruned: 0, errors };
 
   const unreadable = unreadableDirs.map(dir => dir.split(path.sep).join('/'));
   const underUnreadable = (folderPath: string): boolean =>
@@ -376,10 +442,18 @@ async function pruneFolderRowsWithoutDirectory(
       if (isNotThereError(err)) gone.add(row.id);
     }
   }
-  if (gone.size === 0) return 0;
+  if (gone.size === 0) return { pruned: 0, errors };
+  if (!(await storeFolderIsThere(mountPoint))) {
+    return pruneNothing("the store's own folder is not there");
+  }
 
   // Only now is the store's link list worth reading: most scans find nothing gone.
-  const links = await withStrictRepositoryFailures(() => repos.docMountFileLinks.findByMountPointId(mountPoint.id));
+  let links: DocMountFileLinkWithContent[];
+  try {
+    links = await withStrictRepositoryFailures(() => repos.docMountFileLinks.findByMountPointId(mountPoint.id));
+  } catch (err) {
+    return pruneNothing('the files could not be read', { error: unreadReason(err), directoriesGone: gone.size });
+  }
   const filedUnder = new Set(links.map(link => link.folderId).filter((id): id is string => !!id));
   const childRows = new Map<string, number>();
   for (const row of rows) {
@@ -389,7 +463,7 @@ async function pruneFolderRowsWithoutDirectory(
   let pruned = 0;
   const deepestFirst = [...rows].sort((a, b) => b.path.split('/').length - a.path.split('/').length);
   for (const row of deepestFirst) {
-    if (!gone.has(row.id) || filedUnder.has(row.id) || (childRows.get(row.id) ?? 0) > 0) continue;
+    if (!gone.has(row.id) || kept.has(row.id) || filedUnder.has(row.id) || (childRows.get(row.id) ?? 0) > 0) continue;
     await repos.docMountFolders.delete(row.id);
     if (row.parentId) childRows.set(row.parentId, (childRows.get(row.parentId) ?? 1) - 1);
     pruned++;
@@ -401,7 +475,7 @@ async function pruneFolderRowsWithoutDirectory(
     directoriesGone: gone.size,
     pruned,
   });
-  return pruned;
+  return { pruned, errors };
 }
 
 type LinkFilesystemFileInput = Parameters<
@@ -1570,7 +1644,8 @@ export async function scanMountPoint(
     }
 
     // 7. Folder rows whose directory left with those files.
-    const foldersPruned = await pruneFolderRowsWithoutDirectory(mountPoint, unreadableDirs);
+    const { pruned: foldersPruned, errors: folderErrors } = await pruneFolderRowsWithoutDirectory(mountPoint, unreadableDirs);
+    result.errors.push(...folderErrors);
     if (foldersPruned > 0) result.foldersPruned = foldersPruned;
 
     // 8. Update mount point with scan results

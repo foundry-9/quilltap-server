@@ -15,6 +15,7 @@ import { isInstalledSearchProvider, UNKNOWN_SEARCH_PROVIDER_MESSAGE } from '@/li
 import type { DeletedFromFilesResponse } from '@/lib/api/contract/responses';
 import { updateProjectSchema } from '@/lib/api/contract/schemas/projects';
 import type { RequestContext } from '@/lib/api/middleware';
+import { isUnreadableError } from '@/lib/database/repository-errors';
 import { toError } from '@/lib/error-utils';
 import { findProjectFileStats } from '@/lib/projects/project-file-stats';
 
@@ -89,6 +90,8 @@ export async function handleGetDefault(
 
     return successResponse({ project: await enrichProject(project, repos) });
   } catch (error) {
+    // The middleware says what could not be read.
+    if (isUnreadableError(error)) throw error;
     logger.error('[Projects v1] Error fetching project', { projectId }, toError(error));
     return serverError('Failed to fetch project');
   }

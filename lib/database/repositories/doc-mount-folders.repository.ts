@@ -175,6 +175,22 @@ export class DocMountFoldersRepository extends AbstractDedicatedDbRepository<Doc
   }
 
   /**
+   * Where every folder of a store is filed, from the columns alone, so that one
+   * whose row is damaged is in it too. The values are not checked.
+   *
+   * @throws RepositoryReadError
+   */
+  async readPlacesOfMountPoint(mountPointId: string): Promise<Array<{ id: string; path: unknown; parentId: unknown }>> {
+    return this.safeQuery(async () => {
+      const rows = (await this.ensureRawDb())
+        .prepare('SELECT "id", "path", "parentId" FROM "doc_mount_folders" WHERE "mountPointId" = ?')
+        .all(mountPointId) as Array<{ id: string; path: unknown; parentId: unknown }>;
+      logger.debug('Read where the folders of a store are filed', { mountPointId, folders: rows.length });
+      return rows;
+    }, 'Error reading where the folders of a store are filed', { mountPointId });
+  }
+
+  /**
    * Find all folders for a mount point.
    * @param mountPointId The mount point ID
    * @returns Promise<DocMountFolder[]> Array of all folders in the mount point

@@ -44,6 +44,7 @@ import {
   type StoreScenarioLocation,
 } from '@/lib/scenarios/location';
 import { FrontmatterUnreadableError } from '@/lib/doc-edit/markdown-parser';
+import { isUnreadableError } from '@/lib/database/repository-errors';
 import { toError } from '@/lib/error-utils';
 
 /**
@@ -70,10 +71,11 @@ type ItemParams = Record<string, string> & { scenarioPath: string };
 
 /**
  * Map a location error onto its response, or null when it isn't one of ours.
- * A body that could not be read is thrown on, for the middleware's 400.
+ * A body that could not be read is thrown on, for the middleware's 400, and so is
+ * a record or a store that could not be: the middleware says which.
  */
 export function scenarioErrorResponse(error: unknown): ApiResponse | null {
-  if (error instanceof RequestBodyParseError) throw error;
+  if (error instanceof RequestBodyParseError || isUnreadableError(error)) throw error;
   if (error instanceof ScenarioNotFoundError) return notFound('Scenario');
   if (error instanceof ScenarioConflictError || error instanceof ScenarioFilenameError) {
     return badRequest(error.message);

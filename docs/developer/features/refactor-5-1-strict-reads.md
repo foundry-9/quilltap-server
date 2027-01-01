@@ -106,15 +106,15 @@ All are traced.
 | L013 (#1435) | medium | A document delete that failed in a database store is reported and announced as done | `doc-mount-file-links.repository.ts` `deleteWithGC`; `database-store.ts` `deleteDatabaseDocument` | S1.P12 |
 | L014 (#1205) | medium | A failed read of a file's uses lets the file be deleted as unused | `lib/files/get-file-associations.ts` `getFileAssociations` | S1.P2 |
 | L015 (#1351) | medium | Edits to a row that cannot be read or no longer validates are lost, and often reported as saved | `base.repository.ts` `_update`; `store-backed.repository.ts` `update`, `_update` | S1.P11 |
-| L016 | medium | An unreadable store row gives a project or group a second, empty official store | `lib/mount-index/ensure-official-store.ts` `ensureOfficialStore` | S1.P4 |
-| L017 | medium | A failed character read lets an archived character's bundle be deleted without force | `server/routes/v1/files/[id]/actions/delete.ts` | S1.P4 |
+| L016 (#1572) | medium | An unreadable store row gives a project or group a second, empty official store | `lib/mount-index/ensure-official-store.ts` `ensureOfficialStore` | S1.P4 |
+| L017 (#1573) | medium | A failed character read lets an archived character's bundle be deleted without force | `server/routes/v1/files/[id]/actions/delete.ts` | S1.P4 |
 | L018 (#1224) | medium | A failed settings read makes the log cleanup delete LLM logs older than 30 days | `lib/instance-settings/index.ts` `getInstanceSettings`; `lib/background-jobs/scheduled-cleanup.ts` | S1.P5 |
 | L019 (#1225) | medium | The plugin settings form opens on defaults when the saved settings cannot be read | `server/routes/v1/plugins/[name]/route.ts` `handleGetConfig` | S1.P5 |
 | L020 (#1226) | medium | An unreadable stale-chat window falls back to 30 days, and the sweep deletes pictures by it | `lib/background-jobs/maintenance/retention-constants.ts` `resolveStaleChatDays` | S1.P5 |
 | L021 (#1409) | medium | Wardrobe rollback treats items from a wardrobe it could not read as deleted | `lib/wardrobe/history/rollback.ts` `rollbackWardrobe`, `filterStaleItems` | S1.P17 |
 | L022 (#1374) | low | A failed read of an aesthetic or depiction guidelines is taken for none | `lib/image-gen/aesthetic.ts` `readStoreFileInternal` | S1.P16 |
 | L023 (#1206) | low | Deleting a stored file counts a message as cleaned when its update failed | `lib/files/dissociate-stored-file.ts` `dissociateStoredFile` | S1.P2 |
-| L024 | low | A failed read during a scan deletes folder rows that still hold uploads | `lib/mount-index/scanner.ts` `pruneFolderRowsWithoutDirectory` | S1.P4 |
+| L024 (#1574) | low | A failed read during a scan deletes folder rows that still hold uploads | `lib/mount-index/scanner.ts` `pruneFolderRowsWithoutDirectory` | S1.P4 |
 | L025 (#1375) | low | Force-deleting an inventory archetype can leave its objects empty or orphaned after a failed read | `lib/inventory/item-mutations.ts` `detachAll` | S1.P16 |
 | L026 | low | A help page that cannot be read during a sync is deleted from the help index | `lib/help/help-doc-sync.ts` `syncHelpDocs`, `findMarkdownFiles` | S1.P6 (#1534) |
 | L027 | low | A history sweep that cannot read its rubric files entries without it and moves on | `lib/history/store.ts` `readHistoryDocument` | S1.P6 (#1535) |
@@ -122,7 +122,7 @@ All are traced.
 | L029 (#1173) | low | The keystone limit is passed when its count cannot be read | `memories.repository.ts` `countKeystones` | S1.P3 |
 | L030 (#1410) | low | One failed read of characters renames every character vault to its retired name | `lib/mount-index/reconcile-store-names.ts` `reconcileStoreNames` | S1.P4; fixed by S1.P10 |
 | L031 (#1227) | low | When the General store's id cannot be read, general state and the default aesthetic are shown as empty | `lib/mount-index/general-state.ts`; `server/routes/v1/system/image-aesthetics/route.ts` | S1.P5 |
-| L032 | low | The one-time repair of projects' roleplay template links is marked done though some projects were not looked at | `lib/startup/rekey-project-roleplay-template-pointers.ts` | S1.P4 |
+| L032 (#1575) | low | The one-time repair of projects' roleplay template links is marked done though some projects were not looked at | `lib/startup/rekey-project-roleplay-template-pointers.ts` | S1.P4 |
 
 L001 and L012 need no fault: an invalid row is enough. L011 needs only a vault that cannot be read. Most of the others need one read to fail between reads that succeed. That is rare in the server process and less rare in the job child, which reads beside the server's writes and can meet a lock.
 
@@ -1635,3 +1635,44 @@ Left for later rows:
 ### S1.P35, 2026-12-31
 
 S1.P35, 2026-12-31. A private fix landed (private findings: see .claude/plans/).
+
+### S1.P4, 2026-12-31
+
+L016, L017, L024 and L032 are closed; each failed in a test first. L030 is struck here: S1.P10 had fixed it, and its tests passed before the change. The cases are in `stores-names-and-owners.integration.test.ts`, on a real instance, and in the unit suites.
+
+- **The official store (L016).** `ensureOfficialStore` asks `findExistingIds` about the pointer and throws when the answer is unknown. Adoption for a project or a group leaves out every store that somebody else points at (below). Of the others it takes the sound linked store that has the owner's own-store name, whatever else is damaged. Without one, a damaged linked store, or a damaged link to one, throws an `InvalidRowError` if its stored columns allow it to be the owner's store; one that is kept in a folder or is of type `character` is passed over. The second store was really made only when the owner's name and the store's differ (after a rename), or when the links could not be read; otherwise the unique name refused it, with an error about a name.
+- **A store that another owner points at is never adopted** (decided during the run, 2026-12-31). Neither its name nor the order of the links makes it a candidate. Two projects can share a name, and a store keeps its name when its project is renamed, so the name does not prove whose a store is. An owner that is linked only to somebody else's store gets a new one of its own; before this row it took the other's when that one came first, and both then had one set of settings, description and state. An owner of another kind counts too: a group's store can be linked to a project and is of the very shape that is adopted, and so can be a store that a character points at. `findHoldersOfStores` reads the id and pointer columns of the projects, the groups and the characters, one question each for all the linked stores, and a failed one throws. Quilltap General, Quilltap Uploads and Lantern Backgrounds are left out in the same way: a setting points at them and no owner does, and a project or group that was linked to one and to no store of its own took it.
+- **The last step of the adoption.** With no store of its own name and no damaged row that may be its store, an owner adopts a linked store named as such owners' stores are (`Project Files: …`, `Group Files: …`), then any other. A store is left out of this step when it has the own-store name of another project or group that has no usable pointer, which is none or one to a store that is gone. When nothing is left, a new store is made. Without that exception a guest that was looked at first took the other's own store for good, and the other got a new, empty one. `findOwnersWithoutStore` reads the id and name columns, one question to each of the two tables, and a failed one throws.
+- **A character's vault.** The same function serves it. A failed read made a second vault beside a populated one. A namesake whose own row is damaged was read as "nobody's vault", and lost its live vault to the character that had none. In the character cutover migration that overwrote the first one's text. Whose a vault is, is asked of the id and pointer columns now (`findHoldersOfStores`), and the second character gets a vault of its own, `<Name> Character Vault (2)`, the name that a second character of one name has had since before. A damaged store that has the vault's name and is nobody else's throws an `InvalidRowError` that names it.
+- **The repair of a vault.** `inspectCharacterVault` asks `storeExists` and reads strictly. A damaged store row, or one failed read, was "no vault", and the repair moved the character to a new, blank one. The seed of an absent `properties.json` looks strictly as well: a failed look was "absent", and the defaults were written over the settings.
+- **The bundle (L017).** `characters.findArchiveHolder` reads `id` and `name` by the column. A failed read is a 503 `READ_FAILED`, because the route leaves that promise to the middleware. The id is compared without regard to case: the route takes an id in capitals, and on a disk that ignores case that is the same folder.
+- **The folder rows (L024).** S9.P2 had made the read of the links strict, so no row was deleted, but the failed read then failed the whole scan. Now the scan ends as usual and a warning says why nothing was pruned. What did delete a row that is in use was a damaged row: a folder whose child's row does not validate was pruned from above it. The damaged row and the folders above it, by its stored `path` and `parentId`, stay; the rest is pruned as before, and the scan's `errors` have a line that names the folder. The command line prints how many errors a scan had; the app's message after a scan does not mention them. The prune also stops when the store's own folder has gone since the walk. Every directory then reads as missing. A failed read of the folders themselves never deleted anything: its test is a guard and did not fail first.
+- **The templates (L032).** `rekeyProjectRoleplayTemplatePointers` reads with `projects.readEvery()`. A damaged row and a store that cannot be used count as errors; a failed list throws, and the phase catches it. The map stays in each case.
+- **The routes.** What the scenario routes that write (project, group and General) and the project's GET could not read goes to the middleware, which names the table and the row, or says to try again. They answered a plain 500 of their own. Item transfers, the item routes and the start of a history already let it through.
+
+Departures:
+
+- `readEvery()` and not `findAllRawOrThrow` with a read by id: the strict list still leaves a damaged row out without saying so, and S1.P10 had built the one that says it. It is also one batch and not a read for each project.
+- "An invalid store among them stops the adoption" holds only for one that may be the owner's. The first commit of this row took the sentence as it stands, and an unrelated damaged store then kept a project from its own sound one at every start.
+- `reconcileStoreNames` is as S1.P10 left it. It throws on a failed read where the entry says that it skips the pass: nothing is renamed, every caller catches, and a restore and an import tell the person, which a quiet skip would end.
+- The repair of a vault, the seed and the routes are not in the entry. Each broke the same rule at the same door, or hid what it says.
+- The failed reads of the prune and of the reconcile, and the damaged holder, are in the integration suite and not in `scanner-safety.test.ts`, `reconcile-store-names.test.ts` and `delete.test.ts`, whose stand-ins cannot fail or be damaged as the real ones are.
+
+What the change does to an ordinary request: nothing, while the rows can be read. An owner with no pointer, no sound store of its own name and a damaged row that may be its store gets an error at each try until the row is mended. Owners that share one store already, each with its pointer set, go on sharing it.
+
+What stays as it was: the reconcile names a frozen store and the vault of an archived character like any other, because a name is the store's record and not its content. The prune runs only in a scan, which a frozen store does not have, and only on a store in a folder, which a character's vault is not.
+
+Left for later rows:
+
+- No row: `enqueue-headshoulders-backfill.ts` sets its one-time flag though the list left a character out. S1.P21 had named S1.P4 for it, but the entry does not. `refresh-vault-wardrobe.ts` does the same with `findAllRaw`.
+- No row: two calls at once for an owner whose store has gone. One makes the store, and the other fails with the raw error of the unique name index. Older than this row.
+- No row: nothing in the app shows a damaged row or mends it.
+- No row: the app shows nothing about a scan's error lines (the toast gives counts only; the text is in the API answer and the CLI's `--json`).
+- No row: two owners with no pointer that are looked at at exactly the same moment can both adopt one store that nobody holds. Before this row they could too.
+- No row: of two owners with no pointer, the name of a store is all that says whose it is. If both are linked to a store that neither is named after, the first to be looked at takes it. If one was renamed, and its store still has a name that the other now bears, it gets a new store, and the old one stays linked to it.
+- No row: a project or group that was backed up with no pointer gets a second store when it is restored, beside the one that the backup carries. Older.
+- No row: a character's vault with a number in its name ("… Character Vault (4)") is not found again when its link is lost, because adoption looks only for the name without one. Older.
+- No row: an upload filed into a folder between the prune's read of the files and its delete of the row is left naming a folder row that is gone.
+- No row: the cutover migration asks `findById` whether a character's own vault is there, so one whose store row is damaged counts as gone. If it has the vault's name the migration stops, as before; if it has another, the character gets a new vault filled from its row.
+- No row: the other actions of a project that catch for themselves (delete, state, background, files, chats, roster) still answer their own 500 for a store that cannot be used.
+- Tests: "recoverInterrupted waits up to ~2 seconds…" in `staged-swap.test.ts` depends on timing and can fail on a loaded machine.

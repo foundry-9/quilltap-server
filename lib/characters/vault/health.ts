@@ -17,7 +17,9 @@
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import type { CharacterRow } from '@/lib/schemas/character.types';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { ensureCharacterVault } from '@/lib/mount-index/character-vault';
+import { storeExists } from '@/lib/mount-index/ensure-official-store';
 import { isPathLinked } from '@/lib/mount-index/vault-projection';
 import {
   CHARACTER_METADATA_JSON_PATH,
@@ -64,12 +66,20 @@ function parseError(path: string, raw: string, ctx: { characterId: string; mount
   }
 }
 
-/** Report on a character's vault, from the row and the file list alone. */
-export async function inspectCharacterVault(row: CharacterRow): Promise<CharacterVaultHealth> {
+/**
+ * Report on a character's vault, from the row and the file list alone.
+ *
+ * @throws when one of them cannot be read: "absent" is what the repair seeds
+ */
+export function inspectCharacterVault(row: CharacterRow): Promise<CharacterVaultHealth> {
+  return withStrictRepositoryFailures(() => inspect(row));
+}
+
+async function inspect(row: CharacterRow): Promise<CharacterVaultHealth> {
   const repos = getRepositories();
   const mountPointId = row.characterDocumentMountPointId ?? null;
-  const mount = mountPointId ? await repos.docMountPoints.findById(mountPointId) : null;
-  const linked = !!mount;
+  // A vault whose row is damaged is there all the same: the repair makes one only where there is none.
+  const linked = mountPointId !== null && (await storeExists(mountPointId));
   const ctx = { characterId: row.id, mountPointId: mountPointId ?? '' };
 
   const files: VaultFileHealth[] = [];

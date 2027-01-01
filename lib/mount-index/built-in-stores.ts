@@ -37,23 +37,13 @@ import { publicErrorMessage } from '@/lib/public-error-text';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { getRepositories } from '@/lib/repositories/factory';
 import { createKeyedLock } from '@/lib/utils/keyed-lock';
+import { BUILT_IN_STORES } from './built-in-store-ids';
 import { storeIsFrozen } from './capabilities';
 import { isStoreShut } from './file-op-error';
 import { ensureFolderPath } from './folder-paths';
 import { nextUniqueMountPointName } from './unique-mount-point-name';
 
 const logger = createServiceLogger('MountIndex:BuiltInStores');
-
-/** The stores, with the folders a new one is given: what the provisioning migrations made. */
-export const BUILT_IN_STORES = [
-  { pointer: 'generalMountPointId', name: 'Quilltap General', folders: ['Scenarios'] },
-  {
-    pointer: 'userUploadsMountPointId',
-    name: 'Quilltap Uploads',
-    folders: ['chat', 'images', 'shell', 'diagnostics', 'restored', 'uploads'],
-  },
-  { pointer: 'lanternBackgroundsMountPointId', name: 'Lantern Backgrounds', folders: ['generated', 'tool'] },
-] as const;
 
 type BuiltInStore = (typeof BUILT_IN_STORES)[number];
 

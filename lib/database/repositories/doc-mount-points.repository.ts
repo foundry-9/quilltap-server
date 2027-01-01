@@ -71,6 +71,14 @@ export type ConversionBoundSettings = Partial<
 /** What {@link DocMountPointsRepository.updateSettingsUnlessConverting} can change. */
 export type StoreSettings = ConversionBoundSettings & Partial<Pick<DocMountPoint, 'name' | 'storeType'>>;
 
+/** One store as {@link DocMountPointsRepository.readStoreColumns} answers it. */
+export interface StoreColumns {
+  id: string;
+  name: string;
+  mountType: string | null;
+  storeType: string | null;
+}
+
 /** Parse the `formerNames` column as raw SQL reads it (JSON text). */
 function parseFormerNamesColumn(raw: unknown): string[] {
   if (Array.isArray(raw)) return cleanFormerNames(raw);
@@ -203,6 +211,26 @@ export class DocMountPointsRepository extends AbstractDedicatedDbRepository<DocM
     const stores = await this._findAllOrThrow();
     logger.debug('Read every document store (strict)', { found: stores.length });
     return stores;
+  }
+
+  /**
+   * What every store is called and what kind it is, from the columns alone: a
+   * store whose row is damaged is in it, with its columns as they are stored. For
+   * a caller that has to know of each store there is (which names are taken,
+   * whether a damaged one could be the one it looks for). The values are not
+   * checked; `null` is a column that holds no text.
+   *
+   * @throws RepositoryReadError
+   */
+  async readStoreColumns(): Promise<StoreColumns[]> {
+    return this.safeQuery(async () => {
+      const rows = (await this.ensureRawDb())
+        .prepare(`SELECT "id", "name", "mountType", "storeType" FROM "doc_mount_points"`)
+        .all() as Array<Record<keyof StoreColumns, unknown>>;
+      logger.debug('Read the names and kinds of the stores', { stores: rows.length });
+      const text = (value: unknown) => (typeof value === 'string' ? value : null);
+      return rows.map((row) => ({ id: String(row.id), name: text(row.name) ?? '', mountType: text(row.mountType), storeType: text(row.storeType) }));
+    }, 'Error reading the names and kinds of the stores');
   }
 
   /**

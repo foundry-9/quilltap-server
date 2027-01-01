@@ -16,7 +16,7 @@ import {
 } from '@/lib/mount-index/store-admin';
 import { getRepositories } from '@/lib/repositories/factory';
 import { getBuiltInStoreIdOrThrow } from '@/lib/instance-settings';
-import { BUILT_IN_STORES } from '@/lib/mount-index/built-in-stores';
+import { BUILT_IN_STORES } from '@/lib/mount-index/built-in-store-ids';
 import {
   adoptDiskAsSource,
   ConvertIncompleteError,

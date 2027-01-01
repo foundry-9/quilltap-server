@@ -35,6 +35,7 @@ import type { UnreadableError } from '../repository-errors';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import { rawQuery } from '../manager';
+import { sqlInList } from '../backends/sqlite/in-list';
 
 /** The minimal row shape a store-backed repository operates on. */
 export type StoreBackedEntity = BaseEntity & { name: string };
@@ -231,6 +232,46 @@ export abstract class AbstractStoreBackedRepository<
       logger.debug('Read the official store pointers', { table: this.collectionName, stores: rows.length });
       return rows.map((row) => row.mountPointId);
     }, 'Error reading the official store pointers');
+  }
+
+  /**
+   * Which rows point at any of these stores, read from the columns alone: one
+   * whose row does not validate has its store like any other.
+   *
+   * @throws RepositoryReadError
+   */
+  async findHoldersOfStores(mountPointIds: readonly string[]): Promise<Array<{ id: string; mountPointId: string }>> {
+    if (mountPointIds.length === 0) return [];
+    return this.safeQuery(async () => {
+      await this.getCollection();
+      const list = sqlInList([...new Set(mountPointIds)]);
+      const rows = await rawQuery<Array<{ id: string; mountPointId: string }>>(
+        `SELECT "id", "${this.pointerField}" AS mountPointId FROM "${this.collectionName}" WHERE "${this.pointerField}" IN ${list.sql}`,
+        list.params,
+      );
+      logger.debug('Read whose official stores these are', { table: this.collectionName, stores: mountPointIds.length, holders: rows.length });
+      return rows;
+    }, 'Error reading whose official stores these are', { stores: mountPointIds.length });
+  }
+
+  /**
+   * The rows that have no usable store: those with no pointer, and those whose
+   * pointer names none of `existingStoreIds` (every store there is, damaged ones
+   * too). Read from the columns alone, like {@link findHoldersOfStores}.
+   *
+   * @throws RepositoryReadError
+   */
+  async findOwnersWithoutStore(existingStoreIds: readonly string[]): Promise<Array<{ id: string; name: string }>> {
+    return this.safeQuery(async () => {
+      await this.getCollection();
+      const list = existingStoreIds.length > 0 ? sqlInList(existingStoreIds) : null;
+      const rows = await rawQuery<Array<{ id: string; name: string }>>(
+        `SELECT "id", "name" FROM "${this.collectionName}"${list ? ` WHERE "${this.pointerField}" IS NULL OR "${this.pointerField}" NOT IN ${list.sql}` : ''}`,
+        list?.params ?? [],
+      );
+      logger.debug('Read who has no usable official store', { table: this.collectionName, stores: existingStoreIds.length, owners: rows.length });
+      return rows;
+    }, 'Error reading who has no usable official store');
   }
 
   /** Find by IDs, each hydrated from its document store. */

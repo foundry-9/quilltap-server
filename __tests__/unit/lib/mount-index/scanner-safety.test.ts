@@ -15,6 +15,9 @@
  * And one thing a scan never deleted that it should: the folder row of a
  * directory that has left the disk, which the browser went on listing.
  *
+ * A read of the index that fails, or a damaged row in it, removes no folder row
+ * either: that is in `stores-names-and-owners.integration.test.ts`.
+ *
  * Real directory, in-memory index.
  */
 
@@ -38,6 +41,7 @@ jest.mock('@/lib/database/backends/sqlite/mount-index-guard', () => ({ requireMo
 
 import { DocMountPointsRepository } from '@/lib/database/repositories/doc-mount-points.repository';
 import { requireMountIndexDb } from '@/lib/database/backends/sqlite/mount-index-guard';
+import { everyRow } from '../../../helpers/every-row';
 import { getRepositories } from '@/lib/repositories/factory';
 import { processMountFile, scanMountPoint, updateMountPointTotals } from '@/lib/mount-index/scanner';
 import { withIndexPathLock } from '@/lib/mount-index/index-path-lock';
@@ -109,7 +113,7 @@ function makeIndex(
       countByMountPointId: jest.fn(async () => ({ files: links.length, bytes: 0, linkChunks: 0 })),
     },
     docMountFolders: {
-      findByMountPointId: jest.fn(async () => folders.map(f => ({ ...f }))),
+      readEveryOfMountPoint: jest.fn(async () => everyRow(folders.map(f => ({ ...f })))),
       delete: jest.fn(async (id: string) => {
         const i = folders.findIndex(f => f.id === id);
         if (i >= 0) folders.splice(i, 1);

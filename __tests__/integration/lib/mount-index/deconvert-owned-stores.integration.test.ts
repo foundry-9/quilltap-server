@@ -33,7 +33,7 @@ import { getRawDatabase } from '@/lib/database/backends/sqlite/client';
 import { writeLanternBackgroundToMountStore } from '@/lib/file-storage/lantern-store-bridge';
 import { writeUserUploadToMountStore } from '@/lib/file-storage/user-uploads-bridge';
 import { readInstanceSettingTextSync } from '@/lib/instance-settings/raw-sync';
-import { BUILT_IN_STORES } from '@/lib/mount-index/built-in-stores';
+import { BUILT_IN_STORES } from '@/lib/mount-index/built-in-store-ids';
 import { adoptDiskAsSource, writeStoreToDirectory } from '@/lib/mount-index/conversion';
 import { readGeneralState, writeGeneralState } from '@/lib/mount-index/general-state';
 import { scanMountPoint } from '@/lib/mount-index/scanner';

@@ -8,13 +8,17 @@
  * old → new map in `instance_settings` for this step. It updates each project
  * that names an old id through `repos.projects.update`, then clears the map.
  *
- * Idempotent: with no map present it returns at once. A project that fails to
- * update keeps the map in place, so the next boot tries again.
+ * Idempotent: with no map present it returns at once. The map is cleared only
+ * when every project was looked at and every update landed. One whose row is
+ * damaged or whose store cannot be used may name an old id, so it counts as an
+ * error and the next boot tries again; a list that cannot be read throws, and
+ * the map stays.
  *
  * @module startup/rekey-project-roleplay-template-pointers
  */
 
 import { isStoreShut } from '@/lib/mount-index/file-op-error';
+import { skippedIds } from '@/lib/database/repositories/every-row';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import { deleteInstanceSettingSync, readInstanceSettingTextSync } from '@/lib/instance-settings/raw-sync';
@@ -49,18 +53,27 @@ function clearRekeys(): void {
   deleteInstanceSettingSync(REKEYS_SETTING_KEY);
 }
 
+/** @throws when the projects cannot be read; the map is then as it was */
 export async function rekeyProjectRoleplayTemplatePointers(): Promise<ProjectTemplateRekeyResult> {
   const result: ProjectTemplateRekeyResult = { scanned: 0, updated: 0, errors: 0 };
   const rekeys = readRekeys();
   if (!rekeys) return result;
 
   const repos = getRepositories();
-  const projects = await repos.projects.findAll();
-  result.scanned = projects.length;
+  const { rows: projects, skipped } = await repos.projects.readEvery();
+  result.scanned = projects.length + skipped.length;
+  result.errors = skipped.length;
   logger.debug('Re-pointing projects at the built-in roleplay templates\' fixed ids', {
     projects: projects.length,
+    unread: skipped.length,
     rekeys: Object.keys(rekeys).length,
   });
+  if (skipped.length > 0) {
+    logger.warn('Some projects could not be read, so the built-in template re-key map is kept for the next boot', {
+      unread: skipped.length,
+      projectIds: skippedIds(skipped).slice(0, 20),
+    });
+  }
 
   for (const project of projects) {
     const current = project.defaultRoleplayTemplateId;

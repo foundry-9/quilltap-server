@@ -18,6 +18,7 @@
  */
 
 import { createServiceLogger } from '@/lib/logging/create-logger';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { getRepositories } from '@/lib/repositories/locator';
 import { writeDatabaseDocument } from '@/lib/mount-index/database-store';
 import { ensureFolderPath } from '@/lib/mount-index/folder-paths';
@@ -51,11 +52,11 @@ export interface CharacterScaffoldResult {
 
 /**
  * Seed one layout file if nothing is at its path. An upload kept as a blob
- * counts as something: seeding over it would lose it (#1033). Returns true
- * when it created the file.
+ * counts as something: seeding over it would lose it (#1033). A failed look
+ * throws, for the same reason. Returns true when it created the file.
  */
 async function seedIfAbsent(mountPointId: string, path: string, content: string): Promise<boolean> {
-  if (await isPathLinked(mountPointId, path)) {
+  if (await withStrictRepositoryFailures(() => isPathLinked(mountPointId, path))) {
     logger.debug('Vault file already present; not seeded', { mountPointId, path });
     return false;
   }

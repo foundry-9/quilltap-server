@@ -55,7 +55,7 @@ beforeEach(() => {
   uploads.clear();
   vault.set('identity.md', IDENTITY);
   getRepositoriesMock.mockReturnValue({
-    docMountPoints: { findById: jest.fn(async (id: string) => (id === 'mp-1' ? { id, name: 'Tess Character Vault' } : null)) },
+    docMountPoints: { findExistingIds: jest.fn(async (ids: string[]) => new Set(ids.filter((id) => id === 'mp-1'))) },
     docMountDocuments: {
       findByMountPointAndPath: jest.fn(async (_mp: string, p: string) => (vault.has(p) ? { relativePath: p, content: vault.get(p) } : null)),
     },

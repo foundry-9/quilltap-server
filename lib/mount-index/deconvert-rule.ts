@@ -20,32 +20,17 @@
  * @module mount-index/deconvert-rule
  */
 
-import { getBuiltInStoreIdOrThrow } from '@/lib/instance-settings';
 import { createServiceLogger } from '@/lib/logging/create-logger';
 import { getRepositories } from '@/lib/repositories/factory';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { getErrorMessage } from '@/lib/error-utils';
-import { BUILT_IN_STORES } from './built-in-stores';
+import { builtInStoreNames } from './built-in-store-ids';
 import { getArchivedCharacterVaultMountPointIds } from './character-vault';
 import { classifyMountOrThrow } from './reach';
 
 const logger = createServiceLogger('MountIndex:DeconvertRule');
 
 type StoreKind = Pick<DocMountPoint, 'id' | 'mountType'>;
-
-/**
- * The built-in stores: the name each was made with, by the id its pointer holds.
- *
- * @throws when a pointer could not be read
- */
-async function builtInStoreNames(): Promise<Map<string, string>> {
-  const names = new Map<string, string>();
-  for (const { pointer, name } of BUILT_IN_STORES) {
-    const id = await getBuiltInStoreIdOrThrow(pointer);
-    if (id) names.set(id, name);
-  }
-  return names;
-}
 
 /**
  * Why the store has to stay in the database, as the start of a sentence ("This

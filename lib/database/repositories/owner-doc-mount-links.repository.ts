@@ -148,6 +148,22 @@ export abstract class OwnerDocMountLinksRepository<
   }
 
   /**
+   * Which store each link of an owner names, from the columns alone, so that a
+   * link whose row is damaged is in it too.
+   *
+   * @throws RepositoryReadError
+   */
+  async readLinkedStoreIds(ownerId: string): Promise<Array<{ linkId: string | null; mountPointId: string | null }>> {
+    return this.safeQuery(async () => {
+      const rows = (await this.ensureRawDb())
+        .prepare(`SELECT "id" AS linkId, "mountPointId" FROM "${this.collectionName}" WHERE "${this.ownerKey}" = ?`)
+        .all(ownerId) as Array<{ linkId: string | null; mountPointId: string | null }>;
+      logger.debug('Read which stores the links of an owner name', { table: this.collectionName, [this.ownerKey]: ownerId, links: rows.length });
+      return rows;
+    }, `Error reading which stores a ${this.ownerNoun} is linked to`, { [this.ownerKey]: ownerId });
+  }
+
+  /**
    * Every link that points at a store, and the ones that had to be left out.
    *
    * @throws RepositoryReadError

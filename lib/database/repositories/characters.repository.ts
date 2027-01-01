@@ -470,6 +470,26 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
   }
 
   /**
+   * The character whose archive bundle this is, or null when it is nobody's:
+   * what a delete asks before it takes the bundle. From the columns alone, so
+   * one whose vault cannot be read, or whose row does not validate, holds its
+   * bundle all the same. The case of the id does not matter, because it names a
+   * directory, and on many disks that does not either.
+   *
+   * @throws when the characters cannot be read
+   */
+  async findArchiveHolder(archiveFileId: string): Promise<{ id: string; name: string } | null> {
+    return this.safeQuery(async () => {
+      const [holder] = await rawQuery<Array<{ id: string; name: string }>>(
+        'SELECT "id", "name" FROM "characters" WHERE "archiveFileId" = ? COLLATE NOCASE LIMIT 1',
+        [archiveFileId],
+      );
+      logger.debug('Looked up who holds an archive bundle', { archiveFileId, characterId: holder?.id ?? null });
+      return holder ?? null;
+    }, 'Error finding who holds an archive bundle', { archiveFileId });
+  }
+
+  /**
    * Which of these ids are characters, from the column alone: one whose vault
    * cannot be read, or whose row does not validate, is a character all the same.
    *

@@ -19,8 +19,10 @@ import { getRepositories } from '@/lib/repositories/locator';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { scaffoldCharacterMount } from '@/lib/characters/vault/scaffold';
 import { CHARACTER_VAULT_KEYSTONES } from '@/lib/characters/vault/layout';
+import { foldStoreName } from '@/lib/mount-index/store-names';
 import {
   ensureOfficialStore,
+  undecidable,
   type AdoptableStore,
   type EnsureOfficialStoreConfig,
 } from '@/lib/mount-index/ensure-official-store';
@@ -197,10 +199,44 @@ function characterVaultStoreConfig(
 }
 
 /**
+ * Whether a vault is a namesake's: theirs, and not an orphan to recover. Asked of
+ * the id and pointer columns, so a namesake whose own row is damaged keeps theirs.
+ *
+ * @throws when that cannot be read
+ */
+async function isVaultOfAnother(characterId: string, mountPointId: string): Promise<boolean> {
+  const holders = await getRepositories().characters.findHoldersOfStores([mountPointId]);
+  if (holders.length === 0 || holders.some(({ id }) => id === characterId)) return false;
+  logger.debug('Same-name vault belongs to another character; not adopting', { characterId, mountPointId, ownerId: holders[0].id });
+  return true;
+}
+
+/**
+ * Refuse while the row of a store that has the vault's name is damaged, and the
+ * store may be the vault the character lost: a list leaves it out, and a second,
+ * empty vault would be made beside it. One that is a namesake's, or that is kept
+ * in a folder, is not.
+ *
+ * @throws an `InvalidRowError` that names the store, or when a read fails
+ */
+async function assertNoDamagedVault(characterId: string, vaultName: string): Promise<void> {
+  const { docMountPoints } = getRepositories();
+  const { skipped } = await docMountPoints.readEvery();
+  if (skipped.length === 0) return;
+  const named = (await docMountPoints.readStoreColumns()).filter((mp) =>
+    foldStoreName(mp.name) === foldStoreName(vaultName) && mp.mountType !== 'filesystem' && mp.mountType !== 'obsidian' && mp.storeType !== 'documents');
+  for (const damaged of skipped) {
+    if (!named.some((mp) => mp.id === damaged.id)) continue;
+    if (!(await isVaultOfAnother(characterId, damaged.id!))) throw undecidable('doc_mount_points', damaged);
+  }
+}
+
+/**
  * A populated same-name character vault no other character is linked to, or
  * null. One that is in a folder does not count, however complete its list of
  * files: a vault is read only from the database (`findAdoptableLinkedStore`
- * keeps the same rule for a project's and a group's store). Two candidates is ambiguous: neither is adopted (logged loudly) and a
+ * keeps the same rule for a project's and a group's store). A damaged store of
+ * that name throws ({@link assertNoDamagedVault}). Two candidates is ambiguous: neither is adopted (logged loudly) and a
  * fresh vault is created, leaving them for an operator.
  */
 async function findAdoptableVault(
@@ -211,6 +247,7 @@ async function findAdoptableVault(
   const sameName = (await repos.docMountPoints.findByName(vaultName))
     // What adopts it goes on to write into it, which a frozen one refuses.
     .filter((mp) => mp.storeType === 'character' && !storeIsFrozen(mp));
+  await assertNoDamagedVault(character.id, vaultName);
   const populated: AdoptableStore[] = [];
   for (const mp of sameName) {
     if (mp.mountType !== 'database') {
@@ -221,16 +258,7 @@ async function findAdoptableVault(
       });
       continue;
     }
-    // A namesake's live vault is theirs, not an orphan to recover.
-    const owner = await repos.characters.findByStorePointerRaw(mp.id);
-    if (owner && owner.id !== character.id) {
-      logger.debug('Same-name vault belongs to another character; not adopting', {
-        characterId: character.id,
-        mountPointId: mp.id,
-        ownerId: owner.id,
-      });
-      continue;
-    }
+    if (await isVaultOfAnother(character.id, mp.id)) continue;
     if (await vaultHasRequiredFiles(mp.id)) populated.push({ id: mp.id, name: mp.name });
   }
   if (populated.length === 1) return populated[0];

@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 195 of 550 rows have landed; the last is S7.P4 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 196 of 550 rows have landed; the last is S1.P4 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -205,7 +205,7 @@ Medium and low faults in the document tools, in what they read, and in the CLI.
 | S10.P6 | Listing and searching say what they could not read |  | B |  | L191, L192 | |
 | S10.P7 | A file that is not UTF-8 says so |  | B W C | deferrable | L195 | |
 | S10.P9 | An error names only tools the model has |  | B |  | L194 | |
-| S1.P4 | Stores, names and owners | S1.P1 | B |  | L016, L017, L024, L030, L032 | |
+| S1.P4 | Stores, names and owners | S1.P1 | B |  | L016 (#1572), L017 (#1573), L024 (#1574), L030 (struck: fixed by S1.P10), L032 (#1575) | 2026-12-31 |
 | S1.P6 | Help pages and history files |  | B |  | L026 (#1534), L027 (#1535), L028 (#1536) | 2026-12-31 |
 | S11.P9 | Items: the file first, then what names it |  | B |  | L214 (#1541), L215 (#1542), #1525 | 2026-12-31 |
 | S11.P10 | A private fix |  | B C |  | L210 | |
@@ -1114,3 +1114,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2026-12-31 — S10.P8 landed after two rework rounds and a take-over; it gained the W flag (an Archived badge, the file menus, the rehydrate dialog's warnings). Its spec named a flag, `allowArchived`; the Frozen rows had replaced such flags with scopes, so a rehydrate writes under a scope of its own, and S9.P8 and S9.P9, which still name the flag in the store-index spec, take over the scope instead. Decided during the run: what a person moved out of an archived vault is not brought back by a rehydrate, which says so; and the undo of a folder move or copy that failed part-way may put back into a shut store exactly what it took out (same file, content, caption, tags and filings), naming anything it leaves. The owner has been asked whether that undo may open a frozen store; excluding frozen stores is one line (`lib/mount-index/write-through.ts`). A character's own record file cannot be deleted or moved out of an archived vault. What the row leaves is #1564.
 - 2026-12-31 — S7.P4 landed after two rework rounds and a take-over. Decided during the run, because each turn is paid for: the row also fixes older budget faults its readers counted (a scheduled room kept starting runs after the daily budget was spent; paused time left out twice after an unclean restart; a manual start used up more than one scheduled slot). A Start or Resume by hand over a spent daily budget is refused with a message and changes nothing; a scheduled start over one begins no run, moves its slot on and tells an opened room once that day. What it left is #1571.
 - 2026-12-31 — Row S1.P36 added: a private fix found while S1.P4 was built (private findings: see .claude/plans/). The queue has 550 rows.
+- 2026-12-31 — S1.P4 landed after two rework rounds and a take-over. L030 was struck: S1.P10 had already fixed it, and its test passed before any change. Decided during the run: a project or group without a usable pointer never adopts a store that another project, group or character points at, a built-in store, or the own-named store of another owner that has lost its pointer; it gets its own back, another linked store nobody holds, or a new one. The row also made the character Repair action and the seeding of an absent `properties.json` read strictly. What it left is #1576.
