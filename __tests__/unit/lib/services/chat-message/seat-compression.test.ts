@@ -9,6 +9,8 @@
 import { createMockCharacter, createMockChat } from '@/__tests__/unit/lib/fixtures/test-factories'
 import { getRepositories } from '@/lib/repositories/factory'
 import { applyContextCompression } from '@/lib/chat/context/compression'
+import { WHISPER_MARK } from '@/lib/chat/context/whisper-privacy'
+import { executeCheapLLMTask } from '@/lib/memory/cheap-llm-tasks/core-execution'
 import { buildMessageContext } from '@/lib/services/chat-message/context-builder.service'
 import { buildSummaryContent, buildSummaryOpaqueContent } from '@/lib/services/librarian-notifications/writer'
 import { getCachedCompression } from '@/lib/services/chat-message/compression-cache.service'
@@ -34,6 +36,11 @@ jest.mock('@/lib/chat/context/compression', () => ({
 jest.mock('@/lib/services/chat-message/compression-cache.service', () => ({
   getCachedCompression: jest.fn(),
   invalidateCompressionCache: jest.fn(),
+}))
+
+jest.mock('@/lib/memory/cheap-llm-tasks/core-execution', () => ({
+  ...jest.requireActual('@/lib/memory/cheap-llm-tasks/core-execution'),
+  executeCheapLLMTask: jest.fn(),
 }))
 
 const at = (second: number) => `2026-01-01T10:00:${String(second).padStart(2, '0')}.000Z`
@@ -251,5 +258,47 @@ describe('the running summary', () => {
     const chat = { summaryAnchorMessageIds: folded }
     const { seatConversation } = await build(rows, newcomer, {}, chat)
     expect(await lookedUpBy(rows, newcomer, chat)).toEqual({ count: seatConversation.messages.length, scope: seatConversation.scope })
+  })
+})
+
+/** Each line of a compression request is its own speaker's (#1587). */
+describe('who said what', () => {
+  const FACT_BY_HOST = { systemSender: 'host', systemKind: 'established-fact', isEstablishedFact: true }
+  const rows = [
+    row(1, 'USER', 'PELL-SPEAKS', PELL),
+    row(2, 'ASSISTANT', 'OLIN-SPEAKS', OLIN),
+    row(3, 'ASSISTANT', 'MARA-SPEAKS', MARA),
+    row(4, 'ASSISTANT', 'OLIN-WHISPERS', OLIN, { targetParticipantIds: [MARA] }),
+    row(5, 'ASSISTANT', 'OLIN-TO-PELL', OLIN, { targetParticipantIds: [PELL] }),
+    row(6, 'ASSISTANT', 'STAFF-NOTE', null, { systemSender: 'host', systemKind: 'timestamp' }),
+    row(7, 'ASSISTANT', 'STAFF-PICTURE', null, { systemSender: 'lantern', systemKind: 'image', attachments: ['pic'] }),
+    row(8, 'TOOL', JSON.stringify({ tool: 'rng', success: true, result: 'A-ROLL' }), OLIN),
+    row(9, 'ASSISTANT', 'HOST-FACT', null, FACT_BY_HOST),
+    ...Array.from({ length: 6 }, (_, i) => row(20 + i, 'USER', `LATER-${i}`, PELL)),
+  ]
+  /** What the cheap model is sent, by the real pass over the lines each path hands it. */
+  async function requestFor(path: 'background' | 'on the spot') {
+    const { seatConversation } = await build(rows)
+    const [lines, , options] = jest.mocked(applyContextCompression).mock.calls[0]
+    const { loadSpeakerNames } = jest.requireActual('@/lib/chat/speaker-names')
+    const participants = [seat(MARA, 'char-a', 'llm'), seat(OLIN, 'char-b', 'llm'), seat(PELL, 'char-u', 'user')]
+    const speakerNames = path === 'background' ? await loadSpeakerNames({ id: id(50), participants }) : options.speakerNames
+    jest.mocked(executeCheapLLMTask).mockResolvedValue({ success: true, result: { compressedText: 'S', originalTokens: 9, compressedTokens: 1 } } as never)
+    await jest.requireActual('@/lib/chat/context/compression')
+      .applyContextCompression(path === 'background' ? seatConversation.messages : lines, 'PROMPT', { ...options, windowSize: 1, speakerNames })
+    const sent = jest.mocked(executeCheapLLMTask).mock.calls.at(-1)![1] as Array<{ content: string }>
+    return { prompt: sent[0].content, text: sent[1].content }
+  }
+
+  it.each(['background', 'on the spot'] as const)('is told to the model by name: %s', async (path) => {
+    const { text, prompt } = await requestFor(path)
+    for (const line of [
+      'Pell: PELL-SPEAKS', 'Olin: OLIN-SPEAKS', 'Mara: MARA-SPEAKS',
+      `Olin: ${WHISPER_MARK} OLIN-WHISPERS`, 'System: STAFF-NOTE', 'System: STAFF-PICTURE', 'System: [Tool Result: rng',
+    ]) expect(text).toContain(line)
+    expect(text).toContain('Established fact: ')
+    expect(text).not.toContain('OLIN-TO-PELL')
+    expect(prompt).toContain('Mara')
+    expect(prompt).not.toContain('{{')
   })
 })

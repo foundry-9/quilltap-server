@@ -276,6 +276,10 @@ describe('message-finalizer.service', () => {
     const compressed = jest.mocked(compressionCache.triggerAsyncCompression).mock.calls[0][0]
     expect(compressed.messages[0]).toEqual({ role: 'user', content: 'What the seat heard' })
     expect(compressed.scope).toBe('1:all')
+    // The reply itself is the seat's, so that its name can be found.
+    expect(compressed.messages.at(-1)).toMatchObject({ role: 'assistant', participantId: compressed.route.seatId })
+    expect(compressed.route.seatId).toBeTruthy()
+    expect(compressed.compressionOptions.userName).toBe('Narrator')
     expect(streaming.encodeDoneEvent).toHaveBeenCalled()
     expect(controller.enqueue).toHaveBeenCalledWith(expect.objectContaining({
       messageId: 'assistant-2',

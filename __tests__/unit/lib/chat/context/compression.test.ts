@@ -35,6 +35,7 @@ const {
   buildCompressedHistoryBlock,
 } = require('@/lib/chat/context/compression') as typeof import('@/lib/chat/context/compression')
 
+import { SpeakerNameBook, seatNamesLabel } from '@/lib/chat/speaker-name-book'
 import type { CompressibleMessage, ContextCompressionOptions } from '@/lib/chat/context/compression'
 
 // Inline the settings type shape to avoid module resolution issues in jest
@@ -68,6 +69,7 @@ const makeOptions = (overrides: Partial<ContextCompressionOptions> = {}): Contex
   userId: 'user-123',
   characterName: 'Luna',
   userName: 'John',
+  speakerNames: new Map(),
   ...overrides,
 })
 
@@ -242,6 +244,23 @@ describe('Context Compression', () => {
 
       expect(result.compressionApplied).toBe(false)
       expect(result.warnings).toContain('Error during conversation compression: Network error')
+    })
+
+    it('labels a line with the name its speaker went by then, whatever its role', async () => {
+      mockCompressConversationHistory.mockResolvedValue({ success: false, error: 'test' })
+      const worn = { from: '2026-01-02T00:00:00.000Z', to: '2026-01-03T00:00:00.000Z', name: 'The Stranger' }
+      const own = new Map([['seat-olin', 'Olin']])
+      const speakerNames = new SpeakerNameBook(own, own, new Map([['seat-olin', [worn]]]))
+      const line = (day: number): CompressibleMessage => ({ role: 'assistant', content: `day ${day}`, participantId: 'seat-olin', createdAt: `2026-01-0${day}T12:00:00.000Z` })
+      await applyContextCompression(
+        [line(1), line(2), line(3), { role: 'user', content: 'a note', speaker: 'System' }, makeMessage('user', 'the window')],
+        systemPrompt,
+        makeOptions({ windowSize: 1, speakerNames }),
+      )
+      const sent = mockCompressConversationHistory.mock.calls[0][0] as Array<{ speaker: string }>
+      expect(sent.map(m => m.speaker)).toEqual(['Olin', 'The Stranger', 'Olin', 'System'])
+      expect(seatNamesLabel(speakerNames, 'seat-olin', 'Olin')).toBe('Olin (also called The Stranger)')
+      expect(seatNamesLabel(speakerNames, 'seat-mara', 'Mara')).toBe('Mara')
     })
 
     it('passes correct parameters to compression functions', async () => {

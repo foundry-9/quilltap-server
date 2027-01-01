@@ -26,6 +26,8 @@ export interface MessageWithParticipant {
   thoughtSignature?: string | null
   /** Which participant sent this message (for multi-character attribution) */
   participantId?: string | null
+  /** Who a transcript says it is by, where no seat said it: a Staff note, a tool result. */
+  speaker?: string
   /** When the message was created (for history access filtering) */
   createdAt?: string
   /** Target participant IDs for whisper messages */

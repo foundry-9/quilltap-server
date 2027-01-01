@@ -19,7 +19,7 @@ import {
   historyCutFor,
   type MessageWithParticipant,
 } from '@/lib/chat/context/message-attribution'
-import { loadSpeakerNames } from '@/lib/chat/speaker-names'
+import { loadSpeakerNames, transcriptLineLabel } from '@/lib/chat/speaker-names'
 import { nameInForce, type SpeakerNames } from '@/lib/chat/speaker-name-book'
 import { withoutSummaryPastCut } from '@/lib/chat/context/running-summary'
 import { learnContextWindow } from '@/lib/llm/model-context-data'
@@ -792,6 +792,9 @@ function renderToolResultContent(
   return `[Tool Result: ${toolName}]\n${resultText}`
 }
 
+/** A tool result is sent in the user's role; the user did not say it. */
+const TOOL_RESULT_SPEAKER = 'System'
+
 /**
  * Build conversation messages for context.
  *
@@ -804,12 +807,12 @@ function renderToolResultContent(
  * character, by the name it went by then.
  */
 export function buildConversationMessages(
-  existingMessages: Array<{ type: string; role?: string; content?: string; id?: string; thoughtSignature?: string | null; participantId?: string | null; targetParticipantIds?: string[] | null; createdAt?: string }>,
+  existingMessages: Array<{ type: string; role?: string; content?: string; id?: string; thoughtSignature?: string | null; participantId?: string | null; targetParticipantIds?: string[] | null; createdAt?: string; speaker?: string }>,
   isMultiCharacter: boolean,
   toolResultVerbatimTurns: number = DEFAULT_TOOL_RESULT_VERBATIM_TURNS,
   reader?: { participantId: string; names: SpeakerNames },
 ): {
-  conversationMessages: Array<{ role: string; content: string; id?: string; thoughtSignature?: string | null; participantId?: string | null; targetParticipantIds?: string[] | null; createdAt?: string }>
+  conversationMessages: Array<{ role: string; content: string; id?: string; thoughtSignature?: string | null; participantId?: string | null; targetParticipantIds?: string[] | null; createdAt?: string; speaker?: string }>
   messagesWithParticipants?: MessageWithParticipant[]
 } {
   // Filtered sequence: only type=message, roles USER/ASSISTANT/TOOL.
@@ -845,6 +848,7 @@ export function buildConversationMessages(
             role: 'USER' as const,
             content: renderToolResultContent(toolData, assistantAfter[i], toolResultVerbatimTurns, ranByAnother(msg)),
             id: msg.id,
+            speaker: TOOL_RESULT_SPEAKER,
           }
         } catch {
           return null
@@ -863,6 +867,7 @@ export function buildConversationMessages(
         ...(msg.targetParticipantIds?.length ? { targetParticipantIds: msg.targetParticipantIds } : {}),
         // When it was said: a line carries the name its seat went by then.
         ...(msg.createdAt ? { createdAt: msg.createdAt } : {}),
+        ...(msg.speaker ? { speaker: msg.speaker } : {}),
       }
     })
     .filter((msg): msg is NonNullable<typeof msg> => msg !== null)
@@ -882,6 +887,7 @@ export function buildConversationMessages(
               id: msg.id,
               createdAt: msg.createdAt,
               participantId: null,
+              speaker: TOOL_RESULT_SPEAKER,
             }
           } catch {
             return null
@@ -896,6 +902,7 @@ export function buildConversationMessages(
           participantId: msg.participantId,
           targetParticipantIds: (msg as any).targetParticipantIds || null,
           createdAt: msg.createdAt,
+          ...(msg.speaker ? { speaker: msg.speaker } : {}),
         }
       })
       .filter((msg): msg is NonNullable<typeof msg> => msg !== null)
@@ -944,6 +951,8 @@ export function normalizeWhisperRoles<
     opaqueContent?: string | null
     attachments?: string[] | null
     systemSender?: string | null
+    systemKind?: string | null
+    speaker?: string
   }
 >(messages: T[], isOpaqueAnywhere: boolean): T[] {
   return messages.map(m => {
@@ -953,6 +962,9 @@ export function normalizeWhisperRoles<
     return {
       ...m,
       systemSender: null,
+      // The last place that knows that no seat said it: a transcript would take the
+      // new role for the user's, or an attachment's for a character's (#1587).
+      speaker: transcriptLineLabel({ role: 'system', content: '', systemSender: m.systemSender, systemKind: m.systemKind }, new Map()),
       role: hasAttachments ? (m.role ?? 'ASSISTANT') : 'USER',
       content: body,
     }
@@ -1099,12 +1111,12 @@ export interface SeatConversation {
   /**
    * What the seat could read when this was taken. A stored summary made under
    * another scope is not this seat's to read, or was counted over other rows.
-   * The leading number changes when the rule for the rows does.
+   * The leading number changes when the rule for the rows does, or for their labels.
    */
   scope: string
 }
 
-const SEAT_CONVERSATION_RULE = 4
+const SEAT_CONVERSATION_RULE = 5
 
 /**
  * The visible conversation of {@link seatReadableRows}, from the seat's history
@@ -1113,7 +1125,7 @@ const SEAT_CONVERSATION_RULE = 4
  * between the summary and the window kept word for word.
  */
 export function buildSeatConversation(
-  readable: Array<StoredRow & { type: string; role?: string; content?: string; createdAt?: string; isEstablishedFact?: boolean | null }>,
+  readable: Array<StoredRow & { type: string; role?: string; content?: string; createdAt?: string; isEstablishedFact?: boolean | null; speaker?: string }>,
   options: {
     historyCut: string | null
     /** Rows that are established facts: a history cut keeps them. */

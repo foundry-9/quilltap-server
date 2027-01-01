@@ -35,6 +35,7 @@ import {
   splitMessagesForCompression,
   type ContextCompressionResult,
 } from './compression'
+import type { SpeakerNames } from '@/lib/chat/speaker-names'
 import type { CheapLLMSelection } from '@/lib/llm/cheap-llm'
 import type { ContextCompressionSettings } from '@/lib/schemas/settings.types'
 import type { ConnectionProfile, Provider } from '@/lib/schemas/types'
@@ -72,14 +73,26 @@ export function resolveTurnBudgetInfo(
   return info
 }
 
+/** A history row: its seat and time name its speaker, or `speaker` does where no seat spoke. */
+interface HistoryLine {
+  role: string
+  content: string
+  type?: string
+  participantId?: string | null
+  createdAt?: string | null
+  speaker?: string
+}
+
 export interface TurnHistoryCompressionInput {
   provider: Provider
   userId: string
   chatId: string
+  /** Whom the summary is for, by every name they go by (`seatNamesLabel`). */
   characterName: string
   userName: string
+  speakerNames: SpeakerNames
   /** The history rows this seat may read, in order (`seatHistory` in a multi-character chat). */
-  existingMessages: ReadonlyArray<{ role: string; content: string; type?: string }>
+  existingMessages: ReadonlyArray<HistoryLine>
   /** The persona prompt (system block 1), as built. */
   systemPrompt: string
   systemPromptTokens: number
@@ -223,6 +236,7 @@ async function summaryForTurn(
       chatId: input.chatId,
       characterName: input.characterName,
       userName: input.userName,
+      speakerNames: input.speakerNames,
       // The operator is waiting on this one: no cached result was ready, so
       // the turn is blocked behind the call. Tight budget (bug 107).
       latency: 'interactive',

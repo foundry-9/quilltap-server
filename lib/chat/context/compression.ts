@@ -8,6 +8,7 @@
  * 3. Keeping recent messages in full to preserve conversational continuity
  */
 
+import { transcriptLineLabel, type SpeakerNames } from '@/lib/chat/speaker-names'
 import { Provider, ConnectionProfile } from '@/lib/schemas/types'
 import { ContextCompressionSettings } from '@/lib/schemas/settings.types'
 import type { ResolvedConciergePolicy } from '@/lib/concierge/resolver'
@@ -42,8 +43,13 @@ export interface ContextCompressionOptions {
   userId: string
   /** Chat ID for LLM call logging */
   chatId?: string
-  /** Character name for compression prompt */
+  /** Whom the summary is for, in the compression prompt: every name the seat goes by (`seatNamesLabel`). */
   characterName: string
+  /**
+   * The names of the chat's seats (`loadSpeakerNames`). Each line is labelled with
+   * its own speaker's, as it was when the line was spoken (#1587).
+   */
+  speakerNames: SpeakerNames
   /** User character name for compression prompt */
   userName: string
   /** The chat's Concierge policy, for uncensored fallback */
@@ -99,10 +105,7 @@ export interface ContextCompressionResult {
 /**
  * Messages to compress - simplified format
  */
-export interface CompressibleMessage {
-  role: 'user' | 'assistant' | 'system'
-  content: string
-}
+export type CompressibleMessage = Pick<ChatMessage, 'role' | 'content' | 'participantId' | 'createdAt' | 'speaker'>
 
 /**
  * Determines if budget-driven compression should be applied.
@@ -204,9 +207,10 @@ export async function applyContextCompression(
   }
 
   // Convert to ChatMessage format for the compression function
-  const chatMessages: ChatMessage[] = messagesToCompress.map(m => ({
+  const chatMessages: Array<ChatMessage & { speaker: string }> = messagesToCompress.map(m => ({
     role: m.role,
     content: m.content,
+    speaker: transcriptLineLabel(m, options.speakerNames),
   }))
 
   // Build uncensored fallback options if a Concierge policy is provided

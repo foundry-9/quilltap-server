@@ -69,7 +69,7 @@ import {
 import { createTurnTranscript, minutesSinceLastHostTimestamp, type TurnTranscript } from './context/turn-transcript'
 import { buildEstablishedFactReminder } from './context/established-fact-reminder'
 import { buildWhisperReplyNote } from './context/whisper-privacy'
-import { loadSpeakerNames, SpeakerNameBook, type SpeakerNames } from './speaker-names'
+import { loadSpeakerNames, seatNamesLabel, SpeakerNameBook, type SpeakerNames } from './speaker-names'
 import { buildDisguiseSection } from '@/lib/disguises/prompt-section'
 import { loadOutwardCast, seatViewer } from '@/lib/characters/outward'
 import { seatNameTerms, type SeatNameTerms } from '@/lib/characters/outward/seat-names'
@@ -278,7 +278,7 @@ export interface BuildContextOptions {
   /** Chat metadata */
   chat: ChatMetadataBase
   /** Existing messages in the conversation */
-  existingMessages: Array<{ role: string; content: string; id?: string; thoughtSignature?: string | null; participantId?: string | null; targetParticipantIds?: string[] | null; createdAt?: string | null }>
+  existingMessages: Array<{ role: string; content: string; id?: string; thoughtSignature?: string | null; participantId?: string | null; targetParticipantIds?: string[] | null; createdAt?: string | null; speaker?: string }>
   /** New user message being sent (optional for continue mode) */
   newUserMessage?: string
   /**
@@ -657,8 +657,9 @@ export async function buildContext(options: BuildContextOptions): Promise<BuiltC
     provider,
     userId,
     chatId: chat.id,
-    characterName: character.name,
+    characterName: seatNamesLabel(speakerNames, respondingParticipant?.id, character.name),
     userName,
+    speakerNames,
     existingMessages: compressible,
     systemPrompt: systemPrompt.prompt,
     systemPromptTokens: systemPrompt.tokens,

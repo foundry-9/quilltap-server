@@ -22,6 +22,7 @@ import {
   applyContextCompression,
   CompressibleMessage,
 } from '@/lib/chat/context/compression'
+import { loadSpeakerNames, seatNamesLabel } from '@/lib/chat/speaker-names'
 import { toError } from '@/lib/error-utils'
 import { publicErrorMessage } from '@/lib/public-error-text'
 import { runStoppable } from '@/lib/process/stoppable-runs'
@@ -91,8 +92,8 @@ export interface AsyncCompressionOptions {
   messages: CompressibleMessage[]
   scope: string
   systemPrompt: string
-  /** No model and no Concierge policy: the pass chooses both itself ({@link resolvePassRoute}). */
-  compressionOptions: Omit<ContextCompressionOptions, 'selection' | 'conciergePolicy' | 'availableProfiles' | 'latency'>
+  /** No model, no Concierge policy and no speaker names: the pass asks for them itself ({@link resolvePassRoute}). */
+  compressionOptions: Omit<ContextCompressionOptions, 'selection' | 'conciergePolicy' | 'availableProfiles' | 'latency' | 'speakerNames'>
   route: PassRouteInput
 }
 
@@ -101,18 +102,22 @@ export interface PassRouteInput {
   chat: ChatMetadataBase
   connectionProfile: ConnectionProfile
   availableProfiles: ConnectionProfile[]
+  /** The seat the summary is for. */
+  seatId: string
 }
 
 /**
- * The model of one pass, and the Concierge's policy for it. The pass is
+ * The model of one pass, the Concierge's policy for it, and the names of those who speak. The pass is
  * background work and asks for itself: a turn goes on with the default of a
  * damaged preference, and its copy would send the chat to a model nobody chose.
- * Throws while one of the two is damaged or cannot be read.
+ * Throws while one of them is damaged or cannot be read.
  */
 async function resolvePassRoute(
-  input: PassRouteInput
-): Promise<Pick<ContextCompressionOptions, 'selection' | 'conciergePolicy' | 'availableProfiles'>> {
-  const { chat, connectionProfile, availableProfiles } = input
+  input: PassRouteInput,
+  characterName: string,
+): Promise<Pick<ContextCompressionOptions, 'selection' | 'conciergePolicy' | 'availableProfiles' | 'speakerNames' | 'characterName'>> {
+  const { chat, connectionProfile, availableProfiles, seatId } = input
+  const speakerNames = await loadSpeakerNames(chat)
   const preferences = await getInstanceSettings({ require: MODEL_ROUTE_PREFERENCES })
   const selection = getCheapLLMProvider(connectionProfile, buildCheapLLMConfig(preferences), availableProfiles)
   logger.debug('[CompressionCache] Chose the model of a pre-compression', {
@@ -120,7 +125,10 @@ async function resolvePassRoute(
     provider: selection.provider,
     model: selection.modelName,
   })
-  return { selection, conciergePolicy: resolveConciergeSettings(preferences, chat), availableProfiles }
+  return {
+    selection, conciergePolicy: resolveConciergeSettings(preferences, chat), availableProfiles,
+    speakerNames, characterName: seatNamesLabel(speakerNames, seatId, characterName),
+  }
 }
 
 // In-memory cache for compression results (fast path)
@@ -474,9 +482,9 @@ export function triggerAsyncCompression(options: AsyncCompressionOptions): void 
   const runCompression = async (): Promise<ContextCompressionResult> => {
     let passRoute: Awaited<ReturnType<typeof resolvePassRoute>>
     try {
-      passRoute = await resolvePassRoute(route)
+      passRoute = await resolvePassRoute(route, compressionOptions.characterName)
     } catch (error) {
-      logger.error('[CompressionCache] Could not choose the model of a pre-compression; the chat is sent to none', {
+      logger.error('[CompressionCache] Could not choose the model of a pre-compression, or name its speakers; the chat is sent to none', {
         chatId,
         participantId,
       }, toError(error))

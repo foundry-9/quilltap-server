@@ -372,10 +372,12 @@ export async function finalizeMessageResponse({
       ...(content && !isContinueMode ? [{
         role: 'user' as const,
         content,
+        participantId: userParticipantId,
       }] : []),
       {
         role: 'assistant' as const,
         content: cleanedResponse,
+        participantId: characterParticipant.id,
       },
     ]
 
@@ -395,9 +397,9 @@ export async function finalizeMessageResponse({
         systemPromptTargetTokens: contextCompressionSettings.systemPromptTargetTokens,
         userId,
         characterName: character.name,
-        userName: 'User',
+        userName: resolvedIdentity.name,
       },
-      route: { chat, connectionProfile, availableProfiles: allProfiles },
+      route: { chat, connectionProfile, availableProfiles: allProfiles, seatId: characterParticipant.id },
     })
   }
 

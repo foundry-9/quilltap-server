@@ -235,6 +235,8 @@ export type VisibleConversationCandidate = {
   participantId?: string | null
   /** Carried with the seat, so the speaker is named by the name in force when the line was spoken. */
   createdAt?: string | null
+  /** A label already resolved, for a line no seat said. Carried onto the output line. */
+  speaker?: string
   /** A whisper's recipients; read only by {@link extractRoomConversation}. */
   targetParticipantIds?: string[] | null
 }
@@ -280,9 +282,10 @@ export function toVisibleConversationMessage(m: VisibleConversationCandidate): C
 /**
  * Adds the source row's seat to a visible line, and when it was spoken (a line
  * carries the name it was spoken under) — only when it has a seat, so the
- * line's shape is otherwise unchanged.
+ * line's shape is otherwise unchanged. A label the row already has is kept.
  */
 function withSeat(line: ChatMessage, m: VisibleConversationCandidate): ChatMessage {
+  if (m.speaker) line = { ...line, speaker: m.speaker }
   if (!m.participantId) return line
   return m.createdAt ? { ...line, participantId: m.participantId, createdAt: m.createdAt } : { ...line, participantId: m.participantId }
 }

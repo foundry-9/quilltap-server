@@ -96,6 +96,15 @@ export function namesOfSeat(names: SpeakerNames, participantId: string): string[
   return [...all]
 }
 
+/**
+ * How a prompt names the one it is for when its transcript may show that seat under
+ * several names: "Ada", or "Ada (also called The Stranger)". Pure.
+ */
+export function seatNamesLabel(names: SpeakerNames, participantId: string | null | undefined, ownName: string): string {
+  const others = (participantId ? namesOfSeat(names, participantId) : []).filter(name => name !== ownName)
+  return others.length > 0 ? `${ownName} (also called ${others.join(', ')})` : ownName
+}
+
 /** What {@link isSignedBySeat} needs of a chat's participant row. */
 export interface SignatureSeat {
   id: string

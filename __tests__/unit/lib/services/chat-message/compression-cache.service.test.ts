@@ -37,6 +37,11 @@ const mockApplyContextCompression = jest.fn<
 >()
 
 // Mock dependencies
+jest.mock('@/lib/chat/speaker-names', () => ({
+  ...(jest.requireActual('@/lib/chat/speaker-name-book') as object),
+  loadSpeakerNames: async () => new Map([['seat-1', 'Assistant']]),
+}))
+
 jest.mock('@/lib/logger', () => {
   const logger: Record<string, unknown> = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() }
   logger.child = jest.fn(() => logger)
@@ -65,7 +70,7 @@ interface AsyncCompressionOptions {
     characterName: string
     userName: string
   }
-  route: { chat: object; connectionProfile: object; availableProfiles: object[] }
+  route: { chat: object; connectionProfile: object; availableProfiles: object[]; seatId: string }
 }
 
 // Import after mocks using require
@@ -119,7 +124,8 @@ const makeAsyncOptions = (overrides: Partial<AsyncCompressionOptions> = {}): Asy
     userName: 'User',
   },
   route: {
-    chat: { id: 'chat-123' },
+    chat: { id: 'chat-123', participants: [] },
+    seatId: 'seat-1',
     connectionProfile: { id: 'profile-1', provider: 'OPENAI', modelName: 'gpt-4o' },
     availableProfiles: [],
   },
@@ -190,6 +196,7 @@ describe('Compression Cache Service', () => {
         {
           ...options.compressionOptions,
           selection: expect.objectContaining({ provider: 'OPENAI' }),
+          speakerNames: new Map([['seat-1', 'Assistant']]),
           conciergePolicy: expect.objectContaining({ failoverAllowed: expect.any(Boolean) }),
           availableProfiles: [],
           latency: 'background',

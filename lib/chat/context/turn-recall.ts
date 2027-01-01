@@ -41,7 +41,7 @@ import type {
   Provider,
 } from '@/lib/schemas/types'
 
-type HistoryRow = { role: string; content: string; participantId?: string | null; targetParticipantIds?: string[] | null; createdAt?: string | null }
+type HistoryRow = { role: string; content: string; participantId?: string | null; targetParticipantIds?: string[] | null; createdAt?: string | null; speaker?: string }
 
 /**
  * Whether a row is one the responding seat could hear: a public line, or a
@@ -240,6 +240,7 @@ export async function assembleTurnRecall(input: TurnRecallInput): Promise<Recall
           content: conversationText(m),
           // A line carries the name it was spoken under: its seat, and when.
           ...(m.participantId ? { participantId: m.participantId, ...(m.createdAt ? { createdAt: m.createdAt } : {}) } : {}),
+          ...(m.speaker ? { speaker: m.speaker } : {}),
         }))
         .filter(m => m.content.length > 0),
       ...(newUserMessage

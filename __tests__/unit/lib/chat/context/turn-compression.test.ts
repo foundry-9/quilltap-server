@@ -121,6 +121,7 @@ describe('compressTurnHistory', () => {
     chatId: 'chat',
     characterName: 'Friday',
     userName: 'Charlie',
+    speakerNames: new Map<string, string>(),
     existingMessages: longHistory,
     systemPrompt: 'You are Friday.',
     systemPromptTokens: 10,

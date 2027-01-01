@@ -16,7 +16,14 @@ import type {
  * Context compression prompt template for conversation history
  * Uses dynamic {{userName}} and {{characterName}} placeholders
  */
-const MESSAGE_COMPRESSION_PROMPT = `You are a context compression assistant. Your job is to read a conversation between {{userName}} and {{characterName}}, and compress the older messages into a concise summary that preserves critical information while drastically reducing token count.
+const MESSAGE_COMPRESSION_PROMPT = `You are a context compression assistant. Your job is to read a conversation and compress the older messages into a concise summary that preserves critical information while drastically reducing token count.
+
+The summary is for {{characterName}}, who takes part in the conversation. The user is {{userName}}. Others may take part too.
+
+**Who said what:**
+- Each message starts with the name of whoever said it. Credit every statement, decision, feeling and promise to that person by name. Never credit one person's words to another.
+- Messages labelled "System" are notes and tool results. Nobody in the conversation said them.
+- A message marked as whispered privately was heard only by the people it says. Keep that it was private, and name who whispered it.
 
 **What to PRESERVE:**
 - Decisions made and conclusions reached
@@ -165,8 +172,10 @@ function runCompression(args: RunCompressionArgs): Promise<CheapLLMTaskResult<Co
 /**
  * Compresses older conversation history into a structured summary
  *
- * @param messages - Messages to compress (typically messages 1 through N-windowSize)
- * @param characterName - The character's name for context
+ * @param messages - Messages to compress (typically messages 1 through N-windowSize),
+ *   each with its speaker resolved (`speaker`): a role does not say who spoke, since
+ *   every character's line is an `assistant` one (#1587)
+ * @param characterName - Whom the summary is for, by every name they go by in it
  * @param userName - The user's name for context
  * @param targetTokens - Target token count for the compressed output
  * @param selection - The cheap LLM provider selection
@@ -174,7 +183,7 @@ function runCompression(args: RunCompressionArgs): Promise<CheapLLMTaskResult<Co
  * @returns The compressed conversation history
  */
 export async function compressConversationHistory(
-  messages: ChatMessage[],
+  messages: Array<ChatMessage & { speaker: string }>,
   characterName: string,
   userName: string,
   targetTokens: number,
@@ -185,16 +194,11 @@ export async function compressConversationHistory(
   latency?: CheapLLMLatencyClass
 ): Promise<CheapLLMTaskResult<CompressionResult>> {
   // Format messages for compression
-  const conversationText = messages
-    .map(m => {
-      const speaker = m.role === 'user' ? userName : m.role === 'assistant' ? characterName : 'System'
-      return `${speaker}: ${m.content}`
-    })
-    .join('\n\n')
+  const conversationText = messages.map(m => `${m.speaker}: ${m.content}`).join('\n\n')
 
   const systemPrompt = MESSAGE_COMPRESSION_PROMPT
-    .replace(/\{\{userName\}\}/g, userName)
-    .replace(/\{\{characterName\}\}/g, characterName)
+    .replace(/\{\{userName\}\}/g, () => userName)
+    .replace(/\{\{characterName\}\}/g, () => characterName)
     .replace(/\{\{targetTokens\}\}/g, String(targetTokens))
 
   return runCompression({
