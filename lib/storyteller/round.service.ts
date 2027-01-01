@@ -402,10 +402,19 @@ export interface StorytellerTurnOutcome {
   sceneTrackingContext?: import('@/lib/services/chat-message/types').ProcessMessageResult['sceneTrackingContext'];
 }
 
+/** How a round ended, and what it left for the work that follows it once. */
+export interface StorytellerRoundOutcome {
+  ended: 'ran' | 'stopped' | 'yielded';
+  /** A character spoke, or used tools, in any of the turns. */
+  spoke: boolean;
+  /** What the after-round work needs, from the last turn that saved a line: a chain's rule (`executeTurnChain`). */
+  housekeeping: StorytellerTurnOutcome['sceneTrackingContext'];
+}
+
 /**
  * Run a planned round. `runTurn` runs one speaking turn (the orchestrator's
  * continue-mode turn); `onTurnStart` / `onTurnEnd` let the caller stream.
- * Returns how the round ended. The concurrent group runs at most
+ * Returns how the round ended and what it left. The concurrent group runs at most
  * {@link STORYTELLER_CONCURRENCY_PER_PROFILE} at a time.
  *
  * The round is claimed first, and only an open one can be: it may have been
@@ -420,7 +429,7 @@ export async function runStorytellerRound(params: {
   runTurn: (turn: StorytellerPlannedTurn, context: StorytellerTurnContext) => Promise<StorytellerTurnOutcome>;
   onTurnStart?: (turn: StorytellerPlannedTurn, depth: number) => void;
   onTurnEnd?: (turn: StorytellerPlannedTurn, depth: number, outcome: StorytellerTurnOutcome) => void;
-}): Promise<{ ended: 'ran' | 'stopped' | 'yielded'; lastOutcome: StorytellerTurnOutcome | null }> {
+}): Promise<StorytellerRoundOutcome> {
   const { chatId, round, turns, order } = params;
   const repos = getRepositories();
   const selection: StorytellerSelection = {
@@ -438,8 +447,8 @@ export async function runStorytellerRound(params: {
   logger.info('Storyteller round running', { context: CONTEXT, chatId, roundId: round.id, order, speakers: selection.names });
 
   const spoken: string[] = [];
-  let lastOutcome: StorytellerTurnOutcome | null = null;
-  let ended: 'ran' | 'stopped' | 'yielded' = 'ran';
+  let housekeeping: StorytellerRoundOutcome['housekeeping'];
+  let ended: StorytellerRoundOutcome['ended'] = 'ran';
   let depth = 0;
 
   const contextFor = (turn: StorytellerPlannedTurn, spokenSince: string[]): StorytellerTurnContext => ({
@@ -472,8 +481,10 @@ export async function runStorytellerRound(params: {
       outcome = { spoke: false, yielded: false, messageId: null };
     }
     params.onTurnEnd?.(turn, myDepth, outcome);
-    if (outcome.spoke) spoken.push(turn.characterName);
-    lastOutcome = outcome;
+    if (outcome.spoke) {
+      spoken.push(turn.characterName);
+      housekeeping = outcome.sceneTrackingContext ?? housekeeping;
+    }
     return outcome;
   };
 
@@ -506,9 +517,26 @@ export async function runStorytellerRound(params: {
     }
   } finally {
     // Close the round whatever happened above, so it never stays `running`.
-    await withRoundLock(round.id, () => repos.storytellerRounds.markClosed(round.id, 'ran', selection));
+    // A close that fails must not cost the lines their memories: the next post closes what is left.
+    try {
+      await withRoundLock(round.id, () => repos.storytellerRounds.markClosed(round.id, 'ran', selection));
+    } catch (error) {
+      logger.error('Storyteller round played but not closed; the next post closes it', {
+        context: CONTEXT,
+        chatId,
+        roundId: round.id,
+        error: getErrorMessage(error),
+      });
+    }
     publishRealtime('storytellerRounds', chatId);
   }
-  logger.info('Storyteller round closed', { context: CONTEXT, chatId, roundId: round.id, ended, spoke: spoken });
-  return { ended, lastOutcome };
+  logger.info('Storyteller round over', {
+    context: CONTEXT,
+    chatId,
+    roundId: round.id,
+    ended,
+    spoke: spoken,
+    housekeeping: housekeeping !== undefined,
+  });
+  return { ended, spoke: spoken.length > 0, housekeeping };
 }

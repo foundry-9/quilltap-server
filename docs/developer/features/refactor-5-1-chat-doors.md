@@ -85,7 +85,7 @@ Facts the design rests on, checked on HEAD:
 | L115 (what was left: #1609) | medium | A pasted Courier reply can be lost and still be reported as filed | `server/routes/v1/chats/[id]/messages/[messageId]/route.ts` `handleResolveExternalTurn` | struck as read: S1.P12 made the write throw; see §9 | S7.P2 |
 | L116 (#1228) | medium | An overwrite import of a chat open in a tab leaves the tab on the old transcript | `lib/import/quilltap-import/import-entities.ts` `importChats` | traced | S7.P11 |
 | L117 (#1622) | medium | Character-voiced announcements name disguised characters by their real names | `lib/services/announcer/audience.ts` `resolveAnnouncementAudience`; `character-voiced.ts` `buildRoster` | traced | S7.P7 |
-| L118 | medium | A storyteller round whose last speaker passed or failed gets no memories, summary or scene tracking | `lib/services/chat-message/orchestrator.service.ts` (round run); `lib/storyteller/round.service.ts` `runStorytellerRound` | traced | S7.P9 |
+| L118 (#1632) | medium | A storyteller round whose last speaker passed or failed gets no memories, summary or scene tracking | `lib/services/chat-message/orchestrator.service.ts` (round run); `lib/storyteller/round.service.ts` `runStorytellerRound` | traced | S7.P9 |
 | L119 (#1577) | medium | Pausing a room mid-turn lets a disguise change land under a turn still being written | `lib/disguises/wear.ts` `loadRoom` | traced | S7.P5 |
 | L120 | medium | Taking a character in a running room leaves the old turn to post into the new ordinary chat | `lib/services/chat-message/autonomous-room.service.ts` `convertAutonomousRoomForOperator` | traced | S7.P28 |
 | L121 | medium | A daily-cap pause after a turn is counted against the room's time budget | `lib/background-jobs/handlers/autonomous-room-turn.ts` (end-of-run check) | traced | S7.P4 (#1567) |
@@ -121,7 +121,7 @@ Facts the design rests on, checked on HEAD:
 | L151 | low | Characters answering at once in a storyteller round overwrite each other's recall record and scene cache | `lib/memory/recall/deliver.ts` `deliverRecall`; `lib/chat/context/turn-scene-state.ts` | traced | S7.P17 |
 | L152 | low | Re-attribution retires a line's memories even when the line was not moved | `actions/bulk.ts`; `messages/[id]/route.ts` `handleReattributeAction` | traced | S7.P14 |
 | L153 | low | Pausing a paused room charges the earlier pause to its time budget | `autonomous-room.service.ts` `pauseAutonomousRoom` | traced | S7.P4 (#1570) |
-| L154 | low | Resume pressed during a reply in a paused room is ignored | `message-finalizer.service.ts` `finalizeMessageResponse` | traced | S7.P9 |
+| L154 (#1633) | low | Resume pressed during a reply in a paused room is ignored | `message-finalizer.service.ts` `finalizeMessageResponse` | traced | S7.P9 |
 | L155 | low | Cancelling a parked Courier turn leaves the character's turn spent | `messages/[messageId]/route.ts` `handleCancelExternalTurn` | traced | S7.P24 |
 | L156 | low | Two other ways of removing a character skip the rules and clean-up of removal, and one way back skips the arrival | `server/routes/v1/chats/[id]/helpers.ts` `handleParticipantUpdate`, `processChatUpdates` | traced | S7.P20 |
 | L157 (#1608) | low | A pasted Courier reply forms no memories when the seat's profile has been deleted | `messages/[messageId]/route.ts` `handleResolveExternalTurn` | traced | S7.P2 |
@@ -1031,3 +1031,17 @@ Who a Staff line is for. L117, L131 and L132 are closed; each test failed on the
 - Left: an untargeted list of recalled conversations stays until the next one is posted for a seat. A fold that finds no related conversation posts none, so it sweeps none. A seat that joins a chat that had one seat can read that seat's list until then.
 - Left: a private question asked from a seat taken over with **Speak as** is answered to that seat, and Staff whispers to such a seat stay behind All Whispers (#881), so the operator does not see the answer at once.
 - Left for S7.P29 and S7.P30: the other writers that take a list of seats still store an empty one as public.
+
+### S7.P9 — 2027-01-01
+
+After a round, after a reply. L118 and L154 are closed; each test failed on the old code. Items struck: none.
+
+- `runStorytellerRound` answers `{ ended, spoke, housekeeping }`; `lastOutcome` is gone. `housekeeping` is the context of the last turn that saved a line. The item names a last speaker who passed or failed; one who yielded, was stopped before a word, or only used tools lost the round's work in the same way, and is covered too.
+- `readPauseNow` (`lib/services/chat-message/pause-now.ts`) is the one reader of the pause at a turn's end: for the finalizer (a scripted opener too), the recovery return and `silentResult`. A read that fails, or a chat that has gone, answers the pause the turn began with, so a saved reply never fails for it. `spendTurnInCycle` no longer answers a pause of its own.
+- Added: the scene and the render follow a round in which anybody spoke, as they follow a chain. Before, a round whose only line had no context (a reply saved by the request-limit recovery, or a turn of tools) was not rendered, so the line was not searchable.
+- Added: a round that was played but cannot be closed logs the error and goes on to the after-round work. Before, the failed write threw and the lines lost their memories. The round stays `running` on the board until the next post, which closes every round left unclosed.
+- Departure: the test of L154 is a new file, `resumed-during-the-reply.test.ts`, and not in `turn-orchestrator.test.ts`, which mocks the parts that the fault lies between. `storyteller-round-housekeeping.test.ts` is new too: it runs the round through its stream.
+- Left for S7.P22: a reply saved by the request-limit recovery carries no context for the after-turn work and no `closedCycle`. A turn or a round whose only line it is gets no memories, and Turns mode does not stop after it when it was the round's last. The same holds for the part of a reply that is saved when its turn then fails.
+- Left for S7.P25: the other fields that a close reads from the chat as it was (`participants`, take-overs).
+- Left, seen and not changed: `closePass` (`turn-outcome.service.ts`) and `skipUserTurn` (`server/routes/v1/chats/[id]/actions/turn.ts`) post the Host's turn-pass line before the cycle is written. In `closePass` a cycle write that fails is logged and the line stays.
+- Left: a Resume that arrives after the turn has read the pause and before the chain looks at the answer is still missed. Nothing waits on a model there.

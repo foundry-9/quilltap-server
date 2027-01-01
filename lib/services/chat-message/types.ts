@@ -307,7 +307,7 @@ export interface ProcessMessageResult {
   messageId: string | null
   /** User participant ID for turn calculations */
   userParticipantId: string | null
-  /** Whether the chat is paused */
+  /** Whether the chat is paused. A turn that ran asks it as it closes (`readPauseNow`). */
   isPaused: boolean
   /**
    * "Nothing to add" turn-skipping: the character passed this turn (posted a

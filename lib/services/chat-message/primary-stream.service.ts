@@ -51,6 +51,7 @@ import { saveAssistantMessage } from './message-finalizer.service'
 import { stripBrokenReplyMarkers } from './text-tool-strategies'
 import { saveToolMessages, type ToolWhisperContext } from './tool-execution.service'
 import { buildRouteTrail } from './route-trail'
+import { readPauseNow } from './pause-now'
 import { addCallUsage } from './turn-usage'
 import { attemptRequestLimitRecovery } from './recovery.service'
 import { attemptHardErrorFailover } from './provider-failover.service'
@@ -455,7 +456,7 @@ export async function runPrimaryStream(opts: RunPrimaryStreamOptions): Promise<P
             hasContent: true,
             messageId: recoveryResult.messageId || null,
             userParticipantId,
-            isPaused: chat.isPaused,
+            isPaused: await readPauseNow(repos, chatId, chat.isPaused),
           },
         }
       }

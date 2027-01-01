@@ -671,7 +671,6 @@
     "lib/storyteller/__tests__/abandon-round.test.ts": { "byHand": 1, "cast": 1 },
     "lib/storyteller/__tests__/plan-run-order.test.ts": { "byHand": 1, "cast": 1 },
     "lib/storyteller/__tests__/run-round-claim.test.ts": { "byHand": 1, "cast": 1 },
-    "lib/storyteller/__tests__/run-round-failure.test.ts": { "byHand": 1, "cast": 1 },
     "lib/subprompts/__tests__/chat-fanout.test.ts": { "byHand": 1, "cast": 2, "rejectedRead": 1 },
     "lib/subprompts/__tests__/subprompts.test.ts": { "byHand": 1, "cast": 1 },
     "lib/terminal/__tests__/pty-spawn-env.test.ts": { "byHand": 1, "cast": 1 },

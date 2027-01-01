@@ -539,8 +539,9 @@ export async function handleStorytellerRun(
 
     // Once for the whole round: memory extraction, the summary fold (and its
     // title check), danger classification, scene tracking and the Scriptorium
-    // render. Every trigger enqueues and none throws.
-    const tracking = outcome.lastOutcome?.sceneTrackingContext
+    // render. Every trigger enqueues and none throws. The last speaker may have
+    // passed or failed: what was said before is still owed the work.
+    const tracking = outcome.housekeeping
     if (tracking) {
       await runStorytellerRoundHousekeeping(repos, {
         chatId,
@@ -548,6 +549,8 @@ export async function handleStorytellerRun(
         connectionProfile: tracking.connectionProfile,
         memoryChatSettings: tracking.memoryChatSettings,
       })
+    }
+    if (outcome.spoke) {
       await triggerAfterTurnsHousekeeping(repos, { chatId, userId, sceneTracking: tracking })
     }
 

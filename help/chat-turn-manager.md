@@ -64,7 +64,7 @@ These three controls are on each character's card in the **Participants** sectio
 - It goes ahead of the queue.
 - It works only on LLM-controlled characters. For a character you control, use **Queue**.
 - The Host posts a note in the chat saying it invited the character to take the floor, so the invitation is part of the transcript.
-- In a paused or **Manual** chat, a nudge gives exactly one turn, and the chat then goes quiet again.
+- In a paused or **Manual** chat, a nudge gives exactly one turn, and the chat then goes quiet again. If you resume the chat while that reply is still being written, the next character answers after it as usual.
 - A character you nudge is never offered the option to pass its turn.
 
 If you press **Nudge** while a reply is still arriving, a message says "One moment — the room is still speaking." Wait for the reply to finish and press it again. While a reply is being written, the button reads **Queue** for other characters.
@@ -111,7 +111,7 @@ If you speak as a character (your own or one you took over), that character hold
 - If you control two characters, a message from one of them gives the floor straight to the other, without calling a model. The banner names whose turn it is.
 - If you control every character in the chat, no model is called at all. Each message you send is saved, and the floor stays with you. Stop speaking as one of the characters, or add another, when you want replies again.
 - When the order reaches a character you control, the composer switches the "speaking as" voice to that character for you. A voice you pick by hand stays for that turn.
-- A paused chat grants a **Skip** one turn and then stays paused.
+- A paused chat grants a **Skip** one turn and then stays paused, unless you resume it while that turn is being written.
 - Taking over a character gives it the floor at once.
 
 ## Chats with only AI characters

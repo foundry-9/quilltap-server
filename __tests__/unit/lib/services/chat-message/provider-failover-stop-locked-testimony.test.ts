@@ -10,6 +10,7 @@
  *    chain, so no understudy or tier pick ever sees the refused content.
  */
 import { describe, it, expect, jest, beforeEach } from '@jest/globals'
+import { fakeRepositories } from '@/__tests__/helpers/fake-repositories'
 import { ANTHROPIC_TOOLS, formatToolsForFixture } from '@/__tests__/helpers/failover-tools'
 import { resolveConciergeSettings } from '@/lib/concierge/resolver'
 import { PLUGIN_ERROR_CODES } from '@quilltap/plugin-sdk'
@@ -178,7 +179,7 @@ describe('the empty-reply notice keeps the refusal testimony', () => {
     expect(recovery.refusalTestimony).toEqual({ finishReason: 'content_filter', refusalText: REFUSAL_SENTENCE })
 
     await settleTurn({
-      repos: {} as any,
+      repos: fakeRepositories({ chats: { findById: async () => null } }).container as any,
       chatId: 'chat-1',
       userId: 'u1',
       chat: { isPaused: false } as any,

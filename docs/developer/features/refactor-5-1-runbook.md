@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 213 of 552 rows have landed; the last is S10.P9 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 214 of 552 rows have landed; the last is S7.P9 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -233,7 +233,7 @@ Faults in lines, seats, the Courier, disguises, room pauses and the consoles, wh
 | S7.P6 | Seats, small fixes |  | B |  | #1342 (L127), #1343 (L133), #1344 (L146), #1345 (L147) | 2026-12-29 |
 | S7.P7 | Who a Staff line is for |  | B W |  | L117 (#1622), L131 (#1623), L132 (#1624) | 2027-01-01 |
 | S7.P8 | Two people with one name, two projects |  | B |  | L141 (#1619), L145 (#1620) | 2027-01-01 |
-| S7.P9 | After a round, after a reply |  | B |  | L118, L154 | |
+| S7.P9 | After a round, after a reply |  | B |  | L118 (#1632), L154 (#1633) | 2027-01-01 |
 | S7.P10 | The model a by-hand job uses | S5.P2 | B |  | L125, L126, L150 | |
 | S3.P2 | An Inform is stored before its record is posted |  | B |  | L055 (#1611) | 2027-01-01 |
 | S5.P5 | One empty picture does not lose the batch |  | B W |  | #1308 (L094) | 2026-12-28 |
@@ -1136,3 +1136,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2027-01-01 — S12.P11 landed from a hand-off: the first row built outside the run from a brief that was written without building the row (D26). One reader; the brief's tests came back unchanged and nothing was blocking. What the brief had missed: the route itself refuses a run when one source file no longer exists, so the row's promise that a left-out file never ends a run holds only after that check. What it left is #1629.
 - 2027-01-01 — S10.P9 landed after one rework round (a sentence of the help page promised more than the row does). Decided during the run: the offer a document tool sees is the turn's offer cut to its effect ceiling (`offerWithinCeiling`), because the turn's own list keeps tools the ceiling takes away; `offer` is optional, and without one no tool is named, which is what a person on a route or in Run Tool gets; a resolver's error carries its advice apart from its message. Text that is not a tool's own answer, and the handlers outside the document tools, still name tools unasked: #1631.
 - 2027-01-01 — The owner's ruling for S12.P10, before the row is built: Auto-Configure run from the card also replaces a temperature or Top P that is still at the form's starting value, and keeps and names one the person changed. New profiles are saved with the starting values, so filling only empty settings would have kept them on most profiles. The spec's entry and its decision say so.
+- 2027-01-01 — S7.P9 landed with no rework. A Storyteller round answers the context of the last turn that saved a line, so a last speaker who passed, failed or was stopped no longer costs the round its memories, summary and scene. The pause is read again as a turn closes (`readPauseNow`), so a Resume during a reply lets the chain go on; a failed read keeps the pause the turn began with. Decided during the run: the scene and the render follow a round in which anybody spoke; a round that was played and cannot be closed logs the error and goes on to its after-round work. What it left is #1634.

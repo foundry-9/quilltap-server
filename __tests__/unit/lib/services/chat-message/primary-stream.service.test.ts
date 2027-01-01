@@ -1,4 +1,5 @@
 import { describe, it, expect, jest, beforeEach } from '@jest/globals'
+import { fakeRepositories } from '../../../../helpers/fake-repositories'
 
 type ChunkLike = {
   content?: string
@@ -148,7 +149,8 @@ function makeStreaming(overrides: Partial<Record<string, unknown>> = {}) {
 
 function makeBaseOpts(overrides: Partial<Record<string, unknown>> = {}) {
   return {
-    repos: {} as any,
+    // No chat row: the pause the turn began with stands.
+    repos: fakeRepositories({ chats: { findById: async () => null } }).container as any,
     chatId: 'chat-1',
     userId: 'user-1',
     chat: { isPaused: false } as any,
@@ -619,6 +621,25 @@ describe('primary-stream.service', () => {
       })
       expect(opts.preservePartialOnError).not.toHaveBeenCalled()
       expect(mockAttemptHardErrorFailover).not.toHaveBeenCalled()
+    })
+
+    it('answers the pause as it stands once the recovery is saved', async () => {
+      const row = { isPaused: true }
+      mockIsRecoverableRequestError.mockReturnValue(true)
+      mockAttemptRequestLimitRecovery.mockImplementationOnce(async () => {
+        row.isPaused = false // Resume, pressed meanwhile
+        return { success: true, messageId: 'recovered-msg-id', isStaticFallback: false }
+      })
+      nextStreamMessageScripts = [[]]
+      nextStreamMessageBehaviours = ['throw']
+      nextStreamMessageErrors = [new Error('CONTEXT_TOO_LONG')]
+
+      const result = await runPrimaryStream(makeBaseOpts({
+        chat: { isPaused: true },
+        repos: fakeRepositories({ chats: { findById: async () => ({ ...row }) as never } }).container,
+      }) as any)
+
+      expect(result.earlyReturn).toMatchObject({ messageId: 'recovered-msg-id', isPaused: false })
     })
 
     it('recovers on the same connection profile as the turn it recovers', async () => {

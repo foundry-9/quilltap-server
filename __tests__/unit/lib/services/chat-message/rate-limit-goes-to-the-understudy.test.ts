@@ -6,6 +6,7 @@
 
 import type { StreamingState } from '@/lib/services/chat-message/types'
 import { runPrimaryStream } from '@/lib/services/chat-message/primary-stream.service'
+import { fakeRepositories } from '../../../../helpers/fake-repositories'
 
 const attemptHardErrorFailover = jest.fn()
 jest.mock('@/lib/services/chat-message/provider-failover.service', () => ({
@@ -23,7 +24,7 @@ const TOO_LONG = Object.assign(new Error('prompt is too long: 210000 tokens > 20
 function turn(chatType: 'salon' | 'autonomous', profile: object = { provider: 'ANTHROPIC', modelName: 'm' }) {
   const addMessage = jest.fn()
   const run = runPrimaryStream({
-    repos: { chats: { addMessage } }, chatId: 'chat-1', userId: 'u', chat: { id: 'chat-1', chatType, isPaused: false, participants: [] },
+    repos: fakeRepositories({ chats: { addMessage, findById: async () => null } }).container, chatId: 'chat-1', userId: 'u', chat: { id: 'chat-1', chatType, isPaused: false, participants: [] },
     character: { id: 'c', name: 'Ada' }, characterParticipant: { id: 'seat-ada' }, isMultiCharacter: true, userParticipantId: null,
     formattedMessages: [{ role: 'user', content: 'Good evening.' }], modelParams: {}, actualTools: [], useNativeWebSearch: false,
     resolvedToolMode: 'none', attachedFiles: [], originalMessage: 'Good evening.', conciergePolicy: {}, isDangerousRouted: false,

@@ -43,6 +43,7 @@ import { detectAndConvertRngPatterns } from './rng-pattern-detector.service'
 import { runCarinaMarkupQuery } from '@/lib/services/carina/markup-runner'
 import { runReplyTriggers } from './trigger-phrase-sites'
 import { buildRouteTrail } from './route-trail'
+import { readPauseNow } from './pause-now'
 import { addCallUsage } from './turn-usage'
 import type { RouteAttempt } from '@/lib/schemas/chat.types'
 import type { StorytellerTurnContext } from '@/lib/storyteller/types'
@@ -708,7 +709,7 @@ async function closePersistedReply({
     hasContent: true,
     messageId: assistantMessageId,
     userParticipantId,
-    isPaused: chat.isPaused,
+    isPaused: await readPauseNow(repos, chatId, chat.isPaused),
     closedCycle,
     memoryExtractionQueued,
     sceneTrackingContext: chatSettings ? {

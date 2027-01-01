@@ -81,7 +81,7 @@ A chosen character is privately reminded of the plan it made, what others said s
 
 - **Bids are not part of the chat.** They do not enter the transcript, any character's context or the Commonplace Book (a character's long-term memory). The board holds them only while the round is open. Every bid call is recorded in the LLM inspector (see [System LLM Logs](system-llm-logs.md)) under the **Storyteller Rounds** filter, along with each round's speaking turns.
 - **A reply remembers its bid.** If you regenerate (swipe) a reply, it is generated again under the same plan and tier.
-- Memories, the running summary and the title are updated once per round, after the last speaker.
+- Memories, the running summary and the title are updated once per round, after the last speaker, also when that speaker passed or its reply failed.
 
 ## Things that skip the board
 

@@ -43,6 +43,7 @@ import { getEmptyResponseReason, type EmptyResponseRecoveryFlags } from './provi
 import { encodeHandAnsweredEvent, encodeHostAnnouncementEvent, encodeTurnDoneEvent, safeEnqueue } from './streaming.service'
 import { saveToolMessages } from './tool-execution.service'
 import { toolWhisperContextFor } from './tool-whisper-context'
+import { readPauseNow } from './pause-now'
 import type { GeneratedImage, ProcessMessageResult, StreamingState, ToolMessage } from './types'
 import { getErrorMessage } from '@/lib/error-utils'
 
@@ -273,13 +274,13 @@ function logOutcome(params: SettleTurnParams, outcome: TurnOutcome): void {
   logger.debug('[TurnOutcome] Turn settled', { ...ids, kind: outcome.kind, yielded: outcome.yielded })
 }
 
-function silentResult(params: SettleTurnParams, extra: Partial<ProcessMessageResult> = {}): ProcessMessageResult {
+async function silentResult(params: SettleTurnParams, extra: Partial<ProcessMessageResult> = {}): Promise<ProcessMessageResult> {
   return {
     isMultiCharacter: params.isMultiCharacter,
     hasContent: false,
     messageId: null,
     userParticipantId: params.userParticipantId,
-    isPaused: params.chat.isPaused,
+    isPaused: await readPauseNow(params.repos, params.chatId, params.chat.isPaused),
     ...extra,
   }
 }
@@ -361,7 +362,7 @@ async function closePass(params: SettleTurnParams): Promise<ProcessMessageResult
     source: 'llm',
   })
 
-  const { isPaused, closedCycle } = await spendTurnInCycle(params, 'pass')
+  const closedCycle = await spendTurnInCycle(params, 'pass')
 
   if (hostMessage) {
     safeEnqueue(params.controller, encodeHostAnnouncementEvent(params.encoder, hostMessage))
@@ -377,7 +378,6 @@ async function closePass(params: SettleTurnParams): Promise<ProcessMessageResult
   return silentResult(params, {
     skipped: true,
     skippedParticipantId: characterParticipant.id,
-    isPaused,
     closedCycle,
   })
 }
@@ -388,20 +388,18 @@ async function closePass(params: SettleTurnParams): Promise<ProcessMessageResult
  * line advances the cycle where the message is written
  * (`computeSpokenThisCycleAfterMessage`); tool rows don't count there, so
  * without this a tools-only turn leaves the speaker "unspoken" and the chain
- * picks them again (#393). Returns the chat's pause state and whether this
- * turn completed the cycle (judged before the advance, which may reset it).
+ * picks them again (#393). Returns whether this turn completed the cycle
+ * (judged before the advance, which may reset it).
  */
 async function spendTurnInCycle(
   params: SettleTurnParams,
   via: 'pass' | 'tools-only',
-): Promise<{ isPaused: boolean; closedCycle: boolean }> {
+): Promise<boolean> {
   const { repos, chatId, characterParticipant } = params
-  let isPaused = params.chat.isPaused === true
   let closedCycle = false
   try {
     const freshChat = await repos.chats.findById(chatId)
-    if (!freshChat) return { isPaused, closedCycle }
-    isPaused = freshChat.isPaused === true
+    if (!freshChat) return closedCycle
     // Turns mode stops on a closed cycle; judged before the advance below resets it.
     closedCycle = turnClosesCycle(
       characterParticipant.id,
@@ -440,7 +438,7 @@ async function spendTurnInCycle(
       error: getErrorMessage(error),
     })
   }
-  return { isPaused, closedCycle }
+  return closedCycle
 }
 
 /** No words, but tools ran: the tool rows are the turn. */
@@ -458,7 +456,7 @@ async function closeToolsOnly(params: SettleTurnParams): Promise<ProcessMessageR
 
   // The model read this turn's mail and acted (tools ran); the turn is kept.
   await markMailAlertsDelivered(params.mailAlertsOwed, { chatId, via: 'tool-only' })
-  const { isPaused, closedCycle } = await spendTurnInCycle(params, 'tools-only')
+  const closedCycle = await spendTurnInCycle(params, 'tools-only')
 
   safeEnqueue(params.controller, encodeTurnDoneEvent(params.encoder, params.streaming, {
     messageId: toolSaveResult.firstToolMessageId,
@@ -469,13 +467,12 @@ async function closeToolsOnly(params: SettleTurnParams): Promise<ProcessMessageR
   return silentResult(params, {
     hasContent: true,
     messageId: toolSaveResult.firstToolMessageId || null,
-    isPaused,
     closedCycle,
   })
 }
 
 /** Stopped before a word streamed or a tool ran: nothing to keep, nothing to apologise for. */
-function closeStopped(params: SettleTurnParams): ProcessMessageResult {
+async function closeStopped(params: SettleTurnParams): Promise<ProcessMessageResult> {
   safeEnqueue(params.controller, encodeTurnDoneEvent(params.encoder, params.streaming, {
     messageId: null,
     participantId: params.characterParticipant.id,
@@ -491,7 +488,7 @@ function closeStopped(params: SettleTurnParams): ProcessMessageResult {
  * Google `SAFETY` — all of which make "try resending" actively wrong advice
  * (bug 93).
  */
-function closeEmpty(params: SettleTurnParams): ProcessMessageResult {
+async function closeEmpty(params: SettleTurnParams): Promise<ProcessMessageResult> {
   const { streaming, recovery, conciergePolicy } = params
   // The refusing call's own testimony, kept by the recovery: a chain walk
   // clears `streaming.rawResponse` on its way out, so the buffers alone would
