@@ -764,7 +764,7 @@ The document starts with a block of front matter that records where it came from
 
 A filing is skipped, and the roll still stands, when `store` is `project` and the chat has no project, when `store` is `character` and no character ran the tool or the character is archived, or when the content comes out empty. The project's roster does not stop a filing. Filings are applied last, after log lines. Each one is listed in the roll's record with the address of the new file.
 
-A tool with a `file` effect counts as a tool that changes things, like any tool with effects. Characters are not told that a tool files anything, or where.
+A tool with a `file` effect counts as a tool that changes things, like any tool with effects. Characters are not told that a tool files anything, or where, unless the filing could not be made; then whoever read the roll is told that, without the title or the place.
 
 ### Keeping an oracle's answers consistent
 
@@ -1032,7 +1032,7 @@ Other common problems:
 - **A researched tool is slow or expensive.** Each run makes several model calls. Lower **Let the Console take up to N turns**, choose a faster engine for `@Brahma`, or keep `research` for the tools that need it.
 - **A researched tool does not know something that is in a store.** With `"research": "chat"`, check that the character who ran it can read that store (see "What each reach can read"). Remember that a character with System Transparency off has no vaults read.
 - **A researched tool gives a different answer each time.** It invents what your stores do not say. File its answers with a `file` effect so later runs find them.
-- **A filing did not appear.** A `project` filing needs the chat to be in a project, and a `character` filing needs a character to have run the tool. Check the effect's `when` as well: it may not have fired on that outcome. If Pascal's message says that the filing did not take place, the store is frozen or being converted. A filed document's name starts with the date, inside the folder you named.
+- **A filing did not appear.** A `project` filing needs the chat to be in a project, and a `character` filing needs a character to have run the tool. Check the effect's `when` as well: it may not have fired on that outcome. If Pascal says that the filing did not take place, the store is frozen or being converted, or other files already had every name that was tried; the message says which. A filed document's name starts with the date, inside the folder you named.
 - **A character in Storyteller Mode cannot use a tool that files.** A tool with any effect needs an Act bid.
 
 ## Limits

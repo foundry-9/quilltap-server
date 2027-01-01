@@ -233,7 +233,7 @@ Routes: [`brahma-console`](#brahma-console). Engine: `lib/services/brahma-consol
 
 #### Saving output
 
-`POST /api/v1/brahma-console/[id]?action=save-output` reads the content from the stored `writing-output` message (the client does not send it) and writes `<filename>.md` through `lib/documents/core/`. A `folderPath` that leaves the store, or that runs through an uploaded file, is a 400. An existing file with `onConflict` absent or `'fail'` is a 409 (409 means only that); a store that is being converted answers 423 with the reason in `error`. The answer's `address` is `qtap://<Store Name>/<path>`.
+`POST /api/v1/brahma-console/[id]?action=save-output` reads the content from the stored `writing-output` message (the client does not send it) and writes `<filename>.md` through `lib/documents/core/`. A `folderPath` that leaves the store, or that runs through an uploaded file, is a 400. An existing file with `onConflict` absent or `'fail'` is a 409, and so is one that was changed while `'overwrite'` was writing over it: the change is kept, and the answer has the code `CHANGED_ELSEWHERE` (409 means only these two). A save that fails leaves no file; a store that is being converted answers 423 with the reason in `error`. The answer's `address` is `qtap://<Store Name>/<path>`.
 
 #### Streaming
 
@@ -1561,7 +1561,7 @@ Routes: [`wardrobe`](#wardrobe). The same rules hold on the character, project a
 
 ## Endpoint reference
 
-Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `4e42496b2df8f7d5daf67ba9c325729a59f1432dad7d1ddfb78cc7e863e768f3`.
+Generated from the API registry (`lib/api/contract/`), the same data `GET /api/v1/system/api-schema` serves. Registry hash: `3a77f6801810f3eea131fcb5ee4970d48641d5c191039d3398245c0a8908210a`.
 
 Each route lists its verbs. A row with no action (—) is what the verb does without `?action=`; a verb with only action rows takes only actions, and a request without one is a `400`. Effects: `read` changes no stored state (it may call a provider); `write` creates or changes stored state; `destructive` deletes, overwrites without history, restores, or cannot be undone by another call. "Agent-only" marks an operation kept for scripts and agents that the web client never calls. Under each table, the body and query fields an operation declares (top-level fields only; an operation whose route reads its body another way declares none).
 
@@ -1724,7 +1724,7 @@ Each route lists its verbs. A row with no action (—) is what the verb does wit
 | Verb | Action | Effect | Summary | Agent-only | Returns |
 |---|---|---|---|---|---|
 | GET | — | read | Get one chat's details: mode and resolved Writing Assistant context |  | json |
-| POST | `save-output` | write | Save a Writing Assistant output to a document store as Markdown; 409 when a file is there unless overwriting |  | json |
+| POST | `save-output` | write | Save a Writing Assistant output to a document store as Markdown; 409 when a file is there unless overwriting, or (code CHANGED_ELSEWHERE) when it changes while it is overwritten |  | json |
 | POST | `stop-turn` | write | Stop the reply being written, keeping what streamed; answers how many runs it stopped |  | json |
 | PATCH | — | write | Rename the chat |  | json |
 | PATCH | `set-context` | write | Replace a Writing Assistant conversation's context |  | json |

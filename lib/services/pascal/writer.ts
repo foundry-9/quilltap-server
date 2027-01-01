@@ -17,7 +17,8 @@
  *
  * **The croupier does not narrate.** The body is the tool's own title and the
  * author's own outcome message, and nothing else, but for a line about effects
- * that a frozen document store refused ({@link notAppliedText}). Pascal once spoke here — "At
+ * that a frozen document store refused, or a document that found no free name
+ * ({@link notAppliedText}). Pascal once spoke here — "At
  * Charlie's behest, Pascal spins the wheel: …", with an italic *(rolled 14)*
  * suffix — and both are gone by request. What a roll says is the author's to
  * decide in their `.tool.json`: a table that wants its number shown puts
@@ -47,6 +48,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { logger } from '@/lib/logger';
 import { getErrorMessage } from '@/lib/error-utils';
 import type { MessageEvent } from '@/lib/schemas/types';
+import { FILED_NAME_TAKEN } from '@/lib/services/undone-notifications/writer';
 
 const CONTEXT = 'pascal';
 
@@ -83,8 +85,20 @@ const NOT_APPLIED: Record<'state' | 'metadata' | 'inventory' | 'file', string> =
  * What is said of the effects of a run that were refused because the document store
  * they go to takes no write now. The one thing Pascal adds to an author's
  * message, which states them as done. It names no key, no store and no file.
+ * `unfiled`: one or more documents were not filed, every name drawn being taken.
  */
-export function notAppliedText(effects: ReadonlyArray<keyof typeof NOT_APPLIED>): { content: string; opaque: string } {
+export function notAppliedText(
+  effects: ReadonlyArray<keyof typeof NOT_APPLIED>,
+  { unfiled = false }: { unfiled?: boolean } = {},
+): { content: string; opaque: string } {
+  if (unfiled) {
+    const shut = effects.length > 0 ? notAppliedText(effects) : null;
+    const taken = {
+      content: `*Pascal is obliged to add that one or more documents were not filed. ${FILED_NAME_TAKEN.content}*`,
+      opaque: `Not applied: one or more documents were not filed, whatever the outcome above says. ${FILED_NAME_TAKEN.opaque}`,
+    };
+    return shut ? { content: `${shut.content}\n\n${taken.content}`, opaque: `${shut.opaque}\n\n${taken.opaque}` } : taken;
+  }
   const what = effects.map((effect) => NOT_APPLIED[effect]);
   const list = what.length < 2 ? what.join('') : `${what.slice(0, -1).join(', ')} and ${what[what.length - 1]}`;
   return {

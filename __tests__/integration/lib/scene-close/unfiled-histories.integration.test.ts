@@ -152,17 +152,18 @@ describe('a close whose entry one history cannot take', () => {
   it('gives a plain reason for a full disk, names no path, and leaves no blank file', async () => {
     const open = fsp.open.bind(fsp) as (...args: unknown[]) => Promise<unknown>;
     let made = 0;
-    // The blank file is made; its text finds no room.
+    // A new file in the store finds no room.
     jest.spyOn(fsp, 'open').mockImplementation((async (...args: unknown[]) => {
       const inStore = args[1] === 'wx' && String(args[0]).includes(path.basename(owners.group.folder));
-      if (!inStore || ++made === 1) return open(...args);
+      if (!inStore) return open(...args);
+      made += 1;
       throw Object.assign(new Error(`ENOSPC: no space left on device, open '${String(args[0])}'`), { code: 'ENOSPC', syscall: 'open' });
     }) as never);
 
     const { body } = await close([item(['group'])]);
 
     expect(body.failed).toEqual([expect.objectContaining({ reason: 'Its document store declined to take the entry.' })]);
-    expect(made).toBeGreaterThan(1);
+    expect(made).toBe(1);
     expect(await entryFiles('group')).toEqual([]);
   });
 });

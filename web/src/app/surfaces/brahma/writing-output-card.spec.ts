@@ -99,6 +99,38 @@ describe('a finished piece', () => {
     expect(to(SAVE).filter(({ body }) => (body as { onConflict: string }).onConflict === 'overwrite')).toHaveLength(1);
   });
 
+  it('says that the file was changed while it was being written over, and still offers to write over it', async () => {
+    const changed = 'Somebody changed the file at lamp.md while it was being overwritten.';
+    let overwrites = 0;
+    const { to } = await card({
+      [SAVE]: ({ body }: Asked) => {
+        if ((body as { onConflict: string }).onConflict === 'fail') return jsonResponse({ error: 'A file already exists at lamp.md' }, 409);
+        return ++overwrites === 1 ? jsonResponse({ error: changed, code: 'CHANGED_ELSEWHERE' }, 409) : FILED;
+      },
+    });
+    const alert = () => words(document.querySelector('[role="dialog"] [role="alert"]'));
+    const save = async () => {
+      await seen(() => expect(buttonNamed('Save').disabled).toBe(false));
+      buttonNamed('Save').click();
+      await seen(() => expect(alert()).toContain('A file of that name already sits there.'));
+    };
+    buttonNamed('Save to a document store').click();
+    await save();
+    buttonNamed('Overwrite it').click();
+    await seen(() => expect(alert()).toContain(changed));
+    expect(alert()).not.toContain('already sits there');
+
+    // Another name: what was said of the last file is not said of this one.
+    type(fileName(), 'other.md');
+    await save();
+    expect(alert()).not.toContain(changed);
+
+    await seen(() => expect(buttonNamed('Overwrite it').disabled).toBe(false));
+    buttonNamed('Overwrite it').click();
+    await seen(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    expect(to(SAVE).map(({ body }) => (body as { onConflict: string }).onConflict)).toEqual(['fail', 'overwrite', 'fail', 'overwrite']);
+  });
+
   it('keeps the dialog and the name when it cannot be filed', async () => {
     const { toasts } = await card({ [SAVE]: () => jsonResponse({ error: 'The store is being converted.' }, 423) });
     const failed = vi.spyOn(toasts, 'error');

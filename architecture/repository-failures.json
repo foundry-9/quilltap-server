@@ -309,6 +309,7 @@
     "lib/tools/handlers/state-handler.ts": 1,
     "lib/tools/operator-form/resolve.ts": 2,
     "lib/wardrobe/item-images.ts": 3,
+    "server/routes/v1/brahma-console/[id]/route.ts": 1,
     "server/routes/v1/calliope/route.ts": 1,
     "server/routes/v1/characters/[id]/handlers/get.ts": 1,
     "server/routes/v1/characters/[id]/handlers/post.ts": 1,

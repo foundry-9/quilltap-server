@@ -94,7 +94,7 @@ const CANNOT_SAVE = 'The piece could not be saved';
         </div>
         @if (conflict(); as there) {
           <div class="mt-3 flex flex-wrap items-center gap-2" role="alert">
-            <span class="text-sm qt-text-destructive">A file of that name already sits there.</span>
+            <span class="text-sm qt-text-destructive">{{ changedMeanwhile() ?? 'A file of that name already sits there.' }}</span>
             <button type="button" class="qt-button-secondary qt-button-sm" [disabled]="saving()" (click)="save(there, 'overwrite')">Overwrite it</button>
             <span class="text-xs qt-text-secondary">or choose another name above.</span>
           </div>
@@ -124,6 +124,8 @@ export class WritingOutputCard {
   protected readonly saving = signal(false);
   /** Where a file of that name already is: only there may it be written over. */
   protected readonly conflict = signal<DocumentDestination | null>(null);
+  /** What the server says when that file was changed while it was being written over. */
+  protected readonly changedMeanwhile = signal<string | null>(null);
   protected readonly savedAddress = signal<string | null>(null);
 
   protected download(): void {
@@ -160,8 +162,11 @@ export class WritingOutputCard {
       this.savedAddress.set(saved.address || null);
       this.toasts.success(`Filed in ${saved.storeName}: ${saved.path}`);
     } catch (error) {
-      if (error instanceof ApiFetchError && error.status === 409) this.conflict.set(destination);
-      else this.toasts.error(apiErrorMessage(error, CANNOT_SAVE));
+      if (error instanceof ApiFetchError && error.status === 409) {
+        const { code } = (error.info ?? {}) as { code?: unknown };
+        this.changedMeanwhile.set(code === 'CHANGED_ELSEWHERE' ? apiErrorMessage(error, CANNOT_SAVE) : null);
+        this.conflict.set(destination);
+      } else this.toasts.error(apiErrorMessage(error, CANNOT_SAVE));
     } finally {
       this.saving.set(false);
     }

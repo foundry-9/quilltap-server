@@ -8,7 +8,8 @@
  * object or a custom tool's effect, Prospero for saved state, the Librarian for a
  * change to a document store that has no note of her own.
  *
- * Both bodies state the same facts: what was not done, and that the place takes no change now.
+ * Both bodies state the same facts: what was not done, and why: the place takes no change
+ * now, or the name of a document that a custom tool files was taken.
  * `content` is the persona's; `opaqueContent` is the plain one that a model reads in a
  * chat with an opaque character. Neither names a store or a path, which a character
  * may have no way into, nor what shut the store (its owner may be archived), but for the operator's own note on a document that is closed to
@@ -43,6 +44,8 @@ export interface UndoneFacts {
   /** Items that are as they were. */
   notChanged: readonly string[];
   more: boolean;
+  /** One or more documents of a custom tool's, because other files had the names drawn for it. */
+  unfiled: boolean;
 }
 
 /** How many names a note gives before it counts the rest. */
@@ -58,6 +61,12 @@ function joined(names: readonly string[]): string {
 const quoted = (names: readonly string[]): string => joined(names.map((name) => `"${name}"`));
 const severalOf = (names: readonly string[]): boolean => new Set(names).size > 1;
 
+/** Why what a custom tool files was not filed, where its store takes writes: one document or several. It names nothing. */
+export const FILED_NAME_TAKEN = {
+  content: 'Every label drawn was already upon another file, and the house does not paste one label over another.',
+  opaque: 'Each name that was drawn was already taken by another file, and nothing was written over.',
+} as const;
+
 /** What is said of the part of the work that has no name. */
 const REST: Record<UndoneKind, string> = {
   letter: 'a letter was not delivered',
@@ -71,7 +80,7 @@ const REST: Record<UndoneKind, string> = {
 
 /** The facts, as the plain clauses both bodies have. */
 export function undoneClauses(kind: UndoneKind, facts: UndoneFacts): string[] {
-  const { letters, notMade, notGiven, notChanged, more } = facts;
+  const { letters, notMade, notGiven, notChanged, more, unfiled } = facts;
   const nobodyHasIt = (many: boolean) => {
     const it = many ? 'them' : 'it';
     return kind === 'garment' ? `nobody owns or wears ${it}` : `nobody has ${it}`;
@@ -86,13 +95,24 @@ export function undoneClauses(kind: UndoneKind, facts: UndoneFacts): string[] {
       : `${quoted(notGiven)} was not handed over and is still with the one who had it`] : []),
     ...(notChanged.length > 0 ? [`the change to ${quoted(notChanged)} was not saved`] : []),
     ...(more ? [REST[kind]] : []),
+    ...(unfiled ? ['one or more documents that a custom tool was to file were not filed'] : []),
   ];
 }
 
+/** Whether a place that took no change is a reason; a document's name alone is another. */
+const placeWasShut = ({ letters, notMade, notGiven, notChanged, more }: UndoneFacts): boolean =>
+  more || [letters, notMade, notGiven, notChanged].some((names) => names.length > 0);
+
 /** The plain body. */
 export function buildUndoneOpaqueContent(kind: UndoneKind, facts: UndoneFacts): string {
-  return `Not done: ${undoneClauses(kind, facts).join('; ')}. The place where this is kept stopped taking changes before the turn was saved; its owner can see the reason in the Scriptorium. `
-    + 'Anything said earlier in this chat to the contrary is wrong. Do not try again until it can be changed again.';
+  const shut = placeWasShut(facts);
+  return [
+    `Not done: ${undoneClauses(kind, facts).join('; ')}.`,
+    ...(shut ? [`The place where ${facts.unfiled ? 'the first' : 'this'} is kept stopped taking changes before the turn was saved; its owner can see the reason in the Scriptorium.`] : []),
+    ...(facts.unfiled ? [FILED_NAME_TAKEN.opaque] : []),
+    'Anything said earlier in this chat to the contrary is wrong.',
+    ...(shut ? ['Do not try again until it can be changed again.'] : []),
+  ].join(' ');
 }
 
 const VOICE: Record<UndoneKind, { sender: NonNullable<MessageEvent['systemSender']>; opening: string; closing: string }> = {
@@ -136,7 +156,11 @@ const VOICE: Record<UndoneKind, { sender: NonNullable<MessageEvent['systemSender
 /** The persona's body. */
 export function buildUndoneContent(kind: UndoneKind, facts: UndoneFacts): string {
   const { opening, closing } = VOICE[kind];
-  return `${opening} ${undoneClauses(kind, facts).join('; ')}. ${closing}`;
+  return [
+    `${opening} ${undoneClauses(kind, facts).join('; ')}.`,
+    ...(placeWasShut(facts) ? [closing] : []),
+    ...(facts.unfiled ? [FILED_NAME_TAKEN.content] : []),
+  ].join(' ');
 }
 
 export interface UndoneWorkNote {

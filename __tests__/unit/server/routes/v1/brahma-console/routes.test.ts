@@ -41,7 +41,9 @@ jest.mock('@/lib/brahma-console/writing-context', () => {
 })
 
 jest.mock('@/lib/documents/core', () => ({
-  ensureDocument: jest.fn(),
+  DocumentConflictError: class DocumentConflictError extends Error {},
+  createDocument: jest.fn(),
+  readDocument: jest.fn(async () => ({ content: 'An older draft.', mtime: 7 })),
   writeDocument: jest.fn(async () => ({ mtime: 1 })),
 }))
 
@@ -73,7 +75,7 @@ import {
   findConsoleAttachmentLink,
   deleteConsoleAttachments,
 } from '@/lib/brahma-console/attachments'
-import { ensureDocument, writeDocument } from '@/lib/documents/core'
+import { createDocument, writeDocument } from '@/lib/documents/core'
 import { handleBrahmaConsoleMessage } from '@/lib/services/brahma-console/orchestrator.service'
 
 const CHAT = '11111111-1111-4111-8111-111111111111'
@@ -257,11 +259,12 @@ describe('POST ?action=save-output', () => {
     itemPOST(jsonReq(`/api/v1/brahma-console/${CHAT}?action=save-output`, 'POST', { messageId: 'out-1', mountPointId: STORE, folderPath: 'Drafts', filename: 'piece', ...body }), params(CHAT))
 
   it('writes the stored content (never the client\'s) to a new .md file', async () => {
-    jest.mocked(ensureDocument).mockResolvedValue({ created: true, mtime: 1 })
+    jest.mocked(createDocument).mockResolvedValue({ created: true, mtime: 1 })
     const res = await save({})
     expect(res.status).toBe(200)
     await expect(res.json()).resolves.toMatchObject({ path: 'Drafts/piece.md', address: 'qtap://House Style/Drafts/piece.md' })
-    expect(writeDocument).toHaveBeenCalledWith(expect.objectContaining({ relativePath: 'Drafts/piece.md' }), '# The Piece')
+    expect(createDocument).toHaveBeenCalledWith(expect.objectContaining({ relativePath: 'Drafts/piece.md' }), '# The Piece')
+    expect(writeDocument).not.toHaveBeenCalled()
   })
 
   it('refuses a message that is not an output', async () => {
@@ -271,17 +274,18 @@ describe('POST ?action=save-output', () => {
   })
 
   it('answers 409 when the file exists, and overwrites on request', async () => {
-    jest.mocked(ensureDocument).mockResolvedValue({ created: false })
+    jest.mocked(createDocument).mockResolvedValue({ created: false })
     expect((await save({})).status).toBe(409)
     expect(writeDocument).not.toHaveBeenCalled()
     expect((await save({ onConflict: 'overwrite' })).status).toBe(200)
-    expect(writeDocument).toHaveBeenCalledTimes(1)
+    // Under the time of the text it replaces.
+    expect(jest.mocked(writeDocument).mock.calls).toEqual([[expect.objectContaining({ relativePath: 'Drafts/piece.md' }), '# The Piece', 7]])
   })
 
   it('refuses a folder path that leaves the store', async () => {
     const res = await save({ folderPath: '../../elsewhere' })
     expect(res.status).toBe(400)
-    expect(ensureDocument).not.toHaveBeenCalled()
+    expect(createDocument).not.toHaveBeenCalled()
   })
 
   it('answers 423, not the "file exists" 409, when the store is being converted (#424)', async () => {
@@ -289,7 +293,7 @@ describe('POST ?action=save-output', () => {
     // overwrite it; a store that cannot take the write is a different answer.
     const { FileOpError } = jest.requireActual('@/lib/mount-index/file-op-error') as typeof import('@/lib/mount-index/file-op-error')
     const refusal = 'Cannot write to the document store "House Style": it is being written back to a folder. Try again once the conversion has finished.'
-    jest.mocked(ensureDocument).mockRejectedValue(new FileOpError(refusal, 'CONFLICT'))
+    jest.mocked(createDocument).mockRejectedValue(new FileOpError(refusal, 'CONFLICT'))
     const res = await save({})
     expect(res.status).toBe(423)
     await expect(res.json()).resolves.toMatchObject({ error: refusal })
@@ -299,7 +303,7 @@ describe('POST ?action=save-output', () => {
   it('answers 400 with the reason when the folder runs through an uploaded file (#1144)', async () => {
     const { FileOpError } = jest.requireActual('@/lib/mount-index/file-op-error') as typeof import('@/lib/mount-index/file-op-error')
     const refusal = 'The destination cannot be made: harbor.webp, which is part of its path, is an uploaded file, not a folder.'
-    jest.mocked(ensureDocument).mockRejectedValue(new FileOpError(refusal, 'INVALID_PATH'))
+    jest.mocked(createDocument).mockRejectedValue(new FileOpError(refusal, 'INVALID_PATH'))
     const res = await save({ folderPath: 'maps/harbor.webp' })
     expect(res.status).toBe(400)
     await expect(res.json()).resolves.toMatchObject({ error: refusal })
@@ -310,7 +314,7 @@ describe('POST ?action=save-output over an uploaded file', () => {
   it('answers an overwrite with the reason, not a 409 that offers it again', async () => {
     const { FileOpError } = jest.requireActual('@/lib/mount-index/file-op-error') as typeof import('@/lib/mount-index/file-op-error')
     const refusal = 'An uploaded file has this name in another spelling: Caf\u00e9.md. Choose another name.'
-    jest.mocked(ensureDocument).mockResolvedValue({ created: false })
+    jest.mocked(createDocument).mockResolvedValue({ created: false })
     jest.mocked(writeDocument).mockRejectedValueOnce(new FileOpError(refusal, 'DEST_EXISTS'))
     const res = await itemPOST(jsonReq(`/api/v1/brahma-console/${CHAT}?action=save-output`, 'POST', {
       messageId: 'out-1', mountPointId: STORE, folderPath: 'Drafts', filename: 'CAF\u00c9', onConflict: 'overwrite',

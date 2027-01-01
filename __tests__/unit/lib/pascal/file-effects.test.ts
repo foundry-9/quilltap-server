@@ -34,7 +34,7 @@ jest.mock('@/lib/doc-edit/uri-producers', () => ({
 }))
 
 jest.mock('@/lib/documents/core', () => ({
-  writeDocument: jest.fn(),
+  createDocument: jest.fn(),
 }))
 
 jest.mock('@/lib/memory/time/clock', () => ({
@@ -53,14 +53,14 @@ import { applyCustomToolEffects } from '@/lib/pascal/side-effects'
 import { resolveOwnerStore } from '@/lib/mount-index/reach'
 import { resolveDocEditPath } from '@/lib/doc-edit/path-resolver'
 import { uriForResolvedPath } from '@/lib/doc-edit/uri-producers'
-import { writeDocument } from '@/lib/documents/core'
+import { createDocument } from '@/lib/documents/core'
 import { parseFrontmatter } from '@/lib/doc-edit/markdown-parser'
 import type { ResolvedFiling } from '@/lib/pascal/custom-tools'
 
 const mockOwnerStore = resolveOwnerStore as jest.Mock
 const mockResolvePath = resolveDocEditPath as jest.Mock
 const mockUri = uriForResolvedPath as jest.Mock
-const mockWrite = writeDocument as jest.Mock
+const mockWrite = createDocument as jest.Mock
 
 const NOW = Date.parse('2026-11-30T14:32:07Z')
 
@@ -104,7 +104,7 @@ beforeEach(() => {
     relativePath,
   }))
   mockUri.mockImplementation(async (resolved: { relativePath: string }) => `qtap://The Estate/${resolved.relativePath}`)
-  mockWrite.mockResolvedValue({ mtime: 1 })
+  mockWrite.mockResolvedValue({ created: true, mtime: 1 })
 })
 
 describe('cleanFiledTitle', () => {

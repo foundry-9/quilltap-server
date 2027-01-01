@@ -17,7 +17,7 @@ jest.mock('@/lib/mount-index/db-store-events', () => ({
 }));
 
 import '../../../helpers/real-instance-mocks';
-import { randomUUID } from 'crypto';
+import crypto, { randomUUID } from 'crypto';
 
 import { startRealInstance, type RealInstance } from '../../../helpers/real-instance';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
@@ -109,4 +109,24 @@ it('an outcome whose effects land says nothing more, and an effect that is skipp
   expect(read).toBe('turn_tide: The tide turns. [success]');
   expect(posted.content).toBe(posted.opaqueContent);
   expect(recorded).toEqual(['metadata.luck']);
+});
+
+it('documents whose every drawn name is taken are not filed, and the outcome says so without a name', async () => {
+  const deal = await run([CASES[3].effect, CASES[3].effect]);
+  const real = crypto.randomBytes.bind(crypto) as (size: number) => Buffer;
+  const suffix = jest.spyOn(crypto, 'randomBytes').mockImplementation(((size: number) => (size === 2 ? Buffer.alloc(2, 1) : real(size))) as never);
+  try {
+    // Of two under one name the first lands.
+    expect((await deal()).recorded).toEqual(['file.project']);
+    const { read, posted, recorded } = await deal();
+    expect(recorded).toEqual([]);
+    for (const text of [read, posted.opaqueContent]) {
+      expect(text).toContain('The tide turns.');
+      expect(text).toMatch(/Not applied: one or more documents were not filed, whatever the outcome above says\. Each name that was drawn/);
+    }
+    expect(posted.content).toMatch(/Pascal is obliged to add that one or more documents were not filed/);
+    for (const text of [read, posted.content, posted.opaqueContent]) expect(text).not.toMatch(/Findings|Tides|qtap:|Survey|locked|cannot be changed/);
+  } finally {
+    suffix.mockRestore();
+  }
 });

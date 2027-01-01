@@ -96,7 +96,7 @@ async function world() {
     return answer;
   };
   /** Ottoline's tools run in the job child; the stores are frozen; the parent makes the writes. */
-  const turn = async (work: () => Promise<unknown>, stores: string[], between: () => unknown = () => undefined) => {
+  const turn = async (work: () => Promise<unknown>, stores: string[], between: (writes: ReturnType<typeof flushPendingWrites>) => unknown = () => undefined) => {
     be('child');
     let writes;
     try {
@@ -109,7 +109,7 @@ async function world() {
       be('parent');
     }
     for (const store of stores) await freeze(store);
-    await between();
+    await between(writes);
     await applyWritesUnsafe('job-turn', writes, 'AUTONOMOUS_ROOM_TURN', chatId);
     return writes;
   };
@@ -281,6 +281,95 @@ it('a custom tool\'s effect: those who read its outcome are told', async () => {
   await sound(w, note);
 });
 
+describe('a document that a custom tool files', () => {
+  const TITLE = 'Who poisoned the Duke';
+  /** Ottoline deals a tool that files a document, and beside it whatever else. */
+  async function files(w: World, { secret, into, more = [], stores = [], taken = false }: {
+    secret: boolean; into: 'character' | 'project'; more?: unknown[]; stores?: string[]; taken?: boolean;
+  }) {
+    await writeDatabaseDocument(w.ottoline.vault, 'Tools/ask_oracle.tool.json', JSON.stringify({
+      name: 'ask_oracle', description: 'Asks it.', roll: { min: 0, max: 1 },
+      outcomes: [{ when: true, state: 'success', message: 'The oracle nods.' }],
+      effects: [...more, { file: { store: into, folder: 'Findings', title: TITLE, content: 'It was the butler.' } }],
+    }));
+    const store = into === 'character' ? w.ottoline.vault : w.projectStore;
+    let filed = '';
+    await w.turn(() => w.use('run_custom', { tool: 'ask_oracle', private: secret }), stores, async (writes) => {
+      const all = writes.map(({ args }) => (args[0] as { relativePath?: string } | undefined)?.relativePath ?? '').filter((at) => at.startsWith('Findings/'));
+      filed = all.at(-1)!;
+      expect(filed).toContain(TITLE);
+      if (taken) for (const at of all) await writeDatabaseDocument(store, at, 'Somebody else\'s.');
+    });
+    return { notes: await w.notes(), text: async () => (await readDatabaseDocument(store, filed).catch(() => null))?.content ?? null };
+  }
+  /** Neither the title nor anything else of the document is in what anybody reads in the chat. */
+  async function namesNothing(w: World) {
+    for (const who of [w.ottoline, w.barnaby]) {
+      const rows = seatReadableRows(await repos().chats.getMessages(w.chatId) as never, who.seat) as unknown as Array<{ content?: string; opaqueContent?: string }>;
+      const read = rows.map(({ content, opaqueContent }) => `${content}\n${opaqueContent}`).join('\n');
+      for (const word of [TITLE, 'Findings', 'butler', 'qtap://']) expect(read).not.toContain(word);
+    }
+  }
+
+  it.each([
+    ['private', 'character'], ['private', 'project'], ['public', 'character'], ['public', 'project'],
+  ] as const)('by a %s roll into a frozen %s store: Pascal tells those who read the roll, and names nothing', async (roll, into) => {
+    const w = await world();
+    const { notes: [note, ...more] } = await files(w, { secret: roll === 'private', into, stores: [into === 'character' ? w.ottoline.vault : w.projectStore] });
+    expect(more).toEqual([]);
+    expect(note).toMatchObject({ sender: 'pascal', to: roll === 'private' ? [w.ottoline.seat] : null });
+    expect(note.opaque).toContain('a filed document) was not made');
+    await sound(w, note);
+    await namesNothing(w);
+    expect((await readBy(w, w.barnaby)).includes('Not done:')).toBe(roll === 'public');
+  });
+
+  it('beside a change of the saved state: one note tells of both', async () => {
+    const w = await world();
+    const { notes: [note, ...more] } = await files(w, { secret: false, into: 'project', more: [{ target: 'state.tide', value: 2 }], stores: [w.projectStore] });
+    expect((await repos().projects.findById(w.project.id))!.state).toEqual({ tide: 1 });
+    expect(more).toEqual([]);
+    expect(note).toMatchObject({ sender: 'pascal', to: null });
+    expect(note.opaque).toMatch(/saved state, a fact sheet, an object or a filed document/);
+    await sound(w, note);
+    await namesNothing(w);
+  });
+
+  it.each(['private', 'public'] as const)('by a %s roll, whose name another file took meanwhile: told in the same way, and not as a store that is shut', async (roll) => {
+    const w = await world();
+    const { notes: [note, ...more], text } = await files(w, { secret: roll === 'private', into: 'project', taken: true });
+    expect(await text()).toBe('Somebody else\'s.');
+    expect(more).toEqual([]);
+    expect(note).toMatchObject({ sender: 'pascal', to: roll === 'private' ? [w.ottoline.seat] : null });
+    expect(note.opaque).toMatch(/^Not done: one or more documents that a custom tool was to file were not filed\. Each name that was drawn was already taken/);
+    for (const said of [note.content, note.opaque]) expect(said).not.toMatch(/stopped taking changes|locked|Scriptorium|Project Files|\.md/);
+    await namesNothing(w);
+  });
+
+  it('two of one roll, whose names were both taken: one note, true of both', async () => {
+    const w = await world();
+    const { notes: [note, ...more] } = await files(w, {
+      secret: true, into: 'project', taken: true, more: [{ file: { store: 'project', folder: 'Findings', title: 'Who fled', content: 'The butler.' } }],
+    });
+    expect(more).toEqual([]);
+    expect(note.to).toEqual([w.ottoline.seat]);
+    for (const said of [note.content, note.opaque]) expect(said).toContain('one or more documents that a custom tool was to file were not filed');
+    await namesNothing(w);
+  });
+
+  it('whose name was taken, beside a fact sheet in a frozen vault: one note gives both reasons', async () => {
+    const w = await world();
+    const { notes: [note, ...more] } = await files(w, {
+      secret: true, into: 'project', taken: true, more: [{ target: 'metadata.luck', value: 9 }], stores: [w.ottoline.vault],
+    });
+    expect(more).toEqual([]);
+    expect(note).toMatchObject({ sender: 'pascal', to: [w.ottoline.seat] });
+    expect(note.opaque).toMatch(/was not made; one or more documents that a custom tool was to file were not filed/);
+    await sound(w, note);
+    await namesNothing(w);
+  });
+});
+
 describe('an object that a custom tool\'s effect makes', () => {
   /** A tool whose roll hands over the torch, and beside it whatever else. */
   async function handsOver(w: World, equip: boolean, more: unknown[] = []) {
@@ -317,6 +406,38 @@ describe('an object that a custom tool\'s effect makes', () => {
     expect(whispered.to).toEqual([w.ottoline.seat]);
     expect(whispered.opaque).toMatch(/^Not done: a change that a custom tool was to make/);
     expect(whispered.content + whispered.opaque).not.toContain('Torch');
+  });
+
+  it('where the one it replaces could not be given away is no filing: the room is told that it was not saved', async () => {
+    const w = await world();
+    const at = '2026-01-01T00:00:00.000Z';
+    await writeDatabaseDocument(w.projectStore, 'Inventory/Lamp pattern.json', JSON.stringify({
+      id: randomUUID(), kind: 'item', name: 'lamp', title: 'A brass lamp', isArchetype: true, createdAt: at, updatedAt: at,
+    }));
+    await writeDatabaseDocument(w.ottoline.vault, 'Tools/light_up.tool.json', JSON.stringify({
+      name: 'light_up', description: 'Lights it.', roll: { min: 0, max: 1 },
+      outcomes: [{ when: true, state: 'success', message: 'A light in the dark.' }],
+      effects: [{ inventory: { action: 'pick_up', items: ['lamp'], equip: true } }],
+    }));
+    const own = (await resolveInventoryLocation('character', w.ottoline.id, repos()))!;
+    const old = await createInventoryItem(repos(), own, { title: 'A brass lamp', kind: 'item' } as never);
+    await repos().chats.setEquippedInventory(w.chatId, w.ottoline.id, [old.id]);
+    await w.turn(async () => {
+      await w.use('inventory_give', { ref: old.id, to: w.barnaby.name });
+      await w.use('run_custom', { tool: 'light_up', private: true });
+    }, [w.barnaby.vault]);
+
+    const notes = await w.notes();
+    for (const { content, opaque } of notes) expect(content + opaque).not.toMatch(/was to file|name that was drawn|label drawn/);
+    // The gift, by Pascal, and the new lamp, by the Librarian: both to the room, which had read of both.
+    expect(notes.map(({ sender, to }) => [sender, to]).sort()).toEqual([['librarian', null], ['pascal', null]]);
+    expect(notes.find(({ sender }) => sender === 'pascal')!.opaque).toContain('"A brass lamp" was not handed over');
+    for (const who of [w.ottoline, w.barnaby]) {
+      const read = await readBy(w, who);
+      expect(read).toContain('picks up A brass lamp');
+      expect(read).toContain(JSON.stringify(notes.find(({ sender }) => sender === 'librarian')!.opaque).slice(1, -1));
+    }
+    expect((await readDatabaseDocument(w.ottoline.vault, 'Inventory/A brass lamp.json')).content).toContain(old.id);
   });
 
   it('and that the room had not read of is named to nobody', async () => {

@@ -99,9 +99,10 @@ it('two same-day entries written in one child job get distinct paths and both la
   expect(paths).toEqual(['Knowledge/History/2026-12-01.md', 'Knowledge/History/2026-12-01-2.md'])
 
   const linkWrites = writes.filter(w => w.method === 'docMountFileLinks.linkDocumentContent')
-  expect(linkWrites).toHaveLength(4)
+  // One write each: no blank first.
+  expect(linkWrites).toHaveLength(2)
   const results = linkWrites.map(w => applyLinkDocumentContent(w.args[0] as never))
-  expect(results).toEqual([{}, {}, {}, {}])
+  expect(results).toEqual([{}, {}])
   expect(committed.get('knowledge/history/2026-12-01.md')?.content).toBe('ENTRY A')
   expect(committed.get('knowledge/history/2026-12-01-2.md')?.content).toBe('ENTRY B')
 })

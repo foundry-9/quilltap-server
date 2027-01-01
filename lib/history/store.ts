@@ -4,7 +4,7 @@
  *
  * A history's documents are `Knowledge/History/` in its owner's store: the
  * project's or the group's official store, or Quilltap General. Every read
- * and write goes through the documents core (`ensureDocument`,
+ * and write goes through the documents core (`createDocument`,
  * `writeDocument` with `expectedMtime`, `readDocument`, `deleteDocument`), so
  * the store's write guard applies: a store that is disabled or being
  * converted refuses, and the refusal names the store.
@@ -17,7 +17,7 @@ import { resolveOwnerStore } from '@/lib/mount-index/reach'
 import { storeRefusalNow } from '@/lib/mount-index/archived-owner'
 import { PathResolutionError, resolveDocEditPath, type ResolvedPath } from '@/lib/doc-edit/path-resolver'
 import {
-  ensureDocument,
+  createDocument,
   writeDocument,
   readDocument,
   assertMissingNotUnreachable,
@@ -166,16 +166,15 @@ export async function historyPathTaken(mountPointId: string, relativePath: strin
 }
 
 /**
- * Take away a document that was made a moment ago and cannot be finished, or
- * cannot be recorded. A failure is logged and not thrown: the caller has an
- * error of its own to tell.
+ * Take away a document that was made a moment ago and cannot be recorded. A
+ * failure is logged and not thrown: the caller has an error of its own to tell.
  */
 export async function takeBackHistoryDocument(mountPointId: string, relativePath: string): Promise<void> {
   try {
     const outcome = await deleteHistoryDocument(mountPointId, relativePath)
     moduleLogger.debug('A history document was taken back', { mountPointId, relativePath, outcome })
   } catch (error) {
-    moduleLogger.error('A history document that could not be finished could not be taken back either', {
+    moduleLogger.error('A history document that could not be recorded could not be taken back either', {
       mountPointId,
       relativePath,
       error: getErrorMessage(error),
@@ -184,10 +183,9 @@ export async function takeBackHistoryDocument(mountPointId: string, relativePath
 }
 
 /**
- * Create a document with `content`, never replacing one: a blank is made
- * create-only, then written under its own mtime. False when the path was
- * taken. When the text cannot be written the blank goes again, unless somebody
- * has written in it meanwhile.
+ * Create a document with `content`, never replacing one. False when the path
+ * was taken, also by a file that came after the look. It is made with its text
+ * in one step, so a write that fails leaves nothing behind.
  */
 export async function createHistoryDocument(
   mountPointId: string,
@@ -195,13 +193,10 @@ export async function createHistoryDocument(
   content: string,
 ): Promise<boolean> {
   const resolved = await resolveHistoryPath(mountPointId, relativePath)
-  const ensured = await ensureDocument(resolved)
-  if (!ensured.created) return false
-  try {
-    await writeDocument(resolved, content, ensured.mtime)
-  } catch (error) {
-    if (!(error instanceof DocumentConflictError)) await takeBackHistoryDocument(mountPointId, relativePath)
-    throw error
+  const made = await createDocument(resolved, content, { neverReplace: true })
+  if (!made.created) {
+    moduleLogger.debug('History document not created: its path is taken', { mountPointId, relativePath })
+    return false
   }
   moduleLogger.debug('History document created', { mountPointId, relativePath, length: content.length })
   return true

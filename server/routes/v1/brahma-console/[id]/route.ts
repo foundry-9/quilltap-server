@@ -30,7 +30,9 @@ import { deleteConsoleAttachments, readConsoleAttachmentIds } from '@/lib/brahma
 import { sanitizeLeafName } from '@/lib/file-storage/bridge-path-helpers';
 import { resolveInsideSync } from '@/lib/paths/resolve-inside';
 import { resolveOperatorDocPath, STANDALONE_ACCESS_CONTEXT } from '@/lib/documents/operator-doc-actions';
-import { ensureDocument, writeDocument } from '@/lib/documents/core';
+import { createDocument, DocumentConflictError, readDocument, writeDocument } from '@/lib/documents/core';
+import type { ResolvedPath } from '@/lib/doc-edit/path-resolver';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { docStoreUriFor } from '@/lib/doc-edit/uri-producers';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
@@ -187,6 +189,46 @@ async function handleSetContext(
 }
 
 /**
+ * The modification time of the text at a path, or null where there is none to
+ * read: nothing is there, or what is there is no document (a folder). Strictly:
+ * text that could not be read is not text that is not there.
+ */
+async function mtimeOfTextAt(resolved: ResolvedPath): Promise<number | null> {
+  try {
+    return (await withStrictRepositoryFailures(() => readDocument(resolved))).mtime;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+/**
+ * Put a piece at a path: as a new document in one step, so that a write that
+ * fails leaves nothing there, or over the file there when the person asked for
+ * that. False when something is there and nobody asked.
+ *
+ * @throws DocumentConflictError when the file there changes after it was read
+ */
+async function putPiece(resolved: ResolvedPath, content: string, overwrite: boolean): Promise<boolean> {
+  if (!overwrite) return (await createDocument(resolved, content)).created;
+  const at = { mountPointId: resolved.mountPointId, relativePath: resolved.relativePath };
+  // Twice: a file can arrive between the look and the create.
+  for (let look = 1; look <= 2; look++) {
+    const mtime = await mtimeOfTextAt(resolved);
+    if (mtime !== null) {
+      logger.debug('save-output: writing over the text at the destination', { ...at, look });
+      await writeDocument(resolved, content, mtime);
+      return true;
+    }
+    if ((await createDocument(resolved, content)).created) return true;
+  }
+  // Something that has no text holds the path, and the core's refusal says what.
+  logger.debug('save-output: the destination is held by something without text', at);
+  await writeDocument(resolved, content);
+  return true;
+}
+
+/**
  * Save one Writing Assistant output to a document store. The server reads the
  * content from the stored message; the client never sends the text. An
  * operator action, not a tool call, so the read ceiling does not apply.
@@ -256,13 +298,26 @@ async function handleSaveOutput(
   });
 
   try {
-    const ensured = await ensureDocument(resolved);
-    if (!ensured.created && body.onConflict !== 'overwrite') {
+    if (!(await putPiece(resolved, message.content, body.onConflict === 'overwrite'))) {
       logger.debug('save-output: destination exists', { chatId: id, mountPointId: store.id, relativePath });
       return conflict(`A file already exists at ${relativePath}`);
     }
-    await writeDocument(resolved, message.content);
   } catch (error) {
+    // Somebody saved the file while it was being written over, and theirs is
+    // kept. A file is there, as with any 409 here, so the card asks again; the
+    // code has it say why it does.
+    if (error instanceof DocumentConflictError) {
+      logger.debug('save-output: the file changed while it was being written over', {
+        chatId: id,
+        mountPointId: store.id,
+        relativePath,
+      });
+      return errorResponse(
+        `Somebody changed the file at ${relativePath} while it was being overwritten, so nothing was saved and their version is still there.`,
+        409,
+        { code: 'CHANGED_ELSEWHERE' },
+      );
+    }
     // The store cannot take the write right now (it is frozen or being converted). Not
     // a 409: on this action a 409 means "a file is already there", and the
     // card answers it by offering to overwrite. 423 carries the store's own

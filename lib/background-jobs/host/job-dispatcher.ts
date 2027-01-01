@@ -1190,6 +1190,17 @@ function createToTellOf(input: BufferedDocumentInput | undefined): boolean {
     && (input.content !== '' || input.neverReplace === true || input.announced === true);
 }
 
+/**
+ * Whether a write files a document for a custom tool. The Librarian had announced
+ * nothing of it (`lib/pascal/file-effects.ts`), so she tells nothing when it is not
+ * made: her note names the document and its store to the room, and the author may keep
+ * both from the table. `UndoneWork` tells those who read the roll that it did not happen.
+ * Of all that a custom tool writes, a filing alone is made with `neverReplace`; an
+ * object that its roll hands over is not one.
+ */
+const filedByCustomTool = (w: ChildWritePayload): boolean =>
+  w.toolCall?.tool === 'run_custom' && (w.args[0] as BufferedDocumentInput | undefined)?.neverReplace === true;
+
 /** What the replay of a batch knows of the addresses its documents go to. */
 interface BatchAddresses {
   /** The link that held each before any of the batch's writes ({@link addressesHeldBefore}). */
@@ -1505,13 +1516,14 @@ async function applyDocumentWrite(
 /**
  * What there is to tell of a write that was left out because its store takes none
  * now: the tool, and for a document the Librarian, had said that it was done. Null
- * for one that nobody was told of: Quilltap's own record, or one of the moves
- * that a folder's move makes for the files in it.
+ * for one that she told nobody of: Quilltap's own record, what a custom tool files
+ * ({@link filedByCustomTool}), or one of the moves that a folder's move makes for the
+ * files in it.
  */
 async function refuseShut(w: ChildWritePayload, readCurrentText: ReadCurrentText | null): Promise<RefusedDocumentWrite | null> {
   if (w.method === DOCUMENT_CONTENT_WRITE) {
     const input = w.args[0] as BufferedDocumentInput;
-    if (input.mergeBase === undefined && !createToTellOf(input)) return null;
+    if (input.mergeBase === undefined && (!createToTellOf(input) || filedByCustomTool(w))) return null;
     return {
       mountPointId: input.mountPointId, relativePath: input.relativePath, reason: 'shut',
       policyTexts: [input.content, readCurrentText ? await readCurrentText(input.mountPointId, input.relativePath) : null],
@@ -2520,6 +2532,13 @@ async function replayWrites(
         shutThroughLink = true;
         return refuseShut(w, readCurrentText);
       });
+      if (refusal && filedByCustomTool(w)) {
+        // The store takes writes ({@link refuseShut} answers null for a filing), so another file has
+        // the name: one that came meanwhile (`taken`), or one the job could not move away (`kept`).
+        log.debug('A document that a custom tool files was refused; those who read the roll are told', { jobId, reason: refusal.reason });
+        await leftOut.undone.leftOut(w, 'name-taken');
+        continue;
+      }
       if (refusal && !foldIntoLostMove(refused, refusal)) refused.push({ ...refusal, toolCall: w.toolCall });
       if (refusal || shutThroughLink) await answerFor(w, refusal !== null);
       else leftOut.undone.made(w);

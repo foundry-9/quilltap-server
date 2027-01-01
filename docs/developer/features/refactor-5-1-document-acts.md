@@ -108,7 +108,7 @@ Read in the code on HEAD. "Run" means the pure function was called from a scratc
 | L194 | low | Errors tell a model to use the listing tool where that tool is withheld | `lib/doc-edit/path-resolver.ts` `resolveDocumentStorePath`; `DE/document-ui-handlers.ts` `handleOpenDocument` | traced | S10.P9 |
 | L195 | low | Reading a text file that is not UTF-8 returns damaged text without saying so | `lib/mount-index/read-file.ts` `readMountFile` | traced | S10.P7 |
 | L196 (#1563) | low | A picture can be saved into an archived character's vault | `lib/photos/save-image-to-album.ts` `saveImageToAlbum`; `lib/photos/character-gallery-service.ts` `saveToCharacterGallery` | traced | S10.P8 |
-| L197 | low | A failed Writing Assistant save leaves an empty file that blocks the next try | `server/routes/v1/brahma-console/[id]/route.ts`, the `save-output` action | traced | S10.P3 |
+| L197 (#1585) | low | A failed Writing Assistant save leaves an empty file that blocks the next try | `server/routes/v1/brahma-console/[id]/route.ts`, the `save-output` action | traced | S10.P3 |
 | L311 (#1240) | low | The heading tools cannot find the first heading of a file saved with a byte order mark | `lib/doc-edit/markdown-parser.ts` `parseHeadingTree` | run | S10.P26 |
 | L312 (#1241) | low | Search names a comment in a code block or in the front matter as the section a passage is under | `lib/mount-index/chunker.ts` `chunkDocument` | run | S10.P26 |
 | L367 (#1293) | low | `list_mail` calls a letter with unreadable front matter "newly arrived" every time | `lib/post-office/instructions.ts` `formatLetterHeading` | run | S10.P27 |
@@ -933,5 +933,48 @@ Left as they are:
 - A buffered change of the character itself (`characters.update`, a prompt, a scenario) that is replayed after the archive throws, and the whole batch is rolled back.
 - A job that moves a file from a folder-backed store into a vault has taken it off the disk before the parent finds the vault shut. A frozen store has the same gap. (Read in the code, not run.)
 - A vault whose character was deleted is an ordinary store, and takes writes.
+
+### S10.P3 — 2027-01-01
+
+L197 was reproduced and is fixed. Both candidates of §4 that this phase takes failed their tests as well and are fixed. Nothing was struck.
+
+Landed as planned: the three writers make a document with `createDocument`, its text included.
+
+The verdicts:
+
+- **L197, the Console's Save output.** A text that could not be written left the blank, and the next save was told that a file was there. A file saved over the blank before the text came was lost. An overwrite lost a change made since the look.
+- **A history's documents.** The plain case passed: when the text failed, the blank was taken back. It stayed when the delete failed too, and when the store was frozen between the two writes, since a frozen store gives nothing up. A file that took the name in between ended the filing with an error, where it now gets the next name.
+- **A custom tool's filing.** It was written over whatever had the name. The name ends in four random hex digits, so this needs the same date, title and digits. In the job child the second of two such filings replaced the first.
+
+Departures and additions:
+
+- **An overwrite reads first and creates second,** where the entry has the create first: with text at the path it writes under the time of that read, and with none it creates. It does this twice, since a file can arrive between the two. What still has no text (a folder, an upload whose name is spelled otherwise) goes to `writeDocument` without a time, for its refusal. The read is strict. In the entry's order the strict read came after a call that changes files, which the gate `steps-after-a-change.test.ts` refuses.
+- **A file that changes while it is overwritten answers 409 with the code `CHANGED_ELSEWHERE`,** the one S5.P22 gives such a refusal. The card shows the server's sentence in place of "a file of that name is there", and still offers to overwrite.
+- **The Librarian does not tell of a filing.** A create with text that the parent refuses is one she had announced, but for a custom tool's (`filedByCustomTool` in `job-dispatcher.ts`, which knows a filing by its `neverReplace`: an object that a roll hands over is none). Without that, her note gave the whole room the title, the store and the address of what even a private roll had filed, and silenced Pascal's note on the roll's other effects.
+- **The history writer and the filing pass `neverReplace`,** so that the parent keeps any file at the path when it applies a job, one the same job moved there included.
+- **A filing draws at most five names,** then it is dropped with a warning, as any failed filing is. The loop is listed in `one-damaged-row.test.ts` with the reason its other loops over free names have.
+- The full-disk test of a scene close let the blank be made and failed the text; it now fails the one file there is.
+
+On the old code 16 of the 30 cases of the first test failed.
+
+The gate counts by function, as §6 has it, and sees an import under another name and a `createDocument` with an empty text. By file it would catch `operator-doc-actions.ts`, which opens a blank for a person in one function and saves the editor's text in another.
+
+The five questions:
+
+1. *What changes while it runs?* The create is checked with the write; the overwrite carries the time of its read.
+2. *What does a failed step leave?* In a database store the text, its entry and the link are one transaction, so nothing. Folders made for the file stay. Chunks are made afterwards, and a failure there is logged. On disk the writer takes a half-written file away.
+3. *Who else writes?* No other function makes a blank and fills it.
+4. *Where else does it run?* A save always runs in the server. A history's entry is filed in the server by a scene close and in the job child by the daily sweep, and a custom tool runs in either. In the child a database store's create is one buffered write, where the blank and the text were two.
+5. *Empty, huge, two at once?* An empty document at the path is a document, and is asked about. Two saves at once make one file, and the second is asked about it.
+
+Left as they are:
+
+- **A create that the parent refuses when it applies a job draws no other name.** For a filing, Pascal tells those who read the roll that it did not happen, without its title, store or path. He says the same in the outcome when all five names drawn were taken.
+- **The daily sweep can lose an entry at the replay,** when another file took its name or the store was frozen meanwhile. The log has a line, and nobody is told. The sweep still writes its filing row, moves its cursor and posts that it filed the history. Where another file took the name, the row names that file, and **Delete entry** (`deleteEntry`, `lib/history/manage.ts`) would delete it. This was so before.
+- In a folder store a large new file grows in place under its final name, so somebody who reads it during the write can see part of it (`createFile`, `lib/mount-index/disk-write.ts`). This holds for every create there, and is older.
+- **An object that a custom tool hands over, refused because the file it was to replace could not be moved away** (`kept`), is told by the Librarian to the whole room with the object's name, the vault and its address, also when the roll was private. This is older.
+- **A roll's record still lists effects that the parent later refused** (`pascalMeta.effects`), a filing's address among them. The page's transcript, the live event and exports of whole rows carry it; no prompt builder or character tool was found that reads it. This is older.
+- On disk, a half-written file stays when it cannot be deleted either (`createFile` in `lib/mount-index/disk-write.ts`).
+- `writeDraftFile` and `writeDraftDocument` (`lib/themes/drafts/store.ts`) make a theme draft's new files with `writeDocument`. They replace by design, and there is no blank.
 
 The two high items (L186, L187) are P1 and P2, which need nothing, so neither waits for the foundation.

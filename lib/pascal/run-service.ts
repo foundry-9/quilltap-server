@@ -259,12 +259,14 @@ export async function runCustomTool(params: RunCustomToolParams): Promise<RunCus
   // The applier never throws. `characterId` null → metadata, progress and
   // wardrobe effects skip.
   const undone = new Set<EffectNotApplied>();
+  let unfiled = false;
   const applyEffects = async (effects: NonNullable<CustomToolRunResult['effects']>) => applyCustomToolEffects({
     userId,
     chatId,
     toolName: result.tool,
     effects,
     onStoreShut: (effect) => undone.add(effect),
+    onNoFreeName: () => { unfiled = true; },
     ...(await freshEffectBases(params, result, { cascade, metadataSnapshot: metadata })),
     characterId,
     ...(params.onMetadataWritten ? { onMetadataWritten: params.onMetadataWritten } : {}),
@@ -288,7 +290,7 @@ export async function runCustomTool(params: RunCustomToolParams): Promise<RunCus
       () => applyEffects(result.effects!),
     )
     : [];
-  const notApplied = undone.size > 0 ? notAppliedText([...undone]) : null;
+  const notApplied = undone.size > 0 || unfiled ? notAppliedText([...undone], { unfiled }) : null;
 
   const toolTitle = presentation.title;
   const { content, opaqueContent } = buildPascalResultContent({
@@ -344,6 +346,7 @@ export async function runCustomTool(params: RunCustomToolParams): Promise<RunCus
     state: result.state,
     effects: appliedEffects.length,
     notApplied: [...undone],
+    unfiled,
     whispered,
     announcedBy: announcerCharacterId ? 'character' : 'pascal',
     posted: posted !== null,

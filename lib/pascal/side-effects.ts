@@ -95,7 +95,8 @@
  * individually try/caught (including `CharacterVaultUnavailableError` when a
  * vault disappears mid-run); a failed store logs a warning and its effects
  * drop from the applied list. One that failed because its store is frozen is
- * told as well (`onStoreShut`), and the run service has the outcome say so.
+ * told as well (`onStoreShut`), and so is a document that found no free name
+ * (`onNoFreeName`); the run service has the outcome say so.
  */
 
 import { turnContainersOf, type WardrobeTurnContainers } from '@/lib/wardrobe/turn-containers';
@@ -185,6 +186,8 @@ export interface ApplyCustomToolEffectsParams {
    * had. An effect that is skipped by design (nobody rolled, no project) is not told.
    */
   onStoreShut?: (undone: EffectNotApplied) => void;
+  /** Told of a document that was not filed because every name drawn for it was taken. */
+  onNoFreeName?: () => void;
   /**
    * Epoch milliseconds at run start — the same reading `{{now}}` rendered
    * with. Every progression this run touches is stamped `updatedAt` with it,
@@ -305,6 +308,7 @@ async function applyFilings(
     characterName: params.filing.characterName,
     nowMs: params.nowMs ?? Date.now(),
     onStoreShut: params.onStoreShut,
+    onNoFreeName: params.onNoFreeName,
     filings: applicable,
   });
 }

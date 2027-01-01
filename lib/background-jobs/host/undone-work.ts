@@ -1,6 +1,7 @@
 /**
  * What a job's tools said was done and the parent did not write, because a store took
- * no write when the batch was applied (#1512, #1529).
+ * no write when the batch was applied (#1512, #1529), or because another file had taken
+ * the name of a document that a custom tool files.
  *
  * The replay is the one place where a buffered write is left out, so this is the one
  * place that answers for it, for every tool. It hands each write it leaves out to
@@ -24,7 +25,8 @@
  *
  * A document whose change the Librarian had announced has its own note
  * (`reportRefusedDocumentWrites`), and its call gets none here
- * ({@link UndoneWork.toldElsewhere}). She names no document that is closed to
+ * ({@link UndoneWork.toldElsewhere}). What a custom tool files she had not announced, so
+ * it is told of here, like every other effect of the roll. She names no document that is closed to
  * characters, so of those {@link UndoneWork.closedDocument} tells: the operator which
  * file it was, and the caller only that it was not saved. A write that no tool made (`toolCall` absent) is
  * a record of Quilltap's own: nobody was told of it, and it is made another time.
@@ -66,6 +68,8 @@ interface UndoneCall {
   items: Map<string, NamedItem>;
   /** To whom letters were addressed. */
   letters: string[];
+  /** One or more documents that it was to file, whose names other files have. */
+  unfiled: boolean;
   /** Something that has no name to give, a folder made on the way apart. */
   more: boolean;
   /** A folder that a document tool made, of which the Librarian had told the room. */
@@ -80,8 +84,11 @@ export class UndoneWork {
   private readonly items = new Map<string, NamedItem & { stores: Set<string> }>();
   private readonly closed: Array<ClosedDocument & { callerId: string | null }> = [];
 
-  /** A write that was not made. Never throws. */
-  async leftOut(write: ChildWritePayload): Promise<void> {
+  /**
+   * A write that was not made, its store taking none; or a custom tool's filing whose
+   * name was taken. Never throws.
+   */
+  async leftOut(write: ChildWritePayload, why: 'store-shut' | 'name-taken' = 'store-shut'): Promise<void> {
     try {
       const file = fileOf(write);
       const item = file && namedItemOf(file);
@@ -91,6 +98,10 @@ export class UndoneWork {
       }
       const call = this.callOf(write);
       if (!call) return;
+      if (why === 'name-taken') {
+        call.unfiled = true;
+        return;
+      }
       const kind = kindOf(call.mark.tool);
       if (write.method === DOC_MOUNT_FOLDER_CREATE) {
         if (kind !== 'document') return;
@@ -135,7 +146,7 @@ export class UndoneWork {
     const mark = write.toolCall;
     if (!mark || mark.beside) return null;
     let call = this.calls.get(mark.call);
-    if (!call) this.calls.set(mark.call, call = { mark, told: false, items: new Map(), letters: [], more: false, folder: false, madeAfterAll: false });
+    if (!call) this.calls.set(mark.call, call = { mark, told: false, items: new Map(), letters: [], unfiled: false, more: false, folder: false, madeAfterAll: false });
     return call;
   }
 
@@ -152,13 +163,14 @@ export class UndoneWork {
     const noteFor = (kind: UndoneKind, to: string[] | null) => {
       const key = JSON.stringify([kind, to]);
       let note = notes.get(key);
-      if (!note) notes.set(key, note = { kind, to, facts: { letters: [], notMade: [], notGiven: [], notChanged: [], more: false } });
+      if (!note) notes.set(key, note = { kind, to, facts: { letters: [], notMade: [], notGiven: [], notChanged: [], more: false, unfiled: false } });
       return note.facts;
     };
-    for (const { mark, told, items, letters, more, folder, madeAfterAll } of this.calls.values()) {
+    for (const { mark, told, items, letters, unfiled, more, folder, madeAfterAll } of this.calls.values()) {
       if (told) continue;
       const kind = kindOf(mark.tool);
       const caller = mark.toldTo !== undefined ? mark.toldTo : [mark.callerId ?? SINGLE_USER_ID];
+      if (unfiled) noteFor(kind, caller).unfiled = true;
       if (letters.length > 0) noteFor(kind, caller).letters.push(...letters);
       for (const { id, title, family } of items.values()) {
         if (kind === 'effect') {
@@ -175,7 +187,7 @@ export class UndoneWork {
       // What has a name has said it; but an effect's items are only some of what its roll was to do.
       if (letters.length > 0 || (items.size > 0 && !(kind === 'effect' && more))) continue;
       if (folder) noteFor(kind, null).more = true;
-      else if (more || !madeAfterAll) noteFor(kind, caller).more = true;
+      else if (more || !(madeAfterAll || unfiled)) noteFor(kind, caller).more = true;
     }
     if (notes.size === 0 && this.closed.length === 0) return;
     if (!chatId) {

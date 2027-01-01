@@ -18,15 +18,22 @@
  *   where the folder is the author's literal (checked again here), the title
  *   is cleaned to letters, digits, spaces and hyphens, and the suffix is four
  *   random hex characters. No path is built from text a character or a model
- *   supplied, and the suffix means a filing never has to ask whether a name is
- *   taken and never overwrites — which matters in the job child, where a
- *   write cannot be read back in the same turn.
- * - **The write goes through the document core** (`writeDocument`), the door
- *   the `doc_*` tools use, so the store's refresh and indexing follow.
+ *   supplied. Where a file has the name all the same, another suffix is drawn.
+ * - **The write goes through the document core** (`createDocument`), the door
+ *   the `doc_*` tools use, so the store's refresh and indexing follow. It is
+ *   create-only, so a filing never overwrites, and one that fails leaves no
+ *   file. In the job child, where a database store's write is buffered, the
+ *   parent keeps a file that took the name meanwhile (`neverReplace`).
  * - **No policy keys.** The frontmatter is provenance for the operator
  *   (`source: custom-tool`, the tool, the chat, the character, the instant).
  *   The engine sets no `embed` / `character_read` / `character_write`, so a
  *   filed document is read, embedded and searched like any other.
+ * - **A filing that did not happen is told to those who read the roll, by
+ *   Pascal, without a title, a store or a path.** When its store is frozen or
+ *   every name drawn is taken, the run's outcome adds it (`onStoreShut`,
+ *   `onNoFreeName`); when the parent refuses it after a background turn, Pascal
+ *   posts a note (`lib/background-jobs/host/undone-work.ts`). Any other failure
+ *   is only logged.
  * - **Never throws.** A skipped filing (no project, nobody rolled, an archived
  *   character, no General store) is logged at debug with its reason; a failed
  *   one at warn. Either way the roll stands and the filing drops from the
@@ -47,10 +54,10 @@ import { getErrorMessage } from '@/lib/error-utils';
 import { isStoreShut } from '@/lib/mount-index/file-op-error';
 import { getRepositories } from '@/lib/repositories/factory';
 import { resolveOwnerStore, type OwnerStore } from '@/lib/mount-index/reach';
-import { resolveDocEditPath } from '@/lib/doc-edit/path-resolver';
+import { resolveDocEditPath, type ResolvedPath } from '@/lib/doc-edit/path-resolver';
 import { uriForResolvedPath } from '@/lib/doc-edit/uri-producers';
 import { serializeFrontmatter } from '@/lib/doc-edit/markdown-parser';
-import { writeDocument } from '@/lib/documents/core';
+import { createDocument } from '@/lib/documents/core';
 import { memoryDateStamp } from '@/lib/memory/time/clock';
 import { fileFolderProblems, type FileEffectStore } from './custom-tool.types';
 import type { ResolvedFiling } from './custom-tools';
@@ -63,6 +70,9 @@ export const FILED_TITLE_MAX_LENGTH = 80;
 
 /** Longest heading a filed document carries, in characters. */
 const FILED_HEADING_MAX_LENGTH = 200;
+
+/** How many names are drawn for one document before its filing is given up. */
+const FILED_NAME_DRAWS = 5;
 
 /** The `target` an applied filing records in `pascalMeta.effects`. */
 export type FileEffectTarget = `file.${FileEffectStore}`;
@@ -93,6 +103,8 @@ export interface ApplyFileEffectsParams {
   filings: Array<{ index: number; file: ResolvedFiling }>;
   /** Told of a filing that its store refused ({@link ApplyCustomToolEffectsParams.onStoreShut}). */
   onStoreShut?: ApplyCustomToolEffectsParams['onStoreShut'];
+  /** Told of a filing for which every name drawn was taken ({@link ApplyCustomToolEffectsParams.onNoFreeName}). */
+  onNoFreeName?: ApplyCustomToolEffectsParams['onNoFreeName'];
 }
 
 /**
@@ -195,6 +207,31 @@ async function resolveDestination(
   };
 }
 
+/** Every name drawn for a document was taken. */
+class NoFreeNameError extends Error {}
+
+/**
+ * Make the document under a name that nothing has: `nameFor` a fresh suffix,
+ * and another one where a file is there already or arrives meanwhile.
+ *
+ * @throws NoFreeNameError when every name drawn was taken, and the writer's error when the document cannot be written
+ */
+async function createUnderFreeName(
+  mountPointId: string,
+  nameFor: (suffix: string) => string,
+  document: string,
+): Promise<ResolvedPath> {
+  for (let draw = 1; draw <= FILED_NAME_DRAWS; draw++) {
+    const relativePath = nameFor(randomSuffix());
+    // The engine's own write, not a character's: the store is the one the
+    // owner resolver just named, addressed by id.
+    const resolved = await resolveDocEditPath('document_store', relativePath, { mountPoint: mountPointId, operatorOverride: true });
+    if ((await createDocument(resolved, document, { neverReplace: true })).created) return resolved;
+    logger.debug('The name drawn for a custom tool document is taken', { context: CONTEXT, mountPointId, relativePath, draw });
+  }
+  throw new NoFreeNameError(`Each of the ${FILED_NAME_DRAWS} names drawn for the document was taken`);
+}
+
 /**
  * Apply a run's filings. Returns one entry per document written, in effect
  * order, each tagged with its effect's index. Never throws.
@@ -241,14 +278,6 @@ export async function applyFileEffects(params: ApplyFileEffectsParams): Promise<
         continue;
       }
 
-      const name = filedDocumentName({ date, title: file.title, toolName, suffix: randomSuffix() });
-      const relativePath = `${file.folder}/${name}`;
-      // The engine's own write, not a character's: the store is the one the
-      // owner resolver just named, addressed by id.
-      const resolved = await resolveDocEditPath('document_store', relativePath, {
-        mountPoint: destination.store.mountPointId,
-        operatorOverride: true,
-      });
       const document = buildFiledDocument({
         toolName,
         toolTitle: params.toolTitle,
@@ -259,10 +288,14 @@ export async function applyFileEffects(params: ApplyFileEffectsParams): Promise<
         title: file.title,
         content: file.content,
       });
-      await writeDocument(resolved, document);
+      const resolved = await createUnderFreeName(
+        destination.store.mountPointId,
+        (suffix) => `${file.folder}/${filedDocumentName({ date, title: file.title, toolName, suffix })}`,
+        document,
+      );
 
       // The published address names the store; it never says `self`.
-      const address = (await uriForResolvedPath(resolved)) || relativePath;
+      const address = (await uriForResolvedPath(resolved)) || resolved.relativePath;
       applied.push({ index, applied: { target: `file.${file.store}` satisfies FileEffectTarget, next: address } });
       logger.debug('Custom tool document filed', {
         context: CONTEXT,
@@ -275,6 +308,7 @@ export async function applyFileEffects(params: ApplyFileEffectsParams): Promise<
       });
     } catch (error) {
       if (isStoreShut(error)) params.onStoreShut?.('file');
+      if (error instanceof NoFreeNameError) params.onNoFreeName?.();
       logger.warn('Custom tool filing failed; skipped', {
         context: CONTEXT,
         chatId,

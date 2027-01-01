@@ -64,6 +64,7 @@ defineFence({
     'lib/research/documents.ts': { reason: 'the stores of the loop are those that this call has just read, so a damaged one is not among them', matches: 1 },
     'lib/tools/handlers/doc-edit/text-handlers.ts': { reason: 'the stores of the loop are those that this call has just read, so a damaged one is not among them', matches: 2 },
     'lib/tools/handlers/self-inventory/builders.ts': { reason: 'the loop passes over a store that `readEach` could not read before it asks for its files', matches: 1 },
+    'lib/pascal/file-effects.ts': { reason: 'not one row for each: the loop tries the next drawn name in one store', matches: 2 },
     'lib/photos/album-places.ts': { reason: 'both callers search only stores that they have just listed pictures from, so a damaged one is not among them', matches: 1 },
     'lib/photos/photo-link-summary.ts': { reason: 'the strict form, before a delete: with one store unread the summary has to throw; for display it is `readOr`. One read, counted where it is written and where it is called', matches: 2 },
     'lib/photos/album-picture.ts': { reason: 'not one row for each: the hashes of one picture, asked of one album before a save', matches: 1 },

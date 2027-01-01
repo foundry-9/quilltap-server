@@ -32,7 +32,7 @@ export const brahmaConsole = defineResource({
       GET: { default: read('Get one chat\'s details: mode and resolved Writing Assistant context') },
       POST: {
         actions: {
-          'save-output': write('Save a Writing Assistant output to a document store as Markdown; 409 when a file is there unless overwriting', { input: saveOutputSchema }),
+          'save-output': write('Save a Writing Assistant output to a document store as Markdown; 409 when a file is there unless overwriting, or (code CHANGED_ELSEWHERE) when it changes while it is overwritten', { input: saveOutputSchema }),
           'stop-turn': write('Stop the reply being written, keeping what streamed; answers how many runs it stopped'),
         },
       },

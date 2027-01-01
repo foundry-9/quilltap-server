@@ -6,6 +6,8 @@
  * beneath, which is how the two copies of every job drifted (#133, #134).
  */
 
+import ts from 'typescript'
+
 import { readSourceFiles, stripComments as code } from '../../../helpers/source-tree'
 
 /** The core's callers: every file under these is held to the fence. */
@@ -77,5 +79,66 @@ describe('document core chokepoint', () => {
       .filter(({ text }) => /from ['"](node:)?fs(\/promises)?['"]|require\(['"](node:)?fs/.test(code(text)))
       .map(({ rel }) => rel)
     expect(offenders).toEqual([])
+  })
+
+  /**
+   * A blank that is written into afterwards stays behind when that write fails,
+   * and holds the name (L197). A function counts with all that is written inside
+   * it; `operator-doc-actions.ts` opens a blank for a person in one function and
+   * saves what they type in another, which is no such thing.
+   */
+  const functionsThatFillABlank = (rel: string, text: string): string[] => {
+    if (!/\b(?:ensureDocument|createDocument)\b/.test(text) || !/\bwriteDocument\b/.test(text)) return []
+    const source = ts.createSourceFile(rel, text, ts.ScriptTarget.Latest, true)
+    const found: string[] = []
+    /** What a name of this file was imported as: `ensureDocument as blank`. */
+    const imported = new Map<string, string>()
+    for (const statement of source.statements) {
+      const bindings = ts.isImportDeclaration(statement) ? statement.importClause?.namedBindings : undefined
+      if (!bindings || !ts.isNamedImports(bindings)) continue
+      for (const { name, propertyName } of bindings.elements) if (propertyName) imported.set(name.text, propertyName.text)
+    }
+    const callsIn = (node: ts.Node, into: Set<string>): Set<string> => {
+      if (ts.isCallExpression(node)) {
+        const called = ts.isPropertyAccessExpression(node.expression) ? node.expression.name.text : node.expression.getText()
+        const name = imported.get(called) ?? called
+        const text = node.arguments[1]
+        // `createDocument` with a blank is `ensureDocument`.
+        into.add(name === 'createDocument' && text && ts.isStringLiteralLike(text) && text.text === '' ? 'ensureDocument' : name)
+      }
+      ts.forEachChild(node, (child) => { callsIn(child, into) })
+      return into
+    }
+    const visit = (node: ts.Node): void => {
+      if (ts.isFunctionLike(node)) {
+        const calls = callsIn(node, new Set())
+        if (calls.has('ensureDocument') && calls.has('writeDocument')) {
+          found.push(`${rel}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`)
+        }
+        return
+      }
+      ts.forEachChild(node, visit)
+    }
+    visit(source)
+    return found
+  }
+
+  it('nobody outside the core makes a blank and then writes into it: createDocument takes the text', () => {
+    const files = readSourceFiles({ roots: ['lib', 'server', 'migrations', 'plugins', 'packages'], exclude: ['lib/documents/core'] })
+    expect(files.map(({ rel }) => rel)).toEqual(expect.arrayContaining([
+      'lib/history/store.ts', 'lib/pascal/file-effects.ts', 'server/routes/v1/brahma-console/[id]/route.ts',
+    ]))
+    expect(files.flatMap(({ rel, text }) => functionsThatFillABlank(rel, text))).toEqual([])
+  })
+
+  it('and would see one', () => {
+    const fills = (text: string) => functionsThatFillABlank('sample.ts', text)
+    expect(fills('async function make() {\n  const e = await ensureDocument(at)\n  if (e.created) await writeDocument(at, text, e.mtime)\n}')).toEqual(['sample.ts:1'])
+    expect(fills('const make = async () => { await core.ensureDocument(at); await retry(() => core.writeDocument(at, text)) }')).toEqual(['sample.ts:1'])
+    expect(fills("import { ensureDocument as blank, writeDocument as put } from '@/lib/documents/core'\nconst make = async () => { await blank(at); await put(at, text) }")).toEqual(['sample.ts:2'])
+    expect(fills("const make = async () => { await createDocument(at, '', { announced: true }); await writeDocument(at, text) }")).toEqual(['sample.ts:1'])
+    expect(fills('const save = async () => { if (!(await createDocument(at, text)).created) await writeDocument(at, text, mtime) }')).toEqual([])
+    expect(fills('const open = () => ensureDocument(at)\nconst save = () => writeDocument(at, text)')).toEqual([])
+    expect(fills('// not ensureDocument(at)\nconst save = () => writeDocument(at, text)')).toEqual([])
   })
 })
