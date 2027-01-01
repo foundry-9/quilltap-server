@@ -75,7 +75,8 @@ Quilltap is built on **chokepoints**: for most decisions (deleting a memory, bui
 
 ## Plans and decisions
 
-- [features/](features/ROADMAP.md): the roadmap and design specs for work too large for an issue. Finished specs move to `features/complete/`, where they stay as the record of why things are the way they are. New planned work starts as an Enhancement issue. The specs closed before 4.14.0 were removed in 4.16-dev; all of them are in the `4.15.0` tag, and code comments and older changelogs still cite some by path. Read one with `git show 4.15.0:docs/developer/features/complete/<name>.md`; list them with `git ls-tree --name-only 4.15.0 docs/developer/features/complete/`.
+- [features/](features/ROADMAP.md): the roadmap and design specs for work too large for an issue. New planned work starts as an Enhancement issue. Finished specs move to `features/complete/` and are archived after a few releases.
+- [ARCHIVED_FEATURES.md](ARCHIVED_FEATURES.md): the archived feature index. Finished specs that are no longer in the tree, listed by release, each with a link to its last version on GitHub. Code comments and older changelogs still cite some of them by their old path; look the file name up there.
 - [decisions/](decisions/): architecture decision records.
 
 ## Keeping these documents true

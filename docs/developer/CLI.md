@@ -248,7 +248,7 @@ pins that each removed spelling is a usage error.
 ## Output and exit codes: `lib/cli/output.js`, `lib/cli/errors.js`
 
 The output module is the one door for everything a command prints (spec
-[refactor-4-17-cli-surface.md](features/complete/refactor-4-17-cli-surface.md) §5.4; the user-facing account is
+[refactor-4-17-cli-surface.md](https://github.com/foundry-9/quilltap-server/blob/5a6663288c57574b22462272bf5c11d7f1ca2a5b/docs/developer/features/complete/refactor-4-17-cli-surface.md) §5.4; the user-facing account is
 the README's "Output and exit codes").
 
 - **The sink.** `createOutput({ json, quiet, full, blobs })`, installed per run by the dispatcher and
@@ -736,7 +736,7 @@ writes or deletes it (#507).
   (`QUILLTAP_DOWNLOAD_NOT_HTTPS`); nothing is left on disk, and `ensureStandalone` does not retry it.
 
 The shell follows the same rules in its own root:
-[standalone-cache-shell-contract.md](features/complete/standalone-cache-shell-contract.md). Tests:
+[standalone-cache-shell-contract.md](https://github.com/foundry-9/quilltap-server/blob/5a6663288c57574b22462272bf5c11d7f1ca2a5b/docs/developer/features/complete/standalone-cache-shell-contract.md). Tests:
 `packages/quilltap/lib/__tests__/download-manager-cache.test.js` (the cache) and
 `download-stall.test.js` and `download-https-only.test.js` (the download itself).
 
