@@ -285,7 +285,8 @@ test.describe('a reply to a long chat', () => {
     const [more, rest] = [latch(), latch()];
     // Replies shorter than the view, so that a line begins wherever the reader stops.
     const text = `Noted, at length. ${'The log is in order. '.repeat(70)}The end.`;
-    speak(provider, { text, after: 200, until: more.settled }, { text, after: 200, until: rest.settled });
+    const sent = 200;
+    speak(provider, { text, after: sent, until: more.settled }, { text, after: sent, until: rest.settled });
     await say(page, 'Is the log in order?');
     await expect(page.getByText('Noted, at length.')).toBeVisible();
     await staysAtTheEnd(page);
@@ -307,7 +308,10 @@ test.describe('a reply to a long chat', () => {
     await staysAtTheEnd(page);
 
     await say(page, 'And the tide?');
-    await expect(page.getByText('Noted, at length.')).toHaveCount(2);
+    // Its row, and not the words alone: what is read out to a screen reader says the last reply again.
+    // And all of it that has been sent, or the end is still on its way down when the finger comes.
+    await expect(line(page, 'Noted, at length.')).toHaveCount(2);
+    await expect(line(page, 'Noted, at length.').last()).toContainText(text.split(' ').slice(0, sent).join(' '));
     await staysAtTheEnd(page);
     await dragDown(page, 400);
     const now = await lineRead(page);

@@ -1,5 +1,6 @@
 /** The character page's lists and dialogs (L11): subprompts, scenarios, progressions, metadata, renaming, the Inventory. */
 
+import { escapeFrom } from '../support/dialogs';
 import { expect, test } from '../support/harness';
 import { card, makeCharacter, makeChat, openPage, read, section } from './arrange';
 
@@ -158,7 +159,7 @@ test('the wardrobe opens from its figure in the header, and how they dress is se
   await page.getByRole('button', { name: /wardrobe items?$/ }).click();
   const wardrobe = page.getByRole('dialog').filter({ hasText: 'Outfit Builder' });
   await expect(wardrobe).toContainText('Gideon Sorrel');
-  await page.keyboard.press('Escape');
+  await escapeFrom(page, wardrobe);
   await expect(wardrobe).toBeHidden();
 
   await section(page, 'Appearance');

@@ -3,6 +3,7 @@
  * and the page sits inside the Characters tab.
  */
 
+import { escapeFrom } from '../support/dialogs';
 import { expect, test } from '../support/harness';
 import { card, makeCharacter, openPage, read, saveStatus, section } from './arrange';
 
@@ -129,7 +130,7 @@ test('archiving makes the page a record; rehydrating wakes it', async ({ page, i
 
   await page.getByRole('button', { name: 'Rehydrate' }).click();
   await expect(page.getByText(/^Philippa Sedge is awake again/)).toBeVisible();
-  await page.keyboard.press('Escape');
+  await escapeFrom(page, page.getByRole('dialog', { name: 'The empty bundle remains on the shelf' }));
   await expect(page.getByLabel('Title', { exact: true })).toBeEnabled();
   await expect(page.getByRole('button', { name: 'Start Chat' })).toBeVisible();
 });

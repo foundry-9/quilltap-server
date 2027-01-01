@@ -6,7 +6,7 @@
  */
 
 import { expect, test } from '../support/harness';
-import { action, composer, holdOnceSent, isTurn, latch, line, makeChat, openChat, quiet, say, saved, sendButton, speak, stopButton } from './support';
+import { action, composer, holdOnceSent, isTurn, latch, line, makeChat, openChat, quiet, say, saved, sendButton, speak, stop, stopButton } from './support';
 
 const OPENING = 'The kettle is on.';
 
@@ -57,7 +57,7 @@ test('a reply is stopped, and what was said by then is kept', async ({ page, ins
 
   await say(page, 'Go on.');
   await expect(page.getByText('I was about to explain')).toBeVisible();
-  await stopButton(page).click();
+  await stop(page);
   await quiet(page);
   await expect(line(page, 'I was about to explain')).toHaveCount(1);
   await expect(page.getByText('emerald')).toHaveCount(0);

@@ -1,5 +1,6 @@
 /** Pascal's Workbench (5.0 port, lane L27): a tool made, proved, kept, run, and its mark left on the state. */
 
+import { escapeFrom } from '../support/dialogs';
 import { expect, test, type Instance } from '../support/harness';
 import { makeChat, openChat, speak } from '../l3/support';
 import { card, coin, dialog, entry, openLibrary, openTool, putTool, readTool, save, unsaved } from './support';
@@ -132,7 +133,7 @@ test('a file that changed elsewhere is not written over unasked', async ({ page,
   const ask = page.getByRole('alertdialog', { name: 'The file has moved under your hand' });
   await expect(ask).toBeVisible();
   expect(await readTool(instance, 'shared.tool.json')).toMatchObject({ description: 'Theirs.' });
-  await page.keyboard.press('Escape');
+  await escapeFrom(page, ask);
   await expect(about).toHaveValue('Mine.');
   await save(page).click();
   await ask.getByRole('button', { name: 'Overwrite with mine' }).click();

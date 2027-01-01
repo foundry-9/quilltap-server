@@ -7,6 +7,7 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { escapeFrom } from '../support/dialogs';
 import { expect, test } from '../support/harness';
 import { chooseAction, filesIn, picture, textFile, uploadHere, uploadsStore } from './library';
 
@@ -38,7 +39,7 @@ test('a file is uploaded, moved and deleted', async ({ page, instance }) => {
     await row.click();
     const viewer = page.getByRole('dialog', { name: 'ledger.txt' });
     await expect(viewer.getByText('Tea, two shillings.')).toBeVisible();
-    await page.keyboard.press('Escape');
+    await escapeFrom(page, viewer);
     await expect(viewer).toBeHidden();
   });
 

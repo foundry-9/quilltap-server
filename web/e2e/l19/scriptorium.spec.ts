@@ -11,6 +11,7 @@ import type { Locator } from '@playwright/test';
 
 import { DEFAULT_SUBSYSTEM_DEFINITIONS } from '../../../lib/foundry/subsystem-defaults';
 
+import { escapeFrom } from '../support/dialogs';
 import { expect, test } from '../support/harness';
 import { uploadHere } from '../l18/library';
 import { cardOf, makeStore, markdownFile, openScriptorium, openStore, pdfFile, stores } from './scriptorium';
@@ -72,7 +73,7 @@ test('a store is made, its files are read, and it is renamed', async ({ page, in
     await page.getByRole('button', exact('stores.docx')).click();
     const viewer = page.getByRole('dialog', { name: 'stores.docx' });
     await expect(viewer.getByText('Oil, rope and biscuit.')).toBeVisible();
-    await page.keyboard.press('Escape');
+    await escapeFrom(page, viewer);
     await expect(viewer).toBeHidden();
   });
 

@@ -7,6 +7,7 @@
 
 import type { Page } from '@playwright/test';
 
+import { escapeFrom } from '../support/dialogs';
 import { expect, test, type Instance } from '../support/harness';
 import { Instance as Quilltap } from '../support/instance';
 import {
@@ -155,7 +156,7 @@ test('giving a restore up at any step changes nothing, and starts the next one a
     await open();
     await expect(dialog.getByRole('button', { name: 'Back', exact: true })).toBeDisabled();
     await expect(dialog.getByRole('button', { name: 'Next', exact: true })).toBeDisabled();
-    await page.keyboard.press('Escape');
+    await escapeFrom(page, dialog);
     await shut();
   });
 

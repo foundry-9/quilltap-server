@@ -65,6 +65,16 @@ export const line = (page: Page, text: string | RegExp): Locator =>
 /** One of a line's own actions. */
 export const action = (row: Locator, name: string): Locator => row.getByRole('button', { name, exact: true });
 
+/**
+ * Stops the reply, and waits for the server's answer, which comes once what was
+ * said is kept. The button is dim as soon as it is pressed, so {@link quiet}
+ * does not tell, and a page that is left before then takes the request with it.
+ */
+export async function stop(page: Page): Promise<void> {
+  const answered = page.waitForResponse((response) => new URL(response.url()).searchParams.get('action') === 'stop-turn');
+  await Promise.all([answered, stopButton(page).click()]);
+}
+
 /** Nobody is speaking. */
 export async function quiet(page: Page): Promise<void> {
   await expect(stopButton(page)).toBeDisabled();
