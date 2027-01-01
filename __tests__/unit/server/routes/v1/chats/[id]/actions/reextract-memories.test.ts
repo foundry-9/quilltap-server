@@ -50,6 +50,7 @@ import { resolveChatExtractionProfileId } from '@/lib/memory/extraction';
 import { loadChatMessageEvents } from '@/lib/services/chat-message/turn-transcript';
 import { retireChatMemories } from '@/lib/memory/retire';
 import { InvalidSettingError } from '@/lib/instance-settings/errors';
+import { useFakeRepositories, type FakeRepositories } from '../../../../../../../helpers/fake-repositories';
 import { damageMemorySetting, MEMORY_SETTING_NAMES, settingsGroupOf } from '../../../../../../../helpers/memory-setting-getters';
 
 const enqueueRegenerate = enqueueMemoryRegenerateChat as jest.Mock;
@@ -138,5 +139,60 @@ describe('reextract-memories', () => {
     expect(body).toMatchObject({ success: true, chatId: CHAT_ID, jobId: 'job-1', turnCount: 1 });
     // The wipe belongs to the job, never the request.
     expect(retire).not.toHaveBeenCalled();
+  });
+
+  describe('the profile, from the seats as they are (L126)', () => {
+    const seat = (connectionProfileId: string, over: object = {}) =>
+      ({ id: `seat-${connectionProfileId}`, type: 'CHARACTER', controlledBy: 'llm', status: 'active', connectionProfileId, ...over });
+    const withSeats = (...participants: object[]) => ({ ...chat, participants }) as any;
+    let repos: FakeRepositories;
+    const withProfiles = (profiles: object[]) => {
+      repos.mocks.connections.findAll.mockResolvedValue(profiles as never);
+      repos.mocks.connections.findAllOrThrow.mockResolvedValue(profiles as never);
+      repos.mocks.connections.findById.mockImplementation((async (id: string) =>
+        (profiles as Array<{ id: string }>).find((p) => p.id === id) ?? null) as never);
+    };
+    const profile = (id: string, over: object = {}) => ({ id, provider: 'OPENAI', modelName: 'small', parameters: {}, ...over });
+
+    beforeEach(() => {
+      resolveProfile.mockImplementation(jest.requireActual('@/lib/memory/extraction').resolveChatExtractionProfileId);
+      loadMessages.mockResolvedValue(MESSAGES);
+      repos = useFakeRepositories();
+      withProfiles([profile('first'), profile('second')]);
+    });
+
+    it.each([
+      ['reextract-memories', handleReextractMemories, () => enqueueRegenerate.mock.calls[0]?.[0].connectionProfileId],
+      ['queue-memories', handleQueueMemories, () => jest.mocked(enqueueMemoryExtractionBatch).mock.calls[0]?.[1]],
+    ])('%s passes over a seat whose profile is gone', async (_action, handle, queuedOn) => {
+      jest.mocked(enqueueMemoryExtractionBatch).mockResolvedValue(['job-1']);
+      const res = await handle(req, CHAT_ID, withSeats(seat('gone'), seat('second')), ctx);
+      expect(res.status).toBe(200);
+      expect(queuedOn()).toBe('second');
+    });
+
+    it('passes over a seat that was removed or is away', async () => {
+      await handleReextractMemories(req, CHAT_ID, withSeats(seat('first', { status: 'removed' }), seat('first', { status: 'absent' }), seat('second')), ctx);
+      expect(enqueueRegenerate).toHaveBeenCalledWith({ chatId: CHAT_ID, connectionProfileId: 'second' });
+    });
+
+    it('takes the default profile when no seat has a live one', async () => {
+      withProfiles([profile('first'), profile('second', { isDefault: true })]);
+      await handleReextractMemories(req, CHAT_ID, withSeats(seat('gone')), ctx);
+      expect(enqueueRegenerate).toHaveBeenCalledWith({ chatId: CHAT_ID, connectionProfileId: 'second' });
+    });
+
+    it('refuses with 400 and queues nothing when there is no profile at all', async () => {
+      withProfiles([]);
+      const res = await handleReextractMemories(req, CHAT_ID, withSeats(seat('gone')), ctx);
+      expect(res.status).toBe(400);
+      expect(enqueueRegenerate).not.toHaveBeenCalled();
+    });
+
+    it('does not take profiles that cannot be read for profiles that are gone', async () => {
+      repos.failReads('connections', 'findAll', 'findAllOrThrow', 'findById');
+      await expect(handleReextractMemories(req, CHAT_ID, withSeats(seat('first')), ctx)).rejects.toMatchObject({ code: 'READ_FAILED' });
+      expect(enqueueRegenerate).not.toHaveBeenCalled();
+    });
   });
 });

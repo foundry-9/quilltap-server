@@ -17,6 +17,7 @@ import type { InstanceSettings } from '@/lib/instance-settings';
 import { readConciergeSettings } from '@/lib/concierge/resolver';
 import { readExtractionSettings } from '@/lib/memory/settings';
 import { logger } from '@/lib/logger';
+import { pickProfileId } from '@/lib/profiles/pick';
 import { UNFINISHED } from '@/lib/schemas/job-status-sets';
 import { enqueueMemoryRegenerateAll, type MemoryRegenerateAllPayload } from './queue-service';
 
@@ -28,13 +29,15 @@ export class NoProfileToRegenerateWithError extends DomainError {
   }
 }
 
-/** The profiles the sweep's calls go to. Throws when there are none, or when they cannot be read. */
+/**
+ * The profiles the sweep's calls go to: the default cheap profile, else the
+ * default profile, else the first. Throws when there are none, or when they cannot be read.
+ */
 async function chooseProfiles(settings: InstanceSettings): Promise<MemoryRegenerateAllPayload> {
   const profiles = await getRepositories().connections.findAllOrThrow();
 
   const cheapDefaultId = settings.cheapLLMSettings?.defaultCheapProfileId ?? null;
-  const cheapDefault = cheapDefaultId ? profiles.find((p) => p.id === cheapDefaultId) : undefined;
-  const standardProfileId = cheapDefault?.id ?? profiles[0]?.id;
+  const standardProfileId = pickProfileId(profiles, { preferredId: cheapDefaultId, lastResort: 'first' });
   if (!standardProfileId) throw new NoProfileToRegenerateWithError();
 
   const uncensoredTextProfileId = readConciergeSettings(settings).uncensoredTextProfileId ?? null;

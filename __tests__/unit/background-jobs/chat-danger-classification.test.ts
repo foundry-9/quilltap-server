@@ -605,6 +605,20 @@ describe('a chat whose check failed, read by the real classifier', () => {
     );
   });
 
+  it('asks the default profile, and not the first, once the one it was given is gone', async () => {
+    const other = (id: string, over: object = {}) => ({ id, provider: 'OPENAI', modelName: 'gpt-4o-mini', apiKeyId: id, ...over });
+    // A text of its own: a verdict is cached by the text.
+    repos.mocks.chats.findById.mockResolvedValue({ ...baseChatMetadata, contextSummary: 'A quarrel over a bicycle.' } as never);
+    // Gone for the job; the send reads its profile after.
+    repos.mocks.connections.findById.mockResolvedValueOnce(null);
+    repos.mocks.connections.findAll.mockResolvedValue([other('first'), other('default', { isDefault: true })] as never);
+    sendMessage.mockResolvedValue({ content: '{"isDangerous": false, "score": 0.2, "categories": []}', finishReason: 'stop', usage });
+
+    await handleChatDangerClassification(buildJob());
+
+    expect(mockGetCheapLLMProvider.mock.calls.at(-1)?.[0]).toMatchObject({ id: 'default' });
+  });
+
   it('writes nothing from the job child', async () => {
     sendMessage.mockRejectedValue(new Error('503 upstream unavailable'));
     const { result, writes } = await repos.inJobChild(async () =>

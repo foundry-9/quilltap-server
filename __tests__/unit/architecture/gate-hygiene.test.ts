@@ -304,6 +304,7 @@ const OTHER_FORM: Readonly<Record<string, string>> = {
   '__tests__/unit/lib/api/contract/responses.test.ts': 'the registry of response types against their files',
   '__tests__/unit/lib/keyboard/shortcuts-registry.test.ts': 'the shortcut registry against the calls that bind it',
   '__tests__/unit/lib/startup/phase-table.test.ts': 'the start-up table, its order and the call in each phase',
+  '__tests__/unit/lib/llm/chat-background-model-documented.test.ts': 'the chat actions that ask the resolver against the section of API.md that names them',
   '__tests__/unit/architecture/closed-file-text.test.ts': 'every built-in tool beside the sources that name its files, with its fences',
   '__tests__/unit/architecture/module-state.test.ts': 'the inventory of module state, with a reason for each item in its own file',
   // Rules over the tests themselves, and over the helpers.

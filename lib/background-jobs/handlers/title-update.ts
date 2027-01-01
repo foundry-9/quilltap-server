@@ -21,16 +21,13 @@ import {
   extractRoomConversation,
   throwIfLostToTimeout,
 } from '@/lib/memory/cheap-llm-tasks';
-import { getCheapLLMProvider, CheapLLMConfig, resolveUncensoredCheapLLMSelection } from '@/lib/llm/cheap-llm';
+import { resolveChatBackgroundModel } from '@/lib/llm/chat-background-model';
 import { logger } from '@/lib/logger';
-import { resolveConciergeSettings } from '@/lib/concierge/resolver';
-import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override';
 import { createTitleGenerationEvent } from '@/lib/services/system-events.service';
 import { estimateMessageCost } from '@/lib/services/cost-estimation.service';
 import type { TitleUpdatePayload } from '../queue-service';
 import { applyAutoTitle } from '@/lib/chat/auto-title';
 import { loadSpeakerNames } from '@/lib/chat/speaker-names';
-import { MODEL_ROUTE_PREFERENCES, getInstanceSettings } from '@/lib/instance-settings';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 
 /**
@@ -59,59 +56,24 @@ export async function handleTitleUpdate(job: BackgroundJob): Promise<void> {
 
   const isHelpChat = isHelpLikeChatType(chat.chatType);
 
-  // Get connection profile
-  const connectionProfile = await repos.connections.findById(payload.connectionProfileId);
-  if (!connectionProfile) {
-    throw new Error(`Connection profile not found: ${payload.connectionProfileId}`);
-  }
-
-  // Get user's chat settings for cheap LLM config
-  const chatSettings = await getInstanceSettings({ require: MODEL_ROUTE_PREFERENCES });
-
-  // Get available profiles for cheap LLM selection
-  const availableProfiles = await repos.connections.findAll();
-
-  // Convert settings to config (handle null -> undefined conversion)
-  const cheapLLMConfig: CheapLLMConfig = {
-    strategy: chatSettings.cheapLLMSettings.strategy,
-    userDefinedProfileId: chatSettings.cheapLLMSettings.userDefinedProfileId || undefined,
-    defaultCheapProfileId: chatSettings.cheapLLMSettings.defaultCheapProfileId || undefined,
-    fallbackToLocal: chatSettings.cheapLLMSettings.fallbackToLocal,
-  };
-
-  // Get cheap LLM selection
-  let cheapLLMSelection = getCheapLLMProvider(
-    connectionProfile,
-    cheapLLMConfig,
-    availableProfiles
-  );
-  if (!cheapLLMSelection) {
-    logger.warn('[Title Update] No cheap LLM available', {
+  // The profile of the turn that asked, while it exists. An Unmoderated chat
+  // goes to the uncensored desk.
+  const model = await resolveChatBackgroundModel(chat, 'title', { preferredProfileId: payload.connectionProfileId });
+  if (!model.ok) {
+    logger.warn('[Title Update] No connection profile to ask for a title', {
       jobId: job.id,
       chatId: payload.chatId,
     });
-    // Advance the cursor so a misconfigured / unavailable cheap LLM doesn't
-    // re-fire this same job every following turn. The next checkpoint
-    // (e.g., 3 → 5 → 7 → 10) will try again — by which point the
-    // configuration may have been fixed.
+    // Advance the cursor so an instance without a profile doesn't re-fire this
+    // same job every following turn. The next checkpoint (e.g., 3 → 5 → 7 → 10)
+    // will try again, by which point there may be one.
     await repos.chats.update(payload.chatId, {
       lastRenameCheckInterchange: payload.currentInterchange,
       updatedAt: new Date().toISOString(),
     });
     return;
   }
-
-  // Unmoderated chats go to the uncensored desk to avoid content refusals
-  // (the policy's `routeDirect`); off duty or Locked, they never do.
-  const conciergePolicy = resolveConciergeSettings(chatSettings, chat);
-  if (shouldUseUncensoredRoute(chat)) {
-    cheapLLMSelection = resolveUncensoredCheapLLMSelection(
-      cheapLLMSelection,
-      true,
-      conciergePolicy,
-      availableProfiles
-    );
-  }
+  const { selection } = model;
 
   // Get chat messages
   const allMessages = await repos.chats.getMessages(payload.chatId);
@@ -144,7 +106,7 @@ export async function handleTitleUpdate(job: BackgroundJob): Promise<void> {
         chat.title,
         recentMessages,
         existingContext,
-        cheapLLMSelection,
+        selection,
         SINGLE_USER_ID,
         payload.chatId,
         speakerNames,
@@ -153,7 +115,7 @@ export async function handleTitleUpdate(job: BackgroundJob): Promise<void> {
         chat.title,
         recentMessages,
         existingContext,
-        cheapLLMSelection,
+        selection,
         SINGLE_USER_ID,
         payload.chatId,
         speakerNames,
@@ -189,16 +151,16 @@ export async function handleTitleUpdate(job: BackgroundJob): Promise<void> {
 
     try {
       const costResult = await estimateMessageCost(
-        cheapLLMSelection.provider,
-        cheapLLMSelection.modelName,
+        selection.provider,
+        selection.modelName,
         usage.promptTokens,
         usage.completionTokens,
       );
       await createTitleGenerationEvent(
         payload.chatId,
         usage,
-        cheapLLMSelection.provider,
-        cheapLLMSelection.modelName,
+        selection.provider,
+        selection.modelName,
         costResult.cost,
       );
     } catch (e) {
@@ -243,7 +205,7 @@ export async function handleTitleUpdate(job: BackgroundJob): Promise<void> {
     userId: SINGLE_USER_ID,
     chatId: payload.chatId,
     title: result.result.suggestedTitle,
-    chatSettings,
+    chatSettings: model.settings,
     extraPatch: { lastRenameCheckInterchange: payload.currentInterchange },
     source: 'title-check',
   });

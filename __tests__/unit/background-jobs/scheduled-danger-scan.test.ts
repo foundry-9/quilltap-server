@@ -4,7 +4,7 @@ import {
   isDangerScanSchedulerRunning,
   stopDangerScanScheduler,
 } from '@/lib/background-jobs/scheduled-danger-scan';
-import { getRepositories } from '@/lib/repositories/factory';
+import { useFakeRepositories, type FakeRepositories } from '../../helpers/fake-repositories';
 import { enqueueChatDangerClassification, enqueueContextSummary } from '@/lib/background-jobs/queue-service';
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id';
 import { getInstanceSettings, defaultInstanceSettings } from '@/lib/instance-settings';
@@ -23,16 +23,11 @@ jest.mock('@/lib/instance-settings', () => ({
   getInstanceSettings: jest.fn(),
 }));
 
-jest.mock('@/lib/repositories/factory', () => ({
-  getRepositories: jest.fn(),
-}));
-
 jest.mock('@/lib/background-jobs/queue-service', () => ({
   enqueueChatDangerClassification: jest.fn(),
   enqueueContextSummary: jest.fn(),
 }));
 
-const mockGetRepositories = getRepositories as jest.MockedFunction<typeof getRepositories>;
 const mockGetInstanceSettings = jest.mocked(getInstanceSettings);
 const mockEnqueueDangerClassification = enqueueChatDangerClassification as jest.MockedFunction<typeof enqueueChatDangerClassification>;
 const mockEnqueueContextSummary = enqueueContextSummary as jest.MockedFunction<typeof enqueueContextSummary>;
@@ -79,27 +74,23 @@ const buildChat = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
-let repositories: any;
+let fake: FakeRepositories;
+let repositories: FakeRepositories['mocks'];
 
 beforeEach(() => {
   jest.clearAllMocks();
 
-  repositories = {
-    backgroundJobs: { findDangerClassificationRecords: jest.fn().mockResolvedValue([]) },
-    chats: {
-      findAll: jest.fn().mockResolvedValue([]),
-    },
+  fake = useFakeRepositories({
+    backgroundJobs: { findDangerClassificationRecords: async () => [] },
+    chats: { findAll: async () => [] },
     connections: {
-      findAll: jest.fn().mockResolvedValue([
-        { id: 'profile-1', provider: 'OPENAI', modelName: 'gpt-4o-mini' },
-      ]),
+      findAllOrThrow: async () => [{ id: 'profile-1', provider: 'OPENAI', modelName: 'gpt-4o-mini' }] as never,
     },
-  };
+  });
+  repositories = fake.mocks;
 
   // The scan reads the instance's settings through the one door.
   mockGetInstanceSettings.mockResolvedValue(settingsRow(SINGLE_USER_ID) as never);
-
-  mockGetRepositories.mockReturnValue(repositories);
 
   mockEnqueueDangerClassification.mockResolvedValue({
     jobId: 'job-1',
@@ -161,7 +152,7 @@ describe('runScheduledDangerScan', () => {
     repositories.chats.findAll.mockResolvedValue([
       buildChat({ id: 'unmod', contextSummary: 'x', conciergeMode: 'unmoderated' }),
       buildChat({ id: 'locked', contextSummary: 'x', conciergeMode: 'locked' }),
-    ]);
+    ] as never);
 
     await runScheduledDangerScan();
 
@@ -172,7 +163,7 @@ describe('runScheduledDangerScan', () => {
   it('enqueues classification for chats with context summary', async () => {
     repositories.chats.findAll.mockResolvedValue([
       buildChat({ id: 'chat-with-summary', contextSummary: 'A conversation about cats.' }),
-    ]);
+    ] as never);
 
     await runScheduledDangerScan();
 
@@ -185,7 +176,7 @@ describe('runScheduledDangerScan', () => {
   it('enqueues context summary for long chats without summary (messageCount > 50)', async () => {
     repositories.chats.findAll.mockResolvedValue([
       buildChat({ id: 'chat-long', messageCount: 100 }),
-    ]);
+    ] as never);
 
     await runScheduledDangerScan();
 
@@ -199,7 +190,7 @@ describe('runScheduledDangerScan', () => {
   it('enqueues classification for short chats without summary (messageCount <= 50)', async () => {
     repositories.chats.findAll.mockResolvedValue([
       buildChat({ id: 'chat-short', messageCount: 20 }),
-    ]);
+    ] as never);
 
     await runScheduledDangerScan();
 
@@ -214,7 +205,7 @@ describe('runScheduledDangerScan', () => {
     repositories.chats.findAll.mockResolvedValue([
       buildChat({ id: 'chat-safe', isDangerousChat: false }),
       buildChat({ id: 'chat-dangerous', isDangerousChat: true }),
-    ]);
+    ] as never);
 
     const result = await runScheduledDangerScan();
 
@@ -226,7 +217,7 @@ describe('runScheduledDangerScan', () => {
   it.each(['help', 'brahma'])('never enqueues %s chats, even with a context summary', async (chatType) => {
     repositories.chats.findAll.mockResolvedValue([
       buildChat({ id: `chat-${chatType}`, chatType, contextSummary: 'A conversation about cats.' }),
-    ]);
+    ] as never);
 
     const result = await runScheduledDangerScan();
 
@@ -243,8 +234,8 @@ describe('runScheduledDangerScan', () => {
           { id: 'p1', type: 'CHARACTER', characterId: 'char-1', controlledBy: 'user', connectionProfileId: null },
         ],
       }),
-    ]);
-    repositories.connections.findAll.mockResolvedValue([]);
+    ] as never);
+    repositories.connections.findAllOrThrow.mockResolvedValue([]);
 
     const result = await runScheduledDangerScan();
 
@@ -252,10 +243,31 @@ describe('runScheduledDangerScan', () => {
     expect(result.chatsEnqueued).toBe(0);
   });
 
+  it.each([
+    ['whose profile is gone', { connectionProfileId: 'gone' }],
+    ['that was removed', { status: 'removed' }],
+  ])('runs on the default profile, and not on the first, for a seat %s', async (_what, over) => {
+    const [seat] = buildChat().participants;
+    repositories.chats.findAll.mockResolvedValue([buildChat({ participants: [{ ...seat, ...over }] })] as never);
+    repositories.connections.findAllOrThrow.mockResolvedValue([{ id: 'profile-1' }, { id: 'default', isDefault: true }] as never);
+
+    await runScheduledDangerScan();
+
+    expect(mockEnqueueDangerClassification).toHaveBeenCalledWith({ chatId: 'chat-1', connectionProfileId: 'default' }, { lane: 'backfill' });
+  });
+
+  it('fails when the profiles cannot be read, and does not finish as if there were none', async () => {
+    repositories.chats.findAll.mockResolvedValue([buildChat()] as never);
+    fake.failReads('connections', 'findAll', 'findAllOrThrow');
+
+    await expect(runScheduledDangerScan()).rejects.toMatchObject({ code: 'READ_FAILED' });
+    expect(mockEnqueueDangerClassification).not.toHaveBeenCalled();
+  });
+
   it('handles enqueue errors gracefully', async () => {
     repositories.chats.findAll.mockResolvedValue([
       buildChat({ id: 'chat-error', contextSummary: 'Some content' }),
-    ]);
+    ] as never);
     mockEnqueueDangerClassification.mockRejectedValue(new Error('Queue full'));
 
     // Should NOT throw
@@ -269,7 +281,7 @@ describe('runScheduledDangerScan', () => {
       buildChat({ id: 'chat-1', contextSummary: 'Summary text' }),
       buildChat({ id: 'chat-2', messageCount: 200 }),
       buildChat({ id: 'chat-3', messageCount: 5 }),
-    ]);
+    ] as never);
 
     await runScheduledDangerScan();
 

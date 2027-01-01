@@ -174,7 +174,7 @@ const SAVES: Save[] = [
   { ...onChat, what: 'the tools of a chat', action: 'update-tool-settings', body: { disabledTools: [], disabledToolGroups: [] } },
   { ...onChat, what: 'the agent mode of a chat', action: 'toggle-agent-mode', body: { enabled: true } },
   { ...onChat, what: 'the avatars of a chat', action: 'toggle-avatar-generation', ownCatch: true },
-  { ...onChat, what: 'a classification to be made again', action: 'reclassify-danger', ownCatch: true },
+  { ...onChat, what: 'a classification to be made again', action: 'reclassify-danger', ownCatch: true, make: async () => { await connection(); return chat() } },
   { ...onChat, what: 'the scenario of a chat', action: 'scenario', body: { scenario: 'A ferry at dusk.' } },
   { ...onChat, what: 'the state of a chat', route: putChat as Route, action: 'set-state', verb: 'PUT', body: { state: { lamps: 2 } } },
   { ...onChat, what: 'a chat whose state is cleared', route: deleteChat as Route, action: 'reset-state', verb: 'DELETE', ownCatch: true },

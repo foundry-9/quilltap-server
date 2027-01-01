@@ -41,7 +41,7 @@ import {
 import { refreshMemoryTimeZone } from '@/lib/memory/time/calendar-refresh';
 import { resetMemoryTimeZoneCacheForTests } from '@/lib/memory/time/calendar';
 import { defaultInstanceSettings } from '@/lib/instance-settings/keys';
-import { getRepositories } from '@/lib/repositories/factory';
+import { useFakeRepositories } from '../../helpers/fake-repositories';
 import { rawQuery } from '@/lib/database/manager';
 import { legacyRowToKeys, pickInstanceRow } from '@/lib/instance-settings/legacy-row';
 import { encodePreferenceValue } from '@/lib/instance-settings/preference-rows';
@@ -100,7 +100,7 @@ const summaryClassifierOn = {
 };
 
 let chats: { findAll: jest.Mock };
-let connections: { findAll: jest.Mock };
+let connections: { findAllOrThrow: jest.Mock };
 let llmLogs: { cleanupOldLogs: jest.Mock };
 
 /** Run the one cleanup job that was queued: it reads the retention itself. */
@@ -120,9 +120,9 @@ function useRows(rows: Row[]): void {
     : [];
   jest.mocked(rawQuery).mockImplementation((async (sql: string) =>
     /"instance_settings" WHERE "key" IN/.test(sql) ? stored : []) as never);
-  jest.mocked(getRepositories).mockReturnValue({
+  useFakeRepositories({
     chats, connections, llmLogs, backgroundJobs: { findDangerClassificationRecords: async () => [] },
-  } as never);
+  });
 }
 
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -130,7 +130,7 @@ const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 beforeEach(() => {
   jest.clearAllMocks();
   chats = { findAll: jest.fn().mockResolvedValue([]) };
-  connections = { findAll: jest.fn().mockResolvedValue([{ id: 'profile-1' }]) };
+  connections = { findAllOrThrow: jest.fn().mockResolvedValue([{ id: 'profile-1' }]) };
   llmLogs = { cleanupOldLogs: jest.fn().mockResolvedValue(0) };
   jest.mocked(enqueueLLMLogCleanup).mockResolvedValue('job-cleanup');
   jest.mocked(enqueueAutonomousRoomScheduleTick).mockResolvedValue('job-tick' as never);

@@ -21,10 +21,9 @@ import { badRequest, successResponse, errorResponse, validationError, type ApiRe
 import { runRecallReplay } from '@/lib/memory/recall/replay';
 import { RecallReplaySignalsSchema, RecallTuningInputSchema } from '@/lib/memory/recall/tuning';
 import type { MemorySearchExtraction } from '@/lib/memory/cheap-llm-tasks';
-import { getCheapLLMProvider } from '@/lib/llm/cheap-llm';
+import { resolveChatBackgroundModel } from '@/lib/llm/chat-background-model';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata } from '@/lib/schemas/types';
-import { getInstanceSettings } from '@/lib/instance-settings';
 import { getErrorMessage } from '@/lib/error-utils';
 import { publicErrorMessage } from '@/lib/public-error-text';
 
@@ -34,7 +33,7 @@ export async function handleRecallReplay(
   chat: ChatMetadata,
   ctx: RequestContext,
 ): Promise<ApiResponse> {
-  const { user, repos } = ctx;
+  const { user } = ctx;
 
   let body: Record<string, unknown> = {};
   try {
@@ -79,38 +78,14 @@ export async function handleRecallReplay(
     asOf,
   });
 
-  const chatSettings = await getInstanceSettings({ require: ['cheapLLMSettings'] });
-  const availableProfiles = await repos.connections.findAll();
-  // Anchor on the first participant's profile when set, else any profile —
-  // the cheap-LLM resolver only needs a fallback anchor.
-  const participantProfileId = chat.participants.find(p => p.connectionProfileId)?.connectionProfileId;
-  const anchorProfile =
-    (participantProfileId
-      ? availableProfiles.find(p => p.id === participantProfileId)
-      : undefined) ?? availableProfiles[0];
-  if (!anchorProfile) {
-    return badRequest('No connection profiles configured.');
-  }
-
-  const cheapLLM = getCheapLLMProvider(
-    anchorProfile,
-    {
-      strategy: chatSettings.cheapLLMSettings.strategy,
-      userDefinedProfileId: chatSettings.cheapLLMSettings.userDefinedProfileId ?? undefined,
-      defaultCheapProfileId: chatSettings.cheapLLMSettings.defaultCheapProfileId ?? undefined,
-      fallbackToLocal: chatSettings.cheapLLMSettings.fallbackToLocal,
-    },
-    availableProfiles,
-  );
-  if (!cheapLLM) {
-    return badRequest('No cheap LLM provider available.');
-  }
+  const model = await resolveChatBackgroundModel(chat, 'recall-replay');
+  if (!model.ok) return badRequest(model.message);
 
   try {
     const result = await runRecallReplay({
       chatId,
       userId: user.id,
-      cheapLLM,
+      cheapLLM: model.selection,
       turnIndex,
       characterId,
       limit,

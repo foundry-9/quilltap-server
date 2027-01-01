@@ -23,6 +23,7 @@ import { retireMemories } from '@/lib/memory/retire'
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures'
 import { resolveProjectStore } from '@/lib/mount-index/reach'
 import { enqueueMemoryExtraction, isSceneCloseJobInFlight, type MemoryExtractionPayload } from '@/lib/background-jobs/queue-service'
+import { anchorProfileFor } from '@/lib/llm/chat-background-model'
 import { pickExtractionConnectionProfileId } from '@/lib/memory/extraction/context'
 import { postLibrarianSceneCloseAnnouncement } from '@/lib/services/librarian-notifications/writer'
 import { publishRealtime } from '@/lib/realtime/bus'
@@ -1005,12 +1006,16 @@ export async function removeLatestClose(chatId: string, sceneCloseId?: string | 
     )
   }
 
-  // Both reads come before the first write, and a failed one throws: the close
+  // These reads come before the first write, and a failed one throws: the close
   // must not go while its memories stay. What it wrote is read raw, so a memory
   // whose row does not validate goes with it. Who still keeps an episode is
   // asked of the rows that validate: a damaged one stands in for nothing.
   const memories = (await repos.memories.findStoredRowsByChatId(chatId)).filter(m => m.sceneCloseId === latest.id)
   const chatMemories = await withStrictRepositoryFailures(() => repos.memories.findByChatId(chatId))
+  // The profile the removed stretch may be read again on.
+  const episodeProfileId = latest.kind === 'filed'
+    ? anchorProfileFor(view.chat, await repos.connections.findAllOrThrow())?.id ?? null
+    : null
   if (memories.length > 0) await retireMemories(memories.map(m => m.id), { reason: 'scene-close-removed' })
 
   let episodeReread: 'cursor-reset' | 'ranged-job' | 'none' = 'none'
@@ -1025,13 +1030,12 @@ export async function removeLatestClose(chatId: string, sceneCloseId?: string | 
       const stretchIds = new Set(view.messages.slice(prevEnd + 1, endIdx + 1).map(m => m.id))
       const beforeIds = new Set(view.messages.slice(0, prevEnd + 1).map(m => m.id))
       const skipCharacterIds = holdersKeepingEpisodes(chatMemories, stretchIds, beforeIds)
-      const connectionProfileId = pickExtractionConnectionProfileId(view.chat)
-      if (connectionProfileId) {
+      if (episodeProfileId) {
         rangedJob = {
           chatId,
           turnOpenerMessageId: null,
           extractionAnchorMessageId: null,
-          connectionProfileId,
+          connectionProfileId: episodeProfileId,
           pass: 'episode-fold',
           episodeRange: {
             sceneCloseId: latest.id,
@@ -1050,7 +1054,7 @@ export async function removeLatestClose(chatId: string, sceneCloseId?: string | 
           skipCharacterIds: skipCharacterIds.length,
         })
       } else {
-        moduleLogger.warn('No connection profile on any seat; the removed stretch\'s automatic episodes are not rewritten', {
+        moduleLogger.warn('No connection profile; the removed stretch\'s automatic episodes are not rewritten', {
           chatId,
           sceneCloseId: latest.id,
         })

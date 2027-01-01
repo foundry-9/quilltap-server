@@ -441,10 +441,11 @@ describe('handleSceneStateTracking', () => {
 
   // ─── 9: Falls back to available profile when connection profile not found ────
 
-  it('falls back to first available profile when the specified profile is not found', async () => {
+  it('falls back to the default profile, not the first, when the specified profile is not found', async () => {
     repos.connections.findById.mockResolvedValue(null)
     repos.connections.findAll.mockResolvedValue([
-      { id: 'profile-fallback', provider: 'ANTHROPIC', modelName: 'claude-3-haiku-20240307' },
+      { id: 'profile-first', provider: 'OPENAI', modelName: 'gpt-4o-mini' },
+      { id: 'profile-fallback', isDefault: true, provider: 'ANTHROPIC', modelName: 'claude-3-haiku-20240307' },
     ])
     const job = buildJob()
 

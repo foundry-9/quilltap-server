@@ -85,11 +85,16 @@ let holders: string[];
 const repos = () => getRepositories();
 const at = (minute: number) => new Date(Date.UTC(2026, 5, 1, 12, minute)).toISOString();
 
+const createProfile = () => repos().connections.create({
+  name: 'Desk', provider: 'OPENAI', modelName: 'm', parameters: {}, tags: [], isCheap: true,
+} as never, { id: profileId });
+// A chat made with no profile takes the one there is away for the test.
+afterEach(async () => { if (!(await repos().connections.findById(profileId))) await createProfile(); });
+
 beforeAll(async () => {
   instance = await startRealInstance('message-delete-memories');
-  profileId = (await repos().connections.create({
-    name: 'Desk', provider: 'OPENAI', modelName: 'm', parameters: {}, tags: [], isCheap: true,
-  } as never)).id;
+  profileId = randomUUID();
+  await createProfile();
   holders = [];
   for (const name of ['Odalys', 'Tobias']) holders.push((await repos().characters.create({ name } as never)).id);
 }, 240_000);
@@ -125,8 +130,12 @@ beforeEach(() => {
 
 type Line = { id: string; role: 'USER' | 'ASSISTANT'; seat?: number } & Record<string, unknown>;
 
-/** A chat of two characters; each line is a minute after the one before. */
+/**
+ * A chat of two characters; each line is a minute after the one before. Without
+ * `profile` there is none at all: a chat whose seats have none uses the default.
+ */
 async function newChat(lines: Line[], { profile = true, chatType = 'salon', seated = 2 } = {}) {
+  if (!profile) await repos().connections.delete(profileId);
   const seats = holders.slice(0, seated).map((characterId, displayOrder) => ({
     id: randomUUID(), type: 'CHARACTER', characterId, controlledBy: 'llm', ...(profile ? { connectionProfileId: profileId } : {}),
     displayOrder, isActive: true, createdAt: at(0), updatedAt: at(0),

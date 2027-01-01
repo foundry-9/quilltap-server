@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 217 of 552 rows have landed; the last is S10.P7 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 218 of 552 rows have landed; the last is S7.P10 (2027-01-01). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -234,7 +234,7 @@ Faults in lines, seats, the Courier, disguises, room pauses and the consoles, wh
 | S7.P7 | Who a Staff line is for |  | B W |  | L117 (#1622), L131 (#1623), L132 (#1624) | 2027-01-01 |
 | S7.P8 | Two people with one name, two projects |  | B |  | L141 (#1619), L145 (#1620) | 2027-01-01 |
 | S7.P9 | After a round, after a reply |  | B |  | L118 (#1632), L154 (#1633) | 2027-01-01 |
-| S7.P10 | The model a by-hand job uses | S5.P2 | B |  | L125, L126, L150 | |
+| S7.P10 | The model a by-hand job uses | S5.P2 | B |  | L125 (#1641), L126 (#1642), L150 (#1643) | 2027-01-01 |
 | S3.P2 | An Inform is stored before its record is posted |  | B |  | L055 (#1611) | 2027-01-01 |
 | S5.P5 | One empty picture does not lose the batch |  | B W |  | #1308 (L094) | 2026-12-28 |
 | S5.P7 | The Console asks about the run before it reads the messages |  | B W |  | #1314 (L093) | 2026-12-29 |
@@ -1141,3 +1141,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2027-01-01 — S14.P5 landed from a hand-off, the second built from a brief written without building the row. One reader; the brief's tests came back unchanged and nothing was blocking. The brief had missed a fence (`room-busy-chokepoint.test.ts`), so the tool stopped and asked the owner before adding an allowance, which the reader judged right. Decided in the brief: every autonomous room that arrives as a copy is stopped and named in a warning; on a Replace only a room that was running changes. What it left is #1636.
 - 2027-01-01 — S12.P10 landed from a hand-off, the third built from a brief written without building the row. One reader, nothing blocking. What the brief had missed: an older test outside the block it replaced calls the changed function; and the analysis's own 0.7 and 1 are labelled as estimates, so "only a figure a model suggested" is not wholly true until S12.P21. What it left is #1638.
 - 2027-01-01 — S10.P7 landed with no rework; its pass in a browser is deferred. Decided during the run: the refusal is in `storeMountFile`, asked again just before a file on disk changes, with a code of its own (`NOT_UTF8`, 400) so that a client does not take it for a conflict and offer to write over the file; `stores read --rendered` of such a file in a folder gives text with a flag and a warning; an upload a folder store keeps in the database counts as the file there. What it left is #1640.
+- 2027-01-01 — S7.P10 landed after one rework round (two sentences of the API reference still gave the old rule; it now has one section that every by-hand action points to, and a test that the section names them). One resolver, `resolveChatBackgroundModel`, answers which profile by-hand work runs on: the first present model seat with a live profile, then the default profile, then the first. Decided during the run: there is no `NO_CHEAP_MODEL` answer, since a model is always found for an anchor; the title job keeps the profile of the turn that asked while it exists; beyond the entry's list, the fold catch-ups, the episode job after a scene close is removed and the history drafting profile ask it too; `reclassify-danger` with no profile answers 400 and keeps the verdict. What it left is #1644.

@@ -23,6 +23,7 @@
 import { BackgroundJob, MessageEvent } from '@/lib/schemas/types';
 import { isModerationExemptChatType } from '@/lib/schemas/chat.types';
 import { getRepositories } from '@/lib/repositories/factory';
+import { anchorProfileFor } from '@/lib/llm/chat-background-model';
 import { getCheapLLMProvider, CheapLLMConfig } from '@/lib/llm/cheap-llm';
 import { classifyContent, type UnknownDangerReason } from '@/lib/services/dangerous-content/gatekeeper.service';
 import { resolveConciergeSettings } from '@/lib/concierge/resolver';
@@ -167,7 +168,7 @@ export async function handleChatDangerClassification(job: BackgroundJob): Promis
   // Get available profiles for cheap LLM selection
   const availableProfiles = await repos.connections.findAll();
 
-  // Get connection profile, falling back to first available if the original was deleted
+  // Get connection profile, falling back as the chat's other background work does if it was deleted
   let connectionProfile = await repos.connections.findById(payload.connectionProfileId);
   if (!connectionProfile) {
     logger.warn('[ChatDangerClassification] Connection profile not found, trying fallback', {
@@ -176,9 +177,8 @@ export async function handleChatDangerClassification(job: BackgroundJob): Promis
       connectionProfileId: payload.connectionProfileId,
     });
 
-    if (availableProfiles.length > 0) {
-      connectionProfile = availableProfiles[0];
-    } else {
+    connectionProfile = anchorProfileFor(chat, availableProfiles);
+    if (!connectionProfile) {
       logger.warn('[ChatDangerClassification] No available connection profiles, skipping', {
         jobId: job.id,
         chatId: payload.chatId,

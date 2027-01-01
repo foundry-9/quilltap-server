@@ -24,6 +24,11 @@ jest.mock('@/lib/background-jobs/queue-service', () => ({
   enqueueContextSummary: jest.fn(),
 }));
 
+jest.mock('@/lib/instance-settings', () => ({
+  ...jest.requireActual('@/lib/instance-settings'),
+  getInstanceSettings: jest.fn(),
+}));
+
 jest.mock('@/lib/realtime/bus', () => ({
   publishRealtime: jest.fn(),
 }));
@@ -38,6 +43,8 @@ jest.mock('@/lib/file-storage/conversation-summary-vault-bridge', () => ({
 import { handleRebuildSummary } from '@/server/routes/v1/chats/[id]/actions/rebuild-summary';
 import { enqueueContextSummary } from '@/lib/background-jobs/queue-service';
 import { publishRealtime } from '@/lib/realtime/bus';
+import { defaultInstanceSettings, getInstanceSettings } from '@/lib/instance-settings';
+import { InvalidSettingError } from '@/lib/instance-settings/errors';
 import { useFakeRepositories, type FakeRepositories } from '@/__tests__/helpers/fake-repositories';
 
 const enqueue = enqueueContextSummary as jest.MockedFunction<typeof enqueueContextSummary>;
@@ -68,13 +75,16 @@ function makeChat(over: AnyRecord = {}) {
 let fake: FakeRepositories;
 
 function makeCtx(options: { profiles?: AnyRecord[] } = {}) {
-  fake.mocks.connections.findAll.mockResolvedValue((options.profiles ?? [{ id: PROFILE_A }, { id: PROFILE_B }]) as never);
+  const profiles = (options.profiles ?? [PROFILE_A, PROFILE_B].map((id) => ({ id, provider: 'OPENAI', modelName: 'small' }))) as never;
+  fake.mocks.connections.findAll.mockResolvedValue(profiles);
+  fake.mocks.connections.findAllOrThrow.mockResolvedValue(profiles);
   return { ctx: { user: { id: 'user-1' }, repos: fake.container } as never, update: fake.mocks.chats.update };
 }
 
 beforeEach(() => {
   jest.clearAllMocks();
   enqueue.mockResolvedValue('job-1');
+  jest.mocked(getInstanceSettings).mockResolvedValue(defaultInstanceSettings());
   fake = useFakeRepositories({
     chats: {
       findById: async () => makeChat(),
@@ -138,6 +148,28 @@ describe('handleRebuildSummary', () => {
     expect(enqueue).toHaveBeenCalledWith(
       expect.objectContaining({ connectionProfileId: PROFILE_A })
     );
+  });
+
+  it.each([
+    ['whose profile is gone', { connectionProfileId: 'gone' }],
+    ['that was removed', { status: 'removed' }],
+  ])('passes over a seat %s, and takes the next', async (_what, over) => {
+    const { ctx } = makeCtx();
+    const seat = (id: string, connectionProfileId: string) => ({ id, type: 'CHARACTER', connectionProfileId });
+    await handleRebuildSummary(CHAT_ID, makeChat({ participants: [{ ...seat('p-1', PROFILE_A), ...over }, seat('p-2', PROFILE_B)] }), ctx);
+    expect(enqueue).toHaveBeenCalledWith(expect.objectContaining({ connectionProfileId: PROFILE_B }));
+  });
+
+  it.each([
+    ['the profiles cannot be read', () => fake.failReads('connections', 'findAll', 'findAllOrThrow')],
+    ['a setting that chooses the model is damaged', () => jest.mocked(getInstanceSettings).mockRejectedValue(new InvalidSettingError('cheapLLMSettings', 40, ['strategy']))],
+  ])('withdraws nothing when %s', async (_what, breakIt) => {
+    const { ctx, update } = makeCtx();
+    breakIt();
+    expect((await handleRebuildSummary(CHAT_ID, makeChat(), ctx)).status).toBe(500);
+    expect(update).not.toHaveBeenCalled();
+    expect(mockRemoveFromVaults).not.toHaveBeenCalled();
+    expect(enqueue).not.toHaveBeenCalled();
   });
 
   it('publishes the chats topic so the summary panel re-reads', async () => {

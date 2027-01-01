@@ -10,14 +10,13 @@ import { handleContextSummary } from '@/lib/background-jobs/handlers/context-sum
 import { handleChatDangerClassification } from '@/lib/background-jobs/handlers/chat-danger-classification';
 import { classifyContent } from '@/lib/services/dangerous-content/gatekeeper.service';
 import { getInstanceSettings } from '@/lib/instance-settings';
-import { getRepositories } from '@/lib/repositories/factory';
 import type { BackgroundJob } from '@/lib/schemas/types';
+import { useFakeRepositories } from '../../helpers/fake-repositories';
 
 jest.mock('@/lib/instance-settings', () => ({
   ...jest.requireActual('@/lib/instance-settings'),
   getInstanceSettings: jest.fn(),
 }));
-jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }));
 jest.mock('@/lib/background-jobs/processor', () => ({ ensureProcessorRunning: jest.fn() }));
 jest.mock('@/lib/services/dangerous-content/gatekeeper.service', () => ({ classifyContent: jest.fn() }));
 
@@ -66,7 +65,7 @@ beforeEach(() => {
     },
   } as never);
   jest.mocked(classifyContent).mockResolvedValue({ verdict: 'clear', score: 0.1, categories: [], source: 'llm' } as never);
-  jest.mocked(getRepositories).mockReturnValue({
+  useFakeRepositories({
     chats: {
       findAll: async () => [chat],
       findById: async () => ({ ...chat }),
@@ -74,7 +73,7 @@ beforeEach(() => {
       update: async (_id: string, patch: Record<string, unknown>) => Object.assign(chat, patch),
       setDangerClassification: async (_id: string, patch: Record<string, unknown>) => { Object.assign(chat, patch); },
     },
-    connections: { findAll: async () => [PROFILE], findById: async () => PROFILE },
+    connections: { findAll: async () => [PROFILE], findAllOrThrow: async () => [PROFILE], findById: async () => PROFILE },
     backgroundJobs: {
       findDangerClassificationRecords: async () => [],
       findAbsorbers: async (type: string, statuses: string[]) => jobs.filter(j => j.type === type && statuses.includes(j.status)),

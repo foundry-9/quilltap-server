@@ -14,12 +14,12 @@
 import { removeLatestClose, SceneCloseError } from '@/lib/scene-close/service'
 import { runRemovedStretchEpisodes, holdersKeepingEpisodes } from '@/lib/scene-close/pass'
 import { episodeFoldPass } from '@/lib/memory/extraction/passes/episode-fold'
-import { getRepositories } from '@/lib/repositories/factory'
+import { useFakeRepositories, type FakeRepositories } from '../../../helpers/fake-repositories'
 import { enqueueMemoryExtraction, isSceneCloseJobInFlight } from '@/lib/background-jobs/queue-service'
 import { retireMemories } from '@/lib/memory/retire'
 import { runFoldPass } from '@/lib/memory/extraction/fold'
 import { loadChatLedgerView } from '@/lib/scene-close/stretch'
-import { pickExtractionConnectionProfileId, type ExtractionContext } from '@/lib/memory/extraction/context'
+import type { ExtractionContext } from '@/lib/memory/extraction/context'
 import { AUTOMATIC_EPISODE_KEYWORD } from '@/lib/memory/extraction/parse'
 import type { Memory } from '@/lib/schemas/types'
 import type { TranscriptWindow } from '@/lib/memory/extraction/window'
@@ -31,10 +31,6 @@ jest.mock('@/lib/background-jobs/queue-service', () => ({
 jest.mock('@/lib/memory/retire', () => ({ retireMemories: jest.fn() }))
 jest.mock('@/lib/memory/extraction/fold', () => ({ runFoldPass: jest.fn() }))
 jest.mock('@/lib/realtime/bus', () => ({ publishRealtime: jest.fn() }))
-jest.mock('@/lib/memory/extraction/context', () => ({
-  ...jest.requireActual('@/lib/memory/extraction/context'),
-  pickExtractionConnectionProfileId: jest.fn(),
-}))
 jest.mock('@/lib/scene-close/stretch', () => ({
   ...jest.requireActual('@/lib/scene-close/stretch'),
   loadChatLedgerView: jest.fn(),
@@ -67,34 +63,32 @@ const laterEpisodeA = mem('later-a', { characterId: 'char-a', sourceMessageId: '
 describe('removeLatestClose', () => {
   let order: string[]
   let cursor: string | null
-  let repos: {
-    memories: { findByChatId: jest.Mock; findStoredRowsByChatId: jest.Mock }
-    memoryExtractionCursors: { findCursor: jest.Mock; setCursor: jest.Mock; clearCursor: jest.Mock }
-    chatSceneCloses: { delete: jest.Mock }
-  }
+  let fake: FakeRepositories
+  let repos: FakeRepositories['mocks']
+  const seatOf = (connectionProfileId: string) => ({ id: connectionProfileId, type: 'CHARACTER', controlledBy: 'llm', status: 'active', connectionProfileId })
 
   beforeEach(() => {
     jest.clearAllMocks()
     order = []
     cursor = 'm9'
-    repos = {
+    fake = useFakeRepositories({
       memories: {
-        findByChatId: jest.fn(async () => [closeMemoryA, keptEpisodeB, laterEpisodeA]),
-        findStoredRowsByChatId: jest.fn(async () => [closeMemoryA, keptEpisodeB, laterEpisodeA]),
+        findByChatId: async () => [closeMemoryA, keptEpisodeB, laterEpisodeA],
+        findStoredRowsByChatId: async () => [closeMemoryA, keptEpisodeB, laterEpisodeA] as never,
       },
+      connections: { findAllOrThrow: async () => [{ id: 'profile-0' }, { id: 'profile-1' }] as never },
       memoryExtractionCursors: {
-        findCursor: jest.fn(async () => cursor),
-        setCursor: jest.fn(async () => { order.push('setCursor') }),
-        clearCursor: jest.fn(async () => { order.push('clearCursor') }),
+        findCursor: async () => cursor,
+        setCursor: async () => { order.push('setCursor'); return null },
+        clearCursor: async () => { order.push('clearCursor'); return true },
       },
-      chatSceneCloses: { delete: jest.fn(async () => { order.push('delete') }) },
-    }
-    jest.mocked(getRepositories).mockReturnValue(repos as never)
+      chatSceneCloses: { delete: async () => { order.push('delete'); return true } },
+    })
+    repos = fake.mocks
     jest.mocked(loadChatLedgerView).mockResolvedValue({
-      chat: { id: 'chat-1', participants: [] }, messages, closes: [previous, latest], seats: [], heard: new Map(),
+      chat: { id: 'chat-1', participants: [seatOf('gone'), seatOf('profile-1')] }, messages, closes: [previous, latest], seats: [], heard: new Map(),
     } as never)
     jest.mocked(isSceneCloseJobInFlight).mockResolvedValue(false)
-    jest.mocked(pickExtractionConnectionProfileId).mockReturnValue('profile-1')
     jest.mocked(retireMemories).mockImplementation(async () => { order.push('retire'); return { retired: 1 } as never })
     jest.mocked(enqueueMemoryExtraction).mockImplementation(async () => { order.push('enqueue'); return 'job-1' })
   })
@@ -122,6 +116,21 @@ describe('removeLatestClose', () => {
       backfill: true,
       episodeRange: { sceneCloseId: 'close-1', afterMessageId: 'm2', throughMessageId: 'm6', skipCharacterIds: ['char-b'] },
     })
+  })
+
+  it('reads the stretch again on the default profile when no seat has a live one', async () => {
+    repos.connections.findAllOrThrow.mockResolvedValue([{ id: 'profile-0' }, { id: 'profile-1', isDefault: true }] as never)
+    jest.mocked(loadChatLedgerView).mockResolvedValue({
+      chat: { id: 'chat-1', participants: [seatOf('gone')] }, messages, closes: [previous, latest], seats: [], heard: new Map(),
+    } as never)
+    await removeLatestClose('chat-1', 'close-1')
+    expect(jest.mocked(enqueueMemoryExtraction).mock.calls[0][0]).toMatchObject({ connectionProfileId: 'profile-1' })
+  })
+
+  it('changes nothing when the profiles cannot be read', async () => {
+    fake.failReads('connections', 'findAllOrThrow')
+    await expect(removeLatestClose('chat-1', 'close-1')).rejects.toMatchObject({ code: 'READ_FAILED' })
+    expect(order).toEqual([])
   })
 
   it('moves a cursor at the close\'s end back to the previous close and queues nothing', async () => {
@@ -161,10 +170,10 @@ describe('runRemovedStretchEpisodes', () => {
     jest.clearAllMocks()
     closes = [previous]
     cursor = 'm9'
-    jest.mocked(getRepositories).mockReturnValue({
-      chatSceneCloses: { findByChatId: jest.fn(async () => closes) },
-      memoryExtractionCursors: { findCursor: jest.fn(async () => cursor) },
-    } as never)
+    useFakeRepositories({
+      chatSceneCloses: { findByChatId: async () => closes as never },
+      memoryExtractionCursors: { findCursor: async () => cursor },
+    })
     jest.mocked(runFoldPass).mockImplementation(async (c: ExtractionContext) => {
       // What a fold run does with the cursor it is handed.
       await c.cursors.advance('episode-fold', 'm6')

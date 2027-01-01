@@ -134,7 +134,7 @@ beforeEach(async () => {
     chats: repos.chats,
     memories: repos.memories,
     embeddingStatus: { deleteByEntityIds: jest.fn(async () => 0) },
-    connections: { findById: jest.fn(async () => ({ id: PROFILE })) },
+    connections: { findById: jest.fn(async () => ({ id: PROFILE })), findAllOrThrow: jest.fn(async () => [{ id: PROFILE }]) },
     memoryExtractionCursors: {
       clearForChat: jest.fn(async () => 0), setCursor: jest.fn(async (_chatId: string, _pass: string, messageId: string) => messageId),
       findCursor: jest.fn(async () => null), clearCursor: jest.fn(async () => null),

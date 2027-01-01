@@ -92,8 +92,8 @@ Facts the design rests on, checked on HEAD:
 | L122 (#1580) | medium | Deleting a message reports success when the delete failed, after its memories were removed | `server/routes/v1/messages/[id]/route.ts` `DELETE` | traced | S7.P1 |
 | L123 | medium | A restarted autonomous run can inherit the old run's counters | `lib/background-jobs/handlers/autonomous-room-turn.ts` (bookkeeping) | traced | S7.P19 |
 | L124 | medium | Bulk Replace blocks the server on a long chat | `server/routes/v1/chats/[id]/actions/bulk.ts` `handleBulkReattribute` | traced | S7.P14 |
-| L125 | medium | Automatic naming by hand ignores the uncensored route | `server/routes/v1/chats/[id]/actions/title.ts` `handleRegenerateTitle` | traced | S7.P10 |
-| L126 | medium | Re-extract Memories answers "queued" when the character's profile no longer exists | `server/routes/v1/chats/[id]/actions/memories.ts` `prepareExtraction`; `lib/memory/extraction/context.ts` `pickExtractionConnectionProfileId` | traced | S7.P10 |
+| L125 (#1641) | medium | Automatic naming by hand ignores the uncensored route | `server/routes/v1/chats/[id]/actions/title.ts` `handleRegenerateTitle` | traced | S7.P10 |
+| L126 (#1642) | medium | Re-extract Memories answers "queued" when the character's profile no longer exists | `server/routes/v1/chats/[id]/actions/memories.ts` `prepareExtraction`; `lib/memory/extraction/context.ts` `pickExtractionConnectionProfileId` | traced | S7.P10 |
 | L127 (#1342) | medium | Turning on character avatars draws and pays for characters who have left | `server/routes/v1/chats/[id]/actions/toggle-avatar-generation.ts` `handleToggleAvatarGeneration` | traced | S7.P6 |
 | L128 | medium | A newcomer can take a turn before being dressed, prepared and welcomed | `server/routes/v1/chats/[id]/actions/participants.ts` `handleAddParticipantAction` | traced | S7.P21 |
 | L129 (#1606) | medium | A pasted Courier reply keeps its name tag and lines written for other characters | `messages/[messageId]/route.ts` `handleResolveExternalTurn` | traced | S7.P2 |
@@ -117,7 +117,7 @@ Facts the design rests on, checked on HEAD:
 | L147 (#1345) | low | A returning character's connection profile is not checked | `actions/participants.ts` `handleAddParticipantAction` | traced | S7.P6 |
 | L148 (#1607) | low | A Courier turn that fails after the reply is saved stays paused, and the retry is refused | `messages/[messageId]/route.ts` `handleResolveExternalTurn` | traced | S7.P2 |
 | L149 | low | A pause that arrives as a run ends reopens the finished run | `autonomous-room.service.ts` `pauseAutonomousRoom` | traced | S7.P4 (#1569) |
-| L150 | low | Regenerate all memories uses the first connection profile it reads, not the default one | `server/routes/v1/memories/route.ts` `handleRegenerateAll` | traced | S7.P10 |
+| L150 (#1643) | low | Regenerate all memories uses the first connection profile it reads, not the default one | `server/routes/v1/memories/route.ts` `handleRegenerateAll` | traced | S7.P10 |
 | L151 | low | Characters answering at once in a storyteller round overwrite each other's recall record and scene cache | `lib/memory/recall/deliver.ts` `deliverRecall`; `lib/chat/context/turn-scene-state.ts` | traced | S7.P17 |
 | L152 | low | Re-attribution retires a line's memories even when the line was not moved | `actions/bulk.ts`; `messages/[id]/route.ts` `handleReattributeAction` | traced | S7.P14 |
 | L153 | low | Pausing a paused room charges the earlier pause to its time budget | `autonomous-room.service.ts` `pauseAutonomousRoom` | traced | S7.P4 (#1570) |
@@ -387,6 +387,8 @@ resolveChatBackgroundModel(chat, purpose: ChatJobPurpose): Promise<
   | { ok: true; anchor: ConnectionProfile; selection: CheapLLMSelection; uncensored: boolean }
   | { ok: false; code: 'NO_PROFILE' | 'NO_CHEAP_MODEL'; message: string }>
 ```
+
+As built it has a third argument and no `NO_CHEAP_MODEL`: see S7.P10 in §9.
 
 The anchor is the first present model seat, in seat order, whose profile exists; then the default profile; then the first. The cheap choice is `buildCheapLLMConfig`'s. The uncensored route follows a total record by purpose: titles, summaries, extraction and recall replay take it in an Unmoderated chat, the danger classifier never does. `presentCharacterSeats(chat)` replaces the hand-written `participants.find(type === 'CHARACTER')`. `pickExtractionConnectionProfileId` keeps its signature and learns to skip a removed seat; its callers that need a live profile move to the resolver.
 
@@ -1045,3 +1047,27 @@ After a round, after a reply. L118 and L154 are closed; each test failed on the 
 - Left for S7.P25: the other fields that a close reads from the chat as it was (`participants`, take-overs).
 - Left, seen and not changed: `closePass` (`turn-outcome.service.ts`) and `skipUserTurn` (`server/routes/v1/chats/[id]/actions/turn.ts`) post the Host's turn-pass line before the cycle is written. In `closePass` a cycle write that fails is logged and the line stays.
 - Left: a Resume that arrives after the turn has read the pause and before the chain looks at the answer is still missed. Nothing waits on a model there.
+
+### S7.P10 — 2027-01-01
+
+The model a by-hand job uses. L125, L126 and L150 are closed; each test failed on the old code. Items struck: none.
+
+- `lib/llm/chat-background-model.ts` holds `resolveChatBackgroundModel`, and the two pure parts it is made of: `liveSeatProfileOf` and `anchorProfileFor`, for a caller that goes through many chats and reads the profiles once (the danger scan, the fold catch-ups). `presentCharacterSeats` is in `lib/schemas/participant-seats.ts`. Profiles are read with the strict finder and both model settings are required, so nothing is cleared on a failed read or a damaged setting: `reclassify-danger` and `rebuild-summary` cleared first, or took a failed read for "no profiles".
+- **Departure: there is no `NO_CHEAP_MODEL`.** The ladder (`getCheapLLMProvider`) always answers a model for an anchor, so the code could never be given. The routes' answers for it went.
+- **Departure: a third argument, `preferredProfileId`.** A `TITLE_UPDATE` job names the profile of the turn that asked, and keeps it while it exists. Before, a job whose profile was gone failed on every attempt; now it goes to the seats'.
+- **Departure: the answer carries the settings it was made by**, which `applyAutoTitle` needs, so they are not read twice.
+- `startRegenerateAll` has no chat, so it asks `pickProfileId`: the default cheap profile, the default, the first. S4.P5's and S5.P2's parts of it are unchanged, and a damaged stored value of either setting is tested with the real reader.
+- Converted with them, by §5.11's "callers that need a live profile": the fold catch-ups, the episode job after a scene close is removed, and the profile a history is drafted on (which still ends at the default profile, not the first). A chat none of whose seats names a profile is now caught up on the default one, where it was skipped.
+- Converted too: what `CHAT_DANGER_CLASSIFICATION` and `SCENE_STATE_TRACKING` fall to when the profile they were queued with is gone. It was the first profile.
+- Seen by the operator: a by-hand extraction no longer runs on the profile of a seat the operator plays, nor straight on the default cheap profile; the model called is still the one the Cheap LLM settings choose. It is refused only when there is no profile at all.
+- Seen by the operator: an edit, a delete or a regenerate that reads a turn again does so on the default profile when no seat has a live one. "No connection profile is available" now means that there is none.
+- Left: `CONTEXT_SUMMARY`, `MEMORY_EXTRACTION` and `MEMORY_REGENERATE_CHAT` fail when the profile they were queued with is deleted before they run.
+- Left: `CHAT_DANGER_CLASSIFICATION`, `SCENE_STATE_TRACKING` and `CONTEXT_SUMMARY` read the profile with `findById`, which answers null for a failed read until S1.P24 to S1.P28.
+- Left: three places outside a by-hand job build the same selection themselves: the fold (`lib/chat/context-summary.ts`), the scene tracker and the turn (`turn-preparation.service.ts`, `pre-compute.service.ts`). They have a profile already and take the desk where they should.
+- Left: `lib/pascal/llm-consult.ts` falls to the first profile, and not the default one, when the ladder needs an anchor.
+- Seen by an API caller: `reclassify-danger` with no connection profile answers 400 and keeps the last verdict. It cleared the verdict and answered 200. Nothing in the app calls it.
+- Seen by the operator: a damaged Concierge setting now refuses a title by hand, a recall replay and a summary's rebuild too, because it chooses the desk.
+- `API.md` states the rule in one section, The profile by-hand work runs on; `chat-background-model-documented.test.ts` fails when a chat action that asks the resolver is missing from it.
+- The fence on a seat picked by hand also sees `participants.filter(...)` of which one is taken on the spot. A list kept in a variable and indexed later is not seen.
+- `resolveHistoryRoute` reads the profiles once, strictly; it read them twice.
+- Left: a SillyTavern import (`queueMemoryExtractionJobs`) queues its extraction on the first character seat that names a profile, unchecked. The seats were made in the same request.

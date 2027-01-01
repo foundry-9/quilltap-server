@@ -20,6 +20,7 @@ import { loadOutwardCast, ROOM_VIEWER, seatViewer } from '@/lib/characters/outwa
 import { isParticipantPresent } from '@/lib/schemas/types'
 import type { Character, ChatMetadata, ConnectionProfile, MessageEvent } from '@/lib/schemas/types'
 import type { Pronouns } from '@/lib/schemas/character.types'
+import { resolveChatBackgroundModel } from '@/lib/llm/chat-background-model'
 import { logger } from '@/lib/logger'
 import { getErrorMessage } from '@/lib/error-utils'
 import { isReadFailure } from '@/lib/database/repository-errors'
@@ -41,7 +42,7 @@ import type { DryRunBook } from '../admission/dry-run-book'
 import { liveCursorStore, memoryCursorStore, type CursorStore } from './cursors'
 import { STATED_PARTICULARS_KEYWORD } from './parse'
 import { readOr } from '@/lib/database/repositories/read-or'
-import { getChatParallelCallsSettings, getInstanceSettings } from '@/lib/instance-settings'
+import { getChatParallelCallsSettings } from '@/lib/instance-settings'
 import { ChatParallelCallsSettingsSchema } from '@/lib/schemas/settings.types'
 import { createCallGate, type CallGate } from '@/lib/utils/call-gate'
 import { warnIfParallelCallsOnLocal } from '@/lib/llm/local-parallel-calls'
@@ -186,37 +187,29 @@ export class ExtractionContextError extends Error {
   }
 }
 
-/** The connection profile a unit of work runs on when none is named: an LLM seat's, else any seat's. */
+/**
+ * The connection profile the seats name: an LLM seat's, else any seat's. A
+ * removed seat names none. The profile may be gone, so work that needs a live
+ * one asks `lib/llm/chat-background-model.ts`.
+ */
 export function pickExtractionConnectionProfileId(chat: Pick<ChatMetadata, 'participants'>): string | null {
-  const llmSeat = chat.participants.find(
-    p => p.type === 'CHARACTER' && p.controlledBy !== 'user' && p.connectionProfileId,
-  )
-  const anySeat = llmSeat ?? chat.participants.find(p => p.connectionProfileId)
-  return anySeat?.connectionProfileId ?? null
+  const seats = chat.participants.filter(p => p.status !== 'removed' && p.connectionProfileId)
+  const llmSeat = seats.find(p => p.type === 'CHARACTER' && p.controlledBy !== 'user')
+  return (llmSeat ?? seats[0])?.connectionProfileId ?? null
 }
 
 /**
- * The connection profile a by-hand extraction of one chat runs on (queue-memories,
- * an edited line's regenerate): the seat profile the live pipeline would use,
- * else the user's configured cheap profile. Null when neither exists.
+ * The connection profile a by-hand extraction of one chat runs on
+ * (queue-memories, reextract-memories, an edited line's regenerate): the
+ * anchor of `resolveChatBackgroundModel`. Null only when there is no profile.
+ *
+ * @throws when the profiles, or the settings that choose the model, cannot be read or are damaged
  */
 export async function resolveChatExtractionProfileId(
-  chat: Pick<ChatMetadata, 'participants'>,
+  chat: Parameters<typeof resolveChatBackgroundModel>[0],
 ): Promise<string | null> {
-  const seatProfileId = pickExtractionConnectionProfileId(chat)
-  if (seatProfileId) return seatProfileId
-
-  const repos = getRepositories()
-  const cheapLLMSettings = (await getInstanceSettings({ require: ['cheapLLMSettings'] })).cheapLLMSettings
-  for (const id of [
-    cheapLLMSettings?.defaultCheapProfileId,
-    cheapLLMSettings?.strategy === 'USER_DEFINED' ? cheapLLMSettings.userDefinedProfileId : null,
-  ]) {
-    if (!id) continue
-    const profile = await repos.connections.findById(id)
-    if (profile) return id
-  }
-  return null
+  const model = await resolveChatBackgroundModel(chat, 'extraction')
+  return model.ok ? model.anchor.id : null
 }
 
 /** The prompt clock for a window: the calendar's zone at the window's instant. */

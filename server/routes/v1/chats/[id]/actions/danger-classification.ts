@@ -5,8 +5,9 @@
  */
 
 import { logger } from '@/lib/logger';
-import { notFound, successResponse, serverError, type ApiResponse } from '@/lib/api/responses';
+import { badRequest, notFound, successResponse, serverError, type ApiResponse } from '@/lib/api/responses';
 import { enqueueChatDangerClassification } from '@/lib/background-jobs/queue-service';
+import { resolveChatBackgroundModel } from '@/lib/llm/chat-background-model';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadataBase } from '@/lib/schemas/types';
 import { getErrorMessage } from '@/lib/error-utils';
@@ -22,6 +23,14 @@ export async function handleReclassifyDanger(
   const { repos } = ctx;
 
   try {
+    // Found before anything is cleared: without one no job could classify the
+    // chat again. The classifier itself never goes to the uncensored desk.
+    const model = await resolveChatBackgroundModel(chat, 'danger-classification');
+    if (!model.ok) {
+      logger.info('[ChatDangerClassification] No connection profile to classify with; nothing cleared', { chatId });
+      return badRequest(model.message);
+    }
+
     // Clear the classifier's telemetry. This never moves the chat's Concierge
     // state (only `applyConciergeFlip` does): an Unmoderated or Locked chat
     // stays put, and the re-queued job bails on anything but Moderated.
@@ -34,37 +43,20 @@ export async function handleReclassifyDanger(
     });
     if (!updatedChat) return notFound('Chat');
 
-    // Find a connection profile to use for the classification
-    // Use the first active LLM participant's connection profile
-    const participant = chat.participants.find(
-      p => p.type === 'CHARACTER' && p.controlledBy !== 'user' && p.connectionProfileId
-    );
-
-    if (participant?.connectionProfileId) {
-      // Enqueue a new classification job
-      const result = await enqueueChatDangerClassification({
-        chatId,
-        connectionProfileId: participant.connectionProfileId,
-      });
-
-      logger.info('[ChatDangerClassification] Reclassification queued', {
-        chatId,
-        jobId: result.jobId,
-        isNew: result.isNew,
-      });
-
-      return successResponse({
-        message: 'Danger classification reset and re-queued',
-        jobId: result.jobId,
-      });
-    }
-
-    logger.info('[ChatDangerClassification] Classification reset (no connection profile for re-queue)', {
+    const result = await enqueueChatDangerClassification({
       chatId,
+      connectionProfileId: model.anchor.id,
+    });
+
+    logger.info('[ChatDangerClassification] Reclassification queued', {
+      chatId,
+      jobId: result.jobId,
+      isNew: result.isNew,
     });
 
     return successResponse({
-      message: 'Danger classification reset (no active connection profile to re-queue)',
+      message: 'Danger classification reset and re-queued',
+      jobId: result.jobId,
     });
   } catch (error) {
     logger.error('[ChatDangerClassification] Failed to reclassify', {

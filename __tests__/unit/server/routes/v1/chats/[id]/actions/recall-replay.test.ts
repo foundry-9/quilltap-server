@@ -2,9 +2,9 @@
  * Tests for the recall-replay developer action
  * (POST /api/v1/chats/[id]?action=recall-replay).
  *
- * The replay engine and cheap-LLM resolver are mocked; this covers the route's
+ * The replay engine is mocked; this covers the route's
  * own work — tolerant body parsing, the sanitising of turnIndex/characterId/
- * limit, and the connection-profile anchor it picks for the cheap-LLM resolver.
+ * limit, and the model it replays on.
  */
 
 jest.mock('@/lib/logger', () => {
@@ -22,14 +22,10 @@ jest.mock('@/lib/memory/recall/replay', () => ({
   runRecallReplay: jest.fn(),
 }));
 
-jest.mock('@/lib/llm/cheap-llm', () => ({
-  getCheapLLMProvider: jest.fn(),
-}));
-
 import { handleRecallReplay } from '@/server/routes/v1/chats/[id]/actions/recall-replay';
 import { runRecallReplay } from '@/lib/memory/recall/replay';
-import { getCheapLLMProvider } from '@/lib/llm/cheap-llm';
 import { defaultInstanceSettings, getInstanceSettings } from '@/lib/instance-settings';
+import { useFakeRepositories } from '@/__tests__/helpers/fake-repositories';
 
 jest.mock('@/lib/instance-settings', () => ({
   ...jest.requireActual('@/lib/instance-settings'),
@@ -37,42 +33,28 @@ jest.mock('@/lib/instance-settings', () => ({
 }));
 
 const runReplay = runRecallReplay as jest.MockedFunction<typeof runRecallReplay>;
-const resolveCheapLLM = getCheapLLMProvider as jest.MockedFunction<typeof getCheapLLMProvider>;
 
-const CHEAP_SETTINGS = {
-  strategy: 'default',
-  userDefinedProfileId: null,
-  defaultCheapProfileId: null,
-  fallbackToLocal: true,
-};
-
-const PROFILE_A = { id: 'profile-a', name: 'Anchor' };
-const PROFILE_B = { id: 'profile-b', name: 'Other' };
+const profile = (id: string, over: object = {}) => ({ id, provider: 'OPENAI', modelName: `${id}-model`, parameters: {}, ...over });
+const PROFILE_A = profile('profile-a');
+const PROFILE_B = profile('profile-b');
 
 const REPLAY_RESULT = { turnIndex: 4, inert: [], live: [] } as never;
 
-function makeCtx(options: {
-  chatSettings?: unknown;
-  profiles?: Array<{ id: string; name: string }>;
-} = {}) {
-  const {
-    chatSettings = { cheapLLMSettings: CHEAP_SETTINGS },
-    profiles = [PROFILE_A, PROFILE_B],
-  } = options;
-
-  const repos = {
-    connections: { findAll: jest.fn(async () => profiles) },
-  };
-  jest.mocked(getInstanceSettings).mockResolvedValue((chatSettings ?? defaultInstanceSettings()) as never);
-  return {
-    user: { id: 'user-1' },
-    repos,
-  } as never;
+function makeCtx({ cheapLLMSettings = {}, profiles = [PROFILE_A, PROFILE_B] }: { cheapLLMSettings?: object; profiles?: object[] } = {}) {
+  const defaults = defaultInstanceSettings();
+  jest.mocked(getInstanceSettings).mockResolvedValue({ ...defaults, cheapLLMSettings: { ...defaults.cheapLLMSettings, ...cheapLLMSettings } } as never);
+  const repos = useFakeRepositories({
+    connections: { findAll: async () => profiles as never, findAllOrThrow: async () => profiles as never },
+  });
+  return { user: { id: 'user-1' }, repos: repos.container } as never;
 }
 
-function chat(participants: Array<{ connectionProfileId?: string | null }> = []) {
-  return { id: 'chat-1', participants } as never;
+function chat(participants: object[] = [], over: object = {}) {
+  return { id: 'chat-1', participants: participants.map((p) => ({ type: 'CHARACTER', controlledBy: 'llm', status: 'active', ...p })), ...over } as never;
 }
+
+/** The connection profile the replay's model call is asked of. */
+const askedOf = () => runReplay.mock.calls[0][0].cheapLLM.connectionProfileId;
 
 /** The route reads the body with `req.text()` so an empty body is legal. */
 function req(raw: string) {
@@ -85,7 +67,6 @@ function jsonReq(body: unknown) {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  resolveCheapLLM.mockReturnValue({ id: 'cheap' } as never);
   runReplay.mockResolvedValue(REPLAY_RESULT);
 });
 
@@ -162,51 +143,29 @@ describe('handleRecallReplay', () => {
     });
   });
 
-  describe('cheap-LLM anchor profile', () => {
-    it("anchors on the first participant's connection profile when it resolves", async () => {
+  describe('the model it replays on', () => {
+    it.each([
+      ["the first seat's that has one", [{ connectionProfileId: null }, { connectionProfileId: 'profile-b' }], 'profile-b'],
+      ["the next seat's when a profile is gone", [{ connectionProfileId: 'profile-deleted' }, { connectionProfileId: 'profile-b' }], 'profile-b'],
+      ['the first profile when no seat has one and none is the default', [{}], 'profile-a'],
+    ])('is %s', async (_what, seats, expected) => {
+      await handleRecallReplay(jsonReq({}), 'chat-1', chat(seats), makeCtx());
+      expect(askedOf()).toBe(expected);
+    });
+
+    it('is the one the Cheap LLM settings name', async () => {
       await handleRecallReplay(
-        jsonReq({}),
-        'chat-1',
-        chat([{ connectionProfileId: null }, { connectionProfileId: 'profile-b' }]),
-        makeCtx()
+        jsonReq({}), 'chat-1', chat([{ connectionProfileId: 'profile-a' }]), makeCtx({ cheapLLMSettings: { defaultCheapProfileId: 'profile-b' } })
       );
-
-      expect(resolveCheapLLM).toHaveBeenCalledWith(PROFILE_B, expect.anything(), [
-        PROFILE_A,
-        PROFILE_B,
-      ]);
+      expect(askedOf()).toBe('profile-b');
     });
 
-    it('falls back to the first available profile when no participant has one', async () => {
-      await handleRecallReplay(jsonReq({}), 'chat-1', chat([{}]), makeCtx());
-
-      expect(resolveCheapLLM).toHaveBeenCalledWith(PROFILE_A, expect.anything(), expect.anything());
-    });
-
-    it("falls back to the first available profile when the participant's profile is gone", async () => {
+    it('is the uncensored desk for an Unmoderated chat, as in the turn it replays', async () => {
+      const profiles = [PROFILE_A, profile('desk', { isDangerousCompatible: true })];
       await handleRecallReplay(
-        jsonReq({}),
-        'chat-1',
-        chat([{ connectionProfileId: 'profile-deleted' }]),
-        makeCtx()
+        jsonReq({}), 'chat-1', chat([{ connectionProfileId: 'profile-a' }], { conciergeMode: 'unmoderated' }), makeCtx({ profiles })
       );
-
-      expect(resolveCheapLLM).toHaveBeenCalledWith(PROFILE_A, expect.anything(), expect.anything());
-    });
-
-    it('forwards the cheap-LLM settings from chat settings', async () => {
-      await handleRecallReplay(jsonReq({}), 'chat-1', chat(), makeCtx());
-
-      expect(resolveCheapLLM).toHaveBeenCalledWith(
-        expect.anything(),
-        {
-          strategy: 'default',
-          userDefinedProfileId: undefined,
-          defaultCheapProfileId: undefined,
-          fallbackToLocal: true,
-        },
-        expect.anything()
-      );
+      expect(askedOf()).toBe('desk');
     });
   });
 
@@ -216,7 +175,7 @@ describe('handleRecallReplay', () => {
         jsonReq({}),
         'chat-1',
         chat(),
-        makeCtx({ chatSettings: null })
+        makeCtx()
       );
 
       expect(res.status).toBe(200);
@@ -228,17 +187,7 @@ describe('handleRecallReplay', () => {
       const res = await handleRecallReplay(jsonReq({}), 'chat-1', chat(), makeCtx({ profiles: [] }));
 
       expect(res.status).toBe(400);
-      await expect(res.json()).resolves.toEqual({ error: 'No connection profiles configured.' });
-      expect(runReplay).not.toHaveBeenCalled();
-    });
-
-    it('400s when no cheap LLM provider can be resolved', async () => {
-      resolveCheapLLM.mockReturnValue(null as never);
-
-      const res = await handleRecallReplay(jsonReq({}), 'chat-1', chat(), makeCtx());
-
-      expect(res.status).toBe(400);
-      await expect(res.json()).resolves.toEqual({ error: 'No cheap LLM provider available.' });
+      await expect(res.json()).resolves.toEqual({ error: 'No connection profiles available' });
       expect(runReplay).not.toHaveBeenCalled();
     });
   });

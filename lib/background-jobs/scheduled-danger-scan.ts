@@ -28,6 +28,7 @@ import { isModerationExemptChatType } from '@/lib/schemas/chat.types';
 import type { ChatMetadataBase } from '@/lib/schemas/types';
 import { readConciergeSettings } from '@/lib/concierge/resolver';
 import { isClassifierOnDuty } from '@/lib/concierge/chat-override';
+import { anchorProfileFor } from '@/lib/llm/chat-background-model';
 import { enqueueChatDangerClassification, enqueueContextSummary } from './queue-service';
 import { createIntervalScheduler } from './interval-scheduler';
 import type { DangerClassificationRecord } from '@/lib/database/repositories/background-jobs.repository';
@@ -242,33 +243,15 @@ async function sweepUnclassifiedChats(): Promise<{ totalChats: number; chatsEnqu
     return { totalChats, chatsEnqueued };
   }
 
-  // Get available connection profiles for this user
-  const availableProfiles = await repos.connections.findAll();
-
-  // Build a set of valid profile IDs for quick lookup
-  const validProfileIds = new Set(availableProfiles.map((p) => p.id));
+  // Read once for all the chats. Profiles that cannot be read end this scan, and
+  // are not taken for an instance that has none.
+  const profiles = await repos.connections.findAllOrThrow();
 
   for (const chat of asked) {
-    // Find a connection profile ID:
-    // 1. First LLM-controlled participant with a connectionProfileId that still exists
-    // 2. Fall back to first available profile from user's profiles
-    let connectionProfileId: string | null = null;
-
-    if (chat.participants && chat.participants.length > 0) {
-      const llmParticipant = chat.participants.find(
-        (p) => p.controlledBy !== 'user' && p.connectionProfileId && validProfileIds.has(p.connectionProfileId)
-      );
-      if (llmParticipant?.connectionProfileId) {
-        connectionProfileId = llmParticipant.connectionProfileId;
-      }
-    }
-
-    if (!connectionProfileId && availableProfiles.length > 0) {
-      connectionProfileId = availableProfiles[0].id;
-    }
-
+    const connectionProfileId = anchorProfileFor(chat, profiles)?.id;
     if (!connectionProfileId) {
-      continue;
+      logger.debug('No connection profile to classify chats with', { chats: asked.length });
+      break;
     }
 
     try {

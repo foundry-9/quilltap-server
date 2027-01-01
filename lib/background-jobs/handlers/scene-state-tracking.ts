@@ -9,6 +9,7 @@
 import { BackgroundJob, type ChatEvent, MessageEvent, isParticipantPresent } from '@/lib/schemas/types';
 import { SceneStateSchema } from '@/lib/schemas/chat.types';
 import { getRepositories } from '@/lib/repositories/factory';
+import { anchorProfileFor } from '@/lib/llm/chat-background-model';
 import { getCheapLLMProvider, CheapLLMConfig, type CheapLLMSelection, resolveUncensoredCheapLLMSelection, selectionFromProfile } from '@/lib/llm/cheap-llm';
 import { updateSceneState, extractRoomConversation, throwIfLostToTimeout } from '@/lib/memory/cheap-llm-tasks';
 import { createSystemEvent } from '@/lib/services/system-events.service';
@@ -92,9 +93,8 @@ export async function handleSceneStateTracking(job: BackgroundJob): Promise<void
     logger.warn('[SceneStateTracking] Connection profile not found, trying fallback', {
       jobId: job.id, chatId: payload.chatId, connectionProfileId: payload.connectionProfileId,
     });
-    if (availableProfiles.length > 0) {
-      connectionProfile = availableProfiles[0];
-    } else {
+    connectionProfile = anchorProfileFor(chat, availableProfiles);
+    if (!connectionProfile) {
       logger.warn('[SceneStateTracking] No available connection profiles, skipping', { jobId: job.id, chatId: payload.chatId });
       return;
     }

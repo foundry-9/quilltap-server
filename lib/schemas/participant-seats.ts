@@ -17,6 +17,16 @@ export function isParticipantPresent(status: ParticipantStatus): boolean {
 }
 
 /**
+ * A chat's characters that are present, in seat order, whoever plays them. A
+ * seat without a status counts as active, the schema's default.
+ */
+export function presentCharacterSeats<P extends { type: ChatParticipantBase['type']; status?: ParticipantStatus | null }>(
+  chat: { participants: readonly P[] },
+): P[] {
+  return chat.participants.filter((p) => p.type === 'CHARACTER' && isParticipantPresent(p.status ?? 'active'));
+}
+
+/**
  * The seat that speaks for a character an old chat may seat twice: the first
  * that is present, else the first that stepped away, else a removed one.
  */

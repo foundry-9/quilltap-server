@@ -3,8 +3,8 @@
  * proposal.
  *
  * The instance setting `history.profileId` names a connection profile. Unset,
- * each chat is drafted by its own main profile (an LLM seat's profile, the one
- * the chat's own extraction runs on). A chat the Concierge has marked
+ * each chat is drafted by the profile of its first present model seat that
+ * still has one, else by the default profile. A chat the Concierge has marked
  * Unmoderated is routed as the Concierge's rules require, through the same
  * uncensored selection and fallback the memory passes use.
  *
@@ -17,7 +17,8 @@ import { selectionFromProfile, resolveUncensoredCheapLLMSelection, type CheapLLM
 import { resolveMaxTokens } from '@/lib/llm/model-context-data'
 import { shouldUseUncensoredRoute } from '@/lib/concierge/chat-override'
 import { resolveConciergeSettings } from '@/lib/concierge/resolver'
-import { pickExtractionConnectionProfileId } from '@/lib/memory/extraction/context'
+import { liveSeatProfileOf } from '@/lib/llm/chat-background-model'
+import { pickProfile } from '@/lib/profiles/pick'
 import type { UncensoredFallbackOptions } from '@/lib/memory/cheap-llm-tasks/types'
 import type { HistorySettings } from '@/lib/schemas/settings.types'
 import type { ChatMetadata, ConnectionProfile } from '@/lib/schemas/types'
@@ -61,45 +62,44 @@ export async function readDraftingSettings(): Promise<HistorySettings> {
   }
 }
 
-/** The connection profile that drafts for a chat, or null when none can. */
-export async function resolveHistoryProfile(chat: ChatMetadata | null): Promise<ConnectionProfile | null> {
-  const repos = getRepositories()
+/**
+ * Every connection profile, and the one that drafts for a chat, or null when none can: the
+ * drafting profile, else the first present model seat's that still exists,
+ * else the default.
+ */
+async function resolveHistoryProfile(
+  chat: ChatMetadata | null,
+): Promise<{ profile: ConnectionProfile | null; profiles: ConnectionProfile[] }> {
   const settings = await readDraftingSettings()
+  const profiles = await getRepositories().connections.findAllOrThrow()
   if (settings.profileId) {
-    const chosen = await repos.connections.findById(settings.profileId)
-    if (chosen) return chosen
+    const chosen = profiles.find(p => p.id === settings.profileId)
+    if (chosen) return { profile: chosen, profiles }
     logger.warn('[History] The drafting profile is gone; falling back to the chat\'s own', {
       profileId: settings.profileId,
       chatId: chat?.id ?? null,
     })
   }
-  const ownId = chat ? pickExtractionConnectionProfileId(chat) : null
-  if (ownId) {
-    const own = await repos.connections.findById(ownId)
-    if (own) return own
-  }
-  return (await repos.connections.findDefault()) ?? null
+  const own = chat ? liveSeatProfileOf(chat, profiles) : null
+  return { profile: own ?? pickProfile(profiles, { lastResort: 'none' }), profiles }
 }
 
 /** The route a history draft for `chat` takes. Null when there is no profile to draft with. */
 export async function resolveHistoryRoute(chat: ChatMetadata | null): Promise<HistoryRoute | null> {
-  const profile = await resolveHistoryProfile(chat)
+  const { profile, profiles: availableProfiles } = await resolveHistoryProfile(chat)
   if (!profile) return null
   const base = selectionFromProfile(profile, { localBaseUrlFallback: true })
   let selection = base
   let uncensoredFallback: UncensoredFallbackOptions | null = null
   if (chat) {
     try {
-      const [chatSettings, availableProfiles] = await Promise.all([
-        getInstanceSettings({ require: ['conciergeSettings'] }),
-        getRepositories().connections.findAll(),
-      ])
+      const chatSettings = await getInstanceSettings({ require: ['conciergeSettings'] })
       const uncensoredRoute = shouldUseUncensoredRoute(chat)
       const conciergePolicy = resolveConciergeSettings(chatSettings, chat)
       selection = resolveUncensoredCheapLLMSelection(base, uncensoredRoute, conciergePolicy, availableProfiles)
       uncensoredFallback = { conciergePolicy, availableProfiles, isDangerousChat: uncensoredRoute }
     } catch (error) {
-      // Without the settings or the profiles the chat would go to a model its state does not choose.
+      // Without the settings the chat would go to a model its state does not choose.
       if (isReadFailure(error) || error instanceof InvalidSettingError) throw error
       logger.warn('[History] Could not resolve the Concierge policy; drafting without the uncensored fallback', {
         chatId: chat.id,

@@ -45,10 +45,8 @@ import { getErrorMessage, toError } from '@/lib/error-utils';
 import { runStoppable, throwIfRunStopped } from '@/lib/process/stoppable-runs';
 import { publicErrorMessage } from '@/lib/public-error-text';
 
-/** The connection profile a chat's extraction runs against (`resolveChatExtractionProfileId`). */
-function resolveExtractionProfileId(chat: ChatMetadata, ctx: RequestContext): Promise<string | null> {
-  return resolveChatExtractionProfileId(chat);
-}
+const NO_PROFILE_TO_EXTRACT_WITH =
+  'No connection profile available for memory extraction. Add one under Connections in Settings.';
 
 /**
  * Why a chat cannot be extracted from right now, or the profile and turns it
@@ -71,9 +69,9 @@ async function prepareExtraction(
 > {
   let connectionProfileId: string | null;
   try {
-    // What every job reads first. The profile may come from the same settings.
+    // What every job reads first.
     await readExtractionSettings();
-    connectionProfileId = await resolveExtractionProfileId(chat, ctx);
+    connectionProfileId = await resolveChatExtractionProfileId(chat);
   } catch (error) {
     const refusal = damagedMemorySettingRefusal(error);
     if (!refusal) throw error;
@@ -84,7 +82,7 @@ async function prepareExtraction(
     logger.warn('[Chats v1] No connection profile for memory extraction', { userId: ctx.user.id, chatId });
     return {
       ok: false,
-      response: badRequest('No connection profile available for memory extraction. Give a seat a profile or set a cheap LLM profile in settings.'),
+      response: badRequest(NO_PROFILE_TO_EXTRACT_WITH),
     };
   }
 
@@ -212,10 +210,10 @@ export async function handleExtractMemoriesDryRun(
   ctx: RequestContext,
 ): Promise<ApiResponse> {
   const { user } = ctx;
-  const connectionProfileId = await resolveExtractionProfileId(chat, ctx);
+  const connectionProfileId = await resolveChatExtractionProfileId(chat);
 
   if (!connectionProfileId) {
-    return badRequest('No connection profile available for memory extraction. Give a seat a profile or set a cheap LLM profile in settings.');
+    return badRequest(NO_PROFILE_TO_EXTRACT_WITH);
   }
 
   // Bounded turn-parallelism. Defaults to 4: enough to give a noticeable

@@ -6,14 +6,14 @@
  *
  * End to end against mocked repositories: only the model call
  * (`executeCheapLLMTask`) and admission (`admitCandidate`) are stubbed. Also
- * pins the profile resolution (a seat's profile first, then the cheap
+ * pins the profile resolution (a live seat's profile first, then the default
  * profile) and the NDJSON stream (`candidate` events carry `decision` /
  * `extractionPass`; both fold passes report a `fold` event).
  */
 
 import { handleExtractMemoriesDryRun } from '@/server/routes/v1/chats/[id]/actions/memories';
-import { getRepositories } from '@/lib/repositories/factory';
-import { getInstanceSettings } from '@/lib/instance-settings';
+import { useFakeRepositories } from '../../helpers/fake-repositories';
+import { defaultInstanceSettings, getInstanceSettings } from '@/lib/instance-settings';
 import { executeCheapLLMTask } from '@/lib/memory/cheap-llm-tasks/core-execution';
 import { admitCandidate } from '@/lib/memory/admission';
 import { readExtractionSettings } from '@/lib/memory/settings';
@@ -30,7 +30,6 @@ jest.mock('@/lib/logger', () => {
   });
   return { logger: makeLogger() };
 });
-jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }));
 jest.mock('@/lib/instance-settings', () => ({
   ...jest.requireActual('@/lib/instance-settings'),
   getInstanceSettings: jest.fn(),
@@ -64,8 +63,6 @@ jest.mock('@/lib/concierge/resolver', () => ({
   resolveConciergeSettings: jest.fn(() => ({ failoverAllowed: false, routeDirect: false, source: 'off-duty' })),
 }));
 
-const mockGetRepos = getRepositories as jest.Mock;
-
 const SEAT = {
   id: 'p-1',
   type: 'CHARACTER',
@@ -86,28 +83,25 @@ function profile(id: string) {
   return { id, provider: 'OPENAI', modelName: 'm' };
 }
 
-function buildCtx(project: Record<string, unknown> | null) {
-  const projectsFindById = jest.fn(async () => project);
-  jest.mocked(getInstanceSettings).mockResolvedValue({ cheapLLMSettings: { defaultCheapProfileId: 'prof-cheap' } } as never);
-  const repos = {
+const PROFILES = [profile('prof-first'), profile('prof-seat'), { ...profile('prof-default'), isDefault: true }];
+
+function buildCtx(project: Record<string, unknown> | null, profiles: object[] = PROFILES) {
+  jest.mocked(getInstanceSettings).mockResolvedValue(defaultInstanceSettings());
+  const fake = useFakeRepositories({
     disguiseTimeline: { findByChatId: async () => [] },
     connections: {
-      findById: jest.fn(async (id: string) => profile(id)),
-      findAll: jest.fn(async () => []),
+      findById: async (id) => profile(id) as never,
+      findAll: async () => profiles as never,
+      findAllOrThrow: async () => profiles as never,
     },
-    chats: {
-      findById: jest.fn(),
-      getMessages: jest.fn(async () => MESSAGES),
-    },
-    chatSceneCloses: { findByChatId: jest.fn(async () => []) },
-    memories: { findStoredRowsByChatId: jest.fn(async () => []) },
-    characters: { findById: jest.fn(async () => ({ id: 'char-1', name: 'Ada', pronouns: null })) },
-    projects: { findById: projectsFindById },
-  };
-  // The extraction context reads through the factory; the action's own
-  // profile lookup reads through the request context. Same repositories.
-  mockGetRepos.mockReturnValue(repos);
-  return { ctx: { user: { id: 'u1' }, repos } as never, repos, projectsFindById };
+    chats: { getMessages: async () => MESSAGES as never },
+    chatSceneCloses: { findByChatId: async () => [] },
+    memories: { findStoredRowsByChatId: async () => [] },
+    characters: { findById: async () => ({ id: 'char-1', name: 'Ada', pronouns: null }) as never },
+    projects: { findById: async () => project as never },
+  });
+  const ctx = { user: { id: 'u1' }, repos: fake.container } as never;
+  return { ctx, repos: fake.mocks, projectsFindById: fake.mocks.projects.findById };
 }
 
 async function readEvents(response: Response): Promise<Array<Record<string, any>>> {
@@ -199,7 +193,7 @@ describe('handleExtractMemoriesDryRun — project context (bug 230)', () => {
 describe('handleExtractMemoriesDryRun — profile and stream', () => {
   const req = new Request('http://localhost/api/v1/chats/chat-1?action=extract-memories-dry-run&concurrency=2');
 
-  it('runs on a seat profile first, without consulting the cheap profile', async () => {
+  it('runs on the profile of a seat first, and not on the default one', async () => {
     const { ctx, repos } = buildCtx(null);
     const chat = { id: 'chat-1', participants: [{ ...SEAT, connectionProfileId: 'prof-seat' }] };
 
@@ -207,23 +201,22 @@ describe('handleExtractMemoriesDryRun — profile and stream', () => {
     await readEvents(response as unknown as Response);
 
     expect(repos.connections.findById).toHaveBeenCalledWith('prof-seat');
-    expect(repos.connections.findById).not.toHaveBeenCalledWith('prof-cheap');
+    expect(repos.connections.findById).not.toHaveBeenCalledWith('prof-default');
   });
 
-  it('falls back to the cheap profile when no seat names one', async () => {
+  it('falls back to the default profile when no seat names one', async () => {
     const { ctx, repos } = buildCtx(null);
     const chat = { id: 'chat-1', participants: [SEAT] };
 
     const response = await handleExtractMemoriesDryRun(req, 'chat-1', chat as never, ctx);
     await readEvents(response as unknown as Response);
 
-    expect(repos.connections.findById).toHaveBeenCalledWith('prof-cheap');
+    expect(repos.connections.findById).toHaveBeenCalledWith('prof-default');
   });
 
-  it('refuses when neither a seat nor the cheap settings name a profile', async () => {
-    const { ctx } = buildCtx(null);
-    jest.mocked(getInstanceSettings).mockResolvedValue({ cheapLLMSettings: {} } as never);
-    const chat = { id: 'chat-1', participants: [SEAT] };
+  it('refuses when there is no profile, also for a seat whose profile is gone', async () => {
+    const { ctx } = buildCtx(null, []);
+    const chat = { id: 'chat-1', participants: [{ ...SEAT, connectionProfileId: 'prof-seat' }] };
 
     const response = await handleExtractMemoriesDryRun(req, 'chat-1', chat as never, ctx);
     expect(response.status).toBe(400);

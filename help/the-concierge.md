@@ -47,7 +47,7 @@ This is the normal mode. The chat uses its own provider. If that provider refuse
 
 ### Unmoderated
 
-The chat uses the uncensored desk for everything: replies, background tasks (memory extraction, titles, summaries, scene tracking, story backgrounds) and pictures. Image prompts are written candidly. Nothing is classified, because there is nothing left to decide.
+The chat uses the uncensored desk for everything: replies, background tasks (memory extraction, titles, summaries, scene tracking, story backgrounds) and pictures. This includes the background tasks you start yourself, such as **Use automatic naming**, **Rebuild Summary…** and **Re-extract Memories**. Image prompts are written candidly. Nothing is classified, because there is nothing left to decide.
 
 A chat gets here in one of two ways, and the sidebar text says which:
 

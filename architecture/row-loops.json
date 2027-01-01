@@ -84,7 +84,6 @@
     "lib/memory/admission/update-memory.ts": 3,
     "lib/memory/commonplace-mirror.ts": 2,
     "lib/memory/consolidation.ts": 3,
-    "lib/memory/extraction/context.ts": 1,
     "lib/memory/extraction/cursor-bundle.ts": 1,
     "lib/memory/extraction/cursors.ts": 3,
     "lib/memory/index-store/memory-index.ts": 2,

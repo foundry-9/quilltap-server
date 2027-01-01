@@ -9,7 +9,6 @@
  * past its cursor, `episode-fold` only folded history (bug 232).
  */
 
-jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }))
 jest.mock('@/lib/instance-settings', () => ({ getMemoryExtractionModeSettings: jest.fn() }))
 jest.mock('@/lib/memory/cheap-llm-tasks/core-execution', () => ({ executeCheapLLMTask: jest.fn() }))
 jest.mock('@/lib/memory/admission', () => require('../../../../helpers/admission-mock').admissionModuleMock())
@@ -19,7 +18,6 @@ jest.mock('@/lib/logger', () => {
 })
 
 import { SINGLE_USER_ID } from '@/lib/auth/single-user-id'
-import { getRepositories } from '@/lib/repositories/factory'
 import { getMemoryExtractionModeSettings } from '@/lib/instance-settings'
 import { executeCheapLLMTask } from '@/lib/memory/cheap-llm-tasks/core-execution'
 import {
@@ -33,11 +31,11 @@ import {
   FOLD_CATCHUP_IDLE_MS,
 } from '@/lib/memory/extraction'
 import type { MessageEvent } from '@/lib/schemas/types'
+import { useFakeRepositories, type FakeRepositories } from '../../../../helpers/fake-repositories'
 import { makeExtractionContext, seatMessage, type TestSeat } from '../../../../helpers/extraction-context'
 
 type AnyRecord = Record<string, unknown>
 
-const mockRepos = getRepositories as jest.Mock
 const mockMode = getMemoryExtractionModeSettings as jest.Mock
 const mockExecute = jest.mocked(executeCheapLLMTask)
 
@@ -72,18 +70,17 @@ function chatRow(over: AnyRecord = {}): AnyRecord {
 let chats: AnyRecord[]
 let messages: MessageEvent[]
 let cursorMap: Map<string, AnyRecord>
+let repos: FakeRepositories
 
 function primeRepos(chatList: AnyRecord[], all: MessageEvent[], cursors: Record<string, AnyRecord> = {}) {
   chats = chatList
   messages = all
   cursorMap = new Map(Object.entries(cursors))
-  mockRepos.mockReturnValue({
-    chats: {
-      findAll: jest.fn(async () => chats),
-      getMessages: jest.fn(async () => messages),
-    },
-    memoryExtractionCursors: { findAllByChat: jest.fn(async () => cursorMap) },
-    memories: { findByCharacterAndSourceMessageIds: jest.fn(async () => []), addRelatedMemoryIds: jest.fn(async () => []) },
+  repos = useFakeRepositories({
+    chats: { findAll: async () => chats as never, getMessages: async () => messages },
+    connections: { findAllOrThrow: async () => [{ id: 'prof-0' }, { id: 'prof-1', isDefault: true }] as never },
+    memoryExtractionCursors: { findAllByChat: async () => cursorMap as never },
+    memories: { findByCharacterAndSourceMessageIds: async () => [], addRelatedMemoryIds: async () => [] as never },
   })
 }
 
@@ -183,12 +180,25 @@ describe("findFoldCatchupCandidates('other-fold')", () => {
     mockMode.mockResolvedValue({ otherPass: 'turn', perTurnOtherFloor: 0.75, foldCandidatesPerSubject: 3 })
     primeRepos([chatRow()], history(4))
     expect((await findFoldCatchupCandidates('other-fold', { now: NOW })).candidates).toHaveLength(0)
-    expect(mockRepos().chats.findAll).not.toHaveBeenCalled()
+    expect(repos.mocks.chats.findAll).not.toHaveBeenCalled()
   })
 
-  it('skips a chat with no connection profile on any seat', async () => {
-    primeRepos([chatRow({ participants: [{ id: 'p-ai', type: 'CHARACTER', characterId: 'char-1' }] })], history(4))
+  it('passes over a seat whose profile is gone, and then takes the default profile', async () => {
+    const seat = (connectionProfileId: string) => ({ id: connectionProfileId, type: 'CHARACTER', status: 'active', characterId: 'char-1', controlledBy: 'llm', connectionProfileId })
+    const queuedOn = async (...ids: string[]) => {
+      primeRepos([chatRow({ participants: ids.map(seat) })], history(4))
+      return (await findFoldCatchupCandidates('other-fold', { now: NOW })).candidates.map(c => c.connectionProfileId)
+    }
+    await expect(queuedOn('gone', 'prof-0')).resolves.toEqual(['prof-0'])
+    await expect(queuedOn('gone')).resolves.toEqual(['prof-1'])
+  })
+
+  it('selects nothing when there is no profile, and fails when the profiles cannot be read', async () => {
+    primeRepos([chatRow()], history(4))
+    repos.mocks.connections.findAllOrThrow.mockResolvedValue([])
     expect((await findFoldCatchupCandidates('other-fold', { now: NOW })).candidates).toHaveLength(0)
+    repos.failReads('connections', 'findAllOrThrow')
+    await expect(findFoldCatchupCandidates('other-fold', { now: NOW })).rejects.toMatchObject({ code: 'READ_FAILED' })
   })
 
   it('bounds the sweep and reports the overflow', async () => {
@@ -207,8 +217,8 @@ describe("findFoldCatchupCandidates('other-fold')", () => {
       cursors: new Map([['chat-1', { 'other-fold': 'h3' }]]),
     })
     expect(sel.candidates.map(c => c.anchorMessageId)).toEqual(['h4'])
-    expect(mockRepos().chats.findAll).not.toHaveBeenCalled()
-    expect(mockRepos().memoryExtractionCursors.findAllByChat).not.toHaveBeenCalled()
+    expect(repos.mocks.chats.findAll).not.toHaveBeenCalled()
+    expect(repos.mocks.memoryExtractionCursors.findAllByChat).not.toHaveBeenCalled()
   })
 })
 
@@ -247,8 +257,8 @@ describe("findFoldCatchupCandidates('episode-fold')", () => {
     const sel = await findFoldCatchupCandidates('episode-fold', { now: NOW, chats: shared as never })
 
     expect(sel.candidates.map(c => c.anchorMessageId)).toEqual(['h3'])
-    expect(mockRepos().chats.getMessages).not.toHaveBeenCalled()
-    expect(mockRepos().chats.findAll).not.toHaveBeenCalled()
+    expect(repos.mocks.chats.getMessages).not.toHaveBeenCalled()
+    expect(repos.mocks.chats.findAll).not.toHaveBeenCalled()
   })
 })
 

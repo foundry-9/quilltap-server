@@ -22,9 +22,10 @@ import { isHelpLikeChatType } from '@/lib/schemas/chat.types'
 import type { ChatMetadata, MessageEvent } from '@/lib/schemas/types'
 import type { ExtractionCursorMap, FoldCursorPass } from '@/lib/schemas/memory-extraction-cursor.types'
 import { getMemoryExtractionModeSettings } from '@/lib/instance-settings'
+import { anchorProfileFor } from '@/lib/llm/chat-background-model'
 import { logger } from '@/lib/logger'
 import { loadChatMessageEvents } from '@/lib/services/chat-message/turn-transcript'
-import { pickExtractionConnectionProfileId, type ExtractionContext } from './context'
+import type { ExtractionContext } from './context'
 import { runFoldPass, type FoldResult } from './fold'
 import { messagesPastCursor } from './window'
 import { emptyPassResult } from './run'
@@ -159,6 +160,10 @@ export async function findFoldCatchupCandidates(
   // A chat that has never folded has no episode backlog.
   if (pass === 'episode-fold') prefiltered = prefiltered.filter(c => (c.summaryAnchorMessageIds?.length ?? 0) > 0)
 
+  // Read once for all the chats. A failed read ends the selection: a job for a
+  // profile that is gone would fail, and the sweep would queue it again daily.
+  const profiles = prefiltered.length > 0 ? await repos.connections.findAllOrThrow() : []
+
   const candidates: FoldCatchupCandidate[] = []
   let deferred = 0
   for (const chat of prefiltered) {
@@ -188,9 +193,9 @@ export async function findFoldCatchupCandidates(
         continue
       }
     }
-    const connectionProfileId = pickExtractionConnectionProfileId(chat)
+    const connectionProfileId = anchorProfileFor(chat, profiles)?.id
     if (!connectionProfileId) {
-      logger.debug('[FoldCatchup] No connection profile on any seat; skipping chat', { chatId: chat.id, pass })
+      logger.debug('[FoldCatchup] There is no connection profile; skipping chat', { chatId: chat.id, pass })
       continue
     }
     candidates.push({ chatId: chat.id, userId: SINGLE_USER_ID, anchorMessageId, connectionProfileId })

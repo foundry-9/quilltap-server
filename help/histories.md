@@ -67,7 +67,7 @@ A project's history is seen only in that project's chats. A group's history foll
 
 Open the Settings page and find the **Running Histories** card in the Context & Memory group.
 
-- **Drafting profile.** The model that reads conversations for each history, drafts a closed scene's items, and proposes standing facts. The default, **Each chat's own profile**, uses the model the chat's characters run on.
+- **Drafting profile.** The model that reads conversations for each history, drafts a closed scene's items, and proposes standing facts. The default, **Each chat's own profile**, uses the model the chat's characters run on, or your default connection profile if none of theirs still exists.
 - **Keep each history's standing facts under.** A soft limit on the length of each history's standing facts, in words. The default is 1,000. Proposals are asked to stay under it, and the **History** card warns when a file is over it.
 - **Show up to … recent entries.** How many entries the Recent History list carries at the start of a chat. The default is 5. Entries filed together count as one. Set it to 0 to turn the list off.
 

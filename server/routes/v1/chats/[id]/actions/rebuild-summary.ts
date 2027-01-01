@@ -20,6 +20,7 @@ import { badRequest, conflict, serverError, successResponse, type ApiResponse } 
 import { ROOM_FINISHING_MESSAGE, whatKeepsRoomBusy } from '@/lib/chat/room-busy';
 import { withdrawContextSummary } from '@/lib/chat/context-summary';
 import { enqueueContextSummary } from '@/lib/background-jobs/queue-service';
+import { resolveChatBackgroundModel } from '@/lib/llm/chat-background-model';
 import { publishRealtime } from '@/lib/realtime/bus';
 import type { RequestContext } from '@/lib/api/middleware';
 import type { ChatMetadata } from '@/lib/schemas/types';
@@ -31,7 +32,7 @@ import type { ChatMetadata } from '@/lib/schemas/types';
 export async function handleRebuildSummary(
   chatId: string,
   chat: ChatMetadata,
-  { repos }: RequestContext
+  _ctx: RequestContext
 ): Promise<ApiResponse> {
   try {
     // An autonomous room in flight owns its own summary cadence; pulling the
@@ -44,19 +45,11 @@ export async function handleRebuildSummary(
       return conflict(busy === 'running' ? 'Pause the room before rebuilding its summary.' : ROOM_FINISHING_MESSAGE);
     }
 
-    const availableProfiles = await repos.connections.findAll();
-    if (availableProfiles.length === 0) {
-      return badRequest('No connection profiles available');
-    }
-
-    // Same profile precedence as regenerate-title: the cast's own profile when
-    // it has one, otherwise whatever is first. The cheap-LLM resolver derives
-    // the summariser from it.
-    const characterParticipant = chat.participants.find((p) => p.type === 'CHARACTER');
-    const participantProfile = characterParticipant?.connectionProfileId
-      ? availableProfiles.find((p) => p.id === characterParticipant.connectionProfileId)
-      : undefined;
-    const connectionProfile = participantProfile ?? availableProfiles[0];
+    // Settled before anything is withdrawn: with no profile, or with one or a
+    // setting that cannot be read, no job could write the summary again.
+    const model = await resolveChatBackgroundModel(chat, 'summary');
+    if (!model.ok) return badRequest(model.message);
+    const connectionProfileId = model.anchor.id;
 
     // Everything goes before the job is queued: a rebuild that is slow or fails
     // must not leave the old summary for a character to read.
@@ -69,7 +62,7 @@ export async function handleRebuildSummary(
 
     const jobId = await enqueueContextSummary({
       chatId,
-      connectionProfileId: connectionProfile.id,
+      connectionProfileId,
       forceRegenerate: false,
     });
 
@@ -78,7 +71,7 @@ export async function handleRebuildSummary(
     logger.info('[Chats v1] Context summary cleared for rebuild', {
       chatId,
       jobId,
-      connectionProfileId: connectionProfile.id,
+      connectionProfileId,
     });
 
     return successResponse({ success: true, jobId });
