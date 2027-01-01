@@ -91,7 +91,7 @@ Also left out on purpose:
 | Id | Severity | Title | Site | Evidence | Phase |
 |---|---|---|---|---|---|
 | L054 (#1180) | high | A job whose writes fail can undo another job's completion or claim, so that job runs twice | `lib/background-jobs/host/job-dispatcher.ts`: `applyPartition`, `applyWritesAtomically`, `handleChildJobResult`, `pumpClaim` | run (the claim, and the pause of a failed room); the completion half struck: its test passes | S3.P1; made impossible by S3.P18 |
-| L055 | low | An Inform that was not stored leaves its record in the transcript | `server/routes/v1/chats/[id]/actions/inform.ts`: `handleInform`; `lib/database/repositories/chat-informs.repository.ts`: `createBatch` | traced | S3.P2 |
+| L055 (#1611) | low | An Inform that was not stored leaves its record in the transcript | `server/routes/v1/chats/[id]/actions/inform.ts`: `handleInform`; `lib/database/repositories/chat-informs.repository.ts`: `createBatch` | traced | S3.P2 |
 | L360 (#1298) | medium | Data a plugin saves for a character comes back as JSON text instead of the value that was saved | `lib/database/repositories/character-plugin-data.repository.ts` | run | S3.P25 |
 
 ### Further candidates, not verified
@@ -946,3 +946,24 @@ What changes for a caller: a write is refused in a dry scope, where only the rep
 A unique index that is missing is made on a table's first access, in a unit of work, which a dry scope refuses. The start-up check (`verifyStructuralTables`) makes that access for every table before any dry run. If it failed there, a read in a dry scope fails or answers empty until the next access outside one.
 
 Left as it is: the cached chunks of a store are dropped after the unit returns, and not in `afterCommit`. While this was written, a callback inside a job's transaction would have run at the same moment, with a warning. Since S3.P4 holds such callbacks until the commit, the drops can move there.
+
+### S3.P2 — 2027-01-01
+
+L055 was reproduced on a real instance: with the second row refused by a trigger, the transcript kept the record, and the first character's row was stored without the others. It is fixed as §6 describes it: one `insertMany` for the batch, the record after it under an id the rows already carry, and `clearRecordMessage` when the record cannot be posted. Nothing was struck.
+
+The case of a record that cannot be posted passed before the change, as expected: the informs delivered then, too, and named no record. It is kept as a guard on the new order.
+
+Departures:
+
+- **Posting an Inform and withdrawing one run one at a time per chat** (`createKeyedLock('chats.informs')`). With the rows first there is a moment when another window can list the batch and withdraw it before its record exists. The withdrawal then found no record to delete, and the record was posted for an Inform that was gone. A test shows it without the lock. A request that waits is not dropped, and the wait is that of the two writes before it.
+- **When the record cannot be posted, the route publishes the `chats` hint itself.** The record's message was the only thing that did, so the chip of another window did not learn of the batch.
+- **A failure to clear the id is logged and not thrown.** An error would have the operator send the same Inform again. A withdrawal of such a batch works, but a `.qtap` import leaves its rows out, as it does for any row whose record is missing.
+- **`rules/salon-turn.md` states the order**, which §6 did not ask for.
+- **Two unit suites changed.** The route's suite uses `fakeRepositories`. The case for the `permanent` flag stubbed `create`, which `createBatch` no longer calls; it is now in the integration test.
+
+Left:
+
+- A server that stops between the two steps leaves rows that name a record that was never posted. The informs deliver and can be withdrawn; an import leaves them out, as above. S3.P16 (`addMessageSync`) makes one unit of both possible.
+- A record whose line is stored and whose chat counters then fail is reported as not posted, as before. It stays in the transcript with no row naming it, so a withdrawal does not remove it. S3.P16 puts the line and the counters in one unit.
+- `markConsumed`, `deletePendingByBatch` and `deletePendingForParticipant` still write row by row: S3.P15.
+- The same order of steps, a line in the transcript before the act it reports, was looked for where a route, a job or a service posts a Staff line for a write of its own. Two places have it, both for a turn that is passed: `skipUserTurn` in `server/routes/v1/chats/[id]/actions/turn.ts` and `closePass` in `lib/services/chat-message/turn-outcome.service.ts` post the Host's line before the cycle is written. They are not changed here. A disguise (`lib/disguises/wear.ts`) posts first too, and takes its line back when the row is refused.

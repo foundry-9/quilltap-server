@@ -149,6 +149,8 @@ export interface InformRecordParams {
    * verified every id against the chat's current participants.
    */
   targetParticipantIds: string[] | null;
+  /** The id the message is posted under, for a caller whose rows already name it. */
+  messageId?: string;
 }
 
 /**
@@ -188,7 +190,7 @@ export async function postInformRecord(
       return null;
     }
 
-    const messageId = randomUUID();
+    const messageId = params.messageId ?? randomUUID();
     const now = new Date().toISOString();
 
     // Same normalization as the ad-hoc announcer: "public" has exactly one

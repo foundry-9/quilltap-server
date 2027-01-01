@@ -179,8 +179,9 @@ export class ChatInformsRepository extends AbstractBaseRepository<ChatInform> {
 
   /**
    * Mint one batch: a fresh `batchId` and one row per target, all carrying the
-   * same body. `permanent` makes it a standing inform for this chat. Returns
-   * the created rows.
+   * same body. `permanent` makes it a standing inform for this chat. Every row
+   * is validated first and all are written in one transaction, so a batch is
+   * stored whole or not at all. Returns the created rows.
    */
   async createBatch(params: {
     chatId: string;
@@ -191,31 +192,54 @@ export class ChatInformsRepository extends AbstractBaseRepository<ChatInform> {
   }): Promise<ChatInform[]> {
     const permanent = params.permanent === true;
     const batchId = randomUUID();
-    const created: ChatInform[] = [];
-    for (const participantId of params.participantIds) {
-      const row = await this.create({
-        chatId: params.chatId,
-        batchId,
-        participantId,
-        contentMarkdown: params.contentMarkdown,
-        recordMessageId: params.recordMessageId ?? null,
-        permanent,
-        consumedAt: null,
-        consumedByMessageId: null,
-      });
-      created.push(row);
-    }
+    return this.safeWrite(
+      async () => {
+        const now = this.getCurrentTimestamp();
+        const rows = params.participantIds.map((participantId) => this.validate({
+          id: this.generateId(),
+          chatId: params.chatId,
+          batchId,
+          participantId,
+          contentMarkdown: params.contentMarkdown,
+          recordMessageId: params.recordMessageId ?? null,
+          permanent,
+          createdAt: now,
+          updatedAt: now,
+          consumedAt: null,
+          consumedByMessageId: null,
+        }));
 
-    logger.debug('Inform batch created', {
+        const collection = await this.getCollection();
+        await collection.insertMany(rows);
+
+        logger.debug('Inform batch created', {
+          collection: 'chat_informs',
+          chatId: params.chatId,
+          batchId,
+          targetCount: rows.length,
+          recordMessageId: params.recordMessageId ?? null,
+          permanent,
+        });
+
+        return rows;
+      },
+      'Error creating inform batch',
+      { chatId: params.chatId, batchId, targetCount: params.participantIds.length },
+    );
+  }
+
+  /**
+   * The batch's record could not be posted: its rows name no message, rather
+   * than one that is not there. Returns how many rows were changed.
+   */
+  async clearRecordMessage(batchId: string): Promise<number> {
+    const count = await this.updateMany({ batchId } as TypedQueryFilter<ChatInform>, { recordMessageId: null });
+    logger.debug('Inform batch left without a record message', {
       collection: 'chat_informs',
-      chatId: params.chatId,
       batchId,
-      targetCount: created.length,
-      recordMessageId: params.recordMessageId ?? null,
-      permanent,
+      count,
     });
-
-    return created;
+    return count;
   }
 
   /**

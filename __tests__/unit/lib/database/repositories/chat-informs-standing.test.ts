@@ -10,7 +10,9 @@
  *     standing.
  *   - Withdrawal deletes every row of a standing batch, but still keeps a
  *     consumed one-shot row (a swipe's anchor).
- *   - `createBatch` writes the flag, defaulting to a one-shot.
+ *
+ * That `createBatch` writes the flag, and defaults to a one-shot, is shown on a
+ * real database in `inform-not-stored.integration.test.ts`.
  */
 
 jest.mock('@/lib/logger', () => {
@@ -111,17 +113,5 @@ describe('ChatInformsRepository — standing informs', () => {
     await repo.deletePendingByBatch('batch-x')
 
     expect(deleted).toEqual(['oneshot-old'])
-  })
-
-  it('writes the flag on createBatch, defaulting to a one-shot', async () => {
-    const repo = new ChatInformsRepository()
-    const create = jest.fn(async (data: Record<string, unknown>) => ({ ...row(), ...data }))
-    repo.create = create as never
-
-    await repo.createBatch({ chatId: CHAT, contentMarkdown: 'x', participantIds: [SEAT] })
-    await repo.createBatch({ chatId: CHAT, contentMarkdown: 'x', participantIds: [SEAT], permanent: true })
-
-    expect(create.mock.calls[0][0]).toMatchObject({ permanent: false })
-    expect(create.mock.calls[1][0]).toMatchObject({ permanent: true })
   })
 })

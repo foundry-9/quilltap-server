@@ -38,9 +38,9 @@ export const ChatInformSchema = z.object({
   /** Exactly what the operator typed. Delivered verbatim; never framed. */
   contentMarkdown: z.string(),
   /**
-   * The Host transcript message documenting the post. Nullable so a
-   * record-write failure (the announcer convention: errors never propagate)
-   * cannot orphan the batch.
+   * The Host transcript message documenting the post. The rows are stored
+   * first and already carry its id; null when the record could then not be
+   * posted (the announcer convention: errors never propagate).
    */
   recordMessageId: UUIDSchema.nullable().optional(),
   /**

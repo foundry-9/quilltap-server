@@ -10,13 +10,16 @@
  *
  * The transcript keeps a record — a Host message carrying exactly what was
  * typed, public when everyone was targeted and whispered to the targets
- * otherwise. The record is for the operator; it never reaches a model.
+ * otherwise. The record is for the operator; it never reaches a model. It is
+ * posted after the rows are stored, so the transcript never shows an Inform
+ * that nobody will get.
  *
  * POST /api/v1/chats/[id]?action=inform
  * POST /api/v1/chats/[id]?action=cancel-inform
  * GET  /api/v1/chats/[id]?action=informs
  */
 
+import { randomUUID } from 'node:crypto';
 import { logger } from '@/lib/logger';
 import { badRequest, created, notFound, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { refuseSeatlessOperatorPost } from '@/lib/api/operator-seat';
@@ -24,8 +27,16 @@ import { postInformRecord } from '@/lib/services/announcer/writer';
 import { resolveAnnouncementAudience } from '@/lib/services/announcer/audience';
 import { publishRealtime } from '@/lib/realtime/bus';
 import { getErrorMessage } from '@/lib/error-utils';
+import { createKeyedLock } from '@/lib/utils/keyed-lock';
 import { informSchema, cancelInformSchema } from '@/lib/api/contract/schemas/chats';
 import type { RequestContext } from '@/lib/api/middleware';
+
+/**
+ * Per chat: storing a batch and posting its record is one step, and so is a
+ * withdrawal. A withdrawal that came between the two would find no record to
+ * delete, and the record would then be posted for an Inform that is gone.
+ */
+const oneInformChangeAtATime = createKeyedLock('chats.informs');
 
 /**
  * A seat that can be informed: a character still in the room, whose turns an
@@ -107,30 +118,29 @@ export async function handleInform(
   const coversEveryone = participantIds.length === eligibleIds.length;
   const recordTargets = coversEveryone ? null : participantIds;
 
-  const message = await postInformRecord({
-    chatId,
-    contentMarkdown: validated.contentMarkdown,
-    targetParticipantIds: recordTargets,
-  });
-
-  if (!message) {
-    // A lost record must not cost the operator the batch — the informs still
-    // deliver; only the transcript's note of them is missing.
-    logger.warn('[Chats v1] Inform record could not be posted — continuing', {
+  const { batchId, message } = await oneInformChangeAtATime(chatId, async () => {
+    // The rows are what the characters receive, so they come first, naming the
+    // record they are about to have. If they cannot be stored, this throws and
+    // the transcript says nothing.
+    const recordMessageId = randomUUID();
+    const [{ batchId }] = await repos.chatInforms.createBatch({
       chatId,
-      targetCount: participantIds.length,
+      contentMarkdown: validated.contentMarkdown.trim(),
+      participantIds,
+      recordMessageId,
+      permanent: validated.permanent,
     });
-  }
 
-  const rows = await repos.chatInforms.createBatch({
-    chatId,
-    contentMarkdown: validated.contentMarkdown.trim(),
-    participantIds,
-    recordMessageId: message?.id ?? null,
-    permanent: validated.permanent,
+    const message = await postInformRecord({
+      chatId,
+      contentMarkdown: validated.contentMarkdown,
+      targetParticipantIds: recordTargets,
+      messageId: recordMessageId,
+    });
+    if (!message) await keepInformsWithoutRecord(repos, chatId, batchId);
+
+    return { batchId, message };
   });
-
-  const batchId = rows[0]?.batchId ?? null;
 
   logger.info('[Chats v1] Inform posted', {
     chatId,
@@ -148,6 +158,31 @@ export async function handleInform(
     permanent: validated.permanent,
     message,
   });
+}
+
+/**
+ * A lost record must not cost the operator the batch: the informs still
+ * deliver, and only the transcript's note of them is missing. Nothing here
+ * throws, because an error would tell the operator to send them again.
+ */
+async function keepInformsWithoutRecord(
+  repos: RequestContext['repos'],
+  chatId: string,
+  batchId: string,
+): Promise<void> {
+  logger.warn('[Chats v1] Inform record could not be posted — continuing', { chatId, batchId });
+  try {
+    await repos.chatInforms.clearRecordMessage(batchId);
+  } catch (error) {
+    logger.warn('[Chats v1] Informs still name a record that was not posted', {
+      chatId,
+      batchId,
+      error: getErrorMessage(error),
+    });
+  }
+  // No message was posted, so nothing else fires the hint that refreshes the
+  // composer's chip.
+  publishRealtime('chats', chatId);
 }
 
 /**
@@ -208,6 +243,14 @@ export async function handleCancelInform(
   const body = await req.json();
   const { batchId } = cancelInformSchema.parse(body);
 
+  return oneInformChangeAtATime(chatId, () => withdrawBatch(chatId, batchId, repos));
+}
+
+async function withdrawBatch(
+  chatId: string,
+  batchId: string,
+  repos: RequestContext['repos'],
+): Promise<ApiResponse> {
   const rows = await repos.chatInforms.findByBatchId(batchId);
   if (rows.length === 0) {
     return notFound('Inform batch');

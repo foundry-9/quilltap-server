@@ -9,16 +9,15 @@
  * passage. Each of those is pinned down below.
  */
 
+import type { FakeRepositories } from '@/__tests__/helpers/fake-repositories'
+
 // Uses global jest (not @jest/globals) for proper SWC mock hoisting
 
-jest.mock('@/lib/logger', () => ({
-  logger: {
-    error: jest.fn(),
-    warn: jest.fn(),
-    info: jest.fn(),
-    debug: jest.fn(),
-  },
-}))
+jest.mock('@/lib/logger', () => {
+  const mock: Record<string, jest.Mock> = { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn(), child: jest.fn() }
+  mock.child.mockReturnValue(mock)
+  return { logger: mock }
+})
 
 jest.mock('@/lib/services/announcer/writer', () => ({
   postInformRecord: jest.fn(),
@@ -40,6 +39,7 @@ const {
 const { postInformRecord } = require('@/lib/services/announcer/writer')
 const { resolveAnnouncementAudience } = require('@/lib/services/announcer/audience')
 const { publishRealtime } = require('@/lib/realtime/bus')
+const { fakeRepositories } = require('@/__tests__/helpers/fake-repositories')
 
 const CHAT_ID = '3f1c9f4a-1111-4a2b-9c3d-000000000001'
 const ALICE = '3f1c9f4a-1111-4a2b-9c3d-00000000000a'
@@ -86,11 +86,12 @@ function makeRow(overrides: Record<string, unknown> = {}) {
 
 describe('chats [id] inform actions', () => {
   let ctx: any
+  let fake: FakeRepositories
 
   beforeEach(() => {
     jest.clearAllMocks()
 
-    postInformRecord.mockResolvedValue({ id: RECORD_ID, type: 'message' })
+    postInformRecord.mockImplementation(async ({ messageId }: any) => ({ id: messageId, type: 'message' }))
     // Default: every requested id is a live participant of this chat.
     resolveAnnouncementAudience.mockImplementation(async (_chatId: string, requested: string[] | null) => ({
       targetParticipantIds: requested && requested.length > 0 ? [...new Set(requested)] : null,
@@ -98,25 +99,24 @@ describe('chats [id] inform actions', () => {
       unknownIds: [],
     }))
 
-    ctx = {
-      user: { id: 'user-1' },
-      repos: {
-        chats: {
-          findById: jest.fn().mockResolvedValue(makeChat()),
-          deleteMessagesByIds: jest.fn().mockResolvedValue(1),
-        },
-        chatInforms: {
-          createBatch: jest.fn().mockImplementation(async ({ participantIds }: any) =>
-            participantIds.map((participantId: string, i: number) =>
-              makeRow({ id: `row-${i}`, participantId }),
-            ),
-          ),
-          findPendingBatches: jest.fn().mockResolvedValue([]),
-          findByBatchId: jest.fn().mockResolvedValue([]),
-          deletePendingByBatch: jest.fn().mockResolvedValue(0),
-        },
+    fake = fakeRepositories({
+      chats: {
+        findById: jest.fn().mockResolvedValue(makeChat()),
+        deleteMessagesByIds: jest.fn().mockResolvedValue(1),
       },
-    }
+      chatInforms: {
+        createBatch: jest.fn().mockImplementation(async ({ participantIds }: any) =>
+          participantIds.map((participantId: string, i: number) =>
+            makeRow({ id: `row-${i}`, participantId }),
+          ),
+        ),
+        findPendingBatches: jest.fn().mockResolvedValue([]),
+        findByBatchId: jest.fn().mockResolvedValue([]),
+        deletePendingByBatch: jest.fn().mockResolvedValue(0),
+        clearRecordMessage: jest.fn().mockResolvedValue(2),
+      },
+    })
+    ctx = { user: { id: 'user-1' }, repos: fake.container }
   })
 
   // ==========================================================================
@@ -151,14 +151,18 @@ describe('chats [id] inform actions', () => {
         chatId: CHAT_ID,
         contentMarkdown: BODY,
         participantIds: [ALICE, BOB],
-        recordMessageId: RECORD_ID,
+        recordMessageId: expect.any(String),
         permanent: false,
       })
+      // The record is posted under the id the rows were stored with.
+      const { recordMessageId } = ctx.repos.chatInforms.createBatch.mock.calls[0][0]
       expect(postInformRecord).toHaveBeenCalledWith({
         chatId: CHAT_ID,
         contentMarkdown: BODY,
         targetParticipantIds: null,
+        messageId: recordMessageId,
       })
+      expect(ctx.repos.chatInforms.clearRecordMessage).not.toHaveBeenCalled()
       expect(body.batchId).toBe(BATCH_ID)
       expect(body.targetParticipantIds).toBeNull()
     })
@@ -261,7 +265,7 @@ describe('chats [id] inform actions', () => {
       expect((await res.json()).error).toBe('No LLM-controlled seat to inform.')
     })
 
-    it('still creates the batch when the record cannot be written', async () => {
+    it('keeps the batch when the record cannot be written, and takes the record off its rows', async () => {
       postInformRecord.mockResolvedValue(null)
 
       const res = await handleInform(
@@ -272,11 +276,35 @@ describe('chats [id] inform actions', () => {
       const body = await res.json()
 
       expect(res.status).toBe(201)
-      expect(ctx.repos.chatInforms.createBatch).toHaveBeenCalledWith(
-        expect.objectContaining({ recordMessageId: null }),
-      )
+      expect(ctx.repos.chatInforms.clearRecordMessage).toHaveBeenCalledWith(BATCH_ID)
+      expect(publishRealtime).toHaveBeenCalledWith('chats', CHAT_ID)
       expect(body.message).toBeNull()
       expect(body.batchId).toBe(BATCH_ID)
+    })
+
+    it('reports the batch as sent when the record cannot be taken off its rows either', async () => {
+      postInformRecord.mockResolvedValue(null)
+      fake.failWrite('chatInforms', 'clearRecordMessage')
+
+      const res = await handleInform(
+        makeRequest({ contentMarkdown: BODY, targetParticipantIds: null }),
+        CHAT_ID,
+        ctx,
+      )
+
+      expect(res.status).toBe(201)
+      expect((await res.json()).batchId).toBe(BATCH_ID)
+      expect(publishRealtime).toHaveBeenCalledWith('chats', CHAT_ID)
+    })
+
+    it('posts no record when the batch cannot be stored', async () => {
+      fake.failWrite('chatInforms', 'createBatch')
+
+      await expect(
+        handleInform(makeRequest({ contentMarkdown: BODY, targetParticipantIds: null }), CHAT_ID, ctx),
+      ).rejects.toMatchObject({ code: 'SQLITE_IOERR' })
+
+      expect(postInformRecord).not.toHaveBeenCalled()
     })
   })
 
