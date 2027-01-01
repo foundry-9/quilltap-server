@@ -803,7 +803,7 @@ By hand on the scratch instance: P7 and P15 in the browser; P13 on a store with 
 | Choice | Reason | Overrule before |
 |---|---|---|
 | A wake does not bring back what a person moved out of the archived vault. It passes over a bundled link that is in another store by now and is the row the bundle was made from, and warns with the file and the store it is in. Any other collision of ids fails as before. | The move kept the link's id, so the wake failed for good, and an archived vault does not take the file back. The person chose where the file is. | P8 |
-| A move or copy of several files that failed may write into a store that is frozen, or an archived character's vault, to take back what it had done (`putting-back`), and only with files that are still what it moved or copied. (During the run, 2026-12-31; the owner has been asked whether it may open a frozen store.) | Left undone, a folder is in two stores. If the answer is no, `ARCHIVED_ONLY` in `lib/mount-index/write-through.ts` gets the reason, and the files that stay are named in the error. | P8 |
+| A move or copy of several files that failed may write into a store that is frozen, or an archived character's vault, to take back what it had done (`putting-back`), and only with files that are still what it moved or copied. (During the run, 2026-12-31. The owner's ruling, 2027-01-01: it may open a frozen store, and the store is frozen again afterwards. That is what the scope does: the store's switch is never changed, so it is frozen before, during and after.) | Left undone, a folder is in two stores. | P8 |
 | `properties.json` cannot be deleted from an archived vault or moved out of it. | The wake cannot start without it, and nothing could put it back. | P8 |
 
 ## 9. Outcome

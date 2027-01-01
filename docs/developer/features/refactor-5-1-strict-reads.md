@@ -687,6 +687,18 @@ Flags: B. Needs S1.P4.
 
 This row carries a private fix: private findings: see .claude/plans/. It is never filed as an issue.
 
+### S1.P37 A private fix
+
+Flags: B. Needs S1.P35.
+
+This row carries a private fix: private findings: see .claude/plans/. It is never filed as an issue.
+
+### S1.P38 A private fix
+
+Flags: B W. Needs S1.P35.
+
+This row carries a private fix: private findings: see .claude/plans/. It is never filed as an issue.
+
 2026-12-31: A private fix landed (private findings: see .claude/plans/).
 
 ## 7. Tests and gates
