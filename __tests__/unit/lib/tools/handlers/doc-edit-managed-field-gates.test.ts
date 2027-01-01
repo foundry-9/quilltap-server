@@ -83,21 +83,21 @@ const LINKED_STORE = 'mp-linked';
 function wireRepos() {
   mockGetRepositories.mockReturnValue({
     characters: {
-      findByStorePointerRaw: jest.fn(async (mp: string) =>
-        mp === MY_VAULT ? { id: ME, name: 'Leilani' } : mp === PEER_VAULT ? { id: PEER, name: 'Marguerite' } : null
+      findHoldersOfStores: jest.fn(async ([mountPointId]: readonly string[]) =>
+        mountPointId === MY_VAULT ? [{ id: ME, name: 'Leilani', mountPointId }] : mountPointId === PEER_VAULT ? [{ id: PEER, name: 'Marguerite', mountPointId }] : []
       ),
       findByIdRaw: jest.fn(async (id: string) =>
         id === ME ? { id: ME, characterDocumentMountPointId: MY_VAULT } : null
       ),
     },
     projects: {
-      findByStorePointerRaw: jest.fn(async (mp: string) =>
-        mp === PROJECT_STORE ? { id: 'p1', name: 'The Harbour Book' } : null
+      findHoldersOfStores: jest.fn(async ([mountPointId]: readonly string[]) =>
+        mountPointId === PROJECT_STORE ? [{ id: 'p1', name: 'The Harbour Book', mountPointId }] : []
       ),
     },
     groups: {
-      findByStorePointerRaw: jest.fn(async (mp: string) =>
-        mp === GROUP_STORE ? { id: 'g1', name: 'The Crew' } : null
+      findHoldersOfStores: jest.fn(async ([mountPointId]: readonly string[]) =>
+        mountPointId === GROUP_STORE ? [{ id: 'g1', name: 'The Crew', mountPointId }] : []
       ),
     },
     docMountPoints: { findById: jest.fn(async () => null) },

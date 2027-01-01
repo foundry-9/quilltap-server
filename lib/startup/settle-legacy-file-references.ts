@@ -102,7 +102,7 @@ import {
   type HolderRewriteResult,
   type ReferenceRetargeter,
 } from '@/lib/files/retarget-references';
-import { classifyMount } from '@/lib/mount-index/reach';
+import { classifyMountOrThrow } from '@/lib/mount-index/reach';
 import { getRawMountIndexDatabase, isMountIndexDegraded } from '@/lib/database/backends/sqlite/mount-index-client';
 import {
   contentOfBlob,
@@ -358,16 +358,18 @@ async function itemFolderMounts(
       result.folderStoresSkipped++;
       continue;
     }
-    const owner = await classifyMount(store.id, repos);
+    const owner = await classifyMountOrThrow(store.id);
+    // One archived character keeps the store as it is, whoever else has it.
+    const archived = owner?.holders.find((holder) => holder.archived);
+    if (archived) {
+      result.archivedVaultsSkipped++;
+      logger.info('Left an archived character\'s vault alone; its item pictures keep their ids', {
+        mountPointId: store.id,
+        characterId: archived.id,
+      });
+      continue;
+    }
     if (owner?.scope === 'character') {
-      if (owner.archived) {
-        result.archivedVaultsSkipped++;
-        logger.info('Left an archived character\'s vault alone; its item pictures keep their ids', {
-          mountPointId: store.id,
-          characterId: owner.ownerId,
-        });
-        continue;
-      }
       mounts.push({ mountPointId: store.id, scope: 'character', characterId: owner.ownerId });
     } else {
       mounts.push({ mountPointId: store.id, scope: owner?.scope ?? 'project', characterId: null });

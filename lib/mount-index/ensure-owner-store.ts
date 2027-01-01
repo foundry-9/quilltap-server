@@ -22,6 +22,7 @@ import { PROJECT_OWN_STORE_NAME_PREFIX, isProjectOwnStoreName } from './project-
 import { GROUP_OWN_STORE_NAME_PREFIX, isGroupOwnStoreName } from './group-store-naming';
 import { builtInStoreNames } from './built-in-store-ids';
 import { ensureOfficialStore, findAdoptableLinkedStore, nameOfNewStore } from './ensure-official-store';
+import { holdersOfStores } from './store-holders';
 import { foldStoreName } from './store-names';
 
 /** A project's or group's official store: a plain documents store. */
@@ -45,16 +46,9 @@ const OWN_STORE_NAME = {
  * @throws when that cannot be read
  */
 async function storesHeldByOthers(kind: StoreOwnerKind, ownerId: string, mountPointIds: readonly string[]): Promise<Set<string>> {
-  const repos = getRepositories();
-  const [projects, groups, characters, builtIn] = await Promise.all([
-    repos.projects.findHoldersOfStores(mountPointIds),
-    repos.groups.findHoldersOfStores(mountPointIds),
-    repos.characters.findHoldersOfStores(mountPointIds),
-    builtInStoreNames(),
-  ]);
-  const ofOthers = (holders: typeof projects, of: StoreOwnerKind) => holders.filter(({ id }) => of !== kind || id !== ownerId);
+  const [holders, builtIn] = await Promise.all([holdersOfStores(mountPointIds), builtInStoreNames()]);
   return new Set([
-    ...[...ofOthers(projects, 'project'), ...ofOthers(groups, 'group'), ...characters].map(({ mountPointId }) => mountPointId),
+    ...holders.filter((holder) => holder.kind !== kind || holder.id !== ownerId).map(({ mountPointId }) => mountPointId),
     ...mountPointIds.filter((id) => builtIn.has(id)),
   ]);
 }

@@ -13,6 +13,7 @@
 
 #### Fixes
 
+- When a document store's details cannot be read, a change to the store is refused with a message that says to try again.
 - A character's disguise can no longer be changed, and a chat's summary can no longer be rebuilt, while an autonomous room is still finishing a turn. Before, pausing or stopping the room was enough, although the turn in progress went on, so a reply written under the old name could land after the change. Now a message says that the room is still finishing a turn; try again in a moment.
 - A background job that was interrupted by **Stop Queue** or a crash while the database was locked could stay marked as running for a long time, or until Quilltap was restarted. It is now put right the next time the queue is started.
 - While the daily token budget for autonomous rooms is spent, no run begins and no paused run goes on. Before, every scheduled time and every **Start** or **Resume** still had one more turn played and paid for. A scheduled run is now skipped, and if the room has been opened, the Host says so in it once that day; **Start** and **Resume** give the reason and change nothing. A restart while a resumed room takes its first turn no longer lets the run go on for hours past its time limit. Starting a room by hand several times before a scheduled time uses up that one time only, and the time used by a run that was stopped, failed or reached a limit is shown in full.

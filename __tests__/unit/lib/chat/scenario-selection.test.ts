@@ -40,6 +40,7 @@ import {
   ScenarioRefRefusedError,
 } from '@/lib/chat/scenario-selection'
 import { logger } from '@/lib/logger'
+import { useFakeRepositories } from '../../../helpers/fake-repositories'
 import { makeScenarioStores, type FakeScenarioStores } from '../../../helpers/scenario-stores'
 
 const USER = 'user-1'
@@ -77,6 +78,13 @@ beforeEach(() => {
       { id: 'proj-bare', name: 'Storeless', officialMountPointId: null },
     ],
     groups: [{ id: 'group-1', name: 'The Club', officialMountPointId: GROUP_MOUNT }],
+  })
+  // Whose store it is, is asked of the container.
+  const { characters, projects, groups } = stores.repos
+  useFakeRepositories({
+    characters: { findHoldersOfStores: characters.findHoldersOfStores },
+    projects: { findHoldersOfStores: projects.findHoldersOfStores },
+    groups: { findHoldersOfStores: groups.findHoldersOfStores },
   })
   stores.put(VAULT, 'Scenarios/Tavern.md', '# Tavern\n\nA tavern at dusk.')
   stores.put(PROJECT_MOUNT, 'Scenarios/scene.md', '---\nname: Project Scene\n---\nProject scene.')

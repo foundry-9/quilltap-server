@@ -142,7 +142,7 @@ beforeEach(async () => {
     docMountBlobs: blobs,
     docMountChunks: chunks,
     projects: { findByIdRaw: jest.fn(async () => PROJECT) },
-    characters: { findByStorePointerRawOrThrow: jest.fn(async () => CHARACTER) },
+    characters: { findHoldersOfStores: jest.fn(async () => [{ id: CHARACTER.id, name: CHARACTER.name, mountPointId: STORE, archivedAt: null }]) },
   } as never);
 });
 

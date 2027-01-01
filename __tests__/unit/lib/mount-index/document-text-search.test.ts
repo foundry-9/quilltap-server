@@ -63,7 +63,7 @@ interface RepoOverrides {
   stores?: unknown[]
   nameHits?: unknown[]
   contentHits?: unknown[]
-  characters?: unknown[]
+  characters?: Array<{ id: string; archivedAt: string | null; characterDocumentMountPointId: string }>
   charactersThrow?: boolean
 }
 
@@ -79,9 +79,9 @@ function makeRepos(overrides: RepoOverrides = {}) {
       searchContent: jest.fn(async () => overrides.contentHits ?? []),
     },
     characters: {
-      findAllRaw: jest.fn(async () => {
+      findArchivedVaultIds: jest.fn(async () => {
         if (overrides.charactersThrow) throw new Error('characters table unreadable')
-        return overrides.characters ?? []
+        return (overrides.characters ?? []).flatMap((c) => (c.archivedAt ? [c.characterDocumentMountPointId] : []))
       }),
     },
   }

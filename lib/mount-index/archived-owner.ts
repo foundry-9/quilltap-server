@@ -11,27 +11,27 @@
  */
 
 import { logger } from '@/lib/logger';
-import { getRepositories } from '@/lib/repositories/locator';
-import type { CharacterRow } from '@/lib/schemas/character.types';
 import type { DocMountPoint } from '@/lib/schemas/mount-index.types';
 import { putsIn, storeWriteRefusal, type StoreOwner, type StoreWriteVerb } from './capabilities';
+import { holdersOfStore, type StoreHolder } from './store-holders';
 
 const LOG_CONTEXT = 'mount-index.archived-owner';
 
 /**
  * The archived character whose vault the store is, or null. Where two characters
  * point at one store, one of them archived is enough
- * (`findByStorePointerRawOrThrow` answers that one). Only a store of type
+ * (`holdersOfStore` answers them all). Only a store of type
  * `character` is anybody's vault: the type of an owned one cannot be changed
  * (`updateStore`), so no other store costs a read.
  *
  * @throws when the owner cannot be read: unknown is not awake
  */
-export async function archivedOwnerOf(store: Pick<DocMountPoint, 'id' | 'storeType'>): Promise<CharacterRow | null> {
+export async function archivedOwnerOf(store: Pick<DocMountPoint, 'id' | 'storeType'>): Promise<StoreHolder | null> {
   if (store.storeType !== 'character') return null;
-  const owner = await getRepositories().characters.findByStorePointerRawOrThrow(store.id);
-  logger.debug('Asked whose vault a store is', { context: LOG_CONTEXT, mountPointId: store.id, characterId: owner?.id ?? null, archived: !!owner?.archivedAt });
-  return owner?.archivedAt ? owner : null;
+  const holders = await holdersOfStore(store.id, ['character']);
+  const archived = holders.find((holder) => holder.archived) ?? null;
+  logger.debug('Asked whose vault a store is', { context: LOG_CONTEXT, mountPointId: store.id, characterIds: holders.map(({ id }) => id), archivedId: archived?.id ?? null });
+  return archived;
 }
 
 /** {@link archivedOwnerOf} as the capability flags take it. */

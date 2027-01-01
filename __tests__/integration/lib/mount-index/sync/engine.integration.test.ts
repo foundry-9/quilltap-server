@@ -168,7 +168,7 @@ beforeEach(async () => {
   jest.spyOn(logger, 'debug').mockImplementation(() => {});
   jest.spyOn(logger, 'info').mockImplementation(() => {});
   reindexSingleFileMock.mockClear();
-  ownerMock.mockResolvedValue(null);
+  ownerMock.mockResolvedValue([]);
 
   db = new Database(':memory:');
   db.pragma('foreign_keys = ON');
@@ -178,7 +178,7 @@ beforeEach(async () => {
   links = new DocMountFileLinksRepository();
   const repos = {
     docMountPoints: { findById: async () => store() }, // the writers' guard reads the store's own row
-    characters: { findByStorePointerRawOrThrow: ownerMock },
+    characters: { findHoldersOfStores: ownerMock },
     docMountFileLinks: links,
     docMountFiles: new DocMountFilesRepository(),
     docMountFolders: new DocMountFoldersRepository(),
@@ -1246,7 +1246,7 @@ describe('refusals', () => {
   });
 
   it('refuses an archived character’s vault', async () => {
-    ownerMock.mockResolvedValue({ id: 'c-1', name: 'Ottoline Marsh', archivedAt: '2026-01-01T00:00:00.000Z' });
+    ownerMock.mockResolvedValue([{ id: 'c-1', name: 'Ottoline Marsh', archivedAt: '2026-01-01T00:00:00.000Z' }]);
     await expect(
       syncMountPoint(store({ storeType: 'character' }), options())
     ).rejects.toThrow(SyncRefusedError);

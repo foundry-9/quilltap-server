@@ -117,9 +117,9 @@ beforeEach(() => {
     docMountDocuments: documents,
     docMountFileLinks: links,
     // The managed-file gates ask whose store this is; here, no one's.
-    characters: { findByStorePointerRaw: jest.fn().mockResolvedValue(null) },
-    projects: { findByStorePointerRaw: jest.fn().mockResolvedValue(null) },
-    groups: { findByStorePointerRaw: jest.fn().mockResolvedValue(null) },
+    characters: { findHoldersOfStores: jest.fn().mockResolvedValue([]) },
+    projects: { findHoldersOfStores: jest.fn().mockResolvedValue([]) },
+    groups: { findHoldersOfStores: jest.fn().mockResolvedValue([]) },
   } as never);
   jest.mocked(getAccessibleMountPoints).mockResolvedValue([STORE] as never);
 });

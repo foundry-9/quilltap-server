@@ -57,7 +57,7 @@ jest.mock('@/lib/database/backends/sqlite/mount-index-client', () => ({
   isMountIndexDegraded: jest.fn(() => !(global as Record<string, unknown>).__testMountDb),
 }));
 jest.mock('@/lib/database/repositories/main-db', () => ({ requireMainDb: jest.fn() }));
-jest.mock('@/lib/mount-index/reach', () => ({ classifyMount: jest.fn() }));
+jest.mock('@/lib/mount-index/reach', () => ({ classifyMountOrThrow: jest.fn() }));
 jest.mock('@/lib/file-storage/manager', () => ({ fileStorageManager: { readRawOrThrow: jest.fn() } }));
 // The retired rows, read on the server's main connection: the test's rows
 // here, and the rehydrate's `mount-blob:` rows from the test's main database.
@@ -88,7 +88,8 @@ jest.mock('@/lib/inventory/vault-writes', () => ({ readMountInventory: jest.fn()
 import { readdressRehydratedVault, settleLegacyFileReferences } from '@/lib/startup/settle-legacy-file-references';
 import { getRepositories } from '@/lib/repositories/factory';
 import { requireMainDb } from '@/lib/database/repositories/main-db';
-import { classifyMount } from '@/lib/mount-index/reach';
+import { storeOwner } from '../../../helpers/store-owner';
+import { classifyMountOrThrow } from '@/lib/mount-index/reach';
 import { fileStorageManager } from '@/lib/file-storage/manager';
 import { writeLibraryFileBytes } from '@/lib/file-storage/library-file-writer';
 import { readLiveLegacyFileRows, readLiveMountBlobFileRows, readMountBlobFileRows } from '@/migrations/lib/legacy-file-rows';
@@ -230,10 +231,10 @@ beforeEach(() => {
   repos = makeRepos();
   jest.mocked(getRepositories).mockReturnValue(repos);
 
-  jest.mocked(classifyMount).mockImplementation(async (id: string) =>
+  jest.mocked(classifyMountOrThrow).mockImplementation(async (id: string) =>
     id === VAULT_ARCHIVED
-      ? { scope: 'character', ownerId: 'char-archived', ownerName: 'Tomb', archived: true } as never
-      : { scope: 'project', ownerId: 'project-1', ownerName: 'Project', archived: false } as never);
+      ? storeOwner({ scope: 'character', ownerId: 'char-archived', ownerName: 'Tomb', archived: true })
+      : storeOwner({ scope: 'project', ownerId: 'project-1', ownerName: 'Project', archived: false }));
 
   // Loose bytes by storage key; `file-disk-gone`'s are gone.
   jest.mocked(fileStorageManager.readRawOrThrow).mockImplementation(async (storageKey: string) => {

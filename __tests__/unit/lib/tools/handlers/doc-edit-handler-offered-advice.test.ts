@@ -68,7 +68,7 @@ describe.each(['database', 'filesystem'] as const)('a file tool given a folder i
     jest.mocked(getRepositories).mockReturnValue({
       characters: {
         findById: jest.fn(async () => ({ id: 'char-1', name: 'Odalys' })),
-        findByStorePointerRaw: jest.fn(async () => null),
+        findHoldersOfStores: jest.fn(async () => []),
       },
       chats: { findById: jest.fn(async () => null) },
       docMountPoints: {

@@ -105,7 +105,7 @@ jest.mock('@/lib/mount-index/database-store', () => ({
 jest.mock('@/lib/database/repositories', () => ({
   getRepositories: jest.fn().mockReturnValue({
     chats: { findById: jest.fn().mockResolvedValue(null) },
-    characters: { findById: jest.fn().mockResolvedValue(null), findByStorePointerRaw: jest.fn().mockResolvedValue(null) },
+    characters: { findById: jest.fn().mockResolvedValue(null), findHoldersOfStores: jest.fn().mockResolvedValue([]) },
     // The destinations are there. A source has no row, or its folder would be looked for on disk.
     docMountPoints: { findById: jest.fn(async (id: string) => (id === 'mp-source' ? null : { id, name: 'Lore', mountType: 'database', enabled: true, scanStatus: 'idle', conversionStatus: 'idle' })), refreshStats: jest.fn() },
     docMountFileLinks: { findByMountPointAndPath: jest.fn().mockResolvedValue(null), findByMountPointId: jest.fn().mockResolvedValue([]) },

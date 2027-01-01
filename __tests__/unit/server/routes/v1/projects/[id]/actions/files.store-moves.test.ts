@@ -19,7 +19,7 @@ jest.mock('@/lib/file-storage/project-store-bridge', () => ({ getProjectDocument
 jest.mock('@/lib/mount-index/reach', () => ({
   resolveProjectStore: jest.fn(),
   projectStoreRefusal: jest.fn(),
-  classifyMount: jest.fn(),
+  classifyMountOrThrow: jest.fn(),
 }))
 jest.mock('@/lib/mount-index/file-ops', () => ({
   moveFile: jest.fn(),
@@ -36,7 +36,8 @@ jest.mock('@/lib/mount-index/database-store', () => ({
 import { handleAddFile, handleRemoveFile } from '@/server/routes/v1/projects/[id]/actions/files'
 import { getProjectDocumentStoreToRead } from '@/lib/file-storage/project-store-bridge'
 import { getUserUploadsStore, requireUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge'
-import { classifyMount, projectStoreRefusal, resolveProjectStore } from '@/lib/mount-index/reach'
+import { storeOwner } from '../../../../../../../helpers/store-owner'
+import { classifyMountOrThrow, projectStoreRefusal, resolveProjectStore } from '@/lib/mount-index/reach'
 import { moveFile } from '@/lib/mount-index/file-ops'
 import { FileOpError } from '@/lib/mount-index/file-op-error'
 import { DatabaseStoreError } from '@/lib/mount-index/database-store'
@@ -91,9 +92,9 @@ beforeEach(() => {
   jest.mocked(getProjectDocumentStoreToRead).mockResolvedValue(null)
   jest.mocked(getUserUploadsStore).mockResolvedValue({ mountPointId: UPLOADS })
   jest.mocked(requireUserUploadsStore).mockResolvedValue({ mountPointId: UPLOADS })
-  jest.mocked(classifyMount).mockImplementation(async (id: string) => {
-    if (id === OTHER_PROJECT_STORE) return { scope: 'project', ownerId: 'project-2', ownerName: 'The Folly', archived: false }
-    if (id === 'mp-vault') return { scope: 'character', ownerId: 'char-1', ownerName: 'Wilhelmina', archived: false }
+  jest.mocked(classifyMountOrThrow).mockImplementation(async (id: string) => {
+    if (id === OTHER_PROJECT_STORE) return storeOwner({ scope: 'project', ownerId: 'project-2', ownerName: 'The Folly', archived: false })
+    if (id === 'mp-vault') return storeOwner({ scope: 'character', ownerId: 'char-1', ownerName: 'Wilhelmina', archived: false })
     return null
   })
   jest.mocked(moveFile).mockResolvedValue({
@@ -158,11 +159,11 @@ describe('add-file', () => {
   })
 
   it('refuses Quilltap General and a group store', async () => {
-    jest.mocked(classifyMount).mockResolvedValueOnce({ scope: 'general', ownerId: null, ownerName: 'Quilltap General', archived: false })
+    jest.mocked(classifyMountOrThrow).mockResolvedValueOnce(storeOwner({ scope: 'general', ownerId: null, ownerName: 'Quilltap General', archived: false }))
     let res = await handleAddFile(jsonReq('POST'), PROJECT_ID, makeCtx('mp-general') as never)
     expect(res.status).toBe(400)
     expect((await res.json()).error).toContain('Quilltap General')
-    jest.mocked(classifyMount).mockResolvedValueOnce({ scope: 'group', ownerId: 'g-1', ownerName: 'The Drones', archived: false })
+    jest.mocked(classifyMountOrThrow).mockResolvedValueOnce(storeOwner({ scope: 'group', ownerId: 'g-1', ownerName: 'The Drones', archived: false }))
     res = await handleAddFile(jsonReq('POST'), PROJECT_ID, makeCtx('mp-group') as never)
     expect(res.status).toBe(400)
     expect((await res.json()).error).toContain('The Drones')

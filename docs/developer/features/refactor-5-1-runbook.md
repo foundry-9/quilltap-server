@@ -1,6 +1,6 @@
 # Refactor 5.1: the runbook
 
-**Status:** In progress: 197 of 550 rows have landed; the last is S7.P5 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
+**Status:** In progress: 198 of 550 rows have landed; the last is S1.P36 (2026-12-31). Proposed 2026-12-28, written against `HEAD` = abc30168f (5.1.0-dev.0).
 
 This is the order in which the [5.1 refactor set](refactor-5-1.md) is carried out. The seventeen specs hold 463 phases. Here they are one queue in 29 stages, each row with what it needs, what it closes and where it stops for the owner. This file is also the ledger: a row is marked here when it lands. How the job runs (briefing a subtask, checking its work, committing, when it stops) is in the [`/refactor-5-1`](../../../.claude/commands/refactor-5-1.md) command.
 
@@ -838,7 +838,7 @@ Rows added during the run. Each gathers cases that landed rows left behind and t
 | S8.P40 | Cases left by S8.P34 | S8.P34 | B |  | L423 |  |
 | S1.P34 | Cases left by S1.P30 | S1.P30 | B |  | L424, L425, L426 |  |
 | S1.P35 | A private fix | S1.P8 | B |  | private | 2026-12-31 |
-| S1.P36 | A private fix | S1.P4 | B |  | private |  |
+| S1.P36 | A private fix | S1.P4 | B |  | private | 2026-12-31 |
 | S3.P28 | Cases left by S3.P24 | S3.P24 |  |  |  |  |
 | S17.P41 | Cases left by S17.P37, S17.P38 | S17.P37, S17.P38 |  |  |  |  |
 | S11.P28 | Cases left by S11.P26 | S11.P26 | B |  | L427, L428, L429, L430 |  |
@@ -1116,3 +1116,4 @@ Decisions made or changed during the run, rows struck or added, and stage report
 - 2026-12-31 — Row S1.P36 added: a private fix found while S1.P4 was built (private findings: see .claude/plans/). The queue has 550 rows.
 - 2026-12-31 — S1.P4 landed after two rework rounds and a take-over. L030 was struck: S1.P10 had already fixed it, and its test passed before any change. Decided during the run: a project or group without a usable pointer never adopts a store that another project, group or character points at, a built-in store, or the own-named store of another owner that has lost its pointer; it gets its own back, another linked store nobody holds, or a new one. The row also made the character Repair action and the seeding of an absent `properties.json` read strictly. What it left is #1576.
 - 2026-12-31 — S7.P5 landed after two rework rounds; it gained the W flag (a spec for the refusal in the disguise dialog; no web source changed). It adds a refusal code, `TURN_IN_PROGRESS`, because the dialog turns `RUN_IN_PROGRESS` into "Pause it", which is wrong for a paused room. Decided during the run: a hand-back of a job that could not be written is remembered by claim and made again at the next start of the dispatcher, and, after the processor has given up on its child, when a start is asked for, at most once a minute while any stays owed. What it left is #1578.
+- 2026-12-31 — S1.P36 landed after two rework rounds and a take-over (private findings: see .claude/plans/).

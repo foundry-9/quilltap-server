@@ -42,7 +42,7 @@ import {
   type DisguiseWriteGuard,
 } from '@/lib/disguises/vault-writes';
 import { parseDisguiseFile } from '@/lib/disguises/vault-readers';
-import { classifyMount, resolveOwnerStore } from '@/lib/mount-index/reach';
+import { classifyMountOrThrow, resolveOwnerStore } from '@/lib/mount-index/reach';
 import { cleanPatch, locationWriter, type ItemDeleteOptions } from '@/lib/mount-index/item-store';
 import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
 import {
@@ -258,7 +258,7 @@ export async function lookupDisguiseRef(
 
   let origin: DisguiseOrigin | null = null;
   let location: DisguiseLocation | null = null;
-  const owner = await classifyMount(ref.mountPointId, repos);
+  const owner = await classifyMountOrThrow(ref.mountPointId);
   if (owner) {
     origin = owner.scope === 'general' ? GENERAL_DISGUISE_ORIGIN : { scope: owner.scope, id: owner.ownerId, name: owner.ownerName };
     location = userId ? await resolveDisguiseLocation(owner.scope, owner.ownerId, repos) : null;

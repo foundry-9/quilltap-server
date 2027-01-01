@@ -182,9 +182,9 @@ beforeEach(async () => {
     docMountBlobs: blobs,
     docMountDocuments: documents,
     // The managed-file gates ask whose store this is; here, no one's.
-    characters: { findByStorePointerRaw: async () => null },
-    projects: { findByStorePointerRaw: async () => null },
-    groups: { findByStorePointerRaw: async () => null },
+    characters: { findHoldersOfStores: async () => [] },
+    projects: { findHoldersOfStores: async () => [] },
+    groups: { findHoldersOfStores: async () => [] },
   } as never);
 });
 

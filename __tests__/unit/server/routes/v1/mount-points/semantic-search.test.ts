@@ -50,7 +50,7 @@ beforeEach(() => {
       findReadable: async () => [HARBOR] as never,
       findReadableWithUnread: async () => ({ stores: [HARBOR], unread: [] }) as never,
     },
-    characters: { findAllRaw: async () => [] },
+    characters: { findArchivedVaultIds: async () => [] },
     docMountFileLinks: {
       findByMountPointId: async () =>
         [{ id: 'link-1', relativePath: 'photos/lighthouse.webp', sha256: 'a'.repeat(64), createdAt: '2026-11-01T00:00:00.000Z' }] as never,
@@ -113,7 +113,7 @@ describe('what the document search leaves out because it could not be read', () 
   })
 
   it('says that no vault was searched when the archived characters cannot be told apart', async () => {
-    repos.failReads('characters', 'findAllRaw')
+    repos.failReads('characters', 'findArchivedVaultIds')
     expect(await answerOf()).toMatchObject({ status: 200, body: { results: [], vaultsUnread: true } })
   })
 
@@ -122,7 +122,7 @@ describe('what the document search leaves out because it could not be read', () 
     ['no store', { mountPointIds: [] }],
     ['a project', { projectId: 'p-9' }],
   ])('is not asked about when the search names %s', async (_what, scope) => {
-    repos.failReads('characters', 'findAllRaw')
+    repos.failReads('characters', 'findArchivedVaultIds')
     const { status, body } = await answerOf(scope)
     expect(status).toBe(200)
     expect(body).not.toHaveProperty('vaultsUnread')

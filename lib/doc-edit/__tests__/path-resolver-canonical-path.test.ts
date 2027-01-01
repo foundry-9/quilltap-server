@@ -132,12 +132,12 @@ function mockWorld() {
     characters: {
       findById: jest.fn().mockResolvedValue({ id: ACTING, name: 'Amy', systemTransparency: true }),
       findByIdRaw: jest.fn().mockResolvedValue({ id: ACTING, characterDocumentMountPointId: null }),
-      findByStorePointerRaw: jest.fn().mockResolvedValue(null),
+      findHoldersOfStores: jest.fn().mockResolvedValue([]),
     },
     groupCharacterMembers: { findByCharacterId: jest.fn().mockResolvedValue([]) },
     groups: {
       findByIdRaw: jest.fn().mockResolvedValue(null),
-      findByStorePointerRaw: jest.fn().mockResolvedValue(null),
+      findHoldersOfStores: jest.fn().mockResolvedValue([]),
     },
     groupDocMountLinks: { findByGroupId: jest.fn().mockResolvedValue([]) },
     projectDocMountLinks: {
@@ -147,7 +147,7 @@ function mockWorld() {
       findById: jest.fn().mockResolvedValue({ id: 'proj-1', officialMountPointId: STORE.id }),
       findByIdRaw: jest.fn().mockResolvedValue({ id: 'proj-1', officialMountPointId: STORE.id }),
       canCharacterParticipate: jest.fn().mockResolvedValue(true),
-      findByStorePointerRaw: jest.fn().mockResolvedValue(null),
+      findHoldersOfStores: jest.fn().mockResolvedValue([]),
     },
     docMountPoints: {
       findById: jest.fn().mockImplementation(async (id: string) => (id === STORE.id ? STORE : null)),

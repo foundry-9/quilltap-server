@@ -110,7 +110,7 @@ beforeEach(async () => {
     docMountChunks: new DocMountChunksRepository(),
     docMountBlobs: new DocMountBlobsRepository(),
     docMountLinkMeta: { findByLinkIds: async () => new Map() },
-    characters: { findByStorePointerRaw: async () => null, findById: async () => null, findByIdRaw: async () => null },
+    characters: { findHoldersOfStores: async () => [], findById: async () => null, findByIdRaw: async () => null },
     chats: { findById: async () => null },
     docMountPoints: {
       findById: async (id: string) => ({

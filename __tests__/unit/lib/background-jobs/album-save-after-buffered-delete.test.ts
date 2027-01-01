@@ -131,8 +131,7 @@ beforeEach(async () => {
     docMountBlobs: new DocMountBlobsRepository(),
     docMountLinkMeta: { findByLinkIds: async () => new Map() },
     characters: {
-      findByStorePointerRaw: async () => null,
-      findByStorePointerRawOrThrow: async () => OLIVE,
+      findHoldersOfStores: async (ids: readonly string[]) => ids.map((mountPointId) => ({ ...OLIVE, mountPointId })),
       findById: async () => OLIVE,
       findByIdRaw: async () => OLIVE,
     },

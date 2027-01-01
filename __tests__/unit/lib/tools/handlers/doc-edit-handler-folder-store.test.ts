@@ -139,7 +139,7 @@ import { FileOpError } from '@/lib/mount-index/file-op-error'
 
 const mockRepos = {
   chats: { findById: jest.fn().mockResolvedValue(null) },
-  characters: { findById: jest.fn().mockResolvedValue(null), findByStorePointerRaw: jest.fn().mockResolvedValue(null) },
+  characters: { findById: jest.fn().mockResolvedValue(null), findHoldersOfStores: jest.fn().mockResolvedValue([]) },
   projects: { findById: jest.fn().mockResolvedValue(null) },
   docMountPoints: { findAll: jest.fn().mockResolvedValue([]), findById: jest.fn().mockResolvedValue(null) },
   chatDocuments: {

@@ -19,6 +19,7 @@ import { getRepositories } from '@/lib/repositories/locator';
 import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { scaffoldCharacterMount } from '@/lib/characters/vault/scaffold';
 import { CHARACTER_VAULT_KEYSTONES } from '@/lib/characters/vault/layout';
+import { holdersOfStore } from '@/lib/mount-index/store-holders';
 import { foldStoreName } from '@/lib/mount-index/store-names';
 import {
   ensureOfficialStore,
@@ -105,21 +106,15 @@ async function linkCharacterToVault(characterId: string, mountPointId: string): 
  * chip) subtract this set, so a tombstone's leftovers never become a click
  * target that leads back to an edit path the archive guards exist to prevent.
  *
- * Reads the raw character rows deliberately: the overlay read path mounts each
- * character's vault, which is precisely what a pruned vault can't serve, and
- * all we need is the `archivedAt` / `characterDocumentMountPointId` columns.
+ * Reads the `archivedAt` and `characterDocumentMountPointId` columns and nothing
+ * else, as the writers' guard does (`archived-owner.ts`), so the two agree whatever
+ * is in the rest of the row.
  *
  * @throws when the characters cannot be read: "none is archived" would open them all
  */
 export async function getArchivedCharacterVaultMountPointIds(): Promise<string[]> {
-  const characters = await withStrictRepositoryFailures(() => getRepositories().characters.findAllRaw());
-  const ids = characters
-    .filter((c) => c.archivedAt && c.characterDocumentMountPointId)
-    .map((c) => c.characterDocumentMountPointId as string);
-  logger.debug('Collected archived character vault mount points', {
-    archivedWithVault: ids.length,
-    charactersScanned: characters.length,
-  });
+  const ids = await getRepositories().characters.findArchivedVaultIds();
+  logger.debug('Collected archived character vault mount points', { archivedWithVault: ids.length });
   return ids;
 }
 
@@ -205,7 +200,7 @@ function characterVaultStoreConfig(
  * @throws when that cannot be read
  */
 async function isVaultOfAnother(characterId: string, mountPointId: string): Promise<boolean> {
-  const holders = await getRepositories().characters.findHoldersOfStores([mountPointId]);
+  const holders = await holdersOfStore(mountPointId, ['character']);
   if (holders.length === 0 || holders.some(({ id }) => id === characterId)) return false;
   logger.debug('Same-name vault belongs to another character; not adopting', { characterId, mountPointId, ownerId: holders[0].id });
   return true;

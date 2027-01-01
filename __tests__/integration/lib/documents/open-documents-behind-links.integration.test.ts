@@ -380,7 +380,7 @@ const canLinkSymbolically = process.platform !== 'win32';
       await fs.writeFile(inShelf('Atlas/Old Town.md'), 'old town');
       await fs.symlink('Atlas', inShelf('photos'));
       await scanMountPoint((await repos().docMountPoints.findById(shelf))!);
-      const read = jest.spyOn(repos().projects, 'findByStorePointerRawOrThrow').mockRejectedValue(new Error('the database is busy'));
+      const read = jest.spyOn(repos().projects, 'findHoldersOfStores').mockRejectedValue(new Error('the database is busy'));
       try {
         await convertStoreToDatabase(shelf);
         expect(read).toHaveBeenCalled();

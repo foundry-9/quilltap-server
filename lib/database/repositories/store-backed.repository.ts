@@ -43,6 +43,14 @@ export type StoreBackedEntity = BaseEntity & { name: string };
 /** The column holding the entity's official-store pointer. */
 export type StorePointerField = 'officialMountPointId' | 'characterDocumentMountPointId';
 
+/** Who points at a store, as the columns have it: nothing here has been validated. */
+export interface StoreHolderRow {
+  id: string;
+  name: unknown;
+  mountPointId: string;
+  archivedAt: unknown;
+}
+
 /** Told of each row a list leaves out because its store cannot be used. */
 export type OnRowDropped = (id: string, error: UnreadableError) => void;
 
@@ -83,6 +91,9 @@ export abstract class AbstractStoreBackedRepository<
 
   /** The column holding the store pointer. */
   protected readonly pointerField: StorePointerField = 'officialMountPointId';
+
+  /** The column that says since when a row is archived, for a kind of owner that can be. */
+  protected readonly archivedField: 'archivedAt' | null = null;
 
   // ==========================================================================
   // HOOKS
@@ -195,26 +206,11 @@ export abstract class AbstractStoreBackedRepository<
 
   /**
    * The row whose official store is `mountPointId`, **without the store**.
-   * The scenario location and the store-name rules use it to classify a mount.
+   * For a label, a list or a scenario's location (`classifyMount`); what goes by
+   * the owner asks `holdersOfStore` (`lib/mount-index/store-holders.ts`).
    */
   async findByStorePointerRaw(mountPointId: string): Promise<TRow | null> {
     return this.findOneByFilter({ [this.pointerField]: mountPointId } as unknown as TypedQueryFilter<TRow>);
-  }
-
-  /**
-   * {@link findByStorePointerRaw} for a caller that acts on "no owner": a read
-   * that failed throws, and null means only that no row points at the store.
-   * Of several rows that do, {@link ownerAmong} says which.
-   *
-   * @throws whatever the underlying query threw
-   */
-  async findByStorePointerRawOrThrow(mountPointId: string): Promise<TRow | null> {
-    return this.ownerAmong(await this.findByFilterOrThrow({ [this.pointerField]: mountPointId } as unknown as TypedQueryFilter<TRow>));
-  }
-
-  /** The one of the rows that point at a store that counts as its owner. */
-  protected ownerAmong(rows: TRow[]): TRow | null {
-    return rows[0] ?? null;
   }
 
   /**
@@ -236,17 +232,20 @@ export abstract class AbstractStoreBackedRepository<
 
   /**
    * Which rows point at any of these stores, read from the columns alone: one
-   * whose row does not validate has its store like any other.
+   * whose row does not validate has its store like any other. The oldest first,
+   * so that the order does not hang on how the rows lie. Asked through
+   * `holdersOfStores` (`lib/mount-index/store-holders.ts`).
    *
    * @throws RepositoryReadError
    */
-  async findHoldersOfStores(mountPointIds: readonly string[]): Promise<Array<{ id: string; mountPointId: string }>> {
+  async findHoldersOfStores(mountPointIds: readonly string[]): Promise<StoreHolderRow[]> {
     if (mountPointIds.length === 0) return [];
     return this.safeQuery(async () => {
       await this.getCollection();
       const list = sqlInList([...new Set(mountPointIds)]);
-      const rows = await rawQuery<Array<{ id: string; mountPointId: string }>>(
-        `SELECT "id", "${this.pointerField}" AS mountPointId FROM "${this.collectionName}" WHERE "${this.pointerField}" IN ${list.sql}`,
+      const archivedAt = this.archivedField ? `"${this.archivedField}"` : 'NULL';
+      const rows = await rawQuery<StoreHolderRow[]>(
+        `SELECT "id", "name", "${this.pointerField}" AS mountPointId, ${archivedAt} AS archivedAt FROM "${this.collectionName}" WHERE "${this.pointerField}" IN ${list.sql} ORDER BY "createdAt", "id"`,
         list.params,
       );
       logger.debug('Read whose official stores these are', { table: this.collectionName, stores: mountPointIds.length, holders: rows.length });

@@ -208,7 +208,7 @@ beforeEach(async () => {
     docMountChunks: new DocMountChunksRepository(),
     docMountBlobs: new DocMountBlobsRepository(),
     chats: { findById: async () => null },
-    characters: { findByStorePointerRaw: async () => null },
+    characters: { findHoldersOfStores: async () => [] },
     docMountPoints: {
       findById: async (id: string) => ({
         id, name: 'Notes', mountType: 'database', enabled: true, conversionStatus: 'idle',

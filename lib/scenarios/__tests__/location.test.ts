@@ -133,7 +133,7 @@ describe('lookupScenarioRef', () => {
     const lookup = await lookupScenarioRef({ mountPointId: PROJECT_MOUNT, path: 'Scenarios/../secrets.md' }, stores.repos)
     expect(lookup.status).toBe('refused')
     expect(stores.repos.docMountDocuments.findByMountPointAndPath).not.toHaveBeenCalled()
-    expect(stores.repos.projects.findByStorePointerRaw).not.toHaveBeenCalled()
+    expect(stores.repos.projects.findHoldersOfStores).not.toHaveBeenCalled()
   })
 
   it('refuses a nested path', async () => {
@@ -172,8 +172,7 @@ describe('the character tier', () => {
     stores.put(VAULT, 'Scenarios/Rooftop.md', '# Rooftop\n\nRain.')
     const lookup = await lookupScenarioRef({ mountPointId: VAULT, path: 'Scenarios/Rooftop.md' }, stores.repos)
     expect(lookup.status).toBe('ok')
-    expect(stores.repos.characters.findByStorePointerRaw).toHaveBeenCalledTimes(1)
-    expect(stores.repos.characters.findByIdRaw).not.toHaveBeenCalled()
+    expect(stores.repos.characters.findByIdRaw).toHaveBeenCalledTimes(1)
   })
 
   it("gives a legacy scenario the path-derived id the vault overlay does", async () => {

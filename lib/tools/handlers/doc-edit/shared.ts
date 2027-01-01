@@ -40,6 +40,7 @@ import {
 import { managedFieldGuidance } from '@/lib/services/character-field-semantics';
 import { canonicaliseDocEditPath, FileNotFoundError, resolveSelfVaultMountPointId } from '@/lib/doc-edit/path-resolver';
 import { assertMissingNotUnreachable, statDocument, uploadedFileAt } from '@/lib/documents/core';
+import { holdersOfStore, nameHolders, type StoreHolder } from '@/lib/mount-index/store-holders';
 import { matchStoreRef } from '@/lib/mount-index/store-ref';
 import { findUploadHoldingPath, pathsThroughLinks, type PathsThroughLinks } from '@/lib/mount-index/indexed-place';
 import { policyOfFileChangedSince, policyOfUnindexedFile, protectedUnindexedFilesUnder } from '@/lib/mount-index/unindexed-file-policy';
@@ -535,6 +536,8 @@ export function ownVaultEntryFilter(
  * this holds the same line when a vault comes into reach any other way (linked
  * to the project, a group store, an id typed by hand). No-op for the operator,
  * for a call with no acting character, and for the character's own vault.
+ *
+ * @throws RepositoryReadError when whose vault it is cannot be read; nothing is written then
  */
 export async function assertPeerVaultCoreClosedToWrites(
   target: WriteTarget,
@@ -544,8 +547,10 @@ export async function assertPeerVaultCoreClosedToWrites(
   if (context.operatorOverride === true) return;
   if (!context.characterId || !target.mountPointId) return;
   if (!pathsOf(target).some((p) => isPeerVaultClosedToWrites(p, operation))) return;
-  const owner = await getRepositories().characters.findByStorePointerRaw(target.mountPointId);
-  if (!owner || owner.id === context.characterId) return;
+  const holders = await holdersOfStore(target.mountPointId, ['character']);
+  // A vault that two characters have is each one's own.
+  if (holders.length === 0 || holders.some(({ id }) => id === context.characterId)) return;
+  const [owner] = holders;
   logger.info('Refused write to another character\'s core vault files', {
     characterId: context.characterId,
     ownerCharacterId: owner.id,
@@ -553,7 +558,13 @@ export async function assertPeerVaultCoreClosedToWrites(
     relativePath: target.relativePath,
     operation,
   });
-  throw new PathResolutionError(peerVaultCoreRefusal(owner.name, target.relativePath), 'ACCESS_DENIED');
+  throw new PathResolutionError(peerVaultCoreRefusal(owner.name, target.relativePath) + (await damagedOwnerNote(holders)), 'ACCESS_DENIED');
+}
+
+/** What a refusal adds when the record of one that has the store is damaged; empty otherwise. */
+async function damagedOwnerNote(holders: readonly StoreHolder[]): Promise<string> {
+  const { label, damagedIds } = await nameHolders(holders);
+  return damagedIds.length > 0 ? ` Tell the operator that this store belongs to ${label}.` : '';
 }
 
 const OWNER_OVERLAY_FILE_KEYS = new Set<string>(
@@ -566,6 +577,8 @@ const OWNER_OVERLAY_FILE_KEYS = new Set<string>(
  * at the root of its official store). Those are the operator's: the standing
  * instructions in every in-scope character's prompt are built from them.
  * Reads stay open. Applies to every caller but the operator.
+ *
+ * @throws RepositoryReadError when whose store it is cannot be read; nothing is written then
  */
 export async function assertNotOwnerOverlayFile(
   target: WriteTarget,
@@ -578,25 +591,20 @@ export async function assertNotOwnerOverlayFile(
     return segments.length === 1 && OWNER_OVERLAY_FILE_KEYS.has(segments[0].toLowerCase());
   });
   if (!isOverlayFile) return;
-  const repos = getRepositories();
-  const project = await repos.projects.findByStorePointerRaw(target.mountPointId);
-  const group = project ? null : await repos.groups.findByStorePointerRaw(target.mountPointId);
-  const owner = project
-    ? { kind: 'project', name: project.name, editor: 'the project\'s own page' }
-    : group
-      ? { kind: 'group', name: group.name, editor: 'the group\'s own page' }
-      : null;
+  const holders = await holdersOfStore(target.mountPointId, ['project', 'group']);
+  const [owner] = holders;
   if (!owner) return;
   logger.info('Refused character write to a project/group overlay file', {
     characterId: context.characterId,
     ownerKind: owner.kind,
+    ownerId: owner.id,
     mountPointId: target.mountPointId,
     relativePath: target.relativePath,
   });
   throw new PathResolutionError(
     `"${target.relativePath}" holds the ${owner.kind} "${owner.name}"'s own settings and standing instructions, ` +
-      `which only the operator may change (on ${owner.editor}). You may read it; nothing was changed, and retrying will not help. ` +
-      `If it ought to change, say so to the operator.`,
+      `which only the operator may change (on the ${owner.kind}'s own page). You may read it; nothing was changed, and retrying will not help. ` +
+      `If it ought to change, say so to the operator.${await damagedOwnerNote(holders)}`,
     'ACCESS_DENIED'
   );
 }

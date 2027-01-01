@@ -27,6 +27,7 @@ import { getErrorMessage } from '@/lib/error-utils';
 import { builtInStoreNames } from './built-in-store-ids';
 import { getArchivedCharacterVaultMountPointIds } from './character-vault';
 import { classifyMountOrThrow } from './reach';
+import { inOneList, nameHolders } from './store-holders';
 
 const logger = createServiceLogger('MountIndex:DeconvertRule');
 
@@ -34,8 +35,8 @@ type StoreKind = Pick<DocMountPoint, 'id' | 'mountType'>;
 
 /**
  * Why the store has to stay in the database, as the start of a sentence ("This
- * vault belongs to Ada"); null when it may leave. An archived character's vault
- * stays too: the character can be woken.
+ * vault belongs to Ada"), with every holder named; null when it may leave. An
+ * archived character's vault stays too: the character can be woken.
  *
  * @throws whatever a read threw: an owner that could not be read is not "no owner"
  */
@@ -44,9 +45,15 @@ export async function databaseOnlyReason(mountPointId: string): Promise<string |
   if (builtIn !== undefined) return `This is ${builtIn}, a store that every Quilltap instance must have`;
   const owner = await classifyMountOrThrow(mountPointId);
   if (owner === null) return null;
-  return owner.scope === 'character'
-    ? `This vault belongs to ${owner.ownerName}`
-    : `This store belongs to the ${owner.scope} ${owner.ownerName}`;
+  const { scope, ownerName, holders } = owner;
+  if (holders.length === 0) return `This store belongs to ${ownerName}`;
+  const kinds = [...new Set(holders.map(({ kind }) => kind))];
+  if (kinds.length === 1 && scope === 'character') return `This vault belongs to ${(await nameHolders(holders)).label}`;
+  const named = await Promise.all(kinds.map(async (kind) => {
+    const ofKind = holders.filter((holder) => holder.kind === kind);
+    return `the ${kind}${ofKind.length > 1 ? 's' : ''} ${(await nameHolders(ofKind)).label}`;
+  }));
+  return `This store belongs to ${inOneList(named)}`;
 }
 
 /**

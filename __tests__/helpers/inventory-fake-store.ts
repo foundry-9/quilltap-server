@@ -141,7 +141,10 @@ function allMounts() {
 /** The owner of a store, by both names the repositories have for the read. */
 const byStorePointer = <T>(find: (mp: string) => T | undefined) => ({
   findByStorePointerRaw: jest.fn(async (mp: string) => find(mp) ?? null),
-  findByStorePointerRawOrThrow: jest.fn(async (mp: string) => find(mp) ?? null),
+  findHoldersOfStores: jest.fn(async (mps: readonly string[]) => mps.flatMap((mountPointId) => {
+    const found = find(mountPointId);
+    return found ? [{ ...found, mountPointId }] : [];
+  })),
 });
 
 export function repositories() {

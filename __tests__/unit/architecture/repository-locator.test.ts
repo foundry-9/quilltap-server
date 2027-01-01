@@ -78,7 +78,7 @@ const LOCATOR_IMPORTERS = new Set([
   'lib/mount-index/item-folder-ops.ts',
   'lib/mount-index/mount-chunk-cache.ts',
   'lib/mount-index/store-write-guard.ts',
-  'lib/mount-index/archived-owner.ts',
+  'lib/mount-index/store-holders.ts',
   'lib/mount-index/vault-projection.ts',
   'lib/projects/project-store/overlay.ts',
   'lib/themes/drafts/location.ts',

@@ -29,9 +29,11 @@
  */
 
 import { z } from 'zod';
+import { isInvalidRowError } from '@/lib/database/repository-errors';
+import { withStrictRepositoryFailures } from '@/lib/database/repositories/strict-failures';
 import { DomainError } from '@/lib/domain-error';
 import { logger } from '@/lib/logger';
-import { classifyMount, resolveOwnerStore } from '@/lib/mount-index/reach';
+import { classifyMountOrThrow, resolveOwnerStore } from '@/lib/mount-index/reach';
 import {
   deleteDatabaseDocument,
   moveDatabaseDocument,
@@ -481,27 +483,18 @@ async function resolve(
 }
 
 /**
- * Which owner a mount belongs to, or null when it is none of the four kinds,
- * keeping the character row it read so a ref lookup needn't read it again.
- * A filter over the shared `classifyMount`: another
- * user's or an archived character's vault holds no scenarios for this caller.
+ * Which owner a mount belongs to, or null when it is none of the four kinds.
+ * A filter over the shared `classifyMountOrThrow`: the vault of an archived character
+ * holds no scenarios for this caller, unless another has it who is not.
+ *
+ * @throws RepositoryReadError when whose store it is cannot be read
  */
-async function classify(
-  mountPointId: string,
-  repos: RepositoryContainer,
-): Promise<{ scope: ScenarioScope; id: string | null; character?: CharacterRow } | null> {
-  const owner = await classifyMount(mountPointId, repos);
+async function classify(mountPointId: string): Promise<{ scope: ScenarioScope; id: string | null } | null> {
+  const owner = await classifyMountOrThrow(mountPointId);
   if (!owner) return null;
-  if (owner.character) {
-    if (owner.archived) {
-      logger.debug('[ScenarioLocation] Mount belongs to an unavailable character', {
-        mountPointId,
-        characterId: owner.character.id,
-        archived: owner.archived,
-      });
-      return null;
-    }
-    return { scope: 'character', id: owner.character.id, character: owner.character };
+  if (owner.archived) {
+    logger.debug('[ScenarioLocation] Mount belongs to an unavailable character', { mountPointId, characterId: owner.ownerId, archived: true });
+    return null;
   }
   return { scope: owner.scope, id: owner.ownerId };
 }
@@ -531,7 +524,7 @@ export async function lookupScenarioRef(
     return { status: 'refused', reason: normalized.error };
   }
 
-  const owner = await classify(ref.mountPointId, repos);
+  const owner = await classify(ref.mountPointId);
   if (!owner) {
     logger.warn('[ScenarioLocation] Refused scenario ref: mount is not a scenario owner', {
       mountPointId: ref.mountPointId,
@@ -540,12 +533,12 @@ export async function lookupScenarioRef(
     return { status: 'refused', reason: 'That store does not hold scenarios' };
   }
 
-  // A character's row was read to classify the mount; build its location from
-  // that row rather than reading it again.
-  const usable = owner.character ? usableCharacter(owner.character) : null;
-  const location = usable
-    ? characterLocation(usable, usable.characterDocumentMountPointId, repos)
-    : await resolveScenarioLocation(owner.scope, owner.id, repos);
+  // Strict: an owner that cannot be read is not a store without scenarios. A record
+  // that is damaged has no scenarios to offer.
+  const location = await withStrictRepositoryFailures(() => resolveScenarioLocation(owner.scope, owner.id, repos)).catch((error: unknown) => {
+    if (isInvalidRowError(error)) return null;
+    throw error;
+  });
   if (!location) {
     logger.warn('[ScenarioLocation] Refused scenario ref: owner did not resolve', {
       mountPointId: ref.mountPointId,

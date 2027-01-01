@@ -28,7 +28,7 @@
 
 import { logger } from '@/lib/logger';
 import { getRepositories } from '@/lib/repositories/factory';
-import { classifyMount } from '@/lib/mount-index/reach';
+import { classifyMountOrThrow } from '@/lib/mount-index/reach';
 import type { InventoryRecord } from '@/lib/schemas/inventory.types';
 import { parseInventoryItemFile } from '@/lib/inventory/vault-readers';
 import { InventoryTitleCheckUnavailableError } from '@/lib/inventory/errors';
@@ -61,14 +61,16 @@ const NOTHING_TO_WRITE = () => undefined;
 
 /**
  * The location an `Inventory/` folder in this mount belongs to: the owner the
- * shared `classifyMount` names (a vault, General, a project's or group's
+ * shared `classifyMountOrThrow` names (a vault, General, a project's or group's
  * official store), or for any other existing store — one merely linked to a
  * project — a nameless project-tier location. Either way a shared store's
  * pool is its own folder plus General.
+ *
+ * @throws RepositoryReadError when whose store it is cannot be read: the title cannot be compared then
  */
 async function locationForMount(mountPointId: string): Promise<InventoryLocation | null> {
   const repos = getRepositories();
-  const owner = await classifyMount(mountPointId, repos);
+  const owner = await classifyMountOrThrow(mountPointId);
   if (owner?.scope === 'general') {
     return inventoryLocationForMount({ mountPointId, scope: 'general', characterId: null }, null, GENERAL_INVENTORY_ORIGIN);
   }

@@ -10,7 +10,7 @@ import { getRepositories } from '@/lib/repositories/factory';
 import { readDocument, writeDocument, DocumentConflictError } from '@/lib/documents/core';
 import { resolveOperatorDocPathInStore } from '@/lib/documents/operator-doc-actions';
 import { resolveSearchableStores } from '@/lib/mount-index/searchable-stores';
-import { classifyMount } from '@/lib/mount-index/reach';
+import { classifyMountOrThrow } from '@/lib/mount-index/reach';
 import { linkedAlbumFolder } from '@/lib/photos/album-places';
 import { safeQuery } from '@/lib/database/repositories/safe-query';
 import { sqliteError } from '../../../helpers/sqlite-fault';
@@ -32,7 +32,7 @@ jest.mock('@/lib/documents/core', () => {
 });
 jest.mock('@/lib/documents/operator-doc-actions', () => ({ resolveOperatorDocPathInStore: jest.fn() }));
 jest.mock('@/lib/mount-index/searchable-stores', () => ({ resolveSearchableStores: jest.fn() }));
-jest.mock('@/lib/mount-index/reach', () => ({ classifyMount: jest.fn() }));
+jest.mock('@/lib/mount-index/reach', () => ({ classifyMountOrThrow: jest.fn() }));
 jest.mock('@/lib/photos/album-places', () => ({ linkedAlbumFolder: jest.fn(async () => null) }));
 // Folder names only: the modules that own them drag in the whole feature.
 jest.mock('@/lib/post-office/mailbox', () => ({ MAIL_FOLDER: 'Mail' }));
@@ -119,7 +119,7 @@ describe('storeDocumentsHandler', () => {
     };
     jest.mocked(getRepositories).mockReturnValue(repos as never);
     jest.mocked(resolveSearchableStores).mockResolvedValue({ stores: [dbStore, fsStore], enabledCount: 2, excludedCount: 0 } as never);
-    jest.mocked(classifyMount).mockImplementation(async (id: string) =>
+    jest.mocked(classifyMountOrThrow).mockImplementation(async (id: string) =>
       (id === 'db-1' ? { scope: 'general', ownerId: null, ownerName: 'Quilltap General', archived: false } : null) as never,
     );
     jest.mocked(resolveOperatorDocPathInStore).mockImplementation(async (mountPointId: string, filePath: string) =>
@@ -153,7 +153,7 @@ describe('storeDocumentsHandler', () => {
   });
 
   it('skips what is in a linked album of an owned store kept in a folder, and asks no other store (#1156)', async () => {
-    jest.mocked(classifyMount).mockImplementation(async (id: string) =>
+    jest.mocked(classifyMountOrThrow).mockImplementation(async (id: string) =>
       (id === 'fs-1' ? { scope: 'project', ownerId: 'p-1', ownerName: 'Harbor', archived: false } : null) as never);
     jest.mocked(linkedAlbumFolder).mockImplementation(async (store) => (store?.id === 'fs-1' ? 'pictures' : null));
     repos.docMountFileLinks.findByMountPointId.mockResolvedValue([
@@ -171,7 +171,7 @@ describe('storeDocumentsHandler', () => {
   });
 
   it('L345: leaves an owned store alone, and says so, when where its album is cannot be read', async () => {
-    jest.mocked(classifyMount).mockImplementation(async (id: string) =>
+    jest.mocked(classifyMountOrThrow).mockImplementation(async (id: string) =>
       (id === 'fs-1' ? { scope: 'project', ownerId: 'p-1', ownerName: 'Harbor', archived: false } : null) as never);
     // As the real one: it throws only for a caller that asks for the strict answer.
     jest.mocked(linkedAlbumFolder).mockImplementation(async (_store, options) => {

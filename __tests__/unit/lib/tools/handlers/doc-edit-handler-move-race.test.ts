@@ -79,7 +79,7 @@ beforeEach(async () => {
   jest.mocked(getRepositories).mockReturnValue({
     characters: {
       findById: jest.fn(async () => ({ id: 'char-1', name: 'Odalys' })),
-      findByStorePointerRaw: jest.fn(async () => null),
+      findHoldersOfStores: jest.fn(async () => []),
     },
     chats: { findById: jest.fn(async () => null) },
     chatDocuments: { findByFilePath: jest.fn(async () => []) },

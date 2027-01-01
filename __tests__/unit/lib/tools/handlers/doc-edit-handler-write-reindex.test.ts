@@ -123,7 +123,7 @@ jest.mock('@/lib/mount-index/database-store', () => ({
 jest.mock('@/lib/database/repositories', () => ({
   getRepositories: jest.fn().mockReturnValue({
     chats: { findById: jest.fn().mockResolvedValue(null) },
-    characters: { findById: jest.fn().mockResolvedValue(null), findByStorePointerRaw: jest.fn().mockResolvedValue(null) },
+    characters: { findById: jest.fn().mockResolvedValue(null), findHoldersOfStores: jest.fn().mockResolvedValue([]) },
     docMountPoints: { findById: jest.fn(async (id: string) => ({ id, name: 'Lore', mountType: 'database', enabled: true, scanStatus: 'idle', conversionStatus: 'idle' })), refreshStats: jest.fn().mockResolvedValue(undefined) },
     docMountFileLinks: { findByMountPointAndPath: jest.fn().mockResolvedValue(null), findByMountPointId: jest.fn().mockResolvedValue([]) },
     projectDocMountLinks: { findByProjectId: jest.fn().mockResolvedValue([]) },

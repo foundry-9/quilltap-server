@@ -175,7 +175,7 @@ beforeEach(async () => {
     docMountLinkMeta: { findByLinkIds: async () => new Map() },
     chats: { findById: async () => null },
     chatDocuments: { findByFilePath: async () => [], findUnderFolder: async () => [], findAll: async () => [] },
-    characters: { findByStorePointerRaw: async () => null, findById: async () => null, findByIdRaw: async () => null },
+    characters: { findHoldersOfStores: async () => [], findById: async () => null, findByIdRaw: async () => null },
     docMountPoints: { findById: async (id: string) => store(id), findAll: async () => [], refreshStats: jest.fn(async () => undefined) },
   };
   // The tables are made on first use.

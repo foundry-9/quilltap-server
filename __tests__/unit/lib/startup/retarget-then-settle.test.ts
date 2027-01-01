@@ -64,7 +64,7 @@ jest.mock('@/lib/repositories/factory', () => ({ getRepositories: jest.fn() }));
 jest.mock('@/lib/database/repositories/main-db', () => ({
   requireMainDb: jest.fn(() => (global as Record<string, unknown>).__testMainDb),
 }));
-jest.mock('@/lib/mount-index/reach', () => ({ classifyMount: jest.fn() }));
+jest.mock('@/lib/mount-index/reach', () => ({ classifyMountOrThrow: jest.fn() }));
 jest.mock('@/lib/file-storage/manager', () => ({ fileStorageManager: { readRawOrThrow: jest.fn() } }));
 // The retired rows are read on the server's main connection: the test's.
 jest.mock('@/lib/database/backends/sqlite/client', () => ({

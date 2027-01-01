@@ -74,7 +74,6 @@ const STRICT_ARGS: Record<string, unknown[]> = {
   countOrThrow: [],
   findByFilterOrThrow: [{ id: ID }],
   findOneByFilterOrThrow: [{ id: ID }],
-  findByStorePointerRawOrThrow: [ID],
   findByIdsWithContentOrThrow: [[ID]],
   findByLinkIdsOrThrow: [[ID]],
   findSubjectsByLinkIdsOrThrow: [[ID]],

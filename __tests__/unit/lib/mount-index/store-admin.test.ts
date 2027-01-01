@@ -110,11 +110,10 @@ const okScan = { mountPointId: 'mp-1', filesScanned: 2, filesNew: 0, filesModifi
 
 type OwnerRow = { id: string; name: string; archivedAt?: string | null };
 
-/** The two reads of "whose store is this"; nobody's until a test says so. */
+/** The read of "whose store is this"; it answers no holder until a test says so. */
 function ownerReads() {
   return {
-    findByStorePointerRaw: jest.fn(async (): Promise<OwnerRow | null> => null),
-    findByStorePointerRawOrThrow: jest.fn(async (): Promise<OwnerRow | null> => null),
+    findHoldersOfStores: jest.fn(async (): Promise<OwnerRow[]> => []),
   };
 }
 
@@ -206,7 +205,7 @@ describe('updateStore', () => {
 
   it('does not send the owner of a project\'s store to Deconvert, which would refuse it', async () => {
     const repos = makeRepos(makeStore());
-    repos.projects.findByStorePointerRawOrThrow.mockResolvedValue({ id: 'p1', name: 'The Lighthouse' });
+    repos.projects.findHoldersOfStores.mockResolvedValue([{ id: 'p1', name: 'The Lighthouse' }]);
 
     const error = await refusal(() => updateStore('mp-1', { mountType: 'filesystem', basePath: '/srv/lore' }));
 
@@ -285,7 +284,7 @@ describe('updateStore', () => {
 
   it('refuses to rename a live character vault', async () => {
     const repos = makeRepos(makeStore());
-    repos.characters.findByStorePointerRaw.mockResolvedValue({ id: 'c1', name: 'Friday' });
+    repos.characters.findHoldersOfStores.mockResolvedValue([{ id: 'c1', name: 'Friday' }]);
 
     const error = await refusal(() => updateStore('mp-1', { name: 'Elsewhere' }));
 
@@ -350,7 +349,7 @@ describe('deleteStore', () => {
 
   it('refuses a live character vault and names its owner', async () => {
     const repos = makeRepos(makeStore({ storeType: 'character' }));
-    repos.characters.findByStorePointerRaw.mockResolvedValue({ id: 'c1', name: 'Ada' });
+    repos.characters.findHoldersOfStores.mockResolvedValue([{ id: 'c1', name: 'Ada' }]);
     const error = await refusal(() => deleteStore('mp-1'));
     expect(error.code).toBe('CONFLICT');
     expect(error.message).toContain('Ada');
@@ -536,8 +535,7 @@ describe('deconvertStoreToFilesystem', () => {
     const calls: string[] = [];
     const repos = makeRepos(makeStore(), calls);
     writable();
-    repos[kind].findByStorePointerRaw.mockResolvedValue(owner);
-    repos[kind].findByStorePointerRawOrThrow.mockResolvedValue(owner);
+    repos[kind].findHoldersOfStores.mockResolvedValue([owner]);
 
     const error = await refusal(() => deconvertStoreToFilesystem('mp-1', '/out'));
 
@@ -552,8 +550,7 @@ describe('deconvertStoreToFilesystem', () => {
     const calls: string[] = [];
     const repos = makeRepos(makeStore(), calls);
     writable();
-    // As the repository fails: the ordinary read answers null, the strict one throws.
-    repos.projects.findByStorePointerRawOrThrow.mockRejectedValue(new Error('disk I/O error'));
+    repos.projects.findHoldersOfStores.mockRejectedValue(new Error('disk I/O error'));
 
     await expect(deconvertStoreToFilesystem('mp-1', '/out')).rejects.toThrow('disk I/O error');
 
@@ -596,7 +593,7 @@ describe('deconvertStoreToFilesystem', () => {
     const repos = makeRepos(makeStore(), calls);
     writable();
     jest.mocked(writeStoreToDirectory).mockImplementation(async () => {
-      repos.characters.findByStorePointerRawOrThrow.mockResolvedValue({ id: 'c1', name: 'Ada' });
+      repos.characters.findHoldersOfStores.mockResolvedValue([{ id: 'c1', name: 'Ada' }]);
       return { mountPointId: 'mp-1', filesWritten: 1, foldersWritten: 0, blobsWritten: 0, bytesWritten: 1, errors: [] };
     });
 
@@ -620,7 +617,7 @@ describe('deconvertStoreToFilesystem', () => {
     const repos = makeRepos(makeStore());
     writable();
     jest.mocked(writeStoreToDirectory).mockImplementation(async () => {
-      repos.groups.findByStorePointerRawOrThrow.mockRejectedValue(new Error('disk I/O error'));
+      repos.groups.findHoldersOfStores.mockRejectedValue(new Error('disk I/O error'));
       return { mountPointId: 'mp-1', filesWritten: 1, foldersWritten: 0, blobsWritten: 0, bytesWritten: 1, errors: [] };
     });
 
@@ -633,7 +630,7 @@ describe('deconvertStoreToFilesystem', () => {
 
   it('says nothing of a copy when it was refused before anything was written', async () => {
     const repos = makeRepos(makeStore());
-    repos.characters.findByStorePointerRawOrThrow.mockResolvedValue({ id: 'c1', name: 'Ada' });
+    repos.characters.findHoldersOfStores.mockResolvedValue([{ id: 'c1', name: 'Ada' }]);
     expect((await refusal(() => deconvertStoreToFilesystem('mp-1', '/out'))).message).not.toMatch(/copy/);
   });
 

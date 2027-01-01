@@ -36,8 +36,8 @@ export interface InventoryDependent {
   /** The owning character, group or project id; null for General. */
   ownerId: string | null;
   ownerName: string | null;
-  /** The owner is an archived character: its vault is a tombstone. */
-  ownerArchived: boolean;
+  /** An archived character that has the store, whoever else does: the store takes nothing then. */
+  archivedOwner: { id: string; name: string } | null;
 }
 
 /** Every Inventory record in every mount, unresolved. Throws when a store or its files cannot be listed. */
@@ -99,7 +99,7 @@ export async function findRecordsAnywhere(ids: readonly string[]): Promise<Map<s
   return found;
 }
 
-type MountOwner = Pick<InventoryDependent, 'scope' | 'ownerId' | 'ownerName' | 'ownerArchived'>;
+type MountOwner = Pick<InventoryDependent, 'scope' | 'ownerId' | 'ownerName' | 'archivedOwner'>;
 
 /** Answers "who owns this mount?" for one operation; see {@link mountOwnerResolver}. */
 export type MountOwnerResolver = (mountPointId: string) => Promise<MountOwner>;
@@ -117,12 +117,16 @@ export function mountOwnerResolver(): MountOwnerResolver {
   const owners = new Map<string, Promise<MountOwner>>();
 
   const describe = async (mountPointId: string): Promise<MountOwner> => {
-    const owner = await classifyMountOrThrow(mountPointId, repos);
+    const owner = await classifyMountOrThrow(mountPointId);
     if (owner) {
-      return { scope: owner.scope, ownerId: owner.ownerId, ownerName: owner.ownerName, ownerArchived: owner.archived };
+      const archived = owner.holders.find((holder) => holder.archived);
+      return {
+        scope: owner.scope, ownerId: owner.ownerId, ownerName: owner.ownerName,
+        archivedOwner: archived ? { id: archived.id, name: archived.name } : null,
+      };
     }
     const mount = await repos.docMountPoints.findById(mountPointId);
-    return { scope: 'unknown', ownerId: null, ownerName: mount?.name ?? null, ownerArchived: false };
+    return { scope: 'unknown', ownerId: null, ownerName: mount?.name ?? null, archivedOwner: null };
   };
 
   return (mountPointId) => {
@@ -216,7 +220,7 @@ export async function findDependents(archetypeId: string): Promise<InventoryDepe
   logger.debug('[InventoryDependents] Found dependents', {
     itemId: archetypeId,
     count: out.length,
-    archivedHolders: out.filter((d) => d.ownerArchived).length,
+    archivedHolders: out.filter((d) => d.archivedOwner).length,
     op: 'dependents',
     context: 'inventory',
   });

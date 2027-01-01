@@ -33,7 +33,7 @@ jest.mock('@/lib/database/backends/sqlite/mount-index-client', () => ({
   isMountIndexDegraded: jest.fn(() => true),
 }));
 jest.mock('@/lib/database/repositories/main-db', () => ({ requireMainDb: jest.fn() }));
-jest.mock('@/lib/mount-index/reach', () => ({ classifyMount: jest.fn() }));
+jest.mock('@/lib/mount-index/reach', () => ({ classifyMountOrThrow: jest.fn() }));
 jest.mock('@/lib/file-storage/manager', () => ({ fileStorageManager: { downloadFile: jest.fn() } }));
 jest.mock('@/lib/file-storage/library-file-writer', () => ({ writeLibraryFileBytes: jest.fn() }));
 jest.mock('@/lib/file-storage/user-uploads-bridge', () => ({
@@ -49,7 +49,8 @@ jest.mock('@/lib/disguises/vault-writes', () => ({ readMountDisguises: jest.fn()
 import { repointImportedItemPictures } from '@/lib/import/quilltap-import/import-item-pictures';
 import { createIdMappingState } from '@/lib/import/quilltap-import/types';
 import { getRepositories } from '@/lib/repositories/factory';
-import { classifyMount } from '@/lib/mount-index/reach';
+import { storeOwner } from '../../../../helpers/store-owner';
+import { classifyMountOrThrow } from '@/lib/mount-index/reach';
 import { readMountInventory, updateInventoryManyInMount } from '@/lib/inventory/vault-writes';
 import { readMountAtlas, updateAtlasManyInMount } from '@/lib/atlas/vault-writes';
 import { readMountDisguises, updateDisguisesManyInMount } from '@/lib/disguises/vault-writes';
@@ -121,10 +122,10 @@ beforeEach(() => {
       readEvery: jest.fn(async () => ({ rows: [IMPORTED_VAULT, IMPORTED_STORE, OWN_STORE].map((id) => ({ id, mountType: 'database' })), skipped: [] })),
     },
   });
-  (classifyMount as jest.Mock).mockImplementation(async (id: string) =>
+  (classifyMountOrThrow as jest.Mock).mockImplementation(async (id: string) =>
     id === IMPORTED_VAULT
-      ? { scope: 'character', ownerId: 'char-imported', ownerName: 'Imported', archived: false }
-      : { scope: 'project', ownerId: 'project-1', ownerName: 'Project', archived: false });
+      ? storeOwner({ scope: 'character', ownerId: 'char-imported', ownerName: 'Imported', archived: false })
+      : storeOwner({ scope: 'project', ownerId: 'project-1', ownerName: 'Project', archived: false }));
 });
 
 describe('repointImportedItemPictures', () => {

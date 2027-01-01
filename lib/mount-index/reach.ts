@@ -66,6 +66,7 @@ import {
   LITERAL_BOOST_GROUP,
   LITERAL_BOOST_PROJECT,
 } from '@/lib/embedding/literal-boost';
+import { holdersOfStore, mainHolder, type StoreHolder } from '@/lib/mount-index/store-holders';
 import { noMounts, readForTier, type TierMounts, type UnreadTier } from '@/lib/mount-index/unread-tier';
 import { storeIsFrozen, storeMayBeRead } from '@/lib/mount-index/capabilities';
 import { getRepositories, type RepositoryContainer } from '@/lib/repositories/factory';
@@ -581,6 +582,8 @@ export function bucketMounts(
 // Mount → owner
 // ============================================================================
 
+const GENERAL_OWNER = { scope: 'general', ownerId: null, ownerName: 'Quilltap General', archived: false } as const;
+
 /** Whose store a mount is. */
 export interface MountOwnerInfo {
   scope: OwnerScope;
@@ -589,8 +592,12 @@ export interface MountOwnerInfo {
   ownerName: string;
   /** True only for an archived character's vault. */
   archived: boolean;
-  /** The raw character row, for a vault. */
-  character?: ReachCharacterRow;
+}
+
+/** Whose store a mount is, with everyone who has it. */
+export interface StoreOwnerInfo extends MountOwnerInfo {
+  /** Empty for General. */
+  holders: readonly StoreHolder[];
 }
 
 /**
@@ -598,66 +605,48 @@ export interface MountOwnerInfo {
  * character's vault, or a project's or group's *official* store — or null for
  * any other store (a linked store belongs to no one owner). Raw reads; the
  * caller filters (another user's or an archived character, say).
+ *
+ * `classifyMount` is for labels and lists: its null does not mean that nobody has
+ * the store. What decides whether something may be done, or where something is
+ * written, asks {@link classifyMountOrThrow}.
  */
 export async function classifyMount(
   mountPointId: string,
   repos: Pick<RepositoryContainer, 'characters' | 'projects' | 'groups'> = getRepositories(),
 ): Promise<MountOwnerInfo | null> {
-  return classify(mountPointId, {
-    general: getGeneralMountPointId,
-    character: (id) => repos.characters.findByStorePointerRaw(id),
-    project: (id) => repos.projects.findByStorePointerRaw(id),
-    group: (id) => repos.groups.findByStorePointerRaw(id),
-  });
-}
-
-/**
- * {@link classifyMount} for a caller that does something to a store because it
- * belongs to no one (a conversion re-files a folder whose name would otherwise
- * be an owner's, #1164). Above, only the read of General's id throws; the
- * others answer null when they fail, so
- * there "could not read" is "no owner"; here a failed read throws, and null
- * means that every read was made and found nothing.
- *
- * @throws whatever a read threw
- */
-export async function classifyMountOrThrow(
-  mountPointId: string,
-  repos: Pick<RepositoryContainer, 'characters' | 'projects' | 'groups'> = getRepositories(),
-): Promise<MountOwnerInfo | null> {
-  return classify(mountPointId, {
-    general: getGeneralMountPointId,
-    character: (id) => repos.characters.findByStorePointerRawOrThrow(id),
-    project: (id) => repos.projects.findByStorePointerRawOrThrow(id),
-    group: (id) => repos.groups.findByStorePointerRawOrThrow(id),
-  });
-}
-
-/** The reads {@link classify} makes; the two callers differ only in what a failed one does. */
-interface OwnerReads {
-  general: () => Promise<string | null>;
-  character: (mountPointId: string) => Promise<unknown>;
-  project: (mountPointId: string) => Promise<{ id: string; name: string } | null>;
-  group: (mountPointId: string) => Promise<{ id: string; name: string } | null>;
-}
-
-async function classify(mountPointId: string, reads: OwnerReads): Promise<MountOwnerInfo | null> {
-  if (mountPointId === (await reads.general())) {
-    return { scope: 'general', ownerId: null, ownerName: 'Quilltap General', archived: false };
-  }
-  const character = (await reads.character(mountPointId)) as ReachCharacterRow | null;
+  if (mountPointId === (await getGeneralMountPointId())) return { ...GENERAL_OWNER };
+  const character = await repos.characters.findByStorePointerRaw(mountPointId);
   if (character) {
     return {
       scope: 'character',
       ownerId: character.id,
       ownerName: character.name,
       archived: !!character.archivedAt,
-      character,
     };
   }
-  const project = await reads.project(mountPointId);
+  const project = await repos.projects.findByStorePointerRaw(mountPointId);
   if (project) return { scope: 'project', ownerId: project.id, ownerName: project.name, archived: false };
-  const group = await reads.group(mountPointId);
+  const group = await repos.groups.findByStorePointerRaw(mountPointId);
   if (group) return { scope: 'group', ownerId: group.id, ownerName: group.name, archived: false };
   return null;
+}
+
+/**
+ * {@link classifyMount} for a caller that goes by the answer (a conversion
+ * re-files a folder whose name would otherwise be an owner's, #1164), through the
+ * one door for that, `holdersOfStore` (`store-holders.ts`). A failed read throws,
+ * an owner whose row is damaged is the owner, and null means that every read was
+ * made and found nothing. Of several holders it names the one whose shelf the store
+ * is (`mainHolder`); `holders` has them all, for a question that any one of them
+ * settles, such as whether the store may be written to.
+ *
+ * @throws whatever a read threw
+ */
+export async function classifyMountOrThrow(
+  mountPointId: string,
+): Promise<StoreOwnerInfo | null> {
+  if (mountPointId === (await getGeneralMountPointId())) return { ...GENERAL_OWNER, holders: [] };
+  const holders = await holdersOfStore(mountPointId);
+  const holder = await mainHolder(holders);
+  return holder ? { scope: holder.kind, ownerId: holder.id, ownerName: holder.name, archived: holder.archived, holders } : null;
 }

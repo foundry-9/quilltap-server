@@ -448,9 +448,9 @@ interface DetachTarget {
  */
 async function planDetachAll(archetypeId: string, dependents: readonly InventoryDependent[]): Promise<DetachTarget[]> {
   const meta = { itemId: archetypeId, op: 'detach-all' };
-  const archived = dependents.filter((d) => d.ownerArchived);
+  const archived = dependents.flatMap(({ archivedOwner }) => archivedOwner ?? []);
   if (archived.length > 0) {
-    const characters = Array.from(new Map(archived.map((d) => [d.ownerId, { id: d.ownerId, name: d.ownerName }])).values());
+    const characters = Array.from(new Map(archived.map((owner) => [owner.id, owner])).values());
     refuse(new InventoryArchivedDependentsError(characters), meta);
   }
 

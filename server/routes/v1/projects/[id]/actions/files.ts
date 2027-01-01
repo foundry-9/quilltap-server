@@ -13,7 +13,7 @@ import { exists } from '@/lib/api/middleware';
 import { logger } from '@/lib/logger';
 import { badRequest, errorResponse, notFound, serverError, successResponse, type ApiResponse } from '@/lib/api/responses';
 import { getProjectDocumentStoreToRead } from '@/lib/file-storage/project-store-bridge';
-import { classifyMount, projectStoreRefusal, resolveProjectStore } from '@/lib/mount-index/reach';
+import { classifyMountOrThrow, projectStoreRefusal, resolveProjectStore } from '@/lib/mount-index/reach';
 import { getUserUploadsStore, requireUserUploadsStore } from '@/lib/file-storage/user-uploads-bridge';
 import { moveFile, FileOpError } from '@/lib/mount-index/file-ops';
 import { DatabaseStoreError } from '@/lib/mount-index/database-store';
@@ -178,12 +178,13 @@ async function refusalToTakeFrom(
   uploadsMountPointId: string | null,
 ): Promise<string | null> {
   if (sourceMountPointId === uploadsMountPointId) return null;
-  const owner = await classifyMount(sourceMountPointId, repos);
-  if (owner?.scope === 'project') return null;
+  const owner = await classifyMountOrThrow(sourceMountPointId);
+  // A character that has the store too, archived or not, still uses the file.
+  const character = owner?.holders.find((holder) => holder.kind === 'character');
+  if (owner?.scope === 'project' && !character) return null;
   const moveAway = 'moving it into the project would pull it out from under its owner';
+  if (character) return `The file is in ${character.name}'s character vault; ${moveAway}. Copy it into the project instead.`;
   switch (owner?.scope) {
-    case 'character':
-      return `The file is in ${owner.ownerName}'s character vault; ${moveAway}. Copy it into the project instead.`;
     case 'group':
       return `The file is in the store of the group ${owner.ownerName}; ${moveAway}. Copy it into the project instead.`;
     case 'general':

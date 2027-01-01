@@ -46,7 +46,7 @@ function match(overrides: Record<string, unknown> = {}) {
 interface RepoOverrides {
   stores?: unknown[]
   matches?: unknown[]
-  characters?: unknown[]
+  characters?: Array<{ id: string; archivedAt: string | null; characterDocumentMountPointId: string }>
   charactersThrow?: boolean
 }
 
@@ -59,9 +59,9 @@ function makeRepos(overrides: RepoOverrides = {}) {
       searchFilesRanked: jest.fn(async () => overrides.matches ?? []),
     },
     characters: {
-      findAllRaw: jest.fn(async () => {
+      findArchivedVaultIds: jest.fn(async () => {
         if (overrides.charactersThrow) throw new Error('characters table unreadable')
-        return overrides.characters ?? []
+        return (overrides.characters ?? []).flatMap((c) => (c.archivedAt ? [c.characterDocumentMountPointId] : []))
       }),
     },
   }

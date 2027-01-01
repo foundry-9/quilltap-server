@@ -199,6 +199,7 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
 
   protected readonly store: StoreOverlayBinding<CharacterRow, Character> = characterVaultBinding;
   protected readonly pointerField = 'characterDocumentMountPointId' as const;
+  protected override readonly archivedField = 'archivedAt' as const;
 
   // ============================================================================
   // HOOKS
@@ -490,6 +491,23 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
   }
 
   /**
+   * The vaults of every archived character, from the columns alone, like
+   * {@link findHoldersOfStores} and with the same reading of `archivedAt`.
+   *
+   * @throws when the characters cannot be read
+   */
+  async findArchivedVaultIds(): Promise<string[]> {
+    return this.safeQuery(async () => {
+      const rows = await rawQuery<Array<{ id: string }>>(
+        `SELECT DISTINCT "characterDocumentMountPointId" AS id FROM "characters"
+          WHERE "archivedAt" IS NOT NULL AND "archivedAt" <> '' AND "characterDocumentMountPointId" IS NOT NULL`,
+      );
+      logger.debug('Read the vaults of archived characters', { vaults: rows.length });
+      return rows.map((row) => row.id);
+    }, 'Error reading the vaults of archived characters');
+  }
+
+  /**
    * Which of these ids are characters, from the column alone: one whose vault
    * cannot be read, or whose row does not validate, is a character all the same.
    *
@@ -529,14 +547,6 @@ export class CharactersRepository extends AbstractStoreBackedRepository<Characte
     }
     if (!row.tags.includes(tagId)) return this.store.applyOverlayOne(row);
     return this.update(characterId, { tags: row.tags.filter((id) => id !== tagId) });
-  }
-
-  /**
-   * An archived character goes first: it keeps the store from taking anything new,
-   * whoever else has it, as `archivedVaultsAmong` has it inside a write.
-   */
-  protected override ownerAmong(rows: CharacterRow[]): CharacterRow | null {
-    return rows.find((row) => row.archivedAt) ?? super.ownerAmong(rows);
   }
 
   /**

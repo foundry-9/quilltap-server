@@ -18,7 +18,7 @@ jest.mock('@/lib/file-storage/project-store-bridge', () => ({ getProjectDocument
 jest.mock('@/lib/mount-index/reach', () => ({
   resolveProjectStore: jest.fn(async () => ({ status: 'none', store: null })),
   projectStoreRefusal: jest.fn(() => null),
-  classifyMount: jest.fn(async () => null),
+  classifyMountOrThrow: jest.fn(async () => null),
 }))
 jest.mock('@/lib/mount-index/file-ops', () => ({
   moveFile: jest.fn(async () => ({ strategy: 'db-link' })),

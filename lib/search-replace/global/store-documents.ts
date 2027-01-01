@@ -40,7 +40,9 @@ import { forEachRow } from '@/lib/utils/for-each-row';
 import { readDocument, writeDocument, DocumentConflictError } from '@/lib/documents/core';
 import { resolveOperatorDocPathInStore } from '@/lib/documents/operator-doc-actions';
 import { resolveSearchableStores } from '@/lib/mount-index/searchable-stores';
-import { classifyMount, type OwnerScope } from '@/lib/mount-index/reach';
+import { classifyMountOrThrow, type OwnerScope } from '@/lib/mount-index/reach';
+import { nameHolder } from '@/lib/mount-index/store-holders';
+import { publicErrorMessage } from '@/lib/public-error-text';
 import { storeRefusalNow } from '@/lib/mount-index/archived-owner';
 import { storeIsFrozen, storeWriteRefusal } from '@/lib/mount-index/capabilities';
 import { ownVaultPathSegments } from '@/lib/characters/vault/core-guard';
@@ -118,7 +120,7 @@ const GENERAL_STATE_FILE = 'state.json';
  * Which class a text document in a store belongs to, or null when the sweep
  * leaves it alone.
  *
- * `owner` is whose store it is (`classifyMount`): Quilltap General, a
+ * `owner` is whose store it is (`classifyMountOrThrow`): Quilltap General, a
  * character's vault, a project's or group's official store, or null for any
  * other store. The item folders mean what they mean only in an owned store;
  * in a store of the operator's own (a folder of notes with a `Mail/` in it),
@@ -212,7 +214,16 @@ async function walkStores(wanted: ReadonlySet<ReplaceTargetId>): Promise<StoreLi
     // A store that is frozen or being converted takes no write. Say so once,
     // rather than failing every document in it. The vaults of archived characters
     // are not in the list, but for one archived since it was made.
-    const refusal = await storeRefusalNow(store, 'write');
+    let refusal: string | null;
+    let holder: Awaited<ReturnType<typeof classifyMountOrThrow>>;
+    try {
+      refusal = await storeRefusalNow(store, 'write');
+      holder = refusal ? null : await classifyMountOrThrow(store.id);
+    } catch (error) {
+      listing.notes.push(`"${store.name}": Could not read who this store belongs to; it was left alone.`);
+      log.warn('Could not read who a store belongs to; search and replace left it alone', { mountPointId: store.id, error: errorText(error) });
+      return;
+    }
     if (refusal) {
       const shut = storeWriteRefusal(store, 'delete') !== null;
       listing.notes.push(`"${store.name}" was left alone: it ${!shut ? 'belongs to an archived character' : storeIsFrozen(store) ? 'is frozen' : 'is being converted'}.`);
@@ -221,7 +232,12 @@ async function walkStores(wanted: ReadonlySet<ReplaceTargetId>): Promise<StoreLi
     }
 
     try {
-      const owner = (await classifyMount(store.id))?.scope ?? null;
+      const owner = holder?.scope ?? null;
+      if (holder && holder.scope !== 'general' && holder.ownerId) {
+        // The class that has the files of a sound record does not find this one.
+        const { label, damaged } = await nameHolder({ kind: holder.scope, id: holder.ownerId, name: holder.ownerName });
+        if (damaged) listing.notes.push(`"${store.name}" belongs to ${label}; the files that are part of that record were left alone.`);
+      }
       if (store.mountType === 'database') {
         await forEachRow(await repos.docMountDocuments.findByMountPointId(store.id), (doc) => {
           if (!isEditableText(doc.fileType)) return;
@@ -242,7 +258,7 @@ async function walkStores(wanted: ReadonlySet<ReplaceTargetId>): Promise<StoreLi
         });
       }
     } catch (error) {
-      listing.notes.push(`"${store.name}" could not be read and was left alone (${errorText(error)}).`);
+      listing.notes.push(`"${store.name}" could not be read and was left alone (${publicErrorMessage(error)}).`);
       log.warn('Could not list a store for search and replace', {
         mountPointId: store.id,
         error: errorText(error),

@@ -50,6 +50,7 @@ import { getErrorMessage } from '@/lib/error-utils';
 import { linkedAlbumFolder } from '@/lib/photos/album-places';
 import { PHOTOS_FOLDER } from '@/lib/photos/photos-paths';
 import { classifyMountOrThrow } from './reach';
+import { holdersOfStore, nameHolders, type StoreHolder } from './store-holders';
 import { fixedFolderOf } from './tier-item-folders';
 import { stillThere } from '@/lib/database/repository-errors';
 
@@ -97,6 +98,25 @@ async function loadStore(id: string): Promise<DocMountPoint> {
   const mountPoint = await getRepositories().docMountPoints.findById(id);
   if (!mountPoint) throw new StoreAdminError('Mount point not found', 'NOT_FOUND');
   return mountPoint;
+}
+
+/**
+ * The refusal to change or delete the vault of these characters, all of them named.
+ * `rest` is what follows the names, by whether there are several. A character whose
+ * record is damaged is in no list, so the refusal says what can be done instead.
+ */
+async function vaultRefusal(owners: readonly StoreHolder[], rest: (several: boolean) => string): Promise<StoreAdminError> {
+  const { label, damagedIds } = await nameHolders(owners);
+  const requests = damagedIds.map((id) => `DELETE /api/v1/characters/${id}`).join(' and ');
+  const remove = damagedIds.length > 1
+    ? 'delete the characters, with their memories, by sending the requests'
+    : 'delete the character, with its memories, by sending the request';
+  return new StoreAdminError(
+    damagedIds.length > 0
+      ? `This vault belongs to ${label}. A character whose record is damaged is missing from the list of characters. Restore a backup from before the damage, or ${remove} ${requests}. Then try again.`
+      : `This vault belongs to ${label}${rest(owners.length > 1)}`,
+    'CONFLICT',
+  );
 }
 
 function nameTakenMessage(holderName: string): string {
@@ -298,19 +318,21 @@ export async function updateStore(id: string, patch: StoreUpdate): Promise<DocMo
     (patch.mountType !== undefined && patch.mountType !== existing.mountType);
 
   if (renames || retypes) {
-    const owner = await repos.characters.findByStorePointerRaw(id);
-    if (owner) {
+    const owners = await holdersOfStore(id, ['character']);
+    if (owners.length > 0) {
       logger.warn('Rejected rename/retype of a live character vault', {
         mountPointId: id,
-        characterId: owner.id,
+        characterIds: owners.map((owner) => owner.id),
         renames,
         retypes,
       });
-      throw new StoreAdminError(
-        renames
-          ? `This vault belongs to ${owner.name} and is named after them. Rename the character to rename the vault.`
-          : `This vault belongs to ${owner.name}; its store type and mount type cannot be changed.`,
-        'CONFLICT',
+      throw await vaultRefusal(
+        owners,
+        (several) => !renames
+          ? '; its store type and mount type cannot be changed.'
+          : several
+            ? ' and is named after one of them. Rename that character to rename the vault.'
+            : ' and is named after them. Rename the character to rename the vault.',
       );
     }
   }
@@ -416,6 +438,18 @@ export async function updateStore(id: string, patch: StoreUpdate): Promise<DocMo
 // ============================================================================
 
 /**
+ * Refuse to delete a store that is a character's vault.
+ *
+ * @throws RepositoryReadError when whose it is cannot be read
+ */
+async function assertNoCharactersVault(id: string): Promise<void> {
+  const owners = await holdersOfStore(id, ['character']);
+  if (owners.length === 0) return;
+  logger.warn('Rejected deletion of a live character vault', { mountPointId: id, characterIds: owners.map((owner) => owner.id) });
+  throw await vaultRefusal(owners, (several) => `. Delete the character${several ? 's' : ''} to delete the vault.`);
+}
+
+/**
  * Delete a store and everything in it: the watcher is stopped, then
  * {@link deleteStoreCascade} removes its index, content and links in one
  * transaction.
@@ -423,7 +457,7 @@ export async function updateStore(id: string, patch: StoreUpdate): Promise<DocMo
  * Refused while a conversion or a scan holds the store (either would go on
  * writing links and content for a store that is no longer there), and for a
  * live character vault (its character reads through it; delete the character
- * to delete the vault).
+ * to delete the vault). An owner that cannot be read refuses it too.
  *
  * Quilltap General, Quilltap Uploads and Lantern Backgrounds come back empty at
  * once. When one could not be made again, `warning` says so; the delete stands.
@@ -431,7 +465,6 @@ export async function updateStore(id: string, patch: StoreUpdate): Promise<DocMo
 export async function deleteStore(
   id: string,
 ): Promise<{ name: string; deleted: StoreCascadeDeleteCounts; warning?: string }> {
-  const repos = getRepositories();
   const existing = await loadStore(id);
 
   if (isMidConversion(existing)) {
@@ -440,14 +473,7 @@ export async function deleteStore(
   if (existing.scanStatus === 'scanning') {
     throw new StoreAdminError(new StoreBusyError(id, 'scan').message, 'CONFLICT');
   }
-  const owner = await repos.characters.findByStorePointerRaw(id);
-  if (owner) {
-    logger.warn('Rejected deletion of a live character vault', { mountPointId: id, characterId: owner.id });
-    throw new StoreAdminError(
-      `This vault belongs to ${owner.name}. Delete the character to delete the vault.`,
-      'CONFLICT',
-    );
-  }
+  await assertNoCharactersVault(id);
 
   // Stop the watcher before tearing down the database records.
   await detachMountPoint(id).catch((err) => {
@@ -459,9 +485,12 @@ export async function deleteStore(
 
   // The checks above read a snapshot, and the detach awaited: a conversion
   // or a scan may have claimed the store since. The cascade checks again in
-  // the transaction that deletes, where no claim can slip in.
+  // the transaction that deletes, where no claim can slip in. Whose the store
+  // is, is in the other database, so it is asked again here, with no wait
+  // between the answer and the delete.
   let deleted: StoreCascadeDeleteCounts;
   try {
+    await assertNoCharactersVault(id);
     deleted = deleteStoreCascade(id, { refuseWhileBusy: true });
   } catch (err) {
     if (err instanceof StoreBusyError) {
@@ -474,6 +503,8 @@ export async function deleteStore(
       settleWatcher(id, 'delete refused');
       throw new StoreAdminError(err.message, 'CONFLICT');
     }
+    // Nothing was deleted: the store stays, and is watched again.
+    settleWatcher(id, 'delete refused');
     throw err;
   }
   logger.info('Mount point deleted', { mountPointId: id, name: existing.name, ...deleted });

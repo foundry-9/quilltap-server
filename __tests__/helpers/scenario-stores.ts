@@ -104,6 +104,10 @@ export function makeScenarioStores(seed: {
     return null
   }
 
+  const holdersIn = <T extends { id: string; name: string; archivedAt?: string | null }>(owners: T[], pointer: keyof T) =>
+    jest.fn(async (ids: readonly string[]) =>
+      owners.flatMap((o) => (ids.includes(o[pointer] as string) ? [{ id: o.id, name: o.name, mountPointId: o[pointer] as string, archivedAt: o.archivedAt ?? null }] : [])))
+
   const repos = {
     docMountDocuments: {
       findByMountPointAndPath: jest.fn(findByMountPointAndPath),
@@ -114,10 +118,7 @@ export function makeScenarioStores(seed: {
     characters: {
       findByIdRaw: jest.fn(async (id: string) => characters.find((c) => c.id === id) ?? null),
       findAllRaw: jest.fn(async () => characters),
-      findByStorePointerRaw: jest.fn(
-        async (mountPointId: string) =>
-          characters.find((c) => c.characterDocumentMountPointId === mountPointId) ?? null,
-      ),
+      findHoldersOfStores: holdersIn(characters, 'characterDocumentMountPointId'),
       addScenario,
       updateScenario,
       removeScenario,
@@ -126,16 +127,12 @@ export function makeScenarioStores(seed: {
     projects: {
       findByIdRaw: jest.fn(async (id: string) => projects.find((p) => p.id === id) ?? null),
       findAllRaw: jest.fn(async () => projects),
-      findByStorePointerRaw: jest.fn(
-        async (mountPointId: string) => projects.find((p) => p.officialMountPointId === mountPointId) ?? null,
-      ),
+      findHoldersOfStores: holdersIn(projects, 'officialMountPointId'),
     },
     groups: {
       findByIdRaw: jest.fn(async (id: string) => groups.find((g) => g.id === id) ?? null),
       findAllRaw: jest.fn(async () => groups),
-      findByStorePointerRaw: jest.fn(
-        async (mountPointId: string) => groups.find((g) => g.officialMountPointId === mountPointId) ?? null,
-      ),
+      findHoldersOfStores: holdersIn(groups, 'officialMountPointId'),
     },
   } as unknown as RepositoryContainer
 
